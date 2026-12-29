@@ -281,10 +281,41 @@ fn backend_packed_loop_tests(): bool {
     for (var j: usize = 0; j < countof(counts); ++j) {
         if !count_fixture(&ir,counts[j],convert(CountCase,j)) { return false; }
     }
+    var columns: u8*[19] = {"columns", "unrolled", "two", "volatile_field", "atomic_field", "column_store",
+        "varying_offset", "other_base", "cross_row", "stride", "extra_write", "effect", "escapes", "signed_count",
+        "odd_bound", "next_record", "column_policy", "field_metadata", "features"};
+    if !backend_text(&ir, "!7 = !{i32 1}\n!8 = distinct !{!8,!9}\n!9 = !{!\"llvm.loop.vectorize.width\",i32 4}\n") { return false; }
+    for (var j: usize = 0; j < countof(columns); ++j) {
+        if !column_fixture(&ir, columns[j], convert(ColumnCase, j)) { return false; }
+    }
     var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data,ir.length,"packed-loops");
     var m: void* = null; var err: u8* = null;
     if LLVMParseIRInContext(b.context,buffer,&m,&err) != 0 { puts(err); LLVMDisposeMessage(err); return false; }
     defer LLVMDisposeModule(m);
+    version_column_loops(m);
+    version_column_loops(m);
+    for (var j: usize = 0; j < countof(columns); ++j) {
+        var text = LLVMPrintValueToString(LLVMGetNamedFunction(m, columns[j]));
+        var fast = backend_contains(text, "@tower.column.loop");
+        var guarded = backend_contains(text, "icmp uge i64") && backend_contains(text, "label %reuse, label %loop")
+            && backend_contains(text, "load ptr, ptr %pa") && !backend_contains(text, "reuse1");
+        var tail = backend_contains(text, "call fastcc i64 @tower.column.loop");
+        LLVMDisposeMessage(text);
+        if fast != (j < 2) || (fast && !guarded) || tail != (j == 1) { puts(columns[j]); return false; }
+    }
+    var helper = LLVMGetNamedFunction(m, "tower.column.loop");
+    if helper == null { return false; }
+    var entry = LLVMGetFirstBasicBlock(helper);
+    var fields: u32 = 0;
+    for (var bb = entry; bb != null; bb = LLVMGetNextBasicBlock(bb)) {
+        for (var inst = LLVMGetFirstInstruction(bb); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            if LLVMGetInstructionOpcode(inst) == convert(u32, Op.Load) && LLVMGetTypeKind(LLVMTypeOf(inst)) == 12 {
+                if bb != entry { return false; }
+                ++fields;
+            }
+        }
+    }
+    if fields != 3 { return false; }
     if !version_packed_integer_loops(m,b.machine) || !version_packed_integer_loops(m,b.machine) { return false; }
     for (var j: usize = 0; j < countof(names); ++j) {
         var text = LLVMPrintValueToString(LLVMGetNamedFunction(m,names[j]));
@@ -319,4 +350,51 @@ fn backend_packed_loop_tests(): bool {
     if invalid { puts(err); }
     LLVMDisposeMessage(err);
     return !invalid && packed_baseline_test();
+}
+
+enum ColumnCase: u32 {
+    Rows, Unrolled, Two, Volatile, Atomic, Store, LateField, OtherBase,
+    CrossRow, OtherStride, ExtraWrite, Effect, Escapes, Signed, Odd, Offset, Policy, Metadata, Features
+}
+
+fn column_fixture(ir: vector(u8)*, name: u8*, mode: ColumnCase): bool {
+    var pair = mode == ColumnCase.Unrolled || mode == ColumnCase.Odd;
+    if !backend_text(ir, "define i64 @") || !backend_text(ir, name)
+        || !backend_text(ir, "(ptr %src, ptr %out, i32 %count) ")
+        || !backend_text(ir, mode == ColumnCase.Features ? "\"target-features\"=\"+avx2\"" : "")
+        || !backend_text(ir, "{\nentry:\n%wide = ")
+        || !backend_text(ir, mode == ColumnCase.Signed ? "sext" : "zext")
+        || !backend_text(ir, " i32 %count to i64\n%even = and i64 %wide, -2\n")
+        || !backend_text(ir, "%pa = getelementptr i8, ptr %src, i64 8\n%pb = getelementptr i8, ptr %src, i64 24\n")
+        || !backend_text(ir, "%pc = getelementptr i8, ptr ")
+        || !backend_text(ir, mode == ColumnCase.OtherBase ? "%out" : "%src")
+        || !backend_text(ir, mode == ColumnCase.LateField ? ", i64 %wide" : ", i64 48")
+        || !backend_text(ir, "\nbr label %loop\nloop:\n%i = phi i64 [0, %entry], [%next, %loop]\n")
+        || !backend_text(ir, "%a = load ")
+        || !backend_text(ir, mode == ColumnCase.Volatile ? "volatile " : "")
+        || !backend_text(ir, "ptr, ptr %pa, align 1\n%b = load ptr, ptr %pb, align 1\n%c = load ")
+        || !backend_text(ir, mode == ColumnCase.Atomic ? "atomic " : "")
+        || !backend_text(ir, mode == ColumnCase.Two ? "ptr, ptr %pa" : "ptr, ptr %pc")
+        || !backend_text(ir, mode == ColumnCase.Atomic ? " monotonic, align 8" : ", align 1")
+        || !backend_text(ir, mode == ColumnCase.Metadata ? ", !nontemporal !7" : "")
+        || !backend_text(ir, "\n%x = load i64, ptr %a\n%y = load i64, ptr %b\n%z = load i64, ptr %c\n")
+        || !backend_text(ir, "%xy = add i64 %x, %y\n%sum = add i64 %xy, %z\n")
+        || !backend_text(ir, "%offset = shl i64 %i, 4\n%row = getelementptr i8, ptr %out, i64 %offset\n")
+        || !backend_text(ir, "%field = getelementptr i8, ptr %row, i64 ")
+        || !backend_text(ir, mode == ColumnCase.CrossRow ? "9" : "8")
+        || !backend_text(ir, "\nstore ") || !backend_text(ir, mode == ColumnCase.Store ? "volatile " : "")
+        || !backend_text(ir, "i64 %sum, ptr %field, align 1\n") { return false; }
+    if pair || mode == ColumnCase.Offset || mode == ColumnCase.OtherStride {
+        if !backend_text(ir, "%j = or i64 %i, 1\n%offset2 = shl i64 ")
+            || !backend_text(ir, mode == ColumnCase.OtherStride ? "%i, 5" : "%j, 4")
+            || !backend_text(ir, "\n%row2 = getelementptr i8, ptr %out, i64 %offset2\nstore i64 %x, ptr %row2\n") { return false; }
+    }
+    if mode == ColumnCase.ExtraWrite && !backend_text(ir, "store i64 %x, ptr %a\n") { return false; }
+    if mode == ColumnCase.Effect && !backend_text(ir, "call void @observe()\n") { return false; }
+    return backend_text(ir, "%next = add i64 %i, ") && backend_text(ir, pair ? "2" : "1")
+        && backend_text(ir, "\n%done = icmp eq i64 %next, ") && backend_text(ir, mode == ColumnCase.Unrolled ? "%even" : "%wide")
+        && backend_text(ir, "\nbr i1 %done, label %exit, label %loop")
+        && backend_text(ir, mode == ColumnCase.Policy ? ", !llvm.loop !0" : ", !llvm.loop !8")
+        && backend_text(ir, "\nexit:\n%end = phi i64 [") && backend_text(ir, mode == ColumnCase.Escapes ? "%sum" : "%next")
+        && backend_text(ir, ", %loop]\nret i64 %end\n}\n");
 }

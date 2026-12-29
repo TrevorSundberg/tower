@@ -105,7 +105,7 @@ extern fn strncmp(a: u8*, b: u8*, n: usize): i32;
 
 extern fn puts(p: u8*): i32;
 
-enum Op: u32 { Br=2, Add=8, Sub=10, Mul=12, Shl=20, Xor=25, Load=27, Store=28, Gep=29, Trunc=30, SExt=32, Cmp=42, Phi=44, Call=45, Select=46, Freeze=68 }
+enum Op: u32 { Br=2, Add=8, Sub=10, Mul=12, Shl=20, And=23, Or=24, Xor=25, Load=27, Store=28, Gep=29, Trunc=30, ZExt=31, SExt=32, Cmp=42, Phi=44, Call=45, Select=46, Freeze=68 }
 
 // Fixed limits bound speculative compile time. An ineligible loop stays in its original function.
 struct LoopCopy {
@@ -304,14 +304,19 @@ fn remap(s: LoopCopy*, f: void*, v: void*): void* {
     return v;
 }
 
-fn make_candidate(m: void*, s: LoopCopy*): void* {
+fn make_candidate(m: void*, s: LoopCopy*, columns: ColumnLoop*): void* {
     var c = LLVMGetModuleContext(m);
     var types: void*[24];
     for (var j: u32 = 0; j < s.nlive; ++j) { types[j] = LLVMTypeOf(s.live[j]); }
-    var ty = LLVMFunctionType(LLVMVoidTypeInContext(c),&types[0],s.nlive,0);
-    var f = LLVMAddFunction(m,"packed_vector_loop",ty);
+    // Return the even end in a register for an unrolled loop's scalar tail.
+    var returns_end = columns != null && columns.step == 2;
+    var ty = LLVMFunctionType(returns_end ? columns.wide : LLVMVoidTypeInContext(c),&types[0],s.nlive,0);
+    var f = LLVMAddFunction(m,columns != null ? "tower.column.loop" : "packed_vector_loop",ty);
 
-    if !s.distance && !s.baseline_avx2 {
+    if columns != null {
+        LLVMSetLinkage(f,8); // internal
+        LLVMSetFunctionCallConv(f,8); // fastcc
+    } else if !s.distance && !s.baseline_avx2 {
         LLVMAddAttributeAtIndex(f,0xffffffff,LLVMCreateStringAttribute(c,"target-features",15,"+avx2",5));
     }
     var entry = LLVMAppendBasicBlockInContext(c,f,"entry");
@@ -319,9 +324,12 @@ fn make_candidate(m: void*, s: LoopCopy*): void* {
     var finish = LLVMAppendBasicBlockInContext(c,f,"exit");
     var builder = LLVMCreateBuilderInContext(c);
     defer LLVMDisposeBuilder(builder);
-    LLVMPositionBuilderAtEnd(builder,entry); LLVMBuildBr(builder,body);
+    LLVMPositionBuilderAtEnd(builder,entry);
+    if columns != null { load_columns(columns,s,builder,f); }
+    LLVMBuildBr(builder,body);
     LLVMPositionBuilderAtEnd(builder,body);
     for (var j: u32 = 0; j < s.ninst; ++j) {
+        if columns != null && s.copy[j] != null { continue; }
         var source = s.original[j];
         if LLVMGetInstructionOpcode(source) == convert(u32,Op.Phi) {
             s.copy[j] = LLVMBuildPhi(builder,LLVMTypeOf(source),"");
@@ -331,6 +339,7 @@ fn make_candidate(m: void*, s: LoopCopy*): void* {
         }
     }
     for (var j: u32 = 0; j < s.ninst; ++j) {
+        if columns != null && LLVMGetInstructionParent(s.copy[j]) == entry { continue; }
         var source = s.original[j];
         var phi = LLVMGetInstructionOpcode(source) == convert(u32,Op.Phi);
         for (var k = 0; k < LLVMGetNumOperands(source); ++k) {
@@ -363,7 +372,8 @@ fn make_candidate(m: void*, s: LoopCopy*): void* {
         var id = LLVMGetMDKindIDInContext(c, "llvm.loop", 9);
         LLVMSetMetadata(latch, id, vector_width_option_metadata(c, 4));
     }
-    LLVMPositionBuilderAtEnd(builder,finish); LLVMBuildRetVoid(builder);
+    LLVMPositionBuilderAtEnd(builder,finish);
+    if returns_end { LLVMBuildRet(builder,LLVMGetParam(f,2)); } else { LLVMBuildRetVoid(builder); }
     return f;
 }
 
@@ -395,7 +405,7 @@ fn try_version(m: void*, s: LoopCopy*, machine: void*, count: u32*, feature_quer
     var local = LLVMModuleCreateWithNameInContext("packed-loop",c);
     LLVMSetDataLayout(local,LLVMGetDataLayoutStr(m));
     LLVMSetTarget(local,LLVMGetTarget(m));
-    var candidate = make_candidate(local,s);
+    var candidate = make_candidate(local,s,null);
     if s.strided && expand_strided_loop_reads(candidate,c,local) {
         fold_paired_clamps(c,local);
         lower_distances(c,local,candidate);
@@ -528,4 +538,264 @@ fn version_packed_loops_for_target(m: void*, machine: void*, baseline_avx2: bool
         }
     }
     return true;
+}
+
+extern fn LLVMGetPointerAddressSpace(t: void*): u32;
+extern fn LLVMGetModuleDataLayout(m: void*): void*;
+extern fn LLVMStoreSizeOfType(layout: void*, ty: void*): u64;
+
+// A row loop often reloads several pointers from one descriptor after every
+// write. Check only the descriptor against the destination. The columns
+// themselves may alias the output, so keep all other memory operations in order.
+struct ColumnLoop {
+    shape: LoopCopy*;
+    wide: void*; byte_ty: void*;
+    index: void*; bound: void*; step: u64;
+    output: void*; stride: u64;
+    object: void*; first: void*; low: u64; high: u64;
+    addr: void*[8]; lifted: void*[8]; fields: u32;
+}
+
+fn column_op(v: void*, code: Op): bool {
+    return v != null && operation(v) == convert(u32, code);
+}
+
+fn column_constant(v: void*, n: u64): bool {
+    return LLVMIsAConstantInt(v) != null && LLVMGetIntTypeWidth(LLVMTypeOf(v)) <= 64 && LLVMConstIntGetZExtValue(v) == n;
+}
+
+fn byte_index(s: ColumnLoop*, v: void*): bool {
+    return column_op(v, Op.Gep) && LLVMGetTypeKind(LLVMTypeOf(v)) == 12
+        && LLVMGetNumOperands(v) == 2 && LLVMGetGEPSourceElementType(v) == s.byte_ty
+        && LLVMGetPointerAddressSpace(LLVMTypeOf(v)) == 0 && LLVMTypeOf(LLVMGetOperand(v, 1)) == s.wide;
+}
+
+fn pointer_field(s: ColumnLoop*, ptr: void*): bool {
+    if !byte_index(s, ptr) || LLVMHasMetadata(ptr) != 0 || LLVMGetInstructionParent(ptr) == s.shape.block { return false; }
+    var base = LLVMGetOperand(ptr, 0);
+    var index = LLVMGetOperand(ptr, 1);
+    if LLVMIsAArgument(base) == null || LLVMIsAConstantInt(index) == null { return false; }
+    var off = LLVMConstIntGetZExtValue(index);
+    if off > 65535 { return false; }
+    if s.object == null { s.object = base; s.low = off; s.first = ptr; }
+    if base != s.object { return false; }
+    if off < s.low { s.low = off; s.first = ptr; }
+    if off + 8 > s.high { s.high = off + 8; }
+    for (var i: u32 = 0; i < s.fields; ++i) { if s.addr[i] == ptr { return true; } }
+    if s.fields == 8 { return false; }
+    s.addr[s.fields++] = ptr;
+    return true;
+}
+
+fn output_record(s: ColumnLoop*, layout: void*, store: void*): bool {
+    var p = LLVMGetOperand(store, 1);
+    if !byte_index(s, p) { return false; }
+    var offset: u64 = 0;
+    if LLVMIsAConstantInt(LLVMGetOperand(p, 1)) != null {
+        offset = LLVMConstIntGetZExtValue(LLVMGetOperand(p, 1));
+        p = LLVMGetOperand(p, 0);
+        if !byte_index(s, p) { return false; }
+    }
+    var base = LLVMGetOperand(p, 0);
+    var shift = LLVMGetOperand(p, 1);
+    if LLVMIsAArgument(base) == null || !column_op(shift, Op.Shl) || LLVMIsAConstantInt(LLVMGetOperand(shift, 1)) == null { return false; }
+    var amount = LLVMConstIntGetZExtValue(LLVMGetOperand(shift, 1));
+    if amount > 8 { return false; }
+    var stride = convert(u64, 1) << amount;
+    var ix = LLVMGetOperand(shift, 0);
+    if ix != s.index && !(s.step == 2 && (column_op(ix, Op.Or) || column_op(ix, Op.Add))
+        && LLVMGetOperand(ix, 0) == s.index && column_constant(LLVMGetOperand(ix, 1), 1)) { return false; }
+    var ty = LLVMTypeOf(LLVMGetOperand(store, 0));
+    var kind = LLVMGetTypeKind(ty);
+    if !(kind == 2 || kind == 3 || kind == 8 || kind == 13) || offset >= stride
+        || LLVMStoreSizeOfType(layout, ty) > stride - offset { return false; }
+    if s.output == null { s.output = base; s.stride = stride; }
+    return base == s.output && stride == s.stride;
+}
+
+fn column_recurrence(s: ColumnLoop*, phi: void*, step: u64): void* {
+    if !column_op(phi, Op.Phi) || LLVMGetInstructionParent(phi) != s.shape.block || LLVMTypeOf(phi) != s.wide || LLVMCountIncoming(phi) != 2 { return null; }
+    var back: u32 = LLVMGetIncomingBlock(phi, 0) == s.shape.block ? 0 : 1;
+    if LLVMGetIncomingBlock(phi, back) != s.shape.block || !column_constant(LLVMGetIncomingValue(phi, 1 - back), 0) { return null; }
+    var prev = LLVMGetIncomingBlock(phi, 1 - back);
+    if prev == s.shape.block || (s.shape.preheader != null && prev != s.shape.preheader) { return null; }
+    s.shape.preheader = prev;
+    var next = LLVMGetIncomingValue(phi, back);
+    if !column_op(next, Op.Add) || LLVMGetOperand(next, 0) != phi || !column_constant(LLVMGetOperand(next, 1), step) { return null; }
+    return next;
+}
+
+fn column_loop(s: ColumnLoop*, layout: void*): bool {
+    var term = s.shape.term;
+    s.shape.exit_block = LLVMGetSuccessor(term, 0);
+    if s.shape.exit_block == s.shape.block { return false; }
+    var cond = LLVMGetCondition(term);
+    if !column_op(cond, Op.Cmp) || LLVMGetInstructionParent(cond) != s.shape.block || LLVMGetICmpPredicate(cond) != 32 { return false; }
+    var next = LLVMGetOperand(cond, 0);
+    s.bound = LLVMGetOperand(cond, 1);
+    if !column_op(next, Op.Add) || LLVMTypeOf(next) != s.wide || LLVMGetInstructionParent(next) != s.shape.block
+        || LLVMIsAInstruction(s.bound) == null || LLVMGetInstructionParent(s.bound) == s.shape.block { return false; }
+    s.step = column_constant(LLVMGetOperand(next, 1), 1) ? 1 : 2;
+    if column_recurrence(s, LLVMGetOperand(next, 0), s.step) != next { return false; }
+    s.index = LLVMGetFirstInstruction(s.shape.block);
+    if column_recurrence(s, s.index, s.step) == null { return false; }
+    var prev_term = LLVMGetBasicBlockTerminator(s.shape.preheader);
+    if !column_op(prev_term, Op.Br) || LLVMHasMetadata(prev_term) != 0
+        || LLVMGetNumSuccessors(prev_term) != 1 || LLVMGetSuccessor(prev_term, 0) != s.shape.block { return false; }
+    var mask = s.bound;
+    if s.step == 2 {
+        if !column_op(mask, Op.And) || LLVMIsAConstantInt(LLVMGetOperand(mask, 1)) == null
+            || (LLVMConstIntGetZExtValue(LLVMGetOperand(mask, 1)) & 1) != 0 { return false; }
+        mask = LLVMGetOperand(mask, 0);
+    }
+    if !column_op(mask, Op.ZExt) || LLVMGetIntTypeWidth(LLVMTypeOf(LLVMGetOperand(mask, 0))) != 32 { return false; }
+    // The exit test bounds every store to a zero-based run of at most
+    // 2^32 - 1 rows, with an even bound for the two-row form.
+    for (var inst = s.index; inst != term; inst = LLVMGetNextInstruction(inst)) {
+        if s.shape.ninst >= 96 || LLVMHasMetadata(inst) != 0 { return false; }
+        var code = LLVMGetInstructionOpcode(inst);
+        if code == convert(u32, Op.Load) || code == convert(u32, Op.Store) {
+            if LLVMGetOrdering(inst) != 0 || LLVMGetVolatile(inst) != 0 { return false; }
+            if code == convert(u32, Op.Store) {
+                if !output_record(s, layout, inst) { return false; }
+            } else if LLVMGetTypeKind(LLVMTypeOf(inst)) == 12 {
+                if LLVMGetPointerAddressSpace(LLVMTypeOf(inst)) != 0 || !pointer_field(s, LLVMGetOperand(inst, 0)) { return false; }
+            }
+        } else if code == convert(u32, Op.Phi) {
+            if column_recurrence(s, inst, s.step) == null { return false; }
+        } else if !(code == convert(u32, Op.Add) || code == convert(u32, Op.Sub) || code == convert(u32, Op.Mul)
+            || (code >= convert(u32, Op.Shl) && code <= convert(u32, Op.Xor))
+            || (code >= convert(u32, Op.Gep) && code <= convert(u32, Op.SExt)) || code == convert(u32, Op.Cmp)) { return false; }
+        s.shape.original[s.shape.ninst++] = inst;
+    }
+    if s.fields < 3 || s.output == null { return false; }
+    var end = column_recurrence(s, s.index, s.step);
+    for (var i: u32 = 0; i < s.shape.ninst; ++i) {
+        var v = s.shape.original[i];
+        if !(column_op(v, Op.Load) && LLVMGetTypeKind(LLVMTypeOf(v)) == 12) {
+            for (var j: u32 = 0; j < convert(u32, LLVMGetNumOperands(v)); ++j) {
+                var a = LLVMGetOperand(v, j);
+                if a == s.output || a == s.bound || LLVMIsAConstantInt(a) != null { continue; }
+                if LLVMIsAInstruction(a) == null || LLVMGetInstructionParent(a) != s.shape.block { return false; }
+            }
+        }
+        for (var u = LLVMGetFirstUse(s.shape.original[i]); u != null; u = LLVMGetNextUse(u)) {
+            var user = LLVMGetUser(u);
+            if LLVMIsAInstruction(user) == null { return false; }
+            var block = LLVMGetInstructionParent(user);
+            if block == s.shape.block { continue; }
+            // A value escaping on a different edge would also need SSA repair.
+            if block != s.shape.exit_block || !column_op(user, Op.Phi) || (v != next && v != end) { return false; }
+            for (var j: u32 = 0; j < LLVMCountIncoming(user); ++j) {
+                if LLVMGetIncomingValue(user, j) == v && LLVMGetIncomingBlock(user, j) != s.shape.block { return false; }
+            }
+        }
+    }
+    return true;
+}
+
+fn load_columns(s: ColumnLoop*, copy: LoopCopy*, b: void*, f: void*): void {
+    for (var i: u32 = 0; i < copy.ninst; ++i) {
+        var v = copy.original[i];
+        if !column_op(v, Op.Load) || LLVMGetTypeKind(LLVMTypeOf(v)) != 12 { continue; }
+        for (var j: u32 = 0; j < s.fields; ++j) {
+            if LLVMGetOperand(v, 0) != s.addr[j] { continue; }
+            if s.lifted[j] == null {
+                var address = LLVMInstructionClone(s.addr[j]);
+                LLVMSetOperand(address, 0, LLVMGetParam(f, 1));
+                LLVMInsertIntoBuilder(b, address);
+                s.lifted[j] = LLVMInstructionClone(v);
+                LLVMSetOperand(s.lifted[j], 0, address);
+                LLVMInsertIntoBuilder(b, s.lifted[j]);
+            }
+            copy.copy[i] = s.lifted[j];
+        }
+    }
+}
+
+// A separate helper keeps the live column bases out of the caller's register
+// allocation, including unrelated paths through the same function.
+fn outline_columns(m: void*, ctx: void*, s: ColumnLoop*): void {
+    var b = LLVMCreateBuilderInContext(ctx);
+    defer LLVMDisposeBuilder(b);
+    var copy = s.shape;
+    copy.live[0] = s.output;
+    copy.live[1] = s.object;
+    copy.live[2] = s.bound;
+    copy.nlive = 3;
+    var helper = make_candidate(m, copy, s);
+    var fn_body = LLVMGetBasicBlockParent(s.shape.block);
+    var invoke = LLVMAppendBasicBlockInContext(ctx, fn_body, "reuse");
+    var old = LLVMGetBasicBlockTerminator(s.shape.preheader);
+    LLVMPositionBuilderBefore(b, old);
+    var out = LLVMBuildPtrToInt(b, s.output, s.wide, "");
+    var src = LLVMBuildPtrToInt(b, s.first, s.wide, "");
+    var bytes = LLVMBuildMul(b, s.bound, LLVMConstInt(s.wide, s.stride, 0), "");
+    // A descriptor can touch the output exactly when its starting address
+    // relative to the output is in [1 - width, bytes). Shift that interval
+    // to zero for one unsigned comparison, including address wraparound.
+    var bias = LLVMConstInt(s.wide, s.high - s.low - 1, 0);
+    var distance = LLVMBuildAdd(b, LLVMBuildSub(b, src, out, ""), bias, "");
+    var limit = LLVMBuildAdd(b, bytes, bias, "");
+    var separate = LLVMBuildICmp(b, 35, distance, limit, "");
+    var long_run = LLVMBuildICmp(b, 35, s.bound, LLVMConstInt(s.wide, 8, 0), "");
+    LLVMBuildCondBr(b, LLVMBuildAnd(b, long_run, separate, ""), invoke, s.shape.block);
+    LLVMInstructionEraseFromParent(old);
+    LLVMPositionBuilderAtEnd(b, invoke);
+    var call = LLVMBuildCall2(b, LLVMGlobalGetValueType(helper), helper, &copy.live[0], copy.nlive, "");
+    LLVMSetInstructionCallConv(call, 8);
+    LLVMBuildBr(b, s.shape.exit_block);
+    for (var phi = LLVMGetFirstInstruction(s.shape.exit_block); column_op(phi, Op.Phi); phi = LLVMGetNextInstruction(phi)) {
+        for (var j: u32 = 0; j < LLVMCountIncoming(phi); ++j) {
+            if LLVMGetIncomingBlock(phi, j) == s.shape.block {
+                var value = LLVMGetIncomingValue(phi, j);
+                if LLVMIsAInstruction(value) != null && LLVMGetInstructionParent(value) == s.shape.block { value = s.step == 2 ? call : s.bound; }
+                LLVMAddIncoming(phi, &value, &invoke, 1);
+                break;
+            }
+        }
+    }
+}
+
+fn column_latch(c: void*, term: void*): bool {
+    // Only a width hint may be dropped on the new latch after vectorization.
+    if LLVMHasMetadata(term) == 0 { return true; }
+    var n: usize = 0;
+    var entries = LLVMInstructionGetAllMetadataOtherThanDebugLoc(term, &n);
+    defer LLVMDisposeValueMetadataEntries(entries);
+    if n != 1 || LLVMInstructionGetDebugLoc(term) != null { return false; }
+    var md = LLVMGetMetadata(term, LLVMGetMDKindIDInContext(c, "llvm.loop", 9));
+    if md == null || LLVMIsAMDNode(md) == null || LLVMGetMDNodeNumOperands(md) != 2 { return false; }
+    var tag: void*[2];
+    LLVMGetMDNodeOperands(md, &tag[0]);
+    if tag[0] != md || tag[1] == null || LLVMIsAMDNode(tag[1]) == null || LLVMGetMDNodeNumOperands(tag[1]) != 2 { return false; }
+    LLVMGetMDNodeOperands(tag[1], &tag[0]);
+    if tag[0] == null || LLVMIsAMDString(tag[0]) == null || tag[1] == null
+        || LLVMIsAConstantInt(tag[1]) == null || LLVMGetIntTypeWidth(LLVMTypeOf(tag[1])) != 32 { return false; }
+    var length: u32 = 0;
+    var key = LLVMGetMDString(tag[0], &length);
+    return length == 25 && strncmp(key, "llvm.loop.vectorize.width", 25) == 0;
+}
+
+fn version_column_loops(m: void*): void {
+    if !backend_prefix(LLVMGetTarget(m), "x86_64-") { return; }
+    var layout = LLVMGetModuleDataLayout(m);
+    if LLVMPointerSize(layout) != 8 { return; }
+    var c = LLVMGetModuleContext(m);
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetStringAttributeAtIndex(f, 0xffffffff, "target-features", 15) != null { continue; }
+        for (var bb = LLVMGetFirstBasicBlock(f); bb != null; bb = LLVMGetNextBasicBlock(bb)) {
+            var term = LLVMGetBasicBlockTerminator(bb);
+            if !column_op(term, Op.Br) || LLVMGetNumSuccessors(term) != 2 || LLVMGetSuccessor(term, 1) != bb
+                || !column_latch(c, term) { continue; }
+            var copy: LoopCopy = default;
+            copy.block = bb;
+            copy.term = term;
+            var s: ColumnLoop = default;
+            s.shape = &copy;
+            s.wide = LLVMIntTypeInContext(c, 64);
+            s.byte_ty = LLVMIntTypeInContext(c, 8);
+            if column_loop(&s, layout) { outline_columns(m, c, &s); }
+        }
+    }
 }

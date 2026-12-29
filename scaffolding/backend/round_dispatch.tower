@@ -1,0 +1,327 @@
+import tower;
+import bindings;
+import import_bindings;
+import x86_feature_query;
+import text;
+import .library.vector;
+extern fn backend_has_x86_asm_parser(): bool;
+
+extern fn LLVMLookupIntrinsicID(name: u8*, size: usize): u32;
+extern fn LLVMGetIntrinsicID(f: void*): u32;
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMGetBasicBlockParent(bb: void*): void*;
+extern fn LLVMBasicBlockAsValue(bb: void*): void*;
+extern fn LLVMIsAInstruction(v: void*): void*;
+extern fn LLVMIsAConstantInt(v: void*): void*;
+extern fn LLVMGetTypeContext(ty: void*): void*;
+extern fn LLVMIsAConstant(v: void*): void*;
+extern fn LLVMGetNumMaskElements(v: void*): u32;
+extern fn LLVMGetMaskValue(v: void*, lane: u32): i32;
+extern fn LLVMInstructionRemoveFromParent(inst: void*): void;
+extern fn LLVMInsertIntoBuilder(builder: void*, inst: void*): void;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(i: void*): void;
+extern fn LLVMBuildPhi(b: void*, ty: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, vals: void**, blocks: void**, count: u32): void;
+extern fn LLVMSetOperand(i: void*, idx: u32, val: void*): void;
+extern fn LLVMGetLinkage(f: void*): u32;
+extern fn LLVMGetFunctionCallConv(f: void*): u32;
+extern fn LLVMSetFunctionCallConv(f: void*, cc: u32): void;
+extern fn LLVMSetInstructionCallConv(call: void*, cc: u32): void;
+extern fn LLVMSetTailCall(call: void*, is_tail: i32): void;
+extern fn LLVMGetStringAttributeAtIndex(f: void*, index: u32, key: u8*, len: u32): void*;
+extern fn LLVMGetStringAttributeValue(attr: void*, len: u32*): u8*;
+extern fn LLVMGetEnumAttributeAtIndex(f: void*, index: u32, kind: u32): void*;
+extern fn LLVMRemoveEnumAttributeAtIndex(f: void*, index: u32, kind: u32): void;
+extern fn LLVMRemoveCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void;
+extern fn LLVMInstructionClone(inst: void*): void*;
+extern fn LLVMDeleteBasicBlock(bb: void*): void;
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+extern fn LLVMGetPoison(type: void*): void*;
+extern fn LLVMBuildShuffleVector(b: void*, v1: void*, v2: void*, mask: void*, name: u8*): void*;
+extern fn LLVMBuildFreeze(b: void*, v: void*, name: u8*): void*;
+extern fn LLVMBuildSExt(b: void*, v: void*, ty: void*, name: u8*): void*;
+extern fn LLVMGetIntrinsicDeclaration(m: void*, id: u32, types: void**, count: usize): void*;
+extern fn LLVMGetFCmpPredicate(i: void*): LLVMFloatPredicate;
+extern fn LLVMGetVectorSize(ty: void*): u32;
+extern fn LLVMGetTarget(m: void*): u8*;
+extern fn LLVMGetMetadata(inst: void*, kind: u32): void*;
+extern fn LLVMSetMetadata(inst: void*, kind: u32, md: void*): void;
+extern fn LLVMGetMDKindIDInContext(c: void*, name: u8*, len: u32): u32;
+extern fn LLVMMDNodeInContext2(c: void*, vals: void**, count: usize): void*;
+
+enum RoundOptOp: u32 {
+    Ret = 1, Br = 2,
+    Add = 8, FAdd = 9, Sub = 10, FSub = 11, Mul = 12, FMul = 13, FDiv = 16,
+    Shl = 20, LShr = 21, AShr = 22, And = 23, Or = 24, Xor = 25,
+    Load = 27, Store = 28, GEP = 29,
+    Trunc = 30, ZExt = 31, SExt = 32, FPToUI = 33, FPToSI = 34, UIToFP = 35, SIToFP = 36, FPTrunc = 37, FPExt = 38,
+    BitCast = 41, ICmp = 42, FCmp = 43, Phi = 44, Call = 45, Select = 46,
+    ExtractElement = 50, InsertElement = 51, ShuffleVector = 52, FNeg = 66, Freeze = 68
+}
+fn rf_function_wants_avx2(f: void*, c: void*): bool {
+    if LLVMGetFirstBasicBlock(f) == null { return false; }
+    if LLVMGetLinkage(f) != 8 { return false; } // internal linkage only
+    if LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, LLVMGetEnumAttributeKindForName("strictfp", 8)) != null { return false; }
+    if LLVMGetStringAttributeAtIndex(f, BackendFunctionAttributeIndex, "target-features", 15) != null { return false; }
+    // Clones use plain parameters. A byval, sret or inalloca argument needs
+    // an ABI-preserving wrapper, so reject functions with ABI attributes.
+    if LLVMGetAttributeCountAtIndex(f, 0) != 0 { return false; }
+    for (var p: u32 = 1; p <= LLVMCountParams(f); ++p) {
+        if LLVMGetEnumAttributeAtIndex(f, p, LLVMGetEnumAttributeKindForName("byval", 5)) != null
+            || LLVMGetEnumAttributeAtIndex(f, p, LLVMGetEnumAttributeKindForName("sret", 4)) != null
+            || LLVMGetEnumAttributeAtIndex(f, p, LLVMGetEnumAttributeKindForName("inalloca", 8)) != null { return false; }
+    }
+    var fn_ty = LLVMGlobalGetValueType(f);
+    if LLVMIsFunctionVarArg(fn_ty) != 0 || LLVMCountParams(f) > 8 { return false; }
+    var f32_ty = LLVMFloatTypeInContext(c);
+    var has_loop = false;
+    var found = false;
+    var has_vec_float = false;
+    var nblocks: u32 = 0;
+    var ninsts: u32 = 0;
+    for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+        if ++nblocks > 128 { return false; }
+        for (var i = LLVMGetFirstInstruction(b); i != null; i = LLVMGetNextInstruction(i)) {
+            if ++ninsts > 512 { return false; }
+            var op = LLVMGetInstructionOpcode(i);
+            if op == convert(u32, RoundOptOp.Phi) { has_loop = true; }
+            var ty = LLVMTypeOf(i);
+            if LLVMGetTypeKind(ty) == 13 && LLVMGetElementType(ty) == f32_ty && LLVMGetVectorSize(ty) >= 3 {
+                has_vec_float = true;
+            }
+            if corrected_input(c,i) != null { found = true; }
+        }
+    }
+    return found && has_loop && has_vec_float;
+}
+
+fn rf_map_value(orig: vector(void*)*, copy: vector(void*)*, v: void*): void* {
+    for (var i: usize = 0; i < orig.length; ++i) {
+        if orig.data[i] == v { return copy.data[i]; }
+    }
+    return v;
+}
+
+fn rf_clone_function(c: void*, m: void*, f: void*, name: u8*, with_avx2: bool): void* {
+    var fn_ty = LLVMGlobalGetValueType(f);
+    var clone = LLVMAddFunction(m, name, fn_ty);
+    LLVMSetLinkage(clone, 8); // internal
+    LLVMSetFunctionCallConv(clone, LLVMGetFunctionCallConv(f));
+    if with_avx2 {
+        var feat = LLVMCreateStringAttribute(c, "target-features", 15, "+avx2", 5);
+        LLVMAddAttributeAtIndex(clone, BackendFunctionAttributeIndex, feat);
+    }
+    var noinline = LLVMCreateEnumAttribute(c, LLVMGetEnumAttributeKindForName("noinline", 8), 0);
+    LLVMAddAttributeAtIndex(clone, BackendFunctionAttributeIndex, noinline);
+
+    var orig: vector(void*) = default;
+    var copy: vector(void*) = default;
+    defer vector_dispose(&orig);
+    defer vector_dispose(&copy);
+
+    var np = LLVMCountParams(f);
+    for (var p: u32 = 0; p < np; ++p) {
+        vector_push(&orig, LLVMGetParam(f, p));
+        vector_push(&copy, LLVMGetParam(clone, p));
+    }
+    for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+        var nb = LLVMAppendBasicBlockInContext(c, clone, "");
+        vector_push(&orig, LLVMBasicBlockAsValue(b));
+        vector_push(&copy, LLVMBasicBlockAsValue(nb));
+    }
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+
+    var b_idx: usize = convert(usize, np);
+    for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+        var nb = LLVMGetFirstBasicBlock(clone);
+        var target_idx = b_idx - convert(usize, np);
+        for (var t: usize = 0; t < target_idx; ++t) { nb = LLVMGetNextBasicBlock(nb); }
+        LLVMPositionBuilderAtEnd(builder, nb);
+        for (var i = LLVMGetFirstInstruction(b); i != null; i = LLVMGetNextInstruction(i)) {
+            if LLVMGetInstructionOpcode(i) == convert(u32, RoundOptOp.Phi) {
+                var np_inst = LLVMBuildPhi(builder, LLVMTypeOf(i), "");
+                vector_push(&orig, i);
+                vector_push(&copy, np_inst);
+            } else {
+                var ci = LLVMInstructionClone(i);
+                LLVMInsertIntoBuilder(builder, ci);
+                vector_push(&orig, i);
+                vector_push(&copy, ci);
+            }
+        }
+        ++b_idx;
+    }
+
+    var orig_insts_start = convert(usize, np);
+    for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) { ++orig_insts_start; }
+    for (var k: usize = orig_insts_start; k < orig.length; ++k) {
+        var oi = orig.data[k];
+        var ci = copy.data[k];
+        if LLVMGetInstructionOpcode(oi) == convert(u32, RoundOptOp.Phi) {
+            var n = LLVMCountIncoming(oi);
+            for (var e: u32 = 0; e < n; ++e) {
+                var iv = rf_map_value(&orig, &copy, LLVMGetIncomingValue(oi, e));
+                var ib_val = rf_map_value(&orig, &copy, LLVMBasicBlockAsValue(LLVMGetIncomingBlock(oi, e)));
+                var ib_bb: void* = null;
+                for (var bb = LLVMGetFirstBasicBlock(clone); bb != null; bb = LLVMGetNextBasicBlock(bb)) {
+                    if LLVMBasicBlockAsValue(bb) == ib_val { ib_bb = bb; break; }
+                }
+                LLVMAddIncoming(ci, &iv, &ib_bb, 1);
+            }
+        } else {
+            var nops = LLVMGetNumOperands(ci);
+            for (var o: i32 = 0; o < nops; ++o) {
+                var ov = LLVMGetOperand(ci, convert(u32, o));
+                var mv = rf_map_value(&orig, &copy, ov);
+                if mv != ov { LLVMSetOperand(ci, convert(u32, o), mv); }
+            }
+        }
+    }
+    return clone;
+}
+fn version_rounding(c: void*, m: void*): bool {
+    if !backend_has_x86_asm_parser() || !backend_prefix(LLVMGetTarget(m), "x86_64-") { return false; }
+    var candidates: vector(void*) = default;
+    defer vector_dispose(&candidates);
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        if rf_function_wants_avx2(f, c) {
+            vector_push(&candidates, f);
+        }
+    }
+    if candidates.length == 0 { return false; }
+
+    // Use the value we emit. A pre-existing name does not establish its ABI or behavior.
+    var feature_query = emit_x86_avx2_query(c, m);
+    var i32_ty = LLVMIntTypeInContext(c, 32);
+    var query_ty = LLVMFunctionType(i32_ty, null, 0, 0);
+    var alwaysinline = LLVMCreateEnumAttribute(c, LLVMGetEnumAttributeKindForName("alwaysinline", 12), 0);
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+
+    for (var ci: usize = 0; ci < candidates.length; ++ci) {
+        var f = candidates.data[ci];
+        var clone_avx = rf_clone_function(c, m, f, "tower.avx2.clone", true);
+        vector_round(c,m,builder,clone_avx);
+        var clone_sse = rf_clone_function(c, m, f, "tower.sse2.clone", false);
+
+        // Remove the original body from `f` so the dispatcher wrapper incurs zero
+        // callee-saved register spills before tail-calling the selected clone.
+        var old_bbs: vector(void*) = default;
+        for (var bb = LLVMGetFirstBasicBlock(f); bb != null; bb = LLVMGetNextBasicBlock(bb)) {
+            vector_push(&old_bbs, bb);
+        }
+        for (var bi: usize = 0; bi < old_bbs.length; ++bi) {
+            var bb = old_bbs.data[bi];
+            var inst = LLVMGetFirstInstruction(bb);
+            while inst != null {
+                var next = LLVMGetNextInstruction(inst);
+                if LLVMGetTypeKind(LLVMTypeOf(inst)) != 0 {
+                    LLVMReplaceAllUsesWith(inst, LLVMGetUndef(LLVMTypeOf(inst)));
+                }
+                LLVMInstructionEraseFromParent(inst);
+                inst = next;
+            }
+        }
+        for (var bi: usize = 0; bi < old_bbs.length; ++bi) {
+            LLVMDeleteBasicBlock(old_bbs.data[bi]);
+        }
+        vector_dispose(&old_bbs);
+
+        var entry_bb = LLVMAppendBasicBlockInContext(c, f, "entry");
+        var avx_bb = LLVMAppendBasicBlockInContext(c, f, "avx2.entry");
+        var sse_bb = LLVMAppendBasicBlockInContext(c, f, "sse2.entry");
+        var fn_ty = LLVMGlobalGetValueType(clone_avx);
+        var np = LLVMCountParams(f);
+        var args: void*[8];
+        for (var p: u32 = 0; p < np; ++p) { args[p] = LLVMGetParam(f, p); }
+        var is_void = LLVMGetTypeKind(LLVMGetReturnType(fn_ty)) == 0;
+
+        LLVMPositionBuilderAtEnd(builder, avx_bb);
+        var call_avx = LLVMBuildCall2(builder, fn_ty, clone_avx, &args[0], np, "");
+        LLVMSetInstructionCallConv(call_avx, LLVMGetFunctionCallConv(clone_avx));
+        LLVMSetTailCall(call_avx, 1);
+        if is_void { LLVMBuildRetVoid(builder); } else { LLVMBuildRet(builder, call_avx); }
+
+        LLVMPositionBuilderAtEnd(builder, sse_bb);
+        var call_sse = LLVMBuildCall2(builder, fn_ty, clone_sse, &args[0], np, "");
+        LLVMSetInstructionCallConv(call_sse, LLVMGetFunctionCallConv(clone_sse));
+        LLVMSetTailCall(call_sse, 1);
+        if is_void { LLVMBuildRetVoid(builder); } else { LLVMBuildRet(builder, call_sse); }
+
+        LLVMPositionBuilderAtEnd(builder, entry_bb);
+        var has = LLVMBuildCall2(builder, query_ty, feature_query, null, 0, "");
+        LLVMAddCallSiteAttribute(has, BackendFunctionAttributeIndex, alwaysinline);
+        var is_avx2 = LLVMBuildICmp(builder, 33, has, LLVMConstInt(i32_ty, 0, 0), ""); // NE 0
+        LLVMBuildCondBr(builder, is_avx2, avx_bb, sse_bb);
+    }
+
+    var memory = LLVMGetEnumAttributeKindForName("memory", 6);
+    var nosync = LLVMGetEnumAttributeKindForName("nosync", 6);
+    var speculatable = LLVMGetEnumAttributeKindForName("speculatable", 12);
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetFirstBasicBlock(f) == null { continue; }
+        LLVMRemoveEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, memory);
+        LLVMRemoveEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, nosync);
+        LLVMRemoveEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, speculatable);
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            for (var i = LLVMGetFirstInstruction(b); i != null; i = LLVMGetNextInstruction(i)) {
+                if LLVMIsACallInst(i) == null { continue; }
+                var callee = LLVMGetCalledValue(i);
+                if callee != null && LLVMIsAFunction(callee) != null && LLVMGetIntrinsicID(callee) != 0 { continue; }
+                LLVMRemoveCallSiteEnumAttribute(i, BackendFunctionAttributeIndex, memory);
+                LLVMRemoveCallSiteEnumAttribute(i, BackendFunctionAttributeIndex, nosync);
+                LLVMRemoveCallSiteEnumAttribute(i, BackendFunctionAttributeIndex, speculatable);
+            }
+        }
+    }
+    return true;
+}
+
+extern fn LLVMGetICmpPredicate(i: void*): u32;
+
+fn rf_op(v: void*, op: u32): bool {
+    return LLVMIsAInstruction(v) != null && LLVMGetInstructionOpcode(v) == op;
+}
+
+// The input to the checked conversion is already range-tested. The baseline
+// correction subtracts one exactly on non-integral negative coordinates.
+fn corrected_input(c: void*, value: void*): void* {
+    if !rf_op(value, 8) || LLVMTypeOf(value) != LLVMVectorType(LLVMIntTypeInContext(c,32),3) { return null; }
+    var truncated = LLVMGetOperand(value,0);
+    var correction = LLVMGetOperand(value,1);
+    if !rf_op(truncated,34) || !rf_op(correction,32) { return null; }
+    var floats = LLVMGetOperand(truncated,0);
+    if LLVMTypeOf(floats) != LLVMVectorType(LLVMFloatTypeInContext(c),3) { return null; }
+    var cmp = LLVMGetOperand(correction,0);
+    if !rf_op(cmp,42) || LLVMGetICmpPredicate(cmp) != 34 { return null; }
+    var lhs = LLVMGetOperand(cmp,0);
+    var rhs = LLVMGetOperand(cmp,1);
+    if !rf_op(lhs,41) || LLVMGetOperand(lhs,0) != floats || !rf_op(rhs,41) { return null; }
+    var neg = LLVMGetOperand(rhs,0);
+    if !rf_op(neg,66) { return null; }
+    var mag = LLVMGetOperand(neg,0);
+    if !rf_op(mag,45) || LLVMIsAFunction(LLVMGetCalledValue(mag)) == null ||
+        LLVMGetIntrinsicID(LLVMGetCalledValue(mag)) != LLVMLookupIntrinsicID("llvm.fabs",9) { return null; }
+    var integral = LLVMGetOperand(mag,0);
+    if !rf_op(integral,36) || LLVMGetOperand(integral,0) != truncated { return null; }
+    return floats;
+}
+
+
+fn vector_round(c: void*, m: void*, b: void*, f: void*): void {
+    for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+            var input = corrected_input(c,i);
+            if input == null { continue; }
+            var ty = LLVMTypeOf(input);
+            var intrinsic = LLVMGetIntrinsicDeclaration(m,LLVMLookupIntrinsicID("llvm.floor",10),&ty,1);
+            LLVMPositionBuilderBefore(b,i);
+            var floored = LLVMBuildCall2(b,LLVMGlobalGetValueType(intrinsic),intrinsic,&input,1,"");
+            var rounded = LLVMBuildFPToSI(b,floored,LLVMTypeOf(i),"");
+            LLVMReplaceAllUsesWith(i,rounded);
+        }
+    }
+}

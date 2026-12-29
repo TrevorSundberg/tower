@@ -1,0 +1,187 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMGetFCmpPredicate(inst: void*): LLVMFloatPredicate;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMGetInstructionParent(inst: void*): void*;
+extern fn LLVMGetNumOperandBundles(call: void*): u32;
+extern fn LLVMGetEnumAttributeAtIndex(f: void*, index: u32, kind: u32): void*;
+extern fn LLVMIsAInstruction(v: void*): void*;
+extern fn LLVMBuildFreeze(b: void*, v: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+extern fn LLVMSetSuccessor(br: void*, index: u32, block: void*): void;
+extern fn LLVMInstructionRemoveFromParent(inst: void*): void;
+extern fn LLVMInsertIntoBuilder(builder: void*, inst: void*): void;
+extern fn LLVMInsertBasicBlockInContext(c: void*, before: void*, name: u8*): void*;
+extern fn LLVMBuildFMul(b: void*, x: void*, y: void*, name: u8*): void*;
+extern fn LLVMBuildPhi(b: void*, ty: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, values: void**, blocks: void**, n: u32): void;
+extern fn LLVMGetFastMathFlags(inst: void*): u32;
+extern fn LLVMGetTailCallKind(call: void*): u32;
+extern fn LLVMGetCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void*;
+
+extern fn LLVMIsAConstantFP(value: void*): void*;
+extern fn LLVMConstRealGetDouble(value: void*, loses: i32*): f64;
+
+struct RootSlice {
+    work: void*[16];
+    size: usize;
+    result: void*;
+    limit: void*;
+    base: void*;
+}
+
+fn distance_op(inst: void*, op: u32): bool {
+    return inst != null && LLVMIsAInstruction(inst) != null && LLVMGetInstructionOpcode(inst) == op;
+}
+
+fn inside_root(s: RootSlice*, inst: void*): bool {
+    for (var i: usize = 0; i < s.size; ++i) {
+        if s.work[i] == inst { return true; }
+    }
+    return false;
+}
+
+// Only a closed region of pure arithmetic may be made conditional.
+// Its result must be a strict comparison selecting a value from that
+// region or a fallback already available before the square root.
+fn match_distance(root: void*, s: RootSlice*): bool {
+    if LLVMGetNumOperandBundles(root) != 0 || LLVMGetTailCallKind(root) > 1 || LLVMGetFastMathFlags(root) != 0 { return false; }
+    if LLVMGetCalledFunctionType(root) != LLVMGlobalGetValueType(LLVMGetCalledValue(root)) { return false; }
+    var block = LLVMGetInstructionParent(root);
+    var f = LLVMGetBasicBlockParent(block);
+    var strict = LLVMGetEnumAttributeKindForName("strictfp", 8);
+    if LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, strict) != null ||
+       LLVMGetCallSiteEnumAttribute(root, BackendFunctionAttributeIndex, strict) != null ||
+       LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, LLVMGetEnumAttributeKindForName("optnone", 7)) != null { return false; }
+    var refs = LLVMBasicBlockAsValue(block);
+    var edges: u32 = 0;
+    for (var u = LLVMGetFirstUse(refs); u != null; u = LLVMGetNextUse(u)) {
+        var br = LLVMGetUser(u);
+        ++edges;
+        if !distance_op(br, 2) || LLVMGetInstructionParent(br) == block || edges > 8 { return false; }
+    }
+    if edges == 0 { return false; }
+    s.work[0] = root;
+    s.size = 1;
+    s.base = LLVMGetOperand(root, 0);
+    var scaled = false;
+    var cmp: void* = null;
+    for (var v = LLVMGetNextInstruction(root); v != null && s.size < 16; v = LLVMGetNextInstruction(v)) {
+        var op = LLVMGetInstructionOpcode(v);
+        if op == 43 && LLVMGetOperand(v, 0) == root && LLVMGetFCmpPredicate(v) == LLVMFloatPredicate.OLT {
+            if LLVMGetFastMathFlags(v) != 0 { return false; }
+            cmp = v;
+            s.limit = LLVMGetOperand(v, 1);
+        } else if op == 46 && cmp != null && LLVMGetOperand(v, 0) == cmp {
+            if inside_root(s, s.limit) || inside_root(s, LLVMGetOperand(v, 2)) ||
+               !inside_root(s, LLVMGetOperand(v, 1)) || !scaled { return false; }
+            // A transformed region feeds its merge phi. Do not version it twice.
+            for (var use = LLVMGetFirstUse(v); use != null; use = LLVMGetNextUse(use)) {
+                if distance_op(LLVMGetUser(use), 44) { return false; }
+            }
+            s.result = v;
+            for (var i: usize = 0; i < s.size; ++i) {
+                for (var u = LLVMGetFirstUse(s.work[i]); u != null; u = LLVMGetNextUse(u)) {
+                    var user = LLVMGetUser(u);
+                    if user != v && !inside_root(s, user) { return false; }
+                }
+            }
+            return true;
+        } else if op == 16 && LLVMGetOperand(v, 1) == root { scaled = true; }
+        else if op != 43 && op != 13 && op != 51 && op != 52 && op != 46 { return false; }
+        s.work[s.size] = v;
+        ++s.size;
+    }
+    return false;
+}
+
+fn move_distance_prefix(builder: void*, src: void*, stop: void*): void {
+    while LLVMGetFirstInstruction(src) != stop {
+        var v = LLVMGetFirstInstruction(src);
+        LLVMInstructionRemoveFromParent(v);
+        LLVMInsertIntoBuilder(builder, v);
+    }
+}
+fn zero_fallback(s: RootSlice*): void* {
+    var select = LLVMGetOperand(s.result, 1);
+    if !distance_op(select, 46) || !inside_root(s, select) { return null; }
+    var test = LLVMGetOperand(select, 0);
+    if !distance_op(test, 43) || LLVMGetFCmpPredicate(test) != LLVMFloatPredicate.OGT ||
+        LLVMGetOperand(test, 0) != s.base || LLVMIsAConstantFP(LLVMGetOperand(test, 1)) == null { return null; }
+    var lost: i32 = 0;
+    var limit = LLVMConstRealGetDouble(LLVMGetOperand(test, 1), &lost);
+    if !(limit >= 0.0) || lost != 0 || inside_root(s, LLVMGetOperand(select, 2)) { return null; }
+    return LLVMGetOperand(select, 2);
+}
+
+// If x exceeds the binary32 product L*L then x exceeds the exact
+// square. Rounding down cannot place another float between the two.
+// Clamp the product to the minimum normal so underflow cannot discard
+// a small positive x. Equal and near values retain the original sqrt.
+// At either signed zero, sqrt(x) < L agrees with x < L, and x cannot
+// pass the inner ordered test against a nonnegative constant.
+fn guard_distance(c: void*, b: void*, s: RootSlice*, zero: void*): void {
+    var block = LLVMGetInstructionParent(s.work[0]);
+    var head = LLVMInsertBasicBlockInContext(c, block, "range");
+    var slow = LLVMInsertBasicBlockInContext(c, block, "nonzero");
+    var near = LLVMInsertBasicBlockInContext(c, block, "inside");
+    var refs = LLVMBasicBlockAsValue(block);
+    while LLVMGetFirstUse(refs) != null {
+        var br = LLVMGetUser(LLVMGetFirstUse(refs));
+        for (var i: u32 = 0; i < LLVMGetNumSuccessors(br); ++i) {
+            if LLVMGetSuccessor(br, i) == block { LLVMSetSuccessor(br, i, head); }
+        }
+    }
+    LLVMPositionBuilderAtEnd(b, head);
+    move_distance_prefix(b, block, s.work[0]);
+    if distance_op(s.limit, 27) && LLVMGetInstructionParent(s.limit) != head {
+        LLVMPositionBuilderBefore(b, LLVMGetNextInstruction(s.limit));
+    }
+    var square = LLVMBuildFMul(b, s.limit, s.limit, "");
+    var minimum = LLVMConstBitCast(LLVMConstInt(LLVMIntTypeInContext(c, 32), 0x00800000, 0), LLVMFloatTypeInContext(c));
+    var normal = LLVMBuildFCmp(b, LLVMFloatPredicate.OGT, square, minimum, "");
+    var bound = LLVMBuildSelect(b, normal, square, minimum, "");
+    LLVMPositionBuilderAtEnd(b, head);
+    var test = LLVMBuildFCmp(b, LLVMFloatPredicate.OLE, s.base, bound, "");
+    var backup = LLVMGetOperand(s.result, 2);
+    LLVMBuildCondBr(b, LLVMBuildFreeze(b, test, ""), near, block);
+    LLVMPositionBuilderAtEnd(b, near);
+    var is_zero = LLVMBuildFCmp(b, LLVMFloatPredicate.OEQ, s.base, LLVMConstNull(LLVMTypeOf(s.base)), "");
+    var positive = LLVMBuildFCmp(b, LLVMFloatPredicate.OLT, s.base, s.limit, "");
+    var fast = LLVMBuildSelect(b, positive, zero, backup, "");
+    LLVMBuildCondBr(b, LLVMBuildFreeze(b, is_zero, ""), block, slow);
+    LLVMPositionBuilderAtEnd(b, slow);
+    move_distance_prefix(b, block, LLVMGetNextInstruction(s.result));
+    LLVMBuildBr(b, block);
+    LLVMPositionBuilderBefore(b, LLVMGetFirstInstruction(block));
+    var phi = LLVMBuildPhi(b, LLVMTypeOf(s.result), "");
+    LLVMReplaceAllUsesWith(s.result, phi);
+    var vals: void*[3] = {s.result, backup, fast};
+    var blocks: void*[3] = {slow, head, near};
+    LLVMAddIncoming(phi, &vals[0], &blocks[0], 3);
+}
+
+fn guard_root_selections(c: void*, module: void*): i32 {
+    if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return 0; }
+    var f = LLVMGetNamedFunction(module, "llvm.sqrt.f32");
+    if f == null || LLVMIsDeclaration(f) == 0 { return 0; }
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var n: i32 = 0;
+    for (var u = LLVMGetFirstUse(f); u != null; u = LLVMGetNextUse(u)) {
+        var root = LLVMGetUser(u);
+        if LLVMIsACallInst(root) == null || LLVMGetCalledValue(root) != f { continue; }
+        var s: RootSlice = default;
+        if !match_distance(root, &s) { continue; }
+        var zero = zero_fallback(&s);
+        if zero == null { continue; }
+        guard_distance(c, b, &s, zero);
+        ++n;
+    }
+    return n;
+}

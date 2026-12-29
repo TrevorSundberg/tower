@@ -1,0 +1,1094 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+extern fn LLVMGetPoison(type: void*): void*;
+extern fn LLVMBuildInsertElement(b: void*, vec: void*, lane: void*, index: void*, name: u8*): void*;
+extern fn LLVMBuildShuffleVector(b: void*, a: void*, other: void*, mask: void*, name: u8*): void*;
+extern fn LLVMIsAInstruction(v: void*): void*;
+extern fn LLVMIsAConstantInt(v: void*): void*;
+extern fn LLVMHasMetadata(v: void*): i32;
+extern fn LLVMGetMaskValue(v: void*, n: u32): i32;
+extern fn LLVMInstructionEraseFromParent(i: void*): void;
+extern fn LLVMGetPointerAddressSpace(ty: void*): u32;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMGetEnumAttributeAtIndex(f: void*, index: u32, kind: u32): void*;
+
+fn record_op(v: void*, op: u32): bool {
+    return v != null && LLVMIsAInstruction(v) != null && LLVMGetInstructionOpcode(v) == op;
+}
+
+fn record_int(v: void*, n: u64): bool {
+    return LLVMIsAConstantInt(v) != null && LLVMGetIntTypeWidth(LLVMTypeOf(v)) <= 64 &&
+        LLVMConstIntGetZExtValue(v) == n;
+}
+
+fn record_offset(p: void*, base: void*, n: u64): bool {
+    return record_op(p, 29) && LLVMGetNumOperands(p) == 2 && LLVMGetOperand(p, 0) == base &&
+        LLVMGetTypeKind(LLVMGetGEPSourceElementType(p)) == 8 &&
+        LLVMGetIntTypeWidth(LLVMGetGEPSourceElementType(p)) == 8 &&
+        LLVMIsAConstantInt(LLVMGetOperand(p, 1)) != null && LLVMGetIntTypeWidth(LLVMTypeOf(LLVMGetOperand(p, 1))) == 64 &&
+        record_int(LLVMGetOperand(p, 1), n);
+}
+
+fn record_plain(v: void*, code: u32): bool {
+    return record_op(v, code) && LLVMHasMetadata(v) == 0 && LLVMGetVolatile(v) == 0 && LLVMGetOrdering(v) == 0;
+}
+
+// Match exactly the first two lanes followed by lane 2 and a scalar.
+// The two adjacent offsets must share one base. Do not cross other accesses.
+fn record_group(c: void*, b: void*, first: void*): bool {
+    var xy = LLVMGetOperand(first, 0);
+    var f32_type = LLVMFloatTypeInContext(c);
+    if !record_op(xy, 52) || LLVMTypeOf(xy) != LLVMVectorType(f32_type, 2) ||
+        LLVMGetMaskValue(xy, 0) != 0 || LLVMGetMaskValue(xy, 1) != 1 { return false; }
+    var triple = LLVMGetOperand(xy, 0);
+    if LLVMTypeOf(triple) != LLVMVectorType(f32_type, 3) { return false; }
+    var base = LLVMGetOperand(first, 1);
+    if LLVMGetPointerAddressSpace(LLVMTypeOf(base)) != 0 { return false; }
+    var second = LLVMGetNextInstruction(first);
+    if !record_plain(second, 28) || !record_offset(LLVMGetOperand(second, 1), base, 8) { return false; }
+    var z = LLVMGetOperand(second, 0);
+    if !record_op(z, 50) || LLVMGetOperand(z, 0) != triple || !record_int(LLVMGetOperand(z, 1), 2) { return false; }
+    var last = LLVMGetNextInstruction(second);
+    if record_op(last, 29) { last = LLVMGetNextInstruction(last); }
+    if !record_plain(last, 28) || !record_offset(LLVMGetOperand(last, 1), base, 12) { return false; }
+    var w = LLVMGetOperand(last, 0);
+    if LLVMTypeOf(w) != f32_type { return false; }
+
+    var word = LLVMIntTypeInContext(c, 32);
+    var lanes: void*[4];
+    for (var i: u32 = 0; i < 4; ++i) { lanes[i] = LLVMConstInt(word, i, 0); }
+    if record_op(triple, 9) {
+        var prev = LLVMGetOperand(triple, 1);
+        if record_plain(prev, 27) && LLVMGetOperand(prev, 0) == base {
+            var v = LLVMGetNextInstruction(prev);
+            if record_op(v, 29) { v = LLVMGetNextInstruction(v); }
+            if v == triple && LLVMGetNextInstruction(v) == z && LLVMGetNextInstruction(z) == xy &&
+                LLVMGetNextInstruction(xy) == first {
+                LLVMPositionBuilderBefore(b, prev);
+                var wide = LLVMBuildLoad2(b, LLVMVectorType(f32_type, 4), base, "");
+                LLVMSetAlignment(wide, LLVMGetAlignment(prev));
+                var narrow = LLVMBuildShuffleVector(b, wide, LLVMGetPoison(LLVMTypeOf(wide)), LLVMConstVector(&lanes[0], 3), "");
+                LLVMReplaceAllUsesWith(prev, narrow);
+                LLVMInstructionEraseFromParent(prev);
+            }
+        }
+    }
+    LLVMPositionBuilderBefore(b, last);
+    var expanded = LLVMBuildShuffleVector(b, triple, LLVMGetPoison(LLVMTypeOf(triple)), LLVMConstVector(&lanes[0], 4), "");
+    var value = LLVMBuildInsertElement(b, expanded, w, lanes[3], "");
+    var store = LLVMBuildStore(b, value, base);
+    LLVMSetAlignment(store, LLVMGetAlignment(first));
+    LLVMInstructionEraseFromParent(first);
+    LLVMInstructionEraseFromParent(second);
+    LLVMInstructionEraseFromParent(last);
+    return true;
+}
+
+fn combine_record_stores(c: void*, m: void*): i32 {
+    if !backend_prefix(LLVMGetTarget(m), "x86_64-") { return 0; }
+    var optnone = LLVMGetEnumAttributeKindForName("optnone", 7);
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var count: i32 = 0;
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, optnone) != null { continue; }
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var v = LLVMGetFirstInstruction(block);
+            while v != null {
+                var next = LLVMGetNextInstruction(v);
+                if record_plain(v, 28) && record_op(LLVMGetOperand(v, 0), 52) {
+                    var end = next;
+                    if end != null { end = LLVMGetNextInstruction(end); }
+                    if record_op(end, 29) { end = LLVMGetNextInstruction(end); }
+                    var after: void* = null;
+                    if end != null { after = LLVMGetNextInstruction(end); }
+                    if record_group(c,b,v) { ++count; next = after; }
+                }
+                v = next;
+            }
+        }
+    }
+    return count;
+}
+// Only ordinary stores, with no intervening memory access or control
+// transfer. Both following byte offsets must be exact, including when
+// LLVM has folded every field onto the same base pointer.
+fn tag_group(c:void*, b:void*, first:void*, after:void**):bool {
+    var xy = LLVMGetOperand(first, 0);
+    var f32_type = LLVMFloatTypeInContext(c);
+    if !record_op(xy, 52) || LLVMTypeOf(xy) != LLVMVectorType(f32_type, 2) ||
+        LLVMGetMaskValue(xy, 0) != 0 || LLVMGetMaskValue(xy, 1) != 1 { return false; }
+    var triple = LLVMGetOperand(xy, 0);
+    if LLVMTypeOf(triple) != LLVMVectorType(f32_type, 3) { return false; }
+    var base = LLVMGetOperand(first, 1);
+    if LLVMGetPointerAddressSpace(LLVMTypeOf(base)) != 0 { return false; }
+    var second = LLVMGetNextInstruction(first);
+    if record_op(second,29) {second=LLVMGetNextInstruction(second);}
+    if !record_plain(second,28) {return false;}
+    var third=LLVMGetNextInstruction(second);
+    if record_op(third,29) {third=LLVMGetNextInstruction(third);}
+    if !record_plain(third,28) {return false;}
+    var tag=LLVMGetOperand(third,0);
+    var word=LLVMIntTypeInContext(c,32);
+    if LLVMTypeOf(tag)!=word {return false;}
+    var mid=LLVMGetOperand(second,1);
+    var end=LLVMGetOperand(third,1);
+    var common=record_offset(mid,base,8) && record_offset(end,base,12);
+    if !common {
+        if !record_op(base,29) || LLVMGetNumOperands(base)!=2 {return false;}
+        var origin=LLVMGetOperand(base,0);
+        var index=LLVMGetOperand(base,1);
+        if LLVMIsAConstantInt(index)==null || LLVMTypeOf(index)!=LLVMIntTypeInContext(c,64) {return false;}
+        var offset=LLVMConstIntGetZExtValue(index);
+        if offset>9223372036854775795 || !record_offset(base,origin,offset) ||
+            !record_offset(mid,origin,offset+8) || !record_offset(end,origin,offset+12) {return false;}
+    }
+    var z=LLVMGetOperand(second,0);
+    if !record_op(z,50) || LLVMGetOperand(z,0)!=triple || !record_int(LLVMGetOperand(z,1),2) {return false;}
+    LLVMPositionBuilderBefore(b,third);
+    var indices:void*[4];
+    for (var i:u32=0;i<4;++i) {indices[i]=LLVMConstInt(word,i,0);}
+    var data=LLVMBuildBitCast(b,triple,LLVMVectorType(word,3),"");
+    var widened=LLVMBuildShuffleVector(b,data,LLVMGetPoison(LLVMTypeOf(data)),LLVMConstVector(&indices[0],4),"");
+    var full=LLVMBuildInsertElement(b,widened,tag,indices[3],"");
+    var store=LLVMBuildStore(b,full,base);
+    LLVMSetAlignment(store,LLVMGetAlignment(first));
+    *after=LLVMGetNextInstruction(third);
+    LLVMInstructionEraseFromParent(first);
+    LLVMInstructionEraseFromParent(second);
+    LLVMInstructionEraseFromParent(third);
+    // The replaced lane and address instructions can keep an obsolete
+    // loop induction variable live through instruction selection.
+    if LLVMGetFirstUse(xy)==null {LLVMInstructionEraseFromParent(xy);}
+    if LLVMGetFirstUse(z)==null {LLVMInstructionEraseFromParent(z);}
+    if LLVMGetFirstUse(mid)==null {LLVMInstructionEraseFromParent(mid);}
+    if LLVMGetFirstUse(end)==null {LLVMInstructionEraseFromParent(end);}
+    return true;
+}
+
+fn combine_tag_stores(c:void*,m:void*):i32 {
+    if !backend_prefix(LLVMGetTarget(m), "x86_64-") { return 0; }
+    var optnone = LLVMGetEnumAttributeKindForName("optnone", 7);
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var count: i32 = 0;
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, optnone) != null { continue; }
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var v = LLVMGetFirstInstruction(block);
+            while v != null {
+                var next = LLVMGetNextInstruction(v);
+                if record_plain(v, 28) && record_op(LLVMGetOperand(v, 0), 52) {
+                    if tag_group(c,b,v,&next) {++count;}
+                }
+                v = next;
+            }
+        }
+    }
+    return count;
+}
+
+// Form a single contiguous store from two complete integer vectors.
+// The address of the high half must be the low address plus 16.
+// The three value-building instructions between stores cannot read,
+// write or trap. Leave all loads at their original positions.
+fn join_record_pair(c:void*, b:void*, lo:void*, next:void**):bool {
+    var word=LLVMIntTypeInContext(c,32);
+    var lanes=LLVMVectorType(word,4);
+    var a=LLVMGetOperand(lo,0);
+    if LLVMTypeOf(a)!=lanes || !record_op(a,51) {return false;}
+    var base=LLVMGetOperand(lo,1);
+    if LLVMGetPointerAddressSpace(LLVMTypeOf(base))!=0 {return false;}
+    var addr=LLVMGetNextInstruction(lo);
+    if !record_offset(addr,base,16) {return false;}
+    var cast=LLVMGetNextInstruction(addr);
+    if !record_op(cast,41) {return false;}
+    var expand=LLVMGetNextInstruction(cast);
+    if !record_op(expand,52) || LLVMGetOperand(expand,0)!=cast {return false;}
+    var z=LLVMGetNextInstruction(expand);
+    if !record_op(z,51) || LLVMGetOperand(z,0)!=expand || LLVMTypeOf(z)!=lanes {return false;}
+    var hi=LLVMGetNextInstruction(z);
+    if !record_plain(hi,28) || LLVMGetOperand(hi,0)!=z || LLVMGetOperand(hi,1)!=addr {return false;}
+
+    var mask:void*[8];
+    for (var i:u32=0;i<8;++i) {mask[i]=LLVMConstInt(word,i,0);}
+    LLVMPositionBuilderBefore(b,hi);
+    var full=LLVMBuildShuffleVector(b,a,z,LLVMConstVector(&mask[0],8),"");
+    var put=LLVMBuildStore(b,full,base);
+    LLVMSetAlignment(put,LLVMGetAlignment(lo));
+    *next=LLVMGetNextInstruction(hi);
+    LLVMInstructionEraseFromParent(lo);
+    LLVMInstructionEraseFromParent(hi);
+    if LLVMGetFirstUse(addr)==null {LLVMInstructionEraseFromParent(addr);}
+    return true;
+}
+
+fn combine_record_pairs(c:void*,m:void*):i32 {
+    if !backend_prefix(LLVMGetTarget(m), "x86_64-") {return 0;}
+    var optnone=LLVMGetEnumAttributeKindForName("optnone",7);
+    var b=LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var hits:i32=0;
+    for (var f=LLVMGetFirstFunction(m);f!=null;f=LLVMGetNextFunction(f)) {
+        if LLVMGetEnumAttributeAtIndex(f,BackendFunctionAttributeIndex,optnone)!=null {continue;}
+        for (var block=LLVMGetFirstBasicBlock(f);block!=null;block=LLVMGetNextBasicBlock(block)) {
+            var i=LLVMGetFirstInstruction(block);
+            while i!=null {
+                var next=LLVMGetNextInstruction(i);
+                if record_plain(i,28) && join_record_pair(c,b,i,&next) {++hits;}
+                i=next;
+            }
+        }
+    }
+    return hits;
+}
+
+// A tightly packed triple and integer are already read in full.
+// Accept only two ordinary reads with no intervening effect. Require
+// constant byte offsets derived from one base, not address arithmetic
+// on potentially unrelated pointers.
+extern fn LLVMGetInlineAsm(ty: void*, asm_text: u8*, len: usize, constraints: u8*, length: usize, effects: i32, align_stack: i32, dialect: u32, throws: i32): void*;
+extern fn backend_has_x86_asm_parser(): bool;
+
+fn read_tagged_record(c: void*, b: void*, first: void*, after: void**): bool {
+    var real = LLVMFloatTypeInContext(c);
+    var word = LLVMIntTypeInContext(c, 32);
+    if LLVMTypeOf(first) != LLVMVectorType(real, 3) { return false; }
+    var p = LLVMGetOperand(first, 0);
+    if LLVMGetPointerAddressSpace(LLVMTypeOf(p)) != 0 { return false; }
+    var tag = LLVMGetNextInstruction(first);
+    if record_op(tag, 29) { tag = LLVMGetNextInstruction(tag); }
+    if !record_plain(tag, 27) || LLVMTypeOf(tag) != word { return false; }
+    var q = LLVMGetOperand(tag, 0);
+    if !record_offset(q, p, 12) {
+        if !record_op(p, 29) || LLVMGetNumOperands(p) != 2 { return false; }
+        var base = LLVMGetOperand(p, 0);
+        var index = LLVMGetOperand(p, 1);
+        if LLVMIsAConstantInt(index) == null || LLVMTypeOf(index) != LLVMIntTypeInContext(c, 64) { return false; }
+        var offset = LLVMConstIntGetZExtValue(index);
+        if offset > 9223372036854775795 || !record_offset(p, base, offset) ||
+            !record_offset(q, base, offset + 12) { return false; }
+    }
+    *after = LLVMGetNextInstruction(tag);
+    LLVMPositionBuilderBefore(b, first);
+    var mask: void*[3];
+    for (var i: u32 = 0; i < 3; ++i) { mask[i] = LLVMConstInt(word, i, 0); }
+    var wide = LLVMBuildLoad2(b, LLVMVectorType(real, 4), p, "");
+    LLVMSetAlignment(wide, LLVMGetAlignment(first));
+    // LLVM may otherwise feed a denormal integer bit pattern from lane
+    // three into several packed float operations. Repeat an active lane
+    // and require the whole permutation in one vector register. The tied
+    // register constraint emits no instruction of its own.
+    var lanes: void*[4] = {mask[0], mask[1], mask[2], mask[0]};
+    var vec = LLVMTypeOf(wide);
+    var full = LLVMBuildShuffleVector(b, wide, LLVMGetPoison(vec), LLVMConstVector(&lanes[0], 4), "");
+    var sig = LLVMFunctionType(vec, &vec, 1, 0);
+    var identity = LLVMGetInlineAsm(sig, "", 0, "=x,0", 4, 0, 0, 0, 0);
+    var safe = LLVMBuildCall2(b, sig, identity, &full, 1, "");
+    var xyz = LLVMBuildShuffleVector(b, safe, LLVMGetPoison(vec), LLVMConstVector(&mask[0], 3), "");
+    LLVMReplaceAllUsesWith(first, xyz);
+    LLVMInstructionEraseFromParent(first);
+    return true;
+}
+
+fn combine_tagged_reads(c: void*, m: void*): i32 {
+    if !backend_prefix(LLVMGetTarget(m), "x86_64-") || !backend_has_x86_asm_parser() { return 0; }
+    var optnone = LLVMGetEnumAttributeKindForName("optnone", 7);
+    var strict = LLVMGetEnumAttributeKindForName("strictfp", 8);
+    var nofp = LLVMGetEnumAttributeKindForName("noimplicitfloat", 15);
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var count: i32 = 0;
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, optnone) != null ||
+            LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, strict) != null ||
+            LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, nofp) != null { continue; }
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var v = LLVMGetFirstInstruction(block);
+            while v != null {
+                var next = LLVMGetNextInstruction(v);
+                if record_plain(v, 27) && read_tagged_record(c, b, v, &next) { ++count; }
+                v = next;
+            }
+        }
+    }
+    return count;
+}
+
+extern fn LLVMGetFCmpPredicate(inst:void*):LLVMFloatPredicate;
+extern fn LLVMGetFastMathFlags(inst:void*):u32;
+extern fn LLVMGetNumOperandBundles(call:void*):u32;
+extern fn LLVMGetTailCallKind(call:void*):u32;
+extern fn LLVMGetCallSiteEnumAttribute(call:void*, index:u32, kind:u32):void*;
+extern fn LLVMInstructionRemoveFromParent(i:void*):void;
+extern fn LLVMInsertIntoBuilder(b:void*, i:void*):void;
+extern fn LLVMIsAConstantFP(value:void*):void*;
+extern fn LLVMGetInstructionParent(inst:void*):void*;
+
+// A sequence of adjacent instructions. The scaled vector is selected
+// only on the true path. Neither scalar calculation is approximated.
+struct ScaleLane {
+    test:void*;
+    root:void*;
+    ratio:void*;
+    insert:void*;
+    spread:void*;
+    product:void*;
+    choice:void*;
+}
+
+fn scale_single(v:void*, consumer:void*):bool {
+    var use=LLVMGetFirstUse(v);
+    return use!=null && LLVMGetUser(use)==consumer && LLVMGetNextUse(use)==null;
+}
+
+fn scale_match(c:void*, scalar:void*, pred:void*, s:ScaleLane*):bool {
+    if !record_op(pred,43) || LLVMGetFCmpPredicate(pred)!=LLVMFloatPredicate.OGT ||
+        LLVMGetFastMathFlags(pred)!=0 || LLVMTypeOf(LLVMGetOperand(pred,0))!=LLVMFloatTypeInContext(c) {return false;}
+    s.test=pred;
+    s.root=LLVMGetNextInstruction(pred);
+    if !record_op(s.root,45) || LLVMGetCalledValue(s.root)!=scalar ||
+        LLVMGetCalledFunctionType(s.root)!=LLVMGlobalGetValueType(scalar) ||
+        LLVMGetOperand(s.root,0)!=LLVMGetOperand(pred,0) || LLVMGetFastMathFlags(s.root)!=0 ||
+        LLVMGetNumOperandBundles(s.root)!=0 || LLVMGetTailCallKind(s.root)>1 ||
+        LLVMGetCallSiteEnumAttribute(s.root,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("strictfp",8))!=null {return false;}
+    s.ratio=LLVMGetNextInstruction(s.root);
+    if !record_op(s.ratio,16) || LLVMGetOperand(s.ratio,1)!=s.root ||
+        LLVMIsAConstantFP(LLVMGetOperand(s.ratio,0))==null || LLVMGetFastMathFlags(s.ratio)!=0 {return false;}
+    var triple=LLVMVectorType(LLVMFloatTypeInContext(c),3);
+    s.insert=LLVMGetNextInstruction(s.ratio);
+    if !record_op(s.insert,51) || LLVMTypeOf(s.insert)!=triple || LLVMGetOperand(s.insert,1)!=s.ratio ||
+        !record_int(LLVMGetOperand(s.insert,2),0) {return false;}
+    s.spread=LLVMGetNextInstruction(s.insert);
+    if !record_op(s.spread,52) || LLVMTypeOf(s.spread)!=triple || LLVMGetOperand(s.spread,0)!=s.insert {return false;}
+    for(var j:u32=0;j<3;++j){if LLVMGetMaskValue(s.spread,j)!=0 {return false;}}
+    s.product=LLVMGetNextInstruction(s.spread);
+    if !record_op(s.product,13) || LLVMGetFastMathFlags(s.product)!=0 ||
+        (LLVMGetOperand(s.product,0)!=s.spread && LLVMGetOperand(s.product,1)!=s.spread) {return false;}
+    s.choice=LLVMGetNextInstruction(s.product);
+    if !record_op(s.choice,46) || LLVMGetOperand(s.choice,0)!=pred || LLVMGetOperand(s.choice,1)!=s.product ||
+        LLVMGetOperand(s.choice,2)!=LLVMConstNull(triple) || LLVMGetFastMathFlags(s.choice)!=0 {return false;}
+    return scale_single(s.root,s.ratio) && scale_single(s.ratio,s.insert) && scale_single(s.insert,s.spread) &&
+        scale_single(s.spread,s.product) && scale_single(s.product,s.choice);
+}
+
+fn scale_independent(a:ScaleLane*, b:ScaleLane*):bool {
+    for (var u=LLVMGetFirstUse(a.choice); u!=null; u=LLVMGetNextUse(u)) {
+        var use=LLVMGetUser(u);
+        if LLVMIsAInstruction(use)==null {return false;}
+        if LLVMGetInstructionParent(use)!=LLVMGetInstructionParent(a.choice) || record_op(use,44) {continue;}
+        for (var v=LLVMGetNextInstruction(a.choice); v!=null; v=LLVMGetNextInstruction(v)) {
+            if v==use {return false;}
+            if v==b.choice {break;}
+        }
+    }
+    return true;
+}
+
+
+// A delayed scale must be independent of a later scale whose data
+// depends on an indexed load. Match a short chain from the integer
+// load through its index to the triple load. Keep the memory order.
+fn scale_indexed(c:void*, earlier:ScaleLane*, later:ScaleLane*):bool {
+    // Leave a divide-fed input early. Only defer a multiply followed
+    // by an add or subtract, where the shorter chain can wait.
+    var prev=LLVMGetOperand(earlier.product,0);
+    if prev==earlier.spread {prev=LLVMGetOperand(earlier.product,1);}
+    if !record_op(prev,11) && !record_op(prev,9) {return false;}
+    if !record_op(LLVMGetOperand(prev,0),13) && !record_op(LLVMGetOperand(prev,1),13) {return false;}
+    var index:void* =null;
+    var loaded:void* =null;
+    var base:void* =null;
+    for(var v=LLVMGetNextInstruction(earlier.choice);v!=later.test;v=LLVMGetNextInstruction(v)){
+        var op=LLVMGetInstructionOpcode(v);
+        if op==27 {
+            if !record_plain(v,27) {return false;}
+            if index==null && LLVMTypeOf(v)==LLVMIntTypeInContext(c,32) {index=v;}
+            else if base!=null && LLVMGetOperand(v,0)==base && loaded==null &&
+                LLVMTypeOf(v)==LLVMTypeOf(earlier.choice) {loaded=v;}
+            else {return false;}
+        } else if (op==31 || op==32 || op==20) && index!=null && LLVMGetOperand(v,0)==index {
+            index=v;
+        } else if op==29 && index!=null && LLVMGetNumOperands(v)==2 &&
+            LLVMGetOperand(v,1)==index {base=v;}
+        else if op!=29 && op!=20 && op!=50 && op!=51 && op!=52 &&
+            op!=9 && op!=11 && op!=13 && op!=16 {return false;}
+    }
+    if loaded==null {return false;}
+    var input=LLVMGetOperand(later.product,0);
+    if input==later.spread {input=LLVMGetOperand(later.product,1);}
+    return (record_op(input,11) || record_op(input,9)) &&
+        (LLVMGetOperand(input,0)==loaded || LLVMGetOperand(input,1)==loaded);
+}
+
+fn schedule_indexed_scales(c:void*, m:void*):i32 {
+    var scalar=LLVMGetNamedFunction(m,"llvm.sqrt.f32");
+    if scalar==null || LLVMIsDeclaration(scalar)==0 || !backend_prefix(LLVMGetTarget(m),"x86_64-") {return 0;}
+    var b=LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var count:i32=0;
+    for(var f=LLVMGetFirstFunction(m);f!=null;f=LLVMGetNextFunction(f)){
+        if LLVMGetEnumAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("strictfp",8))!=null ||
+            LLVMGetEnumAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("optnone",7))!=null ||
+            LLVMGetEnumAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("noimplicitfloat",15))!=null {continue;}
+        for(var block=LLVMGetFirstBasicBlock(f);block!=null;block=LLVMGetNextBasicBlock(block)){
+            for(var v=LLVMGetFirstInstruction(block);v!=null;v=LLVMGetNextInstruction(v)){
+                var a:ScaleLane=default;
+                if !scale_match(c,scalar,v,&a) || !scale_single(a.test,a.choice) {continue;}
+                var next=LLVMGetNextInstruction(a.choice);
+                for(var i:u32=0;i<32 && next!=null;++i){
+                    if record_op(next,43) {
+                        var d:ScaleLane=default;
+                        if !scale_match(c,scalar,next,&d) || !scale_indexed(c,&a,&d) ||
+                            !scale_independent(&a,&d) {break;}
+                        LLVMPositionBuilderBefore(b,LLVMGetNextInstruction(d.choice));
+                        var current=a.test;
+                        while true {
+                            var following=LLVMGetNextInstruction(current);
+                            LLVMInstructionRemoveFromParent(current);
+                            LLVMInsertIntoBuilder(b,current);
+                            if current==a.choice {break;}
+                            current=following;
+                        }
+                        v=a.choice;
+                        ++count;
+                        break;
+                    }
+                    next=LLVMGetNextInstruction(next);
+                }
+            }
+        }
+    }
+    return count;
+}
+
+extern fn LLVMInsertBasicBlockInContext(c:void*,block:void*,name:u8*):void*;
+extern fn LLVMBasicBlockAsValue(block:void*):void*;
+extern fn LLVMSetSuccessor(br:void*,index:u32,block:void*):void;
+extern fn LLVMBuildPhi(b:void*,ty:void*,name:u8*):void*;
+extern fn LLVMAddIncoming(phi:void*,vals:void**,blocks:void**,n:u32):void;
+extern fn LLVMBuildFreeze(b:void*,v:void*,name:u8*):void*;
+
+// Only recognize ordered (x*x + y*y) + z*z followed by the exact
+// single-use scale chain. All three output lanes select +0 on failure.
+struct Reduction {
+    src:void*;
+    sq:void*;
+    dot:void*;
+    norm:ScaleLane;
+}
+fn exclusive(v:void*,a:void*,b:void*,d:void*):bool {
+    for(var u=LLVMGetFirstUse(v);u!=null;u=LLVMGetNextUse(u)){
+        var use=LLVMGetUser(u);
+        if use!=a && use!=b && use!=d {return false;}
+    }
+    return true;
+}
+fn reduction(c:void*,sq:void*,r:Reduction*):bool {
+    var triple=LLVMVectorType(LLVMFloatTypeInContext(c),3);
+    if !record_op(sq,13) || LLVMTypeOf(sq)!=triple || LLVMGetOperand(sq,0)!=LLVMGetOperand(sq,1) ||
+       LLVMGetFastMathFlags(sq)!=0 {return false;}
+    var y=LLVMGetNextInstruction(sq);
+    if !record_op(y,52) || LLVMGetOperand(y,0)!=sq || LLVMGetMaskValue(y,0)!=1 {return false;}
+    var xy=LLVMGetNextInstruction(y);
+    if !record_op(xy,9) || LLVMGetOperand(xy,0)!=sq || LLVMGetOperand(xy,1)!=y || LLVMGetFastMathFlags(xy)!=0 {return false;}
+    var z=LLVMGetNextInstruction(xy);
+    if !record_op(z,52) || LLVMGetOperand(z,0)!=sq || LLVMGetMaskValue(z,0)!=2 {return false;}
+    var sum=LLVMGetNextInstruction(z);
+    if !record_op(sum,9) || LLVMGetOperand(sum,0)!=z || LLVMGetOperand(sum,1)!=xy || LLVMGetFastMathFlags(sum)!=0 {return false;}
+    var dot=LLVMGetNextInstruction(sum);
+    if !record_op(dot,50) || LLVMGetOperand(dot,0)!=sum || !record_int(LLVMGetOperand(dot,1),0) {return false;}
+    r.src=LLVMGetOperand(sq,0);
+    r.sq=sq;
+    r.dot=dot;
+    return exclusive(sq,xy,y,z) && scale_single(y,xy) && scale_single(z,sum) && scale_single(xy,sum) && scale_single(sum,dot);
+}
+fn attach(c:void*,scalar:void*,pred:void*,r:Reduction*):bool {
+    var bound=LLVMConstBitCast(LLVMConstInt(LLVMIntTypeInContext(c,32),0x00800000,0),LLVMFloatTypeInContext(c));
+    if !scale_match(c,scalar,pred,&r.norm) || LLVMGetOperand(pred,0)!=r.dot || LLVMGetOperand(pred,1)!=bound ||
+       !scale_single(pred,r.norm.choice) || !exclusive(r.dot,pred,r.norm.root,null) {return false;}
+    for(var j:u32=0;j<3;++j){if LLVMGetMaskValue(r.norm.spread,j)!=0 {return false;}}
+    return LLVMGetOperand(r.norm.product,0)==r.src || LLVMGetOperand(r.norm.product,1)==r.src;
+}
+fn block_ok(block:void*):bool {
+    var n=0;
+    for(var use=LLVMGetFirstUse(LLVMBasicBlockAsValue(block));use!=null;use=LLVMGetNextUse(use)){
+        var br=LLVMGetUser(use);
+        if !record_op(br,2) || LLVMGetInstructionParent(br)==block || ++n>8 {return false;}
+    }
+    return n!=0;
+}
+// Require both choices to feed only later instructions. Neither dot
+// nor intermediate calculations can be observed on the bypass path.
+fn independent(a:Reduction*,d:Reduction*):bool {
+    for(var v=a.norm.choice;v!=d.norm.choice;v=LLVMGetNextInstruction(v)){
+        if v==null {return false;}
+        for(var u=LLVMGetFirstUse(a.norm.choice);u!=null;u=LLVMGetNextUse(u)){
+            if LLVMGetUser(u)==v {return false;}
+        }
+    }
+    return true;
+}
+fn find_pair(c:void*,scalar:void*,sq:void*,a:Reduction*,d:Reduction*):bool {
+    if !reduction(c,sq,a) || !attach(c,scalar,LLVMGetNextInstruction(a.dot),a) {return false;}
+    var v=LLVMGetNextInstruction(a.norm.choice);
+    for(var i=0;i<8 && v!=null;++i){
+        if reduction(c,v,d){break;}
+        var op=LLVMGetInstructionOpcode(v);
+        if op!=52 && op!=13 && op!=9 && op!=11 {return false;}
+        v=LLVMGetNextInstruction(v);
+    }
+    if d.sq==null {return false;}
+    v=LLVMGetNextInstruction(d.dot);
+    for(var i=0;i<36 && v!=null;++i){
+        if record_op(v,43) && LLVMGetOperand(v,0)==d.dot {
+            return attach(c,scalar,v,d) && independent(a,d) && block_ok(LLVMGetInstructionParent(sq));
+        }
+        if record_op(v,45) && (LLVMGetCalledValue(v)!=scalar || LLVMGetNumOperandBundles(v)!=0 ||
+            LLVMGetTailCallKind(v)>1) {return false;}
+        if record_op(v,27) && !record_plain(v,27) {return false;}
+        var op=LLVMGetInstructionOpcode(v);
+        if op!=9 && op!=11 && op!=13 && op!=16 && op!=20 && op!=27 && op!=29 && op!=31 && op!=32 &&
+           op!=43 && op!=45 && op!=46 && op!=50 && op!=51 && op!=52 {return false;}
+        v=LLVMGetNextInstruction(v);
+    }
+    return false;
+}
+extern fn LLVMGetStringAttributeAtIndex(f:void*,index:u32,key:u8*,length:u32):void*;
+extern fn LLVMGetStringAttributeValue(attr:void*,length:u32*):u8*;
+
+fn avx2(f:void*):bool {
+    var attr=LLVMGetStringAttributeAtIndex(f,BackendFunctionAttributeIndex,"target-features",15);
+    if attr==null {return false;}
+    var n:u32=0;
+    var value=LLVMGetStringAttributeValue(attr,&n);
+    return n==5 && backend_prefix(value,"+avx2");
+}
+
+// Both ordered squared norms select +0 if each source is exactly
+// positive zero. Explicitly pad the fourth lane, then freeze the whole
+// test so an unobserved poison lane cannot poison a new control edge.
+fn zero_pair(c:void*,b:void*,x:void*,y:void*):void* {
+    var word=LLVMIntTypeInContext(c,32);
+    var triple=LLVMVectorType(word,3);
+    var both=LLVMBuildOr(b,LLVMBuildBitCast(b,x,triple,""),LLVMBuildBitCast(b,y,triple,""),"");
+    var idx:void*[4];
+    for(var j:u32=0;j<4;++j){idx[j]=LLVMConstInt(word,j,0);}
+    var pad=LLVMBuildShuffleVector(b,both,LLVMConstNull(triple),LLVMConstVector(&idx[0],4),"");
+    var wide=LLVMIntTypeInContext(c,128);
+    var bits=LLVMBuildBitCast(b,LLVMBuildFreeze(b,pad,""),wide,"");
+    return LLVMBuildICmp(b,32,bits,LLVMConstNull(wide),"");
+}
+extern fn LLVMCountIncoming(phi:void*):u32;
+extern fn LLVMGetIncomingBlock(phi:void*,i:u32):void*;
+extern fn LLVMGetIncomingValue(phi:void*,i:u32):void*;
+extern fn LLVMInstructionClone(inst:void*):void*;
+extern fn LLVMSetOperand(inst:void*,idx:u32,value:void*):void;
+extern fn LLVMIsAInlineAsm(v:void*):void*;
+extern fn LLVMGetInlineAsmAsmString(v:void*,size:usize*):u8*;
+extern fn LLVMGetInlineAsmConstraintString(v:void*,size:usize*):u8*;
+extern fn LLVMGetInlineAsmHasSideEffects(v:void*):i32;
+
+// Replay only pure calculations and simple reads up to the guard.
+// On a miss the untouched loop starts at this same induction value.
+struct Version {
+    h:void*;
+    pred:void*;
+    latch:void*;
+    phi:void*;
+    entry:u32;
+    split:void*;
+    tail:void*;
+    old:void*[256];
+    fresh:void*[256];
+    n:u32;
+}
+fn internal(p:Version*,block:void*):bool {
+    for(var x=p.h;x!=null;x=LLVMGetNextBasicBlock(x)){
+        if x==block {return true;}
+        if x==p.latch {break;}
+    }
+    return false;
+}
+fn harmless(v:void*,scalar:void*):bool {
+    var op=LLVMGetInstructionOpcode(v);
+    if op==27 {return record_plain(v,27);}
+    if op==45 {
+        var f=LLVMGetCalledValue(v);
+        if LLVMGetNumOperandBundles(v)!=0 || LLVMGetTailCallKind(v)>1 {return false;}
+        if f==scalar {return LLVMGetCallSiteEnumAttribute(v,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("strictfp",8))==null;}
+        if LLVMIsAInlineAsm(f)==null || LLVMGetInlineAsmHasSideEffects(f)!=0 {return false;}
+        var len:usize=0;
+        LLVMGetInlineAsmAsmString(f,&len);
+        if len!=0 {return false;}
+        var constraints=LLVMGetInlineAsmConstraintString(f,&len);
+        return len==4 && backend_prefix(constraints,"=x,0");
+    }
+    return op==2 || op==8 || op==9 || op==11 || op==13 || op==16 || op==20 || op==29 ||
+        op==31 || op==32 || op==41 || op==42 || op==43 || op==44 || op==46 ||
+        op==50 || op==51 || op==52 || op==68;
+}
+fn shape(p:Version*,h:void*,scalar:void*):bool {
+    p.h=h;
+    p.phi=LLVMGetFirstInstruction(h);
+    if !record_op(p.phi,44) || LLVMCountIncoming(p.phi)!=2 || record_op(LLVMGetNextInstruction(p.phi),44) {return false;}
+    for(var j:u32=0;j<2;++j){
+        var from=LLVMGetIncomingBlock(p.phi,j);
+        var br=LLVMGetBasicBlockTerminator(from);
+        if !record_op(br,2) {return false;}
+        if LLVMGetNumSuccessors(br)==1 {p.pred=from;p.entry=j;}
+        else {p.latch=from;}
+    }
+    if p.pred==null || p.latch==null || p.latch==h {return false;}
+    var blocks=0;
+    var count=0;
+    for(var x=h;x!=null;x=LLVMGetNextBasicBlock(x)){
+        ++blocks;
+        if blocks>8 || x==p.pred {return false;}
+        for(var u=LLVMGetFirstUse(LLVMBasicBlockAsValue(x));u!=null;u=LLVMGetNextUse(u)){
+            var user=LLVMGetUser(u);
+            if !record_op(user,2) {return false;}
+            var parent=LLVMGetInstructionParent(user);
+            if (x!=h || parent!=p.pred) && !internal(p,parent) {return false;}
+        }
+        var br=LLVMGetBasicBlockTerminator(x);
+        if !record_op(br,2) {return false;}
+        for(var j:u32=0;j<LLVMGetNumSuccessors(br);++j){
+            var dst=LLVMGetSuccessor(br,j);
+            if dst==h && x!=p.latch {return false;}
+            if !internal(p,dst) && (x!=p.latch || record_op(LLVMGetFirstInstruction(dst),44)) {return false;}
+        }
+        for(var v=LLVMGetFirstInstruction(x);v!=null;v=LLVMGetNextInstruction(v)){
+            ++count;
+            if (LLVMHasMetadata(v)!=0 && v!=br) || count>210 || (record_op(v,44) && LLVMCountIncoming(v)>8) {return false;}
+            if !harmless(v,scalar) && !(x!=p.h && record_plain(v,28)) {return false;}
+            for(var use=LLVMGetFirstUse(v);use!=null;use=LLVMGetNextUse(use)){
+                var user=LLVMGetUser(use);
+                if LLVMIsAInstruction(user)==null || !internal(p,LLVMGetInstructionParent(user)) {return false;}
+            }
+        }
+        if x==p.latch {return true;}
+    }
+    return false;
+}
+fn bind_copy(p:Version*,v:void*,w:void*):void {
+    p.old[p.n]=v;
+    p.fresh[p.n]=w;
+    ++p.n;
+}
+fn mapped(p:Version*,v:void*):void* {
+    for(var i:u32=0;i<p.n;++i){if p.old[i]==v {return p.fresh[i];}}
+    return v;
+}
+fn copied_block(p:Version*,block:void*):void* {
+    return LLVMValueAsBasicBlock(mapped(p,LLVMBasicBlockAsValue(block)));
+}
+extern fn LLVMValueAsBasicBlock(v:void*):void*;
+// Accept only a zero-based forward counter with a positive unsigned
+// i32 limit and scaled byte-indexed addresses as its only body uses.
+// The limit bounds every supported stride and all derived offsets.
+struct Addresses {
+    limit:void*;
+    done:void*;
+    gep:void*[8];
+    count:u32;
+}
+extern fn LLVMBuildShl(b:void*,v:void*,n:void*,name:u8*):void*;
+fn outside(p:Version*,arg:void*):bool {
+    return LLVMIsAInstruction(arg)==null || !internal(p,LLVMGetInstructionParent(arg));
+}
+fn addresses(c:void*,p:Version*,r:Addresses*):bool {
+    var one=LLVMGetIncomingValue(p.phi,1-p.entry);
+    var first_value=LLVMGetIncomingValue(p.phi,p.entry);
+    if LLVMTypeOf(p.phi)!=LLVMIntTypeInContext(c,64) || !record_int(first_value,0) ||
+        !record_op(one,8) || LLVMGetOperand(one,0)!=p.phi || !record_int(LLVMGetOperand(one,1),1) {return false;}
+    var branch=LLVMGetBasicBlockTerminator(p.latch);
+    r.done=LLVMGetOperand(branch,0);
+    if LLVMGetSuccessor(branch,1)!=p.h || !record_op(r.done,42) || LLVMGetICmpPredicate(r.done)!=32 ||
+        LLVMGetOperand(r.done,0)!=one || !exclusive(one,r.done,p.phi,null) {return false;}
+    r.limit=LLVMGetOperand(r.done,1);
+    if !record_op(r.limit,31) || !outside(p,r.limit) ||
+        LLVMTypeOf(LLVMGetOperand(r.limit,0))!=LLVMIntTypeInContext(c,32) {return false;}
+    for(var u=LLVMGetFirstUse(p.phi);u!=null;u=LLVMGetNextUse(u)){
+        var scale=LLVMGetUser(u);
+        if scale==one {continue;}
+        if !record_op(scale,20) || LLVMGetOperand(scale,0)!=p.phi ||
+            LLVMIsAConstantInt(LLVMGetOperand(scale,1))==null ||
+            LLVMConstIntGetZExtValue(LLVMGetOperand(scale,1))>16 {return false;}
+        for(var v=LLVMGetFirstUse(scale);v!=null;v=LLVMGetNextUse(v)){
+            var ptr=LLVMGetUser(v);
+            if !record_op(ptr,29) || LLVMGetNumOperands(ptr)!=2 ||
+                LLVMGetGEPSourceElementType(ptr)!=LLVMIntTypeInContext(c,8) ||
+                LLVMGetOperand(ptr,1)!=scale || !outside(p,LLVMGetOperand(ptr,0)) ||
+                LLVMGetPointerAddressSpace(LLVMTypeOf(ptr))!=0 || r.count>=8 {return false;}
+            r.gep[r.count++]=ptr;
+        }
+    }
+    return r.count>0;
+}
+extern fn LLVMBuildTrunc(b:void*,value:void*,ty:void*,name:u8*):void*;
+
+// Require one branch into the preheader and require its true edge
+// to establish the same count > 0. The zero-based unit counter
+// therefore satisfies 0 <= consumed < count <= INT32_MAX on a miss.
+fn positive_entry(p:Version*,r:Addresses*):bool {
+    var limit=r.limit;
+    if LLVMGetInstructionParent(limit)!=p.pred || !scale_single(limit,r.done) {return false;}
+    var use=LLVMGetFirstUse(LLVMBasicBlockAsValue(p.pred));
+    if use==null || LLVMGetNextUse(use)!=null {return false;}
+    var br=LLVMGetUser(use);
+    if !record_op(br,2) || LLVMGetNumSuccessors(br)!=2 ||
+        LLVMGetSuccessor(br,0)!=p.pred || LLVMGetSuccessor(br,1)==p.pred {return false;}
+    var check=LLVMGetOperand(br,0);
+    return record_op(check,42) && scale_single(check,br) && LLVMGetICmpPredicate(check)==38 &&
+        LLVMGetOperand(check,0)==LLVMGetOperand(limit,0) && record_int(LLVMGetOperand(check,1),0);
+}
+
+// The branch and the original loop limit must observe the same value
+// even for undef. The unique predecessor makes the frozen definition
+// dominate the preheader and both versions of the loop.
+fn stabilize_count(b:void*,p:Version*,r:Addresses*):void {
+    var branch=LLVMGetUser(LLVMGetFirstUse(LLVMBasicBlockAsValue(p.pred)));
+    var check=LLVMGetOperand(branch,0);
+    LLVMPositionBuilderBefore(b,check);
+    var count=LLVMBuildFreeze(b,LLVMGetOperand(check,0),"");
+    LLVMSetOperand(check,0,count);
+    LLVMSetOperand(r.limit,0,count);
+}
+
+fn resume_at_zero(c:void*,b:void*,p:Version*,r:Addresses*,at:void*):void {
+    // The prefix exits before the first store of the failing row.
+    // Advance each base once, leave the original byte indexing intact.
+    LLVMPositionBuilderAtEnd(b,at);
+    var consumed=mapped(p,p.phi);
+    for(var i:u32=0;i<r.count;++i){
+        var ptr=r.gep[i];
+        var scale=LLVMGetOperand(ptr,1);
+        var delta=LLVMBuildShl(b,consumed,LLVMGetOperand(scale,1),"");
+        var base=LLVMBuildGEP2(b,LLVMIntTypeInContext(c,8),LLVMGetOperand(ptr,0),&delta,1,"");
+        LLVMSetOperand(ptr,0,base);
+    }
+    var count=LLVMGetOperand(r.limit,0);
+    var used=LLVMBuildTrunc(b,consumed,LLVMTypeOf(count),"");
+    var left=LLVMBuildSub(b,count,used,"");
+    LLVMSetOperand(r.done,1,LLVMBuildIntCast2(b,left,LLVMTypeOf(r.limit),1,""));
+    LLVMBuildBr(b,p.h);
+}
+fn transform(c:void*,b:void*,a:Reduction*,d:Reduction*):bool {
+    var p:Version=default;
+    if !shape(&p,LLVMGetInstructionParent(a.sq),LLVMGetCalledValue(a.norm.root)) {return false;}
+    var r:Addresses=default;
+    if !addresses(c,&p,&r) || !positive_entry(&p,&r) {return false;}
+    stabilize_count(b,&p,&r);
+    // The original header maps to the new entry for backedges. The
+    // outgoing predecessors of its phi users instead use the suffix.
+    for(var block=p.h;;block=LLVMGetNextBasicBlock(block)){
+        var copy=LLVMInsertBasicBlockInContext(c,p.h,"prefix");
+        bind_copy(&p,LLVMBasicBlockAsValue(block),LLVMBasicBlockAsValue(copy));
+        if block==p.h {
+            p.split=copy;
+            p.tail=LLVMInsertBasicBlockInContext(c,p.h,"suffix");
+        }
+        if block==p.latch {break;}
+    }
+    var start=p.n;
+    for(var block=p.h;;block=LLVMGetNextBasicBlock(block)){
+        LLVMPositionBuilderAtEnd(b,copied_block(&p,block));
+        var v=LLVMGetFirstInstruction(block);
+        while v!=null {
+            if v==a.sq || v==d.sq || v==d.norm.test {
+                if v==a.sq {v=a.norm.choice;}
+                else if v==d.sq {v=d.dot;}
+                else {v=d.norm.choice;}
+                if v!=d.dot {bind_copy(&p,v,LLVMConstNull(LLVMTypeOf(v)));}
+            } else {
+                var copy:void* =null;
+                if record_op(v,44) {copy=LLVMBuildPhi(b,LLVMTypeOf(v),"");}
+                else {
+                    copy=LLVMInstructionClone(v);
+                    LLVMInsertIntoBuilder(b,copy);
+                }
+                bind_copy(&p,v,copy);
+            }
+            if v==d.norm.choice {LLVMPositionBuilderAtEnd(b,p.tail);}
+            v=LLVMGetNextInstruction(v);
+        }
+        if block==p.latch {break;}
+    }
+    for(var i=start;i<p.n;++i){
+        var old=p.old[i];
+        var copy=p.fresh[i];
+        if LLVMIsAInstruction(copy)==null {continue;}
+        if record_op(old,44) {
+            var vals:void*[8];
+            var origins:void*[8];
+            var n=LLVMCountIncoming(old);
+            for(var j:u32=0;j<n;++j){
+                vals[j]=mapped(&p,LLVMGetIncomingValue(old,j));
+                var src=LLVMGetIncomingBlock(old,j);
+                origins[j]=src==p.h ? p.tail : copied_block(&p,src);
+            }
+            LLVMAddIncoming(copy,&vals[0],&origins[0],n);
+        } else {
+            for(var k:u32=0;k<convert(u32,LLVMGetNumOperands(old));++k){
+                var arg=LLVMGetOperand(old,k);
+                var remap=mapped(&p,arg);
+                if remap!=arg {LLVMSetOperand(copy,k,remap);}
+            }
+        }
+    }
+    LLVMPositionBuilderAtEnd(b,p.split);
+    var guard=zero_pair(c,b,mapped(&p,a.src),mapped(&p,d.src));
+    var at=LLVMInsertBasicBlockInContext(c,p.h,"resume");
+    LLVMBuildCondBr(b,guard,p.tail,at);
+    resume_at_zero(c,b,&p,&r,at);
+    LLVMSetSuccessor(LLVMGetBasicBlockTerminator(p.pred),0,p.split);
+    LLVMPositionBuilderBefore(b,p.phi);
+    var resume=LLVMBuildPhi(b,LLVMTypeOf(p.phi),"");
+    var incoming:void*[2]={LLVMConstNull(LLVMTypeOf(p.phi)),LLVMGetIncomingValue(p.phi,1-p.entry)};
+    var from:void*[2]={at,p.latch};
+    LLVMAddIncoming(resume,&incoming[0],&from[0],2);
+    LLVMReplaceAllUsesWith(p.phi,resume);
+    LLVMInstructionEraseFromParent(p.phi);
+    return true;
+}
+fn version_zero_prefix(c:void*,m:void*):i32 {
+    var scalar=LLVMGetNamedFunction(m,"llvm.sqrt.f32");
+    if scalar==null || LLVMIsDeclaration(scalar)==0 || !backend_prefix(LLVMGetTarget(m),"x86_64-") {return 0;}
+    var b=LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var n=0;
+    for(var f=LLVMGetFirstFunction(m);f!=null;f=LLVMGetNextFunction(f)){
+        if !avx2(f) || LLVMGetEnumAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("strictfp",8))!=null ||
+            LLVMGetEnumAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("optnone",7))!=null ||
+            LLVMGetEnumAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("noimplicitfloat",15))!=null {continue;}
+        for(var block=LLVMGetFirstBasicBlock(f);block!=null;block=LLVMGetNextBasicBlock(block)){
+            for(var v=LLVMGetFirstInstruction(block);v!=null;v=LLVMGetNextInstruction(v)){
+                var a:Reduction=default;
+                var d:Reduction=default;
+                if !find_pair(c,scalar,v,&a,&d) {continue;}
+                if transform(c,b,&a,&d) {
+                    if LLVMGetAlignment(f)<256 {LLVMSetAlignment(f,256);}
+                    ++n;
+                }
+                break;
+            }
+        }
+    }
+    return n;
+}
+
+extern fn LLVMGetIntrinsicID(callee:void*):u32;
+extern fn LLVMGetPreviousInstruction(v:void*):void*;
+
+// The candidates for sinking must be ordinary computations with no
+// observers outside the deferred region. Require plain reads throughout
+// the window and both intervening edges, including the square-root path.
+fn defer_pure(v:void*,scalar:void*):bool {
+    var op=LLVMGetInstructionOpcode(v);
+    if op==45 && LLVMGetCalledValue(v)!=scalar{return false;}
+    return op!=44 && op!=2 && harmless(v,scalar);
+}
+fn defer_window(start:void*,cut:void*,offset:void*,standard:void*,scalar:void*):bool {
+    var region:void*[128];
+    var count:i32=0;
+    for(var v=start;v!=cut;v=LLVMGetNextInstruction(v)){
+        if v==null||!defer_pure(v,scalar)||count==128{return false;}
+        if v!=offset {region[count++]=v;}
+    }
+    if count==0||region[count-1]!=standard{return false;}
+    for(var i=0;i<count-1;++i){
+        for(var u=LLVMGetFirstUse(region[i]);u!=null;u=LLVMGetNextUse(u)){
+            var use=LLVMGetUser(u);
+            var j=i+1;
+            while j<count && region[j]!=use {++j;}
+            if j==count{return false;}
+        }
+    }
+    return true;
+}
+fn defer_clear(start:void*,end:void*,scalar:void*):bool{
+    for(var v=start;v!=end;v=LLVMGetNextInstruction(v)){
+        if v==null||!defer_pure(v,scalar){return false;}
+    }
+    return true;
+}
+// The third result immediately precedes the second select chain. No
+// earlier user of a or g can be left above the new group.
+fn third_reduction(c:void*,scalar:void*,d:Reduction*,g:Reduction*):bool {
+    for(var v=LLVMGetNextInstruction(d.dot);v!=d.norm.test;v=LLVMGetNextInstruction(v)){
+        if v==null {return false;}
+        if reduction(c,v,g){
+            return attach(c,scalar,LLVMGetNextInstruction(g.dot),g) &&
+                LLVMGetNextInstruction(g.norm.choice)==d.norm.test;
+        }
+    }
+    return false;
+}
+// The two element addresses use the same offset. If the first is
+// reading an index for a dependent address, keep its plain read in
+// the original block. All other work on this chain can still move.
+fn independent_index(start:void*,offset:void*,cut:void*):bool {
+    var p=LLVMGetNextInstruction(offset);
+    if !record_op(p,29)||LLVMGetNumOperands(p)!=2||LLVMGetOperand(p,1)!=offset{return false;}
+    var value=LLVMGetNextInstruction(p);
+    if !record_op(value,27)||LLVMGetOperand(value,0)!=p||!record_plain(value,27)||
+       LLVMGetTypeKind(LLVMTypeOf(value))!=8||LLVMGetIntTypeWidth(LLVMTypeOf(value))!=32{return false;}
+    var ext=LLVMGetNextInstruction(value);
+    if !record_op(ext,32)||LLVMGetOperand(ext,0)!=value||!scale_single(value,ext){return false;}
+    var stride=LLVMGetNextInstruction(ext);
+    if !record_op(stride,20)||LLVMGetOperand(stride,0)!=ext{return false;}
+    var next=LLVMGetNextInstruction(stride);
+    if !record_op(next,29)||LLVMGetNumOperands(next)!=2||LLVMGetOperand(next,1)!=stride{return false;}
+    // The address base must be available when the other work moves.
+    var base=LLVMGetOperand(p,0);
+    for(var v=start;v!=cut;v=LLVMGetNextInstruction(v)){
+        if v==base{return false;}
+    }
+    return true;
+}
+fn defer_selected_norm(c:void*,scalar:void*,b:void*,a:Reduction*,d:Reduction*,g:Reduction*):bool {
+    var head=LLVMGetInstructionParent(a.sq);
+    var edge=LLVMGetBasicBlockTerminator(head);
+    if !record_op(edge,2)||LLVMGetNumSuccessors(edge)!=2 {return false;}
+    var test=LLVMGetCondition(edge);
+    if !record_op(test,68){return false;}
+    var bound=LLVMGetOperand(test,0);
+    if !record_op(bound,43)||LLVMGetFCmpPredicate(bound)!=LLVMFloatPredicate.OLE{return false;}
+    var small=LLVMGetSuccessor(edge,0);
+    var merge=LLVMGetSuccessor(edge,1);
+    var tail=LLVMGetBasicBlockTerminator(small);
+    if !record_op(tail,2)||LLVMGetNumSuccessors(tail)!=2||LLVMGetSuccessor(tail,0)!=merge{return false;}
+    var pick=LLVMGetFirstInstruction(merge);
+    if !record_op(pick,44)||LLVMCountIncoming(pick)!=3||record_op(LLVMGetNextInstruction(pick),44){return false;}
+    var eq=LLVMGetFirstInstruction(small);
+    if !record_op(eq,43)||LLVMGetFCmpPredicate(eq)!=LLVMFloatPredicate.OEQ||
+      LLVMGetOperand(eq,0)!=LLVMGetOperand(bound,0)||LLVMIsNull(LLVMGetOperand(eq,1))==0{return false;}
+    var low=LLVMGetNextInstruction(eq);
+    if !record_op(low,43)||LLVMGetFCmpPredicate(low)!=LLVMFloatPredicate.OLT||
+      LLVMGetOperand(low,0)!=LLVMGetOperand(eq,0){return false;}
+    var select=LLVMGetNextInstruction(low);
+    if !record_op(select,46)||LLVMGetOperand(select,0)!=low||LLVMIsNull(LLVMGetOperand(select,1))==0{return false;}
+    var take=LLVMGetCondition(tail);
+    if !record_op(take,68)||LLVMGetOperand(take,0)!=eq{return false;}
+    var standard=LLVMGetOperand(select,2);
+    if !record_op(standard,46)||LLVMGetInstructionParent(standard)!=head{return false;}
+    var cut=LLVMGetNextInstruction(standard);
+    var offset=LLVMGetNextInstruction(d.dot);
+    if !record_op(offset,20)||!record_op(cut,29)||LLVMGetNumOperands(cut)!=2||LLVMGetOperand(cut,1)!=offset{return false;}
+    var found=false;
+    var from_head=false;
+    for(var k:u32=0;k<3;++k){
+        var src=LLVMGetIncomingBlock(pick,k);
+        var val=LLVMGetIncomingValue(pick,k);
+        if src==small {found=val==select;}
+        if src==head {from_head=val==standard;}
+    }
+    if !found||!from_head{return false;}
+    // Follow the dividend to its indexed load. Leave the shared index
+    // calculation in the header even when both arms use it.
+    if !record_op(a.src,11){return false;}
+    var div=LLVMGetOperand(a.src,0);
+    if !record_op(div,16){return false;}
+    var unpack=LLVMGetOperand(div,0);
+    if !record_op(unpack,52){return false;}
+    var load=LLVMGetOperand(unpack,0);
+    if !record_plain(load,27){return false;}
+    var address=LLVMGetOperand(load,0);
+    if !record_op(address,29)||LLVMGetNumOperands(address)!=2{return false;}
+    var start=LLVMGetOperand(address,1);
+    if !record_op(start,20)||LLVMGetInstructionParent(start)!=head||
+       LLVMGetOperand(start,0)!=LLVMGetOperand(offset,0)||LLVMGetNextInstruction(start)!=address{return false;}
+    var root=LLVMGetSuccessor(tail,1);
+    var finish=LLVMGetBasicBlockTerminator(root);
+    if !record_op(finish,2)||LLVMGetNumSuccessors(finish)!=1||LLVMGetSuccessor(finish,0)!=merge{return false;}
+    var other=LLVMGetPreviousInstruction(finish);
+    if !record_op(other,46)||LLVMGetOperand(other,2)!=standard||!scale_single(other,pick)||
+        !scale_single(select,pick)||!exclusive(standard,pick,select,other){return false;}
+    var near=LLVMGetOperand(other,0);
+    var scaled=LLVMGetOperand(other,1);
+    var zero=LLVMGetOperand(select,1);
+    // A vector predicate is valid for select but not for a branch. Do
+    // not move the fallback value if both operands of this select use it.
+    if scaled==standard||!record_op(near,43)||LLVMTypeOf(near)!=LLVMTypeOf(eq)||
+        LLVMGetFCmpPredicate(near)!=LLVMFloatPredicate.OLT{return false;}
+    if !scale_single(LLVMBasicBlockAsValue(small),edge) ||
+        !scale_single(LLVMBasicBlockAsValue(root),tail) || small==root || merge==small ||
+        merge==head || root==merge || head==small || head==root ||
+        !defer_window(start,cut,offset,standard,scalar) ||
+        !defer_clear(cut,edge,scalar) || !defer_clear(eq,tail,scalar) ||
+        !defer_clear(LLVMGetFirstInstruction(root),finish,scalar){return false;}
+    for(var k:u32=0;k<3;++k){
+        var src=LLVMGetIncomingBlock(pick,k);
+        if src!=head && src!=small && (src!=root||LLVMGetIncomingValue(pick,k)!=other){return false;}
+    }
+    // Both select conditions already determine the value reaching the merge.
+    // Resolve them on their original paths, deferring the independent work
+    // until its result is selected. No new square roots on excluded paths.
+    var indexed=independent_index(start,offset,cut);
+    var first=LLVMGetNextInstruction(offset);
+    var index_value=LLVMGetNextInstruction(first);
+    var location=LLVMGetNextBasicBlock(head);
+    var after_small=LLVMGetNextBasicBlock(small);
+    if location==null||after_small==null{return false;}
+    var normal=LLVMInsertBasicBlockInContext(c,location,"normal");
+    var yeszero=LLVMInsertBasicBlockInContext(c,after_small,"ifzero");
+    LLVMPositionBuilderAtEnd(b,normal);
+    var v=start;
+    while v!=cut {
+        var next=LLVMGetNextInstruction(v);
+        if v!=offset && !(indexed&&(v==first||v==index_value)) {
+            LLVMInstructionRemoveFromParent(v);
+            LLVMInsertIntoBuilder(b,v);
+        }
+        v=next;
+    }
+    LLVMBuildBr(b,merge);
+    LLVMSetSuccessor(edge,1,normal);
+    LLVMSetSuccessor(tail,0,yeszero);
+    LLVMPositionBuilderAtEnd(b,yeszero);
+    LLVMBuildCondBr(b,LLVMBuildFreeze(b,low,"usezero"),merge,normal);
+    LLVMPositionBuilderBefore(b,finish);
+    LLVMBuildCondBr(b,LLVMBuildFreeze(b,near,"usenear"),merge,normal);
+    LLVMInstructionEraseFromParent(finish);
+    LLVMPositionBuilderBefore(b,pick);
+    var result=LLVMBuildPhi(b,LLVMTypeOf(pick),"chosen");
+    LLVMAddIncoming(result,&standard,&normal,1);
+    LLVMAddIncoming(result,&zero,&yeszero,1);
+    LLVMAddIncoming(result,&scaled,&root,1);
+    LLVMReplaceAllUsesWith(pick,result);
+    LLVMInstructionEraseFromParent(pick);
+    LLVMInstructionEraseFromParent(select);
+    LLVMInstructionEraseFromParent(other);
+    return true;
+}
+fn defer_vector_selection(c:void*,m:void*):i32 {
+    var scalar=LLVMGetNamedFunction(m,"llvm.sqrt.f32");
+    if scalar==null || LLVMIsDeclaration(scalar)==0 || LLVMGetIntrinsicID(scalar)==0 || !backend_prefix(LLVMGetTarget(m),"x86_64-") {return 0;}
+    var b=LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var n=0;
+    for(var f=LLVMGetFirstFunction(m);f!=null;f=LLVMGetNextFunction(f)){
+        if !avx2(f) || LLVMGetEnumAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("strictfp",8))!=null ||
+            LLVMGetEnumAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("optnone",7))!=null ||
+            LLVMGetEnumAttributeAtIndex(f,BackendFunctionAttributeIndex,LLVMGetEnumAttributeKindForName("noimplicitfloat",15))!=null {continue;}
+        for(var block=LLVMGetFirstBasicBlock(f);block!=null;block=LLVMGetNextBasicBlock(block)){
+            for(var v=LLVMGetFirstInstruction(block);v!=null;v=LLVMGetNextInstruction(v)){
+                var a:Reduction=default;
+                var d:Reduction=default;
+                var g:Reduction=default;
+                if !find_pair(c,scalar,v,&a,&d) || !third_reduction(c,scalar,&d,&g) {continue;}
+                if !defer_selected_norm(c,scalar,b,&a,&d,&g){continue;}
+                ++n;
+                break;
+            }
+        }
+    }
+    return n;
+}

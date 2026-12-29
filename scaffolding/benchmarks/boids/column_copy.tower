@@ -1,0 +1,20 @@
+import tower;
+
+struct Columns {
+    tag: u64;
+    a: u64*;
+    b: u64*;
+    c: u64*;
+    d: u64*;
+}
+struct Row { x: u64; y: u64; z: u64; w: u64; }
+
+export fn gather(src: Columns*, dst: Row*, count: i32): void {
+    for (var i: i32 = 0; i < count; ++i) {
+        var x = src.a[i];
+        var y = src.b[i];
+        var z = src.c[i];
+        var w = src.d[i];
+        dst[i] = {x: x, y: y, z: z, w: w};
+    }
+}

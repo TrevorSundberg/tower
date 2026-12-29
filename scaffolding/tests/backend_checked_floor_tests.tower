@@ -1,0 +1,100 @@
+import tower;
+import .backend.bindings;
+import .backend.checked_floor;
+import .backend.import_bindings;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+// Use distinct failure values so any dropped or reordered check is visible.
+fn checked_floor_case(ctx: void*, arg: u8*, attr: u8*, extra: u8*, divisor: u8*, want: u8*): bool {
+    return checked_floor_fixture(ctx, arg, attr, extra, divisor, want, null, false);
+}
+
+// A non-null position supplies real traps. A different position or an
+// effect on the second path must keep the original ordered branches.
+fn checked_floor_fixture(ctx: void*, arg: u8*, attr: u8*, extra: u8*, divisor: u8*,
+    want: u8*, position: u8*, combined: bool): bool {
+    var text: vector(u8) = default;
+    defer vector_dispose(&text);
+    var parts: u8*[18] = {
+        "declare float @floorf(float)\ndefine i32 @coord() {\nentry:\n%p = freeze <3 x float> ",
+        arg, "\n%x = extractelement <3 x float> %p, i32 0\n%a = fdiv float %x, 1.0\n%r = call float @floorf(float %a)\n",
+        "%l = fcmp oge float %r, -2147483648.0\n%h = fcmp olt float %r, 2147483648.0\n%v = and i1 %l, %h\nbr i1 %v, label %y, label %err0\n",
+        "y:\n%i = fptosi float %r to i32\n%yy = extractelement <3 x float> %p, i32 1\n%b = fdiv float %yy, ",
+        divisor, "\n%s = call float @floorf(float %b) ", attr, "\n",
+        extra, "%l1 = fcmp oge float %s, -2147483648.0\n%h1 = fcmp olt float %s, 2147483648.0\n%v1 = and i1 %l1, %h1\nbr i1 %v1, label %z, label %err1\n",
+        "z:\n%zz = extractelement <3 x float> %p, i32 2\n%c = fdiv float %zz, 1.0\n%t = call float @floorf(float %c)\n",
+        "%l2 = fcmp oge float %t, -2147483648.0\n%h2 = fcmp olt float %t, 2147483648.0\n%v2 = and i1 %l2, %h2\nbr i1 %v2, label %ok, label %err2\n",
+        "ok:\n%j = fptosi float %s to i32\n%k = fptosi float %t to i32\n%ij = add i32 %i, %j\n%result = sub i32 %ij, %k\nret i32 %result\n",
+        "err0:\nret i32 90\nerr1:\nret i32 91\nerr2:\nret i32 92\n}\n", "", "", ""
+    };
+    if position != null {
+        parts[14] = "err0:\ncall void @tower_trap(ptr @msg, i64 17)\nunreachable\nerr1:\ncall void @tower_trap(ptr @msg, i64 ";
+        parts[15] = position;
+        parts[16] = ")\nunreachable\nerr2:\ncall void @tower_trap(ptr @msg, i64 17)\nunreachable\n}\n";
+        parts[17] = "@msg = private constant [2 x i8] zeroinitializer\ndeclare void @tower_trap(ptr, i64)\ndeclare void @side()\n";
+    }
+    for (var i: usize = 0; i < countof(parts); ++i) {
+        if !backend_text(&text, parts[i]) { return false; }
+    }
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(text.data, text.length, "checked-floor");
+    var module: void* = null;
+    var error: u8* = null;
+    if LLVMParseIRInContext(ctx, input, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    var f = LLVMGetNamedFunction(module, "floorf");
+    LLVMSetTarget(module, "aarch64-pc-windows-msvc");
+    if pack_coordinates(ctx, module) != 0 { return false; }
+    LLVMSetTarget(module, "x86_64-pc-windows-msvc");
+    var changed = pack_coordinates(ctx, module);
+    var invalid = LLVMVerifyModule(module, 2, &error) != 0;
+    if invalid { puts(error); }
+    LLVMDisposeMessage(error);
+    if invalid { return false; }
+    if want == null { return changed == 0 && LLVMGetFirstUse(f) != null; }
+    if changed != 1 || LLVMGetFirstUse(f) != null || pack_coordinates(ctx, module) != 0 { return false; }
+    if position != null {
+        var before = LLVMPrintModuleToString(module);
+        defer LLVMDisposeMessage(before);
+        if backend_contains(before, " to i4\n") != combined { puts(before); return false; }
+    }
+    var options = LLVMCreatePassBuilderOptions();
+    defer LLVMDisposePassBuilderOptions(options);
+    var failure = LLVMRunPasses(module, "instcombine,simplifycfg,instcombine", null, options);
+    if failure != null {
+        var message = LLVMGetErrorMessage(failure);
+        puts(message); LLVMDisposeErrorMessage(message); return false;
+    }
+    var ir = LLVMPrintModuleToString(module);
+    defer LLVMDisposeMessage(ir);
+    if !backend_contains(ir, want) { puts(ir); return false; }
+    return true;
+}
+
+fn backend_checked_floor_tests(): bool {
+    var ctx = LLVMContextCreate();
+    defer LLVMContextDispose(ctx);
+    var valid = "<float -3.25, float 0xB6A0000000000000, float 3.25>";
+    return checked_floor_case(ctx, valid, "", "", "1.0", "ret i32 -8\n")
+        && checked_floor_case(ctx, "<float -2147483648.0, float 2147483520.0, float -0.0>", "", "", "1.0", "ret i32 -128\n")
+        && checked_floor_case(ctx, "<float 2147483648.0, float 0x7FF8000000000000, float 0.0>", "", "", "1.0", "ret i32 90\n")
+        && checked_floor_case(ctx, "<float 1.0, float 0x7FF8000000000000, float 2147483648.0>", "", "", "1.0", "ret i32 91\n")
+        && checked_floor_case(ctx, "<float 0.0, float 1.0, float -2147483904.0>", "", "", "1.0", "ret i32 92\n")
+        && checked_floor_case(ctx, valid, "nobuiltin", "", "1.0", null)
+        && checked_floor_case(ctx, valid, "strictfp", "", "1.0", null)
+        && checked_floor_case(ctx, valid, "", "%other = fneg float %s\n", "1.0", null)
+        && checked_floor_case(ctx, valid, "", "", "2.0", null)
+        && checked_floor_fixture(ctx, valid, "", "", "1.0", "ret i32 -8\n", "17", true)
+        && checked_floor_fixture(ctx, "<float 1.0, float 0x7FF8000000000000, float 0.0>",
+            "", "", "1.0", "@msg, i64 17)", "17", true)
+        && checked_floor_fixture(ctx, "<float 1.0, float 2147483648.0, float 0.0>",
+            "", "", "1.0", "@msg, i64 29)", "29", false)
+        && checked_floor_fixture(ctx, "<float 1.0, float 2.0, float -2147483904.0>",
+            "", "call void @side()\n", "1.0", "call void @side()", "17", false);
+}

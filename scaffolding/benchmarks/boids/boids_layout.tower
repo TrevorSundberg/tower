@@ -1,0 +1,29 @@
+import tower;
+
+struct V3 { x: f32; y: f32; z: f32; }
+struct Boid { pos: V3; cell: i32; heading: V3; id: i32; }
+struct Point4 { x: f32; y: f32; z: f32; w: f32; }
+
+struct BoidWorld {
+    cell_radius: f32;
+    separation_weight: f32;
+    alignment_weight: f32;
+    target_weight: f32;
+    obstacle_aversion_distance: f32;
+    move_speed: f32;
+    dt: f32;
+    pad0: f32;
+    bucket_count: i32;
+    target_count: i32;
+    obstacle_count: i32;
+    pad1: i32;
+    targets: Point4*;
+    obstacles: Point4*;
+    heads: i32*;
+    next: i32*;
+    cell_index: i32*;
+    cell_align: Point4*;
+    cell_pos: Point4*;
+    cell_target: i32*;
+    cell_obstacle: i32*;
+}

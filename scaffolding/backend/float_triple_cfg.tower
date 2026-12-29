@@ -1,0 +1,622 @@
+import tower;
+import bindings;
+import import_bindings;
+import .library.vector;
+import text;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+extern fn LLVMGetPoison(type: void*): void*;
+extern fn LLVMBuildInsertElement(b: void*, vec: void*, lane: void*, index: void*, name: u8*): void*;
+extern fn LLVMBuildExtractElement(b: void*, vec: void*, index: void*, name: u8*): void*;
+extern fn LLVMBuildShuffleVector(b: void*, v1: void*, v2: void*, mask: void*, name: u8*): void*;
+extern fn LLVMBuildBinOp(b: void*, op: u32, x: void*, y: void*, name: u8*): void*;
+extern fn LLVMBuildPhi(b: void*, ty: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, vals: void**, blocks: void**, count: u32): void;
+extern fn LLVMGetEnumAttributeAtIndex(f: void*, index: u32, kind: u32): void*;
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMIsAInstruction(v: void*): void*;
+extern fn LLVMIsAConstantInt(v: void*): void*;
+extern fn LLVMIsConstant(v: void*): i32;
+extern fn LLVMHasMetadata(i: void*): i32;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(i: void*): void;
+
+enum CfgTripleOp: u32 {
+    Ret = 1, Br = 2, Switch = 3, Unreachable = 7,
+    FAdd = 9, FSub = 11, FMul = 13, FDiv = 16,
+    Load = 27, Store = 28, GEP = 29,
+    Phi = 44, Call = 45, Select = 46, VAArg = 49,
+    Fence = 55, AtomicCmpXchg = 56, AtomicRMW = 57
+}
+
+struct TripleEntry {
+    v0: void*;
+    v1: void*;
+    v2: void*;
+    vec: void*;
+    elem_ty: void*;
+}
+
+struct LoadCand {
+    l0: void*;
+    l1: void*;
+    l2: void*;
+    l3: void*;
+    addr0: void*;
+    vec: void*;
+    quad_only: bool;
+}
+
+struct TripleState {
+    builder: void*;
+    i1_ty: void*;
+    i8_ty: void*;
+    i32_ty: void*;
+    f32_ty: void*;
+    v3f32_ty: void*;
+    v4f32_ty: void*;
+    idx: void*[4];
+    splat_mask: void*;
+    trunc3_mask: void*;
+    triples: vector(TripleEntry);
+    load_cands: vector(LoadCand);
+    dead: vector(void*);
+}
+
+fn tc_op(v: void*): u32 {
+    return v == null || LLVMIsAInstruction(v) == null ? 0 : LLVMGetInstructionOpcode(v);
+}
+
+fn tc_may_write_memory(inst: void*): bool {
+    var op = LLVMGetInstructionOpcode(inst);
+    if op == convert(u32, CfgTripleOp.Load) && (LLVMGetVolatile(inst) != 0 || LLVMGetOrdering(inst) != 0) {
+        return true;
+    }
+    if op == convert(u32, CfgTripleOp.Store) || op == convert(u32, CfgTripleOp.Fence)
+        || op == convert(u32, CfgTripleOp.AtomicCmpXchg) || op == convert(u32, CfgTripleOp.AtomicRMW) {
+        return true;
+    }
+    if op == convert(u32, CfgTripleOp.Call) {
+        return true;
+    }
+    return false;
+}
+
+fn tc_parse_addr(s: TripleState*, ptr: void*, base_out: void**, off_out: u64*): bool {
+    if tc_op(ptr) == convert(u32, CfgTripleOp.GEP) && LLVMGetNumOperands(ptr) == 2 {
+        var elem = LLVMGetGEPSourceElementType(ptr);
+        var scale: u64 = 0;
+        if elem == s.i8_ty { scale = 1; }
+        else if elem == s.f32_ty { scale = 4; }
+        if scale != 0 {
+            var index = LLVMGetOperand(ptr, 1);
+            if LLVMIsAConstantInt(index) != null {
+                var w = LLVMGetIntTypeWidth(LLVMTypeOf(index));
+                if w == 32 || w == 64 {
+                    var n = LLVMConstIntGetZExtValue(index);
+                    if n <= 1048576 {
+                        *base_out = LLVMGetOperand(ptr, 0);
+                        *off_out = n * scale;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    *base_out = ptr;
+    *off_out = 0;
+    return true;
+}
+
+fn tc_plain_float_load(s: TripleState*, inst: void*): bool {
+    return tc_op(inst) == convert(u32, CfgTripleOp.Load)
+        && LLVMTypeOf(inst) == s.f32_ty
+        && LLVMGetVolatile(inst) == 0
+        && LLVMGetOrdering(inst) == 0
+        && LLVMHasMetadata(inst) == 0;
+}
+
+fn tc_is_tracked(s: TripleState*, v: void*): bool {
+    for (var i: usize = 0; i < s.triples.length; ++i) {
+        var e = &s.triples.data[i];
+        if e.v0 == v || e.v1 == v || e.v2 == v { return true; }
+    }
+    return false;
+}
+
+fn tc_is_in_load_cand(s: TripleState*, v: void*): bool {
+    for (var i: usize = 0; i < s.load_cands.length; ++i) {
+        var c = &s.load_cands.data[i];
+        if c.l0 == v || c.l1 == v || c.l2 == v || (c.quad_only && c.l3 == v) { return true; }
+    }
+    return false;
+}
+
+fn tc_find_triple(s: TripleState*, v0: void*, v1: void*, v2: void*, elem_ty: void*): void* {
+    for (var i: usize = 0; i < s.triples.length; ++i) {
+        var e = &s.triples.data[i];
+        if e.elem_ty == elem_ty && e.v0 == v0 && e.v1 == v1 && e.v2 == v2 { return e.vec; }
+    }
+    return null;
+}
+
+fn tc_find_load_cand(s: TripleState*, v0: void*, v1: void*, v2: void*): LoadCand* {
+    for (var i: usize = 0; i < s.load_cands.length; ++i) {
+        var c = &s.load_cands.data[i];
+        if !c.quad_only && c.l0 == v0 && c.l1 == v1 && c.l2 == v2 { return c; }
+    }
+    return null;
+}
+
+fn tc_single_same_block_user_op(v: void*, block: void*): u32 {
+    var u = LLVMGetFirstUse(v);
+    if u == null || LLVMGetNextUse(u) != null { return 0; }
+    var user = LLVMGetUser(u);
+    if LLVMIsAInstruction(user) == null || LLVMGetInstructionParent(user) != block { return 0; }
+    return LLVMGetInstructionOpcode(user);
+}
+
+// Discover 3-adjacent plain float loads in a single block with no intervening
+// memory writes. Skip 4-lane homogeneous load groups whose 4 lanes all feed
+// identical single-use ops so LLVM's 4-lane SLP keeps vectorizing them.
+fn tc_collect_load_cands(s: TripleState*, block: void*): void {
+    for (var i0 = LLVMGetFirstInstruction(block); i0 != null; i0 = LLVMGetNextInstruction(i0)) {
+        if !tc_plain_float_load(s, i0) || tc_is_in_load_cand(s, i0) { continue; }
+        var base0: void* = null;
+        var off0: u64 = 0;
+        tc_parse_addr(s, LLVMGetOperand(i0, 0), &base0, &off0);
+        var l1: void* = null;
+        var l2: void* = null;
+        var l3: void* = null;
+        var steps: u32 = 0;
+        for (var j = LLVMGetNextInstruction(i0); j != null && steps < 24; j = LLVMGetNextInstruction(j)) {
+            if tc_may_write_memory(j) { break; }
+            ++steps;
+            if !tc_plain_float_load(s, j) || tc_is_in_load_cand(s, j) { continue; }
+            var b: void* = null;
+            var o: u64 = 0;
+            tc_parse_addr(s, LLVMGetOperand(j, 0), &b, &o);
+            if b != base0 { continue; }
+            if o == off0 + 4 && l1 == null { l1 = j; }
+            else if o == off0 + 8 && l1 != null && l2 == null { l2 = j; }
+            else if o == off0 + 12 && l2 != null && l3 == null { l3 = j; break; }
+        }
+        if l1 == null || l2 == null { continue; }
+        var quad_only = false;
+        if l3 != null {
+            var u0 = tc_single_same_block_user_op(i0, block);
+            var u1 = tc_single_same_block_user_op(l1, block);
+            var u2 = tc_single_same_block_user_op(l2, block);
+            var u3 = tc_single_same_block_user_op(l3, block);
+            if tc_is_float_binop(u0) && u0 == u1 && u0 == u2 && u0 == u3 { quad_only = true; }
+        }
+        // A fourth scalar can also start the next triple. Give that
+        // triple priority unless the earlier group requires all four.
+        for (var k: usize = 0; k < s.load_cands.length; ++k) {
+            var earlier = &s.load_cands.data[k];
+            if earlier.l3 != null && !earlier.quad_only
+                && (earlier.l3 == i0 || earlier.l3 == l1 || earlier.l3 == l2 || earlier.l3 == l3) {
+                earlier.l3 = null;
+            }
+        }
+        var cand: LoadCand = {l0: i0, l1: l1, l2: l2, l3: l3, addr0: LLVMGetOperand(i0, 0), vec: null, quad_only: quad_only};
+        vector_push(&s.load_cands, cand);
+    }
+}
+
+fn tc_can_resolve(s: TripleState*, v0: void*, v1: void*, v2: void*, elem_ty: void*, is_real: bool*): bool {
+    *is_real = false;
+    if v0 == null || v1 == null || v2 == null { return false; }
+    if LLVMTypeOf(v0) != elem_ty || LLVMTypeOf(v1) != elem_ty || LLVMTypeOf(v2) != elem_ty { return false; }
+    if tc_find_triple(s, v0, v1, v2, elem_ty) != null { *is_real = true; return true; }
+    if elem_ty == s.f32_ty && tc_find_load_cand(s, v0, v1, v2) != null { *is_real = true; return true; }
+    if LLVMIsConstant(v0) != 0 && LLVMIsConstant(v1) != 0 && LLVMIsConstant(v2) != 0 { return true; }
+    if v0 == v1 && v1 == v2 { return true; }
+    return false;
+}
+
+fn tc_materialize_splat(s: TripleState*, scalar: void*, vec_ty: void*, insert_before: void*): void* {
+    LLVMPositionBuilderBefore(s.builder, insert_before);
+    var p = LLVMGetPoison(vec_ty);
+    var ins = LLVMBuildInsertElement(s.builder, p, scalar, s.idx[0], "");
+    return LLVMBuildShuffleVector(s.builder, ins, p, s.splat_mask, "");
+}
+
+fn tc_materialize(s: TripleState*, v0: void*, v1: void*, v2: void*, elem_ty: void*, vec_ty: void*, insert_before: void*): void* {
+    var existing = tc_find_triple(s, v0, v1, v2, elem_ty);
+    if existing != null { return existing; }
+    if elem_ty == s.f32_ty {
+        var cand = tc_find_load_cand(s, v0, v1, v2);
+        if cand != null {
+            if cand.vec == null {
+                LLVMPositionBuilderBefore(s.builder, cand.l0);
+                if cand.l3 != null {
+                    var ld4 = LLVMBuildLoad2(s.builder, s.v4f32_ty, cand.addr0, "");
+                    LLVMSetAlignment(ld4, 1);
+                    var ld3 = LLVMBuildShuffleVector(s.builder, ld4, LLVMGetPoison(s.v4f32_ty), s.trunc3_mask, "");
+                    var ext3 = LLVMBuildExtractElement(s.builder, ld4, s.idx[3], "");
+                    LLVMReplaceAllUsesWith(cand.l3, ext3);
+                    vector_push(&s.dead, cand.l3);
+                    cand.vec = ld3;
+                    var entry: TripleEntry = {v0: cand.l0, v1: cand.l1, v2: cand.l2, vec: ld3, elem_ty: s.f32_ty};
+                    vector_push(&s.triples, entry);
+                } else {
+                    var ld = LLVMBuildLoad2(s.builder, s.v3f32_ty, cand.addr0, "");
+                    LLVMSetAlignment(ld, 1);
+                    cand.vec = ld;
+                    var entry: TripleEntry = {v0: cand.l0, v1: cand.l1, v2: cand.l2, vec: ld, elem_ty: s.f32_ty};
+                    vector_push(&s.triples, entry);
+                }
+            }
+            return cand.vec;
+        }
+    }
+    if LLVMIsConstant(v0) != 0 && LLVMIsConstant(v1) != 0 && LLVMIsConstant(v2) != 0 {
+        var vals: void*[3] = {v0, v1, v2};
+        return LLVMConstVector(&vals[0], 3);
+    }
+    return tc_materialize_splat(s, v0, vec_ty, insert_before);
+}
+
+fn tc_defined_after_in_block(val: void*, point: void*, block: void*): bool {
+    if val == null || LLVMIsAInstruction(val) == null { return false; }
+    if LLVMGetInstructionParent(val) != block { return false; }
+    for (var j = LLVMGetNextInstruction(point); j != null; j = LLVMGetNextInstruction(j)) {
+        if j == val { return true; }
+    }
+    return false;
+}
+
+fn tc_used_between(val: void*, start: void*, end: void*): bool {
+    for (var j = LLVMGetNextInstruction(start); j != null && j != end; j = LLVMGetNextInstruction(j)) {
+        var n = LLVMGetNumOperands(j);
+        for (var k: i32 = 0; k < n; ++k) {
+            if LLVMGetOperand(j, convert(u32, k)) == val { return true; }
+        }
+    }
+    return false;
+}
+
+fn tc_resolve_def_point(s: TripleState*, v0: void*, v1: void*, v2: void*, elem_ty: void*): void* {
+    var existing = tc_find_triple(s, v0, v1, v2, elem_ty);
+    if existing != null { return existing; }
+    if elem_ty == s.f32_ty {
+        var cand = tc_find_load_cand(s, v0, v1, v2);
+        if cand != null { return cand.l0; }
+    }
+    if v0 == v1 && v1 == v2 { return v0; }
+    return null;
+}
+
+fn tc_pick_insert_point(block: void*, i0: void*, i1: void*, i2: void*,
+    def_a: void*, def_b: void*): void* {
+    if !tc_defined_after_in_block(def_a, i0, block) && !tc_defined_after_in_block(def_b, i0, block) {
+        return i0;
+    }
+    if !tc_defined_after_in_block(def_a, i2, block) && !tc_defined_after_in_block(def_b, i2, block)
+        && !tc_used_between(i0, i0, i2) && !tc_used_between(i1, i1, i2) {
+        return i2;
+    }
+    return null;
+}
+
+fn tc_find_phi_incoming(phi: void*, pred: void*): void* {
+    var n = LLVMCountIncoming(phi);
+    for (var i: u32 = 0; i < n; ++i) {
+        if LLVMGetIncomingBlock(phi, i) == pred { return LLVMGetIncomingValue(phi, i); }
+    }
+    return null;
+}
+
+fn tc_process_phis(s: TripleState*, block: void*): void {
+    var phis: vector(void*) = default;
+    defer vector_dispose(&phis);
+    for (var i = LLVMGetFirstInstruction(block); i != null; i = LLVMGetNextInstruction(i)) {
+        if LLVMGetInstructionOpcode(i) != convert(u32, CfgTripleOp.Phi) { break; }
+        if LLVMTypeOf(i) == s.f32_ty { vector_push(&phis, i); }
+    }
+    if phis.length < 3 || phis.length > 32 { return; }
+    for (var a: usize = 0; a + 2 < phis.length; ++a) {
+        var p0 = phis.data[a];
+        if tc_is_tracked(s, p0) { continue; }
+        var n = LLVMCountIncoming(p0);
+        if n < 2 || n > 4 { continue; }
+        var repeated = false;
+        for (var k: u32 = 1; k < n; ++k) {
+            for (var j: u32 = 0; j < k; ++j) {
+                if LLVMGetIncomingBlock(p0, j) == LLVMGetIncomingBlock(p0, k) { repeated = true; }
+            }
+        }
+        if repeated { continue; }
+        for (var b: usize = a + 1; b + 1 < phis.length; ++b) {
+            var p1 = phis.data[b];
+            if tc_is_tracked(s, p1) || LLVMCountIncoming(p1) != n { continue; }
+            var matched_c: void* = null;
+            for (var c_idx: usize = b + 1; c_idx < phis.length; ++c_idx) {
+                var p2 = phis.data[c_idx];
+                if tc_is_tracked(s, p2) || LLVMCountIncoming(p2) != n { continue; }
+                var any_real = false;
+                var ok = true;
+                for (var k: u32 = 0; k < n; ++k) {
+                    var pred = LLVMGetIncomingBlock(p0, k);
+                    var v0 = LLVMGetIncomingValue(p0, k);
+                    var v1 = tc_find_phi_incoming(p1, pred);
+                    var v2 = tc_find_phi_incoming(p2, pred);
+                    var real = false;
+                    if !tc_can_resolve(s, v0, v1, v2, s.f32_ty, &real) { ok = false; break; }
+                    if real { any_real = true; }
+                }
+                if ok && any_real { matched_c = p2; break; }
+            }
+            if matched_c != null {
+                var p2 = matched_c;
+                LLVMPositionBuilderBefore(s.builder, p0);
+                var phi_vec = LLVMBuildPhi(s.builder, s.v3f32_ty, "");
+                var in_vals: void*[4];
+                var in_blks: void*[4];
+                for (var k: u32 = 0; k < n; ++k) {
+                    var pred = LLVMGetIncomingBlock(p0, k);
+                    var v0 = LLVMGetIncomingValue(p0, k);
+                    var v1 = tc_find_phi_incoming(p1, pred);
+                    var v2 = tc_find_phi_incoming(p2, pred);
+                    in_vals[k] = tc_materialize(s, v0, v1, v2, s.f32_ty, s.v3f32_ty, LLVMGetBasicBlockTerminator(pred));
+                    in_blks[k] = pred;
+                }
+                LLVMAddIncoming(phi_vec, &in_vals[0], &in_blks[0], n);
+                var entry: TripleEntry = {v0: p0, v1: p1, v2: p2, vec: phi_vec, elem_ty: s.f32_ty};
+                vector_push(&s.triples, entry);
+                break;
+            }
+        }
+    }
+}
+
+fn tc_is_float_binop(op: u32): bool {
+    return op == convert(u32, CfgTripleOp.FAdd) || op == convert(u32, CfgTripleOp.FSub)
+        || op == convert(u32, CfgTripleOp.FMul) || op == convert(u32, CfgTripleOp.FDiv);
+}
+
+fn tc_try_binop(s: TripleState*, block: void*, i0: void*, op: u32, elem_ty: void*, vec_ty: void*): bool {
+    var l0 = LLVMGetOperand(i0, 0);
+    var r0 = LLVMGetOperand(i0, 1);
+    var w1: u32 = 0;
+    for (var i1 = LLVMGetNextInstruction(i0); i1 != null && w1 < 16; i1 = LLVMGetNextInstruction(i1)) {
+        ++w1;
+        if LLVMGetInstructionOpcode(i1) != op || LLVMTypeOf(i1) != elem_ty || tc_is_tracked(s, i1) { continue; }
+        var l1 = LLVMGetOperand(i1, 0);
+        var r1 = LLVMGetOperand(i1, 1);
+        var w2: u32 = 0;
+        for (var i2 = LLVMGetNextInstruction(i1); i2 != null && w2 < 16; i2 = LLVMGetNextInstruction(i2)) {
+            ++w2;
+            if LLVMGetInstructionOpcode(i2) != op || LLVMTypeOf(i2) != elem_ty || tc_is_tracked(s, i2) { continue; }
+            var l2 = LLVMGetOperand(i2, 0);
+            var r2 = LLVMGetOperand(i2, 1);
+            var real_l = false;
+            var real_r = false;
+            if !tc_can_resolve(s, l0, l1, l2, elem_ty, &real_l)
+                || !tc_can_resolve(s, r0, r1, r2, elem_ty, &real_r) { continue; }
+            if !real_l && !real_r { continue; }
+            var def_l = tc_resolve_def_point(s, l0, l1, l2, elem_ty);
+            var def_r = tc_resolve_def_point(s, r0, r1, r2, elem_ty);
+            var pt = tc_pick_insert_point(block, i0, i1, i2, def_l, def_r);
+            if pt == null { continue; }
+            var vl = tc_materialize(s, l0, l1, l2, elem_ty, vec_ty, pt);
+            var vr = tc_materialize(s, r0, r1, r2, elem_ty, vec_ty, pt);
+            LLVMPositionBuilderBefore(s.builder, pt);
+            var vec = LLVMBuildBinOp(s.builder, op, vl, vr, "");
+            var entry: TripleEntry = {v0: i0, v1: i1, v2: i2, vec: vec, elem_ty: elem_ty};
+            vector_push(&s.triples, entry);
+            return true;
+        }
+    }
+    return false;
+}
+
+fn tc_try_select_float(s: TripleState*, block: void*, i0: void*): bool {
+    var cond = LLVMGetOperand(i0, 0);
+    if LLVMTypeOf(cond) != s.i1_ty { return false; }
+    var t0 = LLVMGetOperand(i0, 1);
+    var f0 = LLVMGetOperand(i0, 2);
+    var w1: u32 = 0;
+    for (var i1 = LLVMGetNextInstruction(i0); i1 != null && w1 < 16; i1 = LLVMGetNextInstruction(i1)) {
+        ++w1;
+        if LLVMGetInstructionOpcode(i1) != convert(u32, CfgTripleOp.Select)
+            || LLVMTypeOf(i1) != s.f32_ty || LLVMGetOperand(i1, 0) != cond || tc_is_tracked(s, i1) { continue; }
+        var t1 = LLVMGetOperand(i1, 1);
+        var f1 = LLVMGetOperand(i1, 2);
+        var w2: u32 = 0;
+        for (var i2 = LLVMGetNextInstruction(i1); i2 != null && w2 < 16; i2 = LLVMGetNextInstruction(i2)) {
+            ++w2;
+            if LLVMGetInstructionOpcode(i2) != convert(u32, CfgTripleOp.Select)
+                || LLVMTypeOf(i2) != s.f32_ty || LLVMGetOperand(i2, 0) != cond || tc_is_tracked(s, i2) { continue; }
+            var t2 = LLVMGetOperand(i2, 1);
+            var f2 = LLVMGetOperand(i2, 2);
+            var real_t = false;
+            var real_f = false;
+            if !tc_can_resolve(s, t0, t1, t2, s.f32_ty, &real_t)
+                || !tc_can_resolve(s, f0, f1, f2, s.f32_ty, &real_f) { continue; }
+            if !real_t && !real_f { continue; }
+            var def_t = tc_resolve_def_point(s, t0, t1, t2, s.f32_ty);
+            var def_f = tc_resolve_def_point(s, f0, f1, f2, s.f32_ty);
+            var pt = tc_pick_insert_point(block, i0, i1, i2, def_t, def_f);
+            if pt == null || tc_defined_after_in_block(cond, pt, block) { continue; }
+            var vt = tc_materialize(s, t0, t1, t2, s.f32_ty, s.v3f32_ty, pt);
+            var vf = tc_materialize(s, f0, f1, f2, s.f32_ty, s.v3f32_ty, pt);
+            LLVMPositionBuilderBefore(s.builder, pt);
+            var vec = LLVMBuildSelect(s.builder, cond, vt, vf, "");
+            var entry: TripleEntry = {v0: i0, v1: i1, v2: i2, vec: vec, elem_ty: s.f32_ty};
+            vector_push(&s.triples, entry);
+            return true;
+        }
+    }
+    return false;
+}
+
+fn tc_rpo_dfs(bb: void*, visited: vector(void*)*, post: vector(void*)*): void {
+    if visited.length >= 256 { return; }
+    for (var i: usize = 0; i < visited.length; ++i) {
+        if visited.data[i] == bb { return; }
+    }
+    vector_push(visited, bb);
+    var term = LLVMGetBasicBlockTerminator(bb);
+    if term != null {
+        var n = LLVMGetNumSuccessors(term);
+        for (var i: u32 = 0; i < n; ++i) {
+            tc_rpo_dfs(LLVMGetSuccessor(term, i), visited, post);
+        }
+    }
+    vector_push(post, bb);
+}
+
+fn tc_position_after(builder: void*, val: void*): void {
+    var block = LLVMGetInstructionParent(val);
+    if LLVMGetInstructionOpcode(val) == convert(u32, CfgTripleOp.Phi) {
+        var i = LLVMGetFirstInstruction(block);
+        while i != null && LLVMGetInstructionOpcode(i) == convert(u32, CfgTripleOp.Phi) {
+            i = LLVMGetNextInstruction(i);
+        }
+        LLVMPositionBuilderBefore(builder, i);
+        return;
+    }
+    var next = LLVMGetNextInstruction(val);
+    if next != null { LLVMPositionBuilderBefore(builder, next); }
+    else { LLVMPositionBuilderAtEnd(builder, block); }
+}
+
+fn tc_is_dead_marked(s: TripleState*, v: void*): bool {
+    for (var i: usize = 0; i < s.dead.length; ++i) {
+        if s.dead.data[i] == v { return true; }
+    }
+    return false;
+}
+
+fn tc_vectorize_function(s: TripleState*, f: void*): bool {
+    var entry = LLVMGetFirstBasicBlock(f);
+    if entry == null { return false; }
+    // Bound the search and keep exceptional control flow outside this pass.
+    var instructions: u32 = 0;
+    var blocks: u32 = 0;
+    for (var bb = entry; bb != null; bb = LLVMGetNextBasicBlock(bb)) {
+        if ++blocks > 256 { return false; }
+        var term = LLVMGetBasicBlockTerminator(bb);
+        if term == null { return false; }
+        var op = LLVMGetInstructionOpcode(term);
+        if op != convert(u32, CfgTripleOp.Ret) && op != convert(u32, CfgTripleOp.Br)
+            && op != convert(u32, CfgTripleOp.Switch) && op != convert(u32, CfgTripleOp.Unreachable) { return false; }
+        for (var inst = LLVMGetFirstInstruction(bb); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            if ++instructions > 2048 || LLVMGetInstructionOpcode(inst) == convert(u32, CfgTripleOp.VAArg) { return false; }
+        }
+    }
+    s.triples.length = 0;
+    s.load_cands.length = 0;
+    s.dead.length = 0;
+
+    var visited: vector(void*) = default;
+    var post: vector(void*) = default;
+    defer vector_dispose(&visited);
+    defer vector_dispose(&post);
+    tc_rpo_dfs(entry, &visited, &post);
+
+    // Collect load candidates across all reachable blocks before matching.
+    for (var bi: usize = post.length; bi > 0; --bi) {
+        tc_collect_load_cands(s, post.data[bi - 1]);
+    }
+    if s.load_cands.length == 0 { return false; }
+
+    for (var bi: usize = post.length; bi > 0; --bi) {
+        var block = post.data[bi - 1];
+        tc_process_phis(s, block);
+        var inst = LLVMGetFirstInstruction(block);
+        while inst != null {
+            var next = LLVMGetNextInstruction(inst);
+            if !tc_is_tracked(s, inst) && !tc_is_dead_marked(s, inst) {
+                var op = LLVMGetInstructionOpcode(inst);
+                if tc_is_float_binop(op) && LLVMTypeOf(inst) == s.f32_ty {
+                    tc_try_binop(s, block, inst, op, s.f32_ty, s.v3f32_ty);
+                } else if op == convert(u32, CfgTripleOp.Select) && LLVMTypeOf(inst) == s.f32_ty {
+                    tc_try_select_float(s, block, inst);
+                }
+            }
+            inst = next;
+        }
+    }
+
+    if s.triples.length == 0 && s.dead.length == 0 { return false; }
+
+    // The fourth lanes already use extracts of their original addresses.
+    for (var i: usize = 0; i < s.dead.length; ++i) {
+        if LLVMGetFirstUse(s.dead.data[i]) == null {
+            LLVMInstructionEraseFromParent(s.dead.data[i]);
+        }
+    }
+
+    // Replace any remaining scalar uses of vectorized triples with extractelement,
+    // walking in reverse creation order so consumers release producers first.
+    for (var i: usize = s.triples.length; i > 0; --i) {
+        var e = &s.triples.data[i - 1];
+        var lanes: void*[3] = {e.v0, e.v1, e.v2};
+        for (var k: usize = 0; k < 3; ++k) {
+            if LLVMGetFirstUse(lanes[k]) != null {
+                tc_position_after(s.builder, e.vec);
+                var ext = LLVMBuildExtractElement(s.builder, e.vec, s.idx[k], "");
+                LLVMReplaceAllUsesWith(lanes[k], ext);
+            }
+        }
+        for (var k: usize = 0; k < 3; ++k) {
+            if LLVMIsAInstruction(lanes[k]) != null && LLVMGetFirstUse(lanes[k]) == null {
+                LLVMInstructionEraseFromParent(lanes[k]);
+            }
+        }
+    }
+    return true;
+}
+
+fn module_has_float_triples_work(c: void*, m: void*): bool {
+    if !backend_prefix(LLVMGetTarget(m), "x86_64-") { return false; }
+    var f32_ty = LLVMFloatTypeInContext(c);
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            var float_loads: u32 = 0;
+            for (var i = LLVMGetFirstInstruction(b); i != null; i = LLVMGetNextInstruction(i)) {
+                if LLVMGetInstructionOpcode(i) == convert(u32, CfgTripleOp.Load) && LLVMTypeOf(i) == f32_ty {
+                    if ++float_loads >= 3 { return true; }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+fn vectorize_float_triples(c: void*, m: void*): bool {
+    var s: TripleState = default;
+    s.builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(s.builder);
+    defer vector_dispose(&s.triples);
+    defer vector_dispose(&s.load_cands);
+    defer vector_dispose(&s.dead);
+    s.i1_ty = LLVMIntTypeInContext(c, 1);
+    s.i8_ty = LLVMIntTypeInContext(c, 8);
+    s.i32_ty = LLVMIntTypeInContext(c, 32);
+    s.f32_ty = LLVMFloatTypeInContext(c);
+    s.v3f32_ty = LLVMVectorType(s.f32_ty, 3);
+    s.v4f32_ty = LLVMVectorType(s.f32_ty, 4);
+    for (var k: usize = 0; k < 4; ++k) { s.idx[k] = LLVMConstInt(s.i32_ty, convert(u64, k), 0); }
+    var splat_elems: void*[3] = {s.idx[0], s.idx[0], s.idx[0]};
+    s.splat_mask = LLVMConstVector(&splat_elems[0], 3);
+    var trunc3_elems: void*[3] = {s.idx[0], s.idx[1], s.idx[2]};
+    s.trunc3_mask = LLVMConstVector(&trunc3_elems[0], 3);
+
+    var strict = LLVMGetEnumAttributeKindForName("strictfp", 8);
+    var disabled = LLVMGetEnumAttributeKindForName("optnone", 7);
+    var scalar = LLVMGetEnumAttributeKindForName("noimplicitfloat", 15);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, strict) == null
+            && LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, disabled) == null
+            && LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, scalar) == null
+            && tc_vectorize_function(&s, f) { changed = true; }
+    }
+    return changed;
+}

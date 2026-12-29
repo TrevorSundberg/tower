@@ -34,9 +34,14 @@ fn read_cpuid(b: void*, sig: void*, instruction: void*, word: void*, leaf: u32, 
 }
 
 fn emit_x86_avx2_query(c: void*, m: void*): void* {
+    return emit_cache_query(c,m,null);
+}
+
+fn emit_cache_query(c: void*, m: void*, out: void**): void* {
     var byte = LLVMInt8TypeInContext(c);
     var word = LLVMInt32TypeInContext(c);
     var cache = LLVMAddGlobal(m,byte,"cached_avx2");
+    if out != null { *out = cache; }
     LLVMSetLinkage(cache,9); // private
     LLVMSetInitializer(cache,LLVMConstInt(byte,0,0));
     LLVMSetAlignment(cache,1);

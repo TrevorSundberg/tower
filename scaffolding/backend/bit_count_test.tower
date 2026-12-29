@@ -1,0 +1,69 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMGetIntrinsicID(f: void*): u32;
+extern fn LLVMGetTailCallKind(call: void*): u32;
+extern fn LLVMGetNumOperandBundles(call: void*): u32;
+extern fn LLVMIsAICmpInst(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMGetInstructionParent(inst: void*): void*;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMGetEnumAttributeAtIndex(f: void*, index: u32, kind: u32): void*;
+extern fn LLVMBuildFreeze(b: void*, v: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(inst: void*): void;
+
+// A scalar ctpop with a single threshold use does not need a bit count.
+// Subtraction wraps, so zero passes the "at most one" test too. Leave any
+// independent nonzero or positivity test in the caller in place.
+fn lower_bit_count_test(b: void*, f: void*, call: void*, disabled: u32): bool {
+    if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != f ||
+        LLVMGetNumArgOperands(call) != 1 || LLVMGetNumOperandBundles(call) != 0 ||
+        LLVMGetTailCallKind(call) > 1 { return false; }
+    var use = LLVMGetFirstUse(call);
+    if use == null || LLVMGetNextUse(use) != null { return false; }
+    var test = LLVMGetUser(use);
+    if LLVMIsAICmpInst(test) == null || LLVMGetOperand(test, 0) != call { return false; }
+    var limit = LLVMGetOperand(test, 1);
+    if LLVMIsAConstantInt(limit) == null { return false; }
+    var predicate = LLVMGetICmpPredicate(test);
+    var bound = LLVMConstIntGetZExtValue(limit);
+    // Unsigned > 1 becomes != 0, unsigned < 2 becomes == 0.
+    if !(predicate == 34 && bound == 1) && !(predicate == 36 && bound == 2) { return false; }
+    var caller = LLVMGetBasicBlockParent(LLVMGetInstructionParent(call));
+    if LLVMGetEnumAttributeAtIndex(caller, BackendFunctionAttributeIndex, disabled) != null { return false; }
+
+    LLVMPositionBuilderBefore(b, test);
+    // Both operands must observe the same value even for an undef input.
+    var x = LLVMBuildFreeze(b, LLVMGetOperand(call, 0), "");
+    var ty = LLVMTypeOf(x);
+    var previous = LLVMBuildSub(b, x, LLVMConstInt(ty, 1, 0), "");
+    var remaining = LLVMBuildAnd(b, x, previous, "");
+    var result = LLVMBuildICmp(b, predicate == 34 ? 33 : 32, remaining, LLVMConstInt(ty, 0, 0), "");
+    LLVMReplaceAllUsesWith(test, result);
+    LLVMInstructionEraseFromParent(test);
+    LLVMInstructionEraseFromParent(call);
+    return true;
+}
+
+// Keep this strength reduction to the measured 32-bit case. Leave wider
+// masks to the target until they have independent performance coverage.
+fn lower_bit_count_tests(c: void*, module: void*): i32 {
+    if !backend_prefix(LLVMGetTarget(module), "x86_64-") { return 0; }
+    var f = LLVMGetNamedFunction(module, "llvm.ctpop.i32");
+    if f == null || LLVMIsDeclaration(f) == 0 || LLVMGetIntrinsicID(f) == 0 { return 0; }
+    var disabled = LLVMGetEnumAttributeKindForName("optnone", 7);
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var changed: i32 = 0;
+    var use = LLVMGetFirstUse(f);
+    while use != null {
+        var call = LLVMGetUser(use);
+        use = LLVMGetNextUse(use);
+        if lower_bit_count_test(b, f, call, disabled) { ++changed; }
+    }
+    return changed;
+}

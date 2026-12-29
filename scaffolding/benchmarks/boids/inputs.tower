@@ -1,0 +1,108 @@
+import tower;
+import boids_layout;
+
+fn next_rand(seed: u32*): u32 {
+    var x = *seed;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *seed = x;
+    return x;
+}
+
+fn rand_range(seed: u32*, lo: f32, hi: f32): f32 {
+    var r = next_rand(seed) & 16777215;
+    var scale: f32 = 16777216.0;
+    var t = convert(f32, r) / scale;
+    return lo + (hi - lo) * t;
+}
+
+fn norm_f32_bits(v: f32): u32 {
+    var b = bits(u32, v);
+    if b == 2147483648 { return 0; }
+    return b;
+}
+
+fn hash_u32(h: u64, v: u32): u64 {
+    return (h ^ convert(u64, v)) * 1099511628211;
+}
+
+fn digest_boids(rows: Boid*, count: i32): u64 {
+    var h: u64 = 14695981039346656037;
+    for (var i: i32 = 0; i < count; ++i) {
+        h = hash_u32(h, norm_f32_bits(rows[i].pos.x));
+        h = hash_u32(h, norm_f32_bits(rows[i].pos.y));
+        h = hash_u32(h, norm_f32_bits(rows[i].pos.z));
+        h = hash_u32(h, bits(u32, rows[i].cell));
+        h = hash_u32(h, norm_f32_bits(rows[i].heading.x));
+        h = hash_u32(h, norm_f32_bits(rows[i].heading.y));
+        h = hash_u32(h, norm_f32_bits(rows[i].heading.z));
+        h = hash_u32(h, bits(u32, rows[i].id));
+    }
+    return h;
+}
+
+fn guard_boid(tag: i32): Boid {
+    var g = bits(f32, 1069547520);
+    return {pos: {x: g, y: -g, z: g}, cell: tag, heading: {x: -g, y: g, z: -g}, id: tag ^ 1515870810};
+}
+
+fn boid_exact(a: Boid, b: Boid): bool {
+    return norm_f32_bits(a.pos.x) == norm_f32_bits(b.pos.x)
+        && norm_f32_bits(a.pos.y) == norm_f32_bits(b.pos.y)
+        && norm_f32_bits(a.pos.z) == norm_f32_bits(b.pos.z)
+        && a.cell == b.cell
+        && norm_f32_bits(a.heading.x) == norm_f32_bits(b.heading.x)
+        && norm_f32_bits(a.heading.y) == norm_f32_bits(b.heading.y)
+        && norm_f32_bits(a.heading.z) == norm_f32_bits(b.heading.z)
+        && a.id == b.id;
+}
+
+fn fill_inputs(dist: i32, src: Boid*, count: i32, world: BoidWorld*): void {
+    var seed: u32 = dist == 0 ? 1526846786 : 2910725537;
+    var zero: f32 = 0.0;
+    for (var t: i32 = 0; t < world.target_count; ++t) {
+        world.targets[t] = {
+            x: rand_range(&seed, -60.0, 60.0),
+            y: rand_range(&seed, -30.0, 30.0),
+            z: rand_range(&seed, -60.0, 60.0),
+            w: zero
+        };
+    }
+    for (var o: i32 = 0; o < world.obstacle_count; ++o) {
+        world.obstacles[o] = {
+            x: rand_range(&seed, -40.0, 40.0),
+            y: rand_range(&seed, -20.0, 20.0),
+            z: rand_range(&seed, -40.0, 40.0),
+            w: zero
+        };
+    }
+    for (var i: i32 = 0; i < count; ++i) {
+        if dist == 0 {
+            var px = rand_range(&seed, -80.0, 80.0);
+            var py = rand_range(&seed, -40.0, 40.0);
+            var pz = rand_range(&seed, -80.0, 80.0);
+            var hx = rand_range(&seed, -1.0, 1.0);
+            var hy = rand_range(&seed, -1.0, 1.0);
+            var hz = rand_range(&seed, -1.0, 1.0);
+            src[i] = {pos: {x: px, y: py, z: pz}, cell: -1, heading: {x: hx, y: hy, z: hz}, id: i};
+        } else {
+            // Adversarial: coincident cell, boid on obstacle, zero heading, negative half-integers.
+            var kind = i & 3;
+            if kind == 0 {
+                var o0 = world.obstacles[0];
+                src[i] = {pos: {x: o0.x, y: o0.y, z: o0.z}, cell: -1, heading: {x: zero, y: zero, z: zero}, id: i};
+            } else if kind == 1 {
+                var neg: f32 = -4.5;
+                var pos: f32 = 1.0;
+                src[i] = {pos: {x: neg, y: neg, z: neg}, cell: -1, heading: {x: pos, y: zero, z: zero}, id: i};
+            } else if kind == 2 {
+                var neg2: f32 = -0.25;
+                src[i] = {pos: {x: neg2, y: neg2, z: neg2}, cell: -1, heading: {x: zero, y: neg2, z: zero}, id: i};
+            } else {
+                var neg3: f32 = -4.5;
+                src[i] = {pos: {x: neg3, y: neg3, z: neg3}, cell: -1, heading: {x: zero, y: zero, z: zero}, id: i};
+            }
+        }
+    }
+}

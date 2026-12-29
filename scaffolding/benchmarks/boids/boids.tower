@@ -1,0 +1,173 @@
+import tower;
+import boids_layout;
+
+extern fn sqrtf(x: f32): f32;
+extern fn floorf(x: f32): f32;
+
+fn v3_add(a: V3, b: V3): V3 { return {x: a.x + b.x, y: a.y + b.y, z: a.z + b.z}; }
+fn v3_sub(a: V3, b: V3): V3 { return {x: a.x - b.x, y: a.y - b.y, z: a.z - b.z}; }
+fn v3_scale(a: V3, s: f32): V3 { return {x: a.x * s, y: a.y * s, z: a.z * s}; }
+fn v3_div(a: V3, s: f32): V3 { return {x: a.x / s, y: a.y / s, z: a.z / s}; }
+fn v3_dot(a: V3, b: V3): f32 { return a.x * b.x + a.y * b.y + a.z * b.z; }
+fn v3_dist_sq(a: V3, b: V3): f32 { var d = v3_sub(a, b); return v3_dot(d, d); }
+
+fn v3_norm_safe(v: V3): V3 {
+    var len = v3_dot(v, v);
+    var min_normal = bits(f32, 0x00800000);
+    if len > min_normal {
+        var one: f32 = 1.0;
+        var inv = one / sqrtf(len);
+        return v3_scale(v, inv);
+    }
+    var zero: f32 = 0.0;
+    return {x: zero, y: zero, z: zero};
+}
+
+fn hash_cell(cx: i32, cy: i32, cz: i32): u32 {
+    var ux = bits(u32, cx);
+    var uy = bits(u32, cy);
+    var uz = bits(u32, cz);
+    return (ux * 1283419601 + uy * 1210229737 + uz * 2864955997) + 3525118277;
+}
+
+fn boids_hash_merge(src: Boid*, count: i32, world: BoidWorld*): void {
+    var buckets = world.bucket_count;
+    var mask = convert(u32, buckets - 1);
+    var heads = world.heads;
+    var next = world.next;
+    var cell_index = world.cell_index;
+    var cell_align = world.cell_align;
+    var cell_pos = world.cell_pos;
+    var cell_target = world.cell_target;
+    var cell_obstacle = world.cell_obstacle;
+    var zero: f32 = 0.0;
+    var one: f32 = 1.0;
+
+    for (var b: i32 = 0; b < buckets; ++b) {
+        heads[b] = -1;
+        cell_align[b] = {x: zero, y: zero, z: zero, w: zero};
+        cell_pos[b] = {x: zero, y: zero, z: zero, w: zero};
+        cell_target[b] = 0;
+        cell_obstacle[b] = 0;
+    }
+
+    var radius = world.cell_radius;
+    for (var i: i32 = 0; i < count; ++i) {
+        var p = src[i].pos;
+        var h_vec = src[i].heading;
+        var cx = convert(i32, floorf(p.x / radius));
+        var cy = convert(i32, floorf(p.y / radius));
+        var cz = convert(i32, floorf(p.z / radius));
+        var bucket = convert(i32, hash_cell(cx, cy, cz) & mask);
+        cell_index[i] = bucket;
+        next[i] = heads[bucket];
+        heads[bucket] = i;
+        var a = cell_align[bucket];
+        cell_align[bucket] = {x: a.x + h_vec.x, y: a.y + h_vec.y, z: a.z + h_vec.z, w: a.w + one};
+        var cp = cell_pos[bucket];
+        cell_pos[bucket] = {x: cp.x + p.x, y: cp.y + p.y, z: cp.z + p.z, w: zero};
+    }
+
+    var targets = world.targets;
+    var target_count = world.target_count;
+    var obstacles = world.obstacles;
+    var obstacle_count = world.obstacle_count;
+    for (var b: i32 = 0; b < buckets; ++b) {
+        var head = heads[b];
+        if head < 0 { continue; }
+        var rep = src[head].pos;
+        var best_t: i32 = 0;
+        var best_td = v3_dist_sq(rep, {x: targets[0].x, y: targets[0].y, z: targets[0].z});
+        for (var t: i32 = 1; t < target_count; ++t) {
+            var d = v3_dist_sq(rep, {x: targets[t].x, y: targets[t].y, z: targets[t].z});
+            if d < best_td { best_td = d; best_t = t; }
+        }
+        cell_target[b] = best_t;
+
+        var best_o: i32 = 0;
+        var best_od = v3_dist_sq(rep, {x: obstacles[0].x, y: obstacles[0].y, z: obstacles[0].z});
+        for (var o: i32 = 1; o < obstacle_count; ++o) {
+            var d = v3_dist_sq(rep, {x: obstacles[o].x, y: obstacles[o].y, z: obstacles[o].z});
+            if d < best_od { best_od = d; best_o = o; }
+        }
+        cell_obstacle[b] = best_o;
+    }
+}
+
+fn boids_steer(src: Boid*, dst: Boid*, count: i32, world: BoidWorld*): void {
+    var cell_index = world.cell_index;
+    var cell_align = world.cell_align;
+    var cell_pos = world.cell_pos;
+    var cell_target = world.cell_target;
+    var cell_obstacle = world.cell_obstacle;
+    var targets = world.targets;
+    var obstacles = world.obstacles;
+    var sep_w = world.separation_weight;
+    var align_w = world.alignment_weight;
+    var target_w = world.target_weight;
+    var obs_dist_limit = world.obstacle_aversion_distance;
+    var step = world.move_speed * world.dt;
+    var dt = world.dt;
+
+    for (var i: i32 = 0; i < count; ++i) {
+        var b = src[i];
+        var p = b.pos;
+        var h = b.heading;
+        var bucket = cell_index[i];
+        var ca = cell_align[bucket];
+        var cp = cell_pos[bucket];
+        var ccount = ca.w;
+        var align_sum: V3 = {x: ca.x, y: ca.y, z: ca.z};
+        var pos_sum: V3 = {x: cp.x, y: cp.y, z: cp.z};
+
+        var alignment = v3_norm_safe(v3_sub(v3_div(align_sum, ccount), h));
+        var separation = v3_norm_safe(v3_sub(v3_scale(p, ccount), pos_sum));
+        var t_idx = cell_target[bucket];
+        var target_p: V3 = {x: targets[t_idx].x, y: targets[t_idx].y, z: targets[t_idx].z};
+        var target_dir = v3_norm_safe(v3_sub(target_p, p));
+
+        var blended = v3_add(v3_add(v3_scale(alignment, align_w), v3_scale(separation, sep_w)), v3_scale(target_dir, target_w));
+        var normal_heading = v3_norm_safe(blended);
+
+        var o_idx = cell_obstacle[bucket];
+        var obs_p: V3 = {x: obstacles[o_idx].x, y: obstacles[o_idx].y, z: obstacles[o_idx].z};
+        var obs_vec = v3_sub(p, obs_p);
+        var obs_dist_sq = v3_dot(obs_vec, obs_vec);
+        var obs_dist = sqrtf(obs_dist_sq);
+        var avoid_dir = v3_norm_safe(obs_vec);
+        var desired = obs_dist < obs_dist_limit ? avoid_dir : normal_heading;
+
+        var new_heading = v3_norm_safe(v3_add(h, v3_scale(v3_sub(desired, h), dt)));
+        var new_pos = v3_add(p, v3_scale(new_heading, step));
+        dst[i] = {pos: new_pos, cell: bucket, heading: new_heading, id: b.id};
+    }
+}
+
+export fn boids_step(mode: i32, src: Boid*, dst: Boid*, count: i32, world: BoidWorld*): i32 {
+    if mode < 0 || mode > 2 || count < 0 || world == null { return -1; }
+    if world.bucket_count <= 0 || (world.bucket_count & (world.bucket_count - 1)) != 0 { return -1; }
+    if world.target_count <= 0 || world.obstacle_count <= 0 { return -1; }
+    if count != 0 && (src == null || dst == null) { return -1; }
+    if count == 0 { return 0; }
+    if mode == 0 {
+        boids_hash_merge(src, count, world);
+        // Copy cell assignments into dst so mode 0 produces an observable digest.
+        for (var i: i32 = 0; i < count; ++i) {
+            var bucket = world.cell_index[i];
+            var ca = world.cell_align[bucket];
+            var cp = world.cell_pos[bucket];
+            dst[i] = {
+                pos: {x: cp.x, y: cp.y, z: cp.z},
+                cell: bucket,
+                heading: {x: ca.x, y: ca.y, z: ca.z},
+                id: world.cell_target[bucket] * 16 + world.cell_obstacle[bucket]
+            };
+        }
+    } else if mode == 1 {
+        boids_steer(src, dst, count, world);
+    } else {
+        boids_hash_merge(src, count, world);
+        boids_steer(src, dst, count, world);
+    }
+    return 0;
+}

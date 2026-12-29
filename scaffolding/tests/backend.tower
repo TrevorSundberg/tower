@@ -7,6 +7,9 @@ import backend_clamp_loop_tests;
 import backend_exact_product_tests;
 import backend_rounded_division_tests;
 import backend_ordered_bounds_tests;
+import backend_float_triple_cfg_tests;
+import backend_checked_floor_tests;
+import backend_root_selection_tests;
 import backend_successful_call_tests;
 import backend_recorded_load_tests;
 import backend_serial_source_tests;
@@ -15,6 +18,7 @@ import backend_float_triple_tests;
 import backend_forwarding_entry_tests;
 import backend_common_argument_tests;
 import backend_lane_tests;
+import backend_bit_count_tests;
 import backend_midpoint_tests;
 import backend_distance_tests;
 import backend_paired_clamp_tests;
@@ -209,6 +213,9 @@ export fn backend_tests(): i32 {
     if !backend_clamp_loop_tests() { puts("Narrowed clamp loop checks failed"); return 103; }
     if !backend_exact_product_tests() { puts("Exact product checks failed"); return 104; }
     if !backend_ordered_bounds_tests() { puts("Ordered floating-point range checks failed"); return 1; }
+    if !backend_float_triple_cfg_tests() { puts("Float triple control flow checks failed"); return 128; }
+    if !backend_checked_floor_tests() { puts("Packed coordinate checks failed"); return 129; }
+    if !backend_root_selection_tests() { puts("Guarded square root checks failed"); return 130; }
     if !backend_rounded_division_tests() { puts("Rounded division checks failed"); return 97; }
     if !backend_successful_call_tests() { puts("Successful-call reuse checks failed"); return 96; }
     if !check_recorded_loads() { puts("Temporal load and arithmetic checks failed"); return 120; }
@@ -221,6 +228,7 @@ export fn backend_tests(): i32 {
     if !backend_distance_tests() { puts("Periodic distance checks failed"); return 115; }
     if !backend_midpoint_tests() { puts("Bounded midpoint division checks failed"); return 113; }
     if !backend_lane_tests() { puts("Packed lane range checks failed"); return 112; }
+    if !backend_bit_count_tests() { puts("Population threshold checks failed"); return 131; }
     if !backend_common_argument_tests() { puts("Win64 common argument checks failed"); return 119; }
     if !backend_forwarding_entry_tests() { puts("Win64 forwarding entry checks failed"); return 111; }
     if !backend_vector_width_tests() { puts("Native float loop width checks failed"); return 105; }

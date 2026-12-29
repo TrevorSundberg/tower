@@ -1,0 +1,197 @@
+import tower;
+import boids_layout;
+import boids;
+import inputs;
+
+extern fn QueryPerformanceCounter(ticks: i64*): i32;
+extern fn QueryPerformanceFrequency(freq: i64*): i32;
+extern fn GetCurrentThread(): void*;
+extern fn QueryThreadCycleTime(thread: void*, cycles: u64*): i32;
+extern fn CreateFileA(name: u8*, access: u32, share: u32, attrs: void*, creation: u32, flags: u32, template: void*): void*;
+extern fn WriteFile(handle: void*, buffer: void*, size: u32, wrote: u32*, overlapped: void*): i32;
+extern fn CloseHandle(handle: void*): i32;
+
+struct CsvOut {
+    handle: void*;
+    buf: u8[2048];
+    len: usize;
+}
+
+fn csv_flush(out: CsvOut*): bool {
+    if out.len == 0 { return true; }
+    var wrote: u32 = 0;
+    var ok = WriteFile(out.handle, bits(void*, &out.buf[0]), convert(u32, out.len), &wrote, null) != 0
+        && convert(usize, wrote) == out.len;
+    out.len = 0;
+    return ok;
+}
+
+fn csv_byte(out: CsvOut*, c: u8): bool {
+    if out.len == countof(out.buf) && !csv_flush(out) { return false; }
+    out.buf[out.len++] = c;
+    return true;
+}
+
+fn csv_str(out: CsvOut*, s: u8*): bool {
+    var i: usize = 0;
+    while s[i] != 0 {
+        if !csv_byte(out, s[i]) { return false; }
+        ++i;
+    }
+    return true;
+}
+
+fn csv_u64(out: CsvOut*, v: u64): bool {
+    var tmp: u8[24];
+    var n: usize = 0;
+    if v == 0 { return csv_byte(out, 48); }
+    var x = v;
+    while x != 0 {
+        tmp[n++] = convert(u8, 48 + (x % 10));
+        x /= 10;
+    }
+    while n != 0 {
+        --n;
+        if !csv_byte(out, tmp[n]) { return false; }
+    }
+    return true;
+}
+
+fn csv_i64(out: CsvOut*, v: i64): bool {
+    if v < 0 {
+        if !csv_byte(out, 45) { return false; }
+        return csv_u64(out, convert(u64, -v));
+    }
+    return csv_u64(out, convert(u64, v));
+}
+
+fn csv_hex(out: CsvOut*, v: u64): bool {
+    var digits: u8* = "0123456789abcdef";
+    for (var shift: i32 = 60; shift >= 0; shift -= 4) {
+        var nibble = convert(usize, (v >> convert(u64, shift)) & 15);
+        if !csv_byte(out, digits[nibble]) { return false; }
+    }
+    return true;
+}
+
+fn qpc(): i64 {
+    var t: i64 = 0;
+    if QueryPerformanceCounter(&t) == 0 { trap("QPC failed", 1); }
+    return t;
+}
+
+fn thread_cycles(thread: void*): u64 {
+    var c: u64 = 0;
+    if QueryThreadCycleTime(thread, &c) == 0 { trap("Cycle time failed", 1); }
+    return c;
+}
+
+export fn measure_boids(
+    burst_fn: function(i32, i32, Boid*, Boid*, i32, BoidWorld*),
+    src_raw: Boid*, dst_tower_raw: Boid*, dst_burst_raw: Boid*,
+    world: BoidWorld*, limit: i32, order: i32, out_path: u8*
+): i32 {
+    if burst_fn == null || src_raw == null || dst_tower_raw == null || dst_burst_raw == null || world == null || out_path == null {
+        return -10;
+    }
+    var freq: i64 = 0;
+    if QueryPerformanceFrequency(&freq) == 0 || freq <= 0 { return -11; }
+    var handle = CreateFileA(out_path, 1073741824, 0, null, 2, 128, null);
+    if bits(usize, handle) == ~convert(usize, 0) { return -12; }
+    var out: CsvOut = default;
+    out.handle = handle;
+    defer { csv_flush(&out); CloseHandle(handle); }
+
+    if !csv_str(&out, "dist,mode,count,pair,arm,calls,wall_ticks,cycles,freq,digest\n") { return -13; }
+
+    var sizes: i32[10] = {0, 1, 3, 16, 17, 65, 257, 1025, 4097, 16385};
+    var src = src_raw + 1;
+    var dst_t = dst_tower_raw + 1;
+    var dst_b = dst_burst_raw + 1;
+    var thread = GetCurrentThread();
+    var g_lo = guard_boid(287454020);
+    var g_hi = guard_boid(1432778632);
+
+    // Negative ABI checks on both engines.
+    if boids_step(-1, src, dst_t, 1, world) != -1 || burst_fn(-1, src, dst_b, 1, world) != -1 { return -20; }
+    if boids_step(3, src, dst_t, 1, world) != -1 || burst_fn(3, src, dst_b, 1, world) != -1 { return -21; }
+    if boids_step(0, src, dst_t, -1, world) != -1 || burst_fn(0, src, dst_b, -1, world) != -1 { return -22; }
+    if boids_step(0, null, dst_t, 1, world) != -1 || burst_fn(0, null, dst_b, 1, world) != -1 { return -23; }
+
+    for (var dist: i32 = 0; dist < 2; ++dist) {
+        for (var mode: i32 = 0; mode < 3; ++mode) {
+            for (var s_idx: i32 = 0; s_idx < 10; ++s_idx) {
+                var n = sizes[s_idx];
+                if n > limit { return -24; }
+                fill_inputs(dist, src, n, world);
+                var in_digest = digest_boids(src, n);
+
+                // For mode 1 (steer only), pre-populate spatial hash state cleanly before validation & timing.
+                if mode == 1 && n > 0 {
+                    if boids_step(0, src, dst_t, n, world) != 0 { return -25; }
+                }
+
+                // Exact parity validation before timing.
+                dst_t[-1] = g_lo; dst_t[n] = g_hi;
+                dst_b[-1] = g_lo; dst_b[n] = g_hi;
+                if boids_step(mode, src, dst_t, n, world) != 0 { return -30; }
+                if mode == 1 && n > 0 {
+                    // Restore exact hash state before Burst steer (unchanged, defensive check).
+                    if boids_step(0, src, dst_b, n, world) != 0 { return -31; }
+                }
+                if burst_fn(mode, src, dst_b, n, world) != 0 { return -32; }
+                if !boid_exact(dst_t[-1], g_lo) || !boid_exact(dst_t[n], g_hi) { return -33; }
+                if !boid_exact(dst_b[-1], g_lo) || !boid_exact(dst_b[n], g_hi) { return -34; }
+                if digest_boids(src, n) != in_digest { return -35; }
+                var t_dig = digest_boids(dst_t, n);
+                var b_dig = digest_boids(dst_b, n);
+                if t_dig != b_dig {
+                    // Return encoded mismatch location for diagnosis.
+                    return -1000 - dist * 100 - mode * 10 - s_idx;
+                }
+                if n == 0 { continue; }
+
+                // Batching: resolve small sizes well above 100ns QPC tick while staying fast.
+                var calls: i32 = n <= 17 ? 512 : (n <= 257 ? 128 : (n <= 1025 ? 32 : (n <= 4097 ? 8 : 2)));
+                var pairs: i32 = order < 0 ? 1 : 11;
+                var warmups: i32 = order < 0 ? 0 : 2;
+                for (var p: i32 = -warmups; p < pairs; ++p) {
+                    var first_arm = ((p + warmups + (order > 0 ? 1 : 0)) & 1);
+                    for (var step: i32 = 0; step < 2; ++step) {
+                        var arm = first_arm ^ step;
+                        // Give both engines the same destination in each pair.
+                        // Two warmups touch both buffers. In groups of four timed
+                        // pairs each buffer goes first once for each engine.
+                        var dst = ((p + warmups + 3) & 2) == 0 ? dst_t : dst_b;
+                        var c0 = thread_cycles(thread);
+                        var t0 = qpc();
+                        var rc: i32 = 0;
+                        for (var k: i32 = 0; k < calls; ++k) {
+                            if arm == 0 { rc |= boids_step(mode, src, dst, n, world); }
+                            else { rc |= burst_fn(mode, src, dst, n, world); }
+                        }
+                        var dt_ticks = qpc() - t0;
+                        var dc = thread_cycles(thread) - c0;
+                        if rc != 0 { return -40; }
+                        var d_out = digest_boids(dst, n);
+                        if d_out != t_dig { return -41; }
+                        if p >= 0 {
+                            if !csv_i64(&out, convert(i64, dist)) || !csv_byte(&out, 44)
+                                || !csv_i64(&out, convert(i64, mode)) || !csv_byte(&out, 44)
+                                || !csv_i64(&out, convert(i64, n)) || !csv_byte(&out, 44)
+                                || !csv_i64(&out, convert(i64, p)) || !csv_byte(&out, 44)
+                                || !csv_i64(&out, convert(i64, arm)) || !csv_byte(&out, 44)
+                                || !csv_i64(&out, convert(i64, calls)) || !csv_byte(&out, 44)
+                                || !csv_i64(&out, dt_ticks) || !csv_byte(&out, 44)
+                                || !csv_u64(&out, dc) || !csv_byte(&out, 44)
+                                || !csv_i64(&out, freq) || !csv_byte(&out, 44)
+                                || !csv_hex(&out, d_out) || !csv_byte(&out, 10) { return -42; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !csv_flush(&out) { return -43; }
+    return 0;
+}

@@ -1,0 +1,68 @@
+import tower;
+import .backend.bindings;
+import .backend.float_triple_cfg;
+import .backend.import_bindings;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+// One shared path exercises an unaligned read, arithmetic, a join with
+// different predecessor orders, a common condition and scalar consumers.
+fn check_float_triple(c: void*, attr: u8*, gap: u8*, qualifier: u8*, last: u8*, packed: bool): bool {
+    var text: vector(u8) = default;
+    defer vector_dispose(&text);
+    var parts: u8*[15] = {
+        "declare void @update(ptr)\ndefine float @step(ptr %p, float %scale, i1 %do, i1 %test) ",
+        attr, " {\nentry:\n%x = load float, ptr %p, align 1\n%q = getelementptr i8, ptr %p, i64 4\n",
+        gap, "%y = load ", qualifier, "float, ptr %q, align 1\n%r = getelementptr i8, ptr %p, i64 ",
+        last, "\n%z = load float, ptr %r, align 1\nbr i1 %do, label %yes, label %end\nyes:\n",
+        "%a = fdiv float %x, %scale\n%b = fdiv float %y, %scale\n%c = fdiv float %z, %scale\nbr label %end\nend:\n",
+        "%u = phi float [ %a, %yes ], [ 0.0, %entry ]\n%v = phi float [ 0.0, %entry ], [ %b, %yes ]\n",
+        "%w = phi float [ %c, %yes ], [ 0.0, %entry ]\n",
+        "%l = select i1 %test, float %u, float %x\n%m = select i1 %test, float %v, float %y\n",
+        "%n = select i1 %test, float %w, float %z\n",
+        "%lm = fadd float %l, %m\n%result = fsub float %lm, %n\nret float %result\n}\n"
+    };
+    for (var k: usize = 0; k < countof(parts); ++k) {
+        if !backend_text(&text, parts[k]) { return false; }
+    }
+    var module: void* = null;
+    var error: u8* = null;
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(text.data, text.length, "float triples");
+    if LLVMParseIRInContext(c, input, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    LLVMSetTarget(module, "aarch64-pc-windows-msvc");
+    if module_has_float_triples_work(c, module) { return false; }
+    LLVMSetTarget(module, "x86_64-pc-windows-msvc");
+    if !module_has_float_triples_work(c, module) || vectorize_float_triples(c, module) != packed { return false; }
+    if vectorize_float_triples(c, module) { return false; }
+    var invalid = LLVMVerifyModule(module, 2, &error) != 0;
+    if invalid { puts(error); }
+    LLVMDisposeMessage(error);
+    if invalid { return false; }
+    var ir = LLVMPrintModuleToString(module);
+    defer LLVMDisposeMessage(ir);
+    if !packed { return !backend_contains(ir, "<3 x float>"); }
+    return backend_contains(ir, "load <3 x float>, ptr %p, align 1") && !backend_contains(ir, "<4 x float>")
+        && backend_contains(ir, "fdiv <3 x float>") && backend_contains(ir, "phi <3 x float>")
+        && backend_contains(ir, "select i1 %test, <3 x float>") && backend_contains(ir, "fsub float");
+}
+
+fn backend_float_triple_cfg_tests(): bool {
+    var ctx = LLVMContextCreate();
+    defer LLVMContextDispose(ctx);
+    return check_float_triple(ctx, "", "", "", "8", true)
+        && check_float_triple(ctx, "strictfp", "", "", "8", false)
+        && check_float_triple(ctx, "noinline optnone", "", "", "8", false)
+        && check_float_triple(ctx, "noimplicitfloat", "", "", "8", false)
+        && check_float_triple(ctx, "", "store float %x, ptr %q, align 1\n", "", "8", false)
+        && check_float_triple(ctx, "", "call void @update(ptr %p)\n", "", "8", false)
+        && check_float_triple(ctx, "", "fence seq_cst\n", "", "8", false)
+        && check_float_triple(ctx, "", "", "volatile ", "8", false)
+        && check_float_triple(ctx, "", "", "", "12", false);
+}

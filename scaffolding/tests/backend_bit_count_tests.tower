@@ -1,0 +1,73 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.bit_count_test;
+
+enum CountCase: u32 { Single, Shared, Variable, Reversed, Unoptimized }
+
+fn check_bit_count(c: void*, target: u8*, width: u32, predicate: u32, threshold: u64,
+                   variant: CountCase, replacement: u32): bool {
+    var m = LLVMModuleCreateWithNameInContext("threshold", c);
+    defer LLVMDisposeModule(m);
+    LLVMSetTarget(m, target);
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var word = LLVMIntTypeInContext(c, width);
+    var boolean = LLVMIntTypeInContext(c, 1);
+    var type = LLVMFunctionType(word, &word, 1, 0);
+    var name = width == 32 ? "llvm.ctpop.i32" : (width == 64 ? "llvm.ctpop.i64" : "llvm.ctpop.i16");
+    var count = LLVMAddFunction(m, name, type);
+    var f = LLVMAddFunction(m, "test", LLVMFunctionType(boolean, &word, 1, 0));
+    if variant == CountCase.Unoptimized {
+        var disabled = LLVMGetEnumAttributeKindForName("optnone", 7);
+        var noinline = LLVMGetEnumAttributeKindForName("noinline", 8);
+        LLVMAddAttributeAtIndex(f, BackendFunctionAttributeIndex, LLVMCreateEnumAttribute(c, disabled, 0));
+        LLVMAddAttributeAtIndex(f, BackendFunctionAttributeIndex, LLVMCreateEnumAttribute(c, noinline, 0));
+    }
+    LLVMPositionBuilderAtEnd(b, LLVMAppendBasicBlockInContext(c, f, "entry"));
+    var x = LLVMGetParam(f, 0);
+    var n = LLVMBuildCall2(b, type, count, &x, 1, "");
+    var limit = variant == CountCase.Variable ? x : LLVMConstInt(word, threshold, 0);
+    var reversed = variant == CountCase.Reversed;
+    var test = LLVMBuildICmp(b, predicate, reversed ? limit : n, reversed ? n : limit, "");
+    if variant == CountCase.Shared {
+        test = LLVMBuildAnd(b, test, LLVMBuildICmp(b, 33, n, x, ""), "");
+    }
+    var ret = LLVMBuildRet(b, test);
+    var changes = lower_bit_count_tests(c, m);
+    if changes != (replacement == 0 ? 0 : 1) || lower_bit_count_tests(c, m) != 0 { return false; }
+    var error: u8* = null;
+    var invalid = LLVMVerifyModule(m, 2, &error) != 0;
+    LLVMDisposeMessage(error);
+    if invalid { return false; }
+    var result = LLVMGetOperand(ret, 0);
+    if replacement == 0 { return result == test && LLVMGetFirstUse(count) != null; }
+    if LLVMGetFirstUse(count) != null || LLVMGetICmpPredicate(result) != replacement ||
+        LLVMGetOperand(result, 1) != LLVMConstInt(word, 0, 0) { return false; }
+    var mask = LLVMGetOperand(result, 0);
+    if LLVMGetInstructionOpcode(mask) != 23 { return false; }
+    var frozen = LLVMGetOperand(mask, 0);
+    var previous = LLVMGetOperand(mask, 1);
+    return LLVMGetInstructionOpcode(frozen) == 68 && LLVMGetOperand(frozen, 0) == x &&
+        LLVMGetInstructionOpcode(previous) == 10 && LLVMGetOperand(previous, 0) == frozen &&
+        LLVMGetOperand(previous, 1) == LLVMConstInt(word, 1, 0);
+}
+
+fn backend_bit_count_tests(): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var target = "x86_64-pc-windows-msvc";
+    return check_bit_count(c, target, 32, 34, 1, CountCase.Single, 33)
+        && check_bit_count(c, target, 32, 36, 2, CountCase.Single, 32)
+        && check_bit_count(c, target, 64, 36, 2, CountCase.Single, 0)
+        && check_bit_count(c, target, 64, 34, 1, CountCase.Single, 0)
+        && check_bit_count(c, target, 16, 34, 1, CountCase.Single, 0)
+        && check_bit_count(c, target, 32, 34, 2, CountCase.Single, 0)
+        && check_bit_count(c, target, 64, 36, 1, CountCase.Single, 0)
+        && check_bit_count(c, target, 32, 32, 1, CountCase.Single, 0)
+        && check_bit_count(c, target, 32, 34, 1, CountCase.Shared, 0)
+        && check_bit_count(c, target, 32, 36, 2, CountCase.Variable, 0)
+        && check_bit_count(c, target, 32, 34, 1, CountCase.Reversed, 0)
+        && check_bit_count(c, target, 32, 36, 2, CountCase.Unoptimized, 0)
+        && check_bit_count(c, "aarch64-pc-windows-msvc", 32, 34, 1, CountCase.Single, 0);
+}

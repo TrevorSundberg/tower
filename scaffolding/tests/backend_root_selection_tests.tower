@@ -1,0 +1,67 @@
+import tower;
+import .backend.bindings;
+import .backend.import_bindings;
+import .backend.root_selection;
+import .backend.text;
+import .library.vector;
+
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, length: usize, name: u8*): void*;
+extern fn LLVMParseIRInContext(context: void*, input: void*, module: void**, error: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+// Keep the threshold independent from the divisor. An incorrect comparison
+// at the boundary changes which of the three distinct values is returned.
+fn root_fixture(c: void*, threshold: u8*, extra: u8*, attr: u8*, select: u8*, want: i32): bool {
+    var text: vector(u8) = default;
+    defer vector_dispose(&text);
+    var parts: u8*[13] = {
+        "declare float @llvm.sqrt.f32(float)\ndeclare void @effect(float)\n",
+        "define float @distance(float %x, ptr %p) ", attr,
+        " {\nentry:\n%lim = load float, ptr %p, align 1\nbr label %body\nbody:\n",
+        "%r = call float @llvm.sqrt.f32(float %x)\n%valid = fcmp ogt float %x, ", threshold,
+        "\n%k = fdiv float 1.0, %r\n%prod = fmul float %k, 2.0\n",
+        extra, "%v = select i1 %valid, float %prod, float -7.0\n",
+        "%near = fcmp olt float %r, %lim\n%result = select i1 %near, float %v, float ", select,
+        "\nret float %result\n", "}\n"
+    };
+    for (var i: usize = 0; i < countof(parts); ++i) {
+        if !backend_text(&text, parts[i]) { return false; }
+    }
+    var input = LLVMCreateMemoryBufferWithMemoryRangeCopy(text.data, text.length, "root-selection");
+    var module: void* = null;
+    var err: u8* = null;
+    if LLVMParseIRInContext(c, input, &module, &err) != 0 {
+        puts(err); LLVMDisposeMessage(err); return false;
+    }
+    defer LLVMDisposeModule(module);
+    LLVMSetTarget(module, "aarch64-pc-windows-msvc");
+    if guard_root_selections(c, module) != 0 { return false; }
+    LLVMSetTarget(module, "x86_64-pc-windows-msvc");
+    if guard_root_selections(c, module) != want || guard_root_selections(c, module) != 0 { return false; }
+    var invalid = LLVMVerifyModule(module, 2, &err) != 0;
+    if invalid { puts(err); }
+    LLVMDisposeMessage(err);
+    if invalid { return false; }
+    var ir = LLVMPrintModuleToString(module);
+    defer LLVMDisposeMessage(ir);
+    if want == 0 { return !backend_contains(ir, "range:"); }
+    return backend_contains(ir, "fmul float %lim, %lim")
+        && backend_contains(ir, "float 0x3810000000000000")
+        && backend_contains(ir, "fcmp ole float %x,")
+        && backend_contains(ir, "fcmp oeq float %x,")
+        && backend_contains(ir, "fcmp olt float %x, %lim")
+        && backend_contains(ir, "phi float")
+        && backend_contains(ir, "call float @llvm.sqrt.f32(float %x)");
+}
+
+fn backend_root_selection_tests(): bool {
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    return root_fixture(c, "0.0", "", "", "3.0", 1)
+        && root_fixture(c, "0x3810000000000000", "", "", "3.0", 1)
+        && root_fixture(c, "-1.0", "", "", "3.0", 0)
+        && root_fixture(c, "0.0", "call void @effect(float %k)\n", "", "3.0", 0)
+        && root_fixture(c, "0.0", "", "strictfp", "3.0", 0)
+        && root_fixture(c, "0.0", "", "noinline optnone", "3.0", 0)
+        && root_fixture(c, "0.0", "", "", "%prod", 0);
+}

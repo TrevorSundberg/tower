@@ -286990,3 +286990,232 @@ in 27.96 s. Node passed 559 with two skips. The base advanced to
 e6411d3469 during Playwright. I stopped the obsolete attempt at
 789 s, verified process cleanup and retained its timing trace.
 The updated hook and browser suite require fresh qualification.
+
+### 22 December 2026. Three-lane floating-point arithmetic across control flow
+
+On main d73487f3e, the release compiler split an ordinary three-coordinate
+steering calculation into a two-lane calculation plus a scalar through
+five conditional joins. Exposing the arithmetic early without grouping
+its lanes changed the largest native steering median by under 0.2%.
+Packing arithmetic and joins alone cut 13–15% from those generic x64 cases.
+Propagating the three lanes through selects with a common condition cut
+26–27%. A separate attempt to fold checked floorf conversions helped the
+large combined update but hurt several hash cases. It is excluded here.
+
+The x86-64 native-float path now exposes scalar operations before LLVM O2,
+collects adjacent ordinary loads and carries their values through binary
+operations, compatible joins and selects. The pass leaves reductions in
+order, never reads a fourth field without an existing fourth read, and
+does not move loads across stores, calls, fences, atomic or volatile reads.
+A three-field read has alignment one. Large functions, exceptional control
+flow, strictfp, optnone and noimplicitfloat are excluded from manual packing.
+The backend fixture checks the join, selects, exact load width and refusals.
+
+Reproduce the standalone digest and object checks with the instructions in
+[the boids benchmark](../scaffolding/benchmarks/boids/README.md).
+The external Windows measurement used the original single-file input helper.
+Sharing those helpers with the standalone verifier changed three diagnostic
+source offsets in the disassembly. The timed kernel instructions match.
+Linux x64 optimized and unoptimized checks each returned all 54 known
+digests. The Windows ARM64 object for the original fixture was unchanged.
+Only Windows x64 was timed.
+
+On a Core Ultra 9 285K, Unity 6000.3.10f1 and Burst 1.8.25 with safety on,
+the 16,385-row uniform full update took 230.450 µs against 281.675 µs on
+main and 197.825 µs for paired Burst. Adversarial medians were 195.275,
+254.475 and 160.725 µs respectively. Eight paired fresh Editors all improved
+on main in both cases. The median of paired changes was −18.15% and −22.11%.
+The three-row uniform hash regressed 2.65% in paired medians. No claim of
+overall parity. The next gap is the full update, including spatial hashing.
+
+Each Editor ran two warm-up pairs and eleven timed pairs per case.
+The ordinary profile used towerc --jobs 1 and LLVM 19. A separate diagnostic
+lowered optimized IR with llc-19 -mcpu=skylake. Across both profiles, 32
+Editors passed 19,008 paired output checks, with zero managed bytes recorded
+in the measured region. Fresh-process compilation of the Windows driver
+took 0.52 s on main and 0.51 s with the pass, 0.48 and 0.47 s CPU, peak RSS
+120444 and 120188 KiB respectively. These single observations do not
+establish compiler throughput. Timing is serial with preallocated arrays.
+There is no worker scaling or retained-memory claim. Local evidence folders
+burst-main-boids-20261222-064140 and burst-main-packed-20261222-065600
+contain flags, IR, diagnostics, object hashes, raw samples and score tables.
+
+The package gate on the three-lane-only prototype stopped at 4,470,207
+bytes for the editable compiler objects, 13,759 above the existing cap.
+Both new x64 optimizations now run in 64-bit compiler hosts only. The
+wasm32 compiler retains its existing native-float pipeline. A standalone
+optimized wasm32 backend-core object measured 532,103 bytes on the base,
+546,205 with the unguarded first pass and 531,776 with the two guarded
+passes. The package cap and all browser checks are unchanged.
+
+A second pass recognizes three scalar floorf calls after division of
+consecutive components by the same scale. It requires the canonical
+ordered lower and upper bounds and a single signed i32 cast for each
+result. An extra floating use, nonstandard call, different scale or
+missing dominant guard chain prevents the change. Floor preserves each
+comparison against these integral bounds. Converting to i32 truncates.
+The exact f32 round trip and an unsigned bit comparison identify the
+negative fractions needing a decrement, including negative subnormals.
+Traps keep their original branches and order. A separate binary32
+reference checked the observable buckets for 262,160 triples and all
+18 invalid inputs trapped. The IR test checks failure order, signed
+endpoints, negative fractions, subnormals and refusal paths.
+
+The combined ordinary release compiler reproduced the timed generic
+DLL byte for byte. In a fresh 32-Editor comparison against the steering
+pass alone, all 19,008 output pairs matched. At 16,385 rows the generic
+hash-and-copy medians fell by 13.26% uniform and 18.59% adversarial
+across matched Editors. Both won all eight pairs in time and cycles.
+The full updates improved 2.33% and 2.62% in the paired statistic, seven
+and five wins respectively. Generic uniform steering at 4,097 rows slowed
+1.05% in all eight pairs. Combined full update pooled medians were 218.875
+and 185.025 µs against Burst's 196.650 and 164.775 µs. Thus the remaining
+largest absolute loss in this cohort is now the uniform full update.
+See local packet burst-main-coordinates-20261222-071100 for commands,
+native diagnostics and raw measurements. Both optional optimizations
+are separate from the earlier large, unpublished experiments.
+
+A direct comparison of both passes against unchanged release f4af870a0
+used 32 further Editors. All 19,008 result pairs passed. Generic x64
+full updates at 16,385 rows improved 22.45% uniform and 25.81% adversarial
+by paired median, with eight wins in eight pairs each for wall time and
+cycles. Pooled medians for main, both passes and paired Burst respectively
+were 279.600, 216.175 and 195.800 µs uniform and 246.225, 185.175 and
+161.100 µs adversarial. The larger remaining loss in this comparison
+is the adversarial full update. Three-row uniform steering fell from
+33.496 to 26.953 ns, still above Burst at 24.414 ns. Uniform hash and
+copy at 1,025 rows slowed 5.16% in paired medians, with six losses in
+eight pairs. Its ratio to concurrent Burst moved in both directions.
+Only two of 54 ordinary profile medians beat Burst. The same data
+collection protocol and complete raw results are in local evidence
+burst-main-direct-20261222-072100. The separate Skylake lowering is
+diagnostic. ARM64 objects were identical across builds.
+
+The next generic hash-loop bottleneck was a comparison-mask spill and
+three stack byte tests. Where all three paths reach the same terminal
+tower_trap with identical constant arguments and no intervening effects,
+a single mask now rejects any unordered or out-of-range coordinate.
+The fourth comparison has no corresponding memory access and cannot
+influence the result. The API fixture checks identical traps, distinct
+diagnostic offsets and an effect on the second path. A version that
+repeated the first predicate required a shuffle. A three-bit integer
+still spilled. Freezing the widened input before comparing removed both.
+
+Local burst-main-trap-20261222-073700 contains the release comparison,
+IR, native panels, raw samples and reproduction steps. At 16,385 rows
+the new generic full update won 7/8 Editor pairs against the previous
+two-pass build in each distribution. Paired median improvements were
+4.85% uniform and 4.90% adversarial. Pooled medians were 209.650 and
+174.900 µs against 198.875 and 162.400 µs from concurrent Burst. The
+new hash loop improved the 1,025-row uniform case by 4.94%. Hash and
+copy at 257 rows slowed 3.40% uniform and 2.64% adversarial. All 19,008
+paired digest checks matched. Each binary ran the same 54 cases in the
+same Unity fixture as the preceding comparison. The separate Skylake
+lowering won 10/54 medians, the generic profile 2/54. The most expensive
+remaining gap is the adversarial full update. The earlier steering-only
+gap remains open.
+
+### 22 December 2026. Range checks before normalization and reusing column pointers
+
+A closed sequence of x64 floating-point operations computes a square
+root and a reciprocal even when a select discards their result. For a
+strict ordered test of sqrt(x) < L, a binary32 x strictly above the
+rounded product L times L also exceeds the exact product. Use the larger
+of the product and the smallest normal as a conservative upper bound.
+Keep the original computation near the boundary. At either signed zero,
+a nested x > nonnegative constant test is false and x < L gives the
+original outer predicate. The pass excludes effects, escaping values
+and strict floating-point functions. Optimized and unoptimized checks
+each matched an independent reference and an unmodified copy on the
+same 8,389,184 inputs, including neighboring floats and subnormals.
+
+Local burst-main-distance-20261222-081210 records eight matched Editor
+pairs per x64 profile. Generic 16,385-row full updates improved by 3.44%
+uniform and 3.40% adversarial against the preceding compiler. Median
+steering time improved by 5.71% and 4.62%. Hash and copy slowed 2.57%
+and 5.02%, despite identical hash function code. The largest remaining
+loss was 6.725 µs on uniform hash and copy.
+
+The copy loop reloads five pointers on every iteration because row
+stores may replace the descriptor. A guarded helper checks that the
+descriptor fields and the bounded destination interval are disjoint
+and reuses the pointers for the entire loop. It preserves the order
+of all data accesses, including when a column aliases the output.
+The original loop handles possible descriptor overlap and short runs.
+The column verifier checked 17,139 cases and 809,298 rows on both x64
+profiles. See scaffolding/benchmarks/boids/README.md for the commands.
+
+Local burst-main-columns-20261222-082410 contains a separate comparison
+against the preceding range check build. At 16,385 rows generic hash
+and copy improved by 3.19% uniform and 9.41% adversarial. Pooled medians
+were 64.175 and 51.050 µs versus 62.625 and 52.350 for paired Burst.
+The one-row adversarial steering median worsened by 15.07% across pairs.
+Burst also slowed in that cell. The native comparison showed no median
+change there. Generic full updates measured 194.500 and 163.400 µs
+against 195.500 and 160.325, leaving the largest gap on the adversarial
+update. Generic won 8/54 medians against Burst and the separate Skylake
+lowering won 33/54. All 38,016 paired checks in the two cohorts matched.
+Neither experiment establishes parity across the suite.
+
+### 24 December 2026. Keep native-only loop helpers internal
+
+In the Windows Burst comparison the new zero-prefix and selection
+transforms are called only inside the ordinary 64-bit optimizer. The
+compiler project also builds a 32-bit WebAssembly backend. Exporting
+the two helpers kept them and their callees in that backend even though
+the optimization path is inactive there. No external caller uses them.
+
+The first local release attempt on 468bc84de reached site packaging at
+74 seconds and exceeded the first-edit object budget by 20,110 bytes
+at 111 seconds. The other started jobs drained by 227 seconds. The test
+inventory and budget are unchanged. Recompiling the generated common
+WASI unit with bootstrap/linux-x64/towerc, --library, --jobs 1 and target
+wasm32-unknown-unknown reproduced the 637,809-byte object exactly.
+Making both functions private reduced it to 617,097 bytes. Main measured
+616,513 bytes. Measurements and complete invocations are in the PID
+evidence directory burst-main-graphics-unroll-20261224-025610.
+
+### 24 December 2026. Limit the single-bit predicate transform to i32
+
+The boids entry guard uses a 32-bit population threshold. Removing the
+transform changed the emitted Windows x64 loop entry in both profiles.
+The 64-bit version changed unrelated ECS output on Linux and Windows
+in the bootstrap comparison and lacks its own performance measurement.
+Keep both predicate directions for 32-bit masks, preserve wider calls
+and exercise those boundaries in the backend checks. In particular,
+shared uses, optnone, variable bounds and reversed operands stay intact.
+
+### 29 December 2026. Recheck the flocking backend after the archive merge
+
+The merge at 38a5e1d56b brought back the earlier CPU profile and packed
+loop changes. Keep the ordered alias fallback and test the three-coordinate
+control-flow cases separately from the existing vector tests. The later
+worker-policy imports in ae5eeafcb7 cover both recording guests. No extra
+import is needed in the flocking change.
+
+I used the standard Windows x64 object driver in
+[the flocking fixture](../scaffolding/benchmarks/boids/README.md) with
+`--cpu generic` and `--cpu skylake`. On the same Core Ultra 9 285K, 32
+fresh Unity 6000.3.10f1 Editors with Burst 1.8.25 and Entities 1.4.3 passed
+all 19,008 timed pairs. Each of 108 cases had 16 launches and 11 paired
+observations per launch after warm-up. Both compiler profiles produced the
+frozen digests with safety on. The compiler rebuilt on baeb10da5a emitted
+the same two Windows benchmark DLLs byte for byte.
+
+Three uniform steering rows took 21.094 ns in generic code and 24.023 ns
+on Skylake at the median, against 24.414 ns for Burst in both runs.
+The generic and Skylake medians for 16,385 uniform steering rows were
+136.500 and 145.900 microseconds, against 147.500 and 147.550 respectively.
+Tower won 107 wall medians, 108 thread-cycle medians, 101 wall p95s and
+102 cycle p95s. It won all four measures in 99 cases. The remaining wall
+median loss was 159.400 vs 159.200 microseconds in the 16,385-row
+adversarial combined update on Skylake.
+
+A separate experiment extended square root guards to a conditional edge
+back to the loop's own entry. That experiment lost all eight paired launches
+to the previous Tower build on 1,025 uniform steering rows on Skylake.
+Leave it out until the regression is understood. Keep the separate transform
+scan experiments out as well. For those, check two distinct NaN payloads,
+overlap, and loads against a protected page before considering a speedup.
+The paired runs cover serial CPU kernels. They make no claim about worker
+overlap, end-to-end ECS scheduling or native ARM64 performance.

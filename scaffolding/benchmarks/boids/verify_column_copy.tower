@@ -1,0 +1,93 @@
+import tower;
+struct Columns {
+    tag: u64;
+    a: u64*;
+    b: u64*;
+    c: u64*;
+    d: u64*;
+}
+struct Row { x: u64; y: u64; z: u64; w: u64; }
+
+extern fn gather(src: Columns*, dst: Row*, count: i32): void;
+extern fn printf(fmt: u8*, tests: i32, rows: i32, misses: i32): i32;
+
+// Each value that can replace a column pointer names a real column of
+// the same size. A premature hoist will still give a valid address but
+// will select the wrong column. The reference uses indices only.
+var book: u64[129][8];
+var storage: u64[560];
+var reference: u64[560];
+var slots: i32[4];
+var cases: i32 = 0;
+var rows: i32 = 0;
+var errors: i32 = 0;
+var sizes: i32[19] = {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 31, 32, 65, 129};
+var start: i32 = 12;
+for (var shift: i32 = 1; shift <= 7; ++shift) {
+    for (var table: i32 = 0; table < 8; ++table) {
+        for (var i: i32 = 0; i < 129; ++i) {
+            var key = (table + i * 3 + shift) & 7;
+            book[table][i] = bits(u64, &book[key][0]);
+        }
+    }
+    for (var z: usize = 0; z < countof(sizes); ++z) {
+        var count = sizes[z];
+        for (var offset: i32 = -5; offset <= 4 * count + 1; ++offset) {
+            var first = start + offset;
+            for (var k: usize = 0; k < countof(storage); ++k) {
+                storage[k] = 2254087 + convert(u64,k);
+            }
+            for (var j: i32 = 0; j < 4; ++j) {
+                slots[j] = j;
+                storage[first+j] = bits(u64, &book[j][0]);
+            }
+            for (var k: usize = 0; k < countof(storage); ++k) { reference[k] = storage[k]; }
+            for (var i: i32 = 0; i < count; ++i) {
+                var which: i32[4];
+                for (var j: i32 = 0; j < 4; ++j) { which[j] = (slots[j] + i*3 + shift) & 7; }
+                for (var j: i32 = 0; j < 4; ++j) {
+                    var pos = start + 4*i + j;
+                    reference[pos] = bits(u64, &book[which[j]][0]);
+                    if pos >= first && pos < first + 4 { slots[pos-first] = which[j]; }
+                }
+            }
+            gather(bits(Columns*, &storage[first-1]), bits(Row*, &storage[start]), count);
+            for (var k: usize = 0; k < countof(storage); ++k) {
+                if reference[k] != storage[k] { ++errors; break; }
+            }
+            ++cases;
+            rows += count;
+        }
+    }
+}
+// Allow the destination to overwrite values in a pointed-to array.
+// Disjoint descriptor fields do not imply disjoint pointed-to data.
+var other: u64[129];
+for (var k: usize = 0; k < countof(other); ++k) { other[k] = 197 + convert(u64,k); }
+for (var z: usize = 0; z < countof(sizes); ++z) {
+    var count = sizes[z];
+    for (var offset: i32 = -8; offset <= 287; ++offset) {
+        for (var k: usize = 0; k < countof(storage); ++k) {
+            storage[k] = 19 + convert(u64,k) * 97;
+            reference[k] = storage[k];
+        }
+        var fields = init(Columns) {tag: 982, a: &storage[start+offset], b: &other[0], c: &storage[start+offset+1], d: &other[0]};
+        for (var i: i32 = 0; i < count; ++i) {
+            var a = reference[start+offset+i];
+            var c = reference[start+offset+i+1];
+            var pos = start + 4*i;
+            reference[pos] = a;
+            reference[pos+1] = other[i];
+            reference[pos+2] = c;
+            reference[pos+3] = other[i];
+        }
+        gather(&fields, bits(Row*, &storage[start]), count);
+        for (var k: usize = 0; k < countof(storage); ++k) {
+            if reference[k] != storage[k] { ++errors; break; }
+        }
+        ++cases;
+        rows += count;
+    }
+}
+printf("tests=%d rows=%d errors=%d\n", cases, rows, errors);
+if errors != 0 { trap("Column overlap result mismatch", 1); }

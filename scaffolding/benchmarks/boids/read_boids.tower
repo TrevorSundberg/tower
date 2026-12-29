@@ -1,0 +1,139 @@
+import tower;
+import library.platform;
+
+extern fn fflush(file: void*): i32;
+extern fn puts(message: u8*): i32;
+extern fn printf(format: u8*, dist: i64, mode: i64, size: i64, calls: i64, tw: i64, bw: i64, tp: i64, bp: i64, tc: i64, bc: i64, wins: i64, samples: i64, digest: u64): i32;
+
+struct Input {
+    bytes: u8[4096];
+    at: usize;
+    size: usize;
+}
+
+fn next_byte(file: Input*): i32 {
+    if file.at == file.size {
+        var n = platform_read(0, &file.bytes[0], countof(file.bytes));
+        if n < 0 { trap("Cannot read boid samples", 1); }
+        if n == 0 { return -1; }
+        file.size = convert(usize,n);
+        file.at = 0;
+    }
+    var value = file.bytes[file.at];
+    ++file.at;
+    return convert(i32,value);
+}
+
+fn expect_end(file: Input*, ch: i32): void {
+    if ch == 13 { ch = next_byte(file); }
+    if ch != 10 { trap("Expected end of boid record", 1); }
+}
+
+// All fields are nonnegative integers. Reject overflow, empty fields, extra
+// columns and truncated rows before any results reach the output stream.
+fn number(file: Input*, last: bool): i64 {
+    var c = next_byte(file);
+    if c < 48 || c > 57 { trap("Expected a boid sample field", 1); }
+    var value: i64 = 0;
+    while c >= 48 && c <= 57 {
+        var digit = convert(i64, c - 48);
+        if value > (9223372036854775807 - digit) / 10 { trap("Boid sample overflow", 1); }
+        value = value * 10 + digit;
+        c = next_byte(file);
+    }
+    if last { expect_end(file, c); }
+    else if c != 44 { trap("Expected comma in boid record", 1); }
+    return value;
+}
+
+fn read_header(file: Input*, header: u8*): void {
+    for (var i: usize = 0; header[i] != 0; ++i) {
+        if next_byte(file) != convert(i32,header[i]) { trap("Unexpected boid header", 1); }
+    }
+    expect_end(file, next_byte(file));
+}
+
+fn checksum(file: Input*): u64 {
+    var result: u64 = 0;
+    for (var i = 0; i < 16; ++i) {
+        var c = next_byte(file);
+        if c >= 48 && c <= 57 { c -= 48; }
+        else if c >= 97 && c <= 102 { c -= 87; }
+        else { trap("Invalid boid checksum", 1); }
+        result = (result << 4) | convert(u64,c);
+    }
+    expect_end(file,next_byte(file));
+    return result;
+}
+
+struct Timing { wall: i64[176]; cycles: i64[176]; }
+struct Row { arms: Timing[2]; digest: u64; wins: i64; }
+fn order_values(values: i64*, n: i64): void {
+    for (var i: i64 = 1; i < n; ++i) {
+        var value = values[i];
+        var j = i;
+        while j > 0 && values[j - 1] > value {
+            values[j] = values[j - 1];
+            --j;
+        }
+        values[j] = value;
+    }
+}
+fn median2(values: i64*, n: i64): i64 {
+    order_values(values,n);
+    return values[(n-1)/2] + values[n/2];
+}
+fn repeats(n: i64): i64 {
+    return n <= 17 ? 512 : (n <= 257 ? 128 : (n <= 1025 ? 32 : (n <= 4097 ? 8 : 2)));
+}
+var sizes:i64[9] = {1,3,16,17,65,257,1025,4097,16385};
+var rows:Row[54];
+var input:Input=default;
+// Provide the launch count, then the original CSV files in launch order.
+var count = number(&input,true);
+if count < 2 || count > 16 || count % 2 != 0 {trap("Unbalanced launch count",1);}
+for (var launch: i64 = 0; launch < count; ++launch) {
+    read_header(&input,"dist,mode,count,pair,arm,calls,wall_ticks,cycles,freq,digest");
+    for (var idx:i64=0;idx<54;++idx) {
+        var row=&rows[idx];
+        var n=sizes[idx%9];
+        for (var pair:i64=0;pair<11;++pair) {
+            var pos=launch*11+pair;
+            for (var step:i64=0;step<2;++step) {
+                var a=(pair+launch+step)%2;
+                if number(&input,false)!=idx/27 || number(&input,false)!=(idx/9)%3 ||
+                    number(&input,false)!=n || number(&input,false)!=pair ||
+                    number(&input,false)!=a || number(&input,false)!=repeats(n) {
+                    trap("Incorrect scene, order or repetition count",1);
+                }
+                var wall=number(&input,false);
+                var cycles=number(&input,false);
+                if wall==0 || cycles==0 || wall>1000000000 || cycles>1000000000000 ||
+                    number(&input,false)!=10000000 {trap("Invalid clock",1);}
+                var h=checksum(&input);
+                if pos==0 && step==0 {row.digest=h;}
+                if h!=row.digest {trap("Output mismatch",1);}
+                row.arms[a].wall[pos]=wall;
+                row.arms[a].cycles[pos]=cycles;
+            }
+            if row.arms[0].wall[pos]<row.arms[1].wall[pos] {++row.wins;}
+        }
+    }
+}
+if next_byte(&input)!=-1 {trap("Trailing sample",1);}
+puts("dist,mode,n,calls,tower_ticks_x2,burst_ticks_x2,tower_p95,burst_p95,tower_cycles_x2,burst_cycles_x2,tower_wins,pairs,digest");
+var pairs=count*11;
+var tail=pairs-1-pairs/20;
+for (var idx:i64=0;idx<54;++idx) {
+    var row=&rows[idx];
+    var n=sizes[idx%9];
+    var t=&row.arms[0];
+    var b=&row.arms[1];
+    var tw=median2(&t.wall[0],pairs);
+    var bw=median2(&b.wall[0],pairs);
+    var tc=median2(&t.cycles[0],pairs);
+    var bc=median2(&b.cycles[0],pairs);
+    if printf("%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%016llx\n",
+        idx/27,(idx/9)%3,n,repeats(n),tw,bw,t.wall[tail],b.wall[tail],tc,bc,row.wins,pairs,row.digest)<0 {trap("Write error",1);}
+}
+if fflush(null)!=0 {trap("Flush error",1);}

@@ -1,0 +1,364 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+extern fn LLVMGetTarget(module: void*): u8*;
+
+
+extern fn LLVMLookupIntrinsicID(name: u8*, size: usize): u32;
+extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
+extern fn LLVMGetInstructionParent(i: void*): void*;
+extern fn LLVMGetPointerAddressSpace(type: void*): u32;
+extern fn LLVMGetModuleDataLayout(module: void*): void*;
+extern fn LLVMBasicBlockAsValue(bb: void*): void*;
+extern fn LLVMIsAInstruction(v: void*): void*;
+extern fn LLVMIsAConstantInt(v: void*): void*;
+extern fn LLVMIsAConstantFP(v: void*): void*;
+extern fn LLVMHasMetadata(i: void*): i32;
+extern fn LLVMInstructionEraseFromParent(i: void*): void;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMBuildShl(b: void*, x: void*, y: void*, name: u8*): void*;
+extern fn LLVMBuildPhi(b: void*, ty: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, vals: void**, blocks: void**, count: u32): void;
+
+enum MemsetLoopOp: u32 {
+    Br = 2, Add = 8, Mul = 12, Shl = 20, Store = 28, GEP = 29,
+    ZExt = 31, SExt = 32, ICmp = 42, Phi = 44
+}
+
+struct FillArray {
+    base: void*;
+    stride: u64;
+    fill_byte: u8;
+    covered_mask: u64;
+}
+
+fn ml_op(v: void*): u32 {
+    return v == null || LLVMIsAInstruction(v) == null ? 0 : LLVMGetInstructionOpcode(v);
+}
+
+fn ml_const_u64(v: void*, out: u64*): bool {
+    if v == null || LLVMIsAConstantInt(v) == null { return false; }
+    if LLVMGetIntTypeWidth(LLVMTypeOf(v)) > 64 { return false; }
+    *out = LLVMConstIntGetZExtValue(v);
+    return true;
+}
+
+fn ml_fill_byte(val: void*, c: void*, byte_out: u8*, size_out: u64*): bool {
+    var ty = LLVMTypeOf(val);
+    var kind = LLVMGetTypeKind(ty);
+    if kind == 2 { // float
+        if LLVMIsAConstantFP(val) == null { return false; }
+        var bits = LLVMConstIntGetZExtValue(LLVMConstBitCast(val, LLVMIntTypeInContext(c, 32)));
+        if bits != 0 { return false; }
+        *byte_out = 0;
+        *size_out = 4;
+        return true;
+    }
+    if kind == 3 { // double
+        if LLVMIsAConstantFP(val) == null { return false; }
+        var bits = LLVMConstIntGetZExtValue(LLVMConstBitCast(val, LLVMIntTypeInContext(c, 64)));
+        if bits != 0 { return false; }
+        *byte_out = 0;
+        *size_out = 8;
+        return true;
+    }
+    if kind == 8 { // integer
+        if LLVMIsAConstantInt(val) == null { return false; }
+        var w = LLVMGetIntTypeWidth(ty);
+        if w != 8 && w != 16 && w != 32 && w != 64 { return false; }
+        var n = LLVMConstIntGetZExtValue(val);
+        var full: u64 = w == 64 ? ~convert(u64, 0) : ((convert(u64, 1) << w) - 1);
+        var masked = n & full;
+        if masked == 0 {
+            *byte_out = 0;
+            *size_out = convert(u64, w / 8);
+            return true;
+        }
+        if masked == full {
+            *byte_out = 255;
+            *size_out = convert(u64, w / 8);
+            return true;
+        }
+    }
+    return false;
+}
+
+fn ml_match_scaled_index(v: void*, iv: void*, stride_out: u64*): bool {
+    var op = ml_op(v);
+    // Scaling in the original i32 domain can wrap before the signed GEP
+    // extension. A contiguous i64 range would then address different bytes.
+    if LLVMGetTypeKind(LLVMTypeOf(v)) != 8 || LLVMGetIntTypeWidth(LLVMTypeOf(v)) != 64 { return false; }
+    if op == convert(u32, MemsetLoopOp.Shl) || op == convert(u32, MemsetLoopOp.Mul) {
+        var k: u64 = 0;
+        if !ml_const_u64(LLVMGetOperand(v, 1), &k) { return false; }
+        var stride: u64 = 0;
+        if op == convert(u32, MemsetLoopOp.Shl) {
+            if k > 5 { return false; }
+            stride = convert(u64, 1) << k;
+        } else {
+            if k == 0 || k > 32 { return false; }
+            stride = k;
+        }
+        var inner = LLVMGetOperand(v, 0);
+        var iop = ml_op(inner);
+        if iop == convert(u32, MemsetLoopOp.SExt) || iop == convert(u32, MemsetLoopOp.ZExt) {
+            inner = LLVMGetOperand(inner, 0);
+        }
+        if inner != iv { return false; }
+        *stride_out = stride;
+        return true;
+    }
+    var inner = v;
+    if op == convert(u32, MemsetLoopOp.SExt) || op == convert(u32, MemsetLoopOp.ZExt) {
+        inner = LLVMGetOperand(inner, 0);
+    }
+    if inner == iv { *stride_out = 1; return true; }
+    return false;
+}
+
+fn ml_match_store_addr(ptr: void*, iv: void*, i8_ty: void*, header: void*, body: void*,
+    base_out: void**, stride_out: u64*, off_out: u64*): bool {
+    if ml_op(ptr) != convert(u32, MemsetLoopOp.GEP) || LLVMGetNumOperands(ptr) != 2
+        || LLVMGetGEPSourceElementType(ptr) != i8_ty { return false; }
+    var off: u64 = 0;
+    var cur = ptr;
+    var k: u64 = 0;
+    if ml_const_u64(LLVMGetOperand(cur, 1), &k) {
+        off = k;
+        cur = LLVMGetOperand(cur, 0);
+        if ml_op(cur) != convert(u32, MemsetLoopOp.GEP) || LLVMGetNumOperands(cur) != 2
+            || LLVMGetGEPSourceElementType(cur) != i8_ty { return false; }
+    }
+    var stride: u64 = 0;
+    if !ml_match_scaled_index(LLVMGetOperand(cur, 1), iv, &stride) { return false; }
+    var base = LLVMGetOperand(cur, 0);
+    if LLVMGetTypeKind(LLVMTypeOf(base)) != 12 || LLVMGetPointerAddressSpace(LLVMTypeOf(base)) != 0 { return false; }
+    if LLVMIsAInstruction(base) != null {
+        var pb = LLVMGetInstructionParent(base);
+        if pb == header || pb == body { return false; }
+    }
+    *base_out = base;
+    *stride_out = stride;
+    *off_out = off;
+    return true;
+}
+
+fn ml_sole_pred(bb: void*, pred_term: void*): bool {
+    var u = LLVMGetFirstUse(LLVMBasicBlockAsValue(bb));
+    return u != null && LLVMGetUser(u) == pred_term && LLVMGetNextUse(u) == null;
+}
+
+fn ml_has_no_phis(bb: void*): bool {
+    var first = LLVMGetFirstInstruction(bb);
+    return first == null || LLVMGetInstructionOpcode(first) != convert(u32, MemsetLoopOp.Phi);
+}
+
+// A direct edge to the exit bypasses the header even at zero iterations.
+// Reject uses anywhere outside the loop, including uses after the exit.
+fn ml_local_uses(value: void*, header: void*, body: void*): bool {
+    for (var use = LLVMGetFirstUse(value); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if LLVMIsAInstruction(user) == null { return false; }
+        var parent = LLVMGetInstructionParent(user);
+        if parent != header && parent != body { return false; }
+    }
+    return true;
+}
+
+// Recognize counted multi-array constant initialization loops (zero / all-ones
+// byte fills with zero memory reads) and emit an O(1) non-overlap guarded
+// @llvm.memset fast path, preserving exact aliasing semantics via fallback.
+fn distribute_constant_store_loops(c: void*, m: void*): bool {
+    if !backend_prefix(LLVMGetTarget(m), "x86_64-") { return false; }
+    if LLVMPointerSize(LLVMGetModuleDataLayout(m)) != 8 { return false; }
+    var i1_ty = LLVMIntTypeInContext(c, 1);
+    var i8_ty = LLVMIntTypeInContext(c, 8);
+    var i32_ty = LLVMIntTypeInContext(c, 32);
+    var i64_ty = LLVMIntTypeInContext(c, 64);
+    var ptr_ty = LLVMPointerTypeInContext(c, 0);
+    var memset_id = LLVMLookupIntrinsicID("llvm.memset", 11);
+    var memset_tys: void*[2] = {ptr_ty, i64_ty};
+    var builder = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(builder);
+    var changed = false;
+
+    for (var f = LLVMGetFirstFunction(m); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetFirstBasicBlock(f) == null { continue; }
+        var last_bb: void* = null;
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) { last_bb = b; }
+        var header = LLVMGetFirstBasicBlock(f);
+        while header != null {
+            var next_bb = LLVMGetNextBasicBlock(header);
+            var is_last = header == last_bb;
+            var iv = LLVMGetFirstInstruction(header);
+            var hterm = LLVMGetBasicBlockTerminator(header);
+            if iv != null && hterm != null
+                && LLVMGetInstructionOpcode(iv) == convert(u32, MemsetLoopOp.Phi)
+                && LLVMTypeOf(iv) == i32_ty
+                && LLVMCountIncoming(iv) == 2
+                && LLVMGetInstructionOpcode(hterm) == convert(u32, MemsetLoopOp.Br)
+                && LLVMGetNumSuccessors(hterm) == 2 {
+                var cmp = LLVMGetNextInstruction(iv);
+                if cmp != null && LLVMGetNextInstruction(cmp) == hterm
+                    && LLVMGetInstructionOpcode(cmp) == convert(u32, MemsetLoopOp.ICmp)
+                    && LLVMGetICmpPredicate(cmp) == 40 // SLT
+                    && LLVMGetCondition(hterm) == cmp
+                    && LLVMGetOperand(cmp, 0) == iv {
+                    var limit = LLVMGetOperand(cmp, 1);
+                    var body = LLVMGetSuccessor(hterm, 0);
+                    var exit_bb = LLVMGetSuccessor(hterm, 1);
+                    if body != header && exit_bb != header && body != exit_bb
+                        && ml_sole_pred(body, hterm) && ml_has_no_phis(body) && ml_has_no_phis(exit_bb) {
+                        var bterm = LLVMGetBasicBlockTerminator(body);
+                        if bterm != null && LLVMGetInstructionOpcode(bterm) == convert(u32, MemsetLoopOp.Br)
+                            && LLVMGetNumSuccessors(bterm) == 1 && LLVMGetSuccessor(bterm, 0) == header {
+                            var pre: void* = null;
+                            var iv_next: void* = null;
+                            var init_zero = false;
+                            for (var k: u32 = 0; k < 2; ++k) {
+                                var pb = LLVMGetIncomingBlock(iv, k);
+                                var pv = LLVMGetIncomingValue(iv, k);
+                                if pb == body { iv_next = pv; }
+                                else {
+                                    pre = pb;
+                                    var z: u64 = 0;
+                                    if ml_const_u64(pv, &z) && z == 0 { init_zero = true; }
+                                }
+                            }
+                            var pterm = pre != null ? LLVMGetBasicBlockTerminator(pre) : null;
+                            // Check that pre jumps unconditionally to header and limit is invariant.
+                            var limit_ok = true;
+                            if LLVMIsAInstruction(limit) != null {
+                                var lp = LLVMGetInstructionParent(limit);
+                                if lp == header || lp == body { limit_ok = false; }
+                            }
+                            if init_zero && pre != null && iv_next != null && limit_ok
+                                && ml_local_uses(iv, header, body) && ml_local_uses(cmp, header, body)
+                                && pterm != null && LLVMGetInstructionOpcode(pterm) == convert(u32, MemsetLoopOp.Br)
+                                && LLVMGetNumSuccessors(pterm) == 1 && LLVMGetSuccessor(pterm, 0) == header
+                                && ml_op(iv_next) == convert(u32, MemsetLoopOp.Add)
+                                && LLVMGetInstructionParent(iv_next) == body
+                                && LLVMGetOperand(iv_next, 0) == iv {
+                                var step: u64 = 0;
+                                if ml_const_u64(LLVMGetOperand(iv_next, 1), &step) && step == 1 {
+                                    var arrays: FillArray[8];
+                                    var narrays: u32 = 0;
+                                    var ok = true;
+                                    for (var inst = LLVMGetFirstInstruction(body); inst != bterm; inst = LLVMGetNextInstruction(inst)) {
+                                        var op = LLVMGetInstructionOpcode(inst);
+                                        if inst == iv_next || op == convert(u32, MemsetLoopOp.SExt)
+                                            || op == convert(u32, MemsetLoopOp.ZExt)
+                                            || op == convert(u32, MemsetLoopOp.Shl)
+                                            || op == convert(u32, MemsetLoopOp.Mul)
+                                            || op == convert(u32, MemsetLoopOp.GEP) {
+                                            continue;
+                                        }
+                                        if op == convert(u32, MemsetLoopOp.Store)
+                                            && LLVMGetVolatile(inst) == 0 && LLVMGetOrdering(inst) == 0
+                                            && LLVMHasMetadata(inst) == 0 {
+                                            var fb: u8 = 0;
+                                            var sz: u64 = 0;
+                                            var base: void* = null;
+                                            var stride: u64 = 0;
+                                            var off: u64 = 0;
+                                            if !ml_fill_byte(LLVMGetOperand(inst, 0), c, &fb, &sz)
+                                                || !ml_match_store_addr(LLVMGetOperand(inst, 1), iv, i8_ty, header, body, &base, &stride, &off)
+                                                || stride == 0 || stride > 32 || off > stride || sz > stride - off {
+                                                ok = false; break;
+                                            }
+                                            var mask: u64 = ((convert(u64, 1) << sz) - 1) << off;
+                                            var found: u32 = narrays;
+                                            for (var a: u32 = 0; a < narrays; ++a) {
+                                                if arrays[a].base == base { found = a; break; }
+                                            }
+                                            if found == narrays {
+                                                if narrays >= 8 { ok = false; break; }
+                                                arrays[narrays++] = {base: base, stride: stride, fill_byte: fb, covered_mask: mask};
+                                            } else {
+                                                if arrays[found].stride != stride || arrays[found].fill_byte != fb {
+                                                    ok = false; break;
+                                                }
+                                                arrays[found].covered_mask |= mask;
+                                            }
+                                            continue;
+                                        }
+                                        ok = false; break;
+                                    }
+                                    if ok && narrays >= 2 {
+                                        for (var a: u32 = 0; a < narrays; ++a) {
+                                            var full: u64 = arrays[a].stride == 64 ? ~convert(u64, 0)
+                                                : ((convert(u64, 1) << arrays[a].stride) - 1);
+                                            if arrays[a].covered_mask != full { ok = false; break; }
+                                        }
+                                    } else { ok = false; }
+
+                                    if ok {
+                                        var check_bb = LLVMAppendBasicBlockInContext(c, f, "memset.check");
+                                        var fast_bb = LLVMAppendBasicBlockInContext(c, f, "memset.fast");
+                                        // pre: if limit > 0 -> check_bb, else -> exit_bb
+                                        LLVMPositionBuilderBefore(builder, pterm);
+                                        var pos = LLVMBuildICmp(builder, 38, limit, LLVMConstInt(i32_ty, 0, 0), ""); // SGT
+                                        LLVMBuildCondBr(builder, pos, check_bb, exit_bb);
+                                        LLVMInstructionEraseFromParent(pterm);
+
+                                        // Rebuild iv PHI in header so incoming edge is check_bb instead of pre.
+                                        LLVMPositionBuilderBefore(builder, iv);
+                                        var new_iv = LLVMBuildPhi(builder, i32_ty, "");
+                                        var iv_vals: void*[2] = {LLVMConstInt(i32_ty, 0, 0), iv_next};
+                                        var iv_blks: void*[2] = {check_bb, body};
+                                        LLVMAddIncoming(new_iv, &iv_vals[0], &iv_blks[0], 2);
+                                        LLVMReplaceAllUsesWith(iv, new_iv);
+                                        LLVMInstructionEraseFromParent(iv);
+
+                                        LLVMPositionBuilderAtEnd(builder, check_bb);
+                                        var n64 = LLVMBuildZExt(builder, limit, i64_ty, "");
+                                        var starts: void*[8];
+                                        var ends: void*[8];
+                                        var bytes_arr: void*[8];
+                                        var disjoint = LLVMConstInt(i1_ty, 1, 0);
+                                        for (var a: u32 = 0; a < narrays; ++a) {
+                                            bytes_arr[a] = LLVMBuildMul(builder, n64, LLVMConstInt(i64_ty, arrays[a].stride, 0), "");
+                                            starts[a] = LLVMBuildPtrToInt(builder, arrays[a].base, i64_ty, "");
+                                            ends[a] = LLVMBuildAdd(builder, starts[a], bytes_arr[a], "");
+                                        }
+                                        for (var a: u32 = 0; a < narrays; ++a) {
+                                            for (var b: u32 = a + 1; b < narrays; ++b) {
+                                                if arrays[a].fill_byte == arrays[b].fill_byte { continue; }
+                                                // Verify no wraparound and disjoint ranges: end_a <= start_b || end_b <= start_a
+                                                var nowrap_a = LLVMBuildICmp(builder, 37, starts[a], ends[a], ""); // ULE
+                                                var nowrap_b = LLVMBuildICmp(builder, 37, starts[b], ends[b], ""); // ULE
+                                                var ab = LLVMBuildICmp(builder, 37, ends[a], starts[b], ""); // ULE
+                                                var ba = LLVMBuildICmp(builder, 37, ends[b], starts[a], ""); // ULE
+                                                var sep = LLVMBuildAnd(builder, LLVMBuildAnd(builder, nowrap_a, nowrap_b, ""), LLVMBuildOr(builder, ab, ba, ""), "");
+                                                disjoint = LLVMBuildAnd(builder, disjoint, sep, "");
+                                            }
+                                        }
+                                        LLVMBuildCondBr(builder, disjoint, fast_bb, header);
+                                        var memset_fn = LLVMGetIntrinsicDeclaration(m, memset_id, &memset_tys[0], 2);
+                                        LLVMPositionBuilderAtEnd(builder, fast_bb);
+                                        var f_false = LLVMConstInt(i1_ty, 0, 0);
+                                        for (var a: u32 = 0; a < narrays; ++a) {
+                                            var args: void*[4] = {
+                                                arrays[a].base,
+                                                LLVMConstInt(i8_ty, convert(u64, arrays[a].fill_byte), 0),
+                                                bytes_arr[a],
+                                                f_false
+                                            };
+                                            LLVMBuildCall2(builder, LLVMGlobalGetValueType(memset_fn), memset_fn, &args[0], 4, "");
+                                        }
+                                        LLVMBuildBr(builder, exit_bb);
+                                        changed = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if is_last { break; }
+            header = next_bb;
+        }
+    }
+    return changed;
+}

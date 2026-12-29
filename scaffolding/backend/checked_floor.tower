@@ -1,0 +1,269 @@
+import tower;
+import bindings;
+import import_bindings;
+import text;
+
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMGetFCmpPredicate(inst: void*): LLVMFloatPredicate;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMGetInstructionParent(inst: void*): void*;
+extern fn LLVMGetInstructionCallConv(call: void*): u32;
+extern fn LLVMGetTailCallKind(call: void*): u32;
+extern fn LLVMGetNumOperandBundles(call: void*): u32;
+extern fn LLVMGetEnumAttributeAtIndex(f: void*, index: u32, kind: u32): void*;
+extern fn LLVMGetCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void*;
+extern fn LLVMIsAInstruction(v: void*): void*;
+extern fn LLVMBuildFreeze(b: void*, v: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(inst: void*): void;
+
+struct FloorTypes {
+    scalar: void*;
+    word: void*;
+    lower: void*;
+    upper: void*;
+    strict: u32;
+    nobuiltin: u32;
+    disabled: u32;
+    scalar_only: u32;
+}
+
+fn floor_excluded(f: void*, t: FloorTypes*): bool {
+    var index = BackendFunctionAttributeIndex;
+    return LLVMGetEnumAttributeAtIndex(f, index, t.strict) != null ||
+        LLVMGetEnumAttributeAtIndex(f, index, t.nobuiltin) != null ||
+        LLVMGetEnumAttributeAtIndex(f, index, t.scalar_only) != null ||
+        LLVMGetEnumAttributeAtIndex(f, index, t.disabled) != null;
+}
+
+// For each integer bound k, floor(x) < k iff x < k. The same holds
+// for >=, including ordered comparisons on NaNs. No other floating use
+// may observe the replacement. Preserve the failure order unless all three traps are identical.
+fn floor_conversion(call: void*, t: FloorTypes*): void* {
+    var result: void* = null;
+    var lower = false;
+    var upper = false;
+    for (var u = LLVMGetFirstUse(call); u != null; u = LLVMGetNextUse(u)) {
+        var inst = LLVMGetUser(u);
+        if LLVMIsAInstruction(inst) == null || LLVMGetOperand(inst, 0) != call { return null; }
+        var op = LLVMGetInstructionOpcode(inst);
+        if op == 34 && result == null && LLVMTypeOf(inst) == t.word {
+            result = inst;
+        } else if op == 43 {
+            var k = LLVMGetOperand(inst, 1);
+            var pred = LLVMGetFCmpPredicate(inst);
+            if pred == LLVMFloatPredicate.OGE && k == t.lower { lower = true; }
+            else if pred == LLVMFloatPredicate.OLT && k == t.upper { upper = true; }
+            else { return null; }
+        } else { return null; }
+    }
+    return lower && upper ? result : null;
+}
+
+extern fn LLVMBuildSExt(builder: void*, val: void*, ty: void*, name: u8*): void*;
+extern fn LLVMVectorType(element: void*, count: u32): void*;
+extern fn LLVMIsAConstantInt(v: void*): void*;
+extern fn LLVMGetIntTypeWidth(ty: void*): u32;
+extern fn LLVMBuildInsertElement(b: void*, vec: void*, val: void*, idx: void*, name: u8*): void*;
+extern fn LLVMBuildExtractElement(b: void*, vec: void*, idx: void*, name: u8*): void*;
+extern fn LLVMBuildBinOp(b: void*, opcode: u32, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMGetPoison(ty: void*): void*;
+extern fn LLVMConstVector(values: void**, count: u32): void*;
+extern fn LLVMBasicBlockAsValue(bb: void*): void*;
+
+struct CoordGroup {
+    calls: void*[3];
+    casts: void*[3];
+    tests: void*[3];
+    source: void*;
+    scale: void*;
+    vec: void*;
+    words: void*;
+}
+
+fn coord_op(v: void*, code: u32): bool {
+    return LLVMIsAInstruction(v) != null && LLVMGetInstructionOpcode(v) == code;
+}
+
+fn match_coords(f: void*, t: FloorTypes*, g: CoordGroup*, call: void*): bool {
+    for (var lane: usize = 0; lane < 3; ++lane) {
+        if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != f ||
+            LLVMGetCalledFunctionType(call) != LLVMGlobalGetValueType(f) ||
+            LLVMGetInstructionCallConv(call) != 0 || LLVMGetTailCallKind(call) > 1 ||
+            LLVMGetNumOperandBundles(call) != 0 ||
+            LLVMGetCallSiteEnumAttribute(call, BackendFunctionAttributeIndex, t.nobuiltin) != null ||
+            LLVMGetCallSiteEnumAttribute(call, BackendFunctionAttributeIndex, t.strict) != null ||
+            floor_excluded(LLVMGetBasicBlockParent(LLVMGetInstructionParent(call)), t) { return false; }
+        var div = LLVMGetOperand(call, 0);
+        if !coord_op(div, 16) { return false; }
+        var x = LLVMGetOperand(div, 0);
+        if !coord_op(x, 50) { return false; }
+        var idx = LLVMGetOperand(x, 1);
+        if LLVMIsAConstantInt(idx) == null || LLVMGetIntTypeWidth(LLVMTypeOf(idx)) > 64 ||
+            LLVMConstIntGetZExtValue(idx) != convert(u64, lane) { return false; }
+        if lane == 0 {
+            g.source = LLVMGetOperand(x, 0);
+            g.scale = LLVMGetOperand(div, 1);
+            if LLVMTypeOf(g.source) != g.vec { return false; }
+        } else if g.source != LLVMGetOperand(x, 0) || g.scale != LLVMGetOperand(div, 1) { return false; }
+        var cast = floor_conversion(call, t);
+        if cast == null { return false; }
+        var br = LLVMGetBasicBlockTerminator(LLVMGetInstructionParent(call));
+        if !coord_op(br, 2) || LLVMGetNumSuccessors(br) != 2 { return false; }
+        var valid = LLVMGetCondition(br);
+        if !coord_op(valid, 23) { return false; }
+        for (var k: u32 = 0; k < 2; ++k) {
+            var cmp = LLVMGetOperand(valid, k);
+            if !coord_op(cmp, 43) || LLVMGetOperand(cmp, 0) != call ||
+                LLVMGetFCmpPredicate(cmp) != (k == 0 ? LLVMFloatPredicate.OGE : LLVMFloatPredicate.OLT) { return false; }
+        }
+        g.calls[lane] = call;
+        g.casts[lane] = cast;
+        g.tests[lane] = valid;
+        if lane == 2 { return true; }
+        var next = LLVMGetSuccessor(br, 0);
+        var edge = LLVMGetFirstUse(LLVMBasicBlockAsValue(next));
+        if edge == null || LLVMGetNextUse(edge) != null || LLVMGetUser(edge) != br { return false; }
+        call = LLVMGetFirstInstruction(next);
+        while call != null && LLVMIsACallInst(call) == null { call = LLVMGetNextInstruction(call); }
+        if call == null { return false; }
+    }
+    return false;
+}
+
+fn coord_repeat(v: void*): void* {
+    var lanes: void*[3] = {v, v, v};
+    return LLVMConstVector(&lanes[0], 3);
+}
+
+fn lower_coords(c: void*, module: void*, b: void*, t: FloorTypes*, g: CoordGroup*): void {
+    LLVMPositionBuilderBefore(b, g.calls[0]);
+    var scale = LLVMGetPoison(g.vec);
+    for (var lane: usize = 0; lane < 3; ++lane) {
+        scale = LLVMBuildInsertElement(b, scale, g.scale, LLVMConstInt(t.word, convert(u64,lane), 0), "");
+    }
+    var value = LLVMBuildFreeze(b, LLVMBuildBinOp(b, 16, g.source, scale, ""), "");
+    var lo = LLVMBuildFCmp(b, LLVMFloatPredicate.OGE, value, coord_repeat(t.lower), "");
+    var hi = LLVMBuildFCmp(b, LLVMFloatPredicate.OLT, value, coord_repeat(t.upper), "");
+    var valid = LLVMBuildAnd(b, lo, hi, "");
+    coord_mask(c, module, b, g, t, value);
+    // Keep the cast results lane-local. No poison from a failing lane
+    // reaches a condition, including when a later component is invalid.
+    var integer = LLVMBuildFPToSI(b, value, g.words, "");
+    var exact = LLVMBuildSIToFP(b, integer, g.vec, "");
+    // Truncation round-trips exactly to binary32. Force the sign bit on
+    // its encoding. Only negative fractions exceed that unsigned limit,
+    // including negative subnormals and excluding negative zero.
+    var magnitude = LLVMBuildBitCast(b, exact, g.words, "");
+    var sign = coord_repeat(LLVMConstInt(t.word, 2147483648, 0));
+    var limit = LLVMBuildOr(b, magnitude, sign, "");
+    var fractional = LLVMBuildICmp(b, 34, LLVMBuildBitCast(b, value, g.words, ""), limit, "");
+    var rounded = LLVMBuildAdd(b, integer, LLVMBuildSExt(b, fractional, g.words, ""), "");
+    for (var lane: usize = 0; lane < 3; ++lane) {
+        var idx = LLVMConstInt(t.word, convert(u64,lane), 0);
+        LLVMReplaceAllUsesWith(g.tests[lane], LLVMBuildExtractElement(b, valid, idx, ""));
+        LLVMReplaceAllUsesWith(g.casts[lane], LLVMBuildExtractElement(b, rounded, idx, ""));
+        LLVMReplaceAllUsesWith(g.calls[lane], LLVMBuildExtractElement(b, value, idx, ""));
+    }
+    for (var lane: usize = 0; lane < 3; ++lane) { LLVMInstructionEraseFromParent(g.calls[lane]); }
+}
+
+fn pack_coordinates(c: void*, module: void*): i32 {
+    var f = LLVMGetNamedFunction(module, "floorf");
+    if f == null || LLVMIsDeclaration(f) == 0 || LLVMGetFunctionCallConv(f) != 0 ||
+        !backend_prefix(LLVMGetTarget(module), "x86_64-") { return 0; }
+    var ty = LLVMGlobalGetValueType(f);
+    if LLVMIsFunctionVarArg(ty) != 0 || LLVMCountParamTypes(ty) != 1 { return 0; }
+    var t: FloorTypes = default;
+    t.scalar = LLVMFloatTypeInContext(c);
+    var arg: void* = null;
+    LLVMGetParamTypes(ty, &arg);
+    if arg != t.scalar || LLVMGetReturnType(ty) != t.scalar { return 0; }
+    t.strict = LLVMGetEnumAttributeKindForName("strictfp", 8);
+    t.nobuiltin = LLVMGetEnumAttributeKindForName("nobuiltin", 9);
+    t.disabled = LLVMGetEnumAttributeKindForName("optnone", 7);
+    t.scalar_only = LLVMGetEnumAttributeKindForName("noimplicitfloat", 15);
+    if floor_excluded(f, &t) { return 0; }
+    t.word = LLVMIntTypeInContext(c, 32);
+    t.lower = LLVMConstBitCast(LLVMConstInt(t.word, 0xcf000000, 0), t.scalar);
+    t.upper = LLVMConstBitCast(LLVMConstInt(t.word, 0x4f000000, 0), t.scalar);
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var g: CoordGroup = default;
+    g.vec = LLVMVectorType(t.scalar, 3);
+    g.words = LLVMVectorType(t.word, 3);
+    var count: i32 = 0;
+    var u = LLVMGetFirstUse(f);
+    while u != null {
+        if match_coords(f, &t, &g, LLVMGetUser(u)) {
+            lower_coords(c, module, b, &t, &g);
+            ++count;
+            u = LLVMGetFirstUse(f);
+        } else { u = LLVMGetNextUse(u); }
+    }
+    return count;
+}
+
+extern fn LLVMSetCondition(branch: void*, cond: void*): void;
+extern fn LLVMIsAGlobalVariable(value: void*): void*;
+extern fn LLVMBuildShuffleVector(b: void*, v1: void*, v2: void*, mask: void*, name: u8*): void*;
+extern fn LLVMIsGlobalConstant(v: void*): i32;
+
+// Take a common error edge only for exactly the same compiler trap.
+// A later block may contain pure scalar arithmetic and its own floorf.
+// Never skip an intervening effect or change which diagnostic is reported.
+fn shared_coord_traps(module: void*, g: CoordGroup*): bool {
+    var trap = LLVMGetNamedFunction(module, "tower_trap");
+    if trap == null || LLVMIsDeclaration(trap) == 0 { return false; }
+    var first: void* = null;
+    for (var lane: usize = 0; lane < 3; ++lane) {
+        var block = LLVMGetInstructionParent(g.calls[lane]);
+        var br = LLVMGetBasicBlockTerminator(block);
+        if lane != 0 {
+            for (var ins = LLVMGetFirstInstruction(block); ins != br; ins = LLVMGetNextInstruction(ins)) {
+                if ins == g.calls[lane] { continue; }
+                var op = LLVMGetInstructionOpcode(ins);
+                if op != 16 && op != 23 && op != 34 && op != 43 && op != 50 { return false; }
+            }
+        }
+        var exit = LLVMGetSuccessor(br, 1);
+        var call = LLVMGetFirstInstruction(exit);
+        if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != trap ||
+            LLVMGetCalledFunctionType(call) != LLVMGlobalGetValueType(trap) ||
+            LLVMGetNumArgOperands(call) != 2 || LLVMGetNumOperandBundles(call) != 0 ||
+            LLVMGetInstructionCallConv(call) != 0 || LLVMGetTailCallKind(call) > 1 ||
+            LLVMIsAGlobalVariable(LLVMGetOperand(call, 0)) == null || LLVMIsGlobalConstant(LLVMGetOperand(call, 0)) == 0 ||
+            LLVMIsAConstantInt(LLVMGetOperand(call, 1)) == null ||
+            !coord_op(LLVMGetNextInstruction(call), 7) { return false; }
+        if first == null { first = call; }
+        if LLVMGetOperand(first, 0) != LLVMGetOperand(call, 0) ||
+            LLVMGetOperand(first, 1) != LLVMGetOperand(call, 1) { return false; }
+    }
+    return true;
+}
+
+fn coord_mask(c: void*, module: void*, b: void*, g: CoordGroup*, t: FloorTypes*, value: void*): void {
+    if !shared_coord_traps(module, g) { return; }
+    var bits = LLVMIntTypeInContext(c, 4);
+    var w = LLVMIntTypeInContext(c, 32);
+    var zero = LLVMConstInt(w, 0, 0);
+    var lanes: void*[4] = {zero, LLVMConstInt(w, 1, 0), LLVMConstInt(w, 2, 0), LLVMGetPoison(w)};
+    // The fourth position has no input. Freeze before the comparisons.
+    // Only the low three bits can affect the branch.
+    var four = LLVMBuildShuffleVector(b, value, LLVMGetPoison(LLVMTypeOf(value)), LLVMConstVector(&lanes[0], 4), "");
+    var coords = LLVMBuildFreeze(b, four, "");
+    var low: void*[4] = {t.lower, t.lower, t.lower, t.lower};
+    var high: void*[4] = {t.upper, t.upper, t.upper, t.upper};
+    // LLVMRealULT and LLVMRealUGE both reject unordered operands.
+    var below = LLVMBuildFCmp(b, convert(LLVMFloatPredicate, 12), coords, LLVMConstVector(&low[0], 4), "");
+    var above = LLVMBuildFCmp(b, convert(LLVMFloatPredicate, 11), coords, LLVMConstVector(&high[0], 4), "");
+    var invalid = LLVMBuildOr(b, below, above, "");
+    var extended = LLVMBuildBitCast(b, invalid, bits, "");
+    var mask = LLVMBuildAnd(b, extended, LLVMConstInt(bits, 7, 0), "");
+    var all_ok = LLVMBuildICmp(b, 32, mask, LLVMConstInt(bits, 0, 0), "");
+    var yes = LLVMConstInt(LLVMIntTypeInContext(c, 1), 1, 0);
+    for (var lane: usize = 0; lane < 3; ++lane) {
+        var br = LLVMGetBasicBlockTerminator(LLVMGetInstructionParent(g.calls[lane]));
+        LLVMSetCondition(br, lane == 0 ? all_ok : yes);
+    }
+}
