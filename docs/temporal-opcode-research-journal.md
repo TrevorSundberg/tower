@@ -287413,3 +287413,41 @@ rebuilt drivers point to column 46 and name `P_add`. Defining it gives 7
 for a starting value of 6. Keep the rejection, require the full missing
 operator and replacement hint from `c2c43cf7c`. The full standalone
 execution suite passed in 177.17 s on the rerun. No checks were removed.
+
+## 29 December 2026 · Limit nested compilation in the native Intgine checks
+
+Jenkins [#1385](https://kinmenkill.com/agents/jenkins/job/tower/1385/console)
+on 93a03c2fe spent 652.160 s in queue and 61 ms waiting for the node.
+The shell used 1,181.059 s. Language checks finished last after 658 s,
+including all 126 fixture builds and executions. All 298 CTests,
+236 Playwright cases and 428 local asset checks passed. Archiving
+started with 18.854 s left and timed out. The 103,694,336 byte partial
+gzip lacked its end and the checksum was absent. The executor had
+reconnected during the shell. Its effect on the later transfer is unknown.
+
+Ninja builds four fixtures at a time in this lane. Each compiler used
+the host affinity mask to size its worker pool. Have the project supply
+one worker per compiler for both Ninja and direct invocation. Preserve
+outer concurrency, optimization, deterministic arithmetic, target,
+depfiles, completion markers and execution of every program.
+
+I built the project and check_intgine runner with the Linux x64
+release compiler from the 040e014d8 qualification, unchanged from
+93a03c2fe in this path. On an i5-13600K with Clang 19, I configured
+empty Ninja directories as in playground/scripts/check-language-ci.sh
+and timed cmake --build with --target check-intgine --parallel 4 using
+/usr/bin/time -v. With all 20 logical CPUs available, wall time went
+from 52.07 to 51.22 s and user plus system time from 245.04 to
+193.69 s. Voluntary context switches fell from 1,103,522 to 9,204
+and peak RSS from 775,936 to 745,636 KiB.
+
+With taskset -c 0,2,4,6 and the revised build first, the original
+and revised times were 53.56 and 50.56 s, CPU 201.70 and 190.93 s,
+peak RSS 766,580 and 750,388 KiB. One sample per configuration.
+All 126 binary SHA-256 values and the ordered run output matched.
+The incident regression compared ninja -t commands check-intgine
+with the original program inventory and actual execution log. It
+rejected the old unlimited commands, a four-worker override, a
+duplicate worker option and a missing execution. These checks
+measure fixture work. They cannot predict transfer latency or
+guarantee a cold release fits the 20-minute executor budget.

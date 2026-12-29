@@ -27,7 +27,9 @@ TOWER_BUILD_JOBS=8 TOWER_PROJECT_OUTPUT="$out" "$out/project"
 ```
 
 Set `TOWER_SYSROOT` for a separate Linux sysroot. The default job limit
-is two. The entry compiles every immediate `crude_port/*_check.tower`
+is two. Each fixture compiler uses one worker because the project or
+Ninja already runs several compilers in parallel.
+The entry compiles every immediate `crude_port/*_check.tower`
 in parallel, then runs the programs in bytewise filename order followed
 by `fixed_point/check_sqrt.tower`, `prediction/buffer_check.tower` and
 `prediction/stream_check.tower`. It prints each source path before
