@@ -280541,3 +280541,68 @@ All six Flexbox jobs passed in 27.37 to 33.50 seconds. The native
 language, address and thread lanes passed. No commit was made.
 Fast-forwarded to `e7cfe891`, preserved both journal entries and
 verified all 226 Flexbox input hashes before repeating the recipe.
+
+## 2026-12-28 · Recovering partial words after a late Intgine input
+
+A load at byte 56 of a 64-byte line used to scan 56 unrelated bits
+before copying its first byte. Start a transfer at the actual lane.
+An edit group can arrive in reverse address order, so it still starts
+at the line boundary. Keep the generation, extent and lifetime checks
+when looking for each missing byte. A whole new four- or eight-byte
+store also needs the original word. Preserve the current writers and
+projected edits in partially known loads. Use the existing uniform
+writer path once the fragment is known.
+
+Measured the standalone two-player held-fire input on Linux x64,
+i7-12700KF, against Tower `cbe898ac5`. Used the Linux bootstrap with
+`CC=clang-19 INTGINE_EMIT_BITCODE=1`, `instrument-recovery --serial`,
+`opt-19 -passes=verify`, `llc-19 -O1` and the same guest and runtime.
+Built the serial host with `--library --emit object` and the LLVM 19
+toolchain. The host object and linked plugin built after integrating
+`117813731` matched the measured ones byte for byte.
+
+One worker, CPUs 0,2,4,6. Four alternating idle pairs per row, nine
+independent matches per process. Median of process medians, samples
+four through eight. Three busy pairs excluded in full. A correction
+is a single input call after 194 predicted ticks. The separate recording
+row submits known inputs and advances all 194 ticks with history enabled.
+
+| Work | Original Tower, ms | Changed Tower, ms | Changed calls over 60 Hz budget | Over 45 Hz |
+| --- | ---: | ---: | ---: | ---: |
+| 14 ticks late | 5.316 | 5.276 | 0/36 | 0/36 |
+| 24 ticks late | 16.725 | 16.462 | 12/36 | 0/36 |
+| 45 ticks late | 39.086 | 38.703 | 36/36 | 36/36 |
+| 190 ticks late | 223.492 | 218.151 | 36/36 | 36/36 |
+| Record 194 | 123.611 | 124.275 | — | — |
+
+All four long corrections improved. Only two of four 14-tick pairs did.
+Recording was slower in all four pairs, about 3.4 microseconds extra
+per tick at the median. Copying all initial widths took 125.195 against
+124.295 ms. Kept fixed word sizes. Under Callgrind with
+`--collect-atstart=no --toggle-collect=tower.fn.validate_order`, the
+45-tick edit fell from 440,899,685 to 430,776,125 instructions. Isolating
+each set bit with trailing zero counts had raised it to 449,770,111.
+
+An untimed observation after every publication counted the same
+1,810,786 executed and 2,724,827 inspected operations on each 190-tick
+repair in eight pairs. Summing each interval's latest reported history
+gave medians of 118,662,084 and 119,400,508 bytes with overlapping
+ranges. Median peak RSS in the timed runs was 184,124 and 183,514 KiB.
+No demonstrated memory saving. Long corrections still exceed the frame
+budget and no game-specific policy, snapshots or replay fallback were
+added.
+
+At C# revision `5dee413fc366e7fd30d2958c08d57198a05d19e8`, the standalone
+assembly under Unity 6000.3.10f1 Mono and the native import harness agreed
+on global state and ordered events for 28 delays and six requested
+worker and dispatch configurations. Also checked late press then release
+in each live match for every stopping point 1 through 194. At one tick,
+reread after the press. In total 1,164 matches and 2,322 late inputs in
+that second test. This does not establish full internal state equality,
+Unity gameplay or a threading speedup.
+
+The x64 and Wasm preview, local resize and live heap checks passed.
+The preview test mixes two unordered edits, earlier stores, a new local
+writer, the last lane and a byte available only from the live loan.
+Eight deliberate faults failed the focused native suite, including a
+clobbered edit, a missing high lane and exposure of a written byte.

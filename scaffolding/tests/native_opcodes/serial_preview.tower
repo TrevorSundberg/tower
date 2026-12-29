@@ -495,6 +495,53 @@ fn moving_loan(): void {
     require(!prior_bytes(&tail,&loan,base,mask,&bytes[0]),"Accepted a later revision");
 }
 
+// A high word can mix retained bytes, projected edits, a local writer
+// and a byte that only exists in the live allocation.
+fn fragmented_load(): void {
+    var storage: u8[2*LineSize] = default;
+    var base = (bits(usize,&storage[0])+LineSize-1)/LineSize*LineSize;
+    var s: Serial = default;
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    s.lane = &s.coordinator;
+    s.lane.pc = 1;
+    claim(&s,base,LineSize,Area.Loan,0);
+    var data = bits(u8*,base);
+    for (var i: usize = 50; i < LineSize; ++i) { data[i] = convert(u8,i); }
+    var stale: u8[8] = default;
+    transfer(&s,base+50,8,&stale[0],1);
+    transfer(&s,base+59,2,&stale[0],2);
+    transfer(&s,base+62,2,&stale[0],3);
+    require(s.problem == null,"Missing original stores");
+    for (var i: usize = 50; i < LineSize; ++i) { data[i] += 100; }
+    s.old = s.draft;
+    s.draft = default;
+    s.accepted = 1;
+    claim(&s,base,LineSize,Area.Loan,0);
+    var changes: Edit[2] = {{base+60,60,95},{base+57,57,96}};
+    var edits: LoanEdits = {data:&changes[0],length:2,..default};
+    defer release_private(edits.runs.data);
+    require(seed_edits(&s,&edits),"Lost unordered edits");
+    var line = find_line(&s.draft.pages,base,base,0);
+    require(line != null,"Missing edited line");
+    var local: u8 = 94;
+    transfer(&s,base+58,1,&local,9);
+    var bytes: u8[8];
+    transfer(&s,base+56,8,&bytes[0],0);
+    var wanted: u8[8] = {56,96,94,59,95,161,62,63};
+    for (var i: usize = 0; i < countof(bytes); ++i) {
+        require(bytes[i] == wanted[i],"Wrong fragment source");
+    }
+    require(s.problem == null && line.known == line_mask(56,8) && line.before[58] == 158 &&
+        line.exposed == (line.known & ~line_mask(58,1)),"Wrong fragment coverage");
+    var uses = &s.draft.uses;
+    require(uses.length == 3 && uses.data[0].writer == 0 && uses.data[1].writer == 9 &&
+        uses.data[2].writer == 0,"Wrong fragment writers");
+    transfer(&s,base+50,4,&bytes[0],0);
+    require(s.problem == null && bytes[0] == 50 && bytes[1] == 51 && bytes[2] == 52 && bytes[3] == 53,
+        "Lost original word before the first store");
+}
+
 // Move the tail from a disjoint part of the block to the head's output.
 // Byte five is read but unchanged. The other bytes arrive as edits.
 fn linked_inputs(): void {
@@ -2109,6 +2156,7 @@ fn check_serial_preview(): i32 {
     chain(64,true);
     chain(128,true);
     moving_loan();
+    fragmented_load();
     linked_inputs();
     mixed_history();
     chain_in_flight(true);

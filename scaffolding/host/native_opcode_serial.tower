@@ -862,10 +862,21 @@ fn survives(t: Trace*, owner: usize, generation: u32): bool {
         && (area.kind == Area.Loan || area.kind == Area.Fresh);
 }
 
+// Start at the transfer's first lane. The mask can contain gaps if an
+// earlier history already supplied part of this fragment.
+fn copy_lanes(dst: u8*, base: usize, lanes: u64, first: usize): void {
+    lanes >>= convert(u64,first);
+    for (var i = first; lanes != 0; ++i) {
+        if (lanes&1) != 0 { dst[i] = *bits(u8*,base+i); }
+        lanes >>= 1;
+    }
+}
+
 // After all incoming edits have been seeded, a newly reached access
 // can read untouched lanes from the previous interval's final version.
 // A fresh allocation in that interval becomes a loan here.
-fn prior_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*): bool {
+fn prior_bytes(s: Serial*, area: Span*, start: usize, wanted: u64, bytes: u8*): bool {
+    var base = start-start%LineSize;
     var prior = s.prior;
     if area.kind != Area.Loan || s.later == 0 || prior == null || prior.follows != s ||
         prior.accepted != s.later || prior.projected != s.later || prior.pending != 0 { return false; }
@@ -874,17 +885,15 @@ fn prior_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*): b
         (owner.kind != Area.Loan && owner.kind != Area.Fresh) { return false; }
     var line = find_line(&prior.old.pages,base,area.start,owner.generation);
     if line == null || (line.known&wanted) != wanted { return false; }
-    for (var i: usize = 0; wanted != 0; ++i) {
-        if (wanted&1) != 0 { bytes[i] = line.after[i]; }
-        wanted = wanted>>1;
-    }
+    copy_lanes(bytes,bits(usize,&line.after[0]),wanted,start-base);
     return true;
 }
 
 // Resolve only the requested lanes. Each stops at its first recorded
 // value. The rest can reach physical memory only if the same allocation
 // survives every intervening interval, including its full extent.
-fn recover_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*): bool {
+fn recover_bytes(s: Serial*, area: Span*, start: usize, wanted: u64, bytes: u8*): bool {
+    var base = start-start%LineSize;
     // Neighboring intervals often keep this allocation in the same row.
     // Only reuse the position. Every interval must still prove its lifetime.
     var row: usize = 0;
@@ -894,10 +903,7 @@ fn recover_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*):
         if line != null {
             var found = wanted & line.known;
             wanted &= ~found;
-            for (var i: usize = 0; found != 0; ++i) {
-                if (found&1) != 0 { bytes[i] = line.before[i]; }
-                found = found>>1;
-            }
+            copy_lanes(bytes,bits(usize,&line.before[0]),found,start-base);
             if wanted == 0 { return true; }
         }
         var live = &part.old.live;
@@ -914,10 +920,7 @@ fn recover_bytes(s: Serial*, area: Span*, base: usize, wanted: u64, bytes: u8*):
         }
         generation = 0;
     }
-    for (var i: usize = 0; wanted != 0; ++i) {
-        if (wanted&1) != 0 { bytes[i] = *bits(u8*,base+i); }
-        wanted = wanted>>1;
-    }
+    copy_lanes(bytes,base,wanted,start-base);
     return true;
 }
 
@@ -1203,6 +1206,33 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
             done += width;
             continue;
         }
+        var saved = area.kind == Area.Global && s.global_input != null;
+        if s.accepted == 0 {
+            // Capture a whole new word even on its first store. Only a
+            // load also needs a copy of the original value in after.
+            if (line.known&span) == 0 && !stack && !private_heap && !saved {
+                if width == sizeof(u64) {
+                    copy(&line.before[index],bits(u8*,a),sizeof(u64));
+                    if writer == 0 { copy(&line.after[index],&line.before[index],sizeof(u64)); }
+                    line.known |= span;
+                } else if width == sizeof(u32) {
+                    copy(&line.before[index],bits(u8*,a),sizeof(u32));
+                    if writer == 0 { copy(&line.after[index],&line.before[index],sizeof(u32)); }
+                    line.known |= span;
+                }
+            }
+        } else if (line.known&span) != span && !saved && !stack && !temporary && !private_heap {
+            var missing = span & ~line.known;
+            if !prior_bytes(s,area,a,missing,&line.before[0]) &&
+                !recover_bytes(s,area,a,missing,&line.before[0]) { return; }
+            // A new store replaces the entire fragment. Loads must keep
+            // the projected edits and current writers of the other lanes.
+            if writer == 0 {
+                if missing == span { copy(&line.after[index],&line.before[index],width); }
+                else { copy_lanes(&line.after[0],bits(usize,&line.before[0]),missing,index); }
+            }
+            line.known |= span;
+        }
         if writer != 0 {
             if !write_producer(pages,line,index,width,span,writer) {
                 fail(s,"Cannot retain byte writers"); return;
@@ -1220,21 +1250,6 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
         // A known fragment can be copied as a unit when every writer
         // agrees. Equal byte values alone never identify the producer.
         if writer == 0 {
-            // Capture only a wholly new word in a live, non-stack allocation.
-            // Stores mark their bytes known, so a writer elsewhere on the
-            // line does not prevent capturing this range. Neither pointer
-            // has to be word aligned.
-            if (line.known&span) == 0 && !stack && !private_heap && s.accepted == 0 {
-                if width == sizeof(u64) {
-                    copy(&line.before[index],bits(u8*,a),sizeof(u64));
-                    copy(&line.after[index],&line.before[index],sizeof(u64));
-                    line.known |= span;
-                } else if width == sizeof(u32) {
-                    copy(&line.before[index],bits(u8*,a),sizeof(u32));
-                    copy(&line.after[index],&line.before[index],sizeof(u32));
-                    line.known |= span;
-                }
-            }
             if (line.known&span) == span {
                 var from: u32 = 0;
                 var uniform = true;
@@ -1263,11 +1278,6 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                 }
             }
         }
-        var saved = area.kind == Area.Global && s.global_input != null;
-        var retained = s.accepted != 0 && !saved && !stack && !temporary && !private_heap;
-        var missing = span & ~line.known;
-        if retained && missing != 0 && !prior_bytes(s,area,a-index,missing,&line.before[0]) &&
-            !recover_bytes(s,area,a-index,missing,&line.before[0]) { return; }
         for (var j: usize = 0; j < width; ++j) {
             var lane = index+j;
             var mask = convert(u64,1)<<convert(u64,lane);
@@ -1280,7 +1290,7 @@ fn transfer(T: type, s: Serial*, addr: usize, n: usize, buffer: T*, writer: u32)
                 } else if stack || temporary { fail(s,"Undefined local byte"); return; }
                 else {
                     if saved { line.before[lane] = s.global_input[convert(usize,area.generation)+(a+j-area.start)]; }
-                    else if !retained { line.before[lane] = *bits(u8*,a+j); }
+                    else { line.before[lane] = *bits(u8*,a+j); }
                     line.after[lane] = line.before[lane];
                 }
                 line.known |= mask;
