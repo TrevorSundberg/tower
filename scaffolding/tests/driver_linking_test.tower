@@ -93,6 +93,10 @@ fn link_wasm_archive(context: DriverLinking*): void {
     assert(driver_read_file("tower-input.o", &input) && driver_execution_equal(&archive, &input),
         "caller archive bytes survive both links");
 
+    // Use the packaged library and bundled linker for a preview 1 command.
+    // The in-memory parser host below has no fd_pwrite, fd_sync or poll_oneoff.
+    // Run the directory checks with Wasmtime as in docs/ci/platform-checks.md.
+    link_compile_fixture(&builtin, "/tests/platform/wasi_files.tower", "files-wasi.wasm", "wasm32-wasip1", false, false, null, null);
     link_compile_fixture(&builtin, "/examples/memory.tower", "memory-wasi.wasm", "wasm32-wasi", false, false, null, null);
     var host: ByteBuffer = default; defer bytes_dispose(&host);
     driver_check(driver_text(&host, context.compiler.grammar) && driver_text(&host, "/tests/host-wasi.mjs")

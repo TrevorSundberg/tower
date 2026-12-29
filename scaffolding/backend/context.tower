@@ -117,7 +117,10 @@ struct Backend {
     library_storage: bool;
     // Opt-in code generation policies. Their defaults keep the existing output.
     codegen: BackendCodegen; // Machine-code level, kept to rebuild the target machine.
+    no_builtins_attribute: void*; // LLVM string attribute for freestanding definitions.
+    sanitizer_attribute: void*; // Optional LLVM attribute on every definition, owned by the context.
     optimize_size: bool; // Every definition is minsize/optsize unless it asks for speed or optsize.
+    linker_exports: bool; // Defer wasm export selection to the linker.
     omit_tower_imports: bool; // Traps become llvm.trap; print and the tower.* imports are absent.
     object_addressing: bool; // Addresses stay within their object (or one past): inbounds GEPs.
     small_aggregates: bool; // Internal functions return small aggregates as integer values.

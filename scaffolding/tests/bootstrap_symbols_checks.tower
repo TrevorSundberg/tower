@@ -49,6 +49,8 @@ export fn main(): i32 {
     symbol_target_case(BootstrapUnit.Entities, "wasm32-unknown-unknown", " U __table_base_extra\n", "__table_base_extra");
     symbol_target_case(BootstrapUnit.Entities, "wasm32-unknown-unknown", " U __table_bas\n", "__table_bas");
     utility_check(bootstrap_unit("graph-components") == BootstrapUnit.GraphComponents, "Typed connectivity provider policy");
+    symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "foundation_attribute_get", "foundation_attribute_get_extra");
+    symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "frontend_modules_defined", "frontend_modules_defined_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "frontend_module_root_grammar", "frontend_module_root_grammar_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "frontend_revision_retain", "frontend_revision_retain_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "frontend_revision_release", "frontend_revision_release_extra");
@@ -59,7 +61,11 @@ export fn main(): i32 {
     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Host, "entity_query_at", "entity_query_at_extra");
     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Host, "entity_query_count", "entity_query_count_extra");
     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Utf8, "entity_child_count", "entity_child_count_extra");
-    symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Utf8, "entity_member_index", "entity_member_index_extra");
+    symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Interpreter, "entity_member_index", "entity_member_index_extra");
+    symbol_case(BootstrapUnit.Utf8, false, " U entity_member_index\n", "entity_member_index");
+    symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Utf8, "sem_syntax_child_fact", "sem_syntax_child_fact_extra");
+    symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Utf8, "sem_syntax_entity_fact", "sem_syntax_entity_fact_extra");
+    symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Utf8, "sem_syntax_label", "sem_syntax_label_extra");
     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Utf8, "sem_match", "sem_match_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "ix_bytes", "ix_bytes_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "ix_state_bytes", "ix_state_bytes_extra");
@@ -261,7 +267,8 @@ export fn main(): i32 {
     symbol_case(BootstrapUnit.ParserNodes, false, " U parse_forest_resource_error_extra\n", "parse_forest_resource_error_extra");
     symbol_case(BootstrapUnit.Interpreter, false, " U parse_forest_create_result\n", "parse_forest_create_result");
     symbol_case(BootstrapUnit.Semantics, false, " U parse_forest_resource_error\n", "parse_forest_resource_error");
-    symbol_case(BootstrapUnit.Semantics, false, " U frontend_module_position\n U syntax_completion_callable\n", null);
+    symbol_case(BootstrapUnit.Semantics, false, " U frontend_module_position_range\n U syntax_completion_callable\n", null);
+    symbol_case(BootstrapUnit.Semantics, false, " U frontend_module_position\n", "frontend_module_position");
     symbol_case(BootstrapUnit.Entities, false, " U work_signal_wait\n", null);
     symbol_case(BootstrapUnit.Entities, false, " U work_signal_open\n", "work_signal_open");
     symbol_case(BootstrapUnit.ParserNodes, false, " U work_signal_open\n U parser_table_finish\n", null);

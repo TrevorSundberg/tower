@@ -54,7 +54,7 @@ var GpuShaderCompute: u32 = 4;
 // navigator.gpu, or undefined where WebGPU is missing.
 fn js_gpu(): JsValue {
     var navigator = js_global("navigator");
-    if navigator.is_undefined() { return js_undefined(); }
+    if navigator.is_nullish() { return js_undefined(); }
     return navigator.get("gpu");
 }
 // navigator.gpu.requestAdapter(options): a promise of an adapter or null;
@@ -66,7 +66,7 @@ fn JsGpuAdapter_ok(adapter: JsGpuAdapter): bool { return adapter.value.ok() && !
 // adapter.info.isFallbackAdapter (false where info is missing).
 fn JsGpuAdapter_is_fallback(adapter: JsGpuAdapter): bool {
     var info = adapter.value.get("info");
-    return !info.is_undefined() && info.get_bool("isFallbackAdapter");
+    return !info.is_nullish() && info.get_bool("isFallbackAdapter");
 }
 fn JsGpuAdapter_limits(adapter: JsGpuAdapter): JsValue { return adapter.value.get("limits"); }
 fn JsGpuAdapter_features(adapter: JsGpuAdapter): JsValue { return adapter.value.get("features"); }

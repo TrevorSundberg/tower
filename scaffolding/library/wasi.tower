@@ -1,0 +1,361 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.platform;
+import library.wasi_preview1 as abi;
+
+// A WASI Preview 1 command. Import this module with an alias for the backend
+// and use library.file_system and library.clock as on the desktop. For example:
+//
+//     import library.wasi as wasi;
+//     import library.file_system;
+//     var output: void* = null;
+//     if file_open_write("data", &output) != 0 { wasi.program_exit(1); }
+//     var error = file_write_at(output, 0, "hello", 5);
+//     if file_finish(output) != 0 || error != 0 { wasi.program_exit(1); }
+//
+// Compile with --target wasm32-wasip1. The runner grants directory access,
+// for example wasmtime run --dir . command.wasm. Names are case-sensitive.
+// The host resolves links and enforces the capability boundary.
+
+fn wasi_error(code: u32): u32 {
+    match code {
+        0 => { return FileError.None; }
+        2 | 31 | 63 | 69 | 76 => { return FileError.Denied; } // access, directory, permission, read-only, capability
+        20 => { return FileError.Exists; }
+        22 | 61 => { return FileError.TooLarge; }
+        28 | 32 | 37 => { return FileError.BadPath; }
+        44 | 54 => { return FileError.NotFound; }
+        48 => { return FileError.NoMemory; }
+        52 | 58 => { return FileError.Unavailable; }
+        _ => { return FileError.Io; }
+    }
+}
+
+// The bundled freestanding runtime has no libc. Shared file helpers use
+// strlen for paths and strcmp to sort directory listings.
+export fn strlen(text: u8*): usize {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    return length;
+}
+export fn strcmp(left: u8*, right: u8*): i32 {
+    while *left != 0 && *left == *right { left++; right++; }
+    return convert(i32, *left) - convert(i32, *right);
+}
+
+// A single snapshot for commands which consume the entire argument vector.
+// Includes the program name at 0 and a trailing null. Start with default and
+// call arguments_dispose once after using the strings.
+struct WasiArguments { count: usize; values: u8**; buffer: u8*; }
+fn arguments_dispose(args: WasiArguments*): void {
+    free(args.values); free(args.buffer);
+    *args = default;
+}
+fn arguments(out: WasiArguments*): u32 {
+    var count: usize = 0;
+    var size: usize = 0;
+    try wasi_error(abi.args_sizes_get(&count, &size));
+    if count >= maxof(usize) / sizeof(u8*) || size == maxof(usize) { return FileError.TooLarge; }
+    var values = alloc(u8*, count + 1);
+    var buffer = alloc(u8, size + 1);
+    if values == null || buffer == null {
+        free(values); free(buffer);
+        return FileError.NoMemory;
+    }
+    var error = abi.args_get(values, buffer);
+    if error != 0 { free(values); free(buffer); return wasi_error(error); }
+    values[count] = null;
+    buffer[size] = 0;
+    *out = {count: count, values: values, buffer: buffer};
+    return FileError.None;
+}
+
+export fn program_argument(index: usize, out: ByteBuffer*): bool {
+    var args: WasiArguments = default;
+    if arguments(&args) != 0 { return false; }
+    defer arguments_dispose(&args);
+    if args.count == 0 || index >= args.count - 1 { return false; }
+    var value = args.values[index + 1];
+    return bytes_assign_text(out, value, strlen(value));
+}
+extern fn guest_exit(status: i32): void;
+export fn program_exit(status: i32): void { guest_exit(status); }
+export fn program_print(text: u8*): void {
+    var length = strlen(text);
+    while length != 0 {
+        var done = platform_write(1, text, length);
+        if done <= 0 { return; }
+        text += convert(usize, done);
+        length -= convert(usize, done);
+    }
+    platform_write(1, "\n", 1);
+}
+export fn program_flush(): void {} // platform_write has no buffering in the guest
+export fn program_host_alert(title: u8*, text: u8*): bool { return false; }
+
+// A host may deny access to either clock. Preserve the last monotonic reading
+// on failure. A command that needs to distinguish failure can call the ABI.
+var last_time: u64 = 0;
+export fn clock_now(): u64 {
+    var now: u64 = 0;
+    if abi.clock_time_get(abi.Monotonic, 1, &now) == 0 && now > last_time { last_time = now; }
+    return last_time;
+}
+export fn clock_unix_seconds(): i64 {
+    var now: u64 = 0;
+    if abi.clock_time_get(abi.Realtime, 1, &now) != 0 { return 0; }
+    return convert(i64, now / 1000000000);
+}
+export fn thread_sleep_until(deadline: u64): void {
+    loop {
+        var now: u64 = 0;
+        if abi.clock_time_get(abi.Monotonic, 1, &now) != 0 || now >= deadline { return; }
+        var wait: abi.Subscription = {kind: abi.ClockEvent, timer: {clock: abi.Monotonic, timeout: deadline - now,
+            precision: 1, ..default}, ..default};
+        var event: abi.Event = default;
+        var used: usize = 0;
+        var code = abi.poll_oneoff(&wait, &event, 1, &used);
+        if code == abi.Interrupted { continue; }
+        if code != 0 || used != 1 || event.error != 0 { return; }
+    }
+}
+
+struct WasiPath { parent: u32; storage: ByteBuffer; name: u8*; length: usize; }
+
+fn wasi_skip_prefix(text: u8*): u8* {
+    loop {
+        if text[0] == b'/' { text++; }
+        else if text[0] == b'.' && text[1] == b'/' { text += 2; }
+        else { return text; }
+    }
+}
+
+// A mount covers whole leading path components. Select the longest matching
+// name, with later preopens taking precedence on ties as in wasi-libc.
+fn wasi_path(path: u8*, out: WasiPath*): u32 {
+    if path == null || *path == 0 { return FileError.BadPath; }
+    if !bytes_assign_text(&out.storage, path, strlen(path)) { return FileError.NoMemory; }
+    for (var i: usize = 0 .. out.storage.length) {
+        if out.storage.data[i] == b'\\' { out.storage.data[i] = b'/'; }
+    }
+    var lookup = wasi_skip_prefix(out.storage.data);
+    var available = strlen(lookup);
+    var best: usize = 0;
+    var buffer: ByteBuffer = default;
+    defer bytes_dispose(&buffer);
+    for (var fd: u32 = 3; ; fd++) {
+        var info: abi.Prestat = default;
+        var code = abi.fd_prestat_get(fd, &info);
+        // A live ordinary descriptor can follow the preopens. Wasmtime
+        // reports BADF there and Node's WASI reports INVAL.
+        if code == abi.BadDescriptor || code == abi.Invalid { break; }
+        if code != 0 { return wasi_error(code); }
+        if info.tag != abi.PreopenedDirectory { continue; }
+        if info.length == maxof(usize) { return FileError.TooLarge; }
+        if !bytes_reserve(&buffer, info.length + 1) { return FileError.NoMemory; }
+        try wasi_error(abi.fd_prestat_dir_name(fd, buffer.data, info.length));
+        buffer.data[info.length] = 0;
+        var prefix = wasi_skip_prefix(buffer.data);
+        var length = strlen(prefix);
+        while length > 0 && prefix[length - 1] == b'/' { length--; }
+        if length == 1 && *prefix == b'.' { length = 0; }
+        if length < best || length > available { continue; }
+        if length > 0 && lookup[length] != 0 && lookup[length] != b'/' { continue; }
+        if bytes_compare(prefix, length, lookup, length) == 0 {
+            out.parent = fd;
+            best = length;
+        }
+    }
+    if out.parent == 0 { return FileError.Denied; }
+    var rest = lookup + best;
+    while *rest == b'/' { rest++; }
+    out.name = *rest == 0 ? "." : rest;
+    out.length = strlen(out.name);
+    return FileError.None;
+}
+
+fn wasi_status(native: abi.Stat*): FileStatus {
+    return {directory: native.kind == abi.Directory, size: native.size, modified: bits(i64, native.modified)};
+}
+export fn file_status(path: u8*, status: FileStatus*): u32 {
+    var name: WasiPath = default; defer bytes_dispose(&name.storage);
+    try wasi_path(path, &name);
+    var native: abi.Stat = default;
+    try wasi_error(abi.path_filestat_get(name.parent, abi.FollowSymlinks, name.name, name.length, &native));
+    *status = wasi_status(&native);
+    return FileError.None;
+}
+fn wasi_open_name(name: WasiPath*, flags: u32, rights: u64, fd: u32*): u32 {
+    return abi.path_open(name.parent, abi.FollowSymlinks, name.name, name.length, flags, rights, 0, 0, fd);
+}
+fn wasi_open(path: u8*, flags: u32, rights: u64, fd: u32*): u32 {
+    var name: WasiPath = default; defer bytes_dispose(&name.storage);
+    try wasi_path(path, &name);
+    return wasi_error(wasi_open_name(&name, flags, rights, fd));
+}
+fn wasi_descriptor(file: void*): u32 { return convert(u32, bits(usize, file) - 1); }
+export fn file_open(path: u8*, file: void**, size: u64*): u32 {
+    var fd: u32 = 0;
+    try wasi_open(path, 0, abi.Read | abi.Seek | abi.FileStat, &fd);
+    var native: abi.Stat = default;
+    var code = abi.fd_filestat_get(fd, &native);
+    if code != 0 || native.kind == abi.Directory {
+        abi.fd_close(fd);
+        if code != 0 { return wasi_error(code); }
+        return FileError.Denied;
+    }
+    *size = native.size;
+    *file = bits(void*, convert(usize, fd) + 1);
+    return FileError.None;
+}
+export fn file_open_write(path: u8*, file: void**): u32 {
+    var fd: u32 = 0;
+    try wasi_open(path, abi.Create | abi.Truncate, abi.Write | abi.Seek, &fd);
+    *file = bits(void*, convert(usize, fd) + 1);
+    return FileError.None;
+}
+
+// Sequential access uses the descriptor position, also on streams which
+// cannot seek. Read and write require the full count. On EOF or error the
+// descriptor may already have advanced. Close readers with file_close and
+// writers with file_finish, just like files opened for random access.
+fn stream_open(path: u8*, write: bool, file: void**): u32 {
+    var name: WasiPath = default; defer bytes_dispose(&name.storage);
+    try wasi_path(path, &name);
+    return wasi_stream_open_name(&name, write, file, wasi_open_name);
+}
+// Seek is optional for streams. A preopen can grant just sequential access.
+// Retry only on a rights error. Leave random-access file opens unchanged.
+fn wasi_stream_open_name(name: WasiPath*, write: bool, file: void**,
+    open: function(u32, WasiPath*, u32, u64, u32*)): u32 {
+    var flags: u32 = write ? abi.Create | abi.Truncate : 0;
+    var access = write ? abi.Write : abi.Read;
+    var fd: u32 = 0;
+    var code = open(name, flags, access | abi.Seek, &fd);
+    if code == 76 || code == 2 || code == 63 { // NOTCAPABLE, ACCES, PERM
+        code = open(name, flags, access, &fd);
+    }
+    try wasi_error(code);
+    *file = bits(void*, convert(usize, fd) + 1);
+    return FileError.None;
+}
+fn seek(file: void*, offset: u64): u32 {
+    if offset > convert(u64, maxof(i64)) { return FileError.TooLarge; }
+    var position: u64 = 0;
+    return wasi_error(abi.fd_seek(wasi_descriptor(file), convert(i64, offset), abi.SeekStart, &position));
+}
+fn read(file: void*, data: u8*, count: usize): u32 {
+    return wasi_transfer(wasi_descriptor(file), 0, data, count, false, true);
+}
+fn write(file: void*, data: u8*, count: usize): u32 {
+    return wasi_transfer(wasi_descriptor(file), 0, data, count, true, true);
+}
+fn wasi_transfer(fd: u32, offset: u64, data: u8*, count: usize, write: bool, sequential: bool): u32 {
+    if convert(u64, count) > maxof(u64) - offset { return FileError.TooLarge; }
+    while count != 0 {
+        var buffer: abi.Vector = {data: data, length: count};
+        var used: usize = 0;
+        var code: u32 = 0;
+        if sequential {
+            code = write ? abi.fd_write(fd, &buffer, 1, &used) : abi.fd_read(fd, &buffer, 1, &used);
+        } else {
+            code = write ? abi.fd_pwrite(fd, &buffer, 1, offset, &used) : abi.fd_pread(fd, &buffer, 1, offset, &used);
+        }
+        if code == abi.Interrupted { continue; }
+        if code != 0 { return wasi_error(code); }
+        if used == 0 || used > count { return FileError.Io; }
+        data += used; count -= used; offset += convert(u64, used);
+    }
+    return FileError.None;
+}
+export fn file_read_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
+    return wasi_transfer(wasi_descriptor(file), offset, data, count, false, false);
+}
+export fn file_host_write_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
+    return wasi_transfer(wasi_descriptor(file), offset, data, count, true, false);
+}
+export fn file_close(file: void*): void { if file != null { abi.fd_close(wasi_descriptor(file)); } }
+export fn file_finish(file: void*): u32 { return wasi_error(abi.fd_close(wasi_descriptor(file))); }
+
+export fn file_write_new(path: u8*, data: u8*, length: usize): u32 {
+    var fd: u32 = 0;
+    try wasi_open(path, abi.Create | abi.Exclusive, abi.Write | abi.Seek | abi.Sync, &fd);
+    var error = wasi_transfer(fd, 0, data, length, true, false);
+    if error == 0 { error = wasi_error(abi.fd_sync(fd)); }
+    var closed = abi.fd_close(fd);
+    if error == 0 { error = wasi_error(closed); }
+    if error != 0 { file_remove(path); }
+    return error;
+}
+export fn file_replace(from: u8*, to: u8*): u32 {
+    var source: WasiPath = default; defer bytes_dispose(&source.storage);
+    var target: WasiPath = default; defer bytes_dispose(&target.storage);
+    try wasi_path(from, &source);
+    try wasi_path(to, &target);
+    return wasi_error(abi.path_rename(source.parent, source.name, source.length, target.parent, target.name, target.length));
+}
+fn wasi_remove(path: u8*, directory: bool): u32 {
+    var name: WasiPath = default; defer bytes_dispose(&name.storage);
+    try wasi_path(path, &name);
+    var code = directory ? abi.path_remove_directory(name.parent, name.name, name.length)
+                         : abi.path_unlink_file(name.parent, name.name, name.length);
+    if code == abi.Missing { return FileError.None; }
+    return wasi_error(code);
+}
+export fn file_remove(path: u8*): u32 { return wasi_remove(path, false); }
+export fn directory_remove(path: u8*): u32 { return wasi_remove(path, true); }
+export fn directory_make(path: u8*): u32 {
+    var name: WasiPath = default; defer bytes_dispose(&name.storage);
+    try wasi_path(path, &name);
+    return wasi_error(abi.path_create_directory(name.parent, name.name, name.length));
+}
+
+// The last directory entry in a full buffer can be incomplete. Keep the
+// cookie of the last complete entry and read again, growing only if one
+// whole record would not fit. Records and their names are unaligned.
+export fn directory_scan(path: u8*, context: void*, visit: function(void, void*, u8*, FileStatus*)): u32 {
+    var fd: u32 = 0;
+    try wasi_open(path, abi.OpenDirectory, abi.ReadDirectory | abi.PathStat, &fd);
+    defer abi.fd_close(fd);
+    var entries: ByteBuffer = default; defer bytes_dispose(&entries);
+    var name: ByteBuffer = default; defer bytes_dispose(&name);
+    var cookie: u64 = 0;
+    if !bytes_reserve(&entries, 4096) { return FileError.NoMemory; }
+    loop {
+        var used: usize = 0;
+        try wasi_error(abi.fd_readdir(fd, entries.data, entries.capacity, cookie, &used));
+        if used > entries.capacity { return FileError.Io; }
+        var at: usize = 0;
+        while used - at >= sizeof(abi.Entry) {
+            var entry: abi.Entry = default;
+            copy(bits(u8*, &entry), entries.data + at, sizeof(abi.Entry));
+            if entry.length > used - at - sizeof(abi.Entry) { break; }
+            if entry.next == cookie || entry.length == 0 { return FileError.Io; }
+            cookie = entry.next;
+            at += sizeof(abi.Entry);
+            if !bytes_assign_text(&name, entries.data + at, entry.length) { return FileError.NoMemory; }
+            at += entry.length;
+            if name.data[0] == b'.' && (name.length == 1 || (name.length == 2 && name.data[1] == b'.')) { continue; }
+            var native: abi.Stat = default;
+            var code = abi.path_filestat_get(fd, abi.FollowSymlinks, name.data, name.length, &native);
+            if code == abi.Missing { continue; } // removed since the directory read
+            if code != 0 { return wasi_error(code); }
+            var status = wasi_status(&native);
+            visit(context, name.data, &status);
+        }
+        if used < entries.capacity {
+            if at != used { return FileError.Io; }
+            return FileError.None;
+        }
+        if at == 0 && (entries.capacity == maxof(usize) || !bytes_reserve(&entries, entries.capacity + 1)) {
+            return FileError.NoMemory;
+        }
+    }
+}
+
+// Preview 1 exposes neither disk capacity nor system locations.
+export fn disk_space(path: u8*, free_bytes: u64*): u32 { return FileError.Unavailable; }
+export fn executable_directory(out: ByteBuffer*): bool { return false; }
+export fn documents_directory(out: ByteBuffer*): bool { return false; }

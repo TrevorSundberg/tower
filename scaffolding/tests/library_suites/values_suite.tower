@@ -15,6 +15,7 @@ import ..library.mdct_test;
 import ..library.overlap_shapes_test;
 import ..library.overlap_world_test;
 import ..library.random_test;
+import ..library.resample_test;
 import ..library.slice_test;
 import ..library.stable_sort_test;
 import ..library.swar_test;

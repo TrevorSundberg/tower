@@ -307,7 +307,8 @@ esac
             for name in ("pre-commit","pre-push"):
                 shutil.copy2(HOOK.with_name(name),root/".githooks"/name)
             (root/"docker/Dockerfile").write_text("FROM scratch\n")
-            (root/"check.sh").write_text('echo "$(cat input) ${TOWER_LEAK:-clean}" >> "$DIRECT_LOG"\ngrep -qv broken input\n')
+            (root/"check.sh").write_text('echo "$(cat input) ${TOWER_LEAK:-clean}${1:+ $1}" >> "$DIRECT_LOG"\n'
+                                         'case "$(cat input) ${1:-}" in broken*|"early --without-site"|"late --with-site") exit 1 ;; esac\n')
             (root/"input").write_text("old\n")
             git("add",".")
             git("commit","-qm","base")
@@ -332,18 +333,70 @@ esac
                 self.assertEqual(git("ls-remote","origin","refs/heads/main").split()[0],base)
             # The container refuses. The computer's own checks cannot make up for it.
             stage("refused","FAILURE")
-            refused("does not cover this exact Tower tree")
             refused("Start Docker",DOCKER_STOPPED="1")
             self.assertFalse(log.exists())
+            refused("does not cover this exact Tower tree")
+            log.unlink(missing_ok=True)
             # The container accepts and the computer's own checks fail, on the index and not on the later edit.
             stage("broken")
             (root/"input").write_text("fixed later\n")
-            self.assertNotEqual(run("git","commit","-qm","rejected",check=False).returncode,0)
-            self.assertEqual(log.read_text(),"broken clean\n")
+            refused("This commit will be refused")
+            halves = lambda text: [text+" clean --without-site",text+" clean --with-site"]
+            self.assertEqual(log.read_text().splitlines(),halves("broken")[:1])
+            for failing, started in (("early",1),("late",2)):
+                log.unlink()
+                stage(failing)
+                self.assertNotEqual(run("git","commit","-qm","rejected",check=False).returncode,0)
+                self.assertEqual(log.read_text().splitlines(),halves(failing)[:started])
             self.assertEqual(git("rev-parse","HEAD"),base)
+            git("config","tower.reuseLocalQualification","true")
+            record = root/".git/tower-local-qualification/last-pass-direct"
+            def checks(*command, **more):
+                """What check.sh was started with."""
+                log.unlink(missing_ok=True)
+                run(*command,**more)
+                return log.read_text().splitlines() if log.exists() else []
             tree = stage("good")
-            run("git","commit","-qm","good",MACHINE="Darwin arm64")
+            self.assertEqual(checks("bash",".githooks/pre-commit",MACHINE="Darwin arm64"),["good clean"])
+            # A receipt without the site of this tree is no complete pass of the computer's checks.
+            self.assertEqual(checks("bash",".githooks/pre-commit"),halves("good"))
+            self.assertFalse(record.exists())
+            source = home/".cache/tower/precommit/source"
+            git("clone","-q","--shared","--no-checkout",str(root),str(source))
+            git("-C",str(source),"checkout","-q","--detach",git("commit-tree",tree,"-m","recipe"))
+            (source/"playground/dist").mkdir(parents=True)
+            (source/"playground/dist/index.html").write_text("site")
+            self.assertEqual(checks("git","commit","-qm","good"),halves("good"))
             self.assertEqual(git("rev-parse","HEAD^{tree}"),tree)
+            # The push does not repeat them, unless anything in the record differs.
+            passed = record.read_text()
+            git("clone","--bare","-q",str(Path(tmp)/"upstream.git"),str(Path(tmp)/"mirror.git"))
+            push = ("git","push","--dry-run",str(Path(tmp)/"mirror.git"),"main")
+            self.assertEqual(checks(*push),[])
+            for name, value in (("base",base),("tree",tree),("computer",env["MACHINE"]),
+                                ("hook",git("rev-parse","HEAD:.githooks/pre-commit")),("checks",git("rev-parse","HEAD:check.sh"))):
+                with self.subTest(other=name):
+                    record.write_text(passed.replace(value,"0"*40))
+                    self.assertEqual(checks(*push),["good clean"])
+                    self.assertFalse(record.exists())
+            hook = root/".githooks/pre-commit"
+            hook.write_text(hook.read_text()+"# edited\n")
+            record.write_text(passed.replace(git("rev-parse","HEAD:.githooks/pre-commit"),git("hash-object",str(hook))))
+            self.assertEqual(checks(*push),["good clean"])
+            git("restore",".githooks/pre-commit")
+            record.write_text(passed)
+            git("config","tower.reuseLocalQualification","false")
+            self.assertEqual(checks(*push),["good clean"])
+            git("config","tower.reuseLocalQualification","true")
+            # Only a push accepts it, and a new run removes it even if that run fails.
+            record.write_text(passed)
+            self.assertEqual(checks("bash",".githooks/pre-commit"),halves("good"))
+            self.assertEqual(record.read_text(),passed)
+            (root/"input").write_text("broken\n")
+            git("add","input")
+            self.assertNotEqual(run("git","commit","-qm","rejected",check=False).returncode,0)
+            self.assertFalse(record.exists())
+            git("reset","-q","--hard")
             # Without Docker the output says that the complete recipe has not run. The rules still hold.
             (tools/"docker").unlink()
             (root/".git/tower-presubmit").rename(root/".git/receipts")

@@ -114,6 +114,30 @@ export fn file_read_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
 }
 export fn file_close(file: void*): void { if file != null { CloseHandle(file); } }
 
+export fn file_open_write(path: u8*, file: void**): u32 {
+    var name: u16[4096];
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    var handle = CreateFileW(&name[0], 1073741824, 0, null, 2, 0, null); // write, create always
+    if bits(usize, handle) == WindowsInvalidHandle { return windows_error(); }
+    *file = handle;
+    return FileError.None;
+}
+export fn file_host_write_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
+    while count > 0 {
+        var part: u32 = count > 1073741824 ? 1073741824 : convert(u32, count);
+        var position: WindowsPosition = {offset: convert(u32, offset & 4294967295), offset_high: convert(u32, offset >> 32), ..default};
+        var done: u32 = 0;
+        if WriteFile(file, data, part, &done, &position) == 0 { return windows_error(); }
+        if done == 0 { return FileError.Io; }
+        data += done; count -= convert(usize, done); offset += convert(u64, done);
+    }
+    return FileError.None;
+}
+export fn file_finish(file: void*): u32 {
+    if CloseHandle(file) == 0 { return windows_error(); }
+    return FileError.None;
+}
+
 export fn file_write_new(path: u8*, data: u8*, length: usize): u32 {
     var name: u16[4096];
     if !windows_path(path, &name[0]) { return FileError.BadPath; }

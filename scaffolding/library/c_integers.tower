@@ -21,6 +21,10 @@ fn wrap_u16(value: i32): u16 { return convert(u16, value & 0xFFFF); }
 // (int16_t)value
 fn wrap_i16(value: i32): i16 { return bits(i16, convert(u16, value & 0xFFFF)); }
 
+// (uint32_t)value and (int32_t)value of a 64-bit integer. Write bits(u64, value) or bits(i64, value) for the other sign.
+fn wrap_u32(value: u64): u32 { return convert(u32, value & 0xFFFFFFFF); }
+fn wrap_i32(value: i64): i32 { return bits(i32, wrap_u32(bits(u64, value))); }
+
 // The C macros MAX, MIN and ABS. T is deduced from the operands; the optimizer emits smax, smin and abs.
 fn max(T: type, a: T, b: T): T { return a > b ? a : b; }
 fn min(T: type, a: T, b: T): T { return a < b ? a : b; }

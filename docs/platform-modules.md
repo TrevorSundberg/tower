@@ -43,8 +43,31 @@ sound, and there may be no threads.
   `program_exit(status)`.
 - `clock`: nanoseconds that never go back. `threads`: single long-lived threads, such as
   a decoder. Use a work pool for parallel jobs.
-- `child_process`: start a program with an argument list, read what it prints without
-  blocking, and stop it. A page has none.
+- `child_process` starts programs on Linux and Windows. A page cannot start one.
+
+### Child processes
+
+Import `library.child_process` with `library.program` and build with the host providers.
+Give the executable and each argument as separate UTF-8 strings. The last pointer
+must be null. Windows passes the strings to CreateProcessW with Microsoft CRT
+quoting. An absolute executable path avoids differences in the platform search order.
+
+```tower
+var child: ChildProcess = default;
+var args: u8*[3] = {"git", "--version", null};
+if process_start(&child, &args[0], "build.log") && process_wait(&child) {
+    if child.status == 0 { program_print("Version written to build.log"); }
+}
+```
+
+`process_start` replaces the log. `process_start_append` appends to it. Both
+write standard output and standard error there. A null path inherits the streams.
+A missing executable has status 127. Do not copy a live child. Use
+`process_ended` to poll, `process_wait` to block, or `process_wait_any` on
+an array of 1 to 64 children to collect one by index. An index equal to the
+count means an error. Remove finished entries before waiting for others.
+`process_stop` requests termination of that child alone. Always collect the
+child afterward to release its native resources.
 
 ## Files
 

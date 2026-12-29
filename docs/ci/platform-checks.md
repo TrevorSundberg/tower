@@ -16,7 +16,9 @@ arm64 have not been tried on real machines yet.
 
 The commit hook runs both columns on the exact staged tree and fails if either fails.
 The site that the container built is what the browser of the computer then opens. The
-recipe and the computer's own checks have 15 minutes each. `bash .githooks/pre-commit`
+recipe and the computer's own checks have 15 minutes each. The checks that need no site
+run beside the recipe. With `git config --local tower.reuseLocalQualification true` a
+push does not repeat what just passed for the same tree, main, computer and hook. `bash .githooks/pre-commit`
 does the same without a commit. Without Docker the hook needs Python 3, runs only the
 computer's own checks and prints `NOT RUN: the complete Tower recipe`. Jenkins still
 runs the complete recipe on every push.
@@ -28,8 +30,8 @@ container's caches than `tower-precommit`.
 
 These need Linux and run nowhere else: ASan and TSan, ELF linking, the opcode
 differentials, the bootstrap comparison, the reactors and the site, and the packages for
-other platforms. On Windows `library/child_process` has no backend, and no recipe builds
-the shaders for `gpu_draw_conformance` and `sprite_conformance`.
+other platforms. Windows runs the child-process checks with a console program that starts
+itself. Its recipe does not build the shaders for `gpu_draw_conformance` and `sprite_conformance`.
 
 ## Producers and native execution
 
@@ -41,7 +43,7 @@ workflow continues to consume the successful Jenkins site archive.
 | --- | --- | --- |
 | Decimal parser and formatter, TextMate grammar | `internal.sh` invokes `check-language-ci.sh`, including all eight CTest registrations and the Node 22 editor tests | Linux x64 |
 | Linux atlas receiver | The Tower receiver project builds the scalar oracle and Vulkan executable. Jenkins runs four cases using the locked Chromium SwiftShader ICD and compares each fenced readback with its oracle. | Linux x64, software Vulkan |
-| Platform modules: program start, files, child processes, file requests, window, input and sound | CTest `tower-platform-*` in the native lane, with the backends that need no display and no sound device. See the [platform modules](../platform-modules.md#checks). | Linux x64. `check.sh` runs those that exist for Windows x64 there, with `tests/windows_messages.tower`. `tests/gpu_*_conformance.tower` and `tests/sprite_conformance.tower` need a GPU. The recipe compiles all of these for Windows and does not run them. |
+| Platform modules: program start, files, child processes, file requests, window, input and sound | CTest `tower-platform-*` in the native lane, with the backends that need no display and no sound device. See the [platform modules](../platform-modules.md#checks). | Linux x64. `check.sh` runs those that exist for Windows x64 there, with `tests/windows_messages.tower` and `tests/process_windows_conformance.tower`. `tests/gpu_*_conformance.tower` and `tests/sprite_conformance.tower` need a GPU. The recipe compiles all of these for Windows and does not run them. |
 | Programs as web pages | `internal.sh` builds the conformance programs with [build_pages.tower](../../scaffolding/tests/pages/build_pages.tower). The browser suite runs them in `program-pages.spec.mjs` | Linux x64, Chromium with a hardware or software WebGPU adapter (the run prints which) and no sound device. `check.sh` runs them on Windows |
 | Hosted ELF | `check-hosted-elf.sh` links the Tower and LLD images for both CPUs | Four x64 runs in Jenkins. The four AArch64 runs require a native arm64 Linux executor with the matching archive. |
 | Mach-O and CLI PE, raw and optimized | `check-linux-linkers.sh` uses the already built compiler | Windows CLI exception. Native signing and execution on both Mac architectures are pending. |
@@ -156,6 +158,32 @@ producer's `sha256`. The runner's read-only repository token fetches that
 specific asset. The receiver checks ancestry, archive name, digest, embedded
 source revision and member manifest before using the matching checkout's
 test scripts. These handoffs are separate from the Pages archive.
+
+## WASI Preview 1 file commands
+
+The driver tests link `scaffolding/tests/platform/wasi_files.tower` with
+the bundled linker. To exercise the filesystem, use a WASI host with
+`fd_readdir`, `fd_pwrite`, `fd_sync` and clock subscriptions. From a fresh
+working directory, set `ROOT` to this checkout and use the current compiler.
+
+```sh
+towerc "$ROOT/scaffolding/tests/platform/wasi_files.tower" --target wasm32-wasip1 -o files.wasm
+wasmtime run files.wasm
+mkdir outer inner
+wasmtime run --dir outer::/data --dir inner::/data/nested files.wasm "two words"
+```
+
+Both invocations print `PASS WASI files`. The first expects no mounted
+directory. The second checks overlapping guest paths, argument handling,
+sequential and positioned transfers, an atomic replacement, a sorted tree
+and a directory listing that spans more than one buffer.
+It removes its files before exiting. The preview 1 host decides which
+directory names and symlinks it will resolve. Windows Node WASI can report
+`ENOSYS` for `fd_readdir`, which the library maps to `FileError.Unavailable`.
+
+For an uninstalled build add `--foundation "$ROOT/scaffolding/foundation.tower"`.
+For command source see [library.wasi](../../scaffolding/library/wasi.tower).
+It works without a provider catalog, a C runtime, or an import rewriting step.
 
 ## Apple and arm64 Linux executors
 

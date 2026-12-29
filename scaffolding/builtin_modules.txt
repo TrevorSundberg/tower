@@ -83,6 +83,7 @@ library/js/webcodecs.tower
 library/js/webgl2.tower
 library/js/webgpu.tower
 library/js_async.tower
+library/js_await.tower
 library/json.tower
 library/json_map.tower
 library/json_syntax.tower
@@ -213,6 +214,7 @@ library/overlap_shapes.tower
 library/overlap_world.tower
 library/race_report.tower
 library/reflection.tower
+library/resample.tower
 library/script_import.tower
 library/script_application.tower
 library/script_native_watch.tower
@@ -244,6 +246,7 @@ library/temporal_stdin.tower
 library/test_fixtures.tower
 library/test_rejections.tower
 library/testing.tower
+library/text_builder.tower
 library/text_map.tower
 library/threads.tower
 library/transform.tower
@@ -256,6 +259,8 @@ library/vector_bits.tower
 library/vector_lanes.tower
 library/vector_math.tower
 library/vorbis.tower
+library/wasi.tower
+library/wasi_preview1.tower
 library/window.tower
 library/window_surface.tower
 library/work_arena.tower

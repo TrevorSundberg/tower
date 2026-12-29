@@ -2,8 +2,12 @@ import tower;
 
 parse Statement |= 'try_like' $value:TowerExpression ';' => run {
     var returned = run_result_type();
-    if !checked_info(returned).valid || !checked_info(returned).is_scalar {
-        report(checked_output(), "try requires an enclosing function that returns a scalar error value");
+    if !checked_info(returned).valid || checked_info(returned).static_type == void {
+        report(checked_output(), "try requires an enclosing function that returns a scalar error value or a result with a failed() method");
+    }
+    if !checked_info(returned).is_scalar {
+        replace { { var result: context_of().return_type = $value;
+            if result.failed() { return result; } else {} } };
     }
     if checked_info(returned).is_enum {
         replace { { var code: context_of().return_type = $value;
@@ -26,6 +30,16 @@ fn pair(left: i32*, right: i32*): i32 {
     return 0;
 }
 fn peer(state: i32*): void { defer { *state += 1; } }
+struct Outcome { code: i32; value: i32; }
+fn Outcome_failed(self: Outcome): bool { return self.code != 0; }
+fn step(n: i32, count: i32*): Outcome { *count += 1; return {code: n > 2 ? n : 0, value: n * 10}; }
+fn steps(first: i32, second: i32, count: i32*): Outcome {
+    defer { *count += 100; }
+    var one = step(first, count);
+    try_like one;
+    try_like step(second, count);
+    return {code: 0, value: one.value + 1};
+}
 print(value(3));
 print(result(ErrorCode.Bad) == ErrorCode.Bad);
 print(pointer(null) == null);
@@ -35,3 +49,7 @@ print(guarded(&state));
 print(state);
 var other = 1;
 print(pair(&state, &other)); peer(&other); print(state); print(other);
+var count = 0;
+print(steps(1, 2, &count).value); print(count);
+print(steps(1, 7, &count).code); print(count);
+print(steps(5, 1, &count).code); print(count);

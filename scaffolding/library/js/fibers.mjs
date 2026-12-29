@@ -383,11 +383,12 @@ function exportStackPointer(source) {
 
 // Instantiate a Tower module with the bridge and fibers. Bytes get the stack
 // pointer export first, so that several fibers can wait at once. A module that
-// exports asyncify_start_unwind gets fibers by asyncify.
-async function instantiate(source, {imports, print, start = true} = {}) {
+// exports asyncify_start_unwind gets fibers by asyncify. Other extensions, such
+// as awaits of await.mjs, can come with them.
+async function instantiate(source, {imports, print, start = true, extensions = []} = {}) {
   const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(exportStackPointer(source));
   const asyncify = WebAssembly.Module.exports(module).some(({name}) => name === 'asyncify_start_unwind');
-  const bridge = createBridge({print, extensions: [internals => fibers(internals, {asyncify})]});
+  const bridge = createBridge({print, extensions: [internals => fibers(internals, {asyncify}), ...extensions]});
   const instance = await WebAssembly.instantiate(module, bridge.imports(imports));
   bridge.attach(instance, module);
   if (start) bridge.start();

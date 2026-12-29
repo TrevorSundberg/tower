@@ -1,0 +1,5 @@
+import tower;
+struct Plain { code: i32; }
+fn first(): Plain { return {code: 1}; }
+fn second(): Plain { try first(); return {code: 0}; }
+print(second().code);

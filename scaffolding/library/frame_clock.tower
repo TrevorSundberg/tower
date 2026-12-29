@@ -1,12 +1,12 @@
 import tower;
+import integer_bits as integers;
 
 // One complete cycle contains exactly these clock ticks and frames.
 struct FrameCadence { ticks: u64; frames: u32; }
 var LastClockTick: u64 = 18446744073709551615;
 
 fn clock_gcd(a: u64, b: u64): u64 {
-    while b != 0 { var r = a % b; a = b; b = r; }
-    return a;
+    return integers.greatest_common_divisor(a, b);
 }
 
 // frequency is ticks per second. rate_num / rate_den is frames per second.

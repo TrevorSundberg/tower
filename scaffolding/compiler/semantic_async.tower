@@ -1,0 +1,654 @@
+import tower;
+import semantic_context_types;
+import foundation_tags;
+import foundation_types;
+import semantic_aggregates;
+import semantic_context;
+import semantic_control;
+import semantic_expression_lowering;
+import semantic_expressions;
+import semantic_flow;
+import semantic_support;
+import semantic_syntax_values;
+import semantic_types;
+import .library.vector;
+
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
+
+// Functions that wait without a stack of their own. A library marks a function
+// with the record of `extern fn tower_async_function_v1(value: T*): void`,
+// with two functions: start(step, frame), and one that takes over an argument
+// for the call, given its address. The library also marks the functions that
+// begin a wait with the record of `extern fn tower_suspension_v1`. This
+// pass splits each marked function in two:
+//
+// - the function itself allocates a frame, stores its arguments there and
+//   returns start(step, frame);
+// - a generated step function runs from the last wait to the next one. After a
+//   suspension call it stores the number of the wait and returns. The next call
+//   of step(frame, ...) continues behind that call. It frees the frame before
+//   it returns for good. The first step takes over each argument of the
+//   library's type, also in a struct, that can be used after a wait, when the
+//   caller is gone.
+//
+// It runs on lowered Foundation, after inference, defer expansion and the
+// publication of known values, and produces ordinary labels and jumps, which
+// every engine and backend already executes. A local moves to the frame when
+// its value or its address can be used on both sides of a label.
+var AsyncStateBytes: usize = 8;
+var AsyncAlignment: usize = 8;
+
+struct AsyncLocal {
+    declaration: void*;
+    segment: usize;
+    framed: bool;
+    late: bool;      // of a parameter: used after the first step
+    offset: usize;
+    pointer: void*;  // step local holding the address in the frame
+    element: void*;  // the same address as a pointer to an array's elements
+}
+
+// `holder` keeps a pointer computed from `subject`.
+struct AsyncAlias { holder: void*; subject: void*; }
+
+struct AsyncPass {
+    c: SemanticContext*;
+    source: void*;
+    result: void*;       // result parameter of the source
+    step: void*;
+    step_result: void*;
+    body: void*;         // body block of the step
+    items: vector(void*);
+    segments: vector(usize);
+    segment: usize;
+    open: bool;          // whether control reaches the next statement
+    states: vector(void*);
+    leave: void*;        // labels of the innermost flattened loop
+    again: void*;
+    locals: vector(AsyncLocal);
+    aliases: vector(AsyncAlias);
+    suspension: void*;   // attribute record of suspension functions
+    frame: void*;        // step locals: the frame as u8*, and its state as u32*
+    state: void*;
+    loads: void*;        // block of loads that the statement being rewritten needs first
+}
+
+fn sem_async_witness(function: void*, name: u8*): void* {
+    var f = sem_get(function);
+    if f == null || !f.external || !sem_equal(sem_name(f), name) || f.parameters.length != 1 { return null; }
+    var type = &sem_get(f.parameters.data[0]).type;
+    return type.scalar == SStruct && type.pointers == 1 ? type.record : null;
+}
+
+fn sem_async_suspends(p: AsyncPass*, node: void*): bool {
+    var value = sem_get(node);
+    if value == null || value.kind != KCall || value.binding == null { return false; }
+    return foundation_attribute_get(sem_get(value.binding), p.suspension) != null;
+}
+
+fn sem_async_contains(p: AsyncPass*, node: void*): bool {
+    var value = node == null ? null : sem_get(node);
+    if value == null { return false; }
+    if value.kind == KBlock {
+        foreach (var item in &value.items) { if sem_async_contains(p, item) { return true; } }
+        return false;
+    }
+    if value.kind == KIf || value.kind == KLoop {
+        return sem_async_contains(p, value.body) || sem_async_contains(p, value.otherwise);
+    }
+    return sem_async_suspends(p, node);
+}
+
+fn sem_async_failed(p: AsyncPass*, ok: bool): bool {
+    if !ok { sem_scratch_error(p.c, p.source, WorkBudgetError.Memory); }
+    return !ok || !sem_ok(p.c);
+}
+
+fn sem_async_emit(p: AsyncPass*, node: void*): void {
+    if !p.open || !sem_ok(p.c) { return; }
+    if sem_async_failed(p, p.items.push(node) && p.segments.push(p.segment)) { return; }
+    var flow: SemanticFlow = default;
+    p.open = (sem_flow_node(&flow, node, 0) & FlowNext) != 0;
+}
+
+fn sem_async_label(p: AsyncPass*): void* {
+    var label = sem_control_node(p.c, p.body, KLabel);
+    if label == null || !sem_set_name(p.c, sem_get(label), sem_control_name(p.c)) { return null; }
+    sem_get(label).body = p.body;
+    return label;
+}
+
+fn sem_async_jump(p: AsyncPass*, parent: void*, label: void*): void* {
+    var jump = sem_control_node(p.c, parent, KJump);
+    if jump == null || label == null { return null; }
+    sem_get(jump).binding = label;
+    return sem_set_name(p.c, sem_get(jump), sem_name(sem_get(label))) ? jump : null;
+}
+
+fn sem_async_goto(p: AsyncPass*, label: void*): void {
+    if p.open { sem_async_emit(p, sem_async_jump(p, p.body, label)); }
+}
+
+// Only a jump enters a label, so each segment is a separate region.
+fn sem_async_place(p: AsyncPass*, label: void*): void {
+    sem_async_goto(p, label);
+    p.segment++;
+    p.open = true;
+    sem_async_emit(p, label);
+}
+
+fn sem_async_return(p: AsyncPass*, parent: void*): void* {
+    var c = p.c;
+    var block = sem_control_node(c, parent, KBlock);
+    var release = sem_control_node(c, block, KFree);
+    var end = sem_control_node(c, block, KReturn);
+    if !sem_ok(c) { return null; }
+    sem_get(release).left = sem_control_read(c, release, p.frame);
+    sem_push_checked(c, &sem_get(block).items, release);
+    sem_push_checked(c, &sem_get(block).items, end);
+    return block;
+}
+
+// Exits inside a statement that stays whole. `loops` counts its own loops.
+fn sem_async_exits(p: AsyncPass*, node: void*, loops: usize): void {
+    if node == null || !sem_ok(p.c) { return; }
+    var value = sem_get(node);
+    if value.kind == KBlock { foreach (var item in &value.items) { sem_async_exits(p, item, loops); } }
+    if value.kind == KIf || value.kind == KLoop {
+        var inner = value.kind == KLoop ? loops + 1 : loops;
+        sem_async_exits(p, value.body, inner);
+        sem_async_exits(p, value.otherwise, inner);
+    }
+    if value.kind == KReturn {
+        var block = sem_async_return(p, node);
+        if block == null { return; }
+        value.kind = KBlock;
+        sem_push_checked(p.c, &value.items, block);
+    } else if loops == 0 && (value.kind == KBreak || value.kind == KContinue) {
+        var label = value.kind == KBreak ? p.leave : p.again;
+        if label == null { return; }
+        value.kind = KJump;
+        value.binding = label;
+        sem_set_name(p.c, value, sem_name(sem_get(label)));
+    }
+}
+
+fn sem_async_flatten(p: AsyncPass*, node: void*): void {
+    var c = p.c;
+    if node == null || !p.open || !sem_ok(c) { return; }
+    var value = sem_get(node);
+    if !sem_async_contains(p, node) {
+        sem_async_exits(p, node, 0);
+        // Its former block no longer keeps this name apart from others.
+        if value.kind == KDeclare {
+            sem_set_name(c, value, sem_control_name(c));
+            var local: AsyncLocal = { declaration: node, segment: p.segment, ..default };
+            if sem_async_failed(p, p.locals.push(local)) { return; }
+        }
+        sem_async_emit(p, node);
+        return;
+    }
+    if value.kind == KBlock {
+        foreach (var item in &value.items) { sem_async_flatten(p, item); }
+        return;
+    }
+    if value.kind == KIf {
+        var yes = sem_async_label(p); var no = sem_async_label(p); var end = sem_async_label(p);
+        var body = value.body; var otherwise = value.otherwise;
+        var first = sem_control_node(c, node, KBlock); var second = sem_control_node(c, node, KBlock);
+        if !sem_ok(c) { return; }
+        sem_push_checked(c, &sem_get(first).items, sem_async_jump(p, first, yes));
+        sem_push_checked(c, &sem_get(second).items, sem_async_jump(p, second, no));
+        value.body = first;
+        value.otherwise = second;
+        sem_async_emit(p, node);
+        sem_async_place(p, yes);
+        sem_async_flatten(p, body);
+        sem_async_goto(p, end);
+        sem_async_place(p, no);
+        sem_async_flatten(p, otherwise);
+        sem_async_goto(p, end);
+        sem_async_place(p, end);
+        return;
+    }
+    if value.kind == KLoop {
+        var leave = p.leave; var again = p.again;
+        p.leave = sem_async_label(p);
+        p.again = sem_async_label(p);
+        sem_async_place(p, p.again);
+        sem_async_flatten(p, value.body);
+        sem_async_goto(p, p.again);
+        sem_async_place(p, p.leave);
+        p.leave = leave;
+        p.again = again;
+        return;
+    }
+    // The wait itself: note where to continue, begin it and return.
+    var label = sem_async_label(p);
+    var store = sem_control_node(c, p.body, KAssign);
+    var end = sem_control_node(c, p.body, KReturn);
+    if !sem_ok(c) || sem_async_failed(p, p.states.push(label)) { return; }
+    sem_get(store).target = sem_async_state(p, store, p.state);
+    sem_get(store).value = sem_surface_constant(c, store, sem_type_new(c, SU32, 0, null), convert(u64, p.states.length));
+    sem_async_emit(p, store);
+    sem_async_emit(p, node);
+    sem_async_emit(p, end);
+    sem_async_place(p, label);
+}
+
+// *(T*)(frame + offset), as an address of type T*.
+fn sem_async_slot(c: SemanticContext*, block: void*, frame: void*, offset: usize, type: FoundationType*): void* {
+    var place = sem_control_node(c, block, KIndex);
+    var address = sem_control_node(c, block, KAddress);
+    var cast = sem_control_node(c, block, KBits);
+    if !sem_ok(c) { return null; }
+    sem_get(place).left = sem_control_read(c, place, frame);
+    sem_get(place).right = sem_surface_constant(c, place, sem_type_new(c, SUSize, 0, null), convert(u64, offset));
+    sem_get(place).indirect = true;
+    sem_set_type(&sem_get(place).type, sem_type_new(c, SU8, 0, null));
+    sem_get(address).value = place;
+    sem_set_type(&sem_get(address).type, sem_type_new(c, SU8, 1, null));
+    sem_get(cast).value = sem_control_read(c, cast, sem_control_local(c, block, address));
+    sem_set_type(&sem_get(cast).type, type);
+    sem_get(cast).type.pointers++;
+    return sem_control_local(c, block, cast);
+}
+
+// The state is the first word of the frame.
+fn sem_async_state(p: AsyncPass*, parent: void*, state: void*): void* {
+    return sem_aggregate_load(p.c, parent, sem_control_read(p.c, parent, state), sem_type_new(p.c, SU32, 0, null));
+}
+
+fn sem_async_local(p: AsyncPass*, declaration: void*): AsyncLocal* {
+    if declaration == null { return null; }
+    foreach (var &local in &p.locals) { if local.declaration == declaration { return local; } }
+    return null;
+}
+
+fn sem_async_use(p: AsyncPass*, node: void*, segment: usize, holder: void*): void {
+    if node == null || !sem_ok(p.c) { return; }
+    var value = sem_get(node);
+    // A label refers back to the whole body.
+    if value == null || value.kind == KLabel || value.kind == KJump { return; }
+    if value.binding != null && value.kind == KOperand {
+        var local = sem_async_local(p, value.binding);
+        if local != null {
+            if local.segment != segment { local.framed = true; }
+            if segment != 0 { local.late = true; }
+            if holder != null {
+                var alias: AsyncAlias = { holder: holder, subject: value.binding };
+                if sem_async_failed(p, p.aliases.push(alias)) { return; }
+            }
+        }
+    }
+    // An address that the source takes can be stored anywhere.
+    if value.kind == KAddress && sem_match(node) != null {
+        var place = value.value;
+        while sem_get(place).left != null && !sem_get(place).indirect { place = sem_get(place).left; }
+        var local = sem_async_local(p, sem_get(place).binding);
+        if local != null { local.framed = true; local.late = true; }
+    }
+    if value.kind == KDeclare { holder = value.type.pointers != 0 ? node : null; }
+    if value.kind == KAssign {
+        var target = sem_get(value.target);
+        holder = target.kind == KLoad ? sem_get(target.value).binding : target.binding;
+    }
+    sem_async_use(p, value.left, segment, holder);
+    sem_async_use(p, value.right, segment, holder);
+    sem_async_use(p, value.third, segment, holder);
+    sem_async_use(p, value.value, segment, holder);
+    sem_async_use(p, value.target, segment, null);
+    sem_async_use(p, value.body, segment, null);
+    sem_async_use(p, value.otherwise, segment, null);
+    foreach (var item in &value.items) { sem_async_use(p, item, segment, null); }
+}
+
+fn sem_async_bind(p: AsyncPass*, node: void*, pointer: void*): void {
+    var value = sem_get(node);
+    value.kind = KOperand;
+    value.binding = pointer;
+    value.value = null;
+    sem_set_type(&value.type, &sem_get(pointer).type);
+}
+
+// Foundation loads and projects only through a named pointer, so a pointer that
+// is in the frame itself is read into a local before the statement.
+fn sem_async_pointer(p: AsyncPass*, base: void*): void {
+    var local = sem_get(base).kind == KOperand ? sem_async_local(p, sem_get(base).binding) : null;
+    if local == null || !local.framed { return; }
+    var read = sem_aggregate_load(p.c, p.loads, sem_control_read(p.c, p.loads, local.pointer), &sem_get(base).type);
+    if sem_ok(p.c) { sem_async_bind(p, base, sem_control_local(p.c, p.loads, read)); }
+}
+
+// Rewrites a statement and appends it, behind the loads that it needs.
+fn sem_async_statement(p: AsyncPass*, node: void*, items: vector(void*)*): void {
+    var outer = p.loads;
+    p.loads = sem_control_node(p.c, node, KBlock);
+    if !sem_ok(p.c) { return; }
+    sem_async_rewrite(p, node);
+    foreach (var item in &sem_get(p.loads).items) { sem_push_checked(p.c, items, item); }
+    sem_push_checked(p.c, items, node);
+    p.loads = outer;
+}
+
+// Uses of a framed local go through its address.
+fn sem_async_rewrite(p: AsyncPass*, node: void*): void {
+    if node == null || !sem_ok(p.c) { return; }
+    var value = sem_get(node);
+    if value == null || value.kind == KLabel || value.kind == KJump { return; }
+    if value.kind == KOperand && value.binding != null {
+        if value.binding == p.result { value.binding = p.step_result; return; }
+        var local = sem_async_local(p, value.binding);
+        if local == null || !local.framed { return; }
+        value.kind = KLoad;
+        value.binding = null;
+        value.value = sem_control_read(p.c, node, local.pointer);
+        return;
+    }
+    if value.kind == KBlock {
+        var statements = sem_list(p.c);
+        if !sem_ok(p.c) { return; }
+        foreach (var item in &value.items) { sem_push_checked(p.c, statements, item); }
+        value.items.length = 0;
+        foreach (var item in statements) { sem_async_statement(p, item, &value.items); }
+        return;
+    }
+    var projection = value.kind == KField || value.kind == KIndex;
+    if value.kind == KLoad { sem_async_pointer(p, value.value); }
+    if projection && value.indirect { sem_async_pointer(p, value.left); }
+    if value.kind == KAddress || projection && !value.indirect {
+        var base = value.kind == KAddress ? value.value : value.left;
+        var local = sem_get(base).kind == KOperand ? sem_async_local(p, sem_get(base).binding) : null;
+        if local != null && local.framed {
+            if value.kind == KAddress { sem_async_bind(p, node, local.pointer); return; }
+            sem_async_bind(p, base, value.kind == KIndex ? local.element : local.pointer);
+            value.indirect = true;
+            sem_async_rewrite(p, value.right);
+            return;
+        }
+    }
+    sem_async_rewrite(p, value.left);
+    sem_async_rewrite(p, value.right);
+    sem_async_rewrite(p, value.third);
+    sem_async_rewrite(p, value.value);
+    sem_async_rewrite(p, value.target);
+    sem_async_rewrite(p, value.body);
+    sem_async_rewrite(p, value.otherwise);
+    foreach (var item in &value.items) { sem_async_rewrite(p, item); }
+}
+
+fn sem_async_holds(type: FoundationType*, taken: FoundationType*): bool {
+    if type.pointers != 0 { return false; }
+    if type.scalar == taken.scalar && type.record == taken.record { return true; }
+    if type.scalar == SArray { return sem_async_holds(&sem_get(type.record).element, taken); }
+    if type.scalar != SStruct { return false; }
+    foreach (var field in &sem_get(type.record).items) {
+        if sem_async_holds(&sem_get(field).type, taken) { return true; }
+    }
+    return false;
+}
+
+// Takes over a parameter of the library's type, or each such field of a struct.
+fn sem_async_take(p: AsyncPass*, parameter: void*, pointer: void*, type: FoundationType*, take: void*, taken: FoundationType*): void {
+    var c = p.c;
+    if !sem_ok(c) || !sem_async_holds(type, taken) { return; }
+    if type.scalar == SArray {
+        sem_fail(c, parameter, "This parameter holds an array of handles, which the caller may release while the function waits. Copy the elements that you need into locals of your own (for a JsValue, with dup()) before the first await");
+        return;
+    }
+    if type.record != taken.record {
+        foreach (var field in &sem_get(type.record).items) {
+            if !sem_async_holds(&sem_get(field).type, taken) { continue; }
+            var address = sem_aggregate_field(c, p.body, sem_control_read(c, p.body, pointer), field);
+            if !sem_ok(c) { return; }
+            sem_async_take(p, parameter, sem_control_local(c, p.body, address), &sem_get(field).type, take, taken);
+        }
+        return;
+    }
+    var call = sem_control_node(c, p.body, KCall);
+    if call == null { return; }
+    sem_get(call).binding = take;
+    sem_set_name(c, sem_get(call), sem_name(sem_get(take)));
+    sem_set_type(&sem_get(call).type, sem_type_new(c, SVoid, 0, null));
+    sem_push_checked(c, &sem_get(call).items, sem_control_read(c, call, pointer));
+    sem_lift_append(c, p.body, call);
+}
+
+fn sem_async_function(p: AsyncPass*, start: void*, take: void*): void {
+    var c = p.c;
+    var source = sem_get(p.source);
+    var signature = sem_aggregate_signature(c, p.source);
+    if !sem_ok(c) { return; }
+    if signature == null || signature.result_parameter == null {
+        sem_fail(c, p.source, "An async function must return the struct that its start function returns");
+        return;
+    }
+    p.result = signature.result_parameter;
+    var prelude = sem_get(source.body);
+    var body = prelude.items.data[prelude.items.length - 1];
+    prelude.items.length--;
+    // step(frame, argument, result): the callback type of start.
+    var callback = &sem_get(sem_get(start).parameters.data[0]).type;
+    var shape = sem_get(callback.record);
+    var types: FoundationType[8] = default;
+    var names: u8*[8] = default;
+    var parameters: void*[8] = default;
+    var count = shape.parameters.length;
+    if count < 2 || count > countof(types) { sem_fail(c, p.source, "Unsupported step function"); return; }
+    for (var i = 0 .. count) {
+        types[i] = sem_get(shape.parameters.data[i]).type;
+        names[i] = sem_control_name(c);
+    }
+    p.step = sem_syntax_function(c, sem_type_new(c, SVoid, 0, null), &names[0], &types[0], count, &parameters[0], &p.body);
+    if !sem_ok(c) { return; }
+    sem_get(p.step).body = p.body;
+    p.step_result = parameters[count - 1];
+    c.current = p.step;
+    var word = sem_type_new(c, SU8, 1, null);
+    var cast = sem_control_node(c, p.body, KBits);
+    if !sem_ok(c) { return; }
+    sem_get(cast).value = sem_control_read(c, cast, parameters[0]);
+    sem_set_type(&sem_get(cast).type, word);
+    p.frame = sem_control_local(c, p.body, cast);
+    p.state = sem_async_slot(c, p.body, p.frame, 0, sem_type_new(c, SU32, 0, null));
+    // Parameters live in the frame: only the source function receives them.
+    foreach (var parameter in &source.parameters) {
+        if parameter == p.result { continue; }
+        if sem_async_failed(p, p.locals.push(init(AsyncLocal){ declaration: parameter, segment: maxof(usize), ..default })) { return; }
+    }
+    foreach (var item in &prelude.items) {
+        if sem_async_failed(p, p.locals.push(init(AsyncLocal){ declaration: item, segment: maxof(usize), ..default })) { return; }
+    }
+    var received = p.locals.length;
+    p.open = true;
+    sem_async_flatten(p, body);
+    if p.open { sem_async_emit(p, sem_async_return(p, p.body)); }
+    if !sem_ok(c) { return; }
+
+    for (var i = 0 .. p.items.length) { sem_async_use(p, p.items.data[i], p.segments.data[i], null); }
+    var changed = true;
+    while changed {
+        changed = false;
+        foreach (var &alias in &p.aliases) {
+            var holder = sem_async_local(p, alias.holder); var subject = sem_async_local(p, alias.subject);
+            if holder != null && holder.framed && !(subject.framed && subject.late) {
+                subject.framed = true;
+                subject.late = true;
+                changed = true;
+            }
+        }
+    }
+    var size = AsyncStateBytes;
+    foreach (var &local in &p.locals) {
+        if !local.framed { continue; }
+        var type = &sem_get(local.declaration).type;
+        if semantic_alignment(type) > AsyncAlignment { sem_fail(c, local.declaration, "Alignment above 8 bytes is not supported across a wait"); return; }
+        size = sem_round(size, semantic_alignment(type));
+        local.offset = size;
+        size += semantic_size(type);
+        local.pointer = sem_async_slot(c, p.body, p.frame, local.offset, type);
+        if type.scalar == SArray && type.pointers == 0 {
+            local.element = sem_async_slot(c, p.body, p.frame, local.offset, &sem_get(type.record).element);
+        }
+        if !sem_ok(c) { return; }
+    }
+    // Continue where the last call returned.
+    var out = sem_get(p.body);
+    if p.states.length != 0 {
+        var state = sem_control_read(c, p.body, sem_control_local(c, p.body, sem_async_state(p, p.body, p.state)));
+        for (var i = 0 .. p.states.length) {
+            var known = sem_surface_constant(c, p.body, sem_type_new(c, SU32, 0, null), convert(u64, i + 1));
+            var here = sem_lift_binary(c, p.body, OEq, state, known, sem_type_new(c, SBool, 0, null));
+            var enter = sem_control_node(c, p.body, KBlock);
+            if !sem_ok(c) { return; }
+            sem_push_checked(c, &sem_get(enter).items, sem_async_jump(p, enter, p.states.data[i]));
+            sem_control_branch(c, p.body, here, enter);
+        }
+    }
+    var taken = sem_get(take).parameters.length == 1 ? &sem_get(sem_get(take).parameters.data[0]).type : null;
+    if taken == null || taken.pointers != 1 || taken.scalar != SStruct { sem_fail(c, p.source, "Unsupported argument function"); return; }
+    var handle = *taken;
+    handle.pointers = 0;
+    for (var i = 0 .. received) {
+        var local = &p.locals.data[i];
+        var type = &sem_get(local.declaration).type;
+        if local.late { sem_async_take(p, local.declaration, local.pointer, type, take, &handle); }
+        if !sem_ok(c) { return; }
+    }
+    // Each local now belongs to one function.
+    var previous = sem_list(c);
+    foreach (var local in &source.locals) { sem_push_checked(c, previous, local); }
+    source.locals.length = 0;
+    source.frame_size = 0;
+    foreach (var local in previous) {
+        var state = sem_async_local(p, local);
+        var kept = sem_get(local).kind == KParameter;
+        for (var i: usize = 0; !kept && i < received; i++) { kept = p.locals.data[i].declaration == local; }
+        c.current = kept ? p.source : p.step;
+        if kept || state == null || !state.framed { sem_add_local(c, local); }
+        if !sem_ok(c) { return; }
+    }
+    c.current = p.step;
+    foreach (var node in &p.items) {
+        var value = sem_get(node);
+        var local = value.kind == KDeclare ? sem_async_local(p, node) : null;
+        if local != null && local.framed {
+            if value.value == null { continue; }
+            var store = sem_control_node(c, p.body, KAssign);
+            if store == null { return; }
+            sem_get(store).target = sem_aggregate_load(c, store, sem_control_read(c, store, local.pointer), &value.type);
+            sem_get(store).value = value.value;
+            sem_async_statement(p, store, &out.items);
+            continue;
+        }
+        if value.kind == KLabel { value.index = out.items.length; }
+        sem_async_statement(p, node, &out.items);
+        if value.kind == KDeclare { sem_push_checked(c, &out.locals, node); }
+        if !sem_ok(c) { return; }
+    }
+
+    // The function itself: a frame with the arguments, then start(step, frame).
+    c.current = p.source;
+    var block = source.body;
+    var make = sem_control_node(c, block, KAllocate);
+    if make == null { return; }
+    var unit = sem_type_new(c, SU64, 0, null);
+    sem_set_type(&sem_get(make).element, unit);
+    sem_set_type(&sem_get(make).type, sem_type_new(c, SU64, 1, null));
+    sem_get(make).right = sem_surface_constant(c, make, sem_type_new(c, SUSize, 0, null), convert(u64, (size + 7) / 8));
+    var memory = sem_control_read(c, block, sem_control_local(c, block, make));
+    var typed = sem_control_node(c, block, KBits);
+    if !sem_ok(c) { return; }
+    sem_get(typed).value = memory;
+    sem_set_type(&sem_get(typed).type, word);
+    var frame = sem_control_local(c, block, typed);
+    // Without memory, start receives no frame and reports it.
+    var fill_block = sem_control_node(c, block, KBlock);
+    var present = sem_lift_nonnull(c, block, sem_control_read(c, block, frame));
+    sem_control_branch(c, block, present, fill_block);
+    var first = sem_async_slot(c, fill_block, frame, 0, sem_type_new(c, SU32, 0, null));
+    var clear = sem_control_node(c, fill_block, KAssign);
+    if !sem_ok(c) { return; }
+    sem_get(clear).target = sem_async_state(p, clear, first);
+    sem_get(clear).value = sem_surface_constant(c, clear, sem_type_new(c, SU32, 0, null), 0);
+    sem_lift_append(c, fill_block, clear);
+    for (var i = 0 .. received) {
+        var local = &p.locals.data[i];
+        if !local.framed { continue; }
+        var type = &sem_get(local.declaration).type;
+        var to = sem_control_read(c, fill_block, sem_async_slot(c, fill_block, frame, local.offset, type));
+        var from = sem_lift_address(c, fill_block, sem_control_read(c, fill_block, local.declaration));
+        sem_aggregate_transfer(c, fill_block, to, from, type, null);
+        if !sem_ok(c) { return; }
+    }
+    var call = sem_control_node(c, block, KCall);
+    var reference = sem_control_node(c, call, KFunctionReference);
+    var context = sem_control_node(c, call, KBits);
+    if !sem_ok(c) { return; }
+    sem_get(reference).binding = p.step;
+    sem_set_type(&sem_get(reference).type, callback);
+    sem_get(context).value = sem_control_read(c, context, frame);
+    sem_set_type(&sem_get(context).type, sem_type_new(c, SUSize, 0, null));
+    var argument = sem_control_read(c, call, sem_control_local(c, block, context));
+    sem_get(call).binding = start;
+    sem_set_name(c, sem_get(call), sem_name(sem_get(start)));
+    sem_set_type(&sem_get(call).type, sem_type_new(c, SVoid, 0, null));
+    sem_push_checked(c, &sem_get(call).items, reference);
+    sem_push_checked(c, &sem_get(call).items, argument);
+    sem_push_checked(c, &sem_get(call).items, sem_control_read(c, call, p.result));
+    sem_lift_append(c, block, call);
+    sem_lift_append(c, block, sem_control_node(c, block, KReturn));
+}
+
+// Emitted Foundation is split already and must not be split again.
+fn sem_async_unmark(function: FoundationNode*, record: void*): void {
+    var kept: usize = 0;
+    foreach (var attribute in &function.attributes) {
+        if sem_get(attribute).type.record != record { function.attributes.data[kept++] = attribute; }
+    }
+    function.attributes.length = kept;
+}
+
+export fn sem_async_functions(c: SemanticContext*): void {
+    if !sem_ok(c) { return; }
+    var record: void* = null;
+    var suspension: void* = null;
+    foreach (var function in &c.program.functions) {
+        record ??= sem_async_witness(function, "tower_async_function_v1");
+        suspension ??= sem_async_witness(function, "tower_suspension_v1");
+    }
+    if record == null || suspension == null { return; }
+    var current = c.current;
+    defer { c.current = current; }
+    // Step functions are appended behind the functions that exist now.
+    var count = c.program.functions.length;
+    for (var i = 0 .. count) {
+        var function = c.program.functions.data[i];
+        var value = sem_get(function);
+        if value.external { continue; }
+        var pass: AsyncPass = { c: c, source: function, suspension: suspension, ..default };
+        if value.kind == KProgram {
+            foreach (var item in &value.items) {
+                if sem_async_contains(&pass, item) { sem_fail(c, item, "await works only in an async function"); return; }
+            }
+        }
+        if value.kind != KFunction { continue; }
+        defer { pass.items.dispose(); pass.segments.dispose(); pass.states.dispose(); pass.locals.dispose(); pass.aliases.dispose(); }
+        var mark = foundation_attribute_get(value, record);
+        if mark == null {
+            if sem_async_contains(&pass, value.body) { sem_fail(c, function, "await works only in an async function"); return; }
+            continue;
+        }
+        var start = mark.items.length == 2 ? sem_get(mark.items.data[0]).value : null;
+        var take = start == null ? null : sem_get(mark.items.data[1]).value;
+        if take == null || sem_get(start).kind != KFunctionReference || sem_get(take).kind != KFunctionReference { sem_fail(c, function, "Invalid async function attribute"); return; }
+        c.current = function;
+        c.program.async_function ??= function;
+        sem_async_function(&pass, sem_get(start).binding, sem_get(take).binding);
+        if !sem_ok(c) { return; }
+    }
+    foreach (var function in &c.program.functions) {
+        sem_async_unmark(sem_get(function), record);
+        sem_async_unmark(sem_get(function), suspension);
+    }
+}

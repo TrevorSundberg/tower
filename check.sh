@@ -5,6 +5,8 @@
 #
 # .githooks/pre-commit runs the complete recipe in Docker first and then this file. It
 # puts the site and the other outputs of that run here and sets TOWER_RECIPE_OUTPUT.
+# --without-site runs only what needs none of these, --with-site only the rest, in the
+# same checkout. The hook runs the first part while the recipe runs.
 # TOWER_LLVM_ROOT (Windows): an LLVM from install_windows_llvm.ps1. Installed if unset.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -17,6 +19,8 @@ case $(uname -sm) in
   MINGW*' x86_64' | MSYS*' x86_64') platform=windows-x64 browsers=reduced ;;
   *) echo "Tower has no checks for $(uname -sm)" >&2; exit 2 ;;
 esac
+part=${1:-all}
+case $part in all | --without-site | --with-site) ;; *) echo "Unknown argument $part" >&2; exit 2 ;; esac
 node -e 'process.exit(process.versions.node.split(".")[0] < 22 ? 1 : 0)' || { echo "The checks need Node 22 or later, found $(node --version)" >&2; exit 1; }
 passed=0
 left=()
@@ -54,7 +58,7 @@ finish() { # Waits for the started compilers. One failure fails the check.
   for pid in $(jobs -p); do wait "$pid" || result=1; done
   return "$result"
 }
-programs=(program files requests closing window audio gpu_device gpu_screen)
+programs=(program files process_windows requests closing window audio gpu_device gpu_screen)
 build_programs() {
   local sdk library name links=()
   sdk=$(ls -d "/c/Program Files (x86)/Windows Kits/10/Lib"/*/um/x64 | sort -V | tail -n1) || return
@@ -70,7 +74,7 @@ build_programs() {
 # They open no visible window, play nothing and leave the user's clipboard alone.
 run_programs() (
   cd build/check/programs
-  ./program_conformance.exe first 'two words' && ./files_conformance.exe &&
+  ./program_conformance.exe first 'two words' && ./files_conformance.exe && ./process_windows_conformance.exe &&
     ./requests_conformance.exe first && ./requests_conformance.exe second &&
     ./closing_conformance.exe && ./closing_conformance.exe && ./window_conformance.exe &&
     ./audio_conformance.exe && ./windows_messages.exe &&
@@ -92,11 +96,13 @@ build_pages() {
 js_bridge() {
   local name tests=scaffolding/tests/js_bridge out=build/check/js_bridge
   mkdir -p "$out"
-  for name in bridge_checks fiber_checks; do
+  for name in bridge_checks fiber_checks await_checks mixed_checks; do
     towerc "tests/js_bridge/$name" --target wasm32-unknown-unknown -o "$out/$name.wasm" || return
   done
   node "$tests/run.mjs" "$out/bridge_checks.wasm" && node "$tests/run.cjs" "$out/bridge_checks.wasm" &&
-    node "$tests/fiber_run.mjs" "$out/fiber_checks.wasm" && node "$tests/browsers.mjs" "$out/bridge_checks.wasm" chrome
+    node "$tests/await_run.mjs" "$out/await_checks.wasm" "$out/mixed_checks.wasm" &&
+    node "$tests/fiber_run.mjs" "$out/fiber_checks.wasm" &&
+    node "$tests/browsers.mjs" "$out/bridge_checks.wasm" chrome
 }
 packages() { npm ci --prefer-offline --no-audit --no-fund --prefix playground; }
 browser() {
@@ -119,20 +125,30 @@ arm64_images() {
     bash playground/scripts/check-hosted-elf.sh execute "$(git rev-parse HEAD)" build/check/unpacked
 }
 
-check 'editor grammar' grammar
+summary() {
+  printf '%s%s: %d checks passed, %d left out. This is not the complete recipe.\n' "$platform" "${1:-}" "$passed" "${#left[@]}"
+  (( ${#left[@]} == 0 )) || printf '  left out: %s\n' "${left[@]}"
+}
+
 if [[ $platform == windows-x64 ]]; then
   export TOWER_LLVM_ROOT=${TOWER_LLVM_ROOT:-$HOME/.cache/tower/llvm-19.1.1}
   TOWER_LLVM_ROOT=$(cygpath -u "$TOWER_LLVM_ROOT")
   export PATH="$TOWER_LLVM_ROOT/bin:$PATH"
-  check 'Playground packages' packages
-  check 'compiler, built natively by bootstrap/windows-x64' windows_compiler
-  check 'build of the platform programs' build_programs
-  check 'platform programs, with Vulkan on the real GPU' run_programs
-  check 'JavaScript bridge in Node and Chrome' js_bridge
-  check 'build of the program pages' build_pages
-  leave_out 'child processes, gpu_draw and sprite programs' 'Windows has no child-process backend, and the recipe has no step that builds the shaders of the other two'
-else
-  leave_out 'compiler, platform programs, JavaScript bridge' "bootstrap/ has no compiler for $platform"
+fi
+if [[ $part != --with-site ]]; then
+  check 'editor grammar' grammar
+  if [[ $platform == windows-x64 ]]; then
+    check 'Playground packages' packages
+    check 'compiler, built natively by bootstrap/windows-x64' windows_compiler
+    check 'build of the platform programs' build_programs
+    check 'platform programs, with Vulkan on the real GPU' run_programs
+    check 'JavaScript bridge in Node and Chrome' js_bridge
+    check 'build of the program pages' build_pages
+    leave_out 'gpu_draw and sprite programs' 'the Windows recipe has no step that builds their shaders'
+  else
+    leave_out 'compiler, platform programs, JavaScript bridge' "bootstrap/ has no compiler for $platform"
+  fi
+  if [[ $part == --without-site ]]; then summary ', checks without the site'; exit; fi
 fi
 if [[ -f playground/dist/index.html ]]; then
   [[ $platform == windows-x64 ]] || check 'Playground packages' packages
@@ -151,5 +167,4 @@ case $platform in
     else leave_out 'arm64 ELF images linked on x64' 'the complete recipe makes them'; fi ;;
 esac
 leave_out 'ASan and TSan lanes, WASI, reactors, Node suite, opcode differentials, linker and package handoffs' 'the complete recipe runs them on Linux x64'
-printf '%s: %d checks passed, %d left out. This is not the complete recipe.\n' "$platform" "$passed" "${#left[@]}"
-printf '  left out: %s\n' "${left[@]}"
+if [[ $part == all ]]; then summary; else summary ', checks with the site'; fi

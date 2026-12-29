@@ -257,8 +257,13 @@ parse Statement |= 'for' '(' 'var' $name:Identifier ':' $type:CoreType '=' $star
 
 parse TowerExitStatement = 'try' $value:TowerExpression ';' => run {
     var returned = run_result_type();
-    if !checked_info(returned).valid || !checked_info(returned).is_scalar {
-        report(checked_output(), "try requires an enclosing function that returns a scalar error value");
+    if !checked_info(returned).valid || checked_info(returned).static_type == void {
+        report(checked_output(), "try requires an enclosing function that returns a scalar error value or a result with a failed() method");
+    }
+    // A struct result reports its own failure and is returned whole.
+    if !checked_info(returned).is_scalar {
+        replace { { var result: context_of().return_type = $value;
+            if result.failed() { return result; } else {} } };
     }
     if checked_info(returned).is_enum {
         replace { { var code: context_of().return_type = $value;

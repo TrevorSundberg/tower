@@ -1,6 +1,9 @@
 import tower;
 import float_vectors;
 import trigonometry;
+import fft;
+import simd128;
+import optimization;
 
 // Inverse modified discrete cosine transform for block sizes that are powers of
 // two from 64 to 65536, as Vorbis and similar codecs use:
@@ -199,5 +202,166 @@ fn mdct_inverse_half(plan: Mdct*, coefficients: f32*, out: f32*, scratch: f32*):
         var odd = back.imaginary;
         *mdct_lanes(out + j * 2) = {even.x, -odd.w, even.y, -odd.z};
         *mdct_lanes(out + j * 2 + 4) = {even.z, -odd.y, even.w, -odd.x};
+    }
+}
+
+// A mixed-radix transform with its own scratch. Unlike the read-only plan
+// above, this workspace can run either direction, one call at a time.
+// N is the number of coefficients. A block has 2N samples.
+//
+//     var m = mdct_create(960);
+//     if m == null { return false; }
+//     defer mdct_destroy(m);
+//     mdct_forward(m, windowed, spectrum);
+//     mdct_inverse(m, spectrum, unscaled);
+//
+// X[k] = sum over i < 2N of x[i] cos(pi/N (i + 1/2 + N/2) (k + 1/2)).
+// The inverse is the transpose of this matrix. Neither direction applies a
+// window or a scale. To reconstruct a stream, advance N samples per block,
+// apply a matching window in each direction and scale the overlap sum by 2/N.
+struct MdctWorkspace {
+    size: u32;
+    half: u32;
+    fft: Fft;
+    rotation: Complex*; // exp(-pi i (8k + 1) / (8N))
+    work: f32*;         // N folded values and two complex buffers of N/2 values
+}
+
+// N must be even, with no prime factors other than 2, 3 and 5. Work and
+// input counts must fit on a 32-bit target. A null result means unsupported
+// size or allocation failure.
+[optimize(OptimizeMinSize)]
+fn mdct_create(size: u32): MdctWorkspace* {
+    if size < 2 || size % 2 != 0 || size > maxof(u32) / 12 { return null; }
+    var rest = size;
+    while rest % 2 == 0 { rest /= 2; }
+    while rest % 3 == 0 { rest /= 3; }
+    while rest % 5 == 0 { rest /= 5; }
+    if rest != 1 { return null; }
+    var m = alloc(MdctWorkspace, 1);
+    if m == null { return null; }
+    *m = default;
+    m.size = size;
+    m.half = size / 2;
+    m.rotation = alloc(Complex, m.half);
+    m.work = alloc(f32, 3 * size);
+    if m.rotation == null || m.work == null || !fft_init(&m.fft, m.half) {
+        mdct_destroy(m);
+        return null;
+    }
+    for (var k: u32 = 0; k < m.half; k++) {
+        var angle = -(8.0 * convert(f64, k) + 1.0) / (16.0 * convert(f64, size));
+        m.rotation[k] = {re: convert(f32, sine_turns(angle + 0.25)), im: convert(f32, sine_turns(angle))};
+    }
+    return m;
+}
+
+[optimize(OptimizeMinSize)]
+fn mdct_destroy(m: MdctWorkspace*): void {
+    if m == null { return; }
+    fft_dispose(&m.fft);
+    free(m.rotation);
+    free(m.work);
+    free(m);
+}
+
+fn mdct_reverse(v: v128): v128 { return i32x4_shuffle(v, v, 3, 2, 1, 0); }
+
+// Reads 2N samples and writes N coefficients. Buffers must not overlap.
+[optimize(OptimizeMinSize)]
+fn mdct_forward(m: MdctWorkspace*, samples: f32*, coefficients: f32*): void {
+    var n = m.size;
+    var half = m.half;
+    var folded = m.work;
+    // The four quarters a, b, c, d of the input become -c' - d and a - b', where ' reverses.
+    var i: u32 = 0;
+    while i + 4 <= half {
+        var c = mdct_reverse(v128_load(samples + n + half - 4 - i));
+        v128_store(folded + i, f32x4_sub(f32x4_neg(c), v128_load(samples + n + half + i)));
+        var b = mdct_reverse(v128_load(samples + n - 4 - i));
+        v128_store(folded + half + i, f32x4_sub(v128_load(samples + i), b));
+        i += 4;
+    }
+    while i < half {
+        folded[i] = -samples[n + half - 1 - i] - samples[n + half + i];
+        folded[half + i] = samples[i] - samples[n - 1 - i];
+        i++;
+    }
+    mdct_dct4(m, folded, coefficients);
+}
+
+// Reads N coefficients and writes 2N samples. Buffers must not overlap.
+// DCT-IV is symmetric, so the transpose only changes how the folds map.
+[optimize(OptimizeMinSize)]
+fn mdct_inverse(m: MdctWorkspace*, coefficients: f32*, samples: f32*): void {
+    var n = m.size;
+    var half = m.half;
+    mdct_dct4(m, coefficients, m.work);
+    for (var i: u32 = 0; i < half; i++) {
+        var a = m.work[half + i];
+        var b = -m.work[i];
+        samples[i] = a;
+        samples[n - 1 - i] = -a;
+        samples[n + half - 1 - i] = b;
+        samples[n + half + i] = b;
+    }
+}
+
+// Two rotations around a complex Fourier transform of N/2 values.
+[optimize(OptimizeMinSize | OptimizeNoInline)]
+fn mdct_dct4(m: MdctWorkspace*, folded: f32*, coefficients: f32*): void {
+    var n = m.size;
+    var half = m.half;
+    var data: SplitComplex = {re: m.work + n, im: m.work + n + half};
+    var scratch: SplitComplex = {re: m.work + n + 2 * half, im: m.work + n + 3 * half};
+    var i: u32 = 0;
+    while i + 4 <= half {
+        // folded[2i], folded[2i + 2], ... and folded[n - 1 - 2i], folded[n - 3 - 2i], ...
+        var a = i32x4_shuffle(v128_load(folded + 2 * i), v128_load(folded + 2 * i + 4), 0, 2, 4, 6);
+        var b = i32x4_shuffle(v128_load(folded + n - 8 - 2 * i), v128_load(folded + n - 4 - 2 * i), 7, 5, 3, 1);
+        var w0 = v128_load(&m.rotation[i]);
+        var w1 = v128_load(&m.rotation[i + 2]);
+        var w_re = i32x4_shuffle(w0, w1, 0, 2, 4, 6);
+        var w_im = i32x4_shuffle(w0, w1, 1, 3, 5, 7);
+        v128_store(data.re + i, f32x4_sub(f32x4_mul(a, w_re), f32x4_mul(b, w_im)));
+        v128_store(data.im + i, f32x4_add(f32x4_mul(a, w_im), f32x4_mul(b, w_re)));
+        i += 4;
+    }
+    while i < half {
+        var a = folded[2 * i];
+        var b = folded[n - 1 - 2 * i];
+        var w = &m.rotation[i];
+        data.re[i] = a * w.re - b * w.im;
+        data.im[i] = a * w.im + b * w.re;
+        i++;
+    }
+    fft_forward(&m.fft, &data, &scratch);
+    i = 0;
+    while i + 4 <= half {
+        var w0 = v128_load(&m.rotation[i]);
+        var w1 = v128_load(&m.rotation[i + 2]);
+        var w_re = i32x4_shuffle(w0, w1, 0, 2, 4, 6);
+        var w_im = i32x4_shuffle(w0, w1, 1, 3, 5, 7);
+        var re = v128_load(data.re + i);
+        var im = v128_load(data.im + i);
+        var even = f32x4_sub(f32x4_mul(re, w_re), f32x4_mul(im, w_im));
+        var odd = f32x4_neg(f32x4_add(f32x4_mul(re, w_im), f32x4_mul(im, w_re)));
+        var at = coefficients + 2 * i;
+        var back = coefficients + n - 1 - 2 * i;
+        at[0] = f32x4_extract_lane(even, 0);
+        at[2] = f32x4_extract_lane(even, 1);
+        at[4] = f32x4_extract_lane(even, 2);
+        at[6] = f32x4_extract_lane(even, 3);
+        back[0] = f32x4_extract_lane(odd, 0);
+        *(back - 2) = f32x4_extract_lane(odd, 1);
+        *(back - 4) = f32x4_extract_lane(odd, 2);
+        *(back - 6) = f32x4_extract_lane(odd, 3);
+        i += 4;
+    }
+    while i < half {
+        var w = &m.rotation[i];
+        coefficients[2 * i] = data.re[i] * w.re - data.im[i] * w.im;
+        coefficients[n - 1 - 2 * i] = -(data.re[i] * w.im + data.im[i] * w.re);
+        i++;
     }
 }

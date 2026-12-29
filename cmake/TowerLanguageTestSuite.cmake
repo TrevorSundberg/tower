@@ -73,7 +73,7 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES
   scaffolding/library/adler32_test.tower scaffolding/library/base85_test.tower scaffolding/library/bit_reader_test.tower
-  scaffolding/library/block_texture_test.tower scaffolding/library/fixed_decimal_test.tower scaffolding/library/number_scan_test.tower
+  scaffolding/library/block_texture_test.tower scaffolding/library/byte_spans_test.tower scaffolding/library/fixed_decimal_test.tower scaffolding/library/number_scan_test.tower
   scaffolding/library/big_endian_test.tower scaffolding/library/c_integers_test.tower scaffolding/library/swar_test.tower
   scaffolding/library/unaligned_test.tower scaffolding/library/atan2f_test.tower scaffolding/library/exp2f_test.tower
   scaffolding/library/fmod_test.tower scaffolding/library/log2f_test.tower scaffolding/library/bit_writer_test.tower
@@ -86,8 +86,9 @@ install(FILES
   scaffolding/library/json_map_test.tower scaffolding/library/json_syntax_test.tower scaffolding/library/json_test.tower
   scaffolding/library/lzx_test.tower scaffolding/library/mdct_test.tower scaffolding/library/ogg_test.tower
   scaffolding/library/overlap_shapes_test.tower scaffolding/library/overlap_world_test.tower scaffolding/library/png_test.tower
-  scaffolding/library/random_test.tower scaffolding/library/slice_test.tower scaffolding/library/stable_sort_test.tower
-  scaffolding/library/text_map_test.tower scaffolding/library/trigonometry_test.tower scaffolding/library/utf8_test.tower
+  scaffolding/library/random_test.tower scaffolding/library/resample_test.tower
+  scaffolding/library/slice_test.tower scaffolding/library/stable_sort_test.tower
+  scaffolding/library/text_builder_test.tower scaffolding/library/text_map_test.tower scaffolding/library/trigonometry_test.tower scaffolding/library/utf8_test.tower
   scaffolding/library/vorbis_test.tower scaffolding/library/xxhash_test.tower scaffolding/library/zlib_test.tower
   DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES

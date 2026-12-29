@@ -62,6 +62,18 @@ fn backend_request_scalar_instructions(b: Backend*): void {
     }
 }
 
+// Mark every definition before verification, including any helpers created
+// during optimization. Declarations belong to their supplying module.
+fn backend_mark_definitions(b: Backend*): void {
+    if b.sanitizer_attribute == null && b.no_builtins_attribute == null { return; }
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMIsDeclaration(f) == 0 {
+            if b.sanitizer_attribute != null { LLVMAddAttributeAtIndex(f, BackendFunctionAttributeIndex, b.sanitizer_attribute); }
+            if b.no_builtins_attribute != null { LLVMAddAttributeAtIndex(f, BackendFunctionAttributeIndex, b.no_builtins_attribute); }
+        }
+    }
+}
+
 fn backend_verify(b: Backend*): bool {
     var message: u8* = null;
     // LLVMReturnStatusAction: malformed IR is a diagnostic, never process abort.
@@ -287,6 +299,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
     if backend_opcode_profile(b.execution_profile) && !native_opcode_lower(b) { return false; }
     // Wasm shuffles of library.simd128 whose lanes are now known.
     if !simd_finish_shuffles(b, optimize) { return false; }
+    backend_mark_definitions(b);
     var valid = backend_verify(b);
     backend_observe(b, phase, false);
     phase = BackendPhase.OptimizedText;

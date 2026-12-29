@@ -35,6 +35,7 @@ import math.fixed_q32;
 import navigation_compat;
 import immutable_asset_compat;
 import mode_compat;
+import {GameMode} from core_compat;
 import simulation_limits;
 import ..library.entity_api;
 

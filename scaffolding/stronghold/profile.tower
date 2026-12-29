@@ -788,6 +788,10 @@ fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, 
     }
     if program.root == null || program.functions.length == 0 || program.functions.data[0] != program.root
         || sem_get(program.root) == null || sem_get(program.root).kind != KProgram { return missing; }
+    if program.async_function != null {
+        *at = sem_get(program.async_function).start;
+        return "Stronghold cannot check async functions yet. It has no rule for what other code may change while a function waits.";
+    }
     if !visited.reserve(budget, program.functions.length) { return full; }
     visited.length = program.functions.length;
     fill(visited.data, 0, visited.length);

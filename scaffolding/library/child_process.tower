@@ -1,17 +1,27 @@
 import tower;
 
-// Starts other programs, for build tools. Backends: host/process_*.tower. Only
-// Linux has one so far, because the Tower compiler runs only there.
-
-struct ChildProcess { id: i32; ended: bool; status: i32; }
+// Pass an argument array without shell interpolation. Linux follows execvp,
+// including its shell fallback for an executable text file. Windows uses CreateProcessW.
+// Each successful start needs a matching wait or a poll that reports completion.
+// A live process owns its native handle. Do not copy it or wait from two threads.
+struct ChildProcess { id: i32; ended: bool; status: i32; handle: void*; }
 
 // arguments ends with null. The first names the program: a path, or a name to look
 // for in PATH. What it prints replaces the file output, or goes where this program
 // prints if that is null. False when nothing was started. A program that cannot be
-// run ends with status 127.
+// run ends with status 127. Windows takes UTF-8 and uses Microsoft CRT quoting.
+// Use an absolute executable path when the search order matters.
 extern fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool;
+// As above, but append to the log, creating it if necessary.
+extern fn process_start_append(process: ChildProcess*, arguments: u8**, output: u8*): bool;
 // True once it ended. status is then its exit status, or 128 plus the signal that
 // ended it. Never waits. Call it until it returns true, also after process_stop.
 extern fn process_ended(process: ChildProcess*): bool;
+// Wait for this process. Returns false on a wait error or an unstarted process.
+extern fn process_wait(process: ChildProcess*): bool;
+// Wait for one of count started processes (1..64). Returns its zero-based index,
+// or count on error. Completed entries are eligible too. Remove them before
+// waiting for more. Never collects the status of a child outside this list.
+extern fn process_wait_any(processes: ChildProcess*, count: usize): usize;
 // Ends it at once. Programs that it started itself go on.
 extern fn process_stop(process: ChildProcess*): void;

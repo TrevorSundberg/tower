@@ -18,6 +18,7 @@ extern fn open(path: u8*, flags: i32): i32; // as in library/file_posix.tower
 extern fn openat(directory: i32, path: u8*, flags: i32, mode: u32): i32;
 extern fn close(fd: i32): i32;
 extern fn pread(fd: i32, data: u8*, count: usize, offset: i64): i64;
+extern fn pwrite(fd: i32, data: u8*, count: usize, offset: i64): i64;
 extern fn write(fd: i32, data: u8*, count: usize): i64;
 extern fn fsync(fd: i32): i32;
 extern fn stat(path: u8*, status: PosixStatus*): i32;
@@ -40,6 +41,7 @@ var PosixExists: i32 = 17;
 var PosixNotDirectory: i32 = 20;
 var PosixCloseOnExec: i32 = 524288;
 var PosixCreateNew: i32 = 193;      // O_WRONLY | O_CREAT | O_EXCL
+var PosixTruncate: i32 = 577;       // O_WRONLY | O_CREAT | O_TRUNC
 var PosixKindMask: u32 = 61440;
 var PosixDirectoryKind: u32 = 16384;
 var PathLimit: usize = 4096;
@@ -145,6 +147,30 @@ export fn file_read_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
     return FileError.None;
 }
 export fn file_close(file: void*): void { if file != null { close(posix_descriptor(file)); } }
+
+export fn file_open_write(path: u8*, file: void**): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    var fd = openat(PosixCurrentDirectory, &name[0], PosixTruncate | PosixCloseOnExec, 420);
+    if fd < 0 { return posix_error(); }
+    *file = bits(void*, convert(usize, fd) + 1);
+    return FileError.None;
+}
+export fn file_host_write_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
+    var fd = posix_descriptor(file);
+    var done: usize = 0;
+    while done < count {
+        var put = pwrite(fd, data + done, count - done, convert(i64, offset + convert(u64, done)));
+        if put < 0 && *__errno_location() == PosixInterrupted { continue; }
+        if put <= 0 { return FileError.Io; }
+        done += convert(usize, put);
+    }
+    return FileError.None;
+}
+export fn file_finish(file: void*): u32 {
+    if close(posix_descriptor(file)) != 0 { return posix_error(); }
+    return FileError.None;
+}
 
 // Flush the file before the rename that follows, and the directory after it, so a
 // power loss leaves one complete version.

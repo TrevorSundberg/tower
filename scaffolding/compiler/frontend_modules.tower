@@ -125,6 +125,9 @@ struct ModuleEnvironment {
     fixture_input_failed: bool;
     // Programs compiled with this environment may be large.
     large_programs: bool;
+    // Borrowed NAME=value texts for the programs compiled with this environment.
+    defines: u8**;
+    define_count: usize;
     observe_source: function(void, void*, u8*, u8*, usize);
     observe_context: void*;
     read_context: void*;
@@ -665,6 +668,19 @@ export fn frontend_modules_set_target_simd128(environment: ModuleEnvironment*, v
 
 export fn frontend_modules_target_simd128(environment: ModuleEnvironment*): bool {
     return environment is not null && environment.target_simd128;
+}
+
+// Build-time values of module variables, each NAME=value or path.NAME=value.
+// The caller keeps the texts alive while programs compile. Nested fixture and
+// generated Foundation environments do not inherit them.
+export fn frontend_modules_define(environment: ModuleEnvironment*, values: u8**, count: usize): void {
+    environment.defines = values;
+    environment.define_count = count;
+}
+
+export fn frontend_modules_defined(environment: ModuleEnvironment*, values: u8***, count: usize*): void {
+    *values = environment == null ? null : environment.defines;
+    *count = environment == null ? 0 : environment.define_count;
 }
 
 // Compatibility entry point; explicit-world callers use root_world.

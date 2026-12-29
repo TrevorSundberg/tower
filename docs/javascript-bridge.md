@@ -109,6 +109,11 @@ which also recognizes values of other realms), `truthy`, `same`,
 `bytes_into`); promises (`then`); and lifetime (`failed`, `ok`, `keep`,
 `release`, `dup`, `permanent`, `owned`, `small`).
 
+`utf8` runs an object's `toString` once. It reads a string with one crossing
+when the text fits the buffer's spare capacity and with two otherwise; an
+object takes more, because its result first becomes a string. Text passed to
+JavaScript keeps a leading U+FEFF.
+
 Names passed as `u8*` must be string literals. The bridge caches their text
 by address, so heap or stack bytes would return stale names; use `get_key`
 for computed names. Calls with up to four arguments (`call0` to `call4`,
@@ -163,7 +168,8 @@ instance. `tower.print` output goes to `print`, one line per call.
 `createBridge` and `instantiate` accept `extensions`: functions that receive
 the bridge's internals (the import table, the current scope context, slot
 and exception helpers, and callbacks run by `attach`) and add imports. The
-core needs none; `library/js/fibers.mjs` is one.
+core needs none; `library/js/fibers.mjs` and `library/js/await.mjs` are such
+extensions.
 
 [`library/js/worker.mjs`](../scaffolding/library/js/worker.mjs) starts a
 browser worker or a Node `worker_threads` worker: the first message carries a
@@ -203,6 +209,62 @@ live context. WebGL objects stay plain `JsValue`s, null where WebGL allows.
 
 Node built-ins are reached at run time through `process.getBuiltinModule`, so
 a module that uses them still loads in a browser, where they are undefined.
+
+## Async functions
+
+`library/js_await.tower` adds `async fn` and `await` on every engine that the
+core supports. The compiler turns such a function into a state machine, so it
+needs no fibers, JavaScript Promise Integration or asyncify.
+
+    import library.js;
+    import library.js_await;
+
+    async fn text_of(address: JsValue): JsValue {
+        var response = await js_global("fetch").invoke1(address);
+        if response.failed() { return response; }
+        return await response.call0("text");
+    }
+
+Instantiate the module with the extension of
+[`library/js/await.mjs`](../scaffolding/library/js/await.mjs):
+
+    import {instantiate} from './bridge.mjs';
+    import {awaits} from './await.mjs';
+    const bridge = await instantiate(bytes, {extensions: [awaits]});
+
+A call runs at once up to its first `await` and returns a promise. `await`
+gives the fulfilled value, or a failed value with the reason pending. A failed
+result rejects the promise. `defer` runs when the function ends, not while it
+waits. `await` works only in the async function's own body. The two words are
+reserved only in modules that import `library.js_await`.
+
+Locals that are used across a wait live in a heap frame, which is freed when
+the function ends. Without memory for it, the promise rejects with a
+`RangeError` and nothing of the function runs. A promise that never settles
+keeps the frame and its handles, and nothing stops a waiting function from
+outside. A trap rejects the promise and loses the frame, without `defer`.
+
+Handles made in a call live until it ends, so a loop that waits many times
+should open a scope with `js_scope_open()` for what each round makes and close
+it at the end of the round. A call takes its own handles for
+`JsValue` parameters that it uses after a wait, also for those in structs.
+What a pointer parameter leads to is the caller's to keep alive.
+
+Limits:
+
+- An async function returns a `JsValue`: for the caller it is the promise.
+- A struct parameter with an array of `JsValue`s cannot be used after a wait.
+  Copy the elements into locals with `dup()` before it.
+- Nothing with an alignment above 8 bytes can live across a wait.
+- The C emitter (`--emit c`) refuses these programs, as it has no function
+  values, and Stronghold refuses every async function.
+- The number of microtask turns can differ from that of a hand-written chain of
+  callbacks, so do not rely on the order of two independent promises.
+
+Use fibers instead where code must wait inside ordinary functions that it
+calls. One module can use both: pass `{extensions: [awaits]}` to the
+`instantiate` of `fibers.mjs`. `js_await` belongs to fibers and fails in an
+async function.
 
 ## Optional fibers
 
@@ -274,8 +336,10 @@ runs on a loaded machine.
 
 [`scaffolding/tests/js_bridge/bridge_checks.tower`](../scaffolding/tests/js_bridge/bridge_checks.tower)
 exercises every operation: constants, small and large integers, negative zero
-and NaN, UTF-8 round trips beyond the ASCII fast path, objects, arrays,
-globals, constructors, exceptions from JavaScript and from Tower callbacks,
+and NaN, UTF-8 round trips beyond the ASCII fast path and with a leading
+U+FEFF, a `toString` that answers differently each time or appends to the
+buffer being filled, a `byteLength` beyond memory, `process` and `navigator`
+defined as null, objects, arrays, globals, constructors, exceptions from JavaScript and from Tower callbacks,
 propagation of failed values, callbacks nesting through JavaScript, kept
 arguments, copies and views of linear memory across memory growth, nested
 scopes, promise chains with rejection, and a worker that instantiates the

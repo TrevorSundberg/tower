@@ -37,6 +37,19 @@ fn process_check(): i32 {
     process_stop(&process);
     while !process_ended(&process) && clock_now() - began < 5000000000 { thread_sleep_until(clock_now() + 1000000); }
     assert(process.ended && process.status == 137 && clock_now() - began < 5000000000, "stops a program");
+    var jobs: ChildProcess[2];
+    var idle: ChildProcess = default;
+    assert(!process_wait(&idle) && !process_ended(&idle), "an unstarted process cannot complete");
+    process_stop(&idle);
+    assert(process_wait_any(&idle, 65) == 65 && process_wait_any(null, 0) == 0, "bounds");
+    assert(process_start(&jobs[0], &sleep[0], null), "start an independent process");
+    assert(run(&shell[0], file) == 7, "start the shared log");
+    assert(process_start_append(&jobs[1], &print[0], file), "append without truncating");
+    assert(process_wait_any(&jobs[0], 2) == 1 && jobs[1].status == 0, "first completed process");
+    assert(process_wait(&jobs[1]) && process_ended(&jobs[1]), "completed status retained");
+    process_stop(&jobs[0]);
+    assert(process_wait(&jobs[0]) && jobs[0].status == 137, "wait after stop");
+    assert(file_read_all(file, 1000, &text) == 0 && strcmp(text.data, "out\nerr\ntwo words|") == 0, "both runs in one log");
     file_remove(file);
     program_print("PASS processes");
     return 0;

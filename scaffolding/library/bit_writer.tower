@@ -1,4 +1,5 @@
 import tower;
+import {leading_zeros_u32} from integer_bits;
 
 // Writes bits from the highest down, as AAC, H.264 and MPEG bitstreams have them (bit_reader reads from the lowest
 // up, as deflate does). The caller owns the output bytes; what does not fit is counted, not written.
@@ -19,4 +20,48 @@ fn BitWriter_put(w: BitWriter*, value: u32, bits: u32): void {
         if w.size < w.room { w.out[w.size] = convert(u8, (w.held >> w.count) & 0xff); }
         w.size++;
     }
+}
+
+// Position in bits, including unwritten overflow and the partial byte.
+// The caller must keep the total whole-byte count representable in u32.
+fn BitWriter_position(w: BitWriter*): u64 {
+    return convert(u64, w.size) * 8 + w.count;
+}
+
+// Pad the last byte with zeros. An aligned stream stays the same.
+fn BitWriter_align_byte(w: BitWriter*): void {
+    if w.count != 0 { w.put(0, 8 - w.count); }
+}
+
+// Unsigned order-0 Exp-Golomb. Write value + 1 in binary, preceded by
+// one zero per bit after the leading one. Small codes fit a single put.
+fn BitWriter_put_ue(w: BitWriter*, value: u32): void {
+    var code = value + 1;
+    if code == 0 {
+        // 2^32 has 33 bits.
+        w.put(0, 32);
+        w.put(1, 1);
+        w.put(0, 32);
+        return;
+    }
+    var prefix = 31 - leading_zeros_u32(code);
+    if prefix < 16 {
+        w.put(code, 2 * prefix + 1);
+    } else {
+        w.put(0, prefix);
+        w.put(code, prefix + 1);
+    }
+}
+
+// Signed order-0 Exp-Golomb. Map 0, 1, -1, 2, -2, ... to 0, 1, 2, 3, 4, ...
+fn BitWriter_put_se(w: BitWriter*, value: i32): void {
+    if bits(u32, value) == 0x80000000 {
+        // The final value maps to 2^32, whose code ends in 2^32 + 1.
+        w.put(0, 32);
+        w.put(1, 1);
+        w.put(1, 32);
+        return;
+    }
+    var twice = bits(u32, value) * 2;
+    w.put_ue(value > 0 ? twice - 1 : 0 - twice);
 }

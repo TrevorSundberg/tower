@@ -2,6 +2,7 @@ import semantic_program_types;
 import generic_registry_types as registry;
 import semantic_context_types;
 import tower;
+import semantic_async;
 import semantic_attributes;
 import semantic_checks;
 import semantic_run_rules;
@@ -36,6 +37,7 @@ import semantic_source_bindings;
 import semantic_constructor_work;
 import semantic_known_bindings;
 import semantic_modules;
+import semantic_defines;
 import .library.stack;
 import .library.vector;
 import .library.work_graph;
@@ -251,6 +253,7 @@ fn sem_compile_mapped(program: SemanticProgram*, roots: void**, bases: usize*, c
     sem_defer_hygiene(c);
     sem_observe(c, GrammarPhase.SemanticKnown, true, 0, 0);
     sem_known_infer(c);
+    sem_defines_fixed(c);
     sem_observe(c, GrammarPhase.SemanticKnown, false, 0, 0);
     sem_observe(c, GrammarPhase.SemanticLifecycle, true, 0, 0);
     sem_lifecycle_queries(c);
@@ -261,6 +264,7 @@ fn sem_compile_mapped(program: SemanticProgram*, roots: void**, bases: usize*, c
     sem_direct_shader_globals(c);
     sem_staged_storage_publish(c);
     sem_module_initializers(c);
+    sem_async_functions(c);
     sem_flows(c);
     sem_checks_run(c, roots, bases, count);
     sem_publish_check_queries(c);
@@ -277,6 +281,8 @@ export fn semantic_program_dispose(program: SemanticProgram*): void {
     program.rule_modules.dispose();
     foreach (var revision in &program.syntax_revisions) { frontend_revision_release(revision); }
     program.syntax_revisions.dispose();
+    foreach (var &warning in &program.warnings) { warning.text.dispose(); }
+    program.warnings.dispose();
     program.functions.dispose();
     program.types.dispose();
     program.error.dispose();

@@ -1,0 +1,88 @@
+import library.testing;
+import byte_span;
+
+test() {
+    assert(text_length("") == 0 && text_length("abc") == 3);
+    var none: u8* = null;
+    assert(text_span(none).length == 0 && text_span("").length == 0 && text_span("four").length == 4);
+}
+
+test() {
+    var text = text_span("tower.tower");
+    assert(span_equal(text, "tower.tower") && !span_equal(text, "tower.towes") && !span_equal(text, "tower") && !span_equal(text, ""));
+    assert(span_starts_with(text, "tower.") && !span_starts_with(text, "ower") && !span_starts_with(text, "tower.tower."));
+    assert(span_ends_with(text, ".tower") && !span_ends_with(text, "towe") && !span_ends_with(text, "a tower.tower"));
+    assert(span_contains(text, "r.t") && !span_contains(text, "rt"));
+    // The empty text, also as a null span.
+    var empty: ByteSpan = default;
+    assert(span_equal(empty, "") && span_starts_with(empty, "") && span_ends_with(empty, "") && span_contains(empty, empty));
+    assert(span_starts_with(text, "") && span_ends_with(text, empty) && span_contains(text, ""));
+    assert(!span_starts_with(empty, "a") && !span_ends_with(empty, "a") && !span_contains(empty, "a"));
+    // Zero bytes are ordinary content.
+    var raw: u8[4] = {1, 0, 2, 0};
+    var bytes: ByteSpan = { data: &raw[0], length: 4 };
+    var tail: ByteSpan = { data: &raw[2], length: 2 };
+    assert(span_ends_with(bytes, tail) && !span_starts_with(bytes, tail) && span_contains(bytes, tail));
+}
+
+fn found(text: ByteSpan, needle: ByteSpan, from: usize, wanted: usize): bool {
+    var at: usize = 99;
+    return span_find(text, needle, from, &at) && at == wanted;
+}
+
+test() {
+    assert(found("abcabc", "abc", 0, 0) && found("abcabc", "abc", 1, 3) && found("aab", "ab", 0, 1));
+    assert(found("abc", "c", 2, 2), "a match that ends with the text");
+    var at: usize = 99;
+    var text = text_span("abcabc");
+    assert(!span_find(text, "abc", 4, &at) && !span_find(text, "abcabca", 0, &at) && !span_find(text, "x", 0, &at) && at == 99);
+    // A needle that only stands beyond the length is not read.
+    var part = span_slice(text, 0, 4);
+    assert(!span_find(part, "abc", 1, &at) && at == 99);
+    // An empty needle stands everywhere up to the end and nowhere beyond it.
+    assert(found("abc", "", 0, 0) && found("abc", "", 3, 3) && found("", "", 0, 0));
+    assert(!span_find(text, "", 7, &at) && !span_find(text, "a", ~convert(usize, 0), &at) && at == 99);
+}
+
+test() {
+    var text = text_span("abcdef");
+    assert(span_equal(span_slice(text, 1, 3), "bc") && span_equal(span_slice(text, 4, 99), "ef") && span_equal(span_slice(text, 0, 6), "abcdef"));
+    assert(span_slice(text, 3, 3).length == 0 && span_slice(text, 4, 3).length == 0 && span_slice(text, 5, 2).length == 0 && span_slice(text, 9, 12).length == 0);
+}
+
+// The pieces joined with '|', and a '|' after each.
+fn pieces(split: ByteSplit, wanted: u8*): bool {
+    var out: u8[64];
+    var length: usize = 0;
+    foreach (var &part in &split) {
+        for (var i: usize = 0; i < part.length; i++) { out[length++] = part.data[i]; }
+        out[length++] = b'|';
+    }
+    var text: ByteSpan = { data: &out[0], length: length };
+    return span_equal(text, wanted);
+}
+
+test() {
+    assert(pieces(span_split("a,b,c", ","), "a|b|c|"));
+    assert(pieces(span_split("a,,b,", ","), "a||b||"), "empty pieces count");
+    assert(pieces(span_split(",", ","), "||") && pieces(span_split("", ","), "|"));
+    assert(pieces(span_split("one", ", "), "one|") && pieces(span_split("1::2:3", "::"), "1|2:3|"));
+    assert(pieces(span_split("aaa", "aa"), "|a|"), "matches do not overlap");
+    assert(pieces(span_split("abc", ""), "abc|") && pieces(span_split("", ""), "|"), "an empty separator splits nothing");
+}
+
+test() {
+    assert(pieces(span_lines("one\ntwo\r\nthree"), "one|two|three|"));
+    assert(pieces(span_lines("one\n"), "one|") && pieces(span_lines("one\n\n"), "one||"));
+    assert(pieces(span_lines(""), "") && pieces(span_lines("\n"), "|") && pieces(span_lines("\r\n"), "|"));
+    assert(pieces(span_lines("a\rb\r"), "a\rb\r|"), "a CR alone ends no line");
+}
+
+// A split can be left early and walked again.
+test() {
+    var split = span_split("k=v=w", "=");
+    var first: ByteSpan = default;
+    foreach (var &part in &split) { first = *part; break; }
+    foreach (var &part in &split) { assert(span_equal(part, "k") && span_starts_with("key", part)); break; }
+    assert(span_equal(first, "k") && pieces(split, "k|v|w|"));
+}

@@ -5,11 +5,11 @@ import library.libc;
 import library.clock;
 import library.threads;
 
-// Files and directories. Backends: host/files_*.tower. Paths are NUL-terminated
-// UTF-8 and accept '/' and '\\'. A name is found whatever its case, on every
-// target, except by a Windows program on a network share that tells case apart, such
-// as a folder of WSL. A result is a FileError value. file_tree.tower adds paths,
-// sorted listings and copies.
+// Files and directories. Backends: host/files_*.tower and library.wasi. Paths
+// are NUL-terminated UTF-8 and accept '/' and '\\'. Linux and Windows ignore
+// case except on a case-sensitive Windows share. WASI looks up exact names
+// under the directories granted by its host. A result is a FileError value.
+// file_tree.tower adds paths, sorted listings and copies.
 //
 // Everything here waits for the storage, so call it from a worker thread, or
 // while a program starts. A browser has no storage that can be waited for, so
@@ -29,6 +29,19 @@ extern fn file_status(path: u8*, status: FileStatus*): u32;
 extern fn file_open(path: u8*, file: void**, size: u64*): u32;
 extern fn file_read_at(file: void*, offset: u64, data: u8*, count: usize): u32;
 extern fn file_close(file: void*): void;
+// Create or truncate a file and fill it in pieces. A later write can patch
+// earlier bytes. Writes must be serialized and may leave a prefix on failure.
+// Call file_finish once even on error. It closes the handle and reports delayed
+// errors. Use file_write_atomic instead when replacing a file must be atomic.
+extern fn file_open_write(path: u8*, file: void**): u32;
+extern fn file_host_write_at(file: void*, offset: u64, data: u8*, count: usize): u32;
+fn file_write_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
+    if count == 0 { return FileError.None; }
+    var maximum = convert(u64, maxof(i64));
+    if offset > maximum || convert(u64, count) > maximum - offset { return FileError.TooLarge; }
+    return file_host_write_at(file, offset, data, count);
+}
+extern fn file_finish(file: void*): u32;
 // A missing file is not an error.
 extern fn file_remove(path: u8*): u32;
 // Removes one empty directory. A missing directory is not an error.
@@ -58,7 +71,7 @@ fn file_read_all(path: u8*, limit: usize, out: ByteBuffer*): u32 {
     var file: void* = null; var size: u64 = 0;
     try file_open(path, &file, &size);
     defer file_close(file);
-    if size > convert(u64, limit) { return FileError.TooLarge; }
+    if size > convert(u64, limit) || size == convert(u64, maxof(usize)) { return FileError.TooLarge; }
     var length = convert(usize, size);
     if !bytes_reserve(out, length + 1) { return FileError.NoMemory; }
     out.length = 0;

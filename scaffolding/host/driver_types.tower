@@ -3,11 +3,19 @@ import .compiler.test_file_rule;
 import .backend.codegen_types;
 
 enum DriverOptionError: u32 { None = 0, MissingValue = 1, Unexpected = 2, Allocation = 3, Jobs = 4, UnitRetainedBytes = 5, NumericSemantics = 6,
-    WasmMemoryBytes = 7, Optimize = 8, RelocationModel = 9, AddressSemantics = 10, SmallAggregates = 11, ArrayBounds = 12, SlpVectorization = 13 }
+    WasmMemoryBytes = 7, Optimize = 8, RelocationModel = 9, AddressSemantics = 10, SmallAggregates = 11, ArrayBounds = 12, SlpVectorization = 13, Define = 14,
+    Sanitizer = 15, WasmStackBytes = 16, WasmExport = 17, EmbedText = 18 }
 
 // Declared multi-unit snapshots and exposed retained object bytes only. Parser,
 // semantic component and foreign LLVM heap limits remain separate policies.
 var DriverUnitRetainedByteLimit: usize = 268435456;
+
+// driver_parse checks for '=' before storing a text input.
+fn driver_embedded_name_length(argument: u8*): usize {
+    var n: usize = 0;
+    while argument[n] != b'=' { n++; }
+    return n;
+}
 
 enum DriverTestMode: u8 { None, Run, ListFiles }
 enum DriverFileKind: u8 { Missing, Regular, Unavailable }
@@ -38,10 +46,21 @@ struct DriverOptions {
     link_count: usize;
     units: u8**;
     unit_count: usize;
+    defines: u8**; // --define texts, each checked as [path.]NAME=value
+    define_count: usize;
+    embedded_texts: u8**; // --embed-text NAME=PATH
+    embedded_text_count: usize;
     jobs: usize;
     unit_retained_bytes: usize;
     unit_retained_policy: bool;
     wasm_memory_bytes: u8*;                // checked decimal text, or null for the default
+    wasm_module: bool; // A linked library, without the program entry point.
+    wasm_stack_bytes: u8*;
+    wasm_import_memory: bool;
+    wasm_export_table: bool;
+    wasm_linker_exports: bool;
+    module_exports: u8**;
+    module_export_count: usize;
     cc_explicit: bool;
     optimize: bool;
     interpret: bool;
@@ -72,9 +91,11 @@ struct DriverOptions {
     symbol: u8*;
     object_target: u8*;
     // Opt-in code generation policies; the defaults keep the existing output.
+    sanitizer: BackendSanitizer;
     optimize_size: bool;
     static_relocation: bool;
     no_tower_imports: bool;
+    no_builtins: bool;
     object_addressing: bool;
     small_aggregates: bool;
     checked_indexing: bool; // --array-bounds checked: a fixed-array index outside its array traps.

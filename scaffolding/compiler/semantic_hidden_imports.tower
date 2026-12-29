@@ -1,0 +1,74 @@
+import tower;
+import semantic_context_types;
+import semantic_context;
+import semantic_support;
+import semantic_modules;
+import semantic_program_types;
+import .library.vector;
+import .library.work_budget_types;
+
+// A module's own declaration takes precedence over one that an unaliased
+// import opens. That is easy to do by accident: a test's own `failures` then
+// counts nothing that the imported checks report. Say so once per declaration.
+// An alias or an import list that omits the name states the choice instead.
+
+fn sem_hidden_owned(c: SemanticContext*, module: void*, name: u8*): void* {
+    var found = sem_callable_owned(c, module, name);
+    if found == null { found = sem_owned(c.globals, module, name); }
+    return found ?? sem_owned(c.types, module, name);
+}
+
+// Functions of the language modules are meant to be replaced: tower.tower's
+// text_equal, for example, is found by ordinary lookup for that purpose.
+fn sem_hidden_language(c: SemanticContext*, module: void*): bool {
+    var path = sem_module_path(c, module);
+    var names: u8*[5] = {"tower.tower", "foundation.tower", "foundation_syntax.tower", "types.tower", "bedrock.tower"};
+    var length = sem_length(path);
+    foreach (var name in &names) {
+        var count = sem_length(name);
+        if length >= count && sem_equal(path + (length - count), name) && (length == count || path[length - count - 1] == b'/') { return true; }
+    }
+    return false;
+}
+
+fn sem_hidden_warn(c: SemanticContext*, node: void*, name: u8*, module: void*): void {
+    var text = sem_cat(c, "warning: '", sem_cat(c, name, sem_cat(c, "' hides the declaration of the same name in ",
+        sem_cat(c, sem_module_path(c, module), "; import that module with an alias, or list the names to import"))));
+    if !sem_ok(c) { return; }
+    var warning: SemanticWarning = {offset: sem_offset(c, sem_member(node, "name")), ..default};
+    if !warning.text.reserve(sem_length(text) + 1) { sem_resource_record(c.program, WorkBudgetError.Memory, 0); return; }
+    warning.text.length = sem_length(text) + 1;
+    copy(warning.text.data, text, warning.text.length);
+    if !c.program.warnings.push(warning) { warning.text.dispose(); sem_resource_record(c.program, WorkBudgetError.Memory, 0); }
+}
+
+fn sem_hidden_check(c: SemanticContext*, node: void*): void {
+    var written = sem_member(node, "name");
+    var owner = sem_owner(c, node);
+    if written == null || owner == null || !sem_ok(c) { return; }
+    var name = sem_identifier(c, written);
+    if !sem_ok(c) || name[0] == 0 { return; }
+    var owners: SemanticNameOwners = default;
+    sem_name_owners_add(&owners, c.functions, name);
+    sem_name_owners_add(&owners, c.templates, name);
+    sem_name_owners_add(&owners, c.type_functions, name);
+    sem_name_owners_add(&owners, c.globals, name);
+    sem_name_owners_add(&owners, c.types, name);
+    if owners.count < 2 { return; }
+    var own = sem_hidden_owned(c, owner, name);
+    for (var i = 0 .. sem_child_count(owner)) {
+        var target = sem_open_target(c, owner, i, name);
+        if target == null || target == owner || !sem_name_owned_by(&owners, target) { continue; }
+        var hidden = sem_hidden_owned(c, target, name);
+        // Two declarations of one foreign symbol are the same function.
+        if hidden == null || hidden == own || own != null && sem_foreign_same_name(own, hidden) || sem_hidden_language(c, target) { continue; }
+        sem_hidden_warn(c, node, name, target);
+        return;
+    }
+}
+
+fn sem_hidden_imports(c: SemanticContext*): void {
+    if !sem_ok(c) || c.program.modules == null || c.editor != null { return; }
+    foreach (var node in &sem_get(c.program.root).items) { sem_hidden_check(c, node); }
+    foreach (var node in &c.template_nodes) { sem_hidden_check(c, node); }
+}

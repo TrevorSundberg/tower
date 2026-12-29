@@ -21,7 +21,8 @@ const ARRAYS = ['Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'U
   'Uint32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'ArrayBuffer', 'DataView'];
 const UINT8 = 1, ARRAY_BUFFER = 11, DATA_VIEW = 12;
 const ERRORS = ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError'];
-const decoder = new TextDecoder(), encoder = new TextEncoder();
+// Text from Tower keeps a leading U+FEFF, which a TextDecoder drops by default.
+const decoder = new TextDecoder('utf-8', {ignoreBOM: true}), encoder = new TextEncoder();
 // The tag of Object.prototype.toString: "VideoFrame", "HTMLCanvasElement", ...
 const brand = value => Object.prototype.toString.call(value).slice(8, -1);
 // A context holds a stack of handle scopes, as (handle, generation) pairs
@@ -359,11 +360,17 @@ function createBridge({print = text => console.log(text), extensions = []} = {})
       try { return slot(String(get(handle))); } catch (error) { return fail(error); }
     },
     // UTF-8 length of the string (or of String(value)); the bytes are written
-    // only when they fit. 0xffffffff reports an exception.
+    // only when they fit. 0xffffffff reports an exception and 0xfffffffe an
+    // object, whose String() may run other code: Tower, which may read twice,
+    // converts it with jsb_to_string first.
     jsb_string_read(handle, address, capacity) {
       if (!handle) return -1;
       try {
-        const value = get(handle), text = typeof value === 'string' ? value : String(value);
+        let text = get(handle);
+        if (typeof text !== 'string') {
+          if ((typeof text === 'object' && text !== null) || typeof text === 'function') return -2;
+          text = String(text);
+        }
         const memory = bytes();
         if (text.length <= capacity && text.length <= 64) {
           let i = 0;
@@ -566,7 +573,6 @@ function createBridge({print = text => console.log(text), extensions = []} = {})
         return slot(new Type(bytes().slice(address, address + count * Type.BYTES_PER_ELEMENT).buffer));
       } catch (error) { return fail(error); }
     },
-    // A live view of linear memory. The bridge re-creates it after memory grows.
     // A live view of another instance's WebAssembly.Memory, re-created when
     // that memory grows.
     jsb_typed_view_of(memory, kind, address, count) {
@@ -579,6 +585,7 @@ function createBridge({print = text => console.log(text), extensions = []} = {})
         return handle;
       } catch (error) { return fail(error); }
     },
+    // A live view of linear memory. The bridge re-creates it after memory grows.
     jsb_typed_view(kind, address, count) {
       try {
         bytes();
@@ -607,14 +614,14 @@ function createBridge({print = text => console.log(text), extensions = []} = {})
       try { return Number(get(handle).byteLength || 0) >>> 0; } catch (error) { fail(error); return 0; }
     },
 
-    // A JavaScript function that calls a Tower `function(JsValue, usize, JsValue)`.
-    // Mode 0 passes the first argument, mode 1 an array of all arguments.
     // A JavaScript function whose first three arguments go to a Tower
     // `function(JsValue, usize, JsValue, JsValue, JsValue)`.
     jsb_function3(callback, context) {
       if (!callback) return fail(new TypeError('A Tower callback is null'));
       return slot((a, b, c) => enter3(callback, context, a, b, c));
     },
+    // A JavaScript function that calls a Tower `function(JsValue, usize, JsValue)`.
+    // Mode 0 passes the first argument, mode 1 an array of all arguments.
     jsb_function(callback, context, mode) {
       if (!callback) return fail(new TypeError('A Tower callback is null'));
       return slot(mode === 1 ? (...args) => enter(callback, context, args) : value => enter(callback, context, value));

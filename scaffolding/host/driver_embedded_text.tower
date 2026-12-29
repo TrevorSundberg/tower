@@ -1,0 +1,69 @@
+import tower;
+import .compiler.module_read_status;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+import driver_support;
+import driver_paths;
+import driver_types;
+
+extern fn frontend_module_read_disk(path: u8*, text: vector(u8)*): u32;
+extern fn frontend_modules_source(modules: void*, path: u8*, source: u8*, length: usize): bool;
+extern fn frontend_modules_builtin(modules: void*, name: u8*, path: u8*): void;
+
+// The file is an explicit compiler input. No file access is available to
+// constant evaluation. Its bytes only ever appear inside a string literal.
+fn driver_embedded_source(source: ByteBuffer*, data: u8*, length: usize): bool {
+    if !driver_text(source, "import tower;\nfn data(): u8* { return \"") { return false; }
+    var first: usize = 0;
+    for (var i = 0 .. length) {
+        var b = data[i];
+        if b != b'"' && b != b'\\' && b != b'\r' && b != b'\n' && b != b'\t' { continue; }
+        var code = b == b'\r' ? b'r' : b == b'\n' ? b'n' : b == b'\t' ? b't' : b;
+        if !bytes_append(source, data + first, i - first) || !bytes_push(source, b'\\') || !bytes_push(source, code) { return false; }
+        first = i + 1;
+    }
+    return bytes_append(source, data + first, length - first)
+        && driver_text(source, "\"; }\nfn length(): usize { return ")
+        && host_json_unsigned(source, convert(u64, length)) && driver_text(source, "; }\n");
+}
+
+fn driver_embed_text(modules: void*, options: DriverOptions*, argument: u8*): bool {
+    var split = driver_embedded_name_length(argument);
+    var file = argument + split + 1;
+    var alias: ByteBuffer = default;
+    defer bytes_dispose(&alias);
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    if !driver_text(&alias, "embedded/") || !bytes_append(&alias, argument, split) || !host_text_terminate(&alias)
+        || !driver_platform_absolute(file, &path) {
+        driver_error("Cannot resolve --embed-text input ", argument);
+        return false;
+    }
+    var outputs: u8*[4] = {options.output, options.depfile, options.raw, options.optimized};
+    foreach (var output in &outputs) {
+        if output[0] != 0 && !driver_output_safe(path.data, output) { return false; }
+    }
+    var input: vector(u8) = default;
+    defer input.dispose();
+    var status = frontend_module_read_disk(path.data, &input);
+    if status != ModuleReady {
+        if status == ModuleInvalidSource { driver_error("--embed-text requires UTF-8 without NUL bytes in ", file); }
+        else if status == ModuleSourceLimit { driver_error("--embed-text exceeds the module source size limit in ", file); }
+        else if status == ModulePathCase { driver_error("--embed-text path case must match the filesystem for ", file); }
+        else { driver_error("Cannot read --embed-text file ", file); }
+        return false;
+    }
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    // The real input path is also the module identity. The normal dependency
+    // collector therefore records the original file without a generated file.
+    if !driver_embedded_source(&source, input.data, input.length)
+        || !frontend_modules_source(modules, path.data, source.data, source.length) {
+        driver_error(source.length > ModuleMaximumSourceBytes ? "Escaped --embed-text module exceeds the source size limit for "
+            : "Cannot create --embed-text module for ", file);
+        return false;
+    }
+    frontend_modules_builtin(modules, alias.data, path.data);
+    return true;
+}

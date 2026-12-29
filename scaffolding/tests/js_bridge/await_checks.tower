@@ -1,0 +1,150 @@
+import tower;
+import library.js;
+import library.js_await;
+
+// Checks of library/js_await.tower. await_run.mjs calls each export and
+// compares its promise with the result of the same function in JavaScript.
+struct Pair { left: i32; right: f64; }
+struct Named { title: Titled; count: i32; }
+struct Titled { width: f64; value: JsValue; }
+
+fn note(log: JsValue, text: u8*): void { log.push(js_literal(text)); }
+fn double_at(value: i32*): void { *value *= 2; }
+
+async fn sum(values: JsValue, limit: i32): JsValue {
+    var total = 0;
+    for (var i: u32 = 0; i < values.length(); i++) {
+        var item = await values.at(i);
+        if item.failed() { return item; }
+        if item.i32() < 0 { continue; }
+        if item.i32() > limit { break; }
+        total += item.i32();
+    }
+    return js_int(total);
+}
+
+// Cleanup runs once, at the end, in reverse order, on every exit.
+async fn cleanup(log: JsValue, value: JsValue): JsValue {
+    defer note(log, "outer");
+    var result = js_undefined();
+    {
+        defer { note(log, "inner"); }
+        note(log, "wait");
+        result = await value;
+        if result.failed() { return result; }
+        note(log, "resumed");
+    }
+    await js_null();
+    return result;
+}
+
+// Storage in the frame: arrays, structs and addresses used after a wait.
+async fn storage(value: JsValue): JsValue {
+    var table: i32[4] = {1, 2, 3, 4};
+    var pair: Pair = {left: 5, right: 0.5};
+    var number = 7;
+    var address = &number;
+    var element = &table[2];
+    var left = &pair.left;
+    pair.right += (await value).number();
+    *address += 1;
+    *element *= 10;
+    *left += 1;
+    double_at(&number);
+    var total = convert(f64, number) + pair.right + convert(f64, pair.left);
+    for (var i = 0 .. 4) { total += convert(f64, table[i]); }
+    return js_number(total);
+}
+
+// Waits inside operands keep the order of evaluation.
+async fn operands(log: JsValue, a: JsValue, b: JsValue): JsValue {
+    var first = 1;
+    first += (await a).i32() * 10 + (await b).i32();
+    var chosen = first > 20 ? await b : js_int(0);
+    match chosen.i32() {
+        0 => { note(log, "zero"); }
+        3 => { note(log, "three"); await a; note(log, "waited"); }
+        _ => { return js_undefined(); }
+    }
+    while first > 20 { first -= (await b).i32(); }
+    return js_int(first);
+}
+
+// Function values and pointers to pointers across a wait, in nested blocks.
+fn plus(value: i32): i32 { return value + 1; }
+fn times(value: i32): i32 { return value * 3; }
+async fn functions(value: JsValue): JsValue {
+    var change = value.is_undefined() ? plus : times;
+    var number = 5;
+    var address = &number;
+    var second = &address;
+    var pair: Pair = {left: 2, right: 1.0};
+    var place = &pair;
+    for (var i = 0 .. 2) {
+        var got = await value;
+        if got.i32() > 1 {
+            number = change(number);
+            if number > 10 { **second += place.left; place.left += 1; }
+        }
+    }
+    return js_int(*address * 100 + pair.left);
+}
+
+// Handles inside a struct parameter stay valid after the caller is gone.
+async fn fields(named: Named, value: JsValue): JsValue {
+    await value;
+    await value;
+    return js_number(named.title.value.get_number("length") + named.title.width + convert(f64, named.count));
+}
+
+// A scope for each round keeps a long loop's handles few.
+async fn scoped(value: JsValue, count: i32): JsValue {
+    var total = 0;
+    for (var i = 0 .. count) {
+        var scope = js_scope_open();
+        defer scope.close();
+        var made = js_object();
+        made.set("value", await value);
+        total += convert(i32, made.get_number("value"));
+    }
+    return js_int(total);
+}
+
+async fn nothing(): JsValue { return js_literal("at once"); }
+async fn nested(value: JsValue): JsValue { return await sum(value, 100); }
+async fn trapped(value: JsValue): JsValue {
+    await value;
+    trap("Expected trap", 0);
+    return js_undefined();
+}
+
+export fn await_sum(values: u32, limit: u32): u32 { return sum(js_value(values), js_value(limit).i32()).handle; }
+export fn await_cleanup(log: u32, value: u32): u32 { return cleanup(js_value(log), js_value(value)).handle; }
+export fn await_storage(value: u32): u32 { return storage(js_value(value)).handle; }
+export fn await_operands(log: u32, a: u32, b: u32): u32 { return operands(js_value(log), js_value(a), js_value(b)).handle; }
+export fn await_functions(value: u32): u32 { return functions(js_value(value)).handle; }
+export fn await_fields(text: u32, value: u32): u32 {
+    return fields({title: {width: 0.5, value: js_value(text)}, count: 3}, js_value(value)).handle;
+}
+// Takes all memory that alloc can give, calls an async function and frees it.
+var no_frame = false;
+export fn await_no_frame(value: u32): u32 {
+    var blocks: void*[64] = default;
+    var count = 0;
+    var size: usize = 1 << 28;
+    while size >= 8 && count < 64 {
+        var block = alloc(u8, size);
+        if block == null { size /= 2; continue; }
+        blocks[count++] = block;
+    }
+    no_frame = size < 8;
+    var result = sum(js_value(value), 1);
+    while count > 0 { free(blocks[--count]); }
+    return result.handle;
+}
+export fn await_had_no_frame(): i32 { return no_frame ? 1 : 0; }
+export fn await_scoped(value: u32, count: u32): u32 { return scoped(js_value(value), js_value(count).i32()).handle; }
+export fn await_nothing(): u32 { return nothing().handle; }
+export fn await_nested(value: u32): u32 { return nested(js_value(value)).handle; }
+export fn await_trapped(value: u32): u32 { return trapped(js_value(value)).handle; }
+export fn await_heap(): usize { var p = alloc(u8, 64); var at = bits(usize, p); free(p); return at; }

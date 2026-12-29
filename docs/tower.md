@@ -1818,6 +1818,49 @@ User-written top-level executable statements still fail in a library.
 Recompiling a printed Foundation listing loses the distinction between
 generated initialization and user-written statements.
 
+#### Linking a WebAssembly library
+
+Use `--emit wasm-module` to link a library directly into a WebAssembly
+module. For example, save this library as `api.tower`.
+
+```tower
+import tower;
+
+export fn twice(value: i32): i32 { return value * 2; }
+```
+
+```sh
+towerc api.tower --target wasm32-unknown-unknown --emit wasm-module \
+    --no-tower-imports --export twice --wasm-stack-bytes 65536 -o api.wasm
+```
+
+The host can call `twice` as soon as it instantiates the module. The
+module exports its memory and has no program entry point. This output
+implies `--library`, which still produces an object by itself. Ordinary
+library initialization rules apply. The target must be
+`wasm32-unknown-unknown`. The driver links the selected runtime and
+any `--link` inputs and records them in the optional `--depfile`.
+
+By default the function exports are the `export fn` definitions in
+`api.tower`. Use one `--export` per function to select an explicit list
+instead. A name must match a defined exported function's link name,
+including a `link_name` override. This list can include definitions
+from imported Tower modules. An undeclared name is an error.
+
+For a separate wasm object or LLVM IR build, use `--wasm-linker-exports`
+to retain public link names without automatically exporting them. Select
+the public interface at the final link, for example with `wasm-ld --export=twice`.
+Without that option, an object given to `--link` can force its own exports
+regardless of the entry module's selection.
+
+The stack defaults to 4 MiB. `--wasm-stack-bytes` takes a positive
+multiple of 16 below 4 GiB. The stack and data must fit within
+`--wasm-memory-bytes`, which defaults to 256 MiB. `--import-memory`
+uses and re-exports the host's `env.memory`. `--export-table` exposes
+a growable `__indirect_function_table` for callbacks. Explicit
+`extern fn` declarations can still require host imports when using
+`--no-tower-imports`.
+
 #### Module variables in a library
 
 A library has no startup code, so each module variable starts from bytes
@@ -3025,7 +3068,25 @@ try write(&out, bytes);                 // returns the error unless it is zero
   `??`; a loop exit is written with an ordinary `if`.
 - `try VALUE;` evaluates the value once with the function's return type and
   returns it unless it is the type's zero value, which error enums such as
-  `WorkBudgetError` name `None`. The function must return a scalar.
+  `WorkBudgetError` name `None`.
+- In a function that returns a struct, `try VALUE;` returns the value when its
+  `failed()` method says so. Any result type can take part, and `JsValue` does:
+
+```tower
+struct Parsed { error: u8*; value: i32; }
+fn Parsed_failed(self: Parsed): bool { return self.error != null; }
+
+fn sum(a: u8*, b: u8*): Parsed {
+    var left = parse(a);
+    try left;                     // if left.failed() { return left; }
+    var right = parse(b);
+    try right;
+    return {error: null, value: left.value + right.value};
+}
+```
+
+The value must have the function's own result type; `try` does not convert one
+result type into another. A function that returns nothing cannot use it.
 
 Pending cleanup runs before each exit. The `try` rule in
 [`tower.tower`](../scaffolding/tower.tower) uses `run_result_type()` to

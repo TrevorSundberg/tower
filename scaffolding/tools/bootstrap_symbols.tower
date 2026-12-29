@@ -187,6 +187,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
             || bootstrap_symbol_in("syntax_template_holes_revision_result syntax_template_remap_revisions_result syntax_version_create_result syntax_version_lexicon_result syntax_version_release syntax_version_seed_result", symbol, length);
     }
     if unit == BootstrapUnit.Semantics {
+        // Async lowering reads Foundation attributes. Compilation gets --define values from the module environment.
+        if bootstrap_symbol_in("foundation_attribute_get frontend_modules_defined", symbol, length) { return true; }
         if bootstrap_symbol_in("interpreter_syntax_locate interpreter_syntax_supply interpreter_supply_inspection syntax_compile_template syntax_template_product_dispose syntax_run_render", symbol, length) { return true; }
         if bootstrap_symbol_in("syntax_expansion_result_dispose syntax_expansion_trace_result syntax_run_output syntax_trace_release syntax_run_version syntax_run_expand_literal syntax_version_diagnostic_dispose syntax_version_release", symbol, length) { return true; }
         // Syntax handles retain the grammar that interpreted the caller's token.

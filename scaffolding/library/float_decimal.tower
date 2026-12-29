@@ -65,8 +65,11 @@ fn float_decimal_bits(mantissa: u64, power: i64, negative: bool, width: u32, raw
     for (var i: i64 = 0 .. count) { five *= FloatDecimalOddFactor; }
     var exponent = convert(i32, layout.fraction + FloatGuardBits) + convert(i32, power);
     if power >= 0 {
-        if mantissa > maxof(u64) / five { return false; }
-        *raw = float_pack(negative, exponent, mantissa * five, layout);
+        // LLVM makes a 128-bit multiplication of an overflow check by division,
+        // which needs a C library function that wasm32 programs do not have.
+        var product = float_product(mantissa, five);
+        if product.high != 0 { return false; }
+        *raw = float_pack(negative, exponent, product.low, layout);
         return true;
     }
     var quotient = mantissa / five;

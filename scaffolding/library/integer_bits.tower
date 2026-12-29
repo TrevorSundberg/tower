@@ -14,6 +14,16 @@ fn ceil_div_unsigned(T: type, value: T, divisor: T): T {
     return value / divisor + (value % divisor != 0 ? 1 : 0);
 }
 
+// Greatest common divisor of unsigned integers. Two zeroes give zero.
+fn greatest_common_divisor(T: type, first: T, second: T): T {
+    while second != 0 {
+        var rest = first % second;
+        first = second;
+        second = rest;
+    }
+    return first;
+}
+
 // Set the lowest width bits of a u64. Zero selects no bits, and any width
 // of 64 or greater selects the entire word.
 fn low_bits_mask(width: u32): u64 {

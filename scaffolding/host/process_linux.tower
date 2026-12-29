@@ -9,30 +9,65 @@ extern fn _exit(status: i32): void;
 extern fn waitpid(id: i32, status: i32*, options: i32): i32;
 extern fn kill(id: i32, signal: i32): i32;
 extern fn dup2(from: i32, to: i32): i32;
+extern fn close(fd: i32): i32;
 extern fn openat(directory: i32, path: u8*, flags: i32, mode: u32): i32;
+extern fn __errno_location(): i32*;
+extern fn usleep(microseconds: u32): i32;
 
-export fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool {
+fn linux_start(process: ChildProcess*, arguments: u8**, output: u8*, append: bool): bool {
     *process = default;
+    if arguments == null || arguments[0] == null || arguments[0][0] == 0 { return false; }
     var id = fork();
     if id < 0 { return false; }
     if id != 0 { process.id = id; return true; }
     // Between fork and exec only system calls are allowed.
     if output != null {
-        // Relative to the current folder: write only, create, truncate, mode 644.
-        var file = openat(-100, output, 577, 420);
+        // Relative to the current folder. Write only, create, append or truncate, mode 644.
+        var file = openat(-100, output, append ? 1089 : 577, 420);
         if file < 0 || dup2(file, 1) < 0 || dup2(file, 2) < 0 { _exit(127); }
+        if file != 1 && file != 2 { close(file); }
     }
     execvp(arguments[0], arguments);
     _exit(127);
     return false;
 }
-export fn process_ended(process: ChildProcess*): bool {
-    if process.ended { return true; }
+export fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool {
+    return linux_start(process, arguments, output, false);
+}
+export fn process_start_append(process: ChildProcess*, arguments: u8**, output: u8*): bool {
+    return linux_start(process, arguments, output, true);
+}
+
+// 1 when finished, 0 while running, -1 on error. Waiting for pid 0 or -1 could
+// consume an unrelated child's status. An interrupted call is safe to retry.
+fn linux_collect(process: ChildProcess*, options: i32): i32 {
+    if process.ended { return 1; }
+    if process.id <= 0 { return -1; }
     var status: i32 = 0;
-    // Do not wait. An interrupted call is repeated by the caller's next one.
-    if waitpid(process.id, &status, 1) != process.id { return false; }
+    loop {
+        var result = waitpid(process.id, &status, options);
+        if result == 0 { return 0; }
+        if result == process.id { break; }
+        if *__errno_location() != 4 { return -1; }
+    }
     process.ended = true;
     process.status = (status & 127) != 0 ? 128 + (status & 127) : (status >> 8) & 255;
-    return true;
+    return 1;
 }
-export fn process_stop(process: ChildProcess*): void { if !process.ended { kill(process.id, 9); } }
+export fn process_ended(process: ChildProcess*): bool { return linux_collect(process, 1) == 1; }
+export fn process_wait(process: ChildProcess*): bool { return linux_collect(process, 0) == 1; }
+export fn process_wait_any(processes: ChildProcess*, count: usize): usize {
+    if processes == null || count == 0 || count > 64 { return count; }
+    if count == 1 { return process_wait(processes) ? 0 : count; }
+    loop {
+        for (var i: usize = 0; i < count; i++) {
+            var result = linux_collect(&processes[i], 1);
+            if result < 0 { return count; }
+            if result > 0 { return i; }
+        }
+        usleep(1000);
+    }
+}
+export fn process_stop(process: ChildProcess*): void {
+    if process.id > 0 && !process.ended { kill(process.id, 9); }
+}

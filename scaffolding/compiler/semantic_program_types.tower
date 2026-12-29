@@ -32,6 +32,9 @@ struct FrontendSourceAppendix {
 // selects source order; clearing presentation text never clears this failure.
 struct SemanticResourceFailure { error: WorkBudgetError; offset: usize; }
 
+// A remark about a program that compiles. The text ends with a zero byte.
+struct SemanticWarning { offset: usize; text: vector(u8); }
+
 struct SemanticProgram {
     pointer_bytes: u32;
     root: void*;
@@ -52,4 +55,10 @@ struct SemanticProgram {
     // Whether this compilation lowers library.simd128 to vector instructions;
     // compile-time code reads it through tower_target_simd128_v1.
     target_simd128: bool;
+    // Borrowed NAME=value texts that replace module variables' initializers.
+    defines: u8**;
+    define_count: usize;
+    warnings: vector(SemanticWarning); // in declaration order
+    // The first async function that sem_async_functions split, if any.
+    async_function: void*;
 }

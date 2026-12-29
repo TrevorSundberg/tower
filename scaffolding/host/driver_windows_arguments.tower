@@ -9,6 +9,11 @@ extern fn host_text_terminate(out: ByteBuffer*): bool;
 // _spawnvp joins its argv with spaces; quote each argument before that boundary.
 // Kept platform-independent so the exact Windows transport is tested on POSIX.
 fn driver_windows_quote(out: ByteBuffer*, argument: u8*): bool {
+    return windows_append_quoted(out, argument) && host_text_terminate(out);
+}
+
+// Append to a complete command line without terminating every argument.
+fn windows_append_quoted(out: ByteBuffer*, argument: u8*): bool {
     var ok = bytes_push(out, 34);
     var i: usize = 0;
     var slashes: usize = 0;
@@ -44,6 +49,5 @@ fn driver_windows_quote(out: ByteBuffer*, argument: u8*): bool {
         i++;
     }
     ok &&= bytes_push(out, 34);
-    ok &&= host_text_terminate(out);
     return ok;
 }

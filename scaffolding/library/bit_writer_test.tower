@@ -18,3 +18,45 @@ test() {
     w.put(1, 4);
     assert(w.size == 6 && w.count == 0 && bytes[5] == 0, "a byte past the room is counted, not written");
 }
+
+// Exp-Golomb codes span one or two writes at the 31/33-bit boundary
+// and three writes at the extreme values of the input type.
+test() {
+    var buffer: u8[10] = default;
+    var w: BitWriter = {out: &buffer[0], room: 9, ..default};
+    w.put_se(0);
+    w.put_se(1);
+    w.put_se(-1);
+    w.put_se(2);
+    w.put_se(-2);
+    assert(w.position() == 17, "partial byte contributes to position");
+    w.align_byte();
+    w.align_byte();
+    assert(w.position() == 24 && buffer[0] == 0xA6 && buffer[1] == 0x42 && buffer[2] == 0x80, "signed order and zero padding");
+
+    w = {out: &buffer[0], room: 9, ..default};
+    w.put_ue(65534);
+    assert(w.position() == 31, "last short code");
+    w.put_ue(65535);
+    assert(w.position() == 64 && buffer[0] == 0 && buffer[1] == 1 && buffer[2] == 255 && buffer[3] == 254 &&
+        buffer[4] == 0 && buffer[5] == 1 && buffer[6] == 0 && buffer[7] == 0, "31 and 33 bits");
+
+    for (var k: u32 = 0; k < 2; k++) {
+        w = {out: &buffer[0], room: 9, ..default};
+        if k == 0 { w.put_ue(0xFFFFFFFF); } else { w.put_se(-2147483647 - 1); }
+        assert(w.position() == 65, "largest code");
+        w.align_byte();
+        assert(w.size == 9 && buffer[4] == 0x80 && buffer[8] == convert(u8, k * 128), "33-bit payload");
+        for (var i: u32 = 0; i < 8; i++) {
+            if i != 4 { assert(buffer[i] == 0, "zero run"); }
+        }
+    }
+    buffer[1] = 123;
+    w = {out: &buffer[0], room: 1, ..default};
+    w.put_ue(0xFFFFFFFF);
+    w.align_byte();
+    assert(w.position() == 72 && buffer[0] == 0 && buffer[1] == 123, "truncation counts and leaves the guard intact");
+    w = default;
+    w.size = 0xFFFFFFFF;
+    assert(w.position() == 34359738360, "a large byte count needs a wider bit position");
+}

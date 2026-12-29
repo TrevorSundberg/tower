@@ -255,7 +255,7 @@ continues using its separate IR-only optimization profiles, with no machine-code
 emission. `backend_session_begin_codegen` selects the explicit policy while
 legacy `backend_session_begin` retains `Default`.
 
-Three opt-in policies follow the same rule: select them after opening and
+The opt-in policies follow the same rule: select them after opening and
 before lowering. The defaults leave every target's output unchanged.
 `backend_set_size_optimization(backend, true)` (`--optimize size`) gives
 each defined function `minsize` and `optsize` unless its
@@ -272,6 +272,15 @@ modules that run with an empty import object. Failed checks and `trap`
 lower to `llvm.trap`, `print` is rejected at its statement, and the object
 defines weak `tower_trap` and `tower_print` entries that only trap, so
 the linked runtime imports nothing from the `tower` module either.
+
+`backend_set_sanitizer(backend, mode)` selects an LLVM attribute for
+each native definition. The mode is `BackendSanitizer.Address`,
+`BackendSanitizer.Memory` or `BackendSanitizer.Thread`. The ordinary
+native LLVM pipeline verifies the marked modules before saving their raw
+and optimized text. A compatible Clang consumes the IR with the matching
+`-fsanitize` option. The backend itself runs no sanitizer passes and links
+no runtime. The [driver example](../../docs/attributes.md#sanitizer-attributes-for-native-llvm-ir)
+shows how to compile the resulting IR.
 
 Object-only consumers can call `backend_retain_ir(backend, false)` before
 lowering to skip both LLVM text snapshots. It rejects a result that has already

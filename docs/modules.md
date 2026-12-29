@@ -212,6 +212,75 @@ transitive source dependencies. Build fragments generate small import manifests
 and consume these depfiles rather than concatenating source or scraping native
 enum declarations. `--bedrock` and `--foundation` still select builtin overrides.
 
+## Values from the command line
+
+`towerc --define NAME=value` replaces the initializer of a module variable
+for one compilation, so a debug and a release build can share their source:
+
+```tower
+import tower;
+var CheckHeap: bool = false;
+var CacheRows: i32 = 16;
+struct Cache { rows: u64[CacheRows]; }
+fn release_block(p: void*): void {
+    comptime if (CheckHeap) { print("released"); }
+    free(p);
+}
+```
+
+```text
+towerc app.tower --define CheckHeap=true --define CacheRows=0x40 -o app
+```
+
+The variable can be in any module of the program. When several modules
+declare the name, write the end of the module's path before it, with dots:
+`--define src.config.CacheRows=64`. An unknown or ambiguous name is an
+error, as are two values for one variable.
+
+The variable must be a `bool`, an integer or an `f32`/`f64` that the program
+never writes and whose address it never takes. The value must fit the type;
+a variable without a written type keeps the type of its initializer. Integers
+may be hexadecimal or binary. Every reader sees an ordinary compile-time
+constant, including array lengths and `comptime if` inside a function. A
+`comptime if` around module declarations is selected before variables are
+bound and cannot read one.
+
+The option applies to compiling, `--interpret` and `--test` of one source. It
+is refused with `--unit`, `--test-affected`, source formatting and packages.
+The depfile does not record the values, so a build tool has to rebuild when
+its options change.
+
+## Embedding a text file
+
+Use `--embed-text NAME=path` to import the contents of a UTF-8 file
+when building, interpreting or testing one source. The path is relative
+to the compiler's working directory unless it is absolute.
+
+```tower
+import tower;
+import embedded.notice as notice;
+
+print(notice.data());
+```
+
+```sh
+towerc app.tower --embed-text notice=assets/notice.txt --interpret
+```
+
+`data()` returns a `u8*` to the same read-only, NUL-terminated storage
+as a string literal. `length()` returns its byte count as a `usize`,
+excluding the terminator. Quotes, backslashes, line endings and all
+other bytes are preserved. Empty files work. Invalid UTF-8 and NUL
+bytes are errors. The compiler's 8 MiB source limit applies to both
+the input file and the in-memory module after escaping its text.
+
+Repeat the option with a different simple identifier for each file.
+Each imported file keeps its original path for dependency tracking.
+There is no generated source file to maintain. Changing the option
+itself requires rebuilding, as with `--define`. The option cannot be
+used with `--unit`, `--test-affected`, source formatting, test
+inventory or an already compiled package.
+
 ## Module scopes and aliases
 
 Both path forms accept aliases:
@@ -235,7 +304,21 @@ is a qualified type application and `types.Mode.Ready` names an enum member.
 Aliases do not change the imported grammar: grammar composition remains local
 and incremental through the existing declaration machinery.
 
-Own declarations take precedence over open imports. If two open imports supply
+Own declarations take precedence over open imports. `towerc` warns when a
+declaration hides a function, type or variable of a direct open import this
+way, because code that meant the imported one then silently uses another:
+
+```text
+cases.tower:3:5: warning: 'failures' hides the declaration of the same name in checks.tower; import that module with an alias, or list the names to import
+```
+
+Write a deliberate replacement as `import checks as checks_module;` or
+`import {check} from checks;`. There is no warning for names of the language
+modules, whose functions a module may replace, or for a foreign symbol that
+both files declare. A warning changes neither the exit code nor the output.
+Inputs given with `--unit` are not checked for this yet.
+
+If two open imports supply
 different declarations of the same name, using that name reports ambiguity;
 qualify it through an alias. Importing the same file twice does not introduce
 ambiguity or repeat initialization. Duplicate aliases, aliases conflicting with

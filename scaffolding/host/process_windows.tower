@@ -1,0 +1,147 @@
+import tower;
+import library.child_process;
+// Keep the provider usable as a separate --unit alongside programs that
+// already own library.bytes. The full Windows host includes it via files_windows.
+import library.bytes_interface;
+import library.bytes_types;
+import windows_text;
+import driver_windows_arguments;
+
+// Windows x64. Start a program directly, with no shell and no new console.
+// The child inherits only its three standard streams, even during parallel
+// starts with separate logs.
+struct ProcessSecurity { size: u32; descriptor: void*; inherit: i32; }
+struct ProcessStartup {
+    size: u32; reserved: void*; desktop: u16*; title: u16*;
+    location: u32[7]; flags: u32; show: u16; size_reserved: u16; reserved_data: u8*;
+    input: void*; output: void*; error: void*; attributes: void*;
+}
+struct ProcessInfo { process: void*; thread: void*; id: u32; thread_id: u32; }
+
+extern fn GetStdHandle(kind: u32): void*;
+extern fn GetCurrentProcess(): void*;
+extern fn GetConsoleCP(): u32;
+extern fn DuplicateHandle(owner: void*, handle: void*, target: void*, copy: void**, access: u32, inherit: i32, flags: u32): i32;
+extern fn CreateFileW(name: u16*, access: u32, share: u32, security: void*, creation: u32, flags: u32, template: void*): void*;
+extern fn CloseHandle(handle: void*): i32;
+extern fn InitializeProcThreadAttributeList(list: void*, count: u32, flags: u32, size: usize*): i32;
+extern fn UpdateProcThreadAttribute(list: void*, flags: u32, key: usize, value: void*, size: usize, previous: void*, length: usize*): i32;
+extern fn DeleteProcThreadAttributeList(list: void*): void;
+extern fn CreateProcessW(application: u16*, command: u16*, security: void*, thread: void*, inherit: i32, flags: u32,
+                         environment: void*, directory: u16*, startup: ProcessStartup*, info: ProcessInfo*): i32;
+extern fn TerminateProcess(handle: void*, status: u32): i32;
+extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
+extern fn WaitForMultipleObjects(count: u32, handles: void**, all: i32, milliseconds: u32): u32;
+extern fn GetExitCodeProcess(handle: void*, code: u32*): i32;
+extern fn GetLastError(): u32;
+
+fn windows_child_file(path: u8*, access: u32, creation: u32): void* {
+    var security: ProcessSecurity = {24, null, 1};
+    var name: u16[32768];
+    if !windows_wide(path, &name[0], 32768) { return null; }
+    var file = CreateFileW(&name[0], access, 7, bits(void*, &security), creation, 128, null);
+    return bits(i64, file) == -1 ? null : file;
+}
+
+fn windows_child_stream(kind: u32): void* {
+    var source = GetStdHandle(kind);
+    if source == null || bits(i64, source) == -1 {
+        return windows_child_file("NUL", kind == 4294967286 ? 2147483648 : 1073741824, 3);
+    }
+    var copy: void* = null;
+    var self = GetCurrentProcess();
+    if DuplicateHandle(self, source, self, &copy, 0, 1, 2) == 0 { return null; }
+    return copy;
+}
+
+fn windows_start(process: ChildProcess*, arguments: u8**, output: u8*, append: bool): bool {
+    *process = default;
+    if arguments == null || arguments[0] == null || arguments[0][0] == 0 { return false; }
+    var command: ByteBuffer = default; defer bytes_dispose(&command);
+    for (var i: usize = 0; arguments[i] != null; i++) {
+        if i != 0 && !bytes_push(&command, 32) { return false; }
+        if !windows_append_quoted(&command, arguments[i]) { return false; }
+    }
+    var wide: u16[32768];
+    if !bytes_push(&command, 0) || !windows_wide(command.data, &wide[0], 32767) { return false; }
+
+    var startup: ProcessStartup = default;
+    startup.size = 112; // STARTUPINFOEXW
+    startup.flags = 256; // STARTF_USESTDHANDLES
+    startup.input = windows_child_stream(4294967286);
+    if startup.input == null { return false; }
+    defer CloseHandle(startup.input);
+    // FILE_APPEND_DATA with OPEN_ALWAYS, or GENERIC_WRITE with CREATE_ALWAYS.
+    startup.output = output != null ? windows_child_file(output, append ? 4 : 1073741824, append ? 4 : 2)
+                                    : windows_child_stream(4294967285);
+    if startup.output == null { return false; }
+    defer CloseHandle(startup.output);
+    startup.error = output != null ? startup.output : windows_child_stream(4294967284);
+    if startup.error == null { return false; }
+    defer { if output == null { CloseHandle(startup.error); } }
+
+    var size: usize = 0;
+    InitializeProcThreadAttributeList(null, 1, 0, &size);
+    var list: ByteBuffer = default; defer bytes_dispose(&list);
+    if size == 0 || !bytes_reserve(&list, size) { return false; }
+    startup.attributes = bits(void*, list.data);
+    if InitializeProcThreadAttributeList(startup.attributes, 1, 0, &size) == 0 { return false; }
+    defer DeleteProcThreadAttributeList(startup.attributes);
+    var handles: void*[3] = {startup.input, startup.output, startup.error};
+    var bytes: usize = output == null ? 24 : 16;
+    // PROC_THREAD_ATTRIBUTE_HANDLE_LIST
+    if UpdateProcThreadAttribute(startup.attributes, 0, 131074, bits(void*, &handles[0]), bytes, null, null) == 0 { return false; }
+
+    var info: ProcessInfo = default;
+    var flags: u32 = 524288; // EXTENDED_STARTUPINFO_PRESENT
+    // A child using console handles needs the parent's console. When the
+    // parent has none, CREATE_NO_WINDOW keeps console programs headless.
+    if GetConsoleCP() == 0 { flags |= 134217728; }
+    if CreateProcessW(null, &wide[0], null, null, 1, flags, null, null, &startup, &info) == 0 {
+        var error = GetLastError();
+        if error != 2 && error != 3 && error != 5 && error != 193 { return false; }
+        process.status = 127;
+        process.ended = true;
+        return true;
+    }
+    CloseHandle(info.thread);
+    process.id = bits(i32, info.id);
+    process.handle = info.process;
+    return true;
+}
+
+export fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool {
+    return windows_start(process, arguments, output, false);
+}
+export fn process_start_append(process: ChildProcess*, arguments: u8**, output: u8*): bool {
+    return windows_start(process, arguments, output, true);
+}
+
+fn windows_collect(process: ChildProcess*, timeout: u32): bool {
+    if process.ended { return true; }
+    if process.handle == null || WaitForSingleObject(process.handle, timeout) != 0 { return false; }
+    var status: u32 = 0;
+    if GetExitCodeProcess(process.handle, &status) == 0 { return false; }
+    CloseHandle(process.handle);
+    process.handle = null;
+    process.status = bits(i32, status);
+    process.ended = true;
+    return true;
+}
+
+export fn process_ended(process: ChildProcess*): bool { return windows_collect(process, 0); }
+export fn process_wait(process: ChildProcess*): bool { return windows_collect(process, 4294967295); }
+export fn process_wait_any(processes: ChildProcess*, count: usize): usize {
+    if processes == null || count == 0 || count > 64 { return count; }
+    var handles: void*[64];
+    for (var i: usize = 0; i < count; i++) {
+        if processes[i].ended { return i; }
+        if processes[i].handle == null { return count; }
+        handles[i] = processes[i].handle;
+    }
+    var index = convert(usize, WaitForMultipleObjects(convert(u32, count), &handles[0], 0, 4294967295));
+    return index < count && process_ended(&processes[index]) ? index : count;
+}
+export fn process_stop(process: ChildProcess*): void {
+    if !process.ended && process.handle != null { TerminateProcess(process.handle, 137); }
+}

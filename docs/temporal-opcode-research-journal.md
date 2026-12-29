@@ -287750,3 +287750,618 @@ ran the scene comparison above. This covers the built-in scene only.
 Other shapes with concurrent reads, calls or arbitrary nested writes
 remain outside this rule. This check does not measure gameplay latency
 or establish parity for all recorded matches.
+
+### 29 December 2026: JavaScript bridge text reads, null globals and U+FEFF
+
+`JsValue_utf8` called `jsb_string_read` twice when the text did not fit the
+buffer's spare capacity, and each call ran `String(value)`. When an object's
+`toString` answered with a longer text the second time, nothing was written,
+the longer length came back and `out.length` passed `out.capacity`. Later
+reads and appends then used memory outside the allocation.
+`jsb_string_read` now refuses objects and functions without running them, and
+`js.tower` converts them once with `jsb_to_string` before it measures the
+buffer. That also covers a `toString` that appends to the same buffer.
+Strings and other primitives keep one crossing when they fit and two otherwise.
+
+The other two-step read, `bytes_into`, bounds its copy by the length it
+reserved. Its sum could wrap for a claimed `byteLength` near 4 GiB, which
+passed the reservation and allowed a write past the buffer. Both callers now
+check the sum. Keys, lists and brands stay JavaScript values and have no such
+step. `jsb_bytes_read` still reads any array-like object. A getter on one that
+reenters Tower and frees the destination remains the caller's hazard.
+
+`js_node_builtin` treated only undefined as a missing `process`. A null one
+left a TypeError pending while the function returned undefined. The same test
+stood in `js_hardware_concurrency`, `js_user_agent`, `js_gpu` and
+`JsGpuAdapter_is_fallback`. The bridge's TextDecoder dropped a leading U+FEFF
+from all text. `Response.text()` and Node's own reads keep their behavior.
+Two doc comments in `bridge.mjs` moved back to their functions.
+
+`bridge_checks.tower` covers each case. Reverting each fix alone in a copy made
+its own check fail. Built with the Windows bootstrap compiler on an AMD Ryzen
+AI Max+ 395 under Windows 11. The checks pass in Node 26.15.1 and 20.16.0
+(ES module, CommonJS and fibers, asyncify included), and in Chrome 159, Edge
+159, Firefox 162 and WebKit 27.2 in both page kinds. Node 22.3.0 fails
+"gzip compresses" with and without this change.
+
+`bench.mjs`, 1,000,000 iterations, best of seven per process, 14 interleaved
+processes with other work running: `utf8` of a 16-byte string had a minimum of
+20.1 ns before and 21.8 ns after. The new bridge with the old module took 19.9,
+so the difference is in the Wasm code. `js_string` stayed at 70 ns.
+The Linux recipe, sanitizers and Playwright's Chromium have not run on this
+change.
+
+### 29 December 2026: JSON doubles without a C library on wasm32
+
+Writing a double with `json_put` did not link for `wasm32-unknown-unknown`:
+`undefined Wasm symbol: __multi3`. LLVM turned the overflow check `mantissa
+> max / five` of `float_decimal_bits` into `llvm.umul.with.overflow.i64`,
+which wasm32 lowers to that C library function. The check now uses
+`float_product`, whose high word is zero in exactly the same cases.
+`binding_checks.tower` writes four doubles in the bridge checks, which did
+not link before.
+
+### 29 December 2026: text spans and a text builder in the library
+
+An audit of the h264-mp4-encoder port found text helpers written again in at
+least ten places: length, prefix, suffix, search, splitting, replacing, and
+numbers appended to a `ByteBuffer`. Two of them looped forever on an empty
+needle. The library had only `bytes_equal` and `text_starts_with`.
+
+`byte_span` now has `ByteSpan`. An implicit conversion from `u8*`, as
+`JsonText` has, gives one set of functions for literals and for bytes with a
+length. Pieces and lines are walked by `foreach` without allocation.
+`text_builder` keeps a sticky failure and checks only at the end. Its
+`format` writes the pattern up to the next {} at once, so there is no
+closing call and nothing to leak. A value is written by its static type.
+
+Checked on Windows 11 with the checked-in windows-x64 towerc: the two new
+test files (7 and 8 cases), and altered copies of the sources, one change at
+a time. The tests refused or did not finish 14 of the 15 copies. The one
+without the check for a null text passes, as the interpreter reads zero at
+address zero; the check is for compiled programs. No existing function
+changed, so no measurement of compiler speed was made. The library-formats
+suite grows from 66 to 81 cases. The Linux recipe has not been run on this
+tree here.
+
+### 30 December 2026: the span tests have a file name of their own
+
+Suites with an exact test count discover `NAME_test.tower` of each module they
+reach. Most compiler suites and `base64`, `gzip` and `ar_archive` reach
+`byte_span`, so a `byte_span_test.tower` added seven tests to each and their
+counts failed. The tests are in `byte_spans_test.tower`, as those of `vector`
+are in `vector_growth_test.tower`. Only the formats suite runs them.
+
+### 29 December 2026. Module constants from the command line
+
+A build that needs another table size or feature switch had to rewrite its
+source. `towerc --define [module.path.]NAME=value` replaces the initializer
+of one module variable instead. The variable must be a bool, integer or
+floating-point one that the fixed-binding proof accepts, so branches on it
+still fold. An unknown name, a name of several modules, a value outside the
+type and a variable the program writes are errors. The baseline and changed
+compilers gave identical optimized IR and objects for seven bootstrap units
+on four targets.
+
+### 29 December 2026. `try` for struct results
+
+`try value;` accepted scalar results only, so code with `JsValue` or its own
+result struct repeated `if x.failed() { return x; }`. The rule now calls
+`failed()` when the function returns a struct. The scalar and enum forms are
+unchanged: 87 existing examples and tests gave the same LLVM IR with the old
+and the new prelude. A `var x = try f();` form is not possible as a grammar
+rule, because a replacement for a statement is exactly one statement.
+
+### 29 December 2026. Wrapping 64-bit integers to 32 bits
+
+`c_integers` had the narrow casts from 32 bits only. `wrap_u32` and
+`wrap_i32` keep the low 32 bits of a 64-bit integer.
+
+### 29 December 2026. Declarations that hide an import
+
+A test declared its own `failures`. It took precedence over the counter that
+the imported checks changed, so the test passed whatever they reported.
+`towerc` now warns about such a declaration, at its name. An error would
+break programs that are valid today. An alias or an import list states a
+deliberate choice. The check found one case in 199 libraries and examples:
+`json_map`'s public `json_values` hid a helper of `json`, now
+`json_scan_values`. The compiler, host, backend and driver test entry points
+had none.
+
+### 29 December 2026. A no-alias promise for pointer parameters
+
+`OptimizeNoAlias` puts LLVM's `noalias` on each pointer parameter of a
+function. Lowered struct parameters and results need no exception: the
+caller passes private slots. It is the one hint that a caller can break, and
+the documentation says so. Two related hints were left out. A loop hint
+needs a mark on the checked loop that survives canonical Foundation, and the
+same metadata on every back edge of the lowered loop. A goal per source file
+needs the file of each function in the backend; `--optimize size` covers a
+whole object.
+
+### 30 December 2026. Grouped CLI literals and driver-formatting test selections
+
+The --define path sends integer text straight to semantic_decimal_magnitude.
+That helper assumes the lexer has checked separators already, so it also
+accepted a trailing underscore or an underscore immediately after a prefix.
+The CLI now checks the boundaries of the groups before reading the magnitude.
+The driver fixture tests 0x3_09 and refuses 0x_1, 1_ and 1__0.
+
+Combining the compiler and async changes on e6411d346 with the new library
+gave 28 passing focused CTests and two owner summaries that wanted 16 tests
+despite all 24 cases passing. This is the mismatch recorded here in December
+for the formatter. The owner reaches 9 formatting tests plus 7 digest, 5
+decimal and 3 hexadecimal tests. Both owner selections now require 24
+successful cases. The direct selections continue to require 9.
+
+### 30 December 2026: async functions without fibers
+
+`library/js_await.tower` adds `async fn` and `await`. Fibers need JavaScript
+Promise Integration or asyncify; this needs neither. After module
+initializers are lowered, `semantic_async.tower` splits each marked function
+into a start and a step function. Locals used across an await live in a heap
+frame that the step frees when the call ends. `await.mjs` gives each call its
+own handle scopes and pending exception. Marks on the library's functions
+name the protocol, so `driver_async.tower` tests the split with one written
+in Tower, in both interpreters. Stronghold refuses async functions, because
+it has no rule for what other code may change during a wait. A trap, or a
+promise that never settles, loses the frame.
+
+`instantiate` in `fibers.mjs` accepts other extensions, so `mixed_checks.tower`
+uses fibers and await in one module.
+
+### 30 December 2026. Compiler and formatter checks
+
+Rebuilt towerc and tower-driver-tests in the Linux x64 Tower Docker image
+with CMake and 10 build jobs. The tree before this entry was
+c51461afc9cb7f76e88ba754b052a8c35431f682 on e6411d346. In CTest, the
+async and codegen policy drivers, formatter and both direct formatter
+selections passed in 54.57 s. The two previously failing formatter owner
+checks each reported 24 tests passed, in 8.12 s with one job and 7.98 s
+with four jobs. This focused run leaves the full recipe and the platform
+checks to the combined landing.
+
+### 30 December 2026. Run host checks while Docker builds the site
+
+On Windows x64, a push after the full recipe used to take another five to
+seven minutes, repeating the host checks on the identical tree. It also
+took two minutes to compile the Windows programs before the browser could
+start. The hook now starts the independent part of check.sh at the same
+time as the recipe. It waits for both and checks the site only if both
+succeed and main has not moved. Both parts share a single host time limit.
+Local reuse on push requires explicit opt-in and the same tree, upstream,
+host, checked-in hook and check.sh. Docker still checks each outgoing
+revision. A missing site cannot produce a reusable host result.
+
+On Windows 11, Ryzen AI Max+ 395, Docker Desktop, tree b12a2285 on
+e6411d346, git hook run pre-commit passed the Linux x64 recipe including
+236 browser tests with software rendering. The Windows build and six other
+checks ran beside it. All 149 host browser cases passed in 277 seconds
+on the Radeon. The hook refused the commit at 911 seconds because main
+advanced. The earlier sequential run of the predecessor took 1,173
+seconds plus the host repetition on push. Different trees and machine
+load limit this comparison. No peak memory measurement. The gate fixture
+passed before fault injection and caught the missing check, failed half,
+wrong identity, missing opt-in and missing site cases. macOS and arm64
+still need real hardware evidence. The combined compiler and library
+tree requires its own qualification.
+
+### December 30, 2026. Combined compiler and library checks on Windows x64
+
+Tree 9e74db05 on 15d623a98 failed its first qualification. The Linux
+bootstrap comparison on x86_64 and wasm32 identified two new imports
+of the semantic unit. Both are internal compiler exports. Async calls
+read suspension and record attributes through foundation_attribute_get
+in foundation_nodes. The module environment supplies --define values
+through frontend_modules_defined in frontend_modules. Record the two
+names for Semantics and test rejection in Host and with extra suffixes.
+
+The Windows browser bridge page got HTTP 404 for the new Wasm files.
+Build both in the Windows check and run the Node async cases there too.
+A separate Windows compilation and Node 26 run passed the 9,030 async
+checks and the mixed JSPI/fiber test. Make the two graphics types
+explicit imports to resolve new shadowing diagnostics. The staged
+tree still needs both sets of checks.
+
+The focused object check found both imports undefined in Semantics and
+defined in parser-nodes. Running the symbol checks separately also
+exposed stale ownership examples for entity_member_index, the three
+sem_syntax_* imports and frontend_module_position_range. Check the
+current owners and explicitly reject the previous spellings and units.
+The first gate ran 780 seconds, with all 236 container browser cases
+passing before the bootstrap comparison blocked qualification.
+
+The second qualification ran against e3c9d1918 on Windows x64 with
+Docker Desktop. Tree 78e5c709f55ceaae748e544a1d81c78dfce646aa passed
+the Linux x64 recipe, including the native and Wasm symbol comparison,
+all 236 site browser cases, all 430 deployed assets and both layouts.
+The comparison took 431 seconds alongside the other checks. The hook
+refused the commit after 834 seconds because upstream moved. The first
+seven Windows checks passed. The site check still needs a current base.
+
+Four match_mode functions in intgine/mode_compat hide imports from
+core_compat. Select just the three type names used by mode_compat
+across the two compatibility modules. The Windows compiler built in
+this run compiled that file without shadow warnings. The documented
+xor_row example now distinguishes overlapping read-only inputs from
+overlap with the output. With an export added to retain the function,
+its Wasm LLVM IR has noalias on all three pointers and only those.
+
+### December 30, 2026. Byte alignment and Exp-Golomb codes
+
+H.264 uses code lengths of 33 bits for large slice addresses. A shared
+writer also needs to handle the limits of u32 and i32, where the
+code plus one has 33 significant bits. Extend library.bit_writer with
+a 64-bit position, zero alignment and unsigned and signed order-zero
+codes. Reuse the bounded byte writer for every part. The new cases
+exercise the exact 31/33-bit boundary, both 65-bit codes and a short
+output buffer with a guard byte. The formats suite now owns 82 tests.
+The separate encoder's word-at-a-time writer is still specific to its
+kernel layouts. Its stress suite on Windows checked 726 combinations
+of values and offsets and two consecutive whole words. Its 996 recorded
+files were byte-identical to the previous C implementation. This is
+functional evidence for the encoding rule. The generic byte writer
+has no speed or peak memory measurement.
+
+The Windows preflight identified two type errors in the new test.
+Spell the signed minimum as an i32 expression and narrow the expected
+last byte to u8. The Windows compiler from tree 78e5c709 then passed
+both tests in bit_writer_test.tower with one job.
+
+### 2026-12-30. Resolve names at both uses of the simulation modes
+
+The complete Linux run of tree 69de40eb on eb00098f stopped at
+navigation_visibility_check, after 236 browser cases passed. Limiting the
+mode_compat imports removed GameMode from the scope of a generic instantiation
+in simulation_compat. A focused build exposed a second use of MatchFormat
+and GameMode in simulation_compat_check. Import the types from core_compat
+at those two use sites. The mode and selection implementations are unchanged.
+
+Built and ran navigation_visibility_check, simulation_compat_check,
+animation_asset_check and world_reflection_compat_check with the Linux x64
+compiler from that run and deterministic numeric semantics. All four returned
+success. The complete recipe still gates the combined change on current main.
+
+### 30 December 2026. Select sanitizer attributes for native LLVM IR
+
+Most native sanitizer runs need a single operation before handing LLVM
+text to Clang. Each definition needs the matching sanitizer attribute.
+Adding it by rewriting text assumes a particular layout of the printed
+IR. The separate instrument_llvm tool runs passes as well and is limited
+to the address and thread modes on Linux x64.
+
+Added --sanitize address, memory or thread for native LLVM output.
+The backend marks definitions in the LLVM module before it verifies
+and prints each form, including helpers introduced by optimization.
+The driver rejects unsupported requests such as object output. The
+invoking build still passes -fsanitize to Clang for the instrumentation
+passes and final link. No changes to defaults or interpreter behavior
+are intended. Tests cover raw and optimized attributes, declarations,
+mode parsing, conflicting modes and unsupported outputs.
+
+### 30 December 2026. Linked WebAssembly library output
+
+The wasm32 program link requires tower_main and exports definitions
+from every imported Tower module. A library has static initialization
+and no tower_main. Consumers previously had to link emitted objects
+themselves and trim the resulting export list.
+
+Added --emit wasm-module for a single wasm32-unknown-unknown library.
+The driver retains executable depfile handling, the existing runtime
+build and the existing linker. It requests no generated entry point and
+selects the entry source's declared exports by default. --export
+selects declared link names, including definitions in imported modules.
+The linker already supports a chosen stack size, imported memory and a
+growable exported table. The new options expose these choices directly.
+No changes to the LLVM optimization pipeline or bitcode linking are part
+of this step. WASI reactors have a separate startup convention.
+
+The driver tests exercise both --library orderings, default and explicit
+exports, a renamed imported definition, stack and memory options, a table
+and invalid requests. Runtime and object depfile checks, host execution
+and comparison with the existing package link are separate validation.
+
+Tower's Wasm linker honors the Exported flag on an object symbol even
+when no explicit export was requested. LLVM sets that flag when
+wasm-export-name is present. The driver therefore omits that attribute
+for --emit wasm-module and exposes the same choice as
+--wasm-linker-exports for ordinary object and LLVM output. The public
+link names remain available for references and explicit exports.
+
+### 30 December 2026. Preserving string loops through Clang
+
+A Windows x64 probe took the optimized IR for two Tower functions that
+counted u8 and u32 values up to the first zero. For wasm32-unknown-unknown,
+Clang 23.1.6 at -O2 -S -emit-llvm turned both loops into external calls.
+A freestanding module can lack both strlen and wcslen.
+
+Adding the LLVM function attribute no-builtin-strlen to the probe IR
+prevented just the byte transformation. no-builtin-wcslen prevented just
+the wide transformation. Both attributes or no-builtins alone prevented
+both calls. The new --no-builtins option uses the general attribute on
+definitions before optimization and before printing optimized IR.
+Programs that rely on library recognition retain the default behavior.
+The driver fixtures check both IR forms and the default.
+
+
+### 30 December 2026. WASI Preview 1 commands and positioned output
+
+A freestanding command needed to stream input, seek back to the start, patch
+a header in a large output file and time just the work between transfers.
+The installed compiler has library modules but no host provider catalog.
+`import library.wasi as wasi` binds the existing file and clock interfaces
+and exposes arguments, sequential I/O and seeking. The public file API adds
+`file_open_write`, `file_write_at` and `file_finish`, also on desktop targets.
+Closing reports errors. Atomic replacement remains a separate operation.
+The implementation uses ordinary `link_module` declarations and the existing
+wasm32 command runtime.
+
+The [checks](ci/platform-checks.md#wasi-preview-1-file-commands) passed with
+Wasmtime 52.0.1 on Windows x64, with no directory mounts and with overlapping
+mounts. The 160-file listing crossed a directory buffer boundary. Node
+26.15.1 on Windows returned ENOSYS from fd_readdir. The mounted test stopped
+at its listing assertion on this host. A separate check verified that the
+library reported FileError.Unavailable. An open input descriptor following
+the preopens returned EINVAL on Node. Treating that as a failed lookup
+prevented opening the output in 40 of 61 command cases. Stopping the preopen
+scan there fixed them. The fixture repeats a lookup with a live descriptor.
+
+Compiling a program using directory_list succeeded and left an unresolved
+env::strcmp import. Wasmtime refused to start the command. Providing the
+comparison alongside strlen in the backend fixed this. The fixture checks
+the sorted recursive listing. It imports only from wasi_snapshot_preview1.
+
+A minimal installation test linked only the checked-in x64 Windows bootstrap,
+its wasm32 WASI runtime and the library manifest members used by the command.
+With `--jobs 1 --target wasm32-wasip1`, the installed-layout build and one
+using `--foundation scaffolding/foundation.tower` produced identical bytes
+for the fixture and for a video encoder using this backend. The encoder
+passed 61 of 61 Node cases with no exclusions, including hashes of its
+output files. The native Windows files checks also passed. The checked-in
+Linux bootstrap diagnosed an existing hexadecimal literal in float_math
+as a float while compiling the full platform program.
+
+### 2026-12-30. Child processes for native build tools
+
+A build program needed both output streams in one file and had to wait for any
+of several compilers. The existing host/process_linux backend only polled one
+pid at a time. The Windows compiler tools had the quoting and wait operations
+but no provider for library.child_process.
+
+Added append mode, blocking wait and indexed wait on up to 64 children.
+Linux waits for explicitly owned positive pids. For a set it polls with a
+millisecond sleep, preserving unrelated child statuses. The Windows backend
+uses the existing CRT argument rules, UTF-16, a process attribute list for
+three streams, CREATE_NO_WINDOW, and one owned process handle until collection.
+The two backends report 127 for missing commands. No process pool or shell.
+
+On Windows x64 the bootstrap compiler with the host providers, one job, LLVM
+19 and the Windows SDK built process_windows_conformance. Its self-spawns
+tested the UTF-8 log name, quote, empty and trailing-backslash arguments, both
+streams, append and replace, stop, waiting for a later entry first, reuse,
+missing command and invalid set sizes. The test passed. check.sh now includes
+it. With the native Linux x64 compiler, process_conformance ran successfully
+in the build image and the aggregate Windows program compiled to Foundation.
+The first Linux append assertion incorrectly expected a missing executable
+to preserve a log opened for truncation. Start the shared log explicitly
+before checking the append. The unchanged Linux cases still run.
+
+These checks do not measure process throughput. Only the desktop Windows x64
+and Linux x64 providers are covered.
+
+### 30 December 2026. Compiler driver validation on Linux x64
+
+Built towerc and tower-driver-tests with CMake. CTest passed the async,
+codegen-policies, float-options and native-values-native driver cases
+in 32.39 seconds. The Windows x64 bootstrap passed the driver options
+companion test. With the new switches off, cmp found the same optimized
+IR and object bytes before and after the change for a native scalar and
+a Wasm SIMD H.264 encoder.
+
+Clang -O1 -fsanitize=MODE emitted calls for address, memory and thread.
+The first probe looked for aligned calls. llvm-nm then identified
+__tsan_unaligned_write4. The scalar encoder stress test passed under
+AddressSanitizer. Memory and thread probes checked the objects only.
+For wasm32-unknown-unknown, Clang 23.1.6 -O2 -S -emit-llvm on the
+driver's --no-builtins IR introduced neither strlen nor wcslen.
+
+Node 22 ran three linked Wasm libraries and checked exact export sets,
+a linked object, imported memory and table growth. For the object and
+runtime-wasm32.ll, make -W independently selected one relink and the
+following make -q found no more work.
+
+The first frame probe assumed Annex B. The API returns length-prefixed
+AVCC samples and supplies SPS and PPS separately. On eight 32 by 32 I420
+frames with an IDR every third frame, the directly linked modules with
+11 selected functions, memory and no imports matched the package builds.
+All four scalar and SIMD variants had identical samples and parameter
+sets. Speed and replacing the existing LTO link remain unmeasured.
+
+Comparing --define against edited sources first found different native
+diagnostic offsets, then an object produced by putting --library after
+--emit llvm-optimized. With --library first for libraries, program mode
+for the guards and --no-tower-imports for Wasm, optimized IR matched for
+two guard settings. Replacing only the absolute source directory prefix
+also matched scalar encoder, scalar audio and SIMD encoder IR.
+
+### 2026-12-30. Preserve inherited streams and exercise compiler options
+
+Process review identified a difference between a handle to a redirected file
+and one that depends on the parent's console. Use CREATE_NO_WINDOW only for a
+parent with no console. The Windows x64 check now also starts a program
+without a log and verifies both writes. Rebuilt and passed including the two
+stream markers in this headless environment. A visible console was not used.
+Document the Linux execvp fallback for executable text.
+
+On Linux x64 the candidate compiler built all 24 sanitizer cases of the
+external media application from unmodified source inputs, using --define,
+--sanitize and --array-bounds checked. All passed in 88 seconds including
+compilation. This covers plain and SIMD code with address, memory and thread
+instrumentation. Only the packaged runtime IR needed its prior MemorySanitizer
+annotation. The compiler also diagnosed a local path_join that hid an import.
+
+### 30 December 2026. Forward and inverse mixed-radix MDCT
+
+The existing mdct_open plan is read-only and supports the power-of-two
+block sizes of the Vorbis decoder. The encoder's transform folds a windowed
+block into a DCT-IV, then uses library.fft for rotations of sizes with
+factors 2, 3 and 5. The DCT-IV matrix is symmetric, so both directions can
+share that step. The inverse applies the transpose of the initial fold.
+
+In library.mdct, mdct_create takes an even number N of coefficients and
+returns one MdctWorkspace including scratch. The forward transform reads
+2N samples and the inverse writes 2N samples. Both directions are unscaled.
+The caller applies the windows. One workspace serves one call at a time.
+The original shared inverse-only plan and its scratch sizes are unchanged.
+
+Windows x64, checked-in bootstrap, from the source tree:
+
+```sh
+towerc --test scaffolding/library/mdct_test.tower --foundation scaffolding/foundation.tower --jobs 1 --test-details
+```
+
+All 12 tests passed. They cover sizes down to two coefficients, rejected
+factors, sums evaluated in f64 for both directions, basis normalization,
+and reconstruction of adjacent sine-windowed blocks. A separate comparison
+with the prior encoder implementation used 64 blocks for each of 120, 128,
+960 and 1024 coefficients. All 142,848 coefficients were bit-identical on
+each of two wasm32-wasip1 runs under Wasmtime 52.0.1, with SIMD128 enabled
+and disabled. No native ARM measurements were made.
+
+### 30 December 2026. Named text inputs to the compiler
+
+A package that already produces a worker script also had to generate a
+Tower source file containing an escaped copy of the script. A plain
+--embed-text NAME=path option now gives the build an explicit input.
+The host reads the file with the existing module reader. It registers
+an in-memory module for import embedded.NAME at the original path.
+The ordinary dependency collector can then track the imported file.
+The module exposes data() and length(). It preserves the input's byte
+count and line endings. Empty files work. The reader rejects invalid
+UTF-8, NUL bytes and oversized files, and the module size limit also
+applies after escaping its string literal.
+
+The Windows x64 bootstrap compiled the helper and its driver fixture
+and passed the options companion test. Direct execution, depfile and
+package content checks follow with a compiler built from this tree.
+
+On Linux x64 the CMake build passed all four selected CTests for async,
+native values, code generation policies and module paths in 40.83 s.
+The fixture checks multiple names, empty input, quoting, backslashes,
+UTF-8 and line endings, escaped depfile paths, duplicate and missing
+inputs, output overlap and NUL rejection. A separate trial embedded an
+existing 22,901-byte worker script. Node 22 compared the entire linked
+Wasm string with the file and checked its trailing NUL. make -W on the
+input selected a relink. Native execution and both interpreters reported
+the original length and first byte. A companion test initially lacked
+its import of the owner. Adding that import passed the test.
+
+For the driver changes, llvm-nm found the same undefined symbols in
+the host units for x86-64 Linux, Windows and macOS, Apple ARM64 and
+wasm32 as in the previous presubmit sources. Cross-compiling the
+browser's common Wasm backend unit with the native compiler put its
+object size at 727,351 bytes against 724,803 before the code generation
+changes. This is an estimate of the size impact. The browser itself
+generates the packaged objects in the full release checks.
+
+### 30 December 2026. Streaming sample-rate conversion
+
+A planar audio stream can span many input and output buffers. The resampler
+retains filter history and advances by an exact integer ratio. The caller
+selects the block capacity, taps, cutoff, Kaiser beta and phase resolution.
+The default weights reproduce the previous encoder's low-pass filter. The
+caller writes into borrowed input planes. Opening allocates the tables and
+history once. Finish supplies trailing silence and optionally carries the
+rounding lead across adjacent clips. The frame clock and sample converter
+now use one unsigned greatest_common_divisor in library.integer_bits.
+
+The six resampler tests include uneven chunk boundaries, several rates,
+lookahead, rejection above the lower Nyquist frequency, low-frequency
+gain and phase, invalid sizes, and carry across short sources. The checked-in
+Windows bootstrap passed them with --test scaffolding/library/resample_test.tower
+--foundation scaffolding/foundation.tower --jobs 1. An ad hoc combined test
+using that bootstrap tried to discover unrelated companion tests and
+diagnosed rule_module. The current Linux x64 compiler and native test runtime
+ran the registered suites with --jobs 1 and --jobs 4. Both passed all three
+integer width tests and all 80 value tests with the seven new MDCT cases
+also present. The standalone change adds six cases to the previous 67.
+
+A separate WASI comparison against the former sample-rate converter covered
+seven ratios from 48 to 8 kHz downsampling through 11.025 to 48 kHz
+upsampling, mono through eight channels, and interpolated phases. On
+Wasmtime 52.0.1 all weights, lengths and output samples agreed bit for bit
+within each of the SIMD128 and scalar builds. Their summation orders differ,
+so there is no cross-target bit-identity guarantee. No physical ARM run.
+
+## Integration of the compiler, process and media changes, 2026-12-30
+
+I built an external encoder package with the new compiler and standard
+library in an isolated working directory. The first process test got
+"undefined ELF symbol: process_start_append" because it linked only the
+interface. Compiling the native tool with --unit and the platform provider
+solved this on Linux. On Windows the same method exposed two definitions
+of bytes_init. Both the tool and the Windows process unit imported the byte
+buffer implementation. The Windows process unit and the Windows text
+conversion helper now import bytes_interface. Programs using --unit for
+that provider must link library.bytes once. The normal Windows host already
+has its definition through the file and program modules. The Windows x64 tool then linked
+successfully against kernel32.lib with the provider as a separate unit.
+
+The test used the local Linux x64 compiler with --foundation from the
+combined checkout and --unit scaffolding/host/process_linux.tower.
+The build tool embedded the worker via --embed-text, linked Wasm with
+wasi-sdk 35.0 LTO, and used library.wasi, library.mdct, library.resample,
+the shared text and process libraries and the normal scalar and SIMD
+targets. An initial invocation omitted --cli and had no test modules.
+Including --cli built them in the same run. Node 26.15.1 passed 441 of
+441 cases, and all 996 reference files matched the C package byte for
+byte. The main minified entry grew from 218142 to 218941 bytes. These are
+consumer results before the full platform qualification.
+
+Integration also exposed a mistaken array length for the non-source
+resources during preparation. Checked the module order against the 285
+entries in builtin_modules.txt and the four JavaScript assets separately.
+The installed language suites now expect 82 format, 80 value and three
+integer-width cases. The complete commit and push checks remain required.
+
+### 30 December 2026. Selected driver tests on Linux x64
+
+The two driver owners include 24 companion tests in addition to their
+own. Besides nine formatting and seven SHA-256 cases, discovery now
+selects five decimal and three hexadecimal cases. Require 28 for
+driver_module_paths and 32 for driver_linking. Direct selections still
+require four and eight.
+
+The first linking run stopped at an undefined driver_test_posix_tool.
+Its implementation lived in the larger POSIX test program, which
+already imports driver_posix_capture. Move the implementation into
+that common unit and call the same host PATH lookup there.
+
+Rebuilt the capture object and ran tower-selected-test-count with the
+Linux x64 bootstrap compiler, --test, --test-details and the native
+test runtime. Both --jobs 1 and --jobs 4 passed all 28 module path
+and 32 linking tests. The four Linux x64 and ARM64 executables from
+the published Wasm cross-compiler matched the repository's SHA-256
+list before execution. The ARM64 cases used qemu-aarch64.
+
+### 30 December 2026. Windows bootstrap runtime target
+
+Clang 19.1.1 expanded x86_64-pc-windows-msvc to include 19.44.35229.
+Forward the same triple to the frontend in all four bind calls, as in
+target_pack. No diagnostic flags change.
+
+On Windows x64, the pinned compiler emitted optimized LLVM for
+host/memory_runtime.tower with --jobs 1. Renaming its three allocator
+definitions to their runtime symbols gave the probe input. Clang -O2
+-c reported one override warning before forwarding and none after.
+Both COFF objects were byte-identical at 661 bytes. A control input
+with a Linux triple still produced -Woverride-module.
+
+Sequential streams request seek when available, then retry without seek
+on a rights error. A restricted mount test checks both directions, including
+retry counts, retained creation flags and denial of all access. Random-access
+file requests continue to require seek.
+
+Native sanitizer passes can force scalar accumulation with
+`--define ResampleSimd=false`. A cancellation example checks that all four
+kernels use the requested summation order, even on a vector target.

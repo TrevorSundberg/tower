@@ -1,6 +1,6 @@
 import tower;
-import core_compat;
-import selection_compat;
+import {GameMode, MatchFormat} from core_compat;
+import {LevelModes} from selection_compat;
 import ..benchmarks.intgine.crude_port.abstractions;
 import ..benchmarks.intgine.crude_port.selection;
 

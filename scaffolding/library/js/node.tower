@@ -10,7 +10,7 @@ import .js;
 // process.getBuiltinModule(name), or undefined outside Node.
 fn js_node_builtin(name: u8*): JsValue {
     var process = js_global("process");
-    if process.is_undefined() || !process.get("getBuiltinModule").is_function() { return js_undefined(); }
+    if process.is_nullish() || !process.get("getBuiltinModule").is_function() { return js_undefined(); }
     return process.call1("getBuiltinModule", js_literal(name));
 }
 // Whether this realm is Node with getBuiltinModule.

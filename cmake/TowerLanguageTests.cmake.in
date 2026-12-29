@@ -81,7 +81,7 @@ if(driver_tests)
   register_language_tests(flexbox-components tests/flexbox/component_suite 111 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-sizing tests/flexbox/sizing_suite 159 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-style tests/flexbox/style_suite 89 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(integer-bits library/integer_bits 2 --test-suffix _width_test.tower)
+  register_language_tests(integer-bits library/integer_bits 3 --test-suffix _width_test.tower)
   # Default discovery also reaches the nine float_bits declarations.
   register_language_tests(float-text library/float_text 14)
   register_language_tests(float-text-direct library/float_text_test 5)
@@ -106,8 +106,8 @@ if(driver_tests)
   # Three bytes tests, three CRC tests, the three Huffman tests that deflate brings in, and gzip's own.
   register_language_tests(gzip library/gzip 13 ${archive_links})
   # Each suite imports its test files. The suffix keeps companion discovery from adding others.
-  register_language_tests(library-formats tests/library_suites/formats_suite 66 ${archive_links} --test-suffix _ci_test.tower)
-  register_language_tests(library-values tests/library_suites/values_suite 67 ${archive_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-formats tests/library_suites/formats_suite 82 ${archive_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-values tests/library_suites/values_suite 80 ${archive_links} --test-suffix _ci_test.tower)
   # float_math and c_integers also in the interpreter, which runs the Tower bodies of their intrinsics.
   register_language_tests(float-math-interpreted library/float_math 5 INTERPRETED --test-suffix _test.tower)
   register_language_tests(c-integers-interpreted library/c_integers 1 INTERPRETED --test-suffix _test.tower)

@@ -10,6 +10,9 @@ export fn file_status(path: u8*, status: FileStatus*): u32 { return FileError.Un
 export fn file_open(path: u8*, file: void**, size: u64*): u32 { return FileError.Unavailable; }
 export fn file_read_at(file: void*, offset: u64, data: u8*, count: usize): u32 { return FileError.Unavailable; }
 export fn file_close(file: void*): void {}
+export fn file_open_write(path: u8*, file: void**): u32 { return FileError.Unavailable; }
+export fn file_host_write_at(file: void*, offset: u64, data: u8*, count: usize): u32 { return FileError.Unavailable; }
+export fn file_finish(file: void*): u32 { return FileError.Unavailable; }
 export fn file_remove(path: u8*): u32 { return FileError.Unavailable; }
 export fn directory_remove(path: u8*): u32 { return FileError.Unavailable; }
 export fn directory_scan(path: u8*, context: void*, visit: function(void, void*, u8*, FileStatus*)): u32 { return FileError.Unavailable; }

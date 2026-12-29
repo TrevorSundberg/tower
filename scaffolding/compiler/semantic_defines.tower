@@ -1,0 +1,179 @@
+import tower;
+import semantic_context_types;
+import semantic_context;
+import semantic_support;
+import semantic_types;
+import semantic_modules;
+import semantic_integer_literal;
+import semantic_known_bindings;
+import foundation_tags;
+import foundation_types;
+import .library.float_text;
+import .library.vector;
+
+// Build-time values for module variables, as `towerc --define NAME=value`.
+// NAME is a fixed bool, integer or floating-point variable of any module of
+// the program. A dotted path in front of it selects one of several modules.
+// The value takes the place of the declaration's initializer, so every reader
+// sees an ordinary compile-time constant. Nothing here can add a declaration.
+
+fn sem_define_message(c: SemanticContext*, text: u8*, message: u8*): u8* {
+    return sem_cat(c, "--define ", sem_cat(c, text, sem_cat(c, ": ", message)));
+}
+
+// Whether a module path ends with the dotted qualifier: src.config names
+// /work/src/config.tower, and config also does.
+fn sem_define_module(path: u8*, qualifier: u8*, length: usize): bool {
+    var end = sem_length(path);
+    var suffix = ".tower";
+    var suffix_length = sem_length(suffix);
+    if end > suffix_length && sem_equal(path + (end - suffix_length), suffix) { end -= suffix_length; }
+    if length > end { return false; }
+    for (var i = 0 .. length) {
+        var wanted = qualifier[i] == b'.' ? b'/' : qualifier[i];
+        if path[end - length + i] != wanted { return false; }
+    }
+    return length == end || path[end - length - 1] == b'/';
+}
+
+// The first statement of the program's own source, which is compiled last.
+fn sem_define_entry(c: SemanticContext*): void* {
+    var items = &sem_get(c.program.root).items;
+    if items.length == 0 { return c.program.root; }
+    var at = items.length - 1;
+    var owner = sem_owner(c, items.data[at]);
+    while at != 0 && sem_owner(c, items.data[at - 1]) == owner { at--; }
+    return items.data[at];
+}
+
+// The one module variable a definition names, or null after a diagnostic.
+fn sem_define_target(c: SemanticContext*, text: u8*, name: u8*, qualifier: u8*, qualifier_length: usize): void* {
+    var found: void* = null;
+    foreach (var node in &sem_get(c.program.root).items) {
+        if !sem_is(node, "CoreDeclare") || sem_member(node, "name") == null { continue; }
+        var spelled = sem_identifier(c, sem_member(node, "name"));
+        if !sem_ok(c) { return null; }
+        if !sem_equal(spelled, name) { continue; }
+        var owner = sem_owner(c, node);
+        if qualifier_length != 0 && (owner == null || !sem_define_module(sem_module_path(c, owner), qualifier, qualifier_length)) { continue; }
+        if found != null {
+            sem_ambiguity(c, node, null, sem_define_message(c, text, "several modules declare this name; write the module's path before it, as in src.config.NAME"),
+                found, node);
+            return null;
+        }
+        found = node;
+    }
+    if found == null {
+        sem_fail(c, sem_define_entry(c), sem_define_message(c, text, "no module of this program declares a variable of this name"));
+    }
+    return found;
+}
+
+// Runs after every module variable is declared and before any initializer is
+// checked. Two values for one variable are an error even when they agree.
+fn sem_defines_bind(c: SemanticContext*): void {
+    if !sem_ok(c) || c.program.define_count == 0 { return; }
+    c.defines = sem_table(c);
+    if !sem_ok(c) { return; }
+    for (var i = 0 .. c.program.define_count) {
+        var text = c.program.defines[i];
+        var equals: usize = 0;
+        while text[equals] != b'=' { equals++; }
+        var start: usize = 0;
+        for (var at = 0 .. equals) { if text[at] == b'.' { start = at + 1; } }
+        var name = sem_text(c, text + start, equals - start);
+        if !sem_ok(c) { return; }
+        var node = sem_define_target(c, text, name, text, start == 0 ? 0 : start - 1);
+        if node == null { return; }
+        var source = sem_member(node, "value");
+        if source == null || sem_type_binding(c, node) {
+            sem_fail(c, node, sem_define_message(c, text, "only a variable with an initializer can take a value"));
+            return;
+        }
+        var entry = sem_state(c, c.defines, source);
+        if entry == null { return; }
+        if entry.value != null {
+            sem_fail(c, node, sem_define_message(c, text, "this variable already has a value from the command line"));
+            return;
+        }
+        entry.value = bits(void*, text);
+    }
+}
+
+fn sem_define_number(text: u8*, type: FoundationType*, output: u64*): bool {
+    var at: usize = text[0] == b'-' ? 1 : 0;
+    if text[at] < b'0' || text[at] > b'9' { return false; }
+    if semantic_float(type) {
+        var status: FloatParseStatus;
+        *output = float_parse(text, semantic_width(type), &status);
+        return status == FloatParseStatus.Valid;
+    }
+    // Source literals have already passed the IntegerLiteral rule. Command
+    // line values have not, and the magnitude reader skips all separators.
+    var base = semantic_literal_base(text);
+    var first = base == 10 ? at : at + 2;
+    if text[first] == 0 || text[first] == b'_' { return false; }
+    for (var i = first; text[i] != 0; i++) {
+        if text[i] == b'_' && (text[i + 1] == 0 || base == 10 && text[i + 1] == b'_') { return false; }
+    }
+    var number: u64 = 0;
+    if !semantic_decimal_magnitude(text, &number) { return false; }
+    var mask = semantic_mask(type);
+    var limit = semantic_signed(type) ? mask / 2 + convert(u64, at) : mask;
+    if number > limit || at != 0 && !semantic_signed(type) && number != 0 { return false; }
+    *output = (at != 0 ? 0 - number : number) & mask;
+    return true;
+}
+
+// Replaces the checked initializer of a defined variable. Without a written
+// type the declaration keeps the type of the initializer in its source.
+fn sem_define_value(c: SemanticContext*, source: void*, initial: void*, type: FoundationType*): void* {
+    if !sem_ok(c) { return null; }
+    var text = bits(u8*, sem_find(c.defines, null, source).value);
+    var value_text = text;
+    while *value_text != b'=' { value_text++; }
+    value_text++;
+    var written: FoundationType = default;
+    sem_set_type(&written, type ?? &sem_get(initial).type);
+    var target = &written;
+    var boolean = target.pointers == 0 && target.scalar == SBool;
+    if !boolean && (semantic_enum(target) || !semantic_integer(target) && !semantic_float(target)) {
+        sem_fail(c, source, sem_define_message(c, text, sem_cat(c, "the command line can set bool, integer and floating-point variables, not ",
+            sem_type_name(c, target))));
+        return null;
+    }
+    var number: u64 = 0;
+    var valid = false;
+    if boolean {
+        number = sem_equal(value_text, "true") ? 1 : 0;
+        valid = number != 0 || sem_equal(value_text, "false");
+    } else { valid = sem_define_number(value_text, target, &number); }
+    if !valid {
+        sem_fail(c, source, sem_define_message(c, text, sem_cat(c, "expected a value of type ", sem_type_name(c, target))));
+        return null;
+    }
+    var result = initial ?? source;
+    var node = sem_node_result(c, result, KOperand);
+    if node == null { return null; }
+    sem_set_type(&node.type, target);
+    node.constant = true;
+    node.bits = number;
+    return result;
+}
+
+// The proof that a binding is fixed has finished. Refuse a variable that the
+// program writes or whose address it takes: its value is not a constant.
+fn sem_defines_fixed(c: SemanticContext*): void {
+    if !sem_ok(c) || c.defines == null { return; }
+    foreach (var node in &sem_get(c.program.root).items) {
+        if !sem_is(node, "CoreDeclare") { continue; }
+        var source = sem_member(node, "value");
+        var entry = source == null ? null : sem_find(c.defines, null, source);
+        if entry == null || entry.value == null { continue; }
+        var binding = sem_known_binding(c, node);
+        if binding == null || !binding.immutable {
+            sem_fail(c, node, sem_define_message(c, bits(u8*, entry.value), "the program changes this variable or takes its address, so it is not a constant"));
+            return;
+        }
+    }
+}

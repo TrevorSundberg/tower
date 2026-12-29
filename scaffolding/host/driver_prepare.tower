@@ -28,13 +28,35 @@ fn driver_stronghold_executable(target: u8*): bool {
 // Opt-in code generation policies describe one compiled object. Each names
 // the requests it applies to instead of being silently ignored.
 fn driver_codegen_policies_valid(options: DriverOptions*): bool {
+    if options.wasm_linker_exports {
+        var supported = driver_same(options.emit, "object") || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
+        if !supported || strstr(options.target, "wasm") != options.target || options.interpret || options.stronghold
+            || options.test_mode != DriverTestMode.None || options.unit_count != 0 || options.link_executable
+            || options.check_format || options.execution_profile != null {
+            driver_error("--wasm-linker-exports needs one wasm source with object or LLVM output", "");
+            return false;
+        }
+    }
+    if options.sanitizer != BackendSanitizer.None {
+        var ir = driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
+        if !ir || strstr(options.target, "wasm") == options.target || options.interpret || options.stronghold
+            || options.test_mode != DriverTestMode.None || options.unit_count != 0 || options.link_executable
+            || options.check_format || options.execution_profile != null {
+            driver_error("--sanitize marks native LLVM IR for clang. Use --emit llvm or llvm-optimized with one native source.", "");
+            return false;
+        }
+    }
     if !options.optimize_size && !options.static_relocation && !options.no_tower_imports && !options.object_addressing && !options.small_aggregates
-        && !options.no_slp_vectorization { return true; }
+        && !options.no_builtins && !options.no_slp_vectorization { return true; }
     var compiled = driver_same(options.emit, "exe") || driver_same(options.emit, "object")
         || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
     if !compiled || options.interpret || options.test_mode != DriverTestMode.None || options.unit_count != 0
         || options.link_executable || options.check_format || options.stronghold {
-        driver_error("--optimize, --relocation-model, --no-tower-imports, --address-semantics, --small-aggregates and --slp-vectorization apply to LLVM, object and executable output of one source; remove them from this request", "");
+        driver_error("--optimize, --relocation-model, --no-tower-imports, --no-builtins, --address-semantics, --small-aggregates and --slp-vectorization apply to LLVM, object and executable output of one source; remove them from this request", "");
+        return false;
+    }
+    if options.no_builtins && options.execution_profile != null {
+        driver_error("--no-builtins requires ordinary code generation without a temporal profile", "");
         return false;
     }
     if options.optimize_size && !options.optimize {
@@ -103,11 +125,20 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             DriverOptionError.UnitRetainedBytes => {
                 driver_error("Invalid finite --unit-retained-bytes value: ", options.argument);
             }
+            DriverOptionError.WasmStackBytes => {
+                driver_error("--wasm-stack-bytes needs a positive multiple of 16 below 4294967296, got: ", options.argument);
+            }
+            DriverOptionError.WasmExport => {
+                driver_error("--export needs a nonempty function link name", "");
+            }
             DriverOptionError.WasmMemoryBytes => {
                 driver_error("--wasm-memory-bytes needs a multiple of 65536 up to 4294967296, got: ", options.argument);
             }
             DriverOptionError.NumericSemantics => {
                 driver_error("Expected --numeric-semantics native or deterministic, got: ", options.argument);
+            }
+            DriverOptionError.Sanitizer => {
+                driver_error("Expected one --sanitize address, memory or thread, got: ", options.argument);
             }
             DriverOptionError.Optimize => {
                 driver_error("Expected --optimize speed or size, got: ", options.argument);
@@ -123,6 +154,12 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             }
             DriverOptionError.AddressSemantics => {
                 driver_error("Expected --address-semantics wrapping or object, got: ", options.argument);
+            }
+            DriverOptionError.EmbedText => {
+                driver_error("--embed-text needs a unique identifier and a file path as NAME=path, got ", options.argument);
+            }
+            DriverOptionError.Define => {
+                driver_error("Expected --define NAME=value or module.path.NAME=value, got: ", options.argument);
             }
             DriverOptionError.RelocationModel => {
                 driver_error("Expected --relocation-model pic or static, got: ", options.argument);
@@ -140,6 +177,22 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     if options.help {
         driver_message(1, help, "", false);
         return 2;
+    }
+    // Use the established executable link and depfile path. Code generation
+    // still sees a library, so there is no top-level program to run.
+    if driver_same(options.emit, "wasm-module") {
+        if !driver_same(options.target, "wasm32-unknown-unknown") || options.interpret || options.stronghold
+            || options.test_mode != DriverTestMode.None || options.unit_count != 0 || options.link_executable
+            || options.check_format || options.execution_profile != null || options.object_target != null {
+            driver_error("--emit wasm-module requires one library source and --target wasm32-unknown-unknown", "");
+            return 1;
+        }
+        options.wasm_module = true;
+        options.library = true;
+        options.emit = "exe";
+    } else if options.module_export_count != 0 || options.wasm_stack_bytes != null || options.wasm_import_memory || options.wasm_export_table {
+        driver_error("--export, --wasm-stack-bytes, --import-memory and --export-table require --emit wasm-module", "");
+        return 1;
     }
     if options.stronghold {
         if options.cc_explicit || options.linker[0] != 0 || options.sysroot[0] != 0 {
@@ -341,6 +394,16 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             driver_error("Unknown execution profile in ", options.execution_profile);
             return 1;
         }
+    }
+    if options.define_count != 0 && (options.unit_count != 0 || options.link_executable || options.check_format
+        || driver_same(options.emit, "source") || options.test_mode == DriverTestMode.ListFiles || options.test_state[0] != 0) {
+        driver_error("--define applies to the compilation, interpretation or test of one source; remove it from this request", "");
+        return 1;
+    }
+    if options.embedded_text_count != 0 && (options.unit_count != 0 || options.link_executable || options.check_format
+        || driver_same(options.emit, "source") || options.test_mode == DriverTestMode.ListFiles || options.test_state[0] != 0) {
+        driver_error("--embed-text needs one Tower source to compile, interpret or test", "");
+        return 1;
     }
     if options.unit_retained_policy && options.unit_count == 0 {
         driver_error("--unit-retained-bytes requires additional --unit sources", "");

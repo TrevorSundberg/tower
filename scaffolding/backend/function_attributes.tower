@@ -23,7 +23,8 @@ var HintMinSize: u32 = 4;
 var HintSize: u32 = 8;
 var HintSpeed: u32 = 16;
 var HintCold: u32 = 32;
-var HintKnown: u32 = 63;
+var HintNoAlias: u32 = 64;
+var HintKnown: u32 = 127;
 
 // The nominal records of the declaration attributes the backend consumes.
 // Each is null when the program does not import the protocol's library.
@@ -127,7 +128,23 @@ fn backend_function_hints(b: Backend*, function: void*, n: FoundationNode*, reco
     if (hints & HintMinSize) != 0 { backend_enum_attribute(b, function, "minsize"); }
     if (hints & (HintMinSize | HintSize)) != 0 { backend_enum_attribute(b, function, "optsize"); }
     if (hints & HintCold) != 0 { backend_enum_attribute(b, function, "cold"); }
+    if (hints & HintNoAlias) != 0 && !backend_no_alias(b, function, n) {
+        return backend_hint_failure(b, n, "OptimizeNoAlias needs a pointer parameter");
+    }
     return true;
+}
+
+// A lowered struct parameter or result is a pointer to a private copy that the
+// caller made, so the promise about the written pointers holds for it as well.
+fn backend_no_alias(b: Backend*, function: void*, n: FoundationNode*): bool {
+    var kind = LLVMGetEnumAttributeKindForName("noalias", 7);
+    var found = false;
+    for (var i = 0 .. n.parameters.length) {
+        if sem_get(n.parameters.data[i]).type.pointers == 0 { continue; }
+        LLVMAddAttributeAtIndex(function, convert(u32, i) + 1, LLVMCreateEnumAttribute(b.context, kind, 0));
+        found = true;
+    }
+    return found;
 }
 
 // A function marked bit_count(...) from library.integer_bits takes one integer

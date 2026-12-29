@@ -233,6 +233,7 @@ during its call. No external shader SDK is required for this target.
 `library.optimization` declares `[optimize(hints)]` for functions. The
 argument combines `Optimize*` constants with `|`. The LLVM backend maps
 them to function attributes; they never change defined behavior.
+`OptimizeNoAlias` alone is a promise that the author must keep.
 
 | Constant | LLVM attribute | Meaning |
 | --- | --- | --- |
@@ -242,6 +243,7 @@ them to function attributes; they never change defined behavior.
 | `OptimizeSize` | `optsize` | Smaller code, as clang `-Os` |
 | `OptimizeSpeed` | none | Exempt from `--optimize size` |
 | `OptimizeCold` | `cold` | Rarely executed; calls are unlikely |
+| `OptimizeNoAlias` | `noalias` on each pointer parameter | Exclusive access to memory modified during the call |
 
 ```tower
 import tower;
@@ -256,6 +258,25 @@ An extern accepts only `OptimizeCold`. `OptimizeNoInline` with
 `OptimizeAlwaysInline`, `OptimizeSpeed` with a size hint and unknown bits
 are reported at the declaration. Constant propagation can still remove a
 call to a `noinline` function whose result it computes.
+
+`OptimizeNoAlias` corresponds to C's `restrict` on every pointer parameter of
+the function. If the call modifies a location accessed through a pointer
+parameter, every access to that location must use that parameter or a
+pointer derived from it. Read-only inputs may overlap. For example, the two
+inputs of `xor_row` below can overlap each other. Neither can overlap
+the output bytes. LLVM can then vectorize without runtime overlap checks.
+
+The interpreter ignores this promise. Breaking it in compiled code gives
+undefined results. The promise applies to pointer parameters.
+
+```tower
+import tower;
+import library.optimization;
+
+[optimize(OptimizeNoAlias)] fn xor_row(out: u8*, left: u8*, right: u8*, count: usize): void {
+    for (var i: usize = 0 .. count) { out[i] = left[i] ^ right[i]; }
+}
+```
 
 `towerc --optimize size` gives every defined function of the object
 `minsize` and `optsize`, as a clang `#pragma clang attribute` for
@@ -288,6 +309,44 @@ Microsoft C++ library sort such stores differently. With the option, the
 LLVM IR and objects no longer depend on the C++ library that built the
 host's LLVM. LLVM reads the switch for the whole compiler process. The
 default `on` keeps the existing output.
+
+## Freestanding functions
+
+Use `--no-builtins` when the target lacks a standard C library. For
+example, Clang can replace a zero-terminated byte loop in emitted LLVM
+IR with a call to `strlen`. The `"no-builtins"` function attribute
+disables this recognition in Tower's LLVM optimizer and remains in the
+IR for a later Clang or link-time optimization pass.
+
+This option applies to one ordinary source and its imports. It leaves
+explicit calls and target support routines intact. The program can still
+need a runtime for operations such as memory copies and allocation.
+The default keeps LLVM library recognition enabled.
+
+## Sanitizer attributes for native LLVM IR
+
+Use `--sanitize address`, `--sanitize memory` or `--sanitize thread` to
+mark every function defined in a native LLVM module. Compile the resulting
+IR with the matching Clang option. For example, to produce an object
+with AddressSanitizer checks on a supported native target, run
+
+```sh
+towerc module.tower --library --emit llvm-optimized --sanitize address -o module.ll
+clang -O1 -fsanitize=address -c module.ll -o module.o
+```
+
+Pass the same `-fsanitize=address` to Clang at the final link to include
+its runtime. Check your target's Clang runtime support before choosing a
+mode. Use a single mode per build. MemorySanitizer needs matching
+instrumentation in the code that supplies data to the program.
+
+The flag applies to `--emit llvm` and `--emit llvm-optimized` for one
+ordinary native source and its imports. Declarations stay unchanged, so
+compile their implementations with the same sanitizer separately.
+The attributes tell Clang which definitions to instrument. The LLVM text
+still needs to pass through Clang for the checks to run. The driver
+rejects the flag for object and executable output, Wasm, test runs,
+interpreters, Stronghold and temporal profiles.
 
 ## Link names
 

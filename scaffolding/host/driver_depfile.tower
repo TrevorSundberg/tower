@@ -2,6 +2,7 @@ import tower;
 import driver_api;
 import driver_paths;
 import driver_request;
+import driver_types;
 import driver_link;
 import driver_support;
 
@@ -17,6 +18,14 @@ fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, ru
         if !driver_output_safe(input, output) || (path[0] != 0 && !driver_output_safe(input, path))
             || (options.raw[0] != 0 && !driver_output_safe(input, options.raw))
             || (options.optimized[0] != 0 && !driver_output_safe(input, options.optimized)) { return false; }
+    }
+    // The explicit outputs were checked before reading the inputs. At
+    // this point the driver has also resolved any default output name.
+    if options.output[0] == 0 && output[0] != 0 {
+        for (var i = 0 .. options.embedded_text_count) {
+            var argument = options.embedded_texts[i];
+            if !driver_output_safe(argument + driver_embedded_name_length(argument) + 1, output) { return false; }
+        }
     }
     if path[0] == 0 { return true; }
     var inputs: DriverArguments = default;

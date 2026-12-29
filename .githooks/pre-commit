@@ -14,6 +14,7 @@ common=$(git rev-parse --path-format=absolute --git-common-dir)
 remote=origin
 if git remote | grep -qx kinmen; then remote=kinmen; fi
 main_revision() { git ls-remote --exit-code "$remote" refs/heads/main | cut -f1; }
+main_unchanged() { [[ $(main_revision) == "$base" ]] || fail 'Remote main changed. Reconcile and rerun.'; }
 base=$(main_revision)
 git cat-file -e "$base^{commit}" 2>/dev/null || fail 'Fetch and reconcile Tower main first.'
 snapshot() { # A commit of the effective index. No ref points to it.
@@ -35,10 +36,53 @@ else
   revisions=$tips
 fi
 
+# As in qualify.py: with tower.reuseLocalQualification a push does not repeat this
+# computer's checks on the tree that just passed them with the site of the recipe.
+record=$common/tower-local-qualification/last-pass-direct
+hook=$(git hash-object --no-filters "$0")
+identity() { printf '%s\n' "$base" "$1" "$(uname -nsrm)" "$hook" "$(git rev-parse "$1:check.sh")"; }
+reuse=$(git config --local --bool --default false --get tower.reuseLocalQualification)
+verified() { # Only with the hook of that tree.
+  [[ $(git rev-parse "$1:.githooks/pre-commit") == "$hook" && $reuse == true && -f $record && ! -L $record && -O $record && $(<"$record") == "$(identity "$(git rev-parse "$1^{tree}")")" ]]
+}
+[[ ${1:-} == --push ]] || rm -f -- "$record"
+
 work=${XDG_CACHE_HOME:-$HOME/.cache}/tower/precommit
 mkdir -p "$work"
 mkdir "$work/busy" 2>/dev/null || fail "Another check uses $work. If none is running, remove $work/busy."
-trap 'rm -rf -- "$work/busy"' EXIT
+early= # The checks that run beside the recipe, in a process group of their own.
+trap '[[ -z $early ]] || { kill -- "-$early"; wait "$early"; } 2>/dev/null || :; rm -rf -- "$work/busy"' EXIT
+
+direct() ( # The host's checks on one revision, in a checkout of its own. The second argument is a part of check.sh.
+  tree=$(git rev-parse "$1^{tree}")
+  unset $(git rev-parse --local-env-vars)
+  # The caller's switches must not change the checks. The LLVM path is a tool, not a switch.
+  unset $(compgen -e | grep -E '^(TOWER_|CTEST_|PLAYWRIGHT_)|^(NODE_OPTIONS|GIT_PREFIX)$' | grep -vx TOWER_LLVM_ROOT)
+  mkdir -p "$work/direct"
+  cd "$work/direct"
+  spent=0
+  if [[ ${2:-} == --with-site ]]; then
+    spent=$(<"$work/busy/spent")
+  else
+    git init -q
+    printf '%s\n' "$common/objects" > .git/objects/info/alternates
+    git config core.autocrlf false
+    git config core.longpaths true
+    git checkout -qf --detach "$1"
+    git clean -qffdx -e node_modules
+  fi
+  if [[ $site_tree == "$tree" ]]; then
+    pages=build/pages
+    [[ ! -d $pages ]] || pages= # This computer has built its own.
+    "${container[@]}" 'cd ~/.cache/tower/precommit/source && tar -cf - $(ls -d playground/dist '"$pages"' build/linux-linker build/jenkins-checks 2>/dev/null)' </dev/null | tar -xf -
+    export TOWER_RECIPE_OUTPUT=1
+  fi
+  started=$SECONDS
+  bash check.sh ${2:-}
+  spent=$((spent + SECONDS - started))
+  (( spent <= 900 )) || fail 'The checks of this computer exceeded 15 minutes.'
+  echo "$spent" > "$work/busy/spent"
+)
 site_tree=
 if command -v docker >/dev/null; then
   docker info >/dev/null 2>&1 || fail 'Start Docker: the complete recipe runs in a container.'
@@ -50,6 +94,16 @@ if command -v docker >/dev/null; then
     -v "${TOWER_DOCKER_VOLUME:-tower-precommit}:/home/tower/.cache" tower_build bash -c)
   git archive "$(head -n1 <<<"$tips"):docker" |
     docker build --platform linux/amd64 --progress=plain -t tower_build -
+  if [[ -z $reduced && ${1:-} != --push ]]; then
+    echo 'The checks of this computer that need no site run beside the recipe. Their output follows it.'
+    set -m
+    (
+      trap '(( $? == 0 )) || echo "The checks of this computer FAILED or were stopped. This commit will be refused." >&3' EXIT
+      direct "$tips" --without-site
+    ) 3>&2 > "$work/busy/early.log" 2>&1 </dev/null &
+    early=$!
+    set +m
+  fi
   mkdir "$work/busy/request"
   (printf '%s\n' $tips "^$base") | git pack-objects --revs --thin --stdout -q > "$work/busy/request/pack"
   if [[ -d $common/tower-presubmit ]]; then cp -R "$common/tower-presubmit" "$work/busy/request/receipts"; fi
@@ -83,7 +137,7 @@ if command -v docker >/dev/null; then
     fi
     python3 .githooks/qualify.py $reduced "$@" < "$request/updates"
   ' bash "$(git remote get-url "$remote")" "$base" "$(head -n1 <<<"$tips")" \
-    "$(git config --local --bool --default false --get tower.reuseLocalQualification)" "$reduced" "$@" ||
+    "$reuse" "$reduced" "$@" ||
     fail 'The recipe in the container failed.'
   # What the host's checks read. A Jenkins receipt leaves the outputs of an earlier tree,
   # and the reduced set makes none.
@@ -94,28 +148,29 @@ else
   fail 'Install Docker, which runs the complete recipe, or Python 3.'
 fi
 
-direct() ( # The host's checks on one revision, in a checkout of its own.
-  tree=$(git rev-parse "$1^{tree}")
-  unset $(git rev-parse --local-env-vars)
-  # The caller's switches must not change the checks. The LLVM path is a tool, not a switch.
-  unset $(compgen -e | grep -E '^(TOWER_|CTEST_|PLAYWRIGHT_)|^(NODE_OPTIONS|GIT_PREFIX)$' | grep -vx TOWER_LLVM_ROOT)
-  git init -q "$work/direct"
-  cd "$work/direct"
-  printf '%s\n' "$common/objects" > .git/objects/info/alternates
-  git config core.autocrlf false
-  git config core.longpaths true
-  git checkout -qf --detach "$1"
-  git clean -qffdx -e node_modules
-  if [[ $site_tree == "$tree" ]]; then
-    "${container[@]}" 'cd ~/.cache/tower/precommit/source && tar -cf - $(ls -d playground/dist build/pages build/linux-linker build/jenkins-checks 2>/dev/null)' </dev/null | tar -xf -
-    export TOWER_RECIPE_OUTPUT=1
-  fi
-  started=$SECONDS
-  bash check.sh
-  (( SECONDS - started <= 900 )) || fail 'The checks of this computer exceeded 15 minutes.'
-)
-for revision in $revisions; do direct "$revision"; done
+if [[ -n $early ]]; then
+  result=0
+  wait "$early" || result=$?
+  early=
+  cat "$work/busy/early.log"
+  (( result == 0 )) || fail 'The checks of this computer failed.'
+  main_unchanged # Before the long part.
+  direct "$tips" --with-site
+else
+  for revision in $revisions; do
+    if [[ ${1:-} == --push ]] && verified "$revision"; then
+      echo "Verified the previous checks of this computer for $(git rev-parse "$revision^{tree}"), main $base"
+    else
+      rm -f -- "$record"
+      direct "$revision"
+    fi
+  done
+fi
 if [[ ${1:-} != --push ]]; then
   [[ $(git write-tree) == "$(git rev-parse "$tips^{tree}")" ]] || fail 'The index changed. Run the commit again.'
 fi
-[[ $(main_revision) == "$base" ]] || fail 'Remote main changed. Reconcile and rerun.'
+main_unchanged
+if [[ $reuse == true && ${1:-} != --push && $site_tree == "$(git rev-parse "$tips^{tree}")" ]]; then
+  (umask 077 && mkdir -p "$common/tower-local-qualification" && identity "$site_tree" > "$work/busy/record")
+  mv -f -- "$work/busy/record" "$record"
+fi

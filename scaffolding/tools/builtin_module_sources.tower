@@ -2,7 +2,7 @@ import tower;
 
 // Preserve the compiler's resource order, including the prelude and the
 // foreign grammar. Browser clients use the export from list_builtin_modules.
-struct BuiltinModuleSources { paths: u8*[280]; }
+struct BuiltinModuleSources { paths: u8*[285]; }
 
 fn builtin_module_sources(): BuiltinModuleSources {
     var modules: BuiltinModuleSources = {{
@@ -91,6 +91,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/js/webgl2.tower",
         "library/js/webgpu.tower",
         "library/js_async.tower",
+        "library/js_await.tower",
         "library/json.tower",
         "library/json_map.tower",
         "library/json_syntax.tower",
@@ -221,6 +222,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/overlap_world.tower",
         "library/race_report.tower",
         "library/reflection.tower",
+        "library/resample.tower",
         "library/script_import.tower",
         "library/script_application.tower",
         "library/script_native_watch.tower",
@@ -252,6 +254,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/test_fixtures.tower",
         "library/test_rejections.tower",
         "library/testing.tower",
+        "library/text_builder.tower",
         "library/text_map.tower",
         "library/threads.tower",
         "library/transform.tower",
@@ -264,6 +267,8 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/vector_lanes.tower",
         "library/vector_math.tower",
         "library/vorbis.tower",
+        "library/wasi.tower",
+        "library/wasi_preview1.tower",
         "library/window.tower",
         "library/window_surface.tower",
         "library/work_arena.tower",
@@ -292,10 +297,11 @@ fn builtin_module_sources(): BuiltinModuleSources {
 
 // Run-time files of library modules that are not Tower sources. They are
 // installed beside the modules; module consumers never load them as Tower.
-struct BuiltinLibraryAssets { paths: u8*[3]; }
+struct BuiltinLibraryAssets { paths: u8*[4]; }
 
 fn builtin_library_assets(): BuiltinLibraryAssets {
     var assets: BuiltinLibraryAssets = {{
+        "library/js/await.mjs",
         "library/js/bridge.mjs",
         "library/js/fibers.mjs",
         "library/js/worker.mjs"

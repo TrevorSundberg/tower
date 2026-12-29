@@ -16,3 +16,101 @@ fn text_starts_with(text: u8*, prefix: u8*): bool {
     }
     return true;
 }
+
+// The number of bytes before the terminating zero.
+fn text_length(text: u8*): usize {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    return length;
+}
+
+// Borrowed bytes with an explicit length, which may contain zero bytes. The
+// owner must stay alive and unchanged. An empty span may have a null pointer.
+//
+//     if span_ends_with(path, ".tower") { ... }
+//     var fields = span_split(line, "/");
+//     foreach (var &field in &fields) { use(field.data, field.length); }
+struct ByteSpan { data: u8*; length: usize; }
+
+// NUL-terminated text converts where a ByteSpan is expected. Null is empty.
+[implicit] fn text_span(text: u8*): ByteSpan {
+    if text == null { return default; }
+    return { data: text, length: text_length(text) };
+}
+
+// A borrowed span, such as the item of foreach, converts as well.
+[implicit] fn span_of(text: ByteSpan*): ByteSpan { return *text; }
+
+// Each function below takes any of the three: a u8*, a ByteSpan or its address.
+fn span_equal(text: ByteSpan, other: ByteSpan): bool {
+    return text.length == other.length && bytes_equal(text.data, other.data, other.length);
+}
+// Every text starts with, ends with and contains the empty text.
+fn span_starts_with(text: ByteSpan, prefix: ByteSpan): bool {
+    return text.length >= prefix.length && bytes_equal(text.data, prefix.data, prefix.length);
+}
+fn span_ends_with(text: ByteSpan, suffix: ByteSpan): bool {
+    if text.length < suffix.length { return false; }
+    if suffix.length == 0 { return true; }
+    return bytes_equal(text.data + (text.length - suffix.length), suffix.data, suffix.length);
+}
+
+// The bytes from `from` up to `to`. Both ends are clamped to the text.
+fn span_slice(text: ByteSpan, from: usize, to: usize): ByteSpan {
+    if to > text.length { to = text.length; }
+    if from >= to { return default; }
+    return { data: text.data + from, length: to - from };
+}
+
+// Store the first position at or after `from` where `needle` stands in
+// `text`. Without one, return false and leave `*at` alone. An empty needle
+// stands at every position up to and including the end, so it is found at
+// `from` itself: a loop over matches must advance by at least one byte.
+fn span_find(text: ByteSpan, needle: ByteSpan, from: usize, at: usize*): bool {
+    if from > text.length || needle.length > text.length - from { return false; }
+    if needle.length == 0 { *at = from; return true; }
+    var last = text.length - needle.length;
+    for (var i = from; i <= last; i++) {
+        if text.data[i] == needle.data[0] && bytes_equal(text.data + i, needle.data, needle.length) {
+            *at = i;
+            return true;
+        }
+    }
+    return false;
+}
+fn span_contains(text: ByteSpan, needle: ByteSpan): bool {
+    var at: usize;
+    return span_find(text, needle, 0, &at);
+}
+
+// The pieces of a text for `foreach`, in order and without allocation. One
+// ByteSplit can be walked any number of times.
+struct ByteSplit { text: ByteSpan; separator: ByteSpan; lines: bool; }
+struct ByteSplitIteration { part: ByteSpan; next: usize; done: bool; }
+
+// The pieces between separators, empty ones included: "a,,b," has the pieces
+// "a", "", "b" and "". Without a separator in it, a text is one piece, and so
+// is every text when the separator is empty.
+fn span_split(text: ByteSpan, separator: ByteSpan): ByteSplit { return { text: text, separator: separator, lines: false }; }
+
+// The lines without their ends, LF or CRLF. The last line needs no end, and
+// an end there adds no empty line. An empty text has no lines.
+fn span_lines(text: ByteSpan): ByteSplit { return { text: text, separator: "\n", lines: true }; }
+
+fn ByteSplit_iterate_begin(source: ByteSplit*, state: ByteSplitIteration*): void { *state = default; }
+fn ByteSplit_iterate_next(source: ByteSplit*, state: ByteSplitIteration*): bool {
+    var text = source.text;
+    if state.done || (source.lines && state.next == text.length) { return false; }
+    var end: usize = text.length;
+    if source.separator.length != 0 && span_find(text, source.separator, state.next, &end) {
+        state.part = span_slice(text, state.next, end);
+        state.next = end + source.separator.length;
+        if source.lines && span_ends_with(state.part, "\r") { state.part.length--; }
+    } else {
+        state.part = span_slice(text, state.next, end);
+        state.done = true;
+    }
+    return true;
+}
+fn ByteSplit_iterate_element(source: ByteSplit*, state: ByteSplitIteration*): ByteSpan* { return &state.part; }
+fn ByteSplit_iterate_end(source: ByteSplit*, state: ByteSplitIteration*): void {}

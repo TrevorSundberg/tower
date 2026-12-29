@@ -162,6 +162,7 @@ struct SemanticContext {
     run_plans: vector(void*);
     types: SemanticTable*;
     globals: SemanticTable*;
+    defines: SemanticTable*; // Initializer to its build-time value; null without any.
     global_name_initials: u64;
     templates: SemanticTable*;
     generic_arithmetic: u32;

@@ -2,6 +2,8 @@ import tower;
 import library.js;
 import library.js.messaging;
 import library.js.node;
+import library.js.timers;
+import library.js.webgpu;
 import library.bytes;
 import library.bytes_types;
 import binding_checks;
@@ -186,6 +188,109 @@ fn check_callback_exceptions(): void {
     var out: ByteBuffer = default;
     defer bytes_dispose(&out);
     check(!object.utf8(&out) && js_exception().instanceof("TypeError"), "String() propagates a callback exception");
+}
+
+struct Growing { calls: u32; out: ByteBuffer*; }
+
+// A toString() whose text is longer from the second call on. It also appends
+// to `out` when that is set.
+fn growing_text(context: usize, argument: JsValue): JsValue {
+    var growing = bits(Growing*, context);
+    growing.calls++;
+    if growing.out != null {
+        for (var i = 0; i < 100; i++) { check(bytes_append(growing.out, "0123456789", 10), "append inside toString"); }
+    }
+    return js_literal(growing.calls == 1 ? "a text longer than sixteen bytes" : "a second text that is much longer than the first one was");
+}
+
+fn check_text_conversions(): void {
+    // utf8() runs a caller's toString() once, whatever the buffer's capacity,
+    // so the length never passes the bytes written.
+    var growing: Growing = default;
+    var object = js_object();
+    object.put("toString", js_function(growing_text, bits(usize, &growing)));
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    check(object.utf8(&out) && out.length <= out.capacity, "utf8 of an object stays inside the buffer");
+    check(growing.calls == 1, "toString runs once");
+    check(bytes_compare(out.data, out.length, "a text longer than sixteen bytes", 32) == 0, "the first text");
+    growing.calls = 0;
+    check(bytes_reserve(&out, 1000) && object.utf8(&out) && out.length == 64 && growing.calls == 1, "utf8 of an object with spare capacity");
+    // A function is an object with a toString() too.
+    var callable = js_function(growing_text, bits(usize, &growing));
+    callable.set("toString", callable);
+    growing.calls = 0;
+    out.length = out.capacity;
+    var before = out.length;
+    check(callable.utf8(&out) && out.length == before + 32 && growing.calls == 1, "utf8 of a function");
+    // toString() may append to the same buffer, which moves it.
+    var shared: ByteBuffer = default;
+    defer bytes_dispose(&shared);
+    check(bytes_reserve(&shared, 64), "reserve");
+    growing = {calls: 0, out: &shared};
+    check(object.utf8(&shared) && shared.length == 1032 && growing.calls == 1, "utf8 into a buffer that toString() appends to");
+    check(bytes_compare(shared.data + 990, 42, "0123456789a text longer than sixteen bytes", 42) == 0, "both texts in order");
+    // A byteLength that wraps the address space must not pass as a small one.
+    var lying = js_object();
+    lying.set_number("byteLength", 4294967295.0);
+    lying.set_number("length", 64.0);
+    var small: ByteBuffer = default;
+    defer bytes_dispose(&small);
+    check(bytes_append(&small, "ab", 2), "append");
+    check(!lying.bytes_into(&small) && small.length == 2 && small.capacity == 16, "bytes_into refuses a length beyond memory");
+}
+
+// A leading U+FEFF is part of the text, short or long.
+fn check_byte_order_mark(): void {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    var mark: u8[3] = {0xef, 0xbb, 0xbf};
+    check(bytes_append(&text, &mark[0], 3), "append");
+    for (var units: u32 = 1; units <= 21; units += 10) {
+        var value = js_buffer_string(&text);
+        check(value.length() == units && value.call_number1("charCodeAt", js_int(0)) == 65279.0, "a leading U+FEFF");
+        var back: ByteBuffer = default;
+        check(value.utf8(&back) && bytes_compare(back.data, back.length, text.data, text.length) == 0, "U+FEFF round trip");
+        bytes_dispose(&back);
+        check(bytes_append(&text, "0123456789", 10), "append");
+    }
+}
+
+// Define globalThis[name] as null and return its former property descriptor.
+fn hide_global(name: u8*): JsValue {
+    var object = js_global("Object");
+    var descriptor = object.call2("getOwnPropertyDescriptor", js_global_this(), js_literal(name));
+    var hidden = js_object();
+    hidden.set("value", js_null());
+    hidden.set_bool("configurable", true);
+    check(object.call3("defineProperty", js_global_this(), js_literal(name), hidden).ok() && js_global(name).is_null(), "hide a global");
+    return descriptor;
+}
+
+fn restore_global(name: u8*, descriptor: JsValue): void {
+    check(js_global_this().remove(name), "remove a global");
+    if descriptor.is_undefined() { return; }
+    check(js_global("Object").call3("defineProperty", js_global_this(), js_literal(name), descriptor).ok(), "restore a global");
+}
+
+fn check_null_globals(): void {
+    // A null global counts as missing and leaves no exception pending.
+    var process = hide_global("process");
+    var builtin = js_node_builtin("node:fs");
+    var node = js_is_node();
+    var port = js_node_parent_port();
+    restore_global("process", process);
+    check(builtin.is_undefined() && !node && port.value.is_undefined() && !js_pending(), "a null process");
+    var navigator = hide_global("navigator");
+    var threads = js_hardware_concurrency();
+    var agent = js_user_agent();
+    check(threads == 0 && agent.is_undefined() && !js_pending(), "a null navigator");
+    var gpu = js_gpu();
+    restore_global("navigator", navigator);
+    check(gpu.is_undefined() && !js_pending(), "WebGPU with a null navigator");
+    var adapter = js_object();
+    adapter.set("info", js_null());
+    check(!js_gpu_adapter(adapter).is_fallback() && !js_pending(), "a null adapter.info");
 }
 
 struct Counter { calls: u32; total: f64; kept: JsValue; }
@@ -548,6 +653,9 @@ export fn bridge_checks(options_handle: u32): u32 {
     check_objects();
     check_exceptions();
     check_callback_exceptions();
+    check_text_conversions();
+    check_byte_order_mark();
+    check_null_globals();
     check_callbacks();
     check_typed_arrays();
     check_scopes();

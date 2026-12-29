@@ -42,13 +42,13 @@ fn js_navigator(): JsValue { return js_global("navigator"); }
 // navigator.hardwareConcurrency, or 0 when it is unknown.
 fn js_hardware_concurrency(): u32 {
     var navigator = js_navigator();
-    if navigator.is_undefined() { return 0; }
+    if navigator.is_nullish() { return 0; }
     return navigator.get_u32("hardwareConcurrency");
 }
 // navigator.userAgent, or undefined.
 fn js_user_agent(): JsValue {
     var navigator = js_navigator();
-    if navigator.is_undefined() { return js_undefined(); }
+    if navigator.is_nullish() { return js_undefined(); }
     return navigator.get("userAgent");
 }
 // typeof globalThis[name] !== "undefined"

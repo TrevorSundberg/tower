@@ -14,6 +14,7 @@ import semantic_attributes;
 import semantic_check_builtins;
 import semantic_statements;
 import semantic_modules;
+import semantic_defines;
 import semantic_work_ids;
 import .library.work_budget_types;
 
@@ -300,6 +301,9 @@ fn sem_aggregate_initialization(c: SemanticContext*, n: void*, expected_type: Fo
 }
 
 fn sem_initial_value(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
+    if c.defines != null && sem_find(c.defines, null, n) != null {
+        return sem_define_value(c, n, expected_type == null ? sem_expression(c, n, null) : null, expected_type);
+    }
     var previous_type = c.context_type;
     c.context_type = expected_type;
     defer { c.context_type = previous_type; }

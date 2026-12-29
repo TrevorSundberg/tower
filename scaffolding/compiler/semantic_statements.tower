@@ -15,6 +15,8 @@ import semantic_definitions;
 import semantic_enums;
 import semantic_layout;
 import semantic_modules;
+import semantic_defines;
+import semantic_hidden_imports;
 import test_file_rule;
 import semantic_support;
 import semantic_types;
@@ -1140,6 +1142,8 @@ fn sem_run(c: SemanticContext*): void {
     }
     sem_direct_shader_protocol(c);
     sem_validate_imports(c);
+    sem_defines_bind(c);
+    sem_hidden_imports(c);
     sem_implicit_collect(c);
     sem_declarations(c, statements);
     sem_link_functions(c);

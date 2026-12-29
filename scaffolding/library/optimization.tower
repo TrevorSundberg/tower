@@ -2,6 +2,7 @@ import tower;
 
 // Code generation hints for one function. They choose how the LLVM backend
 // optimizes and places a definition and never change its defined behavior.
+// OptimizeNoAlias is a promise by the author: a call that breaks it is undefined.
 // Combine hints with `|`; the backend rejects contradictory combinations.
 var OptimizeNoInline: u32 = 1;      // Keep every call out of line (LLVM noinline).
 var OptimizeAlwaysInline: u32 = 2;  // Inline every direct call (LLVM alwaysinline).
@@ -9,6 +10,7 @@ var OptimizeMinSize: u32 = 4;       // Smallest code, like clang -Oz (LLVM minsi
 var OptimizeSize: u32 = 8;          // Smaller code, like clang -Os (LLVM optsize).
 var OptimizeSpeed: u32 = 16;        // Exempt from `--optimize size` for the whole object.
 var OptimizeCold: u32 = 32;         // Rarely executed; callers treat calls as unlikely (LLVM cold).
+var OptimizeNoAlias: u32 = 64;      // No pointer parameter reaches memory that is written through another way (C restrict).
 
 struct Optimization { hints: u32; }
 fn optimize(hints: u32): Optimization { return { hints: hints }; }

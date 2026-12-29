@@ -1,0 +1,41 @@
+import tower;
+import driver;
+import driver_stronghold;
+import driver_units;
+import .host.driver_support;
+
+fn async_output(compiler: u8*, source: u8*, mode: u8*): void {
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    var words: u8*[3] = {compiler, source, mode};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    driver_check(args.ok && driver_test_capture_status(&args) == 0, source);
+    driver_test_read("driver stdout.txt", "42\n", true);
+}
+
+fn async_refuse(compiler: u8*, source: u8*, checked: bool, reason: u8*): void {
+    driver_units_fixture("async.tower", source);
+    profile_build(compiler, "async.tower", "1", checked, "denied.foundation", reason);
+}
+
+// The split of async functions (compiler/semantic_async.tower), with a protocol
+// written in Tower instead of JavaScript promises, so that every engine runs it.
+fn driver_test_async(compiler: u8*): void {
+    driver_units_fixture("protocol.tower", "import tower; struct Job { id:i32; } struct Pair { jobs:Job[2]; n:i32; } struct Named { n:i32; job:Job; } struct Marks { start:function(Job,function(Job,usize,Job),usize); argument:function(void,Job*); } struct Pause { kind:u32; } extern fn tower_async_function_v1(value:Marks*):void; extern fn tower_suspension_v1(value:Pause*):void; fn marks():Marks { return {start:job_start,argument:job_argument}; } fn mark():Pause { return {kind:1}; } var steps:function(Job,usize,Job)[8]=default; var frames:usize[8]=default; var waiting:bool[8]=default; var results:i32[8]=default; var jobs=0; var active=0; var value=0; var ended=0; var taken=0; fn job_run(id:i32,input:i32):void { active=id; value=input; waiting[id]=false; var r=steps[id](frames[id],{id:input}); if !waiting[id] { results[id]=r.id; } } fn job_start(step:function(Job,usize,Job),frame:usize):Job { var id=jobs++; steps[id]=step; frames[id]=frame; job_run(id,0); return {id:id}; } fn job_argument(job:Job*):void { taken++; job.id+=1000; } [mark()] fn pause():void { waiting[active]=true; }");
+    // Two functions wait in turn. Each frees its frame after its own cleanup,
+    // and only parameters that are used after a wait are taken over.
+    driver_units_fixture("async.tower", "import tower; import protocol; [marks()] fn count(from:i32,turns:i32):Job { var total=from; defer {ended++;} for(var i=0..turns) { pause(); total+=value; } return {id:total}; } [marks()] fn late(job:Job,early:Job,named:Named):Job { var x=early.id; pause(); return {id:job.id+named.job.id+x}; } count(100,3); count(1000,2); late({id:1},{id:2},{n:9,job:{id:4}}); for(var turn=1..4) { for(var id=0..jobs) { if waiting[id] { job_run(id,turn); } } } if results[0]!=106 || results[1]!=1003 || results[2]!=2007 || taken!=2 || ended!=2 { trap(\"wrong result\",0); } print(42);");
+    profile_build(compiler, "async.tower", "4", false, "async.foundation", null);
+    async_output(compiler, "async.tower", "--interpret");
+    async_output(compiler, "async.tower", "--interpret-fast");
+    // The emitted program is split already.
+    async_output(compiler, "async.foundation", "--interpret-fast");
+    profile_build(compiler, "async.tower", "4", true, "denied.foundation", "Stronghold cannot check async functions yet");
+    async_refuse(compiler, "import tower; import protocol; [marks()] fn late(pair:Pair):Job { pause(); return pair.jobs[0]; }", false, "Copy the elements that you need into locals of your own");
+    driver_units_fixture("async.tower", "import tower; import protocol; [marks()] fn early(pair:Pair):Job { var job=pair.jobs[0]; pause(); return job; }");
+    profile_build(compiler, "async.tower", "1", false, "async.foundation", null);
+    var outside = "await works only in an async function";
+    async_refuse(compiler, "import tower; import protocol; fn plain():void { pause(); } plain();", false, outside);
+    async_refuse(compiler, "import tower; import protocol; pause();", false, outside);
+}

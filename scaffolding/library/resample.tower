@@ -1,0 +1,436 @@
+import tower;
+import optimization;
+import simd128;
+import trigonometry;
+import float_math;
+import integer_bits as integers;
+
+// Override with --define ResampleSimd=false to check the scalar path on a SIMD host.
+var ResampleSimd: bool = simd128_enabled();
+
+// Streaming conversion of planar f32 audio. A frame has one sample per
+// channel. Each output is a low-pass sinc filter under a Kaiser window.
+// The phase accumulator is integral, so splitting a stream across input
+// buffers and output buffers does not change its samples.
+//
+// Fill up to resampler_space(r) samples in resampler_input(r, c) for each
+// channel, then call resampler_push(r, count). Drain as many samples as
+// wanted with resampler_pull(r, output, stride, capacity). Call
+// resampler_finish(r, null) after the last input and drain until
+// resampler_available(r) returns zero. Finally call resampler_close(r).
+// Each operation borrows the workspace exclusively. Only open allocates.
+// SIMD targets sum products in lanes and can differ in the last bits from
+// a scalar target, which accumulates in order.
+//
+// To convert 160 mono samples from 48 kHz to 44.1 kHz in one block:
+//
+//     var r: Resampler = default;
+//     if !resampler_open(&r, 48000, 44100, 1, 160, resample_quality()) { return false; }
+//     defer resampler_close(&r);
+//     copy(resampler_input(&r, 0), source, 160 * sizeof(f32));
+//     if !resampler_push(&r, 160) || !resampler_finish(&r, null) { return false; }
+//     return resampler_pull(&r, destination, 147, 147) == 147;
+struct ResampleQuality {
+    taps: u32;     // length at the lower rate, at least 8
+    cutoff: f64;   // fraction of the lower Nyquist frequency in (0, 1]
+    beta: f64;     // Kaiser window parameter in [0, 32]
+    phases: u32;   // resolution of the table before rate adjustment, at least 1
+}
+
+fn resample_quality(): ResampleQuality {
+    return {taps: 96, cutoff: 1.0 - 0.6 * 0.068, beta: 10.06, phases: 1024};
+}
+
+struct Resampler {
+    channels: u32;
+    step_in: u32;      // ratio of input rate to output rate in lowest terms
+    step_out: u32;
+    taps: u32;
+    phases: u32;
+    span: u32;         // stride of the history planes
+    weights: f32*;
+    history: f32*;
+    held: u32;         // first held sample is the start of the next filter
+    whole: u32;
+    part: u32;         // fraction of a sample in units of 1/step_out
+    taken: u64;
+    given: u64;
+    target: u64;
+    finishing: bool;
+}
+
+[optimize(OptimizeMinSize)]
+fn resampler_close(r: Resampler*): void {
+    free(r.weights);
+    free(r.history);
+    *r = default;
+}
+
+// Modified Bessel function of order zero for the finite range above.
+[optimize(OptimizeMinSize)]
+fn resample_i0(x: f64): f64 {
+    var sum = 1.0;
+    var term = 1.0;
+    for (var k = 1; term > sum * 1e-12; k++) {
+        var factor = x / convert(f64, 2 * k);
+        term *= factor * factor;
+        sum += term;
+    }
+    return sum;
+}
+
+// Rates are positive and at most 2^31-1. Scale the tap count to the
+// input rate, truncate the fractional part and round up to a multiple
+// of eight samples. Its lookahead is r.taps / 2 input samples.
+// Call on a fresh or closed workspace. False means invalid arguments,
+// tables too large for a 32-bit target or an allocation failure.
+[optimize(OptimizeMinSize)]
+fn resampler_open(r: Resampler*, in_rate: u32, out_rate: u32, channels: u32, block: u32, quality: ResampleQuality): bool {
+    *r = default;
+    if in_rate == 0 || out_rate == 0 || in_rate > 2147483647 || out_rate > 2147483647 || channels == 0 || block == 0
+        || quality.taps < 8 || quality.phases == 0 || !(quality.cutoff > 0.0 && quality.cutoff <= 1.0)
+        || !(quality.beta >= 0.0 && quality.beta <= 32.0) { return false; }
+    var divisor = integers.greatest_common_divisor(in_rate, out_rate);
+    var step_in = in_rate / divisor;
+    var step_out = out_rate / divisor;
+    var shrink = step_in > step_out ? convert(f64, step_out) / convert(f64, step_in) : 1.0;
+    var turns = 0.5 * quality.cutoff * shrink;
+    if turns == 0.0 { return false; }
+    var width = convert(f64, quality.taps) / shrink;
+    var maximum = maxof(u32) / 4;
+    if width > convert(f64, maximum - 7) { return false; }
+    var taps = (u32_trunc_sat_f64(width) + 7) & ~convert(u32, 7);
+    var rows = u32_trunc_sat_f64(convert(f64, quality.phases) * shrink);
+    var phases = step_out <= rows ? step_out : rows + 1;
+    if block > maximum - taps || channels > maximum / (taps + block) || phases + 1 > maximum / taps { return false; }
+    r.channels = channels;
+    r.step_in = step_in;
+    r.step_out = step_out;
+    r.phases = phases;
+    r.taps = taps;
+    r.span = taps + block;
+    r.weights = alloc(f32, (phases + 1) * taps);
+    r.history = alloc(f32, r.span * channels);
+    if r.weights == null || r.history == null {
+        resampler_close(r);
+        return false;
+    }
+    fill(r.history, 0, convert(usize, r.span) * channels * 4);
+    var middle = convert(f64, taps / 2) - 1.0;
+    var window = 1.0 / resample_i0(quality.beta);
+    for (var p: u32 = 0; p <= phases; p++) {
+        var row = r.weights + convert(usize, p) * taps;
+        var sum = 0.0;
+        for (var k: u32 = 0; k < taps; k++) {
+            var x = convert(f64, k) - middle - convert(f64, p) / convert(f64, phases);
+            var place = 2.0 * x / convert(f64, taps);
+            var inside = 1.0 - place * place;
+            var sinc = x == 0.0 ? 1.0 : sine_turns(turns * x) / (2.0 * Pi * turns * x);
+            row[k] = convert(f32, sinc * window * (inside > 0.0 ? resample_i0(quality.beta * f64_sqrt(inside)) : 1.0));
+            sum += convert(f64, row[k]);
+        }
+        if !(sum > 0.0) { resampler_close(r); return false; }
+        for (var k: u32 = 0; k < taps; k++) {
+            row[k] = convert(f32, convert(f64, row[k]) / sum);
+        }
+    }
+    r.held = taps / 2 - 1; // leading silence
+    return true;
+}
+
+// The first sample is available after r.taps / 2 + 1 input frames. Leading
+// and trailing samples outside the stream are silence. Borrow each channel
+// pointer only until the next push, pull, finish or close.
+fn resampler_space(r: Resampler*): u32 {
+    return r.finishing ? 0 : r.span - r.held;
+}
+
+fn resampler_input(r: Resampler*, channel: u32): f32* {
+    if channel >= r.channels || resampler_space(r) == 0 { return null; }
+    return r.history + channel * r.span + r.held;
+}
+
+// Commit the same number of frames for every channel. False leaves the
+// cursor unchanged. The input and output counts must fit in u64.
+fn resampler_push(r: Resampler*, count: u32): bool {
+    if r.history == null || r.finishing || count > resampler_space(r) || maxof(u64) - r.taken < count { return false; }
+    var next = r.taken + count;
+    if next / r.step_in >= maxof(u64) / r.step_out { return false; }
+    r.held += count;
+    r.taken = next;
+    return true;
+}
+
+// Stop accepting input. A single source yields ceil(frames * out / in).
+// For successive sources, optionally pass the same zero-initialized lead
+// in output frames each time. This rounds only the combined length, with
+// a tolerance of one millionth of a frame at integer boundaries.
+[optimize(OptimizeMinSize)]
+fn resampler_finish(r: Resampler*, lead: f64*): bool {
+    if r.history == null || r.finishing { return false; }
+    var tail = (r.taken % r.step_in) * r.step_out;
+    var target = r.taken / r.step_in * r.step_out + tail / r.step_in;
+    var remainder = tail % r.step_in;
+    if lead == null {
+        if remainder != 0 { target++; }
+    } else {
+        if !(*lead >= -1e-6 && *lead <= 1.0) { return false; }
+        var fraction = convert(f64, remainder) / convert(f64, r.step_in) - *lead;
+        if fraction > 1e-6 {
+            target++;
+            fraction -= 1.0;
+        } else if fraction <= -1.0 + 1e-6 && target != 0 {
+            target--;
+            fraction += 1.0;
+        }
+        *lead = -fraction;
+    }
+    r.target = target;
+    r.finishing = true;
+    return true;
+}
+
+// Maximum number of output frames for the next pull. After finish keep
+// draining until this returns zero, even with large output buffers.
+[optimize(OptimizeMinSize)]
+fn resampler_available(r: Resampler*): u32 {
+    var held = r.finishing ? r.span : r.held;
+    if r.history == null || held < r.taps + r.whole { return 0; }
+    var possible = (convert(u64, held - r.taps + 1 - r.whole) * r.step_out - r.part + r.step_in - 1) / r.step_in;
+    if r.finishing {
+        if r.given >= r.target { return 0; }
+        if possible > r.target - r.given { possible = r.target - r.given; }
+    }
+    return possible > maxof(u32) ? maxof(u32) : convert(u32, possible);
+}
+
+// The weighted sum of `count` samples, a multiple of 8. With SIMD it is summed in four lanes for each half
+// of every 8, then the halves are added, then the lanes in order. Without SIMD, one product after the
+// other.
+[optimize(OptimizeMinSize)] fn resample_dot(a: f32*, b: f32*, count: u32): f32 {
+    var sum: f32 = 0.0;
+    comptime if ResampleSimd {
+        sum = resample_dot_lanes(a, b, count);
+    } else {
+        sum = resample_dot_sequential(a, b, count);
+    }
+    return sum;
+}
+
+[optimize(OptimizeMinSize)] fn resample_dot_lanes(a: f32*, b: f32*, count: u32): f32 {
+    var x = f32x4_splat(0.0);
+    var y = x;
+    for (var i: u32 = 0; i < count; i += 8) {
+        x = f32x4_add(x, f32x4_mul(v128_load(a + i), v128_load(b + i)));
+        y = f32x4_add(y, f32x4_mul(v128_load(a + i + 4), v128_load(b + i + 4)));
+    }
+    x = f32x4_add(x, y);
+    return f32x4_extract_lane(x, 0) + f32x4_extract_lane(x, 1) + f32x4_extract_lane(x, 2) + f32x4_extract_lane(x, 3);
+}
+
+// resample_dot(a, b, count) and resample_dot(a, c, count) in one pass over a, each summed in the order of resample_dot.
+[optimize(OptimizeMinSize)] fn resample_dot_pair(a: f32*, b: f32*, c: f32*, count: u32, out: f32*): void {
+    comptime if ResampleSimd {
+        var x = f32x4_splat(0.0);
+        var y = x;
+        var u = x;
+        var v = x;
+        for (var i: u32 = 0; i < count; i += 8) {
+            var low = v128_load(a + i);
+            var high = v128_load(a + i + 4);
+            x = f32x4_add(x, f32x4_mul(low, v128_load(b + i)));
+            y = f32x4_add(y, f32x4_mul(high, v128_load(b + i + 4)));
+            u = f32x4_add(u, f32x4_mul(low, v128_load(c + i)));
+            v = f32x4_add(v, f32x4_mul(high, v128_load(c + i + 4)));
+        }
+        x = f32x4_add(x, y);
+        u = f32x4_add(u, v);
+        out[0] = f32x4_extract_lane(x, 0) + f32x4_extract_lane(x, 1) + f32x4_extract_lane(x, 2) + f32x4_extract_lane(x, 3);
+        out[1] = f32x4_extract_lane(u, 0) + f32x4_extract_lane(u, 1) + f32x4_extract_lane(u, 2) + f32x4_extract_lane(u, 3);
+    } else {
+        var first: f32 = 0.0;
+        var second: f32 = 0.0;
+        for (var i: u32 = 0; i < count; i++) {
+            first += a[i] * b[i];
+            second += a[i] * c[i];
+        }
+        out[0] = first;
+        out[1] = second;
+    }
+}
+
+[optimize(OptimizeMinSize)] fn resample_dot_sequential(a: f32*, b: f32*, count: u32): f32 {
+    var sum: f32 = 0.0;
+    for (var i: u32 = 0; i < count; i++) {
+        sum += a[i] * b[i];
+    }
+    return sum;
+}
+
+// Two channels at once: resample_dot(a, b, count) and resample_dot(a2, b, count) in one pass over the weights b. Each is summed in the
+// order of resample_dot, but the two sums do not wait for each other.
+[optimize(OptimizeMinSize)] fn resample_dot_two(a: f32*, a2: f32*, b: f32*, count: u32, out: f32*): void {
+    comptime if ResampleSimd {
+        var x = f32x4_splat(0.0);
+        var y = x;
+        var x2 = x;
+        var y2 = x;
+        for (var i: u32 = 0; i < count; i += 8) {
+            var low = v128_load(b + i);
+            var high = v128_load(b + i + 4);
+            x = f32x4_add(x, f32x4_mul(v128_load(a + i), low));
+            y = f32x4_add(y, f32x4_mul(v128_load(a + i + 4), high));
+            x2 = f32x4_add(x2, f32x4_mul(v128_load(a2 + i), low));
+            y2 = f32x4_add(y2, f32x4_mul(v128_load(a2 + i + 4), high));
+        }
+        x = f32x4_add(x, y);
+        x2 = f32x4_add(x2, y2);
+        out[0] = f32x4_extract_lane(x, 0) + f32x4_extract_lane(x, 1) + f32x4_extract_lane(x, 2) + f32x4_extract_lane(x, 3);
+        out[1] = f32x4_extract_lane(x2, 0) + f32x4_extract_lane(x2, 1) + f32x4_extract_lane(x2, 2) + f32x4_extract_lane(x2, 3);
+    } else {
+        var sum: f32 = 0.0;
+        var sum2: f32 = 0.0;
+        for (var i: u32 = 0; i < count; i++) {
+            sum += a[i] * b[i];
+            sum2 += a2[i] * b[i];
+        }
+        out[0] = sum;
+        out[1] = sum2;
+    }
+}
+
+// Two outputs of one channel at once: resample_dot(a, b, count) and resample_dot(a2, b2, count) in one pass, each summed in the order of
+// resample_dot, so that the two sums do not wait for each other.
+[optimize(OptimizeMinSize)] fn resample_dot_rows(a: f32*, b: f32*, a2: f32*, b2: f32*, count: u32, out: f32*): void {
+    comptime if ResampleSimd {
+        var x = f32x4_splat(0.0);
+        var y = x;
+        var x2 = x;
+        var y2 = x;
+        for (var i: u32 = 0; i < count; i += 8) {
+            x = f32x4_add(x, f32x4_mul(v128_load(a + i), v128_load(b + i)));
+            y = f32x4_add(y, f32x4_mul(v128_load(a + i + 4), v128_load(b + i + 4)));
+            x2 = f32x4_add(x2, f32x4_mul(v128_load(a2 + i), v128_load(b2 + i)));
+            y2 = f32x4_add(y2, f32x4_mul(v128_load(a2 + i + 4), v128_load(b2 + i + 4)));
+        }
+        x = f32x4_add(x, y);
+        x2 = f32x4_add(x2, y2);
+        out[0] = f32x4_extract_lane(x, 0) + f32x4_extract_lane(x, 1) + f32x4_extract_lane(x, 2) + f32x4_extract_lane(x, 3);
+        out[1] = f32x4_extract_lane(x2, 0) + f32x4_extract_lane(x2, 1) + f32x4_extract_lane(x2, 2) + f32x4_extract_lane(x2, 3);
+    } else {
+        var sum: f32 = 0.0;
+        var sum2: f32 = 0.0;
+        for (var i: u32 = 0; i < count; i++) {
+            sum += a[i] * b[i];
+            sum2 += a2[i] * b2[i];
+        }
+        out[0] = sum;
+        out[1] = sum2;
+    }
+}
+
+// Where an output of the resampler comes from: the first sample, the row of weights, and how far it is towards the
+// next row. Then `whole` and `part` move on to the next output.
+struct ResampleTap {
+    whole: u32;
+    row: f32*;
+    between: f32;
+}
+
+[optimize(OptimizeMinSize | OptimizeAlwaysInline)] fn resample_next_tap(a: Resampler*, whole: u32*, part: u32*): ResampleTap {
+    var exact = a.phases == a.step_out ? convert(f32, *part)
+        : convert(f32, *part) * convert(f32, a.phases) / convert(f32, a.step_out);
+    var phase = u32_trunc_sat_f32(exact) < a.phases ? u32_trunc_sat_f32(exact) : a.phases - 1;
+    var tap: ResampleTap = {whole: *whole, row: a.weights + convert(usize, phase) * a.taps, between: exact - convert(f32, phase)};
+    *part += a.step_in;
+    *whole += *part / a.step_out;
+    *part %= a.step_out;
+    return tap;
+}
+
+// One output of one channel: value + between * (the next row's sum - value), both rows at once.
+[optimize(OptimizeMinSize)] fn resample_tap_value(a: Resampler*, samples: f32*, tap: ResampleTap): f32 {
+    if tap.between > 0.0 {
+        var sums: f32[2];
+        resample_dot_pair(samples, tap.row, tap.row + a.taps, a.taps, &sums[0]);
+        return sums[0] + tap.between * (sums[1] - sums[0]);
+    }
+    return resample_dot(samples, tap.row, a.taps);
+}
+
+// Write at most capacity frames per channel into non-overlapping planes
+// beginning at output + channel * stride, with stride in floats. Returns
+// the number written, zero if there is no output or the buffer is invalid.
+// Two channels share the weights. A last odd channel processes two outputs
+// together. Both cases keep the same arithmetic order per sample.
+[optimize(OptimizeMinSize)]
+fn resampler_pull(a: Resampler*, output: f32*, stride: u32, capacity: u32): u32 {
+    var available = resampler_available(a);
+    var count = available < capacity ? available : capacity;
+    if output == null || count == 0 || (a.channels > 1 && stride < count) { return 0; }
+    if convert(u64, a.channels - 1) * stride + count > maxof(usize) / 4 { return 0; }
+    var span = a.span;
+    if a.finishing {
+        for (var c: u32 = 0; c < a.channels; c++) {
+            fill(a.history + c * span + a.held, 0, convert(usize, span - a.held) * 4);
+        }
+        a.held = span;
+    }
+    var whole = a.whole;
+    var part = a.part;
+    if a.channels >= 2 {
+        for (var i: u32 = 0; i < count; i++) {
+            var tap = resample_next_tap(a, &whole, &part);
+            for (var c: u32 = 0; c + 2 <= a.channels; c += 2) {
+                var samples = a.history + c * span + tap.whole;
+                var values: f32[2];
+                if tap.between > 0.0 {
+                    // Between two rows, which the usual rates never are (their phases are all rows): one at a time.
+                    values[0] = resample_tap_value(a, samples, tap);
+                    values[1] = resample_tap_value(a, samples + span, tap);
+                } else {
+                    resample_dot_two(samples, samples + span, tap.row, a.taps, &values[0]);
+                }
+                output[convert(usize, c) * stride + i] = values[0];
+                output[convert(usize, c + 1) * stride + i] = values[1];
+            }
+        }
+    }
+    if a.channels % 2 == 1 {
+        var c = a.channels - 1;
+        var history = a.history + c * span;
+        var queue = output + convert(usize, c) * stride;
+        whole = a.whole;
+        part = a.part;
+        var i: u32 = 0;
+        while i < count {
+            var tap = resample_next_tap(a, &whole, &part);
+            if i + 1 < count {
+                var next = resample_next_tap(a, &whole, &part);
+                if tap.between > 0.0 || next.between > 0.0 {
+                    queue[i] = resample_tap_value(a, history + tap.whole, tap);
+                    queue[i + 1] = resample_tap_value(a, history + next.whole, next);
+                } else {
+                    var values: f32[2];
+                    resample_dot_rows(history + tap.whole, tap.row, history + next.whole, next.row, a.taps, &values[0]);
+                    queue[i] = values[0];
+                    queue[i + 1] = values[1];
+                }
+                i += 2;
+            } else {
+                queue[i] = resample_tap_value(a, history + tap.whole, tap);
+                i++;
+            }
+        }
+    }
+    a.given += count;
+    // What the next output does not need makes room for the next block.
+    var unused = whole < a.held ? whole : a.held;
+    for (var c: u32 = 0; c < a.channels; c++) {
+        copy(a.history + c * span, a.history + c * span + unused, convert(usize, a.held - unused) * 4);
+    }
+    a.held -= unused;
+    a.whole = whole - unused;
+    a.part = part;
+    return count;
+}

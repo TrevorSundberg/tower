@@ -234,6 +234,14 @@ Import `library.byte_span` to call `bytes_equal(left, right, count)` on borrowed
 
 Use `text_starts_with(text, prefix)` from the same module for two borrowed NUL-terminated byte strings. It compares bytes case-sensitively, stops at the first mismatch or the prefix terminator and allocates nothing. An empty prefix always matches. For example, `text_starts_with("-Wl,-rpath=lib", "-Wl,-rpath=")` succeeds while a missing or different separator fails.
 
+`library/byte_spans_test.tower` also covers `ByteSpan`: equality, prefix, suffix and search with empty, null and zero-containing spans, matches that end with the text, needles longer than what is left, clamped slices, and pieces and lines including empty ones, CRLF and an empty separator.
+
+### Text builder cases
+
+`library/text_builder_test.tower` covers `text_builder`: every appender at the limits of its type, padding, `{}` patterns with missing values, a sticky failure through a length that no buffer can have, text taken from the builder itself, and `bytes_replace_all` with overlapping matches, an empty text and texts inside the buffer. Both files run in the `library-formats` suite.
+
+The same suite checks `bit_writer` on partial and full bytes, zero padding, a short output buffer, 31-, 33- and 65-bit Exp-Golomb codes, and a bit position wider than 32 bits.
+
 ### Aggregate initialization
 
 Run `towerc --test scaffolding/compiler/semantic_aggregates.tower --test-details`

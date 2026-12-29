@@ -1,0 +1,54 @@
+import tower;
+import library.js;
+import library.js_async;
+import library.js_await;
+
+// Fibers (library/js_async.tower) and async functions (library/js_await.tower)
+// in one module, each waiting for the other. See await_host.mjs.
+fn mark(marks: u32*, id: u32): void {
+    for (var i: usize = 0; i < 16; i++) { marks[i] = id; }
+    // JavaScript sees the bytes, so they stay in linear memory.
+    js_bytes(bits(u8*, marks), 64).release();
+}
+fn marked(marks: u32*, id: u32): bool {
+    for (var i: usize = 0; i < 16; i++) { if marks[i] != id { return false; } }
+    return true;
+}
+
+async fn add(value: JsValue, number: i32, id: u32): JsValue {
+    var marks: u32[16] = default;
+    mark(&marks[0], id);
+    var got = await value;
+    if got.failed() { return got; }
+    if !marked(&marks[0], id) { trap("An async function's locals changed", 0); }
+    return js_int(got.i32() + number);
+}
+
+// Waits in a fiber for async functions: id + (0 + 1 + 2).
+fn fiber(context: usize, value: JsValue): JsValue {
+    var id = convert(u32, context);
+    var marks: u32[16] = default;
+    mark(&marks[0], id);
+    var total = convert(i32, id);
+    for (var i = 0 .. 3) {
+        var got = js_await(add(js_promise_resolved(i), 0, id + 100));
+        if got.failed() { return got; }
+        total += got.i32();
+    }
+    if !marked(&marks[0], id) { trap("A fiber's stack changed", 0); }
+    return js_int(total);
+}
+fn js_promise_resolved(value: i32): JsValue { return js_global("Promise").call1("resolve", js_int(value)); }
+
+// Waits in an async function for two fibers: 4 * id + 6 in all.
+async fn both(id: i32, value: JsValue): JsValue {
+    var first = js_async(fiber, convert(usize, id));
+    var middle = await value;
+    var second = js_async(fiber, convert(usize, 2 * id));
+    var total = (await second).i32() + middle.i32();
+    return js_int((await first).i32() + total);
+}
+async fn wrong(): JsValue { return js_await(js_null()); }
+
+export fn mixed_both(id: u32, value: u32): u32 { return both(js_value(id).i32(), js_value(value)).handle; }
+export fn mixed_wrong(): u32 { return wrong().handle; }

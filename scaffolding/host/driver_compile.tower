@@ -7,6 +7,7 @@ import .compiler.frontend_revision_types;
 import .compiler.component_kinds;
 import driver_api;
 import driver_execution;
+import driver_embedded_text;
 import driver_checked_source;
 import .stronghold.profile;
 import .compiler.execution_session;
@@ -428,6 +429,26 @@ fn driver_compile_tests(state: DriverCompilation*): i32 {
     return 0;
 }
 
+extern fn frontend_modules_entry_base(modules: void*): usize;
+
+// Default to definitions in the entry source, using the same normalized
+// source identity for both paths. A requested link name can select a
+// definition from an imported module as well.
+fn driver_wasm_export(request: DriverRequest*, start: usize, name: u8*): bool {
+    var options = request.options;
+    if options.module_export_count != 0 {
+        for (var i = 0 .. options.module_export_count) {
+            if driver_same(name, options.module_exports[i]) { return true; }
+        }
+        return false;
+    }
+    var line: usize;
+    var column: usize;
+    var entry = frontend_modules_entry_base(request.modules);
+    var source = frontend_modules_location(request.modules, entry, &line, &column);
+    return source[0] != 0 && driver_same(source, frontend_modules_location(request.modules, start, &line, &column));
+}
+
 fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: DriverTestOracle*): i32 {
     if state.execution.program.resource.error != WorkBudgetError.None {
         driver_compile_execution_report(state);
@@ -452,8 +473,11 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         driver_backend_failed(state);
         return 1;
     }
-    if (options.optimize_size && !backend_set_size_optimization(state.backend, true))
+    if (options.sanitizer != BackendSanitizer.None && !backend_set_sanitizer(state.backend, options.sanitizer))
+        || (options.no_builtins && !backend_disable_builtins(state.backend))
+        || (options.optimize_size && !backend_set_size_optimization(state.backend, true))
         || (options.static_relocation && !backend_set_static_relocation(state.backend))
+        || ((options.wasm_module || options.wasm_linker_exports) && !backend_wasm_linker_exports(state.backend))
         || (options.no_tower_imports && !backend_omit_tower_imports(state.backend))
         || (options.object_addressing && !backend_set_object_addressing(state.backend))
         || (options.small_aggregates && !backend_set_small_aggregates(state.backend))
@@ -599,6 +623,10 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         return 1;
     }
     link.wasm_memory_bytes = options.wasm_memory_bytes;
+    link.wasm_module = options.wasm_module;
+    link.wasm_stack_bytes = options.wasm_stack_bytes;
+    link.wasm_import_memory = options.wasm_import_memory;
+    link.wasm_export_table = options.wasm_export_table;
     // Explicit app objects can supply the frame ABI to a script archive.
     for (var at: usize = 0; at < options.link_count; at++) { driver_link_input(link, options.links[at]); }
     if package.inputs.values.length != 0 {
@@ -627,9 +655,24 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         }
         if function.exported {
             var name = backend_function_name(state.backend, i);
-            if name[0] != 0 { driver_link_export(link, name); }
+            if name[0] != 0 && (!options.wasm_module
+                || (!function.external && driver_wasm_export(state.request, function.start, name))) {
+                driver_link_export(link, name);
+            }
         }
         ++i;
+    }
+    for (var at = 0 .. options.module_export_count) {
+        var wanted = options.module_exports[at];
+        var found = false;
+        for (var j = link.script_export_count .. link.exports.values.length) {
+            if driver_same(wanted, link.exports.values.data[j]) { found = true; break; }
+        }
+        if !found {
+            driver_error("No defined export fn has link name ", wanted);
+            driver_link_close(link);
+            return 1;
+        }
     }
     var status = driver_link_run(link, backend_bytes(state.backend), backend_size(state.backend));
     if status == 0 && artifact_image.data != null && rename(artifact_image.data, output) != 0 {
@@ -672,6 +715,10 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     state.text = state.request.text[DriverSourceText].data;
     state.length = state.request.text[DriverSourceText].length;
     state.packaged = driver_same(options.source + driver_extension(options.source), ".towerbc");
+    if state.packaged && options.wasm_module {
+        driver_error("--emit wasm-module needs Tower source for export selection", "");
+        return 1;
+    }
     var package_shader = driver_same(options.emit, "shader");
     var module_shader = driver_same(options.emit, "wgsl-module") || driver_same(options.emit, "glsl-module");
     var shader = package_shader || driver_same(options.emit, "spirv") || driver_same(options.emit, "wgsl") || module_shader;
@@ -686,6 +733,10 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
         }
         if options.execution_profile != null {
             driver_error("Temporal scalar lowering requires Tower source input", "");
+            return 1;
+        }
+        if state.request.options.define_count != 0 {
+            driver_error("--define needs Tower source; a package already holds its values: ", state.request.options.source);
             return 1;
         }
         if !driver_compile_package(state) {
@@ -767,6 +818,13 @@ export fn driver_compile(options: DriverOptions*, resources: u8*, timing: Driver
     }
     driver_timing_mark(timing, options.timings, "bootstrap");
     if formatting { return driver_format(request); }
+    if options.embedded_text_count != 0 && driver_same(options.source + driver_extension(options.source), ".towerbc") {
+        driver_error("--embed-text needs Tower source before packaging ", options.source);
+        return 1;
+    }
+    for (var i = 0 .. options.embedded_text_count) {
+        if !driver_embed_text(request.modules, options, options.embedded_texts[i]) { return 1; }
+    }
     if options.test_mode == DriverTestMode.ListFiles { return driver_test_inventory(request); }
     state.request = request;
     state.timing = timing;

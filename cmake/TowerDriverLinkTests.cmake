@@ -1,8 +1,8 @@
 # The formatter and these selected guests share the driver's capture transport.
 function(tower_driver_file_suite suite unit count guest capture exports)
   set(root "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
-  # These owner closures already select nine formatter and seven SHA-256 tests.
-  math(EXPR total "16 + ${count}")
+  # Owner discovery adds 9 formatter, 7 SHA-256, 5 decimal and 3 hexadecimal tests.
+  math(EXPR total "24 + ${count}")
   tower_native_test_selections("driver-${suite}" "${unit}" "${total} tests" "${count} tests"
     --bedrock "${root}/bedrock.tower" --foundation "${root}/foundation.tower"
     --test-native-runtime "${guest}" --link "${capture}" --link "$<TARGET_FILE:tower-driver-request-services>"

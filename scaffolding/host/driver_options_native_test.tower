@@ -42,6 +42,53 @@ test() {
         assert(driver_parse(&options, 4, &arguments[0], "target") && options.wasm_memory_bytes == value, value);
         driver_dispose(&options);
     }
+    var library: u8*[11] = { "towerc", "api.tower", "--library", "--emit", "wasm-module",
+        "--export", "read_value", "--export", "write_value", "--wasm-stack-bytes", "65536" };
+    assert(driver_parse(&options, countof(library), &library[0], "wasm32-unknown-unknown") && options.library
+        && driver_equal(options.emit, "wasm-module") && options.module_export_count == 2
+        && options.module_exports[0] == library[6] && options.module_exports[1] == library[8]
+        && options.wasm_stack_bytes == library[10], "Explicit linked library and exports");
+    driver_dispose(&options);
+    arguments[2] = "--export";
+    arguments[3] = "";
+    assert(!driver_parse(&options, 4, &arguments[0], "target")
+        && options.error == convert(u32, DriverOptionError.WasmExport), "Require a nonempty export");
+    driver_dispose(&options);
+    arguments[2] = "--sanitize";
+    arguments[3] = "memory";
+    assert(driver_parse(&options, 4, &arguments[0], "target") && options.sanitizer == BackendSanitizer.Memory, "MemorySanitizer");
+    driver_dispose(&options);
+    assert(!driver_parse(&options, 3, &arguments[0], "target")
+        && options.error == convert(u32, DriverOptionError.MissingValue), "Require a sanitizer name");
+    driver_dispose(&options);
+    arguments[2] = "--embed-text";
+    arguments[3] = "message_2=assets/user=two.txt";
+    assert(driver_parse(&options, 4, &arguments[0], "target") && options.embedded_text_count == 1
+        && options.embedded_texts[0] == arguments[3], "A named text input");
+    driver_dispose(&options);
+    var bad_text: u8*[5] = {"x", "x=", "=empty", "wrong.name=f", "4name=f"};
+    foreach (var value in &bad_text) {
+        arguments[3] = value;
+        assert(!driver_parse(&options, 4, &arguments[0], "target")
+            && options.error == convert(u32, DriverOptionError.EmbedText), value);
+        driver_dispose(&options);
+    }
+    arguments[2] = "--define";
+    var defined: u8*[3] = {"Fast=true", "src.config.Limit=0x20", "_a1=-3"};
+    foreach (var value in &defined) {
+        arguments[3] = value;
+        assert(driver_parse(&options, 4, &arguments[0], "target") && options.define_count == 1 && options.defines[0] == value, value);
+        driver_dispose(&options);
+    }
+    // No value, no name, an empty path segment, a digit first and a space.
+    var malformed: u8*[7] = {"Fast", "Fast=", "=1", ".Fast=1", "a..b=1", "1a=1", "a b=1"};
+    foreach (var value in &malformed) {
+        arguments[3] = value;
+        assert(!driver_parse(&options, 4, &arguments[0], "target")
+            && options.error == convert(u32, DriverOptionError.Define) && options.argument == value, value);
+        driver_dispose(&options);
+    }
+    arguments[2] = "--wasm-memory-bytes";
     // None, part of a page, a page too many, a sign, a unit and more than 64 bits.
     var refused: u8*[6] = {"0", "100000", "4295032832", "-65536", "1GiB", "36893488147419103232"};
     foreach (var value in &refused) {

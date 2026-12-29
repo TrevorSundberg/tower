@@ -5,6 +5,7 @@ import ...library.intgine.fixed_array;
 import ...library.intgine.fixed_allocator;
 import ...library.intgine.inputs_compat;
 import ...library.intgine.mode_compat;
+import {GameMode, MatchFormat} from ...library.intgine.core_compat;
 import ...library.intgine.entity_store_compat;
 import ...library.intgine.entity_identity as identity;
 import ...library.intgine.entity_lifecycle_compat;

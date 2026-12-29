@@ -6,6 +6,7 @@ import .gpu_screen_conformance;
 import .sprite_conformance;
 import .wide_product_check;
 import .windows_messages;
+import .process_windows_conformance;
 import ..tools.screen_picture;
 import ..tools.sprite_times;
 import ..tools.window_report;

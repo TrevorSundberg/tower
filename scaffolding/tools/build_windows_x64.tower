@@ -53,7 +53,10 @@ fn compile(b: Build*, source: u8*, output: u8*, emit: u8*, parallel: bool): i64 
 // Each call completes before the next family reuses the scratch IR names.
 fn bind(b: Build*, source: u8*, object: u8*, bindings: u8**): bool {
     var binder: u8*[4] = {"./runtime_bind.exe", "unbound.ll", "bound.ll", null};
-    var clang: u8*[9] = {b.clang, "-target", b.target, "-O2", "-c", "bound.ll", "-o", object, null};
+    // As in target_pack, keep Clang's frontend on the exact IR triple.
+    // The driver otherwise appends the installed MSVC version.
+    var clang: u8*[13] = {b.clang, "-target", b.target, "-Xclang", "-triple", "-Xclang", b.target,
+        "-O2", "-c", "bound.ll", "-o", object, null};
     var end: u8*[1] = {null};
     return compile(b, source, "unbound.ll", "llvm-optimized", false) == 0
         && run(&binder[0], bindings) && run(&clang[0], &end[0]);

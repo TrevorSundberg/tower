@@ -39,8 +39,10 @@ var JsUnownedTags: u32 = 0xc0000000;
 var JsSmallMask: u32 = 0x7fffffff;
 var JsSmallMinimum: i32 = -0x40000000;
 var JsSmallMaximum: i32 = 0x3fffffff;
-// jsb_string_read reports an exception with an impossible byte count.
+// jsb_string_read reports an exception, and an object, whose String() may run
+// other code, with impossible byte counts.
 var JsReadFailed: u32 = 0xffffffff;
+var JsReadObject: u32 = 0xfffffffe;
 
 // The bridge ABI. Names are static string literals: the bridge caches their
 // text by address, so they must never be heap or stack bytes. Calls with up to
@@ -357,18 +359,39 @@ fn js_clamp_u32(number: f64): u32 {
     return convert(u32, number);
 }
 
-// String(value) as UTF-8 appended to `out`. False when String() throws.
+// String(value) as UTF-8 appended to `out`. False when String() throws or
+// memory runs out. A string takes one crossing when it fits the buffer's spare
+// capacity and two when it does not. An object's toString() runs once: it may
+// answer differently each time and may itself append to `out`, so its result
+// becomes a string before the buffer is measured.
 fn JsValue_utf8(value: JsValue, out: ByteBuffer*): bool {
     var spare = out.capacity - out.length;
-    var length = jsb_string_read(value.handle, out.data + out.length, spare);
-    if length == JsReadFailed { return false; }
-    if convert(usize, length) > spare {
-        if !bytes_reserve(out, out.length + convert(usize, length)) { return false; }
-        length = jsb_string_read(value.handle, out.data + out.length, convert(usize, length));
-        if length == JsReadFailed { return false; }
-    }
-    out.length += convert(usize, length);
+    var read = jsb_string_read(value.handle, out.data + out.length, spare);
+    // Both impossible counts exceed any spare capacity.
+    if convert(usize, read) > spare { return js_utf8_more(value, out, read); }
+    out.length += convert(usize, read);
     return true;
+}
+// The rest of utf8() after a read that wrote nothing and returned `read`.
+fn js_utf8_more(value: JsValue, out: ByteBuffer*, read: u32): bool {
+    if read == JsReadFailed { return false; }
+    if read == JsReadObject {
+        var text = value.to_string();
+        var ok = text.ok() && text.utf8(out);
+        text.release();
+        return ok;
+    }
+    var length = convert(usize, read);
+    if !js_reserve_more(out, length) { return false; }
+    // The same immutable text again, so the same length.
+    if jsb_string_read(value.handle, out.data + out.length, length) != read { return false; }
+    out.length += length;
+    return true;
+}
+// Room for `count` more bytes; false when the sum exceeds the address space.
+fn js_reserve_more(out: ByteBuffer*, count: usize): bool {
+    var total = out.length + count;
+    return total >= out.length && bytes_reserve(out, total);
 }
 fn JsValue_to_string(value: JsValue): JsValue { return {handle: jsb_to_string(value.handle)}; }
 
@@ -473,7 +496,7 @@ fn JsValue_read_bytes(value: JsValue, offset: usize, data: u8*, length: usize): 
 // Append all bytes of a buffer or view to `out`.
 fn JsValue_bytes_into(value: JsValue, out: ByteBuffer*): bool {
     var length = jsb_byte_length(value.handle);
-    if !bytes_reserve(out, out.length + length) { return false; }
+    if !js_reserve_more(out, length) { return false; }
     var copied = jsb_bytes_read(value.handle, 0, out.data + out.length, length);
     out.length += copied;
     return copied == length;

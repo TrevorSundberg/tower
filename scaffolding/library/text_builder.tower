@@ -1,0 +1,191 @@
+import tower;
+import bytes;
+import bytes_types;
+import byte_span;
+import decimal_text;
+import fixed_decimal;
+import float_bits;
+import hex_text;
+import {json_float_text} from json_writer;
+
+// Text built piece by piece in a ByteBuffer.
+//
+//     var line: TextBuilder = default;
+//     defer line.dispose();
+//     line.format("{}x{} at {} fps").value(width).value(height).fixed(rate, 2);
+//     line.text(", 0x").hex(flags, 8);
+//     if !line.ok() { ... }
+//
+// The first allocation that fails sets `failed`; everything after it does
+// nothing, so one check at the end is enough.
+//
+// format() writes its pattern up to the first {}. While a {} is left, each
+// call that writes something fills it and goes on up to the next one; after
+// the last, calls append at the end. A {} that is never filled makes ok()
+// false. Other braces are ordinary text, and text("{}") writes these two.
+// The pattern is borrowed until its last {} is filled.
+struct TextBuilder { buffer: ByteBuffer; pattern: u8*; failed: bool; }
+
+fn text_builder_put(out: TextBuilder*, data: u8*, count: usize): void {
+    if !out.failed && !bytes_append(&out.buffer, data, count) { out.failed = true; }
+}
+// Write the pattern up to its next {}, and forget it when there is none.
+fn text_builder_advance(out: TextBuilder*): void {
+    var pattern = out.pattern;
+    if pattern == null { return; }
+    var length: usize = 0;
+    while pattern[length] != 0 && !(pattern[length] == b'{' && pattern[length + 1] == b'}') { length++; }
+    text_builder_put(out, pattern, length);
+    out.pattern = pattern[length] == 0 ? null : pattern + length + 2;
+}
+
+// Bytes with a length, or NUL-terminated text. They may lie in this builder.
+fn TextBuilder_text(out: TextBuilder*, text: ByteSpan): TextBuilder* {
+    text_builder_put(out, text.data, text.length);
+    text_builder_advance(out);
+    return out;
+}
+fn TextBuilder_byte(out: TextBuilder*, value: u8): TextBuilder* { return out.text({ data: &value, length: 1 }); }
+
+fn text_builder_repeat(out: TextBuilder*, value: u8, count: usize): void {
+    if out.failed || count == 0 { return; }
+    var buffer = &out.buffer;
+    if count > ~buffer.length || !bytes_reserve(buffer, buffer.length + count) { out.failed = true; return; }
+    fill(buffer.data + buffer.length, value, count);
+    buffer.length += count;
+}
+fn TextBuilder_repeat(out: TextBuilder*, value: u8, count: usize): TextBuilder* {
+    text_builder_repeat(out, value, count);
+    text_builder_advance(out);
+    return out;
+}
+
+// A bool as true or false, any integer, or text. f32 and f64 have the
+// shortest text that reads back as the same value; these are written like
+// JSON numbers, besides nan, inf and -inf.
+fn TextBuilder_value(T: type, out: TextBuilder*, value: T): TextBuilder* {
+    comptime if type_value(T) == type_value(bool) { return out.text(value ? "true" : "false"); }
+    else if type_value(T) == type_value(f32) { return text_builder_float(out, bits(u32, value), Float32Width); }
+    else if type_value(T) == type_value(f64) { return text_builder_float(out, bits(u64, value), Float64Width); }
+    else if type_value(T) == type_value(ByteSpan) { return out.text(value); }
+    else if type_value(T) == type_value(ByteSpan*) { return out.text(value); }
+    else if type_value(T) == type_value(u8*) { return out.text(value); }
+    else {
+        var text: DecimalText;
+        var length = value < 0 ? decimal_signed(&text[0], convert(i64, value)) : decimal_unsigned(&text[0], convert(u64, value));
+        return out.text({ data: &text[0], length: length });
+    }
+}
+fn text_builder_float(out: TextBuilder*, raw: u64, width: u32): TextBuilder* {
+    var layout = float_layout(width);
+    if (raw & layout.infinity) == layout.infinity {
+        if (raw & ~layout.sign) != layout.infinity { return out.text("nan"); }
+        return out.text((raw & layout.sign) != 0 ? "-inf" : "inf");
+    }
+    var text: u8[40];
+    return out.text({ data: &text[0], length: json_float_text(raw, width, &text[0]) });
+}
+
+// Decimal digits with `fill` before them, up to at least `width` characters.
+fn TextBuilder_padded(out: TextBuilder*, value: u64, width: usize, fill: u8): TextBuilder* {
+    var text: DecimalText;
+    var length = decimal_unsigned(&text[0], value);
+    if length < width { text_builder_repeat(out, fill, width - length); }
+    return out.text({ data: &text[0], length: length });
+}
+
+// The low `digits * 4` bits of `value` as that many lowercase digits, 1
+// through 16, or no more than its value needs when `digits` is 0.
+fn TextBuilder_hex(out: TextBuilder*, value: u64, digits: usize): TextBuilder* {
+    if digits == 0 {
+        digits = 1;
+        while digits < HexDigitCapacity && (value >> (convert(u32, digits) * HexBits)) != 0 { digits++; }
+    }
+    if digits > HexDigitCapacity { digits = HexDigitCapacity; }
+    var text: HexDigits;
+    return out.text({ data: &text[0], length: hex_unsigned(&text[0], value, digits) });
+}
+
+// `decimals` digits after the point, as printf("%.Nf") writes them.
+fn TextBuilder_fixed(out: TextBuilder*, value: f64, decimals: u32): TextBuilder* {
+    var buffer = &out.buffer;
+    var capacity = fixed_decimal_capacity(decimals);
+    if !out.failed && (capacity > ~buffer.length || !bytes_reserve(buffer, buffer.length + capacity)) { out.failed = true; }
+    if !out.failed { buffer.length += format_fixed(value, decimals, buffer.data + buffer.length); }
+    text_builder_advance(out);
+    return out;
+}
+
+// Start a pattern. The one before it must be complete.
+fn TextBuilder_format(out: TextBuilder*, pattern: u8*): TextBuilder* {
+    if out.pattern != null { out.failed = true; }
+    out.pattern = pattern;
+    text_builder_advance(out);
+    return out;
+}
+
+// Whether everything was written and every {} filled.
+fn TextBuilder_ok(out: TextBuilder*): bool { return !out.failed && out.pattern == null; }
+
+// The text so far, borrowed until the next change.
+fn TextBuilder_span(out: TextBuilder*): ByteSpan { return { data: out.buffer.data, length: out.buffer.length }; }
+
+// The same with a terminating zero, or null when ok() is false.
+fn TextBuilder_c_text(out: TextBuilder*): u8* {
+    var buffer = &out.buffer;
+    if !out.ok() { return null; }
+    if buffer.length == ~convert(usize, 0) || !bytes_reserve(buffer, buffer.length + 1) { out.failed = true; return null; }
+    buffer.data[buffer.length] = 0;
+    return buffer.data;
+}
+
+// Empty the builder, forget a failure and keep the storage.
+fn TextBuilder_clear(out: TextBuilder*): void {
+    out.buffer.length = 0;
+    out.pattern = null;
+    out.failed = false;
+}
+fn TextBuilder_dispose(out: TextBuilder*): void {
+    bytes_dispose(&out.buffer);
+    out.clear();
+}
+
+// A copy with a terminating zero that the caller frees, or null.
+fn text_copy(text: ByteSpan): u8* {
+    if text.length == ~convert(usize, 0) { return null; }
+    var result = alloc(u8, text.length + 1);
+    if result == null { return null; }
+    if text.length != 0 { copy(result, text.data, text.length); }
+    result[text.length] = 0;
+    return result;
+}
+
+// Replace every `before` by `after`, from the start and without overlap. The
+// replacement is not searched again. `count` may be null; it receives the
+// number of replacements. An empty `before` replaces nothing. Without memory
+// the result is false and the buffer keeps its bytes. Both texts may lie in
+// the buffer.
+fn bytes_replace_all(buffer: ByteBuffer*, before: ByteSpan, after: ByteSpan, count: usize*): bool {
+    var replaced: usize = 0;
+    if count != null { *count = 0; }
+    var text: ByteSpan = { data: buffer.data, length: buffer.length };
+    var found: usize;
+    if before.length == 0 || !span_find(text, before, 0, &found) { return true; }
+    var result: ByteBuffer = default;
+    var from: usize = 0;
+    loop {
+        var last = !span_find(text, before, from, &found);
+        if last { found = text.length; }
+        if !bytes_append(&result, text.data + from, found - from) || (!last && !bytes_append(&result, after.data, after.length)) {
+            bytes_dispose(&result);
+            return false;
+        }
+        if last { break; }
+        replaced++;
+        from = found + before.length;
+    }
+    bytes_dispose(buffer);
+    *buffer = result;
+    if count != null { *count = replaced; }
+    return true;
+}

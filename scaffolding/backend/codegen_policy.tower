@@ -23,6 +23,42 @@ export fn backend_set_size_optimization(b: Backend*, enabled: bool): bool {
     return true;
 }
 
+// Prevent library-call recognition, including when newer LLVM tools run
+// another optimization pass over emitted IR.
+export fn backend_disable_builtins(b: Backend*): bool {
+    if !backend_policy_open(b) { return false; }
+    if b.execution_profile != BackendExecutionProfile.Ordinary {
+        backend_fail(b, "Disabling builtins needs ordinary LLVM code generation");
+        return false;
+    }
+    var key = "no-builtins";
+    b.no_builtins_attribute = LLVMCreateStringAttribute(b.context, key, convert(u32, backend_length(key)), "", 0);
+    return true;
+}
+
+// The consuming clang runs the passes and links its own compiler-rt.
+export fn backend_set_sanitizer(b: Backend*, mode: BackendSanitizer): bool {
+    if !backend_policy_open(b) { return false; }
+    if b.wasm || b.execution_profile != BackendExecutionProfile.Ordinary {
+        backend_fail(b, "Sanitizer attributes need ordinary native LLVM output");
+        return false;
+    }
+    var name: u8* = null;
+    match mode {
+        BackendSanitizer.Address => { name = "sanitize_address"; }
+        BackendSanitizer.Memory => { name = "sanitize_memory"; }
+        BackendSanitizer.Thread => { name = "sanitize_thread"; }
+        _ => { backend_fail(b, "Unknown sanitizer"); return false; }
+    }
+    var kind = LLVMGetEnumAttributeKindForName(name, backend_length(name));
+    if kind == 0 {
+        backend_fail(b, "The linked LLVM does not support this sanitizer attribute");
+        return false;
+    }
+    b.sanitizer_attribute = LLVMCreateEnumAttribute(b.context, kind, 0);
+    return true;
+}
+
 // Wasm32 objects default to the PIC model, so each static address is
 // __memory_base plus an offset. A standalone module or reactor that is linked
 // statically can request absolute addresses instead. The target machine is
@@ -51,6 +87,18 @@ export fn backend_set_static_relocation(b: Backend*): bool {
     }
     LLVMDisposeTargetMachine(b.machine);
     b.machine = machine;
+    return true;
+}
+
+// Keep the link names and external linkage, but omit the LLVM attribute
+// that would force every exported definition into the module's interface.
+export fn backend_wasm_linker_exports(b: Backend*): bool {
+    if !backend_policy_open(b) { return false; }
+    if !b.wasm {
+        backend_fail(b, "Linker-selected wasm exports need a wasm target");
+        return false;
+    }
+    b.linker_exports = true;
     return true;
 }
 

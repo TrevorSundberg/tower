@@ -1,0 +1,82 @@
+import tower;
+import library.link_name;
+
+// The wasm32 WASI Preview 1 ABI subset used by library.wasi. A function's
+// result is an errno, zero on success. All byte ranges are borrowed for one call.
+struct Vector { data: u8*; length: usize; }
+struct Prestat { tag: u8; length: usize; }
+struct Stat {
+    device: u64; inode: u64; kind: u8; links: u64; size: u64;
+    accessed: u64; modified: u64; changed: u64;
+}
+struct Entry { next: u64; inode: u64; length: usize; kind: u8; }
+struct Timer { clock: u32; timeout: u64; precision: u64; flags: u16; }
+struct Subscription { user: u64; kind: u8; timer: Timer; }
+struct Event { user: u64; error: u16; kind: u8; bytes: u64; flags: u16; }
+
+var BadDescriptor: u32 = 8;
+var Interrupted: u32 = 27;
+var Invalid: u32 = 28;
+var Missing: u32 = 44;
+var Directory: u8 = 3;
+var PreopenedDirectory: u8 = 0;
+var FollowSymlinks: u32 = 1;
+var Create: u32 = 1;
+var OpenDirectory: u32 = 2;
+var Exclusive: u32 = 4;
+var Truncate: u32 = 8;
+var Read: u64 = 2;
+var Seek: u64 = 4;
+var Sync: u64 = 16;
+var Write: u64 = 64;
+var ReadDirectory: u64 = 16384;
+var PathStat: u64 = 262144;
+var FileStat: u64 = 2097152;
+var Realtime: u32 = 0;
+var Monotonic: u32 = 1;
+var ClockEvent: u8 = 0;
+var SeekStart: u32 = 0;
+
+[link_module("wasi_snapshot_preview1")]
+extern fn args_sizes_get(count: usize*, size: usize*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn args_get(values: u8**, buffer: u8*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn clock_time_get(clock: u32, precision: u64, time: u64*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn poll_oneoff(subscriptions: Subscription*, events: Event*, count: usize, used: usize*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_prestat_get(fd: u32, result: Prestat*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_prestat_dir_name(fd: u32, name: u8*, size: usize): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_filestat_get(fd: u32, result: Stat*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_seek(fd: u32, offset: i64, origin: u32, position: u64*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_read(fd: u32, buffers: Vector*, count: usize, used: usize*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_write(fd: u32, buffers: Vector*, count: usize, used: usize*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_pread(fd: u32, buffers: Vector*, count: usize, offset: u64, used: usize*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_pwrite(fd: u32, buffers: Vector*, count: usize, offset: u64, used: usize*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_readdir(fd: u32, buffer: u8*, size: usize, cookie: u64, used: usize*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_sync(fd: u32): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn fd_close(fd: u32): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn path_open(parent: u32, lookup: u32, path: u8*, length: usize, open: u32,
+                    rights: u64, inherited: u64, flags: u32, result: u32*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn path_filestat_get(parent: u32, lookup: u32, path: u8*, length: usize, result: Stat*): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn path_create_directory(parent: u32, path: u8*, length: usize): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn path_remove_directory(parent: u32, path: u8*, length: usize): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn path_unlink_file(parent: u32, path: u8*, length: usize): u32;
+[link_module("wasi_snapshot_preview1")]
+extern fn path_rename(from: u32, source: u8*, length: usize, to: u32, target: u8*, size: usize): u32;

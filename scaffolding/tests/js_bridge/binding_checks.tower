@@ -7,6 +7,8 @@ import library.js.timers;
 import library.js.node;
 import library.bytes;
 import library.bytes_types;
+import library.json_types;
+import library.json_writer;
 
 // Checks of the typed wrappers in library/js/*.tower that every host has:
 // timers, WebAssembly, fetch-related objects, messages, and in Node the
@@ -99,6 +101,21 @@ fn check_node_bindings(): void {
     var output = js_exec_file_sync(js_global("process").get("execPath"), arguments, js_undefined());
     binding_check(binding_text_is(output, "child ok"), "execFileSync");
     binding_check(js_fs_rm_sync(directory, true, false) && !js_fs_exists_sync(directory), "rmSync");
+}
+
+// Writing a double links without a C library, also with a power of ten that
+// takes more than a double's 53 bits.
+fn check_number_text(): void {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    var writer: JsonWriter = default;
+    json_writer_open(&writer, &out, JsonLayout.Compact);
+    var numbers: f64[4] = {0.1, 1e23, 123456789012345680000.0, 5e-324};
+    json_begin_array(&writer, JsonLayout.Compact);
+    foreach (var number in &numbers) { json_put(&writer, number); }
+    json_end(&writer);
+    binding_check(json_writer_close(&writer), "a document of doubles");
+    binding_check(binding_text_is(js_buffer_string(&out), "[0.1,1e23,123456789012345680000,5e-324]"), "the shortest text of doubles");
 }
 
 // Asynchronous checks run together; each step's promise settles with a literal.
@@ -225,6 +242,7 @@ fn binding_all(context: usize, results: JsValue): JsValue {
 fn start_binding_checks(): JsValue {
     check_binding_values();
     check_node_bindings();
+    check_number_text();
     var steps = js_array();
     steps.push(start_channel());
     steps.push(start_timer());

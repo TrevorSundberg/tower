@@ -1,6 +1,23 @@
 import library.testing;
 import integer_bits;
 
+fn check_gcd(T: type): void {
+    var zero: T = 0;
+    var top = ~zero;
+    assert(greatest_common_divisor(zero, zero) == zero);
+    assert(greatest_common_divisor(zero, top) == top && greatest_common_divisor(top, zero) == top);
+    assert(greatest_common_divisor(top, top - 1) == 1);
+    assert(greatest_common_divisor(convert(T, 36), convert(T, 48)) == 12);
+}
+
+test() {
+    check_gcd(u8);
+    check_gcd(u16);
+    check_gcd(u32);
+    check_gcd(u64);
+    check_gcd(usize);
+}
+
 fn check_alignment(T: type): void {
     var maximum = ~convert(T, 0);
     for (var alignment: T = 1; alignment != 0; alignment += alignment) {

@@ -1,0 +1,170 @@
+import tower;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.clock;
+import library.wasi as wasi;
+import library.wasi_preview1 as abi;
+
+// A restricted mount grants read or write but never seek. Check both
+// attempts including the creation mode and keep unexpected errors intact.
+var attempts: u32 = 0;
+var grant: u64 = 0;
+var denied: u32 = 0;
+fn restricted_open(name: wasi.WasiPath*, flags: u32, rights: u64, fd: u32*): u32 {
+    assert(name.parent == 3, "same preopen");
+    assert(flags == (grant == abi.Read ? 0 : abi.Create | abi.Truncate), "preserve open flags");
+    attempts++;
+    if attempts == 1 {
+        assert(rights == (grant | abi.Seek), "try seek first");
+        return denied;
+    }
+    assert(attempts == 2 && rights == grant, "only sequential access on retry");
+    if denied == 63 { return denied; }
+    *fd = 7;
+    return 0;
+}
+fn check_streams(): void {
+    var name: wasi.WasiPath = {parent: 3, ..default};
+    var errors: u32[4] = {76, 2, 63, abi.Missing};
+    for (var i = 0 .. 2) {
+        grant = i == 0 ? abi.Read : abi.Write;
+        for (var j: usize = 0 .. countof(errors)) {
+            attempts = 0;
+            denied = errors[j];
+            var file: void* = null;
+            var code = wasi.wasi_stream_open_name(&name, i != 0, &file, restricted_open);
+            if denied == abi.Missing {
+                assert(code == convert(u32, FileError.NotFound) && attempts == 1 && file == null, "no retry for missing file");
+            } else if denied == 63 {
+                assert(code == convert(u32, FileError.Denied) && attempts == 2 && file == null, "no access even without seek");
+            } else {
+                assert(code == 0 && attempts == 2 && wasi.wasi_descriptor(file) == 7, "sequential stream");
+            }
+        }
+    }
+}
+
+// Run once without directories and once with fresh directories mounted at
+// /data and /data/nested. The subdirectory must not exist on the outer mount.
+// See docs/ci/platform-checks.md for the commands.
+struct Seen { files: u32; folders: u32; }
+fn record(context: void*, name: u8*, status: FileStatus*): void {
+    var seen = bits(Seen*, context);
+    if status.directory {
+        assert(bytes_compare(name, wasi.strlen(name), "nested", 6) == 0, "unexpected directory");
+        seen.folders++;
+    } else {
+        assert(bytes_compare(name, wasi.strlen(name), "saved", 5) == 0 && status.size == 5, "unexpected file");
+        seen.files++;
+    }
+}
+// These 160 unaligned records span more than one 4096-byte directory read.
+struct Listing { present: bool[160]; }
+fn record_item(context: void*, name: u8*, status: FileStatus*): void {
+    var listing = bits(Listing*, context);
+    assert(!status.directory && status.size == 0 && wasi.strlen(name) == 7, "empty file and complete name");
+    assert(bytes_compare(name, 4, "item", 4) == 0, "item prefix");
+    var index: usize = 0;
+    for (var i: usize = 4 .. 7) {
+        assert(name[i] >= b'0' && name[i] <= b'9', "item number");
+        index = index * 10 + convert(usize, name[i] - b'0');
+    }
+    assert(index < countof(listing.present) && !listing.present[index], "exactly one entry per item");
+    listing.present[index] = true;
+}
+fn check_pages(base: u8*): void {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    assert(bytes_append(&path, base, wasi.strlen(base)) && bytes_append(&path, "/item000", 9), "name buffer");
+    var digits = path.data + path.length - 4;
+    var listing: Listing = default;
+    for (var pass = 0; pass < 2; pass++) {
+        for (var i: usize = 0 .. countof(listing.present)) {
+            digits[0] = b'0' + convert(u8, i / 100);
+            digits[1] = b'0' + convert(u8, (i / 10) % 10);
+            digits[2] = b'0' + convert(u8, i % 10);
+            if pass == 0 {
+                var output: void* = null;
+                assert(file_open_write(path.data, &output) == 0 && file_finish(output) == 0, "create item");
+            } else {
+                assert(listing.present[i] && file_remove(path.data) == 0, "complete listing");
+            }
+        }
+        if pass == 0 { assert(directory_scan(base, &listing, record_item) == 0, "continue a directory scan"); }
+    }
+}
+fn mounted_checks(): void {
+    var info: FileStatus = default;
+    assert(file_status("/data2", &info) == convert(u32, FileError.Denied), "whole leading components only");
+    assert(file_status("/data", &info) == 0 && info.directory, "the mount itself");
+    assert(file_status("/data/absent", &info) == convert(u32, FileError.NotFound), "missing child");
+    assert(file_status("/data/../forbidden", &info) != 0, "the host enforces its directory capability");
+    assert(file_status("", &info) == convert(u32, FileError.BadPath), "empty name");
+    var free_bytes: u64 = 0;
+    assert(disk_space("/data", &free_bytes) == convert(u32, FileError.Unavailable), "no capacity query");
+    var base = "/data/nested/files";
+    var path = "//data/nested/files/saved";
+    assert(directory_make(base) == 0, "longest preopen");
+    assert(directory_create("./data/nested/files/nested") == 0, "relative path");
+    assert(file_write_new(path, "previous", 8) == 0, "exclusive create and flush");
+    assert(file_write_new(path, "wrong", 5) == convert(u32, FileError.Exists), "preserve existing file");
+
+    var output: void* = null;
+    assert(file_open_write(path, &output) == 0, "truncate");
+    assert(wasi.write(output, "----", 4) == 0, "stream a header");
+    assert(file_write_at(output, 0, "made", 4) == 0, "patch header");
+    assert(wasi.write(output, "!", 1) == 0, "positioned output does not move the cursor");
+    assert(file_write_at(output, maxof(u64), "x", 1) == convert(u32, FileError.TooLarge), "invalid offset");
+    assert(file_finish(output) == 0, "close output");
+    var input: void* = null;
+    var size: u64 = 0;
+    assert(file_open("data\\nested\\files\\saved", &input, &size) == 0 && size == 5, "random access and separators");
+    assert(file_status(path, &info) == 0 && info.size == size, "an open file does not hide the preopens");
+    var pair: u8[2] = default;
+    assert(file_read_at(input, 3, &pair[0], 2) == 0 && pair[0] == b'e' && pair[1] == b'!', "read a slice");
+    assert(file_read_at(input, 4, &pair[0], 2) == convert(u32, FileError.Io), "a short read fails");
+    assert(file_read_at(input, 5, null, 0) == 0, "zero length");
+    file_close(input);
+    assert(wasi.stream_open(path, false, &input) == 0, "sequential reader");
+    assert(wasi.seek(input, 2) == 0 && wasi.read(input, &pair[0], 2) == 0 && pair[0] == b'd', "seek");
+    assert(wasi.seek(input, 0) == 0 && wasi.read(input, &pair[0], 2) == 0 && pair[0] == b'm', "rewind");
+    file_close(input);
+
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    assert(file_read_all(path, 4, &data) == convert(u32, FileError.TooLarge), "enforce the limit");
+    assert(file_read_all(path, 5, &data) == 0 && bytes_compare(data.data, data.length, "made!", 5) == 0, "contents");
+    assert(file_write_atomic(path, "again", 5) == 0, "atomic replacement");
+    assert(file_read_all(path, 5, &data) == 0 && bytes_compare(data.data, data.length, "again", 5) == 0, "new contents");
+    var seen: Seen = default;
+    assert(directory_scan(base, &seen, record) == 0 && seen.files == 1 && seen.folders == 1, "both entries, no temporary file");
+    var list: FileList = default;
+    assert(directory_list(base, true, &list) == 0 && list.count == 2, "shared recursive file helpers");
+    assert(wasi.strcmp(file_list_name(&list, 0), "nested") == 0 &&
+           wasi.strcmp(file_list_name(&list, 1), "saved") == 0, "sorted relative names");
+    file_list_dispose(&list);
+    assert(file_remove(path) == 0 && file_remove(path) == 0, "unlink, including a missing file");
+    assert(directory_remove("/data/nested/files/nested") == 0, "remove child directory");
+    check_pages(base);
+    assert(directory_remove(base) == 0, "remove directory");
+}
+check_streams();
+var args: wasi.WasiArguments = default;
+assert(wasi.arguments(&args) == 0 && args.count >= 1 && args.values[args.count] == null, "argv terminator");
+var argument: ByteBuffer = default;
+if args.count == 1 {
+    var file: void* = null;
+    assert(file_open_write("forbidden", &file) == convert(u32, FileError.Denied), "no ambient directory");
+} else {
+    assert(wasi.program_argument(0, &argument) && bytes_compare(argument.data, argument.length, "two words", 9) == 0, "argument");
+    assert(!wasi.program_argument(1, &argument), "past the last argument");
+    mounted_checks();
+}
+bytes_dispose(&argument);
+wasi.arguments_dispose(&args);
+var deadline = clock_now() + 1000000;
+wasi.thread_sleep_until(deadline);
+assert(clock_now() >= deadline && clock_unix_seconds() > 0, "monotonic and wall clocks");
+wasi.program_print("PASS WASI files");
+wasi.program_exit(0);

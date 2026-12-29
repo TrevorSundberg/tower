@@ -21,6 +21,10 @@ struct DriverLink {
     root: u8*;
     wasm: bool;
     wasm_memory_bytes: u8*;
+    wasm_module: bool;
+    wasm_stack_bytes: u8*;
+    wasm_import_memory: bool;
+    wasm_export_table: bool;
     windows: bool;
     timing: DriverTiming*;
     timings: bool;
@@ -177,12 +181,19 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
     driver_argument(args, "", linker);
     if link.wasm {
         driver_argument(args, "", "--no-entry");
-        driver_argument(args, "", driver_wasi_command(link.target) ? "--export=_start" : "--export=tower_main");
+        if !link.wasm_module {
+            driver_argument(args, "", driver_wasi_command(link.target) ? "--export=_start" : "--export=tower_main");
+        }
+        if link.wasm_import_memory { driver_argument(args, "", "--import-memory"); }
+        if link.wasm_export_table {
+            driver_argument(args, "", "--export-table");
+            driver_argument(args, "", "--growable-table");
+        }
         driver_argument(args, "", "--export-memory");
         driver_argument(args, "--allow-undefined-file=", link.allowed.data);
         driver_argument(args, "", "--stack-first");
         driver_argument(args, "", "-z");
-        driver_argument(args, "", "stack-size=4194304");
+        driver_argument(args, "stack-size=", link.wasm_stack_bytes ?? "4194304");
         driver_argument(args, "--max-memory=", link.wasm_memory_bytes != null ? link.wasm_memory_bytes : "268435456");
     } else {
         if link.windows {

@@ -1,5 +1,12 @@
 import tower;
 import .host.driver_posix_api;
+import .host.driver_tool_path as tool_path;
+import .library.bytes_types;
+
+export fn driver_test_posix_tool(out: ByteBuffer*, name: u8*): bool {
+    out.length = 0;
+    return tool_path.find_executable(out, name);
+}
 
 extern fn driver_posix_chmod(path: u8*, mode: u32): i32;
 

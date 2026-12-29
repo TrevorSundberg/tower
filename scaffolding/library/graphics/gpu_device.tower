@@ -1,5 +1,8 @@
 import tower;
-import gpu;
+// The device API owns its texture type and flags. Only the other handles
+// are shared with the immediate-mode API.
+import {GpuRenderPass, GpuComputePass, GpuBuffer, GpuFrame, GpuShader,
+        GpuRenderPipeline, GpuComputePipeline} from gpu;
 
 // A GPU device whose resources live as long as the program wants, for programs
 // that draw many frames. It shares buffers, shaders, pipelines, passes, gpu_draw

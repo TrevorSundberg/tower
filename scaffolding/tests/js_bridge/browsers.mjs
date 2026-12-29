@@ -3,7 +3,7 @@
 // once in an ordinary page and once in a cross-origin isolated page (where
 // SharedArrayBuffer exists).
 // Usage: node browsers.mjs bridge_checks.wasm [chromium|chrome|msedge|firefox|webkit ...]
-// fiber_checks.wasm is read from the directory of bridge_checks.wasm.
+// The other modules are read from the directory of bridge_checks.wasm.
 // TOWER_PLAYWRIGHT names the playwright module (default: the playground's).
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -12,7 +12,8 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const wasm = resolve(process.argv[2]);
-const fiberWasm = join(dirname(wasm), 'fiber_checks.wasm');
+const modules = new Map([['/bridge_checks.wasm', wasm]]);
+for (const name of ['fiber_checks', 'await_checks', 'mixed_checks']) modules.set(`/${name}.wasm`, join(dirname(wasm), name + '.wasm'));
 const names = process.argv.length > 3 ? process.argv.slice(3) : ['chromium'];
 const module = process.env.TOWER_PLAYWRIGHT ? pathToFileURL(process.env.TOWER_PLAYWRIGHT).href :
   new URL('../../../playground/node_modules/playwright/index.mjs', import.meta.url).href;
@@ -28,9 +29,9 @@ const webgpu = ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features', 
 async function serve(extra) {
   const server = createServer(async (request, response) => {
     const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-    const file = path === '/bridge_checks.wasm' ? wasm : path === '/fiber_checks.wasm' ? fiberWasm : normalize(join(root, path));
+    const file = modules.get(path) || normalize(join(root, path));
     const headers = {'content-security-policy': policy, 'cache-control': 'no-store', ...extra};
-    if (file !== wasm && file !== fiberWasm && !file.startsWith(root)) return response.writeHead(403, headers).end();
+    if (!modules.has(path) && !file.startsWith(root)) return response.writeHead(403, headers).end();
     try {
       const body = await readFile(file);
       response.writeHead(200, {...headers, 'content-type': types[extname(file)] || 'application/octet-stream'}).end(body);

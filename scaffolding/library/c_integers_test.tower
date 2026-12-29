@@ -8,6 +8,8 @@ test() {
     assert(wrap_i8(200) == -56 && wrap_i8(-129) == 127);
     assert(wrap_u16(70000) == 4464 && wrap_u16(-1) == 65535);
     assert(wrap_i16(40000) == -25536 && wrap_i16(-32769) == 32767);
+    assert(wrap_u32(0x1_0000_0005) == 5 && wrap_u32(0xFFFF_FFFF_FFFF_FFFF) == 4294967295);
+    assert(wrap_i32(0x1_8000_0000) == minof(i32) && wrap_i32(-1) == -1 && wrap_i32(-0x1_0000_0001) == -1);
     assert(max(i32, -3, 2) == 2 && min(i32, -3, 2) == -3 && abs(i32, -7) == 7);
     assert(max(f32, 1.5, -2.0) == 1.5 && abs(f64, -0.25) == 0.25);
     assert(swap32(305419896) == 2018915346, "0x12345678 to 0x78563412");

@@ -1546,7 +1546,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 backend_attribute(b, function, "wasm-import-name", name.data);
             }
             vector_dispose(&import_module);
-            if n.exported {
+            if n.exported && !b.linker_exports {
                 backend_attribute(b, function, "wasm-export-name", name.data);
             }
         }
@@ -1666,6 +1666,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
     backend_observe(b, phase, false);
     phase = BackendPhase.Verification;
     backend_observe(b, phase, true);
+    backend_mark_definitions(b);
     var valid = backend_verify(b);
     if valid && (b.execution_profile == BackendExecutionProfile.TemporalScalarV1 || b.execution_profile == BackendExecutionProfile.TemporalFrameV1) { valid = temporal_scalar_lower(b) && backend_verify(b); }
     backend_observe(b, phase, false);

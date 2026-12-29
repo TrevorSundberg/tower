@@ -30,7 +30,25 @@ output is empty. Damaged input is refused and never read past its end.
 | `utf8` | counts, encodes and decodes code points, with U+FFFD for invalid bytes | |
 | `color_text` | CSS color names and hex colors to RGBA bytes | color functions |
 | `bit_reader` | reads fields from the lowest bit up | |
-| `bit_writer` | writes fields from the highest bit down, as AAC, H.264 and MPEG store them | |
+| `bit_writer` | writes fields and Exp-Golomb codes, highest bit first | |
+
+The caller supplies the output buffer and its byte capacity. `position()`
+counts all bits, even the unwritten ones when the buffer fills. `align_byte()`
+pads with zeros and writes a partial final byte. Keep the total whole-byte
+count within the range of `u32`. A writer with no room can measure the result.
+
+```tower
+import tower;
+import library.bit_writer;
+
+var output: u8[8] = default;
+var writer: BitWriter = {out: &output[0], room: 8, ..default};
+writer.put(5, 3);
+writer.put_ue(1);
+writer.put_se(-1);
+var payload_bits = writer.position();
+writer.align_byte();
+```
 
 `lzx` and functions with `_span` in their name write into storage of the caller. The
 other decompressors replace the contents of a `ByteBuffer`. They take a limit, and
@@ -49,6 +67,35 @@ A packet of `ogg` is borrowed until the next call. The bytes given to
 - `c_integers` has what ported C code gets from casts, macros and builtins: the
   truncations of `(uint8_t)` and friends, `MAX`, `MIN`, `ABS`, and `__builtin_clz`,
   `ctz`, `popcount` and `bswap32` as single instructions, in every engine.
+
+## Text
+
+`byte_span` has `ByteSpan`, borrowed bytes with a length, and a NUL-terminated text
+converts to one by itself. `span_ends_with`, `span_find`, `span_split` and their
+neighbors take either and allocate nothing.
+`text_builder` appends text and numbers to a `ByteBuffer`. After the first failed
+allocation it writes nothing more, so one `ok()` at the end is enough:
+
+```tower
+import tower;
+import library.byte_span;
+import library.text_builder;
+
+var line: TextBuilder = default;
+defer line.dispose();
+var sizes = span_split("64x48,1920x1080", ",");
+foreach (var &size in &sizes) {
+    if span_ends_with(size, "1080") { line.format("{} is {} characters, ").text(size).value(size.length); }
+}
+line.format("{}% of 0x{}").fixed(12.5, 1).hex(255, 4);
+if line.ok() { use(line.c_text()); }    // 1920x1080 is 9 characters, 12.5% of 0x00ff
+```
+
+Each `{}` is filled by the next call that writes something, and a `{}` left over
+makes `ok()` false. An empty needle is found at the position where the search
+starts, an empty separator splits nothing, and `bytes_replace_all` with an empty
+text to replace changes nothing. `==` compares a `u8*` with a string literal, and
+`text_equal` two texts that are not literals.
 
 ## Numbers and bytes as text
 

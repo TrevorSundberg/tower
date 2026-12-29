@@ -331,7 +331,7 @@ fn json_push(reader: JsonReader*, at: usize, kind: JsonKind): bool {
     return true;
 }
 
-fn json_values(reader: JsonReader*, options: JsonOptions): usize {
+fn json_scan_values(reader: JsonReader*, options: JsonOptions): usize {
     var document = reader.document;
     var text = document.source;
     var length = document.length;
@@ -410,7 +410,7 @@ fn json_read_with(document: JsonDocument*, source: u8*, length: usize, options: 
     defer free(reader.names);
     var end = JsonFailed;
     if length >= JsonNone { json_fail(&reader, 0, "The text is longer than 4 GiB"); }
-    else { end = json_values(&reader, options); }
+    else { end = json_scan_values(&reader, options); }
     if end != JsonFailed && end != length { end = json_fail(&reader, end, "Unexpected text after the JSON value"); }
     if end == JsonFailed {
         var error = document.error;

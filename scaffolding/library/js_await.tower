@@ -1,0 +1,55 @@
+import tower;
+import js;
+
+// Async functions on every engine: `async fn` and `await`, compiled to a state
+// machine. They need no fibers, JavaScript Promise Integration or asyncify;
+// instantiate the module with the extension of library/js/await.mjs.
+//
+//     async fn text_of(address: JsValue): JsValue {
+//         var response = await js_global("fetch").invoke1(address);
+//         if response.failed() { return response; }
+//         return await response.call0("text");
+//     }
+//
+// A call runs up to the first await and returns a promise of the result. A
+// failed result rejects it with the pending exception. `await value` gives the
+// fulfilled value, or a failed value with the rejection reason pending (rule 3
+// of library/js). It works only in the async function's own body.
+//
+// Handles made in a call belong to it until it ends, also across an await, as
+// in a fiber of js_async. JsValue parameters are borrowed, and the call takes a
+// handle of its own for each that it uses after an await, also for one inside a
+// struct; a struct with an array of them is refused. What pointers lead to is
+// the caller's to keep alive. Locals that are
+// used across an await live in a heap frame, which is freed, after `defer`
+// cleanup, when the call ends. A trap or js_rethrow() loses the frame, and so
+// does a promise that never settles. Without memory for the frame, the promise
+// rejects with a RangeError and nothing runs.
+extern fn jsb_await_start(step: function(JsValue, usize, JsValue), frame: usize): u32;
+extern fn jsb_await_begin(handle: u32): void;
+extern fn jsb_await_end(): u32;
+
+// The compiler (semantic_async.tower) reads these records.
+struct JsAsyncFunction {
+    start: function(JsValue, function(JsValue, usize, JsValue), usize);
+    argument: function(void, JsValue*);
+}
+struct JsSuspension { kind: u32; }
+extern fn tower_async_function_v1(value: JsAsyncFunction*): void;
+extern fn tower_suspension_v1(value: JsSuspension*): void;
+fn js_async_function_mark(): JsAsyncFunction { return { start: js_await_start, argument: js_await_argument }; }
+fn js_suspension_mark(): JsSuspension { return { kind: 1 }; }
+
+// Without memory for the frame it is 0, and the promise rejects.
+fn js_await_start(step: function(JsValue, usize, JsValue), frame: usize): JsValue {
+    return {handle: jsb_await_start(step, frame)};
+}
+// The caller may release an argument, or close its scope, while the call waits.
+fn js_await_argument(value: JsValue*): void { *value = JsValue_dup(*value); }
+[js_suspension_mark()] fn js_await_begin(value: JsValue): void { jsb_await_begin(value.handle); }
+fn js_await_end(): JsValue { return {handle: jsb_await_end()}; }
+
+parse Statement |= 'async' 'fn' $name:Identifier '(' $params:CoreParameters? ')' ':' $type:CoreType $body:CoreBlock
+    => replace { [js_async_function_mark()] fn $name($params): $type $body };
+[precedence(140, right)] parse TowerExpression |= 'await' $value:TowerExpression
+    => replace { (js_await_begin($value), js_await_end()) };

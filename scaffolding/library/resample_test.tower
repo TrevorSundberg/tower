@@ -1,0 +1,149 @@
+import tower;
+import library.testing;
+import resample;
+import trigonometry;
+
+test() {
+    var r: Resampler = default;
+    var q = resample_quality();
+    assert(!resampler_open(&r, 0, 1, 1, 1, q));
+    assert(!resampler_open(&r, 1, 0, 1, 1, q));
+    assert(!resampler_open(&r, 1, 1, 0, 1, q));
+    assert(!resampler_open(&r, 1, 1, 1, 0, q));
+    assert(!resampler_open(&r, 1, 1, maxof(u32), 1, q));
+    assert(!resampler_open(&r, 2147483647, 1, 1, 2, q));
+    q.cutoff = 0.0;
+    assert(!resampler_open(&r, 2, 1, 1, 8, q));
+    q.cutoff = 0.9;
+    q.beta = 33.0;
+    assert(!resampler_open(&r, 2, 1, 1, 8, q));
+    q.beta = 0.0;
+    q.taps = 8;
+    q.phases = 1;
+    assert(resampler_open(&r, 2, 1, 1, 8, q) && r.taps == 16);
+    assert(resampler_input(&r, 1) == null);
+    assert(!resampler_push(&r, resampler_space(&r) + 1));
+    assert(r.taken == 0 && resampler_available(&r) == 0);
+    var bad = 2.0;
+    assert(!resampler_finish(&r, &bad));
+    assert(resampler_finish(&r, null) && resampler_available(&r) == 0);
+    assert(resampler_space(&r) == 0 && resampler_input(&r, 0) == null);
+    assert(!resampler_push(&r, 0) && !resampler_finish(&r, null));
+    resampler_close(&r);
+    assert(r.history == null && r.weights == null && !resampler_finish(&r, null));
+}
+
+// 3 channels exercise a pair and one trailing channel. Vary both chunk sizes.
+fn resample_test_stream(from: u32, to: u32, block: u32, samples: u32, output: f32*): u32 {
+    var r: Resampler = default;
+    var quality = resample_quality();
+    quality.phases = 16;
+    assert(resampler_open(&r, from, to, 3, block, quality));
+    defer resampler_close(&r);
+    var pushed: u32 = 0;
+    var pulled: u32 = 0;
+    loop {
+        if pushed < 251 {
+            var count = block < 251 - pushed ? block : 251 - pushed;
+            assert(resampler_space(&r) >= count);
+            for (var c: u32 = 0; c < 3; c++) {
+                var input = resampler_input(&r, c);
+                for (var i: u32 = 0; i < count; i++) {
+                    input[i] = convert(f32, ((pushed + i) * 19 + c * 3) % 41) / 21.0 - 1.0;
+                }
+            }
+            assert(resampler_push(&r, count));
+            pushed += count;
+        } else {
+            assert(resampler_finish(&r, null));
+        }
+        while resampler_available(&r) != 0 {
+            var count = resampler_available(&r);
+            assert(pulled + count <= 512);
+            if count > 1 { assert(resampler_pull(&r, output, 1, 2) == 0); }
+            assert(resampler_pull(&r, null, 512, samples) == 0);
+            var made = resampler_pull(&r, output + pulled, 512, samples);
+            assert(made == (count < samples ? count : samples));
+            pulled += made;
+        }
+        if r.finishing { break; }
+    }
+    assert(pulled == (251 * to + from - 1) / from, "rounded stream length");
+    return pulled;
+}
+
+fn resample_test_chunks(from: u32, to: u32): void {
+    var a: f32[1536] = default;
+    var b: f32[1536] = default;
+    var n = resample_test_stream(from, to, 251, 512, &a[0]);
+    assert(resample_test_stream(from, to, 7, 3, &b[0]) == n);
+    for (var c: u32 = 0; c < 3; c++) {
+        for (var i: u32 = 0; i < n; i++) {
+            assert(bits(u32, a[512 * c + i]) == bits(u32, b[512 * c + i]), "chunk boundaries");
+        }
+    }
+}
+test() { resample_test_chunks(44100, 48000); }
+test() { resample_test_chunks(48000, 44100); }
+test() {
+    resample_test_chunks(8000, 16000);
+    // Sequential addition rounds away the 1. Lanes cancel the larger
+    // terms first. Check all four kernels under either compile-time choice.
+    var samples: f32[8] = {16777216.0, 1.0, 0.0, 0.0, -16777216.0, 0.0, 0.0, 0.0};
+    var weights: f32[8] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+    var a = &samples[0];
+    var b = &weights[0];
+    var wanted: f32 = ResampleSimd ? 1.0 : 0.0;
+    var pair: f32[2];
+    assert(resample_dot(a, b, 8) == wanted);
+    resample_dot_pair(a, b, b, 8, &pair[0]);
+    assert(pair[0] == wanted && pair[1] == wanted);
+    resample_dot_two(a, a, b, 8, &pair[0]);
+    assert(pair[0] == wanted && pair[1] == wanted);
+    resample_dot_rows(a, b, a, b, 8, &pair[0]);
+    assert(pair[0] == wanted && pair[1] == wanted);
+}
+
+// Downsampling by two should pass constants and the lower band while
+// rejecting the input Nyquist tone, which otherwise aliases to a constant.
+test() {
+    var r: Resampler = default;
+    assert(resampler_open(&r, 48000, 24000, 3, 640, resample_quality()));
+    defer resampler_close(&r);
+    var steady = resampler_input(&r, 0);
+    var low = resampler_input(&r, 1);
+    var high = resampler_input(&r, 2);
+    for (var i: u32 = 0; i < 640; i++) {
+        steady[i] = 0.5;
+        low[i] = convert(f32, sine_turns(convert(f64, i) / 16.0));
+        high[i] = i % 2 == 0 ? 1.0 : -1.0;
+    }
+    assert(resampler_push(&r, r.taps / 2) && resampler_available(&r) == 0);
+    assert(resampler_push(&r, 1) && resampler_available(&r) == 1, "lookahead");
+    assert(resampler_push(&r, 640 - r.taps / 2 - 1) && resampler_finish(&r, null));
+    var output: f32[960];
+    assert(resampler_pull(&r, &output[0], 320, 320) == 320);
+    for (var i: u32 = 50; i < 270; i++) {
+        var error = convert(f64, output[i + 320]) - sine_turns(convert(f64, i) / 8.0);
+        assert(output[i] > 0.49999 && output[i] < 0.50001, "constant gain");
+        assert(error > -0.00002 && error < 0.00002, "pass band and phase");
+        assert(output[i + 640] > -0.00002 && output[i + 640] < 0.00002, "stop band");
+    }
+}
+
+test() {
+    var lead = 0.0;
+    var total: u32 = 0;
+    for (var i = 0; i < 3; i++) {
+        var r: Resampler = default;
+        assert(resampler_open(&r, 3, 2, 1, 1, resample_quality()));
+        var input = resampler_input(&r, 0);
+        *input = 1.0;
+        assert(resampler_push(&r, 1) && resampler_finish(&r, &lead));
+        var output: f32 = 0.0;
+        total += resampler_pull(&r, &output, 1, 1);
+        assert(resampler_available(&r) == 0);
+        resampler_close(&r);
+    }
+    assert(total == 2 && lead > -0.000001 && lead < 0.000001, "round once across streams");
+}

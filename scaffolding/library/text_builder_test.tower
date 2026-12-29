@@ -1,0 +1,118 @@
+import tower;
+import library.testing;
+import bytes;
+import bytes_types;
+import byte_span;
+import text_builder;
+
+test() {
+    var out: TextBuilder = default;
+    defer out.dispose();
+    assert(out.ok() && out.span().length == 0 && out.c_text() == "");
+    out.text("a").byte(b'b').repeat(b'-', 3).repeat(b'x', 0).text("").text(span_slice("cdef", 0, 2));
+    assert(out.ok() && span_equal(out.span(), "ab---cd") && out.c_text() == "ab---cd");
+    // c_text() leaves the text open for more.
+    out.byte(0).text("e");
+    assert(out.span().length == 9 && span_ends_with(out.span(), "e"));
+    out.clear();
+    out.text("0123456789").text(out.span());
+    assert(span_equal(out.span(), "01234567890123456789"), "text of the builder itself");
+}
+
+test() {
+    var out: TextBuilder = default;
+    defer out.dispose();
+    var small: u8 = 200;
+    var low: i8 = -128;
+    var lowest: i64 = minof(i64);
+    out.value(small).byte(b' ').value(low).byte(b' ').value(lowest).byte(b' ').value(maxof(u64)).byte(b' ').value(true).byte(b' ').value("text");
+    assert(span_equal(out.span(), "200 -128 -9223372036854775808 18446744073709551615 true text"));
+    out.clear();
+    var single: f32 = 0.1;
+    var zero = 0.0;
+    out.value(0.1).byte(b' ').value(single).byte(b' ').value(-3.0).byte(b' ').value(1e-7).byte(b' ').value(zero / zero).byte(b' ').value(-1.0 / zero);
+    assert(span_equal(out.span(), "0.1 0.1 -3 1e-7 nan -inf"));
+}
+
+test() {
+    var out: TextBuilder = default;
+    defer out.dispose();
+    out.padded(7, 3, b'0').byte(b' ').padded(1234, 3, b' ').byte(b' ').padded(42, 5, b' ').byte(b' ').padded(5, 40, b'.');
+    assert(span_starts_with(out.span(), "007 1234    42 ") && out.span().length == 55 && span_ends_with(out.span(), "...5"));
+    out.clear();
+    out.hex(255, 4).byte(b' ').hex(0, 0).byte(b' ').hex(48879, 0).byte(b' ').hex(maxof(u64), 0).byte(b' ').hex(1, 99);
+    assert(span_equal(out.span(), "00ff 0 beef ffffffffffffffff 0000000000000001"));
+    out.clear();
+    out.fixed(2.5, 0).byte(b' ').fixed(-1.005, 2).byte(b' ').fixed(1e300, 1);
+    assert(span_starts_with(out.span(), "2 -1.00 10000000000000000525047602552044202487044685811081591549158541155118024579889081957863713750804478640437") && out.ok());
+}
+
+test() {
+    var out: TextBuilder = default;
+    defer out.dispose();
+    out.format("{}x{} at {} fps").value(1920).value(1080).fixed(29.97, 2);
+    assert(out.ok() && span_equal(out.span(), "1920x1080 at 29.97 fps"));
+    // One call fills one placeholder, padding included, and a value is not a pattern.
+    out.clear();
+    out.format("[{}|{}|{}]").padded(1, 3, b'0').text("{}").repeat(b'=', 0);
+    assert(out.ok() && span_equal(out.span(), "[001|{}|]"));
+    out.text("!").format("{").format("}{ {a}").format("");
+    assert(out.ok() && span_equal(out.span(), "[001|{}|]!{}{ {a}"));
+}
+
+// A placeholder without a value is reported, by ok() and by the next pattern.
+test() {
+    var out: TextBuilder = default;
+    defer out.dispose();
+    out.format("{} and {}").value(1);
+    assert(!out.ok() && !out.failed && out.c_text() == null);
+    out.value(2);
+    assert(out.ok() && out.c_text() == "1 and 2");
+    out.format("{}").format("next");
+    assert(!out.ok() && out.failed);
+    out.clear();
+    assert(out.ok() && span_equal(out.text("again").span(), "again"));
+}
+
+// After a failure nothing more is written.
+test() {
+    var out: TextBuilder = default;
+    defer out.dispose();
+    out.text("kept").repeat(b'x', ~convert(usize, 0));
+    assert(out.failed && !out.ok() && out.c_text() == null);
+    out.text("a").byte(b'b').repeat(b'c', 1).value(1).padded(1, 9, b' ').hex(1, 1).fixed(1.0, 1).format("d");
+    assert(!out.ok() && span_equal(out.span(), "kept"));
+}
+
+test() {
+    var copied = text_copy(span_slice("abcdef", 1, 4));
+    assert(copied == "bcd");
+    free(copied);
+    var empty = text_copy("");
+    assert(empty != null && empty[0] == 0);
+    free(empty);
+}
+
+fn replaced(text: u8*, before: ByteSpan, after: ByteSpan, wanted: u8*, wanted_count: usize): bool {
+    var buffer: ByteBuffer = default;
+    defer bytes_dispose(&buffer);
+    var count: usize = 99;
+    if !bytes_append(&buffer, text, text_length(text)) || !bytes_replace_all(&buffer, before, after, &count) { return false; }
+    var result: ByteSpan = { data: buffer.data, length: buffer.length };
+    return count == wanted_count && span_equal(result, wanted);
+}
+
+test() {
+    assert(replaced("a.b.c", ".", "::", "a::b::c", 2) && replaced("..", ".", "", "", 2));
+    assert(replaced("aaa", "aa", "a", "aa", 1), "matches do not overlap");
+    assert(replaced("aa", "a", "aa", "aaaa", 2), "a replacement is not searched");
+    assert(replaced("abc", "x", "y", "abc", 0) && replaced("", "x", "y", "", 0) && replaced("ab", "abc", "", "ab", 0));
+    assert(replaced("abc", "", "y", "abc", 0), "an empty text replaces nothing");
+    // Both texts may be parts of the buffer.
+    var buffer: ByteBuffer = default;
+    defer bytes_dispose(&buffer);
+    assert(bytes_append(&buffer, "ab-ab", 5));
+    assert(bytes_replace_all(&buffer, { data: buffer.data, length: 1 }, { data: buffer.data + 1, length: 2 }, null));
+    var result: ByteSpan = { data: buffer.data, length: buffer.length };
+    assert(span_equal(result, "b-b-b-b"));
+}

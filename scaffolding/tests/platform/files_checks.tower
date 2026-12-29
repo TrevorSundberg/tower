@@ -53,6 +53,12 @@ fn write_cases(base: u8*): void {
     assert(file_write_new(left.data, "other", 5) == convert(u32, FileError.Exists), "never writes over an existing file");
     assert(file_write_atomic(path.data, "whole", 5) == 0 && file_read_all(path.data, 100, &data) == 0 && same_text(&data, "whole"), "a leftover does not block a write");
     assert(file_read_all(left.data, 100, &data) == 0 && same_text(&data, "half"), "a leftover is not touched");
+    var writer: void* = null;
+    assert(file_open_write(path.data, &writer) == 0, "truncates old contents");
+    assert(file_write_at(writer, 0, "___", 3) == 0 && file_write_at(writer, 3, "!", 1) == 0, "writes two pieces");
+    assert(file_write_at(writer, 0, "new", 3) == 0 && file_write_at(writer, 4, null, 0) == 0, "patches earlier bytes");
+    assert(file_write_at(writer, maxof(u64), "x", 1) == convert(u32, FileError.TooLarge), "the offset must fit");
+    assert(file_finish(writer) == 0 && file_read_all(path.data, 100, &data) == 0 && same_text(&data, "new!"), "closes with the patched contents");
     // Replacing a directory must fail and leave no temporary file.
     path_join(&path, root.data, "long");
     assert(file_write_atomic(path.data, "x", 1) != 0 && directory_exists(path.data), "does not replace a directory");
