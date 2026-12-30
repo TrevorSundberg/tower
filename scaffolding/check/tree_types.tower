@@ -1,0 +1,17 @@
+import tower;
+
+// What the way into main asks for: the complete check of one Git tree. tree.tower does it.
+
+enum TreeVerdict: u8 {
+    Passed,
+    Failed,
+    Moved,     // `moved` said so. What has passed until then stays valid
+    Stopped    // it could not finish, for example because the disk is full
+}
+
+struct TreeRequest {
+    repository: u8*;               // absolute path of the Git folder whose objects hold the tree
+    tree: u8*;                     // its id
+    moved: function(bool, void*);  // may be null. Asked every few seconds while steps run. True: start nothing new
+    context: void*;
+}
