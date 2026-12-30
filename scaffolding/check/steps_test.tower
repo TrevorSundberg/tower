@@ -1,0 +1,61 @@
+import tower;
+import library.testing;
+import library.byte_span;
+import steps;
+
+fn check_with_build(): Check {
+    var check: Check = default;
+    set(&check, "build", "/work/build");
+    set(&check, "exe", ".exe");
+    return check;
+}
+
+// A command is split before its values are filled in.
+test() {
+    var check = check_with_build();
+    set(&check, "file", "two words.tower");
+    step(&check, {name: "a/{file}", run: "{build}/run{exe} --test {file} 'one word' '' {{x}", ..default});
+    assert(check.faults.length == 0 && check.steps.length == 1);
+    var planned = &check.steps.data[0];
+    assert(span_equal(planned.row.name, "a/two words.tower"));
+    assert(planned.words.length == 6);
+    assert(span_equal(planned.words.data[0], "/work/build/run.exe"));
+    assert(span_equal(planned.words.data[2], "two words.tower"));
+    assert(span_equal(planned.words.data[3], "one word"));
+    assert(span_equal(planned.words.data[4], ""));
+    assert(span_equal(planned.words.data[5], "{x}"));
+}
+
+// A value holds for the steps after it.
+test() {
+    var check = check_with_build();
+    set_number(&check, "jobs", 1);
+    step(&check, {name: "a/{jobs}", run: "x --jobs {jobs}", makes: "out/{jobs}", ..default});
+    set_number(&check, "jobs", 4);
+    step(&check, {name: "a/{jobs}", run: "x --jobs {jobs}", with: "A=1 B='2 3'", ..default});
+    assert(check.faults.length == 0 && check.steps.length == 2);
+    assert(span_equal(check.steps.data[0].words.data[2], "1"));
+    assert(span_equal(check.steps.data[0].makes.data[0], "/work/build/out/1"));
+    assert(span_equal(check.steps.data[1].words.data[2], "4"));
+    assert(span_equal(check.steps.data[1].environment.data[1], "B=2 3"));
+}
+
+// Equal steps are one step, different ones a fault.
+test() {
+    var check = check_with_build();
+    step(&check, {name: "a/b", run: "x y", ..default});
+    step(&check, {name: "a/b", run: "x  y", ..default});
+    assert(check.faults.length == 0 && check.steps.length == 1);
+    step(&check, {name: "a/b", run: "x z", ..default});
+    assert(check.faults.length != 0 && check.steps.length == 1);
+}
+
+// A missing value and an open quote are faults.
+test() {
+    var check = check_with_build();
+    step(&check, {name: "a/b", run: "x {nothing}", ..default});
+    assert(check.faults.length != 0);
+    check.faults.length = 0;
+    step(&check, {name: "a/c", run: "x 'y", ..default});
+    assert(check.faults.length != 0);
+}

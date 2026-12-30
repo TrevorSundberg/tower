@@ -1,34 +1,11 @@
-*.sh text eol=lf
-*.tower text eol=lf
-.githooks/* text eol=lf
-scaffolding/examples/shader_vertex_color/webgpu/perspective/*.wgsl text eol=lf
-scaffolding/tests/*.expected text eol=lf
-scaffolding/tests/allocator_abi/*.expected text eol=lf
-scaffolding/tests/bedrock_cases/inputs/*.expected text eol=lf
-playground/tests/fixtures/scanners/*.expected text eol=lf
-playground/tests/roku/fixtures/emitter/*.expected text eol=lf
-playground/tests/roku/fixtures/emitter/*.brs text eol=lf
-scaffolding/tests/struct_cases/*.expected text eol=lf
-scaffolding/tests/inference_inputs/*.expected text eol=lf
-scaffolding/tests/raw_memory_cases/*.expected text eol=lf
-scaffolding/examples/memory.expected text eol=lf
-scaffolding/tests/generic_call_inputs/*.expected text eol=lf
-scaffolding/tests/semantic_invalid/*.expected text eol=lf
-scaffolding/tests/semantic_invalid/staged_rejections.fixtures text eol=lf
-scaffolding/tests/syntax_invalid/*.expected text eol=lf
-scaffolding/tests/semantic_port_cases/*.expected text eol=lf
-scaffolding/tests/template_inputs/**/*.expected text eol=lf
-scaffolding/tests/semantic_invalid/type_numeric_mutable.expected text eol=lf
-scaffolding/examples/templates.expected text eol=lf
-scaffolding/compiler/syntax_session_format_inputs/*.expected text eol=lf
-scaffolding/compiler/bytecode_package_cases/*.expected text eol=lf
-playground/tests/fixtures/formatter_port/*.expected text eol=lf
-scaffolding/tests/semantic_statements_cfg_inputs/*.expected text eol=lf
-playground/tests/fixtures/llvm_execution/expected/*.expected text eol=lf
-CNAME text eol=lf
+# Text has LF line endings in every checkout, whatever the settings of its Git. Checksums,
+# expected outputs and scripts depend on it. Git for Windows would write CRLF otherwise.
+* text=auto eol=lf
+*.cmd -text
 
-# The project journal preserves concurrent append-only entries from each writer.
+# The older project journal preserves concurrent append-only entries from each writer.
 docs/temporal-opcode-research-journal.md merge=union
+docs/journal/*.md merge=union
 
 # Tower is not registered in GitHub Linguist yet. Do not mislabel it as another
 # language; this keeps source eligible once upstream recognizes .tower.
@@ -36,9 +13,9 @@ docs/temporal-opcode-research-journal.md merge=union
 
 # Dependency sources and compiled distribution artifacts are not authored source.
 third_party/** linguist-vendored=true
-bootstrap/linux-x64/tower binary linguist-generated=true
 bootstrap/linux-x64/** -text linguist-generated=true
-bootstrap/linux-x64/SHA256SUMS text eol=lf
+bootstrap/windows-x64/** -text linguist-generated=true
+bootstrap/**/SHA256SUMS text eol=lf
 bootstrap/source-changes.patch -text linguist-generated=true
 playground/dist/** linguist-generated=true
 
@@ -46,4 +23,3 @@ playground/dist/** linguist-generated=true
 editors/tower/tests/** linguist-detectable=false
 
 scaffolding/tests/d3d12/count_package/*.dxil binary
-scaffolding/tests/d3d12/count_package/*.manifest text eol=lf

@@ -3,17 +3,18 @@ Do NOT modify todo.txt.
 ## Keep clones small
 
 - Keep tracked files below 180 MiB in total. The commit and push hooks
-  check staged trees. New or changed blobs may be at most 1 MiB. Existing
-  large Markdown journals may grow up to 24 MiB each. Split new journals
-  before they reach 1 MiB. Keep published sites, packages, compiled output,
+  check staged trees. New or changed blobs may be at most 1 MiB. The old
+  project journal may grow up to 24 MiB. New entries go into one file per
+  day in `docs/journal/`, each below 1 MiB. Keep published sites, packages, compiled output,
   archives, Git bundles and run captures out of Git, including tags.
 - Upload generated files as versioned release assets or Jenkins artifacts.
   Record the source revision, download URL and SHA-256. Verify the digest
   before extracting any archive. Never publish to `gh-pages` or point a tag
   back into old site history. Preserve source ancestry and release tags.
-- Preserve the required checksum-pinned bootstraps and active test fixtures.
-  A replacement needs an explicit owner decision, a measured size review,
-  an empty-cache build and a rollback path. Keep the size checks enabled.
+- Preserve the checksum-pinned bootstraps in Git and active test fixtures.
+  New compiler binaries are release downloads. Git holds their URL, SHA-256
+  and source revision, and the compiler before them stays available as the
+  way back. Verify an empty-cache build. Keep the size checks enabled.
 - For a large migration, measure a fresh clone and the checked-out bytes
   separately. Audit all refs, referenced commits, submodule pins, tools
   and cold caches. Verify backups before changing any published ref.
@@ -35,11 +36,30 @@ Do NOT modify todo.txt.
   unpublished work. Before **every commit**, including documentation, fetch
   the target and reconcile concurrent changes in your own checkout. Stage the
   intended files. Record the upstream commit and the tree from `git write-tree`.
-- Every contributor must pass the full Tower Jenkins recipe below on that
-  exact tree before committing. Use a clean executor workspace containing
-  the staged content, including new files. Retain the tree ID, toolchain,
-  settings, commands, logs and results. A failed, unavailable or interrupted
-  stage leaves the change uncommitted until the full run passes.
+- Every commit must pass the complete check on that exact tree, in a clean
+  workspace containing the staged content, including new files. Retain the
+  tree ID, toolchain, settings, commands, logs and results. A failed or
+  interrupted stage leaves the change uncommitted until it passes.
+- The complete check has to run natively on every computer: Windows, Linux
+  and macOS, x64 and arm64, fast or slow, with or without a GPU. It never
+  requires Docker, WSL, another computer or a Jenkins receipt. **"It needs
+  Linux" is a fault in the check and never an answer.** Fix the test or its
+  harness, and never skip or weaken it.
+- That native check is being built in `scaffolding/check`. The
+  [journal](docs/journal/2026-12-31.md) has its state. Until it is complete:
+  - Where the tracked hook passes (Linux x64, or Docker), keep it on. It runs
+    the recipe below.
+  - Where it can't pass, a commit may land without it once every check that
+    runs on that computer has passed on the exact tree. On Windows start
+    `bash check.sh`. Jenkins then checks the pushed commit. If Jenkins fails,
+    repair `main` before anything else.
+- A test's result counts until something it reads changes: its files, its
+  command or its compiler. When `main` moves during a check, merge the new
+  commits and repeat the tests they affect. Every test must have passed with
+  exactly the files that land. The old hook doesn't know this yet and starts over.
+- Time limits only stop tests that hang, and they follow the speed of the
+  computer. A slow computer takes longer and never fails for it. Jenkins keeps
+  its limit of 20 minutes for the complete build.
 - Enable the tracked hooks before the first commit. In a clone with no custom
   hooks, use `git config --local core.hooksPath .githooks`. With other
   existing hooks, chain each corresponding tracked hook and propagate a
@@ -47,25 +67,16 @@ Do NOT modify todo.txt.
   The pre-commit hook reads Git's effective index for partial commits.
   The merge and apply hooks cover automatic commits, and
   `prepare-commit-msg` covers replay by the merge rebase sequencer.
-- On Windows, macOS and arm64 the hook runs the recipe in Docker and then
-  the computer's own checks (`bash check.sh`). [What each computer runs](docs/ci/platform-checks.md#what-each-computer-runs)
-  lists both. A partial local run cannot qualify a commit.
-- Run the full recipe on your own Linux x64 machine in an isolated checkout
-  whose detached HEAD has the staged tree, so nested platform packaging
-  sees the same sources. The hook also accepts Jenkins' signed success
-  receipt from the common Git directory under
-  `tower-presubmit/<base>/<tree>.json` with its adjacent `.sig` file.
-  Retain the base, tree, job, build, archive digest and terminal console.
-  The signed receipt must include a positive `runtimeMs` of at most
-  1,200,000. The pre-push hook rechecks the destination main and the trees
-  being published. Keep it enabled for every `git push`. For branches and tags
-  pointing to commits, qualify every outgoing commit tree against current
-  main. Reuse a result only for the same tree, target base and full recipe.
+- Until the native check replaces it, the tracked hook runs the recipe on Linux
+  x64, and elsewhere in Docker followed by the computer's own checks. [What each
+  computer runs](docs/ci/platform-checks.md#what-each-computer-runs) lists both.
+  It also accepts Jenkins' signed success receipt from the common Git
+  directory under `tower-presubmit/<base>/<tree>.json` with its adjacent
+  `.sig` file. The pre-push hook rechecks the destination main and every
+  outgoing commit tree.
 - Target 10 minutes for the complete Jenkins build and keep the maximum at
   20 minutes, from executor start through required artifact packaging and
-  verification. Record queue wait separately. Before every commit, the full
-  required recipe must pass on the exact staged tree within that budget.
-  A timeout or an incomplete run fails qualification.
+  verification. Record queue wait separately.
 - Use measured stage timings to choose which redundant tests to cut and
   which fixtures to simplify first. When several cases exercise the same
   user workflow, share setup and combine their assertions in one quick
@@ -76,18 +87,18 @@ Do NOT modify todo.txt.
   the passing tree. Before pushing, fetch again and verify that
   `git rev-parse 'HEAD^{tree}'` matches the passing tree and that upstream
   still points to the tested base. If either changed, reconcile and repeat
-  the full precommit check. With both identifiers verified, use a normal
-  fast-forward `git push` to `main`. A push race requires a fresh base
-  check. Apply the same full precommit gate before creating a rebased
-  replacement commit.
+  what the change affects. With both identifiers verified, use a normal
+  fast-forward `git push` to `main`.
 - Jenkins verifies the pushed revision and publishes only its successful
   matching site archive. Check the published revision and archive SHA-256
   against the [live receipt](https://tower-lang.org/kinmen-build.json).
   Keep new CI on Jenkins and existing Windows exceptions on their assigned
-  workflows.
-- Before work, read relevant entries in
-  [the project journal](docs/temporal-opcode-research-journal.md) and applicable
-  design/handoff docs. Maintain that journal throughout substantive work: sources,
+  workflows. macOS and arm64 may run on GitHub's free computers for public
+  projects, because Jenkins has neither.
+- Before work, read relevant entries in `docs/journal/` and
+  [the older project journal](docs/temporal-opcode-research-journal.md) and applicable
+  design/handoff docs. Write new entries to `docs/journal/YYYY-MM-DD.md`, one
+  file per day. Maintain it throughout substantive work: sources,
   findings/root causes, approach, experiments (including failures), decisions,
   commands/environment, measurements, validation, limitations and next steps.
   Preserve history; explicitly distinguish proposals, implementation and evidence.
@@ -119,10 +130,9 @@ Do NOT modify todo.txt.
   when available. Report the backend used and test the fallback on machines
   that also have the device. An explicit hardware-only check must fail if
   it cannot use the requested hardware.
-- Enforce this in the tracked pre-commit and pre-push hooks. Use the
-  same complete recipe on the exact tree and base on every host. A host
-  may use a compatible Docker executor or the verified full Jenkins
-  receipt for that tree. Never silently downgrade to a reduced recipe.
+- Enforce this in the tracked pre-commit and pre-push hooks with one complete
+  check that is the same on every host. Programs built for another system run
+  in an emulator. Never silently downgrade to a reduced check.
 - Preserve the assertions and failure detection. A skip, conditional early
   return, ignored failure, relaxed expectation or smaller test selection
   does not satisfy this requirement. If a check needs a target-specific
@@ -131,6 +141,10 @@ Do NOT modify todo.txt.
   A reduced local run alone is never evidence that all tests passed.
 
 ## Tower Jenkins recipe
+
+This is the old form of the complete check, which runs only on Linux x64 or in
+Docker. `scaffolding/check` replaces it one part at a time. Don't add new Linux-only
+steps to it.
 
 Run `bash ./internal.sh` from the repository root on Linux x64 with the
 Jenkins job's environment. The repository's Docker entry point is
@@ -212,6 +226,34 @@ from any base commit recorded by a packaging script.
 - When the release recipe reuses verified runtime assets for a documentation
   change, retain their original build-source identity and publication receipts.
   Run the full recipe on the documentation tree before committing.
+
+## Own compiler toolchain
+
+Decided by the owner on 30 and 31 December 2026. Tower ends up without outside
+compiler tools: no Node in the download, and no Clang, LLVM, LLD, Binaryen,
+SPIRV-Tools, Naga, SPIRV-Cross or DXC in the product or its build. What Tower
+needs from them and from MLIR moves into one shared Tower compiler. The native
+check comes first, then a native download, then the shared instructions and
+optimizer, then one output after the other. Where an older line in this file
+differs, these apply:
+
+- One path for every output. Tower's instructions go directly to bytecode,
+  WebAssembly, machine code, shaders, C and BrightScript. Nothing goes through
+  SPIR-V or LLVM text on the way to something else.
+- The instructions hand out values from `loop`, `if`, `switch` and named
+  blocks, or carry them as parameters of a label. They have no phi nodes. One
+  table defines every operation for the checker, optimizer, interpreters,
+  writers, disassembler and documentation.
+- Levels 0, 1 and 2 mean the same for every output: 0 builds fastest, 1 is for
+  everyday runs, 2 makes the fastest code. Small size is a separate switch.
+- Write each pass once and share it between CPU, GPU, WebAssembly and bytecode.
+  Add no pass that works only inside LLVM, except fixes for wrong results. This
+  includes numeric kernels and the Temporal recorder.
+- An output leaves LLVM once ordinary programs run within 1.2 times today's
+  time. Numeric kernels may use LLVM until vector code is Tower's own. Until an
+  output has switched, `--backend` chooses, never silently.
+- Above each ported routine, name project, version, file and function of every
+  source, one line each, and keep them current.
 
 ## Temporal re-execution direction
 

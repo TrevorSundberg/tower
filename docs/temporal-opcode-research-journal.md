@@ -294428,3 +294428,6 @@ controls are under `build/temporal-columns/evidence` in `commands.md`,
 `requal/scan/direct`, `requal/branch_effect` and `why/syntax`. Jenkins
 #1449 passed c6a315db7 including 1,026 accepted edits per target. The
 public site receipt still named an older revision when checked.
+## Entries after 30 December 2026
+
+They are in [docs/journal](journal/), one file per day.

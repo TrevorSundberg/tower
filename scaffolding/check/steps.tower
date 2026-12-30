@@ -1,0 +1,209 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.decimal_text;
+import library.vector;
+
+// The table of everything that the complete check does. Each area of the project adds its
+// steps here, and the engine decides which have to run, in which order and how many at once.
+//
+//     set(check, "jobs", "4");
+//     step(check, {name: "regex/suite-{jobs}", run: "{build}/core/parser-tests{exe} --suite regex --jobs {jobs}", ..default});
+//
+// "{jobs}" stands for a value that is set when the step is added. "{{" is one brace.
+// A command is split at spaces. Text in '...' stays together, and '' is an empty argument.
+// A value never splits, so a path may contain spaces. There is no shell.
+//
+// Nobody lists which step comes first. A step that mentions a file below {build} waits for
+// the step that makes it, wherever the path stands: in run, reads, with or input. A folder
+// below {build} waits for every step that makes a file in it.
+//
+// A step counts as done until something it reads has other contents: its command and
+// environment, the files named in it, those in reads and depfile, and the program itself.
+// So a step that opens a file without saying so is wrong. Name whole folders if in doubt.
+
+struct Step {
+    name: u8*;      // unique: "area/what"
+    run: u8*;       // the command
+    reads: u8*;     // more files and folders that decide the result, separated by spaces
+    makes: u8*;     // files that it writes below {build}, without that prefix. A test has none
+    depfile: u8*;   // a file that the command writes, in Make's format, with what it read
+    folder: u8*;    // where it runs. Null is an empty folder of its own
+    with: u8*;      // environment, "NAME=value NAME='two words'". "NAME" alone removes it
+    input: u8*;     // text for its standard input. Null is an empty input
+    shows: u8*;     // lines that its output must contain, one below the other
+    prints: u8*;    // the complete output that it must have
+    status: i32;    // the exit status that it must have
+    fails: bool;    // must end with a status of 1 to 126, so by itself and not by a crash
+    threads: u32;   // threads that it keeps busy. 0 is one
+    memory: u32;    // megabytes that it needs at most. 0 is 400. Earlier runs correct it
+    limit: u32;     // seconds of processor time after which it hangs for sure, measured on a
+                    // fast computer. Slower ones get more. 0 is 600
+    alone: u8*;     // two steps with the same word here never run together
+    machine: u8*;   // "linux-x64" or "linux-arm64": a program for that system. Runs in an
+                    // emulator elsewhere
+}
+
+struct CheckValue { name: u8*; value: u8*; }
+
+// A step with every value filled in.
+struct PlannedStep {
+    row: Step;                  // name, status and the other plain fields
+    words: vector(u8*);         // the command
+    reads: vector(u8*);         // absolute paths of files and folders
+    makes: vector(u8*);         // absolute paths
+    environment: vector(u8*);
+    needs: vector(usize);       // steps that must have passed before. The engine fills this in
+}
+
+// The computer that runs the check.
+enum CheckSystem: u8 { Windows, Linux, MacOS }
+
+struct Check {
+    system: CheckSystem;
+    arm64: bool;                // otherwise x64
+    values: vector(CheckValue);
+    steps: vector(PlannedStep);
+    faults: ByteBuffer;         // what is wrong with the table, one line each. Must stay empty
+}
+
+fn no_memory(): void { trap("The check has no memory for its table", 0); }
+
+fn check_fault(check: Check*, step: u8*, problem: u8*, detail: u8*): void {
+    var parts: u8*[6] = {step == null ? "?" : step, ": ", problem, detail == null ? "" : " ", detail == null ? "" : detail, "\n"};
+    foreach (var part in &parts) { if !bytes_append(&check.faults, part, text_length(part)) { no_memory(); } }
+}
+
+fn check_copy(text: ByteSpan): u8* {
+    var result = alloc(u8, text.length + 1);
+    if result == null { no_memory(); }
+    if text.length != 0 { copy(result, text.data, text.length); }
+    result[text.length] = 0;
+    return result;
+}
+
+// Sets or replaces a value for the steps that are added from now on. The value itself may
+// use earlier ones.
+fn set(check: Check*, name: u8*, value: u8*): void {
+    var text = filled(check, name, value);
+    foreach (var &entry in &check.values) {
+        if span_equal(entry.name, name) { entry.value = text; return; }
+    }
+    if !vector_push(&check.values, {name: check_copy(name), value: text}) { no_memory(); }
+}
+fn set_number(check: Check*, name: u8*, value: u64): void {
+    var text: DecimalText;
+    var length = decimal_unsigned(&text[0], value);
+    var copy = check_copy({data: &text[0], length: length});
+    set(check, name, copy);
+    free(copy);
+}
+// Null if nobody has set it.
+fn value_of(check: Check*, name: ByteSpan): u8* {
+    foreach (var &entry in &check.values) {
+        if span_equal(entry.name, name) { return entry.value; }
+    }
+    return null;
+}
+
+// Appends the piece at *at with its value filled in: one byte, "{name}" or "{{".
+fn append_piece(check: Check*, step: u8*, text: u8*, at: usize*, out: ByteBuffer*): void {
+    var here = text + *at;
+    var ok = true;
+    if here[0] != b'{' {
+        ok = bytes_append(out, here, 1);
+        *at += 1;
+    } else if here[1] == b'{' {
+        ok = bytes_append(out, here, 1);
+        *at += 2;
+    } else {
+        var end: usize = 1;
+        while here[end] != 0 && here[end] != b'}' && here[end] != b' ' { end++; }
+        var name: ByteSpan = {data: here + 1, length: end - 1};
+        var value = here[end] == b'}' ? value_of(check, name) : null;
+        if value == null {
+            check_fault(check, step, "no value for", here);
+            *at += text_length(here);
+            return;
+        }
+        ok = bytes_append(out, value, text_length(value));
+        *at += end + 1;
+    }
+    if !ok { no_memory(); }
+}
+
+// The text with all values filled in. Null stays null.
+fn filled(check: Check*, step: u8*, text: u8*): u8* {
+    if text == null { return null; }
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    for (var at: usize = 0; text[at] != 0;) { append_piece(check, step, text, &at, &out); }
+    return check_copy({data: out.data, length: out.length});
+}
+
+// Splits at spaces and line ends, then fills in the values.
+fn filled_words(check: Check*, step: u8*, text: u8*, prefix: u8*, out: vector(u8*)*): void {
+    if text == null { return; }
+    var word: ByteBuffer = default; defer bytes_dispose(&word);
+    var at: usize = 0;
+    loop {
+        while text[at] == b' ' || text[at] == b'\n' { at++; }
+        if text[at] == 0 { return; }
+        word.length = 0;
+        if !bytes_append(&word, prefix, text_length(prefix)) { no_memory(); }
+        var quoted = false;
+        while text[at] != 0 && (quoted || (text[at] != b' ' && text[at] != b'\n')) {
+            if text[at] == b'\'' { quoted = !quoted; at++; continue; }
+            append_piece(check, step, text, &at, &word);
+        }
+        if quoted { check_fault(check, step, "a quote is open in", text); return; }
+        if !vector_push(out, check_copy({data: word.data, length: word.length})) { no_memory(); }
+    }
+}
+
+// Adds a step. An equal step may be added twice, so that two areas can share what they build.
+fn step(check: Check*, row: Step): void {
+    var name = filled(check, row.name, row.name);
+    var planned: PlannedStep = default;
+    planned.row = row;
+    planned.row.name = name;
+    planned.row.depfile = filled(check, name, row.depfile);
+    planned.row.folder = filled(check, name, row.folder);
+    planned.row.input = filled(check, name, row.input);
+    planned.row.shows = filled(check, name, row.shows);
+    planned.row.prints = filled(check, name, row.prints);
+    planned.row.alone = filled(check, name, row.alone);
+    planned.row.machine = filled(check, name, row.machine);
+    var build = value_of(check, "build");
+    var prefix: ByteBuffer = default; defer bytes_dispose(&prefix);
+    if build == null { check_fault(check, name, "{build} has no value", null); return; }
+    if !bytes_append(&prefix, build, text_length(build)) || !bytes_append(&prefix, "/", 2) { no_memory(); }
+    filled_words(check, name, row.run, "", &planned.words);
+    filled_words(check, name, row.reads, "", &planned.reads);
+    filled_words(check, name, row.makes, prefix.data, &planned.makes);
+    filled_words(check, name, row.with, "", &planned.environment);
+    if planned.words.length == 0 { check_fault(check, name, "it has no command", null); return; }
+    foreach (var &other in &check.steps) {
+        if !span_equal(other.row.name, name) { continue; }
+        if !same_step(other, &planned) { check_fault(check, name, "two different steps have this name", null); }
+        return;
+    }
+    if !vector_push(&check.steps, planned) { no_memory(); }
+}
+
+fn same_text(left: u8*, right: u8*): bool {
+    return left == right || (left != null && right != null && span_equal(left, right));
+}
+fn same_words(left: vector(u8*)*, right: vector(u8*)*): bool {
+    if left.length != right.length { return false; }
+    for (var i: usize = 0 .. left.length) { if !span_equal(left.data[i], right.data[i]) { return false; } }
+    return true;
+}
+fn same_step(left: PlannedStep*, right: PlannedStep*): bool {
+    var a = &left.row; var b = &right.row;
+    return same_words(&left.words, &right.words) && same_words(&left.reads, &right.reads)
+        && same_words(&left.makes, &right.makes) && same_words(&left.environment, &right.environment)
+        && same_text(a.depfile, b.depfile) && same_text(a.folder, b.folder) && same_text(a.input, b.input)
+        && same_text(a.shows, b.shows) && same_text(a.prints, b.prints) && same_text(a.alone, b.alone)
+        && same_text(a.machine, b.machine) && a.status == b.status && a.fails == b.fails && a.limit == b.limit;
+}
