@@ -1620,6 +1620,30 @@ in the owner suite. `open` has no credited equivalent.
   71-point scrolling column. Seed 9 leaves it at 93 without the
   stretch-basis erratum. Corrupting one copied height and changing one
   recorded visit must each fail independently.
+- [x] Exercise all twelve min/max keyword setters in the
+  [native comparison](../scaffolding/tests/flexbox/native_keywords.tower).
+  In 48 histories alternate maximum content, fit content or stretch
+  with points, percentages and an undefined reset. Check that repeating
+  a keyword keeps the tree clean. Include a detach and reattach cycle
+  for the parent getter and check undefined values on each side of
+  layout. The driver checks 385 layouts, 1,932 node observations,
+  3,072 bound reads, 10 parent results and 13 float classifications.
+  Seeds 34–36 caught stale overflow on a 37-point body when a
+  29-point maximum followed a keyword.
+- [x] Check [automatic columns with height limits](../scaffolding/library/flexbox/sizing_test.tower).
+  A nonstretch row can limit a label to 29 points without supplying
+  a percentage height to the label. Changing the maximum to an
+  equivalent percentage reuses the measurement. A scrolling wrapper
+  releases the height limit and keeps the 160-point width offer.
+  With a zero maximum and exact width, the panel preview precedes
+  the first label request and the layout records one measurement hit.
+- [x] Check a shrinking scroller and its shrinking label. With a
+  160-point row, a 29-point column limit and a 73-by-37 label, the
+  ordinary callback precedes minimum queries at widths 160 and 73.
+  Also resize a 160-point column to 144. The two 5% margins must
+  leave the callback height limit at exactly 29 points.
+- [ ] Reconcile other nested labels, including percentage margins,
+  different minimums and wrapping under both rounding modes.
 - [x] Check the [maximum of a scrolling column](../scaffolding/library/flexbox/sizing_test.tower)
   with the stretch-basis erratum. In a 100-point parent with a 120%
   maximum on the column, content heights of 180, 120, 119, 120 and
@@ -2236,7 +2260,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 241 library tests, the 199 checks in the
+Run the 247 library tests, the 199 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 52 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
@@ -2244,12 +2268,12 @@ six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 55 lifecycle tests, 28 distribution tests, 65 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 502 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 508 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
 [layout](../scaffolding/tests/flexbox/layout_suite.tower) 120 tests,
 [tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
-[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 191 and
+[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 197 and
 [style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 90.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -2753,6 +2777,16 @@ test "$rc" = 1 && grep -q '^ROW viewport 9 1 0 flags-heights 0 0$' "$out/viewpor
 rc=0
 FLEXBOX_FUSED_SIZES=0 "$out/viewport" --wrong-event > "$out/viewport-visit.log" || rc=$?
 test "$rc" = 1 && grep -q 'order=1 stats=1 payload=0$' "$out/viewport-visit.log" || exit 1
+"$tc" "$src/native_keywords.tower" --library --emit object --jobs 1 -o "$out/keywords.o" || exit 1
+clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{keywords,host}.o \
+  "$out/release/libyogacore.a" -o "$out/keywords" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/keywords" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/keywords" 34 || exit 1
+for control in keyword parent undefined; do
+  rc=0
+  FLEXBOX_FUSED_SIZES=0 "$out/keywords" "--wrong-$control" > "$out/keywords-$control.log" || rc=$?
+  test "$rc" = 1 || exit 1
+done
 FLEXBOX_FUSED_SIZES=0 "$out/grid_overflow" 6145 || exit 1
 FLEXBOX_FUSED_SIZES=0 "$out/peer_wrap" 1043 || exit 1
 rc=0

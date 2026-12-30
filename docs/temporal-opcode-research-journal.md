@@ -292345,3 +292345,186 @@ still builds the compiler. These isolated measurements do not predict
 the full Jenkins duration. The complete qualification and subsequent
 Jenkins results are tracked in operations/incident-613fd0d2-tower1425
 on the President host.
+
+## 2026-12-30 · Flexbox keyword resets and capped measurements
+
+The viewport work reached Tower main in
+`3716ba2eadf9a41d4b7e15c75923f71882b91908` on `e0ae9246`.
+The first attempt stopped when main moved. The second passed the
+recipe, then the hook rejected its obsolete base. The third
+qualified tree `8e5972294af06bf54271f129691f0f0fc66731bd` in
+12m 57.50s, including native, ASan, TSan, all 44 selected checks,
+234 browser cases and packaging. The pre-push verification accepted
+the same tree and archive. I fetched main and verified the commit.
+The scheduling change on `564aee54` keeps all eight Flexbox checks.
+This work keeps the compiler job counts and time limits. Hosted
+queue item 5698 recorded `3716ba2e`. The next hosted run #1426
+started on its successor `564aee54` from queue item 5699. There
+is no hosted pass for the exact viewport tree in these receipts.
+
+### Native API audit
+
+Of the 228 functions declared in the pinned Yoga C headers, 214
+had direct calls or function references in the comparison sources.
+`scaffolding/tests/flexbox/native_keywords.tower` adds the other
+14. Those are the three keyword setters on each of the four bounds,
+the parent getter and the undefined-float predicate. Across 213
+comparison sources, 206 names occur as calls and another 22 as
+function arguments. This is a source inventory. It excludes
+three data symbols and says nothing about how well individual
+implementations match.
+
+The driver runs 48 eight-step histories plus an attachment cycle.
+It checks 144 keyword writes, 3,072 bound reads, 10 parent results
+and 13 float classifications over 385 layouts and 1,932 node
+observations. Repeating a keyword must leave the layout clean.
+Setting an explicit maximum to 29 after a keyword left both
+the 37-point body's panel and its enclosing row without their
+overflow flags on `3716ba2e`. Seeds 34–36 produced 12 differences.
+The same runs now have zero in each arithmetic mode on Linux
+x64 and emulated Arm64. Changing one engine's keyword produces
+four style errors. The wrong parent and inverted undefined
+classification each produce one error. All three controls exit 1.
+
+### Keep an offer separate from a percentage basis
+
+I checked the maximum, fixed-size shortcut and measurement rules
+in `yoga/algorithm/CalculateLayout.cpp` at
+`d2023f775376c1e8bf7895983a0f2d34052d22c1`. A column with
+automatic height may have a finite measurement limit. Forward
+that limit to descendants without making it a reference for
+percentage heights. A nested scroller releases the height while
+retaining the width offer. Use the maximum for final line
+distribution when fitting an automatic height. The new rule for
+nonstretch rows excludes wrapping columns and the stretch-basis
+policy. The grid sizing path keeps its own constraints.
+
+A first trial limited the inner measurement too late. Seven
+zero-maximum cases then counted two cached measures against one
+in Yoga. At seed 7285 the panel has an exact width and no height
+left to measure. Its preview must finish before the first label
+query. Applying the cap before that decision fixes all seven
+traces, including the negative margins at 7797. A guard on
+every zero maximum changed other traces for the worse and
+stayed outside Tower. Four unit regressions check the
+threshold, an equivalent percentage edit, a nested scroll view
+and the first visit with a zero maximum. The last one fails
+on the intermediate source at the first-visit assertion.
+
+Two further regressions isolate callback differences. In margin
+case 77, adding and removing two 5% margins at a width of 144
+produced an offer one representable step above 29. Reapply the
+maximum inside the margin before removing the frame. This clears
+11 additional callback and event pairs. In wrapper case 206,
+a scroller and its label both shrink. All 16 visits and the final
+rectangles matched, but the preview lost its assigned height and
+skipped a minimum measurement at width 160. Keep that height for
+line distribution while leaving the percentage basis unresolved.
+On the first layout the two minimum queries now occur after visits
+4 and 11 at widths 160 and 73. The paired negative runs are in
+`ceilingUnitNoPrecise.log` and `ceilingUnitNoBudget.log`.
+
+### Verification on Flexbox
+
+Worker files are under
+`/home/agent/projects/flexbox-evidence/swarm/columns-e5128100`.
+The `capC` snapshot was made from `564aee54d110f201f85dbc593aa04503d4476dcf`
+with the three Tower inputs in `capC/changes.sha256`. The isolated
+compiler is `a2a499e381e0c8f5861cb3b387aac25fa3ce8589a2d9539d01215a1945767a6c`.
+The comparison scripts retain the actual commands, targets and
+link flags. The scripts create fresh directories or require an
+unused output name. Preserve the recorded runs. For a fresh
+checkout use the commands in `docs/flexbox.md`.
+
+* `kwRelease.sh`, `kwCapped.sh`, `ceilingUnitNoEarly.sh` and
+  `ceilingUnitCapped.sh` reproduce the before and after checks.
+  `capCExample.sh` runs the documentation commands and compares
+  their output with the isolated programs.
+* `auditcappeddetailed.sh` and `auditcappedmain.sh` run the
+  additional panels and 17 limit and mixed settings. The
+  `capBDelta.sh` and `capCDelta.sh` verifiers check binary records, ordered
+  reports, individual failure positions and seven focused replays.
+  For example, from the worker directory run
+  `FLEXBOX_FUSED_SIZES=0 ceiling/cappedAudit/detailed/exe0 7285 1 --off`.
+* `capCUnits.sh` compares the 508 declarations under interpreted,
+  one-job and four-job discovery with the four CI groups in both
+  native modes. The sizing group has 197 declarations. The nested
+  layout example has identical interpreter and native output.
+* `capCFull.sh`, `capCNames.sh` and the `capCLedger` scripts use
+  the pinned original results in `fit/original` from `baseOrig.sh`.
+  The four inventories agree by name. There are 3,370 enabled
+  generated cases, 673 companions, three skips and 23 workloads.
+  The 465 comparison logs in `capC/matched.sha256` match the
+  previous set. The broad run had zero failures across 1,048,576
+  native histories and 32,768 under QEMU per arithmetic mode.
+* `capCScroll.sh`, `capCViewport2.sh` and `capCVisit.sh` recheck
+  256 nested scroll, 2,048 viewport, 30,720 stretch and 40,960
+  peer-wrap histories. Check the recorded hashes in
+  `capC/verified.sha256` with `cd capC && sha256sum -c verified.sha256`.
+
+### Remaining behavioral differences
+
+On the 6,144 descendant histories, failing cases fell from
+5,080 to 4,642. State differences fell from 2,087 to 1,463,
+direct calls from 4,040 to 3,696 and event traces from 4,948 to
+4,614. The 384 wrapper histories fell from 384 failing to 160.
+These sets overlap. With errata off, the 8,192 detailed limit
+histories went from 439 failures to 415 and the 8,192 bounds
+histories from 528 to 522. Neither introduced a new failed
+position in the recorded comparisons. The other 15 settings
+were byte-identical. A separate 8,192-history margin sweep
+fell from 5,494 failing histories to 3,761. Across both modes
+the comparison found no additional failing positions or changed
+values at already incorrect positions in that sweep. Case 77
+now receives exactly 29. Reproduce the two focused fixes with
+`FLEXBOX_FUSED_SIZES=0 ceiling/cappedAudit/margin/exe0 77 1` and
+`FLEXBOX_FUSED_SIZES=0 ceiling/cappedAudit/nested/exe0 206`.
+
+In a further 4,096 fresh width and margin cases the last two
+fixes reduced failures from 318 to 26. Seed 197 still diverges
+on the second offer. Its first height matches bit for bit. See
+`units/api/inner/receipt.md` for the three-node reduction, the
+exact control invocations and counts on either side of 144.
+
+The 6,144-history runs have 26,515 failed frames in separate
+arithmetic and 26,535 in fused arithmetic. I initially compared
+different modes. The before and after reports and binary records
+for the last two fixes are identical within each mode in that
+matrix. Start with case 633, node 3. At a repeat, the fused
+result is 12 and the oracle is one representable value below it.
+Keep observing direct minimum callbacks even when the rectangles
+match. A fixed-width scrolling carrier still has an event
+difference. The wide sweep still has 9,165 failures in 27,648 histories.
+The profile, rendering, feed and chat recordings remain open.
+Two private experiments on signed row limits and absolute
+panels improve their first examples but change other traces.
+They remain outside the library.
+
+Seven alternating single-core benchmark pairs on `3716ba2e`
+gave 115.8 µs per width edit in Tower and 69.7 µs in C++ for
+1,057 nodes. Over 1,024 edits the allocation wrappers recorded
+zero Tower requests and 2,048 in C++. Initial setup requested
+1,166,928 and 752,344 bytes respectively. Scalar and three-worker
+results agreed on 1,024 independent trees in three runs. See
+`timing1/report.tsv` and `workerCheck.log`. These figures predate
+the present changes. Retain the caller-owned node storage. A
+proof over measurement cache slots and disjoint subtree views
+would strengthen the unchecked pointer access. Temporal replay
+and a verified GPU implementation remain future work.
+
+### Additional keyword check
+
+- [ ] Reconcile explicit stretch dimensions on main-axis items.
+  The direct call audit prompted a separate five-case comparison,
+  `api-audit/capB/remaining.tower`. It covers the containing-block
+  switch, fit content on basis, height and width, and stretch on
+  height. The last dimension differs in case 4. A column with
+  start alignment holds a stretched panel with a 23 by 17 leaf.
+  On a 160 by 100 owner and a clean repeat, Yoga uses 17 and Tower
+  uses 100. Resizing the owner to 140 by 82 in RTL yields 17 and
+  82. Check both raw and public height. The six differences are
+  present on both `3716ba2e` and this candidate. Reproduce with
+  `FLEXBOX_FUSED_SIZES=0 api-audit/capB/capC1/0-plain` from the
+  worker evidence directory. The ordinary run exits 1. Keep the
+  generated stretch-width fixture and grid tracks in the next
+  comparison, since their sizing contexts differ.

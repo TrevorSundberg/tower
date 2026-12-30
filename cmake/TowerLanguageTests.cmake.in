@@ -84,7 +84,7 @@ if(driver_tests)
   # ordinary companion discovery from pulling the other groups back in.
   register_language_tests(flexbox-layout tests/flexbox/layout_suite 120 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-components tests/flexbox/component_suite 101 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(flexbox-sizing tests/flexbox/sizing_suite 191 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-sizing tests/flexbox/sizing_suite 197 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-style tests/flexbox/style_suite 90 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(integer-bits library/integer_bits 3 --test-suffix _width_test.tower)
   # Default discovery also reaches the nine float_bits declarations.

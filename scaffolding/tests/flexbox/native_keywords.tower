@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: MIT
+// Standalone hosted comparison. Without arguments, run all 48 size histories
+// and one ownership history. Pass a size history ID (1..48) for details.
+// The repeat must stay clean. Use --wrong-keyword, --wrong-parent or
+// --wrong-undefined for a deliberate one-sided discrepancy.
+import tower;
+import oracle;
+import style_checks;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.children;
+
+extern fn YGFloatIsUndefined(value: f32): bool;
+extern fn YGNodeGetParent(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeRemoveChild(parent: ReferenceNode*, child: ReferenceNode*): void;
+
+extern fn YGNodeStyleSetMinWidthMaxContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMinWidthFitContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMinWidthStretch(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMinHeightMaxContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMinHeightFitContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMinHeightStretch(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMaxWidthMaxContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMaxWidthFitContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMaxWidthStretch(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMaxHeightMaxContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMaxHeightFitContent(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetMaxHeightStretch(node: ReferenceNode*): void;
+
+struct Totals {
+    histories: usize; layouts: usize; nodes: usize; keywords: usize;
+    getters: usize; owners: usize; classifications: usize;
+    state_errors: usize; style_errors: usize; other_errors: usize;
+}
+
+// Keep the native calls explicit. The common style initializer sends numeric
+// min/max lengths only, so the style is still empty when the oracle opens.
+fn set_keyword(ref: ReferenceNode*, index: usize): void {
+    if index == 0 { YGNodeStyleSetMinWidthMaxContent(ref); }
+    if index == 1 { YGNodeStyleSetMinWidthFitContent(ref); }
+    if index == 2 { YGNodeStyleSetMinWidthStretch(ref); }
+    if index == 3 { YGNodeStyleSetMinHeightMaxContent(ref); }
+    if index == 4 { YGNodeStyleSetMinHeightFitContent(ref); }
+    if index == 5 { YGNodeStyleSetMinHeightStretch(ref); }
+    if index == 6 { YGNodeStyleSetMaxWidthMaxContent(ref); }
+    if index == 7 { YGNodeStyleSetMaxWidthFitContent(ref); }
+    if index == 8 { YGNodeStyleSetMaxWidthStretch(ref); }
+    if index == 9 { YGNodeStyleSetMaxHeightMaxContent(ref); }
+    if index == 10 { YGNodeStyleSetMaxHeightFitContent(ref); }
+    if index == 11 { YGNodeStyleSetMaxHeightStretch(ref); }
+}
+
+fn set_number(ref: ReferenceNode*, key: FlexDimension, p: FlexLength): void {
+    if key == FlexDimension.MinWidth { oracle_length(ref, p, YGNodeStyleSetMinWidth, YGNodeStyleSetMinWidthPercent); }
+    if key == FlexDimension.MinHeight { oracle_length(ref, p, YGNodeStyleSetMinHeight, YGNodeStyleSetMinHeightPercent); }
+    if key == FlexDimension.MaxWidth { oracle_length(ref, p, YGNodeStyleSetMaxWidth, YGNodeStyleSetMaxWidthPercent); }
+    if key == FlexDimension.MaxHeight { oracle_length(ref, p, YGNodeStyleSetMaxHeight, YGNodeStyleSetMaxHeightPercent); }
+}
+
+fn read_bounds(t: Totals*, c: Comparison*, s: FlexStyle*, ref: ReferenceNode*): void {
+    check_value(c, "min-width", s.min_width, YGNodeStyleGetMinWidth(ref));
+    check_value(c, "min-height", s.min_height, YGNodeStyleGetMinHeight(ref));
+    check_value(c, "max-width", s.max_width, YGNodeStyleGetMaxWidth(ref));
+    check_value(c, "max-height", s.max_height, YGNodeStyleGetMaxHeight(ref));
+    t.getters += 4;
+}
+
+fn sizes(t: Totals*, seed: usize, verbose: bool, wrong: bool): void {
+    var index = (seed - 1) % 12;
+    var shape = (seed - 1) / 12;
+    var keys: FlexDimension[4] = {FlexDimension.MinWidth, FlexDimension.MinHeight,
+        FlexDimension.MaxWidth, FlexDimension.MaxHeight};
+    var units: FlexUnit[3] = {FlexUnit.MaxContent, FlexUnit.FitContent, FlexUnit.Stretch};
+    var key = keys[index / 3];
+    var keyword = units[index % 3];
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    var owner = flex_edit(&tree, root);
+    owner.axis = shape % 2 == 0 ? FlexAxis.Row : FlexAxis.Column;
+    owner.items = FlexAlign.Start;
+    var child = flex_add(&tree, root);
+    var body = shape < 2 ? child : flex_add(&tree, child);
+    var box = flex_edit(&tree, body);
+    box.width = flex_points(73);
+    box.height = flex_points(37);
+    var refs: ReferenceNode*[4] = default;
+    var cfg = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(cfg, &refs[0]);
+    var ref = refs[child];
+    var c: Comparison = {name: "keywords", seed: seed, verbose: verbose, ..default};
+    var style: Comparison = {name: "bounds", seed: seed, node: child, verbose: verbose, ..default};
+    var numeric = flex_points(index < 6 ? 91 : 29);
+    for (var step: usize = 0; step < 8; step++) {
+        if step == 1 || step == 2 || step == 4 {
+            // A unilateral swap is visible even when geometry is unchanged.
+            var unit = wrong && seed == 1 && step < 3 ? FlexUnit.FitContent : keyword;
+            flex_set_dimension(&tree, child, key, {unit: unit, ..default});
+            set_keyword(ref, index);
+            t.keywords++;
+        } else if step == 7 {
+            flex_set_dimension(&tree, child, key, flex_points(FlexUndefined));
+            set_number(ref, key, {unit: FlexUnit.Points, value: FlexUndefined});
+        } else if step != 0 {
+            // A 37-point body straddles the 29- and 40-point maxima.
+            var value = step == 3 ? numeric : (step == 5 ? flex_percent(50) : flex_points(40));
+            flex_set_dimension(&tree, child, key, value);
+            set_number(ref, key, value);
+        }
+        style.pass = step * 2;
+        read_bounds(t, &style, &nodes[1].style, ref);
+        compare_nodes(&tree, &refs[0], &c, false);
+        var dirty = step != 2;
+        compare_flag(&style, "child-dirty", nodes[1].dirty == dirty && YGNodeIsDirty(ref) == dirty);
+        compare_flag(&style, "root-dirty", nodes[0].dirty == dirty && YGNodeIsDirty(refs[root]) == dirty);
+        compare_tree(&tree, &refs[0], &c, {width: 160, height: 100}, FlexDirection.Ltr);
+        style.pass++;
+        read_bounds(t, &style, &nodes[1].style, ref);
+        if verbose {
+            printf("SIZE %s seed=%zu step=%zu field=%zu %s got=%08x ref=%08x\n",
+                "bounds", seed, step, index, "width", bits(u32, nodes[1].layout.raw.width), bits(u32, YGNodeLayoutGetRawWidth(ref)));
+            printf("SIZE %s seed=%zu step=%zu field=%zu %s got=%08x ref=%08x\n",
+                "bounds", seed, step, index, "height", bits(u32, nodes[1].layout.raw.height), bits(u32, YGNodeLayoutGetRawHeight(ref)));
+        }
+        t.layouts++;
+    }
+    printf("CASE %s seed=%zu shape=%zu setter=%zu %s style=%u state=%u\n",
+        "bounds", seed, shape, index, "errors", convert(u32, style.errors), convert(u32, c.errors));
+    t.histories++;
+    t.nodes += c.visits;
+    t.style_errors += style.errors;
+    t.state_errors += c.errors;
+}
+
+fn classify(t: Totals*, c: Comparison*, local: f32, native: f32, wrong: bool): void {
+    compare_number(c, "source", local, native);
+    var got = local != local;
+    if wrong { got = !got; }
+    compare_flag(c, "undefined", got == YGFloatIsUndefined(native));
+    t.classifications++;
+}
+
+fn family(t: Totals*, wrong_parent: bool, wrong_number: bool): void {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_add(&tree, 0);
+    var refs: ReferenceNode*[3] = default;
+    var cfg = oracle_open(&tree, &refs[0], 3);
+    defer oracle_close(cfg, &refs[0]);
+    var child = flex_add(&tree, 0);
+    refs[child] = YGNodeNewWithConfig(cfg);
+    var c: Comparison = {name: "family", node: child, verbose: true, ..default};
+    classify(t, &c, 0, 0, false);
+    classify(t, &c, -3.5, -3.5, false);
+    classify(t, &c, FlexUndefined, FlexUndefined, wrong_number);
+    for (var step: usize = 0; step < 5; step++) {
+        if step == 1 || step == 4 {
+            if !flex_insert_child(&tree, root, child, 0) { trap("Child insertion failed", 0); }
+            YGNodeInsertChild(refs[root], refs[child], 0);
+        }
+        if step == 2 {
+            compare_tree(&tree, &refs[0], &c, {width: 160, height: 100}, FlexDirection.Ltr);
+            t.layouts++;
+        }
+        if step == 3 {
+            if !flex_remove_child(&tree, root, child) { trap("Child removal failed", 0); }
+            YGNodeRemoveChild(refs[root], refs[child]);
+        }
+        for (var id: usize = 1; id <= 2; id++) {
+            c.node = id;
+            var ref = refs[id];
+            var parent = YGNodeGetParent(ref);
+            var local = refs[nodes[id - 1].parent];
+            if wrong_parent && step == 1 && id == child { local = null; }
+            compare_flag(&c, "parent", parent == local);
+            compare_flag(&c, "owner", parent == YGNodeGetOwner(ref));
+            classify(t, &c, nodes[id - 1].layout.size.width, YGNodeLayoutGetWidth(ref), false);
+            t.owners++;
+        }
+        compare_nodes(&tree, &refs[0], &c, false);
+    }
+    t.nodes += c.visits;
+    t.other_errors += c.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var selected: usize = 0;
+    var wrong: usize = 0;
+    if argc == 2 {
+        if strcmp(argv[1], "--wrong-keyword") == 0 { wrong = 1; }
+        else if strcmp(argv[1], "--wrong-parent") == 0 { wrong = 2; }
+        else if strcmp(argv[1], "--wrong-undefined") == 0 { wrong = 3; }
+        else {
+            selected = convert(usize, atoi(argv[1]));
+            if selected == 0 || selected > 48 { return 2; }
+        }
+    }
+    var t: Totals = default;
+    for (var seed: usize = 1; seed <= 48; seed++) {
+        if selected == 0 || selected == seed { sizes(&t, seed, selected != 0, wrong == 1); }
+    }
+    if selected == 0 { family(&t, wrong == 2, wrong == 3); }
+    if selected == 0 && (t.histories != 48 || t.layouts != 385 || t.nodes != 1932 ||
+        t.keywords != 144 || t.getters != 3072 || t.owners != 10 || t.classifications != 13) {
+        return 2;
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s keywords=%u getters=%u\n",
+        "inputs", t.histories, t.layouts, t.nodes, "calls", convert(u32, t.keywords), convert(u32, t.getters));
+    printf("TOTAL %s owners=%zu classifications=%zu state=%zu %s style=%u other=%u\n",
+        "public", t.owners, t.classifications, t.state_errors, "errors", convert(u32, t.style_errors), convert(u32, t.other_errors));
+    return t.state_errors == 0 && t.style_errors == 0 && t.other_errors == 0 ? 0 : 1;
+}

@@ -201,7 +201,12 @@ fn flex_natural(tree: FlexTree*, id: usize, owner: FlexSize, offer: FlexSize, re
     // When the margin exhausts the offer, the exact cross constraint
     // lets the parent use the minimum without visiting the contents.
     var scroll_pane = main_height && flex_scroll_column(node);
-    if scroll_pane { offer.height = flex_empty_limit(node, false, owner.height, offer.height); }
+    // A bounded column under a zero maximum can exhaust the offer
+    // before the first measurement of its children.
+    var capped_column = main_height && node.item.bounded_column && request.height != request.height &&
+        (node.style.axis == FlexAxis.Column || node.style.axis == FlexAxis.ColumnReverse) &&
+        node.style.wrap == FlexWrap.NoWrap && (flex_errata(tree, node) & FlexStretchBasis) == 0;
+    if scroll_pane || capped_column { offer.height = flex_empty_limit(node, false, owner.height, offer.height); }
     var width = offer.width - flex_span(node.layout.margin, true);
     var height = offer.height - flex_span(node.layout.margin, false);
     if (request.width == request.width || (width <= 0 && node.style.width.unit != FlexUnit.MaxContent))
@@ -602,6 +607,8 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
                 // A finite offer can pass through an auto-height box
                 // even when percentages in that box remain unresolved.
                 var offer = flow.inner;
+                if !flow.row && parent.item.bounded_column && offer.width != offer.width &&
+                    flex_capped_measure(tree, parent) { offer.width = flow.measure_limit.width; }
                 if (flow.intrinsic_main || (flow.row && (policy & FlexIndefinitePercentHeight) == 0) ||
                     (!flow.row && !flow.preview && (parent.item.bounded_column || parent.style.flex > 0) &&
                         !parent.last_definite)) &&
@@ -795,6 +802,20 @@ fn flex_leaf_line(tree: FlexTree*, child: FlexNode*): bool {
     return true;
 }
 
+// An automatic column can carry an offer to a measured grandchild
+// without supplying a percentage reference.
+fn flex_capped_measure(tree: FlexTree*, panel: FlexNode*): bool {
+    if panel.parent == 0 || (panel.style.axis != FlexAxis.Column && panel.style.axis != FlexAxis.ColumnReverse) ||
+        (panel.style.height.unit != FlexUnit.Auto && panel.style.height.unit != FlexUnit.Unset) { return false; }
+    var line_owner = flex_layout_parent(tree, panel);
+    if line_owner == null || (line_owner.style.axis != FlexAxis.Row && line_owner.style.axis != FlexAxis.RowReverse) ||
+        flex_alignment(line_owner, panel) == FlexAlign.Stretch { return false; }
+    var unit = panel.style.max_height.unit;
+    return (unit == FlexUnit.Points || unit == FlexUnit.Percent) &&
+        panel.style.wrap == FlexWrap.NoWrap && panel.style.overflow == FlexOverflow.Visible &&
+        (flex_errata(tree, panel) & FlexStretchBasis) == 0;
+}
+
 fn flex_bounded_column(tree: FlexTree*, parent: FlexNode*, child: FlexNode*, measure: bool): bool {
     if child.first == 0 || (child.style.axis != FlexAxis.Column && child.style.axis != FlexAxis.ColumnReverse) ||
         child.style.display_grid || child.style.display_lanes || child.style.ratio > 0 ||
@@ -815,6 +836,8 @@ fn flex_bounded_column(tree: FlexTree*, parent: FlexNode*, child: FlexNode*, mea
             flex_leaf_line(tree, child);
     }
     if child.style.wrap != FlexWrap.NoWrap { return true; }
+    if measure && flex_capped_measure(tree, column ? parent : child) &&
+        (!column || (parent.item.bounded_column && flex_leaf_line(tree, child))) { return true; }
     // A narrower final column can move a baseline if that baseline
     // depends on an inset resolved against the available width.
     if !column && measure && flex_has_baseline_row(tree, child) { return true; }
@@ -2172,12 +2195,28 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
             - flex_frame(node, true));
     }
     if basis.height != basis.height && node.style.height.unit != FlexUnit.MaxContent {
-        var limit_height = offer.height - flex_span(node.layout.margin, false);
+        // A maximum can limit a column measurement even when its
+        // automatic height supplies no basis for percentages.
+        var limited = column && node.item.bounded_column && size.height != size.height &&
+            node.style.wrap == FlexWrap.NoWrap && (policy & FlexStretchBasis) == 0;
+        var available = limited ? flex_empty_limit(node, false, owner.height, offer.height) : offer.height;
+        var limit_height = available - flex_span(node.layout.margin, false);
+        // Adding the margins and then removing them can round up.
+        // A fit request still observes the unrounded maximum.
+        if limited {
+            var cap = flex_maximum(node, false, owner.height);
+            if cap >= 0 && limit_height > cap { limit_height = cap; }
+        }
         if !definite && (node.item.bounded_column || node.style.flex > 0) { limit_height = flex_or(size.height, limit_height); }
         flow.measure_limit.height = flex_max(0, limit_height - flex_frame(node, false));
     }
     if node.style.overflow == FlexOverflow.Scroll {
-        flow.measure_limit = flex_size(flow.row, FlexUndefined, flow.cross);
+        // Scroll releases the main constraint. The measured width can
+        // remain bounded without giving this item an exact cross size.
+        if !flow.row && flow.cross != flow.cross && node.item.bounded_column && node.parent != 0 &&
+            flex_capped_measure(tree, flex_node(tree, node.parent)) {
+            flow.measure_limit.height = FlexUndefined;
+        } else { flow.measure_limit = flex_size(flow.row, FlexUndefined, flow.cross); }
     }
     var natural_main = flex_along(size, flow.row);
     var fit_main = flow.row ? fit_width : fit_height;
@@ -2197,6 +2236,13 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
     var viewport = constrained && column && natural_main != natural_main &&
         node.style.overflow == FlexOverflow.Scroll && offered_box.height >= 0;
     var total = flex_collect(tree, node, &flow, grid_probe, natural_main == natural_main, viewport);
+    // An assigned viewport height can limit distribution even when
+    // descendants have no percentage-height reference.
+    if column && node.item.bounded_column && node.style.overflow == FlexOverflow.Scroll &&
+        node.parent != 0 && !definite && size.height >= 0 && flow.main != flow.main &&
+        flex_capped_measure(tree, flex_node(tree, node.parent)) {
+        flow.main = flex_max(0, size.height - flex_frame(node, false));
+    }
     // A wrapping column that overfills its line promotes the finite
     // offer to an exact height even without the stretch-basis erratum.
     var scroll_limit = viewport && (stretch_basis || (flow.wrap != FlexWrap.NoWrap &&
@@ -2271,9 +2317,9 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
                 flow.content_main = false;
             }
         }
-        // A column can exceed its cap in both the basis query and the
-        // natural layout of a wrapping line. Keep that overflow on reuse.
-        if (preview || node.item.loose) && flow.content_main && !flow.row && node.item.bounded_column {
+        // A column can exceed its cap in the basis query or when
+        // fitting its automatic height. Use the cap for distribution.
+        if (preview || node.item.loose || fit_height) && flow.content_main && !flow.row && node.item.bounded_column {
             var cap = flex_maximum(node, false, owner.height);
             if cap >= 0 {
                 var ceiling = flex_max(0, cap - flex_frame(node, false));

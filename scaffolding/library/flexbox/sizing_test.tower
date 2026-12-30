@@ -2913,3 +2913,196 @@ test() {
         }
     }
 }
+
+// A row with start alignment lets its column fit its contents. The
+// height cap controls the line budget even after a numeric reset.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    var panel = flex_add(&tree, 1);
+    column_rectangle(&tree, panel, 73, 37);
+    var caps: f32[4] = { 40, 29, 37, 29 };
+    for (var i: usize = 0; i < countof(caps); i++) {
+        var cap = caps[i];
+        flex_set_dimension(&tree, panel, FlexDimension.MaxHeight, flex_points(cap));
+        flex_layout(&tree, 1, 160, 100, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.height == (cap < 37 ? cap : 37));
+        assert(nodes[2].layout.raw.height == 37);
+        assert(nodes[1].layout.overflow == (cap < 37));
+        assert(nodes[0].layout.overflow == (cap < 37));
+    }
+}
+
+fn capped_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var probe = bits(PanelProbe*, context);
+    probe.calls++;
+    probe.x = x;
+    probe.y = y;
+    var width: f32 = x.mode == FlexMode.Exactly || x.value < 73 ? x.value : 73;
+    var height: f32 = y.mode == FlexMode.Exactly || y.value < 37 ? y.value : 37;
+    return { width: width, height: height };
+}
+
+fn capped_label_tree(nodes: FlexNode*, n: usize): FlexTree {
+    var tree = flex_tree(nodes, n);
+    tree.errata = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.max_height = flex_points(29);
+    return tree;
+}
+
+// The callback can fit the first cap. Switching from points to an
+// equivalent percentage should reuse that measurement.
+test() {
+    var nodes: FlexNode[3];
+    var tree = capped_label_tree(&nodes[0], 3);
+    var probe: PanelProbe = default;
+    var leaf = flex_add(&tree, 2);
+    var label = flex_edit(&tree, leaf);
+    label.shrink = 1;
+    label.shrink_set = true;
+    flex_set_measure(&tree, leaf, bits(usize, &probe), capped_label);
+    flex_layout(&tree, 1, 160, 100, FlexDirection.Ltr);
+    assert(probe.calls == 1 && probe.y.mode == FlexMode.AtMost && probe.y.value == 29);
+    assert(nodes[1].layout.raw.height == 29 && nodes[2].layout.raw.height == 29);
+    assert(!nodes[1].layout.overflow && !nodes[0].layout.overflow);
+    flex_set_dimension(&tree, 2, FlexDimension.MaxHeight, flex_percent(29));
+    flex_layout(&tree, 1, 160, 100, FlexDirection.Ltr);
+    assert(probe.calls == 1 && nodes[2].layout.raw.height == 29);
+    assert(!nodes[1].layout.overflow && !nodes[0].layout.overflow);
+}
+
+// A scrolling grandchild loses its height limit while retaining the
+// row's width offer. Only the ancestors with a smaller cap overflow.
+test() {
+    var nodes: FlexNode[4];
+    var tree = capped_label_tree(&nodes[0], 4);
+    var probe: PanelProbe = default;
+    var scroller = flex_add(&tree, 2);
+    flex_edit(&tree, scroller).overflow = FlexOverflow.Scroll;
+    var leaf = flex_add(&tree, scroller);
+    flex_set_measure(&tree, leaf, bits(usize, &probe), capped_label);
+    flex_layout(&tree, 1, 160, 100, FlexDirection.Ltr);
+    assert(probe.calls == 1 && probe.y.mode == FlexMode.Undefined);
+    assert(probe.x.mode == FlexMode.AtMost && probe.x.value == 160);
+    assert(nodes[1].layout.raw.height == 29);
+    assert(nodes[2].layout.raw.height == 37 && nodes[3].layout.raw.height == 37);
+    assert(nodes[0].layout.overflow && nodes[1].layout.overflow && !nodes[2].layout.overflow);
+}
+
+// A zero height limit fixes the preview before it reaches a label.
+// The first request for the label comes from the final panel fit.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.errata = 0;
+    tree.scale = 0;
+    var root = flex_add(&tree, 0);
+    var wrapper = flex_add(&tree, root);
+    var panel = flex_add(&tree, wrapper);
+    var style = flex_edit(&tree, panel);
+    style.grow = 1;
+    style.grow_set = true;
+    style.shrink = 1;
+    style.shrink_set = true;
+    style.max_height = flex_points(0);
+    var log: PanelProbe = default;
+    var label = flex_add(&tree, panel);
+    flex_set_measure(&tree, label, bits(usize, &log), panel_word);
+    var first: FlexEvent = default;
+    var listener: FlexListener = default;
+    var stream = flex_events(&listener, 1);
+    assert(flex_listen(&stream, bits(usize, &first), first_viewport_visit));
+    tree.events = &stream;
+    flex_layout(&tree, root, 160, 100, FlexDirection.Ltr);
+    assert(first.id == panel && first.visit == FlexVisit.Measure, "zero height preview");
+    assert(log.calls == 1 && stream.current.cached_measures == 1);
+    assert(!nodes[1].layout.overflow && nodes[2].layout.overflow);
+    assert(nodes[2].layout.raw.height == 0 && nodes[3].layout.raw.height == 22.25);
+}
+
+fn first_label_offer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var probe = bits(PanelProbe*, context);
+    if probe.calls == 0 { probe.y = y; }
+    probe.calls++;
+    return { width: 40, height: 180 };
+}
+
+// At 144 points wide, adding and removing the two 5% margins
+// would raise the height offer by one representable value.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    tree.scale = 0;
+    tree.errata = 0;
+    var root = flex_add(&tree, 0);
+    var wrapper = flex_add(&tree, root);
+    var panel = flex_add(&tree, wrapper);
+    var style = flex_edit(&tree, panel);
+    style.grow = 1;
+    style.grow_set = true;
+    style.shrink = 1;
+    style.shrink_set = true;
+    style.max_height = flex_points(29);
+    flex_set(&style.margin, FlexEdge.Vertical, flex_percent(5));
+    var log: PanelProbe = default;
+    var leaf = flex_add(&tree, panel);
+    flex_set_measure(&tree, leaf, bits(usize, &log), first_label_offer);
+    flex_layout(&tree, root, 160, 100, FlexDirection.Ltr);
+    assert(log.y.mode == FlexMode.AtMost && log.y.value == 29);
+    log = default;
+    flex_layout(&tree, root, 144, 64, FlexDirection.Ltr);
+    assert(log.calls == 2 && log.y.mode == FlexMode.AtMost);
+    assert(log.y.value == 29, "rounded offer exceeds maximum");
+}
+
+struct ColumnMinimums {
+    ordinary: usize;
+    count: usize;
+    widths: f32[2];
+}
+
+fn ordinary_column_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var log = bits(ColumnMinimums*, context);
+    log.ordinary++;
+    return { width: 73, height: 37 };
+}
+
+fn minimum_column_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var log = bits(ColumnMinimums*, context);
+    assert(log.ordinary == 1 && log.count < 2);
+    assert(x.mode == FlexMode.AtMost && y.mode == FlexMode.Undefined);
+    log.widths[log.count] = x.value;
+    log.count++;
+    return { width: 73, height: 37 };
+}
+
+// The scroller must resolve shrinkage at the row offer and again
+// at the label's final width. Both queries leave the height unbounded.
+test() {
+    var nodes: FlexNode[4];
+    var tree = capped_label_tree(&nodes[0], 4);
+    var scroller = flex_add(&tree, 2);
+    var panel = flex_edit(&tree, scroller);
+    panel.overflow = FlexOverflow.Scroll;
+    panel.shrink = 1;
+    panel.shrink_set = true;
+    var leaf = flex_add(&tree, scroller);
+    var label = flex_edit(&tree, leaf);
+    label.shrink = 1;
+    label.shrink_set = true;
+    var log: ColumnMinimums = default;
+    flex_set_measure(&tree, leaf, bits(usize, &log), ordinary_column_label);
+    flex_set_min_measure(&tree, leaf, minimum_column_label);
+    flex_layout(&tree, 1, 160, 100, FlexDirection.Ltr);
+    assert(log.ordinary == 1 && log.count == 2, "minimum at both offered widths");
+    assert(log.widths[0] == 160 && log.widths[1] == 73);
+    assert(nodes[2].layout.raw.height == 29 && nodes[2].layout.overflow);
+    assert(nodes[3].layout.raw.height == 37 && !nodes[1].layout.overflow);
+}
