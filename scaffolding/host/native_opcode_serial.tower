@@ -1,4 +1,5 @@
 import tower;
+import .library.optimization;
 import .backend.native_opcode_types;
 import .library.vector;
 import .library.bytes;
@@ -2479,6 +2480,7 @@ fn store_short_row(row: RepairVisit*, value: u64, header: u32, first: u32, secon
     return true;
 }
 
+[optimize(OptimizeAlwaysInline)]
 fn add_repair_row(t: Trace*, v: SavedVisit): bool {
     var rows = &t.repair;
     if rows.capacity == rows.length && !reserve_private(rows,rows.length+1) { return false; }
@@ -3910,7 +3912,7 @@ fn dispatched_step(lane: Lane*, site: u64, kind: NativeOpcode, callback: void*,
     if native_is_signal(kind) || kind == NativeOpcode.ThreadCapacity || kind == NativeOpcode.WorkerTarget ||
         kind == NativeOpcode.WorkerArgument || terminal(kind) {
         var step: Boundary = {lane:lane,site:convert(usize,site),kind:kind,sources:{convert(u32,a),0},result:observed,..default};
-        return boundary(s,&step,callback);
+        return boundary(s,&step,callback,null,true);
     }
     if !matches_step(s,site,kind) { return 0; }
     return observed_visit(s,kind,observed);
@@ -5007,13 +5009,13 @@ fn terminal(kind: NativeOpcode): bool {
 
 // Bind each effect again to the current execution. The schedule describes
 // only synchronization, never the path between two operations.
-fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
+fn boundary(s: Serial*, step: Boundary*, provider: void*, scan: CallScan*, recording: bool): u64 {
     if s.problem != null { return 0; }
     var lane = s.lane;
+    if !recording && !reach_boundary(s,step,scan) { return 0; }
     if lane != step.lane || lane.pc != step.site || lane.pc == 0 || lane.pc >= s.sites || lane.returned {
         fail(s,"Changed synchronization site"); return 0;
     }
-    var cold = s.accepted == 0;
     var kind = step.kind;
     if kind == NativeOpcode.Trap {
         if lane != &s.coordinator || s.unjoined != 0 {
@@ -5022,11 +5024,11 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
         var d = &s.steps[lane.pc];
         var info = bits(NativeEntryTrap*,d.callback);
         if d.tag != convert(u32,kind)+1 || info == null ||
-            (cold && (info.message != bits(u8*,provider) || info.offset != step.result)) {
+            (recording && (info.message != bits(u8*,provider) || info.offset != step.result)) {
             fail(s,"Invalid terminal trap entry"); return 0;
         }
         step.result = info.offset;
-        if cold { s.eligible = false; }
+        if recording { s.eligible = false; }
     }
     var v: Visit = {site:convert(u32,lane.pc),control:lane.control,..default};
     var count: usize = 0;
@@ -5037,10 +5039,10 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
         if id == 0 { return 0; }
         v.inputs[i] = id;
         var word = draft_word(&s.draft,id);
-        if cold { step.values[i] = word; }
+        if recording { step.values[i] = word; }
         else if word != step.values[i] { fail(s,"Changed synchronization input"); return 0; }
     }
-    if cold {
+    if recording {
         if native_is_signal(kind) { record_signal(s,step,bits(NativeSignalProvider*,provider)); }
         else if kind == NativeOpcode.ThreadStart || kind == NativeOpcode.ThreadJoin {
             record_worker(s,step,bits(NativeWorkerProvider*,provider));
@@ -5057,7 +5059,7 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
         if step.child.completion == 0 { fail(s,"Join before worker return"); return 0; }
         v.inputs[1] = step.child.completion;
     }
-    if cold && !vector_push(&s.order,*step) { fail(s,"Cannot retain synchronization"); return 0; }
+    if recording && !vector_push(&s.order,*step) { fail(s,"Cannot retain synchronization"); return 0; }
     v.inputs[2] = s.last;
     foreach (var input in &v.inputs) { if input != 0 { s.draft.stats.edges++; } }
     var id = append(s,v,site_binding(lane,lane.pc));
@@ -5074,7 +5076,7 @@ fn boundary(s: Serial*, step: Boundary*, provider: void*): u64 {
     }
     lane.pc++;
     s.draft.stats.occurrences++;
-    if cold { s.draft.stats.executed++; }
+    if recording { s.draft.stats.executed++; }
     return v.value;
 }
 
@@ -5090,7 +5092,7 @@ export fn tower_native_thread_step_v1(lane: Lane*, site: u64, kind: NativeOpcode
     }
     defer release(s);
     var event: Boundary = {lane:lane,site:convert(usize,site),kind:kind,sources:{convert(u32,first),convert(u32,second)},..default};
-    return boundary(s,&event,provider);
+    return boundary(s,&event,provider,null,true);
 }
 
 fn word_step(d: CompiledEntryStep*): bool {
@@ -6580,61 +6582,66 @@ fn validate_indexed(s: Serial*): bool {
     return validate_steps(s,&scan);
 }
 
+// Advance only this lane to its next effect. Keep the control walk in the same
+// compiled entry that records the effect, including a changed return or trap.
+[optimize(OptimizeAlwaysInline)]
+fn reach_boundary(s: Serial*, step: Boundary*, scan: CallScan*): bool {
+    var lane = s.lane;
+    while s.problem == null && lane.pc != step.site {
+        if scan != null && scan.entry != 0 && lane.pc == scan.site && lane.calls.length == 0 &&
+            pending_visit(lane,scan.site) == s.old.ranges.call {
+            var first = scan.entry;
+            scan.entry = 0;
+            if share_matching_calls(s,first,scan.candidate,scan) { continue; }
+        }
+        if lane.pc == 0 || lane.pc >= s.sites || lane.returned { fail(s,"Invalid continuation"); return false; }
+        var d = &s.steps[lane.pc];
+        if d.tag == CompiledPredicate {
+            if lane.pc+1 >= s.sites || s.steps[lane.pc+1].tag != convert(u32,NativeOpcode.Conditional)+1 ||
+                s.steps[lane.pc+1].inputs[0] != lane.pc || d.callback == null || d.inputs[2] != 0 {
+                fail(s,"Missing predicate branch"); return false;
+            }
+            ++lane.pc;
+            continue;
+        }
+        if d.tag == CompiledLoadOffset || d.tag == CompiledStoreOffset {
+            var memory = d.tag == CompiledLoadOffset ? NativeOpcode.Load : NativeOpcode.Store;
+            if lane.pc+1 >= s.sites || s.steps[lane.pc+1].tag != convert(u32,memory)+1 {
+                fail(s,memory == NativeOpcode.Load ? "Missing field load" : "Missing field store"); return false;
+            }
+            ++lane.pc;
+            continue;
+        }
+        if d.tag == 0 {
+            if lane.root >= lane.roots.length { fail(s,"Unsupported new operation"); return false; }
+            add_root(s,lane.roots.data[lane.root++]);
+        } else {
+            var tag = bits(NativeOpcode,convert(u64,d.tag-1));
+            if tag == NativeOpcode.Call && lane.calls.length == 0 && s.shared_through != 0 &&
+                scan != null &&
+                share_matching_calls(s,convert(u32,draft_count(&s.draft)),scan.candidate,scan) { continue; }
+            if terminal(tag) {
+                if !terminal(step.kind) { fail(s,"Return bypassed synchronization"); return false; }
+                // Only a different terminal site executes. The scheduled
+                // return or trap is reusable even without operand rows.
+                ++s.draft.stats.executed;
+                step.site = lane.pc;
+                step.kind = tag;
+                step.result = 0;
+                break;
+            }
+            visit_until(s,tag,0,step.site);
+        }
+    }
+    return s.problem == null;
+}
+
 fn validate_steps(s: Serial*, scan: CallScan*): bool {
     foreach (var &step in &s.order) {
-        var lane = step.lane;
-        s.lane = lane;
-        // The schedule tells us when the lane finishes. Its current
-        // control edges choose the terminal site, including on undo.
+        s.lane = step.lane;
+        // A changed terminal belongs to this candidate until publication.
         var current = *step;
-        while s.problem == null && lane.pc != step.site {
-            if scan != null && scan.entry != 0 && lane.pc == scan.site && lane.calls.length == 0 &&
-                pending_visit(lane,scan.site) == s.old.ranges.call {
-                var first = scan.entry;
-                scan.entry = 0;
-                if share_matching_calls(s,first,scan.candidate,scan) { continue; }
-            }
-            if lane.pc == 0 || lane.pc >= s.sites || lane.returned { fail(s,"Invalid continuation"); return false; }
-            var d = &s.steps[lane.pc];
-            if d.tag == CompiledPredicate {
-                if lane.pc+1 >= s.sites || s.steps[lane.pc+1].tag != convert(u32,NativeOpcode.Conditional)+1 ||
-                    s.steps[lane.pc+1].inputs[0] != lane.pc || d.callback == null || d.inputs[2] != 0 {
-                    fail(s,"Missing predicate branch"); return false;
-                }
-                ++lane.pc;
-                continue;
-            }
-            if d.tag == CompiledLoadOffset || d.tag == CompiledStoreOffset {
-                var memory = d.tag == CompiledLoadOffset ? NativeOpcode.Load : NativeOpcode.Store;
-                if lane.pc+1 >= s.sites || s.steps[lane.pc+1].tag != convert(u32,memory)+1 {
-                    fail(s,memory == NativeOpcode.Load ? "Missing field load" : "Missing field store"); return false;
-                }
-                ++lane.pc;
-                continue;
-            }
-            if d.tag == 0 {
-                if lane.root >= lane.roots.length { fail(s,"Unsupported new operation"); return false; }
-                add_root(s,lane.roots.data[lane.root++]);
-            } else {
-                var tag = bits(NativeOpcode,convert(u64,d.tag-1));
-                if tag == NativeOpcode.Call && lane.calls.length == 0 && s.shared_through != 0 &&
-                    scan != null &&
-                    share_matching_calls(s,convert(u32,draft_count(&s.draft)),scan.candidate,scan) { continue; }
-                if terminal(tag) {
-                    if !terminal(step.kind) { fail(s,"Return bypassed synchronization"); return false; }
-                    // Only a different terminal site executes. The scheduled
-                    // return or trap is reusable even without operand rows.
-                    ++s.draft.stats.executed;
-                    current.site = lane.pc;
-                    current.kind = tag;
-                    current.result = 0;
-                    break;
-                }
-                visit_until(s,tag,0,step.site);
-            }
-        }
-        if s.problem != null { return false; }
-        boundary(s,&current,null);
+        boundary(s,&current,null,scan,false);
         if s.problem != null { return false; }
     }
     return true;

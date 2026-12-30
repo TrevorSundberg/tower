@@ -289327,3 +289327,94 @@ superseded by `f4403b32`, which updates platform package verification.
 The next release check was superseded by `b0d09992`. Main now
 runs the eight selected Flexbox compilations one at a time. Keep
 both compiler job counts and all 481 test locations.
+
+### December 30 · First compiled edit at a synchronization boundary
+
+The empty-input recording of the callback guest reaches its return
+without entering the loop. The insertion of `Laa` enters the loop and
+executes 36 of 37 operations. On the previous host, V8 first compiled
+the whole control walk and compact row append during that repair.
+Keep the current lane's walk with the code that binds its next effect
+and compact append with the ordinary row writer. Recording already
+knows its site and never walks the candidate path. During repair the
+old schedule supplies a private copy of the event. Current edges can
+choose another terminal. Only acceptance can publish it.
+
+Take the terminal witness before preparing the provisional image.
+In a disposable host, passing the accepted schedule entry by address
+instead of passing a private copy caused the Wasm trap test to stop
+with `Preview changed accepted terminal`. Removing the mutation passed
+the same three histories, including discard and a damaged completion.
+
+On Linux x64 (Xeon Gold 6130, LLVM 19, Node 24.22.3), rebuild
+`serial_receipt.tower` with `--emit object --jobs 1`. Link each host
+with the same guest, fresh oracle, runtime and WASI SDK 34 objects
+from the full run on `0c79bd4db` using the link commands in
+`scaffolding/tests/native_opcodes/run.sh`. Stripped baseline modules
+matched the hook for callback, recursion and both scanners. All 22
+native and 19 Wasm serial checks passed in both configurations with
+identical counters per target. No clock, compiler flag or limit changed.
+
+In a separate V8 trace the first callback edit compiled 11 functions
+with 5,100 bytes of Wasm bodies, down from 13 and 6,857. The full
+module grew by 909 bytes in the matched builds. Exclude tracing from
+timings. Alternate fresh launches of `node scaffolding/tests/native_opcodes/wasm_host.mjs FILE.wasm NAME`
+on CPUs 16–31. For each process take the worst broad edit including
+publication. Across 128 pairs the lower median fell from 334 to 250 µs,
+p95 from 415 to 333 µs, and the maximum from 642 to 464 µs. One old
+process missed the limit on revision 2 and zero new processes missed.
+Median initial recording rose from 2.91 to 2.98 ms. Median total repair
+time across the 48 edits fell from 1.109 to 0.989 ms. Each process
+executed 688 operations and inspected 1,532 against 1,680 fresh.
+Peak reported history stayed at 5,782 bytes. Median process wall,
+user and system times were 80/90/20 ms before and 70/90/20 ms after.
+Peak RSS was 58,980 and 59,200 KiB. These include Node startup.
+
+Across 32 Wasm recursion pairs the median worst broad edit fell from
+379 to 296 µs. For 96 native pairs per guest on CPU 25, median total
+repair times were 2.692 and 2.677 ms for callback, 8.855 and 8.854 ms
+for recursion. Native callback peak history stayed at 7,962 bytes.
+Native timings show little change. In 32 pairs per scanner, source
+scan passed all runs. Import scan missed revision 9 twice per version
+at 3.24–3.31 ms. Each stopped after its first history. Count those
+as failures. Across the measured histories wrong results, refusals,
+fallbacks, history mismatches and excess peaks were each zero.
+The change addresses first-use cost. The scanner pauses remain open.
+Commands, ordered timings, failed runs and the mutation output are
+in `build/temporal-writer-order/evidence` under `commands.md` and
+`cold-path` on the measurement machine.
+### December 30 · Check the imported opcode extension by content
+
+On b0d099929 the portable browser build referenced
+`native_opcode_extension.tower` through `native_opcode_entry.tower`.
+Both `native_opcode_entry.d` and its CMake copy named it. Since
+86261beca the local input helper treated this import as an optional
+test source and discarded the portable objects every run. The IDE
+and portable reactors took 66 and 33 seconds. Both opcode matrices,
+300 CTest cases and Node passed. The local run timed out with 220 of
+236 Playwright cases complete. The timings are in
+`qualification/4830667fae-014105.checkpoints` in the evidence above.
+
+Restore the extension to the full Git input comparison. Changing or
+removing it invalidates both object sets. The standalone receipt
+continues to use the dependency check. All linking, packaging, tests
+and time bounds stay in place.
+
+Build each version of `scaffolding/tools/qualification_inputs.tower`
+with the checked-in Linux bootstrap, `--library --emit object`, and
+Clang 19. Use two clean copies of the staged checkout, an older
+`selected_test_count.tower` in the candidate index and copies of the
+two reactor directories from that run. Invoke the helper with the
+hook's directory arguments including trailing slashes. The old helper
+carried only the threaded objects. With the same extension the new
+one carried both sets, with the new test source and byte-identical
+objects. Single warm runs on the same host took 2.09 and 2.62 s wall,
+0.65 and 0.88 s user, 1.78 and 2.08 s system and 7,424 and 8,820 KiB
+peak RSS. This measures the preparatory helper alone.
+
+An extension edit, deletion, dirty prior extension and added module
+each prevented all reuse. A standalone receipt edit preserved the new
+contents and both independent object sets. Naming the receipt in a
+portable depfile blocked just the portable objects. A binary Ninja
+dependency blocked just the threaded objects. See the nine checks in
+`extension-input/trial.log`. No test was removed.

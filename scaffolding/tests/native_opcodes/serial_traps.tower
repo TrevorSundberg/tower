@@ -85,6 +85,8 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
         var ticket = s.latest+1;
         var before = digest(s);
         var previous = tw_native_trap(s);
+        var count = s.order.length;
+        var end = s.order.data[count-1];
         var observed = s.old.observed;
         var short_read = s.old.short_read;
         var old = &s.old.input;
@@ -94,6 +96,9 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
         var insert = outcome.input+at;
         require(tw_native_heap_image(s,s.accepted,ticket,outcome.input,outcome.length,null,0),
             tw_native_problem(s) ?? "Terminal preview failed");
+        require(s.order.length == count && s.order.data[count-1].site == end.site &&
+            s.order.data[count-1].kind == end.kind && s.order.data[count-1].result == end.result,
+            "Preview changed accepted terminal");
         // Use the same independent recording for the provisional image
         // and the accepted byte splice. Keep both checks outside timing.
         r = tw_native_open();
@@ -111,7 +116,6 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
             var recent = s.recent;
             var coupled = s.coupled;
             var last = &s.order.data[s.order.length-1];
-            var end = *last;
             --s.coordinator.completion;
             require(!tw_native_accept(s,ticket) && s.problem != null && s.pending == ticket &&
                 s.recent == recent && s.coupled == coupled && last.site == end.site &&
