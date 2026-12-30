@@ -457,3 +457,42 @@ pass the low samples to the high launch reader and require a nonzero
 exit with empty stdout. Unset the variable before scoring the original
 fixture again. Only 1,537 and 3,073 use 1,024-call samples in these
 additional inputs.
+
+## Measure fixed spring dispatch at different call intervals
+
+Build the [Windows x64 cadence probe](controls/spring_cadence.tower)
+using the `check.exe` commands in the fixed spring instructions above.
+Replace `"$kit/fixed/check_springs.tower"` with
+`"$kit/controls/spring_cadence.tower"`. Keep the same release compiler,
+runtime, import libraries and linker flags. Build once for each profile.
+On the Windows host, use a fresh file per launch. For example, in
+Command Prompt on a machine with logical CPUs 0 and 1 available, run
+
+```bat
+check.exe > available.csv
+start "" /b /wait /affinity 3 check.exe > two.csv
+```
+
+Check exit status zero after each command. Expect a header and 8,128
+data rows per process. Keep the decimal affinity mask, QPC frequency,
+wait policy (`constrained`) and build profile with the results. The probe
+uses a four-slot group with one caller and up to three peers. It runs
+3, 17, 65 and 129 bodies after minimum gaps of 0, 35, 150 and 300 µs.
+Each mode gets a fresh group, 16 warmups and 127 samples per case.
+The second pass reverses the cases and runs the traced mode first.
+Each call checks unchanged inputs and every output against serial
+arithmetic. Traced calls also check partition bounds and thread identities.
+Both the requested pause and the validation run outside the dispatch timer.
+
+Group by process, size, requested gap, pass and trace mode. Sort the
+127 dispatch durations to read the median at rank 64 and p95 at rank
+121, counting from one. Divide ticks by `hz` to get seconds.
+`gap_ticks` measures time since the preceding return, including checks.
+Use `traced=0` for ordinary calls. Their callback columns are placeholders.
+On traced calls, entry and finish times are offsets from dispatch start.
+`last_entry_ticks` includes the caller. Subtract `last_finish_ticks` from
+`dispatch_ticks` to measure time after the final callback. `overlap_ticks`
+counts the union of intervals with at least two active callbacks.
+`zero_spans` counts intervals too short to resolve. A zero overlap
+does not prove serial execution. This probe cannot identify OS scheduling
+events or compare performance against Unity on its own.

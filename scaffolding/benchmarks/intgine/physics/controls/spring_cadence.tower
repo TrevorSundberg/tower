@@ -1,0 +1,167 @@
+// Original Tower benchmark code, adapted from the PID spring callback diagnostic.
+// Copyright (c) 2026 Trevor Sundberg. SPDX-License-Identifier: MIT
+//
+// Build controls/spring_cadence.tower in place of fixed/check_springs.tower
+// in the physics README Windows x64 check.exe recipe. Set process affinity
+// before pool creation. Run once per grant and profile, redirect stdout to CSV.
+// Each mode and cell uses a fresh four-wide pool, 16 warmups and 127 recorded calls.
+// Pass 0 runs ordinary then traced, pass 1 reverses cells and call modes.
+// Expect 8,128 data rows. The actual gap includes checks, setup and a spin
+// to the requested minimum. Entry and finish are QPC ticks from call start,
+// including scheduling delay. Untraced callback fields are zero-filled.
+// A zero span is unresolved. Overlap measures intersecting callback times.
+import tower;
+import library.decimal_text;
+import .fixture;
+import .physics;
+import .spring_workers;
+import .windows_spring_host;
+import .fixed.worker_group;
+import .fixed.spring_library;
+import ....host.work_windows;
+
+extern fn QueryPerformanceFrequency(hz: i64*): i32;
+extern fn GetThreadId(thread: void*): u32;
+export fn work_kernel_execute(raw: void*): void { spring_job(raw); }
+
+struct Observation {
+    bodies: i32; requested: i32; pass: i32; traced: bool; sample: i32;
+    gap: i64; total: i64; caller: i64; latest: i64; finish: i64; overlap: i64; zero: i32;
+}
+
+fn affinity(): usize {
+    var allowed: usize = 0; var system: usize = 0;
+    if GetProcessAffinityMask(GetCurrentProcess(),&allowed,&system) == 0 || allowed == 0 {
+        trap("Missing process affinity",1);
+    }
+    return allowed;
+}
+
+fn seed(i: i32): Body {
+    return {p: {x: (i*7919+17)%400003-200001, y: (i*3217+43)%291023-145511},
+        v: {x: (i*257)%1709-854, y: (i*503)%3011-1505}};
+}
+
+fn same(a: Body, b: Body): bool {
+    return a.p.x == b.p.x && a.p.y == b.p.y && a.v.x == b.v.x && a.v.y == b.v.y;
+}
+
+fn callbacks(row: Observation*, spans: SpringInterval*, ids: usize*, lanes: i32, start: i64, stop: i64): void {
+    for (var i: i32 = 0; i < lanes; ++i) {
+        var s = &spans[i];
+        var first = row.bodies*i/lanes;
+        if s.thread != ids[i] || s.first != convert(i64,first) ||
+            s.count != convert(i64,row.bodies*(i+1)/lanes-first) ||
+            s.start < start || s.end < s.start || s.end > stop { trap("Invalid fixed interval",1); }
+        if s.start == s.end { ++row.zero; }
+        if s.start-start > row.latest { row.latest = s.start-start; }
+        if s.end-start > row.finish { row.finish = s.end-start; }
+    }
+    row.caller = spans[lanes-1].start-start;
+    // Sweep [start,end) spans. Even a four-way overlap counts just once.
+    var left = start;
+    while left < stop {
+        var right = stop;
+        var active: i32 = 0;
+        for (var i: i32 = 0; i < lanes; ++i) {
+            var s = &spans[i];
+            if s.start <= left && left < s.end { ++active; }
+            if left < s.start && s.start < right { right = s.start; }
+            if left < s.end && s.end < right { right = s.end; }
+        }
+        if active >= 2 { row.overlap += right-left; }
+        left = right;
+    }
+}
+
+fn measure(rows: Observation*, n: i32, us: i32, pass: i32, trace: bool, hz: i64, mask: usize, constrained: bool): void {
+    var group = spring_pool_open(4);
+    if group == null { trap("Cannot open fixed spring pool",1); }
+    defer spring_pool_close(group);
+    if group.peers != 3 || group.constrained != constrained || affinity() != mask { trap("Wrong fixed grant",1); }
+    var lanes = n < 4 ? n : 4;
+    var ids: usize[4];
+    for (var i: i32 = 0; i < lanes; ++i) {
+        ids[i] = i == lanes-1 ? spring_worker_thread() : convert(usize,GetThreadId(group.slots[i].thread));
+        if ids[i] == 0 { trap("Missing fixed worker",1); }
+        for (var j: i32 = 0; j < i; ++j) {
+            if ids[j] == ids[i] { trap("Repeated fixed worker",1); }
+        }
+    }
+    var input = alloc(Body,convert(usize,n)*3);
+    if input == null { trap("Cannot allocate spring buffers",1); }
+    defer free(input);
+    var output = input+n;
+    var reference = output+n;
+    for (var i: i32 = 0; i < n; ++i) { input[i] = seed(i); }
+    spring_range(input,n,0,reference,n);
+    // Round up without assuming a particular QPC frequency.
+    var delay = convert(i64,us);
+    var pause = (hz/1000000)*delay + ((hz%1000000)*delay+999999)/1000000;
+    var last = spring_worker_clock();
+    for (var k: i32 = -16; k < 127; ++k) {
+        var spans: SpringInterval[4] = default;
+        for (var i: i32 = 0; i < n; ++i) {
+            var v = reference[i];
+            output[i] = {p: {x: ~v.p.x,y: ~v.p.y},v: {x: ~v.v.x,y: ~v.v.y}};
+        }
+        var start = spring_worker_clock();
+        while start-last < pause { tower_atomic_relax(); start = spring_worker_clock(); }
+        var result = trace ? spring_pool_trace(group,input,n,output,n,n,&spans[0],4)
+                           : spring_pool_step(group,input,n,output,n,n);
+        var stop = spring_worker_clock();
+        if result != (trace ? lanes : 1) || group.busy || group.jobs != null || start < last || stop < start {
+            trap("Invalid fixed dispatch",1);
+        }
+        for (var i: i32 = 0; i < n; ++i) {
+            if !same(input[i],seed(i)) || !same(output[i],reference[i]) { trap("Incorrect spring row",1); }
+        }
+        var row: Observation = {bodies: n, requested: us, pass: pass, traced: trace, sample: k,
+            gap: start-last, total: stop-start, ..default};
+        if trace { callbacks(&row,&spans[0],&ids[0],lanes,start,stop); }
+        if k >= 0 { rows[k] = row; }
+        last = stop;
+    }
+    if affinity() != mask { trap("Process affinity changed",1); }
+}
+
+fn write_row(r: Observation*, hz: i64, mask: usize, constrained: bool): void {
+    var values: u64[15] = {convert(u64,mask),convert(u64,hz),constrained ? 1 : 0,
+        convert(u64,r.bodies),convert(u64,r.requested),convert(u64,r.pass),r.traced ? 1 : 0,
+        convert(u64,r.sample),convert(u64,r.gap),convert(u64,r.total),convert(u64,r.caller),
+        convert(u64,r.latest),convert(u64,r.finish),convert(u64,r.overlap),convert(u64,r.zero)};
+    var text: u8[315]; // Fifteen unsigned 64-bit integers and their delimiters.
+    var pos: usize = 0;
+    for (var i: usize = 0; i < countof(values); ++i) {
+        pos += decimal_unsigned(&text[pos],values[i]);
+        text[pos] = i+1 == countof(values) ? 10 : 44;
+        ++pos;
+    }
+    send(&text[0],pos);
+}
+
+var hz: i64;
+if QueryPerformanceFrequency(&hz) == 0 || hz <= 0 { trap("Invalid QPC frequency",1); }
+var mask = affinity();
+var constrained = windows_short_wait(3);
+var sizes: i32[4] = {3,17,65,129};
+var gaps: i32[4] = {0,35,150,300};
+var cells = countof(sizes)*countof(gaps);
+var rows = alloc(Observation,4*cells*127);
+if rows == null { trap("Cannot allocate observations",1); }
+var used: usize = 0;
+for (var pass: i32 = 0; pass < 2; ++pass) {
+    for (var i: usize = 0; i < cells; ++i) {
+        var index = pass == 0 ? i : cells-1-i;
+        for (var mode: i32 = 0; mode < 2; ++mode) {
+            measure(rows+used,sizes[index%countof(sizes)],gaps[index/countof(sizes)],pass,mode != pass,hz,mask,constrained);
+            used += 127;
+        }
+    }
+}
+var header: u8* = "mask,hz,constrained,bodies,requested_us,pass,traced,sample,gap_ticks,dispatch_ticks,caller_entry_ticks,last_entry_ticks,last_finish_ticks,overlap_ticks,zero_spans\n";
+var length: usize = 0;
+while header[length] != 0 { ++length; }
+send(header,length);
+for (var i: usize = 0; i < used; ++i) { write_row(&rows[i],hz,mask,constrained); }
+free(rows);

@@ -294211,3 +294211,57 @@ the previous successful schedule, the child wait error and both failure
 controls. It accepted both concurrent runs. These are local measurements.
 Executor contention and the earlier driver group can still exhaust the
 core deadline.
+
+## 2026-12-30 UTC · Burst · Locate delays in fixed spring dispatch
+
+The Editor comparison at 8531900eeb showed a persistent gap when Tower
+must recruit specific workers for small jobs. The earlier interval report
+covered the callbacks but lacked dispatch boundaries. The new
+[cadence probe](../scaffolding/benchmarks/intgine/physics/README.md#measure-fixed-spring-dispatch-at-different-call-intervals)
+brackets the existing ordinary and traced entry points separately. It
+checks deterministic inputs, poisons the destination, and compares every
+row with the same serial spring arithmetic. This is original project
+benchmark code under the repository license. No timed DLL, Unity scene,
+compiler or runtime code changed.
+
+I followed the linked commands on main 5286c1723d with the release
+compiler from tree 81a783014a (d49ebacc2d), LLVM 19, one compile job,
+default release optimization and x86_64-pc-windows-msvc. The compiler
+SHA-256 was `5e8ac46fc99f8dd67a769d00d61b19f37db77015530b3a7ad469fcbbe2f5173f`.
+Both IR stages verified for generic and Skylake. On a Core Ultra 9 285K
+I ran three processes per profile and grant, alternating profiles, using
+masks 3 and FFFFFF. The clock ran at 10 MHz. All 97,536 recorded calls
+and 12,288 warmups passed. Separate optimized and unoptimized readers
+agreed on the 64 blocks per process. Both rejected a missing row,
+unexpected affinity, nonzero trace data in an ordinary call, wrong gap
+and zero dispatch time.
+
+At 150 µs spacing, the times below are the medians of the 12 ordinary
+block ranks per case. The three count columns use 1,524 separate traced
+calls per row. Late means the final callback started after half of the
+dispatch had elapsed. Unresolved means at least one zero-duration span.
+
+| Logical CPUs | Bodies | Median µs | p95 µs | Late | Positive overlap | Unresolved |
+|---:|---:|---:|---:|---:|---:|---:|
+| 24 | 3 | 5.60 | 10.40 | 1,520 | 0 | 1,408 |
+| 2 | 65 | 6.10 | 7.55 | 1,478 | 8 | 1,453 |
+| 2 | 129 | 6.10 | 8.55 | 1,489 | 8 | 1,186 |
+
+Four additional process profiles each included all checks, waits and
+CSV output. Wall times were 1.50–1.57 s, CPU times 1.29–1.90 s,
+highest sampled peak working set 4,390,912 bytes and largest last
+sample 4,345,856 bytes. The observations are buffered once per process.
+The body buffer and group are allocated before each block and released
+after it. There is no per-dispatch heap allocation in the probe. Process
+samples cannot establish retained bytes after exit.
+
+In a separate scheduler trace on the same machine I measured the interval
+from a waiting peer becoming ready to its next switch-in. The first pilot
+incorrectly included the idle thread through an unused ID slot. I rejected
+that pilot, excluded ID zero and verified both calibration sleeps before
+counting events. After 150 µs gaps, this interval exceeded half the total
+dispatch in 74, 62 and 57 of the slowest 84 calls respectively in table
+order. Those calls were ranks 121–127 of each block. Trace overhead can
+change the distribution, and the probe alone cannot establish the cause
+of the Editor gap. Check untraced durations and worker CPU cost before
+advancing any new wake policy to Unity.
