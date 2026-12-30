@@ -107,6 +107,41 @@ fn smoke(location_example: bool, dynamic_example: bool): void {
     puts("Tower release driver compiled and ran the two-file example");
 }
 
+extern fn chmod(path: u8*, mode: u32): i32;
+
+// The publisher runs with umask 077. Keep its workspace private and set
+// shared permissions in the archive. Only the launcher and Node run directly.
+fn unix_archive(path: u8*): void {
+    var data: u8*[_] = {"/usr/bin/find", "tower/lib", "-type", "f", "-exec", "/usr/bin/chmod", "600", "{}", "+", null};
+    command(&data[0]);
+    check(chmod("tower/tower", 448) == 0 && chmod("tower/lib/node", 448) == 0, "Unix executables");
+    var pack: u8*[_] = {"/bin/tar", "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner",
+        "--mode=u=rwX,go=rX", "-czf", path, "tower", null};
+    command(&pack[0]);
+}
+
+// Exercise the release writer with the publisher's private modes, even on
+// Jenkins hosts with a different umask. No runtime download is needed.
+fn smoke_unix_archive(): void {
+    check(mkdir("modes", 448) == 0 && chdir("modes") == 0, "archive fixture");
+    check(mkdir("tower", 448) == 0 && mkdir("tower/lib", 448) == 0, "private directories");
+    store_text("tower/tower", "launcher");
+    store_text("tower/lib/node", "runtime");
+    store_text("tower/lib/driver.wasm", "driver");
+    store_text("tower/lib/host.mjs", "host");
+    check(chmod("tower/lib/driver.wasm", 448) == 0 && chmod("tower/lib/host.mjs", 384) == 0, "private files");
+    unix_archive("shared.tar.gz");
+    check(mkdir("unpacked", 448) == 0 && chdir("unpacked") == 0, "archive test directory");
+    var extract: u8*[_] = {"/bin/tar", "-xpf", "../shared.tar.gz", null};
+    command(&extract[0]);
+    var modes: u8*[_] = {"/usr/bin/stat", "-c", "%a", "tower", "tower/lib", "tower/tower", "tower/lib/node",
+        "tower/lib/driver.wasm", "tower/lib/host.mjs", null};
+    capture(&modes[0], "permissions", 384);
+    expect_text("permissions", "755\n755\n755\n755\n644\n644\n");
+    check(chdir("../..") == 0, "return from archive test");
+    puts("Tower Unix archives separate shared executables from data files");
+}
+
 fn package(host: u8*, archive: u8*, node: u8*, license: u8*, windows: bool): void {
     if windows {
         var unzip: u8*[_] = {"/usr/bin/unzip", "-p", archive, node, null};
@@ -124,8 +159,7 @@ fn package(host: u8*, archive: u8*, node: u8*, license: u8*, windows: bool): voi
         unpack[3] = license;
         capture(&unpack[0], "tower/lib/LICENSE.node", 420);
         copy_member("launcher", "tower/tower");
-        var pack: u8*[_] = {"/bin/tar", "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-czf", host, "tower", null};
-        command(&pack[0]);
+        unix_archive(host);
     }
 }
 
@@ -277,6 +311,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     smoke(location_example, dynamic_example);
     smoke_browser(argc == 6);
     if argc == 6 {
+        smoke_unix_archive();
         smoke_build();
         smoke_process();
         smoke_outputs();

@@ -32,6 +32,8 @@ extern fn LLVMRemoveStringAttributeAtIndex(function: void*, index: u32, name: u8
 
 extern fn LLVMVerifyModule(module: void*, action: u32, error: u8**): i32;
 
+extern fn LLVMSetModuleIdentifier(module: void*, name: u8*, length: usize): void;
+
 extern fn LLVMPrintModuleToString(module: void*): u8*;
 
 extern fn LLVMGetFirstFunction(module: void*): void*;
@@ -55,6 +57,9 @@ extern fn fclose(file: void*): i32;
 // Binary mode keeps the LF text identical on every host. LLVMPrintModuleToFile
 // opens a text stream, which writes CRLF on Windows.
 fn runtime_bind_write(module: void*, path: u8*): bool {
+    // LLVM uses the input path as the module ID when parsing the build output.
+    // Restore the compiler's name so SDK bytes do not depend on the build root.
+    LLVMSetModuleIdentifier(module, "Tower", 5);
     var text = LLVMPrintModuleToString(module);
     if text == null {
         return false;

@@ -24,6 +24,10 @@ fn check_program(wanted: u8*): void {
 }
 
 fn smoke_build(): void {
+    var identity = "; ModuleID = 'Tower'\nsource_filename = \"Tower\"";
+    check_build_text("tower/lib/targets/sdk/runtime-wasm32.ll", identity);
+    check_build_text("tower/lib/targets/sdk/runtime-wasip1.ll", identity);
+    check_build_text("tower/lib/targets/sdk/runtime-host-linux-x64.ll", identity);
     store_text("some text", "OK");
     var compile: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/data.tower",
         "--project-root", ".", "--library", "--target", "wasm", "--define", "offset=37",

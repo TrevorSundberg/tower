@@ -293061,3 +293061,45 @@ Tiering, wall clocks, all program cases, assertions and limits remain
 unchanged. Module compilation still counts toward release elapsed time.
 The local evidence is under `burst-spring-interval-publish-20261230-1504`
 in the spot and holdout directories.
+
+### Shared Unix archives and reproducible SDK runtimes, 2026-12-30
+
+The GitHub assets for Jenkins 1435 at 7588d1f6a included all eight SDK files
+on all five hosts. The publisher's private umask also reached the Unix tar
+headers. Extracting v0.2.13 as one account and invoking its Linux x64
+launcher as a second account failed with permission denied. Check the
+stored modes with `tar -tvzf tower-linux-x64.tar.gz`.
+
+In distribution/package.tower the Unix writer marks only the launcher and
+Node executable in its disposable copy. GNU tar records 0755 for them and
+directories and 0644 for data. The publisher retains its private umask.
+The regular CLI test extracts a small fixture through this same writer and
+checks the modes, including the executable input from wasm-ld. A separate
+Linux rehearsal of the five archives with the pinned Node runtimes and
+the local site updated with the three rebuilt IR inputs produced identical
+Unix tarballs under umasks 077 and 022. Each had six directories, two
+executables and forty data files. UID 65534 could read every file, write
+none and run the README example with output 42. Published releases need
+the updated trusted packager. Earlier assets retain their original bytes.
+
+LLVM used the build directory as the module identifier when the private
+runtime binder parsed a file. The same input in two directories differed
+only in that first comment. The binder now restores the module name Tower
+before printing. The driver assertion about that name and source filename
+failed before the fix, then passed with `ctest -R '^tower-driver$'`. The CLI
+check covers all three SDK headers. After rebuilding the native targets
+with LLVM 19, all ten runtime bodies matched the previous bytes after the
+first line. `llc -filetype=obj` on standard input produced identical objects
+for each pair. This comparison covers these resources and toolchain only.
+
+Local qualification on 35b7dd95c reached the 900 s limit in deployment
+verification after all 234 browser cases passed. Main then advanced to
+c1f016bab. The opcode README and configured splice checks alone invalidated
+all source timestamps. Like the configured project that imports the checks,
+these two files now require matching paths and modes for incremental builds.
+The hook still verifies file contents, builds the configured driver on
+every run and withholds any dependent browser objects. In a separate
+checkout-index test both edits used fresh files, the unchanged runtime
+binder kept its original timestamp and an explicit dependency in either a
+.d file or a Ninja dependency log blocked reuse of that browser build.
+No test was removed. The normal full recipe still checks both targets.

@@ -817,8 +817,9 @@ fn driver_test_binding(tool: u8*, text: u8*, source: u8*, destination: u8*, stat
 }
 
 fn driver_test_runtime_bind(tool: u8*): void {
-    var valid = "declare ptr @tower_allocate(i64, i64)\ndefine ptr @implementation(i64 %count, i64 %size) { ret ptr null }\n";
+    var valid = "source_filename = \"fixture.tower\"\ndeclare ptr @tower_allocate(i64, i64)\ndefine ptr @implementation(i64 %count, i64 %size) { ret ptr null }\n";
     driver_test_binding(tool, valid, "implementation", "tower_allocate", 0, "define ptr @tower_allocate(");
+    driver_test_read("runtime output.ll", "; ModuleID = 'Tower'\nsource_filename = \"fixture.tower\"", false);
     driver_test_binding(tool, valid, "absent", "tower_allocate", 1, "Missing runtime implementation");
     driver_test_binding(tool, valid, "tower_allocate", "other", 1, "Runtime implementation must be defined");
     driver_test_binding(tool, valid, "implementation", "implementation", 1, "Runtime destination is already defined");

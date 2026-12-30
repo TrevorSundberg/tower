@@ -9,11 +9,12 @@ You don't need administrator access, a separate compiler or a system Node instal
 ## Choose a release
 
 These commands install the latest portable release for your computer. To pin a
-version, change the final argument from `latest` to a tag such as `v0.2.0` or
+version, change the final argument from `latest` to a tag such as `v0.2.13` or
 a full 40-character lowercase commit ID from the [release list](https://github.com/TrevorSundberg/tower/releases/latest/download/releases.txt).
 A commit ID selects its first release. Use a tag to select a particular rebuild.
 The installer checks the chosen tag and commit against `release.txt`.
-An unpublished ID leaves your current installation in place.
+An unpublished ID leaves your current installation in place. For an older
+release, use `tower --help` to see which options it supports.
 
 **macOS or Linux**
 
@@ -51,6 +52,13 @@ release's sums. Extract the whole archive. Add the extracted `tower` directory
 to your PATH, or run `./tower/tower` or `.\tower\tower.cmd` directly. Keep the
 `lib` directory next to the launcher. You can review the installers for
 [Unix](../distribution/install.sh) and [Windows](../distribution/install.ps1).
+
+For a shared Linux or macOS installation, extract the verified archive in a
+location all users can traverse. With a restrictive umask, use `tar -xpf FILE`
+to preserve permissions. Directories, `tower/tower` and `tower/lib/node` use
+`0755`. The other files use `0644`. Only the owner needs write access.
+Older archives such as `v0.2.13` contain owner-only permissions. For those
+archives, set these modes on the extracted copy before sharing it.
 
 ## Use the compiler
 
@@ -146,7 +154,7 @@ The source build and the GitHub releases both provide `tower`. Run
 `tower --version` to see which one your terminal selected. A release
 identifies its version and commit. The native build identifies itself as
 `Tower development` and uses LLVM installed on your machine. It adds the
-interpreter, compiler tests, shader output and live [dynamic imports](modules.md#dynamic-imports).
+interpreter, compiler tests and live [dynamic imports](modules.md#dynamic-imports).
 To use that build when both are installed, invoke it by path.
 
 On Debian Linux x64 with LLVM and Clang 19, run these commands from the

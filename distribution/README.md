@@ -81,6 +81,12 @@ Windows x64 using the checkout's math sources. It also links a [Windows event](c
 that creates, signals, waits on and closes a handle. The local smoke test uses the line label.
 Only published archives carry the allocated patch number.
 
+The CLI check also extracts a small archive written with the release packager
+and checks the entry modes. Linux and macOS tarballs allow a different user
+to run the compiler from a read-only installation. The publisher keeps its
+private umask. The SDK check verifies that the three runtime IR modules keep
+Tower's module name across build directories.
+
 ## Run the post-build publisher
 
 Jenkins archives `site.tar.gz` and `site.sha256`. A single trusted Linux x64

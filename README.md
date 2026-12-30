@@ -52,7 +52,7 @@ tablet or computer. No installation required.
 For a local compiler, run one command or [download an archive](https://github.com/TrevorSundberg/tower/releases/latest).
 The compiler includes its runtime and linker.
 
-**macOS or Linux** (Apple silicon, Arm64 or x64)
+**macOS** (Apple silicon or Intel) **or Linux** (Arm64 or x64 with glibc)
 
 ```sh
 curl -fsSL https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh
