@@ -1388,9 +1388,46 @@ fn check_borrowed_blocks(): void {
     s.pending = 4;
 }
 
+// Cover every pair of widths, including direct IDs with a nonzero minimum.
+fn check_code_columns(): void {
+    var codes: BlockCodes;
+    var storage: u64[sizeof(BlockCodes)/sizeof(u64)+2];
+    var out = bits(u8*,&storage[1]);
+    var random: u32 = 1729;
+    for (var a: usize = 0; a <= 16; ++a) {
+        var x = (convert(usize,1)<<a)-1;
+        var shape: u16 = a == 16 ? 1 : maxof(u16)-convert(u16,x);
+        for (var b: usize = 0; b <= 16; ++b) {
+            var y = (convert(usize,1)<<b)-1;
+            var word: u16 = b == 16 ? 0 : maxof(u16)-7-convert(u16,y);
+            for (var i: usize = 0; i < VisitBlockRows; ++i) {
+                random = random*1664525+1013904223;
+                var pair: u32 = i == 0 ? 0 : (i+1 == VisitBlockRows ? maxof(u32) : random);
+                codes.data[i] = {a == 16 ? convert(u16,(pair&0xffff)|1) : shape+convert(u16,convert(usize,pair)&x),
+                    word+convert(u16,convert(usize,pair>>16)&y)};
+            }
+            fill(&storage[0],0xa5,sizeof(storage));
+            pack_codes(out,&codes,shape,word,a,b);
+            var words = out+VisitBlockRows*a/8;
+            var guard: u64 = 0xa5a5a5a5a5a5a5a5;
+            require(storage[0] == guard && storage[1+VisitBlockRows*(a+b)/8/sizeof(u64)] == guard,
+                "Packed codes overran the columns");
+            for (var i: usize = 0; i < VisitBlockRows; ++i) {
+                var at = (i*73+19)%VisitBlockRows;
+                var row = &codes.data[at];
+                require(unpack_code(out,at,shape,a) == row.shape && unpack_code(words,at,word,b) == row.value,
+                    "Wrong indexed dictionary code");
+                require((a != 16 || bits(u16*,out)[at] == row.shape) &&
+                    (b != 16 || bits(u16*,words)[at] == row.value),"Changed direct dictionary code");
+            }
+        }
+    }
+}
+
 // Use the streaming fixture's table and a private block. Exercise the
 // largest distance codes without creating billions of occurrences.
 fn check_distance_codes(book: BlockDictionary*): void {
+    check_code_columns();
     var t: Trace = default;
     defer dispose(&t);
     var slots: vector(u32) = default;
@@ -1430,7 +1467,7 @@ fn check_distance_codes(book: BlockDictionary*): void {
             "Wrong packed column size");
         for (var i: usize = 0; i < VisitBlockRows; ++i) {
             var at = (i*73)%VisitBlockRows;
-            require(coded_row(book,b,at).gap == rows[at].gap,"Wrong packed distance");
+            require(coded_gap(b,at) == rows[at].gap,"Wrong packed distance");
         }
     }
     var distances: u32[7] = {0,255,256,limit-1,limit,maxof(u32),0};
@@ -1450,7 +1487,7 @@ fn check_distance_codes(book: BlockDictionary*): void {
             encoded_size(b) == BlockHeaderBytes+sizeof(EncodedBlock)+convert(usize,b.shapes)*sizeof(BlockShape)+
                 convert(usize,b.values)*sizeof(u64)+full*sizeof(u32)+column,"Wrong distance storage");
         for (var i: usize = 0; i < VisitBlockRows; ++i) {
-            require(coded_row(book,b,i).gap == rows[i].gap,"Changed a forward distance");
+            require(coded_gap(b,i) == rows[i].gap,"Changed a forward distance");
         }
         if test == 1 || test == 3 {
             t.blocks.data[0] = packed;
@@ -1463,10 +1500,35 @@ fn check_distance_codes(book: BlockDictionary*): void {
             t.blocks.data[0] = p;
             for (var i: usize = 0; i < VisitBlockRows; ++i) {
                 var distance = rows[i].gap == 0 ? limit+convert(u32,VisitBlockRows)-2*convert(u32,i+1) : rows[i].gap;
-                require(coded_row(book,b,i).gap == distance,"Shared two pending distances");
+                require(coded_gap(b,i) == distance,"Shared two pending distances");
             }
         }
     }
+
+    // The frozen book contains only site 7 and the original result bits.
+    // Dense upper words make room for a profitable pair of escape tables.
+    // Fill both exception columns through ID 65535, then open all links
+    // so the extra link slots make packing more expensive than plain rows.
+    for (var i: usize = 0; i < VisitBlockRows; ++i) {
+        rows[i].header = convert(u32,8+i);
+        require(visit_column(&t,&p.high,i,convert(u32,i+1)),"Missing dense result bits");
+        rows[i].low = convert(u32,1+i);
+        rows[i].gap = 0;
+    }
+    var packed = encode_block(p,book,slots.data,false,false);
+    require(packed != null,"Missing exception block");
+    defer compiler_host_deallocate(packed);
+    var b = encoded_rows(packed);
+    require(b.shapes == VisitBlockRows && b.values == VisitBlockRows &&
+        b.shape_min == DictionaryEntries && b.word_min == DictionaryEntries &&
+        b.shape_width == 8 && b.word_width == 8,"Lost exception IDs");
+    for (var i: usize = 0; i < VisitBlockRows; ++i) {
+        var decoded = coded_shape(book,b,i);
+        require(decoded.header == rows[i].header && decoded.first == rows[i].first && decoded.second == rows[i].second &&
+            coded_word(book,b,i) == (convert(u64,i+1)<<32|convert(u64,rows[i].low)),"Wrong dictionary escape");
+    }
+    require(encode_block(p,book,slots.data,false,true) == null && p.book == null,
+        "Unprofitable packing replaced a private block");
 }
 
 // Keep a call and a forward link open across the packing boundary.
@@ -1515,6 +1577,10 @@ fn check_streaming_blocks(): void {
         s.repair_bytes = 0;
         require(retain_visits(s,&range) && link_resume(next,2,9) &&
             add_block_fields(next,nan,7,1,0,&inner),"Cannot change a packed prefix");
+        // The two end blocks are private. Check the shared charge separately
+        // so offsetting errors in saved and borrowed bytes cannot cancel.
+        var shared = book_size(book)+(DictionaryBlocks-2)*encoded_size(encoded_rows(second));
+        var unsealed = draft_storage(next);
         pack_blocks(next);
         var first = next.blocks.data[0];
         var last = next.blocks.data[DictionaryBlocks-1];
@@ -1523,12 +1589,16 @@ fn check_streaming_blocks(): void {
             convert(usize,first.capacity)*sizeof(u32)+encoded_size(encoded_rows(last))+PlainBlockBytes+VisitMaskBytes;
         require(next.copies.length == 2 && first.book == book && last.book == book &&
             next.blocks.data[1] == second && book.owners == DictionaryBlocks+2 &&
-            draft_storage(next) == own && next.book_bytes == book_size(book) &&
+            next.shared_bytes == shared && draft_storage(next) == own && next.book_bytes == book_size(book) &&
             saved_word(next,2) == zero+7 && saved_row(next,range.last).next == range.last+1 &&
             saved_row(old,range.last).next == 0,"Broken ownership of a packed draft");
         var scratch = sizeof(u32)*convert(usize,range.last+1);
         var peak = next.packing_peak+workspace_storage(s)+scratch;
         s.scratch_bytes += scratch;
+        var work = 2*DictionarySlots*sizeof(u32)+VisitBlockRows*(sizeof(BlockShape)+sizeof(u64)+sizeof(u32))
+            +sizeof(BlockWindow)+sizeof(EncodedBlock)+sizeof(BlockCodes)+sizeof(GapScratch);
+        require(next.packing_peak == unsealed+work+encoded_size(encoded_rows(first))+encoded_size(encoded_rows(last)),
+            "Missing dictionary scratch or replacement block");
         require(next.packing_peak > own,"Missing packing scratch");
         measure_packed_draft(s);
         require(next.packing_peak == 0 && s.repair_bytes == peak,"Packing lost the live prefix map");
@@ -1562,11 +1632,22 @@ fn check_streaming_blocks(): void {
     require(next.blocks.data[1].book == book && block_upper(next.blocks.data[1]) == VisitMaskBytes &&
         next.column_bytes == columns && tw_native_discard(s,4) && book.owners == DictionaryBlocks &&
         block_upper(second) == VisitDenseBytes,"Lost packed columns across discard");
-    require(retain_visits(s,&cut),"Cannot shrink a packed prefix");
+    // The last row leaves a partial window. Its private expansion must
+    // release the borrowed book even if all other blocks were reusable.
+    var short = range;
+    --short.last;
+    short.complete_columns -= block_columns(old.blocks.data[DictionaryBlocks-1]);
+    require(retain_visits(s,&short),"Cannot borrow a partial dictionary window");
     pack_blocks(next);
     s.pending = 5;
+    require(next.copies.length == DictionaryBlocks-1 && next.shared_bytes == 0 && next.book_bytes == 0 &&
+        next.saved_bytes == 0 && saved_word(next,short.last) == zero && tw_native_discard(s,5) &&
+        book.owners == DictionaryBlocks && saved_word(old,range.last) == nan,"Retained a partial dictionary window");
+    require(retain_visits(s,&cut),"Cannot shrink a packed prefix");
+    pack_blocks(next);
+    s.pending = 6;
     require(next.copies.length == 1 && next.book_bytes == 0 && next.shared_bytes == 0 &&
-        next.saved_bytes == 0 && tw_native_accept(s,5) && old.blocks.data[0].book == null &&
+        next.saved_bytes == 0 && tw_native_accept(s,6) && old.blocks.data[0].book == null &&
         saved_word(old,2) == zero+7 && saved_word(old,3) == nan,"Short prefix retained a large dictionary");
 }
 

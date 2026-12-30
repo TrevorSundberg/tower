@@ -293671,3 +293671,170 @@ goal separately made Make fail and drain every started simulation.
 These are checks of dispatch order. Real contention and cold build
 costs can still exhaust the deadline. Incident b0dcbe3a records the
 measurements and the full 14-job qualification on the President host.
+
+### December 30 · Direct access to smaller dictionary columns
+
+The compiled serial history groups 2,048 blocks of 256 rows in a
+window. A block with one result ID used to repeat that ID 256 times.
+The recorder now chooses the minimum and bit width of each block's
+shape and result IDs independently. This includes IDs 65,280 through
+65,535 for exceptions. The result table still stores all 64 bits. Forward
+links, distant producers, allocation lifetimes and ordered effects keep
+their own representation. Neither the compiler guest nor game code needs
+to select a layout.
+
+Constants take zero payload bytes. Width 16 stores direct IDs. Widths
+1 through 15 use deltas and one unaligned little-endian load at a byte
+offset clamped to the final four bytes. The smallest nonempty column is
+32 bytes. The start bit normally lies in the first byte of the load, and
+the last field ends at the column boundary. No read needs padding or a
+following column. Result and shape lookup remain independent. A row pays
+for each lookup once, including while reopening a private block. The
+host keeps plain rows when packing would increase the allocation. This
+changes storage only. It never changes the decision to repair or reuse.
+
+The source scanner exercises all 289 width pairs out of order, raw IDs
+with a nonzero minimum, column guards, upper words, full exception tables,
+pending links, discard, publication and scratch ownership. An early test
+expected all 512 exceptions to fit with a masked upper column. The host
+correctly kept the 4,132-byte plain payload over a 4,626-byte candidate.
+The revised fixture uses dense upper words and checks both the profitable
+closed case and the unprofitable open case. A reserved identifier in the
+first draft also failed compilation. Both failures are retained locally.
+
+In a private `recursive_slots` variant each of three calls ran 196,608
+iterations. A serial driver changed and restored three input positions,
+discarded a preview and replaced one byte with itself. Identical input
+dispatched and inspected zero operations and retained the same live
+storage. The edit to an unconsumed byte dispatched two operations and
+shared 8,826 blocks. The checker compared output, producer edges, first
+visits, allocation identity, occurrences, semantic digest and storage
+with independent executions. A separate x64 observer decoded the original
+paired-load version byte by byte and checked raw IDs and byte charges.
+The receipt reader rejected mismatched platforms and self-comparison.
+
+| Target and layout | Peak accepted bytes | Draft bytes | Repair ms | Wall / CPU s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| x64 plain | 36,644,832 | 24,489,112 | 339.85 | 2.31 / 2.31 | 73,792 |
+| x64 fixed | 12,294,384 | 20,082,568 | 380.35 | 2.54 / 2.53 | 34,036 |
+| x64 bounded | 8,841,040 | 18,355,504 | 461.74 | 3.14 / 3.14 | 28,944 |
+| Wasm plain | 36,454,084 | 24,347,164 | 522.61 | 3.45 / 3.74 | 138,372 |
+| Wasm fixed | 12,103,580 | 19,909,912 | 622.64 | 4.04 / 4.20 | 102,784 |
+| Wasm bounded | 8,650,236 | 18,182,848 | 664.80 | 4.20 / 4.34 | 94,324 |
+
+These are three-launch medians on Linux x64, Xeon Gold 6130, LLVM 19.
+CPU 26 ran the x64 guest. Node 24.22.3 used CPUs 16–31 with the release
+Wasm flags for eager compilation. The private plain control omitted
+dictionary packing and retained the same row machinery. Fixed used the
+prior 16-bit ID layout. The first narrow decoder needed a conditional
+second load and took 504.56 / 776.48 ms in repair. Those three layouts
+ran in rotating order. The bounded decoder ran separately. Wall, CPU
+and RSS include startup and fresh checks. Repair totals cover the seven
+accepted edits per process. No edit reached the broad threshold.
+Peak accepted bytes exclude the initial recording. The new reduction is
+28.1% / 28.5% against fixed, 75.9% / 76.3% cumulatively against plain.
+This saves memory at a measured cost to sparse repair.
+
+A private Linux x64 driver checked all widths at each end of a readable
+page with both adjacent pages inaccessible. Both out-of-page controls
+faulted. The configured source scanner also passed on x64 and Wasm with
+162 accepted edits, 17 cancellations and 54 no-ops per target. Wrong,
+refused, fallback, history, broad timing and peak failures were each zero.
+
+The private prefix XOR fixture reads 131,072 bytes into one buffer, writes
+each running result back in place and emits the buffer once. Both targets
+unrolled the loop four ways. My first check expected a phi on every byte
+and failed. The corrected check requires the direct predecessor within
+each group, the selected phi across groups and the exact byte producers
+into the write. Swapping bytes 32,843 and 32,844 across blocks 829 and
+830 changed the first prefix from 90 to 93. The second prefix stayed 22.
+Both targets executed eight operations. The counts agree with stopping
+at the second XOR. The checker verifies the chain and total dispatches,
+without a per-site dynamic counter for this fixture. Flipping just the
+first of those bytes propagated to the end and executed 221,019
+operations. Undo reversed each change.
+The identical input executed and inspected zero operations. Both targets
+passed fresh checks on both 2,048 and 131,072 bytes, including a discard.
+Even the eight-operation repair inspected 851,986 and 851,989 rows
+respectively. This validates convergence and exposes full inspection cost.
+
+I also relinked the frozen x64 Stronghold frontend from `3716ba2ea`
+against each host. One checked process per layout ran on CPU 25. Ticket
+2 discarded an import edit and rejected a late publication. Ticket 3
+changed 23 to 83 through the alias. Ticket 4 changed the later multiplier
+from 7 to 6. Each accepted edit matched ordinary Foundation and diagnostics
+and an independent fresh recording in the same process. This includes the
+occurrence count, digest, byte producers, allocation births, 553,805
+incoming slots and live storage limit. The session recorded the guest once.
+Ordinary and fresh runs served only as checks.
+
+| Frontend step | Fixed live bytes | Bounded live bytes | Fixed / bounded s | Bounded ordinary s |
+| --- | ---: | ---: | ---: | ---: |
+| Initial recording | 4,680,175,471 | 4,278,209,855 | 90.426 / 96.079 | 1.814 |
+| Imported operand | 4,715,180,285 | 4,313,240,365 | 6.816 / 7.502 | 1.679 |
+| Later multiplier | 4,705,683,211 | 4,303,732,827 | 7.032 / 7.847 | 1.672 |
+
+Whole checked wall / CPU seconds and peak KiB were 402.07 / 402.01 and
+10,531,368 for fixed, 442.56 / 442.50 and 9,751,740 for bounded.
+Live history fell 8.52–8.59%. Combined repair time grew 10.84%.
+The edits dispatched 507 and 717 operations and inspected 31,301,109 and
+30,877,682. A separate diagnostic attributed roughly two thirds of the
+inspections to calls with no dispatches. A five-block search in place of
+two still stopped at a differing phi. Widening the search saved nothing.
+The next experiment should compare the actual incoming values and byte
+ranges of such calls, including all arguments and producer identities.
+A miss must continue normal validation in occurrence order. The complete
+mixed sweep including the 31 past refusals remains open. These measurements
+cover the frontend through Foundation. They do not establish reuse within
+foreign code generation or a faster end-to-end compiler.
+
+In a separate x64 observation with the five-block limit, scanner site
+582541 selected the new digit (50 to 56, then 55 to 54). Each time its
+five direct local consumers returned 1, 0, 0, 0 and 1 as before. The
+following call at site 20039 still cost 3,964,599 inspections and zero
+dispatches. There were 71 and 92 changed rows in the intervening work.
+None appeared among 418,279 and 410,033 direct references from the call
+to that interval. That observation came after repair, matched the three
+saved Foundation files and did no fresh verification of its own. A full
+scan like this diagnoses costs. It cannot decide production reuse.
+An independent Tower reader checked both complete records and rejected
+eight mutations, including a later producer, a changed reader result and
+a truncated record. These are private diagnostics. The production limit
+and reuse rules stay unchanged.
+
+Three private Intgine matches tested four requested lanes with one
+movement packet, one fire packet and sustained fire over 190 predicted
+ticks. The baseline here still used Temporal. A second driver sampled
+each accepted history after projection. The packet order, executed and
+inspected counts and event totals matched. Both drivers agreed with an
+ordinary Tower game on player positions and ordered events after the
+next tick and a resumed live tick. This did not compare every tick to
+C# or attempt to verify Unity.
+
+| Correction | Inspected | Executed | Ticks fully inspected | Through last projection, ms |
+| --- | ---: | ---: | ---: | ---: |
+| One movement | 4,006,891 | 221,573 | 190 | 325.25 |
+| One fire | 502,429 | 23,690 | 15 | 53.87 |
+| Sustained fire | 4,110,415 | 703,150 | 190 | 372.42 |
+
+These are single observations without the extra column probe, pinned to
+CPUs 20, 22, 24 and 26. The timer includes prediction propagation and
+the original observer. Across 1,146 projections the largest history
+had 70,915 visits. None used overflow rows or a dictionary at projection.
+The changed byte and retained size counts differed between processes,
+so this checks the storage path and work counts only. There is no game
+speedup claim. Next measure short-row eligibility and predecessor storage
+on actual borrowed ticks. The reader's direct executable link duplicated
+`main`, so its exported entry was linked as an object with the runtime.
+See `intgine` beside the other receipts.
+
+Reproduction uses the release x64 compiler with `--jobs 1 --emit object`
+for the serial driver, the frozen guest, oracle and runtime, then
+`taskset -c 25 /usr/bin/time -v` with the retained frontend's `--check`
+mode. Commands, hashes, compiler phase receipts, test logs and timing
+records are under `build/temporal-columns/evidence` on this machine.
+The compiler receipts are in `control`, `packed` and `bounded`. The
+isolated scanner and loop checks are under `bounded-scan`, `decoder`,
+`loop` and `loop-convergence`. The separate call diagnostic is in
+`why/first`. See `qualification` there for the staged base, exact tree
+and full release checkpoints.
