@@ -378,7 +378,8 @@ exactly on a horizontal outline to the sprite below it, and a window of OpenGL g
 one above. `SpriteView.ties_up` selects the second rule. It moves the outlines down by one
 such step and leaves the texels where they are. An outline just above a pixel center can then
 gain a row that OpenGL does not draw. A device may round to only 1/16 of a pixel. There
-`ties_up` does nothing, and `sprite_conformance` says so and does not compare it.
+the outline shift rounds away. The interpolation adjustment remains, and
+`sprite_conformance` checks the expected pixels in both cases.
 
 ## Releasing rendering changes
 

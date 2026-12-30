@@ -57,6 +57,7 @@ fn screen_frame(context: void*, frame: ProgramFrame*): bool {
         if (reads[0] != null && !arrived(0, 7)) || (reads[1] != null && !arrived(1, Steps - 1)) { return true; }
         var stats: GpuDeviceStats;
         gpu_device_stats(screen.device, &stats);
+        if stats.adapter != GpuAdapterKind.Unknown { program_print(gpu_adapter_kind_name(stats.adapter)); }
         if stats.messages != 0 { program_print(gpu_device_detail(screen.device)); }
         assert(stats.messages == 0, "the driver has no complaints");
         assert(shown == Steps - 4, "every frame with an area is shown");

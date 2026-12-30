@@ -42,6 +42,19 @@ test() {
         assert(driver_parse(&options, 4, &arguments[0], "target") && options.wasm_memory_bytes == value, value);
         driver_dispose(&options);
     }
+    var browser: u8*[12] = { "towerc", "app.tower", "--target", "browser", "--entry", "show",
+        "--shell-file", "my page.html", "--pre-js", "first.js", "--post-js", "last.js" };
+    assert(driver_parse(&options, countof(browser), &browser[0], "target") && driver_equal(options.emit, "html")
+        && options.entry == browser[5] && options.shell_file == browser[7] && options.pre_js == browser[9]
+        && options.post_js == browser[11], "Browser host inputs and default HTML output");
+    driver_dispose(&options);
+    var names: u8*[3] = { "--shell-file", "--pre-js", "--post-js" };
+    foreach (var name in &names) {
+        browser[4] = name;
+        assert(!driver_parse(&options, countof(browser), &browser[0], "target")
+            && options.error == convert(u32, DriverOptionError.BrowserInput), name);
+        driver_dispose(&options);
+    }
     var library: u8*[11] = { "towerc", "api.tower", "--library", "--emit", "wasm-module",
         "--export", "read_value", "--export", "write_value", "--wasm-stack-bytes", "65536" };
     assert(driver_parse(&options, countof(library), &library[0], "wasm32-unknown-unknown") && options.library

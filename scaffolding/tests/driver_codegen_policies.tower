@@ -18,13 +18,17 @@ fn driver_policies_fixture(path: u8*, lines: u8**, count: usize): void {
 }
 
 fn driver_policies_compile(compiler: u8*, source: u8*, emit: u8*, output: u8*, options: u8**, count: usize): i32 {
+    return driver_policies_target(compiler, source, "wasm32-unknown-unknown", emit, output, options, count);
+}
+
+fn driver_policies_target(compiler: u8*, source: u8*, target: u8*, emit: u8*, output: u8*, options: u8**, count: usize): i32 {
     var args: DriverArguments = default;
     driver_arguments_init(&args);
     defer driver_arguments_dispose(&args);
     driver_argument(&args, "", compiler); driver_argument(&args, "", source);
-    driver_argument(&args, "", "--target"); driver_argument(&args, "", "wasm32-unknown-unknown");
+    driver_argument(&args, "", "--target"); driver_argument(&args, "", target);
     driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
-    driver_argument(&args, "", "--emit"); driver_argument(&args, "", emit);
+    if emit != null { driver_argument(&args, "", "--emit"); driver_argument(&args, "", emit); }
     driver_argument(&args, "", "-o"); driver_argument(&args, "", output);
     for (var i = 0 .. count) { driver_argument(&args, "", options[i]); }
     return driver_test_capture(&args);
@@ -576,6 +580,77 @@ fn driver_policies_wasm_module(compiler: u8*): void {
     driver_policies_failure(compiler, source, &body[0], countof(body), &selected[1], 2, "require --emit wasm-module");
 }
 
+fn driver_browser_fixture(path: u8*, text: u8*): void {
+    driver_check(driver_write_file(path, text, strlen(text)), path);
+}
+
+fn driver_browser_reject(compiler: u8*, source: u8*, output: u8*, args: u8**, count: usize, diagnostic: u8*): void {
+    driver_check(driver_policies_target(compiler, source, "browser", "html", output, args, count) == 1, diagnostic);
+    driver_test_read("driver stderr.txt", diagnostic, false);
+}
+
+fn driver_policies_browser(compiler: u8*): void {
+    var source = "driver browser.tower";
+    var output = "driver browser.html";
+    var shell = "driver shell.html";
+    var before = "driver pre.js";
+    var after = "driver post.js";
+    var depfile = "driver browser.d";
+    var body: u8*[3] = { "import tower;", "export fn driver_launch(host: u32): u32 { return host; }",
+        "export fn wrong_signature(value: i32): void {}" };
+    driver_policies_fixture(source, &body[0], countof(body));
+    var template = "<main>{{{ SCRIPT }}}</main>";
+    var pre = "/* before the program */";
+    var post = "/* after the program */";
+    driver_browser_fixture(shell, template);
+    driver_browser_fixture(before, pre);
+    driver_browser_fixture(after, post);
+    driver_browser_fixture(output, "stale page");
+    driver_browser_fixture(depfile, "stale dependencies");
+
+    // HTML is the default. Check the shell, both hooks, embedded Wasm header and selected entry in order.
+    var args: u8*[10] = { "--entry", "driver_launch", "--shell-file", shell, "--pre-js", before,
+        "--post-js", after, "--depfile", depfile };
+    driver_check(driver_policies_target(compiler, source, "browser", null, output, &args[0], countof(args)) == 0, "browser page");
+    var page: ByteBuffer = default;
+    defer bytes_dispose(&page);
+    driver_check(driver_read_file(output, &page) && host_text_terminate(&page), output);
+    driver_check(strstr(page.data, "{{{ SCRIPT }}}") == null, "unreplaced shell marker");
+    var cursor = page.data;
+    var order: u8*[8] = { "<main>", "<script>", pre, "AGFzbQEAAA", "driver_launch", post, "</script>", "</main>" };
+    foreach (var part in &order) {
+        cursor = strstr(cursor, part);
+        driver_check(cursor != null, part);
+        cursor += strlen(part);
+    }
+    var inputs: u8*[8] = { "driver\\ browser.html:", "driver\\ browser.tower", "driver\\ shell.html", "driver\\ pre.js",
+        "driver\\ post.js", "library/js/bridge.mjs", "library/js/await.mjs", "runtime-wasm32.ll" };
+    foreach (var input in &inputs) { driver_test_read(depfile, input, false); }
+
+    var invalid: u8*[2] = { "<main></main>", "{{{ SCRIPT }}}{{{ SCRIPT }}}" };
+    foreach (var text in &invalid) {
+        driver_browser_fixture(shell, text);
+        driver_browser_reject(compiler, source, output, &args[0], countof(args), "exactly one {{{ SCRIPT }}} placeholder");
+    }
+    driver_browser_fixture(shell, template);
+    // HTML also closes a script on a mixed-case end tag inside a JavaScript comment.
+    var hooks: u8*[2] = { before, after };
+    foreach (var hook in &hooks) {
+        driver_browser_fixture(hook, "/* </ScRiPt> */");
+        driver_browser_reject(compiler, source, output, &args[0], countof(args), "Cannot package browser output");
+        driver_browser_fixture(hook, hook == before ? pre : post);
+    }
+
+    var entry: u8*[2] = { "--entry", "unknown_entry" };
+    driver_browser_reject(compiler, source, output, &entry[0], countof(entry), "No defined export fn for browser --entry");
+    entry[1] = "wrong_signature";
+    driver_browser_reject(compiler, source, output, &entry[0], countof(entry), "zero or one u32 parameter");
+    entry[1] = "invalid-name";
+    driver_browser_reject(compiler, source, output, &entry[0], countof(entry), "ASCII identifier");
+    driver_check(driver_policies_compile(compiler, source, "html", output, null, 0) == 1, "HTML requires a browser target");
+    driver_test_read("driver stderr.txt", "Unknown output kind: html", false);
+}
+
 fn driver_policies_embedded_text(compiler: u8*): void {
     var source = "driver text.tower";
     var body: u8*[5] = { "import tower;", "import embedded.notice as notice;", "import embedded.blank as blank;",
@@ -664,6 +739,7 @@ fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_link_names(compiler);
     driver_policies_wasm(compiler);
     driver_policies_wasm_module(compiler);
+    driver_policies_browser(compiler);
     driver_policies_addressing(compiler);
     driver_policies_aggregates(compiler);
     driver_policies_bit_counts(compiler);

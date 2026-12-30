@@ -4,11 +4,16 @@ import .backend.codegen_types;
 
 enum DriverOptionError: u32 { None = 0, MissingValue = 1, Unexpected = 2, Allocation = 3, Jobs = 4, UnitRetainedBytes = 5, NumericSemantics = 6,
     WasmMemoryBytes = 7, Optimize = 8, RelocationModel = 9, AddressSemantics = 10, SmallAggregates = 11, ArrayBounds = 12, SlpVectorization = 13, Define = 14,
-    Sanitizer = 15, WasmStackBytes = 16, WasmExport = 17, EmbedText = 18 }
+    Sanitizer = 15, WasmStackBytes = 16, WasmExport = 17, EmbedText = 18, BrowserInput = 19 }
 
 // Declared multi-unit snapshots and exposed retained object bytes only. Parser,
 // semantic component and foreign LLVM heap limits remain separate policies.
 var DriverUnitRetainedByteLimit: usize = 268435456;
+
+fn driver_identifier_byte(c: u8, first: bool): bool {
+    return c >= b'a' && c <= b'z' || c >= b'A' && c <= b'Z' || c == b'_'
+        || !first && c >= b'0' && c <= b'9';
+}
 
 // driver_parse checks for '=' before storing a text input.
 fn driver_embedded_name_length(argument: u8*): usize {
@@ -27,6 +32,10 @@ struct DriverOptions {
     cpu: u8*;
     emit: u8*;
     entry: u8*;
+    browser_kind: u8*; // html, js or esm after normalizing the executable target.
+    shell_file: u8*;
+    pre_js: u8*;
+    post_js: u8*;
     shader_stage: u8*;
     workgroup_size: u8*;
     indexed_storage: u8*;

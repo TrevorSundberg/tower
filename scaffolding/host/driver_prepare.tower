@@ -104,6 +104,56 @@ fn driver_array_bounds_valid(options: DriverOptions*): bool {
     return true;
 }
 
+// Keep the existing Wasm executable ABI and link path. The browser host wraps
+// its final bytes and starts tower_main before an optional bridge entry.
+fn driver_prepare_browser(options: DriverOptions*): bool {
+    if !driver_same(options.target, "browser") {
+        if options.shell_file != null || options.pre_js != null || options.post_js != null {
+            driver_error("--shell-file, --pre-js and --post-js require --target browser", "");
+            return false;
+        }
+        return true;
+    }
+    var html = driver_same(options.emit, "html");
+    if !html && !driver_same(options.emit, "js") && !driver_same(options.emit, "esm") {
+        driver_error("--target browser supports --emit html, js or esm, got ", options.emit);
+        return false;
+    }
+    if !html && options.shell_file != null {
+        driver_error("--shell-file requires --target browser --emit html", "");
+        return false;
+    }
+    if options.webidl || options.providers != null || options.api != null {
+        driver_error("--target browser uses library.js. Use --target wasm32-unknown-unknown for --webidl and --providers.", "");
+        return false;
+    }
+    if options.source[0] == 0 || options.unit_count != 0 || options.library || options.interpret || options.link_executable
+        || options.stronghold || options.execution_profile != null || options.test_mode != DriverTestMode.None || options.check_format {
+        driver_error("--target browser requires one executable Tower source without --unit, --library, test or interpreter options", "");
+        return false;
+    }
+    // --cc still selects the compiler for the bundled runtime IR.
+    if options.link_count != 0 || options.sysroot[0] != 0
+        || (options.linker[0] != 0 && !driver_same(options.linker, "tower-wasm-ld")) {
+        driver_error("--target browser uses the built-in Wasm linker without --link, --sysroot or a custom --linker", "");
+        return false;
+    }
+    if options.entry != null {
+        var name = options.entry;
+        var n: usize = 0;
+        while name[n] != 0 && driver_identifier_byte(name[n], n == 0) { n++; }
+        if n == 0 || name[n] != 0 {
+            driver_error("--entry for a browser program requires an ASCII identifier, got ", name);
+            return false;
+        }
+    }
+    if options.output[0] == 0 { options.output = html ? "tower.html" : driver_same(options.emit, "js") ? "tower.js" : "tower.mjs"; }
+    options.browser_kind = options.emit;
+    options.emit = "exe";
+    options.target = "wasm32-unknown-unknown";
+    return true;
+}
+
 // CLI-only composition of the existing parser. 0 continues, 1 is failure,
 // 2 is an already-reported successful --help/--version early exit.
 export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, target: u8*): i32 {
@@ -155,6 +205,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             DriverOptionError.AddressSemantics => {
                 driver_error("Expected --address-semantics wrapping or object, got: ", options.argument);
             }
+            DriverOptionError.BrowserInput => {
+                driver_error("Expected one nonempty file path and no repeated option for ", options.argument);
+            }
             DriverOptionError.EmbedText => {
                 driver_error("--embed-text needs a unique identifier and a file path as NAME=path, got ", options.argument);
             }
@@ -178,6 +231,7 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         driver_message(1, help, "", false);
         return 2;
     }
+    if !driver_prepare_browser(options) { return 1; }
     // Use the established executable link and depfile path. Code generation
     // still sees a library, so there is no top-level program to run.
     if driver_same(options.emit, "wasm-module") {
@@ -342,7 +396,7 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         }
     } else {
         if options.shader_stage != null { driver_error("--shader-stage requires --target vulkan1.1, webgpu-spirv or webgpu-wgsl", ""); return 1; }
-        if (options.entry != null && !module_shader) || driver_same(options.emit, "spirv") || driver_same(options.emit, "wgsl") {
+        if (options.entry != null && !module_shader && options.browser_kind == null) || driver_same(options.emit, "spirv") || driver_same(options.emit, "wgsl") {
             driver_error("--entry and shader output require --target vulkan1.1, webgpu-spirv or webgpu-wgsl", ""); return 1;
         }
     }

@@ -1,5 +1,105 @@
 # Tower programs in a browser
 
+## A standalone page or script with library.js
+
+A program using `library.js` can compile directly to a single browser file.
+The compiler links the same Wasm as `--target wasm32-unknown-unknown` and
+embeds it with the JavaScript bridge and async/await support. There is no
+separate Wasm fetch. For example, save this as `hello.tower`.
+
+```tower
+import tower;
+import library.js;
+
+export fn begin(host: u32): u32 {
+    var title = js_value(host).get("title");
+    js_global("document").set("title", title);
+    return title.handle;
+}
+```
+
+Save your own page as `shell.html`. Place exactly one `{{{ SCRIPT }}}`
+marker after the elements the program will use. The compiler replaces
+that marker with a complete script element.
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<title>Loading</title>
+<p id="status"></p>
+{{{ SCRIPT }}}
+```
+
+```sh
+echo 'host.title = "Ready"' > before.js
+echo 'document.getElementById("status").textContent = result' > after.js
+tower hello.tower --target browser --entry begin -o hello.html \
+  --shell-file shell.html --pre-js before.js --post-js after.js
+```
+
+The optional JavaScript fragments run once per startup in the same
+function scope. Supply each option at most once. Use UTF-8 for all inputs.
+The installed `tower` command uses its bundled SDK and runs offline.
+If you omit `-o` it writes the source basename with the `.html`, `.js` or
+`.mjs` suffix in the current directory. The development compiler
+`towerc` accepts the same options with an explicit output. Add
+`--depfile hello.d` to the `towerc` command to record the shell, hooks and
+SDK scripts as build inputs. Both commands insert the fragments verbatim.
+
+1. `--pre-js` runs before instantiation. Set properties on `host`, supply
+   extra Wasm imports via `options.imports`, or set `options.print` for
+   output. The default host includes a URL. HTML and ESM also supply
+   `host.import` for dynamic imports.
+2. The bridge calls `tower_main` to initialize the program. With `--entry`,
+   it then calls that exported function. It accepts zero parameters or one
+   borrowed `u32` handle to the host and returns void or a `u32` handle to
+   a JavaScript value. Omit `--entry` to get the bridge itself.
+3. `--post-js` can use `host`, `bridge` and `result` after a successful call.
+   In HTML and ESM it sees the resolved value and can use `await`. In a
+   classic script an async entry returns a promise to the hook.
+
+| Output | How to use it |
+| --- | --- |
+| `--emit html` (default) | Open the file directly or serve it. Await `globalThis.program` for the result. Omit `--shell-file` to use the built-in page. |
+| `--emit js` | Use a classic script tag. Startup is synchronous, subject to the browser's synchronous compilation limit. The hook can put the result on an application object. |
+| `--emit esm` | Import `load` and call `await load()` or `await load(myHost)`. Each call creates a separate instance. |
+
+Use an external script or ES module for a policy that forbids inline code.
+Wasm compilation must be allowed. Inline scripts reject `</script` in any
+letter case and `<!--`, even in strings or comments. Both fragments are
+function bodies. Use dynamic import to load another module or put static
+imports in a separate module that calls `load`.
+
+This target accepts one executable source with normal Tower imports and the
+built-in Wasm linker. To package a separately linked image, use
+[library.browser_output](../scaffolding/library/browser_output.tower).
+It exposes the same writer, a shell with optional before and after buffers,
+and a page writer for ordered external scripts. The application supplies
+`library/js/bridge.mjs` and `library/js/await.mjs` from the same kit.
+
+### Programs served as separate files
+
+[library.js_launchers](../scaffolding/library/js_launchers.tower) writes
+small launchers for a page, a classic worker or Node. A page can select a
+Wasm file at runtime. The worker queues messages and transferred ports
+while the page module installs its handlers. The Node launcher can select
+an Asyncify image when the engine lacks JSPI. Use `library/js/fibers.mjs`
+for a program built with `library.js_async`.
+
+Two optional SDK modules handle library startup before Tower can run.
+
+- [worker.mjs](../scaffolding/library/js/worker.mjs) starts a worker from a
+  message with `module` and `entry`. Before the first message,
+  `configureWorker` can select a memory or connector section, pass the
+  module exports to the entry, and run a synchronous setup callback.
+- [packed.mjs](../scaffolding/library/js/packed.mjs) provides
+  `packedLibrary` for a compressed library with its own decoder. It
+  accepts a program and an optional second image or URL, shares one
+  startup promise and allows a retry after failure. The decoder export
+  contract and the custom memory section are described in the module.
+
+## Programs using library.program and WebIDL
+
 A program that imports `library.program` and the generic modules beside it (window, input,
 sound, files, GPU) also builds as a web page, from the same source:
 

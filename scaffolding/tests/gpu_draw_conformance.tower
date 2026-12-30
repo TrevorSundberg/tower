@@ -269,6 +269,7 @@ fn draw_frame(context: void*, frame: ProgramFrame*): bool {
         _ => {
             var stats: GpuDeviceStats;
             gpu_device_stats(device, &stats);
+            if stats.adapter != GpuAdapterKind.Unknown { program_print(gpu_adapter_kind_name(stats.adapter)); }
             if stats.messages != 0 { program_print(gpu_device_detail(device)); }
             assert(stats.messages == 0, "the driver has no complaints");
             return false;

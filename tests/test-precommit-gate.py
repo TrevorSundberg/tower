@@ -357,7 +357,7 @@ esac
                 run(*command,**more)
                 return log.read_text().splitlines() if log.exists() else []
             tree = stage("good")
-            self.assertEqual(checks("bash",".githooks/pre-commit",MACHINE="Darwin arm64"),["good clean"])
+            self.assertEqual(checks("bash",".githooks/pre-commit",MACHINE="Darwin arm64"),halves("good"))
             # A receipt without the site of this tree is no complete pass of the computer's checks.
             self.assertEqual(checks("bash",".githooks/pre-commit"),halves("good"))
             self.assertFalse(record.exists())
@@ -397,7 +397,7 @@ esac
             self.assertNotEqual(run("git","commit","-qm","rejected",check=False).returncode,0)
             self.assertFalse(record.exists())
             git("reset","-q","--hard")
-            # Without Docker the output says that the complete recipe has not run. The rules still hold.
+            # Without Docker, an unsupported host must supply signed full-recipe evidence.
             (tools/"docker").unlink()
             (root/".git/tower-presubmit").rename(root/".git/receipts")
             (tools/"git").symlink_to(shutil.which("git"))
@@ -408,17 +408,21 @@ esac
             git("add","input")
             (tools/"platform.py").write_text("def system(): return 'Darwin'\ndef machine(): return 'arm64'\n")
             mac = dict(MACHINE="Darwin arm64",PATH=path,PYTHONPATH=str(tools))
-            passed = run("git","commit","-m","reduced",**mac)
-            self.assertIn("NOT RUN: the complete Tower recipe",passed.stdout+passed.stderr)
+            refused("needs the complete recipe",**mac)
+            refused("require the complete recipe","python3",".githooks/qualify.py","--reduced",**mac)
+            (root/".git/receipts").rename(root/".git/tower-presubmit")
+            stage("portable")
+            self.assertEqual(checks("git","commit","-qm","portable",**mac),["portable clean"])
+            stage("broken")
             (root/"input").write_text("broken\n")
             git("add","input")
             self.assertNotEqual(run("git","commit","-qm","rejected",check=False,**mac).returncode,0)
-            self.assertEqual(git("log","-1","--format=%s"),"reduced")
+            self.assertEqual(git("log","-1","--format=%s"),"portable")
             git("reset","-q","--hard")
             # A push checks each outgoing commit.
             log.unlink()
             run("git","push","-q","origin","main",**mac)
-            self.assertEqual(sorted(log.read_text().splitlines()),["good clean","reduced clean"])
+            self.assertEqual(sorted(log.read_text().splitlines()),["good clean","portable clean"])
             self.assertEqual(git("ls-remote","origin","refs/heads/main").split()[0],git("rev-parse","HEAD"))
             rejected = run("git","push","origin","+"+base+":refs/heads/main",check=False,**mac)
             self.assertIn("fast-forward",rejected.stderr)

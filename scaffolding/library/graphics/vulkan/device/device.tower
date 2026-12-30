@@ -147,21 +147,30 @@ fn vulkan_choose_adapter(device: VulkanDevice*, options: GpuDeviceOptions*): boo
         device.vk.GetPhysicalDeviceProperties(list[i], &properties);
         if options.adapter != null && !contains_text(&properties.deviceName[0], options.adapter) { continue; }
         if properties.apiVersion < 4198400 { continue; }
-        var family = vulkan_choose_family(device, list[i]);
-        if family == VkNoFamily || (device.surface != null && !vulkan_can_present(device, list[i])) { continue; }
         var score = properties.deviceType == 2 ? 4 : properties.deviceType == 1 ? 3 : properties.deviceType == 3 ? 2 : 1;
         if score <= best { continue; }
+        var timed: bool = false;
+        var family = vulkan_choose_family(device, list[i], &timed);
+        if family == VkNoFamily || (device.surface != null && !vulkan_can_present(device, list[i])) { continue; }
         best = score;
+        device.timed = timed;
         device.physical = list[i];
         device.family = family;
         device.properties = properties;
     }
     if best < 0 { vulkan_fail(device, GpuStatus.NoAdapter, "This program draws with Vulkan 1.1, and no graphics card of this computer can do that."); return false; }
+    match device.properties.deviceType {
+        1 => { device.stats.adapter = GpuAdapterKind.Integrated; }
+        2 => { device.stats.adapter = GpuAdapterKind.Discrete; }
+        3 => { device.stats.adapter = GpuAdapterKind.Virtual; }
+        4 => { device.stats.adapter = GpuAdapterKind.Cpu; }
+        _ => { device.stats.adapter = GpuAdapterKind.Other; }
+    }
     device.vk.GetPhysicalDeviceMemoryProperties(device.physical, &device.memory);
     return true;
 }
 
-fn vulkan_choose_family(device: VulkanDevice*, physical: VkPhysicalDeviceHandle*): u32 {
+fn vulkan_choose_family(device: VulkanDevice*, physical: VkPhysicalDeviceHandle*, timed: bool*): u32 {
     var families: VkQueueFamilyProperties[16];
     var count: u32 = 16;
     device.vk.GetPhysicalDeviceQueueFamilyProperties(physical, &count, &families[0]);
@@ -169,7 +178,7 @@ fn vulkan_choose_family(device: VulkanDevice*, physical: VkPhysicalDeviceHandle*
         if (families[convert(usize, i)].queueFlags & 3) != 3 { continue; }
         var shows: u32 = 1;
         if device.surface != null { device.vk.GetPhysicalDeviceSurfaceSupportKHR(physical, i, device.surface, &shows); }
-        if shows != 0 { device.timed = families[convert(usize, i)].timestampValidBits != 0; return i; }
+        if shows != 0 { *timed = families[convert(usize, i)].timestampValidBits != 0; return i; }
     }
     return VkNoFamily;
 }

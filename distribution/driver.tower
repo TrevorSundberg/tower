@@ -3,7 +3,8 @@
 import tower;
 
 extern fn message(text: u8*): void;
-extern fn request(source: u8*, output: u8*, target: u8*, run: bool): void;
+extern fn request(source: u8*, output: u8*, target: u8*, run: bool,
+                  emit: u8*, entry: u8*, shell: u8*, before: u8*, after: u8*): void;
 
 fn same(a: u8*, b: u8*): bool {
     while *a != 0 && *a == *b { a++; b++; }
@@ -30,11 +31,11 @@ fn executable_target(os: u8*, arch: u8*): u8* {
 
 fn valid_target(name: u8*): bool {
     return same(name, "linux") || same(name, "linux-arm") || same(name, "mac")
-        || same(name, "mac-arm") || same(name, "windows") || same(name, "wasm");
+        || same(name, "mac-arm") || same(name, "windows") || same(name, "wasm") || same(name, "browser");
 }
 
 // Use a copy so the source path in diagnostics is never shortened.
-fn default_output(path: u8*, target: u8*, out: u8*): bool {
+fn default_output(path: u8*, target: u8*, emit: u8*, out: u8*): bool {
     var start: usize = 0;
     var end: usize = 0;
     while path[end] != 0 {
@@ -44,6 +45,9 @@ fn default_output(path: u8*, target: u8*, out: u8*): bool {
     if end - start <= 6 || !same(&path[end - 6], ".tower") { return false; }
     var length = end - start - 6;
     var suffix = same(target, "windows") ? ".exe" : (same(target, "wasm") ? ".wasm" : "");
+    if same(target, "browser") {
+        suffix = same(emit, "html") ? ".html" : (same(emit, "esm") ? ".mjs" : ".js");
+    }
     for (var i = 0..length) { out[i] = path[start + i]; }
     while *suffix != 0 { out[length++] = *suffix; suffix++; }
     out[length] = 0;
@@ -54,13 +58,18 @@ export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, 
     var source: u8* = null;
     var output: u8* = null;
     var target: u8* = null;
+    var emit: u8* = null;
+    var entry: u8* = null;
+    var shell: u8* = null;
+    var before: u8* = null;
+    var after: u8* = null;
     var run = false;
     var options = true;
     for (var i = 0; i < argc; i++) {
         var arg = argv[i];
         if options && same(arg, "--") { options = false; continue; }
         if options && (same(arg, "--help") || same(arg, "-h")) {
-            message("tower FILE.tower [-o OUTPUT] [--target TARGET]\n  Compiles to FILE in the current directory (FILE.exe on Windows).\n  Targets: linux, linux-arm, windows, mac, mac-arm, wasm\ntower --run FILE.tower\n  Compile and run a local program without keeping an executable.\ntower --version");
+            message("tower FILE.tower [-o OUTPUT] [--target TARGET]\n  Compiles to FILE in the current directory (FILE.exe on Windows).\n  Targets: linux, linux-arm, windows, mac, mac-arm, wasm, browser\ntower FILE.tower --target browser [--emit html|js|esm] [--entry NAME]\n  [--shell-file PAGE] [--pre-js FILE] [--post-js FILE]\ntower --run FILE.tower\n  Compile and run a local program without keeping an executable.\ntower --version");
             return 0;
         }
         if options && same(arg, "--version") { message(version); return 0; }
@@ -74,10 +83,24 @@ export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, 
         if options && same(arg, "--target") {
             i++;
             if i >= argc || target != null || !valid_target(argv[i]) {
-                return fail("Expected one --target from linux, linux-arm, windows, mac, mac-arm, wasm");
+                return fail("Expected one --target from linux, linux-arm, windows, mac, mac-arm, wasm, browser");
             }
             target = argv[i];
             continue;
+        }
+        if options {
+            var slot: u8** = null;
+            if same(arg, "--emit") { slot = &emit; }
+            if same(arg, "--entry") { slot = &entry; }
+            if same(arg, "--shell-file") { slot = &shell; }
+            if same(arg, "--pre-js") { slot = &before; }
+            if same(arg, "--post-js") { slot = &after; }
+            if slot != null {
+                i++;
+                if i >= argc || *argv[i] == 0 || *slot != null { return fail("Each browser option requires one value and may occur only once"); }
+                *slot = argv[i];
+                continue;
+            }
         }
         if options && arg[0] == b'-' { return fail("Unknown option. See tower --help"); }
         if source != null { return fail("Specify one .tower file and import other modules from it"); }
@@ -87,7 +110,16 @@ export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, 
     if run && (target != null || output != null) { return fail("--run uses the host target and a temporary output"); }
     if target == null { target = executable_target(os, arch); }
     if target == null { return fail("Unsupported host architecture. Specify a --target"); }
-    if !default_output(source, target, scratch) { return fail("Expected a file named like hello.tower"); }
-    request(source, output ?? scratch, target, run);
+    if same(target, "browser") {
+        if emit == null { emit = "html"; }
+        if !same(emit, "html") && !same(emit, "js") && !same(emit, "esm") {
+            return fail("--target browser supports --emit html, js or esm");
+        }
+        if shell != null && !same(emit, "html") { return fail("--shell-file requires --target browser --emit html"); }
+    } else if emit != null || entry != null || shell != null || before != null || after != null {
+        return fail("Browser options require --target browser");
+    }
+    if !default_output(source, target, emit, scratch) { return fail("Expected a file named like hello.tower"); }
+    request(source, output ?? scratch, target, run, emit, entry, shell, before, after);
     return 0;
 }

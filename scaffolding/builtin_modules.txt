@@ -21,6 +21,7 @@ library/bit_writer.tower
 library/block_texture.tower
 library/bounds.tower
 library/browser_objects.tower
+library/browser_output.tower
 library/byte_span.tower
 library/bytes.tower
 library/bytes_interface.tower
@@ -84,6 +85,7 @@ library/js/webgl2.tower
 library/js/webgpu.tower
 library/js_async.tower
 library/js_await.tower
+library/js_launchers.tower
 library/json.tower
 library/json_map.tower
 library/json_syntax.tower

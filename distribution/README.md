@@ -39,6 +39,16 @@ commit pin. To select a later rebuild, specify its tag. Both installers
 verify the selected release's `release.txt` and archive checksum and
 check the embedded compiler version.
 
+## Standalone browser output
+
+The installable command and the development compiler use the same
+[writer and options](../docs/browser-programs.md). The full site build
+compiles `browser.tower` with the SDK bridge and await support embedded.
+The verified `targets/browser.wasm` is included in every package. It
+wraps the Wasm image made by the installed compiler without downloading
+tools or running user JavaScript during compilation. The packaging test
+executes a generated module and checks that a failed compile preserves it.
+
 ## What Jenkins checks
 
 Run the complete [Tower recipe](../AGENTS.md). Its CLI stage builds

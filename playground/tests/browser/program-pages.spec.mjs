@@ -4,6 +4,7 @@ import path from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {test, expect} from './failure-diagnostics.mjs';
+import {browserOptions, chooseAdapter} from './gpu-browser.mjs';
 
 const pages = fileURLToPath(new URL('../../../build/pages/', import.meta.url));
 
@@ -38,6 +39,24 @@ for (const [address, last] of [['window_conformance.html', /^PASS window/],
   ['audio_conformance.html', /^PASS audio/], ['gpu_device_conformance.html', /^PASS GPU/]]) {
   test('runs ' + address + ' @desktop-only', ({page}) => run(page, address, last));
 }
+
+test('runs the GPU program after a probe without an adapter @desktop-only', async ({playwright}) => {
+  const hardwareArgs = ['--disable-gpu', '--disable-software-rasterizer'];
+  await expect(chooseAdapter({software:true, required:true})).rejects.toThrow('TOWER_REQUIRE_GPU=1');
+  // Exercise automatic fallback even when the main run has selected an adapter.
+  const chosen = await chooseAdapter({hardwareArgs, software:false, required:false});
+  expect(chosen.adapter).toBe('software');
+  const {channel, launchOptions} = browserOptions(chosen.adapter);
+  const browser = await playwright.chromium.launch({channel, ...launchOptions});
+  try {
+    const page = await browser.newPage();
+    page.on('console', message => lines.push(message.text()));
+    await run(page, 'gpu_device_conformance.html', /^PASS GPU/);
+    expect(await page.evaluate(async () => (await navigator.gpu.requestAdapter()).info.isFallbackAdapter)).toBe(true);
+  } finally {
+    await browser.close();
+  }
+});
 
 test('reads and stores files, also when requests fail or storage is full @desktop-only', async ({page}) => {
   const tried = new Set(), session = await page.context().newCDPSession(page);

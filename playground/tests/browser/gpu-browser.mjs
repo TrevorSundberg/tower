@@ -1,8 +1,8 @@
 // The one place that says how the checks start their browser, which WebGPU
 // adapter it has, and how two pictures of it are compared.
 //   TOWER_BROWSER_CHANNEL=chrome  an installed browser instead of the locked Chromium
+//   TOWER_BROWSER_ADAPTER=software  exercise SwiftShader even on a GPU host
 //   TOWER_REQUIRE_GPU=1           a software adapter is an error
-import {chromium} from '@playwright/test';
 
 const webgpu = ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--autoplay-policy=no-user-gesture-required'];
 const linux = process.platform === 'linux';
@@ -18,12 +18,12 @@ const flags = {
 // selectAdapter() decides once per run, and the test processes inherit its answer.
 const kind = () => process.env.TOWER_BROWSER_ADAPTER ?? 'hardware';
 export const softwareAdapter = () => kind() === 'software';
-export const browserOptions = (adapter = kind()) => ({channel:process.env.TOWER_BROWSER_CHANNEL || undefined,
+export const browserOptions = (adapter = kind(), channel = process.env.TOWER_BROWSER_CHANNEL) => ({channel:channel || undefined,
   launchOptions:{args:[...webgpu, ...flags[adapter]]}});
 
-async function adapterInfo(adapter) {
-  const {channel, launchOptions} = browserOptions(adapter);
-  const browser = await chromium.launch({channel, ...launchOptions});
+async function adapterInfo(chromium, browserChannel, adapter, extraArgs = []) {
+  const {channel, launchOptions} = browserOptions(adapter, browserChannel);
+  const browser = await chromium.launch({channel, args:[...launchOptions.args, ...extraArgs]});
   try {
     const page = await browser.newPage();
     await page.route('**/*', route => route.fulfill({contentType:'text/html', body:'<!doctype html>'}));
@@ -39,17 +39,26 @@ async function adapterInfo(adapter) {
   }
 }
 
+// Standalone bridge checks may supply a different Playwright installation.
+// Only the first probe gets hardwareArgs. A browser launched without GPU
+// support may report SwiftShader yet fail to create a device in that process.
+export async function chooseAdapter({chromium, channel, hardwareArgs, software = softwareAdapter(),
+    required = process.env.TOWER_REQUIRE_GPU === '1'} = {}) {
+  if (software && required) throw Error('TOWER_BROWSER_ADAPTER=software conflicts with TOWER_REQUIRE_GPU=1');
+  chromium ??= (await import('@playwright/test')).chromium;
+  const found = software ? undefined : await adapterInfo(chromium, channel, 'hardware', hardwareArgs);
+  if (found?.software === false) return {...found, adapter:'hardware'};
+  if (required)
+    throw Error('TOWER_REQUIRE_GPU=1, but the browser offers ' + (found ? 'only ' + found.name : 'no WebGPU adapter'));
+  const info = await adapterInfo(chromium, channel, 'software');
+  if (!info?.software) throw Error('The browser did not provide the requested software WebGPU adapter');
+  return {...info, adapter:'software'};
+}
+
 export async function selectAdapter() {
-  const found = await adapterInfo('hardware');
-  let info = found, adapter = 'hardware';
-  if (!found || found.software) {
-    if (process.env.TOWER_REQUIRE_GPU === '1')
-      throw Error('TOWER_REQUIRE_GPU=1, but the browser offers ' + (found ? 'only ' + found.name : 'no WebGPU adapter'));
-    info = await adapterInfo(adapter = 'software');
-    if (!info?.software) throw Error('The browser has neither a hardware nor a software WebGPU adapter');
-  }
+  const {adapter, name, browser} = await chooseAdapter();
   process.env.TOWER_BROWSER_ADAPTER = adapter;
-  console.log(`Browser checks use the ${adapter.toUpperCase()} WebGPU adapter ${info.name} in ${info.browser}`);
+  console.log(`Browser checks use the ${adapter.toUpperCase()} WebGPU adapter ${name} in ${browser}`);
 }
 
 // '' when both pictures are the same. Drivers round an interpolated color

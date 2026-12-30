@@ -1,0 +1,15 @@
+import tower;
+import library.js;
+import library.js_await;
+
+async fn next(value: JsValue): JsValue {
+    var resolved = await js_global("Promise").call1("resolve", value);
+    return js_int(resolved.i32() + 1);
+}
+
+export fn begin(host: u32): u32 {
+    return next(js_value(host).get("answer")).handle;
+}
+
+// Wasm lowers this to the same i32 signature as begin.
+export fn signed_input(value: i32): u32 { return convert(u32, value); }

@@ -8,6 +8,7 @@ import .compiler.component_kinds;
 import driver_api;
 import driver_execution;
 import driver_embedded_text;
+import driver_browser_output;
 import driver_checked_source;
 import .stronghold.profile;
 import .compiler.execution_session;
@@ -596,6 +597,9 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         || (options.depfile[0] != 0 && !driver_output_safe(options.execution_profile, options.depfile))
         || (options.raw[0] != 0 && !driver_output_safe(options.execution_profile, options.raw))
         || (options.optimized[0] != 0 && !driver_output_safe(options.execution_profile, options.optimized))) { return 1; }
+    var browser: DriverBrowser = default;
+    defer driver_browser_close(&browser);
+    if options.browser_kind != null && !driver_browser_open(&browser, state.request, program, state.backend) { return 1; }
     var rule = driver_same(options.emit, "exe") ? DriverDepfileRule.Executable : DriverDepfileRule.Source;
     var package: ScriptPackage = default;
     driver_arguments_init(&package.inputs); defer script_package_close(&package);
@@ -609,7 +613,8 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         depfile = script_stage_output(&package, depfile);
         if depfile == null { driver_error("Cannot stage dependency file: ", options.depfile); return 1; }
     }
-    if !driver_depfile_extra(state.request, state.request.modules, output, rule, depfile, &package.inputs) {
+    var inputs = options.browser_kind == null ? &package.inputs : &browser.inputs;
+    if !driver_depfile_extra(state.request, state.request.modules, output, rule, depfile, inputs) {
         return 1;
     }
     driver_timing_mark(state.timing, options.timings, "compile");
@@ -712,7 +717,9 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
             return 1;
         }
     }
+    if options.browser_kind != null { link.image = &browser.wasm; }
     var status = driver_link_run(link, backend_bytes(state.backend), backend_size(state.backend));
+    if status == 0 && options.browser_kind != null && !driver_browser_write(&browser, options) { return 1; }
     if status == 0 && artifact_image.data != null && rename(artifact_image.data, output) != 0 {
         driver_error("Cannot publish linked target artifacts in ", output); return 1;
     }
@@ -753,6 +760,9 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     state.text = state.request.text[DriverSourceText].data;
     state.length = state.request.text[DriverSourceText].length;
     state.packaged = driver_same(options.source + driver_extension(options.source), ".towerbc");
+    if state.packaged && options.browser_kind != null {
+        driver_error("--target browser requires Tower source: ", options.source); return 1;
+    }
     if state.packaged && options.wasm_module {
         driver_error("--emit wasm-module needs Tower source for export selection", "");
         return 1;

@@ -1,0 +1,184 @@
+import tower;
+import base64;
+import byte_span;
+import bytes_types;
+import bytes_interface;
+
+// A browser application made from one linked Wasm image and the SDK's
+// JavaScript bridge. All inputs are borrowed. The writer appends to out,
+// restores its original length on failure, and never evaluates user code.
+struct BrowserShell {
+    html: ByteBuffer*;
+    before: ByteBuffer*;
+    after: ByteBuffer*;
+}
+
+fn browser_text(out: ByteBuffer*, text: ByteSpan): bool {
+    return bytes_append(out, text.data, text.length);
+}
+
+fn browser_span(buffer: ByteBuffer*): ByteSpan {
+    if buffer == null { return default; }
+    return { data: buffer.data, length: buffer.length };
+}
+
+// One substitution in the original shell. A second marker is most often
+// a copy in an HTML comment. Never scan the inserted script for markers.
+fn browser_marker(text: ByteSpan, at: usize*): bool {
+    var marker = text_span("{{{ SCRIPT }}}");
+    var second: usize = 0;
+    return span_find(text, marker, 0, at) && !span_find(text, marker, *at + 1, &second);
+}
+
+fn browser_shell_valid(shell: ByteBuffer*): bool {
+    var position: usize = 0;
+    return shell == null || browser_marker(browser_span(shell), &position);
+}
+
+// HTML can end an inline script even inside a JavaScript string. Use
+// external JS for code that contains a closing tag or an HTML comment.
+fn browser_inline_safe(source: ByteBuffer*): bool {
+    var text = browser_span(source);
+    for (var i = 0 .. text.length) {
+        if text.data[i] != b'<' { continue; }
+        var suffix = span_slice(text, i, text.length);
+        if span_starts_with(suffix, "<!--") { return false; }
+        if suffix.length < 8 || suffix.data[1] != b'/' { continue; }
+        var word: u8* = "script";
+        var matches = true;
+        for (var j: usize = 0; j < 6; ++j) {
+            if (suffix.data[2 + j] | 32) != word[j] { matches = false; break; }
+        }
+        if matches { return false; }
+    }
+    return true;
+}
+
+fn browser_markup(out: ByteBuffer*, text: ByteSpan): bool {
+    var start: usize = 0;
+    for (var i = 0 .. text.length) {
+        var c = text.data[i];
+        if c != b'&' && c != b'<' && c != b'>' && c != 34 { continue; }
+        var escaped: u8* = c == b'&' ? "&amp;" : c == b'<' ? "&lt;" : c == b'>' ? "&gt;" : "&quot;";
+        if !browser_text(out, span_slice(text, start, i)) || !browser_text(out, escaped) { return false; }
+        start = i + 1;
+    }
+    return browser_text(out, span_slice(text, start, text.length));
+}
+
+// head and body are trusted application markup. Title and script URLs are
+// data. Classic external scripts run in the order given, also on file URLs.
+fn browser_page(out: ByteBuffer*, title: u8*, head: u8*, body: u8*, scripts: u8**, count: usize): bool {
+    var start = out.length;
+    var ok = browser_text(out, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
+        && browser_text(out, "<meta name=\"viewport\" content=\"width=device-width\">\n<title>")
+        && browser_markup(out, title) && browser_text(out, "</title>\n")
+        && browser_text(out, head) && browser_text(out, "\n</head>\n<body>\n") && browser_text(out, body);
+    for (var i = 0 .. count) {
+        ok &&= browser_text(out, "\n<script src=\"") && browser_markup(out, scripts[i]) && browser_text(out, "\"></script>");
+    }
+    ok &&= browser_text(out, "\n</body>\n</html>\n");
+    if !ok { out.length = start; }
+    return ok;
+}
+
+// The versioned SDK assets are closed modules with a single final
+// export list. Keep separate lexical scopes for their private bindings.
+// A changed asset format must fail the build instead of emitting broken JS.
+fn browser_runtime(out: ByteBuffer*, file: ByteBuffer*, exports: ByteSpan): bool {
+    var text = browser_span(file);
+    while text.length != 0 && (text.data[text.length - 1] == 10 || text.data[text.length - 1] == 13) { text.length--; }
+    if !span_ends_with(text, exports) { return false; }
+    return browser_text(out, span_slice(text, 0, text.length - exports.length));
+}
+
+fn browser_payload(out: ByteBuffer*, wasm: u8*, size: usize): bool {
+    var length = base64_encoded_length(size);
+    if length == 0 || length > ~convert(usize, 0) - out.length || !bytes_reserve(out, out.length + length) { return false; }
+    if base64_encode(out.data + out.length, wasm, size) != length { return false; }
+    out.length += length;
+    return true;
+}
+
+fn browser_identifier(name: u8*): bool {
+    if name == null || name[0] == 0 { return false; }
+    for (var i: usize = 0; name[i] != 0; ++i) {
+        var c = name[i];
+        if c == b'_' || (c >= b'A' && c <= b'Z') || (c >= b'a' && c <= b'z') { continue; }
+        if i == 0 || c < b'0' || c > b'9' { return false; }
+    }
+    return true;
+}
+
+fn browser_js(out: ByteBuffer*, kind: ByteSpan, entry: u8*, wasm: u8*, size: usize,
+              bridge: ByteBuffer*, awaits: ByteBuffer*, shell: BrowserShell*): bool {
+    var html = span_equal(kind, "html");
+    var module = span_equal(kind, "esm");
+    var classic = span_equal(kind, "js");
+    if (!html && !module && !classic) || (entry != null && !browser_identifier(entry)) { return false; }
+    // host.import resolves names chosen at run time. Let the host resolve
+    // these specifiers even when the surrounding module goes through a bundler.
+    if html {
+        if !browser_text(out, "<script>\nglobalThis.program = (async function () {\n") { return false; }
+    } else if module {
+        if !browser_text(out, "export async function load(host = {url: import.meta.url, import: s => import(/* webpackIgnore: true */ /* @vite-ignore */ s)}) {\n") { return false; }
+    } else {
+        if !browser_text(out, "(function () {\n") { return false; }
+    }
+    if !module {
+        if !browser_text(out, "'use strict';\nconst host = {url: typeof document === 'object' && document.currentScript && document.currentScript.src || location.href")
+            || !browser_text(out, html ? ", import: s => import(/* webpackIgnore: true */ /* @vite-ignore */ s)};\n" : "};\n") { return false; }
+    }
+    if !browser_text(out, "const runtime = (() => {\n") || !browser_runtime(out, bridge, "export {createBridge, instantiate};")
+        || !browser_text(out, "\nreturn {createBridge, instantiate};\n})();\nconst options = {imports: {}, extensions: [(() => {\n")
+        || !browser_runtime(out, awaits, "export {awaits};")
+        || !browser_text(out, "\nreturn awaits;\n})()]};\n") { return false; }
+    if shell.before != null && (!browser_text(out, browser_span(shell.before)) || !browser_text(out, "\n;\n")) { return false; }
+    if !browser_text(out, "const image = Uint8Array.from(atob('") || !browser_payload(out, wasm, size)
+        || !browser_text(out, "'), c => c.charCodeAt(0));\n") { return false; }
+    if classic {
+        if !browser_text(out, "const bridge = runtime.createBridge(options);\nconst compiled = new WebAssembly.Module(image);\n")
+            || !browser_text(out, "bridge.attach(new WebAssembly.Instance(compiled, bridge.imports(options.imports)), compiled);\nbridge.start();\n") { return false; }
+    } else {
+        if !browser_text(out, "const bridge = await runtime.instantiate(image, options);\n") { return false; }
+    }
+    if entry == null {
+        if !browser_text(out, "const result = bridge;\n") { return false; }
+    } else {
+        if !browser_text(out, classic ? "const result = bridge.call('" : "const result = await bridge.call('")
+            || !browser_text(out, entry) || !browser_text(out, "', host);\n") { return false; }
+    }
+    if shell.after != null && (!browser_text(out, browser_span(shell.after)) || !browser_text(out, "\n;\n")) { return false; }
+    if module { return browser_text(out, "return result;\n}\n"); }
+    if html { return browser_text(out, "return result;\n})();\n</script>"); }
+    return browser_text(out, "})();\n");
+}
+
+// --target browser and packaging tools share the same byte writer.
+// The HTML and ES module forms wait for the entry's result. The classic
+// form starts synchronously so another script can call it immediately.
+fn browser_output(out: ByteBuffer*, kind: u8*, entry: u8*, wasm: u8*, size: usize, bridge: ByteBuffer*,
+                  awaits: ByteBuffer*, shell: BrowserShell*): bool {
+    var empty: BrowserShell = default;
+    if shell == null { shell = &empty; }
+    var html = span_equal(kind, "html");
+    if html && (!browser_inline_safe(shell.before) || !browser_inline_safe(shell.after)
+        || !browser_inline_safe(bridge) || !browser_inline_safe(awaits)) { return false; }
+    var prefix: ByteSpan = default;
+    var suffix: ByteSpan = default;
+    if shell.html != null {
+        var text = browser_span(shell.html);
+        var at: usize = 0;
+        if !html || !browser_marker(text, &at) { return false; }
+        prefix = span_slice(text, 0, at);
+        suffix = span_slice(text, at + text_length("{{{ SCRIPT }}}"), text.length);
+    } else if html {
+        prefix = text_span("<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>Tower</title>\n<body>\n");
+        suffix = text_span("\n</body>\n");
+    }
+    var start = out.length;
+    if browser_text(out, prefix) && browser_js(out, kind, entry, wasm, size, bridge, awaits, shell)
+        && browser_text(out, suffix) { return true; }
+    out.length = start;
+    return false;
+}

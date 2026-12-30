@@ -218,6 +218,12 @@ package_site() {
   local packager
   IFS= read -r packager < "$core_state/asset-packager"
   release_phase_boundary 'site packaging'
+  # The installed CLI packages browser output offline with the same SDK
+  # writer and runtime as towerc. Ship it with its matching target pack.
+  "$native/towerc" distribution/browser.tower --foundation "$repo/scaffolding/foundation.tower" \
+    --target wasm32-unknown-unknown --jobs 1 --no-tower-imports --cc "$llvm_bin/clang" \
+    --embed-text bridge=scaffolding/library/js/bridge.mjs --embed-text awaits=scaffolding/library/js/await.mjs \
+    -o "$repo/build/targets/browser.wasm"
   TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
   release_phase_boundary 'Tower release CLI'
   "$native/towerc" distribution/package.tower --library --emit object -o "$core_state/package.o"
@@ -261,6 +267,29 @@ check_devices() (
   unset TOWER_SHADER_RESOURCES ATLAS_EDIT
   bash "$atlas/build.sh" "$core_state/atlas-shader" vulkan
   bash "$atlas/device.sh" "$core_state/atlas-shader" "$core_state/atlas-device" native
+  release_phase_boundary 'offscreen drawing and sprites on SwiftShader'
+  # Use the same six validated modules on Linux and Windows. Build in this
+  # run's private directory so a missing output cannot reuse an earlier one.
+  local work="$core_state/offscreen" source entry program
+  mkdir -p "$work/shaders"
+  for entry in check_vertex check_fragment check_words check_image sprite_vertex sprite_pixel; do
+    case $entry in
+      check_*) source=tests/gpu_draw_shaders ;;
+      sprite_*) source=library/graphics/sprite_shader ;;
+    esac
+    "$native/towerc" "$repo/scaffolding/$source.tower" --foundation "$repo/scaffolding/foundation.tower" \
+      --target vulkan1.1 --entry "$entry" -o "$work/shaders/$entry.spv"
+    spirv-val --target-env vulkan1.1 "$work/shaders/$entry.spv"
+  done
+  for program in gpu_draw_conformance sprite_conformance; do
+    "$native/towerc" "$repo/scaffolding/tests/$program.tower" --jobs 2 --foundation "$repo/scaffolding/foundation.tower" \
+      --providers "$repo/scaffolding/host/targets.tower" --cc "$llvm_bin/clang" -o "$work/$program"
+    (cd "$work" && timeout 120 "./$program" 2>&1 | tee "$program.log")
+    grep -Fxq 'CPU (software)' "$work/$program.log"
+  done
+  grep -Fxq 'PASS GPU drawing' "$work/gpu_draw_conformance.log"
+  grep -Fxq 'PASS sprites' "$work/sprite_conformance.log"
+  install -Dm644 -t "$repo/build/jenkins-checks/shaders" "$work/shaders/"*.spv
   release_phase_boundary
 )
 check_wasi() {

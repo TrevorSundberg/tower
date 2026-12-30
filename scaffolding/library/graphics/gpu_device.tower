@@ -62,6 +62,20 @@ extern fn gpu_device_name(device: GpuDevice*): u8*;
 extern fn gpu_device_resize(device: GpuDevice*, width: u32, height: u32): void;
 extern fn gpu_device_set_vsync(device: GpuDevice*, vsync: bool): void;
 
+// Unknown when the backend cannot report the kind of adapter.
+enum GpuAdapterKind: u8 { Unknown, Integrated, Discrete, Virtual, Cpu, Other }
+
+fn gpu_adapter_kind_name(kind: GpuAdapterKind): u8* {
+    match kind {
+        GpuAdapterKind.Integrated => { return "integrated GPU"; }
+        GpuAdapterKind.Discrete => { return "discrete GPU"; }
+        GpuAdapterKind.Virtual => { return "virtual GPU"; }
+        GpuAdapterKind.Cpu => { return "CPU (software)"; }
+        GpuAdapterKind.Other => { return "other adapter"; }
+        _ => { return "unknown adapter"; }
+    }
+}
+
 // Times are for the latest frame the GPU has finished. Counts are totals.
 struct GpuDeviceStats {
     gpu_ns: u64;                           // first to last command. 0: not measured.
@@ -69,6 +83,7 @@ struct GpuDeviceStats {
     frames: u64;
     uploads: u64; upload_bytes: u64;
     validation: bool;                      // the validation layer is active
+    adapter: GpuAdapterKind;
     messages: u32;                         // its warnings and errors
 }
 extern fn gpu_device_stats(device: GpuDevice*, out: GpuDeviceStats*): void;

@@ -13,10 +13,10 @@ cd "$(dirname "$0")"
 repo=$PWD
 case $(uname -sm) in
   'Linux x86_64') exec bash internal.sh ;;
-  'Linux aarch64' | 'Linux arm64') platform=linux-arm64 browsers=smoke ;;
-  'Darwin arm64') platform=macos-arm64 browsers=smoke ;;
-  'Darwin x86_64') platform=macos-x64 browsers=smoke ;;
-  MINGW*' x86_64' | MSYS*' x86_64') platform=windows-x64 browsers=reduced ;;
+  'Linux aarch64' | 'Linux arm64') platform=linux-arm64 browsers=full ;;
+  'Darwin arm64') platform=macos-arm64 browsers=full ;;
+  'Darwin x86_64') platform=macos-x64 browsers=full ;;
+  MINGW*' x86_64' | MSYS*' x86_64') platform=windows-x64 browsers=full ;;
   *) echo "Tower has no checks for $(uname -sm)" >&2; exit 2 ;;
 esac
 part=${1:-all}
@@ -79,7 +79,7 @@ finish() { # Waits for the started compilers. One failure fails the check.
   for pid in $(jobs -p); do wait "$pid" || result=1; done
   return "$result"
 }
-programs=(program files process_windows requests closing window audio gpu_device gpu_screen)
+programs=(program files process_windows requests closing window audio gpu_device gpu_screen gpu_draw sprite)
 build_programs() {
   local sdk library name links=()
   sdk=$(ls -d "/c/Program Files (x86)/Windows Kits/10/Lib"/*/um/x64 | sort -V | tail -n1) || return
@@ -99,7 +99,35 @@ run_programs() (
     ./requests_conformance.exe first && ./requests_conformance.exe second &&
     ./closing_conformance.exe && ./closing_conformance.exe && ./window_conformance.exe &&
     ./audio_conformance.exe && ./windows_messages.exe &&
-    ./gpu_device_conformance.exe && ./gpu_screen_conformance.exe # Status 77, no GPU, is a failure here.
+    windows_vulkan gpu_device_conformance gpu_screen_conformance
+)
+windows_vulkan() {
+  local script
+  script=$(cygpath -w "$repo/playground/scripts/check-windows-vulkan.ps1") || return
+  powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$script" "$@" || return
+  # Exercise the fallback on GPU hosts too, with the very same binaries.
+  if [[ -z ${TOWER_VULKAN:-} && ${TOWER_REQUIRE_GPU:-} != 1 ]]; then
+    TOWER_VULKAN=software powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$script" "$@" || return
+  fi
+}
+windows_drawing() (
+  local entry source out=build/check/programs/shaders
+  mkdir -p "$out" || return
+  # The complete recipe generated and validated these modules for this
+  # exact tree. A direct invocation can also assemble them with SPIRV-Tools.
+  for entry in check_vertex check_fragment check_words check_image sprite_vertex sprite_pixel; do
+    if [[ -n ${TOWER_RECIPE_OUTPUT:-} ]]; then
+      cp "build/jenkins-checks/shaders/$entry.spv" "$out/" || return
+    else
+      case $entry in
+        check_*) source=tests/gpu_draw_shaders ;;
+        sprite_*) source=library/graphics/sprite_shader ;;
+      esac
+      towerc "$source" --target vulkan1.1 --entry "$entry" -o "$out/$entry.spv" || return
+    fi
+  done
+  cd build/check/programs || return
+  windows_vulkan gpu_draw_conformance sprite_conformance
 )
 # The programs of build_pages.tower, which needs fork. Their files come from requests_conformance.
 build_pages() {
@@ -123,12 +151,14 @@ js_bridge() {
   node "$tests/run.mjs" "$out/bridge_checks.wasm" && node "$tests/run.cjs" "$out/bridge_checks.wasm" &&
     node "$tests/await_run.mjs" "$out/await_checks.wasm" "$out/mixed_checks.wasm" &&
     node "$tests/fiber_run.mjs" "$out/fiber_checks.wasm" &&
-    node "$tests/browsers.mjs" "$out/bridge_checks.wasm" chrome
+    node "$tests/browsers.mjs" "$out/bridge_checks.wasm" "${TOWER_BROWSER_CHANNEL:-chromium}"
 }
-packages() { npm ci --prefer-offline --no-audit --no-fund --prefix playground; }
+packages() {
+  npm ci --prefer-offline --no-audit --no-fund --prefix playground || return
+  # Chromium also supplies the pinned Vulkan loader and SwiftShader on Windows.
+  (cd playground && npx playwright install chromium --only-shell) || return
+}
 browser() {
-  if [[ $platform == linux-* ]]; then (cd playground && npx playwright install chromium) || return
-  else export TOWER_BROWSER_CHANNEL=chrome TOWER_REQUIRE_GPU=1; fi # Installed Chrome and a real graphics card.
   node playground/scripts/check-browser.mjs "$@"
 }
 grammar() { npm ci --prefer-offline --no-audit --no-fund --prefix editors/tower && npm test --prefix editors/tower; }
@@ -155,6 +185,9 @@ if [[ $platform == windows-x64 ]]; then
   export TOWER_LLVM_ROOT=${TOWER_LLVM_ROOT:-$HOME/.cache/tower/llvm-19.1.1}
   TOWER_LLVM_ROOT=$(cygpath -u "$TOWER_LLVM_ROOT")
   export PATH="$TOWER_LLVM_ROOT/bin:$PATH"
+  if [[ -z ${TOWER_BROWSER_CHANNEL:-} ]] && [[ -f '/c/Program Files/Google/Chrome/Application/chrome.exe' || -f "${LOCALAPPDATA:-}/Google/Chrome/Application/chrome.exe" ]]; then
+    export TOWER_BROWSER_CHANNEL=chrome
+  fi
 fi
 if [[ $part != --with-site ]]; then
   check 'editor grammar' grammar
@@ -163,14 +196,16 @@ if [[ $part != --with-site ]]; then
     check 'compiler, built natively by bootstrap/windows-x64' windows_compiler
     check 'embedded text paths and spelling' windows_embedded_text
     check 'build of the platform programs' build_programs
-    check 'platform programs, with Vulkan on the real GPU' run_programs
-    check 'JavaScript bridge in Node and Chrome' js_bridge
+    check 'platform programs and Vulkan device and screen' run_programs
+    check 'JavaScript bridge in Node and the browser' js_bridge
     check 'build of the program pages' build_pages
-    leave_out 'gpu_draw and sprite programs' 'the Windows recipe has no step that builds their shaders'
   else
     leave_out 'compiler, platform programs, JavaScript bridge' "bootstrap/ has no compiler for $platform"
   fi
   if [[ $part == --without-site ]]; then summary ', checks without the site'; exit; fi
+fi
+if [[ $platform == windows-x64 ]]; then
+  check 'Vulkan drawing and sprites' windows_drawing
 fi
 if [[ -f playground/dist/index.html ]]; then
   [[ $platform == windows-x64 ]] || check 'Playground packages' packages
@@ -180,7 +215,7 @@ elif [[ -n ${TOWER_RECIPE_OUTPUT:-} ]]; then
   exit 1
 else
   leave_out 'browser suite on the site' 'playground/dist is missing. The recipe in Docker builds it, see .githooks/pre-commit'
-  if [[ $platform == windows-x64 ]]; then check 'program pages in installed Chrome' browser --set full program-pages; fi
+  if [[ $platform == windows-x64 ]]; then check 'program pages in the browser' browser --set full program-pages; fi
 fi
 case $platform in
   macos-*) if ls build/linux-linker/*/*.tar.gz >/dev/null 2>&1; then check 'Mach-O images linked on Linux' mac_images

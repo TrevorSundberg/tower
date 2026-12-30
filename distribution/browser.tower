@@ -1,0 +1,62 @@
+// Standalone browser packager. The host supplies a fresh instance per output.
+// Pointers are into this instance's memory. A missing file is null, and a
+// supplied empty file has a non-null pointer and length zero.
+import tower;
+import library.browser_output;
+import library.byte_span;
+import library.bytes_types;
+import library.bytes;
+import embedded.bridge as bridge_source;
+import embedded.awaits as await_source;
+
+var packaged: ByteBuffer = default;
+var problem: u8* = null;
+
+export fn browser_alloc(size: usize): u8* {
+    return alloc(u8, size == 0 ? 1 : size);
+}
+
+export fn browser_error(): u8* { return problem; }
+
+fn browser_failure(reason: u8*): ByteBuffer* {
+    problem = reason;
+    return null;
+}
+
+fn borrowed(data: u8*, size: usize): ByteBuffer {
+    return { data: data, length: size, capacity: size };
+}
+
+// kind and optional entry are NUL-terminated. All other inputs are byte
+// spans. On success the first two words of the result are data and length.
+export fn browser_pack(kind: u8*, entry: u8*, wasm: u8*, size: usize,
+                       html: u8*, html_size: usize, before: u8*, before_size: usize,
+                       after: u8*, after_size: usize): ByteBuffer* {
+    problem = null;
+    packaged.length = 0;
+    if kind == null || wasm == null || size == 0 {
+        return browser_failure("Missing browser output kind or WebAssembly image");
+    }
+    if entry != null && !browser_identifier(entry) {
+        return browser_failure("--entry for a browser program requires an ASCII identifier");
+    }
+    var bridge = borrowed(bridge_source.data(), bridge_source.length());
+    var awaits = borrowed(await_source.data(), await_source.length());
+    var page = borrowed(html, html_size);
+    var pre = borrowed(before, before_size);
+    var post = borrowed(after, after_size);
+    var shell: BrowserShell = default;
+    if html != null { shell.html = &page; }
+    if before != null { shell.before = &pre; }
+    if after != null { shell.after = &post; }
+    if !browser_shell_valid(shell.html) {
+        return browser_failure("--shell-file needs exactly one {{{ SCRIPT }}} placeholder");
+    }
+    if span_equal(kind, "html") && (!browser_inline_safe(shell.before) || !browser_inline_safe(shell.after)) {
+        return browser_failure("Inline HTML scripts cannot contain </script or <!--");
+    }
+    if !browser_output(&packaged, kind, entry, wasm, size, &bridge, &awaits, &shell) {
+        return browser_failure("Cannot package browser output. Check the bridge and inline script contents");
+    }
+    return &packaged;
+}

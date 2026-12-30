@@ -18,6 +18,7 @@ struct DriverLink {
     linker: u8*;
     sysroot: u8*;
     output: u8*;
+    image: vector(u8)*; // Optional owner of the internally linked bytes before packaging.
     root: u8*;
     wasm: bool;
     wasm_memory_bytes: u8*;
@@ -349,6 +350,11 @@ fn driver_link_bytes(link: DriverLink*, args: DriverArguments*): i32 {
     }
     if !ok { driver_error("Cannot prepare linker bytes", ""); return 1; }
     if !(link.wasm ? link.wasm_link(&backend) : link.native_link(&backend, link.target)) { driver_error("", backend.error.data); return 1; }
+    if link.image != null {
+        *link.image = backend.output;
+        backend.output = default;
+        return 0;
+    }
     if !driver_write_file(link.output, backend.output.data, backend.output.length) {
         driver_error("Cannot write linked executable: ", link.output); return 1;
     }

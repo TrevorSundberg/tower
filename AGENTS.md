@@ -49,7 +49,7 @@ Do NOT modify todo.txt.
   `prepare-commit-msg` covers replay by the merge rebase sequencer.
 - On Windows, macOS and arm64 the hook runs the recipe in Docker and then
   the computer's own checks (`bash check.sh`). [What each computer runs](docs/ci/platform-checks.md#what-each-computer-runs)
-  lists both and what a reduced set leaves out.
+  lists both. A partial local run cannot qualify a commit.
 - Run the full recipe on your own Linux x64 machine in an isolated checkout
   whose detached HEAD has the staged tree, so nested platform packaging
   sees the same sources. The hook also accepts Jenkins' signed success
@@ -104,6 +104,31 @@ Do NOT modify todo.txt.
   independently by touching only that file. The executable must rebuild once
   and the next invocation must be clean. Object-only outputs should stay clean
   when only the link runtime changes.
+
+## Test portability
+
+- **All tests and the pre-commit hook must pass regardless of hardware
+  or platform.** This applies to every test, including native runs and
+  Docker on Windows, with or without a physical GPU. If a test assumes
+  a particular computer, device, driver or operating system, **modify
+  the test or its harness**
+  until the same behavior is verified everywhere. Fix a product defect
+  in the implementation when the test exposes one.
+- Provide a deterministic software backend, fixture, emulator or equivalent
+  portable test where a capability is absent. Exercise the real backend
+  when available. Report the backend used and test the fallback on machines
+  that also have the device. An explicit hardware-only check must fail if
+  it cannot use the requested hardware.
+- Enforce this in the tracked pre-commit and pre-push hooks. Use the
+  same complete recipe on the exact tree and base on every host. A host
+  may use a compatible Docker executor or the verified full Jenkins
+  receipt for that tree. Never silently downgrade to a reduced recipe.
+- Preserve the assertions and failure detection. A skip, conditional early
+  return, ignored failure, relaxed expectation or smaller test selection
+  does not satisfy this requirement. If a check needs a target-specific
+  environment, include it in the complete recipe through a suitable runner.
+  Record which paths actually ran and identify anything still unverified.
+  A reduced local run alone is never evidence that all tests passed.
 
 ## Tower Jenkins recipe
 

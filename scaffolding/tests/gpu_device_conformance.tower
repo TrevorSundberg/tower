@@ -315,6 +315,7 @@ fn gpu_frame(context: void*, frame: ProgramFrame*): bool {
             if show || waited < 30 { waited = waited > 1000 ? 100 : waited; return true; }
             var stats: GpuDeviceStats;
             gpu_device_stats(device, &stats);
+            if stats.adapter != GpuAdapterKind.Unknown { program_print(gpu_adapter_kind_name(stats.adapter)); }
             if stats.messages != 0 { program_print(gpu_device_detail(device)); }
             assert(stats.messages == 0, "the driver has no complaints");
             // A readback that nobody waits for, then a call the GPU has to refuse.

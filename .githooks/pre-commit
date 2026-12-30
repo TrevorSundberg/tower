@@ -86,15 +86,14 @@ direct() ( # The host's checks on one revision, in a checkout of its own. The se
 site_tree=
 if command -v docker >/dev/null; then
   docker info >/dev/null 2>&1 || fail 'Start Docker: the complete recipe runs in a container.'
-  # Tower has no compiler for arm64. Emulation is too slow for the complete recipe.
-  reduced=
-  case $machine in *arm64|*aarch64) reduced=--reduced ;; esac
+  # The Docker executor can be on a different architecture from the host.
+  # Always require full verification or a signed receipt for the same tree.
   # The volume keeps what ~/.cache/tower keeps on Linux. Only the pack and the receipts go in.
   container=(env MSYS_NO_PATHCONV=1 docker run --rm -i --init --platform linux/amd64 --shm-size=1g --security-opt seccomp=unconfined
     -v "${TOWER_DOCKER_VOLUME:-tower-precommit}:/home/tower/.cache" tower_build bash -c)
   git archive "$(head -n1 <<<"$tips"):docker" |
     docker build --platform linux/amd64 --progress=plain -t tower_build -
-  if [[ -z $reduced && ${1:-} != --push ]]; then
+  if [[ ${1:-} != --push ]]; then
     echo 'The checks of this computer that need no site run beside the recipe. Their output follows it.'
     set -m
     (
@@ -110,8 +109,8 @@ if command -v docker >/dev/null; then
   printf '%s' "${updates:+$updates$'\n'}" > "$work/busy/request/updates"
   tar -C "$work/busy/request" -cf - . | "${container[@]}" '
     set -euo pipefail
-    url=$1 base=$2 tip=$3 reuse=$4 reduced=$5
-    shift 5
+    url=$1 base=$2 tip=$3 reuse=$4
+    shift 4
     mkdir -p ~/.cache/tower
     cd ~/.cache/tower
     exec 9>commit.lock
@@ -135,13 +134,13 @@ if command -v docker >/dev/null; then
       git reset -q --soft "$tip^1"
       if [[ -s $request/merge && -n $(<"$request/merge") ]]; then cp "$request/merge" .git/MERGE_HEAD; fi
     fi
-    python3 .githooks/qualify.py $reduced "$@" < "$request/updates"
+    python3 .githooks/qualify.py "$@" < "$request/updates"
   ' bash "$(git remote get-url "$remote")" "$base" "$(head -n1 <<<"$tips")" \
-    "$reuse" "$reduced" "$@" ||
+    "$reuse" "$@" ||
     fail 'The recipe in the container failed.'
   # What the host's checks read. A Jenkins receipt leaves the outputs of an earlier tree,
-  # and the reduced set makes none.
-  [[ -n $reduced ]] || site_tree=$("${container[@]}" 'git -C ~/.cache/tower/precommit/source rev-parse "HEAD^{tree}" 2>/dev/null || :' </dev/null)
+  # so only use the local site when it matches the tree under test.
+  site_tree=$("${container[@]}" 'git -C ~/.cache/tower/precommit/source rev-parse "HEAD^{tree}" 2>/dev/null || :' </dev/null)
 elif python3 -c '' 2>/dev/null; then
   python3 "$here/qualify.py" "$@" <<<"$updates"
 else

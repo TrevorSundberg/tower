@@ -12,6 +12,10 @@ function releaseWorkers() {
   if (!release || jobs < 4 || cpus < 9 || memory < 15) return 2;
   if (memory < 32) return 3;
   if (cpus < 12) return jobs < 8 ? 3 : memory >= 40 ? 5 : 4;
+  // Windows runs the site alone after Docker finishes. Leave explicit job
+  // limits and smaller hosts on their normal schedule.
+  if (process.platform === 'win32' && process.env.TOWER_RECIPE_OUTPUT === '1' &&
+      process.env.TOWER_BUILD_JOBS === undefined && cpus >= 24 && memory >= 64) return 8;
   return jobs >= 8 ? 6 : 4;
 }
 

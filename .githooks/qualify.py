@@ -69,11 +69,8 @@ def checkout_candidate(root, source, remote_url, base, tree, env):
 
 
 def main():
-    # The hook asks for the reduced set where an arm64 computer emulates this container.
-    global complete
-    complete = sys.argv[1:2] != ["--reduced"]
-    if not complete:
-        del sys.argv[1]
+    if sys.argv[1:2] == ["--reduced"]:
+        raise SystemExit("Tower commits require the complete recipe.")
     root = Path(git("rev-parse", "--show-toplevel"))
     remote = "kinmen" if "kinmen" in git("remote").splitlines() else "origin"
 
@@ -161,15 +158,13 @@ def qualify(root, remote, common, base, tree, pushing=False):
         print(f"Verified Jenkins presubmit for {tree} against {base}", flush=True)
         return
     started = time.monotonic()
-    recipe = ["bash", "internal.sh"] + ([] if complete else ["--set", "reduced"])
+    recipe = ["bash", "internal.sh"]
     node = Path("/opt/node-v22.23.5-linux-x64/bin")
     llvm = Path("/usr/lib/llvm-19/bin")
-    if platform.system() != "Linux" or platform.machine() == "aarch64":
-        print(f"NOT RUN: the complete Tower recipe, on tree {tree}. It needs Linux x86-64 or Docker. "
-              "Only this computer's own checks follow.", flush=True)
-        return
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        raise SystemExit("Tower needs the complete recipe. Use a Linux x64 Docker executor or a signed Jenkins presubmit for this tree.")
     import fcntl
-    if platform.machine() != "x86_64" or not (node / "node").is_file() or not (llvm / "llvm-nm").is_file():
+    if not (node / "node").is_file() or not (llvm / "llvm-nm").is_file():
         raise SystemExit("Tower commit blocked. Run this staged tree on a Linux x86-64 executor with Jenkins' LLVM 19 and Node 22.23.5 toolchain.")
     if subprocess.check_output([node / "node", "--version"], text=True).strip() != "v22.23.5":
         raise SystemExit("Tower commit blocked. The installed Node does not match Jenkins.")
@@ -198,7 +193,7 @@ def qualify(root, remote, common, base, tree, pushing=False):
         # result to the executing hook, machine and Git common directory.
         cache = common / "tower-local-qualification"
         helper_src = root / ".githooks/local_qualification.tower"
-        enabled = complete and git("config", "--local", "--bool", "--default", "false", "--get",
+        enabled = git("config", "--local", "--bool", "--default", "false", "--get",
                       "tower.reuseLocalQualification") == "true"
         if enabled:
             paths = (".githooks/pre-commit", ".githooks/local_qualification.tower", "bootstrap/linux-x64/towerc")
@@ -233,7 +228,7 @@ def qualify(root, remote, common, base, tree, pushing=False):
             candidate = checkout_candidate(root, fresh, git("remote", "get-url", remote), base, tree, env)
             rsync = shutil.which("rsync", path=env["PATH"])
             retention_source = fresh / "scaffolding/tools/qualification_inputs.tower"
-            if complete and rsync and retention_source.is_file() and (source / ".git").is_dir():
+            if rsync and retention_source.is_file() and (source / ".git").is_dir():
                 helper = staging / "retain-inputs"
                 subprocess.run([fresh / "bootstrap/linux-x64/towerc", retention_source,
                                 "--library", "--emit", "object", "-o", staging / "inputs.o"], check=True, env=env)
@@ -260,7 +255,7 @@ def qualify(root, remote, common, base, tree, pushing=False):
                                ("HOST_WASI_TEST_BUILD","host-wasi"), ("LLVM_HOST_BUILD","llvm-host"),
                                ("LLVM_WASM_BUILD","llvm-wasi")):
             env["TOWER_" + key] = str(scratch / "builds" / directory)
-        print(f"Running the {'full Tower Jenkins recipe' if complete else 'reduced Tower set'} on tree {tree}, main {base}", flush=True)
+        print(f"Running the full Tower Jenkins recipe on tree {tree}, main {base}", flush=True)
         git("submodule", "update", "--init", "--recursive", "--depth", "1", cwd=source, env=env)
         print(f"Checkout and submodules ready in {time.monotonic() - started:.2f}s", flush=True)
         retired = None
@@ -276,9 +271,6 @@ def qualify(root, remote, common, base, tree, pushing=False):
                        cwd=source, env=env, check=True)
         if retired is not None:
             retired.result()
-        if not complete:
-            print(f"NOT RUN: the complete Tower recipe, on tree {tree}. The reduced set passed.", flush=True)
-            return
         dist = source / "playground/dist"
         if not (dist / ".nojekyll").is_file() or (dist / "CNAME").stat().st_size == 0:
             raise SystemExit("Incomplete site output.")

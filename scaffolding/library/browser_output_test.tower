@@ -1,0 +1,65 @@
+import tower;
+import library.testing;
+import browser_output;
+import js_launchers;
+import bytes;
+import bytes_types;
+import byte_span;
+
+fn browser_contains(out: ByteBuffer*, text: u8*): bool {
+    var at: usize = 0;
+    return span_find(browser_span(out), text, 0, &at);
+}
+
+test() {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    var urls: u8*[2] = {"one?x=1&y=2", "two\".js"};
+    assert(browser_page(&out, "<title>", "", "<main></main>", &urls[0], countof(urls)), "page");
+    assert(browser_contains(&out, "<title>&lt;title&gt;</title>"), "title is text");
+    assert(browser_contains(&out, "<main></main>\n<script src=\"one?x=1&amp;y=2\"></script>\n<script src=\"two&quot;.js\">"), "script order and quoting");
+}
+
+test() {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    assert(js_node_launcher(&out, "./my \"bridge\".mjs", "./app.wasm", "run", "ASYNC"), "Node");
+    assert(browser_contains(&out, "my \\\"bridge\\\".mjs"), "quoted path");
+    assert(browser_contains(&out, "process.env[\"ASYNC\"]"), "explicit fallback");
+    var size = out.length;
+    assert(!js_page_launcher(&out, "./a", "./apps/", "", "run", "load") && out.length == size, "rollback");
+    assert(!js_worker_launcher(&out, "./a", "load()", "start") && out.length == size, "invalid name");
+    out.length = 0;
+    assert(js_page_launcher(&out, "./a", "./apps/", "app", "run", "load"), "page");
+    assert(browser_contains(&out, "launch as load"), "named loader");
+    out.length = 0;
+    assert(js_worker_launcher(&out, "./loader.mjs", "load", "start"), "worker");
+    assert(browser_contains(&out, "data, ports"), "keep transferred ports");
+}
+
+test() {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    var bridge: ByteBuffer = default;
+    defer bytes_dispose(&bridge);
+    var awaits: ByteBuffer = default;
+    defer bytes_dispose(&awaits);
+    var before: ByteBuffer = default;
+    defer bytes_dispose(&before);
+    var shell: BrowserShell = {before: &before, ..default};
+    var image: u8[4] = {0, 97, 115, 109};
+    assert(browser_text(&bridge, "export {createBridge, instantiate};\r\n"), "bridge");
+    assert(browser_text(&awaits, "export {awaits};\n"), "extension");
+    assert(browser_text(&before, "// </ScRiPt>"), "pre-js");
+    assert(!browser_output(&out, "html", null, &image[0], 4, &bridge, &awaits, &shell), "no inline closing tag");
+    assert(browser_output(&out, "esm", null, &image[0], 4, &bridge, &awaits, &shell), "external module");
+    assert(browser_contains(&out, "export async function load") && browser_contains(&out, "AGFzbQ=="), "embedded image");
+    assert(browser_contains(&out, "import(/* webpackIgnore: true */ /* @vite-ignore */ s)"), "runtime imports stay dynamic");
+    out.length = 0;
+    assert(browser_output(&out, "js", "begin", &image[0], 4, &bridge, &awaits, null), "classic");
+    assert(browser_contains(&out, "new WebAssembly.Instance") && browser_contains(&out, "bridge.call('begin', host)"), "immediate entry");
+    assert(!browser_contains(&out, "import(") && !browser_contains(&out, "import.meta"), "classic syntax");
+    var size = out.length;
+    bridge.length = 0;
+    assert(!browser_output(&out, "js", null, &image[0], 4, &bridge, &awaits, null) && out.length == size, "wrong SDK format");
+}

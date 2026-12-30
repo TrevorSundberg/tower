@@ -70,9 +70,14 @@ Lines and columns start at 1. Each Unicode code point counts as one column.
 Use `--target linux`, `linux-arm`, `windows`, `mac`, `mac-arm` or `wasm` to
 cross-compile, for example `tower hello.tower --target wasm`. The WebAssembly
 target uses the [playground host](../playground/README.md).
-The release CLI covers standalone programs using the playground's target
-profiles. For compiler development, custom native libraries and lower-level
-options, use the development tools below.
+For [a standalone browser program](browser-programs.md), use
+`tower hello.tower --target browser`. The resulting `hello.html` embeds
+the linked Wasm and its JavaScript runtime. Use `--emit js` for a classic
+script or `--emit esm` for a module. The compiler can also take a custom
+page shell and startup code. These builds work offline.
+
+For compiler development, custom native libraries and lower-level options,
+use the development tools below.
 
 ## PATH and removal
 

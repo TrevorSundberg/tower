@@ -5,33 +5,49 @@
 | Computer | Complete recipe (`internal.sh`) | Its own checks (`bash check.sh`) |
 | --- | --- | --- |
 | Linux x64, with or without a graphics card | directly or in Docker | The complete recipe is its own check |
-| Windows x64 | in Docker | Reduced. The native build of the compiler from `bootstrap/windows-x64`, the platform programs and Vulkan on the real GPU, the JavaScript bridge, the program pages and the reduced browser set in installed Chrome with a hardware WebGPU adapter |
-| macOS x64 | in Docker | Smoke. Editor grammar, the smoke browser set in installed Chrome and the Mach-O images that the recipe linked. `bootstrap/` has no compiler for macOS |
-| macOS arm64, Linux arm64 | does not run. Docker emulates x64, too slowly for it, and runs `internal.sh --set reduced` | Smoke. Editor grammar, and with outputs copied from an x64 run the smoke browser set and the Mach-O or ELF images. There is no compiler for arm64 |
+| Windows x64 | in Docker | Build the native compiler from `bootstrap/windows-x64`, run the platform programs and Vulkan tests, check the JavaScript bridge and program pages, and run the full browser set |
+| macOS x64 and arm64 | on a Linux x64 Docker executor | Editor grammar, the full browser set and the Mach-O images linked on Linux |
+| Linux arm64 | on a Linux x64 Docker executor | Editor grammar, the full browser set and the arm64 ELF images linked on x64 |
 
-The browser sets and what each leaves out are in
-[sets.json](../../playground/tests/browser/sets.json). `check.sh` ends with the
-number of checks that passed and with each one that it left out and why. macOS and
-arm64 have not been tried on real machines yet.
+The tracked pre-commit and pre-push hooks require the complete recipe on
+the exact tree and base. A valid signed Jenkins presubmit for that tree
+can supply this evidence. Without Docker, a host that cannot run the
+complete recipe needs Python 3 and that receipt. On arm64 use a Docker
+context connected to an x64 executor for the sanitizer lanes. A reduced
+run is useful for development and never qualifies a commit.
 
-The commit hook runs both columns on the exact staged tree and fails if either fails.
-The site that the container built is what the browser of the computer then opens. The
-recipe and the computer's own checks have 15 minutes each. The checks that need no site
-run beside the recipe. With `git config --local tower.reuseLocalQualification true` a
-push does not repeat what just passed for the same tree, main, computer and hook. `bash .githooks/pre-commit`
-does the same without a commit. Without Docker the hook needs Python 3, runs only the
-computer's own checks and prints `NOT RUN: the complete Tower recipe`. Jenkins still
-runs the complete recipe on every push.
+The hook runs the independent host checks alongside the recipe. It then
+uses the site and test assets from the matching recipe for the remaining
+host checks. The recipe and host checks have 15 minutes each. With
+`git config --local tower.reuseLocalQualification true` the push can
+reuse checks from the same tree, main, computer and hook. Run
+`bash .githooks/pre-commit` to check the staged tree without committing.
+A local `bash check.sh` without a site reports which integration checks
+had no matching artifacts. Only the complete recipe supplies the Linux
+sanitizer, ELF, bootstrap, reactor, opcode and release packaging evidence.
+Real macOS and arm64 hosts still need verification.
 
-On Windows run both from Git Bash, with Node 22 or later, Chrome, and the Visual Studio
-2022 Build Tools with a Windows SDK. `check.sh` installs the pinned LLVM on first use.
-`TOWER_LLVM_ROOT` names another copy, and `TOWER_DOCKER_VOLUME` another volume for the
-container's caches than `tower-precommit`.
+## Windows and software graphics
 
-These need Linux and run nowhere else: ASan and TSan, ELF linking, the opcode
-differentials, the bootstrap comparison, the reactors and the site, and the packages for
-other platforms. Windows runs the child-process checks with a console program that starts
-itself. Its recipe does not build the shaders for `gpu_draw_conformance` and `sprite_conformance`.
+Run from Git Bash with Node 22 or later and Visual Studio 2022 Build Tools
+with a Windows SDK. The first run installs the pinned LLVM and Playwright
+Chromium shell. `TOWER_LLVM_ROOT` selects a local LLVM installation.
+`TOWER_DOCKER_VOLUME` selects the cache volume (default `tower-precommit`).
+The checks prefer installed Chrome when available.
+
+The Windows Vulkan launcher verifies the pinned loader and SwiftShader
+files. It reports the adapter used for each program and exercises software
+rendering even on machines with hardware. Drawing and sprite tests use the
+same six validated SPIR-V files that the Linux recipe runs on SwiftShader.
+Running `check.sh` directly without those outputs needs SPIRV-Tools on PATH
+to build them. The browser tests probe WebGPU and select SwiftShader when
+needed. Losing the selected device or failing a comparison is an error.
+
+For a standalone software run set `TOWER_VULKAN=software` and
+`TOWER_BROWSER_ADAPTER=software`. For hardware-only diagnostics set
+`TOWER_REQUIRE_GPU=1`. The commit hook clears caller overrides and tests
+its own selection. The [browser sets](../../playground/tests/browser/sets.json)
+remain available for focused local work.
 
 ## Producers and native execution
 
@@ -43,7 +59,7 @@ workflow continues to consume the successful Jenkins site archive.
 | --- | --- | --- |
 | Decimal parser and formatter, TextMate grammar | `internal.sh` invokes `check-language-ci.sh`, including all eight CTest registrations and the Node 22 editor tests | Linux x64 |
 | Linux atlas receiver | The Tower receiver project builds the scalar oracle and Vulkan executable. Jenkins runs four cases using the locked Chromium SwiftShader ICD and compares each fenced readback with its oracle. | Linux x64, software Vulkan |
-| Platform modules: program start, files, child processes, file requests, window, input and sound | CTest `tower-platform-*` in the native lane, with the backends that need no display and no sound device. See the [platform modules](../platform-modules.md#checks). | Linux x64. `check.sh` runs those that exist for Windows x64 there, with `tests/windows_messages.tower` and `tests/process_windows_conformance.tower`. `tests/gpu_*_conformance.tower` and `tests/sprite_conformance.tower` need a GPU. The recipe compiles all of these for Windows and does not run them. |
+| Platform modules: program start, files, child processes, file requests, window, input and sound | CTest `tower-platform-*` in the native lane, with the backends that need no display and no sound device. See the [platform modules](../platform-modules.md#checks). | Linux x64. `check.sh` runs those that exist for Windows x64 there, with `tests/windows_messages.tower` and `tests/process_windows_conformance.tower`. `check.sh` runs GPU device, screen, drawing and sprite conformance on Windows. The Linux recipe also runs drawing and sprites offscreen with SwiftShader. |
 | Programs as web pages | `internal.sh` builds the conformance programs with [build_pages.tower](../../scaffolding/tests/pages/build_pages.tower). The browser suite runs them in `program-pages.spec.mjs` | Linux x64, Chromium with a hardware or software WebGPU adapter (the run prints which) and no sound device. `check.sh` runs them on Windows |
 | Hosted ELF | `check-hosted-elf.sh` links the Tower and LLD images for both CPUs | Four x64 runs in Jenkins. The four AArch64 runs require a native arm64 Linux executor with the matching archive. |
 | Mach-O and CLI PE, raw and optimized | `check-linux-linkers.sh` uses the already built compiler | Windows CLI exception. Native signing and execution on both Mac architectures are pending. |

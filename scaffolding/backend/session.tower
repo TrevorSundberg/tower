@@ -12,6 +12,7 @@ import session_wasi;
 import target;
 import text;
 import .compiler.foundation_types;
+import .compiler.browser_entry;
 import .compiler.execution_profiles;
 import .library.vector;
 import .library.decimal_text;
@@ -283,15 +284,16 @@ export fn backend_session_response(s: BackendSession*): u8* {
     return s.response.data;
 }
 
-fn backend_session_names(b: Backend*, out: vector(u8)*, functions: void**, count: usize, imports: bool): void {
+enum BackendNameSet: u8 { Imports = 0, Exports = 1, BrowserEntries = 2 }
+
+fn backend_session_names(b: Backend*, out: vector(u8)*, functions: void**, count: usize, names: BackendNameSet): void {
     backend_text(out, "[");
     var first = true;
     for(var i: usize = 1; i < count; i++) {
         var n = sem_get(functions[i]);
         var selected = n.exported;
-        if imports {
-            selected = n.external;
-        }
+        if names == BackendNameSet.Imports { selected = n.external; }
+        if names == BackendNameSet.BrowserEntries { selected = browser_entry_compatible(n); }
         if selected {
             if !first {
                 backend_text(out, ",");
@@ -329,9 +331,13 @@ fn backend_session_report(s: BackendSession*, functions: void**, count: usize): 
         }
     }
     backend_text(out, ",\"imports\":");
-    backend_session_names(s.backend, out, functions, count, true);
+    backend_session_names(s.backend, out, functions, count, BackendNameSet.Imports);
     backend_text(out, ",\"exports\":");
-    backend_session_names(s.backend, out, functions, count, false);
+    backend_session_names(s.backend, out, functions, count, BackendNameSet.Exports);
+    if s.backend.wasm && !s.object_only {
+        backend_text(out, ",\"browserEntries\":");
+        backend_session_names(s.backend, out, functions, count, BackendNameSet.BrowserEntries);
+    }
     if s.backend.compute_producers.length != 0 {
         if !backend_text(out, ",\"computeProducers\":[") { backend_resource_fail(s.backend, WorkBudgetError.Memory); return; }
         for (var row: usize = 0; row < s.backend.compute_producers.length; row++) {

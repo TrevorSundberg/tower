@@ -90,6 +90,7 @@ if (crossBytes) {
     const inputs = await targetInputs(target, name => readFile(path.join(root, '../build', name)));
     for (const [name, bytes] of Object.entries(inputs)) await writeFile(path.join(dist, 'targets', name), bytes);
   }
+  if (fullDeployment) await copyFile(path.join(root, '../build/targets/browser.wasm'), path.join(dist, 'targets/browser.wasm'));
   await writeFile(path.join(dist, 'tower-cross.wasm'), crossBytes);
   cross = true;
 }

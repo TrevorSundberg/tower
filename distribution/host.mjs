@@ -19,8 +19,10 @@ async function argumentsFromTower(args) {
   };
   const {instance} = await WebAssembly.instantiate(asset('driver.wasm'), {env:{
     message: ptr => { invocation = string(ptr); },
-    request: (source, output, target, run) => {
-      invocation = {source:string(source), output:string(output), target:targets[string(target)], run};
+    request: (source, output, target, run, ...args) => {
+      const [emit, entry, shell, before, after] = args.map(ptr => ptr ? string(ptr) : undefined);
+      const browser = string(target) === 'browser' ? {emit, entry, shell, before, after} : undefined;
+      invocation = {source:string(source), output:string(output), target:browser ? targets.wasm : targets[string(target)], run, browser};
     }
   }});
   const {memory, driver_entry} = instance.exports;
@@ -66,7 +68,44 @@ class Project extends TowerWASI {
   }
 }
 
-async function compile({source, output, target, run}) {
+// Use the SDK writer compiled with its matching bridge and await runtime.
+// The instance owns every allocation until one output has been written.
+async function browserOutput(options, result, destination) {
+  const {emit, entry, shell, before, after} = options;
+  if (entry && !result.exports.includes(entry)) throw new Error('No defined export fn for browser --entry ' + entry);
+  if (entry && !result.browserEntries.includes(entry))
+    throw new Error('Browser --entry expects zero or one u32 parameter and a u32 or void result: ' + entry);
+  const {instance} = await WebAssembly.instantiate(asset('targets/browser.wasm'));
+  const e = instance.exports;
+  e.tower_main();
+  function put(bytes) {
+    const ptr = e.browser_alloc(bytes.length);
+    if (!ptr) throw new Error('Cannot allocate memory for browser output');
+    new Uint8Array(e.memory.buffer, ptr, bytes.length).set(bytes);
+    return ptr;
+  }
+  function file(path) {
+    if (!path) return [0, 0];
+    const source = statSync(path, {bigint:true});
+    if (destination && source.dev === destination.dev && source.ino === destination.ino)
+      throw new Error('Browser output overlaps input: ' + path);
+    const data = readFileSync(path);
+    if (data.includes(0)) throw new Error('NUL in browser input: ' + path);
+    decoder.decode(data); // Validate UTF-8 without changing the supplied bytes.
+    return [put(data), data.length];
+  }
+  const out = e.browser_pack(put(Buffer.from(emit + '\0')), entry ? put(Buffer.from(entry + '\0')) : 0,
+    put(result.wasm), result.wasm.length, ...file(shell), ...file(before), ...file(after));
+  const memory = new Uint8Array(e.memory.buffer);
+  if (!out) {
+    const ptr = e.browser_error();
+    throw new Error(decoder.decode(memory.subarray(ptr, memory.indexOf(0, ptr))));
+  }
+  const [ptr, size] = new Uint32Array(e.memory.buffer, out, 2);
+  return memory.subarray(ptr, ptr + size);
+}
+
+async function compile({source, output, target, run, browser}) {
   const entry = basename(source), root = dirname(resolve(source));
   const text = decoder.decode(readFileSync(source));
   const wasi = new Project(root);
@@ -87,10 +126,12 @@ async function compile({source, output, target, run}) {
   if (!run && (resolve(source) === resolve(output) || /\.tower$/i.test(output))) {
     throw new Error('Refusing to replace a Tower source file');
   }
+  const bytes = browser ? await browserOutput(browser, result, statSync(output, {bigint:true, throwIfNoEntry:false}))
+    : result.binary ?? result.wasm;
   const folder = mkdtempSync(join(run ? tmpdir() : dirname(resolve(output)), '.tower-'));
   try {
     const executable = join(folder, basename(output));
-    writeFileSync(executable, result.binary ?? result.wasm, {mode:0o755, flag:'wx'});
+    writeFileSync(executable, bytes, {mode:browser ? 0o644 : 0o755, flag:'wx'});
     if (!run) return renameSync(executable, output);
     const child = spawnSync(executable, [], {stdio:'inherit'});
     if (child.error) throw child.error;

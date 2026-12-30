@@ -237,7 +237,15 @@ fn compare_between(index: usize, ties_up: bool): void {
         for (var x: u32 = 0 .. Width) {
             var at = convert(usize, y * Width + x);
             var wanted = between_pixel(x, y, ties_up);
-            assert(ties_up && coarse || distance(pixels[at], wanted) <= 1, ties_up ? "the GPU gives a tie to the sprite above" : "the GPU picks the higher of two texels");
+            // On a coarse device the 1/256 outline shift rounds away. The usual
+            // edge rule still has to pick the right sprite and texel at every pixel.
+            var gpu_wanted = ties_up && coarse ? between_pixel(x, y, false) : wanted;
+            // The shader compensates for that shift in the interpolated texels.
+            // On the mirrored sprite a boundary therefore lands just below the integer.
+            if ties_up && coarse && inside(x, y, 50, 30, 32, 16) {
+                gpu_wanted = checker_texel(least((82 - x) / 4, 7), (45 - y) / 4);
+            }
+            assert(distance(pixels[at], gpu_wanted) <= 1, ties_up ? "the GPU rounds a tie at its outline precision" : "the GPU picks the higher of two texels");
             assert(distance(software.pixels[at], wanted) <= 1, ties_up ? "sprite_raster gives a tie to the sprite above" : "sprite_raster picks the higher of two texels");
         }
     }
@@ -250,7 +258,7 @@ fn compare_known(): void {
     var software: Image;
     raster(&software);
     coarse = distance(pixels[convert(usize, 36 * Width + 50)], known_pixel(50, 36, true)) <= 1;
-    if coarse { program_print("This device rounds outlines to larger steps than 1/256 of a pixel, so ties_up is not compared."); }
+    if coarse { program_print("Comparing ties_up with outlines rounded to larger steps than 1/256 of a pixel."); }
     for (var y: u32 = 0 .. Height) {
         for (var x: u32 = 0 .. Width) {
             var at = convert(usize, y * Width + x);
@@ -321,6 +329,7 @@ fn sprite_frame(context: void*, frame: ProgramFrame*): bool {
     } else {
         var stats: GpuDeviceStats;
         gpu_device_stats(device, &stats);
+        if stats.adapter != GpuAdapterKind.Unknown { program_print(gpu_adapter_kind_name(stats.adapter)); }
         assert(stats.messages == 0, "the driver has no complaints");
         return false;
     }

@@ -24,6 +24,25 @@ fn reject_import(run: u8**, input: u8*, wanted: u8*): void {
     expect_text("diagnostic", wanted);
 }
 
+fn smoke_browser(): void {
+    var compile: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/browser.tower", "--target", "browser",
+        "--emit", "esm", "--entry", "begin", "-o", "browser output.mjs", null};
+    command(&compile[0]);
+    // A signed argument would have the same machine signature. Reject it
+    // before replacing the working module, then load that module offline.
+    compile[9] = "signed_input";
+    var fd = open("diagnostic", 577, 420);
+    check(fd >= 0, "diagnostic");
+    var result = tool_process_streams(compile[0], &compile[0], -1, fd);
+    check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "expected an invalid browser entry");
+    expect_text("diagnostic", "tower: Browser --entry expects zero or one u32 parameter and a u32 or void result: signed_input\n");
+    var load: u8*[_] = {"/usr/bin/env", "node", "--input-type=module", "-e",
+        "import {load} from './browser output.mjs'; console.log(await load({answer:41}))", null};
+    capture(&load[0], "output", 420);
+    expect_text("output", "42\n");
+    puts("Tower release driver ran the offline browser module and rejected a signed entry");
+}
+
 fn smoke(location_example: bool, dynamic_example: bool): void {
     var run: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "example/hello.tower", "-o", "hello world", null};
     command(&run[0]);
@@ -42,6 +61,7 @@ fn smoke(location_example: bool, dynamic_example: bool): void {
     capture(&execute[0], "output", 420);
     expect_text("output", "42\n");
     puts("Tower release driver compiled and ran the two-file example");
+    smoke_browser();
 }
 
 fn package(host: u8*, archive: u8*, node: u8*, license: u8*, windows: bool): void {

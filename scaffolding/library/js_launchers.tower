@@ -1,0 +1,89 @@
+import tower;
+import browser_output;
+import byte_span;
+import bytes_types;
+import json_types;
+import json_writer;
+
+// Write standalone host scripts for separately served bridge and Wasm
+// files. Paths and names are borrowed UTF-8 strings. Each writer appends
+// to out and restores its original length on failure.
+fn js_launcher_string(out: ByteBuffer*, value: u8*): bool {
+    if value == null || value[0] == 0 { return false; }
+    var writer: JsonWriter = { out: out, ..default };
+    json_write_quoted(&writer, value);
+    return writer.error == null;
+}
+
+// bridge_path is a module specifier, for example "./js/fibers.mjs".
+fn js_launcher_bridge(out: ByteBuffer*, bridge_path: u8*): bool {
+    return browser_text(out, "import { instantiate } from ")
+        && js_launcher_string(out, bridge_path) && browser_text(out, ";\n");
+}
+
+// Node ES module. A leading .wasm argument selects a file relative to
+// the caller. Otherwise program is relative to this launcher. For fibers
+// supply the name of an environment variable that forces Asyncify at "1".
+// With null the program needs no Asyncify variant.
+fn js_node_launcher(out: ByteBuffer*, bridge_path: u8*, program: u8*, entry: u8*, asyncify_env: u8*): bool {
+    if !browser_identifier(entry) || !span_ends_with(program, ".wasm") { return false; }
+    var start = out.length;
+    var ok = js_launcher_bridge(out, bridge_path)
+        && browser_text(out, "import { readFile } from 'node:fs/promises';\nimport { fileURLToPath } from 'node:url';\n")
+        && browser_text(out, "const argv = process.argv.slice(2);\n")
+        && browser_text(out, "let file = argv[0]?.endsWith('.wasm') ? argv.shift() : fileURLToPath(new URL(")
+        && js_launcher_string(out, program) && browser_text(out, ", import.meta.url));\n");
+    if asyncify_env != null {
+        ok &&= browser_text(out, "if (typeof WebAssembly.Suspending !== 'function' || process.env[")
+            && js_launcher_string(out, asyncify_env) && browser_text(out, "] === '1') {\n")
+            && browser_text(out, "  file = file.replace(/(?<!\\.asyncify)\\.wasm$/, '.asyncify.wasm');\n}\n");
+    }
+    // Flush output before exiting even if workers are still running. A
+    // missing exit code lets the event loop drain naturally.
+    ok &&= browser_text(out, "const bridge = await instantiate(await readFile(file));\nconst code = await bridge.call(")
+        && js_launcher_string(out, entry)
+        && browser_text(out, ", { argv, launcher: import.meta.filename, import: specifier => import(specifier) });\n")
+        && browser_text(out, "if (typeof code === 'number') process.stdout.write('', () => process.exit(code));\n");
+    if !ok { out.length = start; }
+    return ok;
+}
+
+// ES module shared by pages and workers. Resolve both the image and the
+// entry's imports against this file, even in a worker with a blob URL.
+fn js_page_launcher(out: ByteBuffer*, bridge_path: u8*, module_directory: u8*, default_module: u8*,
+                    entry: u8*, load_name: u8*): bool {
+    if !browser_identifier(entry) || !browser_identifier(load_name) || !span_ends_with(module_directory, "/") { return false; }
+    var start = out.length;
+    var ok = js_launcher_bridge(out, bridge_path)
+        && browser_text(out, "async function launch(module = ") && js_launcher_string(out, default_module)
+        && browser_text(out, ") {\n  const url = new URL(") && js_launcher_string(out, module_directory)
+        && browser_text(out, " + module + '.wasm', import.meta.url);\n")
+        && browser_text(out, "  const bytes = await (await fetch(url)).arrayBuffer();\n")
+        && browser_text(out, "  const bridge = await instantiate(bytes, { print: text => console.log(text) });\n")
+        && browser_text(out, "  return bridge.call(") && js_launcher_string(out, entry)
+        && browser_text(out, ", { load: specifier => import(new URL(specifier, import.meta.url).href) });\n}\n")
+        && browser_text(out, "export { launch as ") && browser_text(out, load_name) && browser_text(out, " };\n");
+    if !ok { out.length = start; }
+    return ok;
+}
+
+// Classic worker. The caller gives the base URL, a function returned by
+// the page entry (by name), its argument and a synchronous start callback.
+// Install the queue before importing. After start installs the next script's
+// listeners, replay the pending messages with their transferred ports.
+fn js_worker_launcher(out: ByteBuffer*, page_path: u8*, load_name: u8*, worker_name: u8*): bool {
+    if !browser_identifier(load_name) || !browser_identifier(worker_name) { return false; }
+    var start = out.length;
+    var ok = browser_text(out, "self[") && js_launcher_string(out, worker_name)
+        && browser_text(out, "] = function (origin, entry, argument, start) {\n")
+        && browser_text(out, "  const waiting = [];\n  const hold = event => waiting.push(event);\n")
+        && browser_text(out, "  self.addEventListener('message', hold);\n  import(new URL(")
+        && js_launcher_string(out, page_path) && browser_text(out, ", origin).href)\n")
+        && browser_text(out, "    .then(page => page[") && js_launcher_string(out, load_name)
+        && browser_text(out, "]())\n    .then(api => api[entry](argument))\n    .then(() => {\n")
+        && browser_text(out, "      self.removeEventListener('message', hold);\n      start();\n")
+        && browser_text(out, "      for (const { data, ports } of waiting) self.dispatchEvent(new MessageEvent('message', { data, ports }));\n")
+        && browser_text(out, "    })\n    .catch(error => setTimeout(() => { throw error; }));\n};\n");
+    if !ok { out.length = start; }
+    return ok;
+}

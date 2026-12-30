@@ -1,0 +1,15 @@
+import tower;
+import foundation_tags;
+import foundation_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Check the Tower types before Wasm erases the distinction between a
+// JavaScript handle, a signed integer, an enum and a pointer.
+fn browser_entry_compatible(f: FoundationNode*): bool {
+    if !f.exported || f.external || f.body == null || f.parameters.length > 1 { return false; }
+    if f.type.pointers != 0 || f.type.record != null || (f.type.scalar != SVoid && f.type.scalar != SU32) { return false; }
+    if f.parameters.length == 0 { return true; }
+    var input = &sem_get(f.parameters.data[0]).type;
+    return input.pointers == 0 && input.record == null && input.scalar == SU32;
+}

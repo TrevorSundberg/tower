@@ -2,7 +2,7 @@ import tower;
 
 // Preserve the compiler's resource order, including the prelude and the
 // foreign grammar. Browser clients use the export from list_builtin_modules.
-struct BuiltinModuleSources { paths: u8*[283]; }
+struct BuiltinModuleSources { paths: u8*[285]; }
 
 fn builtin_module_sources(): BuiltinModuleSources {
     var modules: BuiltinModuleSources = {{
@@ -29,6 +29,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/block_texture.tower",
         "library/bounds.tower",
         "library/browser_objects.tower",
+        "library/browser_output.tower",
         "library/byte_span.tower",
         "library/bytes.tower",
         "library/bytes_interface.tower",
@@ -92,6 +93,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/js/webgpu.tower",
         "library/js_async.tower",
         "library/js_await.tower",
+        "library/js_launchers.tower",
         "library/json.tower",
         "library/json_map.tower",
         "library/json_syntax.tower",
@@ -295,13 +297,14 @@ fn builtin_module_sources(): BuiltinModuleSources {
 
 // Run-time files of library modules that are not Tower sources. They are
 // installed beside the modules; module consumers never load them as Tower.
-struct BuiltinLibraryAssets { paths: u8*[4]; }
+struct BuiltinLibraryAssets { paths: u8*[5]; }
 
 fn builtin_library_assets(): BuiltinLibraryAssets {
     var assets: BuiltinLibraryAssets = {{
         "library/js/await.mjs",
         "library/js/bridge.mjs",
         "library/js/fibers.mjs",
+        "library/js/packed.mjs",
         "library/js/worker.mjs"
     }};
     return assets;

@@ -59,6 +59,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     await put('build/compiler-project/obsolete-support.o.gz');
     for (const target of Object.values(targets)) if (target.pointerBytes !== 4)
       for (const name of [target.triple + '-runtime.o', ...target.inputs]) await put('build/targets/' + name);
+    await put('build/targets/browser.wasm');
     // Each case owns both requirements, independent of the outer release suite.
     const build = (backends = false, threads = false) => {
       const result = spawnSync(process.execPath, [path.join(fixture, 'playground/scripts/build.mjs')], {
@@ -80,6 +81,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       'compiler/support-tower-0.a.gz':fixtureHash,
       'tower-llvm.wasm.gz':createHash('sha256').update(await readFile(path.join(dist, 'tower-llvm.wasm.gz'))).digest('hex'),
     });
+    assert.equal(await readFile(path.join(dist,'targets/browser.wasm'),'utf8'), 'fixture');
     result = build(false, true);
     assert.equal(result.status, 0, result.stderr);
     const cname = await readFile(path.join(repository, 'playground/CNAME'), 'utf8');
@@ -111,6 +113,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const name of ['tower-llvm.wasm', 'tower-cross.wasm'])
       await assert.rejects(readFile(path.join(dist,name)), {code:'ENOENT'});
     await checkManifest();
+    await assert.rejects(readFile(path.join(dist,'targets/browser.wasm')), {code:'ENOENT'});
     // The landing page owns the root. The playground document moves under it.
     // It carries the demo's first run, with "<" escaped inside its script element.
     const embedded = JSON.stringify(firstRun).replace(/</g, '\\u003c');

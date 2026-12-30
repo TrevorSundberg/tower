@@ -1,0 +1,165 @@
+import tower;
+import .library.browser_output;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+import .compiler.browser_entry;
+import .compiler.semantic_program_types;
+import driver_api;
+import driver_link;
+import driver_paths;
+import driver_platform;
+import driver_request;
+import driver_spirv;
+import driver_support;
+import driver_types;
+
+extern fn tower_utf8_validate(source: u8*, count: usize, reject_nul: u32): u32;
+
+// One request owns all host inputs until browser_output consumes the linked image.
+struct DriverBrowser {
+    inputs: DriverArguments;
+    bridge: ByteBuffer;
+    awaits: ByteBuffer;
+    html: ByteBuffer;
+    before: ByteBuffer;
+    after: ByteBuffer;
+    wasm: vector(u8);
+}
+
+fn driver_browser_close(browser: DriverBrowser*): void {
+    driver_arguments_dispose(&browser.inputs);
+    bytes_dispose(&browser.bridge);
+    bytes_dispose(&browser.awaits);
+    bytes_dispose(&browser.html);
+    bytes_dispose(&browser.before);
+    bytes_dispose(&browser.after);
+    browser.wasm.dispose();
+}
+
+// The bridge passes one JavaScript handle. A nullary Wasm function ignores it.
+fn driver_browser_entry(program: SemanticProgram*, backend: void*, name: u8*): bool {
+    for (var i: usize = 1; i < program.functions.length; i++) {
+        var f = sem_get(program.functions.data[i]);
+        if !f.exported || f.external || f.body == null || !driver_same(backend_function_name(backend, i), name) { continue; }
+        if browser_entry_compatible(f) { return true; }
+        driver_error("Browser --entry expects zero or one u32 parameter and a u32 or void result: ", name);
+        return false;
+    }
+    driver_error("No defined export fn for browser --entry ", name);
+    return false;
+}
+
+fn driver_browser_input(inputs: DriverArguments*, root: u8*, file: u8*, data: ByteBuffer*): bool {
+    if file == null { return true; }
+    var absolute: ByteBuffer = default; defer bytes_dispose(&absolute);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if root == null {
+        if !driver_platform_absolute(file, &absolute) { driver_error("Cannot resolve browser input ", file); return false; }
+    } else if !driver_text(&absolute, root) || !driver_text(&absolute, file) || !host_text_terminate(&absolute) {
+        driver_error("Cannot resolve browser runtime ", file); return false;
+    }
+    if !driver_path_normalize(absolute.data, &path) || !driver_platform_regular(path.data) || !driver_read_file(path.data, data) {
+        driver_error("Cannot read browser input ", absolute.data); return false;
+    }
+    if tower_utf8_validate(data.data, data.length, 1) == 0 {
+        driver_error("Browser input must be UTF-8 without NUL bytes: ", path.data); return false;
+    }
+    driver_argument(inputs, "", path.data);
+    if !inputs.ok { driver_error("Cannot record browser input ", path.data); return false; }
+    return true;
+}
+
+// An absent Windows output has no file ID yet. Compare its absolute
+// spelling (GetFullPathName removes dot segments and unifies separators)
+// before any of the sibling outputs can be created under a case alias.
+fn driver_browser_output_pair(left: u8*, right: u8*, kind: DriverFileKind): bool {
+    if !driver_output_safe(left, right) { return false; }
+    if kind == DriverFileKind.Regular {
+        return !driver_platform_regular(right) || driver_platform_spirv_distinct(left, right);
+    }
+    if !driver_platform_separator(b'\\') { return true; }
+    var a: ByteBuffer = default; defer bytes_dispose(&a);
+    var b: ByteBuffer = default; defer bytes_dispose(&b);
+    if !driver_platform_absolute(left, &a) || !driver_platform_absolute(right, &b) { return false; }
+    if a.length != b.length { return true; }
+    for (var i = 0 .. a.length) {
+        var x = a.data[i]; var y = b.data[i];
+        if x >= b'A' && x <= b'Z' { x += b'a' - b'A'; }
+        if y >= b'A' && y <= b'Z' { y += b'a' - b'A'; }
+        if x != y { return true; }
+    }
+    return false;
+}
+
+fn driver_browser_paths(request: DriverRequest*, inputs: DriverArguments*): bool {
+    var options = request.options;
+    var outputs: u8*[4] = {options.output, options.depfile, options.raw, options.optimized};
+    var runtime: ByteBuffer = default; defer bytes_dispose(&runtime);
+    if !driver_text(&runtime, request.root) || !driver_text(&runtime, driver_runtime_resource(options.target))
+        || !host_text_terminate(&runtime) { driver_error("Cannot resolve browser runtime", ""); return false; }
+    for (var i = 0 .. countof(outputs)) {
+        var path = outputs[i];
+        if path[0] == 0 { continue; }
+        var kind = driver_platform_file_kind(path);
+        if kind == DriverFileKind.Unavailable { driver_error("Cannot write browser output ", path); return false; }
+        for (var j = 0 .. i) {
+            var prior = outputs[j];
+            if prior[0] != 0 && !driver_browser_output_pair(path, prior, kind) {
+                driver_error("Browser outputs overlap: ", path); return false;
+            }
+        }
+        // Compare existing files by identity, including hard links and case aliases.
+        if kind == DriverFileKind.Missing { continue; }
+        if !driver_platform_spirv_distinct(runtime.data, path) || !driver_spirv_preserves_inputs(request.modules, path) {
+            driver_error("Browser output overlaps a compiler input: ", path); return false;
+        }
+        foreach (var input in &inputs.values) {
+            if !driver_platform_spirv_distinct(input, path) {
+                driver_error("Browser output overlaps input: ", input); return false;
+            }
+        }
+    }
+    return true;
+}
+
+fn driver_browser_open(browser: DriverBrowser*, request: DriverRequest*, program: SemanticProgram*, backend: void*): bool {
+    var options = request.options;
+    if options.entry != null && !driver_browser_entry(program, backend, options.entry) { return false; }
+    var inputs = &browser.inputs;
+    driver_arguments_init(inputs);
+    if !driver_browser_input(inputs, request.root, "/library/js/bridge.mjs", &browser.bridge)
+        || !driver_browser_input(inputs, request.root, "/library/js/await.mjs", &browser.awaits)
+        || !driver_browser_input(inputs, null, options.shell_file, &browser.html)
+        || !driver_browser_input(inputs, null, options.pre_js, &browser.before)
+        || !driver_browser_input(inputs, null, options.post_js, &browser.after) { return false; }
+    if options.shell_file != null && !browser_shell_valid(&browser.html) {
+        driver_error("--shell-file needs exactly one {{{ SCRIPT }}} placeholder in ", options.shell_file); return false;
+    }
+    if driver_same(options.browser_kind, "html") {
+        var unsafe_path = !browser_inline_safe(&browser.before) ? options.pre_js
+            : !browser_inline_safe(&browser.after) ? options.post_js : null;
+        if unsafe_path != null {
+            driver_error("Cannot package browser output. Inline HTML scripts cannot contain </script or <!-- in ", unsafe_path);
+            return false;
+        }
+    }
+    return driver_browser_paths(request, inputs);
+}
+
+fn driver_browser_write(browser: DriverBrowser*, options: DriverOptions*): bool {
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    var shell: BrowserShell = default;
+    if options.shell_file != null { shell.html = &browser.html; }
+    if options.pre_js != null { shell.before = &browser.before; }
+    if options.post_js != null { shell.after = &browser.after; }
+    if !browser_output(&output, options.browser_kind, options.entry, browser.wasm.data, browser.wasm.length,
+        &browser.bridge, &browser.awaits, &shell) {
+        driver_error("Cannot package browser output. Check the bridge and inline script contents for ", options.output);
+        return false;
+    }
+    if !driver_write_file(options.output, output.data, output.length) {
+        driver_error("Cannot write browser output ", options.output); return false;
+    }
+    return true;
+}
