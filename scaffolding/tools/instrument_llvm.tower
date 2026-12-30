@@ -1,8 +1,18 @@
 import tower;
-import tool_files_posix;
+import .library.byte_span;
+import .race_checker.replaced_calls;
 
-// Validation of native target artifacts, not a Tower interchange format. LLVM
-// owns sanitizer lowering/runtime; all selection and error policy lives here.
+// Adds the calls of a checker to a module of LLVM text and makes an object of it:
+//
+//     instrument_llvm memory  INPUT.ll OUTPUT.o     memory errors, for LLVM's AddressSanitizer
+//     instrument_llvm races   INPUT.ll OUTPUT.o     data races, for our scaffolding/race_checker
+//     instrument_llvm thread  INPUT.ll OUTPUT.o     data races, for LLVM's ThreadSanitizer
+//
+// An output that ends in .ll gets text, which the old CMake lanes give to Clang. They write
+// `address` for `memory`.
+//
+// LLVM's passes choose where the calls go. They work for every system. Only Clang's driver
+// refuses the ones for which LLVM has no runtime, so this program calls the passes itself.
 extern fn LLVMContextCreate(): void*;
 extern fn LLVMContextDispose(context: void*): void;
 extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
@@ -13,9 +23,11 @@ extern fn LLVMGetTarget(module: void*): u8*;
 extern fn LLVMGetNamedFunction(module: void*, name: u8*): void*;
 extern fn LLVMGetFirstFunction(module: void*): void*;
 extern fn LLVMGetNextFunction(function: void*): void*;
+extern fn LLVMGetFirstGlobal(module: void*): void*;
 extern fn LLVMIsDeclaration(function: void*): i32;
 extern fn LLVMGetEnumAttributeKindForName(name: u8*, length: usize): u32;
 extern fn LLVMCreateEnumAttribute(context: void*, kind: u32, value: u64): void*;
+extern fn LLVMCreateStringAttribute(context: void*, key: u8*, key_length: u32, value: u8*, value_length: u32): void*;
 extern fn LLVMAddAttributeAtIndex(function: void*, index: u32, attribute: void*): void;
 extern fn LLVMCreatePassBuilderOptions(): void*;
 extern fn LLVMDisposePassBuilderOptions(options: void*): void;
@@ -25,89 +37,198 @@ extern fn LLVMGetErrorMessage(error: void*): u8*;
 extern fn LLVMDisposeErrorMessage(message: u8*): void;
 extern fn LLVMVerifyModule(module: void*, action: u32, error: u8**): i32;
 extern fn LLVMPrintModuleToFile(module: void*, path: u8*, error: u8**): i32;
-extern fn strstr(text: u8*, part: u8*): u8*;
+extern fn LLVMGetValueName2(value: void*, length: usize*): u8*;
+extern fn LLVMSetValueName2(value: void*, name: u8*, length: usize): void;
+extern fn LLVMGetFirstUse(value: void*): void*;
+extern fn LLVMGetNextUse(use: void*): void*;
+extern fn LLVMGetUser(use: void*): void*;
+extern fn LLVMGetInstructionParent(instruction: void*): void*;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMSetOperand(value: void*, index: u32, operand: void*): void;
+extern fn LLVMConstStringInContext(context: void*, text: u8*, length: u32, no_null: i32): void*;
+extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
+extern fn LLVMTypeOf(value: void*): void*;
+extern fn LLVMAddGlobal(module: void*, type: void*, name: u8*): void*;
+extern fn LLVMSetInitializer(global: void*, value: void*): void;
+extern fn LLVMSetGlobalConstant(global: void*, constant: i32): void;
+extern fn LLVMSetLinkage(global: void*, linkage: u32): void;
+extern fn LLVMGetTargetFromTriple(triple: u8*, target: void**, error: u8**): i32;
+extern fn LLVMCreateTargetMachine(target: void*, triple: u8*, cpu: u8*, features: u8*, level: u32, relocation: u32, model: u32): void*;
+extern fn LLVMDisposeTargetMachine(machine: void*): void;
+extern fn LLVMTargetMachineEmitToFile(machine: void*, module: void*, path: u8*, kind: u32, error: u8**): i32;
+extern fn LLVMInitializeX86TargetInfo(): void;
+extern fn LLVMInitializeX86Target(): void;
+extern fn LLVMInitializeX86TargetMC(): void;
+extern fn LLVMInitializeX86AsmPrinter(): void;
+extern fn LLVMInitializeAArch64TargetInfo(): void;
+extern fn LLVMInitializeAArch64Target(): void;
+extern fn LLVMInitializeAArch64TargetMC(): void;
+extern fn LLVMInitializeAArch64AsmPrinter(): void;
 extern fn puts(text: u8*): i32;
 
-var InstrumentFunctionAttributes: u32 = ~convert(u32, 0);
-var InstrumentReturnVerificationStatus: u32 = 2;
+// Values of LLVM's C interface.
+var FunctionAttributes: u32 = ~convert(u32, 0);
+var ReturnVerificationStatus: u32 = 2;
+var PrivateLinkage: u32 = 9;
+var OptimizeLess: u32 = 1;
+var RelocationPic: u32 = 2;
+var ObjectFile: u32 = 1;
 
-fn instrument_message(message: u8*): void {
-    if message != null { puts(message); LLVMDisposeMessage(message); }
+struct Instrumentation {
+    attribute: u8*;     // what the pass looks for on a function
+    passes: u8*;
+    keeps_frames: bool; // the runtime finds a stack through frame pointers
+    renames: bool;      // give the module to our own checker
 }
 
-fn instrument_module(context: void*, module: void*, mode: u8*): bool {
-    var target = LLVMGetTarget(module);
-    if target == null || strstr(target, "x86_64") != target || strstr(target, "linux") == null {
-        puts("Sanitizer validation currently requires an explicit Linux x64 target");
-        return false;
-    }
-    if LLVMGetNamedFunction(module, "__asan_init") != null || LLVMGetNamedFunction(module, "__tsan_init") != null {
-        puts("Input already contains sanitizer instrumentation; use the original emitted IR");
-        return false;
-    }
-    var address = strcmp(mode, "address") == 0;
-    var attribute_name = address ? "sanitize_address" : "sanitize_thread";
-    var kind = LLVMGetEnumAttributeKindForName(attribute_name, strlen(attribute_name));
-    if kind == 0 { puts("Linked LLVM does not support the requested sanitizer attribute"); return false; }
-    var attribute = LLVMCreateEnumAttribute(context, kind, 0);
-    var definitions: usize = 0;
-    var function = LLVMGetFirstFunction(module);
-    while function != null {
-        if LLVMIsDeclaration(function) == 0 {
-            LLVMAddAttributeAtIndex(function, InstrumentFunctionAttributes, attribute);
-            definitions++;
-        }
-        function = LLVMGetNextFunction(function);
-    }
-    if definitions == 0 { puts("Input contains no function definitions to instrument"); return false; }
+fn instrumentation_of(kind: u8*, out: Instrumentation*): bool {
+    var name = text_span(kind);
+    if span_equal(name, "memory") || span_equal(name, "address") {
+        *out = {attribute: "sanitize_address", passes: "asan", keeps_frames: true, ..default};
+    } else if span_equal(name, "thread") {
+        *out = {attribute: "sanitize_thread", passes: "tsan-module,function(tsan)", ..default};
+    } else if span_equal(name, "races") {
+        // Loads and stores of plain locals disappear first. Nothing is inlined yet, so a
+        // report still names the function that a reader finds in the source.
+        *out = {attribute: "sanitize_thread", passes: "function(sroa,early-cse,simplifycfg),function(tsan)", renames: true, ..default};
+    } else { return false; }
+    return true;
+}
+
+fn show(message: u8*): bool {
+    if message != null { puts(message); LLVMDisposeMessage(message); }
+    return false;
+}
+
+fn run_passes(module: void*, passes: u8*, machine: void*): bool {
     var options = LLVMCreatePassBuilderOptions();
     if options == null { puts("Cannot allocate LLVM pass options"); return false; }
     defer LLVMDisposePassBuilderOptions(options);
-    LLVMPassBuilderOptionsSetVerifyEach(options, 1);
-    var passes = address ? "asan" : "tsan-module,function(tsan)";
-    var error = LLVMRunPasses(module, passes, null, options);
-    if error != null {
-        var message = LLVMGetErrorMessage(error);
-        puts(message);
-        LLVMDisposeErrorMessage(message);
+    var error = LLVMRunPasses(module, passes, machine, options);
+    if error == null { return true; }
+    var message = LLVMGetErrorMessage(error);
+    puts(message);
+    LLVMDisposeErrorMessage(message);
+    return false;
+}
+
+fn private_constant(module: void*, value: void*, name: u8*): void* {
+    var global = LLVMAddGlobal(module, LLVMTypeOf(value), name);
+    LLVMSetInitializer(global, value);
+    LLVMSetGlobalConstant(global, 1);
+    LLVMSetLinkage(global, PrivateLinkage);
+    return global;
+}
+
+// LLVM's pass hands the return address of every function that starts to __tsan_func_entry,
+// and its runtime finds the name in the program's symbols. Ours gets the function's own
+// address and name instead, so it needs no symbols and inlining cannot hide a function.
+fn name_functions(context: void*, module: void*): void {
+    var entry = LLVMGetNamedFunction(module, "__tsan_func_entry");
+    if entry == null { return; }
+    for (var at = LLVMGetFirstUse(entry); at != null; at = LLVMGetNextUse(at)) {
+        var call = LLVMGetUser(at);
+        var function = LLVMGetBasicBlockParent(LLVMGetInstructionParent(call));
+        var length: usize = 0;
+        var name = LLVMGetValueName2(function, &length);
+        var row: void*[2] = {function,
+            private_constant(module, LLVMConstStringInContext(context, name, convert(u32, length), 0), "race.name")};
+        LLVMSetOperand(call, 0, private_constant(module, LLVMConstStructInContext(context, &row[0], 2, 0), "race.function"));
+    }
+}
+
+// Calls of the system and the C library that start, stop or order threads, or that give
+// memory a new owner, go to the checker, which then calls the system.
+fn replace_calls(module: void*, names: u8*): void {
+    var split = span_split(names, " ");
+    foreach (var &name in &split) {
+        var text: u8[ReplacedNameLimit];
+        copy(&text[0], name.data, name.length);
+        text[name.length] = 0;
+        var function = LLVMGetNamedFunction(module, &text[0]);
+        if function == null || LLVMIsDeclaration(function) == 0 { continue; }
+        var length = replaced_name(*name, &text[0]);
+        LLVMSetValueName2(function, &text[0], length);
+    }
+}
+
+fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
+    if LLVMGetNamedFunction(module, "__asan_init") != null || LLVMGetNamedFunction(module, "__tsan_init") != null
+        || LLVMGetNamedFunction(module, "__tsan_func_entry") != null {
+        puts("Input already contains the calls of a checker; use the text that Tower wrote");
         return false;
+    }
+    var wanted = LLVMGetEnumAttributeKindForName(kind.attribute, text_length(kind.attribute));
+    if wanted == 0 { puts("This LLVM does not know the attribute of the checker"); return false; }
+    var checked = LLVMCreateEnumAttribute(context, wanted, 0);
+    // Tower has no exceptions. The passes add clean-up code for them that not every system can link.
+    var unwinds = "nounwind";
+    var nounwind = LLVMCreateEnumAttribute(context, LLVMGetEnumAttributeKindForName(unwinds, text_length(unwinds)), 0);
+    var frames = LLVMCreateStringAttribute(context, "frame-pointer", 13, "all", 3);
+    var definitions: usize = 0;
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        if LLVMIsDeclaration(function) != 0 { continue; }
+        LLVMAddAttributeAtIndex(function, FunctionAttributes, checked);
+        LLVMAddAttributeAtIndex(function, FunctionAttributes, nounwind);
+        if kind.keeps_frames { LLVMAddAttributeAtIndex(function, FunctionAttributes, frames); }
+        definitions++;
+    }
+    if definitions == 0 && LLVMGetFirstGlobal(module) == null { puts("Input defines nothing to instrument"); return false; }
+    if !run_passes(module, kind.passes, null) { return false; }
+    if kind.renames {
+        name_functions(context, module);
+        replace_calls(module, ReplacedWindows);
+        replace_calls(module, ReplacedPosix);
+        replace_calls(module, ReplacedMacOS);
+        replace_calls(module, ReplacedLibrary);
     }
     puts("Instrumented function definitions:");
     print(definitions);
     return true;
 }
 
-export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 4 || (strcmp(argv[1], "address") != 0 && strcmp(argv[1], "thread") != 0) {
-        puts("usage: instrument_llvm address|thread INPUT.ll OUTPUT.ll");
-        return 2;
-    }
-    if !tool_output_distinct(argv[2], argv[3]) {
-        puts("Instrumentation output must differ from the frozen input");
-        return 2;
-    }
+fn write_object(module: void*, path: u8*): bool {
+    LLVMInitializeX86TargetInfo(); LLVMInitializeX86Target(); LLVMInitializeX86TargetMC(); LLVMInitializeX86AsmPrinter();
+    LLVMInitializeAArch64TargetInfo(); LLVMInitializeAArch64Target(); LLVMInitializeAArch64TargetMC(); LLVMInitializeAArch64AsmPrinter();
+    var triple = LLVMGetTarget(module);
+    var target: void* = null;
+    var message: u8* = null;
+    if LLVMGetTargetFromTriple(triple, &target, &message) != 0 { return show(message); }
+    var machine = LLVMCreateTargetMachine(target, triple, "generic", "", OptimizeLess, RelocationPic, 0);
+    if machine == null { puts("LLVM cannot make code for the target of the input"); return false; }
+    defer LLVMDisposeTargetMachine(machine);
+    if !run_passes(module, "default<O1>", machine) { return false; }
+    if LLVMTargetMachineEmitToFile(machine, module, path, ObjectFile, &message) != 0 { return show(message); }
+    return true;
+}
+
+fn instrument_file(kind: Instrumentation*, input: u8*, output: u8*): bool {
     var context = LLVMContextCreate();
-    if context == null { puts("Cannot allocate LLVM context"); return 1; }
+    if context == null { puts("Cannot allocate LLVM context"); return false; }
     defer LLVMContextDispose(context);
     var buffer: void* = null;
     var module: void* = null;
     var message: u8* = null;
-    if LLVMCreateMemoryBufferWithContentsOfFile(argv[2], &buffer, &message) != 0 {
-        instrument_message(message); return 1;
-    }
+    if LLVMCreateMemoryBufferWithContentsOfFile(input, &buffer, &message) != 0 { return show(message); }
     // LLVMParseIRInContext consumes this buffer on either success or failure.
-    if LLVMParseIRInContext(context, buffer, &module, &message) != 0 {
-        instrument_message(message); return 1;
-    }
+    if LLVMParseIRInContext(context, buffer, &module, &message) != 0 { return show(message); }
     defer LLVMDisposeModule(module);
-    if !instrument_module(context, module, argv[1]) { return 1; }
-    if LLVMVerifyModule(module, InstrumentReturnVerificationStatus, &message) != 0 {
-        instrument_message(message); return 1;
+    if !instrument(context, module, kind) { return false; }
+    if LLVMVerifyModule(module, ReturnVerificationStatus, &message) != 0 { return show(message); }
+    LLVMDisposeMessage(message);
+    if !span_ends_with(output, ".ll") { return write_object(module, output); }
+    return LLVMPrintModuleToFile(module, output, &message) == 0 || show(message);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var kind: Instrumentation = default;
+    if argc != 4 || !instrumentation_of(argv[1], &kind) {
+        puts("usage: instrument_llvm memory|races|thread INPUT.ll OUTPUT.o|OUTPUT.ll");
+        return 2;
     }
-    instrument_message(message);
-    message = null;
-    if LLVMPrintModuleToFile(module, argv[3], &message) != 0 {
-        instrument_message(message); return 1;
+    if span_equal(argv[2], argv[3]) {
+        puts("Instrumentation output must differ from the frozen input");
+        return 2;
     }
-    return 0;
+    return instrument_file(&kind, argv[2], argv[3]) ? 0 : 1;
 }
