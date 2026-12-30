@@ -1,0 +1,345 @@
+import tower;
+import library.platform;
+
+// End-to-end test of `import dynamic` against the running example
+// scaffolding/examples/dynamic_reload. Run it in the example's install
+// directory. It starts the program, saves edits to the installed rules.tower
+// the way an editor does, and reads the program's scores and its reports
+// through one pipe. TOWER_DYNAMIC and TOWER_DYNAMIC_TIER pass through to the
+// program and select what to expect. DYNAMIC_RELOAD_LAUNCHER prefixes the
+// program's command, for example "qemu-aarch64 -E LD_LIBRARY_PATH=..." for a
+// cross-built program, and DYNAMIC_RELOAD_PROGRAM replaces ./dynamic_reload,
+// for example with dynamic_reload.exe under "wine64". Without a binfmt
+// registration, DYNAMIC_RELOAD_INTERPRETER names the program's ELF interpreter
+// in a private sysroot.
+extern fn popen(command: u8*, mode: u8*): void*;
+extern fn pclose(file: void*): i32;
+extern fn fgets(data: u8*, size: i32, file: void*): u8*;
+extern fn fileno(file: void*): i32;
+extern fn close(fd: i32): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn rename(from: u8*, to: u8*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn exit(code: i32): void;
+extern fn strlen(text: u8*): usize;
+extern fn strstr(text: u8*, part: u8*): u8*;
+extern fn memcpy(destination: u8*, source: u8*, size: usize): u8*;
+// C11 wall clock; enough for millisecond intervals. The nanoseconds field is
+// 32 or 64 bits wide depending on the C library; either way the value fits
+// in its low 32 bits.
+struct DriverTime { seconds: i64; nanoseconds: i32; padding: i32; }
+extern fn timespec_get(time: DriverTime*, base: i32): i32;
+
+var DriverUtc: i32 = 1;
+var DriverSourceBytes: usize = 4096;
+var DriverLineBytes: usize = 4096;
+var DriverReloadMilliseconds: u64 = 1000;
+var DriverStepMilliseconds: u64 = 15000;
+var DriverQuietMilliseconds: u64 = 800;
+var DriverContextLines: usize = 40;
+
+var command: u8[1024];
+var original: u8[4096];
+var original_size: usize = 0;
+var edited: u8[4096];
+var line: u8[4096];
+// The last lines read, printed when a check fails: 40 lines of 160 bytes.
+var context: u8[160][40];
+var context_count: usize = 0;
+var program: void* = null;
+// Each score is calls * 1000 + the edited constant; calls must grow by one.
+var last_calls: i32 = 0;
+var last_suffix: i32 = 0;
+// Reports seen so far, in order.
+var reloaded: u32 = 0;
+var native_code: u32 = 0;
+var optimized: u32 = 0;
+var compile_errors: u32 = 0;
+var located: u32 = 0;
+var restarts: u32 = 0;
+var missing_score: u32 = 0;
+var missing_storage: u32 = 0;
+var fast_reloads: u32 = 0;
+var reports: u32 = 0;
+var unexpected: u32 = 0;
+var optimized_before_reload = false;
+
+fn now_ms(): u64 {
+    var time: DriverTime = default;
+    timespec_get(&time, DriverUtc);
+    return convert(u64, time.seconds) * 1000 + convert(u64, time.nanoseconds) / 1000000;
+}
+
+fn write_text(fd: u32, text: u8*): void { platform_write(fd, text, strlen(text)); }
+
+fn write_number(value: u64): void {
+    var digits: u8[20];
+    var count: usize = 0;
+    loop {
+        digits[19 - count] = *"0" + convert(u8, value % 10);
+        count++;
+        value /= 10;
+        if value == 0 { break; }
+    }
+    platform_write(1, &digits[20 - count], count);
+}
+
+var failing = false;
+
+fn fail(step: u8*): void {
+    // Leave the installed module as the build installed it.
+    if !failing && original_size != 0 {
+        failing = true;
+        save(&original[0], original_size);
+    }
+    write_text(2, "dynamic_reload driver failed: ");
+    write_text(2, step);
+    write_text(2, "\nlast output of the program:\n");
+    var first = context_count > DriverContextLines ? context_count - DriverContextLines : 0;
+    for (var i = first; i < context_count; i++) {
+        write_text(2, "  | ");
+        write_text(2, &context[i % DriverContextLines][0]);
+        write_text(2, "\n");
+    }
+    exit(1);
+}
+
+// Write the whole file and replace the installed one, as editors do.
+fn save(text: u8*, size: usize): void {
+    var file = fopen("rules.tower.saving", "wb");
+    if file == null || fwrite(text, 1, size, file) != size || fclose(file) != 0 || rename("rules.tower.saving", "rules.tower") != 0 {
+        fail("cannot save rules.tower");
+    }
+}
+
+// The original source with its first `before` replaced by `after`.
+fn save_variant(before: u8*, after: u8*): void {
+    original[original_size] = 0;
+    var at = strstr(&original[0], before);
+    if at == null { fail("rules.tower no longer contains the edited text"); }
+    var prefix = convert(usize, bits(u64, at) - bits(u64, &original[0]));
+    var removed = strlen(before);
+    var added = strlen(after);
+    var size = original_size - removed + added;
+    if size >= DriverSourceBytes { fail("edited rules.tower is too large"); }
+    memcpy(&edited[0], &original[0], prefix);
+    memcpy(&edited[prefix], after, added);
+    memcpy(&edited[prefix + added], &original[prefix + removed], original_size - prefix - removed);
+    save(&edited[0], size);
+}
+
+fn contains(part: u8*): bool { return strstr(&line[0], part) != null; }
+
+// Rewrite the program's PT_INTERP path. The new path must fit in place.
+var DriverImageBytes: usize = 67108864;
+
+fn set_interpreter(path: u8*): void {
+    var image = alloc(u8, DriverImageBytes);
+    if image == null { fail("cannot allocate the program image"); }
+    defer free(image);
+    var file = fopen("dynamic_reload", "rb");
+    if file == null { fail("cannot read ./dynamic_reload"); }
+    var size = fread(image, 1, DriverImageBytes, file);
+    if size == DriverImageBytes { fail("./dynamic_reload is too large to rewrite"); }
+    fclose(file);
+    var headers = convert(usize, *bits(u64*, &image[32]));
+    var entry_size = convert(usize, *bits(u16*, &image[54]));
+    var count = convert(usize, *bits(u16*, &image[56]));
+    var length = strlen(path);
+    var done = false;
+    for (var i: usize = 0; i < count && headers + (i + 1) * entry_size <= size; i++) {
+        var header = &image[headers + i * entry_size];
+        if *bits(u32*, header) != 3 { continue; }
+        var at = convert(usize, *bits(u64*, header + 8));
+        var room = convert(usize, *bits(u64*, header + 32));
+        if length + 1 > room || at + room > size { fail("DYNAMIC_RELOAD_INTERPRETER does not fit the program's interpreter field"); }
+        memcpy(&image[at], path, length);
+        for (var j = length; j < room; j++) { image[at + j] = 0; }
+        done = true;
+    }
+    if !done { fail("./dynamic_reload has no interpreter"); }
+    file = fopen("dynamic_reload", "wb");
+    if file == null || fwrite(image, 1, size, file) != size || fclose(file) != 0 { fail("cannot rewrite ./dynamic_reload"); }
+}
+
+fn digit(c: u8): bool { return c >= *"0" && c <= *"9"; }
+
+// A diagnostic for the installed module: ".../rules.tower:LINE:COLUMN: ".
+fn located_diagnostic(): bool {
+    var at = strstr(&line[0], "rules.tower:");
+    if at == null { return false; }
+    var i = strlen("rules.tower:");
+    for (var field = 0; field < 2; field++) {
+        if !digit(at[i]) { return false; }
+        while digit(at[i]) { i++; }
+        if at[i] != *":" { return false; }
+        i++;
+    }
+    return true;
+}
+
+// Read one line of the program's output. A score updates the counter check;
+// a report is counted. False at the end of the output.
+fn read_line(): bool {
+    if fgets(&line[0], convert(i32, DriverLineBytes), program) == null { return false; }
+    var length = strlen(&line[0]);
+    while length != 0 && (line[length - 1] == *"\n" || line[length - 1] == *"\r") { length--; line[length] = 0; }
+    var slot = &context[context_count % DriverContextLines][0];
+    var kept = length < 159 ? length : 159;
+    memcpy(slot, &line[0], kept);
+    slot[kept] = 0;
+    context_count++;
+    if length != 0 && digit(line[0]) {
+        var value: i32 = 0;
+        for (var i: usize = 0; i < length; i++) {
+            if !digit(line[i]) { fail("unexpected output from the program"); }
+            value = value * 10 + convert(i32, line[i] - *"0");
+        }
+        var calls = value / 1000;
+        if calls != last_calls + 1 { fail("the calls counter restarted or skipped across a reload"); }
+        last_calls = calls;
+        last_suffix = value % 1000;
+        return true;
+    }
+    // Every report the runtime makes for the module, and nothing else.
+    if contains("[tower]") {
+        reports++;
+        var known = contains("[tower] rules.tower: watching for changes") || contains("[tower] rules.tower: reloaded")
+            || contains("[tower] rules.tower: native code") || contains("[tower] rules.tower: optimized")
+            || contains("[tower] rules.tower: compile error") || contains("[tower] rules.tower: Restart needed");
+        if !known { unexpected++; }
+    }
+    if contains("Dynamic import") || contains("dynamic import") { unexpected++; }
+    if contains("[tower] rules.tower: reloaded") { reloaded++; }
+    if contains("[tower] rules.tower: reloaded") && contains("(Fast interpreter") { fast_reloads++; }
+    if contains("[tower] rules.tower: native code") { native_code++; }
+    if contains("[tower] rules.tower: optimized") {
+        if reloaded == 0 { optimized_before_reload = true; }
+        optimized++;
+    }
+    if contains("[tower] rules.tower: compile error") { compile_errors++; }
+    if located_diagnostic() { located++; }
+    if contains("Restart needed") { restarts++; }
+    if contains("Restart needed: 'score' no longer identifies a unique function") { missing_score++; }
+    if contains("Restart needed: module variable 'added' has no storage in the running program") { missing_storage++; }
+    return true;
+}
+
+fn read_or_fail(what: u8*): void {
+    if !read_line() { fail(what); }
+    if unexpected != 0 { fail("the program reported an unexpected failure"); }
+}
+
+// Milliseconds from now until a score ends in suffix.
+fn wait_score(suffix: i32, started: u64, what: u8*): u64 {
+    loop {
+        read_or_fail(what);
+        if last_suffix == suffix && last_calls != 0 { return now_ms() - started; }
+        if now_ms() - started > DriverReloadMilliseconds { fail(what); }
+    }
+    return 0;
+}
+
+// Read until a report counter reaches minimum; scores keep their suffix.
+fn wait_count(counter: u32*, minimum: u32, suffix: i32, what: u8*): void {
+    var started = now_ms();
+    while *counter < minimum {
+        read_or_fail(what);
+        if last_calls != 0 && last_suffix != suffix { fail("the running code changed while it should stay in use"); }
+        if now_ms() - started > DriverStepMilliseconds { fail(what); }
+    }
+}
+
+
+var file = fopen("rules.tower", "rb");
+if file == null { fail("run the driver in the example's install directory"); }
+original_size = fread(&original[0], 1, DriverSourceBytes - 1, file);
+fclose(file);
+var mode = getenv("TOWER_DYNAMIC");
+var off = mode != null && mode[0] == *"0";
+var tier = getenv("TOWER_DYNAMIC_TIER");
+var fast_only = tier != null && tier[0] == *"f";
+var native_only = tier != null && tier[0] == *"n";
+var interpreter = getenv("DYNAMIC_RELOAD_INTERPRETER");
+if interpreter != null { set_interpreter(interpreter); }
+var launcher = getenv("DYNAMIC_RELOAD_LAUNCHER");
+var parts: u8*[5] = { "exec ", launcher ?? "", launcher == null ? "" : " ", getenv("DYNAMIC_RELOAD_PROGRAM") ?? "./dynamic_reload", " 2>&1" };
+var used: usize = 0;
+foreach (var part in &parts) {
+    var length = strlen(part);
+    if used + length >= 1024 { fail("DYNAMIC_RELOAD_LAUNCHER is too long"); }
+    memcpy(&command[used], part, length);
+    used += length;
+}
+command[used] = 0;
+program = popen(&command[0], "r");
+if program == null { fail("cannot start ./dynamic_reload"); }
+if off {
+    // Watching is off: an edit never reaches the running program.
+    for (var i = 0; i < 5; i++) { read_or_fail("the program stopped"); }
+    save_variant("+ 1;", "+ 2;");
+    var started = now_ms();
+    while now_ms() - started < DriverQuietMilliseconds {
+        read_or_fail("the program stopped");
+        if last_suffix != 1 { fail("an edit reloaded with TOWER_DYNAMIC=0"); }
+    }
+    if reports != 0 { fail("TOWER_DYNAMIC=0 still reported"); }
+    save(&original[0], original_size);
+    write_text(1, "dynamic_reload: TOWER_DYNAMIC=0 kept the running code\n");
+} else {
+    var ready = false;
+    var started = now_ms();
+    while !ready {
+        read_or_fail("the program stopped before watching");
+        ready = contains("[tower] rules.tower: watching for changes");
+        if last_calls != 0 && last_suffix != 1 { fail("unexpected starting score"); }
+        if now_ms() - started > DriverStepMilliseconds { fail("the startup compile did not finish"); }
+    }
+    save_variant("+ 1;", "+ 2;");
+    var first_ms = wait_score(2, now_ms(), "the edit did not reach the running program within 1000 ms");
+    if !fast_only {
+        wait_count(&optimized, 1, 2, "the edit was never optimized");
+        if optimized_before_reload || reloaded == 0 { fail("\"reloaded\" was not reported before \"optimized\""); }
+        // Fast first, then unoptimized native code, unless native was asked for.
+        if !native_only && (fast_reloads == 0 || native_code == 0) { fail("the edit did not run in Fast and then as native code"); }
+    } else {
+        wait_count(&reloaded, 1, 2, "the edit was not reported");
+    }
+    save_variant("+ 1;", "+ ;");
+    wait_count(&located, 1, 2, "a syntax error was not reported at file:line:col");
+    wait_count(&compile_errors, 1, 2, "a syntax error was not reported as a compile error");
+    save_variant("+ 1;", "+ 3;");
+    var fix_ms = wait_score(3, now_ms(), "the fix did not reach the running program within 1000 ms");
+    save_variant("frame: i32", "frame: i64");
+    wait_count(&restarts, 1, 3, "a parameter type change did not report \"Restart needed\"");
+    // The edited module still compiles, but the host still calls score.
+    save_variant("fn score(", "fn renamed_score(");
+    wait_count(&missing_score, 1, 3, "renaming score did not identify the missing function and request a restart");
+    // A constant-only read can fold away without allocating storage.
+    save_variant("fn score(frame: i32): i32 {", "var added: i32 = 42;\nfn score(frame: i32): i32 {\n    added++;");
+    wait_count(&missing_storage, 1, 3, "new module storage did not request a restart");
+    save(&original[0], original_size);
+    var restore_ms = wait_score(1, now_ms(), "restoring the original did not reach the running program within 1000 ms");
+    if fast_only && (optimized != 0 || native_code != 0) { fail("TOWER_DYNAMIC_TIER=fast loaded native code"); }
+    if native_only && fast_reloads != 0 { fail("TOWER_DYNAMIC_TIER=native ran Fast code"); }
+    // The median of three edits.
+    var low = first_ms < fix_ms ? first_ms : fix_ms;
+    var high = first_ms < fix_ms ? fix_ms : first_ms;
+    var median = restore_ms < low ? low : (restore_ms > high ? high : restore_ms);
+    write_text(1, fast_only ? "dynamic_reload, Fast tier: " : (native_only ? "dynamic_reload, native tier: " : "dynamic_reload, all tiers: "));
+    write_text(1, "save-to-output latency ");
+    write_number(first_ms);
+    write_text(1, ", ");
+    write_number(fix_ms);
+    write_text(1, ", ");
+    write_number(restore_ms);
+    write_text(1, " ms; median ");
+    write_number(median);
+    write_text(1, " ms\n");
+}
+// Closing the pipe ends the program at its next write.
+close(fileno(program));
+pclose(program);

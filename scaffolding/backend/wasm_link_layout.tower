@@ -16,6 +16,7 @@ fn wasm_link_align(link: WasmLink*, address: u64, alignment: u64): u64 {
 }
 
 fn wasm_link_stack(link: WasmLink*, address: u64): u64 {
+    if link.import_stack { return address; }
     if link.stack_size % WasmStackAlignment != 0 || link.stack_size >= WasmMemory32Limit {
         wasm_link_fail(link, WasmLinkError.Layout, wasm_text_bytes("stack size")); return 0;
     }
@@ -28,7 +29,7 @@ fn wasm_link_stack(link: WasmLink*, address: u64): u64 {
 }
 
 fn wasm_link_memory_layout(link: WasmLink*): bool {
-    var address: u64 = link.stack_first ? wasm_link_stack(link, 0) : WasmDefaultGlobalBase;
+    var address: u64 = link.stack_first ? wasm_link_stack(link, link.base) : (link.base != 0 ? link.base : WasmDefaultGlobalBase);
     link.global_base = address;
     for (var input: usize = 0; input < link.world.objects.length; input++) {
         var object = link.world.objects.data[input].object;

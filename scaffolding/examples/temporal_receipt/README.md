@@ -91,6 +91,6 @@ ctest --test-dir "$TOWER_NATIVE_BUILD" -R '^tower-temporal-native-code-edit-rece
 bash "$REPO/scaffolding/examples/temporal_receipt/run_native_code_edits.sh" "$TOWER_NATIVE_BUILD/towerc" clang-19
 ```
 
-This example preloads its code revisions. Source discovery, compiling an edited dependency on demand and replacing the revision through a language-level script import need a loader. The revision input here isolates what the history does once the loader has supplied executable code.
+This example preloads its code revisions. Source discovery, compiling an edited dependency on demand and replacing the revision through a language-level dynamic import need a loader. The revision input here isolates what the history does once the loader has supplied executable code.
 
 For a terminal you can edit yourself, use the [resident compiler example](compiler_edits/README.md). It prints the compiler's check and emission counts, then runs the native guest with its normal stdout.

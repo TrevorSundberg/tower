@@ -150,40 +150,50 @@ fn download(tag: u8*, asset: u8*, out: u8*): void {
     command(&args[0]);
 }
 
-fn published_history(latest: u8*, revision: u8*): bool {
+// Never overwrite the previous index that a prepared upload was based on.
+fn published_history(latest: u8*, revision: u8*, build: i32, history: History*): u8* {
     if equal_text(latest, "v0.2.0") {
         // These are the only two releases that predate releases.txt.
         download("v0.1.0", "release.txt", "first");
         download("v0.2.0", "release.txt", "second");
         var combine: u8*[_] = {"/bin/cat", "first", "second", null};
-        capture(&combine[0], "previous", 420);
+        capture(&combine[0], "observed", 420);
     } else {
-        download(latest, "releases.txt", "previous");
+        download(latest, "releases.txt", "observed");
     }
+    var text = read_text("observed");
+    check(read_history(text, revision, build, history) && equal_text(&history.latest[0], latest), "release index does not match latest or Jenkins build");
+    return text;
+}
+
+fn verify_existing(tag: u8*, revision: u8*): void {
+    var ref = concat("repos/TrevorSundberg/tower/commits/", tag);
+    defer free(ref);
+    github(ref, ".sha", "published-sha");
+    var sha = line_text("published-sha");
+    defer free(sha);
+    check(equal_text(sha, revision), "indexed commit does not match its tag");
+    download(tag, "release.txt", "published-release");
+    var record = read_text("published-release");
+    defer free(record);
+    var wanted = release_record(tag, revision);
+    defer free(wanted);
+    check(equal_text(record, wanted), "invalid existing release");
+    var api = concat("repos/TrevorSundberg/tower/releases/tags/", tag);
+    defer free(api);
+    download(tag, "SHA256SUMS", "SHA256SUMS");
+    verify_assets(api);
+    puts(tag);
+}
+
+fn verify_commit(revision: u8*): void {
+    var latest = latest_release();
+    defer free(latest);
     var history: History;
-    var text = read_text("previous");
+    var text = published_history(latest, revision, 0, &history);
     defer free(text);
-    check(read_history(text, revision, &history) && equal_text(&history.latest[0], latest), "release index does not match latest");
-    if history.found {
-        var tag = &history.matched[0];
-        var ref = concat("repos/TrevorSundberg/tower/commits/", tag);
-        defer free(ref);
-        github(ref, ".sha", "published-sha");
-        var sha = line_text("published-sha");
-        defer free(sha);
-        check(equal_text(sha, revision), "indexed commit does not match its tag");
-        download(tag, "release.txt", "published-release");
-        var record = read_text("published-release");
-        defer free(record);
-        var existing: History;
-        check(read_history(record, revision, &existing) && existing.found && equal_text(&existing.latest[0], tag), "invalid existing release");
-        var api = concat("repos/TrevorSundberg/tower/releases/tags/", tag);
-        defer free(api);
-        download(tag, "SHA256SUMS", "SHA256SUMS");
-        verify_assets(api);
-        puts(tag);
-    }
-    return history.found;
+    check(history.first_tag[0] != 0, "unpublished revision");
+    verify_existing(&history.first_tag[0], revision);
 }
 
 fn verify_tag(repo: u8*, tag: u8*, revision: u8*): void {
@@ -206,14 +216,15 @@ fn verify_tag(repo: u8*, tag: u8*, revision: u8*): void {
     }
 }
 
-fn draft_id(tag: u8*, revision: u8*): u8* {
-    var before = concat(".[] | select(.tag_name==\"", tag);
-    defer free(before);
-    var match_tag = concat(before, "\") | if .draft and .target_commitish==\"");
-    defer free(match_tag);
-    var match_sha = concat(match_tag, revision);
-    defer free(match_sha);
-    var filter = concat(match_sha, "\" and (.body|startswith(\"Tower compiler from Jenkins build \")) then .id else error(\"release conflict\") end");
+fn release_header(build: u8*, revision: u8*): u8* {
+    var parts: u8*[_] = {"Tower compiler from Jenkins build ", build, " at `", revision, "`.", null};
+    return assemble(&parts[0]);
+}
+
+fn draft_id(tag: u8*, revision: u8*, header: u8*): u8* {
+    var parts: u8*[_] = {".[] | select(.tag_name==\"", tag, "\") | if .draft and .target_commitish==\"", revision,
+        "\" and (.body|startswith(\"", header, "\")) then .id else error(\"release conflict\") end", null};
+    var filter = assemble(&parts[0]);
     defer free(filter);
     github("repos/TrevorSundberg/tower/releases?per_page=100", filter, "draft");
     var result = read_text("draft");
@@ -224,8 +235,52 @@ fn draft_id(tag: u8*, revision: u8*): u8* {
     return result;
 }
 
+// An interrupted upload can leave a zero-byte starter reserving the name.
+// Validate the complete draft before removing one placeholder by ID. Read
+// it again after identifying the publisher and after each removal.
+fn draft_assets(api: u8*, id: u8*, tag: u8*, revision: u8*, header: u8*, names: u8**, count: usize): void {
+    var parts: u8*[_] = {"if .id==", id, " and .draft==true and .published_at==null and .tag_name==\"", tag,
+        "\" and .target_commitish==\"", revision, "\" and (.body|startswith(\"", header,
+        "\")) then . else error(\"draft changed\") end", null};
+    var guard = assemble(&parts[0]);
+    defer free(guard);
+    var args: u8*[16] = default;
+    args[0] = "/usr/bin/jq"; args[1] = "-er";
+    args[2] = ".author.id as $owner | .assets | if type==\"array\" and (unique_by(.name)|length)==length and (unique_by(.id)|length)==length and all(.[]; (.name as $n | $ARGS.positional | index($n)!=null) and (.state==\"uploaded\" or (.state==\"starter\" and .size==0 and .digest==null and .uploader.id==$owner and (.id|type==\"number\" and (tostring|test(\"^[1-9][0-9]*$\")))))) then (map(select(.state==\"starter\"))[0].id // \"complete\") else error(\"unexpected draft asset\") end";
+    args[3] = "draft.json"; args[4] = "--args";
+    check(count < countof(args) - 5, "draft asset count");
+    for (var i = 0..count) { args[5 + i] = names[i]; }
+    var publisher: u8* = null;
+    defer { if publisher != null { free(publisher); } }
+    var removed: usize = 0;
+    loop {
+        github(api, guard, "draft.json");
+        capture(&args[0], "starter", 384);
+        var asset = line_text("starter");
+        defer free(asset);
+        if equal_text(asset, "complete") {
+            query("draft.json", ".assets | map(.name) | join(\"\\n\")", "uploaded");
+            return;
+        }
+        if publisher == null {
+            github("user", ".id", "publisher-id");
+            publisher = line_text("publisher-id");
+            continue;
+        }
+        query("draft.json", ".author.id | numbers | select(. > 0)", "draft-author");
+        var author = line_text("draft-author");
+        defer free(author);
+        check(equal_text(author, publisher) && removed < count, "cannot recover draft upload");
+        var path = concat("repos/TrevorSundberg/tower/releases/assets/", asset);
+        defer free(path);
+        var remove: u8*[_] = {"/usr/bin/env", "gh", "api", path, "--method", "DELETE", "--silent", null};
+        command(&remove[0]);
+        removed++;
+    }
+}
+
 fn verify_assets(api: u8*): void {
-    github(api, ".assets[] | select(.state==\"uploaded\" and (.digest|startswith(\"sha256:\"))) | .digest[7:]+\"  \"+.name", "remote.sha256");
+    github(api, ".assets[] | if .state==\"uploaded\" and (.digest|startswith(\"sha256:\")) then .digest[7:]+\"  \"+.name else error(\"unfinished release asset\") end", "remote.sha256");
     var sums: u8*[_] = {"/usr/bin/sha256sum", "SHA256SUMS", null};
     capture(&sums[0], "index.sha256", 420);
     var order: u8*[_] = {"/usr/bin/sort", "index.sha256", "SHA256SUMS", null};
@@ -243,18 +298,17 @@ fn publish(repo: u8*, build: u8*, revision: u8*, latest: u8*, tag: u8*): void {
     defer free(current);
     check(equal_text(current, latest), "latest changed while packaging");
     verify_tag(repo, tag, null);
-    var id = draft_id(tag, revision);
+    var header = release_header(build, revision);
+    defer free(header);
+    var id = draft_id(tag, revision, header);
     if *id == 0 {
         free(id);
         var title = concat("Tower ", tag);
         defer free(title);
         var fd = open("notes.md", 577, 420);
         check(fd >= 0, "notes");
-        write_text(fd, "Tower compiler from Jenkins build ");
-        write_text(fd, build);
-        write_text(fd, " at `");
-        write_text(fd, revision);
-        write_text(fd, "`.\n\n[Install Tower](https://github.com/TrevorSundberg/tower/blob/main/docs/install.md) · [Changes since ");
+        write_text(fd, header);
+        write_text(fd, "\n\n[Install Tower](https://github.com/TrevorSundberg/tower/blob/main/docs/install.md) · [Changes since ");
         write_text(fd, latest);
         write_text(fd, "](https://github.com/TrevorSundberg/tower/compare/");
         write_text(fd, latest);
@@ -264,16 +318,16 @@ fn publish(repo: u8*, build: u8*, revision: u8*, latest: u8*, tag: u8*): void {
         check(close(fd) == 0, "notes");
         var create: u8*[_] = {"/usr/bin/env", "gh", "release", "create", tag, "-R", project, "--draft", "--target", revision, "--title", title, "--notes-file", "notes.md", null};
         command(&create[0]);
-        id = draft_id(tag, revision);
+        id = draft_id(tag, revision, header);
     }
     defer free(id);
     check(*id != 0, "missing draft");
     var api = concat("repos/TrevorSundberg/tower/releases/", id);
     defer free(api);
     // On retry only add missing assets. Never replace an uploaded file.
-    github(api, ".assets[].name", "uploaded");
     var names: u8*[_] = {"tower-linux-x64.tar.gz", "tower-linux-arm64.tar.gz", "tower-macos-x64.tar.gz", "tower-macos-arm64.tar.gz",
         "tower-windows-x64.zip", "install.sh", "install.ps1", "release.txt", "releases.txt", "SHA256SUMS"};
+    draft_assets(api, id, tag, revision, header, &names[0], countof(names));
     var upload: u8*[18] = default;
     upload[0] = "/usr/bin/env"; upload[1] = "gh"; upload[2] = "release"; upload[3] = "upload";
     upload[4] = tag; upload[5] = "-R"; upload[6] = project;
@@ -286,7 +340,7 @@ fn publish(repo: u8*, build: u8*, revision: u8*, latest: u8*, tag: u8*): void {
     }
     if count > 7 { command(&upload[0]); }
     verify_assets(api);
-    var checked = draft_id(tag, revision);
+    var checked = draft_id(tag, revision, header);
     defer free(checked);
     check(equal_text(checked, id), "draft changed during upload");
     var prior = latest_release();
@@ -303,7 +357,7 @@ fn publish(repo: u8*, build: u8*, revision: u8*, latest: u8*, tag: u8*): void {
     puts(tag);
 }
 
-fn build_archives(home: u8*, repo: u8*, linker: u8*, job: u8*, revision: u8*): void {
+fn build_archives(home: u8*, repo: u8*, linker: u8*, job: u8*, revision: u8*, build: u8*): void {
     var root = join(home, "working");
     defer free(root);
     verify_site(job);
@@ -319,19 +373,115 @@ fn build_archives(home: u8*, repo: u8*, linker: u8*, job: u8*, revision: u8*): v
     var output = join(root, "out");
     defer free(output);
     var run: u8*[_] = {"/usr/bin/env", "-i", "PATH=/opt/node-v22.23.5-linux-x64/bin:/usr/local/bin:/usr/bin:/bin", "HOME=/nonexistent",
-        packager, compiler, linker, site, output, revision, node, "previous", null};
+        packager, compiler, linker, site, output, revision, node, "previous", build, null};
     command(&run[0]);
+}
+
+// Older releases recorded their Jenkins number only in the release notes.
+fn legacy_build(tag: u8*, build: u8*, revision: u8*): bool {
+    var api = concat("repos/TrevorSundberg/tower/releases/tags/", tag);
+    defer free(api);
+    github(api, ".body // \"\"", "published-notes");
+    var notes = read_text("published-notes");
+    defer free(notes);
+    var header = release_header(build, revision);
+    defer free(header);
+    var n = strlen(header);
+    return strlen(notes) > n && memcmp(notes, header, n) == 0 && (notes[n] == 10 || notes[n] == 13);
+}
+
+enum ReleaseAction: i32 { Conflict, Upload, Verify }
+
+// A saved upload can be resumed only against its exact starting index.
+// After a lost promotion response, the observed index must be its exact result.
+fn release_action(before: u8*, observed: u8*, text: u8*, record: u8*, build: u8*, revision: u8*,
+    resume: bool, result: History*): ReleaseAction {
+    var prior: History;
+    var number = build_number(build);
+    if !read_history(before, revision, number, &prior) || number <= prior.last_build
+        || !read_history(text, revision, number, result) { return ReleaseAction.Conflict; }
+    var wanted = release_record(&result.latest[0], revision);
+    defer free(wanted);
+    if !equal_text(wanted, record) { return ReleaseAction.Conflict; }
+    if result.last_build == 0 {
+        // A draft prepared before the upgrade cannot change its uploaded bytes.
+        if !resume || prior.first_tag[0] != 0 { return ReleaseAction.Conflict; }
+        var legacy = concat(before, record);
+        defer free(legacy);
+        if !equal_text(legacy, text) { return ReleaseAction.Conflict; }
+    } else {
+        var combined = append_release(before, build, record, prior.first_tag[0] == 0);
+        defer free(combined);
+        if !equal_text(combined, text) { return ReleaseAction.Conflict; }
+    }
+    if equal_text(observed, before) { return ReleaseAction.Upload; }
+    if resume && equal_text(observed, text) { return ReleaseAction.Verify; }
+    return ReleaseAction.Conflict;
+}
+
+fn publisher_tests(): bool {
+    var old = "0000000000000000000000000000000000000000";
+    var sha = "1111111111111111111111111111111111111111";
+    var seed = "v0.1.0 0000000000000000000000000000000000000000\n";
+    var first = release_record("v0.2.0", sha);
+    defer free(first);
+    var one = append_release(seed, "41", first, true);
+    defer free(one);
+    var second = release_record("v0.2.1", sha);
+    defer free(second);
+    var two = append_release(one, "44", second, false);
+    defer free(two);
+    var history: History;
+    var tag: u8[32];
+    if release_action(seed, seed, one, first, "41", sha, false, &history) != ReleaseAction.Upload
+        || !allocate_tag(&history, 44, "v0.2.0", &tag[0]) || !equal_text(&tag[0], "v0.2.1")
+        || release_action(one, one, two, second, "44", sha, true, &history) != ReleaseAction.Upload
+        || release_action(one, two, two, second, "44", sha, true, &history) != ReleaseAction.Verify
+        || !equal_text(&history.first_tag[0], "v0.2.0") || !equal_text(&history.build_tag[0], "v0.2.1")
+        || allocate_tag(&history, 44, "v0.2.0", &tag[0])
+        || !read_history(two, sha, 41, &history) || !equal_text(&history.build_tag[0], "v0.2.0")
+        || read_history(two, old, 44, &history) || !read_history(two, old, 45, &history)
+        || history.build_tag[0] != 0 || !allocate_tag(&history, 45, "v0.1.0", &tag[0])
+        || !equal_text(&tag[0], "v0.2.2") { return false; }
+    var missing = append_release(seed, "41", first, false);
+    defer free(missing);
+    var duplicate = append_release(one, "44", second, true);
+    defer free(duplicate);
+    var reused = append_release(one, "41", second, false);
+    defer free(reused);
+    var legacy = concat(seed, first);
+    defer free(legacy);
+    return !read_history(missing, sha, 41, &history) && !read_history(duplicate, sha, 44, &history)
+        && !read_history(reused, sha, 41, &history)
+        && release_action(one, seed, two, second, "44", sha, true, &history) == ReleaseAction.Conflict
+        && release_action(one, two, two, second, "45", sha, true, &history) == ReleaseAction.Conflict
+        && release_action(one, two, two, first, "44", sha, true, &history) == ReleaseAction.Conflict
+        && release_action(seed, seed, legacy, first, "41", sha, false, &history) == ReleaseAction.Conflict
+        && release_action(seed, seed, legacy, first, "41", sha, true, &history) == ReleaseAction.Upload
+        && release_action(seed, legacy, legacy, first, "41", sha, true, &history) == ReleaseAction.Verify;
 }
 
 fn prepare_release(home: u8*, repo: u8*, linker: u8*, job: u8*, build: u8*, revision: u8*, live: bool): void {
     var latest = latest_release();
     defer free(latest);
-    if published_history(latest, revision) {
-        puts("This commit has already been published");
-        return;
-    }
-    if access("prepared", 0) != 0 {
-        build_archives(home, repo, linker, job, revision);
+    var number = build_number(build);
+    var published: History;
+    var observed = published_history(latest, revision, number, &published);
+    defer free(observed);
+    var resume = access("prepared", 0) == 0;
+    if !resume {
+        if published.build_tag[0] != 0 {
+            verify_existing(&published.build_tag[0], revision);
+            return;
+        }
+        if published.first_tag[0] != 0 && (published.last_build == 0 || number < published.last_build)
+            && legacy_build(&published.first_tag[0], build, revision) {
+            verify_existing(&published.first_tag[0], revision);
+            return;
+        }
+        check(number > published.last_build, "Jenkins build predates the release cursor");
+        store_text("previous", observed);
+        build_archives(home, repo, linker, job, revision, build);
         if live {
             var mark = concat(build, "\n");
             defer free(mark);
@@ -349,14 +499,20 @@ fn prepare_release(home: u8*, repo: u8*, linker: u8*, job: u8*, build: u8*, revi
     defer free(before);
     var record = read_text("release.txt");
     defer free(record);
-    var combined = concat(before, record);
-    defer free(combined);
-    check(equal_text(combined, text) && read_history(text, revision, &history) && history.found
-        && equal_text(&history.latest[0], &history.matched[0]), "new release index");
+    var action = release_action(before, observed, text, record, build, revision, resume, &history);
+    check(action != ReleaseAction.Conflict, "release index conflicts with the prepared Jenkins build");
     var tag = &history.latest[0];
     puts(tag);
     if live {
-        publish(repo, build, revision, latest, tag);
+        if action == ReleaseAction.Upload {
+            publish(repo, build, revision, latest, tag);
+        } else {
+            check(history.last_build != 0 || legacy_build(tag, build, revision), "published build mismatch");
+            verify_tag(repo, tag, revision);
+            var api = concat("repos/TrevorSundberg/tower/releases/tags/", tag);
+            defer free(api);
+            verify_assets(api);
+        }
         var receipt = join(home, build);
         defer free(receipt);
         var directory: u8*[_] = {"/bin/mkdir", "-p", receipt, null};

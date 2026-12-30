@@ -15,18 +15,28 @@ fn expect_text(path: u8*, wanted: u8*): void {
         && memcmp(&bytes[0], wanted, strlen(wanted)) == 0, wanted);
 }
 
-fn smoke(): void {
+fn reject_import(run: u8**, input: u8*, wanted: u8*): void {
+    run[3] = input;
+    var fd = open("diagnostic", 577, 420);
+    check(fd >= 0, "diagnostic");
+    var result = tool_process_streams(run[0], run, -1, fd);
+    check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "expected a rejected import");
+    expect_text("diagnostic", wanted);
+}
+
+fn smoke(location_example: bool, dynamic_example: bool): void {
     var run: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "example/hello.tower", "-o", "hello world", null};
     command(&run[0]);
 
     // A supplementary character in an imported file occupies one source column.
-    // The failed compile must also leave the original executable usable.
-    run[3] = "checks/main.tower";
-    var fd = open("diagnostic", 577, 420);
-    check(fd >= 0, "diagnostic");
-    var result = tool_process_streams(run[0], &run[0], -1, fd);
-    check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "expected a rejected import");
-    expect_text("diagnostic", "tower: checks/point.tower:4:20: Unknown local 'missing'\n");
+    // Both failures must leave the original executable usable.
+    if location_example {
+        reject_import(&run[0], "checks/main.tower", "tower: checks/point.tower:4:20: Unknown local 'missing'\n");
+    }
+    if dynamic_example {
+        reject_import(&run[0], "example/dynamic.tower",
+            "tower: The portable compiler cannot reload example/answer.tower. Use the Playground or the native compiler for import dynamic.\n");
+    }
 
     var execute: u8*[_] = {"./hello world", null};
     capture(&execute[0], "output", 420);
@@ -87,20 +97,22 @@ fn release(inputs: u8*, manifest: u8*): void {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    check(version_tests(), "release version tests");
+    check(version_tests() && publisher_tests(), "release version tests");
     if argc == 4 && equal_text(argv[1], "--poll") { return poll(argv, true); }
     if argc == 5 && equal_text(argv[1], "--prepare") { return poll(argv, false); }
     if argc == 3 && equal_text(argv[1], "--verify") {
-        var latest = latest_release();
-        defer free(latest);
-        check(is_revision(argv[2]) && published_history(latest, argv[2]), "unpublished revision");
+        check(is_revision(argv[2]), "invalid revision");
+        verify_commit(argv[2]);
         return 0;
     }
     if argc == 2 && equal_text(argv[1], "--test") {
         puts("Passed release line, patch, history and retry checks");
         return 0;
     }
-    check(argc == 6 || argc == 8, "package COMPILER WASM_LD SITE OUTPUT REVISION [NODE_ARCHIVES PREVIOUS_INDEX]");
+    check(argc == 6 || argc == 9, "package COMPILER WASM_LD SITE OUTPUT REVISION [NODE_ARCHIVES PREVIOUS_INDEX BUILD]");
+    // The gate requires both fixtures. A Jenkins replay can predate either.
+    var location_example = argc == 6 || access("distribution/checks", 0) == 0;
+    var dynamic_example = argc == 6 || access("distribution/example/dynamic.tower", 0) == 0;
     var compiler = argv[1];
     var linker = argv[2];
     var site = argv[3];
@@ -122,12 +134,14 @@ export fn main(argc: i32, argv: u8**): i32 {
     check(strlen(&version[0]) == convert(usize, n - 1) && parse_tag(&version[0], &line) && line.patch == 0,
         "distribution/VERSION must contain vMAJOR.MINOR.0");
     var rows: u8* = null;
-    if argc == 8 {
+    var first = false;
+    if argc == 9 {
         rows = read_text(argv[7]);
+        var build = build_number(argv[8]);
         var history: History;
-        check(is_revision(revision) && read_history(rows, revision, &history), "invalid release history or revision");
-        check(!history.found, "already released this commit");
-        check(next_tag(&history.latest[0], &version[0], &version[0]), "VERSION must keep the line or advance one minor or major");
+        check(is_revision(revision) && read_history(rows, revision, build, &history), "invalid release history or revision");
+        first = history.first_tag[0] == 0;
+        check(allocate_tag(&history, build, &version[0], &version[0]), "expected a new Jenkins build and a valid VERSION release line");
     }
     check(chdir(out) == 0 && mkdir("tower", 493) == 0 && mkdir("tower/lib", 493) == 0, out);
     var bind: u8*[_] = {linker, "--no-entry", "--allow-undefined", "--export=driver_entry", "--strip-all", "-o", "tower/lib/driver.wasm", "driver.o", null};
@@ -146,7 +160,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         "playground/src/targets.mjs", "playground/src/foreign.mjs", "playground/src/platform.mjs", "playground/src/wasi-host.mjs", lib, null};
     command(&hosts[0]);
     copy_member("distribution/example", out);
-    copy_member("distribution/checks", out);
+    if location_example { copy_member("distribution/checks", out); }
     if argc == 6 {
         // The Jenkins checkout includes the library sources. The post-build
         // publisher only receives the distribution and Playground files.
@@ -155,7 +169,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         copy_member("scaffolding/library/link_name.tower", checks);
         copy_member("scaffolding/library/float_math.tower", checks);
     }
-    if argc == 8 {
+    if argc == 9 {
         var launcher = join(out, "launcher");
         defer free(launcher);
         copy_member("distribution/tower", launcher);
@@ -169,7 +183,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     write_text(fd, "Tower "); write_text(fd, &version[0]); write_text(fd, " (");
     write_text(fd, revision); write_text(fd, ")\n");
     check(close(fd) == 0, "version.txt");
-    smoke();
+    smoke(location_example, dynamic_example);
     if argc == 6 {
         var compile_rounding: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/rounding.tower", "--target", "linux", "-o", "rounding", null};
         command(&compile_rounding[0]);
@@ -181,17 +195,14 @@ export fn main(argc: i32, argv: u8**): i32 {
         command(&compile_rounding[0]);
         puts("Tower release CLI ran scalar rounding on Linux x64 and linked it for Windows x64");
     }
-    if argc == 8 {
-        fd = open("release.txt", 577, 420);
-        check(fd >= 0, "release.txt");
-        write_text(fd, &version[0]); write_text(fd, " "); write_text(fd, revision); write_text(fd, "\n");
-        check(close(fd) == 0, "release.txt");
-        fd = open("releases.txt", 577, 420);
-        check(fd >= 0, "releases.txt");
-        write_text(fd, rows);
+    if argc == 9 {
+        var record = release_record(&version[0], revision);
+        defer free(record);
+        var index = append_release(rows, argv[8], record, first);
+        defer free(index);
         free(rows);
-        write_text(fd, &version[0]); write_text(fd, " "); write_text(fd, revision); write_text(fd, "\n");
-        check(close(fd) == 0, "releases.txt");
+        store_text("release.txt", record);
+        store_text("releases.txt", index);
         var manifest = join(&root[0], "distribution/node.sha256");
         defer free(manifest);
         release(argv[6], manifest);

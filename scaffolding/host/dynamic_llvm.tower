@@ -1,0 +1,103 @@
+import tower;
+import dynamic_plan;
+import llvm_worker;
+import .backend.source_session;
+import .backend.context;
+import .backend.codegen_types;
+import .compiler.semantic_program_types;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// The browser compiler's requests for `import dynamic`: compile a program with
+// reload slots, and compile one version of a dynamic module as code that shares
+// the program's memory. Module paths are lexical: the project at the module
+// environment's root and the language sources under .tower.
+extern fn host_text_terminate(out: ByteBuffer*): bool;
+extern fn backend_enable_reload(b: Backend*, plan: BackendReloadPlan*): bool;
+
+struct DynamicLlvmRequest {
+    host: bool;
+    plan: DynamicPlan;
+    manifest: DynamicManifest;
+    key: u8*;
+    globals: u8*; // One "name address" line per shared module variable.
+    addresses: ByteBuffer; // u64 per planned module variable
+    problem: ByteBuffer;
+}
+
+fn dynamic_llvm_same_name(line: u8*, name: u8*): bool {
+    var i: usize = 0;
+    while name[i] != 0 && line[i] == name[i] { i++; }
+    return name[i] == 0 && line[i] == *" ";
+}
+
+// The address the request gives for a module variable, or 0.
+fn dynamic_llvm_address(globals: u8*, name: u8*): u64 {
+    var line = globals;
+    while line[0] != 0 {
+        if dynamic_llvm_same_name(line, name) {
+            var at = line;
+            while at[0] != *" " { at = at + 1; }
+            at = at + 1;
+            var value: u64 = 0;
+            while at[0] >= *"0" && at[0] <= *"9" { value = value * 10 + convert(u64, at[0] - *"0"); at = at + 1; }
+            return value;
+        }
+        while line[0] != 0 && line[0] != *"\n" { line = line + 1; }
+        if line[0] != 0 { line = line + 1; }
+    }
+    return 0;
+}
+
+fn dynamic_llvm_prepare(context: void*, program: SemanticProgram*, environment: void*, b: Backend*): bool {
+    var r = bits(DynamicLlvmRequest*, context);
+    if r.host {
+        if !dynamic_plan_host(&r.plan, program, environment, null, ".tower", bits(void*, b), b.checked_indexing, false) {
+            backend_fail(b, "Cannot plan the dynamic imports");
+            return false;
+        }
+        return r.plan.backend.mode != BackendReloadMode.Host || backend_enable_reload(b, &r.plan.backend);
+    }
+    if !dynamic_plan_module(&r.plan, &r.manifest, program, environment, r.key, null, ".tower", false, &r.problem)
+        || !host_text_terminate(&r.problem) {
+        backend_fail(b, r.problem.length != 0 ? r.problem.data : "Cannot plan the reload");
+        return false;
+    }
+    for (var i: usize = 0; i < r.plan.backend.global_count; i++) {
+        var address = dynamic_llvm_address(r.globals, r.plan.backend.globals[i].name);
+        if address == 0 || !bytes_append(&r.addresses, bits(u8*, &address), sizeof(u64)) {
+            backend_fail(b, "The running program has no address for a module variable");
+            return false;
+        }
+    }
+    r.plan.backend.addresses = bits(u64*, r.addresses.data);
+    return backend_enable_reload(b, &r.plan.backend);
+}
+
+fn dynamic_llvm_compile(r: DynamicLlvmRequest*, text: u8*, length: usize, flags: u32, environment: void*): u8* {
+    var state = llvm_worker();
+    state.source.prepare = dynamic_llvm_prepare;
+    state.source.prepare_context = bits(void*, r);
+    return backend_source_compile(state.source, text, length, flags, environment, state.foundation_error.data);
+}
+
+// A program with dynamic imports: its slots, Fast entries and manifest.
+export fn tw_llvm_compile_dynamic(text: u8*, length: usize, flags: u32, environment: void*): u8* {
+    var r: DynamicLlvmRequest = { host: true, ..default };
+    defer dynamic_plan_dispose(&r.plan);
+    return dynamic_llvm_compile(&r, text, length, flags, environment);
+}
+
+// One version of the dynamic module key, compiled from the configured
+// environment for the program the manifest describes. Each shared module
+// variable is the running program's, at the address globals gives.
+export fn tw_llvm_compile_dynamic_module(text: u8*, length: usize, flags: u32, environment: void*,
+    manifest: u8*, key: u8*, globals: u8*): u8* {
+    var r: DynamicLlvmRequest = { key: key, globals: globals, ..default };
+    defer dynamic_plan_dispose(&r.plan);
+    defer bytes_dispose(&r.addresses);
+    defer bytes_dispose(&r.problem);
+    defer dynamic_manifest_dispose(&r.manifest);
+    if !dynamic_manifest_parse(&r.manifest, manifest) { return "{\"status\":\"error\",\"error\":\"Invalid dynamic import manifest\",\"errorOffset\":0}"; }
+    return dynamic_llvm_compile(&r, text, length, flags, environment);
+}

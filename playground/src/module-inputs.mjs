@@ -109,7 +109,7 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
       const count = exports.frontend_modules_script_count?.(environment) ?? 0;
       if (!count) return {roots:[], files:[]}; // Includes saved pre-script compilers.
       const module = exports.frontend_modules_root(environment);
-      if (!module) throw new Error('The script import graph has already closed');
+      if (!module) throw new Error('The dynamic import graph has already closed');
       exports.frontend_module_finish(module);
       const error = string(exports.frontend_module_error(module));
       if (error) throw new Error(error);

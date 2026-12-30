@@ -9,3 +9,4 @@ import backend.session;
 import backend.session_wasi;
 import backend.source_session;
 import host.llvm_worker;
+import host.dynamic_llvm;

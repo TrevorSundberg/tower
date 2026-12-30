@@ -176,7 +176,7 @@ try {if(result.compute && !await next.replaceCompute(()=>result.compute))throw E
 if(id!==revision||closed){await next.close();throw Error('Superseded frame owner');} const old=court;court=next;candidate=undefined;old?.close().catch(report);}
 else if(!court || !await court.replaceCompute(()=>result.compute))throw Error('Compute edit superseded');
 if(id!==revision||closed)throw Error('Superseded frame owner');const root=(result.standalone || stageOnly) ? result.compute?.declarationFile : undefined;accepted={root,key:sources(root)};if(!stopRequested)court.play();
-status.value=(result.module?'Recompiled '+mode+' project':'Applied script import')+' · revision '+id;return {summary:status.value};
+status.value=(result.module?'Recompiled '+mode+' project':'Applied dynamic import')+' · revision '+id;return {summary:status.value};
 }catch(error){if(id!==revision||closed)return {summary:'Stopped'};status.value=error.message;throw error;}}
 controls.querySelector('[name=play]').addEventListener('click',()=>{stopRequested=false;court?.play();},options);
 controls.querySelector('[name=stop]').addEventListener('click',()=>{stopRequested=true;pause();status.value='Stopped';},options);

@@ -1,0 +1,885 @@
+import tower;
+import dynamic_compile;
+import script_inputs;
+import dynamic_plan;
+import driver_api;
+import driver_support;
+import driver_platform;
+import driver_request;
+import driver_types;
+import driver_execution;
+import package_paths_posix;
+import .compiler.module_read_status;
+import .compiler.semantic_program_types;
+import .compiler.execution_session;
+import .compiler.execution_history;
+import .compiler.fast_interpreter_types;
+import .compiler.interpreter_types;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import .backend.codegen_types;
+import .library.file_watch;
+import .library.dynamic;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.byte_span;
+
+// The runtime behind `import dynamic m;`. The program calls tower_dynamic_start
+// first. The runtime keeps one compiler session per dynamic module and watches
+// its installed files. Each new version runs at once in the Fast interpreter on
+// the program's own memory, then as unoptimized native code, then as optimized
+// native code. Each switch retargets the program's slots, so calls already
+// running finish in the code they started in and the next call runs the new
+// code. Module variables keep their values. A compile error or an incompatible
+// change keeps the running code. File watching, native code and how the
+// runtime is driven depend on the platform: a native program runs it on a
+// worker thread, a browser page drives it between the program's own calls.
+// TOWER_DYNAMIC_TIER=fast or =native selects one tier; TOWER_DYNAMIC=0 turns
+// watching off and =quiet reports only failures.
+extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
+extern fn dynamic_native_self(name: u8*): void*;
+// Call a foreign function with integer-class argument words.
+extern fn dynamic_native_foreign(name: u8*, signature: u8*, words: u64*, count: usize, result: u64*): bool;
+extern fn dynamic_native_thread(): usize;
+extern fn getenv(name: u8*): u8*;
+extern fn tower_atomic_fetch_add_acq_rel_u32(address: u32*, value: u32): u32;
+extern fn tower_atomic_load_acquire_u32(address: u32*): u32;
+extern fn tower_atomic_store_release_u32(address: u32*, value: u32): void;
+extern fn tower_atomic_compare_exchange_acq_rel_u32(address: u32*, prior: u32, desired: u32): u32;
+extern fn tower_atomic_relax(): void;
+extern fn semantic_size(type: FoundationType*): usize;
+extern fn file_watch_sleep(milliseconds: i32): void;
+extern fn semantic_aggregate(type: FoundationType*): bool;
+
+// Editors often save in steps; wait this long for the files to settle.
+var DynamicSettleMilliseconds: i32 = 15;
+var DynamicNanosecondsPerMillisecond: u64 = 1000000;
+// Each nested Fast call on a thread gets its own frame stack. Calls nest as
+// deep as it holds, up to 65,536 calls as native code roughly does, not only
+// the interpreter's 127.
+var DynamicFastStackBytes: usize = 1048576;
+var DynamicFastFrameLimit: usize = 65536;
+var DynamicFastDepthLimit: u32 = 8;
+var DynamicFastBudgetBytes: usize = 268435456;
+// The C ABI calls a foreign function with up to this many integer-class arguments.
+var DynamicForeignArguments: usize = 6;
+
+enum DynamicTier: u8 { All, Fast, Native }
+
+// The program's table of the symbols the runtime retargets or reads: slots,
+// Fast entries and shared module variables. A function's address is what an
+// indirect call takes on every target, including WebAssembly.
+struct DynamicSymbol { name: u8*; address: void*; }
+
+// One version's Fast programs. It owns a private budget for their storage and
+// for the sessions that run them. Its generation stays alive while any row
+// names it: a root parks a generation it moves past until then.
+struct DynamicFast {
+    generation: DynamicGeneration*;
+    budget: WorkBudget;
+    entries: ByteBuffer; // DynamicFastEntry records
+    globals: ByteBuffer; // DynamicFastGlobal records
+    literals: ByteBuffer; // DynamicFastLiteral records; never freed
+    live: usize; // Table rows that still name this version.
+}
+struct DynamicFastEntry { ordinal: usize; function: void*; prepared: FMState*; thunk: void*; slot: void**; }
+struct DynamicFastGlobal { offset: usize; size: usize; address: u64; }
+struct DynamicFastLiteral { node: void*; address: u64; }
+// The Fast program each thunk runs, by manifest function ordinal.
+struct DynamicFastRow { fast: DynamicFast*; function: void*; prepared: FMState*; }
+
+// One dynamic module: its compiler session and the generation that runs.
+// Stable storage: a compile reads the root's load in place. native is true
+// once unoptimized native code of the active generation runs, optimized once
+// optimized code does; the program's own build counts as optimized.
+struct DynamicRoot {
+    key: ByteBuffer; // The manifest key: the install-relative path.
+    source: ByteBuffer; // The installed file.
+    active: DynamicGeneration*;
+    load: DynamicLoad;
+    rejected: DynamicRejection; // The last refused edit; an equal save repeats nothing.
+    failed_reads: ScriptInputs; // What a failed compile read, so its fix is noticed.
+    compilations: usize;
+    native: bool; optimized: bool; startup_ms: u64;
+    building: DynamicGeneration*; // The generation a pending native build is for.
+    pending_build: void*; // The platform's outstanding request for this root.
+    step: DynamicStep; // Its step.
+}
+// What a native build of the active generation replaces.
+enum DynamicStep: u8 {
+    Reload, // The running version, with the edit's first code.
+    Native, // The edit's Fast code, with unoptimized native code.
+    Optimize // Unoptimized native code, with optimized code.
+}
+// A platform that builds native code elsewhere answers Pending and calls
+// dynamic_build_finished when the code runs or the build fails.
+enum DynamicBuild: u8 { Done, Failed, Pending }
+
+// The platform runs the startup compile, then follows edits: a worker thread
+// natively, the page's own calls in a browser.
+extern fn dynamic_platform_launch(rt: DynamicRuntime*): bool;
+// Build the generation as native code for the step and point the slots at it.
+extern fn dynamic_platform_build(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*, step: DynamicStep, compile_ms: u64): DynamicBuild;
+// Prepare the native code generator before the program's first edit.
+extern fn dynamic_platform_warm(rt: DynamicRuntime*, g: DynamicGeneration*): void;
+struct DynamicRuntime {
+    manifest: DynamicManifest;
+    manifest_text: u8*; // The program's own copy; it lives as long as the program.
+    symbols: DynamicSymbol*; symbol_count: usize;
+    roots: vector(void*); // DynamicRoot*
+    watch: void*;
+    watched: ByteBuffer; // The watched paths, each NUL-terminated.
+    install: ByteBuffer;
+    resources: ByteBuffer;
+    pending: bool; // A change arrived during the optimizing build.
+    quiet: bool;
+    tier: DynamicTier;
+    checked_indexing: bool;
+    numeric_semantics: NumericSemantics;
+    status: DynamicStatus; // Written by the worker, read by dynamic_status.
+    // A Fast call and the worker's use of the compiler world exclude each other.
+    // The owning thread may enter again: a Fast call can reach another slot.
+    lock: u32; owner: usize; depth: u32;
+    // The worker builds native code only while it holds building. At exit the
+    // program takes it for good, before LLVM's own teardown can run.
+    building: u32;
+    stopping: u32;
+    started: u32; // Set when the worker installed its first compile, or failed.
+    publications: u32; // Updated before every slot store; see dynamic_publish.
+    rows: ByteBuffer; // DynamicFastRow per manifest function, under lock
+    stacks: ByteBuffer; // One u8* frame stack per nesting depth, under lock
+    parked: vector(void*); // DynamicGeneration* a Fast row still runs, under lock
+}
+
+fn dynamic_count(counter: u32*): void { tower_atomic_fetch_add_acq_rel_u32(counter, 1); }
+
+// A program symbol from its table, or from the platform for the rest.
+fn dynamic_lookup(rt: DynamicRuntime*, name: u8*): void* {
+    for (var i: usize = 0; i < rt.symbol_count; i++) {
+        if driver_same(rt.symbols[i].name, name) { return rt.symbols[i].address; }
+    }
+    return dynamic_native_self(name);
+}
+
+// Publish new slot targets. The acquire-release update keeps the loader's
+// earlier writes before the stores and the stores after it; each call loads
+// its slot with acquire. An aligned pointer store does not tear.
+fn dynamic_publish(rt: DynamicRuntime*, slots: void**, targets: void**, count: usize): void {
+    tower_atomic_fetch_add_acq_rel_u32(&rt.publications, 1);
+    for (var i: usize = 0; i < count; i++) { *bits(void**, slots[i]) = targets[i]; }
+}
+
+fn dynamic_lock(rt: DynamicRuntime*): void {
+    var thread = dynamic_native_thread();
+    if tower_atomic_load_acquire_u32(&rt.lock) != 0 && rt.owner == thread { rt.depth++; return; }
+    while tower_atomic_compare_exchange_acq_rel_u32(&rt.lock, 0, 1) != 0 { tower_atomic_relax(); }
+    rt.owner = thread;
+    rt.depth = 1;
+}
+
+fn dynamic_unlock(rt: DynamicRuntime*): void {
+    rt.depth--;
+    if rt.depth != 0 { return; }
+    rt.owner = 0;
+    tower_atomic_store_release_u32(&rt.lock, 0);
+}
+
+// The program owns the runtime pointer (library code keeps no module state).
+// It is written once before the worker starts and never freed.
+export fn dynamic_status(out: DynamicStatus*): void {
+    var slot = bits(DynamicRuntime**, dynamic_native_self(dynamic_runtime_symbol()));
+    var rt = slot == null ? null : *slot;
+    if rt == null { *out = default; return; }
+    *out = {
+        ready: tower_atomic_load_acquire_u32(&rt.status.ready),
+        reloads: tower_atomic_load_acquire_u32(&rt.status.reloads),
+        fast: tower_atomic_load_acquire_u32(&rt.status.fast),
+        native: tower_atomic_load_acquire_u32(&rt.status.native),
+        optimized: tower_atomic_load_acquire_u32(&rt.status.optimized),
+        failures: tower_atomic_load_acquire_u32(&rt.status.failures)
+    };
+}
+
+fn dynamic_report(rt: DynamicRuntime*, failure: bool, key: u8*, text: u8*, milliseconds: u64, detail: u8*): void {
+    if rt.quiet && !failure { return; }
+    var line: ByteBuffer = default;
+    defer bytes_dispose(&line);
+    var ok = driver_text(&line, "[tower] ") && driver_text(&line, key) && driver_text(&line, ": ") && driver_text(&line, text);
+    if ok && milliseconds != ~convert(u64, 0) {
+        ok = driver_text(&line, " in ") && host_json_unsigned(&line, milliseconds) && driver_text(&line, " ms");
+    }
+    if ok && detail != null { ok = driver_text(&line, detail); }
+    if ok && driver_text(&line, "\n") { driver_platform_write(2, line.data, line.length); }
+}
+
+fn dynamic_milliseconds(started: u64): u64 {
+    return (driver_clock() - started) / DynamicNanosecondsPerMillisecond;
+}
+
+fn dynamic_function_count(m: DynamicManifest*): usize {
+    var count: usize = 0;
+    for (var i: usize = 0; i < dynamic_manifest_count(m); i++) {
+        if driver_same(dynamic_manifest_lines(m)[i].kind, "function") { count++; }
+    }
+    return count;
+}
+
+export fn tower_dynamic_start(manifest: u8*, runtime: void**, symbols: DynamicSymbol*, symbol_count: usize): void {
+    var mode = getenv("TOWER_DYNAMIC");
+    if mode != null && driver_same(mode, "0") { return; }
+    var rt = alloc(DynamicRuntime, 1);
+    if rt == null { driver_error("Cannot start dynamic imports: out of memory", ""); return; }
+    *rt = default;
+    rt.quiet = mode != null && driver_same(mode, "quiet");
+    rt.symbols = symbols;
+    rt.symbol_count = symbol_count;
+    rt.manifest_text = manifest;
+    var tier = getenv("TOWER_DYNAMIC_TIER");
+    if tier != null && driver_same(tier, "fast") { rt.tier = DynamicTier.Fast; }
+    if tier != null && driver_same(tier, "native") { rt.tier = DynamicTier.Native; }
+    if !dynamic_manifest_parse(&rt.manifest, manifest) {
+        driver_error("Cannot read the dynamic import manifest of this program", "");
+        free(rt);
+        return;
+    }
+    rt.numeric_semantics = dynamic_manifest_find(&rt.manifest, "numeric-semantics", "deterministic", null) != null
+        ? NumericSemantics.Deterministic : NumericSemantics.Native;
+    // Fast has no run-time fixed-array checks. Preserve the executable's
+    // indexing policy from the first call through every replacement.
+    rt.checked_indexing = dynamic_manifest_find(&rt.manifest, "array-bounds", "checked", null) != null;
+    if rt.checked_indexing {
+        if rt.tier == DynamicTier.Fast {
+            driver_error("--array-bounds checked requires native reloads. Ignoring TOWER_DYNAMIC_TIER=fast.", "");
+        }
+        rt.tier = DynamicTier.Native;
+    }
+    var empty: DynamicFastRow = default;
+    for (var i: usize = 0; i < dynamic_function_count(&rt.manifest); i++) {
+        if !bytes_append(&rt.rows, bits(u8*, &empty), sizeof(DynamicFastRow)) {
+            driver_error("Cannot start dynamic imports: out of memory", "");
+            return;
+        }
+    }
+    if !dynamic_locations(rt) {
+        driver_error("Cannot locate this program's dynamic imports", "");
+        return;
+    }
+    *runtime = bits(void*, rt);
+    // An installed file edited while the program was not running: as if it
+    // had been built from the installed files, the edit runs from the first
+    // call. Otherwise the program starts at once.
+    var edited = dynamic_installed_edited(rt);
+    if !dynamic_platform_launch(rt) {
+        driver_error("Cannot start the dynamic import watcher", "");
+        return;
+    }
+    while edited && tower_atomic_load_acquire_u32(&rt.started) == 0 { file_watch_sleep(1); }
+}
+
+// True when an installed file differs from the one the program was built from.
+fn dynamic_installed_edited(rt: DynamicRuntime*): bool {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    var hash: ByteBuffer = default;
+    defer bytes_dispose(&hash);
+    for (var i: usize = 0; i < dynamic_manifest_count(&rt.manifest); i++) {
+        var line = &dynamic_manifest_lines(&rt.manifest)[i];
+        if !driver_same(line.kind, "file") || line.key == null { continue; }
+        path.length = 0;
+        bytes.length = 0;
+        if !driver_text(&path, rt.install.data) || !driver_text(&path, "/") || !driver_text(&path, line.key) || !host_text_terminate(&path)
+            || !driver_read_file(path.data, &bytes) || !dynamic_hash_text(&hash, bytes.data, bytes.length)
+            || line.name == null || !driver_same(line.name, hash.data) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn dynamic_started(rt: DynamicRuntime*): void { tower_atomic_store_release_u32(&rt.started, 1); }
+
+// The executable's directory and resource root, as physical paths.
+fn dynamic_locations(rt: DynamicRuntime*): bool {
+    var exe: ByteBuffer = default;
+    defer bytes_dispose(&exe);
+    var resources: ByteBuffer = default;
+    defer bytes_dispose(&resources);
+    if !driver_platform_executable(&exe) || !driver_resource_root(&resources, exe.data) { return false; }
+    var end = exe.length;
+    while end != 0 && !driver_platform_separator(exe.data[end - 1]) { end--; }
+    if end == 0 { return false; }
+    exe.data[end - 1] = 0;
+    return tool_path_identity(&rt.install, exe.data) && host_text_terminate(&rt.install)
+        && tool_path_identity(&rt.resources, resources.data) && host_text_terminate(&rt.resources);
+}
+
+fn dynamic_open_roots(rt: DynamicRuntime*): bool {
+    for (var i: usize = 0; i < dynamic_manifest_count(&rt.manifest); i++) {
+        var line = &dynamic_manifest_lines(&rt.manifest)[i];
+        if !driver_same(line.kind, "module") || line.key == null { continue; }
+        var root = alloc(DynamicRoot, 1);
+        if root == null { return false; }
+        *root = default;
+        if !driver_text(&root.key, line.key) || !host_text_terminate(&root.key)
+            || !driver_text(&root.source, rt.install.data) || !driver_text(&root.source, "/")
+            || !driver_text(&root.source, line.key) || !host_text_terminate(&root.source)
+            || !vector_push(&rt.roots, bits(void*, root)) {
+            bytes_dispose(&root.key);
+            bytes_dispose(&root.source);
+            free(root);
+            return false;
+        }
+    }
+    return true;
+}
+
+// Watch every file the last compile of each module read, including missing
+// candidates whose creation would change an import. widened is set when a
+// path was not watched before: it may have changed before its watch started.
+fn dynamic_watch_inputs(rt: DynamicRuntime*, widened: bool*): bool {
+    var paths: vector(u8*) = default;
+    defer vector_dispose(&paths);
+    var listing: ByteBuffer = default;
+    defer bytes_dispose(&listing);
+    foreach (var entry in &rt.roots) {
+        var r = bits(DynamicRoot*, entry);
+        var sets: ScriptInputs*[3] = { r.active == null ? null : &r.active.inputs, &r.rejected.inputs, &r.failed_reads };
+        var added = false;
+        foreach (var inputs in &sets) {
+            if inputs == null { continue; }
+            foreach (var &file in &inputs.files) {
+                if !vector_push(&paths, file.path.data) { return false; }
+                added = true;
+            }
+        }
+        if !added && !vector_push(&paths, r.source.data) { return false; }
+    }
+    var end: u8 = 0;
+    foreach (var path in &paths) {
+        if !driver_text(&listing, path) || !bytes_append(&listing, &end, 1) { return false; }
+    }
+    *widened = listing.length != rt.watched.length || !bytes_equal(listing.data, rt.watched.data, listing.length);
+    if *widened {
+        bytes_dispose(&rt.watched);
+        rt.watched = listing;
+        listing = default;
+    }
+    return file_watch_set(rt.watch, paths.data, paths.length);
+}
+
+// True when the compiled files are the ones the program was built from.
+fn dynamic_compiled_current(rt: DynamicRuntime*, g: DynamicGeneration*): bool {
+    var key: ByteBuffer = default;
+    defer bytes_dispose(&key);
+    var hash: ByteBuffer = default;
+    defer bytes_dispose(&hash);
+    foreach (var &file in &g.inputs.files) {
+        if file.status != ModuleReady || !dynamic_module_key(&key, file.path.data, rt.install.data, rt.resources.data) { continue; }
+        var line = dynamic_manifest_find(&rt.manifest, "file", key.data, null);
+        if line == null { continue; }
+        if !dynamic_hash_text(&hash, file.bytes.data, file.bytes.length) || line.name == null || !driver_same(line.name, hash.data) { return false; }
+    }
+    return true;
+}
+
+fn dynamic_generation_running(rt: DynamicRuntime*, g: DynamicGeneration*): bool {
+    var rows = bits(DynamicFastRow*, rt.rows.data);
+    for (var i: usize = 0; i < rt.rows.length / sizeof(DynamicFastRow); i++) {
+        if rows[i].fast != null && rows[i].fast.generation == g { return true; }
+    }
+    return false;
+}
+
+// A generation a Fast row still runs is parked until its version retires.
+// Runs under the runtime lock.
+fn dynamic_adopt(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*): void {
+    var r = root;
+    var old = r.active;
+    r.active = g;
+    if old != null && dynamic_generation_running(rt, old) {
+        if !vector_push(&rt.parked, bits(void*, old)) { trap("Cannot park a running dynamic generation", 0); }
+    } else { dynamic_dispose_generation(old); }
+    script_inputs_close(&r.failed_reads);
+}
+
+fn dynamic_plan_for(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*, plan: DynamicPlan*): bool {
+    var problem: ByteBuffer = default;
+    defer bytes_dispose(&problem);
+    if dynamic_plan_module(plan, &rt.manifest, &g.program.program, g.request.modules, root.key.data, rt.install.data, rt.resources.data, true, &problem) {
+        return true;
+    }
+    dynamic_report(rt, true, root.key.data, problem.length != 0 ? problem.data : "cannot plan the reload", ~convert(u64, 0), "; the running version stays in use");
+    dynamic_count(&rt.status.failures);
+    return false;
+}
+
+// Report native code that now runs: the edit's first code, the native code
+// that follows Fast, or optimized code.
+fn dynamic_build_report(rt: DynamicRuntime*, key: u8*, step: DynamicStep, compile_ms: u64, code_ms: u64): void {
+    if step == DynamicStep.Reload {
+        dynamic_count(&rt.status.native);
+        dynamic_count(&rt.status.reloads);
+        var detail: ByteBuffer = default;
+        defer bytes_dispose(&detail);
+        if driver_text(&detail, " (native code; compile ") && host_json_unsigned(&detail, compile_ms) && driver_text(&detail, " ms, code ")
+            && host_json_unsigned(&detail, code_ms) && driver_text(&detail, " ms)") && host_text_terminate(&detail) {
+            dynamic_report(rt, false, key, "reloaded", compile_ms + code_ms, detail.data);
+        }
+    }
+    if step == DynamicStep.Native {
+        dynamic_count(&rt.status.native);
+        dynamic_report(rt, false, key, "native code", code_ms, null);
+    }
+    if step == DynamicStep.Optimize {
+        dynamic_count(&rt.status.optimized);
+        dynamic_report(rt, false, key, "optimized", code_ms, null);
+    }
+}
+
+// ---- Fast tier: the new version runs in the Fast interpreter on the program's memory.
+
+fn dynamic_fast_global(context: void*, offset: usize): u64 {
+    var fast = bits(DynamicFast*, context);
+    var globals = bits(DynamicFastGlobal*, fast.globals.data);
+    for (var i: usize = 0; i < fast.globals.length / sizeof(DynamicFastGlobal); i++) {
+        var global = &globals[i];
+        if offset >= global.offset && offset - global.offset < (global.size == 0 ? 1 : global.size) {
+            return global.address + convert(u64, offset - global.offset);
+        }
+    }
+    return 0;
+}
+
+// String literals live for the process: native code may keep their addresses.
+fn dynamic_fast_literal(context: void*, node: void*): u64 {
+    var fast = bits(DynamicFast*, context);
+    var literals = bits(DynamicFastLiteral*, fast.literals.data);
+    for (var i: usize = 0; i < fast.literals.length / sizeof(DynamicFastLiteral); i++) {
+        if literals[i].node == node { return literals[i].address; }
+    }
+    var text = &sem_get(node).name;
+    var copy_of = alloc(u8, text.length + 1);
+    if copy_of == null { return 0; }
+    if text.length != 0 { copy(copy_of, text.data, text.length); }
+    copy_of[text.length] = 0;
+    var literal: DynamicFastLiteral = { node: node, address: convert(u64, bits(usize, copy_of)) };
+    if !bytes_append(&fast.literals, bits(u8*, &literal), sizeof(DynamicFastLiteral)) { return 0; }
+    return literal.address;
+}
+
+// The program's allocator, shared with its native code.
+fn dynamic_fast_allocate(context: void*, count: usize): u64 { return convert(u64, bits(usize, alloc(u8, count == 0 ? 1 : count))); }
+fn dynamic_fast_release(context: void*, address: u64): void { free(bits(u8*, convert(usize, address))); }
+fn dynamic_fast_reallocate(context: void*, address: u64, count: usize): u64 {
+    return convert(u64, bits(usize, realloc(u8, bits(u8*, convert(usize, address)), count == 0 ? 1 : count)));
+}
+
+fn dynamic_fast_output(context: void*, fd: i32, data: u8*, length: usize): bool {
+    driver_platform_write(fd, data, length);
+    return true;
+}
+
+fn dynamic_foreign_type(t: FoundationType*): bool {
+    return t.pointers != 0 || (!semantic_aggregate(t) && t.scalar != SF32 && t.scalar != SF64);
+}
+
+// The call's shape, for a platform that needs it: a letter per parameter and
+// then the result, p for a pointer, I for a 64-bit integer, i for a smaller
+// one and v for no result.
+fn dynamic_foreign_letter(t: FoundationType*): u8 {
+    if t.pointers != 0 || t.scalar == SFunction { return *"p"; }
+    if t.scalar == SVoid { return *"v"; }
+    return semantic_size(t) > 4 ? *"I" : *"i";
+}
+
+// A foreign function Fast can call through the C ABI: integer-class arguments
+// and result only, at most six arguments.
+fn dynamic_foreign_supported(node: void*): bool {
+    var f = sem_get(node);
+    if f.parameters.length > DynamicForeignArguments || (f.type.scalar != SVoid && !dynamic_foreign_type(&f.type)) { return false; }
+    foreach (var parameter in &f.parameters) { if !dynamic_foreign_type(&sem_get(parameter).type) { return false; } }
+    return true;
+}
+
+fn dynamic_fast_foreign(session: ExecutionSession*, node: void*, arguments: u64*, count: usize, result: u64*): bool {
+    var f = sem_get(node);
+    // Program output keeps its order around a native write.
+    driver_execution_flush(session);
+    var words: u64[6] = { 0, 0, 0, 0, 0, 0 };
+    for (var i: usize = 0; i < count && i < DynamicForeignArguments; i++) { words[i] = arguments[i]; }
+    var signature: u8[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+    for (var i: usize = 0; i < f.parameters.length && i < DynamicForeignArguments; i++) {
+        signature[i] = dynamic_foreign_letter(&sem_get(f.parameters.data[i]).type);
+    }
+    signature[f.parameters.length < DynamicForeignArguments ? f.parameters.length : DynamicForeignArguments] = dynamic_foreign_letter(&f.type);
+    var value: u64 = 0;
+    if count > DynamicForeignArguments || !dynamic_native_foreign(f.name.data, &signature[0], &words[0], count, &value) {
+        execution_session_fail(session, "Fast cannot call this foreign function", f.start);
+        *result = 0;
+        return true;
+    }
+    var size = f.type.scalar == SVoid ? 0 : semantic_size(&f.type);
+    if size != 0 && size < sizeof(u64) { value &= (convert(u64, 1) << convert(u64, size * 8)) - 1; }
+    *result = value;
+    return true;
+}
+
+fn dynamic_fast_retire(rt: DynamicRuntime*, fast: DynamicFast*): void {
+    var entries = bits(DynamicFastEntry*, fast.entries.data);
+    for (var i: usize = 0; i < fast.entries.length / sizeof(DynamicFastEntry); i++) {
+        fast_interpreter_dispose(bits(void*, entries[i].prepared));
+    }
+    bytes_dispose(&fast.entries);
+    bytes_dispose(&fast.globals);
+    // Literal copies stay: the program may hold their addresses.
+    bytes_dispose(&fast.literals);
+    work_budget_dispose(&fast.budget);
+    for (var i: usize = 0; i < rt.parked.length; i++) {
+        if rt.parked.data[i] != bits(void*, fast.generation) || dynamic_generation_running(rt, fast.generation) { continue; }
+        dynamic_dispose_generation(fast.generation);
+        rt.parked.data[i] = rt.parked.data[rt.parked.length - 1];
+        rt.parked.length--;
+        break;
+    }
+    free(fast);
+}
+
+// Fast programs for the generation's entries, or null when this version cannot
+// run in Fast. Runs on the worker under the runtime lock.
+fn dynamic_fast_prepare(rt: DynamicRuntime*, g: DynamicGeneration*, plan: DynamicPlan*): DynamicFast* {
+    var fast = alloc(DynamicFast, 1);
+    if fast == null { return null; }
+    *fast = { generation: g, ..default };
+    if !work_budget_init(&fast.budget, 1, DynamicFastBudgetBytes, 1) { free(fast); return null; }
+    var ok = true;
+    var program = &g.program.program;
+    // Bind every module variable to the running program's storage.
+    foreach (var local in &sem_get(program.root).locals) {
+        var n = sem_get(local);
+        if !n.global { continue; }
+        var symbol: u8* = null;
+        for (var i: usize = 0; i < plan.backend.global_count; i++) {
+            if plan.backend.globals[i].entity == local { symbol = plan.backend.globals[i].name; break; }
+        }
+        var address = symbol == null ? null : dynamic_lookup(rt, symbol);
+        var global: DynamicFastGlobal = { offset: n.byte_offset, size: semantic_size(&n.type), address: convert(u64, bits(usize, address)) };
+        ok = ok && address != null && bytes_append(&fast.globals, bits(u8*, &global), sizeof(DynamicFastGlobal));
+    }
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    for (var i: usize = 0; ok && i < plan.backend.function_count; i++) {
+        // The host's thunk for this function, if its signature has one.
+        var slot_name = dynamic_texts(&plan.slots)[i];
+        name.length = 0;
+        ok = driver_text(&name, "tower.dynamic.fast.") && driver_text(&name, slot_name + strlen("tower.dynamic.slot.")) && host_text_terminate(&name);
+        var thunk = ok ? dynamic_lookup(rt, name.data) : null;
+        if thunk == null { continue; }
+        var function = plan.backend.functions[i].entity;
+        var failure: FMPreparationError = default;
+        var prepared = fast_interpreter_prepare(function, convert(usize, sem_get(function).type.pointer_bytes), &fast.budget, &failure);
+        if prepared == null { ok = false; break; }
+        var entry: DynamicFastEntry = { ordinal: bits(usize*, plan.ordinals.data)[i], function: function, prepared: prepared,
+            thunk: thunk, slot: bits(void**, dynamic_lookup(rt, slot_name)) };
+        ok = entry.slot != null && bytes_append(&fast.entries, bits(u8*, &entry), sizeof(DynamicFastEntry));
+        if !ok { fast_interpreter_dispose(bits(void*, prepared)); break; }
+        // Every foreign function it can reach must have a C ABI Fast can make.
+        foreach (var &reached in &prepared.functions) {
+            if sem_get(reached.node).external && !dynamic_foreign_supported(reached.node) { ok = false; }
+        }
+    }
+    if !ok || fast.entries.length == 0 { dynamic_fast_retire(rt, fast); return null; }
+    return fast;
+}
+
+// Point the slots at the version's Fast thunks. Retire versions no row names.
+fn dynamic_fast_install(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*, plan: DynamicPlan*): bool {
+    var fast = dynamic_fast_prepare(rt, g, plan);
+    if fast == null { return false; }
+    var rows = bits(DynamicFastRow*, rt.rows.data);
+    var entries = bits(DynamicFastEntry*, fast.entries.data);
+    var count = fast.entries.length / sizeof(DynamicFastEntry);
+    for (var i: usize = 0; i < count; i++) {
+        var row = &rows[entries[i].ordinal];
+        var old = row.fast;
+        *row = { fast: fast, function: entries[i].function, prepared: entries[i].prepared };
+        fast.live++;
+        if old != null {
+            old.live--;
+            if old.live == 0 { dynamic_fast_retire(rt, old); }
+        }
+    }
+    tower_atomic_fetch_add_acq_rel_u32(&rt.publications, 1);
+    for (var i: usize = 0; i < count; i++) { *entries[i].slot = entries[i].thunk; }
+    dynamic_count(&rt.status.fast);
+    return true;
+}
+
+// The frame stack for a Fast call at this nesting depth, made on first use.
+fn dynamic_fast_stack(rt: DynamicRuntime*, depth: u32): u8* {
+    var index = convert(usize, depth - 1);
+    while rt.stacks.length / sizeof(u8*) <= index {
+        var empty: u8* = null;
+        if !bytes_append(&rt.stacks, bits(u8*, &empty), sizeof(u8*)) { return null; }
+    }
+    var stacks = bits(u8**, rt.stacks.data);
+    if stacks[index] == null { stacks[index] = alloc(u8, DynamicFastStackBytes); }
+    return stacks[index];
+}
+
+// Every Fast thunk lands here: run function `index`'s current Fast program on
+// the program's memory with arguments as raw words, and return its result word.
+export fn tower_dynamic_fast_call(runtime: void*, index: u32, arguments: u64*, result: u64*): void {
+    var rt = bits(DynamicRuntime*, runtime);
+    *result = 0;
+    dynamic_lock(rt);
+    defer dynamic_unlock(rt);
+    var row = bits(DynamicFastRow*, rt.rows.data)[convert(usize, index)];
+    var stack = rt.depth <= DynamicFastDepthLimit ? dynamic_fast_stack(rt, rt.depth) : null;
+    if row.prepared == null || stack == null {
+        driver_error("Dynamic import: Fast call unavailable", "");
+        return;
+    }
+    var function = sem_get(row.function);
+    var base = bits(usize, stack);
+    var host: IMHostMemory = { stack_end: base + DynamicFastStackBytes, frame_limit: DynamicFastFrameLimit, context: bits(void*, row.fast),
+        global: dynamic_fast_global, literal: dynamic_fast_literal, allocate: dynamic_fast_allocate,
+        release: dynamic_fast_release, reallocate: dynamic_fast_reallocate };
+    var run: ExecutionSession = default;
+    // The version owns the function; this call borrows it.
+    defer { run.program.root = null; execution_session_close(&run); }
+    run.program.root = row.function;
+    run.program.pointer_bytes = function.type.pointer_bytes;
+    run.machine.stack = base;
+    run.machine.host = &host;
+    run.machine.budget = &row.fast.budget;
+    run.foreign_call = dynamic_fast_foreign;
+    run.write_output = dynamic_fast_output;
+    if execution_session_start(&run) {
+        for (var i: usize = 0; i < function.parameters.length; i++) {
+            var parameter = sem_get(function.parameters.data[i]);
+            interpreter_write(&run.machine, convert(u64, base + parameter.byte_offset), arguments[i], &parameter.type, parameter.start);
+        }
+        fast_interpreter_invoke(&run.machine, row.prepared, ~convert(usize, 0));
+    }
+    driver_execution_flush(&run);
+    if run.machine.failed || !run.machine.done {
+        driver_error("Dynamic import failed in Fast: ", run.error.length != 0 ? run.error.data : "unknown failure");
+        return;
+    }
+    *result = run.machine.entry_result;
+}
+
+// Compile one module from its installed files. An unchanged closure does
+// nothing; a compile error keeps the running code and reports the diagnostic.
+// The compiler world is shared with Fast calls, so compiling holds the lock.
+fn dynamic_refresh(rt: DynamicRuntime*, root: DynamicRoot*, first: bool): void {
+    var r = root;
+    var started = driver_clock();
+    r.load = { frontend: r.active == null ? null : r.active.frontend, path: r.source.data, resources: rt.resources.data, ..default };
+    if r.active != null { r.load.previous = &r.active.inputs; }
+    if r.rejected.diagnostic.length != 0 { r.load.rejected = &r.rejected; }
+    dynamic_lock(rt);
+    dynamic_resolve(&r.load);
+    dynamic_unlock(rt);
+    if r.load.compiled { r.compilations++; }
+    var g = r.load.candidate;
+    r.load.candidate = null;
+    defer script_inputs_close(&r.load.offered);
+    if !r.load.ready {
+        if g != null && r.load.diagnostic.length != 0 {
+            dynamic_clear_rejection(&r.rejected);
+            r.rejected = { inputs: g.inputs, diagnostic: r.load.diagnostic };
+            g.inputs = default;
+            r.load.diagnostic = default;
+            dynamic_report(rt, true, root.key.data, "compile error; the running version stays in use", ~convert(u64, 0), null);
+            driver_platform_write(2, r.rejected.diagnostic.data, r.rejected.diagnostic.length);
+            dynamic_count(&rt.status.failures);
+        } else {
+            if g != null && g.inputs.files.length != 0 {
+                script_inputs_close(&r.failed_reads);
+                r.failed_reads = g.inputs;
+                g.inputs = default;
+            }
+        }
+        bytes_dispose(&r.load.diagnostic);
+        dynamic_lock(rt);
+        dynamic_dispose_generation(g);
+        dynamic_unlock(rt);
+        return;
+    }
+    dynamic_clear_rejection(&r.rejected);
+    if g == null { return; }
+    var compile_ms = dynamic_milliseconds(started);
+    if first { root.startup_ms = compile_ms; }
+    if first && dynamic_compiled_current(rt, g) {
+        dynamic_lock(rt);
+        dynamic_adopt(rt, root, g);
+        dynamic_unlock(rt);
+        root.native = true;
+        root.optimized = true;
+        return;
+    }
+    var fast_live = false;
+    var native_live = false;
+    if rt.tier != DynamicTier.Native {
+        var plan: DynamicPlan = default;
+        defer dynamic_plan_dispose(&plan);
+        if !dynamic_plan_for(rt, root, g, &plan) {
+            script_inputs_close(&r.failed_reads);
+            r.failed_reads = g.inputs;
+            g.inputs = default;
+            dynamic_lock(rt);
+            dynamic_dispose_generation(g);
+            dynamic_unlock(rt);
+            return;
+        }
+        var fast_started = driver_clock();
+        dynamic_lock(rt);
+        fast_live = dynamic_fast_install(rt, root, g, &plan);
+        dynamic_unlock(rt);
+        if fast_live {
+            dynamic_count(&rt.status.reloads);
+            var detail: ByteBuffer = default;
+            defer bytes_dispose(&detail);
+            if driver_text(&detail, " (Fast interpreter; compile ") && host_json_unsigned(&detail, compile_ms) && driver_text(&detail, " ms)")
+                && host_text_terminate(&detail) {
+                dynamic_report(rt, false, root.key.data, "reloaded", compile_ms + dynamic_milliseconds(fast_started), detail.data);
+            }
+        }
+    }
+    var pending = false;
+    if rt.tier != DynamicTier.Fast && !fast_live {
+        var built = dynamic_platform_build(rt, root, g, DynamicStep.Reload, compile_ms);
+        native_live = built == DynamicBuild.Done;
+        pending = built == DynamicBuild.Pending;
+    }
+    if !fast_live && !native_live && !pending {
+        // Watch the files this attempt read, so the next edit retries.
+        script_inputs_close(&r.failed_reads);
+        r.failed_reads = g.inputs;
+        g.inputs = default;
+        dynamic_lock(rt);
+        dynamic_dispose_generation(g);
+        dynamic_unlock(rt);
+        return;
+    }
+    dynamic_lock(rt);
+    dynamic_adopt(rt, root, g);
+    dynamic_unlock(rt);
+    // Fast alone never compiles natively; otherwise native code follows.
+    root.native = native_live;
+    root.optimized = rt.tier == DynamicTier.Fast;
+    root.building = pending ? g : null;
+    root.step = DynamicStep.Reload;
+}
+
+// Replace Fast or unoptimized code with native code. Unoptimized native code
+// follows Fast first, then optimized code. A newer edit has priority. A
+// platform that builds elsewhere continues from dynamic_build_finished.
+fn dynamic_optimize(rt: DynamicRuntime*): void {
+    foreach (var entry in &rt.roots) {
+        var root = bits(DynamicRoot*, entry);
+        while !root.optimized && root.active != null && root.building == null {
+            if file_watch_wait(rt.watch, 0) == FileWatchResult.Changed {
+                rt.pending = true;
+                return;
+            }
+            var step = root.native ? DynamicStep.Optimize : DynamicStep.Native;
+            var built = dynamic_platform_build(rt, root, root.active, step, 0);
+            if built == DynamicBuild.Pending {
+                root.building = root.active;
+                root.step = step;
+                break;
+            }
+            // A failed native build keeps the working code.
+            if step == DynamicStep.Native { root.native = true; } else { root.optimized = true; }
+        }
+    }
+}
+
+// A platform's pending build of generation g for its step finished. A build
+// for a generation a newer edit replaced changes nothing.
+fn dynamic_build_finished(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*): void {
+    if root.building != g { return; }
+    root.building = null;
+    if root.active != g { return; }
+    if root.step == DynamicStep.Optimize { root.optimized = true; } else { root.native = true; }
+    dynamic_optimize(rt);
+}
+
+// The startup compile: install the program's own build or an edit made while it
+// was not running, then watch every file it read.
+fn dynamic_startup(rt: DynamicRuntime*): bool {
+    if !dynamic_open_roots(rt) {
+        driver_error("Cannot open this program's dynamic imports", "");
+        return false;
+    }
+    // TOWER_DYNAMIC_WATCH=poll compares file contents instead of waiting for
+    // change notifications, which network file systems may not deliver.
+    var watching = getenv("TOWER_DYNAMIC_WATCH");
+    var polling = watching != null && driver_same(watching, "poll");
+    rt.watch = polling ? file_watch_open_polling() : file_watch_open();
+    if rt.watch == null {
+        driver_error("Dynamic imports cannot reload: file watching is unavailable", "");
+        return false;
+    }
+    foreach (var entry in &rt.roots) { dynamic_refresh(rt, bits(DynamicRoot*, entry), true); }
+    dynamic_started(rt);
+    var warmed = rt.tier == DynamicTier.Fast;
+    foreach (var entry in &rt.roots) {
+        var root = bits(DynamicRoot*, entry);
+        if !warmed && root.active != null { dynamic_platform_warm(rt, root.active); warmed = true; }
+    }
+    var widened = false;
+    if !dynamic_watch_inputs(rt, &widened) {
+        driver_error("Dynamic imports stopped: cannot watch the installed files", "");
+        return false;
+    }
+    foreach (var entry in &rt.roots) {
+        var root = bits(DynamicRoot*, entry);
+        dynamic_report(rt, false, root.key.data, polling ? "watching for changes by polling; startup compile" : "watching for changes; startup compile", root.startup_ms, null);
+        dynamic_count(&rt.status.ready);
+    }
+    // A file can change between a compile reading it and its watch starting,
+    // so compile again whenever the watched set grows. Unchanged files do nothing.
+    rt.pending = true;
+    return true;
+}
+
+// One pass over the edits: compile each module again, run what changed, then
+// build native code. Unchanged modules do nothing.
+fn dynamic_service(rt: DynamicRuntime*): void {
+    foreach (var root in &rt.roots) { dynamic_refresh(rt, bits(DynamicRoot*, root), false); }
+    dynamic_optimize(rt);
+}
+
+// A native platform's worker thread: the startup compile, then each edit.
+fn dynamic_worker(context: void*): void* {
+    var rt = bits(DynamicRuntime*, context);
+    defer dynamic_started(rt);
+    if !dynamic_startup(rt) { return null; }
+    var widened = false;
+    loop {
+        if !rt.pending {
+            if !dynamic_watch_inputs(rt, &widened) {
+                driver_error("Dynamic imports stopped: cannot watch the installed files", "");
+                return null;
+            }
+            var result = widened ? FileWatchResult.Changed : file_watch_wait(rt.watch, -1);
+            if result == FileWatchResult.Failed {
+                driver_error("Dynamic imports stopped: file watching failed", "");
+                return null;
+            }
+            if result == FileWatchResult.Timeout { continue; }
+        }
+        rt.pending = false;
+        while file_watch_wait(rt.watch, DynamicSettleMilliseconds) == FileWatchResult.Changed {}
+        dynamic_service(rt);
+    }
+    return null;
+}

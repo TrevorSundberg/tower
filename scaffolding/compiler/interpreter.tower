@@ -270,6 +270,11 @@ fn ix_stage_range_fail(m: IMExecution*, address: u64, literal: bool, offset: usi
 }
 
 export fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8* {
+    if m.state.host != null {
+        if address == 0 { ix_fail(m, "Null pointer access", offset); return null; }
+        // Host addresses have the host's pointer width.
+        return bits(u8*, convert(usize, address));
+    }
     if ix_strict(m) && address >= convert(u64, InterpreterStackBytes) {
         var available = ix_stage_remaining(m, address);
         var literal = address >= convert(u64, InterpreterHeapBytes);
@@ -439,6 +444,8 @@ fn ix_write_bytes(m: IMExecution*, address: u64, value: u64, size: usize, offset
 }
 
 export fn ix_allocate(m: IMExecution*, count: usize): u64 {
+    var host = m.state.host;
+    if host != null { return host.allocate(host.context, count); }
     if !ix_strict(m) { return ix_allocate_block(m, count, null, true); }
     if count >= InterpreterHeapBytes { return 0; }
     // Reserve a guard byte so a one-past pointer cannot address a neighbor.
@@ -527,6 +534,11 @@ export fn ix_deallocate(m: IMExecution*, at: u64): void {
 }
 
 fn ix_deallocate_at(m: IMExecution*, at: u64, offset: usize): void {
+    var host = m.state.host;
+    if host != null {
+        if at != 0 { host.release(host.context, at); }
+        return;
+    }
     if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", offset); return; }
     if !ix_ok(m) || at == 0 {
         return;
@@ -579,6 +591,8 @@ export fn ix_reallocate(m: IMExecution*, at: u64, count: usize): u64 {
 
 fn ix_reallocate_at(m: IMExecution*, at: u64, count: usize, offset: usize): u64 {
     if !ix_ok(m) { return 0; }
+    var host = m.state.host;
+    if host != null { return host.reallocate(host.context, at, count); }
     if at == 0 {
         return ix_allocate(m, count);
     }
@@ -1114,6 +1128,12 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
         return ix_evaluate(m, node, offset);
     }
     if n.kind == KString {
+        var host = m.state.host;
+        if host != null {
+            var literal = host.literal(host.context, node);
+            if literal == 0 { ix_fail(m, "String allocation failed", offset); }
+            return literal;
+        }
         if m.state.selective != null { ix_fail(m, "Unsupported historical string storage", offset); return 0; }
         cached = im_strings_get(m.state, im_key(node), &found);
         if found {
@@ -1321,6 +1341,8 @@ fn ix_place_address(m: IMExecution*, n: FoundationNode*, offset: usize): u64 {
     if !binding.global {
         base = convert(u64, im_base(m.state));
     } else {
+        var host = m.state.host;
+        if host != null { return host.global(host.context, binding.byte_offset); }
         // A required stage reaches a global only through a generated pointer
         // declaration, whose value lives beside the copies it addresses.
         if bound && ix_strict(m) && ix_staged(m, n.binding) != null { return ix_staged_pointer(m, n.binding, offset); }
@@ -1953,6 +1975,7 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
         var size = im_align(function.frame_size);
         base = m.state.stack;
         var remaining = InterpreterStackBytes;
+        if m.state.host != null { remaining = m.state.host.stack_end; }
         remaining = remaining - base;
         var exhausted = m.state.frame_count >= InterpreterCallDepth;
         var test = size > remaining;
@@ -2030,7 +2053,8 @@ export fn ix_init(m: IMExecution*): void {
         return;
     }
     var root = ix_root(m);
-    m.state.budget = compiler_world_work_budget(compiler_node_world(root));
+    // A host-memory owner supplies its own budget: other threads may use the world's.
+    if m.state.host == null || m.state.budget == null { m.state.budget = compiler_world_work_budget(compiler_node_world(root)); }
     if !im_node_cache_init(m.state) {
         ix_fail(m, "Cannot allocate interpreter node cache", 0);
         m.state.done = true;
@@ -2042,6 +2066,8 @@ export fn ix_init(m: IMExecution*): void {
     var end = base + size;
     var memory_size = InterpreterStackBytes;
     if ix_strict(m) || m.state.selective != null { memory_size = end; }
+    var limit = InterpreterStackBytes;
+    if m.state.host != null { memory_size = 0; limit = m.state.host.stack_end; }
     var allocated = im_memory_resize(m.state, memory_size);
     if !allocated {
         ix_fail(m, "Cannot allocate interpreter memory", 0);
@@ -2049,7 +2075,7 @@ export fn ix_init(m: IMExecution*): void {
         return;
     }
     m.state.stack = end;
-    if end > InterpreterStackBytes {
+    if end > limit {
         ix_fail(m, "Tower interpreter stack exhausted", 0);
         m.state.done = true;
         return;

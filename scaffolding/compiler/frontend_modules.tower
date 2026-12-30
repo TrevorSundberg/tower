@@ -1552,12 +1552,7 @@ fn module_read_import(reader: SyntaxReader*, node: void*): bool {
     }
     var mode = syntax_reader_member(node, "mode");
     if ok && mode != null {
-        // The modifier shares the ordinary path prefix until the second name.
-        // Only the literal, unescaped single identifier selects script mode.
-        var span = syntax_reader_span(reader, mode);
-        if span == null || bytes_compare(reader.source.text.data + span.start, span.length, "script", 6) != 0 {
-            return false;
-        }
+        // Bedrock's ImportDynamic keyword is the only modifier: `import dynamic m;`.
         // Import text stores the default binding. Explicit aliases remain in
         // capture, so the source formatter can reproduce the original choice.
         if !value.literal && value.items.length != 0 {

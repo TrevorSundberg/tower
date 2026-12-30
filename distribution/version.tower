@@ -1,6 +1,7 @@
 // VERSION selects a release line. The published index, not a build number
 // or a commit count, supplies the last successful patch.
 import tower;
+import "../scaffolding/library/text_map.tower";
 
 struct ReleaseVersion { major: i32; minor: i32; patch: i32; }
 
@@ -73,13 +74,32 @@ fn is_revision(text: u8*): bool {
     return text[40] == 0;
 }
 
-// Sorted oldest first. A retry of any previously published commit is a
-// no-op, even after the release line has advanced.
-struct History { latest: u8[32]; matched: u8[32]; found: bool; }
+// Preserve the two-field installer row for the first tag of each commit.
+// Each new release has a separate "#jenkins NUMBER TAG SHA" row, including
+// rebuilds of the same commit. Old indexes consist solely of installer rows.
+struct History {
+    latest: u8[32];
+    first_tag: u8[32];
+    last_build: i32;
+    build_tag: u8[32];
+}
 
-fn read_history(text: u8*, revision: u8*, result: History*): bool {
+fn read_history(text: u8*, revision: u8*, build: i32, result: History*): bool {
     *result = default;
+    var seen: TextMap = default;
+    defer TextMap_dispose(&seen);
     while *text != 0 {
+        var number = 0;
+        if *text == b'#' {
+            var prefix = "#jenkins ";
+            while *prefix != 0 {
+                if *text != *prefix { return false; }
+                text++; prefix++;
+            }
+            if !version_field(&text, b' ', &number) || number <= result.last_build { return false; }
+            result.last_build = number;
+        } else if result.last_build != 0 { return false; }
+        var record = text;
         var tag: u8[32] = default;
         var n = 0;
         while *text != b' ' {
@@ -90,6 +110,7 @@ fn read_history(text: u8*, revision: u8*, result: History*): bool {
         text++;
         var version: ReleaseVersion;
         if !parse_tag(&tag[0], &version) { return false; }
+        var new_line = version.patch == 0;
         if result.latest[0] != 0 {
             var line: u8[32];
             var successor: u8[32];
@@ -97,6 +118,7 @@ fn read_history(text: u8*, revision: u8*, result: History*): bool {
             render_tag(version, &line[0]);
             if !next_tag(&result.latest[0], &line[0], &successor[0]) || !equal_text(&tag[0], &successor[0]) { return false; }
         }
+        var key = text;
         var sha: u8[41] = default;
         for (var i = 0..40) {
             if *text == 0 { return false; }
@@ -104,15 +126,45 @@ fn read_history(text: u8*, revision: u8*, result: History*): bool {
             text++;
         }
         if !is_revision(&sha[0]) || *text != 10 { return false; }
-        if equal_text(&sha[0], revision) {
-            if result.found { return false; }
-            result.found = true;
-            result.matched = tag;
+        text++;
+        var matches = equal_text(&sha[0], revision);
+        var present: u32;
+        if TextMap_get(&seen, key, 40, &present) {
+            if number == 0 || new_line { return false; }
+        } else {
+            if !TextMap_put(&seen, key, 40, 1) { return false; }
+            if matches { result.first_tag = tag; }
+            if number != 0 {
+                // Require exactly one identical installer row for a new SHA.
+                var end = text;
+                while record != end {
+                    if *record != *text { return false; }
+                    record++; text++;
+                }
+            }
+        }
+        if number != 0 && number == build {
+            if !matches { return false; }
+            result.build_tag = tag;
         }
         result.latest = tag;
-        text++;
     }
     return result.latest[0] != 0;
+}
+
+fn allocate_tag(history: History*, build: i32, line: u8*, out: u8*): bool {
+    if build <= history.last_build { return false; }
+    if history.first_tag[0] == 0 { return next_tag(&history.latest[0], line, out); }
+    // A rebuild of an old commit cannot repeat its minor or major bump.
+    var original: ReleaseVersion;
+    var requested: ReleaseVersion;
+    var current: ReleaseVersion;
+    if !parse_tag(&history.first_tag[0], &original) || !parse_tag(line, &requested) || requested.patch != 0
+        || requested.major != original.major || requested.minor != original.minor
+        || !parse_tag(&history.latest[0], &current) || current.patch == 999999999 { return false; }
+    current.patch++;
+    render_tag(current, out);
+    return true;
 }
 
 fn version_tests(): bool {
@@ -120,11 +172,11 @@ fn version_tests(): bool {
     var out = &tag[0];
     var history: History;
     var rows = "v0.1.0 0000000000000000000000000000000000000000\nv0.2.0 1111111111111111111111111111111111111111\nv0.2.1 2222222222222222222222222222222222222222\n";
-    if !read_history(rows, "1111111111111111111111111111111111111111", &history)
-        || !history.found || !equal_text(&history.matched[0], "v0.2.0") || !equal_text(&history.latest[0], "v0.2.1")
-        || !read_history(rows, "3333333333333333333333333333333333333333", &history)
-        || history.found || read_history("v0.2.0 invalid\n", "", &history)
-        || read_history("v0.2.0 0000000000000000000000000000000000000000\nv0.2.2 1111111111111111111111111111111111111111\n", "", &history) { return false; }
+    if !read_history(rows, "1111111111111111111111111111111111111111", 0, &history)
+        || !equal_text(&history.first_tag[0], "v0.2.0") || !equal_text(&history.latest[0], "v0.2.1")
+        || !read_history(rows, "3333333333333333333333333333333333333333", 0, &history)
+        || history.first_tag[0] != 0 || read_history("v0.2.0 invalid\n", "", 0, &history)
+        || read_history("v0.2.0 0000000000000000000000000000000000000000\nv0.2.2 1111111111111111111111111111111111111111\n", "", 0, &history) { return false; }
     return next_tag("v0.2.0", "v0.2.0", out) && equal_text(out, "v0.2.1")
         && next_tag("v0.2.9", "v0.2.0", out) && equal_text(out, "v0.2.10")
         && next_tag("v0.2.37", "v0.3.0", out) && equal_text(out, "v0.3.0")

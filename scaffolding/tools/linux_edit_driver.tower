@@ -70,10 +70,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     printf("ready pid=%zu\n", convert(usize, getpid()), 0, 0, 0, 0, 0);
     assert(fflush(null) == 0);
     var host = strcmp(argv[4], "host") == 0;
-    var archives: publication.EditArchive[3] = {
+    var archives: publication.EditArchive[2] = {
         {"host.a", ".edit-saved-host.a", host},
-        {"package/share/tower/script-linux-x64.a", ".edit-saved-script.a", host || strcmp(argv[4], "frontend") == 0},
-        {"package/share/tower/script-native-linux-x64.a", ".edit-saved-native.a", false}
+        {"package/share/tower/dynamic-linux-x64.a", ".edit-saved-dynamic.a", host || strcmp(argv[4], "frontend") == 0}
     };
     var visible = true; // The builder installed the seed archives before ready.
     var ok = true;

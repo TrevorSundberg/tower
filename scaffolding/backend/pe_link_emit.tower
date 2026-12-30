@@ -17,6 +17,7 @@ var PeSignature: u64 = 17744;
 var PeDosPointerAt: u64 = 60;
 var PeMagic64: u64 = 523;
 var PeExecutableLarge: u64 = 34;
+var PeLibrary: u64 = 8192;
 var PeConsole: u64 = 3;
 var PeNxDynamicHigh: u64 = 352;
 var PeVersion: u64 = 6;
@@ -34,7 +35,7 @@ fn pe_emit_headers(link: PeLink*): bool {
     elf_put(out, header + convert(u64, PeObjectAt.Machine), PeHalf, PeMachineX64);
     elf_put(out, header + convert(u64, PeObjectAt.Sections), PeHalf, convert(u64, link.sections.length));
     elf_put(out, header + convert(u64, PeObjectAt.Optional), PeHalf, PeOptionalBytes);
-    elf_put(out, header + convert(u64, PeObjectAt.Flags), PeHalf, PeExecutableLarge);
+    elf_put(out, header + convert(u64, PeObjectAt.Flags), PeHalf, link.dll ? PeExecutableLarge | PeLibrary : PeExecutableLarge);
     elf_put(out, optional + convert(u64, PeOptionalAt.Magic), PeHalf, PeMagic64);
     var entry = pe_link_lookup(link, link.entry);
     if entry == null || entry.section <= 0 || (link.objects.data[entry.object].object.sections.data[convert(usize, entry.section - 1)].flags & PeExecute) == 0 {
@@ -100,7 +101,7 @@ fn pe_emit_exports(link: PeLink*): void {
     if link.exports.length == 0 { return; }
     var section = &link.sections.data[convert(usize, link.export_index)]; var out = link.output.data + convert(usize, section.output);
     var count = convert(u64, link.exports.length); var functions = PeExportHeaderBytes; var names = functions + count * PeWord; var ordinals = names + count * PeWord;
-    var cursor = ordinals + count * PeHalf; var dll_name = wasm_text_bytes("tower.exe");
+    var cursor = ordinals + count * PeHalf; var dll_name = wasm_text_bytes(link.dll ? "tower.dll" : "tower.exe");
     elf_put(out, convert(u64, PeExportAt.Name), PeWord, section.rva + cursor); copy(out + convert(usize, cursor), dll_name.data, dll_name.length); cursor += convert(u64, dll_name.length) + 1;
     elf_put(out, convert(u64, PeExportAt.Base), PeWord, 1); elf_put(out, convert(u64, PeExportAt.Functions), PeWord, count); elf_put(out, convert(u64, PeExportAt.Names), PeWord, count);
     elf_put(out, convert(u64, PeExportAt.AddressTable), PeWord, section.rva + functions); elf_put(out, convert(u64, PeExportAt.NameTable), PeWord, section.rva + names); elf_put(out, convert(u64, PeExportAt.OrdinalTable), PeWord, section.rva + ordinals);

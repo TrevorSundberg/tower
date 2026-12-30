@@ -65,16 +65,18 @@ fn macho_emit(link: MachoLink*): bool {
     var writer: MachoWriter = { ok: true, ..default }; defer bytes_dispose(&writer.bytes);
     var libraries: u32 = 0;
     foreach (var & entry in &link.dylibs) { if entry.dylib.ordinal > libraries { libraries = entry.dylib.ordinal; } }
-    var base_commands: u64 = 12; var pie_flags: u64 = 2097285; var x64_subtype: u64 = 3;
+    // MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL, with MH_PIE for an executable
+    // and MH_NO_REEXPORTED_DYLIBS for a library.
+    var base_commands: u64 = link.library ? 10 : 12; var pie_flags: u64 = 2097285; var library_flags: u64 = 1048709; var x64_subtype: u64 = 3;
     macho_w32(&writer, MachoMagic); macho_w32(&writer, convert(u64, link.cpu)); macho_w32(&writer, link.cpu == MachoCpu.X64 ? x64_subtype : 0);
-    macho_w32(&writer, MachoExecutableKind); macho_w32(&writer, base_commands + convert(u64, libraries)); macho_w32(&writer, link.headers - MachoHeaderBytes);
-    macho_w32(&writer, pie_flags); macho_w32(&writer, 0);
+    macho_w32(&writer, link.library ? MachoLibraryKind : MachoExecutableKind); macho_w32(&writer, base_commands + convert(u64, libraries)); macho_w32(&writer, link.headers - MachoHeaderBytes);
+    macho_w32(&writer, link.library ? library_flags : pie_flags); macho_w32(&writer, 0);
     var read: u64 = 1; var read_write: u64 = 3; var read_execute: u64 = 5;
-    macho_segment(link, &writer, "__PAGEZERO", 0, MachoImageBase, 0, 0, 0);
-    macho_segment(link, &writer, "__TEXT", MachoImageBase, link.text_size, 0, link.text_size, read_execute);
-    macho_segment(link, &writer, "__DATA", MachoImageBase + link.text_size, link.data_size, link.text_size, link.data_size, read_write);
+    if !link.library { macho_segment(link, &writer, "__PAGEZERO", 0, MachoImageBase, 0, 0, 0); }
+    macho_segment(link, &writer, "__TEXT", link.base, link.text_size, 0, link.text_size, read_execute);
+    macho_segment(link, &writer, "__DATA", link.base + link.text_size, link.data_size, link.text_size, link.data_size, read_write);
     var linkedit_size = final_size - link.linkedit;
-    macho_segment(link, &writer, "__LINKEDIT", MachoImageBase + link.linkedit, elf_align(linkedit_size, link.page), link.linkedit, linkedit_size, read);
+    macho_segment(link, &writer, "__LINKEDIT", link.base + link.linkedit, elf_align(linkedit_size, link.page), link.linkedit, linkedit_size, read);
     var dyld_info_size: u64 = 48;
     macho_command(&writer, MachoCommand.DyldInfo, dyld_info_size);
     macho_w32(&writer, rebase_at); macho_w32(&writer, convert(u64, link.rebase.length)); macho_w32(&writer, bind_at); macho_w32(&writer, convert(u64, link.bind.length));
@@ -90,17 +92,25 @@ fn macho_emit(link: MachoLink*): bool {
     for (var at: usize = 0; at < unused_tables; at++) { macho_w32(&writer, 0); }
     macho_w32(&writer, indirect_at); macho_w32(&writer, convert(u64, link.imports.length + link.got.length));
     for (var at: usize = 0; at < unused_relocations; at++) { macho_w32(&writer, 0); }
-    var dyld_size: u64 = 32; var dyld_path_at: u64 = 12;
-    macho_command(&writer, MachoCommand.Dyld, dyld_size); macho_w32(&writer, dyld_path_at);
-    writer.ok &&= macho_text(&writer.bytes, wasm_text_bytes("/usr/lib/dyld")); writer.ok &&= macho_pad(&writer.bytes, MachoAddress);
-    var main_size: u64 = 24;
-    macho_command(&writer, MachoCommand.Main, main_size); macho_w64(&writer, macho_lookup(link, link.entry).va - MachoImageBase); macho_w64(&writer, 0);
+    var dylib_header: u64 = 24;
+    if link.library {
+        var first_version: u64 = 65536;
+        macho_command(&writer, MachoCommand.DylibId, macho_identity_size(link)); macho_w32(&writer, dylib_header); macho_w32(&writer, 1);
+        macho_w32(&writer, first_version); macho_w32(&writer, first_version);
+        writer.ok &&= macho_text(&writer.bytes, link.install_name); writer.ok &&= macho_pad(&writer.bytes, MachoAddress);
+    } else {
+        var dyld_size: u64 = 32; var dyld_path_at: u64 = 12;
+        macho_command(&writer, MachoCommand.Dyld, dyld_size); macho_w32(&writer, dyld_path_at);
+        writer.ok &&= macho_text(&writer.bytes, wasm_text_bytes("/usr/lib/dyld")); writer.ok &&= macho_pad(&writer.bytes, MachoAddress);
+        var main_size: u64 = 24;
+        macho_command(&writer, MachoCommand.Main, main_size); macho_w64(&writer, macho_lookup(link, link.entry).va - MachoImageBase); macho_w64(&writer, 0);
+    }
     var build_size: u64 = 24; var macos_platform: u64 = 1; var macos_eleven: u64 = 720896;
     macho_command(&writer, MachoCommand.Build, build_size); macho_w32(&writer, macos_platform); macho_w32(&writer, macos_eleven); macho_w32(&writer, macos_eleven); macho_w32(&writer, 0);
     var signature_command_size: u64 = 16;
     macho_command(&writer, MachoCommand.Signature, signature_command_size); macho_w32(&writer, link.signature_at); macho_w32(&writer, link.signature_size);
     macho_command(&writer, MachoCommand.DataInCode, signature_command_size); macho_w32(&writer, data_in_code_at); macho_w32(&writer, convert(u64, link.data_in_code.length));
-    var seen: u32 = 0; var dylib_header: u64 = 24;
+    var seen: u32 = 0;
     foreach (var & entry in &link.dylibs) {
         var dylib = entry.dylib; if dylib.ordinal <= seen { continue; } seen = dylib.ordinal;
         macho_command(&writer, MachoCommand.Dylib, elf_align(dylib_header + convert(u64, dylib.name.length) + 1, MachoAddress));

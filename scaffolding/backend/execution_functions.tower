@@ -74,7 +74,7 @@ fn backend_execution_partition(root: void*, functions: void**, count: usize, ret
                 *selection.source_offset = node.start;
                 if f.parameters.length != 1 || !semantic_type_equal(&f.type, &word)
                     || !semantic_type_equal(&sem_get(f.parameters.data[0]).type, &word) {
-                    selection.error = "Temporal script import requires a checked i32(i32) signature";
+                    selection.error = "Temporal dynamic import requires a checked i32(i32) signature";
                     return false;
                 }
                 if !backend_has_pointer(bindings, node.binding) && !vector_push(bindings, node.binding) { return false; }

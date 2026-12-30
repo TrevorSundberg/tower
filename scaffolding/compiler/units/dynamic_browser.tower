@@ -1,0 +1,14 @@
+// Browser runtime for `import dynamic`: the compiler session, Fast interpreter
+// and page services a WebAssembly program links when it has dynamic imports.
+import tower;
+import host.dynamic_reload;
+import host.dynamic_browser;
+import host.driver_browser;
+import host.driver_files;
+import host.driver_services;
+import host.module_path_wasi;
+import host.memory;
+import host.work_portable;
+import host.ide_protocol;
+import compiler.host_text;
+import host.atomic_words_serial;

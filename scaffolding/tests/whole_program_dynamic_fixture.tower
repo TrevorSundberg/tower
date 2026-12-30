@@ -1,0 +1,16 @@
+import tower;
+import library.platform;
+import dynamic whole_program_dynamic.rules;
+
+// ROT13 with the rotation in a dynamic import. Whole-program Temporal records
+// the call like any other: an input edit repairs the recorded run.
+var byte: u8 = 0;
+loop {
+    var n = platform_read(0, &byte, 1);
+    if n < 0 { trap("Could not read stdin", 0); }
+    if n == 0 { break; }
+    byte = rules.rotate(byte);
+    if platform_write(1, &byte, 1) != 1 {
+        trap("Could not write stdout", 0);
+    }
+}

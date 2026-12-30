@@ -1,0 +1,176 @@
+import tower;
+import driver_support;
+import .backend.link_types;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// The macOS reload link, apart from loading: one module object and a
+// generated object that defines each name the module leaves undefined as a
+// jump to its address in the running program, linked by Tower's Mach-O linker
+// into an ad-hoc signed dylib that binds nothing.
+extern fn backend_link_create(): BackendLink*;
+extern fn backend_link_add_input(link: BackendLink*, name: u8*, data: u8*, length: usize): bool;
+extern fn backend_link_close(link: BackendLink*): void;
+extern fn backend_link_tower_macho(backend: BackendLink*, triple: u8*): bool;
+
+var DynamicMachoMagic: u32 = 4277009103;
+var DynamicMachoArm64: u32 = 16777228;
+var DynamicMachoObject: u32 = 1;
+var DynamicMachoSymbols: u32 = 2;
+var DynamicMachoSegment: u32 = 25;
+var DynamicMachoHeaderBytes: usize = 32;
+var DynamicMachoSegmentBytes: usize = 72;
+var DynamicMachoSectionBytes: usize = 80;
+var DynamicMachoSymbolBytes: usize = 16;
+// N_EXT, N_TYPE and N_STAB in an nlist_64 type byte.
+var DynamicMachoExternal: u8 = 1;
+var DynamicMachoType: u8 = 14;
+var DynamicMachoDebug: u8 = 224;
+// N_SECT | N_PEXT | N_EXT: visible to the link, never exported.
+var DynamicMachoPrivateDefined: u8 = 31;
+// S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
+var DynamicMachoCode: u32 = 2147484672;
+// One slot per generated symbol: ldr x16, #8; br x16; then the address.
+var DynamicThunkBytes: usize = 16;
+var DynamicThunkLoad: u32 = 1476395088;
+var DynamicThunkBranch: u32 = 3592356352;
+
+fn dynamic_read32(p: u8*): u32 {
+    return convert(u32, p[0]) | convert(u32, p[1]) << 8 | convert(u32, p[2]) << 16 | convert(u32, p[3]) << 24;
+}
+
+fn dynamic_put(out: ByteBuffer*, value: u64, bytes: usize): bool {
+    for (var i: usize = 0; i < bytes; i++) {
+        if !bytes_push(out, convert(u8, (value >> convert(u64, 8 * i)) & 255)) { return false; }
+    }
+    return true;
+}
+
+// The external names a Mach-O object uses without defining them, as owned texts.
+fn dynamic_macho_undefined(object: u8*, size: usize, names: vector(u8*)*): bool {
+    if size < DynamicMachoHeaderBytes || dynamic_read32(object) != DynamicMachoMagic || dynamic_read32(object + 12) != DynamicMachoObject { return false; }
+    var commands = convert(usize, dynamic_read32(object + 16));
+    var at = DynamicMachoHeaderBytes;
+    for (var i: usize = 0; i < commands; i++) {
+        if at + 8 > size { return false; }
+        var kind = dynamic_read32(object + at);
+        var length = convert(usize, dynamic_read32(object + at + 4));
+        if length < 8 || length > size - at { return false; }
+        if kind == DynamicMachoSymbols && length >= 24 {
+            var table = convert(usize, dynamic_read32(object + at + 8));
+            var count = convert(usize, dynamic_read32(object + at + 12));
+            var strings = convert(usize, dynamic_read32(object + at + 16));
+            var strings_size = convert(usize, dynamic_read32(object + at + 20));
+            if table > size || count > (size - table) / DynamicMachoSymbolBytes || strings > size || strings_size > size - strings { return false; }
+            for (var s: usize = 0; s < count; s++) {
+                var record = object + table + s * DynamicMachoSymbolBytes;
+                var type = record[4];
+                var value: u64 = convert(u64, dynamic_read32(record + 8)) | convert(u64, dynamic_read32(record + 12)) << 32;
+                // Undefined and external; a nonzero value is a common symbol.
+                if (type & DynamicMachoDebug) != 0 || (type & DynamicMachoType) != 0 || (type & DynamicMachoExternal) == 0 || value != 0 { continue; }
+                var offset = convert(usize, dynamic_read32(record));
+                if offset >= strings_size { return false; }
+                var end = strings + offset;
+                while end < strings + strings_size && object[end] != 0 { end++; }
+                var name: ByteBuffer = default;
+                if end == strings + strings_size || !bytes_append(&name, object + strings + offset, end - strings - offset)
+                    || !host_text_terminate(&name) || !vector_push(names, name.data) { bytes_dispose(&name); return false; }
+            }
+        }
+        at += length;
+    }
+    return true;
+}
+
+// An arm64 Mach-O object that defines each name as a jump to its address.
+fn dynamic_macho_thunks(names: u8**, addresses: u64*, count: usize, out: ByteBuffer*): bool {
+    var code = DynamicThunkBytes * count;
+    var commands = DynamicMachoSegmentBytes + DynamicMachoSectionBytes + 24;
+    var data = DynamicMachoHeaderBytes + commands;
+    var table = data + code;
+    var strings: ByteBuffer = default;
+    defer bytes_dispose(&strings);
+    var ok = bytes_push(&strings, 0)
+        && dynamic_put(out, convert(u64, DynamicMachoMagic), 4) && dynamic_put(out, convert(u64, DynamicMachoArm64), 4) && dynamic_put(out, 0, 4)
+        && dynamic_put(out, convert(u64, DynamicMachoObject), 4) && dynamic_put(out, 2, 4) && dynamic_put(out, convert(u64, commands), 4)
+        && dynamic_put(out, 0, 8)
+        // One unnamed segment holding __TEXT,__text.
+        && dynamic_put(out, convert(u64, DynamicMachoSegment), 4) && dynamic_put(out, convert(u64, DynamicMachoSegmentBytes + DynamicMachoSectionBytes), 4)
+        && dynamic_put(out, 0, 16) && dynamic_put(out, 0, 8) && dynamic_put(out, convert(u64, code), 8)
+        && dynamic_put(out, convert(u64, data), 8) && dynamic_put(out, convert(u64, code), 8)
+        && dynamic_put(out, 7, 4) && dynamic_put(out, 7, 4) && dynamic_put(out, 1, 4) && dynamic_put(out, 0, 4)
+        && bytes_append(out, "__text", 6) && dynamic_put(out, 0, 10) && bytes_append(out, "__TEXT", 6) && dynamic_put(out, 0, 10)
+        && dynamic_put(out, 0, 8) && dynamic_put(out, convert(u64, code), 8) && dynamic_put(out, convert(u64, data), 4)
+        && dynamic_put(out, 3, 4) && dynamic_put(out, 0, 8) && dynamic_put(out, convert(u64, DynamicMachoCode), 4) && dynamic_put(out, 0, 12)
+        // LC_SYMTAB, then the code, the symbols and their names.
+        && dynamic_put(out, convert(u64, DynamicMachoSymbols), 4) && dynamic_put(out, 24, 4)
+        && dynamic_put(out, convert(u64, table), 4) && dynamic_put(out, convert(u64, count), 4)
+        && dynamic_put(out, convert(u64, table + count * DynamicMachoSymbolBytes), 4);
+    var strings_size_at = out.length;
+    ok = ok && dynamic_put(out, 0, 4);
+    for (var i: usize = 0; ok && i < count; i++) {
+        ok = dynamic_put(out, convert(u64, DynamicThunkLoad), 4) && dynamic_put(out, convert(u64, DynamicThunkBranch), 4) && dynamic_put(out, addresses[i], 8);
+    }
+    for (var i: usize = 0; ok && i < count; i++) {
+        ok = dynamic_put(out, convert(u64, strings.length), 4) && dynamic_put(out, convert(u64, DynamicMachoPrivateDefined), 1)
+            && dynamic_put(out, 1, 1) && dynamic_put(out, 0, 2) && dynamic_put(out, convert(u64, DynamicThunkBytes * i), 8)
+            && bytes_append(&strings, names[i], strlen(names[i]) + 1);
+    }
+    if !ok { return false; }
+    var size = convert(u64, strings.length);
+    for (var i: usize = 0; i < 4; i++) { out.data[strings_size_at + i] = convert(u8, (size >> convert(u64, 8 * i)) & 255); }
+    return bytes_append(out, strings.data, strings.length);
+}
+
+// An owned argument for the link request; the request frees it.
+fn dynamic_macho_argument(link: BackendLink*, prefix: u8*, value: u8*): bool {
+    var text: ByteBuffer = default;
+    if !driver_text(&text, prefix) || !driver_text(&text, value) || !host_text_terminate(&text) || !vector_push(&link.arguments, text.data) {
+        bytes_dispose(&text);
+        return false;
+    }
+    return true;
+}
+
+// The dylib for one module object, exporting only the given symbols. resolve
+// gives the running program's address for a C name. Mach-O spells C names
+// with a leading underscore, which dlsym adds and removes.
+fn dynamic_macho_link(object: u8*, size: usize, exports: u8**, export_count: usize, triple: u8*, resolve: function(void*, u8*),
+    out: ByteBuffer*, error: ByteBuffer*): bool {
+    var names: vector(u8*) = default;
+    defer { foreach (var name in &names) { free(name); } vector_dispose(&names); }
+    if !dynamic_macho_undefined(object, size, &names) { driver_text(error, "Cannot read the reloaded object"); return false; }
+    var addresses: vector(u64) = default;
+    defer vector_dispose(&addresses);
+    foreach (var name in &names) {
+        var address = name[0] == *"_" ? resolve(name + 1) : null;
+        if address == null {
+            driver_text(error, "Reloaded code needs ");
+            driver_text(error, name);
+            driver_text(error, ", which the running program does not provide");
+            return false;
+        }
+        if !vector_push(&addresses, convert(u64, bits(usize, address))) { driver_text(error, "Cannot prepare the reload link"); return false; }
+    }
+    var thunks: ByteBuffer = default;
+    defer bytes_dispose(&thunks);
+    var link = backend_link_create();
+    if link == null { driver_text(error, "Cannot allocate the reload linker"); return false; }
+    defer backend_link_close(link);
+    var ok = dynamic_macho_thunks(names.data, addresses.data, names.length, &thunks)
+        && backend_link_add_input(link, "module.o", object, size) && backend_link_add_input(link, "bind.o", thunks.data, thunks.length)
+        && dynamic_macho_argument(link, "", "ld") && dynamic_macho_argument(link, "", "-dylib")
+        && dynamic_macho_argument(link, "", "-install_name") && dynamic_macho_argument(link, "", "tower-dynamic.dylib");
+    for (var i: usize = 0; ok && i < export_count; i++) {
+        ok = dynamic_macho_argument(link, "", "-exported_symbol") && dynamic_macho_argument(link, "_", exports[i]);
+    }
+    ok &&= dynamic_macho_argument(link, "", "module.o") && dynamic_macho_argument(link, "", "bind.o");
+    if !ok { driver_text(error, "Cannot prepare the reload link"); return false; }
+    if !backend_link_tower_macho(link, triple) {
+        driver_text(error, "Cannot link reloaded code: ");
+        bytes_append(error, link.error.data, link.error.length);
+        return false;
+    }
+    return bytes_append(out, link.output.data, link.output.length) || driver_text(error, "Cannot keep the linked code");
+}

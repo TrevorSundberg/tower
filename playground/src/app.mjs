@@ -14,7 +14,7 @@ import { selectFoundation } from './foundation-storage.mjs';
 import { targets, sourceTargets, targetChoices, nativeTargetKeys, emptySelection, savedTargetSelection, targetSelectionKey, linkInputsForTarget } from './targets.mjs';
 import { detectBrowserTarget, defaultTargetSelection } from './browser-target.mjs';
 import { OutputPane } from './output-pane.mjs';
-import {liveComputeProject, filePath, newProject, projectStore, validateProject, isRetiredExample, migrateStockGpuShaders, refreshStockSources, projectSources, refreshCompilerSources} from './projects.mjs';
+import {liveComputeProject, filePath, newProject, projectStore, validateProject, isRetiredExample, migrateStockGpuShaders, refreshStockSources, projectSources, refreshCompilerSources, upgradeDynamicImports} from './projects.mjs';
 import {exportProject, importProject} from './project-archive.mjs';
 import {compilerLinkReceipts, compilerObjectTransfers, compilerSelection, selectCompiler, onCompilerSelection} from './compiler-selection.mjs';
 import { LanguageService } from './language-service.mjs';
@@ -100,7 +100,7 @@ class Engine {
     this.worker?.terminate(); this.worker = null;
     if (this.pending) { this.pending.reject(new Error(message)); this.pending = null; }
   }
-  request(method, source, scriptCommand) {
+  request(method, source) {
     if (this.pending) this.stop();
     if (!this.worker) {
       this.worker = createCompilerWorker(new URL('./worker.js', import.meta.url), { type: 'module' });
@@ -118,7 +118,7 @@ class Engine {
       // Stop and active project switches dispose the worker; edits coalesce.
       // A large valid grammar must not fail because of a wall-clock deadline.
       this.pending = { id, resolve, reject };
-      this.worker.postMessage({ compiler:compilerSelection(), library:project.library ?? '.tower', id, method, source, foundation, bedrock, editingModule, projectId:project.id, scriptCommand, traceScript:$('trace-source').checked, files:project.files, builtins:project.builtins, activePath, entry:projectSources(project)[0]?.path });
+      this.worker.postMessage({ compiler:compilerSelection(), library:project.library ?? '.tower', id, method, source, foundation, bedrock, editingModule, files:project.files, builtins:project.builtins, activePath, entry:projectSources(project)[0]?.path });
     });
   }
 }
@@ -338,9 +338,6 @@ try { $('auto-execute').checked = localStorage.getItem('tower-auto-execute-v1') 
 function recordingOrdinaryScript() {
   return ordinaryScriptRoots.size > 0 && $('record-script').checked;
 }
-function standaloneScript(path) {
-  return descriptorRoots.size > 0 && markedScripts.has(path) && path !== projectSources(project)[0]?.path && !project.dependencies?.includes(path);
-}
 function hasProjectRuntime() {
   return project?.runtime === 'temporal' || project?.runtime === 'graphics';
 }
@@ -351,10 +348,6 @@ function scheduleAutoExecution(delayMs = 0) {
   clearTimeout(autoTimer); autoTimer = 0;
   if (project?.compilerProject) return;
   if (!$('auto-execute').checked || dirty || executedRevision === documentRevision) return;
-  if (standaloneScript(activePath) && !liveComputeProject(project.shaderPackage)) {
-    if (!isExecuting()) setExecutionStatus('Finished');
-    return;
-  }
   if (!hasProjectRuntime() && result?.end?.status !== 'done' && (editingModule || activePath === projectSources(project)[0]?.path)) {
     $('guest-run').textContent = 'Guest · waiting for valid source';
     setExecutionStatus('Waiting for valid source'); return;
@@ -672,9 +665,12 @@ function execute(freshProgram = true) {
       if (retained) {
         if (runner.crashed) { computeWorker = undefined; worker.terminate(); }
         else worker.onerror = () => { if (computeWorker === worker) computeWorker = undefined; };
-      } else if (runner.failure && !runner.retainedGraph && (!scriptProgram || runner.crashed)) worker.terminate(); else { worker.cancelledCompilation=false; idleExecutionWorkers.set(backend, worker); }
+      } else if (runner.failure && !runner.retainedGraph && (!recording() || runner.crashed)) worker.terminate(); else { worker.cancelledCompilation=false; idleExecutionWorkers.set(backend, worker); }
       runner.worker = null; showTimings(); updateComparison();
     };
+    // Whether this backend replays recorded calls. A program the recorder
+    // cannot replay runs without recording.
+    const recording = () => scriptProgram && !runner.recordingRefused;
     const fail = message => {
       if (graphics) runnerPanes.get(backend).setGraphicsStatus('');
       if (backend === frontendBackend) $('guest-run').textContent = runner.entered ? 'Guest · execution stopped' : 'Guest · compiler unavailable before entry';
@@ -683,7 +679,7 @@ function execute(freshProgram = true) {
         projectRunError = message;
       }
       if (backend === 'fast' && !runner.hasBytecode) { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
-      if (!scriptProgram && !runner.retainedGraph) {
+      if (!recording() && !runner.retainedGraph) {
         runnerPanes.get(backend).clearOutputReceipt();
         $(outputId(backend)).textContent='';
       }
@@ -726,6 +722,8 @@ function execute(freshProgram = true) {
         fail(runner.retainedGraph ? data.error + ' · displaying ' + engine + ' revision ' + rejected.acceptedRevision : data.error);
         return;
       }
+      if (data.dynamic) runner.dynamic = markedScripts;
+      if (data.recordingRefused) runner.recordingRefused = data.recordingRefused;
       if (data.guestStarted) {
         runner.entered = true;
         if (backend === frontendBackend) $('guest-run').textContent = 'Guest · running from entry';
@@ -755,7 +753,7 @@ function execute(freshProgram = true) {
       }
       const answer = data.result;
       if (!answer) return;
-      if (scriptProgram) {
+      if (recording()) {
         if (answer.status === 'executing') return;
         reportProblem(errorId(backend),null);
         if (answer.script) {
@@ -821,12 +819,14 @@ function execute(freshProgram = true) {
         worker.displayedWrites = data.opcodeReceipt?.writes;
         worker.displayedGraphSource = data.opcodeReceipt?.revision;
         worker.displayedGraphKey = runner.graphInputKey;
+        worker.displayedRecordingRefused = runner.recordingRefused;
         worker.displayedStdin = runner.stdin;
         worker.supportsInputSplice = data.supportsSplice;
         worker.artifactRevision = artifactRevision;
       }
+      else if (runner.recordingRefused) runnerPanes.get(backend).streamStatus('Calls not recorded · ' + runner.recordingRefused);
       else if (data.streamStatus) runnerPanes.get(backend).streamStatus(data.streamStatus);
-      if (data.trace?.revision === id && !standaloneScript(activePath)) {
+      if (data.trace?.revision === id) {
         if (data.stream?.mode === 'wholeProgramTemporal' && $('trace-source').checked)
           showBackendTrace(backend,data.trace);
         else if (backend === frontendBackend) showSourceTrace(data.trace);
@@ -846,7 +846,7 @@ function execute(freshProgram = true) {
     const entry = editingModule ? activePath : projectSources(project)[0]?.path;
     const pointerBytes = selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8;
     const optimize = $('optimize').checked, comments = $('preserve-comments').checked;
-    const wholeProgramTemporal = project.temporalInput === true && !scriptProgram;
+    const wholeProgramTemporal = project.temporalInput === true;
     const stdin = project.stdin ?? '';
     const temporalInput = {};
     if (wholeProgramTemporal) {
@@ -854,13 +854,16 @@ function execute(freshProgram = true) {
       runner.graphInputKey = streamKey;
       runner.stdin = stdin;
       Object.assign(temporalInput,{streamKey,graphTemporalVersion:2,displayedStreamId:worker.displayedStreamId});
-      if (worker.displayedGraphKey === streamKey) {
+      // Recorded calls come first: repair a displayed whole-program run only
+      // when recording is off or could not replay this program.
+      if (worker.displayedGraphKey === streamKey && (!scriptProgram || worker.displayedRecordingRefused)) {
         if (stdinEdit && stdinEdit.previous === worker.displayedStdin && stdinEdit.current === stdin) {
           temporalInput.stdinReplacement = {base:worker.displayedStreamId,offset:stdinEdit.offset,removed:stdinEdit.removed,text:stdinEdit.text};
         } else if (stdin === worker.displayedStdin) {
           temporalInput.stdinReplacement = {base:worker.displayedStreamId,offset:0,removed:0,text:''};
         }
         if (!compute && worker.supportsInputSplice && worker.artifactRevision === artifactRevision) {
+          runner.recordingRefused = worker.displayedRecordingRefused;
           runner.formatted = true;
           runner.compiled = backend === 'llvm';
           runner.hasBytecode = backend === 'fast';
@@ -875,7 +878,8 @@ function execute(freshProgram = true) {
       compiler:compilerSelection(),library:project.library ?? '.tower',id,source:text,foundation,bedrock,backend,
       files:editingModule ? undefined : projectSources(project),drive:project.files,shaderPackage:project.shaderPackage,
       checkedShader:project.checkedShader,builtins:project.builtins,stdin,entry,pointerBytes,inputs:linkInputsForTarget(linkInputs,'wasm'),
-      optimize,comments,wholeProgramTemporal,...temporalInput};
+      optimize,comments,wholeProgramTemporal,...temporalInput,
+      dynamic:backend === 'llvm' && !wholeProgramTemporal && !editingModule && scriptRoots.size > 0,environment:programEnvironment()};
     if (compute) {
       request.entry = projectSources(project)[0].path;
       request.sourceRevision = computeSourceRevision;
@@ -1064,24 +1068,22 @@ async function perform(method) {
   source = editor.state.doc.toString(); offsets = byteOffsets(source);
   busy = true; controls(); $('status').textContent = 'Tower is parsing…';
   try {
-    const command = pendingScriptCommand; pendingScriptCommand = undefined;
-    const answer = await engine.request(method, source, command);
+    const answer = await engine.request(method, source);
     if (ticket !== generation) return;
     result = answer; dirty = false;
     project.dependencies = answer.dependencies ?? []; scriptRoots = new Set(answer.scriptRoots);
-    if (answer.ordinaryScriptRoots) ordinaryScriptRoots = new Set(answer.ordinaryScriptRoots);
-    descriptorRoots = new Set(answer.descriptors);
-    renderScript(answer.script, answer.scriptFiles);
-    if (standaloneScript(activePath) && $('trace-source').checked) {
-      if (scriptPublication?.trace) showSourceTrace(scriptPublication.trace);
-      else clearSourceTrace();
+    markedScripts = new Set(answer.scriptFiles);
+    if (answer.ordinaryScriptRoots) {
+      ordinaryScriptRoots = new Set(answer.ordinaryScriptRoots);
+      // A reload can add a dependency. Keep the last successful entry's
+      // closure while a syntax error hides it, so a repair reaches this run.
+      if (runners.llvm?.dynamic) runners.llvm.dynamic = markedScripts;
     }
-    if (answer.script && !scriptPublication && !command && scriptRoots.size && !pendingScriptCommand) submitScriptInput('load');
     renderFiles();
     render(); scheduleAutoExecution();
   } catch (error) {
     if (ticket !== generation) return;
-    dirty = true; scriptRoots.clear(); renderScript(); renderFiles(); clearInspection(); showError(error.message);
+    dirty = true; scriptRoots.clear(); markedScripts = new Set(); renderFiles(); clearInspection(); showError(error.message);
     $('status').textContent = 'Unable to finish. Edit the source to retry.';
     $('runtime').classList.remove('ready'); $('runtime-text').textContent = 'WASM stopped';
   } finally {
@@ -1131,13 +1133,31 @@ window.addEventListener('pagehide', () => {
   disposeGraphicsCanvas($('graphics-canvas'));
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) storage?.checkpoint(); });
+// A running program with dynamic imports reloads an edited file of a dynamic
+// import itself, so the edit goes to the program instead of restarting it.
+function forwardDynamicEdit() {
+  const runner = runners.llvm;
+  if (!runner?.dynamic?.has(activePath) || !runner.worker || Object.keys(runners).length !== 1) return false;
+  runner.worker.postMessage({command:'dynamicEdit',id:runner.id,path:activePath,library:project.library ?? '.tower',text:editor.state.doc.toString()});
+  return true;
+}
+// Variables a program sees in its environment, from the page address, such as
+// ?env=TOWER_DYNAMIC%3D0 for a program whose dynamic imports never reload.
+function programEnvironment() {
+  const environment = {};
+  for (const item of new URLSearchParams(location.search).getAll('env')) {
+    const at = item.indexOf('=');
+    if (at > 0) environment[item.slice(0, at)] = item.slice(at + 1);
+  }
+  return environment;
+}
 function changed(deferDiagnostics = editor.hasFocus) {
   ++saveSequence; // an older write must not mark these newer edits as saved
   cancelAnimationFrame(frame); frame=0;
   ++documentRevision;
   if (deferDiagnostics) diagnosticDelay.edit(documentRevision);
   else diagnosticDelay.reset(documentRevision);
-  if (standaloneScript(activePath) && !liveComputeProject(project.shaderPackage)) clearSourceTrace();
+  if (forwardDynamicEdit()) executedRevision = documentRevision;
   else stopExecution($('auto-execute').checked ? 'Updating…' : isExecuting() ? 'Cancelled by edit' : 'Ready',true);
   executionError = null; captureDocument();
   ++generation;
@@ -1153,38 +1173,8 @@ function replaceSource(text) {
   editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
   schedule();
 }
-let scriptRoots = new Set(), ordinaryScriptRoots = new Set(), descriptorRoots = new Set(), markedScripts = new Set(), pendingScriptCommand, scriptPublication;
-function renderScript(script, files) {
-  markedScripts = new Set(files);
-  scriptPublication = script?.receipt;
-  const controls = $('script-controls'), status = $('script-source-status'), select = $('script-path');
-  controls.hidden = status.hidden = !script;
-  const previous = select.value;
-  select.replaceChildren(...[...descriptorRoots].map(path => new Option(path,path)));
-  if (descriptorRoots.has(previous)) select.value = previous;
-  if (script) {
-    const {files,ranges} = script.edit;
-    status.textContent = script.edit.error ?? `Script sources · ${files} file update${files === 1 ? '' : 's'} · ${ranges} changed range${ranges === 1 ? '' : 's'}.`;
-  }
-  const r = scriptPublication;
-  const details = [];
-  if (r) {
-    details.push(r.action);
-    if (r.error) details.push(r.error);
-    if (r.generation && r.generation !== '0') details.push('generation ' + r.generation, 'value ' + r.value);
-    if (r.entries !== undefined) details.push(r.entries + (r.entries === 1 ? ' guest entry' : ' guest entries'));
-    if (r.compilations !== undefined) details.push(r.compilations + (r.compilations === 1 ? ' compilation' : ' compilations'));
-  }
-  $('script-result').textContent = details.join(' · ');
-}
-function submitScriptInput(action) {
-  // A reply already in flight describes the previous script selection or input.
-  ++generation;
-  if (standaloneScript(activePath)) clearSourceTrace();
-  pendingScriptCommand = {action, path:$('script-path').value, input:project.stdin ?? ''};
-  schedule();
-}
-$('script-path').onchange = () => submitScriptInput('load');
+// The entry's dynamic imports, and every file they read.
+let scriptRoots = new Set(), ordinaryScriptRoots = new Set(), markedScripts = new Set();
 function renderFiles() {
   const visible = projects.filter(p => !replacedStdinExamples.has(p.id) || p === project);
   $('project-kind').replaceChildren(...visible.map(p => new Option(p.name, p.id)));
@@ -1198,8 +1188,8 @@ function renderFiles() {
     button.setAttribute('aria-current', String(path === activePath)); button.title = path;
     if (builtin) button.append(node('span', 'builtin-badge', 'library'));
     if (!builtin && markedScripts.has(path)) {
-      button.append(node('span', 'builtin-badge', 'script'));
-      button.title = scriptRoots.has(path) ? path + ' · Direct script import' : path + ' · Imported by the script';
+      button.append(node('span', 'builtin-badge', 'dynamic'));
+      button.title = scriptRoots.has(path) ? path + ' · Dynamic import' : path + ' · Imported by a dynamic module';
     }
     button.onclick = () => selectFile(path); parent.append(button);
   };
@@ -1207,9 +1197,9 @@ function renderFiles() {
     const name = path.startsWith('.tower/') ? path.slice(7, -6) : '';
     if (Object.hasOwn(project.builtins, name)) add(tree, path, name + '.tower', true);
   }
-  if (descriptorRoots.size || recordingOrdinaryScript()) {
+  if (recordingOrdinaryScript()) {
     const service = node('div', 'file-entry', 'Script compiler services');
-    service.title = descriptorRoots.size ? 'Checked byte-entry session' : 'Ordered output recording for ordinary script calls';
+    service.title = 'Ordered output recording for ordinary script calls';
     service.append(node('span', 'builtin-badge', 'implicit runtime'));
     tree.append(service);
   }
@@ -1251,7 +1241,7 @@ function selectFile(path, fresh = false) {
   $('filename').textContent = editingModule ? editingModule + '.tower' : path;
   editor.setState(fileStates.get(path) ?? EditorState.create({doc:text, extensions:editorExtensions}));
   showPosition(editor.state);
-  if (fresh || (!recordingOrdinaryScript() && !standaloneScript(path))) { stopExecution(undefined,!!computeWorker || !!project.shaderPackage?.requestedFrames); clearCompiled(); }
+  if (fresh || !recordingOrdinaryScript()) { stopExecution(undefined,!!computeWorker || !!project.shaderPackage?.requestedFrames); clearCompiled(); }
   clearInspection(); renderFiles(); changed(false); schedule();
 }
 function showPosition(state) {
@@ -1302,7 +1292,7 @@ function selectProject(id) {
   $('project-output').hidden = true; $('project-output').replaceChildren();
   editorLanguage.stop(); fileStates.clear();
   cancelCompilerBuild();
-  scriptRoots.clear(); descriptorRoots.clear(); ordinaryScriptRoots.clear(); pendingScriptCommand = undefined; renderScript(); project = next;
+  scriptRoots.clear(); ordinaryScriptRoots.clear(); markedScripts = new Set(); project = next;
   $('program-input').disabled = false;
   $('whole-program-temporal').checked = project.temporalInput === true;
   project.stdin ??= '';
@@ -1404,10 +1394,6 @@ $('program-input').oninput = () => {
   project.stdin = stdin;
   ++saveSequence;
   persist();
-  if (descriptorRoots.size) {
-    submitScriptInput('input');
-    if (!ordinaryScriptRoots.size) return;
-  }
   if (project.compilerProject || (project.runtime === 'temporal' && projectRunPending && $('auto-execute').checked)) return;
   stopExecution(undefined, true);
   executedRevision = -1;
@@ -1423,10 +1409,6 @@ $('whole-program-temporal').onchange = event => {
   scheduleAutoExecution();
 };
 $('record-script').onchange = $('trace-source').onchange = event => {
-  if (event.target.id === 'trace-source' && descriptorRoots.size) {
-    ++generation;
-    schedule();
-  }
   renderFiles();
   stopExecution(undefined, true);
   executedRevision = -1;
@@ -1539,6 +1521,7 @@ $('file').onchange = async () => {
   const ticket = ++documentLoadId;
   try {
     const next = await importProject(file);
+    upgradeDynamicImports(next);
     await migrateStockGpuShaders(next, exampleSources);
     // A ZIP can pair the current prelude with an older stock grammar.
     // Ignore its baseline here so a custom grammar is kept even on first open.
@@ -1575,6 +1558,11 @@ async function loadExampleProjects() {
   try { storage = await projectStore(); const saved = (await storage.list()).map(validateProject);
     const retired = await Promise.all(saved.map(isRetiredExample));
     projects = saved.filter((_, i) => !retired[i]);
+    for (const p of projects) {
+      if (!upgradeDynamicImports(p)) continue;
+      try { await storage.save(p); }
+      catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
+    }
     // Old example IDs can contain personal edits. Keep those accessible without
     // advertising a retired project as a bundled example on the next visit.
     for (const p of projects) {
@@ -1680,6 +1668,7 @@ async function start() {
         const legacy = newProject('Recovered workspace', {bedrock:savedBedrock, foundation:savedFoundation}, [{path:old?.filename || [...bundledExamples].find(([,source]) => source === text)?.[0] || 'scratch.tower', text:text ?? bundledExamples.get('foreach.tower')}]);
         if (['bedrock','foundation'].includes(old?.module)) legacy.active = '.tower/' + old.module + '.tower';
         legacy.baseline = builtins;
+        upgradeDynamicImports(legacy);
         if (storage) { await storage.save(legacy); localStorage.setItem('tower-project-migrated-v1','true'); }
         projects.push(legacy); localStorage.setItem('tower-project-selected-v1',legacy.id);
       } else if (storage) localStorage.setItem('tower-project-migrated-v1','true');

@@ -1,5 +1,5 @@
 import tower;
-import script "../controls.tower" as kernel;
+import dynamic "../controls.tower" as kernel;
 import library.graphics.webgpu.script_compute as live;
 
 export fn packet_kernel(): live.IndexedComputeKey {

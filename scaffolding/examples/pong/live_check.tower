@@ -1,5 +1,5 @@
 import tower;
-import script commands as kernel;
+import dynamic commands as kernel;
 import webgpu_commands;
 import library.graphics.webgpu.script_compute as live;
 import library.graphics.providers.webgpu_browser as browser;

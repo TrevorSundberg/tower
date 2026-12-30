@@ -47,15 +47,17 @@ parse ScriptParentName = '.' $parent:ScriptParentTail;
 // The names after the first in `import {a, b} from m;`, possibly none.
 parse ImportMore = | ',' $selected:Identifier $more:ImportMore;
 [contextual][keyword] token ImportFrom = /from/;
+// `import dynamic m;` compiles m into the program and reloads it when its file changes.
+[contextual(Identifier)][keyword] token ImportDynamic = /dynamic/;
 parse ImportDeclaration = 'import' $name:ImportName ';' | 'import' $name:String ';'
                          | 'import' $name:ImportName 'as' $alias:Identifier ';'
                          | 'import' $name:String 'as' $alias:Identifier ';'
-                         | 'import' $mode:ImportPath $name:ImportPath ';'
-                         | 'import' $mode:ImportPath $name:ImportPath 'as' $alias:Identifier ';'
-                         | 'import' $mode:ImportPath $name:ScriptParentName ';'
-                         | 'import' $mode:ImportPath $name:ScriptParentName 'as' $alias:Identifier ';'
-                         | 'import' $mode:ImportPath $name:String ';'
-                         | 'import' $mode:ImportPath $name:String 'as' $alias:Identifier ';'
+                         | 'import' $mode:ImportDynamic $name:ImportPath ';'
+                         | 'import' $mode:ImportDynamic $name:ImportPath 'as' $alias:Identifier ';'
+                         | 'import' $mode:ImportDynamic $name:ScriptParentName ';'
+                         | 'import' $mode:ImportDynamic $name:ScriptParentName 'as' $alias:Identifier ';'
+                         | 'import' $mode:ImportDynamic $name:String ';'
+                         | 'import' $mode:ImportDynamic $name:String 'as' $alias:Identifier ';'
                          | 'import' '{' $selected:Identifier $more:ImportMore '}' ImportFrom $name:ImportName ';'
                          | 'import' '{' $selected:Identifier $more:ImportMore '}' ImportFrom $name:String ';';
 

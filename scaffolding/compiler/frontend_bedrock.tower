@@ -106,6 +106,29 @@ fn frontend_bedrock_token(b: FrontendBedrock*, kind: u32, name: u8*, text: u8*, 
     b.failed = !ok;
 }
 
+// `[contextual(Identifier)]` on the token just added: where the parser accepts
+// both, the keyword wins over an identifier of the same length.
+fn frontend_bedrock_before_identifier(b: FrontendBedrock*, name: u8*): void {
+    if b.failed {
+        return;
+    }
+    var document = frontend_syntax(b.document, b.kinds.syntax);
+    var count = document.items.length;
+    var keyword = count == 0 ? null : frontend_syntax(document.items.data[count - 1], b.kinds.syntax);
+    var same = keyword != null && keyword.contextual;
+    var size: usize = 0;
+    while same && name[size] != 0 {
+        same = size < keyword.name.length && keyword.name.data[size] == name[size];
+        size++;
+    }
+    same &&= keyword.name.length == size || keyword.name.data[size] == 0;
+    if !same {
+        b.failed = true;
+        return;
+    }
+    keyword.before_identifier = true;
+}
+
 fn frontend_bedrock_comment(b: FrontendBedrock*, text: u8*): void {
     if b.failed {
         return;
@@ -367,6 +390,8 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
     frontend_bedrock_term(&b, b.alternative, "ImportMore", "more", false);
 
     frontend_bedrock_token(&b, 2, "ImportFrom", "from", "keyword", true);
+    frontend_bedrock_token(&b, 2, "ImportDynamic", "dynamic", "keyword", true);
+    frontend_bedrock_before_identifier(&b, "ImportDynamic");
     frontend_bedrock_rule(&b, "ImportDeclaration");
     frontend_bedrock_alternative(&b);
     frontend_bedrock_term(&b, b.alternative, "import", "", true);
@@ -394,7 +419,7 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
         for (var alias = 0; alias < 2; alias++) {
             frontend_bedrock_alternative(&b);
             frontend_bedrock_term(&b, b.alternative, "import", "", true);
-            frontend_bedrock_term(&b, b.alternative, "ImportPath", "mode", false);
+            frontend_bedrock_term(&b, b.alternative, "ImportDynamic", "mode", false);
             frontend_bedrock_term(&b, b.alternative, target, "name", false);
             if alias != 0 {
                 frontend_bedrock_term(&b, b.alternative, "as", "", true);

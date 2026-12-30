@@ -107,7 +107,7 @@ fn elf_dynamic_headers(link: ElfLink*, image: ElfDynamicImage*, sections_at: u64
     elf_put(out, convert(u64, ElfHeaderAt.Type), ElfHalfBytes, ElfShared);
     elf_put(out, convert(u64, ElfHeaderAt.Machine), ElfHalfBytes, convert(u64, link.machine));
     elf_put(out, convert(u64, ElfHeaderAt.FileVersion), ElfWordBytes, ElfVersion);
-    elf_put(out, convert(u64, ElfHeaderAt.Entry), ElfAddressBytes, elf_link_lookup(link, link.entry).address);
+    elf_put(out, convert(u64, ElfHeaderAt.Entry), ElfAddressBytes, link.library ? 0 : elf_link_lookup(link, link.entry).address);
     elf_put(out, convert(u64, ElfHeaderAt.Programs), ElfAddressBytes, ElfHeaderBytes);
     elf_put(out, convert(u64, ElfHeaderAt.Sections), ElfAddressBytes, sections_at);
     elf_put(out, convert(u64, ElfHeaderAt.Size), ElfHalfBytes, ElfHeaderBytes);
@@ -118,8 +118,10 @@ fn elf_dynamic_headers(link: ElfLink*, image: ElfDynamicImage*, sections_at: u64
     elf_put(out, convert(u64, ElfHeaderAt.Names), ElfHalfBytes, names);
     var index: u64 = 0; var programs_end = ElfHeaderBytes + image.programs * ElfProgramBytes;
     elf_emit_program(out, index++, ElfProgramHeaders, ElfPermissionRead, ElfHeaderBytes, programs_end, programs_end, ElfHeaderBytes, ElfAddressBytes);
-    var interpreter_end = image.interpreter_at + convert(u64, link.interpreter.length) + 1;
-    elf_emit_program(out, index++, ElfProgramInterpreter, ElfPermissionRead, image.interpreter_at, interpreter_end, interpreter_end, image.interpreter_at, 1);
+    if !link.library {
+        var interpreter_end = image.interpreter_at + convert(u64, link.interpreter.length) + 1;
+        elf_emit_program(out, index++, ElfProgramInterpreter, ElfPermissionRead, image.interpreter_at, interpreter_end, interpreter_end, image.interpreter_at, 1);
+    }
     elf_emit_program(out, index++, ElfProgramLoad, ElfPermissionRead, 0, link.read_end, link.read_end, 0, link.page_size);
     elf_emit_program(out, index++, ElfProgramLoad, ElfPermissionRead | ElfPermissionExecute, link.execute_begin, link.execute_end, link.execute_end, link.execute_address, link.page_size);
     elf_emit_program(out, index++, ElfProgramLoad, ElfPermissionRead | ElfPermissionWrite, link.write_begin, link.write_end, link.memory_end, link.write_address, link.page_size);
@@ -145,7 +147,7 @@ fn elf_dynamic_headers(link: ElfLink*, image: ElfDynamicImage*, sections_at: u64
     return index == image.programs;
 }
 fn elf_dynamic_emit(link: ElfLink*): bool {
-    if link.interpreter.length == 0 || link.interpreter.data == null || *link.interpreter.data != *"/" {
+    if !link.library && (link.interpreter.length == 0 || link.interpreter.data == null || *link.interpreter.data != *"/") {
         return elf_fail(&link.error, ElfError.Input, wasm_text_bytes("explicit absolute ELF interpreter required"), 0);
     }
     for (var at: usize = 0; at < link.interpreter.length; at++) { if link.interpreter.data[at] == 0 { return elf_fail(&link.error, ElfError.Input, link.interpreter, convert(u64, at)); } }
@@ -164,7 +166,7 @@ fn elf_dynamic_emit(link: ElfLink*): bool {
     var sections_at = convert(u64, link.output.length); var count = convert(u64, headers.length) / ElfSectionBytes;
     if count >= convert(u64, ElfReserved) || !bytes_append(&link.output, headers.data, headers.length)
         || !elf_dynamic_headers(link, &image, sections_at, count, names_index) { return false; }
-    copy(link.output.data + convert(usize, image.interpreter_at), link.interpreter.data, link.interpreter.length);
+    if !link.library { copy(link.output.data + convert(usize, image.interpreter_at), link.interpreter.data, link.interpreter.length); }
     copy(link.output.data + convert(usize, image.strings_at), image.strings.data, image.strings.length);
     copy(link.output.data + convert(usize, image.symbols_at), image.table.data, image.table.length);
     copy(link.output.data + convert(usize, image.hash_at), image.hash.data, image.hash.length);

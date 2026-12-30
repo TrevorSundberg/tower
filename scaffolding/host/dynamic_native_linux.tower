@@ -1,0 +1,125 @@
+import tower;
+import driver_support;
+import driver_platform;
+import .backend.link_types;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// Linux implementation of the dynamic runtime's native loader. Each load links
+// one relocatable object into a private shared object with Tower's own ELF
+// linker, in this process, and opens it. Undefined symbols bind to the
+// executable's exported module variables and runtime. The file is removed once
+// loaded; the mapping stays for the process lifetime.
+extern fn backend_link_create(): BackendLink*;
+extern fn backend_link_add_input(link: BackendLink*, name: u8*, data: u8*, length: usize): bool;
+extern fn backend_link_close(link: BackendLink*): void;
+extern fn backend_link_tower_hosted_elf(backend: BackendLink*, triple: u8*): bool;
+extern fn mkdtemp(template: u8*): u8*;
+extern fn unlink(path: u8*): i32;
+extern fn rmdir(path: u8*): i32;
+extern fn dlopen(path: u8*, flags: i32): void*;
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn dlerror(): u8*;
+extern fn getenv(name: u8*): u8*;
+extern fn pthread_self(): usize;
+extern fn __cxa_atexit(handler: function(void, void*), argument: void*, dso: void*): i32;
+
+var DynamicLoadNow: i32 = 2;
+
+extern fn dynamic_native_target(): u8*;
+
+// An owned argument for the link request; the request frees it.
+fn dynamic_native_argument(link: BackendLink*, prefix: u8*, value: u8*): bool {
+    var text: ByteBuffer = default;
+    if !driver_text(&text, prefix) || !driver_text(&text, value) || !host_text_terminate(&text) || !vector_push(&link.arguments, text.data) {
+        bytes_dispose(&text);
+        return false;
+    }
+    return true;
+}
+
+// The shared object for one module object, exporting only the given symbols.
+fn dynamic_native_link(object: u8*, size: usize, exports: u8**, export_count: usize, out: ByteBuffer*, error: ByteBuffer*): bool {
+    var link = backend_link_create();
+    if link == null { driver_text(error, "Cannot allocate the reload linker"); return false; }
+    defer backend_link_close(link);
+    var ok = backend_link_add_input(link, "module.o", object, size)
+        && dynamic_native_argument(link, "", "ld") && dynamic_native_argument(link, "", "-shared");
+    for (var i: usize = 0; ok && i < export_count; i++) { ok = dynamic_native_argument(link, "--export-dynamic-symbol=", exports[i]); }
+    ok &&= dynamic_native_argument(link, "", "module.o");
+    if !ok { driver_text(error, "Cannot prepare the reload link"); return false; }
+    if !backend_link_tower_hosted_elf(link, dynamic_native_target()) {
+        driver_text(error, "Cannot link reloaded code: ");
+        bytes_append(error, link.error.data, link.error.length);
+        return false;
+    }
+    return bytes_append(out, link.output.data, link.output.length) || driver_text(error, "Cannot keep the linked code");
+}
+
+// TOWER_DYNAMIC_KEEP=directory keeps each object and linked image for inspection.
+fn dynamic_native_keep(name: u8*, data: u8*, size: usize): void {
+    var directory = getenv("TOWER_DYNAMIC_KEEP");
+    if directory == null || directory[0] == 0 { return; }
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    if driver_text(&path, directory) && driver_text(&path, "/") && driver_text(&path, name) && host_text_terminate(&path) {
+        driver_write_file(path.data, data, size);
+    }
+}
+
+export fn dynamic_native_load(object: u8*, size: usize, exports: u8**, export_count: usize, error: ByteBuffer*): void* {
+    var image: ByteBuffer = default;
+    defer bytes_dispose(&image);
+    dynamic_native_keep("module.o", object, size);
+    if !dynamic_native_link(object, size, exports, export_count, &image, error) { return null; }
+    var directory: ByteBuffer = default;
+    defer bytes_dispose(&directory);
+    var temporary = getenv("TMPDIR");
+    if temporary == null || temporary[0] == 0 { temporary = "/tmp"; }
+    if !driver_text(&directory, temporary) || !driver_text(&directory, "/tower-dynamic-XXXXXX") || !host_text_terminate(&directory)
+        || mkdtemp(directory.data) == null {
+        driver_text(error, "Cannot create a private directory for reloaded code");
+        return null;
+    }
+    defer rmdir(directory.data);
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    if !driver_text(&path, directory.data) || !driver_text(&path, "/module.so") || !host_text_terminate(&path) {
+        driver_text(error, "Cannot allocate a path for reloaded code");
+        return null;
+    }
+    defer unlink(path.data);
+    dynamic_native_keep("module.so", image.data, image.length);
+    if !driver_write_file(path.data, image.data, image.length) {
+        driver_text(error, "Cannot write reloaded code");
+        return null;
+    }
+    var handle = dlopen(path.data, DynamicLoadNow);
+    if handle == null {
+        driver_text(error, "Cannot load reloaded code: ");
+        driver_text(error, dlerror() ?? "unknown loader error");
+    }
+    return handle;
+}
+
+export fn dynamic_native_symbol(handle: void*, name: u8*): void* { return dlsym(handle, name); }
+
+export fn dynamic_native_thread(): usize { return pthread_self(); }
+
+// glibc's atexit lives in libc_nonshared.a; its shared-library entry is __cxa_atexit.
+export fn dynamic_native_at_exit(handler: function(void, void*), argument: void*): bool { return __cxa_atexit(handler, argument, null) == 0; }
+
+// The executable and the libraries it loaded at startup.
+export fn dynamic_native_self(name: u8*): void* { return dlsym(null, name); }
+
+// Call a foreign function the program or its libraries define, through the C
+// ABI, with integer-class argument words. Those travel in the same registers
+// whatever their declared types, so the call ignores the signature.
+export fn dynamic_native_foreign(name: u8*, signature: u8*, words: u64*, count: usize, result: u64*): bool {
+    var address = dlsym(null, name);
+    if address == null { return false; }
+    var call = bits(function(u64, u64, u64, u64, u64, u64, u64), address);
+    *result = call(words[0], words[1], words[2], words[3], words[4], words[5]);
+    return true;
+}

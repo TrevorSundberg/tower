@@ -1052,6 +1052,7 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
                         if selected {
                             var address = b + 16;
                             r[a] = convert(u64, address);
+                            if m.host != null { r[a] = m.host.global(m.host.context, b); }
                         }
                         else {
                             selected = op == FMLoad;
@@ -1171,8 +1172,9 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
                                                                                 if op == 23 {
                                                                                     base = 16;
                                                                                 }
-                                                                                var address = base + b;
-                                                                                r[a] = im_load_size(m, convert(u64, address), c, 0);
+                                                                                var address = convert(u64, base + b);
+                                                                                if op == 23 && m.host != null { address = m.host.global(m.host.context, b); }
+                                                                                r[a] = im_load_size(m, address, c, 0);
                                                                             }
                                                                             else {
                                                                                 selected = op == FMSignExtend;
@@ -1236,8 +1238,13 @@ fn fm_call(m: IMState*, f: FMState*, run: FMActivation*, dest: usize, index: usi
         return;
     }
     var remaining = InterpreterStackBytes;
+    var frames = FMFrameLimit;
+    if m.host != null {
+        remaining = m.host.stack_end;
+        if m.host.frame_limit != 0 { frames = m.host.frame_limit; }
+    }
     remaining = remaining - m.stack;
-    var exhausted = run.frames.length >= FMFrameLimit;
+    var exhausted = run.frames.length >= frames;
     var fm_condition_36 = function.frame_size > remaining;
 
     exhausted = im_or(exhausted, fm_condition_36);

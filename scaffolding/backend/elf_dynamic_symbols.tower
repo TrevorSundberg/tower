@@ -2,13 +2,48 @@ import tower;
 import elf_types;
 import elf_shared;
 import wasm_names;
+import elf_relocate;
 import .library.vector;
+
+fn elf_process_call(machine: ElfMachine, kind: u32): bool {
+    if machine == ElfMachine.X64 { return kind == convert(u32, ElfX64Reloc.Plt32); }
+    return kind == convert(u32, ElfArmReloc.Call26) || kind == convert(u32, ElfArmReloc.Jump26);
+}
+
+// A library output imports an undefined global from the process that loads it.
+// One import per name; a call through any relocation makes it a function.
+fn elf_process_import(link: ElfLink*, source: ElfSymbol*, kind: u32): bool {
+    var index = wasm_names_get(&link.process.names, source.name);
+    var target: ElfSymbol* = null;
+    if index != ElfNoIndex {
+        target = link.process_symbols.data[convert(usize, index)];
+        target.weak_import &&= source.binding == ElfBinding.Weak;
+    } else {
+        target = alloc(ElfSymbol, 1);
+        if target == null { return elf_fail(&link.error, ElfError.Allocation, source.name, 0); }
+        // Defined elsewhere, like a symbol read from a linked library.
+        *target = { name: source.name, binding: ElfBinding.Global, kind: source.kind, section: ElfAbsolute,
+            library: &link.process, needed: true, weak_import: source.binding == ElfBinding.Weak, ..default };
+        if !wasm_names_set(&link.process.names, source.name, convert(u32, link.process_symbols.length))
+            || !vector_push(&link.process_symbols, target) {
+            free(target);
+            return elf_fail(&link.error, ElfError.Allocation, source.name, 0);
+        }
+        if !vector_push(&link.imports, target) { return elf_fail(&link.error, ElfError.Allocation, source.name, 0); }
+    }
+    if elf_process_call(link.machine, kind) { target.kind = ElfTypeFunction; }
+    source.resolved = target;
+    return true;
+}
 
 fn elf_dynamic_symbols(link: ElfLink*): bool {
     foreach (var & entry in &link.objects) {
         foreach (var & relocation in &entry.object.relocations) {
             if relocation.kind == 0 || entry.object.sections.data[convert(usize, relocation.section)].discarded { continue; }
             var source = &entry.object.symbols.data[convert(usize, relocation.symbol)];
+            if source.resolved != null && source.resolved.library == &link.process && elf_process_call(link.machine, relocation.kind) {
+                source.resolved.kind = ElfTypeFunction;
+            }
             if source.binding == ElfBinding.Local || source.resolved != null || source.section != ElfUndefined
                 || (source.other & ElfVisibilityMask) == ElfVisibilityHidden || (source.other & ElfVisibilityMask) == ElfVisibilityInternal { continue; }
             foreach (var & library in &link.dylibs) {
@@ -25,6 +60,7 @@ fn elf_dynamic_symbols(link: ElfLink*): bool {
                 } else { target.weak_import &&= source.binding == ElfBinding.Weak; }
                 break;
             }
+            if source.resolved == null && link.library && !elf_process_import(link, source, relocation.kind) { return false; }
         }
     }
     return true;

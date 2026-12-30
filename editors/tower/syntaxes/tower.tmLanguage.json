@@ -96,6 +96,10 @@
     "keywords": {
       "patterns": [
         { "name": "keyword.control.tower", "match": "\\b(if|else|loop|while|for|foreach|in|break|continue|return|defer|match|try)\\b" },
+        {
+          "match": "\\b(import)\\s+(dynamic)\\b",
+          "captures": { "1": { "name": "keyword.control.import.tower" }, "2": { "name": "keyword.control.import.tower" } }
+        },
         { "name": "keyword.control.import.tower", "match": "\\b(import|as)\\b" },
         { "name": "keyword.declaration.grammar.tower", "match": "\\b(parse|token|skip|replace|when|expected|left|right|nonassoc)\\b|L>R|R<L" },
         { "name": "storage.modifier.tower", "match": "\\b(extern|export)\\b" },

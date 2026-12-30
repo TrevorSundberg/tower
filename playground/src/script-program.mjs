@@ -31,16 +31,16 @@ export async function scriptImage(source, pointerBytes) {
 }
 
 export async function openProgramRecording() {
-  const {instance} = await WebAssembly.instantiate(await fetchBytes('./script_watch.wasm'));
+  const {instance} = await WebAssembly.instantiate(await fetchBytes('./script_recorder.wasm'));
   const api = instance.exports, owner = api.script_program_open();
   if (!owner) throw new Error('Cannot open program history');
   const outputLimit = api.script_program_output_limit();
   const bytes = () => new Uint8Array(api.memory.buffer);
   function upload(data, fn) {
-    const pointer = data.length ? api.ide_watch_buffer(data.length) : 0;
+    const pointer = data.length ? api.script_program_buffer(data.length) : 0;
     if (data.length && !pointer) throw new Error('Cannot allocate script recording input');
     try { if (data.length) bytes().set(data, pointer); return fn(pointer); }
-    finally { if (pointer) api.ide_watch_free(pointer); }
+    finally { if (pointer) api.script_program_free(pointer); }
   }
   let chunks = [], length = 0;
   return {

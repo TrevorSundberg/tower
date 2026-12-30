@@ -6,6 +6,7 @@ import {moduleText, selectedCases} from './module_case_host.mjs';
 
 const fixtures = new Map([
   ['script_bedrock', '../../scaffolding/tests/script_project_legacy/bedrock.tower'],
+  ['bedrock_before_dynamic', './fixtures/bedrock_before_dynamic.tower'],
   ...['foundation', 'bedrock', 'foundation_syntax'].map(name => [name, '../../scaffolding/' + name + '.tower']),
   ['tower_before_reflection', './fixtures/tower_before_reflection.tower'],
   ['types_before_arithmetic_flags', './fixtures/types_before_arithmetic_flags.tower'],

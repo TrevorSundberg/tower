@@ -1,0 +1,133 @@
+import tower;
+import .library.file_watch;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// Portable polling for library.file_watch. Every FileWatchPollMilliseconds it
+// reads each watched file and compares the size and a hash of its bytes with
+// the last observation, so it works where the platform has no change
+// notification, such as a network file system. Each platform's watcher
+// delegates to it and supplies file_watch_sleep.
+extern fn file_watch_sleep(milliseconds: i32): void;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn bytes_assign_text(out: ByteBuffer*, data: u8*, size: usize): bool;
+extern fn host_text_terminate(out: ByteBuffer*): bool;
+extern fn strlen(text: u8*): usize;
+
+var FileWatchPollMilliseconds: i32 = 50;
+var FileWatchHashBasis: u64 = 14695981039346656037;
+var FileWatchHashPrime: u64 = 1099511628211;
+var FileWatchReadBytes: usize = 4096;
+
+// The last observation of one watched file.
+struct FileWatchStamp { path: ByteBuffer; present: bool; size: usize; hash: u64; }
+struct FileWatchPoller { files: vector(FileWatchStamp); }
+
+fn file_watch_poll_same(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+// A missing or unreadable file is absent.
+fn file_watch_observe(path: u8*, out: FileWatchStamp*): void {
+    out.present = false;
+    out.size = 0;
+    out.hash = FileWatchHashBasis;
+    var file = fopen(path, "rb");
+    if file == null { return; }
+    out.present = true;
+    var data: u8[4096];
+    loop {
+        var count = fread(&data[0], 1, FileWatchReadBytes, file);
+        for (var i: usize = 0; i < count; i++) { out.hash = (out.hash ^ convert(u64, data[i])) * FileWatchHashPrime; }
+        out.size += count;
+        if count < FileWatchReadBytes { break; }
+    }
+    fclose(file);
+}
+
+fn file_watch_poll_open(): void* {
+    var p = alloc(FileWatchPoller, 1);
+    if p == null { return null; }
+    *p = default;
+    return bits(void*, p);
+}
+
+fn file_watch_poll_clear(files: vector(FileWatchStamp)*): void {
+    foreach (var &file in files) { bytes_dispose(&file.path); }
+    vector_dispose(files);
+}
+
+// Paths that stay watched keep their last observation, so a change since then
+// is still reported. A new path is observed now.
+fn file_watch_poll_set(watch: void*, paths: u8**, count: usize): bool {
+    var p = bits(FileWatchPoller*, watch);
+    var next: vector(FileWatchStamp) = default;
+    for (var i: usize = 0; i < count; i++) {
+        var stamp: FileWatchStamp = default;
+        var kept = false;
+        foreach (var &file in &p.files) {
+            if file.path.data == null || !file_watch_poll_same(file.path.data, paths[i]) { continue; }
+            stamp = *file;
+            *file = default;
+            kept = true;
+            break;
+        }
+        if !kept {
+            if !bytes_assign_text(&stamp.path, paths[i], strlen(paths[i])) || !host_text_terminate(&stamp.path) {
+                bytes_dispose(&stamp.path);
+                file_watch_poll_clear(&next);
+                return false;
+            }
+            file_watch_observe(stamp.path.data, &stamp);
+        }
+        if !vector_push(&next, stamp) {
+            bytes_dispose(&stamp.path);
+            file_watch_poll_clear(&next);
+            return false;
+        }
+    }
+    file_watch_poll_clear(&p.files);
+    p.files = next;
+    return count != 0;
+}
+
+// Observe every file once; true if any differs from its last observation.
+fn file_watch_poll_check(p: FileWatchPoller*): bool {
+    var changed = false;
+    foreach (var &file in &p.files) {
+        var now: FileWatchStamp = default;
+        file_watch_observe(file.path.data, &now);
+        if now.present == file.present && now.size == file.size && now.hash == file.hash { continue; }
+        file.present = now.present;
+        file.size = now.size;
+        file.hash = now.hash;
+        changed = true;
+    }
+    return changed;
+}
+
+fn file_watch_poll_wait(watch: void*, timeout_ms: i32): FileWatchResult {
+    var p = bits(FileWatchPoller*, watch);
+    var waited: i32 = 0;
+    loop {
+        if file_watch_poll_check(p) { return FileWatchResult.Changed; }
+        if timeout_ms >= 0 && waited >= timeout_ms { return FileWatchResult.Timeout; }
+        var step = FileWatchPollMilliseconds;
+        if timeout_ms >= 0 && timeout_ms - waited < step { step = timeout_ms - waited; }
+        file_watch_sleep(step);
+        waited += step;
+    }
+    return FileWatchResult.Timeout;
+}
+
+fn file_watch_poll_close(watch: void*): void {
+    var p = bits(FileWatchPoller*, watch);
+    if p == null { return; }
+    file_watch_poll_clear(&p.files);
+    free(p);
+}

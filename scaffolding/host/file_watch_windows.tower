@@ -1,0 +1,202 @@
+import tower;
+import .library.file_watch;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+import file_watch_poll;
+
+// Windows implementation of library.file_watch: an overlapped
+// ReadDirectoryChangesW on each distinct parent directory of the watched
+// files, waited on together. Any change in such a directory counts: an editor
+// saves through a temporary name, and the notice for the watched name can
+// arrive in a later read or not at all, so callers compare contents. Beyond
+// the 64 handles one wait accepts, or without directory notifications, it
+// delegates to file_watch_poll.
+extern fn CreateFileA(path: u8*, access: u32, share: u32, security: void*, disposition: u32, flags: u32, template: void*): void*;
+extern fn ReadDirectoryChangesW(directory: void*, buffer: void*, length: u32, subtree: i32, filter: u32, returned: u32*,
+    overlapped: void*, routine: void*): i32;
+extern fn CreateEventA(security: void*, manual: i32, initial: i32, name: u8*): void*;
+extern fn ResetEvent(event: void*): i32;
+extern fn GetOverlappedResult(file: void*, overlapped: void*, transferred: u32*, wait: i32): i32;
+extern fn CancelIoEx(file: void*, overlapped: void*): i32;
+extern fn WaitForMultipleObjects(count: u32, handles: void**, all: i32, milliseconds: u32): u32;
+extern fn CloseHandle(handle: void*): i32;
+extern fn Sleep(milliseconds: u32): void;
+extern fn bytes_assign_text(out: ByteBuffer*, data: u8*, size: usize): bool;
+extern fn host_text_terminate(out: ByteBuffer*): bool;
+extern fn strlen(text: u8*): usize;
+
+var FileWatchListDirectory: u32 = 1;
+var FileWatchShareAll: u32 = 7;
+var FileWatchOpenExisting: u32 = 3;
+// FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED
+var FileWatchDirectoryFlags: u32 = 1107296256;
+// FILE_NOTIFY_CHANGE_FILE_NAME | DIR_NAME | SIZE | LAST_WRITE | CREATION
+var FileWatchFilter: u32 = 91;
+var FileWatchInfinite: u32 = 4294967295;
+var FileWatchTimedOut: u32 = 258;
+var FileWatchWaitLimit: usize = 64;
+var FileWatchBufferWords: usize = 16384;
+
+struct FileWatchOverlapped { internal: usize; internal_high: usize; offset: u32; offset_high: u32; event: void*; }
+// Separately allocated: the kernel writes the buffer and the OVERLAPPED
+// while a read is pending, so neither may move.
+struct FileWatchFolder {
+    handle: void*;
+    overlapped: FileWatchOverlapped;
+    path: ByteBuffer;
+    used: bool;
+    pending: bool;
+    buffer: u32[16384];
+}
+// Each folder holds at least one watched file.
+struct FileWatchWindows { folders: vector(void*); poll: void*; }
+
+export fn file_watch_sleep(milliseconds: i32): void { Sleep(convert(u32, milliseconds)); }
+
+export fn file_watch_open_polling(): void* {
+    var w = alloc(FileWatchWindows, 1);
+    if w == null { return null; }
+    *w = { poll: file_watch_poll_open(), ..default };
+    if w.poll == null { free(w); return null; }
+    return bits(void*, w);
+}
+
+export fn file_watch_open(): void* {
+    var w = alloc(FileWatchWindows, 1);
+    if w == null { return null; }
+    *w = default;
+    return bits(void*, w);
+}
+
+// Start or restart the folder's read. False when the folder cannot be read.
+fn file_watch_arm(folder: FileWatchFolder*): bool {
+    ResetEvent(folder.overlapped.event);
+    var unused: u32 = 0;
+    folder.pending = ReadDirectoryChangesW(folder.handle, bits(void*, &folder.buffer[0]), convert(u32, FileWatchBufferWords * 4), 0,
+        FileWatchFilter, &unused, bits(void*, &folder.overlapped), null) != 0;
+    return folder.pending;
+}
+
+fn file_watch_release(folder: FileWatchFolder*): void {
+    if folder.pending {
+        var transferred: u32 = 0;
+        CancelIoEx(folder.handle, bits(void*, &folder.overlapped));
+        GetOverlappedResult(folder.handle, bits(void*, &folder.overlapped), &transferred, 1);
+    }
+    CloseHandle(folder.handle);
+    CloseHandle(folder.overlapped.event);
+    bytes_dispose(&folder.path);
+    free(folder);
+}
+
+fn file_watch_same(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+// The folder for a directory, opening it once. Null if it cannot be watched.
+fn file_watch_folder(w: FileWatchWindows*, parent: u8*): FileWatchFolder* {
+    foreach (var entry in &w.folders) {
+        var folder = bits(FileWatchFolder*, entry);
+        if file_watch_same(folder.path.data, parent) { folder.used = true; return folder; }
+    }
+    var handle = CreateFileA(parent, FileWatchListDirectory, FileWatchShareAll, null, FileWatchOpenExisting, FileWatchDirectoryFlags, null);
+    if bits(i64, handle) == -1 { return null; }
+    var folder = alloc(FileWatchFolder, 1);
+    var event = CreateEventA(null, 1, 0, null);
+    if folder == null || event == null {
+        if folder != null { free(folder); }
+        if event != null { CloseHandle(event); }
+        CloseHandle(handle);
+        return null;
+    }
+    folder.handle = handle;
+    folder.overlapped = { event: event, ..default };
+    folder.path = default;
+    folder.used = true;
+    folder.pending = false;
+    if !bytes_assign_text(&folder.path, parent, strlen(parent)) || !host_text_terminate(&folder.path)
+        || !file_watch_arm(folder) || !vector_push(&w.folders, bits(void*, folder)) {
+        file_watch_release(folder);
+        return null;
+    }
+    return folder;
+}
+
+export fn file_watch_set(watch: void*, paths: u8**, count: usize): bool {
+    var w = bits(FileWatchWindows*, watch);
+    if w.poll != null { return file_watch_poll_set(w.poll, paths, count); }
+    foreach (var entry in &w.folders) { bits(FileWatchFolder*, entry).used = false; }
+    var parent: ByteBuffer = default;
+    defer bytes_dispose(&parent);
+    var watched = false;
+    for (var i: usize = 0; i < count; i++) {
+        var path = paths[i];
+        var length = strlen(path);
+        var slash = length;
+        while slash != 0 && path[slash - 1] != *"/" && path[slash - 1] != *"\\" { slash--; }
+        if slash == length { continue; }
+        if slash == 0 { if !bytes_assign_text(&parent, ".", 1) { return false; } }
+        else { if !bytes_assign_text(&parent, path, slash - 1) { return false; } }
+        if !host_text_terminate(&parent) { return false; }
+        if file_watch_folder(w, parent.data) != null { watched = true; }
+    }
+    // Close folders no watched file is in any more.
+    var kept: usize = 0;
+    for (var i: usize = 0; i < w.folders.length; i++) {
+        var folder = bits(FileWatchFolder*, w.folders.data[i]);
+        if folder.used { w.folders.data[kept] = w.folders.data[i]; kept++; } else { file_watch_release(folder); }
+    }
+    w.folders.length = kept;
+    if w.folders.length > FileWatchWaitLimit {
+        // One wait takes at most 64 handles: poll instead.
+        foreach (var entry in &w.folders) { file_watch_release(bits(FileWatchFolder*, entry)); }
+        vector_dispose(&w.folders);
+        w.poll = file_watch_poll_open();
+        return w.poll != null && file_watch_poll_set(w.poll, paths, count);
+    }
+    return watched;
+}
+
+// A completed read is a change. A failed read means the directory went away;
+// the next set opens it again.
+fn file_watch_collect(folder: FileWatchFolder*): void {
+    folder.pending = false;
+    var transferred: u32 = 0;
+    GetOverlappedResult(folder.handle, bits(void*, &folder.overlapped), &transferred, 0);
+    file_watch_arm(folder);
+}
+
+export fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult {
+    var w = bits(FileWatchWindows*, watch);
+    if w.poll != null { return file_watch_poll_wait(w.poll, timeout_ms); }
+    if w.folders.length == 0 {
+        if timeout_ms != 0 { Sleep(timeout_ms < 0 ? FileWatchInfinite : convert(u32, timeout_ms)); }
+        return FileWatchResult.Timeout;
+    }
+    var events: void*[64];
+    for (var i: usize = 0; i < w.folders.length; i++) { events[i] = bits(FileWatchFolder*, w.folders.data[i]).overlapped.event; }
+    var wait = timeout_ms < 0 ? FileWatchInfinite : convert(u32, timeout_ms);
+    var changed = false;
+    loop {
+        var signaled = WaitForMultipleObjects(convert(u32, w.folders.length), &events[0], 0, wait);
+        if signaled == FileWatchTimedOut { break; }
+        if convert(usize, signaled) >= w.folders.length { return FileWatchResult.Failed; }
+        file_watch_collect(bits(FileWatchFolder*, w.folders.data[convert(usize, signaled)]));
+        changed = true;
+        // Take every completed read before returning.
+        wait = 0;
+    }
+    return changed ? FileWatchResult.Changed : FileWatchResult.Timeout;
+}
+
+export fn file_watch_close(watch: void*): void {
+    var w = bits(FileWatchWindows*, watch);
+    if w == null { return; }
+    if w.poll != null { file_watch_poll_close(w.poll); }
+    foreach (var entry in &w.folders) { file_watch_release(bits(FileWatchFolder*, entry)); }
+    vector_dispose(&w.folders);
+    free(w);
+}

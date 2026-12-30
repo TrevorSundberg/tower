@@ -21,6 +21,22 @@ fn compare(owner: NativeGuestSession*, input: u8*): void {
     compare_bytes(owner,input,strlen(input));
 }
 
+// The accepted run's output equals a fresh run's, and its live history has the
+// shape of a fresh recording of the same input.
+fn check_fresh_history(owner: NativeGuestSession*, input: u8*): void {
+    compare(owner,input);
+    var other = tw_native_open();
+    check(other != null,"Cannot allocate a fresh session");
+    defer tw_native_close(other);
+    check(tw_native_record(other,1,input,strlen(input)),"Cannot record a fresh run");
+    var repaired: NativeGuestMetrics;
+    var recorded: NativeGuestMetrics;
+    check(tw_native_metrics(owner,&repaired) && tw_native_metrics(other,&recorded),"Missing history metrics");
+    check(repaired.occurrences == recorded.occurrences && repaired.reads == recorded.reads && repaired.writes == recorded.writes
+        && repaired.stdout_bytes == recorded.stdout_bytes && repaired.stderr_bytes == recorded.stderr_bytes,
+        "Repaired history differs from a fresh recording");
+}
+
 struct PrintEdit { input: u8*; offset: usize; removed: usize; added: usize; }
 
 // Dormant joins keep their operand for restoration. Only a live join
@@ -2354,6 +2370,20 @@ fn check_extension(argc: i32, argv: u8**): i32 {
         check(tw_native_image(checked,1,3,"!BC",3) && tw_native_accept(checked,3),"Cannot retry after conversion failure");
         compare(checked,"!BC");
         printf("interior_new_writes=4 retained_markers=3 identical_guest=0\n",0,0,0,0,0,0,0,0);
+        return 0;
+    }
+    // whole_program_dynamic_fixture.tower rotates letters in a dynamic import.
+    // Each publication matches a fresh run in output and history.
+    if argc == 2 && strcmp(argv[1],"dynamic") == 0 {
+        check(tw_native_record(owner,1,"car",3),"Cannot record");
+        check_fresh_history(owner,"car");
+        check(tw_native_splice(owner,1,2,2,1,"t",1) && tw_native_accept(owner,2),tw_native_problem(owner) ?? "Cannot replace a byte");
+        check_fresh_history(owner,"cat");
+        check(tw_native_splice(owner,2,3,3,0,"!aS",3) && tw_native_accept(owner,3),tw_native_problem(owner) ?? "Cannot append");
+        check_fresh_history(owner,"cat!aS");
+        check(tw_native_splice(owner,3,4,1,4,"",0) && tw_native_accept(owner,4),tw_native_problem(owner) ?? "Cannot shorten");
+        check_fresh_history(owner,"cS");
+        printf("dynamic_import_revisions=4 identical_guest=0\n",0,0,0,0,0,0,0,0);
         return 0;
     }
     if argc == 2 && strcmp(argv[1],"bulk-hash") == 0 {

@@ -88,7 +88,7 @@ fn elf_link_symbols(link: ElfLink*): bool {
         }
     }
     foreach (var & entry in &link.objects) { if !elf_link_index(link, entry.object, &pending) { return false; } }
-    if !vector_push(&pending, link.entry) { return elf_fail(&link.error, ElfError.Allocation, link.entry, 0); }
+    if !link.library && !vector_push(&pending, link.entry) { return elf_fail(&link.error, ElfError.Allocation, link.entry, 0); }
     for (var demand: usize = 0; demand < pending.length; demand++) {
         var name = pending.data[demand];
         if elf_link_lookup(link, name) != null { continue; }
@@ -111,5 +111,5 @@ fn elf_link_symbols(link: ElfLink*): bool {
             // a discarded COMDAT member cannot create a false failure.
         }
     }
-    return elf_link_lookup(link, link.entry) != null || elf_fail(&link.error, ElfError.Undefined, link.entry, 0);
+    return link.library || elf_link_lookup(link, link.entry) != null || elf_fail(&link.error, ElfError.Undefined, link.entry, 0);
 }

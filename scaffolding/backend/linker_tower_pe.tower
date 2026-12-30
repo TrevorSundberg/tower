@@ -34,6 +34,7 @@ export fn backend_link_tower_pe(backend: BackendLink*, triple: u8*): bool {
     for (var at: usize = 1; at < backend.arguments.length && ok; at++) {
         var arg = backend.arguments.data[at];
         if backend_equal(arg, "/subsystem:console") || backend_equal(arg, "/machine:x64") || backend_equal(arg, "/timestamp:0") { continue; }
+        if backend_equal(arg, "/dll") { link.dll = true; continue; }
         var entry: u8* = "/entry:"; var exported: u8* = "/export:"; var output: u8* = "/out:"; var threads: u8* = "/threads:";
         if backend_prefix(arg, entry) { link.entry = wasm_text_bytes(arg + backend_length(entry)); continue; }
         if backend_prefix(arg, output) { continue; }

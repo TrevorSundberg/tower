@@ -215,10 +215,8 @@ library/overlap_world.tower
 library/race_report.tower
 library/reflection.tower
 library/resample.tower
-library/script_import.tower
-library/script_application.tower
-library/script_native_watch.tower
-library/script_watch.tower
+library/dynamic.tower
+library/file_watch.tower
 library/sha256.tower
 library/simd128.tower
 library/simd_operations.tower

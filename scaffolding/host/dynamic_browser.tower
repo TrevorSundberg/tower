@@ -1,0 +1,182 @@
+import tower;
+import dynamic_reload;
+import dynamic_compile;
+import dynamic_plan;
+import script_inputs;
+import .compiler.module_read_status;
+import driver_support;
+import driver_platform;
+import .library.file_watch;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// A browser page drives the runtime for `import dynamic`. The program runs in a
+// worker. The page writes edited module files into the program's file system
+// and calls tower_dynamic_service between the program's own calls, for example
+// while a sleep suspends the program. Native code is a WebAssembly module the
+// page builds with its LLVM compiler: the runtime asks with
+// tower_dynamic_page_build, and the page places the module's data in memory it
+// allocates, instantiates the module against the program's memory and stack,
+// adds its entries to the program's function table and answers with
+// tower_dynamic_built. Both calls refuse while a Fast call runs, for example
+// when it waits in a foreign call; the page calls again.
+
+// Page services, imported from the page.
+extern fn tower_dynamic_page_symbol(name: u8*): usize;
+extern fn tower_dynamic_page_foreign(name: u8*, signature: u8*, words: u64*, count: usize, result: u64*): bool;
+extern fn tower_dynamic_page_build(request: u8*, length: usize): void;
+extern fn tower_dynamic_page_started(runtime: void*): void;
+
+// Each request lives until its reply. A newer edit can retire the generation
+// and reuse its address before the page finishes compiling the older request.
+struct DynamicBrowserBuild { root: DynamicRoot*; }
+
+// What tower_dynamic_built did with a build.
+enum DynamicBuilt: u32 { Busy = 0, Published = 1, Unused = 2 }
+
+export fn dynamic_native_self(name: u8*): void* { return bits(void*, tower_dynamic_page_symbol(name)); }
+
+// WebAssembly calls check their types, so the page converts each word by the
+// signature.
+export fn dynamic_native_foreign(name: u8*, signature: u8*, words: u64*, count: usize, result: u64*): bool {
+    return tower_dynamic_page_foreign(name, signature, words, count, result);
+}
+
+export fn dynamic_native_thread(): usize { return 1; }
+
+// The page has no threads. The program starts at once and the startup compile
+// runs at the page's first service call, unless an installed file changed
+// since the build: then it runs first, so the edit applies from the first call.
+export fn dynamic_platform_launch(rt: DynamicRuntime*): bool {
+    tower_dynamic_page_started(bits(void*, rt));
+    if dynamic_installed_edited(rt) { dynamic_browser_startup(rt); }
+    return true;
+}
+
+fn dynamic_browser_startup(rt: DynamicRuntime*): void {
+    // A failed startup stops the runtime; the program keeps its built code.
+    if !dynamic_startup(rt) { tower_atomic_store_release_u32(&rt.stopping, 1); }
+    dynamic_started(rt);
+}
+
+fn dynamic_browser_busy(rt: DynamicRuntime*): bool { return tower_atomic_load_acquire_u32(&rt.lock) != 0; }
+
+export fn dynamic_platform_warm(rt: DynamicRuntime*, g: DynamicGeneration*): void {}
+
+fn dynamic_request_line(out: ByteBuffer*, kind: u8*, first: u8*, second: u8*): bool {
+    return driver_text(out, kind) && driver_text(out, " ") && driver_text(out, first)
+        && (second == null || (driver_text(out, " ") && driver_text(out, second))) && driver_text(out, "\n");
+}
+
+fn dynamic_request_number(out: ByteBuffer*, kind: u8*, value: u64): bool {
+    return driver_text(out, kind) && driver_text(out, " ") && host_json_unsigned(out, value) && driver_text(out, "\n");
+}
+
+// Ask the page to build native code for the generation. The request names the
+// module, the step and the program's manifest, gives the address of each shared
+// module variable and carries every file the generation compiled, so the page
+// builds exactly that version.
+export fn dynamic_platform_build(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*, step: DynamicStep, compile_ms: u64): DynamicBuild {
+    var plan: DynamicPlan = default;
+    defer dynamic_plan_dispose(&plan);
+    if !dynamic_plan_for(rt, root, g, &plan) { return DynamicBuild.Failed; }
+    var build = alloc(DynamicBrowserBuild, 1);
+    if build == null {
+        dynamic_report(rt, true, root.key.data, "out of memory", ~convert(u64, 0), null);
+        return DynamicBuild.Failed;
+    }
+    *build = { root: root };
+    var request: ByteBuffer = default;
+    defer bytes_dispose(&request);
+    var ok = dynamic_request_line(&request, "tower-dynamic-build", "1", null)
+        && dynamic_request_number(&request, "build", convert(u64, bits(usize, build)))
+        && dynamic_request_line(&request, "module", root.key.data, null)
+        && dynamic_request_number(&request, "optimize", step == DynamicStep.Optimize ? 1 : 0)
+        && dynamic_request_number(&request, "compile", compile_ms);
+    for (var i: usize = 0; ok && i < plan.backend.global_count; i++) {
+        var address = dynamic_lookup(rt, plan.backend.globals[i].name);
+        ok = address != null && driver_text(&request, "global ") && driver_text(&request, plan.backend.globals[i].name)
+            && driver_text(&request, " ") && host_json_unsigned(&request, convert(u64, bits(usize, address))) && driver_text(&request, "\n");
+    }
+    for (var i: usize = 0; ok && i < plan.backend.function_count; i++) {
+        ok = dynamic_request_line(&request, "entry", plan.backend.functions[i].name, dynamic_texts(&plan.slots)[i]);
+    }
+    foreach (var &file in &g.inputs.files) {
+        if !ok { break; }
+        if file.status != ModuleReady { continue; }
+        // Each file: its path, its size in bytes, then the bytes.
+        ok = driver_text(&request, "file ") && host_json_unsigned(&request, convert(u64, file.bytes.length))
+            && driver_text(&request, " ") && driver_text(&request, file.path.data) && driver_text(&request, "\n")
+            && bytes_append(&request, file.bytes.data, file.bytes.length) && driver_text(&request, "\n");
+    }
+    ok = ok && driver_text(&request, "manifest\n") && driver_text(&request, rt.manifest_text);
+    if !ok {
+        free(build);
+        dynamic_report(rt, true, root.key.data, "cannot request native code", ~convert(u64, 0), null);
+        return DynamicBuild.Failed;
+    }
+    root.pending_build = bits(void*, build);
+    tower_dynamic_page_build(request.data, request.length);
+    return DynamicBuild.Pending;
+}
+
+// The page calls this when the native build it was asked for runs, or failed.
+// targets holds the function table index of each entry, in request order. A
+// build a newer edit replaced stays unused; the page can free its data.
+export fn tower_dynamic_built(runtime: void*, build: void*, ok: bool, targets: usize*, count: usize, code_ms: u64): DynamicBuilt {
+    var rt = bits(DynamicRuntime*, runtime);
+    if dynamic_browser_busy(rt) { return DynamicBuilt.Busy; }
+    var b = bits(DynamicBrowserBuild*, build);
+    defer free(b);
+    var root = b.root;
+    if root.pending_build != build { return DynamicBuilt.Unused; }
+    root.pending_build = null;
+    var g = root.building;
+    if g == null || root.active != g { return DynamicBuilt.Unused; }
+    var used = DynamicBuilt.Unused;
+    if ok {
+        var plan: DynamicPlan = default;
+        defer dynamic_plan_dispose(&plan);
+        if dynamic_plan_for(rt, root, g, &plan) && count == plan.backend.function_count {
+            var slots: vector(void*) = default;
+            defer vector_dispose(&slots);
+            var values: vector(void*) = default;
+            defer vector_dispose(&values);
+            var resolved = true;
+            for (var i: usize = 0; resolved && i < count; i++) {
+                var slot = dynamic_lookup(rt, dynamic_texts(&plan.slots)[i]);
+                resolved = slot != null && vector_push(&slots, slot) && vector_push(&values, bits(void*, targets[i]));
+            }
+            if resolved {
+                dynamic_publish(rt, slots.data, values.data, slots.length);
+                dynamic_build_report(rt, root.key.data, root.step, 0, code_ms);
+                used = DynamicBuilt.Published;
+            }
+        }
+    }
+    if !ok {
+        dynamic_report(rt, true, root.key.data, "not reloaded; the running version stays in use", ~convert(u64, 0), null);
+        dynamic_count(&rt.status.failures);
+    }
+    dynamic_build_finished(rt, root, g);
+    return used;
+}
+
+// The page calls this once after the program starts, and after it changed the
+// program's module files.
+export fn tower_dynamic_service(runtime: void*): bool {
+    var rt = bits(DynamicRuntime*, runtime);
+    if dynamic_browser_busy(rt) { return false; }
+    if tower_atomic_load_acquire_u32(&rt.started) == 0 { dynamic_browser_startup(rt); }
+    else if tower_atomic_load_acquire_u32(&rt.stopping) == 0 { dynamic_service(rt); }
+    return true;
+}
+
+// The page reports changes itself; the runtime only keeps the watched set.
+export fn file_watch_open(): void* { return bits(void*, convert(usize, 1)); }
+export fn file_watch_open_polling(): void* { return file_watch_open(); }
+export fn file_watch_set(watch: void*, paths: u8**, count: usize): bool { return true; }
+export fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult { return FileWatchResult.Timeout; }
+export fn file_watch_close(watch: void*): void {}
+export fn file_watch_sleep(milliseconds: i32): void {}

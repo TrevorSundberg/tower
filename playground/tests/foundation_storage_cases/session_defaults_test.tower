@@ -33,6 +33,11 @@ test() {
     var refreshed = select_module(current, archived, null, null, "bedrock");
     defer free(refreshed);
     assert(backend_equal(refreshed, current), "Refresh the archived stock grammar for run templates");
+    var previous = storage_source("bedrock_before_dynamic");
+    defer free(previous);
+    var upgraded_imports = select_module(current, previous, null, null, "bedrock");
+    defer free(upgraded_imports);
+    assert(backend_equal(upgraded_imports, current), "Refresh stock ZIP grammar for contextual import dynamic");
     var custom: vector(u8);
     defer vector_dispose(&custom);
     assert(backend_text(&custom, archived) && backend_text(&custom, "\nparse Personal = 'mine';\n"));

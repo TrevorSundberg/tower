@@ -1,5 +1,5 @@
 import library.platform;
-import script scripts.score;
+import dynamic scripts.score;
 
 var first: u8 = 0;
 if platform_read(0, &first, 1) == 1 {

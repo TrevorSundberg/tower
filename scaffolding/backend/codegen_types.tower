@@ -36,6 +36,32 @@ fn backend_numeric_lowering(semantics: NumericSemantics): FloatLowering {
 
 enum BackendExecutionProfile: u8 { Ordinary, TemporalScalarV1, TemporalFrameV1, TemporalOpcodesV1, TemporalIsolatedV1 }
 
+// Hot reload for `import dynamic`. The host program calls dynamic functions
+// through exported slots and exports the module variables they share. A
+// reloaded module binds those variables and defines stable entry symbols.
+enum BackendReloadMode: u8 { None, Host, Module }
+// A checked declaration and its symbol. The plan owner keeps both alive
+// through lowering.
+struct BackendReloadName { entity: void*; name: u8*; }
+struct BackendReloadPlan {
+    mode: BackendReloadMode;
+    // Module variables defined by the host and shared with reloaded code.
+    globals: BackendReloadName*; global_count: usize;
+    // Host: the slot each dynamic function is called through.
+    // Module: the entry symbol that replaces the host's slot target.
+    functions: BackendReloadName*; function_count: usize;
+    // Host: runtime function called first in tower_main with the manifest text
+    // and the address of runtime, an exported pointer the runtime fills in.
+    start: u8*; manifest: u8*; runtime: u8*;
+    // Host: for each function, a native entry with its signature that runs the
+    // function's current Fast program through fast_call; null name for none.
+    fast: BackendReloadName*; fast_call: u8*;
+    // Module: the host address of each shared module variable, for a target
+    // whose loaded code cannot import data, such as a WebAssembly module that
+    // shares the program's memory. Null to declare the variables instead.
+    addresses: u64*;
+}
+
 fn backend_opcode_profile(profile: BackendExecutionProfile): bool {
     return profile == BackendExecutionProfile.TemporalOpcodesV1 || profile == BackendExecutionProfile.TemporalIsolatedV1;
 }

@@ -176,6 +176,12 @@ function(tower_runtime_object name input triple)
   endif()
   tower_runtime_tools()
   get_property(bind GLOBAL PROPERTY TOWER_RUNTIME_BIND)
+  # Clang calls libgcc's outline atomics on ARM64 Linux by default; keep the
+  # atomics inline like the rest of Tower's code, so no libgcc.a is needed.
+  set(atomics)
+  if(triple MATCHES "^aarch64-.*linux")
+    set(atomics -mno-outline-atomics)
+  endif()
   set(ir "${CMAKE_CURRENT_BINARY_DIR}/${name}-unbound.ll")
   set(bound "${CMAKE_CURRENT_BINARY_DIR}/${name}.ll")
   set(object "${CMAKE_CURRENT_BINARY_DIR}/${name}.o")
@@ -185,7 +191,7 @@ function(tower_runtime_object name input triple)
       --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
       --emit llvm-optimized -o "${ir}" --depfile "${ir}.d"
     COMMAND "${bind}" "${ir}" "${bound}" ${bindings}
-    COMMAND "${CMAKE_C_COMPILER}" --target=${triple} -O2 -c "${bound}" -o "${object}"
+    COMMAND "${CMAKE_C_COMPILER}" --target=${triple} -O2 ${atomics} -c "${bound}" -o "${object}"
     DEPFILE "${ir}.d"
     DEPENDS "${input}" "${bind}" tower-runtime-bind "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
   set_source_files_properties("${object}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)

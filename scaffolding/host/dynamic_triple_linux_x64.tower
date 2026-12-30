@@ -1,0 +1,4 @@
+import tower;
+
+// The target reloaded code is generated for: the running program's own.
+export fn dynamic_native_target(): u8* { return "x86_64-pc-linux-gnu"; }

@@ -1,0 +1,12 @@
+import tower;
+
+// Calls so far. Keeps counting across reloads.
+var calls: i32 = 0;
+
+fn score(frame: i32): i32 {
+    calls += 1;
+    return calls * 1000 + 1;
+}
+
+// The host never calls this function. It needs no reload slot.
+fn rounds_played(): i32 { return calls; }

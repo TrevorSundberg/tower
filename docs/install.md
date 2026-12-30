@@ -12,6 +12,8 @@ The installer defaults to the latest release. Each new revision that passes
 the Tower release job gets its own version. Pass a tag to pin a version.
 To pin a commit, replace `v0.2.0` in either command with the full 40-character
 lowercase commit ID from the [release list](https://github.com/TrevorSundberg/tower/releases/latest/download/releases.txt).
+If Jenkins has built the same commit more than once, the ID selects its
+first release. Use a tag to select a particular rebuild.
 The installer checks the chosen tag and commit against that release's
 `release.txt`. An unpublished ID leaves your current installation in place.
 

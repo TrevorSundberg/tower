@@ -122,6 +122,17 @@ if(TOWER_NATIVE)
   foreach(resource IN LISTS builtin_assets)
     configure_file("scaffolding/${resource}" "share/tower/${resource}" COPYONLY)
   endforeach()
+  # Native and sanitizer build directories survive a fresh checkout. Retire
+  # only the script runtime outputs replaced by dynamic imports.
+  if("library/dynamic.tower" IN_LIST builtin_modules)
+    foreach(resource IN ITEMS library/script_application.tower library/script_import.tower
+        library/script_native_watch.tower library/script_watch.tower
+        script-linux-x64.a script-native-linux-x64.a)
+      if(NOT resource IN_LIST builtin_modules AND NOT resource IN_LIST builtin_assets)
+        file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/share/tower/${resource}")
+      endif()
+    endforeach()
+  endif()
   # A reused build must not silently ship a retired or test-only module.
   file(GLOB installed_modules RELATIVE "${CMAKE_CURRENT_BINARY_DIR}/share/tower"
     "${CMAKE_CURRENT_BINARY_DIR}/share/tower/library/*.tower")
@@ -192,7 +203,7 @@ if(TOWER_BROWSER)
       add_custom_target("${target}" ALL DEPENDS "${product}")
     endfunction()
     tower_browser_module(tower-stream-history host/stream_history.tower stream_history)
-    tower_browser_module(tower-script-watch host/ide_script_watch.tower script_watch)
+    tower_browser_module(tower-script-recorder host/ide_script_recorder.tower script_recorder)
     # The emitted guest and its recorder share one linear memory and indirect
     # function table. Package a relocatable input for the browser linker.
     get_filename_component(bootstrap_dir "${TOWER_BOOTSTRAP_COMPILER}" DIRECTORY)
@@ -212,6 +223,23 @@ if(TOWER_BROWSER)
       native_opcode_entry.o native_opcode_runtime.o "${guest_libc}" -o native_opcode_host.o
       DEPENDS native_opcode_entry.o native_opcode_runtime.o "${guest_libc}" VERBATIM)
     add_custom_target(tower-native-opcode-host ALL DEPENDS native_opcode_host.o)
+    # import dynamic: the runtime a browser program with dynamic imports links,
+    # with the compiler front end, the interpreters, the guest runtime and libc.
+    tower_runtime_object(dynamic-browser-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/dynamic_browser.tower" wasm32-unknown-unknown)
+    set(dynamic_browser_inputs "${dynamic-browser-session_OBJECT}")
+    foreach(library IN ITEMS tower-compiler-parser-nodes tower-compiler-semantics tower-compiler-entities tower-compiler-utilities tower-compiler-interpreter)
+      list(APPEND dynamic_browser_inputs "$<TARGET_PROPERTY:${library},INTERFACE_SOURCES>")
+    endforeach()
+    execute_process(COMMAND "${CMAKE_C_COMPILER}" --print-libgcc-file-name
+      OUTPUT_VARIABLE guest_builtins OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    # An archive, so the program's link takes only the members it reaches.
+    add_custom_command(OUTPUT dynamic-wasm32.a
+      COMMAND "${CMAKE_COMMAND}" -E rm -f dynamic-wasm32.a
+      COMMAND "${sdk_bin}/llvm-ar" rcs dynamic-wasm32.a ${dynamic_browser_inputs} native_opcode_runtime.o
+      COMMAND "${sdk_bin}/llvm-ar" qL dynamic-wasm32.a "${guest_libc}" "${guest_builtins}"
+      COMMAND "${sdk_bin}/llvm-ar" s dynamic-wasm32.a
+      DEPENDS ${dynamic_browser_inputs} native_opcode_runtime.o "${guest_libc}" "${guest_builtins}" COMMAND_EXPAND_LISTS VERBATIM)
+    add_custom_target(tower-dynamic-browser-host ALL DEPENDS dynamic-wasm32.a)
   endif()
   include(cmake/TowerWorkTests.cmake)
   if(TOWER_BROWSER_LLVM)

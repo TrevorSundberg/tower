@@ -27,9 +27,9 @@ async function edit(path,before,after){
 }
 async function pixels(mode){await page.waitForFunction(mode=>{const c=document.querySelector('#graphics-canvas'), tmp=document.createElement('canvas');tmp.width=c.width;tmp.height=c.height;const ctx=tmp.getContext('2d');ctx.drawImage(c,0,0);const bytes=ctx.getImageData(0,0,c.width,c.height).data;let covered=0,green=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]!==255)return false;if(bytes[i]===17&&bytes[i+1]===34&&bytes[i+2]===51)continue;covered++;green|=bytes[i+1];}return mode==='clear'?covered===0:covered>0&&(mode==='zeroGreen'?green===0:green>0);},mode,{timeout:45000});}
 await waitStatus('Recompiled script','');await pixels('court');const script='live_commands.tower', shader='shading.tower', get=path=>source.files.find(f=>f.path===path).text;
-const enabled='output[base + 1] = 1;',disabled='output[base + 1] = 0;';await waitStatus('Applied script',await edit(script,enabled,disabled));await pixels('clear');
+const enabled='output[base + 1] = 1;',disabled='output[base + 1] = 0;';await waitStatus('Applied dynamic',await edit(script,enabled,disabled));await pixels('clear');
 await waitStatus('language import|syntax',await edit(script,get(script).replace(enabled,disabled),'invalid!'));await pixels('clear');
-await waitStatus('Applied script',await edit(script,'invalid!',get(script)));await pixels('court');
+await waitStatus('Applied dynamic',await edit(script,'invalid!',get(script)));await pixels('court');
 await box.locator('select').selectOption('ordinary');await waitStatus('Recompiled ordinary','');
 await waitStatus('Recompiled ordinary',await edit(shader,'0.34 + 0.63 * value','0.0'));await pixels('zeroGreen');
 await box.locator('[name=stop]').click();const stopped=await canvas.getAttribute('data-frames');await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));if(await canvas.getAttribute('data-frames')!==stopped)throw Error('Late Pong frame after Stop');

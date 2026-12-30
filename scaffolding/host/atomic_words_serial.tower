@@ -1,0 +1,17 @@
+import tower;
+
+// Single-threaded targets such as a browser program: the atomic words become
+// plain loads and stores.
+export fn tower_atomic_load_acquire_u32(address: u32*): u32 { return *address; }
+export fn tower_atomic_store_release_u32(address: u32*, value: u32): void { *address = value; }
+export fn tower_atomic_fetch_add_acq_rel_u32(address: u32*, value: u32): u32 {
+    var old = *address;
+    *address = old + value;
+    return old;
+}
+export fn tower_atomic_compare_exchange_acq_rel_u32(address: u32*, prior: u32, desired: u32): u32 {
+    var old = *address;
+    if old == prior { *address = desired; }
+    return old;
+}
+export fn tower_atomic_relax(): void {}

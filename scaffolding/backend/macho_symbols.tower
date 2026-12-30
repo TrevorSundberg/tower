@@ -67,7 +67,9 @@ fn macho_symbols(link: MachoLink*): bool {
         }
     }
     foreach (var & entry in &link.objects) { if !macho_index_object(link, entry.object, &pending) { return false; } }
-    if !vector_push(&pending, link.entry) { return false; }
+    if link.library {
+        foreach (var & name in &link.exported) { if !vector_push(&pending, *name) { return false; } }
+    } else { if !vector_push(&pending, link.entry) { return false; } }
     for (var demand: usize = 0; demand < pending.length; demand++) {
         var name = pending.data[demand]; if macho_lookup(link, name) != null { continue; }
         var next = wasm_names_get(&names, name);
@@ -111,6 +113,13 @@ fn macho_symbols(link: MachoLink*): bool {
                 : (patch.kind == convert(u32, MachoArmReloc.GotPage) || patch.kind == convert(u32, MachoArmReloc.GotOffset) || patch.kind == convert(u32, MachoArmReloc.PointerToGot));
             if got && symbol.got == MachoNoIndex { symbol.got = convert(u32, link.got.length); if !vector_push(&link.got, symbol) { return false; } }
         }
+    }
+    if link.library {
+        foreach (var & name in &link.exported) {
+            var symbol = macho_lookup(link, *name);
+            if symbol == null || symbol.imported || (symbol.kind & MachoTypeMask) != MachoDefined { return macho_fail(&link.error, MachoError.Undefined, *name, 0); }
+        }
+        return true;
     }
     var entry = macho_lookup(link, link.entry);
     return (entry != null && !entry.imported && (entry.kind & MachoTypeMask) == MachoDefined) || macho_fail(&link.error, MachoError.Undefined, link.entry, 0);

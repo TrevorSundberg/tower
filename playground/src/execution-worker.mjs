@@ -10,11 +10,15 @@ import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 import { executionSpanProjection, originalDiagnostic, projectExecutionTrace } from './foundation-source.mjs';
 import { getTower, getCanonicalTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
 import {liveComputeProject, projectDiagnostic} from './projects.mjs';
+import {buildDynamicModule, dynamicRuntimeAsset, installedPath, linkDynamicProgram, openDynamicProgram} from './dynamic-program.mjs';
 
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
 let desired, executionPermit, wasmProduct, download, streamHistory, retiring = false, programRecording, recordingKey, checkedScript;
-let computeSession, fastLowering, graphInput, compiledInput, compiledHost, compiledMath;
+let computeSession, fastLowering, graphInput, compiledInput, compiledHost, compiledMath, dynamicSession, dynamicRuntime;
+// A dynamic program's native builds wait this long, so the program first runs
+// the edit in Fast before LLVM holds this worker.
+const dynamicBuildDelayMs = 60;
 async function closeCompute() {
   const owner = computeSession; computeSession = undefined;
   await owner?.close();
@@ -127,8 +131,10 @@ async function receive(event) {
     finally { self.close(); }
     return;
   }
+  // Per-call recording comes first. A program it cannot replay runs again
+  // without it, in whole-program Temporal when that is requested too.
   const temporal = event.data.scriptProgram;
-  const whole = event.data.wholeProgramTemporal === true;
+  const whole = event.data.wholeProgramTemporal === true && !temporal;
   const opcodeInput = whole && (backend === 'interpreter' || backend === 'fast' || backend === 'llvm');
   const graphVersion = event.data.graphTemporalVersion ?? 2;
   if (opcodeInput && graphVersion !== 2) {
@@ -136,7 +142,7 @@ async function receive(event) {
     return;
   }
   const changedCompiler = useCompiler(compiler);
-  const streamKey = event.data.wholeProgramTemporal === false ? undefined : event.data.streamKey;
+  const streamKey = event.data.wholeProgramTemporal === false || temporal ? undefined : event.data.streamKey;
   const graphKey = opcodeInput && streamKey !== undefined
     ? JSON.stringify([streamKey, backend, graphVersion, entry, library, pointerBytes, optimize, comments, files?.[0]?.text ?? source, drive, builtins, foundation, bedrock]) : null;
   if (!changedCompiler && graphInput?.key === graphKey && !graphInput.session.matches(event.data.displayedStreamId)) {
@@ -308,7 +314,17 @@ async function receive(event) {
       }
     }
     if (temporal && formatted) {
-      const image = formatted.scriptImage ?? await scriptImage(formatted.source,pointerBytes);
+      let image;
+      try { image = formatted.scriptImage ?? await scriptImage(formatted.source,pointerBytes); }
+      catch (error) {
+        if (!/^Script replay /.test(error.message)) throw error;
+        if (handle && handle !== graphInput?.handle) { tower.destroyExecution(handle); handle = undefined; }
+        const retry = {data:{...event.data,scriptProgram:undefined,formatted:undefined,recordingRefused:error.message}};
+        if (desired === event) desired = retry;
+        send({recordingRefused:error.message});
+        try { return await receive(retry); }
+        finally { if (desired === retry) desired = event; }
+      }
       const source = typeof image === 'string' ? image : image.source;
       if (image.executionRanges && ordinary.executionRanges) traceStages = [image,ordinary];
       formatted = {...formatted,scriptImage:image};
@@ -456,6 +472,44 @@ async function receive(event) {
         if (result.status !== 'executing') break;
         if (!gpu) await new Promise(resolve => setTimeout(resolve, 0));
       }
+    } else if (event.data.dynamic === true && !whole && !temporal && !testMode && !Object.keys(inputs).length && !formatted?.graphics) {
+      // import dynamic: the program keeps running and reloads edited modules.
+      send({phase:'Loading LLVM…'});
+      const loaded = await getCompiler('./tower-llvm.wasm.gz');
+      timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
+      send({phase:'Compiling LLVM…'});
+      const at = performance.now();
+      const project = {entry,files:drive,builtins:{...builtins,foundation,bedrock},library};
+      const compiled = loaded.compiler.compileDynamicProject(project,files?.[0]?.text ?? source,optimize);
+      if (compiled.status === 'error') { send({result:compiled,timings}); return; }
+      dynamicRuntime ??= await fetchBytes('./' + dynamicRuntimeAsset);
+      const wasm = linkDynamicProgram(loaded.compiler,compiled.object,dynamicRuntime);
+      timings.llvm = performance.now() - at;
+      timings.wasmBuild = 'Invoked LLVM';
+      if (!await permitExecution(event,false)) return;
+      const decoder = new TextDecoder();
+      let pending = '', outputBytes = 0, outputTruncated = false, lastUpdate = performance.now();
+      const flush = (force = false) => {
+        if (!pending || (!force && performance.now() - lastUpdate < 50)) return;
+        send({result:{status:'executing',output:pending,outputTruncated},timings});
+        pending = ''; lastUpdate = performance.now();
+      };
+      const session = await openDynamicProgram(wasm,{project,environment:event.data.environment ?? {},stdin,suspend:true,
+        write(stream,bytes) {
+          if (outputBytes + bytes.length > 65536) { outputTruncated = true; return; }
+          outputBytes += bytes.length; pending += decoder.decode(bytes,{stream:true}); flush();
+        },
+        build:request => new Promise(resolve => setTimeout(() => {
+          try { resolve(buildDynamicModule(loaded.compiler,request)); } catch (error) { resolve({error:error.message}); }
+        },dynamicBuildDelayMs))});
+      dynamicSession = {id,session};
+      send({phase:'Executing…',guestStarted:true,dynamic:true});
+      const execution = performance.now(), timer = setInterval(() => flush(true),100);
+      let terminal;
+      try { terminal = await session.run(); }
+      finally { clearInterval(timer); if (dynamicSession?.session === session) dynamicSession = undefined; }
+      timings.execute = performance.now() - execution;
+      send({result:{...terminal,output:pending,outputTruncated},timings});
     } else {
       send({ phase: 'Loading LLVM…' });
       // Canonical text uses the bundled foundation spelling, even when the
@@ -568,6 +622,11 @@ self.onmessage = event => {
     } catch (error) { postMessage({id,error:error.message}); }
     return;
   }
+  if (command === 'dynamicEdit') {
+    if (dynamicSession?.id === id) dynamicSession.session.edit(installedPath(event.data.path,event.data.library),event.data.text);
+    return;
+  }
+  if (command === 'cancel' && dynamicSession?.id === id) dynamicSession.session.cancel();
   if (command === 'closeCompute') postMessage({closingCompute:true});
   if (command === 'retireGraphics') {
     retiring = true;

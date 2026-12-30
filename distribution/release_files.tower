@@ -57,17 +57,35 @@ fn copy_member(source: u8*, target: u8*): void {
 }
 
 fn concat(a: u8*, b: u8*): u8* {
-    var n = strlen(a);
-    var m = strlen(b);
-    var out = alloc(u8, n + m + 1);
-    check(out != null, "out of memory");
-    for (var i = 0..n) { out[i] = a[i]; }
-    for (var i: usize = 0; i <= m; i++) { out[n + i] = b[i]; }
-    return out;
+    var parts: u8*[_] = {a, b, null};
+    return assemble(&parts[0]);
 }
 
 fn join(a: u8*, b: u8*): u8* {
     var dir = concat(a, "/");
     defer free(dir);
     return concat(dir, b);
+}
+
+fn assemble(parts: u8**): u8* {
+    var size: usize = 0;
+    for (var i = 0; parts[i] != null; i++) { size += strlen(parts[i]); }
+    var text = alloc(u8, size + 1);
+    check(text != null, "out of memory");
+    var at: usize = 0;
+    for (var i = 0; parts[i] != null; i++) {
+        for (var p = parts[i]; *p != 0; p++) { text[at++] = *p; }
+    }
+    text[at] = 0;
+    return text;
+}
+
+fn release_record(tag: u8*, revision: u8*): u8* {
+    var parts: u8*[_] = {tag, " ", revision, "\n", null};
+    return assemble(&parts[0]);
+}
+
+fn append_release(previous: u8*, build: u8*, record: u8*, first: bool): u8* {
+    var parts: u8*[_] = {previous, "#jenkins ", build, " ", record, first ? record : "", null};
+    return assemble(&parts[0]);
 }

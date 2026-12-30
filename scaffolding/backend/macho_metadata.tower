@@ -28,7 +28,8 @@ fn macho_number(buffer: ByteBuffer*, width: u64, value: u64): bool {
 }
 fn macho_text(buffer: ByteBuffer*, name: WasmBytes): bool { return bytes_append(buffer, name.data, name.length) && bytes_push(buffer, 0); }
 fn macho_fixup(link: MachoLink*, fixup: MachoFixup): bool {
-    var data_segment: u8 = 2; var text_segment: u8 = 1;
+    // __PAGEZERO is segment 0 of an executable; a library starts at __TEXT.
+    var text_segment: u8 = link.library ? 0 : 1; var data_segment = text_segment + 1;
     var segment = fixup.file < link.text_size ? text_segment : data_segment;
     var offset = fixup.file - (segment == data_segment ? link.text_size : 0);
     if fixup.file >= link.linkedit || MachoAddress > link.linkedit - fixup.file { return macho_fail(&link.error, MachoError.Range, default(WasmBytes), fixup.file); }
@@ -48,13 +49,19 @@ fn macho_export_flags(symbol: MachoSymbol*): u64 {
     var absolute: u64 = 2; var weak: u64 = 4;
     return ((symbol.kind & MachoTypeMask) == MachoAbsolute ? absolute : 0) | ((symbol.description & MachoWeakDefinition) != 0 ? weak : 0);
 }
-fn macho_export_address(symbol: MachoSymbol*): u64 { return (symbol.kind & MachoTypeMask) == MachoAbsolute ? symbol.va : symbol.va - MachoImageBase; }
+fn macho_export_address(link: MachoLink*, symbol: MachoSymbol*): u64 { return (symbol.kind & MachoTypeMask) == MachoAbsolute ? symbol.va : symbol.va - link.base; }
+fn macho_exported(link: MachoLink*, symbol: MachoSymbol*): bool {
+    if symbol.imported || (symbol.kind & MachoPrivate) != 0 { return false; }
+    if !link.library || link.exported.length == 0 { return true; }
+    foreach (var & name in &link.exported) { if wasm_bytes_equal(*name, symbol.name) { return true; } }
+    return false;
+}
 fn macho_export_trie(link: MachoLink*): bool {
     var nodes: vector(MachoTrieNode) = default; defer vector_dispose(&nodes);
     var empty: MachoTrieNode = { child: MachoNoIndex, next: MachoNoIndex, ..default };
     if !vector_push(&nodes, empty) { return false; }
     foreach (var symbol in &link.globals) {
-        if symbol.imported || (symbol.kind & MachoPrivate) != 0 { continue; }
+        if !macho_exported(link, symbol) { continue; }
         var at: usize = 0;
         for (var byte: usize = 0; byte < symbol.name.length; byte++) {
             var child = nodes.data[at].child;
@@ -76,7 +83,7 @@ fn macho_export_trie(link: MachoLink*): bool {
         for (var index: usize = 0; index < nodes.length; index++) {
             if !macho_trie_active(&nodes, index) { continue; }
             var node = &nodes.data[index]; var terminal: u64 = 0;
-            if node.symbol != null { terminal = macho_uleb_size(macho_export_flags(node.symbol)) + macho_uleb_size(macho_export_address(node.symbol)); }
+            if node.symbol != null { terminal = macho_uleb_size(macho_export_flags(node.symbol)) + macho_uleb_size(macho_export_address(link, node.symbol)); }
             var size = macho_uleb_size(terminal) + terminal + 1; var child = node.child;
             while child != MachoNoIndex {
                 var target = convert(usize, child); var edge: u64 = 1;
@@ -90,9 +97,9 @@ fn macho_export_trie(link: MachoLink*): bool {
     for (var index: usize = 0; index < nodes.length; index++) {
         if !macho_trie_active(&nodes, index) { continue; }
         var node = &nodes.data[index]; var terminal: u64 = 0;
-        if node.symbol != null { terminal = macho_uleb_size(macho_export_flags(node.symbol)) + macho_uleb_size(macho_export_address(node.symbol)); }
+        if node.symbol != null { terminal = macho_uleb_size(macho_export_flags(node.symbol)) + macho_uleb_size(macho_export_address(link, node.symbol)); }
         if !macho_uleb(&link.exports, terminal) { return false; }
-        if node.symbol != null && (!macho_uleb(&link.exports, macho_export_flags(node.symbol)) || !macho_uleb(&link.exports, macho_export_address(node.symbol))) { return false; }
+        if node.symbol != null && (!macho_uleb(&link.exports, macho_export_flags(node.symbol)) || !macho_uleb(&link.exports, macho_export_address(link, node.symbol))) { return false; }
         var count: u64 = 0; var child = node.child;
         while child != MachoNoIndex { count++; child = nodes.data[convert(usize, child)].next; }
         var child_limit: u64 = 255;

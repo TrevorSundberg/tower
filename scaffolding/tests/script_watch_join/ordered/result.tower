@@ -1,3 +1,0 @@
-import tower;
-
-fn consume(scalar: usize): void { print(scalar); }

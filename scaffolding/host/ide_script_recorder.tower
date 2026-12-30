@@ -1,0 +1,9 @@
+import tower;
+import .library.bytes;
+import .library.script_program;
+
+// The ordered output recorder of "Record ordinary script calls". The worker
+// copies key and output bytes in through this buffer; the allocator supplies
+// word alignment, and each buffer is freed after the call that reads it.
+export fn script_program_buffer(size: usize): u8* { return alloc(u8, size); }
+export fn script_program_free(buffer: u8*): void { free(buffer); }

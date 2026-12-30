@@ -12,6 +12,8 @@ var MachoUnwindHeaderBytes: u64 = 28;
 var MachoUnwindIndexBytes: u64 = 12;
 var MachoUnwindPageHeaderBytes: u64 = 8;
 fn macho_stub_size(cpu: MachoCpu): u64 { return cpu == MachoCpu.X64 ? MachoX64StubBytes : MachoArmStubBytes; }
+// LC_ID_DYLIB: its 24-byte header, the install name and a terminator, padded.
+fn macho_identity_size(link: MachoLink*): u64 { var header: u64 = 24; return elf_align(header + convert(u64, link.install_name.length) + 1, MachoAddress); }
 fn macho_section(link: MachoLink*, name: WasmBytes, segment: WasmBytes, flags: u32, alignment: u64): usize {
     for (var index: usize = 0; index < link.sections.length; index++) {
         var section = &link.sections.data[index];
@@ -67,8 +69,10 @@ fn macho_layout(link: MachoLink*): bool {
         if alignment > common.alignment { common.alignment = alignment; }
     }
     // Four segments, explicit dyld/symbol/entry/build/signature commands. Headers
-    // are part of executable __TEXT, including all section descriptors.
-    var segment_count: u64 = 4; var fixed_commands: u64 = 264;
+    // are part of executable __TEXT, including all section descriptors. A
+    // library has no __PAGEZERO, dyld path or entry, and names itself instead.
+    var segment_count: u64 = link.library ? 3 : 4; var fixed_commands: u64 = 264;
+    if link.library { var dyld_and_main: u64 = 56; fixed_commands = fixed_commands - dyld_and_main + macho_identity_size(link); }
     var commands = segment_count * MachoSegmentBytes + convert(u64, link.sections.length) * MachoSectionBytes + fixed_commands;
     var seen: u32 = 0; var dylib_header: u64 = 24;
     foreach (var & entry in &link.dylibs) {
@@ -78,12 +82,12 @@ fn macho_layout(link: MachoLink*): bool {
     var cursor = link.headers; var section_ordinal: u64 = 0;
     foreach (var & section in &link.sections) {
         if !wasm_bytes_text(section.segment, "__TEXT") { continue; }
-        cursor = elf_align(cursor, section.alignment); section.file = cursor; section.va = MachoImageBase + cursor; cursor += section.size; section.ordinal = ++section_ordinal;
+        cursor = elf_align(cursor, section.alignment); section.file = cursor; section.va = link.base + cursor; cursor += section.size; section.ordinal = ++section_ordinal;
     }
     link.text_size = elf_align(cursor, link.page); cursor = link.text_size;
     foreach (var & section in &link.sections) {
         if !wasm_bytes_text(section.segment, "__DATA") { continue; }
-        cursor = elf_align(cursor, section.alignment); section.file = cursor; section.va = MachoImageBase + cursor; cursor += section.size; section.ordinal = ++section_ordinal;
+        cursor = elf_align(cursor, section.alignment); section.file = cursor; section.va = link.base + cursor; cursor += section.size; section.ordinal = ++section_ordinal;
     }
     link.data_size = elf_align(cursor - link.text_size, link.page); link.linkedit = link.text_size + link.data_size;
     if link.linkedit > MachoImageLimit || !bytes_reserve(&link.output, convert(usize, link.linkedit)) { return false; }

@@ -262,7 +262,7 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
   const selector = saved.files.find(f => f.path === 'live/select.tower');
   selector.path = 'live/choice.tower';
   app.text = app.text.replace('import select as palette;', 'import choice as palette;');
-  selector.text = selector.text.replace('as kernel;', 'as kernel;\nimport script "../' + moved + '" as alternate;')
+  selector.text = selector.text.replace('as kernel;', 'as kernel;\nimport dynamic "../' + moved + '" as alternate;')
     + '\nexport fn different_name(): live.IndexedComputeKey { return live.webgpu_indexed_compute_key(alternate.relocated_words); }\n';
   const alternateText = by => divide(by).split('export fn zero_divisor')[0].replace('fn branch_effect(', 'fn relocated_words(');
   saved.files.push({path:moved,text:alternateText(32)});

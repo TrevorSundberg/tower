@@ -110,7 +110,7 @@ fn driver_units_check(batch: DriverUnits*, request: DriverRequest*, count: usize
             || sem_get(program.root).kind != KProgram || program.resource.error != WorkBudgetError.None {
             driver_error("Stronghold needs a complete unit: ", driver_units_path(request.options, ordinal - 1)); return false;
         }
-        if frontend_modules_script_count(modules) != 0 || uses_script_library(modules) {
+        if frontend_modules_script_count(modules) != 0 {
             driver_error("Stronghold cannot check scripts in ", driver_units_path(request.options, ordinal - 1)); return false;
         }
         foreach (var item in &sem_get(program.root).items) {
@@ -279,7 +279,7 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     for (var i: usize = 0; i < count; i++) {
         var ordinal = i + 1;
         var environment = frontend_units_environment(batch.frontend, ordinal);
-        if frontend_modules_script_count(environment) != 0 || uses_script_library(environment) {
+        if frontend_modules_script_count(environment) != 0 {
             driver_error("Build editable script applications from one source root and ordinary imports: ", driver_units_path(options, i));
             return 1;
         }

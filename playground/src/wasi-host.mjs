@@ -43,6 +43,13 @@ export class TowerWASI {
     for (const fd of this.fds.keys()) if (fd > 3) this.fds.delete(fd);
     this.files = mounted;
   }
+  // Replace the bytes of one existing virtual file. Open guest files stay valid.
+  writeFile(path, text) {
+    const node = this.files.get(path);
+    if (node?.type !== 4) return false;
+    node.data = encoder.encode(text); node.time = BigInt(Date.now()) * 1000000n;
+    return true;
+  }
   node(type) { return { type, inode: this.nextInode++, links: 1n, data: new Uint8Array(), time: BigInt(Date.now()) * 1000000n }; }
   fail(code) { throw new Errno(code); }
   memory(pointer, length) {

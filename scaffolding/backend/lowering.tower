@@ -1,5 +1,6 @@
 import tower;
 import bindings;
+import import_bindings;
 import atomic_words;
 import context;
 import execution_functions;
@@ -364,26 +365,48 @@ fn backend_address(b: Backend*, entity: void*): void* {
         var global = backend_find(&b.globals, binding);
         absent = global == null;
         if absent {
+            var shared = backend_reload_global(b, binding);
+            var address = backend_reload_address(b, binding);
+            if address != 0 {
+                // The host's variable at its known address in shared memory.
+                global = LLVMConstIntToPtr(LLVMConstInt(b.size_type, address, 0), b.pointer_type);
+                backend_require(b, backend_associate(&b.globals, binding, global));
+                return global;
+            }
             var name: vector(u8);
             vector_init(&name);
-            backend_text(&name, "tower.global.");
-            backend_text(&name, backend_name(definition));
+            if shared != null {
+                backend_text(&name, shared);
+            } else {
+                backend_text(&name, "tower.global.");
+                backend_text(&name, backend_name(definition));
+            }
             var type = backend_type(b, &definition.type);
             global = LLVMAddGlobal(b.module, type, name.data);
-            LLVMSetLinkage(global, 8);
-            // Reading a module variable before its first write has no portable
-            // result. Zero is one the rules allow, and the interpreter has it.
-            // Undefined storage lets LLVM remove whatever depends on the read.
-            var initial = LLVMConstNull(type);
-            if b.library_storage {
-                initial = definition.value == null ? LLVMConstNull(type) : backend_static_value(b, definition);
-                if initial == null {
+            if shared == null {
+                if backend_reload_module(b) {
                     b.source_offset = definition.start;
-                    backend_fail(b, "Library module variable has no static initial value");
-                    initial = LLVMConstNull(type);
+                    backend_fail(b, "Reload needs a restart: this module variable is new, and module initializers run only at program start");
                 }
+                LLVMSetLinkage(global, 8);
+                // Reading a module variable before its first write has no portable
+                // result. Zero is one the rules allow, and the interpreter has it.
+                // Undefined storage lets LLVM remove whatever depends on the read.
+                var initial = LLVMConstNull(type);
+                if b.library_storage {
+                    initial = definition.value == null ? LLVMConstNull(type) : backend_static_value(b, definition);
+                    if initial == null {
+                        b.source_offset = definition.start;
+                        backend_fail(b, "Library module variable has no static initial value");
+                        initial = LLVMConstNull(type);
+                    }
+                }
+                LLVMSetInitializer(global, initial);
+            } else if !backend_reload_module(b) {
+                // An external definition the executable exports to reloaded modules.
+                LLVMSetInitializer(global, LLVMConstNull(type));
             }
-            LLVMSetInitializer(global, initial);
+            // A reloaded module only declares a shared variable. Loading binds the host's.
             LLVMSetAlignment(global, convert(u32, semantic_alignment(&definition.type)));
             backend_require(b, backend_associate(&b.globals, binding, global));
             vector_dispose(&name);
@@ -514,6 +537,20 @@ fn backend_call(b: Backend*, n: FoundationNode*): void* {
     }
     var definition = sem_get(n.binding);
     var function = b.functions.data[definition.index];
+    var slot = n.script_call ? backend_find(&b.reload_slots, n.binding) : null;
+    if slot != null {
+        // A reload stores a new target at any time. Read the slot once per call;
+        // acquire orders the call after the runtime's publication, so the code
+        // and data the loader just mapped are visible to it.
+        var target = LLVMBuildLoad2(b.builder, b.pointer_type, slot, "");
+        LLVMSetOrdering(target, BackendAtomicAcquire);
+        LLVMSetAlignment(target, b.pointer_bytes);
+        var slot_result = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(function), target, args.data, convert(u32, args.length), "");
+        LLVMSetInstructionCallConv(slot_result, LLVMGetFunctionCallConv(function));
+        backend_abi(b, slot_result, definition, true);
+        vector_dispose(&args);
+        return slot_result;
+    }
     // A library.simd128 shuffle with constant lanes becomes one shuffle here.
     var inline = simd_lower_call(b, definition, args.data, convert(u32, args.length));
     if inline != null {
@@ -522,7 +559,7 @@ fn backend_call(b: Backend*, n: FoundationNode*): void* {
     }
     var imported = backend_has_pointer(&b.script_symbols, function);
     if imported && !n.script_call {
-        backend_fail(b, "Temporal frame requires a resolved script import for this call");
+        backend_fail(b, "Temporal frame requires a resolved dynamic import for this call");
     }
     if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 && (!definition.external || imported) {
         backend_require(b, vector_push(&args, temporal_frame_parameter(b.current)));
@@ -1117,6 +1154,195 @@ export fn backend_separate_test(b: Backend*, index: usize): bool {
     return true;
 }
 
+var BackendAtomicAcquire: u32 = 4;
+
+// Plan slots from the same host roots as ordinary lowering. A private
+// function without a caller has no code for a slot or a Fast thunk to use.
+export fn backend_reload_retained(backend: void*, root: void*, functions: void**, count: usize, retained: vector(u8)*): bool {
+    var b = bits(Backend*, backend);
+    var selection: ExecutionSelection = { graphics: &b.graphics_entries, source_offset: &b.source_offset, error: null };
+    return backend_execution_partition(root, functions, count, retained, &selection, null, null, false, null);
+}
+
+// Borrow a reload plan for the next lowering of an ordinary native object.
+export fn backend_enable_reload(b: Backend*, plan: BackendReloadPlan*): bool {
+    if b.source_root != null || b.stronghold_symbols || b.execution_profile != BackendExecutionProfile.Ordinary
+        || plan == null || plan.mode == BackendReloadMode.None { return false; }
+    b.reload = plan;
+    return true;
+}
+
+fn backend_reload_name(names: BackendReloadName*, count: usize, entity: void*): u8* {
+    for (var i: usize = 0; i < count; i++) {
+        if names[i].entity == entity { return names[i].name; }
+    }
+    return null;
+}
+
+fn backend_reload_global(b: Backend*, entity: void*): u8* {
+    return b.reload == null ? null : backend_reload_name(b.reload.globals, b.reload.global_count, entity);
+}
+
+fn backend_reload_address(b: Backend*, entity: void*): u64 {
+    if b.reload == null || b.reload.mode != BackendReloadMode.Module || b.reload.addresses == null { return 0; }
+    for (var i: usize = 0; i < b.reload.global_count; i++) {
+        if b.reload.globals[i].entity == entity { return b.reload.addresses[i]; }
+    }
+    return 0;
+}
+
+fn backend_reload_module(b: Backend*): bool {
+    return b.reload != null && b.reload.mode == BackendReloadMode.Module;
+}
+
+extern fn LLVMGetNamedGlobal(module: void*, name: u8*): void*;
+extern fn LLVMConstIntToPtr(value: void*, type: void*): void*;
+
+var BackendTypeVoid: u32 = 0;
+var BackendTypeFloat: u32 = 2;
+var BackendTypeDouble: u32 = 3;
+var BackendTypeInteger: u32 = 8;
+var BackendTypePointer: u32 = 12;
+
+fn backend_reload_wordable(type: void*): bool {
+    var kind = LLVMGetTypeKind(type);
+    return kind == BackendTypeInteger || kind == BackendTypePointer || kind == BackendTypeFloat || kind == BackendTypeDouble;
+}
+
+// A scalar's raw bits as the low bytes of a 64-bit word, and back.
+fn backend_reload_word(b: Backend*, value: void*): void* {
+    var kind = LLVMGetTypeKind(LLVMTypeOf(value));
+    if kind == BackendTypePointer { return LLVMBuildPtrToInt(b.builder, value, b.i64, ""); }
+    if kind == BackendTypeFloat { return LLVMBuildIntCast2(b.builder, LLVMBuildBitCast(b.builder, value, b.i32, ""), b.i64, 0, ""); }
+    if kind == BackendTypeDouble { return LLVMBuildBitCast(b.builder, value, b.i64, ""); }
+    return LLVMBuildIntCast2(b.builder, value, b.i64, 0, "");
+}
+
+fn backend_reload_unword(b: Backend*, word: void*, type: void*): void* {
+    var kind = LLVMGetTypeKind(type);
+    if kind == BackendTypePointer { return LLVMBuildIntToPtr(b.builder, word, type, ""); }
+    if kind == BackendTypeFloat { return LLVMBuildBitCast(b.builder, LLVMBuildIntCast2(b.builder, word, b.i32, 0, ""), type, ""); }
+    if kind == BackendTypeDouble { return LLVMBuildBitCast(b.builder, word, type, ""); }
+    return LLVMBuildIntCast2(b.builder, word, type, 0, "");
+}
+
+// The native entry for a function's Fast program: the function's own type and
+// ABI attributes, arguments packed as words for fast_call(runtime, index, words, result).
+fn backend_reload_thunk(b: Backend*, index: usize, runtime: void*, fast_call: void*, call_type: void*): void {
+    var entry = &b.reload.fast[index];
+    if entry.name == null { return; }
+    var n = sem_get(entry.entity);
+    var function = b.functions.data[n.index];
+    if function == null { return; }
+    var type = LLVMGlobalGetValueType(function);
+    var result_type = LLVMGetReturnType(type);
+    var voided = LLVMGetTypeKind(result_type) == BackendTypeVoid;
+    var count = LLVMCountParams(function);
+    if !voided && !backend_reload_wordable(result_type) { backend_fail(b, "Unsupported Fast entry result"); return; }
+    for (var i: u32 = 0; i < count; i++) {
+        if !backend_reload_wordable(LLVMTypeOf(LLVMGetParam(function, i))) { backend_fail(b, "Unsupported Fast entry parameter"); return; }
+    }
+    var thunk = LLVMAddFunction(b.module, entry.name, type);
+    LLVMSetFunctionCallConv(thunk, LLVMGetFunctionCallConv(function));
+    backend_abi(b, thunk, n, false);
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, thunk, "entry"));
+    var words = LLVMBuildAlloca(b.builder, LLVMArrayType2(b.i64, convert(u64, count == 0 ? 1 : count)), "");
+    for (var i: u32 = 0; i < count; i++) {
+        var at: void*[1] = { LLVMConstInt(b.i64, convert(u64, i), 0) };
+        var slot = LLVMBuildGEP2(b.builder, b.i64, words, &at[0], 1, "");
+        LLVMBuildStore(b.builder, backend_reload_word(b, LLVMGetParam(thunk, i)), slot);
+    }
+    var result = LLVMBuildAlloca(b.builder, b.i64, "");
+    LLVMBuildStore(b.builder, LLVMConstInt(b.i64, 0, 0), result);
+    var arguments: void*[4] = { LLVMBuildLoad2(b.builder, b.pointer_type, runtime, ""),
+        LLVMConstInt(b.i32, convert(u64, index), 0), words, result };
+    LLVMBuildCall2(b.builder, call_type, fast_call, &arguments[0], 4, "");
+    if voided { LLVMBuildRetVoid(b.builder); }
+    else { LLVMBuildRet(b.builder, backend_reload_unword(b, LLVMBuildLoad2(b.builder, b.i64, result, ""), result_type)); }
+}
+
+// Every planned slot and variable exists before bodies so the executable can
+// export it, including a dynamic function the host never calls directly.
+fn backend_reload_host(b: Backend*): bool {
+    for (var i: usize = 0; i < b.reload.function_count; i++) {
+        var entry = &b.reload.functions[i];
+        var function = b.functions.data[sem_get(entry.entity).index];
+        var slot = LLVMAddGlobal(b.module, b.pointer_type, entry.name);
+        LLVMSetInitializer(slot, function ?? LLVMConstNull(b.pointer_type));
+        LLVMSetAlignment(slot, b.pointer_bytes);
+        if !backend_associate(&b.reload_slots, entry.entity, slot) { backend_resource_fail(b, WorkBudgetError.Memory); return false; }
+    }
+    for (var i: usize = 0; i < b.reload.global_count; i++) {
+        backend_address(b, b.reload.globals[i].entity);
+    }
+    var runtime = LLVMAddGlobal(b.module, b.pointer_type, b.reload.runtime ?? "tower.dynamic.runtime");
+    LLVMSetInitializer(runtime, LLVMConstNull(b.pointer_type));
+    LLVMSetAlignment(runtime, b.pointer_bytes);
+    if b.reload.fast != null && b.reload.fast_call != null {
+        var parameters: void*[4] = { b.pointer_type, b.i32, b.pointer_type, b.pointer_type };
+        var call_type = LLVMFunctionType(LLVMVoidTypeInContext(b.context), &parameters[0], 4, 0);
+        var fast_call = LLVMAddFunction(b.module, b.reload.fast_call, call_type);
+        for (var i: usize = 0; i < b.reload.function_count; i++) { backend_reload_thunk(b, i, runtime, fast_call, call_type); }
+    }
+    return !backend_failed(b);
+}
+
+fn backend_reload_text(b: Backend*, text: u8*, name: u8*): void* {
+    var bytes = LLVMConstStringInContext(b.context, text, convert(u32, backend_length(text)), 0);
+    var global = LLVMAddGlobal(b.module, LLVMTypeOf(bytes), name);
+    LLVMSetInitializer(global, bytes);
+    LLVMSetLinkage(global, LLVMPrivateLinkage);
+    LLVMSetGlobalConstant(global, 1);
+    return global;
+}
+
+fn backend_reload_entry(b: Backend*, entries: vector(void*)*, name: u8*, value: void*): void {
+    if value == null { backend_fail(b, "Reload symbol is missing"); return; }
+    var fields: void*[2] = { backend_reload_text(b, name, "tower.dynamic.name"), value };
+    if !vector_push(entries, LLVMConstStructInContext(b.context, &fields[0], 2, 0)) { backend_resource_fail(b, WorkBudgetError.Memory); }
+}
+
+// Every symbol the runtime retargets or reads, as name and address pairs: each
+// slot, each Fast entry and each shared module variable. A function's address
+// is what an indirect call takes, also where no dynamic symbol table exists.
+fn backend_reload_symbols(b: Backend*, count: usize*): void* {
+    var entries: vector(void*) = default;
+    defer vector_dispose(&entries);
+    for (var i: usize = 0; i < b.reload.function_count; i++) {
+        var name = b.reload.functions[i].name;
+        backend_reload_entry(b, &entries, name, LLVMGetNamedGlobal(b.module, name));
+        if b.reload.fast != null && b.reload.fast[i].name != null {
+            backend_reload_entry(b, &entries, b.reload.fast[i].name, LLVMGetNamedFunction(b.module, b.reload.fast[i].name));
+        }
+    }
+    for (var i: usize = 0; i < b.reload.global_count; i++) {
+        backend_reload_entry(b, &entries, b.reload.globals[i].name, backend_address(b, b.reload.globals[i].entity));
+    }
+    var pair: void*[2] = { b.pointer_type, b.pointer_type };
+    var array = LLVMConstArray2(LLVMStructTypeInContext(b.context, &pair[0], 2, 0), entries.data, convert(u64, entries.length));
+    var table = LLVMAddGlobal(b.module, LLVMTypeOf(array), "tower.dynamic.symbols");
+    LLVMSetInitializer(table, array);
+    LLVMSetLinkage(table, LLVMPrivateLinkage);
+    LLVMSetGlobalConstant(table, 1);
+    *count = entries.length;
+    return table;
+}
+
+// The first statement of tower_main hands the manifest and the symbol table to
+// the reload runtime.
+fn backend_reload_start(b: Backend*): void {
+    var manifest = backend_reload_text(b, b.reload.manifest ?? "", "tower.dynamic.manifest");
+    var runtime = LLVMGetNamedGlobal(b.module, b.reload.runtime ?? "tower.dynamic.runtime");
+    var count: usize = 0;
+    var table = backend_reload_symbols(b, &count);
+    var parameters: void*[4] = { b.pointer_type, b.pointer_type, b.pointer_type, b.size_type };
+    var type = LLVMFunctionType(LLVMVoidTypeInContext(b.context), &parameters[0], 4, 0);
+    var start = LLVMGetNamedFunction(b.module, b.reload.start);
+    if start == null { start = LLVMAddFunction(b.module, b.reload.start, type); }
+    var arguments: void*[4] = { manifest, runtime, table, backend_size_value(b, count) };
+    LLVMBuildCall2(b.builder, type, start, &arguments[0], 4, "");
+}
+
 export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool): bool {
     return backend_lower_from(b, root, functions, count, pointer_bytes, library, null);
 }
@@ -1158,6 +1384,8 @@ export fn backend_lower_partition(b: Backend*, root: void*, functions: void**, c
 
 extern fn compiler_node_get(node: void*, kind: u32): void*;
 extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
+extern fn LLVMConstArray2(element: void*, values: void**, count: u64): void*;
+extern fn LLVMStructTypeInContext(context: void*, elements: void**, count: u32, packed: i32): void*;
 
 // Offsets refer to the target allocation, including interior and one-past
 // addresses. All declarations have a global before the first relocation.
@@ -1244,7 +1472,7 @@ fn backend_library_storage(b: Backend*, root: void*): bool {
         var n = sem_get(item);
         var storage = bits(FoundationStorage*, compiler_node_get(item, CompilerStagedStorage));
         // The executable's table decoder also uses temporary declarations.
-        if storage == null { b.globals.push(default); continue; }
+        if storage == null || backend_reload_global(b, item) != null { b.globals.push(default); continue; }
         b.source_offset = n.start;
         var value = backend_storage_value(b, n, storage, false);
         if value == null { return false; }
@@ -1317,7 +1545,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 initialize_storage = true;
                 continue;
             }
-            if n.kind == KFunction || n.kind == KType { continue; }
+            if n.kind == KFunction || n.kind == KType || backend_reload_module(b) { continue; }
             if !source_storage || !backend_static_declaration(n) {
                 b.source_offset = n.start == n.end && declared != null ? declared.start : n.start;
                 backend_fail(b, "Library source cannot contain top-level executable statements; a module variable needs an initializer that compile-time evaluation can produce");
@@ -1333,13 +1561,26 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
     var framed = b.execution_profile == BackendExecutionProfile.TemporalFrameV1;
     var selection: ExecutionSelection = { graphics: &b.graphics_entries, source_offset: &b.source_offset, error: null };
     if framed && implementation == null && !backend_execution_partition(root, functions, count, &retained, &selection, bindings, null, true, null) {
-        backend_fail(b, selection.error ?? "Cannot discover checked temporal script imports");
+        backend_fail(b, selection.error ?? "Cannot discover checked temporal dynamic imports");
         return false;
     }
     if (!framed || bindings.length != 0)
         && !backend_execution_partition(root, functions, count, &retained, &selection, framed ? bindings : null, implementation, false, selected) {
         backend_fail(b, "Cannot index executable Foundation functions: allocation or function identity failure");
         return false;
+    }
+    if backend_reload_module(b) {
+        var entry_retained: vector(u8) = default;
+        defer vector_dispose(&entry_retained);
+        for (var k: usize = 0; k < b.reload.function_count; k++) {
+            if !backend_execution_partition(root, functions, count, &entry_retained, &selection, null, null, false, b.reload.functions[k].entity) {
+                backend_fail(b, "Cannot index a reload entry function");
+                return false;
+            }
+            for (var j: usize = 0; j < count; j++) {
+                if entry_retained.data[j] != 0 { retained.data[j] = 1; }
+            }
+        }
     }
     backend_observe(b, phase, false);
     phase = BackendPhase.Declarations;
@@ -1405,11 +1646,17 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         var name: vector(u8);
         vector_init(&name);
         var convention: u32 = 0;
+        var reload_entry = backend_reload_module(b) ? backend_reload_name(b.reload.functions, b.reload.function_count, functions[i]) : null;
         if !entry && !backend_link_name(b, n, &attribute_records, &name) {
             vector_dispose(&name);
             return false;
         }
-        if name.length != 0 {
+        if reload_entry != null {
+            // The host keeps any explicit link name. The loader looks up the new implementation by its generated symbol.
+            name.length = 0;
+            backend_text(&name, reload_entry);
+        }
+        else if name.length != 0 {
             // An explicit link name is the symbol verbatim, with the C convention.
         }
         else if entry {
@@ -1434,7 +1681,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 var spelling = foreign_symbol(b.foreign_profile, backend_name(n));
                 var error = foreign_name_error(spelling);
                 if error[0] == 0 && imported && spelling.function != null {
-                    error = "Temporal script import requires an ordinary Tower symbol; explicit foreign ABI declarations cannot take a frame";
+                    error = "Temporal dynamic import requires an ordinary Tower symbol; explicit foreign ABI declarations cannot take a frame";
                 }
                 if error[0] != 0 {
                     b.source_offset = n.start;
@@ -1482,6 +1729,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         var internal = !public;
         var nonentry = !entry;
         internal &&= nonentry;
+        internal &&= reload_entry == null;
         if internal {
             LLVMSetLinkage(function, 8);
         }
@@ -1509,7 +1757,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
                 var saved_offset = b.source_offset;
                 b.source_offset = n.start;
                 if b.execution_profile != BackendExecutionProfile.Ordinary || b.wasm
-                    || (!x86 && !backend_prefix(target, "aarch64") && b.foreign_profile != foreign_linux_arm32)
+                    || (!x86 && !backend_prefix(target, "aarch64") && !backend_prefix(target, "arm64") && b.foreign_profile != foreign_linux_arm32)
                     || !atomic_word_abi(n, op) {
                     backend_fail(b, "Atomic word declaration requires the native u32 ABI on ordinary x64, ARM64 or ARMv7 Linux GNU EABI");
                     vector_dispose(&name);
@@ -1557,6 +1805,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
     }
     if initialize_storage && !backend_library_storage(b, root) { return false; }
     if !simd_prepare(b, functions, count) { backend_require(b, false); return false; }
+    if b.reload != null && b.reload.mode == BackendReloadMode.Host && !backend_reload_host(b) { return false; }
     backend_observe(b, phase, false);
     phase = BackendPhase.IR;
     backend_observe(b, phase, true);
@@ -1625,6 +1874,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         var body = n.body;
         if i == 0 {
             body = root;
+            if b.reload != null && b.reload.mode == BackendReloadMode.Host && b.reload.start != null { backend_reload_start(b); }
         }
         var block_node = sem_get(body);
         j = 0;

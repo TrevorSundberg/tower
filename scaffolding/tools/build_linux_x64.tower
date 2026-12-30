@@ -149,7 +149,11 @@ fn build(edit_status: i32*): bool {
     var archive: vector(u8*) = default; defer vector_dispose(&archive);
     var objects: vector(u8*) = default; defer vector_dispose(&objects);
     var service: vector(u8*) = default; defer vector_dispose(&service);
-    if !tool_process_argument(&service, "script-session.o") || !tool_process_argument(&service, "temporal-frame.o") { return false; }
+    // The runtime a program with dynamic imports links: the compiler session,
+    // the LLVM backend and Tower's ELF linker.
+    if !tool_process_argument(&service, "dynamic-session.o") || !tool_process_argument(&service, "temporal-frame.o")
+        || !tool_process_argument(&service, "tower-backend-native.o") || !tool_process_argument(&service, "backend_registry_runtime.o")
+        || !tool_process_argument(&service, "tower-backend-hosted-elf.o") { return false; }
     foreach (var &unit in &units) {
         var host = unit.role == CompilerUnitRole.Host;
         if !tool_process_argument(host || unit.role == CompilerUnitRole.Runtime ? &archive : &objects, unit.object) { return false; }
@@ -162,16 +166,11 @@ fn build(edit_status: i32*): bool {
         "-Wl,--export-dynamic-symbol=backend_thread_entry", "-o", "package/towerc", null};
     if !arguments(&objects, &flags[0]) || !tool_process_argument(&objects, null) { return false; }
     var mode = getenv("LINUX_EDIT_MODE");
-    var service_ar: u8*[4] = {getenv("ARCHIVER"), "rcs", "package/share/tower/script-linux-x64.a", null};
+    var service_ar: u8*[4] = {getenv("ARCHIVER"), "rcs", "package/share/tower/dynamic-linux-x64.a", null};
     var frame_imports: u8*[3] = {"--imports", "temporal-frame-v1", null};
     if !install(&b) || compile(&b, "library/temporal_history.tower", "temporal-frame.o", "object", false) != 0
-        || !bind(&b, "compiler/units/script_linux_x64.tower", "script-session.o", &frame_imports[0])
+        || !bind(&b, "compiler/units/dynamic_linux_x64.tower", "dynamic-session.o", &frame_imports[0])
         || !tool_process_argument(&service, null) || !run(&service_ar[0], service.data) { return false; }
-    var native_ar: u8*[7] = {getenv("ARCHIVER"), "rcs", "package/share/tower/script-native-linux-x64.a",
-        "script-native-session.o", "tower-backend-native.o", "backend_registry_runtime.o", null};
-    var end: u8*[1] = {null};
-    if !bind(&b, "compiler/units/script_native_linux_x64.tower", "script-native-session.o", &frame_imports[0])
-        || !run(&native_ar[0], &end[0]) { return false; }
     if mode == null { return link(&b, objects.data); }
     var selected: Unit* = null;
     foreach (var &unit in &units) {

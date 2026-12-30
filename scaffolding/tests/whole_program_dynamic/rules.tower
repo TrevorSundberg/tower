@@ -1,0 +1,8 @@
+import tower;
+
+// Rotates a letter by 13 positions, preserving case.
+fn rotate(byte: u8): u8 {
+    if byte >= 65 && byte <= 90 { return 65 + (byte - 65 + 13) % 26; }
+    if byte >= 97 && byte <= 122 { return 97 + (byte - 97 + 13) % 26; }
+    return byte;
+}

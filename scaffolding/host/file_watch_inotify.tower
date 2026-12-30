@@ -1,0 +1,223 @@
+import tower;
+import .library.file_watch;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+import file_watch_poll;
+
+// Linux implementation of library.file_watch: one inotify descriptor with a
+// watch on each distinct parent directory of the watched files. Without
+// inotify, or when asked to poll, it delegates to file_watch_poll.
+extern fn inotify_init1(flags: i32): i32;
+extern fn inotify_add_watch(fd: i32, path: u8*, mask: u32): i32;
+extern fn inotify_rm_watch(fd: i32, wd: i32): i32;
+extern fn read(fd: i32, data: u8*, count: usize): i64;
+extern fn close(fd: i32): i32;
+extern fn __errno_location(): i32*;
+struct FileWatchDescriptor { fd: i32; events: i16; returned: i16; }
+extern fn poll(fds: FileWatchDescriptor*, count: usize, milliseconds: i32): i32;
+extern fn bytes_assign_text(out: ByteBuffer*, data: u8*, size: usize): bool;
+extern fn host_text_terminate(out: ByteBuffer*): bool;
+extern fn strlen(text: u8*): usize;
+
+struct FileWatchEventHeader { wd: i32; mask: u32; cookie: u32; length: u32; }
+// A watched directory (its path) or a watched file name inside one.
+struct FileWatchEntry { wd: i32; text: ByteBuffer; used: bool; }
+struct FileWatchInotify { fd: i32; directories: vector(FileWatchEntry); names: vector(FileWatchEntry); poll: void*; }
+
+var FileWatchCloexec: i32 = 524288;
+var FileWatchNonblock: i32 = 2048;
+// IN_ATTRIB | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_CREATE | IN_DELETE
+var FileWatchChildEvents: u32 = 972;
+// IN_DELETE_SELF | IN_MOVE_SELF; the kernel adds IN_UNMOUNT and IN_IGNORED.
+var FileWatchSelfEvents: u32 = 3072;
+var FileWatchUnmount: u32 = 8192;
+var FileWatchIgnored: u32 = 32768;
+var FileWatchOnlyDirectory: u32 = 16777216;
+var FileWatchOverflow: u32 = 16384;
+var FileWatchReadable: i16 = 1;
+var FileWatchInterrupted: i32 = 4;
+var FileWatchWouldBlock: i32 = 11;
+
+export fn file_watch_sleep(milliseconds: i32): void {
+    var none: FileWatchDescriptor = default;
+    poll(&none, 0, milliseconds);
+}
+
+export fn file_watch_open_polling(): void* {
+    var w = alloc(FileWatchInotify, 1);
+    if w == null { return null; }
+    *w = { fd: -1, poll: file_watch_poll_open(), ..default };
+    if w.poll == null { free(w); return null; }
+    return bits(void*, w);
+}
+
+export fn file_watch_open(): void* {
+    var fd = inotify_init1(FileWatchNonblock | FileWatchCloexec);
+    if fd < 0 { return file_watch_open_polling(); }
+    var w = alloc(FileWatchInotify, 1);
+    if w == null { close(fd); return null; }
+    *w = { fd: fd, ..default };
+    return bits(void*, w);
+}
+
+fn file_watch_clear(w: FileWatchInotify*): void {
+    foreach (var &directory in &w.directories) {
+        inotify_rm_watch(w.fd, directory.wd);
+        bytes_dispose(&directory.text);
+    }
+    foreach (var &name in &w.names) { bytes_dispose(&name.text); }
+    w.directories.length = 0;
+    w.names.length = 0;
+}
+
+// Stop watching directories no watched file is in any more.
+fn file_watch_prune(w: FileWatchInotify*): void {
+    var kept: usize = 0;
+    for (var i: usize = 0; i < w.directories.length; i++) {
+        var directory = w.directories.data[i];
+        if directory.used { w.directories.data[kept] = directory; kept++; continue; }
+        inotify_rm_watch(w.fd, directory.wd);
+        bytes_dispose(&directory.text);
+    }
+    w.directories.length = kept;
+}
+
+fn file_watch_same(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+// The watch descriptor for a directory, adding it once. -1 if unavailable.
+fn file_watch_directory(w: FileWatchInotify*, parent: u8*): i32 {
+    foreach (var &directory in &w.directories) {
+        if file_watch_same(directory.text.data, parent) { directory.used = true; return directory.wd; }
+    }
+    var wd = inotify_add_watch(w.fd, parent, FileWatchOnlyDirectory | FileWatchChildEvents | FileWatchSelfEvents);
+    if wd < 0 { return -1; }
+    var directory: FileWatchEntry = { wd: wd, used: true, ..default };
+    if !bytes_assign_text(&directory.text, parent, strlen(parent)) || !host_text_terminate(&directory.text)
+        || !vector_push(&w.directories, directory) {
+        bytes_dispose(&directory.text);
+        return -1;
+    }
+    return wd;
+}
+
+// Directories that stay watched keep their descriptors, so changes already
+// queued for them still count.
+export fn file_watch_set(watch: void*, paths: u8**, count: usize): bool {
+    var w = bits(FileWatchInotify*, watch);
+    if w.poll != null { return file_watch_poll_set(w.poll, paths, count); }
+    foreach (var &name in &w.names) { bytes_dispose(&name.text); }
+    w.names.length = 0;
+    foreach (var &directory in &w.directories) { directory.used = false; }
+    defer file_watch_prune(w);
+    var parent: ByteBuffer = default;
+    defer bytes_dispose(&parent);
+    var watched = false;
+    for (var i: usize = 0; i < count; i++) {
+        var path = paths[i];
+        var length = strlen(path);
+        var slash = length;
+        while slash != 0 && path[slash - 1] != *"/" { slash--; }
+        if slash == length { continue; }
+        // The parent of "/name" is the root directory.
+        var parent_length = slash > 1 ? slash - 1 : slash;
+        if slash == 0 { if !bytes_assign_text(&parent, ".", 1) { return false; } }
+        else { if !bytes_assign_text(&parent, path, parent_length) { return false; } }
+        if !host_text_terminate(&parent) { return false; }
+        var wd = file_watch_directory(w, parent.data);
+        if wd < 0 { continue; }
+        var name: FileWatchEntry = { wd: wd, ..default };
+        if !bytes_assign_text(&name.text, path + slash, length - slash) || !host_text_terminate(&name.text)
+            || !vector_push(&w.names, name) {
+            bytes_dispose(&name.text);
+            return false;
+        }
+        watched = true;
+    }
+    return watched;
+}
+
+// The kernel confirms every removed watch with IN_IGNORED. Only a watch it
+// removed itself, because the directory went away, is a change.
+fn file_watch_lost(w: FileWatchInotify*, wd: i32): bool {
+    // Several logical paths may share the same kernel mark.
+    var lost = false;
+    for (var i: usize = 0; i < w.directories.length;) {
+        if w.directories.data[i].wd != wd { i++; continue; }
+        bytes_dispose(&w.directories.data[i].text);
+        w.directories.data[i] = w.directories.data[w.directories.length - 1];
+        w.directories.length--;
+        lost = true;
+    }
+    return lost;
+}
+
+fn file_watch_matches(w: FileWatchInotify*, event: FileWatchEventHeader*): bool {
+    if (event.mask & FileWatchOverflow) != 0 {
+        // A directory move may have been dropped. Rebind every path.
+        file_watch_clear(w);
+        return true;
+    }
+    if (event.mask & FileWatchIgnored) != 0 { return file_watch_lost(w, event.wd); }
+    if (event.mask & (FileWatchSelfEvents | FileWatchUnmount)) != 0 {
+        // A moved directory stays watched by inode, even when a replacement
+        // already exists at its old path. Resolve that path again on set.
+        if file_watch_lost(w, event.wd) { inotify_rm_watch(w.fd, event.wd); }
+        return true;
+    }
+    if (event.mask & FileWatchChildEvents) == 0 || event.length == 0 { return false; }
+    var text = bits(u8*, event) + sizeof(FileWatchEventHeader);
+    foreach (var &name in &w.names) {
+        if name.wd == event.wd && file_watch_same(name.text.data, text) { return true; }
+    }
+    return false;
+}
+
+export fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult {
+    var w = bits(FileWatchInotify*, watch);
+    if w.poll != null { return file_watch_poll_wait(w.poll, timeout_ms); }
+    var p: FileWatchDescriptor = { fd: w.fd, events: FileWatchReadable, ..default };
+    var ready = poll(&p, 1, timeout_ms);
+    if ready < 0 { return *__errno_location() == FileWatchInterrupted ? FileWatchResult.Timeout : FileWatchResult.Failed; }
+    if ready == 0 { return FileWatchResult.Timeout; }
+    // Kernel records start on aligned boundaries; the name is NUL-padded.
+    var storage: u32[1024];
+    var data = bits(u8*, &storage[0]);
+    var changed = false;
+    loop {
+        var count = read(w.fd, data, sizeof(decltype(storage)));
+        if count < 0 {
+            var error = *__errno_location();
+            if error == FileWatchInterrupted { continue; }
+            if error == FileWatchWouldBlock { break; }
+            return FileWatchResult.Failed;
+        }
+        if count == 0 { break; }
+        var at: usize = 0;
+        var size = convert(usize, count);
+        while size - at >= sizeof(FileWatchEventHeader) {
+            var event = bits(FileWatchEventHeader*, data + at);
+            at += sizeof(FileWatchEventHeader) + convert(usize, event.length);
+            if at > size { return FileWatchResult.Failed; }
+            // Even after a match, later records can invalidate watches.
+            if file_watch_matches(w, event) { changed = true; }
+        }
+    }
+    // Events for other files in a watched directory are not changes.
+    return changed ? FileWatchResult.Changed : FileWatchResult.Timeout;
+}
+
+export fn file_watch_close(watch: void*): void {
+    var w = bits(FileWatchInotify*, watch);
+    if w == null { return; }
+    if w.poll != null { file_watch_poll_close(w.poll); free(w); return; }
+    file_watch_clear(w);
+    close(w.fd);
+    vector_dispose(&w.directories);
+    vector_dispose(&w.names);
+    free(w);
+}

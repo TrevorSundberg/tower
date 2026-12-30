@@ -1,0 +1,81 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {builtins, files, loadLLVM} from './compiler-fixtures.mjs';
+import {buildDynamicModule, linkDynamicProgram, openDynamicProgram} from '../src/dynamic-program.mjs';
+
+// scaffolding/examples/dynamic_reload on the runtime the Playground links, with
+// sleeps that return at once and edits saved from the sleep hook. The browser
+// spec dynamic-reload.spec.mjs runs the same program live.
+const root = new URL('../../', import.meta.url);
+const read = path => readFile(new URL(path, root));
+const example = 'scaffolding/examples/dynamic_reload/';
+const [main, rules, runtime, llvmBytes] = await Promise.all([read(example + 'main.tower').then(String),
+  read(example + 'rules.tower').then(String), read('build/browser-wasi/dynamic-wasm32.a'), read('build/browser-wasi-llvm/tower-llvm.wasm')]);
+const llvm = await loadLLVM(llvmBytes, undefined, builtins.foundation);
+const project = {entry:'main.tower', files:[{path:'main.tower', text:main}, {path:'rules.tower', text:rules}, ...files], builtins, library:'.tower'};
+const compiled = llvm.compileDynamicProject(project, main, true);
+const original = 'return calls * 1000 + 1;';
+const version = body => rules.replace(original, body);
+// Data in the module, and frames that need the program's stack: native code
+// runs on the program's stack and keeps its data in memory the page allocates.
+const deep = rules.replace('fn score(frame: i32): i32 {', `fn depth(n: i32): i32 {
+    var pad: i32[64] = default;
+    pad[n % 64] = n;
+    if n == 0 { return 0; }
+    return depth(n - 1) + pad[n % 64] - n + 1;
+}
+
+fn score(frame: i32): i32 {`).replace(original, `var digits = "0123456789";
+    return calls * 1000 + depth(600) - 600 + convert(i32, digits[6] - digits[0]);`);
+
+// Run the program, saving edits[n] as rules.tower at its nth sleep. Each line
+// records the sleeps before it.
+async function run(edits, environment = {}) {
+  assert.equal(compiled.status, 'compiled', compiled.error);
+  const lines = [], decoder = new TextDecoder();
+  let sleeps = 0;
+  const session = await openDynamicProgram(linkDynamicProgram(llvm, compiled.object, runtime), {project, environment, sleep:false,
+    write(stream, bytes) { for (const text of decoder.decode(bytes).split('\n').filter(Boolean)) lines.push({stream, text, sleeps}); },
+    build:request => buildDynamicModule(llvm, request),
+    onSleep(wait, edit) { if (edits[++sleeps]) edit('rules.tower', edits[sleeps]); }});
+  const result = await session.run();
+  assert.equal(result.status, 'done', result.error);
+  return lines;
+}
+const scores = (lines, from, to = Infinity) => lines.filter(line => line.stream === 1 && line.sleeps >= from && line.sleeps < to).map(line => Number(line.text));
+const reports = lines => lines.filter(line => line.stream === 2).map(line => line.text);
+
+for (const tier of ['all', 'fast']) {
+  test(`a dynamic program reloads an edited module in the browser runtime, ${tier} tiers`, async () => {
+    const lines = await run({100:version('return calls * 1000 + 2;'), 200:version('return calls * 1000 + 3'),
+      300:version('return calls * 1000 + 4;'), 400:version(original).replace('fn score(frame: i32)', 'fn score(frame: i64)'), 500:deep},
+      tier === 'fast' ? {TOWER_DYNAMIC_TIER:'fast'} : {});
+    const log = reports(lines);
+    assert.match(log[0], /^\[tower\] rules\.tower: watching for changes; startup compile in \d+ ms$/);
+    assert.deepEqual(scores(lines, 0, 100), Array.from({length:100}, (_, i) => (i + 1) * 1000 + 1));
+    // The next call runs the edit, and the module counter continues.
+    assert.deepEqual(scores(lines, 100, 200), Array.from({length:100}, (_, i) => (i + 101) * 1000 + 2));
+    assert.ok(scores(lines, 200, 300).every(value => value % 1000 === 2), 'a compile error replaced the running code');
+    assert.deepEqual(scores(lines, 300, 400), Array.from({length:100}, (_, i) => (i + 301) * 1000 + 4));
+    assert.ok(scores(lines, 400, 500).every(value => value % 1000 === 4), 'a signature change replaced the running code');
+    assert.deepEqual(scores(lines, 500, 600), Array.from({length:100}, (_, i) => (i + 501) * 1000 + 6));
+    const at = text => log.findIndex(line => line.includes(text));
+    assert.ok(at('reloaded') > 0, 'no reload reported');
+    if (tier === 'all') {
+      assert.ok(at('native code') > at('reloaded') && at('optimized') > at('native code'), log.join('\n'));
+      // The version with data and deep frames also ran as native code.
+      assert.equal(log.filter(line => line.includes(': optimized in ')).length, 3, log.join('\n'));
+    }
+    else assert.equal(at('native code'), -1);
+    assert.ok(at('compile error') > at('reloaded'));
+    assert.ok(log.some(line => /^\/?rules\.tower:\d+:\d+: /.test(line)), 'no file:line:col for the compile error');
+    assert.ok(at('Restart needed') > at('compile error'));
+  });
+}
+
+test('TOWER_DYNAMIC=0 keeps the built module', async () => {
+  const lines = await run({100:version('return calls * 1000 + 2;')}, {TOWER_DYNAMIC:'0'});
+  assert.deepEqual(reports(lines), []);
+  assert.ok(scores(lines, 0).every(value => value % 1000 === 1));
+});

@@ -1,0 +1,167 @@
+import tower;
+import library.testing;
+import library.sha256;
+import library.vector;
+import library.bytes_types;
+import library.bytes_interface;
+import host.driver_platform;
+import host.driver_support;
+import host.dynamic_macho_bind;
+
+// The macOS reload link, checked where it is built: an arm64 module object
+// and its generated jumps link into a dylib that binds nothing, exports exactly
+// the requested entries, loads at any address and carries a valid ad-hoc
+// signature. Running the dylib needs a Mac.
+extern fn strlen(text: u8*): usize;
+extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
+extern fn puts(text: u8*): i32;
+
+var MachoDylibFile: u32 = 6;
+var MachoArm64: u32 = 16777228;
+var MachoSegment: u32 = 25;
+var MachoLoadDylib: u32 = 12;
+var MachoDylibId: u32 = 13;
+var MachoDylinker: u32 = 14;
+var MachoMain: u32 = 2147483688;
+var MachoDyldInfo: u32 = 2147483682;
+var MachoSignature: u32 = 29;
+var MachoSignPage: usize = 4096;
+var MachoSignDigest: usize = 32;
+
+fn read32(p: u8*): u32 { return convert(u32, p[0]) | convert(u32, p[1]) << 8 | convert(u32, p[2]) << 16 | convert(u32, p[3]) << 24; }
+fn read64(p: u8*): u64 { return convert(u64, read32(p)) | convert(u64, read32(p + 4)) << 32; }
+fn big32(p: u8*): u32 { return convert(u32, p[3]) | convert(u32, p[2]) << 8 | convert(u32, p[1]) << 16 | convert(u32, p[0]) << 24; }
+fn big64(p: u8*): u64 { return convert(u64, big32(p)) << 32 | convert(u64, big32(p + 4)); }
+
+fn uleb(data: u8*, at: usize*): u64 {
+    var value: u64 = 0; var shift: u64 = 0;
+    loop {
+        var byte = data[*at]; *at = *at + 1;
+        value |= convert(u64, byte & 127) << shift; shift += 7;
+        if (byte & 128) == 0 { return value; }
+    }
+}
+
+// Every exported name in the trie at node, appended to prefix, as owned texts.
+fn trie_names(trie: u8*, size: usize, node: usize, prefix: ByteBuffer*, names: vector(u8*)*): void {
+    assert(node < size, "export trie node in range");
+    var at = node;
+    var terminal = convert(usize, uleb(trie, &at));
+    if terminal != 0 {
+        var name: ByteBuffer = default;
+        assert(bytes_append(&name, prefix.data, prefix.length) && host_text_terminate(&name) && vector_push(names, name.data), "export name");
+    }
+    at += terminal;
+    var children = convert(usize, trie[at]); at++;
+    for (var i: usize = 0; i < children; i++) {
+        var kept = prefix.length;
+        while trie[at] != 0 { assert(bytes_push(prefix, trie[at]), "export edge"); at++; }
+        at++;
+        var child = convert(usize, uleb(trie, &at));
+        trie_names(trie, size, child, prefix, names);
+        prefix.length = kept;
+    }
+}
+
+// A program address for each name, as dlsym would give: 0x180000000 onwards.
+var FakeAddressBase: usize = 6442450944;
+fn fake_address(name: u8*): void* { return bits(void*, FakeAddressBase + strlen(name) * 16); }
+
+fn check_dylib(image: ByteBuffer*, entries: u8**, count: usize): void {
+    var data = image.data;
+    assert(image.length > 32 && read32(data) == 4277009103 && read32(data + 4) == MachoArm64 && read32(data + 12) == MachoDylibFile, "arm64 MH_DYLIB header");
+    var commands = convert(usize, read32(data + 16));
+    var at: usize = 32;
+    var identity = false; var first_segment = true; var trie_at: usize = 0; var trie_size: usize = 0;
+    var signature_at: usize = 0; var text_size: u64 = 0;
+    for (var i: usize = 0; i < commands; i++) {
+        var kind = read32(data + at); var size = convert(usize, read32(data + at + 4));
+        assert(kind != MachoMain && kind != MachoDylinker && kind != MachoLoadDylib, "a dylib has no entry, dyld path or library imports");
+        if kind == MachoSegment {
+            var name = data + at + 8;
+            if first_segment {
+                assert(memcmp(name, "__TEXT", 7) == 0 && read64(data + at + 24) == 0 && read64(data + at + 40) == 0, "__TEXT first, at address and offset 0");
+                text_size = read64(data + at + 32);
+            }
+            first_segment = false;
+        }
+        if kind == MachoDylibId {
+            identity = true;
+            var name = data + at + convert(usize, read32(data + at + 8));
+            assert(driver_same(name, "tower-dynamic.dylib"), "install name");
+        }
+        if kind == MachoDyldInfo {
+            var rebase = convert(usize, read32(data + at + 8)); var rebase_size = convert(usize, read32(data + at + 12));
+            var bind_size = read32(data + at + 20);
+            assert(bind_size == 1 && data[convert(usize, read32(data + at + 16))] == 0, "binds nothing");
+            assert(read32(data + at + 28) == 0 && read32(data + at + 36) == 0, "no weak or lazy binds");
+            trie_at = convert(usize, read32(data + at + 40)); trie_size = convert(usize, read32(data + at + 44));
+            // Rebases address __TEXT (segment 0) or __DATA (1); there is no __PAGEZERO.
+            var r = rebase;
+            while r < rebase + rebase_size {
+                var opcode = data[r] & 240; var immediate = data[r] & 15; r++;
+                if opcode == 0 { break; }
+                if opcode == 32 { assert(immediate <= 1, "rebases address __TEXT or __DATA"); uleb(data, &r); continue; }
+                if opcode == 48 || opcode == 96 || opcode == 112 { uleb(data, &r); continue; }
+                if opcode == 128 { uleb(data, &r); uleb(data, &r); continue; }
+                assert(opcode == 16 || opcode == 64 || opcode == 80, "known rebase opcode");
+            }
+        }
+        if kind == MachoSignature { signature_at = convert(usize, read32(data + at + 8)); }
+        at += size;
+    }
+    assert(identity && trie_size != 0 && signature_at != 0, "LC_ID_DYLIB, exports and signature");
+    var names: vector(u8*) = default;
+    defer { foreach (var name in &names) { free(name); } vector_dispose(&names); }
+    var prefix: ByteBuffer = default;
+    defer bytes_dispose(&prefix);
+    trie_names(data + trie_at, trie_size, 0, &prefix, &names);
+    assert(names.length == count, "exports exactly the entries");
+    for (var i: usize = 0; i < count; i++) {
+        var found = false;
+        foreach (var name in &names) { if name[0] == *"_" && driver_same(name + 1, entries[i]) { found = true; } }
+        assert(found, "every entry is exported");
+    }
+    // The CodeDirectory: no CS_EXECSEG_MAIN_BINARY, the text segment as the
+    // executable segment, and a SHA-256 of every page before the signature.
+    var blob = data + signature_at;
+    assert(big32(blob) == 4208856256, "embedded signature");
+    var directory = blob + convert(usize, big32(blob + 16));
+    assert(big32(directory) == 4208856066 && big64(directory + 80) == 0 && big64(directory + 72) == text_size, "library code directory");
+    var hashes = directory + convert(usize, big32(directory + 16));
+    var pages = convert(usize, big32(directory + 28));
+    assert(pages == (signature_at + MachoSignPage - 1) / MachoSignPage, "a hash for every page");
+    for (var page: usize = 0; page < pages; page++) {
+        var start = page * MachoSignPage; var length = signature_at - start;
+        if length > MachoSignPage { length = MachoSignPage; }
+        var state: Sha256 = default; sha256_init(&state);
+        assert(sha256_update(&state, data + start, length), "page hash");
+        var digest = sha256_finish(&state);
+        assert(memcmp(&digest.bytes[0], hashes + page * MachoSignDigest, MachoSignDigest) == 0, "every page hash matches");
+    }
+}
+
+// tower-dynamic-macos-link module.o out.dylib entry...: link, check, write.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 4 {
+        driver_error("Usage: tower-dynamic-macos-link module.o out.dylib entry...", "");
+        return 2;
+    }
+    var object: ByteBuffer = default;
+    defer bytes_dispose(&object);
+    assert(driver_read_file(argv[1], &object), "module object");
+    var image: ByteBuffer = default;
+    defer bytes_dispose(&image);
+    var error: ByteBuffer = default;
+    defer bytes_dispose(&error);
+    var count = convert(usize, argc - 3);
+    if !dynamic_macho_link(object.data, object.length, argv + 3, count, "arm64-apple-macos11", fake_address, &image, &error) {
+        assert(host_text_terminate(&error), "error text");
+        driver_error("macOS reload link failed: ", error.data);
+        return 1;
+    }
+    check_dylib(&image, argv + 3, count);
+    assert(driver_write_file(argv[2], image.data, image.length), "dylib output");
+    puts("Tower macOS reload dylib checked");
+    return 0;
+}

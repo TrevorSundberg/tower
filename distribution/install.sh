@@ -63,12 +63,13 @@ install_tower() (
     [ "${actual%% *}" = "$hash" ] || die "Checksum mismatch for $name"
     tar -xzf "$tmp/$name" -C "$tmp"
     [ "$(cat "$tmp/tower/lib/version.txt")" = "Tower $tag ($revision)" ] || die "Compiler revision mismatch"
-    "$tmp/tower/tower" --version
     destination="$home/versions/$tag"
     if [ -e "$destination" ] || [ -L "$destination" ]; then
         [ ! -L "$destination" ] && diff -qr "$tmp/tower" "$destination" >/dev/null ||
             die "Existing installation differs at $destination"
+        "$destination/tower" --version
     else
+        "$tmp/tower/tower" --version
         mv "$tmp/tower" "$destination"
     fi
     if [ -L "$home/bin" ]; then

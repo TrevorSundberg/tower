@@ -82,6 +82,12 @@ struct WasmLink {
     data_end: u64;
     heap_base: u64;
     global_base: u64;
+    // --global-base: where linear memory layout starts, so a module can place
+    // its stack and data inside a region of memory another module owns.
+    base: u64;
+    // --import-stack-pointer: the module runs on another module's stack, which
+    // it imports as env.__stack_pointer, and reserves none of its own.
+    import_stack: bool;
     stack_low: u64;
     stack_high: u64;
     stack_first: bool;

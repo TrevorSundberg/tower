@@ -63,10 +63,10 @@ test('editing an imported helper replays only rows that called it', {tag:'@mobil
   const base = new URL('../../../scaffolding/tests/script_program/', import.meta.url);
   const paths = ['program.tower','imports/first.tower','imports/second.tower','imports/bonus.tower','imports/dormant.tower'];
   const files = await Promise.all(paths.map(async path => ({path,text:await readFile(new URL(path,base),'utf8')})));
-  files[0].text = files[0].text.replace('import imports.second;', 'import script imports.second;')
+  files[0].text = files[0].text.replace('import imports.second;', 'import dynamic imports.second;')
     .replace(' + second(i)', ' + second.second(i)');
   const project = newProject('Helper reads',(await savedProject(page)).builtins,files);
-  project.temporalInput = true; // An archived stdin project can acquire a script import.
+  project.temporalInput = true; // An archived stdin project can acquire a dynamic import.
   await page.locator('#file').setInputFiles({name:'helpers.zip',mimeType:'application/zip',
     buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   // Import starts a fresh run. The first pane can publish before its peers.

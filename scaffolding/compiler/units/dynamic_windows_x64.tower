@@ -1,0 +1,11 @@
+// Windows x86-64 runtime for `import dynamic`: the compiler session, file
+// watching and native loading a program links when it has dynamic imports.
+import tower;
+import host.dynamic_reload;
+import host.dynamic_native_build;
+import host.dynamic_native_windows;
+import host.dynamic_triple_windows_x64;
+import host.file_watch_windows;
+import host.driver_execution;
+import host.driver_windows;
+import host.driver_paths_windows;

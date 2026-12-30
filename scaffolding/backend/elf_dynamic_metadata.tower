@@ -58,9 +58,11 @@ fn elf_dynamic_metadata(link: ElfLink*, image: ElfDynamicImage*): bool {
         || !elf_dynamic_tag(image, ElfDynamicTag.RelaSize, convert(u64, image.rela.length))
         || !elf_dynamic_tag(image, ElfDynamicTag.RelaEntry, ElfRelaBytes)
         || !elf_dynamic_tag(image, ElfDynamicTag.Flags, ElfDynamicNow)
-        || !elf_dynamic_tag(image, ElfDynamicTag.Flags1, ElfDynamicNowPie)
-        || !elf_dynamic_tag(image, ElfDynamicTag.Debug, 0)
-        || !elf_dynamic_tag(image, ElfDynamicTag.VersionSymbols, image.versions_at) { return false; }
+        || !elf_dynamic_tag(image, ElfDynamicTag.Flags1, link.library ? ElfDynamicNowLibrary : ElfDynamicNowPie)
+        || !elf_dynamic_tag(image, ElfDynamicTag.Debug, 0) { return false; }
+    // glibc indexes its version table through DT_VERSYM; a library that imports
+    // no versioned symbol has no DT_VERNEED, so it must not have DT_VERSYM.
+    if !(link.library && image.version_libraries == 0) && !elf_dynamic_tag(image, ElfDynamicTag.VersionSymbols, image.versions_at) { return false; }
     if image.version_libraries != 0 && (!elf_dynamic_tag(image, ElfDynamicTag.VersionNeeds, image.needs_at)
         || !elf_dynamic_tag(image, ElfDynamicTag.VersionNeedCount, image.version_libraries)) { return false; }
     if image.init_address != 0 && !elf_dynamic_tag(image, ElfDynamicTag.Init, image.init_address) { return false; }

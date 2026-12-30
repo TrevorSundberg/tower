@@ -3,6 +3,7 @@ import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.interpreter_context_types;
 import .compiler.interpreter_types;
+import .library.optimization;
 import .library.vector;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -17,7 +18,8 @@ fn call_query_check(ok: bool, message: u8*, failures: u32*): void {
 // An argument mutates caller storage before the called body becomes available.
 // Waiting and resuming must retain that effect exactly once, including retries
 // before publication. This uses ordinary Foundation calls and the interpreter.
-export fn call_query_tests(width: u32): u32 {
+// These query fixtures ship in the browser compiler. Favor compact code for their repeated checks.
+[optimize(OptimizeMinSize)] export fn call_query_tests(width: u32): u32 {
     var failures: u32 = 0;
     var world = compiler_world_create_workers(1);
     var root = entity_create(compiler_world_store(world));
@@ -199,7 +201,7 @@ fn function_query_print(root: void*, width: u32, number: u64): void* {
     return statement;
 }
 
-fn function_query_tests(width: u32): u32 {
+[optimize(OptimizeMinSize)] fn function_query_tests(width: u32): u32 {
     var failures: u32 = 0;
     var budget: WorkBudget = default;
     var world: void* = null;
@@ -425,7 +427,7 @@ fn map_query_at(invocation: IMInvocation*, selected: MapQueryCase*): bool {
 
 // Reach real continuations, then deny precisely their cache admission. All
 // unrelated pre-admitted extents come from a successful run of the same graph.
-fn map_query_tests(width: u32): u32 {
+[optimize(OptimizeMinSize)] fn map_query_tests(width: u32): u32 {
     var failures: u32 = 0;
     var budget: WorkBudget = default;
     var world: void* = null;
@@ -571,7 +573,7 @@ fn wide_query_increment(root: void*, width: u32, body: void*, pointer: void*, am
 
 // Argument effects finish before temporary admission. A denial must preserve
 // those effects, skip the callee and stay terminal when allowance is restored.
-fn wide_query_tests(width: u32): u32 {
+[optimize(OptimizeMinSize)] fn wide_query_tests(width: u32): u32 {
     var failures: u32 = 0;
     var budget: WorkBudget = default;
     var world: void* = null;

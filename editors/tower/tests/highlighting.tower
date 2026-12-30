@@ -6,6 +6,12 @@
 //         ^ punctuation.separator.tower
     import "arbitrary-path.tower";
 //         ^^^^^^^^^^^^^^^^^^^^^^ string.quoted.double.tower
+    import dynamic rules;
+//  ^^^^^^ keyword.control.import.tower
+//         ^^^^^^^ keyword.control.import.tower
+//                 ^^^^^ - keyword.control.import.tower
+    var dynamic = 1;
+//      ^^^^^^^ - keyword.control.import.tower
 
     [implicit] fn widen(value: u8): u16 { return convert(u16, value); }
 //   ^^^^^^^^ constant.language.tower

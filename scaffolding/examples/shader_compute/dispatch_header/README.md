@@ -254,7 +254,7 @@ buffer with its eight-byte guards on both sides.
 ## Edit the compute shader on a live WebGPU device
 
 The [live example](live/index.html) opens the Tower application once. Its
-selector declares `import script "../controls.tower" as kernel;` and returns
+selector declares `import dynamic "../controls.tower" as kernel;` and returns
 `kernel.branch_effect`. The worker obtains the editable path from the checked
 application graph. Each **Compile edit** uploads the observed text to the
 compiler VFS and invokes the WebGPU declaration service for the selector.

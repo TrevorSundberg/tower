@@ -1,0 +1,34 @@
+import tower;
+import .compiler.format_types;
+import ide_execution;
+import ide_state;
+import ide_types;
+import ide_text;
+import ide_api;
+import ide_syntax;
+import ide_parser;
+import .library.bytes_interface;
+
+// The recorder's program image: the checked program with each top-level row
+// and function entry instrumented for "Record ordinary script calls".
+extern fn format_script_program(out: FormatResult*, root: void*): u8*;
+export fn ide_script_program(handle: u32): u8* { return ide_script_emit(handle, false); }
+export fn ide_script_mapped_program(handle: u32): u8* { return ide_script_emit(handle, true); }
+
+fn ide_script_emit(handle: u32, map_execution: bool): u8* {
+    var session = ide_execution(handle);
+    if session == null || session.machine.failed { ide_error("Script requires a checked program"); return null; }
+    var out: FormatResult = {map_execution: map_execution, checked: true, budget: session.machine.budget, ..default};
+    defer format_dispose(&out);
+    var error = format_script_program(&out, session.program.root);
+    if error != null { ide_error(error); return null; }
+    var buffer = &ide_state().execution;
+    if map_execution {
+        ide_assign(buffer, "{\"source\":");
+        ide_quote_bytes(buffer, out.text.data, out.text.length);
+        ide_execution_ranges(buffer, &out); ide_text(buffer, "}");
+        return ide_result(buffer);
+    }
+    if !bytes_assign_text(buffer, out.text.data, out.text.length) { ide_error("Cannot copy script image"); return null; }
+    return ide_result(buffer);
+}

@@ -1,0 +1,145 @@
+import tower;
+import dynamic_reload;
+import dynamic_compile;
+import dynamic_plan;
+import driver_api;
+import driver_support;
+import driver_platform;
+import driver_types;
+import driver_request;
+import .backend.codegen_types;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// Native platforms: the runtime follows edits on its own worker thread and
+// builds native code in-process with LLVM and Tower's linker, then loads it
+// with the platform's loader.
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn dynamic_native_target(): u8*;
+extern fn dynamic_native_load(object: u8*, size: usize, exports: u8**, export_count: usize, error: ByteBuffer*): void*;
+extern fn dynamic_native_symbol(handle: void*, name: u8*): void*;
+extern fn dynamic_native_at_exit(handler: function(void, void*), argument: void*): bool;
+extern fn tower_atomic_store_release_u32(address: u32*, value: u32): void;
+extern fn tower_atomic_compare_exchange_acq_rel_u32(address: u32*, prior: u32, desired: u32): u32;
+extern fn tower_atomic_relax(): void;
+
+// Exit handlers run newest first. LLVM registers some static objects during
+// the first build that uses them, so the worker registers this handler again
+// after every build: it then runs before every LLVM destructor registered so
+// far, waits for a build in progress and keeps the worker out of LLVM.
+fn dynamic_exit(argument: void*): void {
+    var rt = bits(DynamicRuntime*, argument);
+    if tower_atomic_compare_exchange_acq_rel_u32(&rt.stopping, 0, 1) != 0 { return; }
+    while tower_atomic_compare_exchange_acq_rel_u32(&rt.building, 0, 1) != 0 { tower_atomic_relax(); }
+}
+
+fn dynamic_built(rt: DynamicRuntime*): void {
+    dynamic_native_at_exit(dynamic_exit, bits(void*, rt));
+    tower_atomic_store_release_u32(&rt.building, 0);
+}
+
+fn dynamic_hold_builds(rt: DynamicRuntime*): void {
+    // At exit this waits forever; the process ends around it.
+    while tower_atomic_compare_exchange_acq_rel_u32(&rt.building, 0, 1) != 0 { tower_atomic_relax(); }
+}
+
+export fn dynamic_platform_launch(rt: DynamicRuntime*): bool {
+    if !dynamic_native_at_exit(dynamic_exit, bits(void*, rt)) { driver_error("Cannot register the dynamic import exit handler", ""); }
+    return work_thread_start(bits(void*, rt), dynamic_worker) != null;
+}
+
+// One throwaway unoptimized and optimized build, so LLVM registers its lazily
+// made static objects before the exit handler is registered again.
+export fn dynamic_platform_warm(rt: DynamicRuntime*, g: DynamicGeneration*): void {
+    dynamic_hold_builds(rt);
+    defer dynamic_built(rt);
+    var program = &g.program.program;
+    for (var pass: usize = 0; pass < 2; pass++) {
+        var b = backend_open(dynamic_native_target());
+        if b == null { return; }
+        defer backend_close(b);
+        if backend_error(b)[0] == 0 && backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true) {
+            backend_optimize(b, pass == 1) && backend_emit(b);
+        }
+    }
+}
+
+// Module variables bind by address: reloaded code uses the running program's
+// own, whatever the object format can import.
+fn dynamic_native_addresses(rt: DynamicRuntime*, plan: DynamicPlan*, addresses: ByteBuffer*): bool {
+    for (var i: usize = 0; i < plan.backend.global_count; i++) {
+        var address = convert(u64, bits(usize, dynamic_lookup(rt, plan.backend.globals[i].name)));
+        if address == 0 || !bytes_append(addresses, bits(u8*, &address), sizeof(u64)) { return false; }
+    }
+    plan.backend.addresses = bits(u64*, addresses.data);
+    return true;
+}
+
+// Build the generation as a loadable module and retarget the program's slots.
+// Every symbol resolves before any slot changes.
+export fn dynamic_platform_build(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*, step: DynamicStep, compile_ms: u64): DynamicBuild {
+    var optimize = step == DynamicStep.Optimize;
+    dynamic_hold_builds(rt);
+    defer dynamic_built(rt);
+    var started = driver_clock();
+    var key = root.key.data;
+    var plan: DynamicPlan = default;
+    defer dynamic_plan_dispose(&plan);
+    if !dynamic_plan_for(rt, root, g, &plan) { return DynamicBuild.Failed; }
+    var addresses: ByteBuffer = default;
+    defer bytes_dispose(&addresses);
+    if !dynamic_native_addresses(rt, &plan, &addresses) {
+        dynamic_report(rt, true, key, "cannot find a module variable of the running program", ~convert(u64, 0), null);
+        dynamic_count(&rt.status.failures);
+        return DynamicBuild.Failed;
+    }
+    var program = &g.program.program;
+    var b = backend_open(dynamic_native_target());
+    if b == null { dynamic_report(rt, true, key, "cannot open the code generator", ~convert(u64, 0), null); return DynamicBuild.Failed; }
+    defer backend_close(b);
+    if backend_error(b)[0] != 0 || !backend_set_numeric_semantics(b, rt.numeric_semantics)
+        || (rt.checked_indexing && !backend_set_checked_indexing(b))
+        || !backend_enable_reload(b, &plan.backend)
+        || !backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true)
+        || !backend_optimize(b, optimize) || !backend_emit(b) {
+        var source = &g.request.text[DriverSourceText];
+        var reason = backend_error(b);
+        if reason[0] == 0 { reason = "Cannot generate code for the reloaded module"; }
+        driver_report(reason, backend_error_offset(b), source.data, source.length, g.request.source_path.data, g.request.modules);
+        dynamic_report(rt, true, key, "not reloaded; the running version stays in use", ~convert(u64, 0), null);
+        dynamic_count(&rt.status.failures);
+        return DynamicBuild.Failed;
+    }
+    var error: ByteBuffer = default;
+    defer bytes_dispose(&error);
+    var exports: vector(u8*) = default;
+    defer vector_dispose(&exports);
+    for (var i: usize = 0; i < plan.backend.function_count; i++) {
+        if !vector_push(&exports, plan.backend.functions[i].name) { dynamic_report(rt, true, key, "out of memory", ~convert(u64, 0), null); return DynamicBuild.Failed; }
+    }
+    var handle = dynamic_native_load(backend_bytes(b), backend_size(b), exports.data, exports.length, &error);
+    if handle == null {
+        if !host_text_terminate(&error) { bytes_dispose(&error); }
+        dynamic_report(rt, true, key, error.length != 0 ? error.data : "cannot load the reloaded module", ~convert(u64, 0), null);
+        dynamic_count(&rt.status.failures);
+        return DynamicBuild.Failed;
+    }
+    var targets: vector(void*) = default;
+    defer vector_dispose(&targets);
+    var slots: vector(void*) = default;
+    defer vector_dispose(&slots);
+    for (var i: usize = 0; i < plan.backend.function_count; i++) {
+        var entry = plan.backend.functions[i].name;
+        var target = dynamic_native_symbol(handle, entry);
+        var slot = dynamic_lookup(rt, dynamic_texts(&plan.slots)[i]);
+        if target == null || slot == null || !vector_push(&targets, target) || !vector_push(&slots, slot) {
+            dynamic_report(rt, true, key, "cannot resolve ", ~convert(u64, 0), entry);
+            dynamic_count(&rt.status.failures);
+            return DynamicBuild.Failed;
+        }
+    }
+    dynamic_publish(rt, slots.data, targets.data, slots.length);
+    dynamic_build_report(rt, key, step, compile_ms, dynamic_milliseconds(started));
+    return DynamicBuild.Done;
+}

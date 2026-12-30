@@ -17,7 +17,7 @@ emit("backend.configureModules({...inputs,replaceBuiltins:true}); let compute;\n
 emit("if (profile==='script') { const root=files.find(f=>f.path===entry); if (!root) throw Error('Missing script selector module '+entry);\n");
 emit("compute=backend.compileComputeSymbol(root.text,{symbol:frame.selector,indexedStorage:{group:0,binding:1},locate:true});\n");
 emit("if (compute.status!=='ready') throw Error(compute.error);\n");
-emit("if (!backend.scriptRoots().includes(compute.declarationFile)) throw Error('Compute selector must identify an editable script import'); }\n");
+emit("if (!backend.scriptRoots().includes(compute.declarationFile)) throw Error('Compute selector must identify an editable dynamic import'); }\n");
 emit("if(stageOnly && compute?.declarationFile===stageOnly) {postMessage({id,compute}); return;}\n");
 emit("const {tower}=await getTower(project.builtins.foundation,project.builtins.bedrock,inputs);\n");
 emit("const formatted=stageFoundation(tower,files,project.files[0].path); const standalone=compute && !tower.dependencies().some(path=>path===compute.declarationFile || path.endsWith('/'+compute.declarationFile));\n");

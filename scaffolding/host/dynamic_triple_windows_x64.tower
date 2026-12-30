@@ -1,0 +1,4 @@
+import tower;
+
+// The target the runtime builds reloaded code for.
+export fn dynamic_native_target(): u8* { return "x86_64-pc-windows-msvc"; }

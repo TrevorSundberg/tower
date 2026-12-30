@@ -1,5 +1,5 @@
 import tower;
-import script kernel as edited;
+import dynamic kernel as edited;
 import dispatch;
 import pixels;
 import library.graphics.webgpu.script_compute as live;

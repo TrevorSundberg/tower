@@ -1,0 +1,9 @@
+import tower;
+
+// A stand-in for one reloaded module on macOS arm64: an exported entry that
+// calls into the running program, which the dylib reaches through generated
+// jumps.
+export fn dynamic_macos_score(calls: i32): i32 {
+    print(calls);
+    return calls * 1000 + 1;
+}

@@ -1,2 +1,0 @@
-import tower;
-fn offset(): usize { return 5; }

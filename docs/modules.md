@@ -403,15 +403,14 @@ the Linux x64/LLVM 19 development profile and the hash-pinned manifest. An expli
 comparisons. The old native seed is not regenerated. This development artifact
 does not satisfy the future standalone portable compiler release gates.
 
-## Editable imports in a native executable
+## Dynamic imports
 
-Declare an editable module with the ordinary import path and call its functions
-through its module binding. The playground's Editable script project uses the
-same source and scope rules as the native compiler.
+`import dynamic m;` compiles `m` into the program and reloads it while the
+program runs. Calls use the module binding.
 
 ```tower
 import tower;
-import script scripts.score;
+import dynamic scripts.score;
 
 fn show_score(rounds: i32): void { print(score.score(rounds)); }
 show_score(3);
@@ -419,29 +418,74 @@ show_score(3);
 
 The default binding is the last path component. For a quoted file, the final
 `.tower` suffix is removed. An explicit `as` chooses another binding. For
-example, `import script "../scripts/score.tower" as rules;` binds `rules`.
-`import script ..shared.helpers;` moves up two directories. A single dot
-after `script` already names an ordinary module under the `script` directory,
-including with intervening whitespace. Use the quoted `../` spelling for one
-parent. Script imports keep the ordinary import order, visibility, type
-checking, alias conflicts and case-sensitive search. A Linux x64 executable
-build packages the resolved modules and their transitive sources. Ordinary
-qualified calls use the checked program body. In a Linux x64 frame-v1 library,
-a qualified call to an imported scalar export can cross a native object
-boundary. The watched resolver binds both objects in the candidate revision.
-The [scalar example](../scaffolding/examples/script_import/README.md#calling-a-scalar-export-from-a-native-watch)
-describes the signature, package and edit behavior.
+example, `import dynamic "../scripts/score.tower" as rules;` binds `rules`.
+`import dynamic ..shared.helpers;` moves up two directories. Use the quoted
+`../` spelling for one parent. `dynamic` is a keyword only directly after
+`import`. Elsewhere it remains an ordinary name. To import an ordinary module
+from a directory named `dynamic`, quote its file name as in
+`import "dynamic/tools.tower";`. Dynamic imports keep the ordinary import
+order, visibility, type checking, alias conflicts and case-sensitive search.
 
-Saved hosts importing `library.script_import` can still use
-`script import "scripts/score.tower" as score;`. The declaration binds a
-typed module descriptor. The native host can resolve its exported byte-region
-entry on demand while ordinary Tower imports in the same program compile
-normally. The [native example](../scaffolding/examples/script_import/README.md)
-describes the guest signature, executable-relative package, reload and
-lifetime rules.
+Use the [Playground](https://tower-lang.org/playground/) or the native
+development compiler built on Linux x64. The portable `tower` download
+cannot package a reload runtime. It reports a diagnostic for a dynamic
+import. Use an ordinary import if the program can keep its initial code.
 
-A Linux x64 application can use the normal executable build to install its
-script imports. The build resolves each typed declaration against the script
-library, packages the transitive files at their resolver paths and links the
-session service for the selected target. Static applications retain their
-ordinary runtime. [Build both versions of the meter](../scaffolding/examples/script_meter/README.md)
+In debug and release builds, the native compiler installs the module and
+its dependencies beside the executable, with language and library sources
+under `share/tower`. The runtime keeps a compiler session on a background
+thread. When you save an installed file, it recompiles the module. The next
+call can run the new code in the Fast interpreter until native code is ready.
+Unoptimized native code runs first, followed by optimized code. Tower links
+each version in the running process and uses the platform loader. LLVM ships
+beside the executable. Module variables keep their values across reloads.
+Two modules can both define `score()` and `calls`. Each keeps its own
+counter, even when an edit to a shared dependency reloads both modules.
+A compile error keeps the running code and reports the file, line and
+column. Removing, renaming or changing the signature of a function the host
+calls requires a restart. So does adding a module variable that needs
+run-time storage or changing its type. Tower reports "Restart needed"
+and keeps running the previous code.
+A program whose installed files changed while it was stopped compiles them
+before its first call.
+
+Standard error reports each reload. `TOWER_DYNAMIC=0` turns watching off and
+`TOWER_DYNAMIC=quiet` reports only failures. `TOWER_DYNAMIC_TIER=fast` keeps
+each edit in the Fast interpreter, and `TOWER_DYNAMIC_TIER=native` skips
+it. Fast evaluates floating-point operations deterministically. Both native
+tiers honor `--numeric-semantics`. Select the native tier to use native
+arithmetic throughout. With `--array-bounds checked`, reloads use native code to preserve
+the bounds checks. Requesting Fast in that mode gives a warning.
+`TOWER_DYNAMIC_WATCH=poll` compares file contents on an interval instead of
+waiting for change notifications, for file systems that do not deliver them.
+A program can read its reload counters with `dynamic_status` from
+`library.dynamic`.
+
+Dynamic imports build for Linux x64 and arm64, Windows x64
+(`x86_64-pc-windows-msvc`) and macOS arm64 (`arm64-apple-macos11`)
+executables, and run in the Playground on the WebAssembly target. Each
+platform supplies file watching (inotify, ReadDirectoryChangesW, kqueue, or the
+page's edits in the browser) and native loading (an ELF shared object, a DLL, a
+dylib, or a WebAssembly module). The rest of the runtime is shared. A Windows
+program ships `LLVM-C.dll` from the LLVM Windows release, built into the
+runtime with `-DTOWER_WINDOWS_LLVM=`. A macOS program ships `libLLVM.dylib`
+from an LLVM 19 installation such as Homebrew `llvm@19`, built in with
+`-DTOWER_MACOS_LLVM=`. Given the arm64 runtime (`-DTOWER_DYNAMIC_ARM64_ARCHIVE=`)
+or a Windows build's resources (`-DTOWER_DYNAMIC_WINDOWS=`), the Linux tests
+also run the reload example under QEMU or Wine. On Linux, the macOS checks
+link the example with Tower's Mach-O linker, compare imports against the
+macOS libraries and run `tower-dynamic-macos-link` on a reloadable dylib.
+Running on macOS requires a separate check on a Mac.
+
+The Playground links the same runtime as WebAssembly. The compiler
+front end and the Fast interpreter run inside the program, and an
+edit to a file of a dynamic import goes to the running program instead of
+restarting it. The program waits for edits and native code while it sleeps.
+For native code the page compiles the module with its LLVM worker into a
+WebAssembly module that shares the program's memory and function table. The
+page address sets the program's environment, for example
+`?env=TOWER_DYNAMIC%3D0`. A module that calls function values keeps running
+in the Fast interpreter there, because a native module has its own function
+table. See the [reload example](../scaffolding/examples/dynamic_reload/README.md),
+the [editable host](../scaffolding/examples/script_import/README.md) and
+[both versions of the meter](../scaffolding/examples/script_meter/README.md).

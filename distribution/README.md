@@ -1,8 +1,8 @@
 # Publishing Tower
 
-See [Installing Tower](../docs/install.md) for the user commands. Each new
-main revision that passes the Jenkins Tower release job gets a GitHub
-release. The public command is `tower`. The development compiler is `towerc`.
+See [Installing Tower](../docs/install.md) for the user commands. Each
+successful main build of the Jenkins Tower job gets a GitHub release.
+The public command is `tower`. The development compiler is `towerc`.
 
 ## Choose the release line
 
@@ -20,26 +20,32 @@ Reserve v1 for the owner's explicit stability decision.
 
 The publisher reads the line from the exact Jenkins revision. It accepts
 only the current line, the next minor, or the next major with minor zero.
-It rejects malformed, skipped and older lines. Failed and aborted builds
-use no version. A second successful run of a released commit verifies
-its release and keeps its tag. Publication never writes a commit to main.
+It rejects malformed, skipped and older lines on new revisions. Failed
+and aborted builds use no version. Rebuilding a previously released
+commit under a new Jenkins number advances the current patch. Retrying
+publication for the same build verifies its existing tag. Publication
+never writes a commit to main.
 
-The latest release's `releases.txt` records one tag and full commit per
-line, oldest first. The first automatic release seeds it from the
-`release.txt` files of v0.1.0 and v0.2.0. Each new release appends one row.
-Both installers pin the selected release, verify its individual
-`release.txt` and archive checksum, and check the embedded compiler version.
+The latest release's `releases.txt` lists releases oldest first. Each
+new build adds a `#jenkins NUMBER TAG COMMIT` record. The first release
+of a commit also adds a two-column `TAG COMMIT` line, the same format
+used by earlier releases. Both installers use that line for a stable
+commit pin. To select a later rebuild, specify its tag. Both installers
+verify the selected release's `release.txt` and archive checksum and
+check the embedded compiler version.
 
 ## What Jenkins checks
 
 Run the complete [Tower recipe](../AGENTS.md). Its CLI stage builds
 [package.tower](package.tower) and runs the [version tests](version.tower).
 It compiles [driver.tower](driver.tower) as Wasm and runs the [example](example).
-An [invalid import](checks) must fail at the expected location and leave
-the original executable able to print `42`. During qualification the same
-CLI runs [scalar rounding](checks/rounding.tower) on Linux x64 and links
-it for Windows x64 using the checkout’s math sources. The smoke test uses the
-line label. Only published archives carry the allocated patch number.
+An [invalid import](checks) must fail at the expected location. A
+[dynamic import](example/dynamic.tower) must point users to the Playground
+or the native development compiler. Both failures must leave the original
+executable able to print `42`. During qualification the same CLI runs
+[scalar rounding](checks/rounding.tower) on Linux x64 and links it for
+Windows x64 using the checkout's math sources. The local smoke test uses the line label.
+Only published archives carry the allocated patch number.
 
 ## Run the post-build publisher
 

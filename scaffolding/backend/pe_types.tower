@@ -86,6 +86,7 @@ struct PeLink {
     names: WasmNameMap; groups: WasmNameMap; globals: vector(PeSymbol*); comdats: vector(PeSection*);
     sections: vector(PeOutputSection); dlls: vector(PeDll); exports: vector(WasmBytes);
     output: ByteBuffer; error: PeDiagnostic; entry: WasmBytes; started: bool;
+    dll: bool; // /dll: a library image, such as code a running program loads.
     workers: usize; jobs_run: usize; jobs_peak: usize;
     cancel: function(bool, void*); cancel_context: void*;
     text_index: u32; import_index: u32; export_index: u32; reloc_index: u32;

@@ -63,6 +63,23 @@ export async function isRetiredExample(project) {
   }
   return digest === original;
 }
+// Saved files can contain examples of the old syntax in comments, strings,
+// quoted identifiers and grammar patterns. Leave those and ordinary imports
+// like `import script as s;` and `import script .child;` intact.
+const savedComment = /\/\/[^\r\n]*|\/\*(?:[^*]|\*(?!\/))*(?:\*\/|$)/;
+const savedLiteral = /"(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?|`(?:\\.|[^`\\\r\n])*`?|=\s*\/(?![*/])(?:\\.|[^/\\[\r\n]|\[(?:\\.|[^\\\]\r\n])*\])*\//;
+const gap = `(?:\\s|${savedComment.source})`;
+const scriptImport = new RegExp(
+  `${savedComment.source}|${savedLiteral.source}|(?<![\\w.])(import${gap}+)script\\b(?=${gap}*(?!as\\b)(?:["'\`A-Za-z_]|\\.${gap}*\\.))`, 'g');
+export function upgradeDynamicImports(project) {
+  let changed = false;
+  for (const file of project.files) {
+    if (!file.path.endsWith('.tower')) continue;
+    const text = file.text.replace(scriptImport, (match, prefix) => prefix ? prefix + 'dynamic' : match);
+    if (text !== file.text) { file.text = text; changed = true; }
+  }
+  return changed;
+}
 async function sourceDigest(files) {
   const bytes = new TextEncoder().encode(JSON.stringify(files.map(({path,text}) => [path,text])));
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));

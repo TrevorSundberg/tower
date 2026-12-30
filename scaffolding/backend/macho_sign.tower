@@ -29,7 +29,8 @@ fn macho_sign(link: MachoLink*): bool {
     macho_big(directory, convert(u64, MachoSignAt.Slots), MachoWord, count); macho_big(directory, convert(u64, MachoSignAt.Limit), MachoWord, link.signature_at);
     macho_big(directory, convert(u64, MachoSignAt.HashSize), 1, MachoSignDigest); macho_big(directory, convert(u64, MachoSignAt.HashType), 1, sha256_kind);
     macho_big(directory, convert(u64, MachoSignAt.Page), 1, page_bits); macho_big(directory, convert(u64, MachoSignAt.TextSize), MachoAddress, link.text_size);
-    macho_big(directory, convert(u64, MachoSignAt.ExecFlags), MachoAddress, 1);
+    // CS_EXECSEG_MAIN_BINARY marks an executable; a library has no flags.
+    macho_big(directory, convert(u64, MachoSignAt.ExecFlags), MachoAddress, link.library ? 0 : 1);
     var identifier = wasm_text_bytes("tower"); copy(directory + convert(usize, MachoSignDirectoryBytes), identifier.data, identifier.length);
     for (var page: u64 = 0; page < count; page++) {
         var at = page * MachoSignBlock; var size = link.signature_at - at; if size > MachoSignBlock { size = MachoSignBlock; }

@@ -20,7 +20,7 @@ fn emit_compute_editor(): void {
     emit("const files = project.files.map(f => f.path === path ? {path,text} : f);\n");
     method_line("", "backend", "configureModules", "{...project,files,replaceBuiltins:true}");
     method_line("const result = ", "backend", "compileComputeSymbol", "files.find(f => f.path === entry).text,{symbol:'selected_compute',indexedStorage:{group:0,binding:1},locate:true}");
-    emit("if (result.status === 'ready' && (result.declarationFile !== path || !backend.scriptRoots().includes(path))) throw Error('Compute selector left its script import'); return result;});\n");
+    emit("if (result.status === 'ready' && (result.declarationFile !== path || !backend.scriptRoots().includes(path))) throw Error('Compute selector left its dynamic import'); return result;});\n");
     emit("if (accepted && !signal.aborted && id === revision) output.value = 'Accepted compute edit '+id;\n");
     emit("} catch(error) {if (!signal.aborted && id === revision) output.value=error.message;} }\n");
     method_line("", "apply", "addEventListener", "'click',update,{signal}");

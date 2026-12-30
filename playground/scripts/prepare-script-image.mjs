@@ -35,7 +35,7 @@ try {
     const key = await scriptImageKey({...project,pointerBytes,comments:true});
     const bundle = {key,formatted,runtimeHash:await sha256(runtime),
       graphHash:await sha256(await readFile(resolve(build,'tower.wasm'))),
-      recorderHash:await sha256(await readFile(resolve(build,'script_watch.wasm')))};
+      recorderHash:await sha256(await readFile(resolve(build,'script_recorder.wasm')))};
     let llvmBytes;
     try { llvmBytes = await readFile(resolve(build,'../browser-wasi-llvm/tower-llvm.wasm')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }

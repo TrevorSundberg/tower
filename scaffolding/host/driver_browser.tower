@@ -1,0 +1,63 @@
+import tower;
+import driver_support;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// The driver services a browser program's runtime uses. The page mounts the
+// program's installation in the WebAssembly system interface's file system:
+// the program at /program, its files beside it and the language sources under
+// /share/tower. Output goes through the program's own platform_write.
+extern fn tower_dynamic_page_clock(): u64;
+extern fn platform_write(stream: u32, data: u8*, length: usize): i64;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn strlen(text: u8*): usize;
+extern fn malloc(size: usize): u8*;
+
+export fn driver_clock(): u64 { return tower_dynamic_page_clock(); }
+
+export fn driver_platform_write_result(fd: i32, data: u8*, length: usize): bool {
+    return length == 0 || platform_write(convert(u32, fd), data, length) == convert(i64, length);
+}
+
+export fn driver_platform_write(fd: i32, data: u8*, length: usize): void { driver_platform_write_result(fd, data, length); }
+
+export fn driver_platform_read_stdin(data: u8*, length: usize): i64 { return 0; }
+
+export fn driver_platform_separator(byte: u8): bool { return byte == *"/"; }
+
+export fn driver_platform_exists(path: u8*): bool {
+    var file = fopen(path, "rb");
+    if file == null { return false; }
+    fclose(file);
+    return true;
+}
+
+export fn driver_platform_regular(path: u8*): bool { return driver_platform_exists(path); }
+
+export fn driver_platform_absolute(path: u8*, out: ByteBuffer*): bool {
+    return (path[0] == *"/" || driver_text(out, "/")) && driver_text(out, path) && host_text_terminate(out);
+}
+
+export fn driver_platform_executable(out: ByteBuffer*): bool {
+    return driver_text(out, "/program") && host_text_terminate(out);
+}
+
+// Mounted paths are already physical: no links or relative components.
+export fn realpath(path: u8*, resolved: u8*): u8* {
+    var length = strlen(path);
+    var out = resolved ?? alloc(u8, length + 1);
+    if out == null { return null; }
+    copy(out, path, length + 1);
+    return out;
+}
+
+// The C library's own callers allocate zeroed memory from the program's
+// allocator; the guest runtime supplies malloc, realloc and free.
+export fn calloc(count: usize, size: usize): u8* {
+    if size != 0 && count > ~convert(usize, 0) / size { return null; }
+    var bytes = count * size;
+    var out = malloc(bytes == 0 ? 1 : bytes);
+    if out != null && bytes != 0 { fill(out, 0, bytes); }
+    return out;
+}

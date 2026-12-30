@@ -55,11 +55,17 @@ fn format_canonical_and_overwrite(fixture: FormatFixture): void {
 fn format_imports_and_unchecked_names(fixture: FormatFixture): void {
     var helper = "import tower; fn answer():i32{return 42;}";
     assert(driver_write_file("format helper.tower", helper, strlen(helper)), "formatter imported module");
-    var imported = "import tower;import \"format helper.tower\";print(answer());";
+    if !driver_platform_exists("dynamic") { assert(driver_test_directory("dynamic"), "formatter module directory"); }
+    assert(driver_write_file("dynamic/tools.tower", helper, strlen(helper)), "contextual module path");
+    assert(driver_write_file("rules.tower", helper, strlen(helper)), "reloadable module");
+    var imported = "import tower;import \"format helper.tower\";import `dynamic`.tools as tools;import dynamic rules as live;var dynamic = tools.answer();print(answer());";
     assert(driver_write_file(fixture.source, imported, strlen(imported)), "formatter importing source");
     assert(driver_format_command(fixture.compiler, fixture.source, null, false) == 0, "default formatted.tower output and imports");
     assert(driver_format_command(fixture.compiler, "formatted.tower", null, true) == 0, "importing source canonical");
     driver_test_read("formatted.tower", "import 'format helper.tower';", false);
+    driver_test_read("formatted.tower", "import `dynamic`.tools as tools;", false);
+    driver_test_read("formatted.tower", "import dynamic rules as live;", false);
+    driver_test_read("formatted.tower", "var dynamic =", false);
     var unchecked = "import tower;print(undefined_name);";
     assert(driver_write_file(fixture.source, unchecked, strlen(unchecked)), "syntactic formatting fixture");
     assert(driver_format_command(fixture.compiler, fixture.source, null, false) == 0, "formatter does not require semantic compilation");

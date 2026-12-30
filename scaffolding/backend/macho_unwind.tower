@@ -91,7 +91,7 @@ fn macho_unwind(link: MachoLink*): bool {
             if elf_uint(bytes, at + personality_at, MachoAddress) != 0 || elf_uint(bytes, at + lsda_at, MachoAddress) != 0 {
                 return macho_fail(&link.error, MachoError.Unsupported, object.object.name, at);
             }
-            if entry.address < MachoImageBase || entry.end < entry.address || entry.end >= MachoImageBase + link.text_size { return macho_fail(&link.error, MachoError.Input, object.object.name, at); }
+            if entry.address < link.base || entry.end < entry.address || entry.end >= link.base + link.text_size { return macho_fail(&link.error, MachoError.Input, object.object.name, at); }
             if !vector_push(&entries, entry) { return false; }
         }
     }
@@ -116,16 +116,16 @@ fn macho_unwind(link: MachoLink*): bool {
     for (var page: u64 = 0; page < pages; page++) {
         var first = page * MachoUnwindPageEntries; var size = count - first; if size > MachoUnwindPageEntries { size = MachoUnwindPageEntries; }
         var index_at = MachoUnwindHeaderBytes + page * MachoUnwindIndexBytes; var regular_page: u64 = 2;
-        elf_put(data, index_at, MachoWord, entries.data[convert(usize, first)].address - MachoImageBase);
+        elf_put(data, index_at, MachoWord, entries.data[convert(usize, first)].address - link.base);
         elf_put(data, index_at + MachoWord, MachoWord, cursor);
         elf_put(data, cursor, MachoWord, regular_page); elf_put(data, cursor + MachoWord, MachoHalf, MachoUnwindPageHeaderBytes);
         elf_put(data, cursor + MachoWord + MachoHalf, MachoHalf, size); cursor += MachoUnwindPageHeaderBytes;
         for (var item: u64 = 0; item < size; item++) {
             var entry = &entries.data[convert(usize, first + item)];
-            elf_put(data, cursor, MachoWord, entry.address - MachoImageBase); elf_put(data, cursor + MachoWord, MachoWord, entry.encoding); cursor += MachoAddress;
+            elf_put(data, cursor, MachoWord, entry.address - link.base); elf_put(data, cursor + MachoWord, MachoWord, entry.encoding); cursor += MachoAddress;
         }
     }
-    var sentinel = count == 0 ? 0 : entries.data[entries.length - 1].end - MachoImageBase;
+    var sentinel = count == 0 ? 0 : entries.data[entries.length - 1].end - link.base;
     elf_put(data, MachoUnwindHeaderBytes + pages * MachoUnwindIndexBytes, MachoWord, sentinel);
     return cursor <= output.size;
 }

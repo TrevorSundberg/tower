@@ -1,0 +1,12 @@
+// Linux arm64 runtime for `import dynamic`: the compiler session, file
+// watching and native loading a program links when it has dynamic imports.
+import tower;
+import host.dynamic_reload;
+import host.dynamic_native_build;
+import host.dynamic_native_linux;
+import host.dynamic_triple_linux_arm64;
+import host.file_watch_inotify;
+import host.driver_execution;
+import host.driver_linux;
+import host.driver_paths_posix;
+import host.driver_stat_linux_arm64;

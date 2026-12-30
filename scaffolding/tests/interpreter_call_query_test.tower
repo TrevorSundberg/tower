@@ -3,6 +3,7 @@ import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.interpreter_context_types;
 import .compiler.interpreter_types;
+import .library.optimization;
 import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_vector;
@@ -54,7 +55,7 @@ fn input_query_owned_bytes(invocation: IMInvocation*): usize {
 
 // Published aggregate projections are values, not a producer frame. Two
 // interleaved consumers must own independent copies with lexical frame lifetime.
-fn check_input_query(width: u32, input_bytes: usize, budgeted: bool): void {
+[optimize(OptimizeMinSize)] fn check_input_query(width: u32, input_bytes: usize, budgeted: bool): void {
     var budget: WorkBudget = default;
     var world = compiler_world_create_workers(1);
     if budgeted {
@@ -231,7 +232,7 @@ fn check_input_query(width: u32, input_bytes: usize, budgeted: bool): void {
     }
 }
 
-fn check_interleaved_inputs(a: IMInvocation*, b: IMInvocation*, inputs: void*, width: u32,
+[optimize(OptimizeMinSize)] fn check_interleaved_inputs(a: IMInvocation*, b: IMInvocation*, inputs: void*, width: u32,
     input_bytes: usize, budget: WorkBudget*): void {
     a.context.value_inputs = inputs;
     b.context.value_inputs = inputs;

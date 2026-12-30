@@ -1,0 +1,11 @@
+import tower;
+import dynamic rules;
+
+extern fn usleep(microseconds: u32): i32;
+
+// Prints a score every 20 ms for 30 s. While it runs, edit the installed
+// rules.tower next to the program: the next call runs the new code.
+for (var frame: i32 = 0 .. 1500) {
+    print(rules.score(frame));
+    usleep(20000);
+}

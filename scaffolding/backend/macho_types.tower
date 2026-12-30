@@ -11,7 +11,7 @@ import .library.entity_types;
 // only program graph. Names and input spans borrow the caller until close.
 enum MachoError: u32 { None, Input, Unsupported, Allocation, Duplicate, Undefined, Range, Cancelled }
 enum MachoCpu: u32 { X64 = 16777223, Arm64 = 16777228 }
-enum MachoCommand: u32 { Segment = 25, Symbols = 2, DynamicSymbols = 11, Build = 50, Version = 36, DataInCode = 41, LinkerOptions = 45, OptimizationHint = 46, Dylib = 12, Dyld = 14, Main = 2147483688, DyldInfo = 2147483682, Signature = 29, Uuid = 27 }
+enum MachoCommand: u32 { Segment = 25, Symbols = 2, DynamicSymbols = 11, Build = 50, Version = 36, DataInCode = 41, LinkerOptions = 45, OptimizationHint = 46, Dylib = 12, DylibId = 13, Dyld = 14, Main = 2147483688, DyldInfo = 2147483682, Signature = 29, Uuid = 27 }
 enum MachoHeaderAt: u64 { Cpu = 4, Subtype = 8, Type = 12, Commands = 16, CommandBytes = 20, Flags = 24 }
 enum MachoSectionAt: u64 { Segment = 16, Address = 32, Size = 40, Data = 48, Align = 52, Relocations = 56, RelocationCount = 60, Flags = 64 }
 enum MachoSymbolAt: u64 { Type = 4, Section = 5, Description = 6, Value = 8 }
@@ -20,6 +20,7 @@ enum MachoArmReloc: u32 { Unsigned, Subtract, Branch, Page, PageOffset, GotPage,
 var MachoMagic: u64 = 4277009103;
 var MachoObjectKind: u64 = 1;
 var MachoExecutableKind: u64 = 2;
+var MachoLibraryKind: u64 = 6;
 var MachoHeaderBytes: u64 = 32;
 var MachoSegmentBytes: u64 = 72;
 var MachoSectionBytes: u64 = 80;
@@ -86,6 +87,9 @@ struct MachoLink {
     names: WasmNameMap; globals: vector(MachoSymbol*); imports: vector(MachoSymbol*); got: vector(MachoSymbol*);
     sections: vector(MachoOutputSection); output: ByteBuffer; error: MachoDiagnostic;
     cpu: MachoCpu; entry: WasmBytes; started: bool; workers: usize; jobs_run: usize; jobs_peak: usize;
+    // A shared library (-dylib) has no entry or __PAGEZERO and loads anywhere
+    // from base 0. Given -exported_symbol names, it exports only those.
+    library: bool; base: u64; install_name: WasmBytes; exported: vector(WasmBytes);
     cancel: function(bool, void*); cancel_context: void*;
     page: u64; text_size: u64; data_size: u64; linkedit: u64; headers: u64;
     stub_section: usize; got_section: usize; common_section: usize; unwind_section: usize;

@@ -1,0 +1,4 @@
+import tower;
+import dynamic answer;
+
+print(answer.answer());

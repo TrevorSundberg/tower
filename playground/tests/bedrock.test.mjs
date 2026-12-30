@@ -132,7 +132,9 @@ async function check(entry) {
   const companion = caseRoot + entry + '_test';
   const files = [...modules, companion].map(name => ({path:'.tower/' + name + '.tower', text:source(name + '.tower')}));
   inspections = {};
-  try { runSelectedTest(checks, '.tower/' + companion + '.tower', 10, {files}); }
+  // Inheritance checks every Bedrock token; it took 1,040,000 Fast steps once
+  // `import dynamic` added one.
+  try { runSelectedTest(checks, '.tower/' + companion + '.tower', 12, {files}); }
   finally {
     if (pinned !== undefined) tower.destroy(pinned);
     pinned = last = currentSource = inspections = undefined;

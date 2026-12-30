@@ -116,7 +116,7 @@ fn pe_layout_exports(link: PeLink*): bool {
     link.export_index = pe_output_section(link, wasm_text_bytes(".edata"), PeRead | PeInitialized);
     if link.export_index == PeNoIndex { return false; }
     var section = &link.sections.data[convert(usize, link.export_index)];
-    var dll_name = wasm_text_bytes("tower.exe");
+    var dll_name = wasm_text_bytes(link.dll ? "tower.dll" : "tower.exe");
     section.size = PeExportHeaderBytes + convert(u64, link.exports.length) * (PeWord * 2 + PeHalf) + convert(u64, dll_name.length) + 1;
     for (var at: usize = 0; at < link.exports.length; at++) {
         var name = link.exports.data[at]; var symbol = pe_link_lookup(link, name);

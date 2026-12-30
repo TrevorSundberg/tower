@@ -204,6 +204,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         "stronghold/access.tower", "stronghold/batch.tower", "stronghold/effects.tower",
         "stronghold/graph.tower", "library/proof/linear.tower"};
     var script: u8*[3] = {"main.tower", "scripts/score.tower", "scripts/points.tower"};
+    var reload: u8*[2] = {"main.tower", "rules.tower"};
     var editable: u8*[5] = {"live/app.tower", "live/select.tower", "controls.tower", "packet.tower", "cases.tower"};
     var pong_imports: PlaygroundShaderImports = {requested_frames: true, ..default};
     var live_import: PlaygroundShaderImports = {live_indexed: true, ..default};
@@ -364,6 +365,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "tokens", "Tokens")
         && playground_project(&json, source, "stdin", "stdin", "Standard input", "program", "Hello, Tower!\n", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), false, null)
         && playground_project(&json, source, "editable_program", "script_import", "Editable script", "program", "", &script[0], sizeof(decltype(script)) / sizeof(u8*), false, null)
+        && playground_project(&json, source, "dynamic_reload", "dynamic_reload", "Dynamic reload", "program", "", &reload[0], countof(reload), false, null)
         && playground_project(&json, source, "base64", "base64", "Temporal Base64", "program", "catdogx", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), true, null)
         && playground_project(&json, source, "pong", "pong", "Pong", "graphics", "", &pong[0], sizeof(decltype(pong)) / sizeof(u8*), false, &pong_imports)
         && archived_project(&archive, source, "playground_indirect", "gpu_indirect", "Compute and indirect draw", &indirect[0], sizeof(decltype(indirect)) / sizeof(u8*), null)

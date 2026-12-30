@@ -18,6 +18,7 @@ import driver_timing;
 import driver_link;
 import driver_depfile;
 import script_package;
+import dynamic_plan;
 import driver_shader_package;
 import driver_static_artifact;
 import driver_symbol;
@@ -86,8 +87,8 @@ fn driver_compile_program(state: DriverCompilation*): bool {
     if !driver_execution_checked(state.request, &state.execution, state.text, state.length, state.width) { return false; }
     if state.request.options.stronghold {
         var scripts = frontend_modules_script_count(state.request.modules);
-        if scripts != 0 || uses_script_library(state.request.modules) {
-            var path = scripts != 0 ? frontend_modules_script_name(state.request.modules, 0) : "library/script_import.tower";
+        if scripts != 0 {
+            var path = frontend_modules_script_name(state.request.modules, 0);
             driver_error("Stronghold cannot check a separately loaded script. Import the source directly instead of loading ", path);
             return false;
         }
@@ -449,6 +450,38 @@ fn driver_wasm_export(request: DriverRequest*, start: usize, name: u8*): bool {
     return source[0] != 0 && driver_same(source, frontend_modules_location(request.modules, start, &line, &column));
 }
 
+extern fn frontend_modules_script_count(modules: void*): usize;
+
+// An executable calls the functions of its dynamic imports through reloadable
+// slots and exports the module variables they share. See host/dynamic_plan.
+fn driver_dynamic_plan(state: DriverCompilation*, plan: DynamicPlan*): bool {
+    var request = state.request;
+    var options = request.options;
+    if !driver_same(options.emit, "exe") || options.library || options.stronghold || options.execution_profile != null
+        || options.object_target != null || frontend_modules_script_count(request.modules) == 0 { return true; }
+    var project: ByteBuffer = default;
+    defer bytes_dispose(&project);
+    var resources: ByteBuffer = default;
+    defer bytes_dispose(&resources);
+    if !driver_platform_dynamic_roots(request, &project, &resources) { return false; }
+    if !dynamic_plan_host(plan, &state.execution.program, request.modules, project.data, resources.data,
+        state.backend, options.checked_indexing, options.numeric_semantics == NumericSemantics.Deterministic) {
+        driver_error("Cannot plan the dynamic imports of ", request.source_path.data); return false;
+    }
+    if plan.backend.mode == BackendReloadMode.Host && !backend_enable_reload(state.backend, &plan.backend) {
+        driver_error("Cannot enable dynamic imports for ", request.source_path.data); return false;
+    }
+    return true;
+}
+
+// Reloaded code binds to these runtime functions of the executable.
+fn driver_dynamic_runtime_export(index: usize): u8* {
+    var names: u8*[13] = { "tower_print", "tower_trap", "tower_allocate", "tower_reallocate", "tower_deallocate",
+        "platform_read", "platform_write", "tower_strict_float_print", "tower_strict_float_binary", "tower_strict_float_convert",
+        "tower_strict_float_from_integer", "tower_strict_float_to_integer", null };
+    return names[index];
+}
+
 fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: DriverTestOracle*): i32 {
     if state.execution.program.resource.error != WorkBudgetError.None {
         driver_compile_execution_report(state);
@@ -519,6 +552,9 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         }
         entry = request.entry;
     }
+    var dynamic: DynamicPlan = default;
+    defer dynamic_plan_dispose(&dynamic);
+    if binding == null && !backend_opcode_profile(options.profile) && !driver_dynamic_plan(state, &dynamic) { return 1; }
     if !backend_lower_from(state.backend, entry, program.functions.data, program.functions.length, state.width,
         options.library || binding != null, binding) {
         driver_backend_failed(state);
@@ -563,6 +599,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     var rule = driver_same(options.emit, "exe") ? DriverDepfileRule.Executable : DriverDepfileRule.Source;
     var package: ScriptPackage = default;
     driver_arguments_init(&package.inputs); defer script_package_close(&package);
+    package.dynamic = dynamic.backend.mode == BackendReloadMode.Host;
     if rule == DriverDepfileRule.Executable && !driver_script_package(state.request, program, state.request.modules, output, &package) {
         return 1;
     }
@@ -627,21 +664,22 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     link.wasm_stack_bytes = options.wasm_stack_bytes;
     link.wasm_import_memory = options.wasm_import_memory;
     link.wasm_export_table = options.wasm_export_table;
-    // Explicit app objects can supply the frame ABI to a script archive.
+    // Explicit objects link before the dynamic import runtime archive.
     for (var at: usize = 0; at < options.link_count; at++) { driver_link_input(link, options.links[at]); }
     if package.inputs.values.length != 0 {
         for (var at: usize = 0; at < package.link_count; at++) { driver_link_input(link, package.inputs.values.data[at]); }
     }
-    if package.session_descriptors || package.native_watch {
-        if package.native_watch {
-            driver_link_export(link, "backend_register_targets");
-            driver_link_export(link, "backend_thread_entry");
-            driver_link_export(link, "temporal_record_load");
-            driver_link_export(link, "temporal_record_store");
-            driver_link_export(link, "temporal_record_move");
-            driver_link_export(link, "temporal_record_print_i32");
+    if package.dynamic {
+        link.runpath = "$ORIGIN";
+        for (var at: usize = 0; at < dynamic.backend.function_count; at++) {
+            driver_link_export(link, dynamic.backend.functions[at].name);
+            if dynamic.backend.fast[at].name != null { driver_link_export(link, dynamic.backend.fast[at].name); }
         }
-        driver_link_export(link, "script_resolve_worker");
+        for (var at: usize = 0; at < dynamic.backend.global_count; at++) { driver_link_export(link, dynamic.backend.globals[at].name); }
+        for (var at: usize = 0; driver_dynamic_runtime_export(at) != null; at++) { driver_link_export(link, driver_dynamic_runtime_export(at)); }
+        driver_link_export(link, dynamic_runtime_symbol());
+        driver_link_export(link, "backend_register_targets");
+        driver_link_export(link, "backend_thread_entry");
         driver_link_export(link, "work_thread_entry");
         link.script_export_count = link.exports.values.length;
     }

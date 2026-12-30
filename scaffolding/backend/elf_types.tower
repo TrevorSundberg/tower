@@ -102,6 +102,9 @@ struct ElfLink {
     export_names: vector(WasmBytes);
     interpreter: WasmBytes; runpath: WasmBytes; dynamic: bool; export_all: bool;
     base: u64; got_address: u64;
+    // A shared library output: no interpreter or entry. What it does not define
+    // it imports from the loading process, with no DT_NEEDED or version.
+    library: bool; process: ElfDylib; process_symbols: vector(ElfSymbol*);
 }
 
 fn elf_fail(error: ElfDiagnostic*, kind: ElfError, name: WasmBytes, offset: u64): bool {

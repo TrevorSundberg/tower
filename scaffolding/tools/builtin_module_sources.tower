@@ -2,7 +2,7 @@ import tower;
 
 // Preserve the compiler's resource order, including the prelude and the
 // foreign grammar. Browser clients use the export from list_builtin_modules.
-struct BuiltinModuleSources { paths: u8*[285]; }
+struct BuiltinModuleSources { paths: u8*[283]; }
 
 fn builtin_module_sources(): BuiltinModuleSources {
     var modules: BuiltinModuleSources = {{
@@ -223,10 +223,8 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/race_report.tower",
         "library/reflection.tower",
         "library/resample.tower",
-        "library/script_import.tower",
-        "library/script_application.tower",
-        "library/script_native_watch.tower",
-        "library/script_watch.tower",
+        "library/dynamic.tower",
+        "library/file_watch.tower",
         "library/sha256.tower",
         "library/simd128.tower",
         "library/simd_operations.tower",

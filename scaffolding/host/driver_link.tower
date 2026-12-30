@@ -29,6 +29,7 @@ struct DriverLink {
     timing: DriverTiming*;
     timings: bool;
     script_export_count: usize;
+    runpath: u8*; // Linux: a DT_RUNPATH such as $ORIGIN, or null.
     program: ByteBuffer;
     runtime: ByteBuffer;
     allowed: ByteBuffer;
@@ -205,6 +206,7 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
                 if strstr(link.target, "linux") != null {
                     driver_argument(args, "", "-pie"); driver_argument(args, "", "--dynamic-linker");
                     driver_argument(args, "", strstr(link.target, "aarch64") == link.target ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2");
+                    if link.runpath != null { driver_argument(args, "", "-rpath"); driver_argument(args, "", link.runpath); }
                     foreach (var input in &link.system_inputs.values) { driver_argument(args, "", input); }
                 } else {
                 driver_argument(args, "", "-arch"); driver_argument(args, "", strstr(link.target, "x86_64") == link.target ? "x86_64" : "arm64");
@@ -231,7 +233,8 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
             driver_argument(args, prefix, link.exports.values.data[i]);
         }
     } else {
-        for (var i: usize = 0; i < link.script_export_count; i++) {
+        // Tower's Mach-O linker exports every external symbol of an executable.
+        for (var i: usize = 0; i < link.script_export_count && !driver_link_uses_tower(link); i++) {
             driver_argument(args, "-Wl,--export-dynamic-symbol=", link.exports.values.data[i]);
         }
         if link.sysroot[0] != 0 && !driver_link_uses_tower(link) {

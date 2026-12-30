@@ -6,7 +6,7 @@ import wasm_link_types;
 import wasm_link_prepare;
 
 fn wasm_link_synthetic_kind(link: WasmLink*, name: WasmBytes): WasmSynthetic {
-    if wasm_bytes_text(name, "__stack_pointer") { return WasmSynthetic.Stack; }
+    if wasm_bytes_text(name, "__stack_pointer") { return link.import_stack ? WasmSynthetic.None : WasmSynthetic.Stack; }
     if wasm_bytes_text(name, "__heap_base") { return WasmSynthetic.HeapBase; }
     if wasm_bytes_text(name, "__data_end") { return WasmSynthetic.DataEnd; }
     if wasm_bytes_text(name, "__memory_base") { return WasmSynthetic.MemoryBase; }

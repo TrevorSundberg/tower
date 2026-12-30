@@ -1,0 +1,94 @@
+import tower;
+import driver_support;
+import dynamic_macho_bind;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// macOS implementation of the dynamic runtime's native loader. Each load links
+// one Mach-O object into a private dylib in this process (dynamic_macho_bind),
+// writes it to a new file and opens it with dlopen. Module variables are bound
+// by address. The file is removed once loaded; the mapping stays for the
+// process lifetime.
+extern fn mkdtemp(template: u8*): u8*;
+extern fn unlink(path: u8*): i32;
+extern fn rmdir(path: u8*): i32;
+extern fn dlopen(path: u8*, flags: i32): void*;
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn dlerror(): u8*;
+extern fn getenv(name: u8*): u8*;
+extern fn pthread_self(): usize;
+extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
+extern fn __cxa_atexit(handler: function(void, void*), argument: void*, dso: void*): i32;
+extern fn dynamic_native_target(): u8*;
+
+var DynamicLoadNow: i32 = 2;
+// RTLD_DEFAULT: the program and every library it loaded.
+var DynamicEveryImage: usize = 18446744073709551614;
+
+export fn dynamic_native_load(object: u8*, size: usize, exports: u8**, export_count: usize, error: ByteBuffer*): void* {
+    var image: ByteBuffer = default;
+    defer bytes_dispose(&image);
+    if !dynamic_macho_link(object, size, exports, export_count, dynamic_native_target(), dynamic_native_self, &image, error) { return null; }
+    var directory: ByteBuffer = default;
+    defer bytes_dispose(&directory);
+    var temporary = getenv("TMPDIR");
+    if temporary == null || temporary[0] == 0 { temporary = "/tmp"; }
+    if !driver_text(&directory, temporary) || !driver_text(&directory, "/tower-dynamic-XXXXXX") || !host_text_terminate(&directory)
+        || mkdtemp(directory.data) == null {
+        driver_text(error, "Cannot create a private directory for reloaded code");
+        return null;
+    }
+    defer rmdir(directory.data);
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    if !driver_text(&path, directory.data) || !driver_text(&path, "/module.dylib") || !host_text_terminate(&path) {
+        driver_text(error, "Cannot allocate a path for reloaded code");
+        return null;
+    }
+    defer unlink(path.data);
+    // A new file for each load: the kernel caches code signatures by file.
+    if !driver_write_file(path.data, image.data, image.length) {
+        driver_text(error, "Cannot write reloaded code");
+        return null;
+    }
+    var handle = dlopen(path.data, DynamicLoadNow);
+    if handle == null {
+        driver_text(error, "Cannot load reloaded code: ");
+        driver_text(error, dlerror() ?? "unknown loader error");
+    }
+    return handle;
+}
+
+export fn dynamic_native_symbol(handle: void*, name: u8*): void* { return dlsym(handle, name); }
+
+export fn dynamic_native_thread(): usize { return pthread_self(); }
+
+export fn dynamic_native_at_exit(handler: function(void, void*), argument: void*): bool { return __cxa_atexit(handler, argument, null) == 0; }
+
+// The program and the libraries it loaded.
+export fn dynamic_native_self(name: u8*): void* { return dlsym(bits(void*, DynamicEveryImage), name); }
+
+// Call a foreign function with integer-class argument words, which travel in
+// the same registers whatever their declared types. Apple arm64 passes the
+// variable arguments of a variadic function on the stack, so this cannot call
+// one such as printf.
+export fn dynamic_native_foreign(name: u8*, signature: u8*, words: u64*, count: usize, result: u64*): bool {
+    var address = dynamic_native_self(name);
+    if address == null { return false; }
+    var call = bits(function(u64, u64, u64, u64, u64, u64, u64), address);
+    *result = call(words[0], words[1], words[2], words[3], words[4], words[5]);
+    return true;
+}
+
+// One worker thread running entry(argument), as on the other platforms. Its
+// pthread_t is one native word.
+export fn work_thread_start(argument: void*, entry: function(void*, void*)): void* {
+    if entry == null { return null; }
+    var thread = alloc(usize, 1);
+    if thread == null { return null; }
+    if pthread_create(thread, null, entry, argument) != 0 {
+        free(thread);
+        return null;
+    }
+    return bits(void*, thread);
+}

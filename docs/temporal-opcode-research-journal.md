@@ -290372,3 +290372,148 @@ Keep every test. Prepare the updated compiler, package and fixture
 inputs once under the repository's cache locks, let the release verify
 their content and rerun the full hook. Checkpoint log
 `qualification/c600b79826-044837.checkpoints` records the failed run.
+### December 30 · Dynamic imports in running programs
+
+The [module reference](modules.md#dynamic-imports) and
+[reload example](../scaffolding/examples/dynamic_reload/README.md)
+replace the former path descriptor with an ordinary module binding.
+`import dynamic rules;` type checks calls at build time. The host installs
+sources and gives the runtime function slots and global addresses.
+Compatible edits change subsequent calls and keep state. A rejected edit
+leaves the last working program running. Ordinary imports stay static.
+The native development compiler and Playground implement reloads. The
+portable CLI diagnoses them before writing an executable.
+
+Reconciled the December 27 implementation on a47a170dc with current main.
+The original private helper reproducer failed with “Reload symbol is
+missing” when the host only called one of two functions. Filter the
+manifest by the lowering pass's retained functions. Preserve the selected
+bounds and numeric policies on native reloads. Keep checked calls out of
+Fast. On Linux drain every watch event, even after a match. Replacing a
+directory and deleting two watched directories in one batch each exposed
+a lost watch. In the browser identify pending builds by the outstanding
+request, so a late result cannot install code into a reused generation.
+
+The formatter had unquoted the first segment of an escaped ordinary path,
+changing its meaning. Both the single-segment and dotted imports now
+print 42 and pass `--check-format`. The shared driver fixture checks
+a real dynamic import, an escaped ordinary path and a variable named
+`dynamic` together. Recovering old saved projects preserves string literals
+and comments. Removed descriptor tests exercised a path value, application
+callbacks and separate script runtimes. The replacement checks cover
+module paths and aliases, calls, edits, rollback, state, file watches and
+the browser worker with actual Tower modules.
+
+Focused Linux x64 checks with LLVM 19.1.7 and the checked-in bootstrap used
+`TOWER_NATIVE`, `TOWER_DRIVER_TESTS`, `TOWER_EXECUTION_TESTS`,
+`TOWER_FORMAT_TESTS`, `TOWER_BACKEND_TESTS`, `TOWER_MODULE_TESTS` and
+`TOWER_WORK_TESTS`. Run `ctest --test-dir "$b" -R dynamic --output-on-failure`
+and `ctest --test-dir "$b" -R '^tower-driver-formatting' --output-on-failure`.
+All 20 and 5 passed respectively. In a separate cross build the 26 dynamic
+checks included Linux arm64 via QEMU and Windows x64 via Wine. Missing
+platform imports initially broke both Windows and macOS links. Checked
+the new stubs against the Windows export list and the LLVM 19 dylib.
+The arm64 macOS example linked on Linux. Running it on a Mac remains
+unverified. The three unoptimized CLI handoff images differ in two
+trap offsets each, moved by the 174 added Bedrock bytes. All seven other
+image pins stayed unchanged.
+
+The initial browser estimate exceeded the 4,456,448-byte limit by 16,177
+bytes. Split native path admission from lexical paths, avoid constructing
+runtime-only maps in the LLVM worker and optimize large parser and
+interpreter test routines for size. A Chromium preflight using the prior
+generator produced 4,450,072 bytes for all 25 units. The release recipe
+rebuilds the generator and checks the actual transfer.
+
+### December 30 · Number releases by successful Jenkins build
+
+A second successful build of a commit needs its own patch. Use the
+Jenkins number to distinguish a rebuild from a retried upload. Keep
+the original two-column installer row for each commit, and append a
+build record for every release. A lost promotion response can be recovered
+only when the observed index matches the prepared bytes. Check the tag
+and all GitHub asset digests before advancing the cursor. The
+[release instructions](../distribution/README.md) describe the format.
+No release line change is included.
+
+`package --test` and a read-only rehearsal with the archived 1399 inputs
+checked the old index transition. Repackaging the same revision with a
+synthetic later number produced the next patch, preserved the original
+commit pin and verified all nine checksums. Reusing the same number for
+a fresh allocation failed. These rehearsal versions were never published.
+
+Build 1403 finished the deployment checks in 37 seconds and then timed
+out while archiving. It lacked the checksum file and consumed no version.
+
+### Reload checks for names shared by separate imports
+
+The first package regression with two roots failed. Both modules reported a
+successful reload but kept their old code. A private name can acquire a
+module suffix when the compiler sees both roots together. Use the parser's
+declaration spelling with its module key. Keep the checked names for linkage.
+Match every retained function before installing any replacement for a root.
+The same driver checks signature changes, renames and new writable storage.
+Unused variables and reads of a constant initializer could fold away. Writing
+the new variable proved the storage check.
+
+The two roots kept separate counters under Fast and native reloads. A bad
+edit retained both old functions and identified the shared file at line 2,
+column 19. Repairing it updated both. The native selection passed all 20
+cases, including three independent shift tests. The dynamic cross selection
+passed 26 cases, including Linux arm64 via QEMU and Windows x64 via Wine.
+Apple arm64 checks cover linking and inspection. No Mac ran the example.
+
+A repeated installation now tests the selected on-disk launcher before
+switching the Unix link. Publication can retry an interrupted zero-byte
+upload on its own matching draft. It leaves completed files in place and
+checks all published digests. The release line stays at v0.2.0.
+
+### Start the Node checks when their inputs are ready
+
+Build 1404 timed out at step 62 of 127 in the fixture build. It had
+already finished all 236 Playwright checks and 559 Node checks with two
+skips. The 870 second browser and 746 second Node suites overlapped.
+The language suite started after 554 seconds and ran out of time. No
+archive or release was produced. Keep the upstream standalone worker
+bound and the independent prediction checks from 6a9eb7baa. The earlier
+trial of running prediction inside the fixture build would have given
+that target another compiler process while every fixture slot was busy.
+
+On the earlier local run, the IDE tests held a release slot for 66
+seconds while the native link and Node checks waited. On Jenkins they
+took 105 seconds. The Node tests build a separate fixture and already
+wait for the native tools, target packs, compilers and script image.
+Let the shorter IDE tests wait for the site alongside the browser
+checks, leaving that earlier slot available to Node. Keep the same
+worker limits, test selection, checks and deadlines. The local host
+still runs Chromium after Node due to its memory limit. Run both hooks
+and the complete `bash internal.sh` recipe on this tree.
+
+The 5da8e74ff local run reached 232 passes and one mobile failure in
+849 seconds. A test helper returned a pointer, so replay rejected its
+result before reaching stdin. Fold a literal byte at compile time and
+keep every stdin and source preservation assertion. Exercise a legacy
+ZIP directive and a slash inside a token character class. Apply the
+same conversion when recovering the original localStorage document.
+The desktop and mobile import checks passed twice, including the
+two-input fallback on all three backends.
+
+Keep the synchronization and earlier WASI start from 7993653fb. On
+this host a 100 ms parent delay also reproduced the thread failure
+from Jenkins 1405. The upstream check waits for worker entry and gives
+permission to finish only after checking the task is still running.
+
+On a host with 31,950,110,720 bytes available, starting WASI after
+program pages took the slot for the Node link checks. Node started at
+209 seconds instead of 153 and Chromium at 459 instead of 406. When
+Chromium waits for Node, let WASI wait for site packaging. Keep the
+earlier WASI start on hosts running the suites together. No changes
+to worker count, test selection or timeout.
+
+On 3f729673d a fresh Windows and Apple build ran 277 seconds. Node
+finished at 04:55:45, then linker and device checks consumed the next
+two slots. Chromium had to wait 29 seconds. When Chromium waits for
+Node, let those two short checks follow the language checks instead.
+This preserves the earlier WASI start on large hosts. No verification
+was dropped. The d72331f2b integration keeps both new rounding checks
+in the release CLI and the standalone x64 flag alongside reload state.

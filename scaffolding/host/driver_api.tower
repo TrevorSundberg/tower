@@ -74,6 +74,7 @@ extern fn backend_set_target_features(backend: void*, features: u8*): bool;
 extern fn backend_simd128_target(backend: void*, features: u8*): bool;
 extern fn backend_enable_stronghold_symbols(backend: void*): bool;
 extern fn backend_enable_temporal_profile(backend: void*, profile: BackendExecutionProfile): bool;
+extern fn backend_enable_reload(backend: void*, plan: BackendReloadPlan*): bool;
 extern fn backend_disable_builtins(backend: void*): bool;
 extern fn backend_set_sanitizer(backend: void*, mode: BackendSanitizer): bool;
 extern fn backend_set_size_optimization(backend: void*, enabled: bool): bool;

@@ -78,6 +78,24 @@ var InterpreterStackBytes: usize = 4194304;
 var InterpreterHeapBytes: usize = 268435456;
 
 // Shared by Tower execution sessions and engines; Tower owns all arrays.
+// Host memory: guest addresses are the process's own, as native code sees
+// them. Frames live in [the starting stack, stack_end). The owner places
+// module variables and string literals and supplies the process allocator.
+// The dynamic runtime runs a reloaded module this way before its native code
+// loads, sharing pointers, variables and the heap with the native program.
+struct IMHostMemory {
+    stack_end: usize;
+    // Nested Fast calls the host allows, when its stack holds more than the
+    // interpreter's own limit; 0 keeps that limit.
+    frame_limit: usize;
+    context: void*;
+    global: function(u64, void*, usize); // Root-frame offset -> address.
+    literal: function(u64, void*, void*); // String node -> address.
+    allocate: function(u64, void*, usize);
+    release: function(void, void*, u64);
+    reallocate: function(u64, void*, u64, usize);
+}
+
 struct IMState {
     stack: usize;
     heap: usize;
@@ -113,6 +131,7 @@ struct IMState {
     opcodes: TemporalOpcodeHistory*;
     entry_result: u64;
     checked_indexing: bool; // A run-time fixed-array index outside its array fails (--array-bounds checked).
+    host: IMHostMemory*; // Null: the interpreter's own memory.
 }
 
 fn im_copy_vector(T: type, out: work_vector(T)*, input: work_vector(T)*,

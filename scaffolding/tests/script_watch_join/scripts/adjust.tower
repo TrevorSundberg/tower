@@ -1,3 +1,0 @@
-import tower;
-import shared;
-fn adjusted(value: u8): usize { return convert(usize, value) + offset(); }

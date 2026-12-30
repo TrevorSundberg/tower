@@ -110,6 +110,84 @@ function(tower_driver_integrate)
   tower_runtime_object(tower-driver "${input}" "${triple}")
   tower_runtime_object(tower-shader-emission "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/backend/shader_emission.tower" "${triple}")
   target_sources(towerc PRIVATE "${tower-driver_OBJECT}" "${tower-shader-emission_OBJECT}")
+  # import dynamic: the runtime archive a program links for its dynamic imports.
+  # A Linux arm64, Windows x64 or macOS arm64 cross build produces only this
+  # archive for its target. Each platform links reloaded code with Tower's
+  # linker for its format.
+  if(triple MATCHES "^(x86_64|aarch64)-.*linux.*gnu|^x86_64-pc-windows-msvc|^(arm64|aarch64)-apple-" AND TARGET tower-backend-native)
+    set(dynamic_platform linux-x64)
+    set(dynamic_linker "${CMAKE_CURRENT_BINARY_DIR}/tower-backend-hosted-elf.o")
+    if(triple MATCHES "apple")
+      set(dynamic_platform macos-arm64)
+      set(dynamic_linker "${CMAKE_CURRENT_BINARY_DIR}/tower-backend-macho.o")
+      # The runtime's libSystem and LLVM-C imports, from the checked-in stubs,
+      # and libLLVM.dylib from an LLVM 19 installation such as Homebrew llvm@19.
+      set(dynamic_macos_files "")
+      foreach(stub IN ITEMS libsystem llvm)
+        set(definition "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/targets/dynamic_macos_${stub}.tbd")
+        set(copy "${CMAKE_CURRENT_BINARY_DIR}/share/tower/dynamic-macos-arm64-${stub}.tbd")
+        add_custom_command(OUTPUT "${copy}" COMMAND "${CMAKE_COMMAND}" -E copy "${definition}" "${copy}" DEPENDS "${definition}" VERBATIM)
+        list(APPEND dynamic_macos_files "${copy}")
+      endforeach()
+      set(TOWER_MACOS_LLVM "" CACHE PATH "LLVM 19 installation with lib/libLLVM.dylib, such as Homebrew llvm@19")
+      if(TOWER_MACOS_LLVM)
+        set(copy "${CMAKE_CURRENT_BINARY_DIR}/share/tower/macos-arm64/libLLVM.dylib")
+        add_custom_command(OUTPUT "${copy}" COMMAND "${CMAKE_COMMAND}" -E copy "${TOWER_MACOS_LLVM}/lib/libLLVM.dylib" "${copy}"
+          DEPENDS "${TOWER_MACOS_LLVM}/lib/libLLVM.dylib" VERBATIM)
+        list(APPEND dynamic_macos_files "${copy}")
+      else()
+        message(WARNING "Set TOWER_MACOS_LLVM to package libLLVM.dylib with the macOS dynamic import runtime")
+      endif()
+      add_custom_target(tower-dynamic-platform-files DEPENDS ${dynamic_macos_files})
+    elseif(triple MATCHES "^aarch64")
+      set(dynamic_platform linux-arm64)
+    elseif(triple MATCHES "windows")
+      set(dynamic_platform windows-x64)
+      set(pe_input "${CMAKE_CURRENT_BINARY_DIR}/tower_backend_pe.tower")
+      file(GENERATE OUTPUT "${pe_input}" CONTENT "import tower;\nimport backend.linker_tower_pe;\n")
+      tower_runtime_object(tower-backend-pe "${pe_input}" "${triple}")
+      set(dynamic_linker "${tower-backend-pe_OBJECT}")
+      # The runtime's system imports, written from the checked-in definitions,
+      # and LLVM-C.dll with its import library from an LLVM Windows release.
+      find_program(TOWER_DLLTOOL NAMES llvm-dlltool llvm-dlltool-19 REQUIRED)
+      set(TOWER_WINDOWS_LLVM "" CACHE PATH "LLVM Windows release with bin/LLVM-C.dll and lib/LLVM-C.lib")
+      set(dynamic_windows_files "")
+      foreach(dll IN ITEMS kernel32 ucrtbase)
+        set(definition "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/targets/dynamic_windows_${dll}.def")
+        set(import "${CMAKE_CURRENT_BINARY_DIR}/share/tower/dynamic-windows-x64-${dll}.lib")
+        add_custom_command(OUTPUT "${import}" COMMAND "${TOWER_DLLTOOL}" -m i386:x86-64 -d "${definition}" -l "${import}"
+          DEPENDS "${definition}" VERBATIM)
+        list(APPEND dynamic_windows_files "${import}")
+      endforeach()
+      if(TOWER_WINDOWS_LLVM)
+        foreach(item IN ITEMS bin/LLVM-C.dll lib/LLVM-C.lib)
+          get_filename_component(name "${item}" NAME)
+          set(copy "${CMAKE_CURRENT_BINARY_DIR}/share/tower/windows-x64/${name}")
+          add_custom_command(OUTPUT "${copy}" COMMAND "${CMAKE_COMMAND}" -E copy "${TOWER_WINDOWS_LLVM}/${item}" "${copy}"
+            DEPENDS "${TOWER_WINDOWS_LLVM}/${item}" VERBATIM)
+          list(APPEND dynamic_windows_files "${copy}")
+        endforeach()
+      else()
+        message(WARNING "Set TOWER_WINDOWS_LLVM to package LLVM-C.dll with the Windows dynamic import runtime")
+      endif()
+      add_custom_target(tower-dynamic-platform-files DEPENDS ${dynamic_windows_files})
+    endif()
+    string(REPLACE "-" "_" dynamic_unit "${dynamic_platform}")
+    tower_runtime_object(dynamic-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/dynamic_${dynamic_unit}.tower" "${triple}" --imports temporal-frame-v1)
+    tower_runtime_object(dynamic-temporal-frame "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/library/temporal_history.tower" "${triple}")
+    get_property(dynamic_registry GLOBAL PROPERTY TOWER_TARGET_REGISTRY_RUNTIME)
+    add_library(tower-dynamic-service STATIC "${dynamic-session_OBJECT}" "${dynamic-temporal-frame_OBJECT}"
+      "${CMAKE_CURRENT_BINARY_DIR}/tower-compiler-host.o" "${CMAKE_CURRENT_BINARY_DIR}/tower_work_host.o"
+      "${CMAKE_CURRENT_BINARY_DIR}/tower-backend-native.o" "${dynamic_linker}" "${dynamic_registry}")
+    target_link_libraries(tower-dynamic-service PRIVATE tower-compiler-parser-nodes tower-compiler-semantics
+      tower-compiler-entities tower-compiler-utilities tower-compiler-interpreter)
+    set_target_properties(tower-dynamic-service PROPERTIES LINKER_LANGUAGE C PREFIX "" OUTPUT_NAME "dynamic-${dynamic_platform}"
+      ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/share/tower")
+    if(TARGET tower-dynamic-platform-files)
+      add_dependencies(tower-dynamic-service tower-dynamic-platform-files)
+    endif()
+    add_dependencies(towerc tower-dynamic-service)
+  endif()
   if(NOT CMAKE_CROSSCOMPILING AND triple MATCHES "^x86_64-.*linux.*gnu" AND TARGET tower-backend-native)
     # The serial disk client has its own process entry and reuses the driver
     # diagnostics and platform services. Build only on explicit request.
@@ -121,123 +199,147 @@ function(tower_driver_integrate)
     set_target_properties(tower-retained-units PROPERTIES LINKER_LANGUAGE CXX)
     get_target_property(client_libraries towerc LINK_LIBRARIES)
     target_link_libraries(tower-retained-units PRIVATE ${client_libraries})
-    set(script_root "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/script_import")
-    set(script_package "${CMAKE_CURRENT_BINARY_DIR}/script_import")
-    tower_runtime_object(script-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/script_linux_x64.tower" "${triple}" --imports temporal-frame-v1)
-    tower_runtime_object(temporal-frame "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/library/temporal_history.tower" "${triple}")
-    add_library(tower-script-service STATIC "${script-session_OBJECT}" "${temporal-frame_OBJECT}"
-      "${CMAKE_CURRENT_BINARY_DIR}/tower-compiler-host.o" "${CMAKE_CURRENT_BINARY_DIR}/tower_work_host.o")
-    target_link_libraries(tower-script-service PRIVATE tower-compiler-parser-nodes tower-compiler-semantics
-      tower-compiler-entities tower-compiler-utilities tower-compiler-interpreter)
-    set_target_properties(tower-script-service PROPERTIES LINKER_LANGUAGE C PREFIX "" OUTPUT_NAME "script-linux-x64"
-      ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/share/tower")
-    tower_runtime_object(script-native-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/script_native_linux_x64.tower" "${triple}" --imports temporal-frame-v1)
-    get_property(registry GLOBAL PROPERTY TOWER_TARGET_REGISTRY_RUNTIME)
-    add_library(tower-script-native-service STATIC "${script-native-session_OBJECT}" "${CMAKE_CURRENT_BINARY_DIR}/tower-backend-native.o" "${registry}")
-    set_target_properties(tower-script-native-service PROPERTIES LINKER_LANGUAGE C PREFIX "" OUTPUT_NAME "script-native-linux-x64"
-      ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/share/tower")
-    add_dependencies(towerc tower-script-service tower-script-native-service)
-    # ScriptWatch imports the byte implementation. Supply both utility modules
-    # in the client unit so the link has exactly one provider of each symbol.
-    set(script_libraries ${client_libraries})
-    list(REMOVE_ITEM script_libraries tower-compiler-utilities)
-    foreach(client IN ITEMS host checks bridge)
-      if(client STREQUAL "host")
-        set(module examples.script_import.host)
-      elseif(client STREQUAL "bridge")
-        set(module tests.script_watch_resolver_checks)
-      else()
-        set(module tests.script_import_checks)
-      endif()
-      set(script_entry "${CMAKE_CURRENT_BINARY_DIR}/script_${client}.tower")
-      file(GENERATE OUTPUT "${script_entry}" CONTENT "${production_source}import host.driver_execution;\nimport library.bytes;\nimport compiler.utf8;\nimport ${module};\n")
-      tower_runtime_object(script-${client} "${script_entry}" "${triple}")
-      set(client_object "${script-${client}_OBJECT}")
-      if(client STREQUAL "bridge")
-        set(client_object "${CMAKE_CURRENT_BINARY_DIR}/script-bridge-fault.o")
-        add_custom_command(OUTPUT "${client_object}" COMMAND "${CMAKE_LINKER}" -r --wrap=tower_reallocate --wrap=inotify_add_watch
-          "${script-bridge_OBJECT}" -o "${client_object}" DEPENDS "${script-bridge_OBJECT}" VERBATIM)
-      endif()
-      add_executable(tower-script-${client} EXCLUDE_FROM_ALL "${client_object}")
-      set_target_properties(tower-script-${client} PROPERTIES LINKER_LANGUAGE CXX)
-      target_link_libraries(tower-script-${client} PRIVATE ${script_libraries})
-      target_link_options(tower-script-${client} PRIVATE "-Wl,--export-dynamic-symbol=script_resolve_worker")
-    endforeach()
-    foreach(hook IN ITEMS load store move)
-      foreach(client IN ITEMS host checks bridge)
-        target_link_options(tower-script-${client} PRIVATE "-Wl,--export-dynamic-symbol=temporal_record_${hook}")
-      endforeach()
-    endforeach()
+    # import dynamic: the package publication checks run in their own client,
+    # which reuses the driver's platform services. The client supplies both
+    # utility modules, so the link has exactly one provider of each symbol.
+    set(package_libraries ${client_libraries})
+    list(REMOVE_ITEM package_libraries tower-compiler-utilities)
+    set(package_entry "${CMAKE_CURRENT_BINARY_DIR}/dynamic_package_checks.tower")
+    file(GENERATE OUTPUT "${package_entry}" CONTENT "${production_source}import host.driver_execution;\nimport library.bytes;\nimport compiler.utf8;\nimport tests.dynamic_package_publication;\n")
+    tower_runtime_object(dynamic-package-checks "${package_entry}" "${triple}")
+    add_executable(tower-dynamic-package-checks EXCLUDE_FROM_ALL "${dynamic-package-checks_OBJECT}")
+    set_target_properties(tower-dynamic-package-checks PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(tower-dynamic-package-checks PRIVATE ${package_libraries})
+    # The macOS arm64 reload link, checked on Linux by a client that links a
+    # stand-in module into a dylib and verifies the dylib's structure.
+    set(macos_entry "${CMAKE_CURRENT_BINARY_DIR}/dynamic_macos_link.tower")
+    file(GENERATE OUTPUT "${macos_entry}" CONTENT "${production_source}import host.driver_execution;\nimport library.bytes;\nimport compiler.utf8;\nimport tests.dynamic_macos_link;\n")
+    tower_runtime_object(dynamic-macos-link "${macos_entry}" "${triple}")
+    add_executable(tower-dynamic-macos-link EXCLUDE_FROM_ALL "${dynamic-macos-link_OBJECT}")
+    set_target_properties(tower-dynamic-macos-link PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(tower-dynamic-macos-link PRIVATE ${package_libraries})
     if(TOWER_DRIVER_TESTS OR TOWER_EXECUTION_TESTS)
-      set(watch_project "${CMAKE_CURRENT_BINARY_DIR}/native_watch_app")
-      file(MAKE_DIRECTORY "${watch_project}/install")
-      configure_file(scaffolding/tests/script_native_watch_app.tower "${watch_project}/program.tower" COPYONLY)
-      foreach(asset IN ITEMS scripts/score.tower scripts/offset.tower scripts/score.tower.input)
-        configure_file("${script_root}/${asset}" "${watch_project}/${asset}" COPYONLY)
-      endforeach()
-      set(scalar_install "${CMAKE_CURRENT_BINARY_DIR}/native_scalar_app")
-      file(MAKE_DIRECTORY "${scalar_install}")
-      add_test(NAME tower-script-scalar-package COMMAND "$<TARGET_FILE:towerc>" "${script_root}/scalar/checks.tower"
-        --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${scalar_install}/checks")
-      set_tests_properties(tower-script-scalar-package PROPERTIES FIXTURES_REQUIRED script-import-watch FIXTURES_SETUP native-scalar-app)
-      add_test(NAME tower-script-scalar-import COMMAND "${scalar_install}/checks")
-      set_tests_properties(tower-script-scalar-import PROPERTIES FIXTURES_REQUIRED native-scalar-app WORKING_DIRECTORY "${scalar_install}"
-        TIMEOUT 60 LABELS "native;focused;script-package")
-      add_test(NAME tower-script-native-app-package COMMAND "$<TARGET_FILE:towerc>" "${watch_project}/program.tower"
-        --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${watch_project}/install/app")
-      set_tests_properties(tower-script-native-app-package PROPERTIES FIXTURES_REQUIRED script-import-watch FIXTURES_SETUP native-watch-app)
-      add_test(NAME tower-script-native-app COMMAND "${watch_project}/install/app")
-      set_tests_properties(tower-script-native-app PROPERTIES FIXTURES_REQUIRED native-watch-app TIMEOUT 30 LABELS "native;focused;script-package")
-      add_test(NAME tower-script-package-rollback COMMAND "$<TARGET_FILE:tower-script-checks>" --package
-        "$<TARGET_FILE:towerc>" "${CMAKE_C_COMPILER}" "${CMAKE_SYSROOT}")
-      set_tests_properties(tower-script-package-rollback PROPERTIES FIXTURES_REQUIRED script-import-watch LABELS "native;focused;script-package")
-      add_test(NAME tower-script-import-watch-build COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target tower-script-bridge tower-script-checks towerc)
-      add_test(NAME tower-script-import-watch COMMAND tower-script-bridge)
-      add_test(NAME tower-script-import-watch-native COMMAND tower-script-bridge --native)
-      set_tests_properties(tower-script-import-watch-build PROPERTIES FIXTURES_SETUP script-import-watch)
-      set_tests_properties(tower-script-import-watch tower-script-import-watch-native PROPERTIES FIXTURES_REQUIRED script-import-watch
-        TIMEOUT 120 FAIL_REGULAR_EXPRESSION "(^|\n)999(\n|$)")
-      set_tests_properties(tower-script-import-watch-build tower-script-import-watch tower-script-import-watch-native PROPERTIES LABELS "native;focused;script-watch")
-    endif()
-    set_target_properties(tower-script-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${script_package}")
-    # Runtime inputs stay editable next to the executable. Each source has
-    # its own build edge so a change to a dependency refreshes the package.
-    foreach(asset IN ITEMS scripts/score.tower scripts/score.tower.input scripts/offset.tower
-        share/tower/bedrock.tower share/tower/foundation.tower share/tower/tower.tower
-        share/tower/foundation_syntax.tower share/tower/types.tower)
-      if(asset MATCHES "^share/tower/(.*)$")
-        set(input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/${CMAKE_MATCH_1}")
-      else()
-        set(input "${script_root}/${asset}")
+      set(macos_dir "${CMAKE_CURRENT_BINARY_DIR}/dynamic_macos")
+      file(MAKE_DIRECTORY "${macos_dir}")
+      add_test(NAME tower-dynamic-macos-link-build COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target tower-dynamic-macos-link towerc)
+      add_test(NAME tower-dynamic-macos-module COMMAND "$<TARGET_FILE:towerc>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/dynamic_macos_module.tower" --library --target arm64-apple-macos11 -o "${macos_dir}/module.o")
+      set_tests_properties(tower-dynamic-macos-link-build tower-dynamic-macos-module PROPERTIES FIXTURES_SETUP dynamic-macos)
+      add_test(NAME tower-dynamic-macos-link COMMAND "$<TARGET_FILE:tower-dynamic-macos-link>" "${macos_dir}/module.o" "${macos_dir}/module.dylib" dynamic_macos_score)
+      set_tests_properties(tower-dynamic-macos-link PROPERTIES FIXTURES_REQUIRED dynamic-macos FIXTURES_SETUP dynamic-macos-dylib
+        PASS_REGULAR_EXPRESSION "Tower macOS reload dylib checked")
+      # LLVM's reader of the same dylib, independent of Tower's.
+      find_program(TOWER_LLVM_OBJDUMP NAMES llvm-objdump-19 llvm-objdump HINTS "${LLVM_TOOLS_BINARY_DIR}")
+      if(TOWER_LLVM_OBJDUMP)
+        add_test(NAME tower-dynamic-macos-objdump COMMAND "${TOWER_LLVM_OBJDUMP}" --macho --dylib-id --exports-trie "${macos_dir}/module.dylib")
+        set_tests_properties(tower-dynamic-macos-objdump PROPERTIES FIXTURES_REQUIRED dynamic-macos-dylib
+          PASS_REGULAR_EXPRESSION "tower-dynamic.dylib[^_]*_dynamic_macos_score")
+        set_tests_properties(tower-dynamic-macos-objdump PROPERTIES LABELS "native;focused;dynamic")
       endif()
-      get_filename_component(directory "${script_package}/${asset}" DIRECTORY)
-      add_custom_command(OUTPUT "${script_package}/${asset}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}"
-        COMMAND "${CMAKE_COMMAND}" -E copy "${input}" "${script_package}/${asset}"
-        DEPENDS "${input}" VERBATIM)
-      list(APPEND script_assets "${script_package}/${asset}")
-    endforeach()
-    add_custom_target(tower-script-assets DEPENDS ${script_assets})
-    add_dependencies(tower-script-host tower-script-assets)
-    tower_runtime_object(script-static "${script_root}/static_host.tower" "${triple}")
-    get_property(static_runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
-    add_executable(tower-script-static EXCLUDE_FROM_ALL "${script-static_OBJECT}" "${static_runtime}")
-    set_target_properties(tower-script-static PROPERTIES LINKER_LANGUAGE C)
-    add_custom_target(check-script-native
-      COMMAND "$<TARGET_FILE:tower-script-checks>" --pair-native
-      COMMAND "$<TARGET_FILE:tower-script-checks>" --native
-      COMMAND "$<TARGET_FILE:tower-script-bridge>" --native
-      DEPENDS tower-script-checks tower-script-host tower-script-bridge towerc VERBATIM)
-    set(syntax_example "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/script_import_syntax.tower")
-    add_custom_target(check-script-import
-      COMMAND "$<TARGET_FILE:tower-script-checks>"
-      COMMAND "$<TARGET_FILE:tower-script-static>"
-      COMMAND "$<TARGET_FILE:tower-script-bridge>"
-      COMMAND "$<TARGET_FILE:towerc>" "${syntax_example}" --jobs 1 --emit source -o script_roundtrip.tower
-      COMMAND "$<TARGET_FILE:towerc>" script_roundtrip.tower --jobs 1 --interpret
-      COMMAND "$<TARGET_FILE:towerc>" "${syntax_example}" --jobs 1 --emit foundation -o script_foundation.tower
-      COMMAND "$<TARGET_FILE:towerc>" script_foundation.tower --jobs 1 --interpret-fast
-      DEPENDS towerc tower-script-checks tower-script-host tower-script-static tower-script-bridge VERBATIM)
+      set_tests_properties(tower-dynamic-macos-link-build tower-dynamic-macos-module tower-dynamic-macos-link PROPERTIES LABELS "native;focused;dynamic")
+      add_test(NAME tower-dynamic-package-build COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target tower-dynamic-package-checks towerc)
+      set_tests_properties(tower-dynamic-package-build PROPERTIES FIXTURES_SETUP dynamic-package)
+      add_test(NAME tower-dynamic-package-rollback COMMAND "$<TARGET_FILE:tower-dynamic-package-checks>" --package
+        "$<TARGET_FILE:towerc>" "${CMAKE_C_COMPILER}" "${CMAKE_SYSROOT}")
+      set_tests_properties(tower-dynamic-package-rollback PROPERTIES FIXTURES_REQUIRED dynamic-package)
+      # The editable example host scores each input line with its dynamic
+      # modules; the static host imports the same modules as its control.
+      set(example_root "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/script_import")
+      set(example_install "${CMAKE_CURRENT_BINARY_DIR}/dynamic_example")
+      file(MAKE_DIRECTORY "${example_install}")
+      add_test(NAME tower-dynamic-example-build COMMAND "$<TARGET_FILE:towerc>" "${example_root}/host.tower"
+        --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${example_install}/host")
+      add_test(NAME tower-dynamic-example-static-build COMMAND "$<TARGET_FILE:towerc>" "${example_root}/static_host.tower"
+        --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${example_install}/static_host")
+      set_tests_properties(tower-dynamic-example-build tower-dynamic-example-static-build PROPERTIES FIXTURES_SETUP dynamic-example)
+      add_test(NAME tower-dynamic-example COMMAND sh -c "printf 'P0\\nQ0\\n' | ./host")
+      add_test(NAME tower-dynamic-example-static COMMAND ./static_host)
+      set_tests_properties(tower-dynamic-example PROPERTIES PASS_REGULAR_EXPRESSION "^42\n44\n$")
+      set_tests_properties(tower-dynamic-example-static PROPERTIES PASS_REGULAR_EXPRESSION "^42\n$")
+      set_tests_properties(tower-dynamic-example tower-dynamic-example-static PROPERTIES FIXTURES_REQUIRED dynamic-example
+        WORKING_DIRECTORY "${example_install}" ENVIRONMENT "TOWER_DYNAMIC=quiet" TIMEOUT 60)
+      set_tests_properties(tower-dynamic-package-build tower-dynamic-package-rollback tower-dynamic-example-build
+        tower-dynamic-example-static-build tower-dynamic-example tower-dynamic-example-static PROPERTIES LABELS "native;focused;dynamic")
+      # import dynamic: the driver runs the installed example, saves edits to its
+      # rules.tower and checks the program's output and reports in each tier.
+      set(dynamic_install "${CMAKE_CURRENT_BINARY_DIR}/dynamic_reload")
+      file(MAKE_DIRECTORY "${dynamic_install}")
+      add_test(NAME tower-dynamic-reload-build COMMAND "$<TARGET_FILE:towerc>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/dynamic_reload/main.tower"
+        --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${dynamic_install}/dynamic_reload")
+      add_test(NAME tower-dynamic-reload-driver-build COMMAND "$<TARGET_FILE:towerc>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/dynamic_reload_driver.tower"
+        --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${dynamic_install}/driver")
+      set_tests_properties(tower-dynamic-reload-build tower-dynamic-reload-driver-build PROPERTIES FIXTURES_SETUP dynamic-reload)
+      add_test(NAME tower-dynamic-reload COMMAND "${dynamic_install}/driver")
+      add_test(NAME tower-dynamic-reload-fast COMMAND "${CMAKE_COMMAND}" -E env TOWER_DYNAMIC_TIER=fast "${dynamic_install}/driver")
+      add_test(NAME tower-dynamic-reload-native COMMAND "${CMAKE_COMMAND}" -E env TOWER_DYNAMIC_TIER=native "${dynamic_install}/driver")
+      add_test(NAME tower-dynamic-reload-poll COMMAND "${CMAKE_COMMAND}" -E env TOWER_DYNAMIC_WATCH=poll "${dynamic_install}/driver")
+      add_test(NAME tower-dynamic-reload-off COMMAND "${CMAKE_COMMAND}" -E env TOWER_DYNAMIC=0 "${dynamic_install}/driver")
+      set(dynamic_runs tower-dynamic-reload tower-dynamic-reload-fast tower-dynamic-reload-native tower-dynamic-reload-poll
+        tower-dynamic-reload-off)
+      set_tests_properties(${dynamic_runs} PROPERTIES FIXTURES_REQUIRED dynamic-reload
+        WORKING_DIRECTORY "${dynamic_install}" ENVIRONMENT "PATH=${LLVM_TOOLS_BINARY_DIR}:$ENV{PATH}"
+        RESOURCE_LOCK dynamic-reload TIMEOUT 60)
+      set_tests_properties(tower-dynamic-reload-build tower-dynamic-reload-driver-build ${dynamic_runs} PROPERTIES LABELS "native;focused;dynamic")
+      # Linux arm64 under QEMU. Supply the runtime archive from an aarch64 cross
+      # build of tower-dynamic-service, a multiarch sysroot with its C runtime
+      # and LLVM, and, without a binfmt registration, a path of at most 26
+      # bytes to the sysroot's loader for the example's ELF interpreter field.
+      set(TOWER_DYNAMIC_ARM64_ARCHIVE "" CACHE FILEPATH "dynamic-linux-arm64.a for the QEMU reload tests")
+      set(TOWER_DYNAMIC_ARM64_SYSROOT "" CACHE PATH "Linux arm64 sysroot with libLLVM.so.19.1")
+      set(TOWER_DYNAMIC_ARM64_INTERPRETER "" CACHE FILEPATH "Short path to the sysroot's ld-linux-aarch64.so.1")
+      find_program(TOWER_DYNAMIC_QEMU NAMES qemu-aarch64)
+      if(TOWER_DYNAMIC_ARM64_ARCHIVE AND TOWER_DYNAMIC_ARM64_SYSROOT AND TOWER_DYNAMIC_QEMU)
+        configure_file("${TOWER_DYNAMIC_ARM64_ARCHIVE}" "${CMAKE_CURRENT_BINARY_DIR}/share/tower/dynamic-linux-arm64.a" COPYONLY)
+        set(arm64_install "${CMAKE_CURRENT_BINARY_DIR}/dynamic_reload_arm64")
+        file(MAKE_DIRECTORY "${arm64_install}")
+        add_test(NAME tower-dynamic-reload-arm64-build COMMAND "$<TARGET_FILE:towerc>"
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/dynamic_reload/main.tower" --target aarch64-unknown-linux-gnu
+          --cc "${CMAKE_C_COMPILER}" --sysroot "${TOWER_DYNAMIC_ARM64_SYSROOT}" -o "${arm64_install}/dynamic_reload")
+        set_tests_properties(tower-dynamic-reload-arm64-build PROPERTIES FIXTURES_SETUP dynamic-reload-arm64)
+        set(arm64_libraries "${TOWER_DYNAMIC_ARM64_SYSROOT}/lib/aarch64-linux-gnu:${TOWER_DYNAMIC_ARM64_SYSROOT}/usr/lib/aarch64-linux-gnu")
+        set(arm64_environment "DYNAMIC_RELOAD_LAUNCHER=${TOWER_DYNAMIC_QEMU} -E LD_LIBRARY_PATH=${arm64_libraries}")
+        if(TOWER_DYNAMIC_ARM64_INTERPRETER)
+          list(APPEND arm64_environment "DYNAMIC_RELOAD_INTERPRETER=${TOWER_DYNAMIC_ARM64_INTERPRETER}")
+        endif()
+        add_test(NAME tower-dynamic-reload-arm64 COMMAND "${dynamic_install}/driver")
+        add_test(NAME tower-dynamic-reload-arm64-fast COMMAND "${CMAKE_COMMAND}" -E env TOWER_DYNAMIC_TIER=fast "${dynamic_install}/driver")
+        add_test(NAME tower-dynamic-reload-arm64-off COMMAND "${CMAKE_COMMAND}" -E env TOWER_DYNAMIC=0 "${dynamic_install}/driver")
+        set(arm64_runs tower-dynamic-reload-arm64 tower-dynamic-reload-arm64-fast tower-dynamic-reload-arm64-off)
+        set_tests_properties(${arm64_runs} PROPERTIES FIXTURES_REQUIRED "dynamic-reload;dynamic-reload-arm64"
+          WORKING_DIRECTORY "${arm64_install}" ENVIRONMENT "${arm64_environment}" RESOURCE_LOCK dynamic-reload-arm64 TIMEOUT 180)
+        set_tests_properties(tower-dynamic-reload-arm64-build ${arm64_runs} PROPERTIES LABELS "native;dynamic;qemu")
+      endif()
+      # Windows x64 under Wine, from a Windows cross build's share/tower.
+      set(TOWER_DYNAMIC_WINDOWS "" CACHE PATH "share/tower of a Windows x64 cross build, for the Wine reload tests")
+      find_program(TOWER_DYNAMIC_WINE NAMES wine64 PATHS /usr/lib/wine)
+      if(TOWER_DYNAMIC_WINDOWS AND TOWER_DYNAMIC_WINE)
+        foreach(file IN ITEMS dynamic-windows-x64.lib dynamic-windows-x64-kernel32.lib dynamic-windows-x64-ucrtbase.lib
+            windows-x64/LLVM-C.lib windows-x64/LLVM-C.dll)
+          configure_file("${TOWER_DYNAMIC_WINDOWS}/${file}" "${CMAKE_CURRENT_BINARY_DIR}/share/tower/${file}" COPYONLY)
+        endforeach()
+        set(windows_install "${CMAKE_CURRENT_BINARY_DIR}/dynamic_reload_windows")
+        set(windows_prefix "WINEPREFIX=${CMAKE_CURRENT_BINARY_DIR}/wine-prefix" "WINEDEBUG=-all")
+        file(MAKE_DIRECTORY "${windows_install}")
+        add_test(NAME tower-dynamic-reload-windows-build COMMAND "$<TARGET_FILE:towerc>"
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/dynamic_reload/main.tower" --target x86_64-pc-windows-msvc
+          --cc "${CMAKE_C_COMPILER}" -o "${windows_install}/dynamic_reload.exe")
+        # Wine creates its prefix on first use; do that before any timed run.
+        add_test(NAME tower-dynamic-reload-windows-prefix COMMAND "${TOWER_DYNAMIC_WINE}" wineboot --init)
+        set_tests_properties(tower-dynamic-reload-windows-prefix PROPERTIES ENVIRONMENT "${windows_prefix}")
+        set_tests_properties(tower-dynamic-reload-windows-build tower-dynamic-reload-windows-prefix PROPERTIES FIXTURES_SETUP dynamic-reload-windows)
+        set(windows_environment "DYNAMIC_RELOAD_LAUNCHER=${TOWER_DYNAMIC_WINE}" "DYNAMIC_RELOAD_PROGRAM=dynamic_reload.exe" ${windows_prefix})
+        add_test(NAME tower-dynamic-reload-windows COMMAND "${dynamic_install}/driver")
+        add_test(NAME tower-dynamic-reload-windows-fast COMMAND "${CMAKE_COMMAND}" -E env TOWER_DYNAMIC_TIER=fast "${dynamic_install}/driver")
+        add_test(NAME tower-dynamic-reload-windows-off COMMAND "${CMAKE_COMMAND}" -E env TOWER_DYNAMIC=0 "${dynamic_install}/driver")
+        set(windows_runs tower-dynamic-reload-windows tower-dynamic-reload-windows-fast tower-dynamic-reload-windows-off)
+        set_tests_properties(${windows_runs} PROPERTIES FIXTURES_REQUIRED "dynamic-reload;dynamic-reload-windows"
+          WORKING_DIRECTORY "${windows_install}" ENVIRONMENT "${windows_environment}" RESOURCE_LOCK dynamic-reload-windows TIMEOUT 300)
+        set_tests_properties(tower-dynamic-reload-windows-build tower-dynamic-reload-windows-prefix ${windows_runs}
+          PROPERTIES LABELS "native;dynamic;wine")
+      endif()
+    endif()
   endif()
   set(narrow_abi_tests OFF)
   if(TOWER_NATIVE AND triple MATCHES "^x86_64-.*linux")

@@ -1,5 +1,5 @@
 import tower;
-import script scripts.score;
+import dynamic scripts.score;
 
 fn start(): void {
     print(1);

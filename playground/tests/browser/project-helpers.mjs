@@ -1,7 +1,6 @@
 import {expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
-import {exportProject, importProject} from '../../src/project-archive.mjs';
-import {newProject} from '../../src/projects.mjs';
+import {importProject} from '../../src/project-archive.mjs';
 
 export function observeTemporalGraph() {
   window.Worker = class extends Worker {
@@ -155,20 +154,6 @@ export async function saveExamples(page, ...ids) {
     await page.locator('#project-kind').selectOption(id);
     await expect.poll(() => savedProjectIds(page)).toContain(id);
   }
-}
-export async function importLegacyScript(page) {
-  const fixture = new URL('../../../scaffolding/tests/script_project_legacy/', import.meta.url);
-  const guest = new URL('../../../scaffolding/examples/script_import/', import.meta.url);
-  const files = [{path:'browser_host.tower', text:await readFile(new URL('browser_host.tower', fixture), 'utf8')}];
-  for (const path of ['scripts/score.tower', 'scripts/offset.tower']) {
-    files.push({path, text:await readFile(new URL(path, guest), 'utf8')});
-  }
-  const bedrock = await readFile(new URL('bedrock.tower', fixture), 'utf8');
-  const project = newProject('Saved script host', {...(await savedProject(page)).builtins, bedrock}, files);
-  project.stdin = 'P0';
-  await page.locator('#file').setInputFiles({name:'saved.zip', mimeType:'application/zip',
-    buffer:Buffer.from(await exportProject(project).arrayBuffer())});
-  await expect(page.locator('#project-kind option:checked')).toHaveText('Saved script host');
 }
 
 export async function savedSource(page) { return (await savedProject(page))?.files[0].text; }

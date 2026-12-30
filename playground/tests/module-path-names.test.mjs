@@ -143,10 +143,9 @@ const check = selectedCases('module_path_names_cases', {
       const name = step.nodes.find(node => node.role === 'name');
       if (!name) return false;
       if (name.production === null) {
-        // A single dot after script names an ordinary module under script/.
-        // Script imports one directory up require an exact quoted filename.
+        // Dynamic imports one directory up require an exact quoted filename.
         const mode = step.nodes.find(node => node.role === 'mode');
-        if (!mode || !step.nodes.some(node => node.label === 'script' &&
+        if (!mode || !step.nodes.some(node => node.label === 'dynamic' &&
             node.start === mode.start && node.end === mode.end) ||
             !name.label.startsWith('"../') || name.label.startsWith('"../../')) return false;
       }

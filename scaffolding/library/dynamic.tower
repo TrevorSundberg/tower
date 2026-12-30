@@ -1,0 +1,13 @@
+import tower;
+
+// Progress of this program's dynamic imports since it started. The counters
+// only grow. Without dynamic imports, or with TOWER_DYNAMIC=0, all stay zero.
+struct DynamicStatus {
+    ready: u32; // Modules whose startup compile finished; their files are watched.
+    reloads: u32; // Edits whose new code runs, in whichever tier came first.
+    fast: u32; // Versions that ran in the Fast interpreter.
+    native: u32; // Versions that ran as unoptimized native code.
+    optimized: u32; // Versions that ran as optimized native code.
+    failures: u32; // Edits that left the running code in place.
+}
+extern fn dynamic_status(out: DynamicStatus*): void;

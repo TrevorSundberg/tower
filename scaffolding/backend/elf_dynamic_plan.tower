@@ -19,6 +19,7 @@ var ElfProgramRelro: u64 = 1685382482;
 var ElfProgramProperty: u64 = 1685382483;
 var ElfDynamicNow: u64 = 8;
 var ElfDynamicNowPie: u64 = 134217729;
+var ElfDynamicNowLibrary: u64 = 1; // DF_1_NOW without DF_1_PIE: dlopen refuses a PIE.
 var ElfX64StubBytes: u64 = 8;
 var ElfArmStubBytes: u64 = 16;
 var ElfVersionNeedBytes: u64 = 16;
@@ -101,6 +102,7 @@ fn elf_dynamic_version(image: ElfDynamicImage*, symbol: ElfSymbol*): bool {
 }
 fn elf_dynamic_prepare(link: ElfLink*, image: ElfDynamicImage*): bool {
     image.programs = ElfDynamicProgramCount;
+    if link.library { image.programs--; } // No PT_INTERP.
     if !elf_properties(link, &image.properties) { return false; }
     if image.properties.length != 0 { image.programs++; }
     if !elf_eh_prepare(link, &image.unwind) { return false; }

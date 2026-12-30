@@ -1,9 +1,9 @@
 8610ba3ebf2db6b92ebef17ac83a8492ff7a8f97105da6562b610414ceffcc69  ./cli-executables/cli-arm64-optimized
-a7ea6e1df8a8e14938addc5db792c7b989f27484fd64b059538f7addc32cae29  ./cli-executables/cli-arm64-raw
+703168f68085bf4b38180495923be83972dcd450a3014ae291e97065247d7756  ./cli-executables/cli-arm64-raw
 46b5d22a16449d69ac36f87c15bf38364fd8a6b99e1e836f772f8eb7853bf2fc  ./cli-executables/cli-windows-optimized.exe
-223582f1101fbad801d229d43dbdc556b76dc8df8b7dd4fbbf58155014662e63  ./cli-executables/cli-windows-raw.exe
+2de2a55261824033e230b22db552896cfe096aaebe0ace26c2f112cc4f6d6f19  ./cli-executables/cli-windows-raw.exe
 31a610d6cada2070ea7fe8d8d827d46aab31550559e02cda42cfc9cc7d508d1e  ./cli-executables/cli-x64-optimized
-0e9080c7917a80e4bff9344181bd20b1cdf1659ece5e5d1dd83483648d3a9c78  ./cli-executables/cli-x64-raw
+39067e559cbf275ceb3c3189e9cbf3b8c67805695d568d565c07244b375819d3  ./cli-executables/cli-x64-raw
 8610ba3ebf2db6b92ebef17ac83a8492ff7a8f97105da6562b610414ceffcc69  ./macho-arm64-optimized/tower-optimized
 64e2ff72f3799c5be80d7e33fef233f0b37195f9ea1babed92617e7752233936  ./macho-arm64-raw/tower-raw
 31a610d6cada2070ea7fe8d8d827d46aab31550559e02cda42cfc9cc7d508d1e  ./macho-x64-optimized/tower-optimized

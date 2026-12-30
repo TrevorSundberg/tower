@@ -104,16 +104,20 @@ export fn compiler_node_label(node: Entity*, label: u8*): bool {
     return metadata_text_equal(parser_match_get_label(span), label);
 }
 
-export fn compiler_name_is(node: Entity*, name: u8*): bool {
+// Borrow a simple terminal from the snapshot or use the caller's scratch
+// vector for a decoded name. Neither spelling outlives its owner.
+export fn compiler_name_text(node: Entity*, scratch: vector(u8)*): u8* {
     var plain = metadata_plain_name(node);
-    if plain != null {
-        return metadata_text_equal(plain, name);
-    }
-    var text: vector(u8);
-    metadata_name(node, &text);
-    var equal = metadata_text_equal(text.data, name);
-    text.dispose();
-    return equal;
+    if plain != null { return plain; }
+    scratch.dispose();
+    metadata_name(node, scratch);
+    return scratch.data;
+}
+
+export fn compiler_name_is(node: Entity*, name: u8*): bool {
+    var text: vector(u8) = default;
+    defer text.dispose();
+    return metadata_text_equal(compiler_name_text(node, &text), name);
 }
 
 export fn compiler_name_equal(left: Entity*, right: Entity*): bool {

@@ -80,6 +80,10 @@ async function compile({source, output, target, run}) {
     const file = result.errorFile || entry;
     throw new Error(join(dirname(source), file) + ':' + (result.errorLine || 1) + ':' + (result.errorColumn || 1) + ': ' + result.error);
   }
+  const [dynamic] = compiler.scriptRoots();
+  if (dynamic) {
+    throw new Error('The portable compiler cannot reload ' + join(dirname(source), dynamic) + '. Use the Playground or the native compiler for import dynamic.');
+  }
   if (!run && (resolve(source) === resolve(output) || /\.tower$/i.test(output))) {
     throw new Error('Refusing to replace a Tower source file');
   }

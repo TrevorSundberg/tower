@@ -32,6 +32,14 @@ export fn backend_link_tower_macho(backend: BackendLink*, triple: u8*): bool {
     if backend.arguments.length == 0 { ok = macho_fail(&link.error, MachoError.Input, wasm_text_bytes("missing Mach-O arguments"), 0); }
     for (var at: usize = 1; at < backend.arguments.length && ok; at++) {
         var arg = backend.arguments.data[at];
+        if backend_equal(arg, "-dylib") { link.library = true; link.base = 0; continue; }
+        if backend_equal(arg, "-install_name") || backend_equal(arg, "-exported_symbol") {
+            if ++at == backend.arguments.length { ok = macho_fail(&link.error, MachoError.Input, wasm_text_bytes(arg), 0); break; }
+            var name = wasm_text_bytes(backend.arguments.data[at]);
+            if backend_equal(arg, "-install_name") { link.install_name = name; }
+            else { if !vector_push(&link.exported, name) { ok = macho_fail(&link.error, MachoError.Allocation, name, 0); } }
+            continue;
+        }
         if backend_equal(arg, "-arch") || backend_equal(arg, "-e") || backend_equal(arg, "-o") || backend_equal(arg, "-threads") {
             if ++at == backend.arguments.length { ok = macho_fail(&link.error, MachoError.Input, wasm_text_bytes(arg), 0); break; }
             var value = backend.arguments.data[at];
@@ -61,6 +69,7 @@ export fn backend_link_tower_macho(backend: BackendLink*, triple: u8*): bool {
         if *arg == *"-" { ok = macho_fail(&link.error, MachoError.Unsupported, wasm_text_bytes(arg), 0); break; }
         ok = backend_macho_input(backend, &link, arg);
     }
+    if link.library && link.install_name.length == 0 { link.install_name = wasm_text_bytes("tower.dylib"); }
     ok &&= macho_link_run(&link);
     if !ok {
         backend_text(&backend.error, "Link failed: "); backend_text(&backend.error, macho_message(link.error.kind));

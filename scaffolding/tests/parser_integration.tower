@@ -5,6 +5,7 @@ import .compiler.parser_table_types;
 import .compiler.parser_markers;
 import .compiler.parser_diagnostic_types;
 import .compiler.component_kinds;
+import .library.optimization;
 import .library.vector;
 
 // Deliberately declaration-only: exercise production objects, never compile a
@@ -244,7 +245,8 @@ fn parser_span(node: void*, kind: void*, start: usize, length: usize): ParserMat
     return span;
 }
 
-fn parser_sequence_fixture(prefix: bool, specialize: bool, input: u8*, valid: bool): void {
+// The browser compiler ships these fixtures. Favor compact code for their repeated checks.
+[optimize(OptimizeMinSize)] fn parser_sequence_fixture(prefix: bool, specialize: bool, input: u8*, valid: bool): void {
     var f: ParserFixture;
     parser_fixture_init(&f);
     var rule = grammar_builder_rule(&f.builder, "Unicode", true);
@@ -302,7 +304,7 @@ fn parser_sequence_fixture(prefix: bool, specialize: bool, input: u8*, valid: bo
     parser_fixture_dispose(&f);
 }
 
-fn parser_prefix_fixture(): void {
+[optimize(OptimizeMinSize)] fn parser_prefix_fixture(): void {
     var f: ParserFixture;
     parser_fixture_init(&f);
     var rule = grammar_builder_rule(&f.builder, "Root", false);
@@ -332,7 +334,7 @@ fn parser_prefix_fixture(): void {
     parser_fixture_dispose(&f);
 }
 
-fn parser_layered_fixture(valid: bool): void {
+[optimize(OptimizeMinSize)] fn parser_layered_fixture(valid: bool): void {
     var inner: ParserFixture;
     var outer: ParserFixture;
     parser_fixture_init(&inner);
@@ -371,7 +373,7 @@ fn parser_layered_fixture(valid: bool): void {
     parser_fixture_dispose(&inner);
 }
 
-fn parser_recovery_fixture(): void {
+[optimize(OptimizeMinSize)] fn parser_recovery_fixture(): void {
     var f: ParserFixture;
     parser_fixture_init(&f);
     var rule = grammar_builder_rule(&f.builder, "Statement", false);
@@ -404,7 +406,7 @@ struct ParserFixtureWork {
 
 extern fn parser_request_work(request: void*, result: ParserFixtureWork*): void;
 
-fn parser_independent_fixture(): void {
+[optimize(OptimizeMinSize)] fn parser_independent_fixture(): void {
     var a: ParserFixture;
     var b: ParserFixture;
     parser_fixture_init(&a);
@@ -440,7 +442,7 @@ fn parser_independent_fixture(): void {
 
 // Generated lists flatten in both recursion directions. These production work
 // counters preserve the former native test's linearity eligibility and bound.
-fn parser_recursive_fixture(right: bool): void {
+[optimize(OptimizeMinSize)] fn parser_recursive_fixture(right: bool): void {
     var f: ParserFixture;
     parser_fixture_init(&f);
     var rule = grammar_builder_rule(&f.builder, "Root", false);
@@ -502,7 +504,7 @@ fn parser_recursive_fixture(right: bool): void {
     parser_fixture_dispose(&f);
 }
 
-fn parser_bad_grammar_fixture(): void {
+[optimize(OptimizeMinSize)] fn parser_bad_grammar_fixture(): void {
     var f: ParserFixture;
     parser_fixture_init(&f);
     var rule = grammar_builder_rule(&f.builder, "Root", false);
@@ -528,7 +530,7 @@ fn parser_bad_grammar_fixture(): void {
 
 // Owned buffered nodes keep their identity/payload; cancellation discards exactly
 // one transferred reference. This uses the public stream input protocol.
-fn parser_buffered_fixture(): void {
+[optimize(OptimizeMinSize)] fn parser_buffered_fixture(): void {
     var f: ParserFixture;
     parser_fixture_init(&f);
     var rule = grammar_builder_rule(&f.builder, "Token", false);
@@ -558,7 +560,7 @@ extern fn parser_stream_create(bytes: usize, kind: ParserInputService): void*;
 
 extern fn parser_recognizer_poll(request: void*, running: bool*, waiting: bool*): void*;
 
-fn parser_incremental_fixture(): void {
+[optimize(OptimizeMinSize)] fn parser_incremental_fixture(): void {
     var f: ParserFixture;
     parser_fixture_init(&f);
     var rule = grammar_builder_rule(&f.builder, "Root", false);
@@ -602,7 +604,7 @@ fn parser_incremental_fixture(): void {
 
 // The greedy 'a' path cannot finish in two tokens. Breadth-first completion must
 // initialize each child's depth from its parent and return the alternate 'bc'.
-fn parser_suffix_depth_fixture(): void {
+[optimize(OptimizeMinSize)] fn parser_suffix_depth_fixture(): void {
     var f: ParserFixture;
     parser_fixture_init(&f);
     defer parser_fixture_dispose(&f);
@@ -626,7 +628,7 @@ fn parser_suffix_depth_fixture(): void {
     parser_check(suffix[0] == 1 && suffix[1] == 2 && suffix[2] == 123, 613);
 }
 
-fn parser_trace_output_fixture(): void {
+[optimize(OptimizeMinSize)] fn parser_trace_output_fixture(): void {
     var f: ParserFixture;
     parser_fixture_init(&f);
     defer parser_fixture_dispose(&f);
@@ -640,7 +642,7 @@ fn parser_trace_output_fixture(): void {
     entity_release(root);
 }
 
-export fn parser_tests(): void {
+[optimize(OptimizeMinSize)] export fn parser_tests(): void {
     var baseline = tower_memory_get_allocated_count();
     parser_trace_output_fixture();
     var prefix: bool = false;

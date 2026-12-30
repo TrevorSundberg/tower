@@ -740,7 +740,7 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_refuse(compiler, "counter.tower", "--link-executable", null, single);
     profile_refuse(compiler, "counter.tower", "--interpret-fast", null, "Stronghold Fast executes checked Foundation directly");
     profile_execution(compiler, "counter.tower", null);
-    driver_units_fixture("script_test.tower", "import tower; import script helper; print(42); print(helper.next(41));");
+    driver_units_fixture("script_test.tower", "import tower; import dynamic helper; print(42); print(helper.next(41));");
     profile_build(compiler, "script_test.tower", "1", false, "script_test.foundation", null);
     profile_execution(compiler, "script_test.tower", "Stronghold cannot check a separately loaded script");
     driver_test_read("driver stderr.txt", "helper.tower", false);

@@ -1,0 +1,145 @@
+import tower;
+import .library.file_watch;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+import file_watch_poll;
+
+// macOS implementation of library.file_watch: one kqueue with a vnode filter
+// on each distinct parent directory, which reports the entry changes of an
+// editor's atomic save, and on each existing watched file, which reports
+// writes in place. A deleted or renamed file is reopened by the next set.
+// Without kqueue it delegates to file_watch_poll.
+struct KEvent { ident: usize; filter: i16; flags: u16; fflags: u32; data: i64; udata: void*; }
+struct KTime { seconds: i64; nanoseconds: i64; }
+extern fn kqueue(): i32;
+extern fn kevent(kq: i32, changes: KEvent*, change_count: i32, events: KEvent*, event_count: i32, timeout: KTime*): i32;
+extern fn open(path: u8*, flags: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn usleep(microseconds: u32): i32;
+extern fn bytes_assign_text(out: ByteBuffer*, data: u8*, size: usize): bool;
+extern fn host_text_terminate(out: ByteBuffer*): bool;
+extern fn strlen(text: u8*): usize;
+
+var FileWatchVnode: i16 = -4;
+// EV_ADD | EV_ENABLE | EV_CLEAR
+var FileWatchAdd: u16 = 37;
+// NOTE_DELETE | NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB | NOTE_RENAME | NOTE_REVOKE
+var FileWatchNotes: u32 = 111;
+// NOTE_DELETE | NOTE_RENAME | NOTE_REVOKE: the open file no longer is the path.
+var FileWatchGone: u32 = 97;
+var FileWatchEventOnly: i32 = 32768;
+var FileWatchBatch: i32 = 64;
+
+// A watched directory or file, by path, with its open descriptor.
+struct FileWatchNode { fd: i32; path: ByteBuffer; used: bool; gone: bool; }
+struct FileWatchKqueue { kq: i32; nodes: vector(FileWatchNode); poll: void*; }
+
+export fn file_watch_sleep(milliseconds: i32): void { usleep(convert(u32, milliseconds) * 1000); }
+
+export fn file_watch_open_polling(): void* {
+    var w = alloc(FileWatchKqueue, 1);
+    if w == null { return null; }
+    *w = { kq: -1, poll: file_watch_poll_open(), ..default };
+    if w.poll == null { free(w); return null; }
+    return bits(void*, w);
+}
+
+export fn file_watch_open(): void* {
+    var kq = kqueue();
+    if kq < 0 { return file_watch_open_polling(); }
+    var w = alloc(FileWatchKqueue, 1);
+    if w == null { close(kq); return null; }
+    *w = { kq: kq, ..default };
+    return bits(void*, w);
+}
+
+fn file_watch_same(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+// Watch a directory or file once; a missing file is simply not watched,
+// since its directory reports the file's creation.
+fn file_watch_node(w: FileWatchKqueue*, path: u8*): bool {
+    foreach (var &node in &w.nodes) {
+        if node.used || !file_watch_same(node.path.data, path) { continue; }
+        if node.gone { break; }
+        node.used = true;
+        return true;
+    }
+    var fd = open(path, FileWatchEventOnly);
+    if fd < 0 { return false; }
+    // Closing the descriptor removes its filter from the kqueue.
+    var change: KEvent = { ident: convert(usize, fd), filter: FileWatchVnode, flags: FileWatchAdd, fflags: FileWatchNotes, ..default };
+    var node: FileWatchNode = { fd: fd, used: true, ..default };
+    if kevent(w.kq, &change, 1, null, 0, null) < 0 || !bytes_assign_text(&node.path, path, strlen(path)) || !host_text_terminate(&node.path)
+        || !vector_push(&w.nodes, node) {
+        close(fd);
+        bytes_dispose(&node.path);
+        return false;
+    }
+    return true;
+}
+
+export fn file_watch_set(watch: void*, paths: u8**, count: usize): bool {
+    var w = bits(FileWatchKqueue*, watch);
+    if w.poll != null { return file_watch_poll_set(w.poll, paths, count); }
+    foreach (var &node in &w.nodes) { node.used = false; }
+    var watched = false;
+    for (var i: usize = 0; i < count; i++) {
+        var path = paths[i];
+        var length = strlen(path);
+        var slash = length;
+        while slash != 0 && path[slash - 1] != *"/" { slash--; }
+        if slash == length { continue; }
+        var parent: ByteBuffer = default;
+        defer bytes_dispose(&parent);
+        var parent_length = slash > 1 ? slash - 1 : slash;
+        var ok = slash == 0 ? bytes_assign_text(&parent, ".", 1) : bytes_assign_text(&parent, path, parent_length);
+        if !ok || !host_text_terminate(&parent) { return false; }
+        watched = file_watch_node(w, parent.data) || watched;
+        file_watch_node(w, path);
+    }
+    // Close nodes no longer watched, and files that are no longer their path.
+    var kept: usize = 0;
+    for (var i: usize = 0; i < w.nodes.length; i++) {
+        var node = w.nodes.data[i];
+        if node.used && !node.gone { w.nodes.data[kept] = node; kept++; continue; }
+        close(node.fd);
+        bytes_dispose(&node.path);
+    }
+    w.nodes.length = kept;
+    return watched;
+}
+
+export fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult {
+    var w = bits(FileWatchKqueue*, watch);
+    if w.poll != null { return file_watch_poll_wait(w.poll, timeout_ms); }
+    var events: KEvent[64];
+    var time: KTime = { seconds: convert(i64, timeout_ms / 1000), nanoseconds: convert(i64, timeout_ms % 1000) * 1000000 };
+    var count = kevent(w.kq, null, 0, &events[0], FileWatchBatch, timeout_ms < 0 ? null : &time);
+    if count < 0 { return FileWatchResult.Failed; }
+    if count == 0 { return FileWatchResult.Timeout; }
+    for (var i: usize = 0; i < convert(usize, count); i++) {
+        if (events[i].fflags & FileWatchGone) == 0 { continue; }
+        foreach (var &node in &w.nodes) {
+            if convert(usize, node.fd) == events[i].ident { node.gone = true; }
+        }
+    }
+    return FileWatchResult.Changed;
+}
+
+export fn file_watch_close(watch: void*): void {
+    var w = bits(FileWatchKqueue*, watch);
+    if w == null { return; }
+    if w.poll != null { file_watch_poll_close(w.poll); }
+    foreach (var &node in &w.nodes) {
+        close(node.fd);
+        bytes_dispose(&node.path);
+    }
+    vector_dispose(&w.nodes);
+    if w.kq >= 0 { close(w.kq); }
+    free(w);
+}

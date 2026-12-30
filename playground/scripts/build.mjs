@@ -37,7 +37,7 @@ for (const [file, destination] of [['landing.css', 'landing.css'],
   ['../distribution/install.sh', 'install.sh'], ['../distribution/install.ps1', 'install.ps1'],
   ['index.html', 'playground/index.html'], ['style.css', 'style.css'], ['CNAME', 'CNAME']])
   await copyFile(path.join(root, file), path.join(dist, destination));
-for (const file of ['frame-math.o','native_opcode_host.o','script_watch.wasm','script_runtime.wasm','stream_history.wasm','script_program.json'])
+for (const file of ['frame-math.o','native_opcode_host.o','dynamic-wasm32.a','script_recorder.wasm','script_runtime.wasm','stream_history.wasm','script_program.json'])
   await copyFile(path.join(root, '../build/browser-wasi', file), path.join(dist, file));
 await copyFile(path.join(root, '../build/browser-wasi/tower.wasm'), path.join(dist, 'tower.wasm'));
 // prepare-landing-demos.mjs formats the demos with this exact reactor.
@@ -71,7 +71,7 @@ let cross = false;
 const imagePath = path.join(dist,'script_program.json');
 const image = JSON.parse(await readFile(imagePath,'utf8'));
 for (const [file, hash] of [['tower.wasm',image.graphHash],['script_runtime.wasm',image.runtimeHash],
-  ['script_watch.wasm',image.recorderHash]]) {
+  ['script_recorder.wasm',image.recorderHash]]) {
   if (hash !== createHash('sha256').update(await readFile(path.join(dist,file))).digest('hex'))
     throw new Error('Packaged script image runtime mismatch for ' + file + '. Rebuild the script image.');
 }

@@ -18,11 +18,11 @@ export function computeScriptBinding(backend, files, entry, legacyPath, applicat
   let selector = legacy ? legacyPath : entry;
   if (!files.some(file => file.path === selector)) throw Error('Missing compute selector ' + selector);
   if (legacy && (roots.length !== 1 || !files.some(file => file.path === roots[0])))
-    throw Error('Expected one editable compute script import');
+    throw Error('Expected one editable compute dynamic import');
   const keys = application.computeProducers?.map(({offset,symbol}) => {
     const file = application.sourceMap.files.find(f => offset >= f.base && offset <= f.base + f.length);
     if (!file || !roots.includes(file.path) || !files.some(f => f.path === file.path))
-      throw Error('Expected a compute producer from an editable script import');
+      throw Error('Expected a compute producer from an editable dynamic import');
     return {path:file.path,symbol};
   });
   let root = legacy ? roots[0] : undefined;
@@ -60,7 +60,7 @@ export function computeScriptBinding(backend, files, entry, legacyPath, applicat
       } else {
         if (!drive.some(file => file.path === result.selectorFile) ||
             !roots.includes(result.declarationFile) || !selected.includes(result.declarationFile))
-          return {status:'error',error:'Expected an application selector returning a function from an editable script import',
+          return {status:'error',error:'Expected an application selector returning a function from an editable dynamic import',
             errorFile:entry, errorOffset:0};
         root = result.declarationFile;
         if (result.selectorFile !== root) selector = result.selectorFile;

@@ -375,10 +375,6 @@ if (( budget >= 12 )); then
       echo "Running browser checks after Node exports ($memory_bytes bytes available to the build host)"
       browser_dep=node-exports
     else
-      # With six slots, starting Node during site packaging can hold the
-      # opcode slot until a core lane finishes. Let the three longer goals
-      # (browser, handoffs and opcode-targets) take the first three slots.
-      if (( release_lanes == 6 )); then node_deps=site; fi
       # Bound each of the WASI and opcode builds to three compilers.
       # A cold serial WASI build can hold the slot needed by platforms.
       # The two opcode targets still run one after the other.
@@ -429,9 +425,10 @@ core: native-check native-language address thread
 	@echo "Native, ASan and TSan core checks passed in $$(( $$(date +%s) - core_deadline + core_budget ))s (including builds)"
 ide:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" ide "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_ide
-# Give the compiler package and script image the first free slots.
-# The IDE tests read the frozen image and can overlap site packaging.
-ide-tests: reactors | $(if $(strip $(site_deps)),compiler-project script-image)
+# Node can start with its own packaging fixture while the site builds.
+# Give it the slot previously held by the shorter IDE tests. The IDE
+# tests still use the frozen image and can overlap browser verification.
+ide-tests: reactors | $(if $(strip $(site_deps)),site)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" ide-tests "$$LINENO" "$$BASH_COMMAND"' ERR; check_ide
 reactors: ide packages
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" reactors "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_reactors
@@ -443,9 +440,9 @@ script-image: llvm-reactors reactors
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" script-image "$$LINENO" "$$BASH_COMMAND"' ERR; release_phase_boundary 'script image'; bash playground/scripts/build-llvm.sh --script-only; release_phase_boundary
 threaded:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" threaded "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 prepare_threaded_reactor
-# WASI uses the bootstrap and its own build tree. Reuse the page build's
-# slot during packaging so native checks can hand off to language tests.
-wasi: program-pages
+# WASI can reuse the page build's slot during packaging. On hosts where
+# Chromium waits for Node, reserve that slot for Node's link checks.
+wasi: $(if $(filter node-exports,$(browser_dep)),site,program-pages)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" wasi "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS="$$target_compile_jobs" check_wasi
 comparison: $(comparison_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; check_bootstrap $(comparison_jobs)
@@ -471,6 +468,9 @@ browser: site program-pages $(browser_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
 node-exports: $(node_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports
+# When Chromium waits for Node, let the two short verification jobs
+# follow language checks so they cannot claim the browser's slot.
+linkers devices: | $(if $(filter node-exports,$(browser_dep)),platforms)
 linkers: site core
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" linkers "$$LINENO" "$$BASH_COMMAND"' ERR; check_linkers
 .PHONY: devices

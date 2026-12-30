@@ -56,6 +56,19 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     compileTemporalProject(project, source, optimize, emit = 'object', target, inputs = {}) {
       return modules.withProject(project,() => this.compile(source,{emit,target,optimize,inputs,executionProfile:'tower.temporal.opcodes.v1'}));
     },
+    // A program with dynamic imports, as an object with reload slots and the
+    // manifest its runtime starts from.
+    compileDynamicProject(project, source, optimize = true) {
+      if (!e.tw_llvm_compile_dynamic) throw new Error('Selected compiler cannot compile dynamic imports');
+      return modules.withProject(project, () => this.compile(source, {emit:'object', optimize, dynamic:{}}));
+    },
+    // One version of a dynamic module for a running program: the manifest the
+    // program started with, the module's key and the address of each shared
+    // module variable as "name address" lines.
+    compileDynamicModule(project, source, {manifest, key, globals, optimize = true}) {
+      if (!e.tw_llvm_compile_dynamic_module) throw new Error('Selected compiler cannot compile dynamic imports');
+      return modules.withProject(project, () => this.compile(source, {emit:'object', optimize, dynamic:{manifest, key, globals}}));
+    },
     dependencies: e.frontend_modules_used_count && e.frontend_modules_used_name ? modules.dependencies : undefined,
     scriptRoots: modules.scriptRoots,
     objectReceipt:() => objectReceipt(),
@@ -146,7 +159,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
     },
-    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? 'tower.temporal.opcodes.v1' : undefined, previousRaw, collect = false, inspect = true, diagnosticLocation = false, target = 'wasm32-unknown-unknown' } = {}) {
+    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? 'tower.temporal.opcodes.v1' : undefined, previousRaw, collect = false, inspect = true, diagnosticLocation = false, target = 'wasm32-unknown-unknown', dynamic } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
       if (executionProfile !== undefined && (executionProfile !== 'tower.temporal.opcodes.v1' || !['object','foundation'].includes(emit) || library || liveIndexedCompute))
         throw new Error('Temporal opcodes require a top-level object or Foundation');
@@ -180,7 +193,12 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         if (previousRaw && e.tw_llvm_check_library_object && flags === 3 && target === 'wasm32-unknown-unknown') {
           if (!previousRaw.length || previousRaw.at(-1) !== 0) throw new Error('Invalid retained LLVM text');
           response = withBytes(previousRaw,p => e.tw_llvm_check_library_object(pointer,text.length,modules.environment,p));
-        } else response = e.tw_llvm_compile_options(pointer,text.length,flags,modules.environment);
+        } else if (dynamic?.key !== undefined) {
+          const encoder = new TextEncoder();
+          response = withBytes(encoder.encode(dynamic.manifest + '\0'), m => withBytes(encoder.encode(dynamic.key + '\0'), k =>
+            withBytes(encoder.encode(dynamic.globals + '\0'), g => e.tw_llvm_compile_dynamic_module(pointer,text.length,flags,modules.environment,m,k,g))));
+        } else if (dynamic) response = e.tw_llvm_compile_dynamic(pointer,text.length,flags,modules.environment);
+        else response = e.tw_llvm_compile_options(pointer,text.length,flags,modules.environment);
         const result = JSON.parse(string(response));
         if (executionProfile && result.status !== 'error' && result.executionProfile !== executionProfile)
           throw new Error('Selected compiler did not emit the requested temporal profile');

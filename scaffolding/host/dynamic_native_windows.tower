@@ -1,0 +1,268 @@
+import tower;
+import driver_support;
+import .backend.link_types;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// Windows implementation of the dynamic runtime's native loader. Each load
+// links one COFF object into a private DLL with Tower's own PE linker, in this
+// process, and opens it with LoadLibrary. Module variables are bound by
+// address. The object's remaining undefined names are the program's runtime
+// and the functions it calls in other libraries: a generated object defines
+// each as a jump to its address in this process, so the DLL imports nothing.
+extern fn backend_link_create(): BackendLink*;
+extern fn backend_link_add_input(link: BackendLink*, name: u8*, data: u8*, length: usize): bool;
+extern fn backend_link_close(link: BackendLink*): void;
+extern fn backend_link_tower_pe(backend: BackendLink*, triple: u8*): bool;
+extern fn LoadLibraryA(path: u8*): void*;
+extern fn GetProcAddress(module: void*, name: u8*): void*;
+extern fn GetModuleHandleA(name: u8*): void*;
+extern fn GetLastError(): u32;
+extern fn GetCurrentThreadId(): u32;
+extern fn GetCurrentProcess(): void*;
+extern fn GetCurrentProcessId(): u32;
+extern fn K32EnumProcessModules(process: void*, modules: void**, size: u32, needed: u32*): i32;
+extern fn GetTempPathA(length: u32, buffer: u8*): u32;
+extern fn GetTempFileNameA(folder: u8*, prefix: u8*, unique: u32, name: u8*): u32;
+extern fn GetFullPathNameA(path: u8*, length: u32, buffer: u8*, part: u8**): u32;
+extern fn GetFileAttributesA(path: u8*): u32;
+extern fn CreateThread(attributes: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void*;
+extern fn Sleep(milliseconds: u32): void;
+extern fn dynamic_native_target(): u8*;
+
+var DynamicCoffMachine: u32 = 34404;
+var DynamicCoffHeaderBytes: usize = 20;
+var DynamicCoffSectionBytes: usize = 40;
+var DynamicCoffSymbolBytes: usize = 18;
+// IMAGE_SCN_CNT_CODE | IMAGE_SCN_ALIGN_16BYTES | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ
+var DynamicCoffCode: u32 = 1615855648;
+var DynamicCoffExternal: u8 = 2;
+var DynamicCoffFunction: u32 = 32;
+// One slot per generated symbol: jmp qword ptr [rip+0], then the address.
+var DynamicThunkBytes: usize = 16;
+var DynamicInvalidAttributes: u32 = 4294967295;
+var DynamicModuleLimit: usize = 1024;
+
+fn dynamic_read16(p: u8*): u32 { return convert(u32, p[0]) | convert(u32, p[1]) << 8; }
+fn dynamic_read32(p: u8*): u32 { return dynamic_read16(p) | dynamic_read16(p + 2) << 16; }
+
+fn dynamic_put(out: ByteBuffer*, value: u64, bytes: usize): bool {
+    for (var i: usize = 0; i < bytes; i++) {
+        if !bytes_push(out, convert(u8, (value >> convert(u64, 8 * i)) & 255)) { return false; }
+    }
+    return true;
+}
+
+// The external names a COFF object uses without defining them, as owned texts.
+fn dynamic_coff_undefined(object: u8*, size: usize, names: vector(u8*)*): bool {
+    if size < DynamicCoffHeaderBytes || dynamic_read16(object) != DynamicCoffMachine { return false; }
+    var table = convert(usize, dynamic_read32(object + 8));
+    var count = convert(usize, dynamic_read32(object + 12));
+    if table > size || count > (size - table) / DynamicCoffSymbolBytes { return false; }
+    var strings = table + count * DynamicCoffSymbolBytes;
+    for (var at: usize = 0; at < count; at += 1 + convert(usize, object[table + at * DynamicCoffSymbolBytes + 17])) {
+        var record = object + table + at * DynamicCoffSymbolBytes;
+        if record[16] != DynamicCoffExternal || dynamic_read16(record + 12) != 0 || dynamic_read32(record + 8) != 0 { continue; }
+        var name: ByteBuffer = default;
+        var ok = true;
+        if dynamic_read32(record) == 0 {
+            var offset = strings + convert(usize, dynamic_read32(record + 4));
+            var end = offset;
+            while end < size && object[end] != 0 { end++; }
+            ok = offset < size && end < size && bytes_append(&name, object + offset, end - offset);
+        } else {
+            var length: usize = 0;
+            while length < 8 && record[length] != 0 { length++; }
+            ok = bytes_append(&name, record, length);
+        }
+        if !ok || !host_text_terminate(&name) || !vector_push(names, name.data) { bytes_dispose(&name); return false; }
+    }
+    return true;
+}
+
+// A COFF object that defines tower_dll_entry, which returns TRUE, and each
+// name as a jump to its address.
+fn dynamic_coff_thunks(names: u8**, addresses: u64*, count: usize, out: ByteBuffer*): bool {
+    var code = DynamicThunkBytes * (count + 1);
+    var table = DynamicCoffHeaderBytes + DynamicCoffSectionBytes + code;
+    var strings: ByteBuffer = default;
+    defer bytes_dispose(&strings);
+    var ok = dynamic_put(&strings, 0, 4)
+        && dynamic_put(out, convert(u64, DynamicCoffMachine), 2) && dynamic_put(out, 1, 2) && dynamic_put(out, 0, 4)
+        && dynamic_put(out, convert(u64, table), 4) && dynamic_put(out, convert(u64, count + 1), 4) && dynamic_put(out, 0, 4)
+        && bytes_append(out, ".text", 5) && dynamic_put(out, 0, 3) && dynamic_put(out, 0, 8)
+        && dynamic_put(out, convert(u64, code), 4) && dynamic_put(out, convert(u64, DynamicCoffHeaderBytes + DynamicCoffSectionBytes), 4)
+        && dynamic_put(out, 0, 12) && dynamic_put(out, convert(u64, DynamicCoffCode), 4);
+    // mov eax, 1; ret
+    var entry: u8[6] = { 184, 1, 0, 0, 0, 195 };
+    ok = ok && bytes_append(out, &entry[0], 6) && dynamic_put(out, 0, DynamicThunkBytes - 6);
+    for (var i: usize = 0; ok && i < count; i++) {
+        var jump: u8[6] = { 255, 37, 0, 0, 0, 0 };
+        ok = bytes_append(out, &jump[0], 6) && dynamic_put(out, addresses[i], 8) && dynamic_put(out, 0, 2);
+    }
+    for (var i: usize = 0; ok && i <= count; i++) {
+        var name = i == 0 ? "tower_dll_entry" : names[i - 1];
+        var length = strlen(name);
+        if length <= 8 {
+            ok = bytes_append(out, name, length) && dynamic_put(out, 0, 8 - length);
+        } else {
+            ok = dynamic_put(out, 0, 4) && dynamic_put(out, convert(u64, strings.length), 4)
+                && bytes_append(&strings, name, length + 1);
+        }
+        ok = ok && dynamic_put(out, convert(u64, DynamicThunkBytes * i), 4) && dynamic_put(out, 1, 2)
+            && dynamic_put(out, convert(u64, DynamicCoffFunction), 2) && dynamic_put(out, convert(u64, DynamicCoffExternal), 1) && dynamic_put(out, 0, 1);
+    }
+    if !ok || strings.length < 4 { return false; }
+    var size = convert(u64, strings.length);
+    for (var i: usize = 0; i < 4; i++) { strings.data[i] = convert(u8, (size >> convert(u64, 8 * i)) & 255); }
+    return bytes_append(out, strings.data, strings.length);
+}
+
+// An owned argument for the link request; the request frees it.
+fn dynamic_native_argument(link: BackendLink*, prefix: u8*, value: u8*): bool {
+    var text: ByteBuffer = default;
+    if !driver_text(&text, prefix) || !driver_text(&text, value) || !host_text_terminate(&text) || !vector_push(&link.arguments, text.data) {
+        bytes_dispose(&text);
+        return false;
+    }
+    return true;
+}
+
+// The DLL for one module object, exporting only the given symbols.
+fn dynamic_native_link(object: u8*, size: usize, exports: u8**, export_count: usize, out: ByteBuffer*, error: ByteBuffer*): bool {
+    var names: vector(u8*) = default;
+    defer { foreach (var name in &names) { free(name); } vector_dispose(&names); }
+    if !dynamic_coff_undefined(object, size, &names) { driver_text(error, "Cannot read the reloaded object"); return false; }
+    var addresses: vector(u64) = default;
+    defer vector_dispose(&addresses);
+    foreach (var name in &names) {
+        var address = dynamic_native_self(name);
+        if address == null {
+            driver_text(error, "Reloaded code needs ");
+            driver_text(error, name);
+            driver_text(error, ", which the running program does not provide");
+            return false;
+        }
+        if !vector_push(&addresses, convert(u64, bits(usize, address))) { driver_text(error, "Cannot prepare the reload link"); return false; }
+    }
+    var thunks: ByteBuffer = default;
+    defer bytes_dispose(&thunks);
+    var link = backend_link_create();
+    if link == null { driver_text(error, "Cannot allocate the reload linker"); return false; }
+    defer backend_link_close(link);
+    var ok = dynamic_coff_thunks(names.data, addresses.data, names.length, &thunks)
+        && backend_link_add_input(link, "module.obj", object, size) && backend_link_add_input(link, "bind.obj", thunks.data, thunks.length)
+        && dynamic_native_argument(link, "", "tower-pe-link") && dynamic_native_argument(link, "", "/dll")
+        && dynamic_native_argument(link, "", "/entry:tower_dll_entry") && dynamic_native_argument(link, "", "/machine:x64");
+    for (var i: usize = 0; ok && i < export_count; i++) { ok = dynamic_native_argument(link, "/export:", exports[i]); }
+    ok &&= dynamic_native_argument(link, "", "module.obj") && dynamic_native_argument(link, "", "bind.obj");
+    if !ok { driver_text(error, "Cannot prepare the reload link"); return false; }
+    if !backend_link_tower_pe(link, dynamic_native_target()) {
+        driver_text(error, "Cannot link reloaded code: ");
+        bytes_append(error, link.error.data, link.error.length);
+        return false;
+    }
+    return bytes_append(out, link.output.data, link.output.length) || driver_text(error, "Cannot keep the linked code");
+}
+
+// Each DLL gets a new file in the temporary folder and stays there: Windows
+// keeps a loaded library's file open.
+export fn dynamic_native_load(object: u8*, size: usize, exports: u8**, export_count: usize, error: ByteBuffer*): void* {
+    var image: ByteBuffer = default;
+    defer bytes_dispose(&image);
+    if !dynamic_native_link(object, size, exports, export_count, &image, error) { return null; }
+    var folder: u8[512] = default;
+    var path: u8[512] = default;
+    var length = GetTempPathA(512, &folder[0]);
+    if length == 0 || length >= 512 || GetTempFileNameA(&folder[0], "twr", 0, &path[0]) == 0 {
+        driver_text(error, "Cannot create a file for reloaded code");
+        return null;
+    }
+    if !driver_write_file(&path[0], image.data, image.length) {
+        driver_text(error, "Cannot write reloaded code");
+        return null;
+    }
+    var handle = LoadLibraryA(&path[0]);
+    if handle == null {
+        driver_text(error, "Cannot load reloaded code: error ");
+        host_json_unsigned(error, convert(u64, GetLastError()));
+    }
+    return handle;
+}
+
+export fn dynamic_native_symbol(handle: void*, name: u8*): void* { return GetProcAddress(handle, name); }
+
+// A name the program exports, or one of the libraries it loaded exports.
+export fn dynamic_native_self(name: u8*): void* {
+    var found = GetProcAddress(GetModuleHandleA(null), name);
+    if found != null { return found; }
+    var modules: void*[1024] = default;
+    var needed: u32 = 0;
+    if K32EnumProcessModules(GetCurrentProcess(), &modules[0], convert(u32, sizeof(decltype(modules))), &needed) == 0 { return null; }
+    var count = convert(usize, needed) / sizeof(void*);
+    for (var i: usize = 0; i < count && i < DynamicModuleLimit; i++) {
+        found = GetProcAddress(modules[i], name);
+        if found != null { return found; }
+    }
+    return null;
+}
+
+// Call a foreign function with integer-class argument words. Windows x64 passes
+// those in the same registers and stack slots whatever their declared types.
+export fn dynamic_native_foreign(name: u8*, signature: u8*, words: u64*, count: usize, result: u64*): bool {
+    var address = dynamic_native_self(name);
+    if address == null { return false; }
+    var call = bits(function(u64, u64, u64, u64, u64, u64, u64), address);
+    *result = call(words[0], words[1], words[2], words[3], words[4], words[5]);
+    return true;
+}
+
+export fn dynamic_native_thread(): usize { return convert(usize, GetCurrentThreadId()); }
+
+// Windows ends every other thread before libraries shut down, so a build in
+// progress never meets LLVM's teardown.
+export fn dynamic_native_at_exit(handler: function(void, void*), argument: void*): bool { return true; }
+
+// The full path of an existing file with forward slashes, which is what the
+// runtime compares and installs module keys with on every platform.
+export fn realpath(path: u8*, resolved: u8*): u8* {
+    if GetFileAttributesA(path) == DynamicInvalidAttributes { return null; }
+    var size = GetFullPathNameA(path, 0, null, null);
+    if size == 0 { return null; }
+    var out = resolved ?? alloc(u8, convert(usize, size));
+    if out == null { return null; }
+    var written = GetFullPathNameA(path, size, out, null);
+    if written == 0 || written >= size {
+        if resolved == null { free(out); }
+        return null;
+    }
+    for (var i: usize = 0; out[i] != 0; i++) { if out[i] == 92 { out[i] = 47; } }
+    return out;
+}
+
+// One worker thread running entry(argument), as on the other platforms.
+struct DynamicThreadStart { entry: function(void*, void*); argument: void*; }
+
+fn dynamic_thread_entry(start: void*): u32 {
+    var s = *bits(DynamicThreadStart*, start);
+    free(start);
+    s.entry(s.argument);
+    return 0;
+}
+
+export fn work_thread_start(argument: void*, entry: function(void*, void*)): void* {
+    var start = alloc(DynamicThreadStart, 1);
+    if start == null { return null; }
+    *start = { entry: entry, argument: argument };
+    var thread = CreateThread(null, 0, dynamic_thread_entry, bits(void*, start), 0, null);
+    if thread == null { free(start); }
+    return thread;
+}
+
+// POSIX usleep for programs that pace themselves with it, such as
+// examples/dynamic_reload; Windows sleeps in whole milliseconds.
+export fn usleep(microseconds: u32): i32 {
+    Sleep((microseconds + 999) / 1000);
+    return 0;
+}
