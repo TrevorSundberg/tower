@@ -1,0 +1,86 @@
+import tower;
+import spring_launch_data;
+
+// One line giving the expected number of Editors, then that many complete
+// samples.csv streams. The launcher establishes identity, order and affinity.
+extern fn puts(text: u8*): i32;
+extern fn printf(fmt: u8*, bodies: i64, arm: i64, resolved: usize, faster: usize,
+    tied: usize, slower: usize, median_delta: i64, tails: usize, p95wins: usize,
+    p95ties: usize, p95losses: usize, p95_delta: i64, both: usize): i32;
+extern fn fflush(stream: void*): i32;
+
+struct Series {
+    delta: i64[256];
+    count: usize;
+    wins: usize;
+    ties: usize;
+}
+struct Cell { med: Series; tail: Series; both: usize; }
+
+// Rank within an Editor first. Normalize the paired difference per call.
+// 4096 units per tick preserve both the half-tick launch median and the
+// half-step between two central differences for batches of 1024 calls.
+fn record_pair(s: Series*, tower_time: i64, burst_time: i64, scale: i64): bool {
+    if tower_time == 0 || burst_time == 0 { return false; }
+    var delta = tower_time - burst_time;
+    var limit = 9223372036854775807 / scale / 2;
+    if delta < -limit || delta > limit { trap("Spring difference overflow", 1); }
+    delta *= scale;
+    var i = s.count;
+    while i > 0 && s.delta[i - 1] > delta {
+        s.delta[i] = s.delta[i - 1];
+        --i;
+    }
+    s.delta[i] = delta;
+    ++s.count;
+    if delta == 0 { ++s.ties; }
+    if delta < 0 { ++s.wins; }
+    return delta < 0;
+}
+
+fn center(s: Series*): i64 {
+    if s.count == 0 { return 0; }
+    return (s.delta[(s.count - 1) / 2] + s.delta[s.count / 2]) / 2;
+}
+
+var input: Input = default;
+var launches = number(&input,true);
+struct Scores { arms: Cell[3]; }
+var cells: Scores[7] = default;
+var arms: i64[3] = {0,1,4};
+var scenes: Scene[7];
+if launches < 1 || launches > convert(i64,countof(cells[0].arms[0].med.delta)) {
+    trap("Expected 1 to 256 spring launches", 1);
+}
+for (var launch: i64 = 0; launch < launches; ++launch) {
+    read_launch(&input, &scenes[0]);
+    for (var i: usize = 0; i < countof(sizes); ++i) {
+        if sizes[i] == 0 { continue; }
+        var calls = repeat_count(sizes[i]);
+        for (var j: usize = 0; j < countof(arms); ++j) {
+            var cell = &cells[i].arms[j];
+            var a = &scenes[i].arms[arms[j]];
+            var b = &scenes[i].arms[arms[j] == 0 ? 2 : 3];
+            var faster = record_pair(&cell.med, a.median2, b.median2, 2048 / calls);
+            var lower_tail = record_pair(&cell.tail, a.p95, b.p95, 4096 / calls);
+            if faster && lower_tail { ++cell.both; }
+        }
+    }
+}
+if next_byte(&input) != -1 { trap("Trailing spring data", 1); }
+if puts("bodies,arm,med_resolved,med_wins,med_ties,med_losses,med_delta_4096ticks,p95_resolved,p95_wins,p95_ties,p95_losses,p95_delta_4096ticks,both") < 0 {
+    trap("Cannot write spring header", 1);
+}
+for (var i: usize = 0; i < countof(sizes); ++i) {
+    if sizes[i] == 0 { continue; }
+    for (var j: usize = 0; j < countof(arms); ++j) {
+        var m = &cells[i].arms[j].med;
+        var p = &cells[i].arms[j].tail;
+        if printf("%lld,%lld,%llu,%llu,%llu,%llu,%lld,%llu,%llu,%llu,%llu,%lld,%llu\n",
+            sizes[i], arms[j], m.count, m.wins, m.ties, m.count - m.wins - m.ties, center(m),
+            p.count, p.wins, p.ties, p.count - p.wins - p.ties, center(p), cells[i].arms[j].both) < 0 {
+            trap("Cannot write spring cohort", 1);
+        }
+    }
+}
+if fflush(null) != 0 { trap("Cannot flush spring cohort", 1); }

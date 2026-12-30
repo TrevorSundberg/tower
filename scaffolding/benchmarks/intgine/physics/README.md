@@ -107,6 +107,47 @@ Count scheduled Burst only once when summing CPU across arms. The older
 [packet reader](controls/read_samples.tower) produces the compact
 `wall-samples.csv` from archived binary packets.
 
+### Compare several Editor launches
+
+Use the [cohort reader](controls/read_spring_cohort.tower) after checking
+the output, package locks, DLL hashes and process affinity for each launch.
+Use a single processor grant per report. Keep a ledger of distinct successful
+launches, including the profile and launch order. The sample files lack
+those identifiers. Give each profile and order equal representation when
+combining them. Both readers use [the same parser](controls/spring_launch_data.tower).
+
+From the checkout root on Linux x64, use the release compiler as `tc`.
+The first line gives the expected number of launches (1 to 256). Follow it
+with each complete raw file, including its header and final newline.
+
+```sh
+set -eu
+controls=scaffolding/benchmarks/intgine/physics/controls
+out=$(mktemp -d)
+for name in read_spring_cohort spring_cohort_fixture; do
+    "$tc" "$controls/$name.tower" --jobs 1 --cc clang-19 \
+        --target x86_64-pc-linux-gnu --emit exe \
+        --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
+        -o "$out/$name"
+done
+"$out/spring_cohort_fixture" > "$out/fixture"
+"$out/read_spring_cohort" < "$out/fixture" > "$out/check.csv"
+grep -Fx '16,0,3,1,1,1,0,3,0,1,2,143360,0' "$out/check.csv"
+grep -Fx '1025,4,2,1,0,1,-39,2,1,0,1,-26,1' "$out/check.csv"
+{ echo 2; cat /mnt/c/spring-a/samples.csv /mnt/c/spring-b/samples.csv; } > "$out/input"
+"$out/read_spring_cohort" < "$out/input" > "$out/comparisons.csv"
+```
+
+For each size and arm the reader computes Tower minus Burst inside
+each Editor, then takes the median of those differences. Divide either
+delta by 40,960 to get µs per call. Positive values mean Tower took
+longer. The two resolved counts exclude launches where either timer
+reported zero for that statistic. A zero count makes its delta undefined,
+even though the CSV stores zero. The last column counts launches in
+which Tower was faster on both measures. The fixture checks half-tick
+rounding, unresolved values and a case where subtracting independent
+medians gives a different answer.
+
 ## Ordered contacts at fixed body counts
 
 The density fixture keeps the body count fixed at 17, 65 or 257. For each count, three scenes share an X cell and emit all pairs, pairs within groups of four, or zero pairs. A fourth scene spreads X and preserves the third scene's Y coordinates. A deterministic permutation distributes neighbors across input IDs. At 257 bodies the scenes emit 32,896, 384, zero and zero pairs. The spread scene wraps the 256-entry bucket index once. [Generator](contact_density.tower) · [Ordered-ID check](check_density.tower)

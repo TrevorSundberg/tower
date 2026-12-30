@@ -1,5 +1,5 @@
 import tower;
-import library.platform;
+import spring_launch_data;
 
 // Read one complete SpringPoolCheck samples.csv. The historical packet
 // reader read_samples.tower produces a different, compact wall-samples.csv.
@@ -9,107 +9,6 @@ extern fn printf(format: u8*, bodies: i64, arm: i64, against: i64, calls: i64,
     faster: i64, tied: i64, slower: i64, unresolved: i64,
     tc: i64, bc: i64, ta: i64, ba: i64): i32;
 extern fn fflush(stream: void*): i32;
-
-struct Input { bytes: u8[4096]; at: usize; size: usize; }
-
-fn next_byte(input: Input*): i32 {
-    if input.at == input.size {
-        var n = platform_read(0, &input.bytes[0], countof(input.bytes));
-        if n < 0 { trap("Cannot read spring samples", 1); }
-        if n == 0 { return -1; }
-        input.at = 0;
-        input.size = convert(usize,n);
-    }
-    var value = input.bytes[input.at];
-    ++input.at;
-    return convert(i32,value);
-}
-
-fn end_row(input: Input*, ch: i32): void {
-    if ch == 13 { ch = next_byte(input); }
-    if ch != 10 { trap("Expected end of spring sample", 1); }
-}
-
-fn read_header(input: Input*): void {
-    var header: u8* = "bodies,round,sample,arm,wall_ticks,frequency,cpu_100ns,managed_bytes,repeats,working_set_before,working_set_after,process_peak";
-    for (var i: usize = 0; header[i] != 0; ++i) {
-        if next_byte(input) != convert(i32,header[i]) { trap("Wrong spring sample header", 1); }
-    }
-    end_row(input, next_byte(input));
-}
-
-fn number(input: Input*, last: bool): i64 {
-    var ch = next_byte(input);
-    if ch < 48 || ch > 57 { trap("Missing spring sample field", 1); }
-    var value: i64 = 0;
-    while ch >= 48 && ch <= 57 {
-        var digit = convert(i64,ch - 48);
-        if value > (9223372036854775807 - digit) / 10 { trap("Spring sample overflow", 1); }
-        value = value * 10 + digit;
-        ch = next_byte(input);
-    }
-    if last { end_row(input,ch); }
-    else if ch != 44 { trap("Expected comma in spring sample", 1); }
-    return value;
-}
-
-fn checked_sum(a: i64, b: i64): i64 {
-    if a > 9223372036854775807 - b { trap("Spring total overflow", 1); }
-    return a + b;
-}
-
-struct Timing {
-    ticks: i64[22];
-    median2: i64;
-    p95: i64;
-    cpu: i64;
-    managed: i64;
-}
-struct Scene { arms: Timing[5]; }
-
-// Keep the original order for paired comparisons. The two rounds supply
-// 22 samples. Use ranks 11 and 12 for the median and rank 21 for p95.
-fn rank_samples(timing: Timing*): void {
-    var sorted = timing.ticks;
-    for (var i: usize = 1; i < countof(sorted); ++i) {
-        var value = sorted[i];
-        var j = i;
-        while j > 0 && sorted[j - 1] > value {
-            sorted[j] = sorted[j - 1];
-            --j;
-        }
-        sorted[j] = value;
-    }
-    timing.median2 = checked_sum(sorted[10],sorted[11]);
-    timing.p95 = sorted[20];
-}
-
-fn repeat_count(bodies: i64): i64 { return bodies >= 1025 ? 1024 : 1; }
-
-fn read_scene(input: Input*, scene: Scene*, bodies: i64): void {
-    for (var round: i64 = 0; round < 2; ++round) {
-        for (var sample: i64 = 0; sample < 11; ++sample) {
-            for (var pos: i64 = 0; pos < 5; ++pos) {
-                var arm = (pos + sample + 3 + round * 2) % 5;
-                if number(input,false) != bodies || number(input,false) != round
-                    || number(input,false) != sample || number(input,false) != arm {
-                    trap("Incorrect spring scene or arm order", 1);
-                }
-                var t = &scene.arms[arm];
-                t.ticks[11 * round + sample] = number(input,false);
-                if number(input,false) != 10000000 { trap("Expected 10 MHz spring clock", 1); }
-                t.cpu = checked_sum(t.cpu,number(input,false));
-                t.managed = checked_sum(t.managed,number(input,false));
-                if number(input,false) != repeat_count(bodies) { trap("Incorrect spring repeat count", 1); }
-                var before = number(input,false);
-                var after = number(input,false);
-                var peak = number(input,true);
-                if before == 0 || after == 0 || peak < before || peak < after { trap("Invalid spring working set", 1); }
-            }
-        }
-    }
-    for (var i: usize = 0; i < countof(scene.arms); ++i) { rank_samples(&scene.arms[i]); }
-}
 
 fn outcome(a: i64, b: i64): u8* {
     if a == 0 || b == 0 { return "unresolved"; }
@@ -137,14 +36,9 @@ fn report(scene: Scene*, bodies: i64, calls: i64, arm: i64): void {
         a.cpu, b.cpu, a.managed, b.managed) < 0 { trap("Cannot write spring comparison", 1); }
 }
 
-// Validate the empty control as well. It has no corresponding Burst job.
-var sizes: i64[7] = {3,0,1,16,17,1025,4097};
-var scenes: Scene[7] = default;
+var scenes: Scene[7];
 var input: Input = default;
-read_header(&input);
-for (var i: usize = 0; i < countof(sizes); ++i) {
-    read_scene(&input, &scenes[i], sizes[i]);
-}
+read_launch(&input, &scenes[0]);
 if next_byte(&input) != -1 { trap("Trailing spring data", 1); }
 if puts("bodies,tower_arm,burst_arm,calls,tower_median_2ticks,burst_median_2ticks,tower_p95_ticks,burst_p95_ticks,median,p95,faster,tied,slower,unresolved,tower_cpu_100ns_sum,burst_cpu_100ns_sum,tower_managed_bytes_sum,burst_managed_bytes_sum") < 0 {
     trap("Cannot write spring header", 1);

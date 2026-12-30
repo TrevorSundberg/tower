@@ -1,0 +1,69 @@
+import tower;
+
+extern fn puts(text: u8*): i32;
+extern fn printf(format: u8*, bodies: i64, round: i64, sample: i64, arm: i64,
+    ticks: i64, cpu: i64, managed: i64, repeats: i64): i32;
+extern fn fflush(stream: void*): i32;
+
+// Zero-based ranks 10 and 11 straddle the median. The last outlier
+// distinguishes rank 20 from a maximum, even with an unresolved p95.
+fn staircase(rank: i64, twice: i64, tail: i64): i64 {
+    if rank < 11 { return twice / 2; }
+    if rank < 20 { return (twice + 1) / 2; }
+    if rank == 20 { return tail; }
+    return tail + 97;
+}
+
+fn wall(launch: i64, bodies: i64, arm: i64, index: i64): i64 {
+    // Seven permutes all 22 positions. Keep the two rounds interleaved
+    // in rank order so neither round on its own gives the full sample.
+    var rank = (7 * index + 3 * launch + 2 * arm) % 22;
+    if bodies == 0 { return 0; }
+    if bodies == 1 && (arm == 0 || arm == 2) { return 0; }
+    if bodies == 3 && arm == 3 && launch == 0 { return staircase(rank, 0, 9); }
+    if bodies == 17 && (arm == 1 || arm == 3) {
+        // Identical paired samples as well as identical distributions.
+        return staircase((7 * index + 3 * launch) % 22, 601 + 2 * launch, 350 + launch);
+    }
+    if bodies == 16 && (arm == 0 || arm == 2) {
+        // The center of paired differences disagrees with subtracting
+        // the two independent centers for both the median and the tail.
+        if launch == 0 { return arm == 0 ? staircase(rank, 21, 105) : staircase(rank, 60, 70); }
+        if launch == 1 { return staircase(rank, 181, 110); }
+        return arm == 0 ? staircase(rank, 301, 199) : staircase(rank, 41, 80);
+    }
+    if bodies == 1025 && (arm == 4 || arm == 3) {
+        // Two resolved launches. Halving their half-tick median difference
+        // before dividing by 1,024 would lose the low bit in scaled units.
+        if launch == 0 { return arm == 4 ? staircase(rank, 201, 151) : staircase(rank, 260, 168); }
+        if launch == 1 { return arm == 4 ? staircase(rank, 0, 0) : staircase(rank, 1600, 900); }
+        return arm == 4 ? staircase(rank, 360, 201) : staircase(rank, 340, 197);
+    }
+    return bodies + 10 + launch * 11 + arm * 3 + rank;
+}
+
+var sizes: i64[7] = {3, 0, 1, 16, 17, 1025, 4097};
+if puts("3") < 0 { trap("Cannot write launch count", 1); }
+for (var launch: i64 = 0; launch < 3; ++launch) {
+    if puts("bodies,round,sample,arm,wall_ticks,frequency,cpu_100ns,managed_bytes,repeats,working_set_before,working_set_after,process_peak") < 0 {
+        trap("Cannot write launch header", 1);
+    }
+    for (var i: usize = 0; i < countof(sizes); ++i) {
+        var bodies = sizes[i];
+        var repeats: i64 = bodies >= 1025 ? 1024 : 1;
+        for (var round: i64 = 0; round < 2; ++round) {
+            for (var sample: i64 = 0; sample < 11; ++sample) {
+                var index = round * 11 + sample;
+                for (var pos: i64 = 0; pos < 5; ++pos) {
+                    var arm = (pos + sample + 3 + 2 * round) % 5;
+                    var ticks = wall(launch, bodies, arm, index);
+                    if printf("%lld,%lld,%lld,%lld,%lld,10000000,%lld,%lld,%lld,8192,12288,16384\n",
+                        bodies, round, sample, arm, ticks, index + arm, launch * 8, repeats) < 0 {
+                        trap("Cannot write sample", 1);
+                    }
+                }
+            }
+        }
+    }
+}
+if fflush(null) != 0 { trap("Cannot flush launches", 1); }

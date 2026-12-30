@@ -292620,3 +292620,46 @@ caller preconditions. Both replay kernels accepted the two examples
 on both layouts. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-30--can-the-next-borrower-see-an-old-value-at-the-same-address)
 records the model, controls, exclusions and interrupted qualification
 runs. There is no change to temporal execution or ordinary Tower.
+
+## 2026-12-30 UTC • Burst • Paired Editor scores and the fixed spring delay
+
+The [single-launch reader](../scaffolding/benchmarks/intgine/physics/controls/read_spring_launch.tower)
+gave raw timings per launch. Combining previously reduced CSV files
+required a separate field selection and a fixed number of Editors. The
+[new reader](../scaffolding/benchmarks/intgine/physics/controls/read_spring_cohort.tower)
+accepts the original five-arm files. It checks each launch with the same
+parser before reporting, keeps the median and p95 denominators separate,
+and ranks the within-Editor deltas. No kernel, worker policy or input changed.
+Reproduce with [the commands and known answers](../scaffolding/benchmarks/intgine/physics/README.md#compare-several-editor-launches).
+Retain the ordered file manifest and launch ledger for each processor grant.
+The stream alone cannot distinguish repeated launches from duplicate files.
+
+On PID I used WSL Linux x64, Clang 19 and release towerc SHA-256
+`568402bbfcd812470453581c9b2d9822e11a76cc480dbad4673b7a50f6e6168b`.
+Repeated with `--no-optimize`. The single-launch output matched all 96
+saved scores byte for byte. Each 48-Editor report matched the independent
+two-stage result with both LF and CRLF. All 13 invalid cohort inputs failed
+without scores in each build, including a bad final row, wrong launch counts,
+an invalid empty or excessive count, incorrect repeats, impossible peak memory
+and overflow. Checked the 1 and 256 boundaries and synthetic ties, unresolved
+samples and signed half-tick differences. The 48-file unrestricted release
+replay took 0.05 s including input, with 1,536 KiB peak reader RSS. See
+`burst-start-timing-20261230-1246/cohort` in the PID evidence.
+
+The original Unity 6000.3.10f1, Entities 1.4.3, safety-enabled Burst 1.8.25
+captures on the Core Ultra 9 285K still show the largest deficit at 17
+fixed bodies on two logical CPUs. All 48 Editor medians and p95s lost.
+Median paired gaps were +12.375 and +18.100 µs per call respectively.
+A separate native trace of three mandatory peers plus the caller recorded
+8.9–9.3 µs from just before the first successful start publication to
+the last wait return across eight run medians. The longest peer callback
+median was 0.1 µs. On 24 CPUs the same pickup interval was 0.3–0.4 µs.
+These probes include timer and scheduling costs. They cannot identify the
+exact time the wait consumed the token.
+
+An experimental grouped start and event wait reduced the two-CPU pickup
+interval to 4.4–4.6 µs. Switching its start publication to fetch-add removed
+five x64 instructions per peer but the 17-body gain changed sign with size
+order. Identical binary controls varied as well. Keep both experiments out
+of the library. Check the final return to the caller and the existing
+repeated fixed-lane API next. Retain the dynamic and full-CPU controls.
