@@ -25,6 +25,27 @@ and verify the accepted parent after cancellation.
   history plus one fresh history. Count violations of each limit separately.
   Each mismatch or limit violation fails acceptance.
 
+### December 29 · Allocation lifetimes in shifted calls
+
+An insertion in the imported Stronghold operand moved three reusable
+call intervals by 12 rows. [Sharing the aligned writer pages](temporal-opcode-research-journal.md#december-29--allocation-lifetimes-in-shifted-temporal-calls)
+saved 86.6 MB of private repair storage on insertion and 86.9 MB on
+deletion in the first comparison. The live history grew by about
+167 KB on insertion. All four edits matched a fresh recording down to
+each writer and its allocation. Repair still inspected more than
+31 million operations per edit and took longer than ordinary compilation
+through Foundation. The full compiler sweeps remain open.
+
+The merged callback passed 64 cold Wasm launches. Two extended runs
+each accepted 10,339 edits per target. Each run had zero wrong results,
+refusals, fallbacks, history errors and excess peaks on both targets.
+Native timing passed. Wasm missed two deadlines per run, first in
+recursion and source growth, then twice in the import scan. Both runs
+fail timing acceptance.
+Separate cold Wasm follow-ups had seven timing misses across 48
+launches and seven more in 20 default source growth launches. The
+paired eager compilation run is diagnostic only.
+
 ### December 29 · Following an incoming value through arithmetic
 
 In a [linked interval](temporal-opcode-research-journal.md#december-29--following-an-incoming-value-through-arithmetic)

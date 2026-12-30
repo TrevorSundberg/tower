@@ -256,9 +256,19 @@ for its readers and for writers at or beyond the cut. Writers before the
 cut and initial bytes keep their IDs. The `directory` cost includes these
 translations. The `tail` cost includes one short private group where an
 insertion or deletion shifted the remaining links off a group boundary.
-For incompatible mappings the recorder translates the individual links.
-Compare decoded links with the fresh history even when the two recordings
-have different physical layouts.
+
+Each aligned group in `writers` can also keep its original bytes. The
+recorder checks the mapping of earlier heap and stack allocation IDs
+separately. When a group of writes moves, only allocation IDs at or
+beyond the cut move with it. Zero still identifies a global. The
+recorder applies these offsets when decoding the group, including on
+a later edit that preserves the positions. Undo can cancel the offset
+entirely.
+
+A group crossing a private boundary or needing incompatible offsets uses
+individual translation. Restoring a write still checks its address and
+lifetime. Compare decoded links with the fresh history even when the two
+recordings have different physical layouts.
 
 To exercise insertion, syntax error, recovery
 and undo in the same session, append groups with the producers

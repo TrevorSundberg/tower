@@ -161,7 +161,66 @@ fn writer_fixture(i: usize): WriterOccurrence {
     return {id,DistantWriter+row};
 }
 
+// Each revision owns its translations. Releasing either revision must
+// leave every packed and full-width writer in the other one usable.
+fn check_writer_shifts(): void {
+    var s: Serial = default;
+    var old = &s.old.ranges.writes;
+    var count = 3*UseRows+2;
+    for (var i: usize = 0; i < count; ++i) {
+        var item = writer_fixture(i);
+        item.id += 3;
+        require(push_writer(&s.draft.ranges.writes,item),"Cannot seed shifted writers");
+    }
+    s.pending = 1;
+    require(tw_native_accept(&s,1),"Cannot publish writer pages");
+    defer dispose(&s.old);
+    var forward: u32[3] = {0,1,4};
+    var insert: CallShift = {before:2,after:4,prefix:2,bindings:&forward[0],birth_pivot:2,..default};
+    var size = trace_storage(&s.old);
+    for (var ticket: u32 = 2; ticket <= 3; ++ticket) {
+        var dst = &s.draft.ranges.writes;
+        require(extend_writers(&s.draft,old,&insert,0,count) && s.draft.shared_bytes == old.bytes &&
+            dst.shifts.length == old.pages.length && dst.tail.data != old.tail.data &&
+            draft_storage(&s.draft) == dst.pages.capacity*sizeof(UseGroup*)+dst.shifts.capacity*sizeof(UseShift) +
+                dst.tail.capacity*sizeof(ByteUse) &&
+            after_writer(dst,0,writer_fixture(UseRows).id+4) == UseRows,"Missing translated writer page");
+        s.pending = ticket;
+        if ticket == 2 {
+            require(tw_native_discard(&s,ticket) && !tw_native_accept(&s,ticket) &&
+                old.pages.data[0].owners == 1 && trace_storage(&s.old) == size,"Discard changed the parent");
+        } else {
+            require(tw_native_accept(&s,ticket) && old.pages.data[0].owners == 1,"Lost shifted writer on acceptance");
+        }
+    }
+    // Preserve a shift, compose another, undo it, move the cut, then
+    // test a prefix birth whose new binding cannot use either offset.
+    var map: u32[5] = {0,1,0,0,5};
+    for (var pass: usize = 0; pass < 5; ++pass) {
+        var m: CallShift = {before:4,after:5,prefix:4,bindings:&map[0],birth_pivot:2,..default};
+        if pass == 0 { m.after = 4; }
+        if pass == 2 { m.after = 2; map[4] = 2; }
+        if pass == 3 { m.birth_pivot = 1; map[1] = 2; map[4] = 5; }
+        if pass == 4 { m.birth_pivot = 0; map[1] = 3; }
+        var next: Trace = default;
+        var dst = &next.ranges.writes;
+        require(extend_writers(&next,old,&m,0,count) &&
+            next.shared_bytes == (pass < 3 ? old.bytes : 0) &&
+            dst.shifts.length == (pass < 2 ? old.pages.length : 0),"Combined incompatible writer offsets");
+        for (var i: usize = 0; i < count; ++i) {
+            var original = writer_fixture(i);
+            var item = writer_at(old,i);
+            var copy = writer_at(dst,i);
+            require(item.id == original.id+5 && item.birth == (original.birth < 2 ? original.birth : original.birth+2) &&
+                copy.id == moved_id(&m,item.id) && copy.birth == moved_id(&m,item.birth),"Incorrect writer lifetime");
+        }
+        dispose(&next);
+    }
+}
+
 fn check_writer_pages(): void {
+    check_writer_shifts();
+    var identity: CallShift = default;
     var old: Trace = default;
     var src = &old.ranges.writes;
     var count = 3*UseRows+2;
@@ -177,7 +236,8 @@ fn check_writer_pages(): void {
         var next: Trace = default;
         var dst = &next.ranges.writes;
         require(push_writer(dst,init(WriterOccurrence){1,1}) &&
-            extend_writers(&next,src,UseRows-1) && extend_writers(&next,src,3*UseRows+1) &&
+            extend_writers(&next,src,&identity,1,UseRows-1) &&
+            extend_writers(&next,src,&identity,UseRows-1,3*UseRows+1) &&
             push_writer(dst,init(WriterOccurrence){writer_fixture(count-1).id,42}),
             "Cannot extend verified writers");
         require(stored_writers(dst) == count && stored_writers(src) == count && dst.pages.length == 3 &&

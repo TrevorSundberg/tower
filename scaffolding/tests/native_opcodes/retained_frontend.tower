@@ -172,7 +172,8 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
     var stats = &s.old.stats;
     var writers = &s.old.ranges.writes;
     printf("writers=%lu pages=%lu bytes=%lu directory=%lu tail=%lu\n",stored_writers(writers),writers.pages.length,
-        writers.bytes,writers.pages.capacity*sizeof(UseGroup*),writers.tail.capacity*sizeof(ByteUse),0,0,0);
+        writers.bytes,writers.pages.capacity*sizeof(UseGroup*)+writers.shifts.capacity*sizeof(UseShift),
+        writers.tail.capacity*sizeof(ByteUse),0,0,0);
     printf("uses=%lu groups=%lu bytes=%lu directory=%lu tail=%lu\n",s.old.use_count,s.old.groups.length,
         s.old.group_bytes,s.old.groups.capacity*sizeof(UseGroup*)+s.old.shifts.capacity*sizeof(UseShift),
         (s.old.uses.capacity+s.old.seam.capacity)*sizeof(ByteUse),0,0,0);

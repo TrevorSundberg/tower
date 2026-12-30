@@ -371,6 +371,7 @@ struct WriterOccurrence { id: u32; birth: u32; }
 // encoding, including full page ownership, and keep the tail private.
 struct WriterList {
     pages: vector(UseGroup*);
+    shifts: vector(UseShift);
     tail: vector(ByteUse);
     bytes: usize;
 }
@@ -620,6 +621,7 @@ fn dispose(t: Trace*): void {
     free(t.ranges.incoming.data);
     free(t.ranges.literals.data);
     drop_groups(&t.ranges.writes.pages);
+    free(t.ranges.writes.shifts.data);
     free(t.ranges.writes.tail.data);
     free(t.ranges.crossing.data);
     free(t.ranges.returns.data);
@@ -943,9 +945,14 @@ fn use_at(t: Trace*, index: usize): ByteUse {
     }
     var slot = index/UseRows;
     if slot >= t.groups.length { return t.uses.data[index-t.groups.length*UseRows]; }
-    var edge = group_pair(t.groups.data[slot],index%UseRows);
-    if slot < t.shifts.length {
-        var shift = &t.shifts.data[slot];
+    return shifted_pair(t.groups.data[slot],&t.shifts,index);
+}
+
+fn shifted_pair(p: UseGroup*, shifts: vector(UseShift)*, index: usize): ByteUse {
+    var edge = group_pair(p,index%UseRows);
+    var slot = index/UseRows;
+    if slot < shifts.length {
+        var shift = &shifts.data[slot];
         edge.reader += shift.delta;
         if edge.writer >= shift.pivot { edge.writer += shift.delta; }
     }
@@ -1080,7 +1087,7 @@ fn remember_heap_reader(r: RangeIndex*, slot: usize, id: u32): void {
 
 fn writer_at(w: WriterList*, index: usize): WriterOccurrence {
     var slot = index/UseRows;
-    var pair = slot < w.pages.length ? group_pair(w.pages.data[slot],index%UseRows) : w.tail.data[index%UseRows];
+    var pair = slot < w.pages.length ? shifted_pair(w.pages.data[slot],&w.shifts,index) : w.tail.data[index%UseRows];
     return {pair.reader,pair.writer};
 }
 
@@ -4187,6 +4194,7 @@ fn finish(s: Serial*): bool {
     trim_history(&t.tails,threshold);
     trim_history(&t.offsets,threshold);
     trim_history(&t.ranges.writes.pages,threshold);
+    trim_history(&t.ranges.writes.shifts,threshold);
     trim_history(&t.ranges.writes.tail,threshold);
     trim_history(&t.ranges.crossing,threshold);
     trim_history(&t.ranges.outer,threshold);
@@ -5174,6 +5182,7 @@ struct CallShift {
     fixed: u32;
     // Nonzero only after matching all prefix stores in occurrence order.
     writer_pivot: u32;
+    birth_pivot: u32;
     edges: usize;
     uses: usize;
     transfers: usize;
@@ -5323,6 +5332,28 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
 
 // Page lookup stays constant time. A second splice at a different cut
 // uses the ordinary edge translator for pages with incompatible offsets.
+fn borrow_group(groups: vector(UseGroup*)*, shifts: vector(UseShift)*, previous: vector(UseShift)*,
+    slot: usize, p: UseGroup*, change: UseShift): bool {
+    var shift: UseShift = default;
+    if slot < previous.length { shift = previous.data[slot]; }
+    if change.delta != 0 {
+        if change.pivot == 0 || (shift.delta != 0 && shift.pivot != change.pivot) { return false; }
+        shift.pivot = change.pivot;
+        shift.delta += change.delta;
+    }
+    var count = groups.length;
+    if !vector_reserve(groups,count+1) { return false; }
+    if shift.delta != 0 {
+        if !vector_reserve(shifts,count+1) { return false; }
+        if shifts.length < count { fill(shifts.data+shifts.length,0,(count-shifts.length)*sizeof(UseShift)); }
+        shifts.data[count] = shift;
+        shifts.length = count+1;
+    }
+    groups.data[groups.length++] = p;
+    ++p.owners;
+    return true;
+}
+
 fn borrow_uses(t: Trace*, old: Trace*, m: CallShift*, at: usize): bool {
     var pos = at;
     if old.seam.length != 0 && pos >= old.seam_start {
@@ -5331,31 +5362,17 @@ fn borrow_uses(t: Trace*, old: Trace*, m: CallShift*, at: usize): bool {
     }
     var slot = pos/UseRows;
     if pos%UseRows != 0 || slot >= old.groups.length { return false; }
-    var shift: UseShift = default;
-    if slot < old.shifts.length { shift = old.shifts.data[slot]; }
-    if m != null {
-        if m.writer_pivot == 0 || (shift.delta != 0 && shift.pivot != m.writer_pivot) { return false; }
-        shift.pivot = m.writer_pivot;
-        shift.delta += m.after-m.before;
-    }
     var count = t.groups.length;
     if t.uses.length != 0 && t.seam.length != 0 { return false; }
-    if !vector_reserve(&t.groups,count+1) ||
-        (shift.delta != 0 && !vector_reserve(&t.shifts,count+1)) { return false; }
+    var change: UseShift = default;
+    if m != null { change = {m.writer_pivot,m.after-m.before}; }
+    var p = old.groups.data[slot];
+    if !borrow_group(&t.groups,&t.shifts,&old.shifts,slot,p,change) { return false; }
     if t.uses.length != 0 {
         t.seam = t.uses;
         t.seam_start = count*UseRows;
         t.uses = default;
     }
-    if shift.delta != 0 {
-        var shifts = &t.shifts;
-        if shifts.length < count { fill(shifts.data+shifts.length,0,(count-shifts.length)*sizeof(UseShift)); }
-        shifts.data[count] = shift;
-        shifts.length = count+1;
-    }
-    var p = old.groups.data[slot];
-    t.groups.data[t.groups.length++] = p;
-    ++p.owners;
     var bytes = group_size(p);
     t.group_bytes += bytes;
     t.shared_bytes += bytes;
@@ -5784,22 +5801,24 @@ fn after_writer(writers: WriterList*, lo: usize, id: u32): usize {
 
 // Called only after matching the preceding writers and their lifetimes.
 // No page covers any private prefix entries or crosses the verified join.
-fn extend_writers(t: Trace*, old: WriterList*, end: usize): bool {
+fn extend_writers(t: Trace*, old: WriterList*, m: CallShift*, start: usize, end: usize): bool {
     var dst = &t.ranges.writes;
-    var at = stored_writers(dst);
-    if end < at || end > stored_writers(old) { return false; }
+    if end < start || end > stored_writers(old) { return false; }
+    var at = start;
     while at < end {
         if dst.tail.length == UseRows && !seal_writers(dst) { return false; }
         var slot = at/UseRows;
-        if dst.tail.length == 0 && slot < old.pages.length && end-at >= UseRows {
-            var page = old.pages.data[slot];
-            if !vector_push(&dst.pages,page) { return false; }
-            ++page.owners;
-            var bytes = group_size(page);
+        if dst.tail.length == 0 && at%UseRows == 0 && slot < old.pages.length && end-at >= UseRows &&
+            borrow_group(&dst.pages,&dst.shifts,&old.shifts,slot,old.pages.data[slot],
+                init(UseShift){m.birth_pivot,m.after-m.before}) {
+            var bytes = group_size(old.pages.data[slot]);
             dst.bytes += bytes;
             t.shared_bytes += bytes;
             at += UseRows;
-        } else if !push_writer(dst,writer_at(old,at++)) { return false; }
+        } else {
+            var item = writer_at(old,at++);
+            if !push_writer(dst,init(WriterOccurrence){moved_id(m,item.id),moved_id(m,item.birth)}) { return false; }
+        }
     }
     return true;
 }
@@ -5821,10 +5840,8 @@ fn restore_writers(s: Serial*, m: CallShift*, last: u32, alive: u8*): bool {
     var through = last-m.after+m.before;
     var start = after_writer(writers,0,m.before);
     var end = after_writer(writers,start,through);
-    // The prefix check matched every writer and lifetime in order.
-    // Only unshifted intervals can keep the same occurrence IDs.
-    var shifted = m.before != m.after;
-    if !shifted && !extend_writers(t,writers,end) { return false; }
+    var first = stored_writers(&t.ranges.writes);
+    if !extend_writers(t,writers,m,start,end) { return false; }
     var heap = t.heap.length;
     if !retain_allocations(s,m,through,alive) { return false; }
     if alive != null {
@@ -5834,11 +5851,11 @@ fn restore_writers(s: Serial*, m: CallShift*, last: u32, alive: u8*): bool {
     var indexed = t.ranges.enabled;
     t.ranges.enabled = false;
     defer { t.ranges.enabled = indexed; }
-    for (var i = start; i < end; ++i) {
-        var item = writer_at(writers,i);
-        var id = moved_id(m,item.id);
-        var birth = moved_id(m,item.birth);
-        if shifted && !push_writer(&t.ranges.writes,init(WriterOccurrence){id,birth}) { return false; }
+    var limit = stored_writers(&t.ranges.writes);
+    for (var i = first; i < limit; ++i) {
+        var item = writer_at(&t.ranges.writes,i);
+        var id = item.id;
+        var birth = item.birth;
         // Owners from the prefix have no bit in the interval. Resolve
         // them by the same address and lifetime check as an unmarked run.
         if alive != null && birth > m.after && birth <= last {
@@ -6168,6 +6185,7 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
     // before the pivot keep their IDs and later ones move with the call.
     // Confirm the binding map agrees before using that compact translation.
     m.writer_pivot = m.pivot;
+    m.birth_pivot = m.pivot;
     for (var id: u32 = 1; id <= first; ++id) {
         if old.visits.data[id-1].header == ExtendedVisit { ++tails; }
         if id >= m.pivot && id < m.pivot+m.gap { continue; }
@@ -6181,6 +6199,10 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
             continue;
         }
         var kind = bits(NativeOpcode,convert(u64,s.steps[a.site].tag-1));
+        // A write in a shared call may still belong to a prefix allocation.
+        // Its lifetime can have a different binding from the shifted site.
+        if moved_id(m,id) != dest && (kind == NativeOpcode.Allocate || kind == NativeOpcode.Reallocate ||
+            kind == NativeOpcode.StackSlot || kind == NativeOpcode.StackBegin) { m.birth_pivot = 0; }
         if kind == NativeOpcode.Move {
             var width = convert(usize,saved_word(old,b.inputs[2]));
             if width > sizeof(b.value) { m.transfer_start += width; }
@@ -6649,7 +6671,7 @@ fn trace_storage(t: Trace*): usize {
     return t.visits.capacity*sizeof(SavedVisit)
         +t.tests.capacity*sizeof(LoanTest)+t.routes.capacity*sizeof(u32)
         +(index.readers.capacity+index.heap_readers.capacity+index.outer.capacity+index.incoming.capacity)*sizeof(u32)
-        +index.writes.pages.capacity*sizeof(UseGroup*)+index.writes.bytes
+        +index.writes.pages.capacity*sizeof(UseGroup*)+index.writes.shifts.capacity*sizeof(UseShift)+index.writes.bytes
         +index.writes.tail.capacity*sizeof(ByteUse)+index.crossing.capacity*sizeof(RangeLink)
         +index.literals.capacity*sizeof(LiteralOccurrence)+index.returns.capacity*sizeof(ReturnRange)
         + t.repair.capacity*sizeof(RepairVisit)+t.links.capacity*sizeof(VisitLinks)

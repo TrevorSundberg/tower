@@ -288564,3 +288564,238 @@ checkpoints before simplifying fixtures and sharing setup across
 redundant assertions. The new upstream ae49694c6f splits formatting
 and JSON checks and reschedules the language phase. Retest the
 complete reconciled tree.
+
+### December 29 · Allocation lifetimes in shifted Temporal calls
+
+A call returning early can leave a store in a caller's object. Restoring
+that store at the next join needs its occurrence ID and the allocation
+that owns its destination. A later allocation can occupy the same address.
+The serial recorder previously copied and compressed each pair again
+whenever earlier work grew or shrank. The pairs already lived in immutable
+groups of 1,024, just like the reader links.
+
+On Linux x64 at `104c548a4`, rebuild the Stronghold guest with LLVM 19
+using the [retained frontend recipe](../scaffolding/tests/native_opcodes/retained_frontend.md).
+The guest, ordinary oracle, runtime and original host matched the previous
+binaries by SHA-256. Time one worker on CPU 25. The imported operand goes
+from 23 to 24, back to 23, to 123 and back to 23. The first run has
+627,276,521 guest operations. In a separate instrumented host the first
+edit inspected 31,121,255 operations and executed 526. Restoring the
+producers at a matched return took 1.29 s out of 7.05 s total repair.
+Of 21,351,191 indexed writes in that interval, 4,876,704 reached address
+resolution after the lifetime filter. The insertion moved three matched
+intervals by 12 rows. Their 21,350,699 writes all had allocation IDs
+consistent with the same cut. Deletion reversed the displacement.
+The diagnostic host has separate timers and is excluded from comparisons.
+
+Share an aligned writer page only inside an already matched interval.
+The recorder validates the binding of each earlier stack and heap birth
+independently of the prefix stores. The draft owns its offset directory
+and private tail. An unchanged edit can inherit a translation, a second
+shift at the same cut can compose with it and an undo can cancel it.
+An incompatible cut or binding uses the ordinary pair encoder. A page
+never determines whether a call can be reused. At the join decode the
+draft's IDs once, then apply the existing lifetime and address checks in
+order. Count the page once across revisions and charge each directory
+to its owner. Acceptance releases the old references. Discard releases
+the draft's references.
+
+**Cold Wasm edits.** Two more revision 2 failures were reported on a
+different machine at `104c548a4`, 646,704 and 640,646 ns for 36 of 37
+operations. On this machine two of 64 cold Node 24.22.3 processes on
+CPUs 16–31 failed the same callback edit, 618,031 versus 37,343 ns fresh
+and 939,695 versus 57,125 ns fresh. The acceptance limit stays at 1.5
+times fresh plus 0.5 ms. Alternating the identical binary in 64 separate
+diagnostic processes with eager, synchronous Wasm compilation produced
+zero misses. Median and p95 of each process's worst broad repair went
+from 460 and 525 µs to 33 and 46 µs. Eager compilation alone had exited
+13 with an unsettled module promise. The paired diagnostic includes
+`--no-wasm-async-compilation` too. Compilation timing is a contributor.
+This experiment changes neither the gate nor the Playground.
+The default launcher and limits remain required.
+
+Main advanced to `4b823a2f4` during the first verifier run. Its cold
+callback change shares terminal publication, moves scan setup to indexed
+calls and frees each trace allocation before one final reset. Keep those
+changes and release the new directory at that same reset. The compiler
+guest and language files did not change.
+
+**What changed on the compiler.** On this Xeon Gold 6130, the original
+host and the first candidate each ran the same four edits once on
+CPU 25. Each retained session recorded once. A separate ordinary
+frontend and an independent fresh recording checked the output,
+diagnostics, occurrences, operands, control, memory producers, heap
+lifetimes, writer index and digest. The private timing probe needed
+its imports moved before its first declaration. The comparisons
+below exclude that probe.
+
+| Imported edit | Guest executions | Visits inspected | Original repair, s | First candidate, s | Original private peak, B | Candidate private peak, B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 23 to 24 | 526 | 31,121,255 | 7.30 | 7.10 | 882,524,580 | 882,524,564 |
+| Undo | 594 | 31,121,323 | 6.91 | 7.05 | 882,503,714 | 882,503,698 |
+| 23 to 123 | 31,711 | 31,129,621 | 9.46 | 9.96 | 1,239,620,494 | 1,153,011,882 |
+| Undo | 31,732 | 31,129,642 | 10.72 | 9.42 | 1,343,656,186 | 1,256,785,430 |
+
+The insertion saved 86,608,612 private bytes. The writer directory
+grew from 175,528 to 342,336 bytes and returned to 175,528 after
+undo. The inserted revision retained 4,666,716,844 bytes against
+4,599,464,304 fresh. Peak RSS with the two simultaneous histories
+was essentially unchanged, 10,402,500 versus 10,402,992 KiB. The
+whole verification took 678.43 versus 667.06 s wall, 649.39 versus
+638.12 s user and 28.94 versus 28.86 s system. Output and histories
+passed every edit, including the retry after discard. No edit ran
+90% of the program. Ordinary compilation took 1.62 to 1.83 s per
+edit on the first candidate. These data support a saving in private
+repair memory. They do not establish faster compilation.
+
+**Other workloads.** Rebuild the serial receipt for Linux x64 and
+Wasm32. The page regression exercises compact and full-width IDs,
+globals, prefix allocations, an incompatible mapping, partial groups,
+composition, undo, cancellation, late acceptance and byte accounting.
+On the merged host the heap, recursion, stack, callback and two scanner
+checks passed 651 edits per target, including 129 no-ops. Each of 64
+fresh default Node processes also passed all 48 callback edits. The
+median, p95 and maximum of their worst broad repair times were 319,542,
+380,477 and 478,279 ns. The callback peak grew from 5,758 to 5,782
+bytes and the execution counts stayed unchanged.
+
+The longer runs used the same binaries with the heap, recursive, slots,
+callback, source, table and growth sweeps. Each of two runs per target
+covered 10,339 accepted edits, 1,701 cancellations, 1,459 no-ops and
+1,131 broad repairs. Wrong results, refusals, fallbacks, history
+failures and excess peaks were each zero on both targets. Native had
+zero timing misses. **Both Wasm runs failed timing.** These are the
+individual misses, including time to publish.
+
+| Run | Wasm edit | Executed / fresh | Repair, ns | Fresh recording, ns |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Recursive 352 | 61 / 62 | 3,246,831 | 35,065 |
+| 1 | Source growth 3 | 2,045 / 2,063 | 3,665,781 | 464,072 |
+| 2 | Import table 44 | 11,474 / 12,023 | 2,821,916 | 1,281,640 |
+| 2 | Import table 54 | 11,341 / 12,023 | 2,585,919 | 1,274,222 |
+
+The source growth case extended one byte to 255. The import edits
+changed a byte in a 1,000-byte buffer. The two runs failed on different
+revisions. The cold callback diagnostic cannot explain every outlier.
+Keep the per-edit limits, include cold runs and distinguish Wasm
+compilation, scheduling, allocation and validation costs in follow-up.
+
+**Recheck after integration.** All four Stronghold edits on `4b823a2f4`
+with the writer change passed the same comparisons, including the
+preview cancellation and late ticket check. The saved clean compiler
+at one and four workers and both retained runs produced identical
+Foundation and diagnostics. The saved Graph, Fast and native outputs
+were 96, 95, 96, −4 and 96. These are downstream checks. The temporal
+guest ends at Foundation. Every guest execution and inspection count
+agreed with the first comparison. The insertion and deletion needed
+1,153,012,274 and 1,256,785,822 private bytes. The four repairs took
+9.15, 9.40, 12.31 and 10.60 s. The first fresh recording also rose
+from 92.40 to 119.04 s. The whole check took 843.69 s wall, 806.37 s
+user and 37.21 s system with 10,403,056 KiB peak RSS. The verifier
+ran alone on CPU 25. Physical host load changed during the run, so
+these samples cannot isolate a latency change.
+
+In 16 more cold Node runs per workload, two recursive repairs and
+five source growth repairs missed their deadlines. None of the 16
+import table runs missed. In 20 additional paired source growth
+processes per mode, seven edits missed across six default processes
+and zero missed with synchronous eager compilation. Four of the
+seven were revision 3. All runs used identical guest bytes and passed
+all other checks. Count these misses separately from the two extended
+sweeps. Changing Node flags is a diagnostic only.
+
+See `build/temporal-writer-order/evidence/commands.md` for the exact
+commands. The original baseline is in `build/temporal-sparse/evidence/check`.
+The new records are in `verify`, `merged`, `cold-baseline`, `cold-merged`,
+`extended`, `recheck`, `targeted` and `growth`. The full recipe and
+elapsed checkpoints belong in `qualification`. Next, measure how many
+of the surviving writes supply a byte read before the next overwrite.
+Any further shortcut must preserve the producer of each byte, including
+equal-value replacements. The complete compiler sweeps, a smaller live
+history and the broad-repair timing target remain open.
+
+### December 29 · What the first Wasm callback repair compiles
+
+The reported failure is the insertion of `Laa` into an empty input,
+revision 2. It runs 36 of 37 operations. In another 64 cold Node
+launches with the exact Wasm product from the local hook for tree
+`6416d5e53b`, all 3,072 edits matched fresh output and history.
+Three missed the deadline, all on this edit. Repair took 573,904,
+732,588 and 750,167 ns versus 47,886, 59,379 and 59,101 ns fresh.
+Each trace also checked cancellation, stale tickets and the inactive
+callback. The comparison still includes publication in repair.
+
+An isolated diagnostic inserted two Tower prints outside the first
+repair timer. Matched the V8 compilation events between those markers
+to the Wasm name section by function index. A separate call trace of
+the unchanged product found the same 13 first-use function bodies
+from edit entry through acceptance. Exclude both traces from latency
+comparisons. The instrumented callback exceeded its deadline. The
+older host also missed on revision 16 under full call tracing.
+
+Rebuilt the two earlier hosts with the same callback guest, fresh
+guest, runtime and WASI SDK 34 objects. The original path is present
+in local function names, so the old rebuild has a different digest.
+Relinking the hook's own serial object as `callback.wasm` produced
+a byte-identical control. The 16 first-use functions on `104c548a4`
+totalled 9,686 Wasm body bytes. On `a902956ab` there were 13 totalling
+6,842 bytes. With writer sharing there were 13 totalling 6,857 bytes.
+The split validation loop and order index together accounted for 2,048,
+the generated guest repair for 1,018 and trace disposal for 922.
+This comparison measures functions reached on the first edit only.
+
+On this Xeon Gold 6130, interleaved 48 fresh processes per mode on
+CPUs 16–31 with no concurrent local build. Every launch checked 48
+edits, eight cancellations, four no-ops, eight broad repairs, 688
+executed operations and 1,532 inspected against 1,680 fresh.
+Wrong, refused, fallback, history mismatch and excess peak counts
+were each zero in every mode. Times below are ranks 24, 46 and 48
+of each process's worst broad repair in nanoseconds.
+
+| Host and Node 24.22.3 mode | 24 | 46 | 48 | Late edits |
+| --- | ---: | ---: | ---: | ---: |
+| 104c548a4, default | 433134 | 569198 | 578031 | 6 |
+| a902956ab, default | 368091 | 433462 | 449908 | 0 |
+| Writer sharing, default | 338714 | 444225 | 924413 | 1 |
+| Writer sharing, synchronous compilation | 357164 | 457307 | 533397 | 0 |
+| Writer sharing, synchronous eager compilation | 32532 | 98719 | 141062 | 0 |
+| Writer sharing, tier-up disabled | 336543 | 442217 | 615108 | 1 |
+
+All eight misses were revision 2. Synchronous eager compilation
+moves work to startup. This explains why the repair timer can fall
+so far without changing a single execution count. It cannot identify
+the cause of each individual miss. Eager compilation alone failed to
+start with an unsettled top-level await in Node, exit 13. The table
+uses the subsequent complete rotation. These settings are diagnostic
+only. Qualification keeps normal compilation, the cold edit and the
+original limit. See `build/temporal-writer-order/evidence/cold-gate`,
+`first-edit`, `first-edit/paired-2` and `qualification` for the logs,
+function indices, cold timings and partial build checkpoints.
+
+### December 29 · Wait for the browser compiler probe to load
+
+The full local hook on tree `69ecce8b01` failed the shipped half of
+the compiler generation test. In the Playwright trace, inserting the
+inline ES module returned at 269286.776 ms. The probe tried to read
+`useCompiler` from an undefined `window.shaderHost` at 269288.282 ms.
+The locked Playwright implementation appends inline content and returns
+the script element before module evaluation necessarily completes. The
+converged half happened to compile a generation before its first read.
+
+Both pages now wait for the module to publish the callable before
+using it. This is a browser test synchronization change only. It keeps
+the shipped and retained rebuilds, code generation and all comparisons.
+No compiler or guest hot path changed.
+
+Replayed the bundled module from the failure trace on eight fresh
+Chromium documents on Linux x64 with Node 22.23.5. In four trials a
+promise delayed module evaluation. The immediate read failed in all
+four and the new wait passed after release. The four unmodified loads
+also passed, taking 21–36 ms from insertion acknowledgement through
+the readiness and callable checks. Total wall time 1.39 s, CPU 1.42 s,
+maximum RSS 129,548 KiB. This isolates module readiness. The complete
+compiler generation and browser suite still run in the full hook.
+
+Upstream 5ced52e93 independently added this readiness check. Kept
+the upstream browser fixture and retained the delayed-load evidence
+above. No additional browser change is needed for this increment.
