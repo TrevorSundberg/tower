@@ -1,0 +1,98 @@
+import tower;
+import library.testing;
+import library.byte_span;
+import library.text_builder;
+import landing_rules;
+
+// Files as "git ls-tree -r -l -z" prints them. The blob of a file is a word of the test's.
+struct Files { list: TextBuilder; }
+fn Files_add(files: Files*, path: u8*, blob: u8*, size: u64): Files* {
+    files.list.text("100644 blob ").text(blob).text(" ").padded(size, 7, b' ').text("\t").text(path).byte(0);
+    return files;
+}
+
+fn faults(before: Files*, after: Files*, owner: bool): u8* {
+    var out: TextBuilder = default;
+    tree_faults(before.list.span(), after.list.span(), owner, &out);
+    assert(before.list.ok() && after.list.ok());
+    return out.buffer.length == 0 ? "" : out.c_text();
+}
+fn refused(before: Files*, after: Files*, reason: u8*): bool { return span_contains(faults(before, after, false), reason); }
+fn accepted(before: Files*, after: Files*): bool { return *faults(before, after, false) == 0; }
+
+test() {
+    var list: Files = default;
+    list.add("a b/c.txt", "1111", 42);
+    list.list.text("160000 commit 2222       -\tthird_party/llvm").byte(0);
+    var at: usize = 0; var file: TreeFile;
+    assert(next_file(list.list.span(), &at, &file));
+    assert(span_equal(file.path, "a b/c.txt") && span_equal(file.blob, "1111") && file.size == 42);
+    assert(next_file(list.list.span(), &at, &file));
+    assert(span_equal(file.path, "third_party/llvm") && file.size == 0);
+    assert(!next_file(list.list.span(), &at, &file));
+}
+
+// A new or changed file may have 1 MiB. What main has already stays allowed.
+test() {
+    var main: Files = default; main.add("big.csv", "old", 5 * Mebibyte).add("small", "old", 1);
+    var next: Files = default; next.add("big.csv", "old", 5 * Mebibyte).add("small", "new", Mebibyte);
+    assert(accepted(&main, &next));
+    var changed: Files = default; changed.add("big.csv", "new", Mebibyte + 1).add("small", "old", 1);
+    assert(refused(&main, &changed, "big.csv has 1.0 MiB"));
+    var added: Files = default; added.add("big.csv", "old", 5 * Mebibyte).add("data.bin", "new", 2 * Mebibyte).add("small", "old", 1);
+    assert(refused(&main, &added, "data.bin has 2.0 MiB"));
+}
+
+// Text that was larger before may grow to 24 MiB. A new one may not start there.
+test() {
+    var main: Files = default; main.add("journal.md", "old", 20 * Mebibyte).add("other.txt", "old", 2 * Mebibyte);
+    var grown: Files = default; grown.add("journal.md", "new", 24 * Mebibyte).add("other.txt", "old", 2 * Mebibyte);
+    assert(accepted(&main, &grown));
+    var full: Files = default; full.add("journal.md", "new", 24 * Mebibyte + 1).add("other.txt", "old", 2 * Mebibyte);
+    assert(refused(&main, &full, "may grow to 24 MiB"));
+    var other: Files = default; other.add("journal.md", "old", 20 * Mebibyte).add("other.txt", "new", 2 * Mebibyte);
+    assert(refused(&main, &other, "other.txt has 2.0 MiB"));
+    var fresh: Files = default; fresh.add("second.md", "new", 2 * Mebibyte);
+    assert(refused(&main, &fresh, "second.md has 2.0 MiB"));
+}
+
+// Archives and compiled files, whatever their size and however they are written.
+test() {
+    var main: Files = default; main.add("kept.zip", "old", 9);
+    var endings: u8*[14] = {"a.zip", "a.7z", "a.gz", "a.tar", "a.xz", "a.bz2", "a.zst", "a.bundle", "a.pack", "a.wasm", "a.exe", "a.dll", "a.so", "A.A"};
+    foreach (var name in &endings) {
+        var next: Files = default; next.add(name, "new", 1).add("kept.zip", "old", 9);
+        assert(refused(&main, &next, "belong into a release"));
+    }
+    var replaced: Files = default; replaced.add("kept.zip", "new", 9);
+    assert(refused(&main, &replaced, "kept.zip"));
+    var moved: Files = default; moved.add("moved.ZIP", "old", 9);
+    assert(refused(&main, &moved, "moved.ZIP"));
+    var plain: Files = default; plain.add("kept.zip", "old", 9).add("tar", "new", 1).add("zip.txt", "new", 1);
+    assert(accepted(&main, &plain));
+}
+
+// A checkout holds every file, also those with equal contents.
+test() {
+    var main: Files = default; var full: Files = default; var over: Files = default;
+    for (var i: u64 = 0 .. 180) {
+        var name: TextBuilder = default; name.text("data/").padded(i, 3, b'0');
+        full.add(name.c_text(), "same", Mebibyte);
+        over.add(name.c_text(), "same", Mebibyte);
+    }
+    over.add("one more byte", "new", 1);
+    assert(accepted(&main, &full));
+    assert(refused(&main, &over, "All files together are 180.0 MiB"));
+}
+
+// Nobody but the owner changes, adds or removes todo.txt.
+test() {
+    var none: Files = default; none.add("a", "1", 1);
+    var main: Files = default; main.add("a", "1", 1).add("todo.txt", "old", 1);
+    var next: Files = default; next.add("a", "2", 1).add("todo.txt", "old", 1);
+    var changed: Files = default; changed.add("a", "1", 1).add("todo.txt", "new", 1);
+    var nested: Files = default; nested.add("a", "1", 1).add("docs/todo.txt", "new", 1).add("todo.txt", "old", 1);
+    assert(accepted(&main, &next) && accepted(&main, &nested));
+    assert(refused(&main, &changed, "only the owner") && refused(&main, &none, "only the owner") && refused(&none, &main, "only the owner"));
+    assert(*faults(&main, &changed, true) == 0);
+}

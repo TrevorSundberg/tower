@@ -1,0 +1,112 @@
+import tower;
+import library.byte_span;
+import library.text_builder;
+
+// What may get into main, by name and size, so that a clone stays small. Git keeps
+// everything forever, so each commit has to follow these rules, not only the last one.
+
+var Mebibyte: u64 = 1048576;
+var NewFileLimit: u64 = Mebibyte;            // for a file that is new or changed
+var OldJournalLimit: u64 = 24 * Mebibyte;    // for text that was larger already
+var AllFilesLimit: u64 = 180 * Mebibyte;     // for a complete checkout
+
+// One file of a tree.
+struct TreeFile { path: ByteSpan; blob: ByteSpan; size: u64; }
+
+// The next file in what "git ls-tree -r -l -z" prints: "MODE TYPE BLOB   SIZE\tPATH\0".
+fn next_file(list: ByteSpan, at: usize*, file: TreeFile*): bool {
+    while *at < list.length {
+        var end: usize = list.length;
+        var tab: usize = 0;
+        var nul: u8 = 0;
+        span_find(list, {data: &nul, length: 1}, *at, &end);
+        var line = span_slice(list, *at, end);
+        *at = end + 1;
+        if !span_find(line, "\t", 0, &tab) { continue; }
+        *file = {path: span_slice(line, tab + 1, line.length), ..default};
+        var words = span_split(span_slice(line, 0, tab), " ");
+        var index = 0;
+        foreach (var &word in &words) {
+            if word.length == 0 { continue; }
+            if index == 2 { file.blob = *word; }
+            if index == 3 { file.size = size_in(word); }
+            index++;
+        }
+        return true;
+    }
+    return false;
+}
+// A submodule has "-" for its size. It takes no room here.
+fn size_in(text: ByteSpan*): u64 {
+    var value: u64 = 0;
+    for (var i: usize = 0 .. text.length) {
+        if text.data[i] >= b'0' && text.data[i] <= b'9' { value = value * 10 + (text.data[i] - b'0'); }
+    }
+    return value;
+}
+
+// The order of a tree's files: by byte.
+fn path_order(left: ByteSpan, right: ByteSpan): i32 {
+    for (var i: usize = 0; i < left.length && i < right.length; i++) {
+        if left.data[i] != right.data[i] { return left.data[i] < right.data[i] ? -1 : 1; }
+    }
+    return left.length == right.length ? 0 : (left.length < right.length ? -1 : 1);
+}
+
+fn lower(c: u8): u8 { return c >= b'A' && c <= b'Z' ? c + 32 : c; }
+fn is_package(path: ByteSpan): bool {
+    var endings: u8*[14] = {".zip", ".7z", ".gz", ".tar", ".xz", ".bz2", ".zst", ".bundle", ".pack",
+        ".wasm", ".exe", ".dll", ".so", ".a"};
+    foreach (var ending in &endings) {
+        var length = text_length(ending);
+        var same = path.length >= length;
+        for (var i: usize = 0; same && i < length; i++) { same = lower(path.data[path.length - length + i]) == ending[i]; }
+        if same { return true; }
+    }
+    return false;
+}
+
+fn write_size(out: TextBuilder*, size: u64): void { out.fixed(convert(f64, size) / convert(f64, Mebibyte), 1).text(" MiB"); }
+
+// Writes a line for everything in the tree `after` that may not follow `before`, which is
+// what main has. Both are lists from "git ls-tree -r -l -z". The owner may change todo.txt.
+fn tree_faults(before: ByteSpan, after: ByteSpan, owner: bool, out: TextBuilder*): void {
+    var old: TreeFile = default; var file: TreeFile = default;
+    var old_at: usize = 0; var at: usize = 0; var total: u64 = 0;
+    var have_old = next_file(before, &old_at, &old);
+    var have = next_file(after, &at, &file);
+    while have || have_old {
+        var order = !have ? -1 : (!have_old ? 1 : path_order(old.path, file.path));
+        var same = order == 0 && span_equal(old.blob, file.blob);
+        var path = order < 0 ? old.path : file.path;
+        if !same && !owner && span_equal(path, "todo.txt") {
+            out.text("  todo.txt: only the owner changes it. \"git restore --staged todo.txt\" takes it out of a commit.\n");
+        }
+        if order >= 0 {
+            total += file.size;
+            if !same { file_faults(&file, order == 0 ? old.size : 0, out); }
+            have = next_file(after, &at, &file);
+        }
+        if order <= 0 { have_old = next_file(before, &old_at, &old); }
+    }
+    if total > AllFilesLimit {
+        out.text("  All files together are ");
+        write_size(out, total);
+        out.text(". The limit is ").value(AllFilesLimit / Mebibyte).text(" MiB.\n");
+    }
+}
+
+// One file that is new, or was `before` bytes long and has changed.
+fn file_faults(file: TreeFile*, before: u64, out: TextBuilder*): void {
+    if is_package(file.path) {
+        out.text("  ").text(file.path).text(": archives and compiled files belong into a release, not into Git.\n");
+        return;
+    }
+    if file.size <= NewFileLimit { return; }
+    var journal = before > NewFileLimit && span_ends_with(file.path, ".md");
+    if journal && file.size <= OldJournalLimit { return; }
+    out.text("  ").text(file.path).text(" has ");
+    write_size(out, file.size);
+    if journal { out.text(". It may grow to ").value(OldJournalLimit / Mebibyte).text(" MiB. Continue in a new file.\n"); }
+    else { out.text(". A new or changed file may have 1 MiB. Split it, or publish it with a release.\n"); }
+}
