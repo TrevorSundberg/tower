@@ -2,6 +2,7 @@ import tower;
 import utility_checks;
 import proof_lean_guard_entries;
 import proof_lean_heap_results;
+import proof_lean_array_identity;
 import proof_loan_rules;
 import proof_lean_operands;
 import proof_lean_startup;
@@ -14,6 +15,7 @@ import proof_lean_resumed;
 import proof_lean_owner_provenance;
 import proof_lean_provenance_calls;
 import proof_lean_provenance_startup;
+import proof_lean_argument_origins;
 import proof_lean_startup_examples;
 import proof_lean_array_unified;
 

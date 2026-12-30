@@ -195,7 +195,17 @@ export fn startup_example_answers(index: usize, width: usize): void {
     puts("  Output.sound (result st).2.2.1 (by change Cells.StackBoundary.frameBase+rootFrame ≤ Cells.StackBoundary.stackEnd; decide +kernel)");
     lean_text("    rfl (by change Output.verifies program actions "); lean_text(specs[index]); puts(" = true; decide +kernel)");
     puts("#print axioms allOutcomes");
-    if index >= 2 {
+    if index < 2 {
+        lean_text("theorem replacedIndex : Provenance.Inline.wrongIndex "); lean_index(width);
+        puts(" program programIds programRows capture entryGate stores callerSteps = true := by decide +kernel");
+        puts("#print axioms replacedIndex");
+        lean_text("theorem throughStartup : Resumed.EveryRead shared routes actions "); lean_text(specs[index]); puts(" :=");
+        puts("  Resumed.verifiedOutput body (by decide +kernel) (by decide +kernel) (by decide +kernel)");
+        lean_text("    rfl (by change Output.verifies program actions "); lean_text(specs[index]); puts(" = true; decide +kernel)");
+        puts("#print axioms throughStartup");
+        puts("theorem observedRun :");
+        lean_text("    Resumed.VerifiedReplay shared routes actions "); lean_text(specs[index]); puts("");
+    } else {
         puts("theorem throughStartup :");
         lean_text("    Resumed.EveryRead (Resumed.startup rootFrame "); lean_index(width);
         lean_text(" arity program programBranch via image code) via actions "); lean_text(specs[index]); puts(" :=");
@@ -204,13 +214,15 @@ export fn startup_example_answers(index: usize, width: usize): void {
         puts("theorem observedRun :");
         lean_text("    Resumed.VerifiedReplay (Resumed.startup rootFrame "); lean_index(width);
         lean_text(" arity program programBranch via image code) via actions "); lean_text(specs[index]); puts("");
-        puts("      Recorded.certificate Recorded.accesses Recorded.prints :=");
-        puts("  Resumed.measuredReads throughStartup rfl (by decide +kernel) (by decide +kernel)");
-        puts("#print axioms observedRun");
-        puts("theorem alteredHistory : Provenance.Controls.rejects Recorded.certificate program.count = true :=");
-        puts("  by decide +kernel");
-        puts("#print axioms alteredHistory");
-        retired_release_answer();
+    }
+    puts("      Recorded.certificate Recorded.accesses Recorded.prints :=");
+    puts("  Resumed.measuredReads throughStartup rfl (by decide +kernel) (by decide +kernel)");
+    puts("#print axioms observedRun");
+    puts("theorem alteredHistory : Provenance.Controls.rejects Recorded.certificate program.count = true :=");
+    puts("  by decide +kernel");
+    puts("#print axioms alteredHistory");
+    retired_release_answer();
+    if index >= 2 {
         // The second call to the same helper must skip. Its old item
         // temporary must never be treated as a new transfer.
         lean_text("theorem reuse : Output.casesAt rootFrame "); lean_index(width);
@@ -232,6 +244,50 @@ export fn startup_example_answers(index: usize, width: usize): void {
             puts("#print axioms wrongOperands");
         }
     }
+}
+
+// The final call reads a copy of the restored index. Replacing the
+// source with its earlier slot changes one physical read, yet no answer.
+// Keep these fixture coordinates out of the public proof exporter.
+export fn forward_source_controls(): void {
+    puts("open OwnerInput.Runtime OwnerInput.Runtime.Initializer Cells.StackBoundary");
+    puts("set_option maxRecDepth 65536");
+    puts("set_option maxHeartbeats 18000000");
+    puts("set_option backward.match.sparseCases false");
+    puts("def earlierSlot (w : Nat) (cs : List Runtime.Initializer.Action) := cs.modify 24 (fun _ =>");
+    puts("  .store 16 (16*w) (.call 4 [.literal 1,.read 14 (14*w)]))");
+    puts("def distinguish (t : Runtime.Initializer.Target) (cs : List Runtime.Initializer.Action) (cert : Cells.Certificate)");
+    puts("    (rs : List (List Nat)) (vs : List Nat) : Bool :=");
+    puts("  let w := cert.width");
+    puts("  let alt := earlierSlot w cs");
+    puts("  let changed := rs.modify 37 (fun row => row.modify 1 (fun _ => frameBase+14*w))");
+    puts("  match cs.drop 24 with");
+    puts("  | [.store 16 a (.call 4 [.literal 1,.read 15 b]), .print (.read 16 c)] =>");
+    puts("    decide (a = 16*w ∧ b = 15*w ∧ c = a ∧ Runtime.Initializer.requests cs = 7 ∧");
+    puts("      getItem rs 37 = some [0, frameBase+15*w, 42, 12, 22, 6]) &&");
+    puts("    Runtime.Initializer.accepted t alt &&");
+    puts("    !Concrete.compareRun t alt cert rs vs && Concrete.compareRun t alt cert changed vs");
+    puts("  | _ => false");
+    var targets: u8*[4] = {"Narrow", "Wide", "Printed.Narrow", "Printed.Wide"};
+    for (var i: usize = 0 .. 4) {
+        lean_text("namespace "); puts(targets[i]);
+        puts("theorem sameOutput (a b c d e f g : Bool) :");
+        puts("    let showValues := fun cs => Runtime.Initializer.observe program Runtime.Initializer.start (fun _ => 0) cs [a,b,c,d,e,f,g]");
+        puts("    showValues actions = showValues (earlierSlot Recorded.certificate.width actions) := by rfl");
+        puts("#print axioms sameOutput");
+        puts("theorem changedSource :");
+        puts("    distinguish (target (fun _ => 0)) actions Recorded.certificate");
+        puts("      Recorded.accesses Recorded.prints = true := by decide +kernel");
+        puts("#print axioms changedSource");
+        lean_text("end "); puts(targets[i]);
+    }
+    puts("def correspondence (w : Nat) (cs printed : List Runtime.Initializer.Action) : Bool :=");
+    puts("  let agree := Runtime.Initializer.Renaming.check [] Runtime.Initializer.start Runtime.Initializer.start");
+    puts("  !agree (earlierSlot w cs) printed && !agree cs (earlierSlot w printed) &&");
+    puts("    agree (earlierSlot w cs) (earlierSlot w printed)");
+    puts("theorem agreeOnlyOnBoth : correspondence 4 Narrow.actions Printed.Narrow.actions = true ∧");
+    puts("    correspondence 8 Wide.actions Printed.Wide.actions = true := by decide +kernel");
+    puts("#print axioms agreeOnlyOnBoth");
 }
 
 // Check the actual public export as an imported module. Keep fixed
@@ -262,6 +318,30 @@ export fn inventory_answers(): void {
         if i == 0 || i == 2 { mixed_allocation_answer(4); }
         else { mixed_allocation_answer(8); }
         inventory_arm_controls(i == 0 || i == 2 ? 4 : 8);
+        lean_text("end "); puts(targets[i]);
+    }
+    lean_text("end "); puts(scope);
+}
+
+// The public batch exports inventory first, then the inline sensor program.
+// Give the five calls independent allocation outcomes, including the two
+// that use the same backup value with a reassignment in between.
+export fn sensor_answers(): void {
+    var scope = "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Function1";
+    lean_text("namespace "); puts(scope);
+    puts("def sensorSpec (p : Program) (cs : List Runtime.Initializer.Action) (printed : List Nat) : Prop :=");
+    puts("  api = [100,105,115,112,108,97,121,95,114,101,97,100,105,110,103] ∧ arity = 2 ∧");
+    puts("  p = ⟨3,[18,23,31],[⟨3,1,0,1,0⟩],1⟩ ∧ printed = [31,18,23,31,23] ∧");
+    puts("  Runtime.Initializer.requests cs = 5 ∧");
+    puts("  ∀ a b c d e : Bool, Provenance.outputs p cs [a,b,c,d,e] =");
+    puts("    [if a then 31 else 0, if b then 18 else 0, if c then 23 else 0,");
+    puts("     if d then 31 else 0, if e then 23 else 0]");
+    var targets: u8*[4] = {"Narrow", "Wide", "Printed.Narrow", "Printed.Wide"};
+    for (var i: usize = 0 .. countof(targets)) {
+        lean_text("namespace "); puts(targets[i]);
+        puts("theorem sensorReadings : sensorSpec program actions Recorded.prints :=");
+        puts("  ⟨rfl,rfl,rfl,rfl,rfl,fun _ _ _ _ _ => rfl⟩");
+        puts("#print axioms sensorReadings");
         lean_text("end "); puts(targets[i]);
     }
     lean_text("end "); puts(scope);

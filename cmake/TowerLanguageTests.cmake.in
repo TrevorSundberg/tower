@@ -22,6 +22,11 @@ function(register_language_tests name owner count)
       "@scc_bin@/towerc" --test "${source}"
       --jobs "${jobs}" --test-details ${test_args})
     set_tests_properties("${test}" PROPERTIES TIMEOUT 60 LABELS "native;focused")
+    if("$ENV{TOWER_LANGUAGE_CI}" STREQUAL "4" AND name MATCHES "^flexbox-")
+      # Start the longest serial group early. Reserve two of four slots
+      # for its current compile, leaving two for independent tests.
+      set_tests_properties("${test}" PROPERTIES RESOURCE_LOCK flexbox_compile PROCESSORS 2 COST 60)
+    endif()
   endforeach()
 endfunction()
 

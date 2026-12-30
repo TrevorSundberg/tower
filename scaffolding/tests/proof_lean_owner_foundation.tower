@@ -535,10 +535,10 @@ export fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helpe
     }
     if next != index + 1 || !read_guard(program, "guardCode", emit) { return false; }
     if !binding_table(program, emit) { return false; }
+    var reader: FrameReader = {program:program, root:f, emit:emit, ..default};
+    if !read_owner_exit(&reader) { return false; }
+    if !read_guarded_arms(program, f, helper, emit) { return false; }
     if helper != null {
-        var reader: FrameReader = {program:program, root:f, emit:emit, ..default};
-        if !read_owner_exit(&reader) { return false; }
-        if !read_guarded_arms(program, f, helper, emit) { return false; }
         var copy = frame_node(helper);
         if helper != program.functions.data[4] || copy == null || copy.index != 4 || copy.external
             || copy.exported || copy.staged_initializer || copy.indirect || copy.script_call
@@ -954,23 +954,25 @@ fn read_call_inputs(r: FrameReader*, rows: void**, owner: FoundationNode*, child
     return true;
 }
 
-// This form has a private three-argument helper. The caller has already
-// checked the function table, typed call sites and final six instructions.
-// Locate the transfer groups by the actual allocation length, accounting
-// for the optional empty defer block. Each group ends in a call or an if.
+// Both forms have one owner, possibly preceded by a private helper.
+// Locate each group by the actual allocation length and defer block.
 fn read_guarded_arms(program: SemanticProgram*, owner: FoundationNode*, helper: void*, emit: bool): bool {
-    if program == null || owner == null || helper == null || program.functions.length != 6
-        || program.functions.data[4] != helper || frame_node(program.functions.data[5]) != owner { return false; }
-    var child = frame_node(helper);
-    if child == null || child.kind != KFunction || child.external || child.exported { return false; }
-    var nested = frame_node(child.body);
+    var index: usize = helper == null ? 4 : 5;
+    if program == null || owner == null || program.functions.length != index + 1
+        || frame_node(program.functions.data[index]) != owner { return false; }
     var body = frame_node(owner.body);
-    if !guard_node(nested, KBlock) || nested.items.length != 4
-        || !guard_node(body, KBlock) || body.items.length != 8 { return false; }
-    var callee: FrameReader = {program:program, root:child, emit:emit, ..default};
-    if emit { lean_text("def childArm : Provenance.Arm := "); }
-    if !read_guarded_arm(&callee, nested.items.data) { return false; }
-    if emit { puts(""); }
+    if !guard_node(body, KBlock) || body.items.length != 8 { return false; }
+    var child = frame_node(helper);
+    if helper != null {
+        if program.functions.data[4] != helper || child == null || child.kind != KFunction
+            || child.external || child.exported { return false; }
+        var nested = frame_node(child.body);
+        if !guard_node(nested, KBlock) || nested.items.length != 4 { return false; }
+        var callee: FrameReader = {program:program, root:child, emit:emit, ..default};
+        if emit { lean_text("def childArm : Provenance.Arm := "); }
+        if !read_guarded_arm(&callee, nested.items.data) { return false; }
+        if emit { puts(""); }
+    }
 
     var caller: FrameReader = {program:program, root:owner, emit:emit, ..default};
     var storage = arm_slot(&caller, body.items.data[1], 1);
@@ -1008,7 +1010,7 @@ fn read_guarded_arms(program: SemanticProgram*, owner: FoundationNode*, helper: 
         var step = frame_node(rows[i+3]);
         if step == null { return false; }
         if step.kind == KCall {
-            if !read_call_inputs(&caller, &rows[i], source, child) { return false; }
+            if child == null || !read_call_inputs(&caller, &rows[i], source, child) { return false; }
         } else {
             if emit { lean_text(".direct "); }
             if step.kind != KIf || !read_guarded_arm(&caller, &rows[i]) { return false; }

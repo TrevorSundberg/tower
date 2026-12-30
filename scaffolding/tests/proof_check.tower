@@ -31,7 +31,6 @@ import proof_lean_heap;
 import proof_lean_admitted;
 import proof_lean_element_copy;
 import proof_lean_transfer;
-import proof_lean_array_identity;
 import proof_lean_array_ownership;
 import proof_lean_array_permissions;
 import proof_lean_array_readback;
@@ -74,6 +73,7 @@ static_assert(offsetof(SavedElement, ordinal) == 0 && offsetof(SavedElement, ind
 // The decision proofs are a separate Tower object. The driver supplies
 // the same typed projections between the body and its audit.
 extern fn inventory_answers(): void;
+extern fn sensor_answers(): void;
 extern fn lean_array_calls(direct: bool, score: bool): void;
 extern fn lean_call_paths(): void;
 extern fn lean_shared_controls(): void;
@@ -390,6 +390,8 @@ fn check_file(root: u8*, path: u8*, theorem: u8*, logic: NatProof*, mutate: bool
     }
     return safe_identifier(proof.name) && lean_induction(logic, &proof, mutate);
 }
+
+extern fn lean_array_identity(): void;
 
 fn lean_owner_rules(examples: bool): void {
     lean_array_identity();
@@ -978,6 +980,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         return 2;
     }
     if argc == 3 && !mutate && argv[2] == "--inventory-answers" { inventory_answers(); return 0; }
+    if argc == 3 && !mutate && argv[2] == "--entry-answers" { inventory_answers(); sensor_answers(); return 0; }
     if argc == 3 && argv[2] == "--row-policy" { lean_rows(mutate); return 0; }
     if argc != 3 && argc != 4 {
         puts("usage: tower-proof-check [--mutations] RESOURCE_ROOT [LOGIC] PROOF");
@@ -993,6 +996,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         puts("       tower-proof-check RESOURCE_ROOT (--export-frame | --export-entry) SOURCE NAME [SOURCE NAME ...]");
         puts("       tower-proof-check RESOURCE_ROOT --audit-entry EIGHT_EXAMPLE_PAIRS");
         puts("       tower-proof-check RESOURCE_ROOT --inventory-answers");
+        puts("       tower-proof-check RESOURCE_ROOT --entry-answers");
         puts("       tower-proof-check RESOURCE_ROOT --record-bindings SOURCE [--guarded-example|--check-loans|--shared-example|--checkout-example]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-program SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ]]]");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap-permissions SOURCE [UNINITIALIZED_READ [EXPIRED_READ [OUTSIDE_READ [LOAN_CONFLICT]]]]");

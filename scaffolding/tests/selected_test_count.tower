@@ -7,11 +7,12 @@ import .tools.tool_process_linux;
 
 extern fn runtime_write_all(stream: u32, data: u8*, length: usize): bool;
 
-fn run_language_checks(build: u8*, pattern: u8*, parallel: u8*, exclude: u8*): i32 {
-    var exclude_flag: u8* = null;
-    if exclude != null { exclude_flag = "-E"; }
-    var run: u8*[13] = {"/usr/bin/env", "ctest", "--test-dir", build, "--no-tests=error",
-        "--output-on-failure", "--parallel", parallel, "-R", pattern, exclude_flag, exclude, null};
+fn run_language_checks(build: u8*, pattern: u8*, parallel: u8*): i32 {
+    // Only this child CTest process schedules the four-slot release group.
+    var schedule = "TOWER_LANGUAGE_CI=default";
+    if strcmp(parallel, "4") == 0 { schedule = "TOWER_LANGUAGE_CI=4"; }
+    var run: u8*[12] = {"/usr/bin/env", schedule, "ctest", "--test-dir", build, "--no-tests=error",
+        "--output-on-failure", "--parallel", parallel, "-R", pattern, null};
     return tool_process_status(tool_process(run[0], &run[0]));
 }
 
@@ -58,19 +59,12 @@ fn language_checks(build: u8*): i32 {
             }
         }
     }
-    // The Flexbox compiles compete for CPU with the other release stages.
-    // Run one at a time, preserving both compiler worker counts and the
-    // full slot budget for the remaining language tests.
+    // Keep both compiler worker counts in one queue. CTest holds the Flexbox
+    // lock for each compile while unrelated language checks can proceed.
     var jobs = getenv_or("TOWER_BUILD_JOBS", "2");
-    if strcmp(jobs, "4") == 0 {
-        var flexbox = "^tower-selected-flexbox-(layout|components|sizing|style)-jobs-(1|4)$";
-        var status = run_language_checks(build, flexbox, "1", null);
-        if status != 0 { return status; }
-        return run_language_checks(build, pattern.data, jobs, flexbox);
-    }
     var parallel = "2";
-    if strcmp(jobs, "1") == 0 || strcmp(jobs, "3") == 0 { parallel = jobs; }
-    return run_language_checks(build, pattern.data, parallel, null);
+    if strcmp(jobs, "1") == 0 || strcmp(jobs, "3") == 0 || strcmp(jobs, "4") == 0 { parallel = jobs; }
+    return run_language_checks(build, pattern.data, parallel);
 }
 
 export fn main(argc: i32, argv: u8**): i32 {

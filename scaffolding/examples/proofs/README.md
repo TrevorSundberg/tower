@@ -41,7 +41,8 @@ and store effects, even when the value matches the previous revision.
 
 Run from the repository root with the Linux x64 bootstrap, CMake, Ninja
 and Clang 19. These examples use their own Bedrock grammars and run in a
-native proof driver. They have no Playground entry point.
+native proof driver. The Stronghold programs linked below also run in
+the Playground. Use the native driver for proof replay.
 
 ```sh
 cmake -S . -B build/proofs -G Ninja -DTOWER_PARSER_ONLY=ON \
@@ -2578,7 +2579,9 @@ With Lean and replay enabled in your proof build, run both tests.
 
 ```sh
 ctest --test-dir build/proofs --no-tests=error --output-on-failure \
-  -R '^tower-proof-(export-frames|lean-last-reader)$'
+  -R '^tower-proof-export-frames$' &&
+ctest --test-dir build/proofs --no-tests=error --output-on-failure \
+  -R '^tower-proof-lean-last-reader$'
 ```
 
 The first test generates the proof. The second checks the shared array
@@ -2630,13 +2633,118 @@ Look for three results in the report.
   renumbers them. Equal allocation outcomes give equal printed numbers.
   Both executions preserve the caller independently.
 
+For inline owners such as `forward` and `first_price`, look for
+`lifetime` and `recordedLifetime` too. The first checks cleanup for
+every allowed sequence of allocation results. Each success has one
+matching release, each failure has neither event, and no new live
+block remains. The second checks the exact allocation and release
+events and final block table against the recorded run. These proofs
+use separate callee storage.
+
+The next two results put the caller, owner and heap in one memory.
+In `allShared`, the owner receives the actual argument slots, keeps
+the waiting caller's live storage intact and returns the bytes the
+next call will see. This covers every allowed allocation outcome.
+In `sharedReplay`, those steps also produce the recorded output,
+accesses, releases and final block table. Try changing the first
+argument in `forward` and regenerating the export. The values may
+change, but the same safety obligations apply.
+
+In `directLifetime`, follow one call from allocation to its last read.
+If allocation fails the function returns zero with no heap accesses.
+On success, each guard either skips the copy or permits a read and
+a write at distinct in-bounds positions. The function reads the result
+before releasing the array and returns the saved value. Try changing
+`forward(1, 0)` to `forward(0, 0)`. The first answer changes from 42
+to 7 because copying a location onto itself is skipped.
+
 Use `--export-frame` for a function without any callers. The optional
 [startup proof](../../tests/proof_lean_startup.tower) needs a call in
 the initializer. It assumes the compiler faithfully extracts the typed
 instructions, the modeled allocator and primitives, and enough space for
 the disjoint frames. The earlier `result` and `both` proofs keep the
-callee's stack separate. The private helper proofs below follow
+callee's stack separate. The shared proofs follow
 caller and callee in the same memory.
+
+### Prove a sensor reading through a saved index
+
+Open **Stronghold restore a backup sensor** in the Playground or edit
+[sensors.tower](stronghold_access/sensors.tower). The display normally
+reads sensor 1. Each call fills three readings with 18, 23 and 31.
+With successful allocations, choosing backups 2, 0, 3, the saved 2,
+then 1 prints **31, 18, 23, 31, 23**. The [guard](stronghold_access/can_transfer.tower)
+skips the copy for 3 (out of bounds) and 1 (same sensor). If allocation
+fails, that call returns zero.
+
+Run these commands from the repository root in Bash on Linux x86-64.
+Start with the [proof build](#run-the-checks) and use GMP 6, Clang 19 and Lean
+4.37.0. Set `LEAN_BIN` to the directory containing the actual `lean`,
+`leanexport` and `leanchecker` binaries. With elan, use
+`LEAN_BIN=$(dirname "$(elan which lean)")`. Prepare the shared rules once
+per compiler or proof change. Run this step with the original example.
+The registered test checks its fixed answers for all 32 allocation
+outcomes and supplies `recorded_last_reader.olean`.
+
+```sh
+cmake -S . -B build/proofs -DTOWER_LEAN_KERNEL=ON -DTOWER_LEAN_EXECUTABLE="$LEAN_BIN/lean" &&
+cmake --build build/proofs --target tower-proof-check tower-check-lean --parallel 4 &&
+ctest --test-dir build/proofs --no-tests=error --output-on-failure -R '^tower-proof-lean-last-reader$'
+```
+
+Now try changing the initial backup to 0. With successful allocations
+the first and fourth readings should both become 18. Regenerate the
+proof after each edit. A successful Stronghold build alone does not run
+this audit. The commands below check five results for each of four
+projections. They stop if a result is missing, uses an axiom or fails
+replay. They check the edited program independently of the original
+example's fixed answers.
+
+```bash
+(
+  set -eu
+  b="$PWD/build/proofs"
+  "$b/tower-proof-check" "$PWD/scaffolding" --export-entry \
+    "$PWD/scaffolding/examples/proofs/stronghold_access/sensors.tower" display_reading > "$b/Sensors.lean"
+  cd "$b"
+  export LEAN_PATH="$PWD"
+  "$LEAN_BIN/lean" -o Sensors.olean Sensors.lean > Sensors.log
+  fn=OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Function0
+  roots=( "$fn".{Narrow,Wide,Printed.Narrow,Printed.Wide}.{directLifetime,startupCalls,recordedCalls,allOrigins,measuredOrigins} )
+  for name in "${roots[@]}"; do
+    grep -Fx "'$name' does not depend on any axioms" Sensors.log
+  done
+  "$LEAN_BIN/leanexport" Sensors -- "${roots[@]}" > Sensors.ndjson
+  "$LEAN_BIN/leanchecker" --from-export Sensors.ndjson
+  IN=Sensors.ndjson TOWER_LEAN_JOBS=1 ./tower-check-lean --require-theorems "${roots[@]}" > Sensors.1.out
+  IN=Sensors.ndjson TOWER_LEAN_JOBS=4 ./tower-check-lean --require-theorems "${roots[@]}" > Sensors.4.out
+  cmp Sensors.1.out Sensors.4.out
+  cat Sensors.1.out
+)
+```
+
+Read `directLifetime` for one call. A fresh allocation identity can use a
+previously freed address. Every admitted success initializes the array,
+checks the indices before copying, saves the reading and releases that
+same allocation once. If the allocator declines, the call returns zero
+with no heap accesses or release. The model also treats an invalid offer
+as a refusal. A skipped copy still reads 23 and frees the array.
+
+`startupCalls` follows the actual calls in one memory. `allOrigins` checks
+each argument in order for every allowed allocation outcome. A literal
+takes no read. Each slot argument has one read at its own address, every
+byte initialized, with the value last written there. Those values reach
+the checked function in the same order. No newly allocated block remains
+live. `recordedCalls` and `measuredOrigins` tie those facts to one recorded
+execution, including its reads, outputs, allocation events and final heap.
+
+These statements cover this projected initializer and array function,
+on 32-bit and 64-bit words, from source and printed Foundation. They
+assume a valid initial heap with no release pending, admissible loans,
+disjoint frames with enough space, and faithful extraction of typed
+instructions. Applying them to execution also requires the allocator
+and primitives to follow the model and the backend to preserve it.
+The two kernels check proof terms. Neither certifies the compiler or
+every Stronghold program.
 
 ### Lend an array to a helper
 

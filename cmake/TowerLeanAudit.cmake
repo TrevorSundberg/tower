@@ -3269,6 +3269,9 @@ audit_module()
 function(audit_frames module mode frames borrowed_frames)
   set(inputs ${mode} ${frames})
   set(THEOREM ${entry_rules})
+  foreach(name IN ITEMS ordered atStore placedSteps single followAssigned)
+    list(APPEND THEOREM "OwnerInput.Runtime.ReadOrigin.${name}")
+  endforeach()
   foreach(name IN ITEMS equal allChoices together controls)
     list(APPEND THEOREM "OwnerInput.Runtime.Initializer.Renaming.${name}")
   endforeach()
@@ -3288,8 +3291,10 @@ function(audit_frames module mode frames borrowed_frames)
       BorrowedHelper.sequence BorrowedHelper.sound BorrowedHelper.linked BorrowedHelper.agree
       Link.resolve Link.tagged Link.resolveLocal Link.rebuilds Link.checked
       Provenance.align Provenance.unambiguous Provenance.noSwitch
+      Provenance.armRows Provenance.callRows Provenance.oneArm Provenance.canonicalTest Provenance.writtenCount
+      Provenance.Inline.initInstructions Provenance.Inline.directInstructions Provenance.Inline.fromInputs Provenance.Inline.onSamples
       Link.reads Link.unpack Link.contract
-      Link.Structural.independent Link.fromEntry Link.directContract Link.directEntry
+      Link.Structural.independent Link.fromEntry Link.directContract Link.directEntry Link.directOnSamples
       Incoming.digits Incoming.sameByte Incoming.enter Incoming.offset Incoming.initialized
       Actual.Frame.self Actual.Frame.trans Actual.Frame.word Actual.Frame.mounted
       Actual.readBack Actual.separate Actual.permitted Actual.Frame.store Actual.initialized
@@ -3297,17 +3302,25 @@ function(audit_frames module mode frames borrowed_frames)
       Actual.entry Actual.linked Actual.execute
       Suspended.intact Suspended.prepared Suspended.resume Suspended.part Suspended.join
       Suspended.replicate Suspended.move Suspended.transport Suspended.borrowed
-      Suspended.sequence Suspended.applies Output.covers Output.sound
+      Suspended.allSites Suspended.sequence Suspended.directSites Suspended.directEnd
+      Suspended.noHelpers Suspended.directPermits Suspended.inlinePlaced Suspended.helperPlacement Suspended.helperPlaced
+      Suspended.transfers Suspended.applies
+      Resumed.cleaned Resumed.joined Resumed.onlyWrites Resumed.onlyMoves Resumed.traceClean Resumed.tracePair
+      Resumed.cleanupStep Resumed.cleanup Resumed.projectPast Resumed.eraseFrame Resumed.protectedHeap
+      Resumed.noResize Resumed.unusable Resumed.finishTail Resumed.noRevival Resumed.safeTrace
+      Resumed.exactEvents Resumed.exactBlocks Resumed.exactState Resumed.lifetime Resumed.recordedLifetime
+      Output.covers Output.sound
       BeginOwner.receive BeginOwner.inputsWrite BeginOwner.inputsEvent BeginOwner.advance
-      BeginOwner.perform BeginOwner.tested BeginOwner.part BeginOwner.verified EndOwner.stored
+      BeginOwner.perform BeginOwner.tested BeginOwner.part BeginOwner.enterBody BeginOwner.verified EndOwner.stored
       EndOwner.freed EndOwner.closes EndOwner.heapFill EndOwner.heapMoves EndOwner.transfer
-      EndOwner.protectedCall EndOwner.retired EndOwner.verified Resumed.cleaned
-      Resumed.returnedOnly Resumed.shrink Resumed.lower Resumed.checkedBody Resumed.single
-      Resumed.joined Resumed.onlyWrites Resumed.onlyMoves Resumed.pair Resumed.balanced
-      Resumed.finalState Resumed.progress Resumed.projectPast Resumed.allCalls Resumed.noResize
-      Resumed.unusable Resumed.finishTail Resumed.noRevival Resumed.memorySafe
-      Resumed.exactEvents Resumed.exactBlocks Resumed.exactState Resumed.callerPath
-      Resumed.noStaleSlots Resumed.verifiedOutput Resumed.allAccess Resumed.measuredReads
+      EndOwner.protectedCall EndOwner.retired EndOwner.inlineEffects EndOwner.completed EndOwner.runLoaded EndOwner.verified
+      Resumed.returnedOnly Resumed.shrink Resumed.lower Resumed.handoff Resumed.checkedBody
+      Resumed.directCall Resumed.fromSamples Resumed.single
+      Resumed.pair Resumed.balanced
+      Resumed.finalState Resumed.progress Resumed.allCalls Resumed.memorySafe
+      Resumed.callerPath
+      Resumed.noStaleSlots Resumed.observed Resumed.allOutcomes
+      Resumed.verifiedOutput Resumed.allAccess Resumed.measuredReads
       Provenance.source Provenance.noPrevious Provenance.begins Provenance.passed
       Provenance.forwarded Provenance.filled Provenance.initSplit Provenance.suffixEmpty
       Provenance.missesEmpty Provenance.throughIndex Provenance.writePrefix
@@ -3316,15 +3329,19 @@ function(audit_frames module mode frames borrowed_frames)
       Provenance.resumeOrigin Provenance.checkedChild Provenance.invokeTraced Provenance.sameCall
       Provenance.present Provenance.suppliedPair Provenance.helperOrigin Provenance.atChild
       Provenance.revoke Provenance.lastUse Provenance.Path.owner
-      Provenance.traced Provenance.everySite
-      Provenance.skipped Provenance.onReturn Provenance.armRows Provenance.callRows Provenance.alignArms
-      Provenance.oneArm Provenance.fromChild Provenance.Path.sampled
+      Provenance.traced Provenance.across Provenance.inlineSites Provenance.everySite
+      Provenance.skipped Provenance.onReturn Provenance.alignArms
+      Provenance.fromChild Provenance.Path.sampled
       Provenance.guardLog Provenance.chosenValue Provenance.recordedMoves Provenance.appendActions
       Provenance.initActions Provenance.moveActions Provenance.noEvents Provenance.firstWrites
       Provenance.exactRelease Provenance.sampledExecution
       Provenance.sitesEqual Provenance.onlyArms
-      Provenance.canonicalTest Provenance.uniqueGate Provenance.writtenCount Provenance.gateAgrees
-      Provenance.visitGate Provenance.dispatches Provenance.policy Provenance.allCalls
+      Provenance.Path.directOps Provenance.Path.directLogs Provenance.inlineRelease Provenance.inlineArguments
+      Provenance.uniqueGate Provenance.gateAgrees
+      Provenance.visitGate Provenance.Startup.follows Provenance.Startup.all Provenance.Startup.visits
+      Provenance.Startup.reads Provenance.Startup.recorded
+      Provenance.Startup.protectedDirect Provenance.Startup.protectedPrivate Provenance.Startup.origins
+      Provenance.Startup.everyOrigin Provenance.Startup.recordedOrigin Provenance.dispatches Provenance.allCalls
       Provenance.refineVisits Provenance.allAllocations Provenance.reads
       Provenance.anchored Provenance.emptyHeap Provenance.emptyPost Provenance.issued
       Provenance.higher Provenance.increasing Provenance.once Provenance.misses Provenance.noStorage
@@ -3345,7 +3362,11 @@ function(audit_frames module mode frames borrowed_frames)
     foreach(prefix IN ITEMS "" "Printed.")
       foreach(width IN ITEMS Narrow Wide)
         set(case "${fn}.${prefix}${width}")
-        list(APPEND THEOREM "${case}.safe" "${case}.resolved" "${case}.bindings")
+        list(APPEND THEOREM "${case}.safe")
+        if(borrowed EQUAL -1)
+          list(APPEND THEOREM "${case}.onOperands")
+        endif()
+        list(APPEND THEOREM "${case}.resolved" "${case}.bindings")
         if(NOT borrowed EQUAL -1)
           list(APPEND THEOREM "${case}.loaded" "${case}.aligned" "${case}.typedArms" "${case}.malformed")
         endif()
@@ -3354,19 +3375,29 @@ function(audit_frames module mode frames borrowed_frames)
       foreach(width IN ITEMS Narrow Wide)
         set(case "${fn}.${prefix}${width}")
         list(APPEND THEOREM "${case}.result" "${case}.replay")
+        if(borrowed EQUAL -1)
+          list(APPEND THEOREM "${case}.lifetime" "${case}.recordedLifetime")
+          list(APPEND THEOREM "${case}.body" "${case}.directLifetime" "${case}.startupCalls"
+            "${case}.allShared" "${case}.sharedReplay" "${case}.recordedCalls"
+            "${case}.allOrigins" "${case}.measuredOrigins" "${case}.noMissing" "${case}.noWrongTarget")
+        endif()
         if(NOT borrowed EQUAL -1)
           list(APPEND THEOREM "${case}.privateCall" "${case}.suspendedCalls"
             "${case}.everyArgument" "${case}.everyStore" "${case}.onGate" "${case}.originOfCalls"
-            "${case}.allocations" "${case}.actualArguments"
+            "${case}.allocations" "${case}.actualArguments" "${case}.allOrigins" "${case}.measuredOrigins"
             "${case}.everyRelease" "${case}.recordedReleases" "${case}.withoutStorage")
         endif()
         if(mode STREQUAL "--export-entry")
           continue()
         endif()
         list(APPEND THEOREM "${case}.allOutcomes")
+        if(borrowed EQUAL -1)
+          list(APPEND THEOREM "${case}.replacedIndex")
+        endif()
+        list(APPEND THEOREM "${case}.throughStartup" "${case}.observedRun" "${case}.alteredHistory"
+          "${case}.rejectRetired")
         if(NOT borrowed EQUAL -1)
-          list(APPEND THEOREM "${case}.throughStartup" "${case}.observedRun" "${case}.alteredHistory"
-            "${case}.rejectRetired" "${case}.reuse")
+          list(APPEND THEOREM "${case}.reuse")
           if(index GREATER_EQUAL 5)
             list(APPEND THEOREM "${case}.wrongOperands")
           endif()
@@ -3374,6 +3405,12 @@ function(audit_frames module mode frames borrowed_frames)
       endforeach()
     endforeach()
     list(APPEND THEOREM "${fn}.Narrow.same" "${fn}.Wide.same" "${fn}.Narrow.both" "${fn}.Wide.both")
+    if(mode STREQUAL "--audit-entry" AND index EQUAL 1 AND symbol STREQUAL "forward")
+      foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+        list(APPEND THEOREM "${fn}.${target}.sameOutput" "${fn}.${target}.changedSource")
+      endforeach()
+      list(APPEND THEOREM "${fn}.agreeOnlyOnBoth")
+    endif()
     math(EXPR index "${index} + 1")
   endwhile()
   audit_module()
@@ -3381,10 +3418,10 @@ endfunction()
 
 if(LAST_READER AND EXPORT_FRAMES)
   audit_frames(exported_frames --audit-entry "${EXPORT_FRAMES}" "${BORROWED_FRAMES}")
-  audit_frames(exported_inventory --export-entry "${INVENTORY_FRAME}" "${INVENTORY_FRAME}")
-  # Check the exact export above against an independently specified fixture.
+  audit_frames(exported_inventory --export-entry "${INVENTORY_FRAME};${SENSOR_FRAME}" "${INVENTORY_FRAME}")
+  # Check both exports against independently specified answers.
   set(module inventory_answers)
-  set(inputs --inventory-answers)
+  set(inputs --entry-answers)
   set(THEOREM "${scope}.Exports.Provenance.Controls.stale"
     "${scope}.Exports.Provenance.Controls.changedOnlyIdentity")
   foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
@@ -3398,6 +3435,9 @@ if(LAST_READER AND EXPORT_FRAMES)
       "${scope}.Exports.Function0.${target}.storeControls"
       "${scope}.Exports.Function0.${target}.exitControls"
       "${scope}.Exports.Function0.${target}.gateControls")
+  endforeach()
+  foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+    list(APPEND THEOREM "${scope}.Exports.Function1.${target}.sensorReadings")
   endforeach()
   audit_module()
 endif()

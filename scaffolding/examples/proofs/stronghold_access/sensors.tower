@@ -1,0 +1,31 @@
+import tower;
+import can_transfer as guard;
+
+// The display reads sensor 1. Substitute a backup reading when possible.
+// Keep the usual reading on an invalid request. Zero means allocation failed.
+export fn display_reading(destination: usize, backup: usize): usize {
+    var result: usize = 0;
+    var sensors = alloc(usize, 3);
+    if sensors != null {
+        defer free(sensors);
+        sensors[0] = 18;
+        sensors[1] = 23;
+        sensors[2] = 31;
+        if guard.can_transfer(3, backup, destination) {
+            sensors[destination] = sensors[backup];
+        }
+        result = sensors[1];
+    }
+    return result;
+}
+
+var backup: usize = 2;
+var saved = backup;
+print(display_reading(1, backup));
+backup = 0;
+print(display_reading(1, backup));
+backup = 3;
+print(display_reading(1, backup));
+backup = saved;
+print(display_reading(1, backup));
+print(display_reading(1, 1));

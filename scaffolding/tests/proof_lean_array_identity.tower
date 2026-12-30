@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Relate a fresh allocation to its typed, initialized prefix. Retired identities stay dead even when later objects use the same address.
-fn lean_array_identity(): void {
+export fn lean_array_identity(): void {
     puts("namespace LifetimeOfArray");
     puts("open Cells Cells.ElementCopy");
     puts("set_option maxHeartbeats 3000000");

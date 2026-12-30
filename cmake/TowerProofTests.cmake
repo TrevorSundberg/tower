@@ -150,10 +150,11 @@ set(export_frames "${proof_examples}/stronghold_access/prices.tower" first_price
   "${proof_examples}/stronghold_access/forward.tower" forward ${borrowed_frames})
 add_test(NAME tower-proof-export-frames COMMAND tower-proof-check
   "${proof_root}" --audit-entry ${export_frames})
-# The public export path must work with an owner outside the answer table.
+# Exercise both kinds of owner through the public path without fixed answers.
 set(inventory_frame "${proof_examples}/stronghold_access/inventory.tower" inventory)
+set(sensor_frame "${proof_examples}/stronghold_access/sensors.tower" display_reading)
 add_test(NAME tower-proof-export-inventory COMMAND tower-proof-check
-  "${proof_root}" --export-entry ${inventory_frame})
+  "${proof_root}" --export-entry ${inventory_frame} ${sensor_frame})
 add_test(NAME tower-proof-guarded-changes COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/guarded_changes.tower")
 add_test(NAME tower-proof-sale-label COMMAND tower-proof-check
@@ -511,6 +512,7 @@ if(TOWER_LEAN_EXECUTABLE)
       "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DLAST_READER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/last_reader.tower"
       "-DCOPY_ARRAYS=${copy_arrays}" "-DLOCAL_ARRAYS=${local_arrays}" "-DGUARD_ARRAYS=${guard_arrays}"
       "-DEXPORT_FRAMES=${export_frames}" "-DBORROWED_FRAMES=${borrowed_frames}" "-DINVENTORY_FRAME=${inventory_frame}"
+      "-DSENSOR_FRAME=${sensor_frame}"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-guarded-changes
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

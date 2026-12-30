@@ -1902,12 +1902,24 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         var address = nodes[i];
         if !array_local(address, w, SUSize, 1, false, &layout) { return unsupported; }
         var rhs = sem_get(address).value;
-        if !array_typed(rhs, KAddress, w, SUSize, 1) || !array_refers(sem_get(rhs).value, answer, w, SUSize, 0)
-            || !array_store(end[2], address, w) {
-            return "Stronghold needs the array read assigned to the local result before the array is released.";
+        var destination_error = "Stronghold needs the array read assigned to the local result before the array is released.";
+        if !array_typed(rhs, KAddress, w, SUSize, 1) { return array_issue_at(rhs, at, destination_error); }
+        if !array_refers(sem_get(rhs).value, answer, w, SUSize, 0) {
+            return array_issue_at(sem_get(rhs).value, at, destination_error);
+        }
+        if !array_store(end[2], address, w) {
+            if end[2] == null || !array_shape(sem_get(end[2]), KAssign) {
+                return array_issue_at(end[2], at, destination_error);
+            }
+            return array_issue_at(array_source(sem_get(end[2]).target), at, destination_error);
         }
     }
-    if !array_refers(sem_get(end[2]).value, end[1], w, SUSize, 0) || layout.used != entry.locals.length { return unsupported; }
+    if !array_refers(sem_get(end[2]).value, end[1], w, SUSize, 0) {
+        return array_issue_at(array_source(end[2]), at, top
+            ? "Stronghold needs the final read from this array. Print that value before releasing the array."
+            : "Stronghold needs the final read from this array. Assign that value to the local result before releasing the array.");
+    }
+    if layout.used != entry.locals.length { return unsupported; }
     if result.output >= result.count {
         *at = sem_get(end[2]).start;
         return "Stronghold cannot read past the array. Choose an index smaller than the allocated length.";

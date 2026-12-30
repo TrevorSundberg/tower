@@ -1362,10 +1362,12 @@ fn owner_exit_controls(program: SemanticProgram*, owner: FoundationNode*, target
     var rows = body.items.data;
     var end = &arm.items.data[arm.items.length-6];
     var index = sem_get(sem_get(end[2]).value);
+    var address = sem_get(sem_get(end[0]).value);
     var store = sem_get(end[3]);
     var release = sem_get(end[5]);
     var returned = sem_get(rows[7]);
     return failed_branch_controls(program, owner, target, rows, budget)
+        && changed_exit_input(program, budget, address.value, owner.parameters.data[0])
         && changed_exit_input(program, budget, index.left, rows[2])
         && changed_exit_input(program, budget, sem_get(store.target).value, end[1])
         && changed_exit_input(program, budget, store.value, rows[0])
@@ -1429,6 +1431,35 @@ fn initial_store_controls(program: SemanticProgram*, owner: FoundationNode*, tar
         first += 3;
     }
     return true;
+}
+
+// Exercise both readers on the same owner in its source and printed
+// layouts. Do this before proof emission so reconstruction also checks
+// the restored input. These functions have no private call at all.
+fn inline_copy_controls(proof: HeapProof*): bool {
+    if proof.batch == null || proof.frame == null || proof.copy != null { return false; }
+    var program = frontend_units_program(proof.batch, 1);
+    var budget = frontend_units_work_budget(proof.batch);
+    var owner = proof.frame;
+    var projection = &proof.owner;
+    var body = sem_get(owner.body);
+    if body.items.length != 8 || projection.sites.length == 0 { return false; }
+    var live = sem_get(sem_get(body.items.data[5]).body);
+    if live.items.length < 6 || projection.sites.length > (live.items.length-6)/4 { return false; }
+    var cursor = live.items.length-6 - projection.sites.length*4;
+    var query = sem_get(sem_get(live.items.data[live.items.length-4]).value);
+    if !owner_exit_controls(program, owner, null, live, budget) { return heap_problem("Expected rejection at the changed release or return operand."); }
+    if !index_controls(program, owner, null, query, budget) { return heap_problem("Expected rejection of a displaced or bounded final read."); }
+    if !initial_store_controls(program, owner, null, live, cursor, projection.count, budget) { return heap_problem("Expected the checked element type and exact addresses in every initial store."); }
+    foreach (var &site in &projection.sites) {
+        var choice = sem_get(live.items.data[cursor+3]);
+        if site.via_call || choice.kind != KIf
+            || !copy_index_controls(program, owner, null, sem_get(choice.body), budget) { return false; }
+        cursor += 4;
+    }
+    var at: usize = 0;
+    return read_linked_frame(program, owner, null, program.pointer_bytes, false)
+        && stronghold_check(program, budget, &at) == null;
 }
 
 // Each change starts from the same admitted, typed program. Re-run

@@ -1,6 +1,7 @@
 import tower;
 import utility_checks;
 import proof_lean_nat;
+import proof_lean_argument_origins;
 
 // Link the startup instructions to the public function that owns the
 // allocation. The owner calls its private helper on a different frame.
@@ -207,6 +208,14 @@ export fn startup_rules(): void {
     puts("  have run := Unified.sound body verified span bound");
     puts("  exact ⟨run,ReadOrigin.allReads verified span bound run,across (Runtime.Initializer.sound body verified)⟩");
     puts("#print axioms directEntry");
+    puts("theorem directOnSamples {w h guardCode p b ids rows x g stores xs}");
+    puts("    (safe : Provenance.Inline.Safe w h guardCode p b ids rows x g stores xs)");
+    puts("    (root arity : Nat) (st : Bytes) :");
+    puts("    direct root w arity h guardCode p g.test ids (Provenance.Inline.sampled x g stores xs) st =");
+    puts("      direct root w arity h guardCode p b ids rows st := by");
+    puts("  obtain ⟨test,_,_,_,_,_,_,_,_,_,_,_,same⟩ := safe.1");
+    puts("  rw [test,← same]");
+    puts("#print axioms directOnSamples");
     puts("end Link");
 }
 
@@ -219,18 +228,23 @@ export fn startup_result(width: usize, borrowed: bool): void {
         puts(" arity program programBranch via image code st");
     } else {
         lean_text("def target (st : Bytes) := Link.direct rootFrame "); lean_index(width);
-        puts(" arity header guardCode program programBranch programIds programRows st");
+        puts(" arity header guardCode program entryGate.test programIds");
+        puts("  (Provenance.Inline.sampled capture entryGate stores callerSteps) st");
     }
     puts("theorem result (st : Bytes) :");
     puts("    0 < Runtime.Initializer.requests actions ∧ Unified.Checks (target st) actions ∧");
     puts("    ReadOrigin.AllReads (target st) actions ∧ Runtime.Initializer.WithViews (target st) actions :=");
     if borrowed {
         puts("  let ok := Link.fromEntry (q := code) (root := rootFrame) (cs := actions) loaded rfl");
+        puts("    (by decide +kernel) (by decide +kernel)");
+        puts("  ⟨ok.1,ok.2 st⟩");
     } else {
-        puts("  let ok := Link.directEntry (root := rootFrame) (cs := actions) resolved");
+        puts("  by");
+        puts("    rw [target, Link.directOnSamples onOperands]");
+        puts("    let ok := Link.directEntry (root := rootFrame) (cs := actions) resolved");
+        puts("      (by decide +kernel) (by decide +kernel)");
+        puts("    exact ⟨ok.1,ok.2 st⟩");
     }
-    puts("    (by decide +kernel) (by decide +kernel)");
-    puts("  ⟨ok.1,ok.2 st⟩");
     puts("#print axioms result");
     puts("");
     puts("theorem replay : ReadOrigin.Actual (target (fun _ => 0)) actions");
@@ -238,4 +252,56 @@ export fn startup_result(width: usize, borrowed: bool): void {
     puts("  ReadOrigin.measured (result _).2.2.1");
     puts("    (Concrete.paired (result _).2.1 rfl (by decide +kernel) (by decide +kernel))");
     puts("#print axioms replay");
+    if !borrowed {
+        puts("theorem lifetime (st : Bytes) : Resumed.SafeLifetime (target st) actions := by");
+        puts("  refine Resumed.lifetime ?_ ?_ (result st).2.2.1");
+        puts("  · rw [target, Link.directOnSamples onOperands]");
+        puts("    exact Link.directContract safe (by decide +kernel) st");
+        puts("  · exact (Link.Structural.independent (target (fun _ => 0)) (target st).evaluate actions).trans (by decide +kernel)");
+        puts("#print axioms lifetime");
+        puts("theorem recordedLifetime : Resumed.RecordedLifetime (target (fun _ => 0)) actions");
+        puts("    Recorded.certificate Recorded.accesses Recorded.prints :=");
+        puts("  Resumed.recordedLifetime (lifetime _) replay");
+        puts("#print axioms recordedLifetime");
+        puts("def inlineImage := Link.localTable directory guardCode header programSlots programIds");
+        puts("  (Provenance.Inline.sampled capture entryGate stores callerSteps) ownerSites");
+        lean_text("def shared := Resumed.direct rootFrame "); lean_index(width);
+        puts(" arity program entryGate.test inlineImage guardCode");
+        puts("def routes := Provenance.Inline.directSteps program.sites");
+        puts("theorem body : Resumed.Call shared routes :=");
+        puts("  Resumed.fromSamples (api := api) (by decide +kernel) (by decide +kernel) (by decide +kernel) onOperands");
+        puts("#print axioms body");
+        lean_text("theorem directLifetime : Provenance.InlineVisits rootFrame "); lean_index(width);
+        puts(" arity program entryGate.test inlineImage");
+        puts("    ⟨header,guardCode,programIds,Provenance.Inline.sampled capture entryGate stores callerSteps⟩ capture stores callerSteps :=");
+        puts("  Provenance.inlineArguments (api := api) (slots := programSlots) (ns := directory) (outer := ownerSites)");
+        puts("    (b := programBranch) (rows := programRows) (g := entryGate)");
+        puts("    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)");
+        puts("#print axioms directLifetime");
+        lean_text("def visit := Provenance.Startup.VisitDirect rootFrame "); lean_index(width);
+        puts(" program entryGate.test inlineImage");
+        puts("    ⟨header,guardCode,programIds,Provenance.Inline.sampled capture entryGate stores callerSteps⟩ capture stores callerSteps");
+        puts("theorem startupCalls : Provenance.Startup.All shared routes visit actions :=");
+        puts("  Provenance.Startup.all body (Provenance.Startup.visits directLifetime) (by decide +kernel)");
+        puts("#print axioms startupCalls");
+        puts("theorem allShared : Resumed.EveryRead shared routes actions (Runtime.Initializer.requests actions)");
+        puts("    (Resumed.expected shared actions) := Provenance.Startup.reads startupCalls");
+        puts("#print axioms allShared");
+        puts("theorem sharedReplay : Resumed.VerifiedReplay shared routes actions (Runtime.Initializer.requests actions)");
+        puts("    (Resumed.expected shared actions) Recorded.certificate Recorded.accesses Recorded.prints :=");
+        puts("  Resumed.measuredReads allShared rfl replay.1.2.1 (by decide +kernel)");
+        puts("#print axioms sharedReplay");
+        puts("theorem recordedCalls : Provenance.Startup.Recorded shared routes visit actions (Runtime.Initializer.requests actions)");
+        puts("    (Resumed.expected shared actions) Recorded.certificate Recorded.accesses Recorded.prints :=");
+        puts("  Provenance.Startup.recorded startupCalls sharedReplay");
+        puts("#print axioms recordedCalls");
+        origin_results(width, false);
+        puts("theorem noMissing : Resumed.loadInline (inlineImage.take 3) = none := by rfl");
+        puts("#print axioms noMissing");
+        puts("theorem noWrongTarget (m choice cells) :");
+        puts("    let bad := Link.localTable directory guardCode { header with target := 3 } programSlots programIds programRows ownerSites");
+        lean_text("    Resumed.invokeInline rootFrame "); lean_index(width);
+        puts(" program entryGate.test bad m choice cells = none := by rfl");
+        puts("#print axioms noWrongTarget");
+    }
 }

@@ -15,6 +15,10 @@ export fn export_frame_theorem(label: u8*, width: usize, borrowed: bool): void {
     puts(" api arity header guardCode program programBranch programSlots programIds programRows :=");
     puts("  Transfer.verified (by decide +kernel)");
     puts("#print axioms safe");
+    lean_text("theorem onOperands : Provenance.Inline.Safe "); lean_index(width);
+    puts(" header guardCode program programBranch programIds programRows capture entryGate stores callerSteps :=");
+    puts("  Provenance.Inline.onSamples (by decide +kernel) (by decide +kernel) safe");
+    puts("#print axioms onOperands");
     lean_text("theorem resolved : Link.LocalResolved "); lean_index(width);
     puts(" api arity header guardCode program programBranch programSlots");
     puts("    programIds programRows directory ownerSites :=");

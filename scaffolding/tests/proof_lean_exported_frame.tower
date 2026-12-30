@@ -49,6 +49,7 @@ fn selected_export(h: HeapProof*, w: u32, emit: bool): bool {
 
 extern fn export_frame_rules(): void;
 extern fn startup_rules(): void;
+extern fn argument_origins(): void;
 extern fn startup_result(width: usize, borrowed: bool): void;
 extern fn startup_renaming(): void;
 extern fn startup_agreement(label: u8*): void;
@@ -56,6 +57,7 @@ extern fn shared_frame_rules(): void;
 extern fn suspended_rules(): void;
 extern fn owner_entry_rules(): void;
 extern fn owner_return_rules(): void;
+extern fn startup_lifetime_rules(): void;
 extern fn resumed_rules(audit: bool): void;
 extern fn provenance_rules(): void;
 extern fn provenance_calls(): void;
@@ -63,6 +65,7 @@ extern fn provenance_startup(): void;
 extern fn provenance_result(width: usize): void;
 extern fn shared_frame_result(width: usize): void;
 extern fn startup_example_rules(): void;
+extern fn forward_source_controls(): void;
 extern fn startup_example_answers(index: usize, width: usize): void;
 extern fn export_frame_theorem(label: u8*, width: usize, borrowed: bool): void;
 extern fn export_frame_agreement(label: u8*, width: usize, borrowed: bool): void;
@@ -112,7 +115,7 @@ fn startup_projection(h: HeapProof*, label: u8*, width: usize, audit: bool, inde
     lean_text("end "); puts(label);
 }
 
-fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, audit: bool, owners: bool*): bool {
+fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, audit: bool): bool {
     var a: HeapProof = default;
     var b: HeapProof = default;
     defer close_heap_proof(&a);
@@ -144,6 +147,12 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
     if borrowed != (b.copy != null) || borrowed != (printed_a.copy != null) || borrowed != (printed_b.copy != null) {
         return heap_problem("Expected the same private helper structure on both targets and after printing.");
     }
+    if audit && !borrowed {
+        if !inline_copy_controls(&a) { return heap_problem("Check the 32-bit source operands."); }
+        if !inline_copy_controls(&b) { return heap_problem("Check the 64-bit source operands."); }
+        if !inline_copy_controls(&printed_a) { return heap_problem("Check the 32-bit reprinted Foundation operands."); }
+        if !inline_copy_controls(&printed_b) { return heap_problem("Check the 64-bit reprinted Foundation operands."); }
+    }
     if start && (!capture_start(&a, 4) || !capture_start(&b, 8)
         || !capture_start(&printed_a, 4) || !capture_start(&printed_b, 8)) {
         return heap_problem("Expected checked startup operations in both projections.");
@@ -160,6 +169,7 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
             lean_array_unified(false, false);
             lean_array_concrete(true, false, false);
             lean_array_origins(true, false, false);
+            argument_origins();
             startup_renaming();
         }
         export_frame_rules();
@@ -167,19 +177,15 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
             startup_rules();
             shared_frame_rules();
             suspended_rules();
+            startup_lifetime_rules();
             if audit { startup_example_rules(); }
+            owner_entry_rules();
+            owner_return_rules();
+            resumed_rules(audit);
+            provenance_rules();
+            provenance_calls();
+            provenance_startup();
         }
-    }
-    // An inline-only export may precede the first borrowed one. Emit the
-    // shared proof once, before its first user, even outside the audit.
-    if start && !*owners && (borrowed || audit) {
-        owner_entry_rules();
-        owner_return_rules();
-        resumed_rules(audit);
-        provenance_rules();
-        provenance_calls();
-        provenance_startup();
-        *owners = true;
     }
     // Generate only numeric namespace suffixes. The identifier bytes
     // are proof data, never fragments of the proof language.
@@ -214,6 +220,7 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
     if start {
         startup_agreement("Narrow");
         startup_agreement("Wide");
+        if audit && index == 1 { forward_source_controls(); }
     }
     lean_text("end Function"); lean_index(index); puts("");
     return true;
@@ -250,9 +257,8 @@ fn exported_frames(root: u8*, args: u8**, count: i32, start: bool, audit: bool):
     if count <= 0 || count % 2 != 0 {
         return heap_problem("Give a source path and the export name for each function.");
     }
-    var owners = false;
     for (var i: i32 = 0; i < count; i += 2) {
-        if !exported_frame(root, args[i], args[i+1], convert(usize, i/2), start, audit, &owners) { return false; }
+        if !exported_frame(root, args[i], args[i+1], convert(usize, i/2), start, audit) { return false; }
     }
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports");
     return true;

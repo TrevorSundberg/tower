@@ -291231,3 +291231,37 @@ failed Make and drained running jobs. A failed browser blocked deployment.
 These timings measure dispatch only. Actual load and cache state can
 still exhaust the budget. Incident d2b78658 records the logs and the
 full Linux x64 gate on the President host with LLVM 19 and 14 build jobs.
+
+### 2026-12-30 · Stronghold checks cleanup across inline calls
+
+Followed the sampled Foundation operands through initializer calls
+including failed requests. Proved balance for every admissible allocation
+sequence in the inline model and exact final block table equality for
+recorded executions. Lean and both Tower worker counts rejected all
+eleven altered proof terms. See the [lifetime proof and
+its assumptions](research/stronghold-proofs-proposal.md#2026-12-30--do-inline-owners-release-every-successful-allocation).
+
+The shared execution now uses the actual caller and owner frames on
+both layouts. The integrated forward export passed the independent
+Lean checker and both Tower worker counts. See the [shared memory
+proof and qualification notes](research/stronghold-proofs-proposal.md#2026-12-30--can-an-inline-call-reuse-the-real-stack).
+
+The new inline proof follows the same owner through sampled guards,
+the final read and retirement. The first statement lost the connection
+between intermediate states. Both paths now use a single sequence of
+witnesses. See the [proof, trust boundary and comparison with ordinary Tower](research/stronghold-proofs-proposal.md#2026-12-30--does-the-last-read-use-the-allocation-that-was-issued).
+
+For the [ordered argument proof](research/stronghold-proofs-proposal.md#2026-12-30--does-the-caller-read-the-right-word-before-a-copy),
+changing only the source slot leaves all 128 answers unchanged but
+invalidates the old read log. The sensor example and independent
+answer test cover inline copies, guard failures and allocation failure.
+The public proof uses the compiled actions. See the linked journal for
+the assumptions, replay checks, timing and superseded runs.
+
+The clean registered proof replay passed in 1,973.66 s separately
+from release qualification. After run 719 timed out in deployment
+verification, overlapped independent selected language checks with
+the serial Flexbox compiles in the four-slot run. All 44 checks
+passed in 117.34 s versus 148.65 s sequential by group. Kept all
+timeouts and both compiler worker counts. See the Stronghold journal
+and the local comparison in `stronghold-resume-results/projection-776`.
