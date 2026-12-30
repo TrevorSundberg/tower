@@ -519,9 +519,13 @@ struct Serial {
     relocated: usize;
     shared_blocks: usize;
     shared_through: u32;
+    shared_entry: u32;
+    // Edges visited by the linear first-reader scan, excluding its binary search.
+    incoming_scanned: usize;
     rejoined: usize;
     input_base: usize;
     input_id: u32;
+    shared_writer_pivot: u32;
     plan: Plan;
     clock_source: ClockSource*;
     isolated: bool;
@@ -4077,6 +4081,7 @@ fn begin(s: Serial*): bool {
     s.relocated = 0;
     s.shared_blocks = 0;
     s.shared_through = 0;
+    s.incoming_scanned = 0;
     s.rejoined = 0;
     s.input_id = 0;
     s.steps = tower_native_entries_v1();
@@ -4752,6 +4757,7 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     s.relocated = 0;
     s.shared_blocks = 0;
     s.shared_through = 0;
+    s.incoming_scanned = 0;
     s.rejoined = 0;
     s.problem = null;
     var t = &s.draft;
@@ -6169,8 +6175,11 @@ fn reuse_range(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
     var end = shifted_end(m,range,r.last_heap);
     var count = convert(usize,end.occurrences)-t.stats.occurrences;
     s.skipped += count;
-    if s.shared_through == 0 { s.shared_through = end.last; }
-    else { s.rejoined += count; }
+    if s.shared_through == 0 {
+        s.shared_through = end.last;
+        s.shared_entry = m.before == old.ranges.boundary ? m.after : 0;
+        s.shared_writer_pivot = m.writer_pivot;
+    } else { s.rejoined += count; }
     if m.before != m.after {
         if !move_visits(s,m,range) { return false; }
     } else {
@@ -6303,18 +6312,27 @@ fn index_incoming(s: Serial*, t: Trace*): void {
     r.boundary = first;
     var after = first;
     var prior = &s.old.ranges;
-    if s.shared_through > first && prior.boundary == first && prior.incoming.length >= extent &&
+    var previous = convert(usize,prior.boundary)+1;
+    var common = previous < extent ? previous : extent;
+    var pivot = convert(usize,s.shared_writer_pivot);
+    if s.shared_through > first && s.shared_entry == first && pivot != 0 && pivot <= common &&
+        prior.incoming.length >= previous && prior.incoming.length-previous == s.old.observed &&
         s.old.read_ids.data[0] == s.input_id {
-        // The shared calls have identical incoming memory versions. A
-        // shorter observation retires its missing byte slots. Added bytes
-        // have no inherited consumer and acquire one from the new links.
+        // Only the first contiguous match has the same incoming writers.
+        // The verified writer pivot skips a gap of pure rows on either
+        // side. This also aligns the byte slots just past each prefix.
         after = s.shared_through < end.last ? s.shared_through : end.last;
-        var shared = n < prior.incoming.length ? n : prior.incoming.length;
-        for (var j: usize = 0; j < shared; ++j) {
-            var id = prior.incoming.data[j];
-            table[j] = id <= after ? id : 0;
+        var bytes = s.old.observed;
+        if bytes > t.observed { bytes = t.observed; }
+        var removed = previous-common;
+        var added = extent-common;
+        for (var j: usize = 0; j < common+bytes; ++j) {
+            var id = prior.incoming.data[j < pivot ? j : j+removed];
+            table[j < pivot ? j : j+added] = id > prior.boundary && id-prior.boundary <= after-first ?
+                first+(id-prior.boundary) : 0;
         }
-        if shared < n { fill(table+shared,0,(n-shared)*sizeof(u32)); }
+        if added != 0 { fill(table+pivot,0,added*sizeof(u32)); }
+        if bytes < t.observed { fill(table+extent+bytes,0,(t.observed-bytes)*sizeof(u32)); }
     } else { fill(table,0,n*sizeof(u32)); }
     var lo: usize = 0;
     var hi = end.uses;
@@ -6322,6 +6340,7 @@ fn index_incoming(s: Serial*, t: Trace*): void {
         var mid = lo+(hi-lo)/2;
         if use_at(t,mid).reader <= after { lo = mid+1; } else { hi = mid; }
     }
+    s.incoming_scanned = end.uses-lo;
     for (var i = lo; i < end.uses; ++i) {
         var edge = use_at(t,i);
         if edge.writer == 0 || edge.writer > first || table[edge.writer] != 0 { continue; }

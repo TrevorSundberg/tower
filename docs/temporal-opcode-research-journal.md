@@ -292701,3 +292701,123 @@ operations/incident-bea7e14e/audit/check_sizing.tower rejected the
 old schedules, including #1430, and accepted both new runs. These
 local experiments do not isolate the source of load on Jenkins.
 See that incident for the full qualification and hosted result.
+
+### December 30 · First readers across shifted calls in the retained compiler
+
+A one-byte insertion in an imported file moved the first call in the
+Stronghold compiler guest. Even after matching the call and sharing its
+memory edges, the serial host was walking those edges again to rebuild
+the first-reader index for the next edit. The old fast path required the
+same numerical boundary. The work belongs to the recorder.
+
+In `scaffolding/host/native_opcode_serial.tower` the first contiguous
+match carries the two entry positions and the writer mapping already
+checked by `range_matches`. Rebase each surviving first reader by its
+distance from the previous boundary. Writers before the pure gap keep
+their slots, later writers shift and observed bytes keep their offsets
+relative to the new end of the prefix. Clear new slots, drop removed
+ones and discard readers beyond the first match. A consumer in a gap
+can precede even a successfully rejoined later call. Search for the
+first remaining edge and visit later uses in order. A missing mapping
+or a different cut takes the ordinary edge scan. This changes neither
+guest eligibility nor dispatch. There is no new guest execution path.
+
+The splice oracle compares return edge counts at common cuts and all
+first-reader slots, including empty ones, when the first boundary and
+last use count agree. The compiler driver reports zero coverage when
+indexes cannot be compared. Sibling, nested and rejoined calls check
+the pass length, no-op, and distinct consumers of equal stdin bytes.
+With reuse disabled in a private copy the scan assertion failed. Moving
+a translated reader forward one row failed the fresh table comparison.
+
+Local evidence is under `build/temporal-share/evidence`. See
+`commands.md`, `guest`, `shift-{baseline,candidate,checked}`,
+`verify-pairs`, `focused` and both `mutant_*` directories. The frozen
+guest uses source 3716ba2ea, the previously qualified Linux x64 compiler
+from 1932d82e7 and the pinned bootstrap for the control link and parser
+and semantic units. LLVM 19 used the retained frontend's normalized O1
+pipeline, llc O0 for instrumented code and O1 for the ordinary oracle.
+The host and tests were reconciled with ef8079434. The comparison tool
+exports main, so after a duplicate entry error I linked its object
+directly with the runtime.
+
+On Xeon Gold 6130 CPU 25, one process at a time, append a space to the
+334-byte imported source and undo it, keeping the 210-byte main fixed.
+The independent checked run discarded a preview, rejected its late
+acknowledgement and accepted both edits on the same recording. The
+ordinary compiler, cold instrumented history and retained results agreed
+at each edit. Wrong results, refusals, fallbacks, history mismatches and
+storage excesses were each zero. Neither edit reached 90% dispatch,
+so these two rows do not test the broad timing or peak limit.
+
+| Quantity | Insert | Undo |
+| --- | ---: | ---: |
+| Guest operations dispatched | 19,557 | 19,438 |
+| Operations inspected | 31,310,075 | 31,309,956 |
+| Fresh operations | 639,185,317 | 639,185,198 |
+| First-reader slots checked | 553,818 | 553,805 |
+| Remaining edges scanned | 15,464,324 | 15,464,308 |
+| Fresh edges scanned | 122,160,620 | 122,160,604 |
+| Live bytes | 4,744,609,016 | 4,698,810,937 |
+| Fresh bytes | 4,680,155,508 | 4,680,177,863 |
+| Ordinary compiler seconds | 1.659 | 1.674 |
+
+One baseline and one candidate run without verification took 9.303 and
+8.664 seconds for insertion, 9.170 and 8.771 for undo. The sum fell
+from 18.473 to 17.435 seconds. Both shared 607,875,242 operations per
+edit with identical dispatch and inspection totals, Foundation and
+empty diagnostics. Initial recording rose from 87.937 to 93.453 seconds.
+Whole-process wall, user and system seconds went from 107.41, 100.04
+and 7.34 to 111.92, 104.47 and 7.43. Peak RSS went from 5,934,928 to
+5,934,992 KiB. This single pair does not establish a repeatable speedup.
+There was one serial worker and no worker overlap. A separate experiment
+resolving a writer owner once was slower on two same-length body edits
+(7.614 and 7.186 seconds versus 7.414 and 7.075) and was left out.
+
+The x64 and Wasm focused runs used CPUs 16–31 and frozen guest and
+oracle objects for recursive slots, isolated heap, callback and import
+scan. Each target passed 17 histories with 414 accepts, 71 cancellations
+and 70 no-ops. Wrong, refused, fallback, history, slow and excess peak
+counts were each zero. During test development, a separate control
+pinned to CPU 25 missed two Wasm heap timings at revisions 58 and 78.
+The original thresholds still apply. No coverage was removed.
+
+More than 31 million inspections still make this repair slower than
+ordinary compilation. Locate the first unshared call after the second
+match and measure validation and writer restoration separately. The
+single-read isolated index does not cover Intgine's linked, borrowed
+tick sessions or prove a rollback deadline. Its measurements do not
+cover the full compiler backend, browser or arbitrary source edits.
+
+#### Additional controls before publication
+
+On tree `8df9665806` all 234 browser checks and the deployment checks
+passed. Each target passed 1,026 release splice edits and 292 cancellations.
+The local gate failed at 906 seconds including packaging. The browser lane
+took 719 seconds. The changed inputs also rebuilt both opcode products
+during the suite. Keep every check and prepare the compiled inputs on the
+new base before repeating the complete recipe. The previous 869-second
+run lost its base before commit. See `qualification/*.checkpoints`.
+
+With the machine clear, launch each frozen Linux x64 executable or Node
+24.22.3 Wasm guest on CPUs 16–31 with the configured entry arguments.
+In 32 processes per target and fixture, callback, recursive, both scanners,
+serial trap and bulk expression had zero slow edits, wrong answers, refusals,
+fallbacks, history failures or excess peaks. The Wasm callback median of
+per-process worst broad edits was 380,498 ns and the maximum 621,780 ns.
+The second trap group continues a live session, so its initial recording
+timer is zero. Correcting the private receipt reader for this group used
+the same unmodified logs. A separate 32 launches each of the Wasm callback,
+recursive slots and isolated heap had zero, four and one timing failures
+respectively. The four misses were the first covered writes on ticket 2.
+The five interrupted launches left 41 subsequent histories untested.
+See `cold-index`. Keep the per-edit limits.
+
+The private `pivot-assertions` guest moved a store before a reused call.
+The reader checks passed on x64 and Wasm. Two Wasm launches missed timing
+before reaching those checks. In `equal-store` both Graph and Fast passed
+the seven extra images. In `sync-gap` the serial x64 host refused to
+remove a worker twice and to insert it once. Both fresh schedules ran.
+These are open failures. Re-execute the changed thread operation and
+derive the next synchronization from current lane effects. Neither
+preserving the parent on refusal nor a passing fixed schedule closes this.

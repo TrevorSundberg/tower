@@ -145,6 +145,24 @@ fn verify(s: Serial*, b: ByteBuffer*, stats: Totals*, elapsed: u64): void {
     verify_history(s,r,stats,elapsed,recording);
 }
 
+// The ordered uses and read IDs are checked by verify_history. Different
+// return cuts can still cover the same edge prefix. Zero means no comparison.
+fn common_incoming_slots(t: Trace*, cold: Trace*): usize {
+    var a = &t.ranges;
+    var b = &cold.ranges;
+    if !a.enabled || !b.enabled || a.boundary == 0 || a.boundary != b.boundary { return 0; }
+    require(a.returns.length != 0 && b.returns.length != 0,"Missing indexed return");
+    var end = &a.returns.data[a.returns.length-1];
+    var other = &b.returns.data[b.returns.length-1];
+    if end.uses != other.uses { return 0; }
+    var n = a.incoming.length;
+    var first = convert(usize,a.boundary);
+    require(!end.nested && !other.nested && end.uses <= t.use_count && t.read_ids.length == 1 &&
+        t.observed == cold.observed && n == b.incoming.length && n > first && n-first-1 == t.observed,
+        "Wrong incoming index extent");
+    return n;
+}
+
 fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recording: u64): HistoryDigests {
     var t = &s.old;
     var cold = &r.old;
@@ -177,7 +195,12 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
                 if at < cuts.length && cuts.data[at].last == cut.last {
                     require(cut.last_heap == cuts.data[at].last_heap && cut.nested == cuts.data[at].nested,
                         "Changed heap access at a retained return");
+                    require(cut.uses == cuts.data[at].uses,"Changed use count at a retained return");
                 }
+            }
+            var n = common_incoming_slots(t,cold);
+            for (var i: usize = 0; i < n; ++i) {
+                require(t.ranges.incoming.data[i] == cold.ranges.incoming.data[i],"Wrong first incoming reader");
             }
         }
     }

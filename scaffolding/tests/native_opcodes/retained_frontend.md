@@ -257,6 +257,25 @@ cut and initial bytes keep their IDs. The `directory` cost includes these
 translations. The `tail` cost includes one short private group where an
 insertion or deletion shifted the remaining links off a group boundary.
 
+The first-reader index records the earliest consumer inside the calls
+for each preceding writer and each observed input byte. When the first
+contiguous match starts at both indexed boundaries, the recorder can
+translate its reader IDs by the change in boundary. It uses the verified
+writer mapping for the preceding rows and the observation offset for
+input bytes. A newly observed byte starts with no reader. Readers beyond
+that match are cleared, even if a later call rejoins. The intervening
+work may consume the byte first. Without a verified mapping the recorder
+builds the index from the ordered memory edges.
+
+In `--check` mode, `incoming_slots_checked` counts slots compared with
+a fresh recording, including empty slots. Zero means the indexes had
+no comparable domain. The entry boundary and final count of memory
+edges must agree. `incoming_edges_scanned` and `fresh_edges_scanned`
+count edges visited by the linear pass that fills the two indexes.
+They exclude the binary search for the first remaining edge, the slot
+translations and the verification pass. These are recorder costs.
+Guest dispatches are counted separately in `executed`.
+
 Each aligned group in `writers` can also keep its original bytes. The
 recorder checks the mapping of earlier heap and stack allocation IDs
 separately. When a group of writes moves, only allocation IDs at or

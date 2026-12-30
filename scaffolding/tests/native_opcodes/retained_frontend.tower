@@ -4,7 +4,7 @@ import {driver_read_file,driver_write_file} from ..host.driver_files;
 import ..library.bytes;
 import ..library.bytes_types;
 import {now} from compiler_input;
-import {digest,mix,verify_history,Totals} from compiler_splices;
+import {digest,mix,verify_history,common_incoming_slots,Totals} from compiler_splices;
 import {compare,project} from serial_checks;
 import {fresh,oracle_stdout,oracle_stderr} from oracle;
 
@@ -68,6 +68,8 @@ fn check_revision(s: Serial*, input: ByteBuffer*, elapsed: u64): bool {
     project(reference,null,0);
     var stats: Totals = default;
     var checked = verify_history(s,reference,&stats,elapsed,recorded);
+    printf("incoming_slots_checked=%lu incoming_edges_scanned=%lu fresh_edges_scanned=%lu\n",
+        common_incoming_slots(&s.old,&reference.old),s.incoming_scanned,reference.incoming_scanned,0,0,0,0,0);
     // These index entries feed the next repair. An incorrect birth can
     // go unnoticed in the current output and in the occurrence digest.
     var writers = &s.old.ranges.writes;

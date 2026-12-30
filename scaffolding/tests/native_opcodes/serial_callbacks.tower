@@ -159,6 +159,9 @@ fn check_nested_returns(): void {
             s.shared_through == r.returns.data[0].last,"Walked the unaffected nested child");
         require(s.skipped >= SparseVisitGrowth && s.old.stats.inspected+s.skipped == s.old.stats.occurrences,
             "Lost nested work accounting");
+        var last = r.returns.data[r.returns.length-1].uses;
+        var shared = r.returns.data[0].uses;
+        require(last > shared && s.incoming_scanned == last-shared,"Scanned outside the unshared calls");
         if input.length != length {
             require(s.relocated != 0 && s.shared_blocks != 0,"Failed to relocate the nested return");
         }
@@ -211,6 +214,9 @@ fn check_call_ranges(): void {
                 "Shifted sibling call copied every complete block");
         } else { require(s.relocated == 0,"Reported stale relocation work"); }
         require(s.shared_through == retained,"Skipped a changed call or walked a reusable one");
+        if calls[i] == 2 || i == 3 {
+            require(s.incoming_scanned == 0,"Rescanned a shared call or identical input");
+        }
         if i == 3 { continue; }
         require((s.old.stats.inspected < s.old.stats.occurrences) == (retained != 0),
             "Wrong recorder work at a call boundary");
@@ -437,6 +443,9 @@ fn check_shifted_calls(): void {
         require(observed,"Caller lost the byte produced by the retained resize");
         require(s.shared_through == first && previous != r.boundary && s.shared_blocks != 0,
             "Missing shifted prefix");
+        var bytes = r.incoming.data+convert(usize,r.boundary)+1;
+        require(input.data[1] == input.data[13] && bytes[1] > r.boundary && bytes[1] < first &&
+            bytes[13] == out.occurrence,"Equal input bytes lost their distinct readers");
         require(s.skipped+s.old.stats.inspected == s.old.stats.occurrences &&
             s.relocated >= convert(usize,first-r.boundary)+s.rejoined,"Lost displaced occurrences");
         var later = call_operations(&s.old,second);
