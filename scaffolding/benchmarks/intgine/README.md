@@ -47,6 +47,12 @@ retains the existing Ninja depfiles, module inventory and completion
 markers. The [runner](../../tools/check_intgine.tower) executes every
 selected program even when no compilation is needed.
 
+The four-job release checks for completion of the six-job Node suite
+when it holds the fixture lock. If the suite has finished, Ninja can
+compile eight fixtures at a time. Other grants keep their original size.
+Each build has its own completion marker. Run the dispatch regression
+with the driver built below in a fresh directory.
+
 Before Ninja starts, the four-slot release check runs the standalone
 platforms and prediction projects together. Each writes its own files.
 Other slot counts keep the projects sequential. To verify that either
@@ -65,6 +71,9 @@ mkdir "$work/stage"
 "$TOWERC" --link-executable "$work/driver.o" "$TOWER_NATIVE_BUILD/guest-host-library.o" -o "$work/driver"
 "$TOWERC" --link-executable "$work/test.o" "$TOWER_NATIVE_BUILD/guest-host-library.o" -o "$work/test"
 "$work/test" "$PWD" "$work/driver" "$work/stage" "$work/native" "$src" "$TOWER_NATIVE_BUILD/tower-execution-tests"
+"$TOWERC" tests/intgine_slots.tower --library --emit object -o "$work/slots.o"
+"$TOWERC" --link-executable "$work/slots.o" "$TOWER_NATIVE_BUILD/guest-host-library.o" -o "$work/slots"
+(cd "$work" && ./slots ./driver)
 ```
 
 ## Measured against Unity Burst

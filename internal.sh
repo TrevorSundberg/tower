@@ -542,6 +542,7 @@ handoffs: | target-link-checks
 endif
 node-exports: $(node_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports
+	@: > "$${core_state}/node-exports.$(node_jobs)"
 # When Chromium waits for Node, let the remaining verification jobs
 # follow language checks so they cannot claim the browser's slot.
 linkers devices cli: | $(if $(filter node-exports,$(browser_dep)),platforms)

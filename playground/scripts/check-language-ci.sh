@@ -52,5 +52,5 @@ printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n'
     -DTOWER_FIXTURE_COMPILER:FILEPATH="$native/tower" \
     -DTOWER_FIXTURE_CC:FILEPATH="$(command -v "${CLANG:-clang-19}")" \
     -DTOWER_FIXTURE_SYSROOT:PATH="${TOWER_SYSROOT:-}" -DTOWER_FIXTURE_RUNNER:FILEPATH="$stage/check-intgine"
-  cmake --build "$fixture_build" --target check-intgine --parallel "${TOWER_BUILD_JOBS:-2}"
+  "$stage/check-intgine" --build-fixtures "$(command -v cmake)" "$fixture_build"
 )
