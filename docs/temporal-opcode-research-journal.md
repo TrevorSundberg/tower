@@ -293174,3 +293174,26 @@ After integrating c1f016bab the updated configured splice runner passed
 fallbacks, history failures, slow edits and excess peaks were zero per
 target. This separate preflight used the upstream synchronous Wasm
 compilation flags. It does not establish a bound on cold launch time.
+
+## 2026-12-30 — Check the shortened private Wasm literal name
+
+After the release build at 7588d1f6a I ran the two optional browser
+fixtures. The prebuilt bootstrap reached its semantic memory limit in
+backend_import_fixture.tower with all backend tests enabled. I used the
+native compiler built and verified by the Linux x64 recipe on the same
+tree to build the fixture modules. The IDE package test passed. The
+backend source environment test failed with result 19. Its object-mode
+assertion still expected the old two-character private name. The backend
+now emits a single dot to keep the editable compiler within its size
+budget. Normal output still uses the longer readable name.
+
+Changed only the expected private name in that test and retained the
+check for successful compilation and private linkage. On Linux x64 in
+Docker on Windows, I repeated the two builds using Ninja, WASI SDK 34
+and the same native compiler and LLVM archives, mounting only the fixed
+test over the original source. With TOWER_IDE_PACKAGE_TESTS enabled, the
+verified execution sessions case in bytecode.test.mjs passed. With
+TOWER_BACKEND_TESTS and TOWER_BROWSER_LLVM enabled, backend-worlds.test.mjs
+passed with TOWER_REQUIRE_BACKEND_TESTS=1. Both checks had zero skips.
+The original failure and corrected run used the same complete set of
+backend fixtures. No runtime, bootstrap, budget or hook changed.
