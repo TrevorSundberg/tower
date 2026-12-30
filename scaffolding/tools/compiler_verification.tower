@@ -3,6 +3,7 @@ import tool_process_linux;
 import tool_files_posix;
 import tool_files_linux;
 import tool_streams_posix;
+import tool_words;
 import .library.bytes;
 import .library.bytes_types;
 import .library.vector;
@@ -154,7 +155,43 @@ fn verification_run(v: Verification*, name: u8*, executable: u8*, a: u8*, b: u8*
     return verification_save(v) && recorded && passed;
 }
 
-fn verification_checks(v: Verification*, mode: VerificationMode): bool {
+fn verification_dynamic_dependency(v: Verification*, library: u8*): bool {
+    var path: ByteBuffer = default; var input: ByteBuffer = default; var words: vector(ByteBuffer) = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&input); defer tool_words_close(&words);
+    if !tool_join(&path, v.directory, "dynamic.d") || !tool_read_file(path.data, VerificationLogLimit, &input)
+        || !tool_depfile_words(input.data, input.length, &words) { return false; }
+    foreach(var & word in &words) {
+        if strcmp(word.data, library) == 0 { return verification_record(v, "dynamic_llvm_input", library); }
+    }
+    puts("Missing packaged LLVM dependency in dynamic.d.");
+    return false;
+}
+
+fn verification_dynamic(v: Verification*, compiler_directory: u8*): bool {
+    var success = convert(i32, VerificationExit.Success);
+    var path: ByteBuffer = default; var search: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&search);
+    // Even a caller naming this exact SDK explicitly must stay within it.
+    if !tool_join(&path, compiler_directory, "share/tower/host-sysroot")
+        || !verification_run(v, "dynamic_explicit_sdk", null, "dynamic.tower", "--sysroot", path.data, "-o", "explicit",
+            convert(i32, VerificationExit.Failure), null, "Cannot find Linux target SDK input: libLLVM.so.19.1")
+        || !verification_run(v, "dynamic_link", null, "dynamic.tower", "--depfile", "dynamic.d", "-o", "live", success, null, null) { return false; }
+
+    // A system LLVM could mask a missing application copy. Check its bytes
+    // before using the kit for LLVM's own dependencies on minimal hosts.
+    var bundled: ByteBuffer = default; var installed: ByteBuffer = default;
+    defer bytes_dispose(&bundled); defer bytes_dispose(&installed);
+    if !tool_join(&path, compiler_directory, "lib/libLLVM.so.19.1") || !verification_dynamic_dependency(v, path.data) { return false; }
+    if !verification_hash(path.data, &bundled)
+        || !tool_join(&path, v.directory, "libLLVM.so.19.1") || !verification_hash(path.data, &installed)
+        || strcmp(bundled.data, installed.data) != 0 { puts("Dynamic program needs the packaged LLVM beside it."); return false; }
+    return verification_record(v, "dynamic_llvm_sha256", installed.data)
+        && verification_text(&search, "LD_LIBRARY_PATH=.:") && verification_text(&search, compiler_directory)
+        && verification_text(&search, "/lib") && host_text_terminate(&search)
+        && verification_run(v, "dynamic_execution", "/usr/bin/env", search.data, "./live", null, null, null, success, "42\n", null);
+}
+
+fn verification_checks(v: Verification*, mode: VerificationMode, compiler_directory: u8*): bool {
     var success = convert(i32, VerificationExit.Success); var failure = convert(i32, VerificationExit.Failure);
     if !verification_run(v, "help", null, "--help", null, null, null, null, success, null, null)
         || !verification_run(v, "version", null, "--version", null, null, null, null, success, null, null)
@@ -170,7 +207,8 @@ fn verification_checks(v: Verification*, mode: VerificationMode): bool {
     if mode == VerificationMode.OfflineDebian12 {
         if !verification_run(v, "native_main", null, "native_main.tower", "--library", "-o", "native.o", null, success, null, null)
             || !verification_run(v, "direct_link", null, "--link-executable", "native.o", "-o", "direct", null, success, null, null)
-            || !verification_run(v, "direct_execution", "./direct", null, null, null, null, null, success, "42\n", null) { return false; }
+            || !verification_run(v, "direct_execution", "./direct", null, null, null, null, null, success, "42\n", null)
+            || !verification_dynamic(v, compiler_directory) { return false; }
     }
     for (var at: usize = 0; at < VerificationRepeatCount; at++) {
         name.length = 0;
@@ -248,8 +286,9 @@ fn verification_execute(compiler_input: u8*, fixture_input: u8*, output: u8*, mo
         && verification_copy(fixtures, directory, "distribution_foreign.tower", "foreign")
         && verification_copy(fixtures, directory, "distribution_foreign_library.tower", "foreign_library")
         && verification_copy(fixtures, directory, "backend_foreign_calls.tower", "foreign_calls")
-        && (mode != VerificationMode.OfflineDebian12 || verification_copy(fixtures, directory, "distribution_native_main.tower", "native_main"))
-        && verification_checks(&v, mode);
+        && (mode != VerificationMode.OfflineDebian12 || (verification_copy(fixtures, directory, "distribution_native_main.tower", "native_main")
+            && verification_copy(fixtures, directory, "distribution_dynamic.tower", "dynamic")))
+        && verification_checks(&v, mode, compiler_directory.data);
     if !ok { verification_record(&v, "result", "FAILED"); }
     ok = verification_save(&v) && ok;
     puts(directory);

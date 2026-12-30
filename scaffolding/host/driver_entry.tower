@@ -168,6 +168,7 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
     defer bytes_dispose(&sdk);
     var caller_sysroot = options.sysroot;
     defer options.sysroot = caller_sysroot;
+    var host_sdk_compiler: u8* = null;
     // A native GNU/Linux package can carry its host SDK alongside the grammars.
     // Cross targets and explicit sysroots retain their own SDK selection.
     if located && options.sysroot[0] == 0 && driver_same(options.target, host_target)
@@ -175,7 +176,10 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
         if !driver_text(&sdk, resources.data) || !driver_text(&sdk, "/host-sysroot") || !host_text_terminate(&sdk) {
             driver_error("Cannot construct packaged host sysroot path", ""); return 1;
         }
-        if driver_platform_exists(sdk.data) { options.sysroot = sdk.data; }
+        if driver_platform_exists(sdk.data) {
+            options.sysroot = sdk.data;
+            host_sdk_compiler = executable.data;
+        }
     }
     if options.link_executable { return driver_link_objects(options); }
     var clang: ByteBuffer = default;
@@ -192,6 +196,7 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
     if located {
         var request: DriverRequest;
         if driver_request_open(&request, options, resources.data) {
+            request.host_sdk_compiler = host_sdk_compiler;
             result = driver_compile(options, resources.data, timing, &request);
         } else {
             driver_error("", driver_request_error(&request));

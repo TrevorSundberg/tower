@@ -138,7 +138,8 @@ export fn driver_platform_package_scripts(request: DriverRequest*, output: u8*, 
             if !tool_join(&path, resources.data, windows ? "windows-x64/LLVM-C.dll" : "macos-arm64/libLLVM.dylib") { return false; }
             if !driver_platform_regular(path.data) { driver_error("Missing dynamic import runtime: ", path.data); return false; }
         } else {
-            if !driver_linux_library(request.options.target, request.options.sysroot, "libLLVM.so.19.1", &path) { return false; }
+            if !driver_linux_package_library(request.options.target, request.options.sysroot, llvm_name,
+                request.host_sdk_compiler, &path) { return false; }
             driver_argument(inputs, "", path.data);
             if !inputs.ok { return false; }
         }

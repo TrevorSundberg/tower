@@ -4,7 +4,8 @@
 and installs it beside the executable. While the program runs, saving the
 installed file reloads the function. The next call to `rules.score` uses the new code.
 `calls` keeps its value. Use the Playground or the native development
-compiler for this example. The portable download cannot reload modules.
+compiler for this example. The [offline Debian 12 kit](../../../docs/platform-target-matrix.md#offline-linux-x64-compiler-candidate)
+also supports it. The portable download cannot reload modules.
 
 ```sh
 mkdir -p build/dynamic_reload

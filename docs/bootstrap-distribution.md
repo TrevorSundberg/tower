@@ -395,7 +395,9 @@ restricted mode rejects that development package.
 
 On Debian 12 amd64 with LLVM 19, the native Jenkins lane also builds an offline
 package and runs the strict checks plus direct object linking against its host
-SDK. The build report under `build/distribution/offline.*/` includes the exact
+SDK. It also checks that a dynamic import uses the bundled LLVM only with
+automatic SDK selection and that the linked program prints `42`.
+The build report under `build/distribution/offline.*/` includes the exact
 package inventory and each command's output, status and elapsed time. The guest
 run and the standalone packaging command are in the [platform matrix](platform-target-matrix.md#offline-linux-x64-compiler-candidate).
 

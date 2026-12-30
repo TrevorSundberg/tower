@@ -1,0 +1,4 @@
+import tower;
+import dynamic library;
+
+print(library.distribution_twice(21));

@@ -7,6 +7,12 @@ import .library.bytes_interface;
 // Linux GNU target SDK paths, evaluated by the host transport. A sysroot is an
 // explicit input; no target code is executed and no external linker is invoked.
 fn driver_linux_library(target: u8*, sysroot: u8*, name: u8*, out: ByteBuffer*): bool {
+    return driver_linux_package_library(target, sysroot, name, null, out);
+}
+
+extern fn driver_install_directory(out: ByteBuffer*, executable: u8*): bool;
+
+fn driver_linux_package_library(target: u8*, sysroot: u8*, name: u8*, host_sdk_compiler: u8*, out: ByteBuffer*): bool {
     var multiarch = strstr(target, "aarch64") == target ? "aarch64-linux-gnu" : "x86_64-linux-gnu";
     var directories: u8*[6];
     directories[0] = "/usr/lib/"; directories[1] = "/lib/";
@@ -18,6 +24,13 @@ fn driver_linux_library(target: u8*, sysroot: u8*, name: u8*, out: ByteBuffer*):
         if !driver_text(out, sysroot) || !driver_text(out, directories[index]) { return false; }
         if index < multiarch_count && (!driver_text(out, multiarch) || !driver_text(out, "/")) { return false; }
         if !driver_text(out, name) || !host_text_terminate(out) { return false; }
+        if driver_platform_exists(out.data) { return true; }
+    }
+    // The offline compiler ships LLVM once, beside its other loader dependencies.
+    // Prefer any copy in the selected SDK before consulting the host package.
+    if host_sdk_compiler != null {
+        if !driver_install_directory(out, host_sdk_compiler) || !driver_text(out, "lib/")
+            || !driver_text(out, name) || !host_text_terminate(out) { return false; }
         if driver_platform_exists(out.data) { return true; }
     }
     driver_error("Cannot find Linux target SDK input: ", name); return false;
