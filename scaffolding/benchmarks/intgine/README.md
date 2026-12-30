@@ -48,8 +48,11 @@ markers. The [runner](../../tools/check_intgine.tower) executes every
 selected program even when no compilation is needed.
 
 The four-job release checks for completion of the six-job Node suite
-when it holds the fixture lock. If the suite has finished, Ninja can
-compile eight fixtures at a time. Other grants keep their original size.
+when it holds the fixture lock. If the suite is still running, Ninja
+builds the first 16 fixtures at four jobs and the runner checks again.
+Once completion is observed, Ninja can compile eight fixtures at a time.
+The full target reuses any up-to-date binaries and runs every fixture
+once in the original order. Other grants keep their original size.
 Each build has its own completion marker. Run the dispatch regression
 with the driver built below in a fresh directory.
 

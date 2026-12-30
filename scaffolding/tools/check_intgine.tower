@@ -48,8 +48,8 @@ fn projects(stage: u8*, out: u8*, source: u8*, runner: u8*): i32 {
     return standalone != 0 ? standalone : predicted;
 }
 
-// Sample once under the fixture lock. The six-worker Node lane returns
-// four slots to independent compiles and leaves two for the next goal.
+// Node may finish during a cold rebuild. Recheck after a short batch
+// under the same fixture lock. Ninja reuses the outputs in the full target.
 fn build_fixtures(cmake: u8*, build: u8*): i32 {
     var jobs = getenv_or("TOWER_BUILD_JOBS", "2");
     var state = getenv_or("TOWER_RELEASE_CHECK_DIR", null);
@@ -58,6 +58,13 @@ fn build_fixtures(cmake: u8*, build: u8*): i32 {
         defer bytes_dispose(&marker);
         if !tool_join(&marker, state, "node-exports.6") { return 1; }
         var kind = tool_file_kind(marker.data, false);
+        if kind == ToolFileKind.Missing {
+            var batch: u8*[8] = {cmake, "--build", build, "--target", "intgine-first-batch", "--parallel", jobs, null};
+            if puts("Starting the first Intgine fixture batch with 4 jobs") < 0 || fflush(null) != 0 { return 1; }
+            var status = tool_process_status(tool_process(cmake, &batch[0]));
+            if status != 0 { return status; }
+            kind = tool_file_kind(marker.data, false);
+        }
         if kind == ToolFileKind.Regular { jobs = "8"; }
         else if kind != ToolFileKind.Missing { puts("Invalid Node completion marker"); return 1; }
     }
