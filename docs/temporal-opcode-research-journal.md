@@ -289006,3 +289006,37 @@ compiler launches. Six separate output changes exposed regressions in
 the intended sections. Commands, measurements and qualification details
 are in the linked entry and `stronghold-live-results/qualify/RESULTS.md`
 beside the checkout.
+
+## 30 December 2026. Retain verified handoffs for alternating Tower retries
+
+Jenkins #1394 on c9b02bb0d waited 879.397 s for admission and 59 ms
+for its executor. It exhausted the 20-minute clock after Intgine
+step 124 of 127, before final verification or archival. Cancellation
+preceded the failure message from world_reflection_compat_check.
+The 298 CTests and 236 Playwright cases had passed. Platform packages
+took 931 s, Playwright 922 s, Node 863 s and bootstrap comparison
+781 s. These phases overlap.
+
+The same executor had already verified all five platform packages
+on #1392. Build #1393 replaced each entry with inputs from 958a6f973.
+I used the launcher's path lists and git diff-tree from the empty tree
+to check the five digests across builds #1392 through #1396. All five
+matched on #1392, #1394 and #1396. Each changed for both intervening
+builds. Build #1394 prepared all five again.
+
+Adapt the unpublished #1347 selector to the current input lists.
+Under the existing lock, look for the digest before choosing an empty
+slot or the oldest of three writes per variant. Preserve the original
+path for older caches, the atomic rename and all producer, archive
+and member checks. Reject malformed digest records. Keep all test
+and platform coverage. This avoids repeated package creation on hits.
+The timings above do not predict the end-to-end savings.
+
+On the President Linux x64 host, built both handoff_objects programs
+with the pinned bootstrap, --jobs 1 --library --emit object and
+clang-19. The regression uses the three observed window digests,
+retries the first after intervening writes, and checks replacement,
+a missing slot and malformed input metadata. The released helper
+failed the extended test. The changed helper passed it with the
+partial-clone and path selection checks in 0.12 s. The incident
+e924fb8c records the commands, build logs and exact qualification tree.

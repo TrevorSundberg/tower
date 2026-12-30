@@ -61,10 +61,13 @@ It verifies the outer checksums, source revision and unpacked member checksums
 before publishing a restored directory.
 
 The cache lives under `${XDG_CACHE_HOME:-$HOME/.cache}/tower/platform-handoffs/`.
-A directory lock serializes invocations sharing that cache. Each variant owns
-one uncompressed tar containing the original handoff, its producer revision
-and the SHA-256 digest of its tracked package inputs.
-An atomic rename replaces it after verification. An interrupted write can
+A directory lock serializes invocations sharing that cache. Each variant keeps
+up to three uncompressed archives (`<variant>.tar`, `<variant>.2.tar` and
+`<variant>.3.tar`). Each contains the original handoff, its producer revision
+and the SHA-256 digest of its tracked package inputs. The selector checks for
+a matching digest before using an empty slot or replacing the oldest write.
+This preserves verified packages when retries alternate between revisions.
+An atomic rename replaces one archive after verification. An interrupted write can
 leave one shared `incoming.tar`, which the next writer overwrites. A checksum
 failure stops the release. To recover, preserve the failing evidence, then
 evict the affected variant's tar and any damaged workspace copy before retry.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keep one completed Linux handoff per native consumer across build/ cleanup.
+# Keep a bounded set of verified handoffs across alternating release revisions.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 revision=$(git rev-parse --verify HEAD)
@@ -99,7 +99,7 @@ for variant in "${variants[@]}"; do
     }
     input_digest=$(git diff-tree -r --raw -z --no-abbrev --no-renames --ignore-submodules=none \
         "$empty_tree" "$revision" -- "${inputs[@]}" | sha256sum | awk '{print $1}')
-    saved=$cache/$variant.tar
+    saved=$("$prepared/handoff_objects" --slot "$variant.inputs" "$input_digest" "$cache/$variant"{,.2,.3}.tar)
     previous=
     previous_digest=
     if [[ -f $saved ]]; then

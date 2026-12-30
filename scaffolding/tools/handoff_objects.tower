@@ -9,11 +9,67 @@ extern fn fgets(line: u8*, size: i32, file: void*): u8*;
 extern fn fputs(line: u8*, file: void*): i32;
 extern fn ferror(file: void*): i32;
 extern fn puts(text: u8*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strlen(text: u8*): usize;
+extern fn strspn(text: u8*, accepted: u8*): usize;
+extern fn access(path: u8*, mode: i32): i32;
+extern fn fread(buffer: u8*, bytes: usize, count: usize, stream: void*): usize;
+
+// The caller holds the cache lock. This only selects a candidate for the
+// existing producer, input and member checks. Never extract or modify it here.
+fn select_slot(member: u8*, digest: u8*, paths: u8**, count: i32): i32 {
+    var empty: u8* = null;
+    var oldest: u8* = null;
+    var hex_size = 64;
+    var digits = "0123456789abcdef";
+    var exists = 0;
+    var missing = 2;
+    if strlen(digest) != convert(usize, hex_size) || strspn(digest, digits) != convert(usize, hex_size) { return 2; }
+    for (var i = 0; i < count; ++i) {
+        var path = paths[i];
+        if access(path, exists) != 0 {
+            if *__errno_location() != missing { return 1; }
+            if empty == null { empty = path; }
+            continue;
+        }
+        var stream = tmpfile();
+        if stream == null { return 1; }
+        defer fclose(stream);
+        var read_key: u8*[6] = {"tar", "--occurrence=1", "-xOf", path, member, null};
+        var result = tool_process_output("/usr/bin/tar", &read_key[0], fileno(stream));
+        if result.kind != ToolProcessKind.Exited { return 1; }
+        var start = 0;
+        if fseek(stream, 0, start) != 0 { return 1; }
+        var key: u8[66];
+        var size = fread(&key[0], 1, sizeof(key), stream);
+        if ferror(stream) != 0 { return 1; }
+        if result.exit_code == 0 && size == sizeof(key) - 1 && key[hex_size] == *"\n" {
+            key[hex_size] = 0;
+            if strspn(&key[0], digits) != convert(usize, hex_size) { return 1; }
+            if strcmp(&key[0], digest) == 0 { return puts(path) < 0 ? 1 : 0; }
+        } else {
+            // Older, digestless archives live only at the original path.
+            // Let the caller check the exact producer there as before.
+            if i != 0 || size != 0 || result.exit_code != 2 { return 1; }
+            return puts(path) < 0 ? 1 : 0;
+        }
+        if empty != null { continue; }
+        if oldest == null { oldest = path; continue; }
+        var compare: u8*[5] = {"test", path, "-ot", oldest, null};
+        var order = tool_process("/usr/bin/test", &compare[0]);
+        if order.kind != ToolProcessKind.Exited || order.exit_code > 1 { return 1; }
+        if order.exit_code == 0 { oldest = path; }
+    }
+    return puts(empty != null ? empty : oldest) < 0 ? 1 : 0;
+}
 
 // The local upload-pack serving a nested checkout cannot lazily fetch blobs.
 // Ask the parent for just the missing objects of the selected tree in one
 // request. Never walk the pin's history or update refs or FETCH_HEAD.
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc >= 5 && strcmp(argv[1], "--slot") == 0 {
+        return select_slot(argv[2], argv[3], &argv[4], argc - 4);
+    }
     if argc != 3 { puts("Usage: handoff_objects REPOSITORY TREE"); return 2; }
     var listing = tmpfile();
     if listing == null { return 1; }
