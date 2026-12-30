@@ -518,6 +518,108 @@ fn check_heap_byte(s: Serial*, input: ByteBuffer*, stats: Totals*, at: usize, mo
     }
 }
 
+// The write must consume the store in this lifetime, including when a
+// previous owner left the same byte at the identical numeric address.
+fn check_pair_write(s: Serial*, index: usize, birth: u32, release: u32, byte: u8): void {
+    var t = &s.old;
+    var w = &t.effects.data[index];
+    require(w.size == 1 && birth < w.row && w.row < release && t.output.data[w.start] == byte &&
+        w.stream == (index == 0 ? 2 : 1),"Wrong extent output or lifetime");
+    var write = read_visit(t,convert(u32,w.row));
+    require(write.inputs[1] != 0 && saved_word(t,write.inputs[1]) == saved_word(t,birth),
+        "Write did not consume the allocated address");
+    var found = false;
+    for (var i: usize = 0; i < stored_uses(t); ++i) {
+        var edge = use_at(t,i);
+        if edge.reader != w.row { continue; }
+        require(!found && edge.writer > birth && edge.writer < edge.reader,"Stale extent producer");
+        var store = read_visit(t,edge.writer);
+        require(store.site != 0 && s.steps[store.site].tag == convert(u32,NativeOpcode.Store)+1 &&
+            store.value == byte,"Missing store in new extent");
+        found = true;
+    }
+    require(found,"Missing extent write dependency");
+}
+
+fn check_pair_layout(s: Serial*, requests: usize, prints: usize): void {
+    var t = &s.old;
+    var count = convert(usize,t.input.data[0]);
+    var merged = 1+2*count;
+    var tail = merged+1;
+    var heap = t.heap.data;
+    require(s.isolated && t.heap.length == merged+5 && t.effects.length == 4 &&
+        t.heap_dispatches == requests && t.print_dispatches == prints,"Wrong work after extent convergence");
+    require(heap[0].claimed == 16 && saved_word(t,heap[0].row) == InterpreterStackBytes &&
+        heap[count].row < t.effects.data[0].row && t.effects.data[0].row < heap[count+1].row,
+        "Expected all pieces live at the first write");
+    var first: usize = (t.input.data[t.input.length-1]&1) == 0 ? 16 : 32;
+    var start = InterpreterStackBytes+16;
+    var next = start;
+    for (var i: usize = 0; i < count; ++i) {
+        var width = i%2 == 0 ? first : 48-first;
+        var piece = &heap[1+i];
+        var drop = &heap[1+count+i];
+        require(piece.claimed == width && saved_word(t,piece.row) == next &&
+            drop.birth == piece.row && drop.released == width,"Wrong piece address, width or lifetime");
+        next += width;
+    }
+    require(convert(usize,heap[merged].claimed) == next-start && saved_word(t,heap[merged].row) == start &&
+        heap[tail].claimed == 16 && saved_word(t,heap[tail].row) == next &&
+        heap[tail+1].birth == heap[tail].row && heap[tail+2].birth == heap[merged].row &&
+        heap[tail+3].birth == heap[0].row && next_heap(t,0) == t.live.length,
+        "Lost coalesced space, high water mark or release");
+    check_pair_write(s,0,heap[1].row,heap[1+count].row,convert(u8,first));
+    check_pair_write(s,1,heap[merged].row,heap[tail+2].row,t.input.data[2]);
+    check_pair_write(s,2,heap[tail].row,heap[tail+1].row,t.input.data[0]);
+    var printed = read_visit(t,convert(u32,t.effects.data[3].row));
+    require(printed.site != 0 && s.steps[printed.site].tag == convert(u32,NativeOpcode.Print)+1 &&
+        oracle_stdout.length == 4 && oracle_stdout.data[2] == *"0"+t.input.data[1] &&
+        oracle_stdout.data[3] == 10,"Missing independent final print");
+}
+
+fn check_heap_pairs(): i32 {
+    var s = tw_native_open();
+    require(s != null,"Cannot open paired allocation guest");
+    defer tw_native_close(s);
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var totals: Totals = default;
+    var seed: u8[4] = {32,7,16,0};
+    require(bytes_append(&input,&seed[0],sizeof(seed)),"Cannot seed paired allocations");
+    record(s,&input,&totals);
+    check_pair_layout(s,s.old.heap.length,1);
+
+    // No common extent among the 32 pieces. The changed requests and
+    // releases run, then both following allocations remain reusable.
+    var changed = 2*convert(usize,seed[0]);
+    var last = input.length-1;
+    input.data[last] = 1;
+    edit(s,&input,&totals,last,0,1,true);
+    check_pair_layout(s,changed,0);
+    edit(s,&input,&totals,last,0,0,false);
+    check_pair_layout(s,0,0);
+    --input.length;
+    edit(s,&input,&totals,last,0,1,false);
+    check_pair_layout(s,changed,0);
+    require(bytes_push(&input,1),"Cannot restore extent order");
+    edit(s,&input,&totals,last,0,1,false);
+    check_pair_layout(s,changed,0);
+    input.data[last] = seed[last];
+    edit(s,&input,&totals,last,0,1,false);
+    check_pair_layout(s,changed,0);
+
+    // Change only the recycled byte, then the independent print's input.
+    for (var at: usize = 2; at != 0; --at) {
+        ++input.data[at];
+        edit(s,&input,&totals,at,last-at,1,false);
+        check_pair_layout(s,0,at == 1 ? 1 : 0);
+        // Read, load, then either store and write or widen and print.
+        require(s.old.stats.executed == 4,"Unexpected paired payload repair");
+    }
+    require(totals.cancelled == 1 && totals.noops == 1,"Missing paired heap cancellation or no-op");
+    return report(s,&totals);
+}
+
 fn check_heap_splices(s: Serial*, rounds: usize): i32 {
     var input: ByteBuffer = default;
     defer bytes_dispose(&input);
@@ -563,7 +665,9 @@ fn check_heap_splices(s: Serial*, rounds: usize): i32 {
             }
         }
     }
-    return report(s,&stats);
+    var status = report(s,&stats);
+    if status != 0 { return status; }
+    return check_heap_pairs();
 }
 
 struct NameEdit { spelling: u8*; equal: bool; reads: usize; }

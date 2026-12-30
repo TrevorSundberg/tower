@@ -418,6 +418,21 @@ remain in the trace. The `isolated_heap` check reuses one address across
 twelve allocations, forces an index resize and keeps a second allocation
 live on the same line. Native intervals retain distinct generations.
 
+The same guest has a second session with 16 pairs of live allocations.
+Swapping the 16- and 32-byte requests changes all 32 allocations and
+their releases. Once they coalesce, both the allocation at the original
+address and the next one past the gap must stay reusable. The test
+checks the producer of each byte written to stdout and stderr, even
+when the previous occupant left the same value. After cancellation,
+deletion, reinsertion and undo, each payload edit runs four operations
+and leaves the allocator untouched.
+
+The EOF-to-one-byte edit also checks the peak cost of growing site
+bindings. When a module fits one block, repair can switch to direct
+indexing one growth earlier. Count the old table until all entries
+have moved. If the block allocation fails, continue growing the sparse
+table. `local_resize` checks the overlap and the surviving producers.
+
 Single-lane repairs can use a 16-byte visit with a full result word,
 two 16-bit producer references, a site, a control distance and a forward
 gap to the next occurrence at that site. A wide site, producer, select

@@ -687,7 +687,15 @@ fn check_small_bindings(): void {
         require((lane.map != null) == (sites == last) && workspace_storage(&s) <= SmallBindingBytes,
             "Wrong binding layout for short path");
         for (var i: u32 = 1; i < top; ++i) {
+            var sparse = lane.sparse.capacity != 0;
+            var peak = s.repair_bytes;
+            var bytes = draft_storage(&s.draft)+workspace_storage(&s);
             var b = visit_binding(lane,i);
+            if sparse && lane.map != null {
+                // The old table stays live until the last binding moves.
+                var overlap = bytes+sites*sizeof(Binding)+sizeof(Binding*);
+                require(s.repair_bytes == (peak > overlap ? peak : overlap),"Wrong binding migration peak");
+            }
             require(b != null && b.first == 0 && append(&s,{site:i,..default},b) == i,
                 "New site inherited an old occurrence");
         }

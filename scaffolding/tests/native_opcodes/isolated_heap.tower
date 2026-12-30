@@ -1,12 +1,47 @@
 import tower;
 import library.platform;
+import library.optimization;
 import {work_arena_chunk_allocate} from ..library.work_arena;
 import ..library.work_arena_types;
+
+// Swapping the widths changes every live extent. Each pair still
+// occupies 48 bytes, so the entire free interval converges on release.
+[optimize(OptimizeNoInline)]
+fn paired_allocations(bytes: u8*, length: usize): void {
+    var pieces: u8*[32];
+    var count = convert(usize,bytes[0]);
+    if count == 0 || count > countof(pieces) || count%2 != 0 { trap("Expected complete pairs",0); }
+    var order = convert(usize,bytes[length-1]&1);
+    for (var i: usize = 0; i < count; ++i) {
+        var width = 16+16*((i+order)%2);
+        var piece = alloc(u8,width);
+        piece[0] = convert(u8,width);
+        pieces[i] = piece;
+    }
+    platform_write(2,pieces[0],1);
+    for (var i: usize = 0; i < count; ++i) { free(pieces[i]); }
+
+    // Reuse the first address with a new owner, then bump past the gap.
+    var merged = alloc(u8,count/2*(16+32));
+    var tail = alloc(u8,16);
+    merged[0] = bytes[2];
+    tail[0] = bytes[0];
+    platform_write(1,merged,1);
+    platform_write(1,tail,1);
+    print(convert(u32,bytes[1]));
+    free(tail);
+    free(merged);
+}
 
 var input = alloc(u8,16);
 var n = platform_read(0,input,8);
 if n <= 0 { free(input); return; }
 var capacity = convert(usize,input[0]);
+if (n == 3 || n == 4) && capacity == 32 {
+    paired_allocations(input,convert(usize,n));
+    free(input);
+    return;
+}
 if capacity < 8 { capacity = 8; }
 var other = alloc(u8,16);
 var chunk: WorkArenaChunk = default;

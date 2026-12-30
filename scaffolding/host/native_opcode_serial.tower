@@ -1548,7 +1548,16 @@ fn toggle_span(s: Serial*, address: usize, size: u32): void {
             return;
         }
     }
-    if !vector_push(spans,init(Region){address,convert(usize,size)}) { fail(s,"Cannot compare heap extents"); }
+    // One comparison can add two releases and two claims. Start with
+    // that many slots. A longer divergence grows the ordinary vector.
+    if spans.capacity == 0 { resize_history(spans,4); }
+    var previous = bits(usize,spans.data);
+    var capacity = spans.capacity;
+    if !vector_push(spans,init(Region){address,convert(usize,size)}) { fail(s,"Cannot compare heap extents"); return; }
+    if capacity != 0 && previous != bits(usize,spans.data) {
+        var peak = draft_storage(&s.draft)+workspace_storage(s)+capacity*sizeof(Region);
+        if peak > s.repair_bytes { s.repair_bytes = peak; }
+    }
 }
 
 // Advance the old allocator only to the matched occurrence. Insertions
@@ -1967,11 +1976,19 @@ fn site_binding(lane: Lane*, site: usize): Binding* {
         if row.key == 0 {
             if table.length >= table.capacity-table.capacity/8 {
                 var n = 2*table.capacity+1;
-                if lane.owner.sites <= BindingCount && n*sizeof(SiteBinding) >= lane.owner.sites*sizeof(Binding)+sizeof(Binding*) {
-                    if !densify_bindings(lane) { fail(lane.owner,"Cannot bind dense sites"); return null; }
-                    return &lane.map[0][site];
+                // When the following growth would already cost a dense
+                // block, migrate while the old sparse table is smaller.
+                if lane.owner.sites <= BindingCount {
+                    var bytes = lane.owner.sites*sizeof(Binding);
+                    if (2*n+1)*sizeof(SiteBinding) >= bytes+sizeof(Binding*) {
+                        if densify_bindings(lane) { return &lane.map[0][site]; }
+                        // If promotion failed, try to fit a longer sparse
+                        // run below the block size before ordinary growth.
+                        var slots = (bytes-1)/sizeof(SiteBinding);
+                        if slots > n { grow_bindings(lane,slots); }
+                    }
                 }
-                if !grow_bindings(lane,n) {
+                if table.capacity < n && !grow_bindings(lane,n) {
                     fail(lane.owner,"Cannot grow bindings"); return null;
                 }
                 row = sparse_slot(table.data,table.capacity,convert(u32,site));

@@ -291745,3 +291745,105 @@ Main advanced to the new dynamic import support while the checks ran. Kept the h
 All 234 Windows browser tests passed with eight workers in 6.9 minutes. After full checks, main advanced during the push. Even with the recent order changes, the combined run needs 18–21 minutes here. Revisit opt-in scheduling with a later start. Keep shader production in the existing device stage and wait for Linux drawing and sprites to pass before packaging their inputs for Windows. This keeps the busiest compiler tests separate from most of the extra browser work. Check every transferred file before the Windows tests, compare the complete final inventory afterwards, and require both results and the same remote main. The hook test exercises both a stale input and a late change. The normal schedule is unchanged.
 
 Starting Windows after device verification still oversubscribed the computer. All 234 Docker browser cases passed, but the deployment and last compiler tasks did not fit in the Linux budget. Removed the optional schedule and its inventory. Retain the separate eight-worker Windows site run that passed the whole hook.
+
+### December 30 · Peak memory when a short path grows after EOF
+
+A one-byte insertion after EOF in the compiled heap fixture exposed
+a real peak overrun on Wasm. The edit executed 85 of 93 guest operations.
+The 35 literal rows brought the total to exactly 128. An earlier
+length-only guard generated two more operations and doubled both visit
+arrays. Its larger fresh allocation masked the failure. Keep the
+guarded guest and the original five-operation deletion assertion.
+
+The old repair grew from 17 to 35 to 71 sparse site slots. At row 85
+it promoted to direct indexing while 1,136 sparse bytes were still
+live. Draft and workspace consumed 8,760 bytes against 8,216 fresh at
+tickets 18, 38, 58 and 78. Earlier promotion alone left a 32-byte excess
+at the last row. Printing inside timed code also missed the deadline.
+Use that probe to attribute memory and measure latency separately.
+
+The [serial host](../scaffolding/host/native_opcode_serial.tower) now
+prices one more growth for a module fitting one binding block. If that
+would cost the direct table, try promotion at this growth. The old
+table stays authoritative until migration succeeds. On allocation
+failure try more sparse slots within the dense payload size, then
+ordinary growth. An injected denial that grew from 35 to 71 preserved
+correctness but cost 512 excess bytes on Wasm. The bounded reserve
+grew to 135 on Wasm and 132 on x64. Both completed the edit and passed
+the original and paired receipts. A failed optional representation
+change never authorizes reuse or a restart.
+
+One comparison can contribute two releases and two claims. Start with
+four differences, grow on demand and charge both buffers when the
+allocation moves. A probe with the same normal growth path measured
+7,000 bytes during promotion at row 41 and 8,216 at completion.
+[local_resize](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+checks the overlap before appending the next occurrence and verifies
+old and new producers. Removing the sparse charge failed this check
+on both targets. No threshold or test was removed.
+
+#### Equal bytes from different lifetimes
+
+The [heap guest](../scaffolding/tests/native_opcodes/isolated_heap.tower)
+now also swaps the two widths in 16 allocation pairs. Re-evaluate 32
+claims and 32 releases. Reuse the two following allocations after
+coalescing. Check the returned addresses, producer of every output
+byte, lifetime and stream. Include a cancelled change, stale acceptance
+attempt, identical edit, deletion, reinsertion and undo. An injected
+omission of the released-width comparison passed the original 64
+revisions on both targets and failed the new convergence assertion.
+
+The [sweep](../scaffolding/tests/native_opcodes/compiler_splices.tower)
+compares each accepted revision with ordinary output and an independent
+recording, including occurrence links, transfer bytes, heap events,
+semantic digest and storage. In the dispatch probe, ticket 8 read,
+loaded, stored and wrote the recycled byte. Ticket 9 read, loaded,
+widened and printed. Each executed four operations on both targets.
+The original short and extended runs passed 64 and 3,200 edits per
+target, with four and 200 broad edits respectively. Each invocation
+then ran seven paired edits including one no-op and one additional
+cancelled proposal. The paired edits alone have no broad timing samples.
+Wrong results, refusals, fallbacks, history failures, excess peaks
+and timing misses were all zero in these uninstrumented checks.
+
+#### Costs and limits
+
+Linux x64 Xeon Gold 6130, LLVM 19, Node 24.22.3, one guest lane.
+Build the serial receipt with towerc --jobs 1 --emit object for native
+and Wasm, relink the frozen 13 guest and oracle pairs per target and
+run TOWER_SPLICE_TESTS through the configured driver with taskset on
+CPUs 16–31 and /usr/bin/time -v. The comparison uses the original
+fixtures on both sides. Three alternating pairs each agreed on 58
+histories, operation counts and peak retained bytes. Per target and
+invocation there were 1,019 accepted edits, 291 cancellations, 163
+no-ops and 132 broad edits. All six driver and receipt checks passed.
+Their wrapper returned nonzero. Rechecked every input hash in its
+original directory and ran both audit tools again on the saved logs.
+
+| Median across three process groups | Base | Change |
+| --- | ---: | ---: |
+| Wall seconds | 2.14 | 2.20 |
+| User seconds | 2.52 | 2.56 |
+| System seconds | 0.65 | 0.66 |
+| Peak RSS KiB | 94,304 | 92,956 |
+
+The change targets the workspace limit. These runs show a small
+wall-time regression. The first comparison on an earlier prototype
+also caught one cold Wasm recursive_slots failure on the baseline,
+6,674,362 ns against 3,034,645 ns fresh. Jenkins 1416 missed that
+deadline on 2373e8d6c and 1417 missed import_scan. Descendants 1418
+through 1420 passed. Keep cold timing open.
+
+The large compiler and Intgine modules exceed the single-block limit.
+A private index on 1,094,732 extent changes captured from the real
+seven-file Stronghold compile reduced median isolated set replay from
+7.83 to 0.05 seconds. The complete growth edit took 164.606 seconds
+without the index and 169.300 with it. Keep the index experimental.
+The next compiler target is the first heap access blocking a call
+join. The game uses borrowed memory and bypasses the isolated set.
+
+Commands, failures and raw checks are in
+`build/temporal-join-memory/evidence` under `commands.md`,
+`allocator/actual`, `allocator/workload` (guarded, early, lean,
+lean_observed, deny, deny_room, room, dispatched_final, mutation_final,
+bad_overlap, matrix and matrix_final) and `qualification3`.
