@@ -35,6 +35,7 @@ struct FixedGroup {
     active: usize;
     receipts: u32; // Low bits count completions. Bit 31 requests a wake.
     busy: bool;
+    shared_grant: bool;
 }
 
 // With exclusive publication, only this peer clears a posted token.
@@ -52,11 +53,17 @@ fn fixed_entry(raw: void*): u32 {
     var peer = bits(FixedPeer*,raw);
     var group = peer.group;
     var constrained = group.constrained;
+    // There is no prior job on startup. Do not compete with the owner
+    // until this peer has actually served a dispatch that fits the grant.
+    var park = group.shared_grant;
     loop {
         if constrained { fixed_take(peer); }
+        else if park { windows_signal_wait_constrained(peer.wake); }
         else { work_signal_wait(peer.wake); }
         if group.jobs == null { break; }
         var requiredReceipts = convert(u32,group.active);
+        // Capture participation before publishing our receipt.
+        park = group.shared_grant && convert(usize,requiredReceipts)+1 == group.count;
         group.execute(group.jobs[peer.index]);
         // No descriptor or other mutable call data is accessed after
         // publishing the receipt. The coordinator joins before destruction.
@@ -95,7 +102,20 @@ fn fixed_start(group: FixedGroup*, jobs: void**, active: usize): void {
 fn fixed_wait(group: FixedGroup*, target: u32): void {
     // On unconstrained hosts use the regular polling signals and consume
     // exactly one token, posted by the last peer after acquiring all receipts.
-    if !group.constrained { work_signal_wait(group.done); return; }
+    if !group.constrained {
+        if group.shared_grant && convert(usize,target)+1 < group.count {
+            // Allow half the ordinary poll budget. A sleeping peer may
+            // have to run before the completion token can be posted.
+            for (var i: u32 = 0; i < 1000; ++i) {
+                if work_signal_try(group.done) { return; }
+                tower_atomic_relax();
+            }
+            windows_signal_wait_constrained(group.done);
+        } else {
+            work_signal_wait(group.done);
+        }
+        return;
+    }
     // Register in the counter itself, then recheck it after every wake.
     // A delayed or coalesced event cannot substitute for the final receipt.
     tower_atomic_fetch_or_acq_rel_u32(&group.receipts,SignalSleeping);
@@ -125,6 +145,17 @@ fn fixed_close(group: FixedGroup*): void {
     *group = default;
 }
 
+// Read the process grant once before starting any thread. When the peers
+// exactly fill the grant, the owner is the extra participant in a full
+// dispatch. Peers skip polling at startup and after each full dispatch.
+fn fixed_wait_policy(group: FixedGroup*, groups: u16, allowed: usize, system: usize): void {
+    group.constrained = false;
+    group.shared_grant = false;
+    if group.count <= 2 || groups != 1 || allowed == 0 || (allowed & system) != allowed { return; }
+    group.constrained = windows_pool_is_wide(group.count-1,allowed);
+    group.shared_grant = !group.constrained && windows_pool_is_wide(group.count,allowed);
+}
+
 fn fixed_open_budget(group: FixedGroup*, width: usize, execute: function(void,void*), budget: WorkBudget*): bool {
     if group.count != 0 || execute == null || width == 0 || width > 256 || width > WorkPoolMaximumCapacity ||
         width > work_thread_pool_capacity() || (width > 1 && !work_thread_available()) { return false; }
@@ -136,8 +167,11 @@ fn fixed_open_budget(group: FixedGroup*, width: usize, execute: function(void,vo
         fixed_close(group); return false;
     }
     group.slots = bits(FixedPeer*,group.storage.data);
-    // A missing or ambiguous mask keeps the ordinary platform signals.
-    group.constrained = windows_short_wait(peers);
+    var groups = GetActiveProcessorGroupCount();
+    var allowed: usize = 0;
+    var system: usize = 0;
+    if groups == 1 && GetProcessAffinityMask(GetCurrentProcess(),&allowed,&system) == 0 { allowed = 0; }
+    fixed_wait_policy(group,groups,allowed,system);
     group.done = fixed_signal(group.constrained);
     if group.done == null { fixed_close(group); return false; }
     while group.peers < peers {

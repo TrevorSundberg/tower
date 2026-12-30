@@ -59,11 +59,68 @@ fn rejected(g: FixedGroup*, a: Body*, b: Body*): void {
     }
 }
 
+// A grant of zero denotes an unavailable or ambiguous mask. The owner
+// only shares a processor when the peers exactly fill a known grant.
+fn check_selected_policy(g: FixedGroup*, cpus: usize): void {
+    var known = g.count > 2 && cpus != 0;
+    if g.constrained != (known && cpus+1 < g.count) ||
+        g.shared_grant != (known && cpus+1 == g.count) {
+        trap("Wrong fixed wait policy",1);
+    }
+}
+
+fn check_mask(width: usize, groups: u16, allowed: usize, system: usize, cpus: usize): void {
+    var g: FixedGroup = default;
+    g.count = width;
+    // The selector must clear stale flags even on early returns.
+    g.constrained = true;
+    g.shared_grant = true;
+    fixed_wait_policy(&g,groups,allowed,system);
+    check_selected_policy(&g,cpus);
+}
+
+fn check_policies(): void {
+    var all = ~convert(usize,0);
+    for (var width: usize = 1; width <= 256; ++width) {
+        var mask: usize = 0;
+        check_mask(width,1,mask,all,0);
+        for (var cpus: usize = 1; cpus <= sizeof(usize)*8; ++cpus) {
+            mask = (mask << 1) | 1;
+            check_mask(width,1,mask,all,cpus);
+        }
+        check_mask(width,1,0x11,0x1111,2);
+        check_mask(width,1,0x111,0x1111,3);
+        check_mask(width,1,0x1111,0x1111,4);
+        check_mask(width,0,1,all,0);
+        check_mask(width,2,3,all,0);
+        check_mask(width,1,1,0,0);
+        check_mask(width,1,7,3,0);
+    }
+}
+
+// Compare the live group with an independent population count. The
+// process affinity stays fixed throughout this check.
+fn check_open_policy(g: FixedGroup*): void {
+    var allowed: usize = 0;
+    var system: usize = 0;
+    var cpus: usize = 0;
+    if GetActiveProcessorGroupCount() == 1 &&
+        GetProcessAffinityMask(GetCurrentProcess(),&allowed,&system) != 0 &&
+        (allowed & system) == allowed {
+        while allowed != 0 {
+            cpus += allowed & 1;
+            allowed = allowed >> 1;
+        }
+    }
+    check_selected_policy(g,cpus);
+}
+
 fn check_width(width: i32, a: Body*, b: Body*, ref_rows: Body*): void {
     var before = handles();
     var g = spring_pool_open(width);
     if g == null || g.count != convert(usize,width) || g.peers+1 != g.count ||
         g.threaded != (width > 1) { trap("Wrong spring grant",1); }
+    check_open_policy(g);
     var caller = spring_worker_thread();
     var ids: usize[4] = default;
     for (var i: usize = 0; i < g.peers; ++i) {
@@ -112,6 +169,7 @@ fn check_width(width: i32, a: Body*, b: Body*, ref_rows: Body*): void {
     if handles() != before { trap("Fixed spring handle leak",1); }
 }
 
+check_policies();
 if spring_pool_open(0) != null || spring_pool_open(2) != null || spring_pool_open(5) != null ||
     spring_pool_step(null,null,0,null,0,0) != 0 || spring_pool_trace(null,null,0,null,0,0,null,0) != -1 {
     trap("Invalid fixed handle accepted",1);

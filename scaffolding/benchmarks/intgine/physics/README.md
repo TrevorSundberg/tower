@@ -290,6 +290,21 @@ When fewer logical processors are allowed than the number of retained
 peers, the [group](fixed/worker_group.tower) publishes private tokens before
 waking parked peers. A registered owner may wake one receipt early but
 always waits for the entire group. Other grants use ordinary Tower signals.
+
+If two or more retained peers exactly fill a known process affinity mask,
+the caller needs an additional processor during a full dispatch. In this
+case each peer skips the polling loop before its first job and after any
+full dispatch. It still checks for a token, registers and checks again
+before sleeping. After working on a partial dispatch it uses the usual
+polling wait. Peers that sat out a round retain their own previous choice.
+For a partial dispatch on this grant, the caller checks for completion
+up to 1,000 times, half the normal polling budget, then makes one final
+attempt before registering to sleep. It checks again after registration.
+A full dispatch keeps the normal completion wait.
+The group reads the process mask once before creating the threads. An
+unknown mask or multiple processor groups leave ordinary waits in place.
+This policy is local to the Windows fixed spring experiment.
+
 The test imposes thread ownership. Scheduled Burst requests batches of 64
 and does not report which workers actually executed them.
 
@@ -475,7 +490,9 @@ start "" /b /wait /affinity 3 check.exe > two.csv
 
 Check exit status zero after each command. Expect a header and 8,128
 data rows per process. Keep the decimal affinity mask, QPC frequency,
-wait policy (`constrained`) and build profile with the results. The probe
+event path flag (`constrained`) and build profile with the results. With
+three eligible CPUs the group shortens some waits and the flag stays
+zero. With four or more CPUs the flag is also zero. The probe
 uses a four-slot group with one caller and up to three peers. It runs
 3, 17, 65 and 129 bodies after minimum gaps of 0, 35, 150 and 300 µs.
 Each mode gets a fresh group, 16 warmups and 127 samples per case.
