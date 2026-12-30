@@ -291200,3 +291200,34 @@ tails on mask 3 against the unchanged pool across the two Editor orders.
 Reusing those workers for subsequent dynamic batches lost 79/80 native
 medians and all 80 p95s. Keep the existing wait while testing how to
 limit the lifetime of private notifications to mandatory work.
+
+## 2026-12-30 · Run local deployment verification after Playwright
+
+Jenkins #1415 at 742b685e8 spent 252.828 s waiting for admission
+and 43 ms waiting for the node. All five platform packages rebuilt.
+Language took 816 s and finished at 07:36:39 UTC. Playwright had
+already passed 233 cases at about 07:35:32. Waiting for all release
+jobs and the two-second compiler splice gate left about 17 seconds
+for local deployment and archiving. All 432 assets matched before
+cancellation. On #1414 deployment took 31 s and archiving 12.506 s.
+
+Make deployment depend on browser in the parallel recipe. Both use
+the frozen site. The local server binds a fresh loopback port and
+the verifier writes its own build/deployment-verification directory.
+Keep the serial check after the splice gate. Retain the entire browser
+suite, memory scheduling, process group, all deadlines and the join
+before splice measurements. This check never publishes the site.
+
+Repeat the 2026-12-30 six-slot release_order.tower test above with the
+current early goals, substituting deployment for browser. The 27-goal
+check rejects the previous graph, starting deployment before Playwright
+returns and delaying deployment until the language goal finishes.
+Replaying #1415 with the measured #1414 deployment interval at 3 ms
+per second finished deployment about 35 modeled seconds before language.
+Both Make runs on Linux x64 took 3.53 s. CPU time was 0.04 and 0.05 s,
+peak RSS 2,132 and 1,952 KiB. The original graph excludes its serial
+deployment tail. Injected failures of either browser or deployment
+failed Make and drained running jobs. A failed browser blocked deployment.
+These timings measure dispatch only. Actual load and cache state can
+still exhaust the budget. Incident d2b78658 records the logs and the
+full Linux x64 gate on the President host with LLVM 19 and 14 build jobs.

@@ -9,14 +9,15 @@ extern fn fflush(file: void*): i32;
 extern fn scanf(format: u8*, event: u8*, goal: u8*): i32;
 extern fn puts(text: u8*): i32;
 
-var goal_count: usize = 26;
+var goal_count: usize = 27;
 
 fn simulate(goal: u8*, names: u8*[goal_count]*): i32 {
     // Three milliseconds per second. Use the last complete language
     // interval (#1408) because Jenkins interrupted that goal in #1410.
+    // The final 31 seconds are the deployment check from #1414.
     var seconds: u32[countof(*names)] = {
         115, 356, 409, 390, 272, 0, 69, 4, 35, 66, 24, 5, 93,
-        131, 644, 27, 87, 30, 784, 702, 781, 726, 79, 873, 121, 187};
+        131, 644, 27, 87, 30, 784, 702, 781, 726, 79, 873, 121, 187, 31};
     for (var i: usize = 0; i < countof(*names); ++i) {
         if strcmp((*names)[i], goal) != 0 { continue; }
         if printf("start %s\n", goal) < 0 || fflush(null) != 0 { return 2; }
@@ -36,6 +37,8 @@ fn verify(names: u8*[goal_count]*): i32 {
     var ready = false;
     var language = false;
     var browser = false;
+    var browser_done = false;
+    var language_done = false;
     var wrong = false;
     var state: u8[countof(*names)] = default;
     var finished: usize = 0;
@@ -51,11 +54,17 @@ fn verify(names: u8*[goal_count]*): i32 {
             state[i] = 2;
             ++finished;
             if strcmp(goal, "native-check") == 0 { ready = true; }
+            if strcmp(goal, "browser") == 0 { browser_done = true; }
+            if strcmp(goal, "platforms") == 0 { language_done = true; }
             continue;
         }
         if strcmp(&event[0], "start") != 0 || state[i] != 0 { return 2; }
         state[i] = 1;
         if strcmp(goal, "browser") == 0 { browser = true; }
+        if strcmp(goal, "deployment") == 0 {
+            if !browser_done { puts("Deployment overlapped Playwright"); return 1; }
+            if language_done { puts("Deployment waited for the language suite"); return 1; }
+        }
         if strcmp(goal, "platforms") == 0 {
             if !ready { puts("Language tests started before native checks finished"); return 1; }
             language = true;
@@ -69,7 +78,7 @@ fn verify(names: u8*[goal_count]*): i32 {
     }
     if finished != countof(*names) { puts("Missing release goal"); return 2; }
     if wrong { return 1; }
-    puts("Browser and language checks received their slots");
+    puts("Browser and language checks received their slots, deployment followed Playwright");
     return 0;
 }
 
@@ -78,7 +87,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         "native-inputs", "native-check", "native-language", "thread", "address", "core",
         "ide", "packages", "reactors", "llvm-reactors", "compiler-project", "script-image",
         "threaded", "wasi", "comparison", "site-inputs", "site", "program-pages", "browser",
-        "opcode-targets", "handoffs", "node-exports", "devices", "platforms", "linkers", "ide-tests"};
+        "opcode-targets", "handoffs", "node-exports", "devices", "platforms", "linkers", "ide-tests",
+        "deployment"};
     if argc == 1 { return verify(&names); }
     if argc >= 4 && strcmp(argv[1], "--simulate") == 0 { return simulate(argv[2], &names); }
     return 2;
