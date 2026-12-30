@@ -2293,10 +2293,9 @@ Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
 combined file and line list against all five local entries.
 
 With four build jobs the language runner gives CTest three slots.
-The single-worker sizing and component checks each run alone,
-with sizing first. The other six Flexbox checks share a lock
-and can run alongside one independent language check. Other
-release stages can run concurrently.
+Each single-worker Flexbox check runs alone in that queue, with sizing
+first. The four-worker checks share a lock and can run alongside one
+independent language check. Other release stages can run concurrently.
 
 ```sh
 export PATH=/usr/lib/llvm-19/bin:"$PATH"

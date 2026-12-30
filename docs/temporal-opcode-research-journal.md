@@ -293913,3 +293913,43 @@ byte for byte for all 64 new launches and 32 original ones. They
 rejected the wrong input selection before printing any score.
 Next isolate the large-frame full-grant cost against prior Tower
 and retain separate measurements for mandatory worker participation.
+
+## 2026-12-30 · Isolate single-worker Flexbox checks in the language queue
+
+In Jenkins #1444 the one-worker layout check timed out after 60.06 s.
+It ran alongside both formats checks in succession. Four-worker layout
+passed in 54.71 s. Single-worker style, the other group still exposed
+to overlapping compiles at that width, took 55.72 s. Sizing and
+components already ran alone. The language queue could still start an
+independent test during layout because the Flexbox lock alone does
+not reserve the third slot.
+
+Give all four single-worker groups the same RUN_SERIAL property for
+TOWER_LANGUAGE_CI=4. Keep sizing first. Four-worker checks can still
+overlap an independent test and other release phases remain concurrent.
+No checks, compiler widths, timeouts or case counts changed.
+
+On the President's Linux x64 i5-13600K with LLVM 19 I compared the
+registrations against the same native tools and fixtures on 1747e674c.
+For the contention control use TOWER_LANGUAGE_CI=4 and
+`taskset -c 18 ctest --test-dir DIR -V --parallel 3 --no-tests=error
+-R '^tower-selected-(flexbox-layout-jobs-1|library-formats-jobs-(1|4))$'`.
+On the same CPU run four sha256sum /dev/zero jobs bounded by timeout
+63s, three at normal priority and one at nice 2. Layout took 11.33 s
+unloaded. Under contention it timed out at 60.04 s before the change
+and completed all 120 tests in 55.37 s after it. Both formats checks
+passed in both runs. The experiment does not predict Jenkins wall time.
+
+On CPUs 6 and 8 the full 44-test selection from selected_test_count.tower
+went from 65.88 to 73.08 s. User plus system time was 117.78 and
+118.18 s, peak RSS 810100 and 807284 KiB. All 1792 sorted case
+reports matched. This trades some elapsed time for timeout margin.
+The default registrations were unchanged.
+
+Build tests/flexbox_queue.tower with bootstrap/linux-x64/tower --jobs 1
+--library --emit object and link with clang-19. Feed the release CTest
+log to its standard input. It rejected the original schedule even on
+the passing two-CPU run, and rejected both #1443 and #1444 at the start
+of formats. The new schedule passed. Removing the style check, failing
+layout or starting formats inside layout each failed the audit.
+President incident 4aa9904a records the complete qualification.

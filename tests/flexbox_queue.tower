@@ -1,0 +1,58 @@
+import tower;
+
+// Read the release CTest transcript on stdin. Check the actual dispatch
+// order even when a fast executor finishes both competing tests on time.
+extern fn fdopen(fd: i32, mode: u8*): void*;
+extern fn fgets(buffer: u8*, capacity: i32, stream: void*): u8*;
+extern fn ferror(stream: void*): i32;
+extern fn fclose(stream: void*): i32;
+extern fn strstr(text: u8*, needle: u8*): u8*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn sscanf(text: u8*, format: u8*, name: u8*): i32;
+extern fn puts(text: u8*): i32;
+
+export fn main(): i32 {
+    var input = fdopen(0, "r");
+    if input == null { return 2; }
+    defer fclose(input);
+    var serial: u8*[4] = {"flexbox-layout-jobs-1", "flexbox-components-jobs-1",
+                         "flexbox-sizing-jobs-1", "flexbox-style-jobs-1"};
+    var passed: bool[countof(serial)] = default;
+    var alone = countof(serial);
+    var running = 0;
+    var peers = 0;
+    var line: u8[65536];
+    var text = &line[0];
+    while fgets(text, convert(i32, countof(line)), input) != null {
+        if strstr(text, "\n") == null { return 2; }
+        var entry = strstr(text, ": tower-selected-");
+        if entry == null { continue; }
+        var name: u8[128];
+        if sscanf(entry, ": tower-selected-%127s", &name[0]) != 1 { return 2; }
+        var i: usize = 0;
+        while i < countof(serial) && strcmp(&name[0], serial[i]) != 0 { ++i; }
+        if strstr(text, "Start ") != null {
+            if alone < countof(serial) || (i < countof(serial) && running != 0) {
+                puts("Concurrent test during a single-worker Flexbox check");
+                puts(text);
+                return 1;
+            }
+            if i < countof(serial) && passed[i] { return 2; }
+            alone = i;
+            ++running;
+        } else if strstr(text, "Test ") != null && strstr(text, "#") != null {
+            if running == 0 || alone != i { return 2; }
+            if strstr(text, "Passed") == null { puts(text); return 1; }
+            if i < countof(serial) { passed[i] = true; }
+            else { ++peers; }
+            alone = countof(serial);
+            --running;
+        }
+    }
+    if ferror(input) != 0 || running != 0 || peers == 0 { return 2; }
+    for (var i: usize = 0; i < countof(serial); ++i) {
+        if !passed[i] { puts("Missing single-worker check"); puts(serial[i]); return 2; }
+    }
+    puts("All single-worker Flexbox checks passed alone in the release queue");
+    return 0;
+}
