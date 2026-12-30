@@ -35,9 +35,9 @@ fn compile_target(out: u8*, module_name: u8*, product: u8*, options: u8**, targe
     var src: ByteBuffer = default; var dest: ByteBuffer = default;
     defer { bytes_dispose(&src); bytes_dispose(&dest); }
     if !tool_join(&src, Source, module_name) || !tool_join(&dest, out, product) { return false; }
-    var args: u8*[12] = {"/usr/bin/env", getenv_or("TOWERC", "bootstrap/linux-x64/towerc"), src.data,
-        "--target", target, "--cc", getenv_or("CLANG", "clang-19"), "-o", dest.data, null, null, null};
-    if sysroot != null && *sysroot != 0 { args[9] = "--sysroot"; args[10] = sysroot; }
+    var args: u8*[14] = {"/usr/bin/env", getenv_or("TOWERC", "bootstrap/linux-x64/towerc"), src.data,
+        "--target", target, "--cc", getenv_or("CLANG", "clang-19"), "-o", dest.data, "--jobs", "1", null, null, null};
+    if sysroot != null && *sysroot != 0 { args[11] = "--sysroot"; args[12] = sysroot; }
     return commands.run(&args[0], options);
 }
 

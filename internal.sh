@@ -210,6 +210,8 @@ prepare_site_inputs() {
     packager="$tools/package_playground_assets"
   fi
   printf '%s\n' "$packager" > "$core_state/asset-packager"
+  release_phase_boundary 'commit hook checks'
+  python3 tests/test-precommit-gate.py
   release_phase_boundary
 }
 package_site() {
@@ -277,8 +279,6 @@ check_opcode_targets() {
   release_phase_boundary
 }
 check_platforms() {
-  release_phase_boundary 'commit hook checks'
-  python3 tests/test-precommit-gate.py
   release_phase_boundary 'language checks'
   bash playground/scripts/check-language-ci.sh
   release_phase_boundary

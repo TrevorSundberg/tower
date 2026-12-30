@@ -289634,3 +289634,33 @@ allocating a version. Build 1402 also timed out on the same component
 registration. Upstream 9898342bd redistributed those tests across suites
 and kept all 481 cases at both worker counts. Use the upstream grouping
 with its existing deadlines. No additional scheduling change is included.
+
+## 2026-12-30 — Start independent hook tests while the compiler builds
+
+Jenkins 1403 on 9898342bd7 completed both Flexbox worker counts,
+236 browser tests and deployment verification. Its 20-minute deadline
+interrupted artifact archiving. Language checks ran for 821 s and
+finished 75 s after Node and 94 s after Playwright. The local hook
+also finished language checks last at 561 s, before splice timings
+and deployment verification. The local commit finished in 579 s.
+
+The 22 s hook tests create their own disposable repositories. Move their
+existing invocation to site preparation, after the packager path is
+written. Browser installation finished 108 s before compiler packaging
+on that executor. This gives the independent tests a chance to finish
+before packaging and lets the language checks start at the platform
+boundary. Site packaging still requires successful site preparation.
+Leave the final splice timings and deployment verification after the
+parallel checks. No test, platform, assertion or deadline changes.
+
+The Intgine standalone driver already launches independent compiler
+processes for its targets. Give each child compiler one job, keeping
+the sysroot and output options. With the native compiler built from
+996afd9240 and clang-19, run the standalone check.sh --platforms path
+in separate output roots. On logical CPUs 4–23 the original and bounded
+runs took 21.21 and 20.30 s wall, 46.17 and 40.24 s user plus system.
+On CPUs 4–7 the bounded run went first at 21.41 s wall and 39.75 s CPU,
+then the original took 22.05 s wall and 42.71 s CPU. All four SHA-256
+manifests matched across 293 files including inputs and reference data.
+These local trials used different affinities and cache states. They
+do not predict the time Jenkins will spend archiving artifacts.
