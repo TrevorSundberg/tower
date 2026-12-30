@@ -290158,3 +290158,32 @@ The sixth gate on `6a9eb7ba` used `5bfa731aa068`. I stopped
 it at 11:05.37 after `7993653f` changed the WASI schedule and
 platform thread check. See `gate-6a9eb7ba-5bfa731aa068/gate-6.log`.
 The checksums of all 249 Flexbox files are unchanged.
+
+## Standalone x64 scalar rounding, 2026-12-30
+
+The Linux x64 release CLI v0.2.1 (6a9eb7baa9) could not link the
+standalone steering check after switching the native C math declarations
+to float_math. LLVM lowered the scalar floor intrinsic to floorf, absent
+from both standalone runtime archives. The release compiler reproduced
+the error for both ELF and COFF with the small distribution/checks/rounding.tower
+fixture. Copy that file, scaffolding/library/float_math.tower and
+scaffolding/library/link_name.tower into one directory. There run
+`tower rounding.tower --target linux -o rounding` and
+`tower rounding.tower --target windows -o rounding.exe`.
+Both executables should print 42. Using the original Tower bodies alone
+linked both with v0.2.1 and printed 42 on Linux.
+
+Keep the intrinsic signature checks and inline the portable scalar bodies
+for floor, ceil, trunc and roundeven only when linking standalone x64
+Linux or Windows programs. The generic CPU lacks SSE4.1 and has no libm
+provider here. Leave native towerc, object and library emission, sqrt
+and other targets unchanged. Exercise both widths, negative values,
+ties to even and signed zero in the checkout's packaged CLI check.
+The publisher receives a smaller source archive without the library
+modules and keeps its existing smoke test.
+
+The public compiler produced all 80 expected graphics digests and,
+with only the f32 floor annotation removed from the local library,
+all 54 expected steering digests on Linux and Windows x64. These are
+correctness checks. Native timings for the Unity comparisons belong to
+the separately built optimizing native compiler.

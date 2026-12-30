@@ -405,7 +405,14 @@ import library.link_name;
 }
 ```
 
-The LLVM backend replaces the body with one call of the named intrinsic,
+When the standalone compiler links a generic Linux x64 or Windows x64
+executable, scalar `llvm.floor`, `llvm.ceil`, `llvm.trunc` and `llvm.roundeven`
+on `f32` and `f64` use the inline Tower bodies. These targets have no math
+library to provide the calls LLVM can generate without SSE4.1. Object
+and library output keep the intrinsics. This fallback requires a body.
+A plain `extern fn floorf` still needs a provider.
+
+The usual LLVM lowering replaces the body with one call of the named intrinsic,
 declared with the function's own parameter and result types, and always
 inlines it, so on wasm32 `saturate` is `i32.trunc_sat_f32_s`. The
 interpreters, compile-time evaluation and the other emitters run the body,

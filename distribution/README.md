@@ -36,7 +36,9 @@ Run the complete [Tower recipe](../AGENTS.md). Its CLI stage builds
 [package.tower](package.tower) and runs the [version tests](version.tower).
 It compiles [driver.tower](driver.tower) as Wasm and runs the [example](example).
 An [invalid import](checks) must fail at the expected location and leave
-the original executable able to print `42`. This local smoke test uses the
+the original executable able to print `42`. During qualification the same
+CLI runs [scalar rounding](checks/rounding.tower) on Linux x64 and links
+it for Windows x64 using the checkout’s math sources. The smoke test uses the
 line label. Only published archives carry the allocated patch number.
 
 ## Run the post-build publisher

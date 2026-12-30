@@ -130,6 +130,7 @@ struct Backend {
     simd_records: vector(void*); // 16-byte vector records whose locals receive the SROA hint.
     simd_fields: vector(void*); // Field addresses of those records (simd_coalesce_fields).
     simd_round: bool; // Vector ceil/floor/trunc/nearest have instructions (SSE4.1, NEON, wasm simd128); otherwise reference bodies.
+    x64_without_libm: bool; // A standalone session links a generic x64 executable without the system math library.
 }
 
 fn backend_observe(b: Backend*, phase: BackendPhase, entering: bool): void {

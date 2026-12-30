@@ -458,6 +458,8 @@ export fn backend_session_compile(s: BackendSession*, root: void*, functions: vo
     var object_flags = flags &3;
     s.object_only = object_flags != 0;
     s.backend.brief_names = s.object_only;
+    s.backend.x64_without_libm = !s.object_only && (backend_equal(s.target.data, "x86_64-unknown-linux-gnu")
+        || backend_equal(s.target.data, "x86_64-pc-windows-msvc"));
     var library_flag = flags &2;
     var library = library_flag != 0;
     s.backend.live_indexed_compute = (flags & BackendLiveIndexedCompute) != 0 && !s.object_only

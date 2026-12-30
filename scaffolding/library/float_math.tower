@@ -17,9 +17,10 @@ fn round_even(value: f32): i32 {
 // The functions marked llvm_intrinsic(...) below are one LLVM intrinsic each
 // in compiled code: the backend replaces their bodies, so loops that use them
 // vectorize, and shaders can use them too. f32_floor becomes a C library call
-// on targets without a rounding instruction, such as baseline x86-64. The
-// interpreters, compile-time evaluation and the other emitters run the Tower
-// bodies, which give the same results bit for bit, apart from NaN payloads.
+// on targets without a rounding instruction, such as baseline x86-64.
+// Standalone Linux and Windows x64 executables have no libm. There the
+// backend uses the same scalar rounding bodies as the interpreters. They
+// give the same results bit for bit apart from NaN payloads.
 
 // The unbiased exponent of a finite value; the fraction holds no integer part
 // from 23 (52 for f64) on, and infinities and NaN have 128 (1024).

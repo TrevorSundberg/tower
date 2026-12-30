@@ -147,6 +147,14 @@ export fn main(argc: i32, argv: u8**): i32 {
     command(&hosts[0]);
     copy_member("distribution/example", out);
     copy_member("distribution/checks", out);
+    if argc == 6 {
+        // The Jenkins checkout includes the library sources. The post-build
+        // publisher only receives the distribution and Playground files.
+        var checks = join(out, "checks");
+        defer free(checks);
+        copy_member("scaffolding/library/link_name.tower", checks);
+        copy_member("scaffolding/library/float_math.tower", checks);
+    }
     if argc == 8 {
         var launcher = join(out, "launcher");
         defer free(launcher);
@@ -162,6 +170,17 @@ export fn main(argc: i32, argv: u8**): i32 {
     write_text(fd, revision); write_text(fd, ")\n");
     check(close(fd) == 0, "version.txt");
     smoke();
+    if argc == 6 {
+        var compile_rounding: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/rounding.tower", "--target", "linux", "-o", "rounding", null};
+        command(&compile_rounding[0]);
+        var run_rounding: u8*[_] = {"./rounding", null};
+        capture(&run_rounding[0], "rounding-output", 420);
+        expect_text("rounding-output", "42\n");
+        compile_rounding[5] = "windows";
+        compile_rounding[7] = "rounding.exe";
+        command(&compile_rounding[0]);
+        puts("Tower release CLI ran scalar rounding on Linux x64 and linked it for Windows x64");
+    }
     if argc == 8 {
         fd = open("release.txt", 577, 420);
         check(fd >= 0, "release.txt");

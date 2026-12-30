@@ -200,6 +200,22 @@ fn backend_link_module(b: Backend*, n: FoundationNode*, records: FunctionAttribu
     return true;
 }
 
+// Generic x64 predates SSE4.1. These scalar intrinsics can become calls to
+// libm, which the standalone ELF and COFF linkers do not have. Their Tower
+// bodies already implement the same rounding rules for the interpreter.
+fn backend_portable_rounding(name: u8*, function: void*, signature: void*): bool {
+    if LLVMCountParams(function) != 1 { return false; }
+    var result = LLVMGetReturnType(signature);
+    if LLVMTypeOf(LLVMGetParam(function, 0)) != result { return false; }
+    var kind = LLVMGetTypeKind(result);
+    if kind == 2 {
+        return backend_equal(name, "llvm.floor.f32") || backend_equal(name, "llvm.ceil.f32")
+            || backend_equal(name, "llvm.trunc.f32") || backend_equal(name, "llvm.roundeven.f32");
+    }
+    return kind == 3 && (backend_equal(name, "llvm.floor.f64") || backend_equal(name, "llvm.ceil.f64")
+        || backend_equal(name, "llvm.trunc.f64") || backend_equal(name, "llvm.roundeven.f64"));
+}
+
 // A function marked llvm_intrinsic("name") from library.link_name: its body
 // becomes one call of the named intrinsic with the function's own type and
 // parameters, and the function is always inlined. Returns false to lower the
@@ -232,6 +248,10 @@ fn backend_intrinsic_body(b: Backend*, n: FoundationNode*, function: void*, reco
     if LLVMGlobalGetValueType(callee) != type {
         backend_hint_failure(b, n, "Every function marked with one LLVM intrinsic needs the same parameter and result types: ");
         backend_text(&b.error, bytes.data);
+        return false;
+    }
+    if b.x64_without_libm && backend_portable_rounding(bytes.data, function, type) {
+        backend_enum_attribute(b, function, "alwaysinline");
         return false;
     }
     LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, function, "entry"));
