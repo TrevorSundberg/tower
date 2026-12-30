@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Measure changed rectangles independently of work and notification counts.
+// ui_changes [histories [first_seed]] runs independent, consecutive edits.
 // This is a layout baseline. It does not invoke Temporal or a renderer.
 import tower;
 import oracle;
@@ -101,11 +102,12 @@ fn list_history(seed: u32, series: EditSeries*): void {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc > 2 { return 2; }
-    var histories: u32 = argc == 2 ? seed_value(argv[1]) : 4096;
-    if histories == 0 || histories > 1000000 { return 2; }
+    if argc > 3 { return 2; }
+    var histories: u32 = argc >= 2 ? seed_value(argv[1]) : 4096;
+    var first: u32 = argc == 3 ? seed_value(argv[2]) : 1;
+    if histories > 1000000 || convert(u64, first) + histories > 4294967296 { return 2; }
     var result: EditSeries = default;
-    for (var seed: u32 = 1; seed <= histories; seed++) { list_history(seed, &result); }
+    for (var i: u32 = 0; i < histories; i++) { list_history(first + i, &result); }
     for (var i: usize = 0; i < 7; i++) {
         var step = &result.steps[i];
         printf("%s pass=%zu changed=%zu flagged=%zu %s layouts=%u cached=%u\n", "list", i,

@@ -182,7 +182,7 @@ with the copy of TypeScript installed in the reference workspace.
     -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/java_getters"
   "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" 2> "$out/getters.err"
   test ! -s "$out/getters.err"
-  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels logger; do
+  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels minimum-retry logger; do
     "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" \
       "--$group" > "$out/getters-$group.log" 2> "$out/getters-$group.err" || exit 1
     if [ "$group" = nan ] || [ "$group" = logger ]; then
@@ -193,6 +193,29 @@ with the copy of TypeScript installed in the reference workspace.
     else
       test ! -s "$out/getters-$group.err" || exit 1
     fi
+  done
+  view="$out/observed-jvm"
+  mkdir -p "$view"
+  event=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
+  "$tc" "$src/java_event_hook.tower" --library --emit object -o "$view/observer.o"
+  clang++-19 -shared -fuse-ld=lld -Wl,--gc-sections,--wrap="$event",-soname,libyoga.so \
+    -Wl,--version-script=../yoga/java/yogajni.version "$view/observer.o" \
+    "$jvm/native/CMakeFiles/yoga.dir/jni/"*.cpp.o "$jvm/native/yoga/libyogacore.a" \
+    -o "$view/libyoga.so"
+  clang-19 -fuse-ld=lld -Wl,--export-dynamic-symbol=flexbox_java_event \
+    "$out/java_getters.o" "$out/host.o" "$out/posix.o" \
+    -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$view/check"
+  opts=("-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$view")
+  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels minimum-retry logger; do
+    "$view/check" "${opts[@]}" "--$group" --events > "$view/$group.log" 2> "$view/$group.err"
+    cmp "$out/getters-$group.err" "$view/$group.err"
+    grep -Fx 'EVENTS differing_passes=0 differences=0' "$view/$group.log"
+    count=$(sed -n 's/^EVENTS attempts=[0-9]* interrupted=\([0-9]*\) .*/\1/p' "$view/$group.log")
+    test "$count" -gt 0
+    status=0
+    "$view/check" "${opts[@]}" "--$group" --wrong-end > "$view/$group-bad.log" 2> "$view/$group-bad.err" || status=$?
+    test "$status" = 1
+    grep -Fx "EVENTS differing_passes=$count differences=$count" "$view/$group-bad.log"
   done
   clang-19 -fuse-ld=lld -Wl,--wrap=main "$out/measure_transport.o" "$out/host.o" "$out/posix.o" \
     -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/measure_transport"
@@ -278,7 +301,11 @@ For callbacks that can throw, the binding can retain successful native
 work while leaving the last published Java layout intact. Use
 `flex_java_layout_keep_completed` with an exclusive tree and one
 `FlexBackup` per occupied slot. The same restrictions as for
-`flex_try_layout` apply, including no shared child lists or event listeners.
+`flex_try_layout` apply. Keep the child lists private and leave
+`tree.events` unset. To observe retries, use `flex_java_layout_with_events`
+with a separate `FlexEvents` pointer as its final argument. The listener
+runs synchronously even if the attempt later fails. Keep it independent
+of the JVM and of the state being restored.
 On failure, handle the pending exception before making more JNI calls.
 Read the dirty bit from the native node and the geometry from its
 previously published view. Publish only after a successful retry.
@@ -307,8 +334,53 @@ the receiver, order, callback kind, width and height bits and both
 measurement modes. A JVM method handle records each exit with
 `tryFinally`, preserving the original result or exception. The 2,468
 measurements and 1,680 baselines include 584 throws and 17 returns of
-NaN that are rejected after the callback. Native event delivery
-during interrupted layouts remains open.
+NaN that are rejected after the callback.
+
+### Events during interrupted layouts
+
+The optional [Tower probe](../scaffolding/tests/flexbox/history_events.tower)
+identifies each native node before entering the JVM layout call. A
+[test-only observer](../scaffolding/tests/flexbox/java_event_hook.tower)
+forwards the native publisher call and copies the borrowed payload
+before it expires. The commands above use the original JNI objects
+from the Linux x64 build in a separate library. The stock library and
+its comparison stay unchanged.
+
+With `--events`, the eight groups above match 23,735 ordered events
+over 2,263 attempts. The two failing logger attempts add 14 events.
+Compare the node, event kind, visit type, input modes and dimensions,
+measurement result, reason and all pass counters. Compare float bits
+and accept two NaNs as equal. The trace has room for five nodes and
+128 events per attempt. It fails if either limit is exceeded.
+
+A measurement or baseline that throws leaves the corresponding start
+event without an end. A dedicated minimum can throw before either
+event. A baseline that returns NaN includes the callback end before
+validation rejects it. None of these failures publishes a layout end. The `--wrong-end` control appends one and must fail exactly
+once per interruption. The extra `--measure-only` check repeats four
+of these interruptions. Use `--verbose` in place of `--events` to see
+each pair. A missing native trace also fails the comparison.
+
+In grid retries a fixed 12 by 7 item finishes a measurement before
+its sibling throws on a change of direction. Retrying in the new
+direction reuses that measurement. Restoring the old direction
+measures again. Both paths need a fresh final layout for the first
+item. The [three-node regression](../scaffolding/tests/flexbox/events_test.tower)
+checks both paths without a JVM.
+
+`--minimum-retry` adds 288 histories with a dedicated minimum callback.
+Use a cold or previously laid out column, shrink the available width
+and optionally change direction, change scale or switch to a row.
+Throw during the minimum or the ordinary measurement that follows.
+A completed minimum survives on a clean leaf. On the next pass its
+validity depends on the last completed direction and configuration.
+Compare 702 minimum calls and 570 ordinary calls, 2,016 public views,
+54,432 edge reads and 3,872 events over 1,008 attempts. In 144 of
+these attempts only the beginning of the pass is visible.
+
+All groups together, counting the overlapping measurement subset
+once, match 27,621 events in 3,273 attempts. The extra end control
+fails all 891 interruptions, each with exactly one difference.
 
 `--lane-panels` puts a stack inside a regular grid or another stack.
 It compares the first panel when a later child throws. It checks the

@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 test object linked only into a private copy of the JNI library.
+// Call the real publisher once. Copy any borrowed data before returning.
+import tower;
+
+extern fn __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node: void*, tag: u32, data: void**): void;
+extern fn flexbox_java_event(node: void*, tag: u32, data: void**): void;
+
+export fn __wrap__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node: void*, tag: u32, data: void**): void {
+    __real__ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE(node, tag, data);
+    // Allocation and finalization can occur outside the layout thread.
+    if tag >= 2 { flexbox_java_event(node, tag, data); }
+}

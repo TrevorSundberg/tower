@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MIT
+// Optional Linux x64 observer for java_getters. The reference and Tower
+// run on the same invocation thread. Do no JNI work after a callback
+// throws until the ordinary exception checks have consumed the exception.
+import tower;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.jvm;
+
+extern fn printf(format: u8*, a: u32, b: u32, c: u32, d: u32): i32;
+
+struct NativeTotals {
+    layouts: u32; measures: u32; maximum: u32;
+    cached_layouts: u32; cached_measures: u32; calls: u32; reasons: u32[9];
+}
+struct NativeSize {
+    width: f32; horizontal: u32; height: f32; vertical: u32;
+    w: f32; h: f32; reason: u32;
+}
+struct RetryTrace {
+    enabled: bool; wrong: bool; recording: bool; verbose: bool;
+    listener: FlexListener; stream: FlexEvents;
+    handle: void*[5]; active: usize;
+    entries: FlexEvent[128]; observed: u32; wanted: u32;
+    current: u32; phase: u32; attempts: u32; errors: u32; bad: u32;
+    throws: u32; seen: u32; sent: u32; mismatches: u32;
+}
+
+fn new_trace(): RetryTrace* {
+    var slot = alloc(RetryTrace, 1);
+    *slot = default;
+    return slot;
+}
+fn retry_log(): RetryTrace* { return comptime(new_trace()); }
+
+// Identity is the Kotlin node's protected nativePointer, read before
+// entering layout. Native events carry no reference to the Java wrapper.
+fn start_native(env: FlexJavaEnv*, klass: void*, refs: void**, count: usize, number: u32, step: u32): void {
+    var log = retry_log();
+    if !log.enabled { return; }
+    if log.recording || count > 5 { trap("unexpected event history", 0); }
+    var field = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[94]);
+    var read = bits(function(u64, FlexJavaEnv*, void*, void*), env.slots[101]);
+    var pointer = field(env, klass, "nativePointer", "J");
+    if flex_java_pending(env) || pointer == null { trap("Yoga node handle field", 0); }
+    for (var i: usize = 0; i < count; i++) {
+        log.handle[i] = bits(void*, read(env, refs[i], pointer));
+        if flex_java_pending(env) || log.handle[i] == null { trap("Yoga node handle", 0); }
+        for (var j: usize = 0; j < i; j++) {
+            if log.handle[j] == log.handle[i] { trap("duplicate Yoga handle", 0); }
+        }
+    }
+    log.current = number;
+    log.phase = step;
+    log.wanted = 0;
+    log.observed = 0;
+    log.errors = 0;
+    log.active = count;
+    log.recording = true;
+}
+
+export fn flexbox_java_event(node: void*, tag: u32, data: void**): void {
+    var log = retry_log();
+    if !log.recording { return; }
+    if log.wanted >= 128 || tag < 2 || tag > 8 { trap("unexpected native event", 0); }
+    var e: FlexEvent = { kind: convert(FlexEventKind, tag), ..default };
+    for (var i: usize = 0; i < log.active; i++) {
+        if node == log.handle[i] { e.id = i + 1; }
+    }
+    if e.id == 0 { trap("event on a different node", 0); }
+    if e.kind == FlexEventKind.Visit { e.visit = convert(FlexVisit, *bits(u32*, *data)); }
+    if e.kind == FlexEventKind.End {
+        var m = *bits(NativeTotals**, *data);
+        e.summary = { layouts: m.layouts, measures: m.measures, max_cache: m.maximum,
+            cached_layouts: m.cached_layouts, cached_measures: m.cached_measures,
+            callbacks: m.calls, reasons: m.reasons };
+    }
+    if e.kind == FlexEventKind.MeasureEnd {
+        var a = bits(NativeSize*, *data);
+        e.x = { value: a.width, mode: convert(FlexMode, a.horizontal) };
+        e.y = { value: a.height, mode: convert(FlexMode, a.vertical) };
+        e.result = { width: a.w, height: a.h };
+        e.reason = convert(FlexReason, a.reason);
+    }
+    log.entries[log.wanted] = e;
+    log.wanted++;
+}
+
+fn same_number(x: f32, y: f32): bool {
+    return bits(u32, x) == bits(u32, y) || (x != x && y != y);
+}
+fn equal_event(a: FlexEvent*, b: FlexEvent*): bool {
+    if a.id != b.id || a.kind != b.kind { return false; }
+    if a.kind == FlexEventKind.Visit { return a.visit == b.visit; }
+    if a.kind == FlexEventKind.MeasureEnd {
+        return a.reason == b.reason && a.x.mode == b.x.mode && a.y.mode == b.y.mode &&
+            same_number(a.x.value, b.x.value) && same_number(a.y.value, b.y.value) &&
+            same_number(a.result.width, b.result.width) && same_number(a.result.height, b.result.height);
+    }
+    if a.kind == FlexEventKind.End {
+        var u = &a.summary;
+        var v = &b.summary;
+        for (var i: usize = 0; i < 9; i++) {
+            if u.reasons[i] != v.reasons[i] { return false; }
+        }
+        return u.layouts == v.layouts && u.measures == v.measures && u.callbacks == v.callbacks &&
+            u.cached_layouts == v.cached_layouts && u.cached_measures == v.cached_measures && u.max_cache == v.max_cache;
+    }
+    return true;
+}
+
+fn event_code(e: FlexEvent*): u32 {
+    return convert(u32, e.id) * 100 + convert(u32, e.kind) * 10 + convert(u32, e.visit);
+}
+fn tower_event(context: usize, event: FlexEvent): void {
+    var log = bits(RetryTrace*, context);
+    var i = log.observed;
+    log.observed++;
+    var missing = i >= log.wanted;
+    var wrong = missing || !equal_event(&event, &log.entries[i]);
+    if wrong { log.errors++; }
+    if log.verbose || (wrong && log.errors == 1) {
+        printf("event history=%u phase=%u index=%u diff=%u\n", log.current, log.phase, i, wrong ? 1 : 0);
+        printf("node-kind-visit tower=%u yoga=%u reason=%u ref=%u\n", event_code(&event),
+            missing ? 0 : event_code(&log.entries[i]), convert(u32, event.reason),
+            missing ? 0 : convert(u32, log.entries[i].reason));
+        if !missing && event.kind == FlexEventKind.End {
+            printf("totals layouts=%u measures=%u hits=%u peak=%u\n", event.summary.layouts, event.summary.measures,
+                event.summary.cached_layouts + event.summary.cached_measures, event.summary.max_cache);
+            var ref = &log.entries[i].summary;
+            printf("expect layouts=%u measures=%u hits=%u peak=%u\n", ref.layouts, ref.measures,
+                ref.cached_layouts + ref.cached_measures, ref.max_cache);
+        }
+    }
+}
+
+fn tower_events(): FlexEvents* {
+    var log = retry_log();
+    if !log.enabled { return null; }
+    log.recording = false;
+    log.stream = flex_events(&log.listener, 1);
+    if !flex_listen(&log.stream, bits(usize, log), tower_event) { trap("retry listener", 0); }
+    return &log.stream;
+}
+
+fn finish_events(tree: FlexTree*, failed: bool): void {
+    var log = retry_log();
+    if !log.enabled { return; }
+    if tree.events != null { trap("left retry listener attached", 0); }
+    if failed {
+        log.throws++;
+        if log.wrong { tower_event(bits(usize, log), { kind: FlexEventKind.End, id: 1, ..default }); }
+    }
+    // Require an interrupted prefix with no pass end on failure, and a
+    // complete pass on success. The listener must have run on both sides.
+    // A minimum callback can throw before the first visit or measure event.
+    if log.wanted == 0 || log.entries[0].kind != FlexEventKind.Begin ||
+        (log.entries[log.wanted - 1].kind == FlexEventKind.End) == failed { log.errors++; }
+    if log.observed < log.wanted { log.errors += log.wanted - log.observed; }
+    if log.errors != 0 {
+        log.bad++;
+        printf("different case=%u phase=%u tower=%u yoga=%u\n", log.current, log.phase, log.observed, log.wanted);
+    }
+    log.attempts++;
+    log.seen += log.wanted;
+    log.sent += log.observed;
+    log.mismatches += log.errors;
+}
+
+fn event_status(): i32 {
+    var log = retry_log();
+    if !log.enabled { return 0; }
+    printf("EVENTS attempts=%u interrupted=%u reference=%u tower=%u\n", log.attempts, log.throws, log.seen, log.sent);
+    printf("EVENTS differing_passes=%u differences=%u\n", log.bad, log.mismatches, 0, 0);
+    if log.attempts == 0 || log.bad != 0 { return 1; }
+    return 0;
+}

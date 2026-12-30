@@ -68,6 +68,36 @@ fn flex_try_layout(tree: FlexTree*, id: usize, width: f32, height: f32, directio
 // Let a binding retain completed work before unwinding the layout.
 fn flex_try_layout_observed(tree: FlexTree*, id: usize, width: f32, height: f32, direction: FlexDirection,
     check: FlexCheck, storage: FlexBackup*, capacity: usize, undefined_baseline: function(void, usize)): FlexFault {
+    return flex_try_layout_with_events(tree, id, width, height, direction, check, storage, capacity, undefined_baseline, null);
+}
+
+// A failed callback returns a placeholder while the private layout
+// finishes. Forward only the prefix that a throwing observer would see.
+// Use a separate stream so the caller can keep these observations even
+// when we roll back the entire node arena.
+struct FlexAttemptEvents {
+    local: FlexEvents;
+    output: FlexEvents*;
+    fault: FlexFault*;
+    stopped: bool;
+}
+
+fn flex_attempt_event(context: usize, event: FlexEvent): void {
+    var attempt = bits(FlexAttemptEvents*, context);
+    if attempt.stopped { return; }
+    if attempt.fault.kind != FlexFaultKind.None {
+        attempt.stopped = true;
+        // A baseline returning NaN completed normally before validation.
+        if attempt.fault.kind != FlexFaultKind.UndefinedBaseline ||
+            event.kind != FlexEventKind.BaselineEnd || event.id != attempt.fault.id { return; }
+    }
+    attempt.output.current = attempt.local.current;
+    flex_send(attempt.output, event);
+}
+
+fn flex_try_layout_with_events(tree: FlexTree*, id: usize, width: f32, height: f32, direction: FlexDirection,
+    check: FlexCheck, storage: FlexBackup*, capacity: usize, undefined_baseline: function(void, usize),
+    events: FlexEvents*): FlexFault {
     if tree == null || id == 0 || id > tree.count || storage == null || capacity < tree.count ||
         tree.nodes == null || tree.nodes[id - 1].released || tree.measuring != null ||
         tree.link_count != 0 || tree.events != null || check.inspect == null {
@@ -90,7 +120,16 @@ fn flex_try_layout_observed(tree: FlexTree*, id: usize, width: f32, height: f32,
             node.baseline = flex_checked_baseline;
         }
     }
-    flex_layout(tree, id, width, height, direction);
+    if events == null {
+        flex_layout(tree, id, width, height, direction);
+    } else {
+        var attempt: FlexAttemptEvents = { output: events, fault: &result, ..default };
+        var listener: FlexListener = { context: bits(usize, &attempt), call: flex_attempt_event };
+        attempt.local = { listeners: &listener, capacity: 1, count: 1, ..default };
+        tree.events = &attempt.local;
+        flex_layout(tree, id, width, height, direction);
+        tree.events = null;
+    }
     for (var i: usize = 0; i < tree.count; i++) {
         var node = &tree.nodes[i];
         var saved = &storage[i];

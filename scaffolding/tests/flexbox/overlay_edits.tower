@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+// A resizable surface holds two nested fixed-size frames and an
+// absolutely placed badge with a child of its own. Visit every box
+// on initial layout, clean repeats, motion, resize, reversal and undo.
+// overlay_edits [--wrong] [first [last]]
+import tower;
+import oracle;
+import trees;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn overlay_frames(tree: FlexTree*, code: u32): void {
+    var framed = (code & 32) != 0;
+    var row = (code & 64) != 0;
+    var reverse = (code & 128) != 0;
+    var parent: usize = 0;
+    for (var i: u32 = 0; i < 3; i++) {
+        parent = flex_add(tree, parent);
+        var style = flex_edit(tree, parent);
+        style.display_grid = (code & (convert(u32, 1) << i)) != 0;
+        style.items = FlexAlign.Start;
+        if row != (i == 1) { style.axis = reverse ? FlexAxis.RowReverse : FlexAxis.Row; }
+        else { style.axis = reverse ? FlexAxis.ColumnReverse : FlexAxis.Column; }
+        if framed {
+            flex_set(&style.padding, FlexEdge.Start, flex_points(2.25));
+            flex_set(&style.padding, FlexEdge.Bottom, flex_points(4.5));
+            flex_set(&style.border, FlexEdge.End, flex_points(1));
+            flex_set(&style.border, FlexEdge.Top, flex_points(2));
+        }
+        if i != 0 {
+            style.position = (code & (convert(u32, 4) << i)) != 0 ? FlexPosition.Relative : FlexPosition.Static;
+            style.width = flex_points(i == 1 ? 131.25 : 78.5);
+            style.height = flex_points(i == 1 ? 97.5 : 46.75);
+            flex_set(&style.margin, FlexEdge.Start, flex_points(6.25));
+            flex_set(&style.margin, FlexEdge.Top, flex_points(3.5));
+        }
+    }
+    if (code & 256) != 0 { flex_set_always_forms_containing_block(tree, 2, true); }
+    var badge = flex_edit(tree, flex_add(tree, parent));
+    badge.position = FlexPosition.Absolute;
+    var far = (code & 512) != 0;
+    flex_set(&badge.inset, far ? FlexEdge.End : FlexEdge.Start, flex_percent(12.5));
+    flex_set(&badge.inset, far ? FlexEdge.Bottom : FlexEdge.Top, flex_percent(25));
+    if (code & 1024) != 0 {
+        flex_set(&badge.inset, far ? FlexEdge.Start : FlexEdge.End, flex_points(10));
+        flex_set(&badge.inset, far ? FlexEdge.Top : FlexEdge.Bottom, flex_points(5));
+    } else {
+        badge.width = flex_percent(50);
+        badge.height = flex_percent(37.5);
+    }
+    if framed {
+        flex_set(&badge.margin, FlexEdge.Start, flex_points(1.25));
+        flex_set(&badge.margin, FlexEdge.Bottom, flex_points(1));
+    }
+    var icon = flex_edit(tree, flex_add(tree, 4));
+    icon.width = flex_percent(50);
+    icon.height = flex_points(5);
+    icon.align = FlexAlign.Center;
+}
+
+fn overlay_history(seed: u32, wrong: bool, detail: bool): Comparison {
+    var code = seed - 1;
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var scales: f32[4] = {0, 1, 2, 1.5};
+    tree.scale = scales[(code >> 12) % 4];
+    overlay_frames(&tree, code);
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "overlay", seed: convert(usize, seed), verbose: detail, ..default };
+    for (var pass: usize = 0; pass < 10; pass++) {
+        if pass == 2 || pass == 8 {
+            var margin: f32 = pass == 2 ? 14.75 : 6.25;
+            flex_set_edge(&tree, 3, FlexEdgeProperty.Margin, FlexEdge.Start, flex_points(margin));
+            YGNodeStyleSetMargin(refs[3], convert(u32, FlexEdge.Start), margin);
+        }
+        if pass == 3 || pass == 7 {
+            var relative = ((code & 8) != 0) != (pass == 3);
+            flex_edit(&tree, 2).position = relative ? FlexPosition.Relative : FlexPosition.Static;
+            YGNodeStyleSetPositionType(refs[2], relative ? 1 : 0);
+        }
+        if pass == 4 || pass == 6 {
+            var horizontal = (code & 512) == 0 ? FlexEdge.Start : FlexEdge.End;
+            var pct: f32 = pass == 4 ? 18.75 : 12.5;
+            flex_set_edge(&tree, 4, FlexEdgeProperty.Inset, horizontal, flex_percent(pct));
+            YGNodeStyleSetPositionPercent(refs[4], convert(u32, horizontal), pct);
+        }
+        // Read invalidations separately, before either engine consumes them.
+        compare_nodes(&tree, &refs[0], &c, false);
+        var wide = pass >= 3 && pass <= 6;
+        var rtl = ((code & 2048) != 0) != (pass == 5);
+        var size: FlexSize = { width: wide ? 287.5 : 213.25, height: wide ? 185.75 : 149.5 };
+        compare_tree(&tree, &refs[0], &c, size, rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+        if wrong && pass == 9 {
+            nodes[3].layout.position.left += 1;
+            compare_nodes(&tree, &refs[0], &c, false);
+        }
+        if detail {
+            printf("LEFT %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n",
+                c.name, c.seed, pass, 4, "left", bits(u32, nodes[3].layout.position.left), bits(u32, YGNodeLayoutGetLeft(refs[4])));
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc > 1 && strcmp(argv[1], "--wrong") == 0;
+    if wrong { argc--; argv++; }
+    if argc > 3 { return 2; }
+    var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
+    var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 16384);
+    if first == 0 || first > last || last > 16384 { return 2; }
+    var visits: usize = 0;
+    var errors: usize = 0;
+    var failed: usize = 0;
+    for (var i = first; i <= last; i++) {
+        var c = overlay_history(i, wrong, first == last);
+        visits += c.visits;
+        errors += c.errors;
+        if c.errors != 0 {
+            failed++;
+            printf("CASE %s seed=%zu errors=%zu nodes=%zu\n", c.name, c.seed, c.errors, c.visits, "", 0, 0);
+        }
+    }
+    printf("TOTAL %s histories=%zu visits=%zu failures=%zu %s differences=%u wrong=%u\n",
+        "overlay", convert(usize, last - first + 1), visits, failed, "boxes", convert(u32, errors), convert(u32, wrong));
+    return failed == 0 ? 0 : 1;
+}

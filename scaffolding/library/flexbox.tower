@@ -697,9 +697,8 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
             if child.style.contents {
                 // With no measured basis the main-axis offer is capped by
                 // the child's maximum. Cross stretch uses the normal fit.
-                var w = flex_resolve(child.style.max_width, flow.inner.width);
-                var h = flex_resolve(child.style.max_height, flow.inner.height);
-                if !(w >= 0 && h >= 0) { continue; }
+                var limit = flow.row ? child.style.max_width : child.style.max_height;
+                if !(flex_resolve(limit, flow.main) >= 0) { continue; }
                 flex_prepare(child, flow.inner.width, parent.layout.direction);
                 var main = flex_maximum(child, flow.row, flow.main);
                 var align = flex_alignment(parent, child);
@@ -928,6 +927,15 @@ fn flex_stretch_main(node: FlexNode*, flow: FlexFlow*): f32 {
     return budget == physical ? main : main + budget - physical;
 }
 
+// Mirror the margin box within the content area, preserving the
+// relative offset and any asymmetry in the padding and border.
+fn flex_mirror_cross(parent: FlexNode*, flow: FlexFlow*, position: f32, size: f32,
+    lead: f32, trail: f32, shift: f32): f32 {
+    var row = !flow.row;
+    return flex_along(parent.layout.raw, row) - position - size + lead - trail + 2 * shift
+        + flex_start(parent, row, flow.cross_reverse) - flex_start(parent, row, !flow.cross_reverse);
+}
+
 fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: FlexLine, line_start: f32, natural_start: f32): void {
     var web = flex_web_basis(tree, parent);
     var remaining = flex_node(tree, line.first).item.remaining;
@@ -1113,9 +1121,10 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         var cross_pos = line_start + shift + lead + offset;
         // Some authored values retain the position assigned before
         // wrapped lines get redistributed across the container.
-        if !before && !after && (align == FlexAlign.Auto || align == FlexAlign.Between ||
+        var keep_cross = align == FlexAlign.Auto || align == FlexAlign.Between ||
             align == FlexAlign.Around || align == FlexAlign.Evenly || align == FlexAlign.LogicalStart ||
-            align == FlexAlign.LogicalEnd) {
+            align == FlexAlign.LogicalEnd;
+        if !before && !after && keep_cross {
             var extent = flow.exact_cross ? flow.cross : line.cross;
             cross_pos = natural_start + shift + lead + (extent - (cross + cross_margin));
         }
@@ -1127,29 +1136,43 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         }
         var unreflected = cross_pos;
         if flow.wrap == FlexWrap.Reverse {
-            // Reflect the margin box inside the content area. The physical
-            // margins and relative shift keep their original signs.
-            cross_pos = flex_along(parent.layout.raw, !row) - cross_pos - cross;
-            cross_pos = cross_pos + lead - trail + 2 * shift + flex_start(parent, !row, flow.cross_reverse)
-                - flex_start(parent, !row, !flow.cross_reverse);
+            cross_pos = flex_mirror_cross(parent, flow, cross_pos, cross, lead, trail, shift);
         }
         if node.style.contents {
-            // Basis collection skipped this wrapper, so a previous
-            // placement still supplies both physical starting offsets.
+            // The basis walk skipped this wrapper. Its old main position
+            // survives, but wrapped alignment writes a new leading cross
+            // edge before the flattened descendants are reflected.
             var left = row ? flow.reverse : flow.cross_reverse;
             var top = row ? flow.cross_reverse : flow.reverse;
-            var x = row ? main_start : line_start + offset;
-            var y = row ? line_start + offset : main_start;
             node.origin = node.layout.position;
-            if left { node.origin.right += x; } else { node.origin.left += x; }
-            if top { node.origin.bottom += y; } else { node.origin.top += y; }
+            var horizontal = left ? &node.origin.right : &node.origin.left;
+            var vertical = top ? &node.origin.bottom : &node.origin.top;
+            var along = row ? horizontal : vertical;
+            var across = row ? vertical : horizontal;
+            *along += main_start;
+            if realign && !keep_cross { *across = unreflected; }
+            else { *across += line_start + offset; }
             // The final reverse offsets use the live flattened list.
-            if !left && !top { continue; }
+            if !left && !top && flow.wrap != FlexWrap.Reverse { continue; }
             for (var sub = flex_first_box(tree, node); sub != 0; sub = flex_after_box(tree, node, sub)) {
                 var box = flex_node(tree, sub);
-                if !box.visited || box.style.hidden || box.style.position == FlexPosition.Absolute { continue; }
+                if box.style.hidden || box.style.position == FlexPosition.Absolute { continue; }
+                if !box.visited && flow.wrap != FlexWrap.Reverse { continue; }
+                if flow.wrap == FlexWrap.Reverse {
+                    var sides = flex_sides(&box.style.margin, flow.inner.width, flow.cross_reverse, true);
+                    var edge = flex_side(box.origin, cross_leading, false);
+                    var mirrored = flex_mirror_cross(parent, flow, edge, flex_along(box.layout.raw, !row),
+                        flex_side(sides, cross_leading, false), flex_side(sides, flex_lead(!row, !flow.cross_reverse), false),
+                        flex_offset_in(box, !row, flow.cross, flow.cross_reverse));
+                    if row { box.origin.top = mirrored; }
+                    else if left { box.origin.right = mirrored; }
+                    else { box.origin.left = mirrored; }
+                }
                 if left { flex_position(box, true, true, parent.layout.raw.width, box.origin.right); }
                 if top { flex_position(box, false, true, parent.layout.raw.height, box.origin.bottom); }
+                // A cached panel skips child layout. Its live descendants
+                // still received basis positions and need the same mirror.
+                if !box.visited { box.layout.position = box.origin; }
             }
             continue;
         }
@@ -2923,21 +2946,20 @@ fn flex_compute_request(tree: FlexTree*, id: usize, owner: FlexSize, request: Fl
     // height even with the same auto request. Compare those limits here
     // without applying placement rules to the inner flex lines.
     var height_changed = request.height != request.height && !flex_near(owner.height, node.last_owner.height);
-    var panel = height_changed && node.first != 0 ? flex_layout_parent(tree, node) : null;
-    if panel != null && (flex_grid_enabled(tree, panel) ||
-        (node.item.align == FlexAlign.Baseline && flex_grid_enabled(tree, node))) {
-        if node.style.max_height.unit == FlexUnit.Points {
-            height_changed = !flex_near(flex_empty_limit(node, false, owner.height, owner.height),
-                flex_empty_limit(node, false, node.last_owner.height, node.last_owner.height));
-        }
-        if height_changed && node.item.align == FlexAlign.Baseline { reuse = false; }
+    if height_changed && node.style.max_height.unit == FlexUnit.Points {
+        height_changed = !flex_near(flex_empty_limit(node, false, owner.height, owner.height),
+            flex_empty_limit(node, false, node.last_owner.height, node.last_owner.height));
+    }
+    if height_changed && node.first != 0 && node.item.align == FlexAlign.Baseline {
+        var panel = flex_layout_parent(tree, node);
+        if panel != null && (flex_grid_enabled(tree, panel) || flex_grid_enabled(tree, node)) { reuse = false; }
     }
     if (node.item.bounded_column || fitted_lane) && !node.item.loose &&
         (height_changed ||
          ((request.width != request.width ||
             (node.item.measure_cross && !node.item.auto_cross && flex_width_conflict(&node.style, owner.width))) &&
-            !flex_near(flex_panel_limit(tree, node, owner.width),
-             flex_panel_limit(tree, node, node.last_owner.width)))) { reuse = false; }
+            !flex_near(flex_empty_limit(node, true, owner.width, owner.width),
+                flex_empty_limit(node, true, node.last_owner.width, node.last_owner.width)))) { reuse = false; }
     // A panel fitted from a point basis has an implicit height cap.
     // Descendant percentage limits can change with that cap.
     if node.first != 0 && node.parent != 0 && node.item.measure_cross && !node.item.auto_cross &&

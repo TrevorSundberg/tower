@@ -1938,3 +1938,123 @@ test() {
         assert(flex_node(&tree, item).layout.position.right == 7);
     }
 }
+
+// The copy still places the panel between the two boxes. Its percentage maximum
+// sets the width and the row offers the height without a second limit.
+test() {
+    var nodes: FlexNode[8];
+    var links: FlexLink[3];
+    var tree = flex_tree(&nodes[0], 8);
+    flex_share_storage(&tree, &links[0], 3);
+    var root = flex_add(&tree, 0);
+    flex_edit(&tree, root).axis = FlexAxis.Row;
+    var lead = flex_edit(&tree, flex_add(&tree, root));
+    lead.width = flex_points(11);
+    lead.height = flex_points(9);
+    var panel = flex_add(&tree, root);
+    flex_edit(&tree, panel).max_width = flex_percent(42);
+    var tail = flex_edit(&tree, flex_add(&tree, root));
+    tail.width = flex_points(7);
+    tail.height = flex_points(8);
+    var copy = flex_clone(&tree, root);
+    flex_set_display(&tree, panel, FlexDisplay.Contents);
+    flex_layout(&tree, copy, 100, 100, FlexDirection.Ltr);
+    var box = flex_node(&tree, flex_child_at(&tree, copy, 1));
+    var follower = flex_node(&tree, flex_child_at(&tree, copy, 2));
+    assert(box.layout.size.width == 42 && box.layout.size.height == 100);
+    assert(follower.layout.position.left == 53);
+    flex_layout(&tree, copy, 50, 80, FlexDirection.Ltr);
+    assert(box.layout.size.width == 21 && box.layout.size.height == 80);
+    assert(follower.layout.position.left == 32);
+}
+
+// A warm clone can keep the original leaf while the panel's effective
+// cross-axis offer is unchanged. A smaller offer forces detachment.
+test() {
+    for (var axis = 0; axis < 2; axis++) {
+        var nodes: FlexNode[6];
+        var links: FlexLink[2];
+        var tree = flex_tree(&nodes[0], 6);
+        flex_share_storage(&tree, &links[0], 2);
+        var root = flex_add(&tree, 0);
+        var style = flex_edit(&tree, root);
+        style.axis = axis == 0 ? FlexAxis.Row : FlexAxis.Column;
+        style.items = FlexAlign.Start;
+        var id = flex_add(&tree, root);
+        var panel = flex_edit(&tree, id);
+        panel.max_width = flex_points(42);
+        panel.max_height = flex_points(42);
+        var leaf = flex_add(&tree, id);
+        flex_edit(&tree, leaf).width = flex_points(14);
+        flex_edit(&tree, leaf).height = flex_points(12);
+        flex_layout(&tree, root, 80, 76, FlexDirection.Ltr);
+        flex_node(&tree, leaf).new_layout = false;
+        var copy = flex_clone(&tree, root);
+        flex_layout(&tree, copy, 100, 100, FlexDirection.Ltr);
+        var child = flex_child_at(&tree, copy, 0);
+        assert(child != id && flex_child_at(&tree, child, 0) == leaf);
+        flex_layout(&tree, copy, 50, 80, FlexDirection.Ltr);
+        assert(flex_child_at(&tree, child, 0) == leaf && !flex_node(&tree, leaf).new_layout);
+        flex_layout(&tree, copy, 40, 40, FlexDirection.Ltr);
+        assert(flex_child_at(&tree, child, 0) != leaf && flex_node(&tree, leaf).parent == id);
+    }
+}
+
+// The clone starts with the 66-point physical left edge of its RTL
+// source. Wrapped alignment replaces that offset on the LTR pass.
+test() {
+    for (var wrapped = 0; wrapped < 2; wrapped++) {
+        var nodes: FlexNode[4];
+        var links: FlexLink[1];
+        var tree = flex_tree(&nodes[0], 4);
+        flex_share_storage(&tree, &links[0], 1);
+        var root = flex_add(&tree, 0);
+        if wrapped != 0 { flex_edit(&tree, root).wrap = FlexWrap.Wrap; }
+        var id = flex_add(&tree, root);
+        var panel = flex_edit(&tree, id);
+        panel.max_height = flex_percent(42);
+        panel.width = flex_points(14);
+        flex_layout(&tree, root, 80, 76, FlexDirection.Rtl);
+        var copy = flex_clone(&tree, root);
+        flex_set_display(&tree, id, FlexDisplay.Contents);
+        flex_layout(&tree, copy, 80, 50, FlexDirection.Ltr);
+        var child = flex_child_at(&tree, copy, 0);
+        assert(child != id && flex_node(&tree, id).layout.position.left == 66);
+        assert(flex_node(&tree, child).layout.position.left == (wrapped == 0 ? 66 : 0));
+    }
+}
+
+// Reverse wrapping uses the live flattened child, including when the
+// panel's 42-point limit stays fixed and its own layout is cached.
+test() {
+    for (var axis = 0; axis < 2; axis++) {
+        for (var reverse = 0; reverse < 2; reverse++) {
+            var nodes: FlexNode[6];
+            var links: FlexLink[2];
+            var tree = flex_tree(&nodes[0], 6);
+            flex_share_storage(&tree, &links[0], 2);
+            var root = flex_add(&tree, 0);
+            var line = flex_edit(&tree, root);
+            line.axis = axis == 0 ? FlexAxis.Row : FlexAxis.Column;
+            line.wrap = reverse == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+            var panel = flex_add(&tree, root);
+            var style = flex_edit(&tree, panel);
+            style.max_width = flex_points(42);
+            style.max_height = flex_points(42);
+            var leaf = flex_edit(&tree, flex_add(&tree, panel));
+            leaf.width = flex_points(14);
+            leaf.height = flex_points(12);
+            var copy = flex_clone(&tree, root);
+            flex_set_display(&tree, panel, FlexDisplay.Contents);
+            for (var step = 0; step < 3; step++) {
+                var side: f32 = step == 1 ? 80 : 100;
+                flex_layout(&tree, copy, side, side, FlexDirection.Ltr);
+                var middle = flex_child_at(&tree, copy, 0);
+                var item = flex_node(&tree, flex_child_at(&tree, middle, 0));
+                var offset = axis == 0 ? item.layout.position.top : item.layout.position.left;
+                var extent: f32 = axis == 0 ? 12 : 14;
+                assert(offset == (reverse == 0 ? 0 : side - extent));
+            }
+        }
+    }
+}

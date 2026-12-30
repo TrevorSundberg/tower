@@ -289085,3 +289085,245 @@ configured splice suite four times each with taskset -c 2-23, 2-7,
 varied. See flexbox/qualification2/replay.log. Keep the same checks
 and limits, leave vCPUs 0 through 3 available for other work, and
 qualify again after integrating 86261beca1.
+
+## 2026-12-29 · Flexbox shallow copies and interrupted JVM layouts
+
+Previous publication `b23fe788ddde7d13b409f8cb0e3ebfb93d0cf85c`
+qualified tree `334c87b8d12cc8c844465ec0064d9e7409e10c7d`
+on `2b88e40005b8ec5515e76a3f427c1b436754080a` in 13:40.32.
+The ninth local attempt passed the full recipe including both
+sanitizers and 236 browser tests. The normal push hook verified that
+same tree, base and local site SHA-256
+`ce406d88444d9d0a5aa8d01ffb77bfb90b1be329601a49d79528f595114d7ffb`.
+The final compiler produced the same 37 x64 and 33 Arm64 comparison
+objects. See `../flexbox-evidence/swarm/generations-baeb10da` for
+`cyReceipt9.log`, `cyFinalObjects1.log`, `verification.md`, the
+earlier superseded runs and the separate Jenkins 1388 record.
+Build 1388 passed in 1,155.295 seconds. Jenkins listed both files,
+but its checksum endpoint returned HTTP 404. The 22:37:32 UTC live
+receipt still named `d9eec2ad`, so deployment remains unverified.
+Fetched with `git fetch --no-tags origin main` and fast-forwarded
+through `30d6ca4289ff3669f51ea42acb2f152bb8f884c4` and
+`0950e777a87fb2824e8569370ff1d0de01f84047` without changing the
+pending Flexbox inputs.
+
+The new evidence root is
+`../flexbox-evidence/swarm/interruptions-b23fe788`. The read-only
+reference remains Yoga `d2023f775376c1e8bf7895983a0f2d34052d22c1`.
+Linux x64 with LLVM 19, OpenJDK 17, Node 22.23.5 and user-mode QEMU
+for Arm64. Test programs and comparison observers are Tower. The
+upstream debug, release, fused and PIC libraries remain external.
+
+* A shallow copy can count a panel directly while the live basis walk
+  sees its descendants. The previous guard demanded two maxima. In
+  `shared_caps 3` the panel instead needs only the 42 percent main
+  maximum. At widths 100 and 50 its trailing sibling moves to 53 and
+  32. The guard alone still failed 384 cases per wrapped main-only
+  profile. With two caps and start alignment, the unbounded owner
+  dimension also caused unnecessary child copies. Compare the effective
+  bounded offer for reuse. Keep the earlier main position and rewrite
+  the cross edge when the line realigns. Seed 2062 retains an incorrect
+  66-point offset without this change.
+* A second probe found a reverse-wrap issue on 32 of 64 histories with
+  either one or two caps. Mirror the flattened margin boxes before
+  deriving their trailing edges. See Yoga `CalculateLayout.cpp`
+  2766–2812. The first implementation missed 96 two-limit histories
+  under stretch and 384 under start because a cached panel skips child
+  layout. Its live descendants still have initial basis offsets.
+  `shared_caps --both --reverse --start 33` checks top positions 88,
+  68 and 88. The three-node reductions and controls are in
+  `review-caps`, `reverse3` and `reverse4`.
+* Checked layouts can now send events to a separate caller-owned stream.
+  The observer sees the synchronous prefix through the first failure.
+  A baseline returning NaN completes before validation. A thrown
+  baseline or measurement has no matching end. A dedicated minimum
+  can throw with only the pass start. Preserve the existing rejection
+  of attached listeners and shared lists. The ordinary checked call
+  rolls back. Java callers can retain completed work while keeping the
+  previously published view. Keep callbacks independent of the private
+  rollback contexts. The Linux x64 JNI comparison relinks a private
+  library with the six original JNI objects and a Tower observer for
+  `Event::publish`. It also exercises the unmodified library.
+* Correct geometry and callback arguments hid 54 different grid passes
+  (16 lane, four nested, 34 panel). A completed fixed-cell query
+  survives a sibling throw. Retire the old layout after an owner
+  direction change, even for an empty leaf. A 12 by 7 cell and one
+  throwing sibling check retry and undo. A separate two-node probe
+  found 14 histories with extra minimum calls. Warm at 42 by 10 and
+  retry at 8 by 10 after a successful minimum and a failed ordinary
+  measurement. An unconditional copy missed four direction changes.
+  As in Yoga `MinContent.h` 20–34 and 186–195 and `Cache.h` 35–43,
+  validate completed minima from this attempt against the previous
+  completed direction and configuration version. Preserve the width
+  key and handle the two axes independently. See `review-minimum` and
+  the preceding evidence root's `next-retry`.
+
+The commands below run from the evidence root with separate caches and
+frozen inputs. The scripts record the exact commands and output paths
+for this machine. Use the Bash instructions in `docs/flexbox.md` and
+`docs/flexbox-bindings.md` to reproduce in a fresh directory.
+
+* `bash zReference1.sh` reran the original 1,685 C++, five fatal,
+  five JNI, 1,214 JVM, 1,135 Jest and three generator tests. Four of those
+  Jest passes are benchmark entries. This leaves 4,043 enabled test
+  registrations across the runners. The same generated case remains
+  skipped in C++, Java and JS. From `verified`,
+  `bash vGen1.sh` compared 3,370 enabled generated cases in each of
+  four configurations. `bash vLedger2.sh` remapped all 673 companion
+  checks in the 4,069-entry inventory. `vReplay1.sh`, `vHost1.sh`,
+  `vValue1.sh`, `vCompare1.sh`, `vDebug1.sh` and `vNegative1.sh`
+  exercised the host and native checks with their failure controls.
+  `bash vStable1.sh` matched all 465 selected outputs byte for byte
+  with the published comparison run, including the existing JVM
+  modes without an observer. This revisits every enabled registration.
+  Some checks use recorded or equivalent contracts.
+* `bash vUnit1.sh` compared all 481 test locations and outcomes in
+  the interpreter and native runners with one and four compiler jobs.
+  The grouped CI entries give the same list, including 120 component
+  tests. The deterministic smoke outputs match. Both Stronghold
+  interpreters passed the slots example. The new listener and observer
+  need ordinary Tower for callback state and borrowed foreign payloads.
+  Five threaded runs matched scalar results for 1,024 trees each.
+* `bash vPanel1.sh` and `bash vMatrix1.sh` covered 24 profiles per
+  target and mode. All 98,304 histories, 344,064 layouts and 3,782,400
+  observations agreed. Corrupting a trailing position failed all 64
+  controls per run. The 240 common sources are identical across
+  drafts four and five. The five changes in draft five only affect
+  JVM and test code. The cap object from the documented reproduction
+  and five other x64 panel objects matched fresh builds byte for byte.
+  `bash vAudit1.sh` passed 63 focused and 16 additional runs. The
+  eight-family corpus in `vGen1.sh` matched 1,048,576 histories and
+  140,960,494 node observations per x64 mode, 32,768 and 4,401,290
+  per emulated Arm64 mode. Separate and fused inputs overlap.
+* `bash vJava1.sh` compared 27,621 ordered events per engine on
+  3,273 attempts. The overlapping measure-only mode is excluded from
+  totals. All 891 injected false endings failed exactly once. Missing
+  instrumentation also failed. The 288 additional histories in
+  `--minimum-retry` compare 702 minima, 570 ordinary measurements,
+  2,016 public views and 54,432 edge queries. `vCapDoc1.sh` and
+  `vDoc1.sh` passed the documented checks. `vCheck1.sh` verified the
+  counts and frozen inputs against the checkout.
+
+Setup failures included the wrong architecture for a JVM writer object,
+a reserved Tower field name (`expected`), a nested Bash quoting error,
+an x64-only checksum glob including Arm64, and two paths at the wrong
+directory depth. Corrected the object selection, field name, quoting,
+file set and relative paths. Kept the failures separately. The first
+two QEMU UI runs hit a 360-second comparison timeout. A 512-history
+sample took 14.88 seconds under emulation. That projected beyond the
+second attempt's 1,100-second comparison limit. Stopped only those
+two emulated UI processes, kept their partial logs and reran every
+seed in disjoint ranges.
+
+Added an optional first seed to the Tower UI driver without changing
+the history or the one-argument invocation. Draft six differs from
+draft five only in `ui_changes.tower`. `bash vLedger3.sh` checked all
+244 unchanged input hashes and the same 673 companion mappings.
+`vUIC1.sh`, `vUI1.sh`, `vUIFull1.sh` and `vUIControl1.sh` compile and
+exercise 64 ranges of 1,024 seeds per mode. Each emulated Arm64
+output matched its x64 range. `vCombine1.sh` compared the summed seven
+rows to the two unpartitioned x64 runs before and after this driver
+change. The 66 completed runs from `vExtra1.sh` and two replacement
+UI runs cover all 68 combinations. Each target and mode matched
+65,536 UI histories, 29,818,880 node visits and all seven passes.
+Seed one changes 65 rectangles on resize and seed two changes 49.
+The maximum single seed succeeds. A range spanning the end of the
+32-bit seed space returns 2. `vProof1.sh` checks the remaining
+receipts, with digests in `verified/verified.sha256`. The previous
+4,294,967,302-layout public cycle remains evidence for the previous
+commit. The short and forced rollover comparisons ran again here.
+
+This closes the tested JVM interruption and bounded clone cases.
+Cross-only and indefinite constraints, broader failure combinations,
+platform-specific behavior and exhaustive equivalence remain open.
+Callback and event order are checked in separate streams. Keep the UI
+workload as a future Temporal test of selective replay versus a fresh
+render and actual output writes. No Temporal integration, physical
+Arm64 result, GPU comparison or new throughput claim follows from
+these runs. Qualify this exact staged tree with the normal hook after
+fetching main again and record base, tree, result and push alongside
+the verification runs.
+
+Main advanced to `9da701602d68a8619bb817bae350be5739a91368` during
+qualification of `7f54ff4539dde210bdc52acf11f9b06c460a98b9` on
+`0950e777`. Both sanitizers and all eight Flexbox groups passed.
+Stopped the superseded recipe at 22:57:47 UTC and retained its log.
+Fast-forwarded, preserving the new language test counts and journal
+entries. The sole Flexbox registration change is still 111 to 120.
+The 245 Flexbox sources keep their original input digests. Repeat
+the full recipe and compare the driver objects with its compiler.
+
+Tree `8ca674ae6eb26f4f614a8f6762c8a531c01f2dc0` on `9da70160`
+passed the eight Flexbox groups and 236 browser checks before the
+local hook reached its time limit at 23:13:27 UTC. Exit 124 did
+not qualify the tree. Fetched and fast-forwarded to
+`c9b02bb0d9fa4d41db76cac4cb05c567cfb69f74`, which also added journal
+entries. Repeat with the unchanged Flexbox inputs.
+
+Two follow-up observations outside the completed suites remain open.
+For a copied auto-width row with a 100-point maximum, one percentage
+policy gave a width of 18 instead of 42. A different policy led to a
+reference rejection. In a separate two-child RTL column, restoring
+the original width after a sibling failed left the first child's
+published x coordinate at 25 instead of 0. See `next-constraints` and
+`next-siblings` in the evidence root. Provider review interrupted the
+follow-up investigation. Keep both discrepancies out of the passing
+counts. The registration and workload counts above describe only the
+verified inputs.
+
+Tree `f165fa375bd9f45e03f2adb9c279b45082e6ef24` on `c9b02bb0`
+first timed out during platform checks. On the next full run the
+hook verified and retained unchanged inputs. The recipe passed in
+12:55.42 with 236 browser tests, sanitizers and site SHA-256
+`a5a7f97e33e052f8858f6f6e90238b90c8caa89f38a67e0441c50050f82758a4`.
+The final remote check prevented a commit as main advanced to
+`958a6f97399ff3fa70330c0ab7b2f6d2ed699267`. Fast-forwarded again.
+
+Also include the independent absolute badge comparison in
+`scaffolding/tests/flexbox/overlay_edits.tower`. From the evidence
+directory `../flexbox-evidence/swarm/overlay-c9b02bb0`, see
+`ovCompile1.sh`, `ovCases1.sh`, `ovSample1.sh` and `ovProof1.sh`.
+These use the same 245 Flexbox input digests and the new driver.
+All 16,384 histories matched per arithmetic mode on Linux x64 and
+emulated Arm64. Each configuration covers 163,840 layouts and
+1,638,400 before and after node checks. Changing one final position
+by one point produced the expected 64 differences on 64 controls.
+All ten left coordinates matched across architectures on each of 13
+sample seeds per mode. On seed 33 the inner frame's start margin
+grows by 8.5 and the badge's local left changes from 10.78125 to
+2.28125. Undo restores the previous value. The results describe a
+fixed five-node tree with mixed positioning and display modes.
+Arbitrary trees and host rendering remain outside the comparison.
+
+On December 30 at 00:11:30 UTC the first check of
+`518a5c2e7c24077abe7282c128041a33a436a4e1` on `958a6f97` reached
+the 15-minute limit. The eight Flexbox groups, 236 browser checks
+and both sanitizers had passed. Main also advanced to
+`ae49694c6f76069edc6f7f1c2bcfc120d7909784`. Preserve the new
+format and JSON counts and the change to language check scheduling.
+The Flexbox digest list in `verified/draft-7/inputs.sha256` now
+covers all 246 files. `verified/vLedger4.sh` reproduced the same 673
+companion rows with the additional workload present.
+
+The first full check of `f0239f0fb02ecb5a6a0a22c5b4d4c2225463038a`
+on `ae49694c` reached the time limit at 00:26:58 UTC during platform
+checks. The next retained verified inputs. Main advanced to
+`5ced52e933bfd21ab6f6423e94c146b82d80d80b` during that run, which
+was stopped and recorded as superseded. Reconcile the concurrent
+journal and check the full recipe again with the new compiler.
+
+On `5ced52e9` the first recipe reached the limit after the browser
+suite. The next was superseded by the Temporal update
+`0c79bd4dbbde0207a09d21b62199f6079aa31048`. All attempt logs and
+staged input manifests are under `verified/gate-*`.
+
+The full recipe passed on `8ce931536d40f2e7a6552c693d80747b0108d7b2`
+in 13:30.39. The final check saw the Stronghold change at `86261bec`
+and prevented the commit. Repeat on the new main.
+
+The first check on `86261bec` reached the time limit. The next was
+superseded by `f4403b32`, which updates platform package verification.
+
+The next release check was superseded by `b0d09992`. Main now
+runs the eight selected Flexbox compilations one at a time. Keep
+both compiler job counts and all 481 test locations.

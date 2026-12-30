@@ -5,6 +5,8 @@ import ..library.flexbox.model;
 import ..library.flexbox.config;
 import ..library.flexbox.children;
 import ..library.flexbox.events;
+import ..library.flexbox.try_layout;
+import ..library.flexbox.jvm_layout;
 import ..library.flexbox.pixels;
 
 struct FlexLog { count: usize; entries: FlexEvent[48]; }
@@ -1710,4 +1712,197 @@ test() {
         next++;
     }
     assert(next == 4);
+}
+
+fn interrupted_cause(context: usize): usize { return *bits(usize*, context); }
+fn interrupted_baseline(context: usize, w: f32, h: f32): f32 { return FlexUndefined; }
+
+// A throwing callback never returns to its caller. No measurement end,
+// visit or pass end is visible. Retrying and replaying share the stream.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var backup: FlexBackup[1];
+    var cause: usize = 17;
+    var check: FlexCheck = { context: bits(usize, &cause), inspect: interrupted_cause };
+    flex_set_measure(tree, flex_add(tree, 0), 0, event_measure);
+    var fault = flex_try_layout_with_events(tree, 1, FlexUndefined, FlexUndefined,
+        FlexDirection.Ltr, check, &backup[0], 1, null, &r.events);
+    assert(fault.kind == FlexFaultKind.InvalidInput && tree.events == &r.events && r.log.count == 1);
+    tree.events = null;
+    r.log.count = 0;
+    for (var pass = 0; pass < 3; pass++) {
+        fault = flex_try_layout_with_events(tree, 1, FlexUndefined, FlexUndefined,
+            FlexDirection.Ltr, check, &backup[0], 1, null, &r.events);
+        assert(tree.events == null && r.events.count == 1 && r.nodes[0].measure == event_measure);
+        if pass == 0 {
+            assert(fault.kind == FlexFaultKind.Measure && fault.id == 1 && fault.cause == 17);
+            assert(r.log.count == 2 && r.events.current.callbacks == 0 && r.nodes[0].dirty);
+            cause = 0;
+        } else {
+            assert(fault.kind == FlexFaultKind.None && !r.nodes[0].dirty && r.nodes[0].layout.size.width == 19);
+        }
+    }
+    assert(r.log.count == 10);
+    expect_flex(&r.log, 0, 1, FlexEventKind.Begin);
+    expect_flex(&r.log, 1, 1, FlexEventKind.MeasureBegin);
+    expect_flex(&r.log, 2, 1, FlexEventKind.Begin);
+    expect_flex(&r.log, 3, 1, FlexEventKind.MeasureBegin);
+    expect_flex(&r.log, 4, 1, FlexEventKind.MeasureEnd);
+    expect_flex(&r.log, 5, 1, FlexEventKind.Visit);
+    expect_flex(&r.log, 6, 1, FlexEventKind.End);
+    expect_flex(&r.log, 7, 1, FlexEventKind.Begin);
+    expect_flex(&r.log, 8, 1, FlexEventKind.Visit);
+    expect_flex(&r.log, 9, 1, FlexEventKind.End);
+    assert(r.log.entries[4].result.width == 19 && r.log.entries[5].visit == FlexVisit.Layout);
+    assert(r.log.entries[6].summary.callbacks == 1 && r.log.entries[8].visit == FlexVisit.CachedLayout);
+    assert(r.log.entries[9].summary.callbacks == 0 && r.events.current.cached_layouts == 1);
+}
+
+// An exception interrupts baseline evaluation. A normal return of NaN
+// reaches the baseline end event before validation rejects the result.
+test() {
+    for (var cause: usize = 0; cause < 2; cause++) {
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        var backup: FlexBackup[2];
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Baseline;
+        flex_add(tree, 1);
+        r.nodes[1].baseline = interrupted_baseline;
+        var check: FlexCheck = { context: bits(usize, &cause), inspect: interrupted_cause };
+        tree.events = null;
+        r.log.count = 0;
+        var fault = flex_try_layout_with_events(tree, 1, FlexUndefined, FlexUndefined,
+            FlexDirection.Ltr, check, &backup[0], 2, null, &r.events);
+        assert(fault.kind == (cause == 0 ? FlexFaultKind.UndefinedBaseline : FlexFaultKind.Baseline));
+        assert(fault.id == 2 && fault.cause == cause && tree.events == null);
+        assert(r.log.count == 5 - cause && r.nodes[0].dirty && r.nodes[1].dirty);
+        expect_flex(&r.log, 0, 1, FlexEventKind.Begin);
+        expect_flex(&r.log, 3, 2, FlexEventKind.BaselineBegin);
+        if cause == 0 { expect_flex(&r.log, 4, 2, FlexEventKind.BaselineEnd); }
+    }
+}
+
+fn interrupt_grid_measure(context: usize): usize {
+    flex_java_keep_completed(context);
+    return 17;
+}
+
+// The fixed cell finishes its size query before the second cell throws.
+// Retry in the new direction or undo the turn. Only the former can reuse
+// the query, and neither can reuse the original committed layout.
+test() {
+    for (var undo = 0; undo < 2; undo++) {
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        tree.events = null;
+        tree.retain_completed = true;
+        var column: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &column, count: 1 };
+        var root = flex_edit(tree, flex_add(tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.direction = FlexDirection.Ltr;
+        var cell = flex_edit(tree, flex_add(tree, 1));
+        cell.width = flex_points(12);
+        cell.height = flex_points(7);
+        flex_set_measure(tree, flex_add(tree, 1), 0, event_measure);
+        flex_layout(tree, 1, 70, FlexUndefined, FlexDirection.Ltr);
+
+        var backup: FlexBackup[3];
+        var call: FlexJavaCall = { tree: tree, storage: &backup[0], ..default };
+        var check: FlexCheck = { context: bits(usize, &call), inspect: interrupt_grid_measure };
+        flex_edit(tree, 1).direction = FlexDirection.Rtl;
+        var fault = flex_try_layout_with_events(tree, 1, 70, FlexUndefined,
+            FlexDirection.Rtl, check, &backup[0], 3, null, &r.events);
+        assert(fault.kind == FlexFaultKind.Measure && fault.id == 3 && tree.events == null);
+        expect_flex(&r.log, r.log.count - 1, 3, FlexEventKind.MeasureBegin);
+
+        r.log.count = 0;
+        tree.events = &r.events;
+        if undo != 0 { flex_edit(tree, 1).direction = FlexDirection.Ltr; }
+        flex_layout(tree, 1, 70, FlexUndefined, root.direction);
+        expect_flex(&r.log, 1, 2, FlexEventKind.Visit);
+        assert(r.log.entries[1].visit == (undo == 0 ? FlexVisit.CachedMeasure : FlexVisit.Measure));
+        expect_flex(&r.log, r.log.count - 4, 2, FlexEventKind.Visit);
+        assert(r.log.entries[r.log.count - 4].visit == FlexVisit.Layout);
+    }
+}
+
+fn interrupt_second(context: usize): usize {
+    var count = bits(usize*, context);
+    *count += 1;
+    return *count == 2 ? 9 : 0;
+}
+
+// Earlier work remains visible in the observer after the nodes roll back.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    var backup: FlexBackup[3];
+    tree.events = null;
+    flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+    flex_set_measure(tree, flex_add(tree, 1), 15, event_measure);
+    flex_set_measure(tree, flex_add(tree, 1), 27, event_measure);
+    var count: usize = 0;
+    var check: FlexCheck = { context: bits(usize, &count), inspect: interrupt_second };
+    var fault = flex_try_layout_with_events(tree, 1, 80, FlexUndefined,
+        FlexDirection.Ltr, check, &backup[0], 3, null, &r.events);
+    assert(fault.kind == FlexFaultKind.Measure && fault.id == 3 && count == 2);
+    assert(r.events.current.callbacks == 1 && tree.events == null);
+    expect_flex(&r.log, 2, 2, FlexEventKind.MeasureEnd);
+    expect_flex(&r.log, r.log.count - 1, 3, FlexEventKind.MeasureBegin);
+    assert(r.nodes[1].context == 15 && r.nodes[2].context == 27);
+    assert(r.nodes[1].measure == event_measure && r.nodes[2].measure == event_measure);
+    assert(r.nodes[1].dirty && r.nodes[2].dirty);
+}
+
+struct MinimumAttempt { call: FlexJavaCall; minimum: usize; stop: bool; }
+
+fn retry_minimum(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var current = bits(MinimumAttempt*, context);
+    current.minimum++;
+    return { width: 7, height: 4 };
+}
+
+fn interrupt_minimum(context: usize): usize {
+    var current = bits(MinimumAttempt*, context);
+    if !current.stop && current.call.tree.measuring_minimum { return 0; }
+    flex_java_keep_completed(bits(usize, &current.call));
+    return 5;
+}
+
+// A minimum can finish even when the following measurement throws.
+// An immediate minimum failure leaves just the beginning of the pass.
+test() {
+    for (var first = 0; first < 2; first++) {
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        tree.events = null;
+        tree.errata = 0;
+        tree.retain_completed = true;
+        var backup: FlexBackup[2];
+        var current: MinimumAttempt = { call: { tree: tree, storage: &backup[0], ..default },
+            stop: first != 0, ..default };
+        flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+        var child = flex_add(tree, 1);
+        flex_set_measure(tree, child, bits(usize, &current), event_measure);
+        flex_set_min_measure(tree, child, retry_minimum);
+        flex_set_shrink(tree, child, 1);
+        flex_edit(tree, child).basis = flex_points(17);
+        flex_layout(tree, 1, 42, 10, FlexDirection.Ltr);
+        assert(current.minimum == 1);
+        var check: FlexCheck = { context: bits(usize, &current), inspect: interrupt_minimum };
+        var fault = flex_try_layout_with_events(tree, 1, 8, 10,
+            FlexDirection.Ltr, check, &backup[0], 2, null, &r.events);
+        assert(fault.kind == (current.stop ? FlexFaultKind.Minimum : FlexFaultKind.Measure));
+        assert(fault.id == child && current.minimum == 2 && tree.events == null);
+        assert(r.log.count == (current.stop ? 1 : 2));
+        expect_flex(&r.log, 0, 1, FlexEventKind.Begin);
+        flex_layout(tree, 1, 8, 10, FlexDirection.Ltr);
+        assert(current.minimum == (current.stop ? 3 : 2));
+    }
 }

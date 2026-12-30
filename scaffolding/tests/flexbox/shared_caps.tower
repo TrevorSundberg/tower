@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT
+// shared_caps [--both] [--ordinary] [--wrap | --reverse] [--start] [--wrong] [first [last]]
+// One-sided positive main limit on a panel between two boxes. Its source
+// becomes transparent after the shallow copy. Keep the main axis fixed.
+// Run a single seed for coordinates or a range of 1 through 4096.
+// Bits of seed-1 select warm, empty, RTL, column, reverse and points.
+// Higher bits add a fourth peer, early panel order, fractional gaps and
+// margins, a fractional limit, a cross edit and a direction reversal.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+
+extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+
+fn cap_box(tree: FlexTree*, parent: usize, width: f32, height: f32): usize {
+    var id = flex_add(tree, parent);
+    var style = flex_edit(tree, id);
+    style.width = flex_points(width);
+    style.height = flex_points(height);
+    return id;
+}
+
+// Bind only through public child slots. A child can initially be on
+// both paths. Its owner and sibling list are checked in compare_nodes.
+fn cap_pair(tree: FlexTree*, refs: ReferenceNode**, parent: usize, index: usize,
+        source: usize, c: Comparison*): usize {
+    var id = flex_child_at(tree, parent, index);
+    var peer = YGNodeGetChild(refs[parent], index);
+    c.node = source;
+    if id == 0 || peer == null || (source == id) != (refs[source] == peer) {
+        compare_flag(c, "shared-child", false);
+        return 0;
+    }
+    if refs[id] == null {
+        for (var i: usize = 1; i <= tree.count; i++) {
+            if refs[i] == peer {
+                compare_flag(c, "alias", false);
+                return 0;
+            }
+        }
+        refs[id] = peer;
+    }
+    if refs[id] != peer {
+        compare_flag(c, "identity", false);
+        return 0;
+    }
+    return id;
+}
+
+struct CapModes { both: bool; ordinary: bool; wrap: FlexWrap; start: bool; wrong: bool; verbose: bool; }
+
+fn cap_history(seed: usize, modes: CapModes, layouts: usize*): Comparison {
+    var key = seed - 1;
+    var row = (key & 8) == 0;
+    var reverse = (key & 16) != 0;
+    var dir = (key & 4) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var nodes: FlexNode[12];
+    var links: FlexLink[8];
+    var refs: ReferenceNode*[13] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    flex_share_storage(&tree, &links[0], countof(links));
+    var root = flex_add(&tree, 0);
+    var style = flex_edit(&tree, root);
+    if row { style.axis = reverse ? FlexAxis.RowReverse : FlexAxis.Row; }
+    else { style.axis = reverse ? FlexAxis.ColumnReverse : FlexAxis.Column; }
+    style.wrap = modes.wrap;
+    if modes.start { style.items = FlexAlign.Start; }
+    if (key & 256) != 0 { style.gap = flex_points(2.5); }
+    var first = cap_box(&tree, root, 11, 9);
+    var item = flex_add(&tree, root);
+    var extra: usize = 0;
+    if (key & 64) != 0 { extra = cap_box(&tree, root, 15.25, 13.75); }
+    var last = cap_box(&tree, root, 7, 8);
+    var panel = flex_edit(&tree, item);
+    if (key & 128) != 0 { panel.order = -1; }
+    if (key & 256) != 0 {
+        flex_set(&panel.margin, FlexEdge.End, flex_points(1.5));
+        flex_set(&panel.margin, FlexEdge.Bottom, flex_points(0.75));
+    }
+    if (key & 1024) != 0 {
+        if row { panel.height = flex_percent(25); }
+        else { panel.width = flex_percent(25); }
+    }
+    var value: f32 = (key & 512) == 0 ? 42 : 31.25;
+    var limit = (key & 32) == 0 ? flex_percent(value) : flex_points(value);
+    if row { panel.max_width = limit; }
+    else { panel.max_height = limit; }
+    if modes.both {
+        if row { panel.max_height = flex_points(42); }
+        else { panel.max_width = flex_points(42); }
+    }
+    var leaf: usize = 0;
+    if (key & 2) == 0 { leaf = cap_box(&tree, item, 14, 12); }
+    var ref = &refs[0];
+    var config = oracle_open(&tree, ref, countof(refs));
+    defer oracle_close(config, ref);
+    var c: Comparison = { name: row ? "row" : "column", seed: seed, verbose: modes.verbose, ..default };
+    if (key & 1) != 0 {
+        compare_tree(&tree, ref, &c, { width: 80, height: 76 }, dir);
+        *layouts += 1;
+    }
+    var copy = flex_clone(&tree, root);
+    refs[copy] = YGNodeClone(refs[root]);
+    defer YGNodeFreeRecursive(refs[copy]);
+    if !modes.ordinary {
+        flex_set_display(&tree, item, FlexDisplay.Contents);
+        YGNodeStyleSetDisplay(refs[item], convert(u32, FlexDisplay.Contents));
+    }
+    // A previously processed cross length may differ from the edited one.
+    if (key & 1024) != 0 {
+        var edit = flex_edit(&tree, item);
+        if row {
+            edit.height = flex_points(19.75);
+            YGNodeStyleSetHeight(refs[item], 19.75);
+        } else {
+            edit.width = flex_points(19.75);
+            YGNodeStyleSetWidth(refs[item], 19.75);
+        }
+    }
+    compare_nodes(&tree, ref, &c, false);
+
+    for (var step: usize = 0; step < 3; step++) {
+        if (key & 2048) != 0 && step != 0 { dir = dir == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr; }
+        var width: f32 = step != 1 ? 100 : row ? 50 : 80;
+        var height: f32 = step != 1 ? 100 : row ? 80 : 50;
+        flex_layout(&tree, copy, width, height, dir);
+        YGNodeCalculateLayout(refs[copy], width, height, convert(u32, dir));
+        *layouts += 1;
+        if cap_pair(&tree, ref, copy, 0, first, &c) == 0 { return c; }
+        var middle = cap_pair(&tree, ref, copy, 1, item, &c);
+        if middle == 0 { return c; }
+        if extra != 0 && cap_pair(&tree, ref, copy, 2, extra, &c) == 0 { return c; }
+        var tail = cap_pair(&tree, ref, copy, extra != 0 ? 3 : 2, last, &c);
+        if tail == 0 { return c; }
+        if leaf != 0 && cap_pair(&tree, ref, middle, 0, leaf, &c) == 0 { return c; }
+        var child = flex_node(&tree, middle);
+        var peer = refs[middle];
+        var follower = flex_node(&tree, tail);
+        var saved = follower.layout.position;
+        if modes.wrong && step == 1 { follower.layout.position.left += 1; }
+        if modes.verbose {
+            printf("BOX %s seed=%zu step=%zu id=%zu %s got=%08x ref=%08x\n", c.name, seed, step, middle,
+                "width", bits(u32, child.layout.size.width), bits(u32, YGNodeLayoutGetWidth(peer)));
+            printf("BOX %s seed=%zu step=%zu id=%zu %s got=%08x ref=%08x\n", c.name, seed, step, middle,
+                "height", bits(u32, child.layout.size.height), bits(u32, YGNodeLayoutGetHeight(peer)));
+            var pos = row ? follower.layout.position.left : follower.layout.position.top;
+            var wanted = row ? YGNodeLayoutGetLeft(refs[tail]) : YGNodeLayoutGetTop(refs[tail]);
+            printf("BOX %s seed=%zu step=%zu id=%zu %s got=%08x ref=%08x\n", c.name, seed, step, tail,
+                row ? "trailing-left" : "trailing-top", bits(u32, pos), bits(u32, wanted));
+        }
+        compare_nodes(&tree, ref, &c, true);
+        follower.layout.position = saved;
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var modes: CapModes = default;
+    if argc > 1 && strcmp(argv[1], "--both") == 0 { modes.both = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--ordinary") == 0 { modes.ordinary = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--wrap") == 0 { modes.wrap = FlexWrap.Wrap; argc--; argv++; }
+    else if argc > 1 && strcmp(argv[1], "--reverse") == 0 { modes.wrap = FlexWrap.Reverse; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--start") == 0 { modes.start = true; argc--; argv++; }
+    if argc > 1 && strcmp(argv[1], "--wrong") == 0 { modes.wrong = true; argc--; argv++; }
+    var first = argc > 1 ? atoi(argv[1]) : 1;
+    var last = argc > 2 ? atoi(argv[2]) : first;
+    if argc > 3 || first < 1 || first > last || last > 4096 { return 2; }
+    modes.verbose = first == last;
+    var layouts: usize = 0;
+    var visits: usize = 0;
+    var failed: u32 = 0;
+    var errors: u32 = 0;
+    for (var i = first; i <= last; i++) {
+        var c = cap_history(convert(usize, i), modes, &layouts);
+        visits += c.visits;
+        errors += convert(u32, c.errors);
+        if c.errors != 0 { failed++; }
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u differences=%u\n",
+        modes.both ? "two-limits" : "main-limit", convert(usize, last - first + 1), layouts, visits,
+        modes.ordinary ? "visible" : "contents", failed, errors);
+    return failed == 0 ? 0 : 1;
+}

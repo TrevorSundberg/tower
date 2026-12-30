@@ -2,6 +2,7 @@
 // Linux x64 host comparison. Invoke public methods on real Kotlin
 // nodes backed by the pinned native Yoga build. No private array access.
 import tower;
+import history_events;
 import ..library.flexbox;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
@@ -2050,11 +2051,13 @@ fn exception_history(p: Probe*, probes: RecorderSet*, baseline: bool, sibling: b
             logs[0].exception = null;
             send(p, c.refs[receiver], name, signature, &success.callback);
         }
+        start_native(p.env, p.klass, &c.refs[0], c.tree.count, p.cases, stage);
         invoke(p.env, c.refs[0], calculate_id, &args[0]);
         if stage == 1 { verify_exception(p, probes.exception); }
         else { require_result(p, !flex_java_pending(p.env), "Yoga retry"); }
-        var fault = flex_java_layout_keep_completed(p.env, &c.tree, 1, width, FlexUndefined,
-            c.nodes[0].style.direction, &storage[0], 4);
+        var fault = flex_java_layout_with_events(p.env, &c.tree, 1, width, FlexUndefined,
+            c.nodes[0].style.direction, &storage[0], 4, tower_events());
+        finish_events(&c.tree, stage == 1);
         if stage == 1 {
             verify_exception(p, probes.exception);
             require_result(p, fault.kind == (p.nan_baseline ? FlexFaultKind.UndefinedBaseline :
@@ -2369,11 +2372,13 @@ fn lane_history(p: Probe*, probes: RecorderSet*, mode: u32, state: u32, undo: bo
             traces[1].exception = null;
             send(p, c.refs[2], "setMeasureFunction", signature, &record[1].callback);
         }
+        start_native(p.env, p.klass, &c.refs[0], c.tree.count, p.cases, stage);
         invoke(p.env, c.refs[0], calculate, &args[0]);
         if stage == 1 { verify_exception(p, probes.exception); }
         else { require_result(p, !flex_java_pending(p.env), "grid retry"); }
-        var fault = flex_java_layout_keep_completed(p.env, &c.tree, 1, width, FlexUndefined,
-            c.nodes[0].style.direction, &storage[0], count_nodes);
+        var fault = flex_java_layout_with_events(p.env, &c.tree, 1, width, FlexUndefined,
+            c.nodes[0].style.direction, &storage[0], count_nodes, tower_events());
+        finish_events(&c.tree, stage == 1);
         if stage == 1 {
             verify_exception(p, probes.exception);
             require_result(p, fault.kind == FlexFaultKind.Measure && fault.id == 3, "grid throw");
@@ -2608,10 +2613,12 @@ fn logger_history(p: Probe*, delivery: bool): void {
         require_result(p, exception_state(&c, 0) == 0, "initial logger state");
         for (var i: usize = 0; i < 2; i++) { check_logs(p, array, list[i], 0); }
         for (var phase: u32 = 1; phase <= 2; phase++) {
+            start_native(p.env, p.klass, &c.refs[0], c.tree.count, p.cases, phase);
             invoke(p.env, c.refs[0], layout, &args[0]);
             verify_exception(p, null);
-            var fault = flex_java_layout_keep_completed(p.env, &c.tree, 1, FlexUndefined, FlexUndefined,
-                c.nodes[0].style.direction, &storage[0], 3);
+            var fault = flex_java_layout_with_events(p.env, &c.tree, 1, FlexUndefined, FlexUndefined,
+                c.nodes[0].style.direction, &storage[0], 3, tower_events());
+            finish_events(&c.tree, true);
             verify_exception(p, null);
             require_result(p, fault.kind == FlexFaultKind.UndefinedBaseline && fault.id == 3, "failed node");
             require_result(p, check_trace(p, array, recorder, &trace.baseline, "logger baseline") == 1, "baseline count");
@@ -2637,7 +2644,148 @@ fn logger_checks(p: Probe*): i32 {
     return p.cases == 2 && p.rejected == 4 ? 0 : 1;
 }
 
+// Specializing the minimum callback keeps the throwing
+// ordinary measurement independent from the successful earlier query.
+fn successful_minimum(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var t = bits(CallbackTrace*, context);
+    var pending = t.exception;
+    t.exception = null;
+    var answer = read_minimum(context, x, y);
+    t.exception = pending;
+    return answer;
+}
+
+fn minimum_attempt(p: Probe*, probes: RecorderSet*, fail_min: bool, warm: bool,
+    dir: FlexDirection, totals: CallbackTotals*): void {
+    push_frame(p);
+    defer pop_frame(p);
+    p.cases++;
+    var nodes: FlexNode[2];
+    var storage: FlexBackup[2];
+    var views: FlexJavaLayout[2] = default;
+    var tree = flex_tree(&nodes[0], 2);
+    tree.errata = 0;
+    var klass = find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer");
+    var config = java_object(p, klass, "()V", null);
+    var invoke = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    var zero: u64 = 0;
+    invoke(p.env, config, member(p, klass, "setErrata", "(I)V"), &zero);
+    require_result(p, !flex_java_pending(p.env), "automatic minimum");
+    var refs: void*[2] = { paired_node(p, config), paired_node(p, config) };
+    var tower_config = flex_config();
+    flex_config_errata(&tower_config, 0);
+    var root = flex_add_configured(&tree, 0, &tower_config);
+    var id = flex_add_configured(&tree, root, &tower_config);
+    var align = FlexAlign.Start;
+    nodes[0].style.items = align;
+    send(p, refs[0], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &probes.align[convert(usize, align)]);
+    set_direction(p, refs[0], &tree, root, dir);
+    var pair: u64[2] = { bits(u64, refs[1]), 0 };
+    send(p, refs[0], "addChildAt", "(Lcom/facebook/yoga/YogaNode;I)V", &pair[0]);
+    var sig = "(Lcom/facebook/yoga/YogaMeasureFunction;)V";
+    send(p, refs[1], "setMeasureFunction", sig, &probes.measure.callback);
+    send(p, refs[1], "setMinContentMeasureFunction", sig, &probes.minimum.callback);
+    var calls: CallbackTrace = { tree: &tree, view: &views[1], sequence: p.sequence,
+        index: 1, env: p.env, ..default };
+    flex_set_measure(&tree, id, bits(usize, &calls), read_measure);
+    flex_set_min_measure(&tree, id, fail_min ? read_minimum : successful_minimum);
+    var basis = convert(u64, bits(u32, convert(f32, 17)));
+    var factor = convert(u64, bits(u32, convert(f32, 1)));
+    send(p, refs[1], "setFlexBasis", "(F)V", &basis);
+    send(p, refs[1], "setFlexShrink", "(F)V", &factor);
+    nodes[1].style.basis = flex_points(17);
+    flex_set_shrink(&tree, id, 1);
+    var layout = member(p, p.klass, "calculateLayout", "(FF)V");
+    var name = fail_min ? "setMinContentMeasureFunction" : "setMeasureFunction";
+    for (var stage: u32 = warm ? 0 : 1; stage < 4; stage++) {
+        p.phase = stage;
+        var failing = stage == 1;
+        if failing || stage == 2 {
+            var good = fail_min ? probes.minimum.callback : probes.measure.callback;
+            var current = failing ? probes.failure.callback : good;
+            send(p, refs[1], name, sig, &current);
+            calls.exception = failing ? probes.exception : null;
+            p.sequence.minimum = failing && fail_min ? probes.failure.list : probes.minimum.list;
+        }
+        var restore_width = p.variant % 2 != 0;
+        var changed = stage == 1 || (stage >= 2 && p.variant % 6 < 4);
+        var reverse = p.variant % 6 >= 2 && changed;
+        var other = dir == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+        var active = reverse ? other : dir;
+        set_direction(p, refs[0], &tree, root, active);
+        var scale: f32 = p.variant % 18 >= 6 && (stage == 1 || (p.variant % 18 < 12 && stage > 1)) ? 2 : 1;
+        var pixels = convert(u64, bits(u32, scale));
+        invoke(p.env, config, member(p, klass, "setPointScaleFactor", "(F)V"), &pixels);
+        require_result(p, !flex_java_pending(p.env) && flex_config_scale(&tower_config, scale), "shared scale");
+        var row = p.variant >= 18 && stage != 0;
+        if stage == 1 && row {
+            flex_edit(&tree, root).axis = FlexAxis.Row;
+            send(p, refs[0], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &probes.row);
+        }
+        var cross: f32 = stage == 0 || (restore_width && stage >= 2) ? 42 : 8;
+        var width: f32 = row ? 10 : cross;
+        var height: f32 = row ? cross : 10;
+        var args: u64[2] = { convert(u64, bits(u32, width)), convert(u64, bits(u32, height)) };
+        start_native(p.env, p.klass, &refs[0], 2, p.cases, stage);
+        invoke(p.env, refs[0], layout, &args[0]);
+        if failing { verify_exception(p, probes.exception); }
+        else { require_result(p, !flex_java_pending(p.env), "reference"); }
+        var fault = flex_java_layout_with_events(p.env, &tree, root, width, height, active, &storage[0], 2, tower_events());
+        finish_events(&tree, failing);
+        if failing {
+            verify_exception(p, probes.exception);
+            require_result(p, fault.kind == (fail_min ? FlexFaultKind.Minimum : FlexFaultKind.Measure) && fault.id == id, "throw");
+        } else {
+            require_result(p, fault.kind == FlexFaultKind.None && !flex_java_pending(p.env), "retry");
+            require_result(p, flex_java_publish(&tree, root, &views[0], 2), "published");
+        }
+        totals.passes++;
+        check_inputs(p, probes.array, stage, &refs[0], 2);
+        totals.minimum += check_trace(p, probes.array, failing && fail_min ? probes.failure : probes.minimum,
+            &calls.minimum, "minimum");
+        totals.direct += check_trace(p, probes.array, failing && !fail_min ? probes.failure : probes.measure,
+            &calls.measure, "measure");
+        for (var i: usize = 0; i < 2; i++) {
+            p.subject = convert(u32, i);
+            var flag = bits(function(u8, FlexJavaEnv*, void*, void*, void*), p.env.slots[39]);
+            var dirty = flag(p.env, refs[i], member(p, p.klass, "isDirty", "()Z"), null);
+            require_result(p, !flex_java_pending(p.env) && (dirty != 0) == nodes[i].dirty, "minimum dirty state");
+            check_view(p, refs[i], &views[i]);
+            if !failing { set_seen(p, refs[i], &views[i]); }
+        }
+    }
+}
+
+// Cross the two failure sites with cold and warm trees, both directions,
+// repeating or undoing a width, direction or scale change, and a switch
+// from a column to a row. Compare the exception, retry and cached replay.
+fn minimum_retries(p: Probe*): i32 {
+    push_frame(p);
+    defer pop_frame(p);
+    var probes = recorders(p);
+    var totals: CallbackTotals = default;
+    p.ordinal = 1;
+    p.turn = true;
+    p.inspect = true;
+    for (var i: u32 = 0; i < 288; i++) {
+        p.variant = i / 8;
+        var direction = i % 8 >= 4 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        minimum_attempt(p, &probes, i % 2 == 0, i % 4 >= 2, direction, &totals);
+    }
+    printf("minimum histories=%u attempts=%u queries=%u measures=%u\n", p.cases, totals.passes, totals.minimum, totals.direct);
+    printf("minimum snapshots=%u edges=%u trace=%u seen=%u\n", p.snapshots, p.edges, p.trace_misses, p.seen_misses);
+    return p.trace_misses + p.seen_misses + p.offsets + p.wrong_direction == 0 ? 0 : 1;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 5 {
+        var trace = retry_log();
+        trace.wrong = strcmp(argv[4], "--wrong-end") == 0;
+        trace.verbose = strcmp(argv[4], "--verbose") == 0;
+        if !trace.wrong && !trace.verbose && strcmp(argv[4], "--events") != 0 { return 2; }
+        trace.enabled = true;
+        argc--;
+    }
     var measure_only = argc == 4 && strcmp(argv[3], "--measure-only") == 0;
     var delayed = argc == 4 && strcmp(argv[3], "--later") == 0;
     var nan_mode = argc == 4 && strcmp(argv[3], "--nan") == 0;
@@ -2647,7 +2795,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var lane = nested || (argc == 4 && strcmp(argv[3], "--lane") == 0);
     var policy = argc == 4 && strcmp(argv[3], "--policy") == 0;
     var logger = argc == 4 && strcmp(argv[3], "--logger") == 0;
-    if argc != 3 && !logger && !policy && !lane && !turn && !nan_mode && !measure_only && !delayed &&
+    var minimum_retry = argc == 4 && strcmp(argv[3], "--minimum-retry") == 0;
+    if argc != 3 && !minimum_retry && !logger && !policy && !lane && !turn && !nan_mode && !measure_only && !delayed &&
         !(argc == 4 && strcmp(argv[3], "--exceptions") == 0) { return 2; }
     var options: Option[3] = default;
     options[0].text = "-Xcheck:jni";
@@ -2665,6 +2814,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         if !logger { p.sequence = &sequence; }
         var status: i32;
         if logger { status = logger_checks(&p); }
+        else if minimum_retry { status = minimum_retries(&p); }
         else if policy { status = policy_checks(&p); }
         else if lane { status = lane_checks(&p, nested, panels); }
         else if turn { status = turn_checks(&p); }
@@ -2672,7 +2822,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         else { status = exception_checks(&p, measure_only); }
         var close = bits(function(i32, FlexJavaVM*), vm.slots[3]);
         if close(vm) != 0 { return 4; }
-        return status;
+        var events = event_status();
+        return status != 0 ? status : events;
     }
     var contracts = p;
     var methods = p;
