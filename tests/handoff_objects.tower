@@ -58,8 +58,8 @@ fn check_slots(tool: u8*): bool {
 }
 
 // Use the same pathspecs as both the clean-tree check and the package digest.
-// Exclude only private proof, language and recorder inputs. Adjacent
-// driver, library and build inputs must still count.
+// Exclude only private test inputs. Adjacent driver, library and build
+// inputs must still count.
 fn check_inputs(paths: u8**, count: usize): bool {
     var diff: u8*[8] = {"git", "-C", "child", "diff", "--quiet", "--cached", "HEAD", "--"};
     var args: u8*[48] = default;
@@ -79,6 +79,18 @@ fn check_inputs(paths: u8**, count: usize): bool {
         || tool_process_status(tool_process("/usr/bin/git", &args[0])) != 0 {
         puts("Language test registration changes invalidated the native packages"); return false;
     }
+    // #1440 rebuilt every package for a private backend assertion.
+    // Edits to the lowering implementation must still invalidate them.
+    if system("cd child && cp example scaffolding/tests/backend_source_test.tower && git add scaffolding/tests") != 0
+        || tool_process_status(tool_process("/usr/bin/git", &args[0])) != 0 {
+        puts("Backend source test changes invalidated the native packages"); return false;
+    }
+    if system("cd child && mkdir -p scaffolding/backend && cp example scaffolding/backend/lowering.tower && git add scaffolding/backend") != 0 { return false; }
+    var lowering = tool_process("/usr/bin/git", &args[0]);
+    if lowering.kind != ToolProcessKind.Exited || lowering.exit_code != 1 {
+        puts("The backend lowering change did not invalidate its package"); return false;
+    }
+    if system("git -C child rm -qf -- scaffolding/backend/lowering.tower") != 0 { return false; }
     // #1422 rebuilt all five packages for standalone serial tests. The
     // adjacent host extension must still invalidate their inputs.
     if system("cd child/scaffolding && mkdir -p host tests/native_opcodes && touch host/native_opcode_serial.tower") != 0
@@ -142,7 +154,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     puts("Verified the nested package checkout from a partial Git clone");
     if !check_inputs(&argv[2], convert(usize, argc - 2)) { return 1; }
-    puts("Verified proof, language test, serial recorder, library and driver inputs for the platform packages");
+    puts("Verified proof, language test, backend source test, serial recorder, library and driver inputs for the platform packages");
     if !check_window_compiler() { puts("Incorrect pinned window compiler reuse"); return 1; }
     puts("Verified pinned window compiler reuse, changed inputs and corruption rejection");
     if !check_slots(argv[1]) { puts("Incorrect handoff cache selection"); return 1; }

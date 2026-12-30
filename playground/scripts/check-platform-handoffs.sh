@@ -27,6 +27,7 @@ shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodule
                ':(exclude)cmake/TowerLanguageTestSuite.cmake'
                ':(exclude)cmake/TowerLanguageTests.cmake.in'
                ':(exclude)scaffolding/tests/selected_test_count.tower'
+               ':(exclude)scaffolding/tests/backend_source_test.tower'
                ':(exclude)scaffolding/host/native_opcode_serial.tower'
                ':(exclude)scaffolding/tests/native_opcodes/README.md'
                ':(exclude)scaffolding/tests/native_opcodes/compiler_splices.tower'

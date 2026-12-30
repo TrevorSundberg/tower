@@ -293450,3 +293450,37 @@ three-slot experiment only isolated sizing. Hosted build 1433 on
 36285573 passed all 44 language checks, including sizing in 44.01 s,
 and all 234 browser checks. It failed in Temporal compiler splice
 timings with "Covering writes exceeded the edit budget at 1".
+
+### December 30 · Keep verified platform packages across backend source assertions
+
+[Jenkins #1440](https://kinmenkill.com/agents/jenkins/job/tower/1440/console)
+built 06c9ecef4. The only changes since 71af3a397 were this journal
+and the private object-name assertion in backend_source_test.tower.
+All five Windows and Apple packages rebuilt in 848 s. On #1439 they
+restored from bf7d1fe16 in 13 s. These phases overlap with other work.
+Node took 869 s and Playwright 901 s. The device checks started the
+release CLI immediately after the platform packages finished. By the
+time offscreen testing began only about 28 s remained. GPU drawing
+passed. Line 4567 records cancellation while compiling sprites. The
+executor ran for 1,201.120 s including cancellation after a 67 ms node
+wait. The job produced no archive.
+
+The assertions enter the Linux backend source test executable and the
+Wasm backend test module through TowerBackendSourceTests.cmake and
+backend_wasi_checks.tower. Neither enters the Windows driver, D3D12,
+Metal or macOS window packages. Remove only this test file from the
+shared handoff inputs. Keep all test registrations and the checks on
+producer identity, archive and members. If a package starts importing
+this test, restore the input with that change.
+
+I compiled both handoff_objects programs with the Linux bootstrap
+using --jobs 1 --library --emit object and clang-19. In separate
+scratch directories the extended Tower test rejected the old input
+list, passed with the revised list and rejected a list that also
+excluded backend/lowering.tower. With each variant's additional paths
+I repeated git diff-tree -r --raw -z --no-abbrev --no-renames
+--ignore-submodules=none from the empty tree through sha256sum.
+All five old keys changed between 71af3a397 and 06c9ecef4. The
+corresponding revised keys match across bf7d1fe16, 71af3a397 and
+06c9ecef4. Editing the coordinator itself refreshes those keys once.
+Cold packages and changes to shared inputs still incur rebuild cost.
