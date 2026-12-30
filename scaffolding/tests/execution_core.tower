@@ -267,8 +267,8 @@ fn execution_staged_rejections(modules: void*, width: u32): void {
 // stages read that storage and keep its identity; large objects use byte runs.
 fn execution_staged_storage_tests(modules: void*): void {
     execution_staged_rejections(modules, 4);
-    var sources: u8*[3] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;",
-        "import tower; import tests.comptime_storage_runs;" };
+    var sources: u8*[4] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;",
+        "import tower; import tests.comptime_storage_runs;", "import tower; import tests.comptime_storage_syntax;" };
     for (var i: usize = 0; i < countof(sources); i++) {
         var source = sources[i];
         var graph: ExecutionSession = default;

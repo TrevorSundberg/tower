@@ -1438,10 +1438,14 @@ var brace = syntax_info(entry[0]).rule;    // ""
 ```
 
 Member results answer `child_count`, `source_start`, `source_end`, `text`,
-`name`, `rule` and their own members, during `comptime` and at run time. Typed projections
-such as `size` belong to the captured operand itself. Productions that name the
-same member must agree on its rule and whether it is a list. A required and
-an optional capture of the same rule both yield one child when present.
+`name`, `rule` and their own members, during `comptime` and at run time.
+A typed projection such as `size` also works when the checker has a result
+for the original expression child or for its single surviving checked use.
+A token alone has no expression type.
+
+Productions that name the same member must agree on its rule and whether
+it is a list. A required and an optional capture of the same rule both
+yield one child when present.
 `*` and `+` both yield a list. If the alternatives have different member
 types, widen the receiver before reading the named child.
 
@@ -1502,20 +1506,45 @@ var inner = doc.value[0];                   // the nested object's entity
 var object = inner is syntax(JsonObject);   // true
 ```
 
-At run time, a program that indexes such handles can reach every descendant
-of its captures, and each needs rows in the generated lookups. During
-`comptime`, walks read the parser's ECS directly.
+During `comptime`, each step follows an edge in the parser's entity store.
+A returned handle still identifies the selected entity at run time. Here
+the `key` edge leads to a `JsonText` rule. Its first child is the `String`
+token. They cover the same bytes but have different identities.
 
-Run-time reads use generated lookup functions with one row per captured
-entity that the program's queries can reach. A lookup with at least 256 rows
-reads a sorted table, stored as hexadecimal records in one string literal,
-by binary search, so a list of 10,000 items compiles and walks at run time.
-Only queries that run-time code can reach get lookups. A function that only
-`comptime` stages call, such as one that copies a capture into ordinary
-storage, adds no rows; its queries trap if a compiler client runs it after
-compilation.
+```tower
+import tower;
+parse JsonText = String | Number;
+parse JsonEntry = '{' $key:JsonText ':' $value:JsonText '}' | '{' '}';
+var entry = syntax(JsonEntry, {"ab": 1});
+var field = comptime(entry.key);
+var key_token = comptime(entry.key[0]);
+print(field != key_token);                     // true
+print(syntax_info(field).child_count);         // 1
+print(syntax_info(key_token).child_count);     // 0
+print(syntax_info(field).source_start == syntax_info(key_token).source_start); // true
+print(syntax_info(field).source_end == syntax_info(key_token).source_end);     // true
+```
 
-`library.syntax_snapshot` makes that copy. `comptime(syntax_snapshot(h))`
+A handle also keeps its identity in an array or record returned in relocated
+storage. The [staged storage example](../scaffolding/tests/comptime_storage_syntax.tower)
+saves two tokens in an allocated array and reads their rules and text at run
+time without walking the tree again.
+
+Run-time queries use generated lookup functions. Indexing a non-list handle
+at run time can reach every descendant of the captures. A property such as
+`child_count` needs a row per reachable entity, while an indexed read needs
+a row per child edge. Eligible lookups with at least 256 rows use binary
+search over a sorted table of hexadecimal records in one string literal.
+Text, name and rule lookups keep branches for the individual strings.
+If the estimated cost of the lookups exceeds the compiler's node budget,
+the diagnostic points to the capture contributing the most entities.
+
+Queries reachable only during `comptime` add no lookup rows of their own.
+They trap if a compiler client runs the function after compilation. A
+run-time query on a returned handle still gets rows for that handle.
+
+To copy a tree into ordinary storage, import `library.syntax_snapshot`.
+The expression `comptime(syntax_snapshot(h))`
 returns a `SyntaxSnapshot*` tree with one record per parser entity. Each
 record holds its handle, capture name, rule, leaf token text, source span and
 ordered children. Relocation keeps the tree in the program's static storage,
@@ -1536,10 +1565,6 @@ var inner = syntax_snapshot_narrow(value, "JsonObject"); // its nested object
 var key = syntax_snapshot_member(inner, "key").text;     // "\"bcd\""
 var tree = syntax_snapshot_is(value, "JsonTree");        // true
 ```
-Text lookups keep one branch per row, because each answer is its own
-zero-terminated literal; a capture whose text lookups exceed the compiler's
-node budget is reported at the capture. During `comptime`, each read of a
-member or item finds its entity directly.
 
 A token capture such as
 `$key:String` gives the member the token's type, `syntax(String)`. A token
@@ -1687,12 +1712,12 @@ The same module supplies `statement_tree(return 42;)`, whose type is
 See the [compile-time plan](tower-language-plan.md#grammar-directed-capture-and-persistent-data)
 for contextual JSON initializers and runtime ECS traversal.
 
-A Tower tool that compiled a program can inspect a syntax value returned by
-an ordinary function in that program. Pass the same checked program and its
-completed interpreter invocation to `syntax_result_entity` from
-`compiler.syntax_reflection`. It returns a borrowed `Entity*`. The call
-returns null for a different program, an unfinished or failed invocation,
-or a result whose type or identity does not denote captured syntax.
+A compiler client can resolve a handle returned by a Tower function to the
+original parser entity. Before disposing of the invocation, pass the same
+checked program and its completed invocation to `syntax_result_entity` in
+`compiler.syntax_reflection`. The result is a borrowed `Entity*` for the
+captured root or descendant. It returns `null` for a different program, an
+unfinished or failed invocation, or an invalid result type or identity.
 
 For example, a JSON rule can name its two children `key` and `value`.
 Look up `"value"` with `entity_member_index` and pass the index to

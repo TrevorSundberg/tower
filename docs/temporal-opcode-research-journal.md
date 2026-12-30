@@ -293484,3 +293484,49 @@ All five old keys changed between 71af3a397 and 06c9ecef4. The
 corresponding revised keys match across bf7d1fe16, 71af3a397 and
 06c9ecef4. Editing the coordinator itself refreshes those keys once.
 Cold packages and changes to shared inputs still incur rebuild cost.
+
+## 30 December 2026 — Captured children returned without a run-time tree walk
+
+The staged child implementation in `semantic_syntax_values.tower` collects
+live syntax constants and handles in relocated storage. Indexing a non-list
+handle at run time already includes all descendants, so a test that also
+walks the tree can pass when either collection path is broken.
+
+The new [storage case](../scaffolding/tests/comptime_storage_syntax.tower)
+keeps both selections inside stages. The scalar `JsonText` and its `String`
+child have identical spans and spelling but different identities. The last
+record of a 256-byte allocation holds that token and a `Number`. At this
+size the compiler uses a byte run, avoiding separate scalar initializers
+for those handles. The shared execution test runs Graph with four-byte
+pointers and Fast with eight, then replays the Graph Foundation output.
+No test or compiler behavior was removed.
+
+With Linux x64, Clang and LLVM 19, I built `tower` and `tower-execution-tests`
+in a disposable Release tree. In separate controls I disabled the scalar
+and storage collectors. Each change failed `tower-execution-tests scaffolding
+core-static`. On the fixture both `--interpret` and `--interpret-fast` trapped
+at 26:45 for the missing scalar and 26:88 for the missing token. Restoring
+the source passed all three checks. The generated rule lookup contained
+only `JsonEntry`, the selected `JsonText`, `String` and `Number`.
+
+The [guide](tower.md) and fixture ran with both interpreter flags for
+`wasm32-wasip1` and `x86_64-pc-linux-gnu`, each with one and four jobs.
+Native `tower --run` also matched the expected outputs. This covers retained
+handles in supported storage. The separate snapshot example copies records
+explicitly. The original parser entity remains borrowed from the owning
+checked program and tree.
+
+The first complete local recipe attempt on `06c9ecef4` hit 900 seconds
+during deployment verification after all 234 browser tests passed. With
+verified build inputs the retry started the browser suite 132 seconds
+earlier and completed deployment. Its final native `import_scan` timing
+failed on revision 36 at 1,105,453 ns against a 992,630 ns limit. All 24
+isolated runs of the same `import_scan import_scan` binary and argument
+then passed. The largest reported broad repair took 567,003 ns. I retained
+the timing threshold and test coverage, incorporated the concurrent
+benchmark changes on `336166b1f` and reran the full gate.
+
+The full recipe passed on tree `13da4b066` in 759.602 seconds, including
+the timing check and all 234 browser cases. The hook then refused the
+commit because main had advanced. I integrated the Flexbox changes in
+`22e177987` and retained both journal entries for fresh qualification.

@@ -1,0 +1,33 @@
+import tower;
+import library.syntax_snapshot;
+
+// Keep both projections inside the stage. A run-time walk would make every
+// descendant reachable and hide a lost handle in either storage path.
+parse JsonText = String | Number;
+parse JsonEntry = '{' $key:JsonText ':' $value:JsonText '}' | '{' '}';
+
+struct Pair { fields: syntax()[2]; }
+
+fn save_tokens(source: syntax(JsonEntry)): Pair* {
+    // The last record lies at the end of a 256-byte staged allocation.
+    var pairs = alloc(Pair, 16);
+    pairs[15].fields[0] = source.key[0];
+    pairs[15].fields[1] = source.value[0];
+    return pairs;
+}
+
+var entry = syntax(JsonEntry, {"ab": 1});
+var field = comptime(entry.key);
+var saved = comptime(save_tokens(entry));
+var key_token = saved[15].fields[0];
+var number = saved[15].fields[1];
+var failures = 0;
+
+if field == key_token || syntax_info(field).child_count != 1 || syntax_info(key_token).child_count != 0 { failures++; }
+if syntax_info(field).source_start != syntax_info(key_token).source_start
+    || syntax_info(field).source_end != syntax_info(key_token).source_end
+    || !syntax_snapshot_same(syntax_info(field).text, syntax_info(key_token).text) { failures++; }
+if !syntax_snapshot_same(syntax_info(field).name, "key") || !syntax_snapshot_same(syntax_info(field).rule, "JsonText")
+    || !syntax_snapshot_same(syntax_info(key_token).rule, "String") || !syntax_snapshot_same(syntax_info(key_token).text, "\"ab\"")
+    || !syntax_snapshot_same(syntax_info(number).rule, "Number") || syntax_info(number).text[0] != b'1' { failures++; }
+print(failures);

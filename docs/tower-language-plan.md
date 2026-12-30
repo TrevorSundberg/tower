@@ -861,7 +861,7 @@ tokens, are `syntax()`. A named edge read on `syntax()` is `syntax()` too and
 traps when absent. Each grammar revision owns the empty-named view that
 spells the type. A program that indexes non-list handles at run time reaches
 every descendant of its captures in the generated lookups. Implemented,
-December 2026: a lookup with at least 256 rows reads a sorted table of
+December 2026: an eligible lookup with at least 256 rows reads a sorted table of
 fixed-width hexadecimal records in one string literal by binary search,
 through one generated digit reader per program, so its node count no longer
 grows with the rows. Text lookups keep branches, because each answer must
