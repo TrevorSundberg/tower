@@ -292663,3 +292663,41 @@ five x64 instructions per peer but the 17-body gain changed sign with size
 order. Identical binary controls varied as well. Keep both experiments out
 of the library. Check the final return to the caller and the existing
 repeated fixed-lane API next. Retain the dynamic and full-CPU controls.
+
+## 2026-12-30 · Give single-worker Flexbox sizing the release queue
+
+Jenkins #1430 on fb5568abd timed out after 60.02 s compiling and
+running the 197 sizing tests with one worker. Four workers finished
+in 48.06 s. The executor still had 199.894 s left when the job
+exited. The single-worker check had taken 55.01 s and 53.30 s in
+the two preceding builds with 191 tests. The existing lock prevented
+another Flexbox build but still allowed a concurrent JSON compile.
+
+For the four-job language lane only, set CTest RUN_SERIAL on
+tower-selected-flexbox-sizing-jobs-1 and give it a higher scheduling
+cost than the rest of the group. Keep one queue, the other seven
+Flexbox registrations, their shared lock, the independent library
+checks, both compiler worker counts and all 60 s deadlines.
+Other release phases can still run concurrently.
+
+On a Linux x64 i5-13600K with LLVM 19, I built the original revision
+using playground/scripts/build-native.sh with the driver, format
+and execution tests enabled. Its sizing checks alone took 7.09 s
+and 5.90 s. For a contention control use TOWER_LANGUAGE_CI=4 and
+taskset -c 18 ctest --test-dir BUILD -V --parallel 3 --no-tests=error
+-R '^tower-selected-(flexbox-sizing-jobs-1|library-json-jobs-(1|4))$'.
+On the same CPU start four sha256sum /dev/zero processes bounded
+by timeout 63s, three at default priority and one at nice 2.
+The original sizing registration timed out at 60.05 s. Changing
+only the CTest schedule gave 55.16 s with all 197 tests passing.
+Both JSON checks passed in both runs. Total time was 65.37 s
+in the incomplete run and 73.95 s in the complete run.
+
+On CPUs 5 and 7 the 20 Flexbox and library checks took 56.80 s
+before and 56.65 s after. User plus system time was 100.84 s and
+100.16 s. Peak RSS was 805932 and 806908 KiB. The 1640 sorted
+test reports matched. The overlap check in the President's
+operations/incident-bea7e14e/audit/check_sizing.tower rejected the
+old schedules, including #1430, and accepted both new runs. These
+local experiments do not isolate the source of load on Jenkins.
+See that incident for the full qualification and hosted result.

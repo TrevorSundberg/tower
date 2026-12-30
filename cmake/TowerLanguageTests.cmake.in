@@ -23,8 +23,8 @@ function(register_language_tests name owner count)
       --jobs "${jobs}" --test-details ${test_args})
     set_tests_properties("${test}" PROPERTIES TIMEOUT 60 LABELS "native;focused")
     if("$ENV{TOWER_LANGUAGE_CI}" STREQUAL "4" AND name MATCHES "^flexbox-")
-      # Start the longest serial group early. Reserve two of four slots
-      # for its current compile, leaving two for independent tests.
+      # Start the Flexbox group early. Reserve two of the three CTest slots
+      # for its current compile, leaving one for an independent test.
       set_tests_properties("${test}" PROPERTIES RESOURCE_LOCK flexbox_compile PROCESSORS 2 COST 60)
     endif()
   endforeach()
@@ -85,6 +85,11 @@ if(driver_tests)
   register_language_tests(flexbox-layout tests/flexbox/layout_suite 120 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-components tests/flexbox/component_suite 101 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-sizing tests/flexbox/sizing_suite 197 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  # Start the longest single-worker compile before the other language checks.
+  # The three-slot release queue still overlaps the remaining seven with library tests.
+  if("$ENV{TOWER_LANGUAGE_CI}" STREQUAL "4")
+    set_tests_properties(tower-selected-flexbox-sizing-jobs-1 PROPERTIES COST 61 RUN_SERIAL TRUE)
+  endif()
   register_language_tests(flexbox-style tests/flexbox/style_suite 90 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(integer-bits library/integer_bits 3 --test-suffix _width_test.tower)
   # Default discovery also reaches the nine float_bits declarations.

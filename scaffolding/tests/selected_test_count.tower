@@ -12,7 +12,7 @@ fn run_language_checks(build: u8*, pattern: u8*, parallel: u8*): i32 {
     var schedule = "TOWER_LANGUAGE_CI=default";
     var slots = parallel;
     if strcmp(parallel, "4") == 0 {
-        // Keep the four-slot registrations. Flexbox reserves two slots
+        // Keep the four-slot registrations. Most Flexbox checks reserve two slots
         // and its lock, so only one other test can compete with it.
         schedule = "TOWER_LANGUAGE_CI=4";
         slots = "3";
@@ -66,7 +66,7 @@ fn language_checks(build: u8*): i32 {
         }
     }
     // Keep both compiler worker counts in one queue. CTest holds the Flexbox
-    // lock for each compile while an independent test can proceed.
+    // lock for each compile. Only single-worker sizing takes the entire queue.
     var jobs = getenv_or("TOWER_BUILD_JOBS", "2");
     var parallel = "2";
     if strcmp(jobs, "1") == 0 || strcmp(jobs, "3") == 0 || strcmp(jobs, "4") == 0 { parallel = jobs; }
