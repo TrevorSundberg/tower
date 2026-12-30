@@ -289713,3 +289713,44 @@ build announcement through the last check under concurrent load.
 I stopped the superseded browser run at 636.88 s after bcb52bb10
 landed. The process group drained. Repeat the full recipe with
 the earlier hook checks and the separate change to standalone builds.
+
+## 2026-12-30 · Use the page build slot for WASI and synchronize the thread check
+
+Jenkins Tower #1404 at 996afd9240 spent 681.395 s waiting for its
+executor after the node request. The 20-minute limit began on allocation.
+Native artifacts finished after about 361 s. The 161 s WASI run took a
+slot then, and language checks began 550 s after WASI setup, following
+the 28 s hook checks. All 300 CTests and 236 browser checks passed.
+The timeout interrupted Ninja after 62 of 127 steps. With this revision
+in a fresh Linux x64 tree, Clang 19 and four jobs, the original CMake
+check-intgine target compiled and ran the 126 expected programs in
+51.08 s. All paths matched the project's sources in order.
+
+On main the hook checks already run during site preparation. The
+parallel WASI tests use the bootstrap, SDK and private tools and build
+directories. Let them run after program-pages, during site packaging.
+Keep browser prerequisites, slots, jobs, all checks and all time limits.
+
+In the President's incident-7afd5ad7-tower1404 directory, probe/lane.tower
+stands in for the shell of the extracted Make rules. Use GNU Make 4.3
+with .SHELLFLAGS set to $@ and MOVED=1 for the current hook placement.
+Replay the #1404 durations at 3 ms per second, estimating 710 s for
+the unfinished platforms goal. In the six-slot trace WASI moved from
+365 to 182 simulated seconds, platforms from 528 to 388 and the last
+goal from 1238 to 1164. Waiting for core instead delayed WASI itself
+until the end. The warm #1403 replay moved platforms by less than two
+seconds. These traces measure dispatch with fixed durations. They
+exclude contention changes, isolated timings, verification and archiving.
+probe/check_schedule.tower rejected the old schedule and accepted all
+26 goals in the cold, warm, eight-slot and low-memory replays. Injecting
+a failing WASI goal failed Make after the running jobs drained.
+
+Jenkins #1405 at bcb52bb10 failed tower-platform-program. Linux lets
+the worker return during the opener's 30 ms absence. In a private build
+of linux_programs on the President host, running strace -f -e
+inject=clone:delay_exit=100ms:when=1 ./original program first "two words"
+reproduced the same assertion after the worker exited. Have the worker
+signal entry and wait for release. Check thread_done while it waits,
+then permit the write and check completion, join and visibility. Keep
+the separate sleep checks. The revised program passed with no delay
+and with injected 50, 100 and 250 ms delays. No test was removed.

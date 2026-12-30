@@ -1,4 +1,5 @@
 import tower;
+import library.atomics;
 import library.testing;
 import library.clock;
 import library.threads;
@@ -26,17 +27,27 @@ fn sleep_cases(): void {
     assert(clock_now() - before < 100000000, "a past deadline returns at once");
 }
 
-struct ThreadCheck { value: u32; }
+struct ThreadCheck { value: u32; started: u32; finish: u32; }
 fn thread_check_entry(argument: void*): void {
-    thread_sleep_until(clock_now() + 30000000);
-    bits(ThreadCheck*, argument).value += 5;
+    var state = bits(ThreadCheck*, argument);
+    tower_atomic_store_release_u32(&state.started, 1);
+    // The opener can be descheduled for longer than any fixed sleep.
+    while tower_atomic_load_acquire_u32(&state.finish) == 0 {
+        thread_sleep_until(clock_now() + 1000000);
+    }
+    state.value += 5;
 }
 fn thread_cases(): void {
-    var state: ThreadCheck = {7};
+    var state: ThreadCheck = {value: 7, ..default};
     var thread = thread_open(thread_check_entry, bits(void*, &state), ThreadPriority.High);
     if thread == null { return; } // a target without threads, which may not be able to sleep either
-    assert(!thread_done(thread), "a sleeping thread is not done");
     var give_up = clock_now() + 5000000000;
+    while tower_atomic_load_acquire_u32(&state.started) == 0 {
+        assert(clock_now() < give_up, "the worker starts");
+        thread_sleep_until(clock_now() + 1000000);
+    }
+    assert(!thread_done(thread), "a waiting thread is not done");
+    tower_atomic_store_release_u32(&state.finish, 1);
     while !thread_done(thread) && clock_now() < give_up { thread_sleep_until(clock_now() + 1000000); }
     assert(thread_done(thread), "a returned thread is done");
     thread_join(thread);

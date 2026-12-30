@@ -443,7 +443,9 @@ script-image: llvm-reactors reactors
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" script-image "$$LINENO" "$$BASH_COMMAND"' ERR; release_phase_boundary 'script image'; bash playground/scripts/build-llvm.sh --script-only; release_phase_boundary
 threaded:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" threaded "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 prepare_threaded_reactor
-wasi: site
+# WASI uses the bootstrap and its own build tree. Reuse the page build's
+# slot during packaging so native checks can hand off to language tests.
+wasi: program-pages
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" wasi "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS="$$target_compile_jobs" check_wasi
 comparison: $(comparison_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; check_bootstrap $(comparison_jobs)
