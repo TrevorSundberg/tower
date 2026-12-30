@@ -3,6 +3,11 @@ import library.child_process;
 import process_posix;
 
 // Linux x64 and ARM64. Implements library/child_process.tower.
+//
+// A tree gets a supervisor, a copy of this program that stands between it and the tree.
+// Linux hands it every descendant whose parent has ended, and tells it when this program
+// ends. So it can end all of them, however they were started. It ends itself with the
+// status of the program that it started.
 
 extern fn fork(): i32;
 extern fn execvp(file: u8*, arguments: u8**): i32;
@@ -11,53 +16,232 @@ extern fn _exit(status: i32): void;
 extern fn dup2(from: i32, to: i32): i32;
 extern fn close(fd: i32): i32;
 extern fn openat(directory: i32, path: u8*, flags: i32, mode: u32): i32;
+extern fn read(fd: i32, data: u8*, count: usize): i64;
 extern fn chdir(path: u8*): i32;
+extern fn getpid(): i32;
+extern fn getppid(): i32;
 extern fn setsid(): i32;
-extern fn pread(fd: i32, data: u8*, count: usize, offset: i64): i64;
+extern fn setpgid(id: i32, group: i32): i32;
+extern fn prctl(option: i32, value: usize, third: usize, fourth: usize, fifth: usize): i32;
+extern fn syscall(number: i64, first: i64, second: i64, third: i64): i64;
+extern fn sysconf(name: i32): i64;
+extern fn signal(number: i32, handler: void*): void*;
+extern fn sigfillset(set: SignalSet*): i32;
+extern fn sigprocmask(how: i32, set: SignalSet*, before: SignalSet*): i32;
+extern fn sigwaitinfo(set: SignalSet*, info: void*): i32;
+extern fn waitid(kind: i32, id: i32, info: u64*, options: i32): i32;
+extern fn getdents64(fd: i32, entries: u8*, count: usize): i64;
 extern fn __errno_location(): i32*;
 
-// Between fork and exec only system calls are allowed.
+struct SignalSet { bits: u64[16]; }
+var LinuxHere: i32 = -100;              // AT_FDCWD
+var LinuxReading: i32 = 524288;         // O_RDONLY | O_CLOEXEC
+var LinuxInterrupted: i32 = 4;
+var LinuxChildSignal: i32 = 17;
+var LinuxNotRun: i32 = 127;
+
+// From here to linux_supervise everything runs between fork and exec, where only system
+// calls are allowed: another thread may have held a lock when this process was made.
 fn linux_stream(path: u8*, flags: i32, target: i32): void {
     // Relative to the current folder, mode 644.
-    var file = openat(-100, path, flags, 420);
-    if file < 0 || dup2(file, target) < 0 { _exit(127); }
+    var file = openat(LinuxHere, path, flags, 420);
+    if file < 0 || dup2(file, target) < 0 { _exit(LinuxNotRun); }
     if file > 2 { close(file); }
 }
+// close_range from 3 on. Linux before 5.9 does not have it, and most files close by themselves.
+fn linux_close_others(flags: i64): void { syscall(436, 3, 4294967295, flags); }
 fn linux_child(arguments: u8**, options: ProcessOptions*): void {
     var writing: i32 = options.append ? 1089 : 577;    // O_WRONLY, O_CREAT, and O_APPEND or O_TRUNC
     if options.input != null { linux_stream(options.input, 0, 0); }
     if options.output != null { linux_stream(options.output, writing, 1); }
     if options.errors != null { linux_stream(options.errors, writing, 2); }
-    else if options.output != null && dup2(1, 2) < 0 { _exit(127); }
-    if options.folder != null && chdir(options.folder) != 0 { _exit(127); }
+    else if options.output != null && dup2(1, 2) < 0 { _exit(LinuxNotRun); }
+    if options.folder != null && chdir(options.folder) != 0 { _exit(LinuxNotRun); }
+    linux_close_others(4);                             // at exec
     if options.environment == null { execvp(arguments[0], arguments); }
     else { execvpe(arguments[0], arguments, options.environment); }
-    _exit(127);
+    _exit(LinuxNotRun);
 }
+// Ends all children of this process, and those that it gets when they end.
+fn linux_end_children(program: i32): void {
+    loop {
+        var text: u8[4096];
+        var file = openat(LinuxHere, "/proc/thread-self/children", LinuxReading, 0);
+        var length: i64 = -1;
+        if file >= 0 { length = read(file, &text[0], 4095); close(file); }
+        if length < 0 { kill(-program, PosixKillSignal); }     // without that file only its group is known
+        var id: i32 = 0;
+        for (var i: i64 = 0; i < length; i++) {
+            if text[i] >= b'0' && text[i] <= b'9' { id = id * 10 + convert(i32, text[i] - b'0'); continue; }
+            if id != 0 { kill(id, PosixKillSignal); }
+            id = 0;
+        }
+        if wait4(-1, null, 0, null) < 0 && *__errno_location() != LinuxInterrupted { return; }
+    }
+}
+fn linux_supervise(arguments: u8**, options: ProcessOptions*, parent: i32): void {
+    var all: SignalSet; var before: SignalSet;
+    sigfillset(&all);
+    sigprocmask(2, &all, &before);
+    signal(LinuxChildSignal, null);                    // an ignored one would lose the status
+    setsid();
+    prctl(36, 1, 0, 0, 0);                             // PR_SET_CHILD_SUBREAPER
+    prctl(1, convert(usize, PosixEndSignal), 0, 0, 0); // PR_SET_PDEATHSIG
+    if getppid() != parent { _exit(128 + PosixKillSignal); }
+    var program = fork();
+    if program < 0 { _exit(LinuxNotRun); }
+    if program == 0 {
+        setpgid(0, 0);
+        prctl(1, convert(usize, PosixKillSignal), 0, 0, 0);
+        sigprocmask(2, &before, null);
+        linux_child(arguments, options);
+    }
+    linux_close_others(0);
+    var result: i32 = 128 + PosixKillSignal;
+    loop {
+        var number = sigwaitinfo(&all, null);
+        if number != LinuxChildSignal && number > 0 { break; }     // told to end, or nobody waits any more
+        var ended = false;
+        loop {
+            var status: i32 = 0;
+            var id = wait4(-1, &status, PosixNoWaiting, null);
+            if id <= 0 { break; }
+            if id == program { result = posix_exit_status(status); ended = true; }
+        }
+        if ended { break; }
+    }
+    linux_end_children(program);
+    _exit(result);
+}
+
 export fn process_open(process: ChildProcess*, arguments: u8**, given: ProcessOptions*): bool {
     *process = default;
     if arguments == null || arguments[0] == null || arguments[0][0] == 0 { return false; }
     var none: ProcessOptions = default;
     var options = given == null ? &none : given;
+    var parent = getpid();
     var id = fork();
     if id < 0 { return false; }
     if id == 0 {
-        if options.tree { setsid(); }
+        if options.tree { linux_supervise(arguments, options, parent); }
         linux_child(arguments, options);
     }
     process.id = id;
     if options.tree { process.tree = bits(void*, convert(usize, id)); }
     return true;
 }
-export fn process_usage(process: ChildProcess*, usage: ProcessUsage*): bool { return false; }
 
-export fn process_ended(process: ChildProcess*): bool { return posix_collect(process, 1, __errno_location()) == 1; }
-export fn process_wait(process: ChildProcess*): bool { return posix_collect(process, 0, __errno_location()) == 1; }
-export fn process_wait_any(processes: ChildProcess*, count: usize): usize { return posix_wait_any(processes, count, __errno_location()); }
+// "/proc/ID" and the rest, or "/proc/ID/task/THREAD" and the rest.
+fn linux_process_path(id: i32, thread: i32, rest: u8*, out: u8*): void {
+    var at: usize = 0;
+    var parts: u8*[3] = {"/proc/", thread == 0 ? "" : "/task/", rest};
+    var numbers: i32[2] = {id, thread};
+    for (var part: usize = 0 .. 3) {
+        for (var i: usize = 0; parts[part][i] != 0; i++) { out[at++] = parts[part][i]; }
+        if part == 2 || (part == 1 && thread == 0) { continue; }
+        var digits: usize = 1;
+        for (var rest_of = numbers[part] / 10; rest_of != 0; rest_of /= 10) { digits++; }
+        var value = numbers[part];
+        for (var i = digits; i > 0; i--) { out[at + i - 1] = b'0' + convert(u8, value % 10); value /= 10; }
+        at += digits;
+    }
+    out[at] = 0;
+}
+fn linux_process_text(id: i32, thread: i32, rest: u8*, out: u8*, size: usize): bool {
+    var path: u8[80];
+    linux_process_path(id, thread, rest, &path[0]);
+    var file = openat(LinuxHere, &path[0], LinuxReading, 0);
+    if file < 0 { return false; }
+    var got = read(file, out, size - 1);
+    close(file);
+    out[got > 0 ? convert(usize, got) : 0] = 0;
+    return got > 0;
+}
+// The number after so many spaces.
+fn linux_field(text: u8*, spaces: u32): u64 {
+    while spaces > 0 && *text != 0 { if *text == b' ' { spaces--; } text++; }
+    var value: u64 = 0;
+    while *text >= b'0' && *text <= b'9' { value = value * 10 + convert(u64, *text - b'0'); text++; }
+    return value;
+}
+fn linux_written(id: i32): u64 {
+    var text: u8[1024];
+    if !linux_process_text(id, 0, "/io", &text[0], 1024) { return 0; }
+    // "rchar: 1\nwchar: 2\n..."
+    for (var at: usize = 0; text[at] != 0; at++) { if text[at] == b'\n' { return linux_field(&text[at + 1], 1); } }
+    return 0;
+}
+struct LinuxTree { ids: i32[256]; count: usize; }
+fn linux_add_children(tree: LinuxTree*, id: i32): void {
+    var path: u8[80]; var entries: u8[2048]; var text: u8[2048];
+    linux_process_path(id, 0, "/task", &path[0]);
+    var folder = openat(LinuxHere, &path[0], LinuxReading, 0);
+    if folder < 0 { return; }
+    loop {
+        var got = getdents64(folder, &entries[0], 2048);
+        if got <= 0 { break; }
+        // Its number (8 bytes), a position (8), the length of the entry (2), its kind (1), its name.
+        for (var at: usize = 0; at < convert(usize, got); at += convert(usize, entries[at + 16]) + convert(usize, entries[at + 17]) * 256) {
+            if entries[at + 19] == b'.' { continue; }
+            var thread = convert(i32, linux_field(&entries[at + 19], 0));
+            if !linux_process_text(id, thread, "/children", &text[0], 2048) { continue; }
+            for (var i: usize = 0; text[i] != 0;) {
+                if tree.count < countof(tree.ids) { tree.ids[tree.count++] = convert(i32, linux_field(&text[i], 0)); }
+                while text[i] != 0 && text[i] != b' ' { i++; }
+                if text[i] == b' ' { i++; }
+            }
+        }
+    }
+    close(folder);
+}
+export fn process_usage(process: ChildProcess*, usage: ProcessUsage*): bool {
+    if process.ended { *usage = process.used; return true; }
+    if process.id <= 0 { return false; }
+    var tree: LinuxTree;
+    tree.count = 1;
+    tree.ids[0] = process.id;
+    var ticks: u64 = 0; var pages: u64 = 0; var written: u64 = 0;
+    for (var i: usize = 0; i < tree.count; i++) {
+        var text: u8[1024];
+        var id = tree.ids[i];
+        if linux_process_text(id, 0, "/stat", &text[0], 1024) {
+            // The name before the third field is in brackets and can hold anything.
+            var end: usize = 0;
+            for (var at: usize = 0; text[at] != 0; at++) { if text[at] == b')' { end = at; } }
+            // Fields 14 to 17: its own time and that of the children it waited for.
+            for (var field: u32 = 12 .. 16) { ticks += linux_field(&text[end], field); }
+        } else if i == 0 { return false; }
+        // Without what it shares with files, which the system can drop.
+        if linux_process_text(id, 0, "/statm", &text[0], 1024) { pages += linux_field(&text[0], 1) - linux_field(&text[0], 2); }
+        written += linux_written(id);
+        if process.tree != null { linux_add_children(&tree, id); }
+    }
+    // Something that ended in between can be missing from both sides, so it never goes back.
+    posix_most(&process.used.processor, ticks * 1000000000 / convert(u64, sysconf(2)));
+    posix_most(&process.used.memory, pages * convert(u64, sysconf(30)));
+    posix_most(&process.used.written, written);
+    *usage = process.used;
+    return true;
+}
+
+fn linux_collect(process: ChildProcess*, options: i32): i32 {
+    if process.tree != null && !process.ended {
+        // Look at what it wrote while the system still remembers it.
+        var info: u64[16]; info[0] = 0; info[1] = 0; info[2] = 0;
+        // P_PID. WEXITED | WNOWAIT, and WNOHANG if the caller does not want to wait.
+        while waitid(1, process.id, &info[0], 4 | 16777216 | options) != 0 { if *__errno_location() != LinuxInterrupted { return -1; } }
+        if info[0] == 0 { return 0; }
+        posix_most(&process.used.written, linux_written(process.id));
+    }
+    return posix_collect(process, options, __errno_location(), 1024);
+}
+export fn process_ended(process: ChildProcess*): bool { return linux_collect(process, PosixNoWaiting) == 1; }
+export fn process_wait(process: ChildProcess*): bool { return linux_collect(process, 0) == 1; }
+export fn process_wait_any(processes: ChildProcess*, count: usize): usize { return posix_wait_any(processes, count, linux_collect); }
 
 export fn process_environment(context: void*, visit: function(void, void*, u8*)): bool {
-    // As this program was started with. The kernel reports a size of 0 for this file.
-    var file = openat(-100, "/proc/self/environ", 524288, 0);
+    // As this program was started with.
+    var file = openat(LinuxHere, "/proc/self/environ", LinuxReading, 0);
     if file < 0 { return false; }
     defer close(file);
     var texts: u8* = null; defer free(texts);
@@ -65,7 +249,7 @@ export fn process_environment(context: void*, visit: function(void, void*, u8*))
     loop {
         var more = realloc(u8, texts, length + 4097) ?? return false;
         texts = more;
-        var got = pread(file, texts + length, 4096, convert(i64, length));
+        var got = read(file, texts + length, 4096);
         if got < 0 { return false; }
         if got == 0 { break; }
         length += convert(usize, got);

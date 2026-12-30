@@ -1,35 +1,51 @@
 import tower;
 import library.child_process;
 
-extern fn waitpid(id: i32, status: i32*, options: i32): i32;
+struct PosixUsage { user: i64; user_micros: i64; system: i64; system_micros: i64; memory: i64; rest: i64[13]; }
+extern fn wait4(id: i32, status: i32*, options: i32, usage: PosixUsage*): i32;
 extern fn kill(id: i32, signal: i32): i32;
 extern fn usleep(microseconds: u32): i32;
 
-// Each platform passes the calling thread's errno address.
+var PosixEndSignal: i32 = 15;           // a supervisor ends its tree on this one
+var PosixKillSignal: i32 = 9;
+var PosixNoWaiting: i32 = 1;
+
+// 128 plus the signal that ended it, or its own status.
+fn posix_exit_status(status: i32): i32 {
+    return (status & 127) != 0 ? 128 + (status & 127) : (status >> 8) & 255;
+}
+fn posix_micros(seconds: i64, micros: i64): u64 { return convert(u64, seconds) * 1000000000 + convert(u64, micros & 4294967295) * 1000; }
+fn posix_most(value: u64*, other: u64): void { if other > *value { *value = other; } }
+
+// Each platform passes the calling thread's errno address, and how many bytes the system
+// means by one when it reports memory.
 // 1 when finished, 0 while running, -1 on error. Waiting for pid 0 or -1 could
 // consume an unrelated child's status. An interrupted call is safe to retry.
-fn posix_collect(process: ChildProcess*, options: i32, error: i32*): i32 {
+fn posix_collect(process: ChildProcess*, options: i32, error: i32*, unit: u64): i32 {
     if process.ended { return 1; }
     if process.id <= 0 { return -1; }
     var status: i32 = 0;
+    var usage: PosixUsage = default;
     loop {
-        var result = waitpid(process.id, &status, options);
+        var result = wait4(process.id, &status, options, &usage);
         if result == 0 { return 0; }
         if result == process.id { break; }
         if *error != 4 { return -1; }
     }
-    if process.tree != null { kill(-process.id, 9); }    // what it left behind in its session
+    // Exact for all that it waited for. A supervisor waits for its whole tree.
+    process.used.processor = posix_micros(usage.user, usage.user_micros) + posix_micros(usage.system, usage.system_micros);
+    posix_most(&process.used.memory, convert(u64, usage.memory) * unit);
     process.tree = null;
     process.ended = true;
-    process.status = (status & 127) != 0 ? 128 + (status & 127) : (status >> 8) & 255;
+    process.status = posix_exit_status(status);
     return 1;
 }
-fn posix_wait_any(processes: ChildProcess*, count: usize, error: i32*): usize {
+fn posix_wait_any(processes: ChildProcess*, count: usize, collect: function(i32, ChildProcess*, i32)): usize {
     if processes == null || count == 0 || count > 64 { return count; }
-    if count == 1 { return posix_collect(processes, 0, error) == 1 ? 0 : count; }
+    if count == 1 { return collect(processes, 0) == 1 ? 0 : count; }
     loop {
         for (var i: usize = 0; i < count; i++) {
-            var result = posix_collect(&processes[i], 1, error);
+            var result = collect(&processes[i], PosixNoWaiting);
             if result < 0 { return count; }
             if result > 0 { return i; }
         }
@@ -37,5 +53,5 @@ fn posix_wait_any(processes: ChildProcess*, count: usize, error: i32*): usize {
     }
 }
 export fn process_stop(process: ChildProcess*): void {
-    if process.id > 0 && !process.ended { kill(process.tree != null ? -process.id : process.id, 9); }
+    if process.id > 0 && !process.ended { kill(process.id, process.tree != null ? PosixEndSignal : PosixKillSignal); }
 }
