@@ -1,0 +1,72 @@
+import tower;
+import library.byte_span;
+import library.testing;
+import library.text_builder;
+import steps;
+import parity;
+
+fn table(): Check {
+    var check: Check = default;
+    set(&check, "build", "/build");
+    step(&check, {name: "regex/suite runs", run: "suite", shows: "passed", ..default});
+    step(&check, {name: "site/pages", run: "pages", shows: "passed", ..default});
+    assert(check.faults.length == 0);
+    return check;
+}
+
+// The report on some lists, and whether everything is in order.
+struct Compared { parity: Parity; fine: bool; }
+fn compare(old: u8*, area: u8*): Compared {
+    var check = table();
+    var result: Compared = default;
+    var file: ParityFile = {name: "site.tsv", text: area};
+    assert(parity_compare(&result.parity, &check, old, &file, 1));
+    result.fine = result.parity.problems == 0;
+    return result;
+}
+fn says(result: Compared*, line: u8*): bool { return span_contains(result.parity.report.span(), line); }
+
+test() {
+    var complete = compare("# name\npart\tx\ntower-regex\tnative\t1.5\npage.spec: opens\tbrowser\t2\n",
+        "part\tsite/pages\ntower-regex\tregex/suite runs\n\n# a remark\npage.spec: opens\tsite/pages\twith its links\n");
+    assert(complete.fine);
+    assert(says(&complete, "3 of 3 tests of the old check have a step\n"));
+}
+
+// One forgotten test is enough to fail.
+test() {
+    var forgotten = compare("tower-regex\tnative\t1\npage.spec: opens\tbrowser\t2\n", "tower-regex\tregex/suite runs\n");
+    assert(!forgotten.fine);
+    assert(says(&forgotten, "nobody has taken over: page.spec: opens (browser)\n1 of 2 tests"));
+    assert(!says(&forgotten, "over: tower-regex"));
+}
+
+// A step that doesn't exist takes nothing over, and an unknown old name is a spelling mistake.
+test() {
+    var wrong = compare("tower-regex\tnative\t1\n", "tower-regex\tregex/gone\ntower-rejex\tregex/suite runs\n");
+    assert(!wrong.fine);
+    assert(says(&wrong, "site.tsv:1: there is no step \"regex/gone\" for tower-regex\n"));
+    assert(says(&wrong, "site.tsv:2: the old check has no test \"tower-rejex\"\n"));
+    assert(says(&wrong, "nobody has taken over: tower-regex (native)\n0 of 1 tests"));
+}
+
+// What only seemed to run needs no step. A whole suite needs one line.
+test() {
+    var suite = compare("lr: a\tnative\t1\nlr: b\tnative\t1\nlrx\tnative\t1\nold package\tnative\t0\tnot on this system\n",
+        "lr: *\tregex/suite runs\nlrx\tsite/pages\n");
+    assert(suite.fine);
+    assert(says(&suite, "3 of 3 tests"));
+    var none = compare("a\tnative\t1\n", "b*\tsite/pages\na\tsite/pages\n");
+    assert(!none.fine);
+    assert(says(&none, "site.tsv:1: the old check has no test \"b*\"\n"));
+}
+
+// Damaged and empty lists do not pass.
+test() {
+    var twice = compare("a\tnative\t1\na\tsite\t1\nb\n", "a\tsite/pages\n");
+    assert(!twice.fine);
+    assert(says(&twice, "old.tsv:2: a is in the list twice\n"));
+    assert(says(&twice, "old.tsv:3: needs a name and a part\n"));
+    var empty = compare("# nothing\n", "");
+    assert(!empty.fine);
+}

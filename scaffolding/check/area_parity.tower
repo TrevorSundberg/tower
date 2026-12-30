@@ -1,0 +1,9 @@
+import tower;
+import steps;
+
+// Every test of the old check needs a step in this one. parity.tower explains the lists.
+// {table} is the program with the rows of all areas.
+fn area_parity(check: Check*): void {
+    step(check, {name: "parity/no old test is forgotten", run: "{table} do parity {scaffolding}/check/parity",
+        reads: "{scaffolding}/check/parity", shows: "tests of the old check have a step", ..default});
+}

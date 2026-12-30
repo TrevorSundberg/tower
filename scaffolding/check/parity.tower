@@ -1,0 +1,149 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.text_builder;
+import library.text_map;
+import library.vector;
+import steps;
+
+// Finds every test of the old check that the new one has forgotten. Two kinds of files say
+// what there is, with tabs between their columns. Lines that start with # are comments.
+//
+//     parity/old.tsv    name | part of the old check | seconds | why it only seemed to run, or nothing
+//     parity/AREA.tsv   old name | name of the new step | remark
+//
+// A test that only seemed to run needs no step. "suite: *" in an area's file stands for all
+// old names that start with "suite: ", for a step that runs the whole suite.
+
+struct OldTest { name: ByteSpan; part: ByteSpan; idle: bool; taken: bool; }
+struct ParityFile { name: u8*; text: ByteSpan; }
+struct Parity { tests: vector(OldTest); names: TextMap; steps: TextMap; problems: usize; report: TextBuilder; }
+
+fn parity_dispose(parity: Parity*): void {
+    vector_dispose(&parity.tests);
+    parity.names.dispose();
+    parity.steps.dispose();
+    parity.report.dispose();
+}
+
+// Column `index` of a line, or nothing.
+fn parity_column(line: ByteSpan, index: usize): ByteSpan {
+    var columns = span_split(line, "\t");
+    foreach (var &column in &columns) {
+        if index == 0 { return *column; }
+        index--;
+    }
+    return default;
+}
+fn parity_comment(line: ByteSpan): bool { return line.length == 0 || line.data[0] == b'#'; }
+
+fn parity_problem(parity: Parity*, file: u8*, line: usize): TextBuilder* {
+    parity.problems++;
+    return parity.report.format("{}:{}: ").text(file).value(line);
+}
+
+fn parity_read_old(parity: Parity*, text: ByteSpan): bool {
+    var number: usize = 0;
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        number++;
+        if parity_comment(*line) { continue; }
+        var test: OldTest = {name: parity_column(*line, 0), part: parity_column(*line, 1),
+            idle: parity_column(*line, 3).length != 0, taken: false};
+        var earlier: u32;
+        if test.name.length == 0 || test.part.length == 0 {
+            parity_problem(parity, "old.tsv", number).text("needs a name and a part\n");
+        } else if parity.names.get(test.name.data, test.name.length, &earlier) {
+            parity_problem(parity, "old.tsv", number).text(test.name).text(" is in the list twice\n");
+        } else if !parity.names.put(test.name.data, test.name.length, convert(u32, parity.tests.length))
+            || !vector_push(&parity.tests, test) { return false; }
+    }
+    return true;
+}
+
+// Marks what a name stands for. False if there is no such old test.
+fn parity_take(parity: Parity*, name: ByteSpan): bool {
+    var index: u32;
+    if parity.names.get(name.data, name.length, &index) { parity.tests.data[index].taken = true; return true; }
+    if !span_ends_with(name, "*") { return false; }
+    var found = false;
+    foreach (var &test in &parity.tests) {
+        if span_starts_with(test.name, {data: name.data, length: name.length - 1}) { test.taken = true; found = true; }
+    }
+    return found;
+}
+
+fn parity_read_area(parity: Parity*, file: ParityFile*): void {
+    var number: usize = 0;
+    var lines = span_lines(file.text);
+    foreach (var &line in &lines) {
+        number++;
+        if parity_comment(*line) { continue; }
+        var old = parity_column(*line, 0); var step = parity_column(*line, 1);
+        var index: u32;
+        // A line without a real step takes nothing over.
+        if !parity.steps.get(step.data, step.length, &index) {
+            parity_problem(parity, file.name, number).format("there is no step \"{}\" for {}\n").text(step).text(old);
+        } else if !parity_take(parity, old) {
+            parity_problem(parity, file.name, number).format("the old check has no test \"{}\"\n").text(old);
+        }
+    }
+}
+
+// Writes one line for each problem and a summary. False means out of memory.
+fn parity_compare(parity: Parity*, check: Check*, old: ByteSpan, areas: ParityFile*, count: usize): bool {
+    if !parity_read_old(parity, old) { return false; }
+    for (var i: usize = 0 .. check.steps.length) {
+        var name = check.steps.data[i].row.name;
+        if !parity.steps.put(name, text_length(name), convert(u32, i)) { return false; }
+    }
+    for (var i: usize = 0 .. count) { parity_read_area(parity, areas + i); }
+    var needed: usize = 0; var taken: usize = 0;
+    foreach (var &test in &parity.tests) {
+        if test.idle { continue; }
+        needed++;
+        if test.taken { taken++; continue; }
+        parity.problems++;
+        parity.report.format("nobody has taken over: {} ({})\n").text(test.name).text(test.part);
+    }
+    parity.report.format("{} of {} tests of the old check have a step\n").value(taken).value(needed);
+    // An empty list would find nothing missing.
+    if needed == 0 { parity.problems++; parity.report.text("old.tsv lists no test\n"); }
+    return parity.report.ok();
+}
+
+// Reads the files in a folder and compares them with the table. The report then says what is
+// wrong, and the result is false if anything is.
+fn parity_check(check: Check*, folder: u8*, report: TextBuilder*): bool {
+    var parity: Parity = default; defer parity_dispose(&parity);
+    var list: FileList = default; defer file_list_dispose(&list);
+    var texts: vector(ByteBuffer) = default; var files: vector(ParityFile) = default;
+    defer { foreach (var &text in &texts) { bytes_dispose(text); } vector_dispose(&texts); vector_dispose(&files); }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var old: ByteBuffer = default; defer bytes_dispose(&old);
+    var error = directory_list(folder, false, &list);
+    for (var i: usize = 0; error == 0 && i < list.count; i++) {
+        var name = file_list_name(&list, i);
+        if list.entries[i].directory || !path_ends_with(name, ".tsv") { continue; }
+        var text: ByteBuffer = default;
+        if !path_join(&path, folder, name) { error = FileError.NoMemory; break; }
+        error = file_read_all(path.data, 64 << 20, &text);
+        if error != 0 { bytes_dispose(&text); break; }
+        if name == "old.tsv" { old = text; continue; }
+        if !vector_push(&texts, text) { bytes_dispose(&text); error = FileError.NoMemory; break; }
+        if !vector_push(&files, {name: name, text: {data: text.data, length: text.length}}) { error = FileError.NoMemory; }
+    }
+    if error != 0 {
+        report.format("Cannot read the lists in {}: {}\n").text(folder).text(file_error_text(error));
+        return false;
+    }
+    if !parity_compare(&parity, check, {data: old.data, length: old.length}, files.data, files.length) {
+        report.text("There is no memory for the comparison\n");
+        return false;
+    }
+    report.text(parity.report.span());
+    return parity.problems == 0;
+}
