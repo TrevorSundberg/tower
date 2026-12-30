@@ -1,12 +1,13 @@
 import tower;
 import bit_reader;
+import byte_stream;
 import bytes_types;
 import format_error;
 
-// RFC 1951 deflate decoder, the counterpart of deflate.tower. The input is one
-// complete stream. Codes that are over-subscribed or incomplete are rejected,
-// except the single one-bit distance code the format allows. All tables live
-// in the call, so any number of threads may decode at once.
+// RFC 1951 deflate decoder, the counterpart of deflate.tower. Codes that are
+// over-subscribed or incomplete are rejected, except the single one-bit
+// distance code the format allows. All tables live in the call, so any number
+// of threads may decode at once.
 
 // `consumed` counts input bytes including the final partial byte.
 struct InflateResult { error: FormatError; consumed: usize; produced: usize; }
@@ -14,6 +15,8 @@ struct InflateResult { error: FormatError; consumed: usize; produced: usize; }
 var InflateRootBits: u32 = 10;
 var InflateMaximumBits: usize = 15;
 var InflateMaximumMatch: usize = 258;
+var InflateReach: usize = 32768;
+var InflateHeaderBytes: usize = 576; // of a dynamic block, rounded up
 
 // Table entry: bits 0-7 code length, 8-11 extra bit count, 12-15 kind,
 // 16-31 value. A code longer than InflateRootBits finds InflateKindLong and is
@@ -33,11 +36,13 @@ struct InflateTable {
     sorted: u32[288];    // Entries in canonical order.
 }
 
-// `capacity` bytes at `data` may be written. Growth stops at `limit`.
-struct InflateOutput { data: u8*; length: usize; capacity: usize; limit: usize; }
+// `capacity` bytes at `data` may be written. Growth stops at `limit`. A window
+// does not grow. It hands over what is full and keeps what can be repeated.
+struct InflateOutput { data: u8*; length: usize; capacity: usize; limit: usize; window: ByteWindow*; }
 
 struct InflateState {
-    reader: BitReader;
+    reader: BitReader;      // of the bytes that are in the input
+    input: ByteInput*;
     output: InflateOutput;
     literals: InflateTable;
     distances: InflateTable;
@@ -142,8 +147,24 @@ fn inflate_fixed_tables(state: InflateState*): bool {
     return inflate_build(&state.distances, &widths[0], 32, InflateAlphabet.Distances);
 }
 
+// Makes `count` more bytes available to the reader if the input has them.
+fn inflate_load(state: InflateState*, count: usize): FormatError {
+    var input = state.input;
+    var reader = &state.reader;
+    if input.ended || reader.length - reader.at >= count { return FormatError.None; }
+    // Some of the bytes before `at` can still be unread bits. align goes back to them.
+    var held: usize = reader.count >> 3;
+    input.at = reader.at - held;
+    try input.need(held + count);
+    reader.data = input.data;
+    reader.at = input.at + held;
+    reader.length = input.end;
+    return FormatError.None;
+}
+
 fn inflate_dynamic_tables(state: InflateState*): FormatError {
     var reader = &state.reader;
+    try inflate_load(state, InflateHeaderBytes);
     var literal_count = reader.read(5) + 257;
     var distance_count = reader.read(5) + 1;
     var length_count = reader.read(4) + 4;
@@ -185,19 +206,27 @@ fn inflate_dynamic_tables(state: InflateState*): FormatError {
     return FormatError.None;
 }
 
-// False only when memory runs out. At the limit the capacity stays put and the
+// Makes room for `count` more bytes. At the limit the capacity stays put and the
 // caller finds that the next write does not fit.
-fn inflate_grow(output: InflateOutput*, needed: usize): bool {
-    if needed <= output.capacity || output.capacity == output.limit { return true; }
+fn inflate_room(output: InflateOutput*, count: usize): FormatError {
+    var window = output.window;
+    if window != null {
+        window.at = output.length;
+        try window.room(count);
+        output.length = window.at;
+        return FormatError.None;
+    }
+    var needed = output.length + count;
+    if needed <= output.capacity || output.capacity == output.limit { return FormatError.None; }
     var capacity = output.capacity > output.limit / 2 ? output.limit : output.capacity * 2;
     if capacity < needed { capacity = needed; }
     if capacity < 1024 { capacity = 1024; }
     if capacity > output.limit { capacity = output.limit; }
     var next = realloc(u8, output.data, capacity);
-    if next == null { return false; }
+    if next == null { return FormatError.OutOfMemory; }
     output.data = next;
     output.capacity = capacity;
-    return true;
+    return FormatError.None;
 }
 
 // Repeat the `distance` bytes before `to`. Whole words are copied while eight
@@ -232,9 +261,16 @@ fn inflate_codes(state: InflateState*): FormatError {
     defer { state.reader = reader; state.output = output; }
     loop {
         // One refill covers the longest length and distance pair, 48 bits.
+        if reader.length - reader.at < 8 {
+            state.reader = reader;
+            try inflate_load(state, 8);
+            reader = state.reader;
+        }
         reader.refill();
         if output.capacity - output.length < InflateMaximumMatch {
-            if !inflate_grow(&output, output.length + InflateMaximumMatch) { return FormatError.OutOfMemory; }
+            state.output = output;
+            try inflate_room(&state.output, InflateMaximumMatch);
+            output = state.output;
         }
         var entry = inflate_entry(literals, reader.bits);
         var kind = (entry >> 12) & 15;
@@ -267,24 +303,38 @@ fn inflate_codes(state: InflateState*): FormatError {
 fn inflate_stored(state: InflateState*): FormatError {
     var reader = &state.reader;
     var output = &state.output;
-    var at = reader.align();
-    if reader.length - at < 4 { return FormatError.Truncated; }
-    var from = reader.data + at;
-    var size = convert(u32, from[0]) | (convert(u32, from[1]) << 8);
-    var check = convert(u32, from[2]) | (convert(u32, from[3]) << 8);
+    reader.align();
+    try inflate_load(state, 4);
+    if reader.length - reader.at < 4 { return FormatError.Truncated; }
+    var from = reader.data + reader.at;
+    var size: usize = convert(u32, from[0]) | (convert(u32, from[1]) << 8);
+    var check: usize = convert(u32, from[2]) | (convert(u32, from[3]) << 8);
     if size != (check ^ 0xffff) { return FormatError.Corrupt; }
-    if reader.length - at - 4 < size { return FormatError.Truncated; }
-    if !inflate_grow(output, output.length + size) { return FormatError.OutOfMemory; }
-    if output.capacity - output.length < size { return FormatError.TooLarge; }
-    if size != 0 { copy(output.data + output.length, from + 4, size); }
-    output.length += size;
-    reader.at = at + 4 + size;
+    reader.at += 4;
+    if output.window == null {
+        try inflate_room(output, size);
+        if state.input.ended && reader.length - reader.at < size { return FormatError.Truncated; }
+        if output.capacity - output.length < size { return FormatError.TooLarge; }
+    }
+    while size != 0 {
+        try inflate_load(state, 1);
+        var part = reader.length - reader.at;
+        if part == 0 { return FormatError.Truncated; }
+        if part > size { part = size; }
+        if part > InflateReach { part = InflateReach; }
+        if output.window != null { try inflate_room(output, part); }
+        copy(output.data + output.length, reader.data + reader.at, part);
+        output.length += part;
+        reader.at += part;
+        size -= part;
+    }
     return FormatError.None;
 }
 
 fn inflate_blocks(state: InflateState*): FormatError {
     var reader = &state.reader;
     loop {
+        try inflate_load(state, 8);
         var last = reader.read(1);
         var kind = reader.read(2);
         if reader.exhausted { return FormatError.Truncated; }
@@ -302,8 +352,10 @@ fn inflate_blocks(state: InflateState*): FormatError {
 // Write into storage the caller owns. More than out_length bytes is TooLarge.
 fn inflate_span(data: u8*, length: usize, out: u8*, out_length: usize): InflateResult {
     var state: InflateState;
+    var input = byte_input(data, length);
+    state.input = &input;
     state.reader = bit_reader(data, length);
-    state.output = {out, 0, out_length, out_length};
+    state.output = {out, 0, out_length, out_length, null};
     var error = inflate_blocks(&state);
     return {error, state.reader.align(), state.output.length};
 }
@@ -313,9 +365,11 @@ fn inflate_span(data: u8*, length: usize, out: u8*, out_length: usize): InflateR
 // Any error leaves the buffer empty but keeps its storage.
 fn inflate_bytes(data: u8*, length: usize, limit: usize, out: ByteBuffer*): InflateResult {
     var state: InflateState;
+    var input = byte_input(data, length);
+    state.input = &input;
     state.reader = bit_reader(data, length);
     var capacity = out.capacity < limit ? out.capacity : limit;
-    state.output = {out.data, 0, capacity, limit};
+    state.output = {out.data, 0, capacity, limit, null};
     var error = inflate_blocks(&state);
     if state.output.data != out.data || state.output.capacity > out.capacity {
         out.data = state.output.data;
@@ -323,4 +377,21 @@ fn inflate_bytes(data: u8*, length: usize, limit: usize, out: ByteBuffer*): Infl
     }
     out.length = error == FormatError.None ? state.output.length : 0;
     return {error, state.reader.align(), out.length};
+}
+
+// Decode the stream at the front of the input, which may be read beyond it, and
+// give the contents to the sink. Afterwards the input is at the next byte.
+fn inflate_stream(input: ByteInput*, sink: ByteSink): FormatError {
+    var window: ByteWindow = default;
+    try window.open(sink, InflateReach, InflateReach);
+    defer window.dispose();
+    var state: InflateState;
+    state.input = input;
+    state.reader = bit_reader(input.data, input.end);
+    state.reader.at = input.at;
+    state.output = {window.data, 0, window.capacity, window.capacity, &window};
+    try inflate_blocks(&state);
+    input.at = state.reader.align();
+    window.at = state.output.length;
+    return window.flush();
 }

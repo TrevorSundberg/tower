@@ -1,5 +1,7 @@
 import tower;
 import library.testing;
+import byte_stream;
+import byte_stream_cases;
 import bytes;
 import bytes_types;
 import format_error;
@@ -91,4 +93,41 @@ test() {
     out.length = 61;
     assert(lzma_unpack(out.data, out.length, 89, &out) == FormatError.None, "decodes from its own storage");
     assert(out.length == 89 && bytes_compare(out.data, 89, LzmaFoxText, 89) == 0, "and replaces it");
+}
+
+// Data of unknown size from liblzma, with its end marker, and the same data with the size known.
+fn lzma_decode_marked(input: ByteInput*, sink: ByteSink): FormatError {
+    return lzma_decode_stream(input, {lc: 3, lp: 0, pb: 2}, 4096, LzmaUnknownSize, sink);
+}
+fn lzma_decode_700(input: ByteInput*, sink: ByteSink): FormatError {
+    return lzma_decode_stream(input, {lc: 3, lp: 0, pb: 2}, 4096, 700, sink);
+}
+fn lzma_decode_701(input: ByteInput*, sink: ByteSink): FormatError {
+    return lzma_decode_stream(input, {lc: 3, lp: 0, pb: 2}, 4096, 701, sink);
+}
+test() {
+    var plain: ByteBuffer = default; var packed: ByteBuffer = default;
+    defer { bytes_dispose(&plain); bytes_dispose(&packed); }
+    stream_sample(StreamSample.Words, 700, &plain);
+    var text = "00349bcaee940771ec285b6d895de02989e941f1a0d72a4384c962b3292c59959e8324681555711f9108a06d627fa1a86b13c8b8e2d84444d671e1113ae1b8cb196155ef7d9a108f78b7deef44de146746c1559e55647c31b7b6b77660bd2e103f082471c1c45b92a3a55bafd3da8b26da0ae382f9e8a23e88ff67aa3e5f86ddad623511563c0f581c39e213ca2f1eeff159d55a365f925ef5bd9c5c5a7f648ffc9f70100947ea30c4bc6bece086bf443fbebf995bb93f4be2ab6584a677bb60be5f44cb9e2caa537c7c057108ae7cb3a16441c3b6acb1abcbdb6a392dbfff78066800";
+    stream_case(lzma_decode_marked, text, &plain);
+    stream_unhex(text, &packed);
+    for (var piece: usize = 0; piece < 100; piece += 33) {
+        var result = stream_decode(lzma_decode_700, &packed, &plain, piece);
+        assert(result.error == FormatError.None && result.complete && result.left > 0, "leaves the end marker");
+        assert(stream_decode(lzma_decode_701, &packed, &plain, piece).error == FormatError.Corrupt, "ends too early");
+    }
+    for (var cut: usize = 0; cut < packed.length; cut += 9) {
+        var whole = packed.length;
+        packed.length = cut;
+        assert(stream_decode(lzma_decode_marked, &packed, &plain, 20).error == FormatError.Truncated, "cut data");
+        packed.length = whole;
+    }
+}
+// Many times what a match can reach, so that the window moves.
+test() {
+    var plain: ByteBuffer = default;
+    defer bytes_dispose(&plain);
+    stream_sample(StreamSample.Lines, 300000, &plain);
+    stream_case(lzma_decode_marked, "00361a4a1f08a026034d069defed8aa7087029918661da47d1b1dadb5da78c1a247c9d66205b27008f14fa151230b6daebb1173738f4bb137395dbcfa042a9b6cbc8b74b9d45d874ff2e219c18217be060fef65d4b2b69c138353d1c8514ac32001f6450305e7f736b71cca20a35c27672bb4355ce8996d5c43349405bdd4573778db65f33ba01c6e5f3230e8321e9862a83a9940b388ba12c61bd57082ed0f6b28da00fb595e3ddb8e230265ebfb5675871daed0ceefca4ea445f279686cf8b0909178bbd9d0fff3ee9834386566b9918174fb27bef8066c57013f362e45871d1894706c7d7e43d65e5532085a8ad014204f9c4ebb44c2bcb8557f2847c10a4c948dac4ced7cb5bcfa50a88d29523eee03ab4e8378dd049ea1a6e461de1ea78c8113226de7532b73faa5ea888047c5c2d80f9424354938ebd1ccf996d2f6a5e4f29f258ca8df986a15772a36a9c8a76f19ae1b655d8caf849edf1ed1c03d2b5b1956355f3d61982243681766c9c30a3957dea3c4303fbc2970c4d7dc5648cea91a28d3ed855e6e1222bf5b03b600c03b2cee0dcfc7255c4d8d62a1caa01f07aea49f00b14761a2751e484c504e0a91f80da09b04f4f575c616d95079ec0ab4588090c6ce9430233f1cae53f114718eecf92b9752cedfec68e9d84ab0021b8241c02c03feca4e51e05851f8cdd21be008110d699562573f3d678001ffe9fdc00", &plain);
 }

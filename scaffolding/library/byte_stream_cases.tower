@@ -1,0 +1,134 @@
+import library.testing;
+import byte_stream;
+import bytes;
+import bytes_types;
+import format_error;
+import hex_text;
+
+// For the tests of decoders that work on streams. The packed data in those tests was made
+// from the samples here by the original programs.
+
+enum StreamSample: u32 { Words, Mixed, Lines }
+
+struct SampleSteps { seed: u32; }
+fn SampleSteps_next(steps: SampleSteps*): u32 {
+    steps.seed = steps.seed * 1103515245 + 12345;
+    return steps.seed >> 16;
+}
+fn sample_text(out: ByteBuffer*, text: u8*): void {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    assert(bytes_append(out, text, length));
+}
+fn sample_words(out: ByteBuffer*, steps: SampleSteps*, count: u32): void {
+    var words: u8*[16] = {"alpha ", "beta ", "gamma ", "delta ", "epsilon ", "zeta ", "eta ", "theta ",
+        "iota ", "kappa ", "lambda ", "mu ", "nu ", "xi ", "omicron ", "pi "};
+    for (var i: u32 = 0 .. count) { sample_text(out, words[steps.next() % 16]); }
+}
+// Words, or words with runs and noise between them, or lines that hardly differ.
+fn stream_sample(sample: StreamSample, size: usize, out: ByteBuffer*): void {
+    var steps: SampleSteps = {seed: 9};
+    out.length = 0;
+    for (var line: u32 = 0; out.length < size; line++) {
+        if sample == StreamSample.Words { sample_words(out, &steps, 1); continue; }
+        if sample == StreamSample.Lines {
+            var digits: u8[4] = default;
+            var number = line / 50;
+            var at: usize = number < 10 ? 2 : number < 100 ? 1 : 0;
+            for (var i: usize = 3; i > at; i--) { digits[i - 1] = b'0' + convert(u8, number % 10); number /= 10; }
+            sample_text(out, "line ");
+            sample_text(out, &digits[at]);
+            sample_text(out, " of a long and boring file\n");
+            continue;
+        }
+        var part = steps.next() % 3;
+        if part == 0 { sample_words(out, &steps, 8); continue; }
+        var count = part == 2 ? convert(u32, 20) : 0;
+        var value: u8 = 0;
+        if part == 1 { value = convert(u8, steps.next() & 255); count = steps.next() % 200; }
+        for (var i: u32 = 0 .. count) {
+            if part == 2 { value = convert(u8, steps.next() & 255); }
+            assert(bytes_push(out, value));
+        }
+    }
+    out.length = size;
+}
+fn stream_unhex(text: u8*, out: ByteBuffer*): void {
+    out.length = 0;
+    for (var i: usize = 0; text[i] != 0; i += 2) {
+        assert(bytes_push(out, convert(u8, hex_value(text[i]) * 16 + hex_value(text[i + 1]))));
+    }
+}
+
+// Hands out at most `piece` bytes at a time.
+struct StreamPieces { data: u8*; length: usize; at: usize; piece: usize; }
+fn stream_pieces_read(context: void*, out: u8*, room: usize, count: usize*): FormatError {
+    var pieces = bits(StreamPieces*, context);
+    var part = pieces.length - pieces.at;
+    if part > pieces.piece { part = pieces.piece; }
+    if part > room { part = room; }
+    copy(out, pieces.data + pieces.at, part);
+    pieces.at += part;
+    *count = part;
+    return FormatError.None;
+}
+// Stops at the first byte that differs from the contents that it knows.
+struct StreamExpected { data: u8*; length: usize; at: usize; }
+fn stream_expected_write(context: void*, data: u8*, length: usize): FormatError {
+    var wanted = bits(StreamExpected*, context);
+    if length > wanted.length - wanted.at || bytes_compare(data, length, wanted.data + wanted.at, length) != 0 {
+        return FormatError.Stopped;
+    }
+    wanted.at += length;
+    return FormatError.None;
+}
+
+struct StreamResult { error: FormatError; complete: bool; left: usize; }
+// A piece of zero is all of the data at once, in the caller's own memory.
+fn stream_decode(decode: function(FormatError, ByteInput*, ByteSink), packed: ByteBuffer*, plain: ByteBuffer*, piece: usize): StreamResult {
+    var pieces: StreamPieces = {data: packed.data, length: packed.length, piece: piece, ..default};
+    var wanted: StreamExpected = {data: plain.data, length: plain.length, ..default};
+    var input = byte_input(packed.data, packed.length);
+    if piece != 0 { assert(input.open({context: &pieces, read: stream_pieces_read}) == FormatError.None); }
+    var error = decode(&input, {context: &wanted, write: stream_expected_write});
+    var result: StreamResult = {error: error, complete: wanted.at == plain.length, left: input.end - input.at + pieces.length - pieces.at};
+    if piece == 0 { result.left = input.end - input.at; }
+    input.dispose();
+    return result;
+}
+fn stream_case(decode: function(FormatError, ByteInput*, ByteSink), text: u8*, plain: ByteBuffer*): void {
+    var packed: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    stream_unhex(text, &packed);
+    var sizes: usize[3] = {0, 1, 1000};
+    for (var i: usize = 0 .. 3) {
+        var result = stream_decode(decode, &packed, plain, sizes[i]);
+        assert(result.error == FormatError.None && result.complete && result.left == 0, "the contents and nothing after them");
+    }
+}
+// Cut or changed data never passes for the original.
+fn stream_damage(decode: function(FormatError, ByteInput*, ByteSink), text: u8*, plain: ByteBuffer*): void {
+    var packed: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    stream_unhex(text, &packed);
+    var length = packed.length;
+    for (var cut: usize = 0; cut < length; cut += 1 + length / 24) {
+        packed.length = cut;
+        assert(stream_decode(decode, &packed, plain, 0).error != FormatError.None, "cut data");
+        assert(stream_decode(decode, &packed, plain, 50).error != FormatError.None, "cut data in pieces");
+    }
+    packed.length = length;
+    for (var at: usize = 0; at < length; at += 1 + length / 60) {
+        var bit = convert(u8, 1) << convert(u8, at * 5 % 8);
+        packed.data[at] ^= bit;
+        var result = stream_decode(decode, &packed, plain, 0);
+        assert(result.error != FormatError.None || result.complete, "changed data");
+        packed.data[at] ^= bit;
+    }
+}
+fn stream_error(decode: function(FormatError, ByteInput*, ByteSink), text: u8*, wanted: FormatError): void {
+    var packed: ByteBuffer = default; var plain: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    stream_unhex(text, &packed);
+    assert(stream_decode(decode, &packed, &plain, 0).error == wanted, "the wrong error");
+}

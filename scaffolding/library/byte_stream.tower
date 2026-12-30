@@ -1,0 +1,116 @@
+import tower;
+import format_error;
+
+// Data that is too large to hold in memory at once. A decoder takes its input from a source and
+// gives its output to a sink, a piece at a time and all within one call. So the sink of one
+// decoder can be the reader of the next format.
+
+// Puts at most `room` bytes at the pointer and sets the count. A count of zero is the end.
+struct ByteSource {
+    context: void*;
+    read: function(FormatError, void*, u8*, usize, usize*);
+}
+// Takes all of the bytes, which are borrowed for the call, or fails. A failure ends the
+// decoder that called it, with the same error.
+struct ByteSink {
+    context: void*;
+    write: function(FormatError, void*, u8*, usize);
+}
+
+// More than any decoder of this library needs to see at once.
+var ByteInputBytes: usize = 262144;
+
+// What a decoder reads: the bytes from data[at] to data[end], and more from the source.
+struct ByteInput {
+    data: u8*;
+    at: usize;
+    end: usize;
+    capacity: usize;   // zero when the bytes belong to the caller
+    source: ByteSource;
+    ended: bool;       // nothing follows the bytes that are here
+}
+// Bytes of the caller, all at once.
+fn byte_input(data: u8*, length: usize): ByteInput { return {data: data, end: length, ended: true, ..default}; }
+// Dispose it once, also after an error.
+fn ByteInput_open(input: ByteInput*, source: ByteSource): FormatError {
+    *input = {data: alloc(u8, ByteInputBytes), source: source, ..default};
+    if input.data == null { return FormatError.OutOfMemory; }
+    input.capacity = ByteInputBytes;
+    return FormatError.None;
+}
+fn ByteInput_dispose(input: ByteInput*): void {
+    if input.capacity != 0 { free(input.data); }
+    *input = default;
+}
+// Afterwards `count` bytes are here, or all that are left. The bytes move, so a pointer to
+// them ends. `count` is at most ByteInputBytes.
+fn ByteInput_need(input: ByteInput*, count: usize): FormatError {
+    if input.end - input.at >= count || input.ended { return FormatError.None; }
+    if input.at != 0 {
+        copy(input.data, input.data + input.at, input.end - input.at);
+        input.end -= input.at;
+        input.at = 0;
+    }
+    while input.end < count && !input.ended {
+        var got: usize = 0;
+        try input.source.read(input.source.context, input.data + input.end, input.capacity - input.end, &got);
+        input.end += got;
+        input.ended = got == 0;
+    }
+    return FormatError.None;
+}
+// The same, but the data must not end before.
+fn ByteInput_require(input: ByteInput*, count: usize): FormatError {
+    try input.need(count);
+    return input.end - input.at >= count ? FormatError.None : FormatError.Truncated;
+}
+
+// What a decoder writes when later data can repeat earlier output. The bytes before data[at]
+// are here to be copied: at least the last `reach` of them, or all that there are.
+struct ByteWindow {
+    data: u8*;
+    at: usize;         // where the next byte goes
+    given: usize;      // the sink has everything before this
+    capacity: usize;
+    reach: usize;
+    sink: ByteSink;
+}
+// `piece` is the most room that will be asked for. Dispose it once, also after an error.
+fn ByteWindow_open(window: ByteWindow*, sink: ByteSink, reach: usize, piece: usize): FormatError {
+    // Moving `reach` bytes down makes a quarter of that free, so each byte moves four times.
+    var spare = reach / 4 > 65536 ? reach / 4 : 65536;
+    if reach > maxof(usize) / 2 || piece > maxof(usize) / 4 { return FormatError.TooLarge; }
+    var capacity = reach + spare + piece;
+    *window = {data: alloc(u8, capacity), capacity: capacity, reach: reach, sink: sink, ..default};
+    return window.data == null ? FormatError.OutOfMemory : FormatError.None;
+}
+fn ByteWindow_dispose(window: ByteWindow*): void {
+    free(window.data);
+    *window = default;
+}
+// Gives the sink what it does not have yet.
+fn ByteWindow_flush(window: ByteWindow*): FormatError {
+    var from = window.given;
+    window.given = window.at;
+    return window.at == from ? FormatError.None : window.sink.write(window.sink.context, window.data + from, window.at - from);
+}
+// Afterwards there is room for `count` bytes at data[at]. `at` keeps its remainder by 16,
+// which is what formats that depend on the position look at.
+fn ByteWindow_room(window: ByteWindow*, count: usize): FormatError {
+    if window.capacity - window.at >= count { return FormatError.None; }
+    try window.flush();
+    if window.at > window.reach {
+        var shift = (window.at - window.reach) & ~convert(usize, 15);
+        copy(window.data, window.data + shift, window.at - shift);
+        window.at -= shift;
+        window.given = window.at;
+    }
+    return window.capacity - window.at >= count ? FormatError.None : FormatError.TooLarge;
+}
+// Later data cannot repeat anything from before.
+fn ByteWindow_forget(window: ByteWindow*): FormatError {
+    try window.flush();
+    window.at = 0;
+    window.given = 0;
+    return FormatError.None;
+}

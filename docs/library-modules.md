@@ -14,11 +14,13 @@ output is empty. Damaged input is refused and never read past its end.
 
 | Module | What it does | Not supported |
 | --- | --- | --- |
-| `inflate` | reads raw deflate data (RFC 1951), which `deflate` writes | input in pieces |
+| `byte_stream` | what decoders use for data that is too large for memory: a source that they read, a sink that they write to, and the window between | |
+| `inflate` | reads raw deflate data (RFC 1951), which `deflate` writes, whole or as a stream | |
+| `gzip_decode`, `xz_decode`, `zstd_decode` | read `.gz`, `.xz` and `.zst` files as streams and check their checksums | filters in front of LZMA2, dictionaries |
 | `zlib`, `adler32` | reads and writes zlib streams (RFC 1950), and their checksum | preset dictionaries |
 | `deflate`, `gzip` | write raw deflate data and gzip members (RFC 1952): quickly with fixed codes, or in the fewest bytes they find with `deflate_best` and `gzip_best` | input in pieces |
 | `huffman` | optimal code lengths within a limit, and the canonical codes of deflate for them | |
-| `lzma_decode` | reads LZMA data of a known size: raw, as `xz --format=raw` writes it, or after the 5-byte header of `lzma_encode` | `.lzma` and `.xz` files, data of unknown size |
+| `lzma_decode` | reads raw LZMA data, as `xz --format=raw` writes it, whole or as a stream, and the data of `lzma_encode` with its 5-byte header | the header of `.lzma` files |
 | `lzma_encode` | writes LZMA in the fewest bytes it finds, for data that is made once and read often | speed, input in pieces |
 | `lzx` | decodes the chunks of Microsoft LZX in order, windows of 2^15 to 2^21 bytes | the cabinet file around them |
 | `png` | reads every color type, bit depth and interlacing as straight-alpha RGBA8, and writes 8-bit RGB or RGBA | color profiles, animation, more than 8 bits in the result |
@@ -26,7 +28,7 @@ output is empty. Damaged input is refused and never read past its end.
 | `block_texture` | turns BC1, BC2 and BC3 blocks into an `image` | compressing, mipmaps |
 | `ogg` | the packets of the first stream in an Ogg file in memory | chained streams |
 | `vorbis` | Vorbis I to `f32` samples, whole or in pieces | seeking, floor type 0 of encoders before 1.0 |
-| `xxhash` | XXH64, equal on every target | security: use `sha256` |
+| `xxhash` | XXH64, equal on every target, at once or in pieces | security: use `sha256` |
 | `utf8` | counts, encodes and decodes code points, with U+FFFD for invalid bytes | |
 | `color_text` | CSS color names and hex colors to RGBA bytes | color functions |
 | `bit_reader` | reads fields from the lowest bit up | |

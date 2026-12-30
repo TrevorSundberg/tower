@@ -1,4 +1,5 @@
 import tower;
+import byte_stream;
 import bytes_types;
 import format_error;
 import optimization;
@@ -9,14 +10,19 @@ import optimization;
 //
 // lzma_decode_span decodes a known number of bytes of range coder data, such as `xz --format=raw` writes (an end
 // marker after the last byte is not read), into storage of the caller, with the probabilities of the model in storage
-// of the caller as well: it allocates nothing. lzma_unpack reads what library.lzma_encode writes: a header of 5
-// bytes, the properties byte (lc + 9 * lp + 45 * pb) and the decoded size as a u32, little-endian, then the range
+// of the caller as well: it allocates nothing. lzma_decode_stream decodes data of any size, a piece at a time.
+// lzma_unpack reads what library.lzma_encode writes: a header of 5 bytes, the properties byte (lc + 9 * lp + 45 * pb) and the decoded size as a u32, little-endian, then the range
 // coder data without an end marker. That header is 8 bytes shorter than the one of a .lzma file, whose dictionary
 // size a decoder that keeps all of its output does not need. Every read stays within the input and every write
 // within the output; damaged data gives an error, never a trap.
 var LzmaTop: u32 = 16777216;           // 1 << 24: below this, the range takes another byte
 var LzmaHalf: u16 = 1024;              // A probability of one half, on the scale of 1 << 11
 var LzmaHeaderBytes: usize = 5;
+var LzmaRangeBytes: usize = 5;         // The range coder's own bytes in front
+var LzmaSymbolBytes: usize = 20;       // One literal or match reads at most this
+var LzmaMaximumMatch: usize = 273;
+var LzmaEndMarker: u32 = 4294967295;   // The distance that stands for the end
+var LzmaUnknownSize: u64 = 18446744073709551615;
 
 // Where each group of probabilities starts (in u16), in the order of the specification.
 var LzmaIsMatch: usize = 0;            // 12 states << 4 position states
@@ -196,40 +202,75 @@ fn lzma_failure(r: LzmaRange*): FormatError {
     return r.overrun ? FormatError.Truncated : FormatError.Corrupt;
 }
 
-// Decodes `size` bytes into output[0, size) from the range coder data in input[0, length). probabilities has room for
-// lzma_probability_count(properties) values, which the call overwrites. Unsupported for properties out of range,
-// Truncated when the data ends before the last byte, Corrupt when it cannot be LZMA. After an error, the output holds
-// what decoded before it.
-fn lzma_decode_span(input: u8*, length: usize, properties: LzmaProperties, output: u8*, size: usize,
-                    probabilities: u16*): FormatError {
-    if !lzma_properties_valid(properties) {
-        return FormatError.Unsupported;
-    }
+// What a decoder keeps from one call to the next.
+struct LzmaDecoder {
+    lc: u32;
+    position_mask: usize;
+    literal_mask: usize;
+    probabilities: u16*;   // lzma_probability_count of them, storage of the caller
+    range: LzmaRange;
+    state: u32;
+    rep0: usize;           // The latest distances, less 1
+    rep1: usize;
+    rep2: usize;
+    rep3: usize;
+    ended: bool;           // The end marker was read
+}
+
+// Starts a model that has seen nothing. The properties must be valid.
+fn LzmaDecoder_reset(decoder: LzmaDecoder*, properties: LzmaProperties, probabilities: u16*): void {
+    *decoder = {
+        lc: properties.lc,
+        position_mask: (convert(usize, 1) << properties.pb) - 1,
+        literal_mask: (convert(usize, 1) << properties.lp) - 1,
+        probabilities: probabilities,
+        ..default
+    };
     var count = lzma_probability_count(properties);
     for (var i: usize = 0; i < count; i++) {
         probabilities[i] = LzmaHalf;
     }
-    var r: LzmaRange = {range: 4294967295, code: 0, input: input, end: input + length, overrun: false};
-    if LzmaRange_byte(&r) != 0 {
-        return lzma_failure(&r);
+}
+
+// Starts the range coder at the front of its data.
+fn LzmaDecoder_begin(decoder: LzmaDecoder*, input: u8*, end: u8*): FormatError {
+    var r = &decoder.range;
+    *r = {range: 4294967295, code: 0, input: input, end: end, overrun: false};
+    if LzmaRange_byte(r) != 0 {
+        return lzma_failure(r);
     }
     for (var i = 0; i < 4; i++) {
-        r.code = (r.code << 8) | LzmaRange_byte(&r);
+        r.code = (r.code << 8) | LzmaRange_byte(r);
     }
-    if r.code == r.range {
-        return lzma_failure(&r);
+    return r.code == r.range ? lzma_failure(r) : FormatError.None;
+}
+
+// Decodes to output[*at], after everything that a match can repeat, until *at reaches `stop`, the input reaches the
+// address `pause`, or the end marker was read. A match can go past `stop` but not past `limit`, and it repeats at most
+// the last `reach` bytes.
+fn LzmaDecoder_run(decoder: LzmaDecoder*, output: u8*, at: usize*, stop: usize, limit: usize, reach: usize,
+                   pause: usize): FormatError {
+    var r = decoder.range;
+    var lc = decoder.lc;
+    var p = decoder.probabilities;
+    var position_mask = decoder.position_mask;
+    var literal_mask = decoder.literal_mask;
+    var state = decoder.state;
+    var rep0 = decoder.rep0;
+    var rep1 = decoder.rep1;
+    var rep2 = decoder.rep2;
+    var rep3 = decoder.rep3;
+    var position = *at;
+    defer {
+        decoder.range = r;
+        decoder.state = state;
+        decoder.rep0 = rep0;
+        decoder.rep1 = rep1;
+        decoder.rep2 = rep2;
+        decoder.rep3 = rep3;
+        *at = position;
     }
-    var lc = properties.lc;
-    var p = probabilities;
-    var position_mask = (convert(usize, 1) << properties.pb) - 1;
-    var literal_mask = (convert(usize, 1) << properties.lp) - 1;
-    var state: u32 = 0;
-    var rep0: usize = 0;
-    var rep1: usize = 0;
-    var rep2: usize = 0;
-    var rep3: usize = 0;
-    var position: usize = 0;
-    while position < size {
+    while position < stop && bits(usize, r.input) < pause {
         var position_state = position & position_mask;
         if LzmaRange_bit(&r, &p[LzmaIsMatch + (convert(usize, state) << 4) + position_state]) == 0 {
             var previous: u32 = 0;
@@ -300,14 +341,18 @@ fn lzma_decode_span(input: u8*, length: usize, properties: LzmaProperties, outpu
             match_length = lzma_decode_length(&r, &p[LzmaLength], position_state);
             state = lzma_after_match(state);
             var distance = lzma_decode_distance(&r, p, match_length);
-            // The end marker, or a distance before the start: with the size known, both are damage.
-            if convert(u64, distance) >= convert(u64, position) {
+            if distance == LzmaEndMarker && !r.overrun {
+                decoder.ended = true;
+                return r.code == 0 ? FormatError.None : FormatError.Corrupt;
+            }
+            // A distance before the start.
+            if convert(u64, distance) >= convert(u64, position) || convert(u64, distance) >= convert(u64, reach) {
                 return lzma_failure(&r);
             }
             rep0 = convert(usize, distance);
         }
         match_length += 2;
-        if match_length > size - position {
+        if match_length > limit - position {
             return lzma_failure(&r);
         }
         var from = position - rep0 - 1;
@@ -320,6 +365,69 @@ fn lzma_decode_span(input: u8*, length: usize, properties: LzmaProperties, outpu
         }
     }
     return r.overrun ? FormatError.Truncated : FormatError.None;
+}
+
+// Decodes `size` bytes into output[0, size) from the range coder data in input[0, length). probabilities has room for
+// lzma_probability_count(properties) values, which the call overwrites. Unsupported for properties out of range,
+// Truncated when the data ends before the last byte, Corrupt when it cannot be LZMA. After an error, the output holds
+// what decoded before it.
+fn lzma_decode_span(input: u8*, length: usize, properties: LzmaProperties, output: u8*, size: usize,
+                    probabilities: u16*): FormatError {
+    if !lzma_properties_valid(properties) {
+        return FormatError.Unsupported;
+    }
+    var decoder: LzmaDecoder = default;
+    decoder.reset(properties, probabilities);
+    try decoder.begin(input, input + length);
+    var position: usize = 0;
+    try decoder.run(output, &position, size, size, maxof(usize), maxof(usize));
+    // With the size known, an end marker before it is damage.
+    return decoder.ended ? FormatError.Corrupt : FormatError.None;
+}
+
+// Decodes range coder data from the front of the input and gives the result to the sink. `reach` is how far back a
+// match can go, which formats call the dictionary size. `size` is the decoded size, or LzmaUnknownSize if the format
+// does not state it and an end marker follows the last byte. Afterwards the input is at the byte after the data. An
+// end marker after a known size is not read.
+fn lzma_decode_stream(input: ByteInput*, properties: LzmaProperties, reach: usize, size: u64, sink: ByteSink): FormatError {
+    if !lzma_properties_valid(properties) {
+        return FormatError.Unsupported;
+    }
+    var probabilities = alloc(u16, lzma_probability_count(properties));
+    defer free(probabilities);
+    if probabilities == null {
+        return FormatError.OutOfMemory;
+    }
+    var window: ByteWindow = default;
+    defer window.dispose();
+    try window.open(sink, reach, LzmaMaximumMatch);
+    try input.require(LzmaRangeBytes);
+    var decoder: LzmaDecoder = default;
+    decoder.reset(properties, probabilities);
+    try decoder.begin(input.data + input.at, input.data + input.end);
+    input.at += LzmaRangeBytes;
+    var left = size;
+    while left != 0 && !decoder.ended {
+        // Enough for at least one symbol, unless this is the end.
+        try input.need(LzmaSymbolBytes + 1);
+        decoder.range.input = input.data + input.at;
+        decoder.range.end = input.data + input.end;
+        var pause = input.ended ? maxof(usize) : bits(usize, decoder.range.end) - LzmaSymbolBytes;
+        try window.room(LzmaMaximumMatch);
+        var limit = window.capacity;
+        if left < convert(u64, limit - window.at) {
+            limit = window.at + convert(usize, left);
+        }
+        var stop = window.capacity - LzmaMaximumMatch + 1;
+        var before = window.at;
+        try decoder.run(window.data, &window.at, stop < limit ? stop : limit, limit, reach, pause);
+        if size != LzmaUnknownSize {
+            left -= convert(u64, window.at - before);
+        }
+        input.at = bits(usize, decoder.range.input) - bits(usize, input.data);
+    }
+    // With the size known, an end marker before it is damage.
+    return left != 0 && size != LzmaUnknownSize ? FormatError.Corrupt : window.flush();
 }
 
 // The header of lzma_unpack data: its properties and decoded size, or why it cannot be one (Truncated for fewer than

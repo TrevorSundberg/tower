@@ -1,0 +1,39 @@
+import tower;
+
+// CRC-64 with the reflected ECMA-182 polynomial, as .xz files use it. Pass zero for the first
+// piece and the last result for each piece after it. A table belongs to its caller, and any
+// number of threads can read one.
+struct Crc64Table { values: u64[256][8]; }
+var Crc64Polynomial: u64 = 14514072000185962306;
+
+fn crc64_table(table: Crc64Table*): void {
+    for (var i: usize = 0 .. 256) {
+        var value = convert(u64, i);
+        for (var bit = 0 .. 8) { value = (value >> 1) ^ ((value & 1) * Crc64Polynomial); }
+        table.values[0][i] = value;
+    }
+    // Row n advances a byte past n more bytes, so eight bytes go in one step.
+    for (var n: usize = 1 .. 8) {
+        for (var i: usize = 0 .. 256) {
+            var before = table.values[n - 1][i];
+            table.values[n][i] = (before >> 8) ^ table.values[0][before & 255];
+        }
+    }
+}
+
+fn crc64_update(table: Crc64Table*, previous: u64, data: u8*, length: usize): u64 {
+    var state = ~previous;
+    var at: usize = 0;
+    while length - at >= 8 {
+        var word = state;
+        for (var i: usize = 0 .. 8) { word ^= convert(u64, data[at + i]) << convert(u64, 8 * i); }
+        state = 0;
+        for (var i: usize = 0 .. 8) { state ^= table.values[7 - i][(word >> convert(u64, 8 * i)) & 255]; }
+        at += 8;
+    }
+    while at < length {
+        state = (state >> 8) ^ table.values[0][(state ^ convert(u64, data[at])) & 255];
+        at++;
+    }
+    return ~state;
+}

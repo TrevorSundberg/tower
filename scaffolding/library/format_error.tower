@@ -10,7 +10,8 @@ enum FormatError: i32 {
     Corrupt,       // A field or code has an impossible value.
     BadChecksum,   // A stored checksum does not match the data.
     TooLarge,      // Beyond a limit the module or the caller set.
-    OutOfMemory
+    OutOfMemory,
+    Stopped        // The caller's own source or sink gave up. It knows why.
 }
 
 fn format_error_text(error: FormatError): u8* {
@@ -23,6 +24,7 @@ fn format_error_text(error: FormatError): u8* {
         FormatError.BadChecksum => { return "checksum mismatch"; }
         FormatError.TooLarge => { return "size limit exceeded"; }
         FormatError.OutOfMemory => { return "out of memory"; }
+        FormatError.Stopped => { return "reading or writing stopped"; }
         _ => { return "unknown format error"; }
     }
 }

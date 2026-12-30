@@ -1,0 +1,279 @@
+import tower;
+import byte_stream;
+import crc32;
+import crc64;
+import format_error;
+import lzma_decode;
+import sha256;
+import unaligned;
+
+// Reads .xz files (file format 1.2, https://tukaani.org/xz/xz-file-format.txt): all their streams
+// and blocks, and the LZMA2 data in them. Checks every checksum and the index. Files that went
+// through another filter first, such as those for machine code, are Unsupported.
+
+enum XzCheck: u32 { None = 0, Crc32 = 1, Crc64 = 4, Sha256 = 10 }
+var XzHeaderBytes: usize = 12;             // of a stream, and of its footer
+var XzMaximumReach: u64 = 1073741824;      // Files that need more memory than this are TooLarge
+var XzPieceBytes: usize = 2097152;         // The most that a chunk of LZMA2 decodes to
+var XzProbabilities: usize = 14135;        // LZMA2 allows lc + lp up to 4
+
+struct XzReader {
+    input: ByteInput*;
+    sink: ByteSink;
+    window: ByteWindow;
+    decoder: LzmaDecoder;
+    properties: LzmaProperties;
+    check: XzCheck;
+    crc: u64;
+    hash: Sha256;
+    written: u64;                          // contents of this block
+    packed: u64;                           // bytes of this block in the file
+    blocks: u64;
+    sizes: u32;                            // a checksum over the sizes of all blocks, to compare with the index
+    crc_table: Crc64Table;
+    probabilities: u16[14135];
+}
+
+// The next bytes of the file, borrowed until the next call.
+fn XzReader_take(reader: XzReader*, count: usize, data: u8**): FormatError {
+    try reader.input.require(count);
+    *data = reader.input.data + reader.input.at;
+    reader.input.at += count;
+    return FormatError.None;
+}
+fn xz_write_checked(context: void*, data: u8*, length: usize): FormatError {
+    var reader = bits(XzReader*, context);
+    reader.written += convert(u64, length);
+    match reader.check {
+        XzCheck.Crc32 => { reader.crc = crc32_update(convert(u32, reader.crc), data, length); }
+        XzCheck.Crc64 => { reader.crc = crc64_update(&reader.crc_table, reader.crc, data, length); }
+        XzCheck.Sha256 => { sha256_update(&reader.hash, data, length); }
+        _ => {}
+    }
+    return reader.sink.write(reader.sink.context, data, length);
+}
+
+// Seven bits in each byte, the lowest first. The last byte has its top bit clear.
+fn xz_number(data: u8*, length: usize, at: usize*, value: u64*): FormatError {
+    *value = 0;
+    for (var shift: u64 = 0; shift < 63; shift += 7) {
+        if *at == length { return FormatError.Truncated; }
+        var byte = convert(u64, data[*at]);
+        *at += 1;
+        *value |= (byte & 127) << shift;
+        if byte < 128 { return byte == 0 && shift != 0 ? FormatError.Corrupt : FormatError.None; }
+    }
+    return FormatError.Corrupt;
+}
+fn xz_count_block(sizes: u32, packed: u64, written: u64): u32 {
+    var pair: u64[2] = {packed, written};
+    return crc32_update(sizes, bits(u8*, &pair[0]), sizeof(decltype(pair)));
+}
+
+// One stream after its header: blocks, the index and the footer.
+fn XzReader_stream(reader: XzReader*): FormatError {
+    var data: u8* = null;
+    try reader.input.need(XzHeaderBytes);
+    data = reader.input.data + reader.input.at;
+    var signature: u8[6] = {253, 55, 122, 88, 90, 0};
+    for (var i: usize = 0 .. 6) {
+        if reader.input.end - reader.input.at <= i || data[i] != signature[i] { return FormatError.BadSignature; }
+    }
+    try reader.take(XzHeaderBytes, &data);
+    if crc32_update(0, data + 6, 2) != load_u32(data + 8) { return FormatError.BadChecksum; }
+    var check = convert(u32, data[7]);
+    if data[6] != 0 || check > 15 { return FormatError.Unsupported; }
+    reader.check = bits(XzCheck, check);
+    if reader.check != XzCheck.None && reader.check != XzCheck.Crc32 && reader.check != XzCheck.Crc64
+        && reader.check != XzCheck.Sha256 { return FormatError.Unsupported; }
+    reader.blocks = 0;
+    reader.sizes = 0;
+    loop {
+        try reader.input.require(1);
+        if reader.input.data[reader.input.at] == 0 { break; }
+        try reader.block();
+    }
+    var index_bytes: u64 = 0;
+    try reader.index(&index_bytes);
+    try reader.take(XzHeaderBytes, &data);
+    if data[10] != b'Y' || data[11] != b'Z' { return FormatError.Corrupt; }
+    if crc32_update(0, data + 4, 6) != load_u32(data) { return FormatError.BadChecksum; }
+    var same = (convert(u64, load_u32(data + 4)) + 1) * 4 == index_bytes && data[8] == 0 && convert(u32, data[9]) == check;
+    return same ? FormatError.None : FormatError.Corrupt;
+}
+
+fn XzReader_block(reader: XzReader*): FormatError {
+    var header: u8* = null;
+    var size = (convert(usize, reader.input.data[reader.input.at]) + 1) * 4;
+    try reader.take(size, &header);
+    if crc32_update(0, header, size - 4) != load_u32(header + size - 4) { return FormatError.BadChecksum; }
+    size -= 4;
+    var flags = header[1];
+    if (flags & 63) != 0 { return FormatError.Unsupported; } // more filters than LZMA2
+    var packed = maxof(u64); var written = maxof(u64);
+    var at: usize = 2;
+    if (flags & 64) != 0 { try xz_number(header, size, &at, &packed); }
+    if (flags & 128) != 0 { try xz_number(header, size, &at, &written); }
+    var filter: u64 = 0; var settings: u64 = 0;
+    try xz_number(header, size, &at, &filter);
+    try xz_number(header, size, &at, &settings);
+    if filter != 33 { return FormatError.Unsupported; }
+    if settings != 1 || at == size || header[at] > 40 { return FormatError.Corrupt; }
+    var level = convert(u32, header[at]);
+    var reach: u64 = level == 40 ? 4294967295 : convert(u64, 2 | (level & 1)) << convert(u64, level / 2 + 11);
+    for (var i = at + 1 .. size) { if header[i] != 0 { return FormatError.Unsupported; } }
+
+    if reach > XzMaximumReach { return FormatError.TooLarge; }
+    if convert(u64, reader.window.reach) != reach {
+        reader.window.dispose();
+        try reader.window.open({context: reader, write: xz_write_checked}, convert(usize, reach), XzPieceBytes);
+    }
+    reader.crc = 0;
+    sha256_init(&reader.hash);
+    reader.written = 0;
+    reader.packed = 0;
+    try reader.chunks();
+    try reader.window.forget(); // Gives the sink the rest.
+    if (packed != maxof(u64) && packed != reader.packed) || (written != maxof(u64) && written != reader.written) {
+        return FormatError.Corrupt;
+    }
+    // Zeros fill up the last four bytes. The index does not count them.
+    var data: u8* = null;
+    for (var filled = reader.packed; filled % 4 != 0; filled++) {
+        try reader.take(1, &data);
+        if *data != 0 { return FormatError.Corrupt; }
+    }
+    try reader.compare();
+    reader.sizes = xz_count_block(reader.sizes, convert(u64, size + 4) + reader.packed + xz_check_bytes(reader.check), reader.written);
+    reader.blocks++;
+    return FormatError.None;
+}
+fn xz_check_bytes(check: XzCheck): u64 {
+    match check {
+        XzCheck.Crc32 => { return 4; }
+        XzCheck.Crc64 => { return 8; }
+        XzCheck.Sha256 => { return 32; }
+        _ => { return 0; }
+    }
+}
+// The checksum that is stored after a block.
+fn XzReader_compare(reader: XzReader*): FormatError {
+    var data: u8* = null;
+    var digest: Sha256Digest = default;
+    var computed = bits(u8*, &reader.crc);
+    if reader.check == XzCheck.Sha256 { digest = sha256_finish(&reader.hash); computed = &digest.bytes[0]; }
+    var count = convert(usize, xz_check_bytes(reader.check));
+    try reader.take(count, &data);
+    for (var i: usize = 0 .. count) { if data[i] != computed[i] { return FormatError.BadChecksum; } }
+    return FormatError.None;
+}
+
+// LZMA2: chunks that hold LZMA data or plain bytes. The first one of a block resets everything.
+fn XzReader_chunks(reader: XzReader*): FormatError {
+    var data: u8* = null;
+    var needs_reset = true;
+    var needs_model = true;
+    loop {
+        try reader.take(1, &data);
+        reader.packed++;
+        var control = convert(u32, *data);
+        if control == 0 { return FormatError.None; }
+        var resets = control == 1 || control >= 224;
+        if (control > 2 && control < 128) || (needs_reset && !resets) { return FormatError.Corrupt; }
+        needs_reset = false;
+        if resets { try reader.window.forget(); }
+        var plain = control < 128;
+        var header: usize = plain ? 2 : control >= 192 ? 5 : 4;
+        try reader.take(header, &data);
+        var size = ((convert(usize, data[0]) << 8) | convert(usize, data[1])) + 1;
+        if plain {
+            if resets { needs_model = true; }
+            try reader.input.require(size);
+            try reader.window.room(size);
+            try reader.take(size, &data);
+            copy(reader.window.data + reader.window.at, data, size);
+            reader.window.at += size;
+            reader.packed += convert(u64, header + size);
+            continue;
+        }
+        size += (convert(usize, control) & 31) << 16;
+        var packed = ((convert(usize, data[2]) << 8) | convert(usize, data[3])) + 1;
+        if control >= 192 {
+            var byte = convert(u32, data[4]);
+            var properties: LzmaProperties = {lc: byte % 9, lp: (byte / 9) % 5, pb: byte / 45};
+            if byte >= 225 || properties.lc + properties.lp > 4 { return FormatError.Corrupt; }
+            reader.decoder.reset(properties, &reader.probabilities[0]);
+            reader.properties = properties;
+            needs_model = false;
+        } else if needs_model { return FormatError.Corrupt; }
+        else if control >= 160 { reader.decoder.reset(reader.properties, &reader.probabilities[0]); }
+        try reader.window.room(size);
+        try reader.take(packed, &data);
+        try reader.decoder.begin(data, data + packed);
+        var stop = reader.window.at + size;
+        try reader.decoder.run(reader.window.data, &reader.window.at, stop, stop, reader.window.reach, maxof(usize));
+        var range = &reader.decoder.range;
+        // Every byte of the chunk has a purpose, and no end marker is allowed.
+        if reader.window.at != stop || range.input != range.end || range.code != 0 { return FormatError.Corrupt; }
+        reader.packed += convert(u64, header + packed);
+    }
+}
+
+// The sizes of all blocks once more. Sets how long the index is.
+fn XzReader_index(reader: XzReader*, length: u64*): FormatError {
+    var data: u8* = null;
+    var crc: u32 = 0;
+    var numbers: u64 = 1; // after the zero in front: how many blocks, then two sizes for each
+    var blocks: u64 = 0; var sizes: u32 = 0; var before: u64 = 0;
+    try reader.take(1, &data);
+    crc = crc32_update(crc, data, 1);
+    *length = 1;
+    for (var i: u64 = 0; i < numbers; i++) {
+        var input = reader.input;
+        try input.need(9);
+        var used: usize = 0; var value: u64 = 0;
+        try xz_number(input.data + input.at, input.end - input.at, &used, &value);
+        crc = crc32_update(crc, input.data + input.at, used);
+        input.at += used;
+        *length += convert(u64, used);
+        if i == 0 {
+            if value != reader.blocks { return FormatError.Corrupt; }
+            numbers += 2 * value;
+        } else if i % 2 == 0 { sizes = xz_count_block(sizes, before, value); }
+        before = value;
+    }
+    if sizes != reader.sizes { return FormatError.Corrupt; }
+    while *length % 4 != 0 {
+        try reader.take(1, &data);
+        if *data != 0 { return FormatError.Corrupt; }
+        crc = crc32_update(crc, data, 1);
+        *length += 1;
+    }
+    try reader.take(4, &data);
+    *length += 4;
+    return load_u32(data) == crc ? FormatError.None : FormatError.BadChecksum;
+}
+
+// Reads the input to its end.
+fn xz_decode(input: ByteInput*, sink: ByteSink): FormatError {
+    var reader = alloc(XzReader, 1);
+    if reader == null { return FormatError.OutOfMemory; }
+    fill(bits(u8*, reader), 0, sizeof(XzReader)); // too large for a temporary value on the stack
+    reader.input = input;
+    reader.sink = sink;
+    defer { reader.window.dispose(); free(reader); }
+    crc64_table(&reader.crc_table);
+    loop {
+        try reader.stream();
+        // Zeros in groups of four can follow, and then another stream.
+        var filled: usize = 0;
+        loop {
+            try input.need(1);
+            if input.at == input.end { return filled % 4 == 0 ? FormatError.None : FormatError.Corrupt; }
+            if input.data[input.at] != 0 { break; }
+            input.at++;
+            filled++;
+        }
+        if filled % 4 != 0 { return FormatError.Corrupt; }
+    }
+}

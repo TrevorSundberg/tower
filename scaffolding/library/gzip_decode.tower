@@ -1,0 +1,76 @@
+import tower;
+import byte_stream;
+import crc32;
+import format_error;
+import inflate;
+import unaligned;
+
+// Reads gzip (RFC 1952), which gzip.tower writes: one member, or several whose contents belong
+// together. Checks every checksum and length. Zero bytes may fill up the end of a file.
+
+var GzipFlagHeaderCrc: u32 = 2;
+var GzipFlagExtra: u32 = 4;
+var GzipFlagName: u32 = 8;
+var GzipFlagComment: u32 = 16;
+var GzipFlagsUnknown: u32 = 224;
+
+struct GzipChecked { sink: ByteSink; crc: u32; length: u32; }
+fn gzip_write_checked(context: void*, data: u8*, length: usize): FormatError {
+    var checked = bits(GzipChecked*, context);
+    checked.crc = crc32_update(checked.crc, data, length);
+    checked.length += convert(u32, length & 4294967295);
+    return checked.sink.write(checked.sink.context, data, length);
+}
+
+// `count` bytes of a header, which has a checksum of its own. Borrowed until the next call.
+fn gzip_header_bytes(input: ByteInput*, count: usize, crc: u32*, data: u8**): FormatError {
+    try input.require(count);
+    *data = input.data + input.at;
+    *crc = crc32_update(*crc, *data, count);
+    input.at += count;
+    return FormatError.None;
+}
+fn gzip_skip_header(input: ByteInput*): FormatError {
+    var crc: u32 = 0;
+    var data: u8* = null;
+    try input.need(10);
+    var here = input.data + input.at;
+    if input.end - input.at < 2 || here[0] != 31 || here[1] != 139 { return FormatError.BadSignature; }
+    try gzip_header_bytes(input, 10, &crc, &data);
+    var flags = convert(u32, data[3]);
+    if data[2] != 8 || (flags & GzipFlagsUnknown) != 0 { return FormatError.Unsupported; }
+    if (flags & GzipFlagExtra) != 0 {
+        try gzip_header_bytes(input, 2, &crc, &data);
+        try gzip_header_bytes(input, convert(usize, data[0]) | (convert(usize, data[1]) << 8), &crc, &data);
+    }
+    for (var flag = GzipFlagName; flag <= GzipFlagComment; flag *= 2) {
+        if (flags & flag) == 0 { continue; }
+        loop {
+            try gzip_header_bytes(input, 1, &crc, &data);
+            if *data == 0 { break; }
+        }
+    }
+    if (flags & GzipFlagHeaderCrc) == 0 { return FormatError.None; }
+    var wanted = crc & 65535;
+    try gzip_header_bytes(input, 2, &crc, &data);
+    return (convert(u32, data[0]) | (convert(u32, data[1]) << 8)) == wanted ? FormatError.None : FormatError.BadChecksum;
+}
+
+// Reads the input to its end.
+fn gzip_decode(input: ByteInput*, sink: ByteSink): FormatError {
+    loop {
+        try gzip_skip_header(input);
+        var checked: GzipChecked = {sink: sink, ..default};
+        try inflate_stream(input, {context: &checked, write: gzip_write_checked});
+        try input.require(8);
+        var tail = input.data + input.at;
+        if load_u32(tail) != checked.crc || load_u32(tail + 4) != checked.length { return FormatError.BadChecksum; }
+        input.at += 8;
+        loop {
+            try input.need(1);
+            if input.at == input.end { return FormatError.None; }
+            if input.data[input.at] != 0 { break; }
+            input.at++;
+        }
+    }
+}

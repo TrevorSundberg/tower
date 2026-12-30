@@ -1,0 +1,629 @@
+import tower;
+import bit_reader;
+import byte_stream;
+import format_error;
+import unaligned;
+import xxhash;
+
+// Reads Zstandard data (RFC 8878, https://www.rfc-editor.org/rfc/rfc8878): all its frames, one
+// after another, and skips the ones that hold something else. Checks the checksum and the size
+// where a frame states them. Frames that need a dictionary are Unsupported.
+
+var ZstdFrameMagic: u32 = 4247762216;
+var ZstdSkippableMagic: u32 = 407710288;    // and the next 15 numbers
+var ZstdBlockBytes: usize = 131072;         // The most that a block holds or decodes to
+var ZstdSpareBytes: usize = 32;             // Copies go in words and may write past their end
+var ZstdMaximumReach: u64 = 1073741824;     // Frames that need more memory than this are TooLarge
+var ZstdLiteralLengthCodes: usize = 36;
+var ZstdMatchLengthCodes: usize = 53;
+var ZstdOffsetCodes: usize = 32;
+var ZstdHuffmanLimit: u32 = 11;             // bits of the longest code
+
+enum ZstdBlock: u32 { Raw, Repeated, Compressed, Reserved }
+enum ZstdLiterals: u32 { Raw, Repeated, Compressed, SameTree }
+enum ZstdTableMode: u32 { Predefined, OneCode, Described, Same }
+
+// Reads bits from the end of a span to its front. The highest set bit of the last byte only
+// marks where they begin.
+struct ZstdBits {
+    start: u8*;
+    at: u8*;       // where the eight bytes in `held` come from
+    held: u64;
+    used: u32;     // How many bits of `held` were read, the highest first. After more than 64 the data was too short
+}
+fn ZstdBits_open(bits_: ZstdBits*, data: u8*, length: usize): bool {
+    if length == 0 || data[length - 1] == 0 { return false; }
+    var marker: u32 = 1;
+    for (var last = data[length - 1]; last < 128; last <<= 1) { marker++; }
+    *bits_ = {start: data, at: data, used: marker, ..default};
+    if length >= 8 {
+        bits_.at = data + length - 8;
+        bits_.held = load_u64(bits_.at);
+        return true;
+    }
+    for (var i: usize = 0 .. length) { bits_.held |= convert(u64, data[i]) << convert(u64, 8 * i); }
+    bits_.used += convert(u32, 8 * (8 - length));
+    return true;
+}
+// Afterwards at least 57 bits are there, unless the front is near.
+fn ZstdBits_refill(bits_: ZstdBits*): void {
+    var step: usize = bits_.used >> 3;
+    var left = bits(usize, bits_.at) - bits(usize, bits_.start);
+    if step > left { step = left; }
+    if step == 0 { return; }
+    bits_.at -= step;
+    bits_.used -= convert(u32, step) * 8;
+    bits_.held = load_u64(bits_.at);
+}
+// Zero to 57 bits that a refill has made available.
+fn ZstdBits_read(bits_: ZstdBits*, width: u32): u64 {
+    var value = ((bits_.held << convert(u64, bits_.used & 63)) >> 1) >> convert(u64, 63 - width);
+    bits_.used += width;
+    return value;
+}
+fn ZstdBits_overrun(bits_: ZstdBits*): bool { return bits_.used > 64; }
+// Every bit was read, and no more than that.
+fn ZstdBits_finished(bits_: ZstdBits*): bool { return bits_.at == bits_.start && bits_.used == 64; }
+
+// One state of a finite state entropy decoder: what it stands for and where it goes.
+struct ZstdCell {
+    base: u32;     // the value, before the extra bits that follow
+    next: u16;     // the next state, before the bits that follow
+    extra: u8;
+    width: u8;     // how many bits choose the next state
+}
+
+// The codes of a table. Each stands for a base value and a number of extra bits.
+enum ZstdAlphabet: u32 { Weights, LiteralLengths, MatchLengths, Offsets }
+fn zstd_cell(alphabet: ZstdAlphabet, code: u32): ZstdCell {
+    var cell: ZstdCell = {base: code, ..default};
+    var extra: u32 = 0;
+    match alphabet {
+        ZstdAlphabet.LiteralLengths => {
+            if code < 16 { return cell; }
+            if code < 20 { extra = 1; cell.base = 16 + (code - 16) * 2; }
+            else if code < 22 { extra = 2; cell.base = 24 + (code - 20) * 4; }
+            else if code < 24 { extra = 3; cell.base = 32 + (code - 22) * 8; }
+            else if code == 24 { extra = 4; cell.base = 48; }
+            else { extra = code - 19; cell.base = convert(u32, 1) << extra; }
+        }
+        ZstdAlphabet.MatchLengths => {
+            cell.base = code + 3;
+            if code < 32 { return cell; }
+            if code < 36 { extra = 1; cell.base = 35 + (code - 32) * 2; }
+            else if code < 38 { extra = 2; cell.base = 43 + (code - 36) * 4; }
+            else if code < 40 { extra = 3; cell.base = 51 + (code - 38) * 8; }
+            else if code < 42 { extra = 4; cell.base = 67 + (code - 40) * 16; }
+            else if code == 42 { extra = 5; cell.base = 99; }
+            else { extra = code - 36; cell.base = (convert(u32, 1) << extra) + 3; }
+        }
+        ZstdAlphabet.Offsets => { extra = code; cell.base = convert(u32, 1) << code; }
+        _ => {}
+    }
+    cell.extra = convert(u8, extra);
+    return cell;
+}
+
+// `counts` says how many of the 1 << log states each code gets. -1 is one state for a rare code.
+fn zstd_build_table(table: ZstdCell*, log: u32, counts: i16*, codes: usize, alphabet: ZstdAlphabet): FormatError {
+    var size: usize = convert(usize, 1) << log;
+    var next: u32[256] = default;
+    var place: u8[512];                // the code of each state
+    var high = size;
+    for (var code: usize = 0 .. codes) {
+        if counts[code] == -1 { high--; place[high] = convert(u8, code); next[code] = 1; }
+        else { next[code] = convert(u32, counts[code]); }
+    }
+    var step = (size >> 1) + (size >> 3) + 3;
+    var at: usize = 0;
+    for (var code: usize = 0 .. codes) {
+        for (var i: i16 = 0; i < counts[code]; i++) {
+            place[at] = convert(u8, code);
+            at = (at + step) & (size - 1);
+            while at >= high { at = (at + step) & (size - 1); }
+        }
+    }
+    if at != 0 { return FormatError.Corrupt; }
+    for (var i: usize = 0 .. size) {
+        var code = convert(u32, place[i]);
+        var state = next[code];
+        next[code]++;
+        var width = log;
+        while (state >> (log - width)) > 1 { width--; }
+        table[i] = zstd_cell(alphabet, code);
+        table[i].width = convert(u8, width);
+        table[i].next = convert(u16, (state << width) - convert(u32, size));
+    }
+    return FormatError.None;
+}
+// Reads how the states are shared out. `limit` is the largest logarithm of their number, and
+// `codes` how many codes there can be. Sets how many bytes that took.
+fn zstd_read_counts(data: u8*, length: usize, limit: u32, codes: usize, counts: i16*, log: u32*, used: usize*): FormatError {
+    var reader = bit_reader(data, length);
+    *log = reader.read(4) + 5;
+    if *log > limit { return FormatError.Corrupt; }
+    fill(bits(u8*, counts), 0, codes * sizeof(i16));
+    var left = (convert(i32, 1) << *log) + 1;
+    var code: usize = 0;
+    while left > 1 {
+        if code >= codes || reader.exhausted { return FormatError.Corrupt; }
+        // The numbers 0 to `left` in as few bits as possible. The small ones take a bit less.
+        var width: u32 = 1;
+        while (convert(i32, 1) << width) <= left { width++; }
+        var short = (convert(i32, 1) << width) - 1 - left;
+        var value = convert(i32, reader.read(width - 1));
+        if value >= short {
+            value += convert(i32, reader.read(1)) << (width - 1);
+            if value >= (convert(i32, 1) << (width - 1)) { value -= short; }
+        }
+        value--;
+        counts[code] = convert(i16, value);
+        code++;
+        left -= value < 0 ? -value : value;
+        if value != 0 { continue; }
+        loop {
+            var more = reader.read(2);
+            code += more;
+            if more != 3 { break; }
+        }
+    }
+    if left != 1 || code > codes { return FormatError.Corrupt; }
+    *used = reader.align();
+    return reader.exhausted ? FormatError.Truncated : FormatError.None;
+}
+
+// The tables of the last block, which the next one can use again. A size of zero is no table.
+struct ZstdTable { cells: ZstdCell[512]; log: u32; ready: bool; }
+
+struct ZstdReader {
+    input: ByteInput*;
+    sink: ByteSink;
+    window: ByteWindow;
+    hash: Xxhash64;
+    written: u64;
+    repeats: u32[3];                // the latest three offsets
+    literal_lengths: ZstdTable;
+    match_lengths: ZstdTable;
+    offsets: ZstdTable;
+    huffman: u16[2048];             // symbol | width << 8, by the next bits of the data
+    huffman_log: u32;               // zero is no tree
+    literals: u8[131104];           // of this block, and room for whole words
+    literal_count: usize;
+}
+
+fn zstd_write_checked(context: void*, data: u8*, length: usize): FormatError {
+    var reader = bits(ZstdReader*, context);
+    reader.hash.update(data, length);
+    reader.written += convert(u64, length);
+    return reader.sink.write(reader.sink.context, data, length);
+}
+
+// Weight w of a symbol means that its code is w bits shorter than the longest one and a bit.
+// Zero is a symbol that does not appear. The last weight follows from the others.
+fn ZstdReader_read_tree(reader: ZstdReader*, data: u8*, length: usize, used: usize*): FormatError {
+    if length == 0 { return FormatError.Truncated; }
+    var weights: u8[256] = default;
+    var count: usize = 0;
+    var size: usize = data[0];
+    if size >= 128 {
+        count = size - 127;
+        size = (count + 1) / 2;
+        if size > length - 1 { return FormatError.Truncated; }
+        for (var i: usize = 0 .. count) {
+            var pair = data[1 + i / 2];
+            weights[i] = i % 2 == 0 ? pair >> 4 : pair & 15;
+        }
+    } else {
+        if size > length - 1 { return FormatError.Truncated; }
+        try zstd_read_weights(data + 1, size, &weights[0], &count);
+    }
+    *used = size + 1;
+
+    var total: u32 = 0;
+    var ranks: u32[13] = default;
+    for (var i: usize = 0 .. count) {
+        var weight = convert(u32, weights[i]);
+        if weight > ZstdHuffmanLimit { return FormatError.Corrupt; }
+        if weight != 0 { total += convert(u32, 1) << (weight - 1); ranks[weight]++; }
+    }
+    if total == 0 { return FormatError.Corrupt; }
+    var log: u32 = 1;
+    while (total >> log) != 0 { log++; }
+    if log > ZstdHuffmanLimit { return FormatError.Corrupt; }
+    var rest = (convert(u32, 1) << log) - total;
+    if (rest & (rest - 1)) != 0 { return FormatError.Corrupt; }
+    var last: u32 = 1;
+    while (rest >> last) != 0 { last++; }
+    weights[count] = convert(u8, last);
+    ranks[last]++;
+    count++;
+    if ranks[1] < 2 { return FormatError.Corrupt; }
+
+    // The longest codes come first, and symbols with codes of one length in their order.
+    var at: u32 = 0;
+    for (var weight: u32 = 1; weight <= log; weight++) {
+        var share: u32 = convert(u32, 1) << (weight - 1);
+        for (var symbol: usize = 0 .. count) {
+            if convert(u32, weights[symbol]) != weight { continue; }
+            var entry = convert(u16, convert(u32, symbol) | ((log + 1 - weight) << 8));
+            for (var i: u32 = 0 .. share) { reader.huffman[at + i] = entry; }
+            at += share;
+        }
+    }
+    reader.huffman_log = log;
+    return FormatError.None;
+}
+// The weights themselves can be compressed, with two states that take turns.
+fn zstd_read_weights(data: u8*, length: usize, weights: u8*, count: usize*): FormatError {
+    var counts: i16[16];
+    var log: u32 = 0;
+    var used: usize = 0;
+    try zstd_read_counts(data, length, 6, 13, &counts[0], &log, &used);
+    var cells: ZstdCell[64];
+    try zstd_build_table(&cells[0], log, &counts[0], 13, ZstdAlphabet.Weights);
+    var stream: ZstdBits = default;
+    if !stream.open(data + used, length - used) { return FormatError.Corrupt; }
+    var states: u64[2];
+    stream.refill();
+    states[0] = stream.read(log);
+    states[1] = stream.read(log);
+    if stream.overrun() { return FormatError.Corrupt; }
+    for (var turn: usize = 0; ; turn ^= 1) {
+        if *count >= 254 { return FormatError.Corrupt; }
+        var cell = &cells[states[turn]];
+        weights[*count] = convert(u8, cell.base);
+        *count += 1;
+        states[turn] = convert(u64, cell.next) + stream.read(cell.width);
+        stream.refill();
+        if !stream.overrun() { continue; }
+        // The bits ran out. The other state still has its symbol.
+        weights[*count] = convert(u8, cells[states[turn ^ 1]].base);
+        *count += 1;
+        return FormatError.None;
+    }
+}
+
+fn ZstdReader_huffman_stream(reader: ZstdReader*, data: u8*, length: usize, out: u8*, count: usize): FormatError {
+    var stream: ZstdBits = default;
+    if !stream.open(data, length) { return FormatError.Corrupt; }
+    var table = &reader.huffman[0];
+    var shift = convert(u64, 63 - reader.huffman_log);
+    var held = stream.held;
+    var used = stream.used;
+    var from = stream.at;
+    var at: usize = 0;
+    // Five codes of 11 bits are fewer than the 57 bits of a full refill.
+    while count - at >= 5 && bits(usize, from) - bits(usize, data) >= 8 {
+        from -= used >> 3;
+        used &= 7;
+        held = load_u64(from);
+        for (var i: usize = 0 .. 5) {
+            var entry = convert(u32, table[((held << convert(u64, used)) >> 1) >> shift]);
+            out[at + i] = convert(u8, entry & 255);
+            used += entry >> 8;
+        }
+        at += 5;
+    }
+    stream.at = from;
+    stream.held = held;
+    stream.used = used;
+    while at < count {
+        stream.refill();
+        if stream.used >= 64 { return FormatError.Corrupt; }
+        var entry = convert(u32, table[((stream.held << convert(u64, stream.used)) >> 1) >> shift]);
+        out[at] = convert(u8, entry & 255);
+        stream.used += entry >> 8;
+        at++;
+    }
+    stream.refill();
+    return stream.finished() ? FormatError.None : FormatError.Corrupt;
+}
+
+// The bytes of a block that are no repetition. Sets how many bytes of the block they took.
+fn ZstdReader_read_literals(reader: ZstdReader*, data: u8*, length: usize, used: usize*): FormatError {
+    if length == 0 { return FormatError.Truncated; }
+    var kind = convert(u32, data[0]) & 3;
+    var form = (convert(u32, data[0]) >> 2) & 3;
+    var header: usize = 1;
+    // The sizes start at the fourth or fifth bit. Take the five bytes that they can fill.
+    var word: u64 = 0;
+    for (var i: usize = 0 .. 5) { if i < length { word |= convert(u64, data[i]) << convert(u64, 8 * i); } }
+    var plain = kind == convert(u32, ZstdLiterals.Raw) || kind == convert(u32, ZstdLiterals.Repeated);
+    var size: usize = 0;
+    var packed: usize = 0;
+    if plain {
+        if form == 1 { header = 2; size = convert(usize, (word >> 4) & 4095); }
+        else if form == 3 { header = 3; size = convert(usize, (word >> 4) & 1048575); }
+        else { size = convert(usize, (word >> 3) & 31); }
+        packed = kind == convert(u32, ZstdLiterals.Raw) ? size : 1;
+    } else {
+        var width: u64 = form < 2 ? 10 : form == 2 ? 14 : 18;
+        var mask = (convert(u64, 1) << width) - 1;
+        header = form < 2 ? 3 : form == 2 ? 4 : 5;
+        size = convert(usize, (word >> 4) & mask);
+        packed = convert(usize, (word >> (4 + width)) & mask);
+    }
+    if header > length || packed > length - header { return FormatError.Truncated; }
+    if size > ZstdBlockBytes { return FormatError.Corrupt; }
+    *used = header + packed;
+    data += header;
+    reader.literal_count = size;
+    var out = &reader.literals[0];
+    if kind == convert(u32, ZstdLiterals.Raw) { copy(out, data, size); return FormatError.None; }
+    if kind == convert(u32, ZstdLiterals.Repeated) { fill(out, *data, size); return FormatError.None; }
+    if kind == convert(u32, ZstdLiterals.Compressed) {
+        var tree: usize = 0;
+        try reader.read_tree(data, packed, &tree);
+        data += tree;
+        packed -= tree;
+    }
+    if reader.huffman_log == 0 { return FormatError.Corrupt; }
+    if form == 0 { return reader.huffman_stream(data, packed, out, size); }
+    // Four streams with a quarter each. The sizes of the first three stand in front.
+    if packed < 6 { return FormatError.Corrupt; }
+    var part = (size + 3) / 4;
+    var from = data + 6;
+    var left = packed - 6;
+    if part * 3 > size { return FormatError.Corrupt; }
+    for (var i: usize = 0 .. 4) {
+        var bytes = i == 3 ? left : convert(usize, data[2 * i]) | (convert(usize, data[2 * i + 1]) << 8);
+        if bytes > left { return FormatError.Corrupt; }
+        try reader.huffman_stream(from, bytes, out + part * i, i == 3 ? size - part * 3 : part);
+        from += bytes;
+        left -= bytes;
+    }
+    return FormatError.None;
+}
+
+fn zstd_read_table(table: ZstdTable*, mode: u32, alphabet: ZstdAlphabet, data: u8*, length: usize, used: usize*): FormatError {
+    var literal_counts: i16[36] = {4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1};
+    var match_counts: i16[53] = {1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1};
+    var offset_counts: i16[29] = {1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1};
+    var counts = &literal_counts[0];
+    var given: usize = 36;             // codes in the predefined table
+    var codes = ZstdLiteralLengthCodes;
+    var limit: u32 = 9;
+    var log: u32 = 6;
+    if alphabet == ZstdAlphabet.MatchLengths { counts = &match_counts[0]; given = 53; codes = ZstdMatchLengthCodes; }
+    if alphabet == ZstdAlphabet.Offsets { counts = &offset_counts[0]; given = 29; codes = ZstdOffsetCodes; limit = 8; log = 5; }
+    *used = 0;
+    if mode == convert(u32, ZstdTableMode.Same) { return table.ready ? FormatError.None : FormatError.Corrupt; }
+    table.ready = true;
+    if mode == convert(u32, ZstdTableMode.Predefined) {
+        table.log = log;
+        return zstd_build_table(&table.cells[0], log, counts, given, alphabet);
+    }
+    if mode == convert(u32, ZstdTableMode.OneCode) {
+        if length == 0 { return FormatError.Truncated; }
+        if convert(usize, data[0]) >= codes { return FormatError.Corrupt; }
+        table.log = 0;
+        table.cells[0] = zstd_cell(alphabet, data[0]);
+        *used = 1;
+        return FormatError.None;
+    }
+    var described: i16[53];
+    try zstd_read_counts(data, length, limit, codes, &described[0], &table.log, used);
+    return zstd_build_table(&table.cells[0], table.log, &described[0], codes, alphabet);
+}
+
+// Repeats what the window has `distance` bytes back. Writes up to seven bytes too many.
+fn zstd_repeat(to: u8*, distance: usize, length: usize): void {
+    var done: usize = 0;
+    var from = to - distance;
+    if distance < 8 {
+        while done < 8 { to[done] = from[done]; done++; }
+        // A period shorter than a word also repeats at its multiples.
+        var period = distance;
+        while period < 8 { period += distance; }
+        from = to - period;
+    }
+    while done < length {
+        store_u64(to + done, load_u64(from + done));
+        done += 8;
+    }
+}
+
+// Runs of literals, and after each a repetition of earlier output.
+fn ZstdReader_run_sequences(reader: ZstdReader*, data: u8*, length: usize, sequences: u32): FormatError {
+    var stream: ZstdBits = default;
+    if !stream.open(data, length) { return FormatError.Corrupt; }
+    var literal_cells = &reader.literal_lengths.cells[0];
+    var match_cells = &reader.match_lengths.cells[0];
+    var offset_cells = &reader.offsets.cells[0];
+    stream.refill();
+    var literal_state = stream.read(reader.literal_lengths.log);
+    var offset_state = stream.read(reader.offsets.log);
+    var match_state = stream.read(reader.match_lengths.log);
+    var rep0 = reader.repeats[0]; var rep1 = reader.repeats[1]; var rep2 = reader.repeats[2];
+    var out = reader.window.data;
+    var at = reader.window.at;
+    var end = at + ZstdBlockBytes;
+    var from = &reader.literals[0];
+    var left = reader.literal_count;
+    for (var i: u32 = 0 .. sequences) {
+        var literal_cell = &literal_cells[literal_state];
+        var match_cell = &match_cells[match_state];
+        var offset_cell = &offset_cells[offset_state];
+        stream.refill();
+        var offset = offset_cell.base + convert(u32, stream.read(offset_cell.extra));
+        // Up to 31 bits for the offset, and up to 32 for the lengths.
+        if offset_cell.extra > 24 { stream.refill(); }
+        var match_length: usize = match_cell.base + convert(u32, stream.read(match_cell.extra));
+        var literal_length: usize = literal_cell.base + convert(u32, stream.read(literal_cell.extra));
+        if i + 1 < sequences {
+            stream.refill();
+            literal_state = convert(u64, literal_cell.next) + stream.read(literal_cell.width);
+            match_state = convert(u64, match_cell.next) + stream.read(match_cell.width);
+            offset_state = convert(u64, offset_cell.next) + stream.read(offset_cell.width);
+        }
+        if stream.overrun() { return FormatError.Corrupt; }
+        if offset > 3 {
+            offset -= 3;
+            rep2 = rep1; rep1 = rep0; rep0 = offset;
+        } else {
+            // 1 to 3 name the latest offsets. After no literals, the first one makes no sense.
+            if literal_length == 0 { offset++; }
+            if offset == 2 { offset = rep1; rep1 = rep0; rep0 = offset; }
+            else if offset != 1 {
+                var older = offset == 3 ? rep2 : rep0 - 1;
+                rep2 = rep1; rep1 = rep0; rep0 = older;
+            }
+            offset = rep0;
+        }
+        if literal_length > left || literal_length + match_length > end - at { return FormatError.Corrupt; }
+        for (var done: usize = 0; done < literal_length; done += 8) { store_u64(out + at + done, load_u64(from + done)); }
+        from += literal_length;
+        left -= literal_length;
+        at += literal_length;
+        if offset == 0 || convert(usize, offset) > at { return FormatError.Corrupt; }
+        zstd_repeat(out + at, offset, match_length);
+        at += match_length;
+    }
+    stream.refill();
+    if !stream.finished() || left > end - at { return FormatError.Corrupt; }
+    copy(out + at, from, left);
+    reader.window.at = at + left;
+    reader.repeats[0] = rep0; reader.repeats[1] = rep1; reader.repeats[2] = rep2;
+    return FormatError.None;
+}
+
+fn ZstdReader_compressed_block(reader: ZstdReader*, data: u8*, length: usize): FormatError {
+    var used: usize = 0;
+    try reader.read_literals(data, length, &used);
+    data += used;
+    length -= used;
+    if length == 0 { return FormatError.Truncated; }
+    var sequences = convert(u32, data[0]);
+    var header: usize = sequences < 128 ? 1 : sequences < 255 ? 2 : 3;
+    if header > length { return FormatError.Truncated; }
+    if header == 2 { sequences = ((sequences - 128) << 8) + convert(u32, data[1]); }
+    if header == 3 { sequences = convert(u32, data[1]) + (convert(u32, data[2]) << 8) + 32512; }
+    data += header;
+    length -= header;
+    if sequences == 0 {
+        if length != 0 { return FormatError.Corrupt; }
+        copy(reader.window.data + reader.window.at, &reader.literals[0], reader.literal_count);
+        reader.window.at += reader.literal_count;
+        return FormatError.None;
+    }
+    if length == 0 { return FormatError.Truncated; }
+    var modes = convert(u32, data[0]);
+    if (modes & 3) != 0 { return FormatError.Corrupt; }
+    data++;
+    length--;
+    try zstd_read_table(&reader.literal_lengths, modes >> 6, ZstdAlphabet.LiteralLengths, data, length, &used);
+    data += used;
+    length -= used;
+    try zstd_read_table(&reader.offsets, (modes >> 4) & 3, ZstdAlphabet.Offsets, data, length, &used);
+    data += used;
+    length -= used;
+    try zstd_read_table(&reader.match_lengths, (modes >> 2) & 3, ZstdAlphabet.MatchLengths, data, length, &used);
+    return reader.run_sequences(data + used, length - used, sequences);
+}
+
+fn zstd_little(data: u8*, count: usize): u64 {
+    var value: u64 = 0;
+    for (var i: usize = 0 .. count) { value |= convert(u64, data[i]) << convert(u64, 8 * i); }
+    return value;
+}
+
+// One frame after its magic number.
+fn ZstdReader_frame(reader: ZstdReader*): FormatError {
+    var input = reader.input;
+    try input.require(1);
+    var descriptor = convert(u32, input.data[input.at]);
+    var single = (descriptor & 32) != 0;
+    if (descriptor & 8) != 0 { return FormatError.Unsupported; }
+    var id_bytes: usize = (convert(usize, 1) << (descriptor & 3)) >> 1;
+    var size_bytes: usize = descriptor >= 64 ? convert(usize, 1) << (descriptor >> 6) : single ? 1 : 0;
+    var header: usize = single ? 1 : 2;
+    header += id_bytes + size_bytes;
+    try input.require(header);
+    var data = input.data + input.at + 1;
+    var reach: u64 = 0;
+    if !single {
+        var base = convert(u64, 1) << convert(u64, 10 + (*data >> 3));
+        reach = base + base / 8 * convert(u64, *data & 7);
+        data++;
+    }
+    if zstd_little(data, id_bytes) != 0 { return FormatError.Unsupported; }
+    var size = zstd_little(data + id_bytes, size_bytes);
+    if size_bytes == 2 { size += 256; }
+    if single { reach = size; }
+    input.at += header;
+    if reach > ZstdMaximumReach { return FormatError.TooLarge; }
+
+    // The frame can tell that it is smaller than what its offsets could reach.
+    if size_bytes != 0 && size < reach { reach = size; }
+    if reader.window.data == null || convert(u64, reader.window.reach) < reach {
+        reader.window.dispose();
+        try reader.window.open({context: reader, write: zstd_write_checked}, convert(usize, reach), ZstdBlockBytes + ZstdSpareBytes);
+    }
+    reader.hash.start(0);
+    reader.written = 0;
+    reader.repeats = {1, 4, 8};
+    reader.literal_lengths.ready = false;
+    reader.match_lengths.ready = false;
+    reader.offsets.ready = false;
+    reader.huffman_log = 0;
+    var last = false;
+    while !last {
+        try input.require(3);
+        var block = convert(u32, zstd_little(input.data + input.at, 3));
+        input.at += 3;
+        last = (block & 1) != 0;
+        var kind = (block >> 1) & 3;
+        var count: usize = block >> 3;
+        if kind == convert(u32, ZstdBlock.Reserved) || count > ZstdBlockBytes { return FormatError.Corrupt; }
+        var stored: usize = kind == convert(u32, ZstdBlock.Repeated) ? 1 : count;
+        try input.require(stored);
+        try reader.window.room(ZstdBlockBytes + ZstdSpareBytes);
+        data = input.data + input.at;
+        if kind == convert(u32, ZstdBlock.Compressed) { try reader.compressed_block(data, count); }
+        else {
+            var out = reader.window.data + reader.window.at;
+            if kind == convert(u32, ZstdBlock.Raw) { copy(out, data, count); } else { fill(out, *data, count); }
+            reader.window.at += count;
+        }
+        input.at += stored;
+    }
+    try reader.window.forget(); // Gives the sink the rest.
+    if size_bytes != 0 && size != reader.written { return FormatError.Corrupt; }
+    if (descriptor & 4) == 0 { return FormatError.None; }
+    try input.require(4);
+    var stored_hash = load_u32(input.data + input.at);
+    input.at += 4;
+    return stored_hash == convert(u32, reader.hash.finish() & 4294967295) ? FormatError.None : FormatError.BadChecksum;
+}
+
+// Reads the input to its end.
+fn zstd_decode(input: ByteInput*, sink: ByteSink): FormatError {
+    var reader = alloc(ZstdReader, 1);
+    if reader == null { return FormatError.OutOfMemory; }
+    fill(bits(u8*, reader), 0, sizeof(ZstdReader)); // too large for a temporary value on the stack
+    reader.input = input;
+    reader.sink = sink;
+    defer { reader.window.dispose(); free(reader); }
+    for (var frames = 0; ; frames++) {
+        try input.need(4);
+        var left = input.end - input.at;
+        if left == 0 && frames != 0 { return FormatError.None; }
+        if left < 4 { return frames == 0 ? FormatError.BadSignature : FormatError.Truncated; }
+        var magic = load_u32(input.data + input.at);
+        if magic == ZstdFrameMagic {
+            input.at += 4;
+            try reader.frame();
+            continue;
+        }
+        if (magic & 4294967280) != ZstdSkippableMagic { return FormatError.BadSignature; }
+        try input.require(8);
+        var unread: usize = load_u32(input.data + input.at + 4);
+        input.at += 8;
+        while unread != 0 {
+            try input.require(1);
+            var part = input.end - input.at < unread ? input.end - input.at : unread;
+            input.at += part;
+            unread -= part;
+        }
+    }
+}

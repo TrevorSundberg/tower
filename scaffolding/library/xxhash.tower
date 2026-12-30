@@ -51,29 +51,54 @@ fn xxhash_u64(data: u8*): u64 { return xxhash_u32(data) | (xxhash_u32(data + 4) 
 
 fn xxhash_round(lane: u64, word: u64): u64 { return xxhash_rotate(lane + word * XxhashPrime2, 31) * XxhashPrime1; }
 
-// `data` may be null when `length` is 0.
-fn xxhash64(seed: u64, data: u8*, length: usize): u64 {
+struct Xxhash64 {
+    seed: u64;
+    lanes: u64[4];
+    length: u64;
+    held: u8[32];     // the last length % 32 bytes
+}
+fn Xxhash64_start(state: Xxhash64*, seed: u64): void {
+    *state = {seed: seed, lanes: {seed + XxhashPrime1 + XxhashPrime2, seed + XxhashPrime2, seed, seed - XxhashPrime1}, ..default};
+}
+// Takes as many groups of 32 bytes as there are and returns how many bytes that was.
+fn Xxhash64_groups(state: Xxhash64*, data: u8*, length: usize): usize {
+    var a = state.lanes[0]; var b = state.lanes[1]; var c = state.lanes[2]; var d = state.lanes[3];
     var at: usize = 0;
-    var hash = seed + XxhashPrime5;
-    if length >= 32 {
-        var a = seed + XxhashPrime1 + XxhashPrime2;
-        var b = seed + XxhashPrime2;
-        var c = seed;
-        var d = seed - XxhashPrime1;
-        while length - at >= 32 {
-            a = xxhash_round(a, xxhash_u64(data + at));
-            b = xxhash_round(b, xxhash_u64(data + at + 8));
-            c = xxhash_round(c, xxhash_u64(data + at + 16));
-            d = xxhash_round(d, xxhash_u64(data + at + 24));
-            at += 32;
-        }
-        hash = xxhash_rotate(a, 1) + xxhash_rotate(b, 7) + xxhash_rotate(c, 12) + xxhash_rotate(d, 18);
-        hash = (hash ^ xxhash_round(0, a)) * XxhashPrime1 + XxhashPrime4;
-        hash = (hash ^ xxhash_round(0, b)) * XxhashPrime1 + XxhashPrime4;
-        hash = (hash ^ xxhash_round(0, c)) * XxhashPrime1 + XxhashPrime4;
-        hash = (hash ^ xxhash_round(0, d)) * XxhashPrime1 + XxhashPrime4;
+    while length - at >= 32 {
+        a = xxhash_round(a, xxhash_u64(data + at));
+        b = xxhash_round(b, xxhash_u64(data + at + 8));
+        c = xxhash_round(c, xxhash_u64(data + at + 16));
+        d = xxhash_round(d, xxhash_u64(data + at + 24));
+        at += 32;
     }
-    hash += convert(u64, length);
+    state.lanes[0] = a; state.lanes[1] = b; state.lanes[2] = c; state.lanes[3] = d;
+    return at;
+}
+// Data can come in pieces of any size. `data` may be null when `length` is 0.
+fn Xxhash64_update(state: Xxhash64*, data: u8*, length: usize): void {
+    var held = convert(usize, state.length % 32);
+    state.length += convert(u64, length);
+    if held != 0 {
+        var count = length < 32 - held ? length : 32 - held;
+        copy(&state.held[held], data, count);
+        if held + count < 32 { return; }
+        state.groups(&state.held[0], 32);
+        data += count;
+        length -= count;
+    }
+    var done = state.groups(data, length);
+    copy(&state.held[0], data + done, length - done);
+}
+fn Xxhash64_finish(state: Xxhash64*): u64 {
+    var hash = state.seed + XxhashPrime5;
+    if state.length >= 32 {
+        hash = xxhash_rotate(state.lanes[0], 1) + xxhash_rotate(state.lanes[1], 7) + xxhash_rotate(state.lanes[2], 12) + xxhash_rotate(state.lanes[3], 18);
+        for (var i: usize = 0 .. 4) { hash = (hash ^ xxhash_round(0, state.lanes[i])) * XxhashPrime1 + XxhashPrime4; }
+    }
+    hash += state.length;
+    var data = &state.held[0];
+    var length = convert(usize, state.length % 32);
+    var at: usize = 0;
     while length - at >= 8 {
         hash = xxhash_rotate(hash ^ xxhash_round(0, xxhash_u64(data + at)), 27) * XxhashPrime1 + XxhashPrime4;
         at += 8;
@@ -89,4 +114,12 @@ fn xxhash64(seed: u64, data: u8*, length: usize): u64 {
     hash = (hash ^ (hash >> 33)) * XxhashPrime2;
     hash = (hash ^ (hash >> 29)) * XxhashPrime3;
     return hash ^ (hash >> 32);
+}
+
+// `data` may be null when `length` is 0.
+fn xxhash64(seed: u64, data: u8*, length: usize): u64 {
+    var state: Xxhash64;
+    state.start(seed);
+    state.update(data, length);
+    return state.finish();
 }
