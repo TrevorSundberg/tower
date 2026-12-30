@@ -290586,3 +290586,50 @@ commands, hashes, timing rows, resource and overlap limits are retained
 on PID in `burst-spring-refresh-20261230-0459/RESULTS.md`. The next
 experiment should isolate private start notification costs without
 changing independent users of counting signals.
+
+## 2026-12-30 · Run the two independent Intgine projects together
+
+Jenkins #1408 on 3f729673de used 1201.295 s on the executor including
+teardown. Node allocation took 50 ms. The earlier admission record for
+queue 5650 had expired. All 300 CTests, 236 Playwright cases and 126
+native fixtures passed. Language checks were the last parallel work,
+873 s including a full fixture rebuild. They ended 2 s before the
+deadline. The timeout preceded the verification server closing its
+socket. Build #1407 needed 31 s for deployment and about 12 s for
+archiving. Its language phase took 684 s with cached native fixtures.
+
+The platform check and the untimed prediction project ran in sequence
+between the selected tests and the native fixtures. The former creates
+a fresh native subdirectory. The latter reads its own sources and
+writes directly in the staging directory. Have check_intgine run both
+in the four-slot release check and join them before entering Ninja or
+releasing the stage. Leave smaller schedules sequential. Keep the real
+standalone adapter, guest builds, execution runner, CTest registrations,
+platform coverage, time limits and all assertions.
+
+I built the #1408 native compiler and execution runner in a fresh tree
+on the President Linux x64 host with Clang 19 and four jobs. With that
+compiler, Node 24.22.3, Wine, QEMU and locked Playground packages,
+compare the former two calls in playground/scripts/check-language-ci.sh
+to the new --projects invocation. Use a fresh directory per pair,
+TOWER_BUILD_JOBS=4 and /usr/bin/time -v taskset -c with these CPU sets.
+The wall and CPU columns are in seconds, with serial costs summed.
+
+| CPUs | Serial wall / CPU | Together wall / CPU |
+| --- | --- | --- |
+| 4–7 | 32.91 / 73.84 | 29.37 / 85.02 and 29.89 / 85.19 |
+| 4–19 | 30.25 / 62.39 | 21.32 / 71.61 |
+
+The other wide sample took 23.34 s alongside a finishing failure test.
+Peak RSS reported by time stayed below 580 MiB per process. This omits
+simultaneous child memory. Concurrency cost more CPU and helped less on
+four cores. The small samples cannot predict executor contention or the
+time available for publication. All six runs produced 547 files. The
+503 stable hashes, including status.csv, matched. The excluded 44 files
+carry timings or output paths. The projects still check their results.
+
+Run tests/intgine_projects.tower as in scaffolding/benchmarks/intgine/README.md.
+Blocking standalone creation still left the final prediction trace.
+An unusable prediction directory still left the final browser worker
+output. Both attempts returned failure. See the President's
+incident-1ecf0b17-tower1408 records for traces and release timings.

@@ -47,6 +47,26 @@ retains the existing Ninja depfiles, module inventory and completion
 markers. The [runner](../../tools/check_intgine.tower) executes every
 selected program even when no compilation is needed.
 
+Before Ninja starts, the four-slot release check runs the standalone
+platforms and prediction projects together. Each writes its own files.
+Other slot counts keep the projects sequential. To verify that either
+failure remains fatal and the other project finishes before cleanup,
+start at the repository root with the native build and the locked
+Playground packages installed. Use a fresh working directory.
+
+```sh
+export TOWERC="$TOWER_NATIVE_BUILD/towerc" CC=clang-19 TOWER_BUILD_JOBS=4
+work=$(mktemp -d)
+src="$PWD/scaffolding/benchmarks/intgine/prediction"
+mkdir "$work/stage"
+"$TOWERC" "$src/project.tower" --cc "$CC" -o "$work/stage/prediction-project"
+"$TOWERC" scaffolding/tools/check_intgine.tower --library --emit object -o "$work/driver.o"
+"$TOWERC" tests/intgine_projects.tower --library --emit object -o "$work/test.o"
+"$TOWERC" --link-executable "$work/driver.o" "$TOWER_NATIVE_BUILD/guest-host-library.o" -o "$work/driver"
+"$TOWERC" --link-executable "$work/test.o" "$TOWER_NATIVE_BUILD/guest-host-library.o" -o "$work/test"
+"$work/test" "$PWD" "$work/driver" "$work/stage" "$work/native" "$src" "$TOWER_NATIVE_BUILD/tower-execution-tests"
+```
+
 ## Measured against Unity Burst
 The [Q16.16 spring dispatch comparison](physics/README.md) checks two Tower scheduling strategies against the same native Burst job and records every wall sample at seven sizes.
 

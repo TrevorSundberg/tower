@@ -1,0 +1,44 @@
+import tower;
+import .scaffolding.tools.tool_process_linux;
+import .scaffolding.library.libc;
+
+extern fn chdir(path: u8*): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fgetc(file: void*): i32;
+extern fn fclose(file: void*): i32;
+
+// Fail one real project before it can do work. The other must have
+// written its last result by the time check_intgine reports the error.
+fn exercise(driver: u8*, stage: u8*, output: u8*, source: u8*, runner: u8*, completed: u8*, last: u8*): bool {
+    var args: u8*[7] = {driver, "--projects", stage, output, source, runner, null};
+    var result = tool_process(driver, &args[0]);
+    if result.kind != ToolProcessKind.Exited || result.exit_code != 1 {
+        puts("Expected failure from the blocked project");
+        return false;
+    }
+    if chdir(completed) != 0 { puts("Missing sibling directory"); return false; }
+    var file = fopen(last, "rb");
+    if file == null { puts("Missing sibling output"); puts(last); return false; }
+    defer fclose(file);
+    if fgetc(file) < 0 { puts("Empty sibling output"); return false; }
+    puts(last);
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 7 || strcmp(getenv_or("TOWER_BUILD_JOBS", ""), "4") != 0 {
+        puts("Use four jobs and absolute paths for ROOT DRIVER STAGE OUTPUT SOURCE RUNNER");
+        return 2;
+    }
+    for (var i: i32 = 1; i < argc; ++i) {
+        if *argv[i] != 47 { puts("Expected an absolute path"); return 2; }
+    }
+    // The existing stage cannot be created as a fresh standalone output.
+    // The driver executable cannot be entered as a prediction directory.
+    if chdir(argv[1]) != 0 || !exercise(argv[2], argv[3], argv[3], argv[5], argv[6],
+            argv[3], "scene-stress-fast-1.trace") { return 1; }
+    if chdir(argv[1]) != 0 || !exercise(argv[2], argv[2], argv[4], argv[5], argv[6],
+            argv[4], "browser/workers-65535.threaded") { return 1; }
+    puts("Both Intgine project failures propagated after the sibling finished");
+    return 0;
+}
