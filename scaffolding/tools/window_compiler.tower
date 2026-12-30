@@ -1,0 +1,81 @@
+import tower;
+import tool_process_linux;
+
+extern fn access(path: u8*, mode: i32): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fileno(stream: void*): i32;
+extern fn fclose(stream: void*): i32;
+extern fn rename(from: u8*, to: u8*): i32;
+extern fn getenv(key: u8*): u8*;
+extern fn puts(text: u8*): i32;
+
+// The coordinator holds the platform lock. Work in the fresh detached
+// tools checkout, never the application or the SDK. Keep one complete kit.
+enum WindowKit: i32 { Missing, Verified, Invalid }
+
+fn window_capture(args: u8**, path: u8*): bool {
+    var file = fopen(path, "wb");
+    if file == null { return false; }
+    var status = tool_process_status(tool_process_output(args[0], args, fileno(file)));
+    return fclose(file) == 0 && status == 0;
+}
+
+fn window_digest(path: u8*): bool {
+    var hash: u8*[4] = {"/usr/bin/sha256sum", "compiler.inputs", "compiler.tar", null};
+    return window_capture(&hash[0], path);
+}
+
+fn window_store(saved: u8*, pending: u8*): bool {
+    var pack: u8*[5] = {"tar", "cf", "compiler.tar", "build/native", null};
+    var compare: u8*[4] = {"tar", "df", "compiler.tar", null};
+    var publish: u8*[7] = {"tar", "cf", pending, "compiler.inputs", "compiler.sha256", "compiler.tar", null};
+    return access("build/native/towerc", 1) == 0
+        && tool_process_status(tool_process("/usr/bin/tar", &pack[0])) == 0
+        && tool_process_status(tool_process("/usr/bin/tar", &compare[0])) == 0
+        && window_digest("compiler.sha256")
+        && tool_process_status(tool_process("/usr/bin/tar", &publish[0])) == 0
+        && rename(pending, saved) == 0;
+}
+
+fn window_restore(saved: u8*): WindowKit {
+    if access(saved, 0) != 0 { return *__errno_location() == 2 ? WindowKit.Missing : WindowKit.Invalid; }
+    var unpack: u8*[7] = {"tar", "xf", saved, "compiler.inputs", "compiler.sha256", "compiler.tar", null};
+    var digest: u8*[5] = {"cmp", "-s", "compiler.sha256", "compiler.actual", null};
+    var keys: u8*[5] = {"cmp", "-s", "compiler.inputs", "compiler.current", null};
+    var install: u8*[4] = {"tar", "xf", "compiler.tar", null};
+    if tool_process_status(tool_process("/usr/bin/tar", &unpack[0])) != 0
+        || !window_digest("compiler.actual")
+        || tool_process_status(tool_process("/usr/bin/cmp", &digest[0])) != 0 { return WindowKit.Invalid; }
+    var result = tool_process("/usr/bin/cmp", &keys[0]);
+    if result.kind != ToolProcessKind.Exited { return WindowKit.Invalid; }
+    if result.exit_code == 1 { return WindowKit.Missing; }
+    if result.exit_code != 0 || tool_process_status(tool_process("/usr/bin/tar", &install[0])) != 0
+        || access("build/native/towerc", 1) != 0 { return WindowKit.Invalid; }
+    return WindowKit.Verified;
+}
+
+fn window_compiler(saved: u8*, pending: u8*): i32 {
+    var build: u8*[3] = {"bash", "playground/scripts/build-native.sh", null};
+    // Only share the stock Debian build. HEAD is detached at the checked
+    // tool revision. The package database covers system headers and libraries.
+    if access("/var/lib/dpkg/status", 4) != 0 || access("/usr/lib/llvm-19/lib/libLLVM.so", 4) != 0
+        || access("/usr/bin/cmake", 1) != 0 || access("/usr/bin/ninja", 1) != 0
+        || getenv("CMAKE_TOOLCHAIN_FILE") != null || getenv("CFLAGS") != null
+        || getenv("CXXFLAGS") != null || getenv("LDFLAGS") != null || getenv("CPPFLAGS") != null {
+        return tool_process_status(tool_process("/bin/bash", &build[0]));
+    }
+    var fingerprint: u8*[9] = {"/usr/bin/sha256sum", ".git/HEAD", "/var/lib/dpkg/status",
+        "/usr/lib/llvm-19/bin/clang", "/usr/lib/llvm-19/lib/libLLVM.so",
+        "/usr/bin/ld", "/usr/bin/cmake", "/usr/bin/ninja", null};
+    if !window_capture(&fingerprint[0], "compiler.current") { return 1; }
+    var kit = window_restore(saved);
+    if kit == WindowKit.Invalid { puts("Invalid pinned window compiler cache"); return 1; }
+    if kit == WindowKit.Verified { puts("Restored verified pinned window compiler and resources"); return 0; }
+    var result = tool_process_status(tool_process("/bin/bash", &build[0]));
+    if result != 0 { return result; }
+    if rename("compiler.current", "compiler.inputs") != 0 || !window_store(saved, pending) {
+        puts("Cannot save pinned window compiler and resources"); return 1;
+    }
+    puts("Built and verified pinned window compiler and resources");
+    return 0;
+}

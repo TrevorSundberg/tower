@@ -173,7 +173,11 @@ else
             [[ -d tools ]] || checkout "$tool_revision" tools
             unset TOWER_BOOTSTRAP_COMPILER
             export LLVM_CONFIG=llvm-config-19 TOWER_NATIVE_BUILD=$stage/native
-            (cd tools && bash playground/scripts/build-native.sh)
+            if [[ $prepared ]]; then
+                (cd tools && "$prepared/handoff_objects" --window-compiler "$cache/window-compiler.tar" "$cache/window-compiler.tmp")
+            else
+                (cd tools && bash playground/scripts/build-native.sh)
+            fi
             compiler_root=$stage/tools
         fi
         export TOWERC=$compiler_root/build/native/towerc

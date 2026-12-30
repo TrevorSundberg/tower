@@ -76,6 +76,16 @@ and writes the producer revision to `build/platform-handoffs/<variant>.last`.
 It verifies the outer checksums, source revision and unpacked member checksums
 before publishing a restored directory.
 
+The ordinary window and display producers use a compiler from a separate
+detached tools checkout. On stock Debian builds the coordinator keeps one
+additional `window-compiler.tar` under the same lock. Its key includes the
+tool revision, package database and Linux build tools. The kit includes
+`towerc` and its installed resources. Both the key and the complete kit
+are checksummed and verified before installation. A changed key rebuilds
+the compiler. Damage stops the build. Retain the damaged file for diagnosis
+and evict it before retrying. A subsequent build replaces any interrupted
+`window-compiler.tmp`. The standalone Apple launcher still builds from source.
+
 The cache lives under `${XDG_CACHE_HOME:-$HOME/.cache}/tower/platform-handoffs/`.
 A directory lock serializes invocations sharing that cache. Each variant keeps
 up to three uncompressed archives (`<variant>.tar`, `<variant>.2.tar` and

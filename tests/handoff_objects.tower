@@ -1,5 +1,6 @@
 import tower;
 import .scaffolding.tools.tool_process_linux;
+import .scaffolding.tools.window_compiler;
 
 extern fn system(command: u8*): i32;
 extern fn puts(text: u8*): i32;
@@ -142,7 +143,29 @@ export fn main(argc: i32, argv: u8**): i32 {
     puts("Verified the nested package checkout from a partial Git clone");
     if !check_inputs(&argv[2], convert(usize, argc - 2)) { return 1; }
     puts("Verified proof, language test, serial recorder, library and driver inputs for the platform packages");
+    if !check_window_compiler() { puts("Incorrect pinned window compiler reuse"); return 1; }
+    puts("Verified pinned window compiler reuse, changed inputs and corruption rejection");
     if !check_slots(argv[1]) { puts("Incorrect handoff cache selection"); return 1; }
     puts("Verified alternating handoff inputs and bounded replacement");
     return 0;
+}
+
+// Application packages can change independently of the compiler kit.
+// Exercise the real archive with a tiny executable and a separate resource.
+fn check_window_compiler(): bool {
+    var saved = "window-compiler.tar";
+    if window_restore(saved) != WindowKit.Missing
+        || system("mkdir -p build/native/share && cp /usr/bin/true build/native/towerc && cp child/example build/native/share/module") != 0
+        || system("cp child/example compiler.inputs && cp compiler.inputs compiler.current") != 0
+        || !window_store(saved, "window-compiler.tmp")
+        || rename("build", "original") != 0
+        || window_restore(saved) != WindowKit.Verified
+        || system("cmp original/native/towerc build/native/towerc && cmp child/example build/native/share/module") != 0
+        || rename("build", "restored") != 0
+        || system("echo changed > compiler.current") != 0
+        || window_restore(saved) != WindowKit.Missing || access("build", 0) == 0 { return false; }
+    // Even a well-formed replacement payload is invalid with the old digest.
+    return system("cp compiler.inputs compiler.current && tar cf compiler.tar restored") == 0
+        && system("tar cf window-compiler.tar compiler.inputs compiler.sha256 compiler.tar") == 0
+        && window_restore(saved) == WindowKit.Invalid && access("build", 0) != 0;
 }

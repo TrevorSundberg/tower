@@ -292310,3 +292310,38 @@ failed the output check with 12 instead of 6. The three engines, entry
 counts, unused input, failed edit and repair checks all remain. No
 production behavior or suite timeout changed. Use the complete release
 recipe for publication and check the hosted result independently.
+
+### December 30, 2026 · Retain the pinned compiler across window package builds
+
+Jenkins Tower #1425 on e0ae9246d reached the 20-minute executor limit
+during splice timings. Queue 5696 waited 531.698 s before the Pipeline
+and 626.290 s for its node. Execution took 1,201.028 s through cancellation.
+All 300 CTests and 234 browser cases had passed. The 952 s of fresh
+platform packages overlapped Playwright at 917 s, Node at 866 s and
+language checks at 804 s. The last device checks started with about
+89 s left. No archive was produced. #1422 had also run out of time
+while producing fresh handoffs alongside these suites.
+
+The ordinary window producer ran all 51 steps to compile the same
+dcd640ac3 tools used by the preceding build. The display producer
+already shares them within a run. Preserve just that installed compiler
+and its resources between runs under the existing platform lock. The
+application sources, SDK preparation, package input digests and five
+package integrity checks are unchanged. Use the exact detached tool
+revision and system tool inputs. Keep the previous kit until its replacement
+is complete. A checksum mismatch fails before the next compiler runs.
+No test, platform or timeout changed.
+
+On the President Linux x64 machine with LLVM 19 and TOWER_BUILD_JOBS=2,
+two isolated builds with bash playground/scripts/build-native.sh took
+24.77 and 24.72 s. Absolute paths occur in compiler symbols and runtime
+IR. Compare a restore against its producer, since separate clean builds
+in different paths can have different bytes. In two fresh detached tools
+checkouts, handoff_objects --window-compiler took 24.99 s to build and
+0.33 s to restore. All 66 SHA-256 values matched. The coordinator test
+exercises a missing entry, restored executable and resource, changed
+inputs and replacement payload with a stale checksum. The first run
+still builds the compiler. These isolated measurements do not predict
+the full Jenkins duration. The complete qualification and subsequent
+Jenkins results are tracked in operations/incident-613fd0d2-tower1425
+on the President host.
