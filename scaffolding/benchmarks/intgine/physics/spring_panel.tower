@@ -1,0 +1,27 @@
+import tower;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// The generator and every reader select a known scene order independently
+// of the input bytes. Never infer the expected panel from an observed row.
+struct SpringPanel {
+    seed: u32;
+    sizes: i64[7];
+}
+
+fn spring_panel(): SpringPanel {
+    var name = getenv("INTGINE_SPRING_PANEL");
+    if name == null {
+        return {seed: 1729, sizes: {3,0,1,16,17,1025,4097}};
+    }
+    // The caller handles one batch. Each additional 64 bodies can
+    // recruit a peer, up to four participants including the caller.
+    if strcmp(name,"low") == 0 {
+        return {seed: 81031, sizes: {3,0,1,64,65,128,129}};
+    }
+    if strcmp(name,"high") == 0 {
+        return {seed: 98131, sizes: {3,0,1,192,193,1537,3073}};
+    }
+    trap("Expected INTGINE_SPRING_PANEL to be low, high or unset",1);
+}

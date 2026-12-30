@@ -1,5 +1,6 @@
 import tower;
 import library.platform;
+import .spring_panel;
 
 // Parse one original SpringPoolCheck samples.csv, including the empty control.
 struct Input { bytes: u8[4096]; at: usize; size: usize; }
@@ -103,7 +104,7 @@ fn read_scene(input: Input*, scene: Scene*, bodies: i64): void {
     for (var i: usize = 0; i < countof(scene.arms); ++i) { rank_samples(&scene.arms[i]); }
 }
 
-var sizes: i64[7] = {3,0,1,16,17,1025,4097};
+var sizes = spring_panel().sizes;
 
 fn read_launch(input: Input*, scenes: Scene*): void {
     read_header(input);

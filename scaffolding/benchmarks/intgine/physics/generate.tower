@@ -1,5 +1,6 @@
 import tower;
 import fixture;
+import spring_panel;
 
 fn next_word(seed: u32*): u32 {
     *seed = *seed * 1664525 + 1013904223;
@@ -25,8 +26,9 @@ fn literal(): void {
     send(bits(u8*, &body), sizeof(Body));
     send(bits(u8*, &body), sizeof(Body));
 }
-fn seeded(count: i32, ticks: i32, probes: i32): void {
-    var seed: u32 = 1729;
+fn seeded(count: i32, ticks: i32, initial: u32): void {
+    var seed = initial;
+    var probes = count;
     var header: SceneHeader = {probes: probes, bodies: count, ticks: ticks};
     send(bits(u8*, &header), sizeof(SceneHeader));
     for (var i: i32 = 0; i < probes; i++) {
@@ -53,10 +55,10 @@ fn seeded(count: i32, ticks: i32, probes: i32): void {
         send(bits(u8*, &body), sizeof(Body));
     }
 }
+
+var panel = spring_panel();
+var ticks: i32[6] = {1,4,8,8,16,8};
 literal();
-seeded(0, 1, 0);
-seeded(1, 4, 1);
-seeded(16, 8, 16);
-seeded(17, 8, 17);
-seeded(1025, 16, 1025);
-seeded(4097, 8, 4097);
+for (var i: usize = 0; i < 6; ++i) {
+    seeded(convert(i32,panel.sizes[i+1]),ticks[i],panel.seed);
+}

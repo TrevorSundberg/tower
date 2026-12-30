@@ -293838,3 +293838,78 @@ isolated scanner and loop checks are under `bounded-scan`, `decoder`,
 `loop` and `loop-convergence`. The separate call diagnostic is in
 `why/first`. See `qualification` there for the staged base, exact tree
 and full release checkpoints.
+
+## 2026-12-30 UTC · Burst · Check the spring worker boundaries
+
+The original fixture jumped from 17 bodies to 1,025. That left three
+worker recruitment boundaries in d91deef215 unmeasured in Unity. I froze
+two additional sets before timing. The [replay instructions](../scaffolding/benchmarks/intgine/physics/README.md#check-the-boundaries-of-worker-recruitment)
+give the seeds, hashes, compiler commands and reader selection. This
+increment changes test input generation and validation only. No timed
+kernel, scheduled job, DLL or package changed.
+
+PID ran 64 complete Unity 6000.3.10f1 Editors with Burst 1.8.25, Entities
+1.4.3 and forced Burst safety on one Core Ultra 9 285K. Each panel used
+four alternating pairs per x64 profile (generic and Skylake) per process
+mask (2 or 24 logical CPUs). We reversed mask order between panels.
+The prior and published dynamic DLLs from the admission experiment
+alternated with identical fixed and baseline plugins. In the high set,
+one earlier two-CPU Skylake control stopped after 396 rows. Its current
+working set exceeded the reported peak by 4,096 bytes. The existing
+counter check retried that slot. No partial launch entered the scores.
+
+The generator, independent oracle and native check agreed between
+unoptimized and optimized builds. Both new inputs keep seven scenes
+and 53 frames each. The original literal, empty and singleton cases
+remain controls. The Editor verified each spring result. The 49,280
+sample records and 2,560 separate interval records passed validation.
+There were zero reported timed-caller managed bytes. The largest
+observed process working set was 1,101,623,296 bytes. The counters
+include all arms and do not isolate per-arm native allocation.
+
+Each comparison below requires strictly lower median and p95 wall time
+in the same Editor at one of the eight new sizes. Each rank uses 22
+samples across two rounds after warmup. Samples at 1,537 and 3,073
+bodies average 1,024 calls. All other samples are individual calls.
+
+| Tower path | Unity reference | Prior set | Published set |
+|---|---|---:|---:|
+| Serial | Run | 128/128 | 128/128 |
+| Dynamic | Schedule followed by Complete | 111/128 | 128/128 |
+| Fixed | Schedule followed by Complete | 24/128 | 20/128 |
+
+The published dynamic path won 2,807 of 2,816 individual comparisons
+against Burst and lost nine. In direct pairs against prior Tower, it
+won 105 medians and 109 p95s, with 101 wins at both ranks. On 24 CPUs
+it lost six of eight paired medians at each larger size. On two CPUs
+it won all 16 large-frame p95 pairs against prior Tower. Representative
+wall times are medians of eight launch ranks, in µs per call.
+
+| CPUs | Bodies | Prior dynamic median / p95 | Published dynamic | Burst in published set |
+|---:|---:|---:|---:|---:|
+| 24 | 64 | 4.050 / 4.400 | 0.200 / 0.200 | 3.725 / 4.100 |
+| 24 | 193 | 4.075 / 4.700 | 4.050 / 4.550 | 5.750 / 6.350 |
+| 24 | 1,537 | 1.185 / 1.245 | 1.226 / 1.289 | 3.020 / 3.176 |
+| 2 | 3,073 | 2.709 / 12.347 | 2.607 / 2.700 | 8.433 / 15.196 |
+
+The published dynamic traces showed 113 caller-only invocations, one
+entirely on a peer, and 14 using multiple threads. Eleven had positive
+interval overlap. All 128 fixed traces used four threads and 51 had
+positive overlap. The fixed plugin was byte-identical between sets,
+so the change in its win count is not evidence of a code regression.
+At 65 bodies on two CPUs it took 9.475 / 10.850 µs against scheduled
+Burst's 3.575 / 4.800. Burst worker identities were unobserved. The
+fixed membership requirement is still expensive.
+
+I first measured separate generated inputs and size-specific readers.
+The shared selector now rejects unknown names and mismatched scene
+orders without deriving expected sizes from the observed CSV. A first
+generator used countof, unavailable at the original pinned bootstrap.
+An explicit six generated scenes fixed that compatibility failure.
+I checked both new inputs against the pin at 74f4ad57b6 and verified
+the original two hashes unchanged. With and without optimization,
+the new readers reproduced the launch, interval and cohort reports
+byte for byte for all 64 new launches and 32 original ones. They
+rejected the wrong input selection before printing any score.
+Next isolate the large-frame full-grant cost against prior Tower
+and retain separate measurements for mandatory worker participation.

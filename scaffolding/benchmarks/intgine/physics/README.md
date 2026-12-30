@@ -392,3 +392,68 @@ observed participation and overlap. These traces are separate
 untimed calls. The launcher does not select or check CPU affinity. For a
 restricted comparison, set and verify the Editor process mask before
 opening the pools. Use a fresh project for each launch.
+
+### Check the boundaries of worker recruitment
+
+The original timings jump from 17 to 1,025 bodies. Two more inputs cover
+both sides of the three points at which a four-participant batch can
+admit a peer. The [generator](generate.tower) and the launch, cohort and
+interval readers all use the [same selection](spring_panel.tower).
+Each input starts with the literal three-body example, zero and one.
+Keep those controls out of the eight new size comparisons.
+
+| INTGINE_SPRING_PANEL | Seed | Four generated sizes after the controls |
+|---|---:|---|
+| unset | 1729 | 16, 17, 1025, 4097 |
+| low | 81031 | 64, 65, 128, 129 |
+| high | 98131 | 192, 193, 1537, 3073 |
+
+Leave the variable unset for the original procedure, including
+`build-pair.sh`, `controls/check-linux.sh` and `launch.ps1`. They verify the original hashes.
+Finish the original launch first. Keep its pinned project and DLLs.
+For each additional panel, use a fresh directory on the Windows volume.
+Compile the three readers as above and use the same compiler for these
+commands from the repository root in WSL. Set `out` to that directory.
+
+```sh
+set -euo pipefail
+kit=scaffolding/benchmarks/intgine/physics
+for tool in generate oracle check; do
+    "$tc" "$kit/$tool.tower" --jobs 1 --cc clang-19 --target x86_64-pc-linux-gnu \
+        --emit exe --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
+        -o "$out/$tool"
+done
+export INTGINE_SPRING_PANEL=low
+"$out/generate" > "$out/input.bin"
+"$out/oracle" < "$out/input.bin" > "$out/oracle.bin"
+"$out/check" < "$out/input.bin" | cmp - "$out/oracle.bin"
+sha256sum "$out/input.bin" "$out/oracle.bin"
+```
+
+Use `high` in the second directory. Check both SHA-256 digests before
+running Unity. The Editor checks every spring frame. The full byte
+comparison above also checks probes and contact pairs.
+
+| Panel | input.bin | oracle.bin |
+|---|---|---|
+| low | `fa3fcc855603ae39df33a7e8cfb5c7bf9bb790acc188e7a20bfd170b7e052752` | `570bb22bdc339d2f8bbd5a6a14945d6c9e0bdd5421c38951ef67be50f0495306` |
+| high | `f39f1d3c69830199d983c6b0def62e5a6b00e718ad89b4e46771230d919fad75` | `9ac187dfaff9f861c58a9840615c3f36606e2b0ca3f27c2dcec7dc4911457ae0` |
+
+For each fresh Editor process set `INTGINE_SPRING_OUT` to the absolute
+Windows path of a new output directory containing the matching
+`oracle.bin`. Pass the initialized project's path as `$Project`. Use the
+same Editor and grant as the corresponding original launch.
+
+```powershell
+Start-Process -FilePath $Editor -WindowStyle Hidden -Wait -PassThru -ArgumentList ('-batchmode -nographics -quit -job-worker-count 4 -projectPath "{0}" -executeMethod SpringPoolCheck.Run -logFile "{1}\editor.log"' -f $Project,$env:INTGINE_SPRING_OUT)
+```
+
+Wait for exit zero. Recheck the Editor revision, package locks, DLL and
+oracle digests, and pool control after each launch. Expect 770 sample
+and 40 interval records plus headers. Keep the matching panel selected
+when running the readers in WSL. Mixing panels within a cohort or
+selecting a different panel must fail. A useful negative check is to
+pass the low samples to the high launch reader and require a nonzero
+exit with empty stdout. Unset the variable before scoring the original
+fixture again. Only 1,537 and 3,073 use 1,024-call samples in these
+additional inputs.
