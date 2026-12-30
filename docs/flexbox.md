@@ -702,6 +702,22 @@ in the owner suite. `open` has no credited equivalent.
   All 28 grid-lanes cases and 7 template-area cases matched.
   For complete diagnostics rerun a file with `FLEXBOX_TRACE=all` or set
   the variable to one fixture name. Use the standard log for inventory.
+- [x] Verify [generated setup](#checking-generated-fixture-setup)
+  independently of layout. The 74 C++ style setter names in the
+  enabled HTML cases and 68 in each binding have receiver and value
+  checks. The `normal` grid fixture exposed a difference hidden by
+  equal rectangles. All 17 HTML controls catch the expected names.
+- [x] Replay [nine Kotlin methods](flexbox-bindings.md#kotlin-layout-getters-on-fresh-nodes)
+  on fresh roots. Check indexed child lookups, inherited physical
+  edges, right-to-left layout and the seen flag. Keep all nine
+  inside the existing 120 Kotlin registrations.
+- [x] Check 753 track lists on 414 nodes in 413 enabled HTML cases
+  against 2,435 setters from the pinned C++ files. Match the receiver,
+  count and ordered tracks within each list, including fractional sizes,
+  min/max bounds and repeat mode, start and count. Allow independent
+  lists in either order. Swapping only the emitted auto-fill and
+  auto-fit modes fails exactly 29 cases, even when their rectangles
+  agree. These are additional checks on existing registrations.
 - [x] Cross-check the disabled HTML attribute against the C++ skip
   and the XML result by name. Preserve `SKIP` even when the extra
   live comparison succeeds. A difference in that comparison fails
@@ -1810,6 +1826,32 @@ in the owner suite. `open` has no credited equivalent.
   and the root as overflowing. Add the actual increment and freeze a
   track when its next share would exceed the limit. An exact fit still
   participates in the next division.
+- [x] Compare [grid stretch and reuse](../scaffolding/tests/flexbox/grid_overflow.tower)
+  through ten updates per history. Cover all four flex directions,
+  both writing directions, fixed main sizes, point bases and intrinsic
+  sizes. Test an empty grid and a grid with a resized item. Each
+  configuration exercises 30,720 histories, 307,200 layouts and
+  1,536,000 before and after node observations. Seed 1 keeps a
+  40-point track inside a 16-point panel. A parent that measures
+  with exact dimensions can observe the grid's previous overflow
+  before final stretch. With wrapping enabled, seed 6145 lets the
+  panel take its natural width of 40. In seed 18441, start alignment
+  preserves that width while a changed offer renews the child's layout
+  flag. See the [direct regressions](../scaffolding/tests/flexbox/grid_test.tower).
+  Inverting the parent overflow comparison after the fourth layout
+  must expose exactly 64 differences across 64 histories.
+- [x] Put a [grid beside another item](../scaffolding/tests/flexbox/peer_wrap.tower).
+  Resize, repeat, change the sibling, undo and reverse direction.
+  Per configuration, 40,960 histories exercise 573,440 layouts and
+  8,028,160 node observations. Some parameter combinations produce
+  identical styles. Seed 513 grows a zero-basis grid. Seed 1043
+  revisits its children as a wrapped column stretches to the same
+  final width. Seed 17409 reuses a measurement after a smaller
+  box overflowed. The parent observes the grid's current flag
+  before the grid takes its final size. A five-node check also
+  covers a line with a wider sibling. The first stretch already
+  accounts for that sibling. A change in the owner's height alone
+  need not cause the grid's descendants to receive another layout.
 - [x] Cross [track resizes and content edits](../scaffolding/tests/flexbox/grid_tracks.tower)
   with percentages, fractions, minmax, spans, nesting and direction.
   The first resize implementation failed 42 of 4,096 histories per
@@ -1951,9 +1993,14 @@ in the owner suite. `open` has no credited equivalent.
   cache eviction across mixed layout and measurement queries. Check
   shared subtrees with arbitrary edits and callbacks. Strengthen storage
   lifetimes with proofs and reduce the per-node cost of unused cache slots.
-- [ ] Extend allocation, memory and throughput checks to irregular,
-  measured and grid trees. After correctness, implement compute shaders
-  and validate CPU and GPU parity on supported hardware.
+- [x] Measure 1,024 width edits in 1,057-node regular, uneven,
+  measured and grid rows. The [grid comparison](../scaffolding/tests/flexbox/grid_overflow.tower)
+  came from separately resizing those rows. See the journal for the
+  timing protocol, allocation limits and sample results.
+- [ ] Vary tree depth, numbers of measured cells and edits per frame.
+  Measure allocation and throughput under simultaneous updates.
+  After correctness, implement compute shaders and validate CPU and
+  GPU parity on supported hardware.
 
 ## Future Temporal integration
 
@@ -2095,16 +2142,16 @@ cmake --build "$base" --parallel 8
 
 Run the 227 library tests, the 199 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 45 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 49 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 55 lifecycle tests, 28 distribution tests, 65 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 481 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 485 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
-[layout](../scaffolding/tests/flexbox/layout_suite.tower) 113 tests,
+[layout](../scaffolding/tests/flexbox/layout_suite.tower) 117 tests,
 [tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
 [sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 177 and
 [style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 90.
@@ -2368,7 +2415,12 @@ clang-19 "$out/rejections.o" "$out/host.o" -o "$out/rejections" || exit 1
 "$out/rejections" || exit 1
 cd ../yoga
 "$out/fixtures" gentest/fixtures/*.html > "$out/top-level.log"
-"$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log"
+"$out/fixtures" gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html > "$out/fixtures.log" || exit 1
+rc=0
+"$out/fixtures" --swap-repeat gentest/fixtures/*.html gentest/fixtures/grid/*.html \
+  gentest/fixtures/grid/taffy/*.html > "$out/swap-repeat.log" || rc=$?
+test "$rc" = 1 && test "$(grep -c '^DIFF .* track-setup mismatch$' "$out/swap-repeat.log")" = 29 &&
+  grep -Fxq 'fixtures cases=1183 pass=1153 fail=29 unsupported=0 visits=10878 skipped=1' "$out/swap-repeat.log" || exit 1
 "$out/bindings" java java/tests/generated/com/facebook/yoga/*.java > "$out/java.log"
 "$out/bindings" js javascript/tests/generated/*.test.ts > "$out/js.log"
 ```
@@ -2380,8 +2432,8 @@ inventory below deliberately leaves all bindings open. To reproduce
 the full table, [run the binding and generator suites](flexbox-bindings.md)
 and provide the four binding reports, JVM callback log, three workload
 logs, numeric layout log and generator TAP file.
-The reader rejects incomplete logs,
-duplicate or missing names and inconsistent skips.
+Provide the successful fixture log. The reader checks the count,
+names and skip status of fixture outcomes against the native report.
 
 ```sh
 "$out/inventory" "$out/fixtures.log" "$base/yoga.xml" "$out/asserts.xml" "$out/jni.xml" \
@@ -2409,6 +2461,121 @@ clang-19 "$out"/{owner_access,work_linux,work_dispatch,memory,worker-host}.o \
   -Wl,--export-dynamic-symbol=work_thread_entry -pthread -ldl -o "$out/access"
 for trial in {1..10}; do timeout 45s "$out/access" || exit 1; done
 ```
+
+### Checking generated fixture setup
+
+The [fixture reader](../scaffolding/tests/flexbox/fixtures.tower)
+builds each tree from HTML. The [setup checks](../scaffolding/tests/flexbox/fixture_setup.tower)
+compare the parsed inputs with the generated C++ as text. For the
+1,182 enabled cases that includes 16,323 style calls across 74 setter
+names, the configuration, 5,436 node declarations, 4,254 insertions
+and 57 text and measurement pairs. Track and area lists preserve
+their internal order. Independent properties may appear in either
+order. A two-value gap and equal longhands can represent the same
+effective axis values. The checks cover the pinned syntax. They do
+not establish browser acceptance of arbitrary CSS.
+
+In `grid_content_alignment_normal` the old parser selected Stretch
+for both content properties. Yoga's generator emits Auto on both.
+The child still filled the 120 × 100 grid in both directions. Check
+the settings before layout, including the distinction between a
+missing property and a declared default. Resolve `align-content: normal` after reading `display`. It must still stretch the flex lines
+in `align_content_normal_stretches_flex_lines`.
+
+The four runs use x64 and emulated Arm64, each with separate and
+fused sizing. Each run visits 10,878 nodes, including six visits
+in the skipped input. Only enabled fixtures earn setup or rectangle
+credit. The 17 controls below change comparisons and leave layout
+inputs untouched. Their 3,742 failing pairs cover the same 1,182
+enabled names. These are overlapping checks.
+
+| Diagnostic | Changed expectation | Failing cases |
+|---|---|---:|
+| `shape-setup` | `--wrong-insert` increments the child index | 1,157 |
+| `shape-setup` | `--wrong-text` appends `!` to the text | 49 |
+| `box-setup` | `--wrong-position` exchanges absolute and static | 1,182 |
+| `box-setup` | `--wrong-number` adds one to a flex factor, ratio or order | 275 |
+| `box-setup` | `--wrong-normal` substitutes Stretch for Auto | 1 |
+| `dimension-setup` | `--wrong-dimension` adds one percentage point, including a shorthand 0% basis | 216 |
+| `edge-setup` | `--wrong-edges` reads logical Start as physical Left | 25 |
+| `track-setup` | `--swap-repeat` exchanges auto-fill and auto-fit | 29 |
+| `style-setup` | `--drop-spans` treats spans as line numbers | 38 |
+| `style-setup` | `--wrong-area` extends the first area’s right boundary | 7 |
+| `style-setup` | `--wrong-flow` changes the flow axis | 15 |
+| `style-setup` | `--wrong-display` exchanges grid and grid lanes | 459 |
+| `style-setup` | `--wrong-lanes` disables GridLanes | 28 |
+| `style-setup` | `--wrong-justify` reads flex-end as end on items or self | 2 |
+| `style-setup` | `--wrong-gap` exchanges point and percent units | 107 |
+| `style-setup` | `--wrong-web` disables WebFlexBasis | 22 |
+| `style-setup` | `--wrong-errata` changes the errata selection | 130 |
+
+```bash
+# From the Tower root after linking the separate-sizing fixtures executable.
+(
+  set -euo pipefail
+  export LC_ALL=C FLEXBOX_FUSED_SIZES=0
+  unset FLEXBOX_TRACE
+  out=$(realpath "${out:-../flexbox-evidence}")
+  test -x "$out/fixtures"
+  logs=$(mktemp -d "$out/fixture-controls.XXXXXX")
+  echo "$logs"
+  cd ../yoga
+  test "$(git rev-parse HEAD)" = d2023f775376c1e8bf7895983a0f2d34052d22c1
+  files=(gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html)
+  test "${#files[@]}" = 239
+  "$out/fixtures" "${files[@]}" > "$logs/fixtures.log"
+  grep -Fxq 'fixtures cases=1183 pass=1182 fail=0 unsupported=0 visits=10878 skipped=1' "$logs/fixtures.log"
+  for flag in --swap-repeat --drop-spans --wrong-{area,flow,display,lanes,justify,gap,web,errata} \
+              --wrong-{insert,text,normal,position,number,dimension,edges}; do
+    case "$flag" in
+      --swap-repeat) group=track ;;
+      --wrong-insert|--wrong-text) group=shape ;;
+      --wrong-normal|--wrong-position|--wrong-number) group=box ;;
+      --wrong-dimension) group=dimension ;;
+      --wrong-edges) group=edge ;;
+      *) group=style ;;
+    esac
+    log="$logs/${flag#--}.log"
+    rc=0
+    "$out/fixtures" "$flag" "${files[@]}" > "$log" || rc=$?
+    test "$rc" = 1
+    n=$(grep -c "^DIFF .* $group-setup mismatch$" "$log")
+    test "$n" = "$(grep -c '^DIFF ' "$log")"
+    grep -Fxq "fixtures cases=1183 pass=$((1182-n)) fail=$n unsupported=0 visits=10878 skipped=1" "$log"
+    awk -v flag="$flag" '/^DIFF / {print flag, $2}' "$log" >> "$logs/pairs"
+    echo "$flag $n"
+  done
+  for log in "$logs"/*.log; do grep -Fxq 'SKIP grid_percent_items_nested_moderate' "$log"; done
+  # Match the union against the successful run, then verify every flag and case pair.
+  awk '/^PASS / {print $2}' "$logs/fixtures.log" | sort > "$logs/enabled"
+  cut -d' ' -f2 "$logs/pairs" | sort -u | cmp - "$logs/enabled"
+  test "$(wc -l < "$logs/pairs")" = 3742
+  test "$(sort "$logs/pairs" | sha256sum | cut -d' ' -f1)" = \
+    b62867178cc0daf1823ce55ea9dc9a234e5e6b1b2e9a74e539e194ee3312f865
+)
+```
+
+
+### Generated Java and JavaScript inputs
+
+[The two binding readers](../scaffolding/tests/flexbox/bindings.tower)
+compare the generated settings with each corresponding C++ case.
+Each binding has 1,094 enabled cases, 15,203 style calls across 68
+setter names and one skip. Each run retains 40,024 enabled geometry
+assertions and 10,012 node visits. This checks source data in Tower.
+The [original host suites](flexbox-bindings.md) run separately.
+
+The binding readers retain a single All gap slot. Check the slot on
+the original node, then expand it on a copy for the two-axis comparison.
+The layout uses the original tree. Supply a control after the language
+and before the files. From the Yoga root, a run of
+`"$out/bindings" java --raw-gaps java/tests/generated/com/facebook/yoga/*.java`
+must exit 1 with 59 differences. Use
+`"$out/bindings" js --raw-gaps javascript/tests/generated/*.test.ts`
+for the JavaScript equivalent. Replace `--raw-gaps` with `--drop-spans`,
+`--wrong-normal`, `--wrong-position`, `--wrong-number`,
+`--wrong-dimension` or `--wrong-edges` to catch 20, 1, 1,094, 275,
+217 or 25 cases respectively per binding.
 
 ### Retained measurements across layout generations
 
@@ -2460,6 +2627,17 @@ clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{differential,host}.o "$out/releas
 "$tc" "$src/grid_cases.tower" --library --emit object --jobs 4 -o "$out/grid_cases.o"
 clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{grid_cases,host}.o "$out/release/libyogacore.a" -o "$out/grid_cases"
 "$out/grid_cases" 1 65536
+"$tc" "$src/grid_overflow.tower" --library --emit object --jobs 4 -o "$out/grid_overflow.o" || exit 1
+clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{grid_overflow,host}.o "$out/release/libyogacore.a" -o "$out/grid_overflow" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/grid_overflow" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/grid_overflow" 6145 || exit 1
+rc=0
+FLEXBOX_FUSED_SIZES=0 "$out/grid_overflow" --wrong > "$out/grid-control.log" || rc=$?
+test "$rc" = 1 && grep -q 'failures=64 differences=64$' "$out/grid-control.log" || exit 1
+"$tc" "$src/peer_wrap.tower" --library --emit object --jobs 4 -o "$out/peer_wrap.o" || exit 1
+clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{peer_wrap,host}.o "$out/release/libyogacore.a" -o "$out/peer_wrap" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/peer_wrap" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/peer_wrap" 1043 || exit 1
 "$tc" "$src/benchmark.tower" --library --emit object --jobs 2 -o "$out/bench.o"
 clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{bench,host}.o "$out/release/libyogacore.a" \
   -Wl,--wrap=tower_allocate,--wrap=_Znwm,--wrap=_ZnwmRKSt9nothrow_t -o "$out/benchmark"

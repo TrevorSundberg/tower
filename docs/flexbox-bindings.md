@@ -336,6 +336,54 @@ measurement modes. A JVM method handle records each exit with
 measurements and 1,680 baselines include 584 throws and 17 returns of
 NaN that are rejected after the callback.
 
+### Kotlin layout getters on fresh nodes
+
+Six `java_getters` modes compare nine existing Kotlin cases with Tower
+through OpenJDK 17 and `-Xcheck:jni`. The first two cases belong to
+`YogaNodeStylePropertiesTest` and the other seven to `YogaNodeTest`.
+The two classes passed 87 and 24 tests respectively in JUnit Vintage. These 111 tests are part of the 120 Kotlin registrations.
+
+| Mode | Original methods | Paired check | Control |
+| --- | --- | --- | --- |
+| `--basis-lookup` | `testFlexBasisPercentAffectsLayout` | Height 200, child bases 60% and 40%. Read child 1, height 80. | Tower reads child 0, height 120. |
+| `--child-lookup` | `testDisplayAffectsLayout` | Offer 200 × 200. Both children have grow factor 1 and the first has display NONE. Read child 1, height 200. | Tower reads child 0, height 0. |
+| `--layout-rtl` | `directionIsPassedThrough` | An unsized RTL root publishes RTL. | Expect LTR. |
+| `--layout-margin` | `testLayoutMargin` | Read four physical margins. | Expect bottom 5. |
+| `--layout-edges` | `testLayoutPadding`, `testLayoutBorder` | Read four physical edges on each of two fresh roots. | Expect bottom 5 on both. |
+| `--layout-state` | `calculatingLayoutMarksLayoutAsUnseen`, `calculatedLayoutCanBeMarkedSeen`, `recalculatingLayoutDoesMarkAsUnseen` | Check `hasNewLayout` after each step on three unstyled roots. The ten snapshots include final results true, false and true. | Invert only the three final expectations. |
+
+Both lookups check identity and read the height on the child returned
+by `getChildAt` and `flex_child_at`. The edge cases set start, end, top
+and bottom to 1, 2, 3 and 4 on separate 100 × 100 roots with inherited
+direction. Read left, right, top and bottom and compare the float bits.
+All modes except `--child-lookup` pass two undefined layout constraints.
+
+Run this Bash block after the Tower host checks with the same `out`.
+Each control must exit 1 and report the indicated number of differences.
+
+```bash
+(
+  set -euo pipefail
+  jvm="$out/reference-jvm"
+  cp=$(printf '%s:' "$jvm"/maven/{kotlin-stdlib*,loader-classes,annotation*,nativeloader*}.jar)
+  opts=("-Djava.class.path=$jvm/classes:${cp%:}" "-Djava.library.path=$jvm/native")
+  for pair in basis-lookup:2 child-lookup:2 layout-rtl:1 layout-margin:1 layout-edges:2 layout-state:3; do
+    mode=${pair%:*}
+    differences=${pair#*:}
+    log="$out/getters-$mode"
+    "$out/java_getters" "${opts[@]}" "--$mode" > "$log.log" 2> "$log.err"
+    test ! -s "$log.err"
+    tail -n 1 "$log.log" | grep ' differences=0$'
+    status=0
+    "$out/java_getters" "${opts[@]}" "--wrong-$mode" > "$log-bad.log" 2> "$log-bad.err" || status=$?
+    printf '%s exited %s\n' "--wrong-$mode" "$status"
+    test "$status" = 1
+    test ! -s "$log-bad.err"
+    tail -n 1 "$log-bad.log" | grep " differences=$differences$"
+  done
+)
+```
+
 ### Events during interrupted layouts
 
 The optional [Tower probe](../scaffolding/tests/flexbox/history_events.tower)
@@ -346,7 +394,7 @@ before it expires. The commands above use the original JNI objects
 from the Linux x64 build in a separate library. The stock library and
 its comparison stay unchanged.
 
-With `--events`, the eight groups above match 23,735 ordered events
+With `--events`, the eight retry groups match 23,735 ordered events
 over 2,263 attempts. The two failing logger attempts add 14 events.
 Compare the node, event kind, visit type, input modes and dimensions,
 measurement result, reason and all pass counters. Compare float bits

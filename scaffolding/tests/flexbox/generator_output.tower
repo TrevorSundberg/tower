@@ -10,7 +10,7 @@ import library.decimal_text;
 import ..library.flexbox.model;
 import ..library.flexbox.errors;
 
-struct GeneratorText { bytes: u8[512]; }
+struct GeneratorText { bytes: u8[1024]; }
 
 fn generator_append(out: GeneratorText*, piece: u8*): void {
     append_text(&out.bytes[0], sizeof(decltype(out.bytes)), piece);
@@ -74,31 +74,61 @@ fn generator_placement(out: GeneratorText*, grid: FlexGrid*, declarations: u8*):
     }
 }
 
+// The pinned fixture lengths are nonnegative and have at most two
+// decimal places. Require an exact round trip to the parsed value.
 fn generator_breadth(out: GeneratorText*, size: FlexTrackSize): void {
     generator_append(out, ", YGGridTrackType");
     if size.unit == FlexTrackUnit.Points { generator_append(out, "Points"); }
     else if size.unit == FlexTrackUnit.Fr { generator_append(out, "Fr"); }
     else if size.unit == FlexTrackUnit.FitContent { generator_append(out, "FitContent"); }
+    else if size.unit == FlexTrackUnit.Percent { generator_append(out, "Percent"); }
+    else if size.unit == FlexTrackUnit.Auto { generator_append(out, "Auto"); }
+    else if size.unit == FlexTrackUnit.MaxContent { generator_append(out, "MaxContent"); }
     else { trap("Unsupported generator track type", 0); }
-    if !(size.value >= 0 && size.value < 2147483648) || convert(f32, convert(i32, size.value)) != size.value {
-        trap("Expected an integral fixture track size", 0);
-    }
+    if !(size.value >= 0 && size.value < 2147483648) { trap("Invalid fixture track size", 0); }
+    var amount = convert(i64, convert(f64, size.value) * 100 + 0.5);
+    if convert(f32, convert(f64, amount) / 100) != size.value { trap("Inexact fixture track size", 0); }
     generator_append(out, ", ");
-    generator_integer(out, convert(i64, size.value));
+    generator_integer(out, amount / 100);
+    if amount % 100 != 0 {
+        generator_append(out, ".");
+        generator_integer(out, amount / 10 % 10);
+        if amount % 10 != 0 { generator_integer(out, amount % 10); }
+        generator_append(out, "f");
+    }
 }
 
-fn generator_columns(out: GeneratorText*, tracks: FlexTracks): void {
-    generator_setter(out, "TemplateColumnsCount(item, ");
+fn generator_track_call(out: GeneratorText*, node: u8*, rows: bool, automatic: bool, suffix: u8*): void {
+    generator_setter(out, automatic ? "Auto" : "Template");
+    generator_append(out, rows ? "Row" : "Column");
+    generator_append(out, suffix);
+    generator_append(out, "(");
+    generator_append(out, node);
+    generator_append(out, ", ");
+}
+
+fn generator_tracks(out: GeneratorText*, node: u8*, axis: FlexTrackAxis*, rows: bool, automatic: bool): void {
+    var tracks = automatic ? axis.automatic : axis.tracks;
+    if tracks.count == 0 { return; }
+    generator_track_call(out, node, rows, automatic, "sCount");
     generator_integer(out, convert(i64, tracks.count));
     generator_append(out, ");");
     for (var i: usize = 0; i < tracks.count; i++) {
         var track = &tracks.data[i];
-        generator_setter(out, track.range ? "TemplateColumnMinMax(item, " : "TemplateColumn(item, ");
+        generator_track_call(out, node, rows, automatic, track.range ? "MinMax" : "");
         generator_integer(out, convert(i64, i));
         generator_breadth(out, track.min);
         if track.range { generator_breadth(out, track.max); }
         generator_append(out, ");");
     }
+    var group = axis.repeat;
+    if automatic || group.mode == FlexRepeatMode.None { return; }
+    generator_track_call(out, node, rows, false, "sAutoRepeat");
+    generator_append(out, group.mode == FlexRepeatMode.Fit ? "YGGridAutoRepeatAutoFit, " : "YGGridAutoRepeatAutoFill, ");
+    generator_integer(out, convert(i64, group.start));
+    generator_append(out, ", ");
+    generator_integer(out, convert(i64, group.count));
+    generator_append(out, ");");
 }
 
 // A fixed repeat may itself be unsupported by the fixture reader. Check
@@ -147,7 +177,10 @@ fn generator_emit(out: GeneratorText*, pool: FixtureGrid*, declarations: u8*): F
         }
         return { kind: FlexErrorKind.Argument, message: "gentest cannot express this grid declaration" };
     }
-    if pool.value.columns.tracks.count != 0 { generator_columns(out, pool.value.columns.tracks); }
-    else { generator_placement(out, &pool.value, &source[0]); }
+    generator_tracks(out, "item", &pool.value.columns, false, false);
+    generator_tracks(out, "item", &pool.value.rows, true, false);
+    generator_tracks(out, "item", &pool.value.columns, false, true);
+    generator_tracks(out, "item", &pool.value.rows, true, true);
+    if out.bytes[0] == 0 { generator_placement(out, &pool.value, &source[0]); }
     return default;
 }

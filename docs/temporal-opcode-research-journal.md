@@ -289754,3 +289754,407 @@ signal entry and wait for release. Check thread_done while it waits,
 then permit the write and check completion, join and visibility. Keep
 the separate sleep checks. The revised program passed with no delay
 and with injected 50, 100 and 250 ms delays. No test was removed.
+
+## 2026-12-30 · Flexbox grid overflow, natural stretch and fit limits
+
+Published the previous work as `8c31faee00071e0fe7bbf0d45f67616bdf14cf05`
+on `b0d0999299426e824d4ef48cc59bcaaaa6ce8dd6`. The exact local recipe
+passed in 14:43.25 on `aed153f9a3909fd4464237b437f0d89856648948`
+with 236 browser passes and all eight Flexbox groups. The local site
+SHA-256 was
+`e9f7d6a3514825cacd40d9614889438de88289d23ec8ef7490ab653e96ee67d4`.
+The receipt, push, 14 attempts and [case inventory](flexbox.md)
+are documented under `../flexbox-evidence/swarm/interruptions-b23fe788`.
+The inventory still has 4,043 enabled ordinary registrations and
+three skips of the same disabled upstream case. Of those enabled,
+3,370 are generated comparisons and 673 have companion contracts.
+
+The qualifying compiler produced 133 different objects in 137
+comparisons with earlier builds. Repeated all selected comparisons
+on the published Flexbox files with the qualifying native compiler
+(SHA-256 `f46b010b9fa561dbbe6ea620ccf6f759cd2102625102a610333d49a660704d38`).
+All 137 rebuilt files matched independent builds with that compiler
+and all 465 selected outputs matched the earlier results. See
+`published/proof2.sh` and `published/verified.sha256`. The first
+aggregate check had a shell syntax error. Two outer sessions ended
+early. Their child jobs completed and the independent validation
+checked the outputs. Arm64 here and below uses QEMU.
+
+### A larger single-width edit
+
+The next unchecked item was the memory and latency of uneven,
+measured and grid trees. On worker 6, compare the native Tower
+layout with Clang 19 Release Yoga at
+`d2023f775376c1e8bf7895983a0f2d34052d22c1`. The measurements use
+the published code above, before the changes below. From
+`../flexbox-evidence/swarm/row-edits-8c31faee`, see
+`costCompile2.sh`, `costMeasure2.sh`, `costStats2.sh` and
+`series2/medians.tsv`. The temporary Tower drivers live in that
+directory's `scaffolding/tests/flexbox`. Each process has 1,057
+nodes, 32 rows and 1,024 cells. Vary the cells per row from 17
+to 47, use one width-dependent label or give every row 32 fixed
+tracks of 23 points with one-point gaps. Keep the first cell
+alternating between 21 and 16.
+
+Median wall milliseconds for 1,024 edits from seven alternating
+process pairs on CPU 12. The generation test used CPU 26.
+
+| Shape | Tower | Yoga | Counted calls Tower / Yoga | Peak KiB Tower / Yoga |
+| --- | ---: | ---: | ---: | ---: |
+| Regular | 118.901 | 70.777 | 0 / 2,048 | 4,692 / 5,500 |
+| Irregular | 110.200 | 67.117 | 0 / 2,048 | 4,676 / 5,700 |
+| Measured | 117.484 | 71.052 | 0 / 2,048 | 4,700 / 5,528 |
+| Grid | 99.263 | 77.235 | 1,024 / 12,288 | 4,700 / 5,488 |
+
+The first trial assumed one setup allocation for all four shapes
+and stopped at the grid. Grid setup required 33 requests, including
+the node arena. Its edits requested 1,216,512 bytes in Tower and
+4,390,912 in C++. The counters cover direct Tower allocation and
+two forms of scalar new. Process RSS includes the executable,
+libraries and temporary input storage. Both engines had zero
+counted requests during cached repeats. Tower was slower on all
+four edit workloads. These figures apply to this host and size.
+
+The independent `row_replay.tower` checks every step of that timing
+sequence, including setup. All 2,049 layouts per engine and
+4,331,586 node observations per shape matched in both arithmetic
+modes on x64 and emulated Arm64. Also use the 12-pass sequences
+which consume the publication flags and compare every screen
+rectangle with a rebuilt tree. In left-to-right layout a single
+regular cell edit changed 29 rectangles and set 65 flags. A large
+resize changed all 1,057 regular rectangles, 33 grid rectangles
+left to right and all 1,057 grid rectangles right to left. Temporal
+and renderer integration remain future work.
+
+### Fixed grid inside a flex line
+
+The grid edit following a shrink to 640 points produced five
+different overflow observations per direction and mode. This was
+independent of the timed edits above. Reducing to a parent and an
+empty grid with a 40-point track is sufficient. At width 16 only
+the grid overflows. An unchanged offer can hit the root cache.
+At width 17 the parent takes the grid's previous overflow during
+measurement. At width 40 the parent still sees overflow while the
+grid clears it. An unchanged offer keeps those flags and 41 clears
+both. In Yoga, an exact measurement may finish before clearing
+the prior result. Consult `algorithm/CalculateLayout.cpp` for
+fixed measurements and the stretch decision and
+`algorithm/grid/GridLayout.cpp` for track overflow after measurement.
+
+The evidence directory is `../flexbox-evidence/swarm/grid-overflow-8c31faee`.
+The first correction retained the result for exact stretch and
+cleared all 36,864 differences in the original 4,096 histories
+(`gridBase1.sh` and `gridTry1.sh`). Additional controls in
+`baseCtrl1.sh` and `qualCtrl1.sh` exposed two pre-existing differences.
+In a wrapped line with room along the main axis, the grid can
+keep the natural width of its track instead of the 16-point offer.
+In a start-aligned panel the calculated 40-point size can remain
+unchanged while a different fit limit requires visiting the cell.
+Use the natural cross layout for the first and compare the effective
+limits before reusing a grid in the second. Keep the lane path
+separate. No new fields or proof boundary are necessary.
+
+The expanded Tower comparison is `grid_overflow.tower`.
+`evalBase2.sh` ran that source with the previous library.
+12,800 of 30,720 histories failed with 441,408 differences, including
+pre-layout observations of prior results. The failures comprised
+4,096 single-line, 6,144 wrapped and 2,560 start-aligned histories.
+The final comparison uses `prepare2.sh`, `qualPanel2.sh` and
+`qualOverflow2.sh`. Per configuration all 307,200 layouts and
+1,536,000 observations matched. Each of four inverted controls
+failed on all 64 histories. See seeds 1, 6145 and 18441, and the
+two new direct tests in `grid_test.tower`. The row replay also
+matched all 48 positive combinations and detected all 16 displaced
+rectangles. It compares retained Yoga state separately from fresh
+Tower rectangles. The first row rebuild referenced a manifest in
+the wrong folder. `qualRows3.sh` includes the correct check.
+
+The comparison kit used the compiler above and the 247 Flexbox
+inputs in `candidate2/draft-7/inputs.sha256`. All three sets of
+generated tests matched on both architectures in both arithmetic
+modes with the usual skips. The independent eight-family replay
+checked 1,048,576 histories and 140,960,494 node observations per
+x64 mode and 32,768 histories and 4,401,290 observations per
+emulated Arm64 mode. See `qualGen2.sh`. The 465 selected outputs
+matched 8c31faee byte for byte in `qualStable2.sh`. The debug check
+first started before object generation finished. The next check
+used the wrong working directory for the manifests. `qualDebug4.sh`
+verified both and passed. `qualDoc3.sh` compared the small
+standalone command outputs after all targets had finished.
+
+The full generation comparison on 8c31faee completed 4,294,967,302
+public layout calls per engine in 26:16.56. All 92 snapshots and
+13 callbacks matched with zero differences and the preceding
+revision's output was identical. See the preceding evidence root's
+`verified/long/results.sha256`. The newer grid tree repeated short
+and forced cycles. The full public count belongs to 8c31faee.
+
+### Jenkins component timeout
+
+The automatic job 1400 for 8c31faee failed after 1,071.5 seconds.
+The component check with one job expired at 60.10 seconds. Its
+four-job partner finished in 58.83 seconds. The other six Flexbox
+groups, sanitizers and 236 browser tests passed. No site archive
+was published by that build. The terminal log and hashes are under
+`interruptions-b23fe788/verified/gate-b0d09992-aed153f9a390`.
+Fast-forwarded through the concurrent Temporal change 9182d4ee.
+
+I tested a local alternative with lifecycle, minimum and
+distribution in one group and sizing and event observations in
+another. The four names, job counts, test bodies and deadlines
+stayed unchanged. See below for the grouping retained on main. The first timing script failed to
+extract test lines because of shell expansion. The second suffered
+contention with two QEMU jobs on sibling threads. For the third
+trial, pin each compilation to a separate physical core, outside
+those two pairs. See `splitThird.sh` and `verifySplit3.sh`. Compare
+five groupings across 13 distinct import sets for each job count.
+The original and selected samples in seconds were as follows.
+
+| Jobs | Components before / after | Sizing before / after | Longest before / after |
+| --- | ---: | ---: | ---: |
+| 1 | 19.64 / 16.60 | 16.30 / 18.39 | 19.64 / 18.48 |
+| 4 | 19.30 / 16.05 | 15.49 / 17.43 | 19.30 / 17.65 |
+
+These are local samples under parallel load. The remote executor
+can be slower. This local candidate has the lowest sum across
+both widths among the five measured choices. The only changes
+to the 247 inputs between `candidate2` and `candidate3` are the
+two suite imports. `qualGroup3.sh` checked the actual registrations
+against all 483 interpreter locations, once per job count.
+`prove3.sh` verifies these results, 79 focused comparisons, 68
+panel combinations and 52 additional grid runs. Its 85-entry
+manifest is `candidate2/verified.sha256`. Preserve the timeouts
+and repeat the full gate on the resulting tree.
+
+The earlier percentage and interrupted callback differences remain
+open. Larger mixed trees, host behavior, physical Arm64, Temporal
+integration, further performance work and the GPU path remain
+outside this correction.
+
+The exact local check on 657f1c2c43943c209687af18c8d851db69163f29
+over 9182d4ee reached the 15-minute limit. All eight Flexbox
+groups passed. Components took 26.00 and 23.47 seconds, sizing
+28.81 and 23.66 seconds. The native checks, sanitizers and 236
+browser cases also passed. Main advanced to a7f3e6d7. Retain both
+journal entries and run the full recipe again.
+
+The next attempt on tree e03ccd458b81274d631f4b5b8a1bb0dcbc53e443
+was superseded by Burst's 9898342b. I stopped the old check and
+kept the published suite organization. My local redistribution
+above remains a timing experiment. The new tree adds only the
+two layout registrations, making the counts 115 / 101 / 177 / 90.
+A quoting mistake in the last validation command after the
+fast-forward was corrected in `prepare4.sh`. It verified all
+earlier Flexbox file hashes outside the three regrouped roots.
+`qualGroup4.sh` compares the actual combined registrations to the
+483 interpreter locations at both compiler job counts. The timeout
+and worker settings are unchanged.
+
+The run on tree 8f0c6bbf46a824d859b575ec37c785881cdca829 timed
+out at 15:00.68 in platform checks after 236 browser tests, all
+eight Flexbox checks and native, ASan and TSan passed. Main moved
+to 996afd92. The tracked hook prevented the commit. Retain the
+original record under `gate-9898342b-8f0c6bbf46a8` and reconcile
+the new compiler, release and journal entries.
+
+### A flexible grid next to other items
+
+The additional sibling replay `peer_wrap.tower` resizes a flex line,
+changes a sibling's size, restores it and switches direction. It
+checks seven nodes before and after each of fourteen layouts. Some
+styles recur across the 40,960 histories. The previous published
+library at 8c31faee failed 10,816 histories with 236,756 differing
+observations in x64 separate mode. See `evalPeer1.sh` and
+`old-grid/compare/results` in the same evidence directory.
+The first launch had a shell quoting error.
+
+The original single-grid correction still missed 64 of the first
+1,024 sibling histories. In seed 513, the grid can grow and shrink.
+Its zero starting basis allows it to stay on the same line at
+55 points. The sibling and gap take 16 and the grid overflows at 39.
+The parent should see that flag on the next change. An unnecessary
+intrinsic measurement was clearing the flag during basis collection.
+Defer this query for a known basis, then choose between an exact
+offer and a fit to the assigned main size after line breaking.
+A fresh fit can clear overflow. A cache hit keeps the live flag,
+even if it reuses a measurement from several layouts earlier.
+See `algorithm/FlexBasis.h`, `algorithm/CalculateLayout.cpp` and
+`algorithm/FlexLine.cpp` in Yoga.
+
+The short reduction in `alignment-reduction` passed on trial 4,
+but 32 of 128 cases with extra basis values failed. Trial 5 deferred
+too much without fitting after wrapping, losing 4,096 of the earlier
+30,720 cases. Trial 6 passed those yet failed 704 of the 40,960
+larger cases. Removing a redundant overflow reset reduced that to
+256 failures. The remaining differences concerned descendants of
+a grid stretched across a column. First lay out the grid at the
+line's original width, then at the width after distributing space.
+This fixed seed 1043. See `measureLine6.sh` through `measureLine8.sh`.
+
+A separate five-node check then caught four cases in sixteen with
+extra notifications despite identical rectangles. A 60-point sibling
+can set the width of the grid's own line even when the grid itself
+would take only 40. A different line needs 20. At owner width 80
+there is no extra space and repeating a narrower measurement is
+wrong. At width 100 the two lines each get ten extra points. Carry
+the original line extent through placement and apply the grid's own
+margins and bounds. The final direct test checks both cases and an
+unchanged offer. Compare `five-check-5` with `cost-6`. The extra scalar
+has no storage lifetime beyond this call.
+
+### Comparing setup independently of rectangles
+
+The earlier HTML reader jumped to the first layout in the generated
+C++ files. Two tests with identical groups of 48 rectangle assertions
+use different auto-repeat modes. The reader now checks the generated
+calls for each parsed track list and resolves each receiver through
+the fixture tree. The serializer supports the six fractional spellings
+in these fixtures and verifies the round trip to hundredths. The
+largest emitted list needs 608 bytes, so reserve 1,024. This checks
+each list in order. It does not enforce order across independent
+lists or implement a general CSS generator.
+
+The independent `matrix-evaluation` inventory counted 753 lists on
+414 nodes in 413 enabled fixtures. The 2,435 calls include 1,599
+single tracks, 54 min/max pairs and 29 auto-repeat declarations.
+The first helper builds exposed a reserved identifier and a missing
+aggregate borrow. The first host run raced manifest creation and
+two early build lists selected the previous panel group. After
+correcting the launch commands, all original 16 strings and 25
+rejections matched under Node 22. The separate controls accepted
+three inputs and detected all thirteen altered setups. Reversing the
+two selected repeat modes caught exactly two mismatches. Changing
+every repeat mode caught all 29. These checks add no registrations.
+
+### Final replay on the expanded source set
+
+Use `prepare6.sh`, `check6.sh`, `allUnit6.sh`, `allGen6.sh`,
+`panel6.sh`, `stretch6.sh`, `repeat6.sh`, `rows6.sh` and
+`proof6.sh` for the recorded commands. The replay compiler is the
+one identified above. The input list in `candidate6/draft-7`
+covers 248 Flexbox files. The interpreter, one-job and four-job
+lists all match at 485 locations, including the 117 / 101 / 177 / 90
+release groups. Each of the four architecture and sizing combinations
+matched all 3,370 enabled generated comparisons with the usual three
+skips. Both x64 inventories matched the same 4,069 rows against the
+previously captured original runner reports. The eight-family replay
+matched the earlier counts and logs. All 48 positive row comparisons
+passed and all 16 displaced rectangles failed as intended. Each mode
+matched all 30,720 single-grid histories and 40,960 sibling histories,
+including 8,028,160 node observations in the sibling run.
+
+The additional x64 checks under `matrix-6`, `registration-6` and
+`cost-6` include 256 incremental auto-repeat histories, nested grids,
+allocation counts and visible UI changes. The 33-band grid requested
+1,188 bytes on an edit. Across two directions the viewport check
+counted 150 keyed display-list writes in 28 layouts including 64
+initial adds. A resize checked all 32 cells. Editing a fixed-size
+label caused one update while visible and none when clipped out.
+The comparison used a complete list rebuilt from Yoga's geometry.
+There was no rasterizer, font measurement or Temporal replay. Temporal's policy, allocator
+reuse across recursive grids, other host contracts and GPU layout
+remain open.
+
+The fourth local qualification used tree `0dca581a5cf0` on
+`996afd92`. Native, ASan and TSan checks passed in 494 seconds.
+Stopped the run at 11:57.44 when `bcb52bb1` changed the gate
+schedule and the standalone compiler job limit. The new base left
+all 248 Flexbox input hashes and the CMake registration unchanged.
+See `gate-996afd92-0dca581a5cf0/gate-4.log`, `ff5.sh` and
+`stage5.sh` in the grid evidence directory.
+
+The fifth run on `bcb52bb1` tested `2fab7519be8e` and timed out
+at 15:00.73 during Intgine's platform checks. The 236 browser
+tests, native and sanitizer checks and eight Flexbox groups passed.
+The one-job component group took 31.05 seconds. Main moved to
+`6a9eb7ba` with a change to overlap the independent prediction
+checks. See `gate-bcb52bb1-2fab7519be8e/gate-5.log` and `ff6.sh`.
+
+### Verifying setup independently of rectangles
+
+A successful rectangle comparison can miss an incorrect input
+shared by the two layout paths. Use Yoga at the same pin above.
+Compare `gentest/fixtures/grid/YGGridContentAlignmentDefaultsTest.html`,
+the generated C++ lines 72–73 and the handling of normal in
+`gentest/src/CssToYoga.ts`. The original reader used Stretch on both
+axes in `grid_content_alignment_normal`. The generated setters use
+Auto. The 120 × 100 child still fills the grid. Check the settings
+before layout and resolve normal after reading display. The distinct
+flex-line case still needs Stretch. See the sole failure in
+`styles-6/panels/first/all.cases`, the correction in `styles-7` and
+the assembled checks in `styles-10`. The library stores no additional
+pointers. The added metadata belongs to the test reader and lasts
+only for the current fixture.
+
+The extended audit in the grid evidence directory covers 27,489
+pre-layout calls and declarations for the 1,182 enabled HTML cases.
+The original 2,435 track calls above are part of 16,323 style calls
+across 74 names. Also check 5,436 node declarations, 4,254 child
+insertions, 57 pairs of text and measurement calls, 180 configuration
+settings and 1,182 configurations. The reader checks effective
+values for shorthands that expand onto multiple individual edges.
+It assumes the pinned syntax and does not implement a general CSS
+parser. The three skips and 4,069 inventory rows are unchanged.
+
+Run the [fixture controls](flexbox.md#checking-generated-fixture-setup)
+after the main comparison. See `iBuild10.sh`, `iRuns10.sh`,
+`iCtrl10.sh` and `checkDoc7.sh`. Each platform and sizing mode
+matched all 3,742 pairs of deliberate errors and case names for 17
+controls. Their union covered 1,182 cases. Reversing the position
+comparison flags a child in two cases with relative roots. The
+synthetic checks accepted 49 valid sequences and rejected 172
+alterations. The order control had initially accepted omission
+and rejected a correctly emitted zero. Remember the presence
+of a zero order, explicit Auto alignment and a zero aspect ratio
+even when the resolved style alone loses that information.
+
+Earlier harness failures are retained. Arm64 initially showed
+35 text differences. The test had incorrectly wrapped Yoga's
+own native measurement function with the adapter for Tower
+callbacks. Relinking the same objects directly in `direct7.sh`
+cleared all 35. A scratch control used a reserved identifier.
+The earlier verified list driver and the renamed local variables
+compiled. Two setup scripts also stopped on a shell quote and
+a missing copy of a manifest. A malformed process ID in
+`stretch7.sh` stopped the run after linking. The corrected
+`stretch7b.sh` verifies the object and executable digests first.
+
+The Java and JavaScript readers check 15,203 corresponding
+styles per binding across 68 setter names. Each input retains
+the original single All gutter. Check its receiver before
+expanding the slot on a temporary copy for the common comparison.
+The binding reader keeps the live text callbacks intact.
+`check-placement/bindings/attempt-2` and `arm-validation`
+record the seven controls and positive runs on both targets.
+Their named logs agreed across sizing modes and targets.
+
+`check-kotlin/paired/run.lzN8ttkE/verify.sh` runs the two original
+JUnit classes and six Tower driver modes using OpenJDK 17 in
+separate processes. Both classes passed all 111 tests. All nine
+paired cases matched. The six controls exited 1 with 11 differences
+in total. Reading the other child changed height from 80 to 120
+in one case and from 200 to 0 in another. All eleven earlier
+optional modes matched their recorded streams, including their
+expected diagnostics. See `check-kotlin/paired/legacy/run.sh`.
+These checks strengthen existing registrations.
+
+The integrated source adds five test file changes to the previous
+replay. `freeze7.sh` and `candidate7/snapshot.sha256` identify the
+249 Flexbox files and native compiler from the fifth local gate
+(SHA-256 `09acf62bd288b811bc6ded7a7cc565e208e3cfe4f285598bc130e3a944e65bc1`).
+`allUnit7.sh`, `allGen7.sh`, `stretch7b.sh` and `proof7b.sh`
+check the same 485 test locations, generated outputs, inventory,
+eight-family replay and both new grid drivers against the results
+above. The wider comparisons still do not address arbitrary edits,
+host coverage on other systems, Temporal or GPU execution.
+
+The first aggregate comparison also included a process ID from
+`taskset`. The corrected comparison skips the two affinity headers
+and verifies all 32 binding result rows. The 40-entry manifest
+`candidate7/verified.sha256` has digest
+`eadf582573938473b5610d96adf3c421b6ee05a052b5d97721a3ef93198c0569`.
+
+The sixth gate on `6a9eb7ba` used `5bfa731aa068`. I stopped
+it at 11:05.37 after `7993653f` changed the WASI schedule and
+platform thread check. See `gate-6a9eb7ba-5bfa731aa068/gate-6.log`.
+The checksums of all 249 Flexbox files are unchanged.

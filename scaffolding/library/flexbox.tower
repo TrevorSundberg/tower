@@ -526,6 +526,12 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
                     ((flow.preview || stretch || width >= 0 || (parent.parent == 0 && (!flow.row || flow.exact_cross))) &&
                         flex_plain_measure(tree, node))));
         }
+        // Defer the cross query for a known grid basis until line breaks
+        // are known. An early intrinsic query would clear cached overflow.
+        if main >= 0 && stretch && flow.exact_cross && flow.wrap != FlexWrap.NoWrap &&
+            flex_track_grid(node) && !(node.style.ratio > 0) {
+            defer_measure = true;
+        }
         if defer_measure { cross = flex_frame(node, !flow.row); }
         // Transferring an aspect ratio can determine both constraints.
         // The intrinsic basis still visits the measurement cache.
@@ -936,7 +942,8 @@ fn flex_mirror_cross(parent: FlexNode*, flow: FlexFlow*, position: f32, size: f3
         + flex_start(parent, row, flow.cross_reverse) - flex_start(parent, row, !flow.cross_reverse);
 }
 
-fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: FlexLine, line_start: f32, natural_start: f32): void {
+fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: FlexLine, line_start: f32,
+    natural_start: f32, natural_cross: f32): void {
     var web = flex_web_basis(tree, parent);
     var remaining = flex_node(tree, line.first).item.remaining;
     if remaining < 0 {
@@ -996,6 +1003,18 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
             if row { requested.height = FlexUndefined; }
             else { requested.width = FlexUndefined; }
         }
+        var track = flex_track_grid(node);
+        var initial_main = flex_along(requested, row);
+        var expanded = (row || track) && flow.wrap != FlexWrap.NoWrap && node.item.auto_cross &&
+            node.first != 0 && parent.style.content == FlexAlign.Stretch;
+        var initial = node.item.cross;
+        if expanded && track {
+            // The first stretch already includes the widest sibling.
+            // Only extra space distributed to this line can enlarge it.
+            var room = flex_stretched_leaf(node, natural_cross, flex_span(margin, !row));
+            initial = flex_bound(node, !row, room, flex_along(flow.inner, !row));
+        }
+        expanded = expanded && initial < cross;
         var advance = FlexUndefined;
         // Siblings advance by the fitted main extent before final
         // stretch can hit an older, pixel-equivalent measurement.
@@ -1010,7 +1029,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
             // The column uses its logical horizontal margin budget for
             // its outer height. The content still loses its vertical margin.
             var across = flex_margin_span_at(node, margin, true, flow.inner.width);
-            if across != 0 || !flex_near(line.cross, node.item.cross) {
+            if across != 0 || !flex_near(line.cross, initial) {
                 // The siblings were positioned before this final stretch.
                 advance = flex_bound(node, false, requested.height, flow.inner.height);
                 requested.height = flex_bound(node, false, stretch_main + across - margins, flow.inner.height);
@@ -1028,18 +1047,18 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         // expands it. Resolve nested percentages against both constraints.
         var measured_overflow = node.item.loose ? node.item.sampled_overflow : node.layout.overflow;
         if flex_grid_enabled(tree, node) {
-            // A grid's measurement pass returns before laying out items.
+            // An exact stretch can finish measurement without visiting
+            // the tracks. The parent then sees the grid's prior overflow
+            // before the final layout computes the next value.
+            if !flow.exact_cross || !track { measured_overflow = false; }
             // Unstretched cross sizes still depend on intrinsic tracks.
-            measured_overflow = false;
             if node.item.measure_cross && !node.item.auto_cross && !(node.style.ratio > 0) {
                 if row { requested.height = FlexUndefined; }
                 else { requested.width = FlexUndefined; }
             }
         }
-        var expanded = row && flow.wrap != FlexWrap.NoWrap && node.item.auto_cross && node.first != 0
-            && node.item.cross < cross && parent.style.content == FlexAlign.Stretch;
         if expanded {
-            var natural = flex_size(row, requested.width, node.item.cross);
+            var natural = flex_size(row, initial_main, initial);
             flex_compute(tree, id, flow.inner, natural, parent.layout.direction);
         }
         var fixed_basis = flex_basis_length(node).unit == FlexUnit.Points && !node.item.measured
@@ -1081,7 +1100,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         if node.item.fit_overflow { node.layout.overflow = true; }
         // With an exact cross constraint a stretch measurement uses only
         // the outer size. Its subsequent layout can overflow independently.
-        var size_only = node.item.auto_cross && (flow.wrap == FlexWrap.NoWrap || expanded || loose);
+        var size_only = node.item.auto_cross && (flow.wrap == FlexWrap.NoWrap || expanded || loose || track);
         var prior = measured_overflow && ((!flow.exact_cross && !web) || remaining != remaining ||
             node.item.main == node.item.hypothetical || (!web && !node.item.measured) || node.item.bounded_column);
         if size_only ? prior : node.layout.overflow {
@@ -1407,7 +1426,8 @@ fn flex_wrap_natural(tree: FlexTree*, flow: FlexFlow*, line: FlexLine*, policy: 
         // Even an empty flex box is laid out at its natural cross size
         // before a taller sibling can force an exact multiline stretch.
         var natural = node.measure != null || node.item.deferred || node.item.bounded_column ||
-            (node.first == 0 && !flex_grid_enabled(tree, node));
+            (node.first == 0 && !flex_grid_enabled(tree, node)) ||
+            (flow.exact_cross && !flow.wrap_overflow && flex_track_grid(node));
         if node.item.auto_cross && natural && !(node.style.ratio > 0) {
             var margins = flex_span(node.layout.margin, flow.row);
             var size = node.item.main + margins - margins;
@@ -1534,6 +1554,13 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
             var margins = flex_span(child.layout.margin, flow.row);
             var exact = flex_size(flow.row, item.main + margins - margins, item.cross);
             flex_preview(tree, id, flow.inner, exact, flow.direction, FlexPass.Cross);
+        } else if !flow.refit && flow.wrap_overflow && flow.exact_cross && item.auto_cross &&
+            !item.measured && probe && flex_track_grid(child) {
+            // After wrapping the line needs a natural cross size at the
+            // allocated main size, even for a grid with no items.
+            var request = flex_size(flow.row, item.main, FlexUndefined);
+            var result = flex_preview(tree, id, flow.inner, request, flow.direction, FlexPass.Grid);
+            item.cross = flex_along(result, !flow.row);
         } else if !flow.refit && item.auto_cross && flow.exact_cross &&
             (probe || item.bounded_column || item.deferred ||
                 (!flow.row && flow.wrap == FlexWrap.NoWrap && child.first != 0 &&
@@ -2341,7 +2368,7 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
         else if node.style.content == FlexAlign.Stretch && free_space > 0 {
             line.cross += free_space / convert(f32, lines);
         }
-        flex_place_line(tree, node, &flow, line, cursor, natural_start);
+        flex_place_line(tree, node, &flow, line, cursor, natural_start, natural_cross);
         natural_start += natural_cross + flow.line_gap;
         cursor += space.between;
         cursor += line.cross;
@@ -2954,7 +2981,10 @@ fn flex_compute_request(tree: FlexTree*, id: usize, owner: FlexSize, request: Fl
         var panel = flex_layout_parent(tree, node);
         if panel != null && (flex_grid_enabled(tree, panel) || flex_grid_enabled(tree, node)) { reuse = false; }
     }
-    if (node.item.bounded_column || fitted_lane) && !node.item.loose &&
+    // A grid sized by its tracks can keep the same natural size under
+    // a different fit limit. Its descendants still get a new layout.
+    var fitted_grid = node.item.measure_cross && !node.item.auto_cross && flex_track_grid(node);
+    if (node.item.bounded_column || fitted_lane || fitted_grid) && !node.item.loose &&
         (height_changed ||
          ((request.width != request.width ||
             (node.item.measure_cross && !node.item.auto_cross && flex_width_conflict(&node.style, owner.width))) &&

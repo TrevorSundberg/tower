@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+// A fixed grid can overflow during final stretch, after its parent
+// has sampled the previous result. Observe both sides of each resize.
+// Compare single lines, wrapped lines with space or a main-axis deficit,
+// start alignment and a fixed cross dimension. Supply a seed for details.
+import tower;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import oracle;
+
+fn grid_history(seed: usize, wrong: bool, trace: bool): Comparison {
+    var key = seed - 1;
+    var row = (key & 2) != 0;
+    var direction = (key & 4) != 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var cell = (key & 8) != 0;
+    var main = key / 16 % 3;
+    var small: f32 = 16 + convert(f32, key / 48 % 16);
+    var wide: f32 = 40 + convert(f32, key / 768 % 8);
+    var profile = key / 6144;
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4] = default;
+    var tree = flex_tree(&nodes[0], 3);
+    var parent = flex_edit(&tree, flex_add(&tree, 0));
+    parent.axis = convert(FlexAxis, key & 3);
+    if profile == 1 || profile == 2 { parent.wrap = FlexWrap.Wrap; }
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    grid.rows.tracks = { data: &track, count: 1 };
+    var style = flex_edit(&tree, flex_add(&tree, 1));
+    style.display_grid = true;
+    style.grid = &grid;
+    if profile == 3 { style.align = FlexAlign.Start; }
+    if profile == 4 {
+        if row { style.height = flex_points(34); }
+        else { style.width = flex_points(34); }
+    }
+    if main == 1 { style.basis = flex_points(40); }
+    if main == 0 {
+        if row { style.width = flex_points(40); }
+        else { style.height = flex_points(40); }
+    }
+    if cell {
+        var item = flex_edit(&tree, flex_add(&tree, 2));
+        item.width = flex_points(5);
+        item.height = flex_points(6);
+    }
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "stretch", seed: seed, verbose: trace, ..default };
+    var cross: f32[10] = { small, small, small + 1, wide, wide, wide + 1, small, small, wide, wide + 1 };
+    for (var i: usize = 0; i < 10; i++) {
+        if cell && (i == 1 || i == 4 || i == 7) {
+            var width: f32 = i == 4 ? 5 : 9;
+            flex_set_dimension(&tree, 3, FlexDimension.Width, flex_points(width));
+            YGNodeStyleSetWidth(refs[3], width);
+        }
+        var span: f32 = profile == 2 ? 35 : 50;
+        var size: FlexSize = { width: row ? span : cross[i], height: row ? cross[i] : span };
+        compare_nodes(&tree, &refs[0], &c, false);
+        compare_tree(&tree, &refs[0], &c, size, direction);
+        if trace {
+            for (var id: usize = 1; id <= 2; id++) {
+                printf("%s seed=%zu step=%zu node=%zu %s Tower=%u Yoga=%u\n", "stretch", seed, i, id, "overflow",
+                    convert(u32, nodes[id - 1].layout.overflow), convert(u32, YGNodeLayoutGetHadOverflow(refs[id])));
+            }
+        }
+        if wrong && i == 3 {
+            c.node = 1;
+            compare_flag(&c, "inverted-parent", nodes[0].layout.overflow != YGNodeLayoutGetHadOverflow(refs[1]));
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var trace = argc == 2 && !wrong;
+    var first = trace ? convert(usize, atoi(argv[1])) : 1;
+    if argc > 2 || first == 0 || first > 30720 { return 2; }
+    var last = trace ? first : (wrong ? 64 : 30720);
+    var failed: usize = 0;
+    var errors: usize = 0;
+    var visits: usize = 0;
+    for (var i = first; i <= last; i++) {
+        var result = grid_history(i, wrong, trace);
+        visits += result.visits;
+        errors += result.errors;
+        if result.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu layouts=%zu visits=%zu %s failures=%u differences=%u\n", "stretch",
+        last - first + 1, (last - first + 1) * 10, visits, "comparison", convert(u32, failed), convert(u32, errors));
+    return failed != 0 ? 1 : 0;
+}

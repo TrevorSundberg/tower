@@ -4,6 +4,7 @@
 // This exercises Tower on those inputs, independently of HTML and of
 // the original language runtimes.
 import tower;
+import fixture_setup;
 import binding_styles;
 import input;
 import oracle;
@@ -13,8 +14,10 @@ import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 import ..library.libc;
 
-struct BindingNode { label: u8*; children: usize; grid: FixtureGrid; text: FixtureText; }
-struct BindingCounts { cases: usize; passed: usize; skips: usize; visits: usize; assertions: usize; }
+struct BindingNode { label: u8*; children: usize; grid: FixtureGrid; text: FixtureText; original: FixtureText;
+    width_set: bool; height_set: bool; basis_set: bool;
+}
+struct BindingCounts { cases: usize; passed: usize; skips: usize; visits: usize; assertions: usize; raw_gaps: bool; change: FixtureChange; }
 
 fn binding_config(src: BindingInput*, tree: FlexTree*): void {
     require_field(src, src.java ? "YogaConfig config = YogaConfigFactory.create();" : "const config = Yoga.Config.create();");
@@ -39,9 +42,15 @@ fn binding_config(src: BindingInput*, tree: FlexTree*): void {
 // Each non-space UTF-16 unit occupies one advance in both suites.
 // The only multibyte character here is U+200B. Represent it by one
 // non-space byte for the byte-oriented C++ test font as well.
-fn binding_text(src: BindingInput*, label: u8*, column: bool): FixtureText {
+fn binding_text(src: BindingInput*, label: u8*, column: bool, original: FixtureText*): FixtureText {
     require_field(src, src.java ? ".setData(\"" : ".setMeasureFunc(intrinsicSizeMeasureFunc.bind({text: \"");
     var bytes = binding_token(src, 34);
+    // Compare C++ source text before the test font maps U+200B to one advance.
+    original.length = strlen(bytes);
+    original.bytes = alloc(u8, original.length + 1);
+    if original.bytes == null { trap("Missing binding text copy", 0); }
+    original.bytes[0] = 0;
+    append_text(original.bytes, original.length + 1, bytes);
     if src.java {
         require_field(src, ");");
         require_field(src, label);
@@ -101,7 +110,18 @@ fn binding_nodes(src: BindingInput*, tree: FlexTree*, records: BindingNode*): vo
                     starts(next, ".setMeasure") { break; }
                 src.cursor = next + strlen(".set");
                 var key = binding_token(src, 40);
+                // Record presence before the property reader strips unit suffixes.
+                if starts(key, "Width") { entry.width_set = true; }
+                if starts(key, "Height") { entry.height_set = true; }
+                if starts(key, "FlexBasis") { entry.basis_set = true; }
+                if same_text(key, "AspectRatio") { entry.grid.authored_ratio = true; }
+                if same_text(key, "Order") { entry.grid.authored_order = true; }
+                if same_text(key, "AlignSelf") { entry.grid.authored_self = true; }
+                if same_text(key, "AlignContent") { entry.grid.authored_content = true; }
+                if same_text(key, "JustifyContent") { entry.grid.authored_justify = true; }
+                var explicit_self = same_text(key, "JustifySelf");
                 binding_property(src, key, &style, &entry.grid.value);
+                if explicit_self { entry.grid.self_auto = entry.grid.value.justify_self == FlexAlign.Auto; }
             }
         }
         var parent: usize = 0;
@@ -125,7 +145,7 @@ fn binding_nodes(src: BindingInput*, tree: FlexTree*, records: BindingNode*): vo
             var next = src.cursor + strlen(label);
             if starts(next, src.java ? ".setData(" : ".setMeasureFunc(") {
                 src.cursor = next;
-                entry.text = binding_text(src, label, style.axis == FlexAxis.Column);
+                entry.text = binding_text(src, label, style.axis == FlexAxis.Column, &entry.original);
                 flex_set_measure(tree, id, bits(usize, &entry.text), text_measure);
             }
         }
@@ -159,7 +179,122 @@ fn binding_assert(src: BindingInput*, c: Comparison*, label: u8*, field: u8*, ac
     }
 }
 
-fn binding_case(src: BindingInput*, totals: BindingCounts*, disabled: bool): void {
+fn binding_setup_file(path: u8*, java: bool): u8* {
+    var base = path;
+    var slash = strchr(base, 47);
+    while slash != null { base = slash + 1; slash = strchr(base, 47); }
+    var file: u8[512] = default;
+    append_text(&file[0], countof(file), "tests/generated/");
+    append_text(&file[0], countof(file), base);
+    var tail = java ? ".java" : ".test.ts";
+    var suffix = strstr(&file[0], tail);
+    if suffix == null || !same_text(suffix, tail) { trap("Unexpected binding suffix", 0); }
+    *suffix = 0;
+    append_text(&file[0], countof(file), ".cpp");
+    return fixture_file(&file[0]);
+}
+
+// The binding reader preserves All. Check that this exact slot was used on
+// the same C++ receiver before expanding it for the HTML-oriented checker.
+fn binding_all_slots(tree: FlexTree*, data: u8*, c: Comparison*): bool {
+    var seen: bool[257] = default;
+    var prefix = "YGNodeStyleSetGap";
+    while data != null {
+        var line = trim_start(data);
+        data = strchr(line, 10);
+        if data != null { data++; }
+        if !starts(line, prefix) { continue; }
+        line += strlen(prefix);
+        if starts(line, "Percent") { line += strlen("Percent"); }
+        if !starts(line, "(root") { return false; }
+        line++;
+        var id = recorded_node(&line, tree);
+        c.node = id;
+        if id == 0 || id > tree.count { return false; }
+        var all = starts(line, ", YGGutterAll, ");
+        if all != (flex_node(tree, id).style.gap.unit != FlexUnit.Unset) { return false; }
+        if all {
+            if seen[id] { return false; }
+            seen[id] = true;
+        }
+    }
+    for (var id: usize = 1; id <= tree.count; id++) {
+        c.node = id;
+        var style = &flex_node(tree, id).style;
+        if seen[id] != (style.gap.unit != FlexUnit.Unset) { return false; }
+        if seen[id] && (style.row_gap.unit != FlexUnit.Unset || style.column_gap.unit != FlexUnit.Unset) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn binding_setup(tree: FlexTree*, records: BindingNode*, c: Comparison*, cpp: u8*, java: bool, disabled: bool, totals: BindingCounts*): void {
+    var name = c.name;
+    if java {
+        if !starts(name, "test_") { trap("Missing Java method prefix", 0); }
+        name += 5;
+    }
+    var marker: u8[512] = default;
+    append_text(&marker[0], countof(marker), "TEST(YogaTest, ");
+    append_text(&marker[0], countof(marker), name);
+    append_text(&marker[0], countof(marker), ")");
+    var body = after_text(cpp, &marker[0]);
+    var end = strstr(body, "\n}");
+    if end == null { trap("Missing C++ case boundary", 0); }
+    *end = 0;
+    if disabled != (strstr(body, "GTEST_SKIP();") != null) { trap("Binding skip differs from C++", 0); }
+    if !disabled {
+        if tree.count == 0 || tree.count > 256 { trap("Unexpected node count", 0); }
+        var self_auto: bool[257] = default;
+        var authored = alloc(FixtureGrid, tree.count);
+        if authored == null { trap("Missing binding style records", 0); }
+        defer free(authored);
+        // The checker receives a temporary copy. Its text callbacks see
+        // original bytes. Its resolved gap slots mirror the HTML parser.
+        var shadow = *tree;
+        shadow.nodes = alloc(FlexNode, tree.count);
+        if shadow.nodes == null { trap("Missing comparison storage", 0); }
+        defer free(shadow.nodes);
+        shadow.capacity = tree.count;
+        for (var id: usize = 1; id <= tree.count; id++) {
+            c.node = id;
+            var record = &records[id - 1];
+            var label = record.label;
+            compare_flag(c, "binding-node", recorded_node(&label, tree) == id && *label == 0);
+            self_auto[id] = record.grid.self_auto;
+            authored[id - 1] = record.grid;
+            shadow.nodes[id - 1] = tree.nodes[id - 1];
+            var copy = &shadow.nodes[id - 1];
+            // Keep omitted sizes distinct from explicit auto on this copy only.
+            if !record.width_set { copy.style.width = default; }
+            if !record.height_set { copy.style.height = default; }
+            if !record.basis_set { copy.style.basis = default; }
+            if record.original.bytes != null { copy.context = bits(usize, &record.original); }
+            if !totals.raw_gaps && copy.style.gap.unit != FlexUnit.Unset {
+                copy.style.row_gap = copy.style.gap;
+                copy.style.column_gap = copy.style.gap;
+            }
+        }
+        compare_flag(c, "binding-all", binding_all_slots(tree, body, c));
+        compare_flag(c, "binding-dimensions", fixture_dimensions(&shadow, body, c, totals.change == FixtureChange.Dimension));
+        fixture_dimension_defaults(&shadow);
+        compare_flag(c, "binding-box", fixture_box_style(&shadow, body, c, totals.change, authored));
+        compare_flag(c, "binding-edges", fixture_edges(&shadow, body, c, totals.change == FixtureChange.Edges));
+        compare_flag(c, "binding-tracks", fixture_tracks(&shadow, body, c, false));
+        compare_flag(c, "binding-topology", fixture_topology(&shadow, body, c, FixtureChange.None));
+        compare_flag(c, "binding-styles", fixture_styles(&shadow, body, c, totals.change, &self_auto[0]));
+    }
+    *end = 10;
+}
+
+fn release_binding_text(records: BindingNode*, count: usize): void {
+    for (var i: usize = 0; i < count; i++) {
+        if records[i].original.bytes != null { free(records[i].original.bytes); }
+    }
+}
+
+fn binding_case(src: BindingInput*, totals: BindingCounts*, disabled: bool, cpp: u8*): void {
     var name = binding_token(src, src.java ? 40 : 39);
     require_field(src, src.java ? ") {" : ", () => {");
     var storage: FlexNode[256];
@@ -168,12 +303,14 @@ fn binding_case(src: BindingInput*, totals: BindingCounts*, disabled: bool): voi
     var tree = flex_tree(&storage[0], sizeof(decltype(storage)) / sizeof(FlexNode));
     binding_config(src, &tree);
     binding_nodes(src, &tree, &records[0]);
+    defer release_binding_text(&records[0], tree.count);
     var config = oracle_open(&tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
     defer oracle_close(config, &refs[0]);
     for (var i: usize = 0; i < tree.count; i++) {
         if records[i].text.bytes != null { reference_text(refs[i + 1], &records[i].text); }
     }
     var c: Comparison = { name: name, verbose: getenv("FLEXBOX_TRACE") != null, ..default };
+    binding_setup(&tree, &records[0], &c, cpp, src.java, disabled, totals);
     var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
     var directions: FlexDirection[2] = {FlexDirection.Ltr, FlexDirection.Rtl};
     foreach (var dir in &directions) {
@@ -215,6 +352,8 @@ fn binding_case(src: BindingInput*, totals: BindingCounts*, disabled: bool): voi
 
 fn binding_file(path: u8*, java: bool, totals: BindingCounts*): void {
     var data = fixture_file(path);
+    var cpp = binding_setup_file(path, java);
+    defer free(cpp);
     defer free(data);
     var src: BindingInput = { cursor: data, java: java };
     var marker = java ? "\n  @Test" : "\ntest";
@@ -224,7 +363,7 @@ fn binding_file(path: u8*, java: bool, totals: BindingCounts*): void {
     while accept_field(&src, java ? "@Test" : "test") {
         var disabled = accept_field(&src, java ? "@Ignore" : ".skip");
         require_field(&src, java ? "public void " : "('");
-        binding_case(&src, totals, disabled);
+        binding_case(&src, totals, disabled, cpp);
     }
     if java {
         require_field(&src, "private YogaNode createNode(YogaConfig config) {");
@@ -238,7 +377,16 @@ fn binding_file(path: u8*, java: bool, totals: BindingCounts*): void {
 export fn main(argc: i32, argv: u8**): i32 {
     if argc < 3 || (!same_text(argv[1], "java") && !same_text(argv[1], "js")) { return 2; }
     var totals: BindingCounts = default;
-    for (var i = 2; i < argc; i++) {
+    totals.raw_gaps = same_text(argv[2], "--raw-gaps");
+    if same_text(argv[2], "--drop-spans") { totals.change = FixtureChange.Spans; }
+    if same_text(argv[2], "--wrong-normal") { totals.change = FixtureChange.Normal; }
+    if same_text(argv[2], "--wrong-dimension") { totals.change = FixtureChange.Dimension; }
+    if same_text(argv[2], "--wrong-edges") { totals.change = FixtureChange.Edges; }
+    if same_text(argv[2], "--wrong-position") { totals.change = FixtureChange.Position; }
+    if same_text(argv[2], "--wrong-number") { totals.change = FixtureChange.Number; }
+    var first = totals.raw_gaps || totals.change != FixtureChange.None ? 3 : 2;
+    if first >= argc || starts(argv[first], "--") { return 2; }
+    for (var i = first; i < argc; i++) {
         printf("FILE %s\n", argv[i], 0, 0, 0, "", 0, 0);
         binding_file(argv[i], same_text(argv[1], "java"), &totals);
     }

@@ -86,7 +86,13 @@ fn css_edges(group: FlexEdges*, name: u8*, value: u8*, ok: bool*): void {
     flex_set(group, FlexEdge.Left, count > 3 ? sides[3] : sides[1]);
 }
 
-struct FixtureGrid { value: FlexGrid; cells: FlexTrack[32]; used: usize; names: FlexArea[32]; lines: u8; }
+// Keep explicitly written defaults until the fixture has compared them
+// to the recorded setters. They need no extra state in the layout library.
+struct FixtureGrid {
+    value: FlexGrid; cells: FlexTrack[32]; used: usize; names: FlexArea[32]; lines: u8;
+    normal_content: bool; self_auto: bool; authored_ratio: bool; authored_order: bool;
+    authored_content: bool; authored_justify: bool; authored_self: bool;
+}
 
 fn css_areas(pool: FixtureGrid*, value: u8*, ok: bool*): void {
     var areas = &pool.value.areas;
@@ -255,7 +261,10 @@ fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
         if !grid.dense && !same_text(value, "column") && !same_text(value, "row") { *ok = false; }
     }
     else if same_text(name, "justify-items") { flex_grid_set_items(grid, css_align(value, ok)); }
-    else if same_text(name, "justify-self") { grid.justify_self = css_align(value, ok); }
+    else if same_text(name, "justify-self") {
+        grid.justify_self = css_align(value, ok);
+        pool.self_auto = grid.justify_self == FlexAlign.Auto;
+    }
     else if same_text(name, "grid-area") {
         grid.area = css_area(value, ok);
         grid.rows.start = default;
@@ -264,11 +273,23 @@ fn css_grid(pool: FixtureGrid*, name: u8*, value: u8*, ok: bool*): void {
         grid.columns.end = default;
         pool.lines = 0;
     }
-    else if same_text(name, "grid-template-areas") { css_areas(pool, value, ok); }
-    else if same_text(name, "grid-template-columns") { css_tracks(pool, &grid.columns.tracks, &grid.columns.repeat, value, ok); }
-    else if same_text(name, "grid-template-rows") { css_tracks(pool, &grid.rows.tracks, &grid.rows.repeat, value, ok); }
-    else if same_text(name, "grid-auto-columns") { css_tracks(pool, &grid.columns.automatic, null, value, ok); }
-    else if same_text(name, "grid-auto-rows") { css_tracks(pool, &grid.rows.automatic, null, value, ok); }
+    else if same_text(name, "grid-template-areas") {
+        grid.areas = default;
+        if !same_text(value, "none") && !same_text(value, "\"none\"") { css_areas(pool, value, ok); }
+    }
+    else if same_text(name, "grid-template-columns") || same_text(name, "grid-template-rows") {
+        var axis = same_text(name, "grid-template-rows") ? &grid.rows : &grid.columns;
+        axis.tracks = default;
+        axis.repeat = default;
+        if !same_text(value, "none") { css_tracks(pool, &axis.tracks, &axis.repeat, value, ok); }
+    }
+    else if same_text(name, "grid-auto-columns") || same_text(name, "grid-auto-rows") {
+        var axis = same_text(name, "grid-auto-rows") ? &grid.rows : &grid.columns;
+        // A singleton auto list is the generator's omitted default. A
+        // template auto or an auto within a longer pattern still emits.
+        axis.automatic = default;
+        if !same_text(value, "auto") { css_tracks(pool, &axis.automatic, null, value, ok); }
+    }
     else {
         var axis = &grid.rows;
         if starts(name, "grid-column") { axis = &grid.columns; name += 11; }
@@ -290,6 +311,8 @@ fn css_property(style: FlexStyle*, pool: FixtureGrid*, name: u8*, value: u8*, ok
     if same_text(name, "fit-tolerance") && same_text(value, "0") { return; }
     // The generated C++ fixture uses an ordinary horizontal callback.
     if same_text(name, "writing-mode") && same_text(value, "vertical-lr") { return; }
+    if same_text(value, "normal") && (same_text(name, "justify-items") ||
+        same_text(name, "justify-self") || same_text(name, "align-self")) { return; }
     if starts(name, "grid-") || same_text(name, "justify-items") || same_text(name, "justify-self") {
         style.grid = &pool.value;
         css_grid(pool, name, value, ok);
@@ -326,14 +349,28 @@ fn css_property(style: FlexStyle*, pool: FixtureGrid*, name: u8*, value: u8*, ok
         style.shrink = 1;
         style.basis = flex_percent(0);
     } else if same_text(name, "aspect-ratio") {
+        pool.authored_ratio = true;
         // The fixture producer serializes the leading number of a ratio.
         style.ratio = css_length(take(&value, 32), ok).value;
     }
-    else if same_text(name, "order") { style.order = convert(i32, css_length(value, ok).value); }
-    else if same_text(name, "justify-content") { style.justify = css_align(value, ok); }
+    else if same_text(name, "order") {
+        pool.authored_order = true;
+        style.order = convert(i32, css_length(value, ok).value);
+    }
+    else if same_text(name, "justify-content") {
+        pool.authored_justify = true;
+        style.justify = same_text(value, "normal") ? FlexAlign.Auto : css_align(value, ok);
+    }
     else if same_text(name, "align-items") { style.items = css_align(value, ok); }
-    else if same_text(name, "align-content") { style.content = css_align(value, ok); }
-    else if same_text(name, "align-self") { style.align = css_align(value, ok); }
+    else if same_text(name, "align-content") {
+        pool.authored_content = true;
+        pool.normal_content = same_text(value, "normal");
+        style.content = css_align(value, ok);
+    }
+    else if same_text(name, "align-self") {
+        pool.authored_self = true;
+        style.align = css_align(value, ok);
+    }
     else if same_text(name, "flex-direction") {
         if same_text(value, "row") { style.axis = FlexAxis.Row; }
         else if same_text(value, "row-reverse") { style.axis = FlexAxis.RowReverse; }
@@ -388,6 +425,9 @@ fn css_rules(style: FlexStyle*, pool: FixtureGrid*, value: u8*): bool {
         css_property(style, pool, key, trim(rule), &ok);
         if !ok { return false; }
     }
+    // Resolve normal only after reading display, even when it follows
+    // align-content. Flex lines stretch while a grid uses its own default.
+    if pool.normal_content && style.display_grid { style.content = FlexAlign.Auto; }
     // An area is atomic. A later shorthand can clear it, or later
     // declarations can replace all the lines it supplies.
     if pool.lines == 15 { pool.value.area = null; }

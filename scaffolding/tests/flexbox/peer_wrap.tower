@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: MIT
+// Resize a wrapped line across the exact fit for a grid and a taller peer.
+// Run all histories, a verbose seed, or an inclusive pair of seed bounds.
+import tower;
+import oracle;
+import trees;
+import ..library.flexbox.model;
+
+fn line_history(seed: usize, trace: bool): Comparison {
+    // Preserve seed numbers across wrapping and no-wrap controls.
+    // Some styles coincide when the shrink-only setting overrides growth.
+    var key = (seed - 1) % 1024;
+    var block = (seed - 1) / 1024;
+    var peer_sizes: f32[4] = {14,34,35,54};
+    var peer_main = peer_sizes[block % 4];
+    var variant = block / 4 % 5;
+    var nodes: FlexNode[7];
+    var refs: ReferenceNode*[countof(nodes) + 1];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var parent = flex_add(&tree, 0);
+    var root = flex_edit(&tree, parent);
+    var axes: FlexAxis[4] = {FlexAxis.Row, FlexAxis.RowReverse, FlexAxis.Column, FlexAxis.ColumnReverse};
+    root.axis = axes[key % countof(axes)];
+    var row = root.axis == FlexAxis.Row || root.axis == FlexAxis.RowReverse;
+    var dir = (key & 4) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var opposite = dir == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+    root.wrap = (key & 8) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    root.content = (key & 16) == 0 ? FlexAlign.Start : FlexAlign.Stretch;
+    if block >= 20 { root.wrap = FlexWrap.NoWrap; }
+    root.gap = flex_points(2);
+
+    // Each axis totals 40 with the gap, padding and border included.
+    var tracks: FlexTrack[2] = default;
+    tracks[0].min = {unit: FlexTrackUnit.Points, value: 14};
+    tracks[1].min = {unit: FlexTrackUnit.Points, value: 20};
+    var grid: FlexGrid = default;
+    grid.columns.tracks = {data: &tracks[0], count: countof(tracks)};
+    grid.rows.tracks = grid.columns.tracks;
+    grid.by_column = (key & 32) != 0;
+    var panel = flex_add(&tree, parent);
+    var style = flex_edit(&tree, panel);
+    style.display_grid = true;
+    style.grid = &grid;
+    style.gap = flex_points(2);
+    flex_set(&style.padding, FlexEdge.All, flex_points(1));
+    flex_set(&style.border, FlexEdge.All, flex_points(1));
+    var align: FlexAlign[4] = {FlexAlign.Stretch, FlexAlign.Start, FlexAlign.Center, FlexAlign.End};
+    style.align = align[(key >> 6) % countof(align)];
+    if row || (key & 256) != 0 { style.width = flex_points(40); }
+    if !row || (key & 256) != 0 { style.height = flex_points(40); }
+    if (key & 512) != 0 { style.grow = 1; style.shrink = 1; }
+    if variant == 1 { style.basis = flex_points(0); }
+    if variant == 2 { style.basis = flex_points(24); }
+    if variant == 3 { style.basis = flex_points(40); }
+    if variant == 4 { style.grow = 0; style.shrink = 1; }
+    for (var i: usize = 0; i < countof(tracks) * countof(tracks); i++) {
+        var cell = flex_edit(&tree, flex_add(&tree, panel));
+        cell.width = flex_points(5 + convert(f32, i));
+        cell.height = flex_points(9 - convert(f32, i));
+        flex_set(&cell.margin, FlexEdge.Start, flex_points(1));
+    }
+    var peer = flex_add(&tree, parent);
+    var sibling = flex_edit(&tree, peer);
+    sibling.width = flex_points(row ? peer_main : 60);
+    sibling.height = flex_points(row ? 60 : peer_main);
+
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "grid-line", seed: seed, verbose: trace, ..default };
+    // With a zero flexible basis the 34-point peer fits at 36. The
+    // 35-point peer brings the line past that limit when wrapping.
+    // At a stable offer resize the peer, restore it, flip direction and repeat.
+    var spans: f32[14] = {72, 72, 56, 55, 36, 36, 55, 56, 72, 72, 72, 72, 72, 72};
+    var cross: f32[countof(spans)] = {128, 128, 64, 64, 32, 32, 128, 128, 128, 128, 128, 128, 128, 128};
+    for (var i: usize = 0; i < countof(spans); i++) {
+        if i == 9 || i == 10 {
+            var extent: f32 = i == 9 ? 76 : 60;
+            flex_set_dimension(&tree, peer, row ? FlexDimension.Height : FlexDimension.Width, flex_points(extent));
+            if row { YGNodeStyleSetHeight(refs[peer], extent); }
+            else { YGNodeStyleSetWidth(refs[peer], extent); }
+        }
+        var owner: FlexSize = {width: row ? spans[i] : cross[i], height: row ? cross[i] : spans[i]};
+        compare_nodes(&tree, &refs[0], &c, false);
+        compare_tree(&tree, &refs[0], &c, owner, i == 11 ? opposite : dir);
+        if trace {
+            printf("%s seed=%zu step=%zu peer=%zu %s got=%u ref=%u\n", "peer", seed, i, convert(usize, peer_main),
+                "parent-overflow", convert(u32, nodes[0].layout.overflow), convert(u32, YGNodeLayoutGetHadOverflow(refs[1])));
+            printf("%s seed=%zu step=%zu main=%zu %s got=%u ref=%u\n", "peer", seed, i,
+                convert(usize, row ? YGNodeLayoutGetWidth(refs[panel]) : YGNodeLayoutGetHeight(refs[panel])),
+                "grid-overflow", convert(u32, nodes[1].layout.overflow), convert(u32, YGNodeLayoutGetHadOverflow(refs[panel])));
+            var size = nodes[panel - 1].layout.raw;
+            var want = row ? YGNodeLayoutGetRawHeight(refs[panel]) : YGNodeLayoutGetRawWidth(refs[panel]);
+            printf("%s seed=%zu step=%zu node=%zu %s got=%08x ref=%08x\n", c.name, seed, i,
+                panel, "raw-cross", bits(u32, row ? size.height : size.width), bits(u32, want));
+        }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var total: usize = 40960;
+    var first: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 1;
+    var last = argc > 2 ? convert(usize, seed_value(argv[2])) : argc == 2 ? first : total;
+    if argc > 3 || first > last || last > total { return 2; }
+    var failed: usize = 0;
+    var visits: usize = 0;
+    var layouts: usize = 0;
+    var errors: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c = line_history(seed, first == last);
+        if c.errors != 0 { failed++; }
+        visits += c.visits;
+        layouts += c.pass / 2;
+        errors += c.errors;
+    }
+    printf("%s histories=%zu layouts=%zu visits=%zu %s failures=%u differences=%u\n", "grid-line",
+        last - first + 1, layouts, visits, "comparison", convert(u32, failed), convert(u32, errors));
+    return failed == 0 ? 0 : 1;
+}

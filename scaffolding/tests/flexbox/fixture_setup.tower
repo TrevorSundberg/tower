@@ -1,0 +1,871 @@
+// SPDX-License-Identifier: MIT
+// Compare HTML and binding inputs with the pinned C++ fixture setup.
+// The generated file is data only. Never evaluate its statements.
+import tower;
+import input;
+import generator_output;
+import text;
+import ..library.flexbox;
+import oracle;
+import styles;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+// Resolve the recorded path through the original child links. Many
+// neighboring boxes share coordinates, especially hidden descendants.
+fn recorded_node(cursor: u8**, tree: FlexTree*): usize {
+    require_text(cursor, "root");
+    var id: usize = 1;
+    while starts(*cursor, "_child") {
+        require_text(cursor, "_child");
+        var p = *cursor;
+        if *p == 48 && p[1] >= 48 && p[1] <= 57 { trap("Noncanonical fixture index", 0); }
+        var index: usize = 0;
+        while *p >= 48 && *p <= 57 {
+            index = 10 * index + convert(usize, *p - 48);
+            if index >= tree.count { trap("Invalid recorded node index", 0); }
+            p++;
+        }
+        if p == *cursor { trap("Missing recorded node index", 0); }
+        *cursor = p;
+        if id == 0 { return 0; }
+        id = flex_node(tree, id).first;
+        for (var i: usize = 0; i < index; i++) {
+            if id == 0 { return 0; }
+            id = flex_node(tree, id).sibling;
+        }
+    }
+    return id;
+}
+
+// Compare each track list with its complete generated setter sequence.
+// Groups may appear in either axis order. Resolve the receiver through
+// the HTML tree and reject duplicate groups, extras and omissions.
+fn fixture_tracks(tree: FlexTree*, data: u8*, c: Comparison*, swap: bool): bool {
+    var seen: u8[257] = default;
+    var prefix = "YGNodeStyleSetGrid";
+    var laid_out = false;
+    while data != null {
+        var call = trim_start(data);
+        data = strchr(call, 10);
+        if data != null { data++; }
+        if starts(call, "YGNodeCalculateLayout(") { laid_out = true; }
+        if !starts(call, prefix) { continue; }
+        var field = call + strlen(prefix);
+        var automatic = starts(field, "Auto");
+        if !automatic && !starts(field, "Template") { continue; }
+        field += automatic ? 4 : 8;
+        var rows = starts(field, "Row");
+        if !rows && !starts(field, "Column") { continue; }
+        field += rows ? 3 : 6;
+        if laid_out || !starts(field, "sCount(") { return false; }
+        var name = field + strlen("sCount(");
+        var end = name;
+        var id = recorded_node(&end, tree);
+        if id == 0 { return false; }
+        c.node = id;
+        var mask: u8 = rows ? 2 : 1;
+        if automatic { mask *= 4; }
+        var grid = flex_node(tree, id).style.grid;
+        if grid == null || *end != 44 || (seen[id] & mask) != 0 { return false; }
+        seen[id] |= mask;
+        var axis = rows ? grid.rows : grid.columns;
+        // The control changes only the text under comparison.
+        if swap && axis.repeat.mode != FlexRepeatMode.None {
+            axis.repeat.mode = axis.repeat.mode == FlexRepeatMode.Fill ? FlexRepeatMode.Fit : FlexRepeatMode.Fill;
+        }
+        var actual: GeneratorText = default;
+        *end = 0;
+        generator_tracks(&actual, name, &axis, rows, automatic);
+        *end = 44;
+        if actual.bytes[0] == 0 { return false; }
+        var text = &actual.bytes[0];
+        data = call;
+        while text != null {
+            var line = take(&text, 10);
+            if !starts(data, line) { return false; }
+            data += strlen(line);
+            if *data != 10 && *data != 0 { return false; }
+            data = trim_start(data);
+        }
+    }
+    for (var id: usize = 1; id <= tree.count; id++) {
+        var grid = flex_node(tree, id).style.grid;
+        if grid == null { continue; }
+        c.node = id;
+        var wanted: u8 = 0;
+        if grid.columns.tracks.count != 0 { wanted |= 1; }
+        if grid.rows.tracks.count != 0 { wanted |= 2; }
+        if grid.columns.automatic.count != 0 { wanted |= 4; }
+        if grid.rows.automatic.count != 0 { wanted |= 8; }
+        if seen[id] != wanted { return false; }
+    }
+    return true;
+}
+
+// Grid tracks have ordered groups of their own. For independent setters,
+// match the receiver, argument and type without imposing CSS source order.
+// Keep row and column gap bits separate even when one shorthand sets both.
+enum FixtureChange: u8 { None, Repeat, Spans, Areas, Flow, Display, Lanes, Justify, Gap, Web, Errata, Insert, Text, Position, Number, Normal, Dimension, Edges }
+
+struct FixtureSeen {
+    display: bool; items: bool; self: bool; area: bool; template: bool; flow: bool;
+    lines: u8; gaps: u8;
+}
+
+fn fixture_end(args: u8*, value: u8*): bool {
+    if !starts(args, value) { return false; }
+    args += strlen(value);
+    return starts(args, ");") && (args[2] == 0 || args[2] == 10);
+}
+
+fn fixture_justify(value: FlexAlign, wrong: bool): u8* {
+    if value == FlexAlign.Auto { return "YGJustifyAuto"; }
+    if value == FlexAlign.LogicalStart { return "YGJustifyStart"; }
+    if value == FlexAlign.LogicalEnd { return "YGJustifyEnd"; }
+    if value == FlexAlign.End { return wrong ? "YGJustifyEnd" : "YGJustifyFlexEnd"; }
+    if value == FlexAlign.Start { return "YGJustifyFlexStart"; }
+    if value == FlexAlign.Center { return "YGJustifyCenter"; }
+    if value == FlexAlign.Stretch { return "YGJustifyStretch"; }
+    return null;
+}
+
+fn fixture_gap(style: FlexStyle*, seen: FixtureSeen*, percent: bool, args: u8*, wrong: bool): bool {
+    var mask: u8 = 0;
+    if starts(args, "YGGutterAll, ") { mask = 3; args += strlen("YGGutterAll, "); }
+    else if starts(args, "YGGutterRow, ") { mask = 1; args += strlen("YGGutterRow, "); }
+    else if starts(args, "YGGutterColumn, ") { mask = 2; args += strlen("YGGutterColumn, "); }
+    if mask == 0 || (mask & seen.gaps) != 0 { return false; }
+    seen.gaps |= mask;
+    var gap = mask == 2 ? style.column_gap : style.row_gap;
+    if mask == 3 && (gap.unit != style.column_gap.unit || gap.value != style.column_gap.value) { return false; }
+    var unit = percent != wrong ? FlexUnit.Percent : FlexUnit.Points;
+    if gap.unit != unit || !(gap.value >= 0 && gap.value < 2147483648) { return false; }
+    var value = convert(i64, gap.value);
+    if gap.value != convert(f32, value) { return false; }
+    var text: GeneratorText = default;
+    generator_integer(&text, value);
+    return fixture_end(args, &text.bytes[0]);
+}
+
+fn fixture_placement(field: u8*, grid: FlexGrid*, seen: FixtureSeen*, args: u8*, wrong: bool): bool {
+    var rows = starts(field, "GridRow");
+    if !rows && !starts(field, "GridColumn") { return false; }
+    field += rows ? 7 : 10;
+    var begin = starts(field, "Start");
+    if !begin && !starts(field, "End") { return false; }
+    field += begin ? 5 : 3;
+    var mask: u8 = rows ? 1 : 4;
+    if !begin { mask *= 2; }
+    if (seen.lines & mask) != 0 { return false; }
+    seen.lines |= mask;
+    var axis = rows ? grid.rows : grid.columns;
+    var line = begin ? axis.start : axis.end;
+    if line.value == 0 || !starts(field, line.span && !wrong ? "Span(" : "(") { return false; }
+    var text: GeneratorText = default;
+    generator_integer(&text, convert(i64, line.value));
+    return fixture_end(args, &text.bytes[0]);
+}
+
+fn fixture_errata(bits_set: u32, wrong: bool): u8* {
+    if wrong { return bits_set == 0 ? "YGErrataStretchFlexBasis" : "YGErrataNone"; }
+    if bits_set == 0 { return "YGErrataNone"; }
+    if bits_set == FlexStretchBasis { return "YGErrataStretchFlexBasis"; }
+    if bits_set == FlexLegacyMinimum { return "YGErrataMinSizeUndefinedInsteadOfAuto"; }
+    if bits_set == FlexRunningTotals { return "YGErrataFlexFirstPassUsesRunningTotals"; }
+    return null;
+}
+
+fn fixture_area_number(out: GeneratorText*, value: i64): void {
+    generator_append(out, ", ");
+    generator_integer(out, value);
+}
+
+fn fixture_area_name(out: GeneratorText*, name: u8*): void {
+    generator_append(out, ", \"");
+    generator_append(out, name);
+    generator_append(out, "\"");
+}
+
+// Compare the contiguous definitions introduced by one template count.
+// The generated indices are zero-based. The four line limits are one-based.
+fn fixture_template(tree: FlexTree*, id: usize, areas: FlexTemplate*, args: u8*, data: u8**, wrong: bool): bool {
+    if areas.height <= 0 || areas.width <= 0 || areas.count > 32 { return false; }
+    if areas.count != 0 && areas.names == null { return false; }
+    var count: GeneratorText = default;
+    generator_integer(&count, convert(i64, areas.height));
+    fixture_area_number(&count, convert(i64, areas.width));
+    fixture_area_number(&count, convert(i64, areas.count));
+    if !fixture_end(args, &count.bytes[0]) { return false; }
+    var prefix = "YGNodeStyleSetGridTemplateArea(";
+    for (var i: usize = 0; i < areas.count; i++) {
+        if *data == null { return false; }
+        var line = trim_start(*data);
+        if !starts(line, prefix) { return false; }
+        line += strlen(prefix);
+        if recorded_node(&line, tree) != id { return false; }
+        var area = &areas.names[i];
+        var text: GeneratorText = default;
+        fixture_area_number(&text, convert(i64, i));
+        fixture_area_name(&text, area.name);
+        fixture_area_number(&text, convert(i64, area.top));
+        fixture_area_number(&text, convert(i64, area.bottom));
+        fixture_area_number(&text, convert(i64, area.left));
+        var right = convert(i64, area.right);
+        if wrong && i == 0 { right++; }
+        fixture_area_number(&text, right);
+        if !fixture_end(line, &text.bytes[0]) { return false; }
+        *data = strchr(line, 10);
+        if *data != null { *data += 1; }
+    }
+    return true;
+}
+
+// Count and resolve generated receivers independently of rectangle order.
+// Children are appended to the current end of a parent's list. Equal boxes
+// and hidden items can otherwise conceal a missing or transposed sibling.
+struct FixtureBuild {
+    declared: bool; context: bool; measure: bool;
+    next_child: usize; inserted: usize;
+}
+
+fn fixture_topology(tree: FlexTree*, data: u8*, c: Comparison*, change: FixtureChange): bool {
+    var built: FixtureBuild[257] = default;
+    if tree.count == 0 || tree.count >= countof(built) { return false; }
+    var declared = "YGNodeRef ";
+    var insert = "YGNodeInsertChild(";
+    var context = "YGNodeSetContext(";
+    var measure = "YGNodeSetMeasureFunc(";
+    var layout = false;
+    while data != null {
+        var call = trim_start(data);
+        data = strchr(call, 10);
+        if data != null { data++; }
+        if starts(call, "YGNodeCalculateLayout(") { layout = true; }
+        if starts(call, declared) {
+            var name = call + strlen(declared);
+            var id = recorded_node(&name, tree);
+            c.node = id;
+            if layout || id == 0 || built[id].declared ||
+                !fixture_end(trim_start(name), "= YGNodeNewWithConfig(config") { return false; }
+            built[id].declared = true;
+            built[id].next_child = flex_node(tree, id).first;
+        } else if starts(call, insert) {
+            var args = call + strlen(insert);
+            var parent = recorded_node(&args, tree);
+            if layout || parent == 0 || !built[parent].declared || !starts(args, ", ") { return false; }
+            args += 2;
+            var child = recorded_node(&args, tree);
+            c.node = child;
+            var row = &built[parent];
+            if child == 0 || !built[child].declared || row.next_child != child ||
+                flex_node(tree, child).parent != parent || !starts(args, ", ") { return false; }
+            var index = convert(i64, row.inserted);
+            if change == FixtureChange.Insert { index++; }
+            var text: GeneratorText = default;
+            generator_integer(&text, index);
+            if !fixture_end(args + 2, &text.bytes[0]) { return false; }
+            row.inserted++;
+            row.next_child = flex_node(tree, child).sibling;
+        } else if starts(call, context) || starts(call, measure) {
+            var bytes = starts(call, context);
+            var args = call + strlen(bytes ? context : measure);
+            var id = recorded_node(&args, tree);
+            c.node = id;
+            if layout || id == 0 || !built[id].declared || !starts(args, ", ") { return false; }
+            args += 2;
+            var node = flex_node(tree, id);
+            if node.measure != text_measure || node.context == 0 { return false; }
+            if bytes {
+                if built[id].context || !starts(args, "(void*)\"") { return false; }
+                args += strlen("(void*)\"");
+                var value = bits(FixtureText*, node.context);
+                if !starts(args, value.bytes) || strlen(value.bytes) != value.length { return false; }
+                var end = change == FixtureChange.Text ? "!\"" : "\"";
+                if !fixture_end(args + value.length, end) { return false; }
+                built[id].context = true;
+            } else {
+                if built[id].measure || !fixture_end(args, "&facebook::yoga::test::IntrinsicSizeMeasure") { return false; }
+                built[id].measure = true;
+            }
+        }
+    }
+    for (var id: usize = 1; id <= tree.count; id++) {
+        c.node = id;
+        var node = flex_node(tree, id);
+        var wanted = node.measure == text_measure;
+        var row = &built[id];
+        if !row.declared || row.next_child != 0 || row.context != wanted || row.measure != wanted { return false; }
+    }
+    return true;
+}
+
+fn fixture_styles(tree: FlexTree*, data: u8*, c: Comparison*, change: FixtureChange, self_auto: bool*): bool {
+    var seen: FixtureSeen[257] = default;
+    if tree.count == 0 || tree.count >= countof(seen) { return false; }
+    var laid_out = false;
+    var lanes = false;
+    var web = false;
+    var errata = false;
+    var feature = "YGConfigSetExperimentalFeatureEnabled(config, YGExperimentalFeature";
+    var options = "YGConfigSetErrata(config, ";
+    var setter = "YGNodeStyleSet";
+    while data != null {
+        var call = trim_start(data);
+        data = strchr(call, 10);
+        if data != null { data++; }
+        if starts(call, "YGNodeCalculateLayout(") { laid_out = true; }
+        if starts(call, "YGConfigSet") {
+            c.node = 1;
+            if laid_out { return false; }
+            if starts(call, feature) {
+                var setting = call + strlen(feature);
+                if starts(setting, "GridLanes, ") {
+                    var value = change == FixtureChange.Lanes ? "false" : "true";
+                    if lanes || !fixture_end(setting + strlen("GridLanes, "), value) { return false; }
+                    lanes = true;
+                } else if starts(setting, "WebFlexBasis, ") {
+                    var value = change == FixtureChange.Web ? "false" : "true";
+                    if web || !fixture_end(setting + strlen("WebFlexBasis, "), value) { return false; }
+                    web = true;
+                } else { return false; }
+            } else if starts(call, options) {
+                var value = fixture_errata(tree.errata, change == FixtureChange.Errata);
+                if errata || value == null || !fixture_end(call + strlen(options), value) { return false; }
+                errata = true;
+            } else { return false; }
+            continue;
+        }
+        if !starts(call, setter) { continue; }
+        var field = call + strlen(setter);
+        if starts(field, "GridTemplateRow") || starts(field, "GridTemplateColumn") ||
+            starts(field, "GridAutoRow") || starts(field, "GridAutoColumn") { continue; }
+        if !starts(field, "Grid") && !starts(field, "Gap") && !starts(field, "Display") &&
+            !starts(field, "JustifyItems") && !starts(field, "JustifySelf") { continue; }
+        c.node = 0;
+        var args = strchr(field, 40);
+        if laid_out || args == null || (data != null && bits(usize, args) >= bits(usize, data)) { return false; }
+        args++;
+        if !starts(args, "root") { return false; }
+        var id = recorded_node(&args, tree);
+        if id == 0 || id > tree.count || !starts(args, ", ") { return false; }
+        args += 2;
+        c.node = id;
+        var found = &seen[id];
+        var style = &flex_node(tree, id).style;
+        var grid = style.grid;
+        if starts(field, "Display(") {
+            if found.display { return false; }
+            found.display = true;
+            var value: u8* = null;
+            if style.display_grid || style.display_lanes {
+                value = style.display_lanes != (change == FixtureChange.Display) ? "YGDisplayGridLanes" : "YGDisplayGrid";
+            } else if style.hidden { value = "YGDisplayNone"; }
+            else if style.contents { value = "YGDisplayContents"; }
+            if value == null || !fixture_end(args, value) { return false; }
+        } else if starts(field, "Gap(") || starts(field, "GapPercent(") {
+            if !fixture_gap(style, found, starts(field, "GapPercent("), args, change == FixtureChange.Gap) { return false; }
+        } else if grid == null { return false; }
+        else if starts(field, "JustifyItems(") || starts(field, "JustifySelf(") {
+            var items = starts(field, "JustifyItems(");
+            if items ? found.items : found.self { return false; }
+            if items { found.items = true; } else { found.self = true; }
+            var align = items ? grid.justify_items : grid.justify_self;
+            var value = fixture_justify(align, change == FixtureChange.Justify);
+            if value == null || !fixture_end(args, value) { return false; }
+        } else if starts(field, "GridAutoFlow(") {
+            if found.flow || (!grid.by_column && !grid.dense) { return false; }
+            found.flow = true;
+            var column = grid.by_column != (change == FixtureChange.Flow);
+            var value: u8* = "YGGridAutoFlowRowDense";
+            if column { value = grid.dense ? "YGGridAutoFlowColumnDense" : "YGGridAutoFlowColumn"; }
+            if !fixture_end(args, value) { return false; }
+        } else if starts(field, "GridArea(") {
+            if found.area || grid.area == null { return false; }
+            found.area = true;
+            var name: GeneratorText = default;
+            fixture_area_name(&name, grid.area);
+            if !fixture_end(args, &name.bytes[2]) { return false; }
+        } else if starts(field, "GridTemplateAreasCount(") {
+            if found.template { return false; }
+            found.template = true;
+            if !fixture_template(tree, id, &grid.areas, args, &data, change == FixtureChange.Areas) { return false; }
+        } else if !fixture_placement(field, grid, found, args, change == FixtureChange.Spans) { return false; }
+    }
+    if lanes != tree.grid_lanes || web != tree.web_basis || errata != (tree.errata != FlexDefaultErrata) {
+        c.node = 1;
+        return false;
+    }
+    for (var id: usize = 1; id <= tree.count; id++) {
+        c.node = id;
+        var found = &seen[id];
+        var style = &flex_node(tree, id).style;
+        if found.display != (style.display_grid || style.display_lanes || style.hidden || style.contents) { return false; }
+        var gaps: u8 = 0;
+        if style.row_gap.unit != FlexUnit.Unset { gaps |= 1; }
+        if style.column_gap.unit != FlexUnit.Unset { gaps |= 2; }
+        if found.gaps != gaps { return false; }
+        var grid = style.grid;
+        if grid == null { continue; }
+        if found.items != grid.justify_items_set || found.self != (grid.justify_self != FlexAlign.Auto || self_auto[id]) ||
+            found.area != (grid.area != null) || found.template != (grid.areas.height != 0) ||
+            found.flow != (grid.by_column || grid.dense) { return false; }
+        var lines: u8 = 0;
+        if grid.rows.start.value != 0 { lines |= 1; }
+        if grid.rows.end.value != 0 { lines |= 2; }
+        if grid.columns.start.value != 0 { lines |= 4; }
+        if grid.columns.end.value != 0 { lines |= 8; }
+        if found.lines != lines { return false; }
+    }
+    return true;
+}
+
+// Resolve tokens from each node's final style. A default content value
+// can come from an explicit normal declaration. A zero ratio can also
+// be declared even though it behaves like the unset value in layout.
+fn fixture_align(value: FlexAlign): u8* {
+    if value == FlexAlign.Auto { return "Auto"; }
+    if value == FlexAlign.Start { return "FlexStart"; }
+    if value == FlexAlign.End { return "FlexEnd"; }
+    if value == FlexAlign.Center { return "Center"; }
+    if value == FlexAlign.Stretch { return "Stretch"; }
+    if value == FlexAlign.LogicalStart { return "Start"; }
+    if value == FlexAlign.LogicalEnd { return "End"; }
+    if value == FlexAlign.Baseline { return "Baseline"; }
+    if value == FlexAlign.Between { return "SpaceBetween"; }
+    if value == FlexAlign.Around { return "SpaceAround"; }
+    if value == FlexAlign.Evenly { return "SpaceEvenly"; }
+    return null;
+}
+
+fn fixture_scalar(args: u8*, wanted: f32): bool {
+    var end = args;
+    if *end == 45 { end++; }
+    var point = false;
+    while *end >= 48 && *end <= 57 { end++; }
+    if *end == 46 {
+        point = true;
+        end++;
+        while *end >= 48 && *end <= 57 { end++; }
+    }
+    if !fixture_end(end, point ? "f" : "") { return false; }
+    var save = *end;
+    *end = 0;
+    var valid = true;
+    var value = css_length(args, &valid);
+    *end = save;
+    return valid && value.unit == FlexUnit.Points && value.value == wanted;
+}
+
+enum FixtureField: u32 {
+    Position, Axis, Wrap, Overflow, Box, Grow, Shrink, Ratio, Order, Items, Self, Content, Justify, Other
+}
+
+fn fixture_field(name: u8*): FixtureField {
+    if starts(name, "PositionType(") { return FixtureField.Position; }
+    if starts(name, "FlexDirection(") { return FixtureField.Axis; }
+    if starts(name, "FlexWrap(") { return FixtureField.Wrap; }
+    if starts(name, "Overflow(") { return FixtureField.Overflow; }
+    if starts(name, "BoxSizing(") { return FixtureField.Box; }
+    if starts(name, "FlexGrow(") { return FixtureField.Grow; }
+    if starts(name, "FlexShrink(") { return FixtureField.Shrink; }
+    if starts(name, "AspectRatio(") { return FixtureField.Ratio; }
+    if starts(name, "Order(") { return FixtureField.Order; }
+    if starts(name, "AlignItems(") { return FixtureField.Items; }
+    if starts(name, "AlignSelf(") { return FixtureField.Self; }
+    if starts(name, "AlignContent(") { return FixtureField.Content; }
+    if starts(name, "JustifyContent(") { return FixtureField.Justify; }
+    return FixtureField.Other;
+}
+
+fn fixture_present(style: FlexStyle*, authored: FixtureGrid*, field: FixtureField): bool {
+    if field == FixtureField.Position { return style.position != FlexPosition.Relative; }
+    if field == FixtureField.Axis { return style.axis != FlexAxis.Column; }
+    if field == FixtureField.Wrap { return style.wrap != FlexWrap.NoWrap; }
+    if field == FixtureField.Overflow { return style.overflow != FlexOverflow.Visible; }
+    if field == FixtureField.Box { return style.content_box; }
+    if field == FixtureField.Grow { return style.grow != 0; }
+    if field == FixtureField.Shrink { return style.shrink != 0; }
+    if field == FixtureField.Ratio { return authored.authored_ratio; }
+    if field == FixtureField.Order { return authored.authored_order || style.order != 0; }
+    if field == FixtureField.Items { return style.items != FlexAlign.Stretch; }
+    if field == FixtureField.Self { return authored.authored_self || style.align != FlexAlign.Auto; }
+    if field == FixtureField.Content { return authored.authored_content || style.content != FlexAlign.Auto; }
+    if field == FixtureField.Justify { return authored.authored_justify || style.justify != FlexAlign.Auto; }
+    return false;
+}
+
+fn fixture_setting(style: FlexStyle*, field: FixtureField, args: u8*, change: FixtureChange): bool {
+    if field == FixtureField.Position {
+        var absolute = (style.position == FlexPosition.Absolute) != (change == FixtureChange.Position);
+        return fixture_end(args, absolute ? "YGPositionTypeAbsolute" : "YGPositionTypeStatic");
+    }
+    if field == FixtureField.Axis {
+        if style.axis == FlexAxis.Row { return fixture_end(args, "YGFlexDirectionRow"); }
+        if style.axis == FlexAxis.RowReverse { return fixture_end(args, "YGFlexDirectionRowReverse"); }
+        return fixture_end(args, "YGFlexDirectionColumnReverse");
+    }
+    if field == FixtureField.Wrap {
+        return fixture_end(args, style.wrap == FlexWrap.Reverse ? "YGWrapWrapReverse" : "YGWrapWrap");
+    }
+    if field == FixtureField.Overflow {
+        if style.overflow == FlexOverflow.Hidden { return fixture_end(args, "YGOverflowHidden"); }
+        if style.overflow == FlexOverflow.Clip { return fixture_end(args, "YGOverflowClip"); }
+        return fixture_end(args, "YGOverflowScroll");
+    }
+    if field == FixtureField.Box { return fixture_end(args, "YGBoxSizingContentBox"); }
+    var delta: f32 = change == FixtureChange.Number ? 1 : 0;
+    if field == FixtureField.Grow { return fixture_scalar(args, style.grow + delta); }
+    if field == FixtureField.Shrink { return fixture_scalar(args, style.shrink + delta); }
+    if field == FixtureField.Ratio { return fixture_scalar(args, style.ratio + delta); }
+    if field == FixtureField.Order { return fixture_scalar(args, convert(f32, style.order) + delta); }
+    var prefix = field == FixtureField.Justify ? "YGJustify" : "YGAlign";
+    if !starts(args, prefix) { return false; }
+    var value = field == FixtureField.Items ? style.items : style.align;
+    if field == FixtureField.Content { value = style.content; }
+    if field == FixtureField.Justify { value = style.justify; }
+    if change == FixtureChange.Normal && value == FlexAlign.Auto { value = FlexAlign.Stretch; }
+    var wanted = fixture_align(value);
+    return wanted != null && fixture_end(args + strlen(prefix), wanted);
+}
+
+fn fixture_box_style(tree: FlexTree*, data: u8*, c: Comparison*, change: FixtureChange, authored: FixtureGrid*): bool {
+    var seen: u32[257] = default;
+    if tree.count == 0 || tree.count >= countof(seen) { return false; }
+    var laid_out = false;
+    var setter = "YGNodeStyleSet";
+    while data != null {
+        var call = trim_start(data);
+        data = strchr(call, 10);
+        if data != null { data++; }
+        if starts(call, "YGNodeCalculateLayout(") { laid_out = true; }
+        if !starts(call, setter) { continue; }
+        var field = fixture_field(call + strlen(setter));
+        if field == FixtureField.Other { continue; }
+        if laid_out { return false; }
+        var args = strchr(call, 40) + 1;
+        var id = recorded_node(&args, tree);
+        c.node = id;
+        if id == 0 || !starts(args, ", ") { return false; }
+        var mask = convert(u32, 1) << convert(u32, field);
+        if (seen[id] & mask) != 0 { return false; }
+        seen[id] |= mask;
+        if !fixture_setting(&flex_node(tree, id).style, field, args + 2, change) { return false; }
+    }
+    for (var id: usize = 1; id <= tree.count; id++) {
+        c.node = id;
+        var style = &flex_node(tree, id).style;
+        for (var i: u32 = 0; i < convert(u32, FixtureField.Other); i++) {
+            var set = (seen[id] & (convert(u32, 1) << i)) != 0;
+            if set != fixture_present(style, &authored[id - 1], convert(FixtureField, i)) { return false; }
+        }
+    }
+    return true;
+}
+
+// Differentiate an omitted dimension from an authored "auto" while reading this fresh HTML
+// node. Restore the three defaults before constructing either layout.
+fn fixture_dimension_node(style: FlexStyle*, pool: FixtureGrid*, tag: u8*): bool {
+    style.width = default;
+    style.height = default;
+    style.basis = default;
+    return css_node(style, pool, tag);
+}
+
+fn fixture_dimension_defaults(tree: FlexTree*): void {
+    for (var id: usize = 1; id <= tree.count; id++) {
+        var style = &flex_node(tree, id).style;
+        if style.width.unit == FlexUnit.Unset { style.width = flex_auto(); }
+        if style.height.unit == FlexUnit.Unset { style.height = flex_auto(); }
+        if style.basis.unit == FlexUnit.Unset { style.basis = flex_auto(); }
+    }
+}
+
+fn fixture_dimension_present(key: FlexDimension, value: FlexLength): bool {
+    if value.unit == FlexUnit.Unset { return false; }
+    // The generator suppresses explicit auto on the two minimum bounds.
+    if key == FlexDimension.MinWidth || key == FlexDimension.MinHeight {
+        return value.unit != FlexUnit.Auto;
+    }
+    return true;
+}
+
+// Match the single-line C++ spelling of every pinned numeric value. All
+// are nonnegative and round trip at one decimal place. Fail on a new form.
+fn fixture_dimension_value(args: u8*, value: FlexLength, wrong: bool): bool {
+    var text: GeneratorText = default;
+    if value.unit == FlexUnit.Points || value.unit == FlexUnit.Percent {
+        if !(value.value >= 0 && value.value < 2147483648) { return false; }
+        var tenths = convert(i64, convert(f64, value.value) * 10 + 0.5);
+        if convert(f32, convert(f64, tenths) / 10) != value.value { return false; }
+        // Change only the wanted number. Preserve the percent setter
+        // and include the zero percent basis generated by the flex shorthand.
+        if wrong && value.unit == FlexUnit.Percent { tenths += 10; }
+        generator_append(&text, ", ");
+        generator_integer(&text, tenths / 10);
+        if tenths % 10 != 0 {
+            generator_append(&text, ".");
+            generator_integer(&text, tenths % 10);
+            generator_append(&text, "f");
+        }
+    }
+    generator_append(&text, ");");
+    if !starts(args, &text.bytes[0]) { return false; }
+    args += strlen(&text.bytes[0]);
+    return *args == 10 || *args == 0;
+}
+
+fn fixture_dimensions(tree: FlexTree*, data: u8*, c: Comparison*, wrong: bool): bool {
+    var seen: u8[257] = default;
+    if tree.count == 0 || tree.count >= countof(seen) { return false; }
+    var names: u8*[7] = {"Width", "Height", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight", "FlexBasis"};
+    var keys: FlexDimension[7] = {
+        FlexDimension.Width, FlexDimension.Height, FlexDimension.MinWidth, FlexDimension.MinHeight,
+        FlexDimension.MaxWidth, FlexDimension.MaxHeight, FlexDimension.Basis
+    };
+    var masks: u8[7] = {1, 2, 4, 8, 16, 32, 64};
+    var prefix = "YGNodeStyleSet";
+    var laid_out = false;
+    while data != null {
+        var call = trim_start(data);
+        data = strchr(call, 10);
+        if data != null { data++; }
+        if starts(call, "YGNodeCalculateLayout(") { laid_out = true; }
+        if !starts(call, prefix) { continue; }
+        var field = call + strlen(prefix);
+        var slot: usize = 0;
+        while slot < countof(names) && !starts(field, names[slot]) { slot++; }
+        if slot == countof(names) { continue; }
+        field += strlen(names[slot]);
+        var open = strchr(field, 40);
+        if laid_out || open == null || (data != null && bits(usize, open) >= bits(usize, data)) { return false; }
+        var args = open + 1;
+        if !starts(args, "root") { return false; }
+        var id = recorded_node(&args, tree);
+        if id == 0 || id > tree.count { return false; }
+        c.node = id;
+        if (seen[id] & masks[slot]) != 0 { return false; }
+        seen[id] |= masks[slot];
+        var key = keys[slot];
+        var value = flex_dimension(&flex_node(tree, id).style, key);
+        if !fixture_dimension_present(key, value) { return false; }
+        var suffix: u8* = null;
+        if value.unit == FlexUnit.Points { suffix = ""; }
+        else if value.unit == FlexUnit.Percent { suffix = "Percent"; }
+        else if value.unit == FlexUnit.Auto { suffix = "Auto"; }
+        else if value.unit == FlexUnit.MaxContent { suffix = "MaxContent"; }
+        else if value.unit == FlexUnit.FitContent { suffix = "FitContent"; }
+        else if value.unit == FlexUnit.Stretch { suffix = "Stretch"; }
+        if suffix == null || !starts(field, suffix) || field + strlen(suffix) != open { return false; }
+        if !fixture_dimension_value(args, value, wrong) { return false; }
+    }
+    // A missing last setter or a completely missing node must fail too.
+    for (var id: usize = 1; id <= tree.count; id++) {
+        c.node = id;
+        var style = &flex_node(tree, id).style;
+        var wanted: u8 = 0;
+        for (var slot: usize = 0; slot < countof(keys); slot++) {
+            if fixture_dimension_present(keys[slot], flex_dimension(style, keys[slot])) { wanted |= masks[slot]; }
+        }
+        if seen[id] != wanted { return false; }
+    }
+    return true;
+}
+
+// Each node has 36 authored slots, one per family and selector,
+// independent of resolved direction.
+fn fixture_edge_bit(group: usize, side: FlexEdge): u64 {
+    return convert(u64, 1) << (9 * group + convert(usize, side));
+}
+
+// The pinned setters use signed integers or a decimal with an f suffix.
+// Require an exact round trip through at most two decimal places.
+fn fixture_edge_number(args: u8*, value: f32): bool {
+    if !(value > -2147483648 && value < 2147483648) { return false; }
+    var text: GeneratorText = default;
+    if value < 0 {
+        generator_append(&text, "-");
+        value = -value;
+    }
+    var amount = convert(i64, convert(f64, value) * 100 + 0.5);
+    if convert(f32, convert(f64, amount) / 100) != value { return false; }
+    generator_integer(&text, amount / 100);
+    if amount % 100 != 0 {
+        generator_append(&text, ".");
+        generator_integer(&text, amount / 10 % 10);
+        if amount % 10 != 0 { generator_integer(&text, amount % 10); }
+        generator_append(&text, "f");
+    }
+    return fixture_end(args, &text.bytes[0]);
+}
+
+fn fixture_edges(tree: FlexTree*, data: u8*, c: Comparison*, wrong: bool): bool {
+    var seen: u64[257] = default;
+    if tree.count == 0 || tree.count >= countof(seen) { return false; }
+    // The indices follow FlexEdgeProperty and FlexEdge in flexbox.model.
+    var families: u8*[4] = { "Margin", "Padding", "Border", "Position" };
+    var selectors: u8*[9] = { "Left", "Top", "Right", "Bottom", "Start", "End", "Horizontal", "Vertical", "All" };
+    var prefix = "YGNodeStyleSet";
+    var laid_out = false;
+    while data != null {
+        var call = trim_start(data);
+        data = strchr(call, 10);
+        if data != null { data++; }
+        if starts(call, "YGNodeCalculateLayout(") { laid_out = true; }
+        if !starts(call, prefix) { continue; }
+        var field = call + strlen(prefix);
+        if starts(field, "PositionType(") { continue; }
+        var group: usize = 0;
+        while group < countof(families) && !starts(field, families[group]) { group++; }
+        if group == countof(families) { continue; }
+        c.node = 0;
+        if laid_out { return false; }
+        var family = convert(FlexEdgeProperty, group);
+        var args = field + strlen(families[group]);
+        var unit = FlexUnit.Points;
+        if starts(args, "Percent") {
+            if family == FlexEdgeProperty.Border { return false; }
+            args += strlen("Percent");
+            unit = FlexUnit.Percent;
+        } else if starts(args, "Auto") {
+            if family != FlexEdgeProperty.Margin && family != FlexEdgeProperty.Inset { return false; }
+            args += strlen("Auto");
+            unit = FlexUnit.Auto;
+        }
+        if !starts(args, "(root") { return false; }
+        args++;
+        var id = recorded_node(&args, tree);
+        if id == 0 || id > tree.count || !starts(args, ", YGEdge") { return false; }
+        if data != null && bits(usize, args) >= bits(usize, data) { return false; }
+        c.node = id;
+        args += strlen(", YGEdge");
+        var index: usize = 0;
+        while index < countof(selectors) && !starts(args, selectors[index]) { index++; }
+        if index == countof(selectors) { return false; }
+        args += strlen(selectors[index]);
+        var side = convert(FlexEdge, index);
+        // The control treats logical Start as physical Left only here.
+        if wrong && side == FlexEdge.Start { side = FlexEdge.Left; }
+        var edges = flex_edges(&flex_node(tree, id).style, family);
+        var value = flex_get(edges, side);
+        var mask = fixture_edge_bit(group, side);
+        // css_edges expands a two-value shorthand into four physical
+        // sides. Prefer any authored axis slot, including margin-inline.
+        if value.unit == FlexUnit.Unset && family != FlexEdgeProperty.Inset &&
+            (side == FlexEdge.Horizontal || side == FlexEdge.Vertical) {
+            var a = side == FlexEdge.Horizontal ? FlexEdge.Left : FlexEdge.Top;
+            var b = side == FlexEdge.Horizontal ? FlexEdge.Right : FlexEdge.Bottom;
+            value = flex_get(edges, a);
+            if !flex_same_length(value, flex_get(edges, b)) { return false; }
+            mask = fixture_edge_bit(group, a) | fixture_edge_bit(group, b);
+        }
+        if (seen[id] & mask) != 0 || value.unit != unit { return false; }
+        if unit == FlexUnit.Auto {
+            if !fixture_end(args, "") { return false; }
+        } else if !starts(args, ", ") || !fixture_edge_number(args + 2, value.value) { return false; }
+        seen[id] |= mask;
+    }
+    // Reverse check catches a missing setter, even for explicit zeroes.
+    for (var id: usize = 1; id <= tree.count; id++) {
+        c.node = id;
+        var wanted: u64 = 0;
+        for (var group: usize = 0; group < countof(families); group++) {
+            var edges = flex_edges(&flex_node(tree, id).style, convert(FlexEdgeProperty, group));
+            for (var i: usize = 0; i < countof(selectors); i++) {
+                var side = convert(FlexEdge, i);
+                if flex_get(edges, side).unit != FlexUnit.Unset { wanted |= fixture_edge_bit(group, side); }
+            }
+        }
+        if seen[id] != wanted { return false; }
+    }
+    return true;
+}
+
+// Require an exact method name including '(' even when a checker for a
+// related property dispatches on a prefix. The 13 box fields already have
+// an exact classifier. The other 61 names are the pinned emitted forms.
+fn fixture_known_style(field: u8*): bool {
+    if fixture_field(field) != FixtureField.Other { return true; }
+    var names: u8*[61] = {
+        "Width(", "WidthAuto(", "WidthPercent(", "WidthMaxContent(", "WidthStretch(",
+        "Height(", "HeightAuto(", "HeightPercent(", "HeightMaxContent(",
+        "MinWidth(", "MinWidthPercent(", "MaxWidth(", "MaxWidthPercent(",
+        "MinHeight(", "MinHeightPercent(", "MaxHeight(", "MaxHeightPercent(",
+        "FlexBasis(", "FlexBasisAuto(", "FlexBasisPercent(", "FlexBasisMaxContent(", "FlexBasisStretch(",
+        "Margin(", "MarginAuto(", "MarginPercent(", "Padding(", "PaddingPercent(", "Border(",
+        "Position(", "PositionAuto(", "PositionPercent(",
+        "Display(", "JustifyItems(", "JustifySelf(", "Gap(", "GapPercent(", "GridAutoFlow(",
+        "GridArea(", "GridTemplateAreasCount(", "GridTemplateArea(",
+        "GridColumnStart(", "GridColumnEnd(", "GridColumnStartSpan(", "GridColumnEndSpan(",
+        "GridRowStart(", "GridRowEnd(", "GridRowStartSpan(", "GridRowEndSpan(",
+        "GridTemplateColumnsCount(", "GridTemplateColumn(", "GridTemplateColumnMinMax(",
+        "GridTemplateColumnsAutoRepeat(", "GridTemplateRowsCount(", "GridTemplateRow(",
+        "GridTemplateRowMinMax(", "GridTemplateRowsAutoRepeat(",
+        "GridAutoColumnsCount(", "GridAutoColumn(", "GridAutoRowsCount(", "GridAutoRow(", "GridAutoRowMinMax("
+    };
+    foreach (var name in &names) { if starts(field, name) { return true; } }
+    return false;
+}
+
+// The input starts just after TEST(...) and ends before the closing brace.
+// The existing field and topology checks own the arguments and masks.
+fn fixture_complete(tree: FlexTree*, data: u8*, c: Comparison*): bool {
+    var declared: bool[257] = default;
+    c.node = 0;
+    if data == null || tree.count == 0 || tree.count >= countof(declared) { return false; }
+    data = trim_start(data);
+    if !starts(data, "{\n") { return false; }
+    data = trim_start(data + 2);
+    if !fixture_end(data, "YGConfigRef config = YGConfigNew(") { return false; }
+    data = strchr(data, 10);
+    var count: usize = 0;
+    var layout = false;
+    var setter = "YGNodeStyleSet";
+    while data != null {
+        var line = trim_start(data);
+        if *line == 0 { break; }
+        data = strchr(line, 10);
+        if data != null { data++; }
+        c.node = 0;
+        if starts(line, "YGNodeCalculateLayout(") {
+            if count != tree.count { return false; }
+            layout = true;
+            continue;
+        }
+        if layout {
+            if starts(line, "ASSERT_FLOAT_EQ(") || fixture_end(line, "YGNodeFreeRecursive(root") ||
+                fixture_end(line, "YGConfigFree(config") { continue; }
+            return false;
+        }
+        if starts(line, "YGConfigSetErrata(config, ") ||
+            starts(line, "YGConfigSetExperimentalFeatureEnabled(config, ") {
+            if count != 0 { return false; }
+            continue;
+        }
+        if starts(line, "YGNodeRef ") {
+            var name = line + strlen("YGNodeRef ");
+            if !starts(name, "root") { return false; }
+            var id = recorded_node(&name, tree);
+            c.node = id;
+            if id == 0 || id > tree.count || declared[id] || (count == 0 && id != 1) ||
+                !fixture_end(trim_start(name), "= YGNodeNewWithConfig(config") { return false; }
+            if id != 1 && !declared[flex_node(tree, id).parent] { return false; }
+            declared[id] = true;
+            count++;
+            continue;
+        }
+        if count == 0 { return false; }
+        if starts(line, "YGNodeInsertChild(") || starts(line, "YGNodeSetContext(") ||
+            starts(line, "YGNodeSetMeasureFunc(") { continue; }
+        if !starts(line, setter) { return false; }
+        var field = line + strlen(setter);
+        if !fixture_known_style(field) { return false; }
+        var args = strchr(field, 40) + 1;
+        if !starts(args, "root") { return false; }
+        var id = recorded_node(&args, tree);
+        c.node = id;
+        if id == 0 || id > tree.count || !declared[id] { return false; }
+    }
+    return layout;
+}

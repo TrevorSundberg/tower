@@ -3,6 +3,7 @@
 // recorded rectangle as well as the live reference's public layout state.
 import tower;
 import input;
+import fixture_setup;
 import text;
 import ..library.flexbox;
 import oracle;
@@ -11,7 +12,7 @@ import ..library.libc;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 
-struct FixtureCounts { cases: usize; passed: usize; failed: usize; missing: usize; visits: usize; skipped: usize; }
+struct FixtureCounts { cases: usize; passed: usize; failed: usize; missing: usize; visits: usize; skipped: usize; change: FixtureChange; }
 
 fn generated_results(path: u8*): u8* {
     var file: u8[512] = default;
@@ -27,28 +28,6 @@ fn generated_results(path: u8*): u8* {
     append_text(&file[0], capacity, ".cpp");
     *suffix = 46;
     return fixture_file(&file[0]);
-}
-
-// Resolve the recorded path through the original child links. Many
-// neighboring boxes share coordinates, especially hidden descendants.
-fn recorded_node(cursor: u8**, tree: FlexTree*): usize {
-    require_text(cursor, "root");
-    var id: usize = 1;
-    while starts(*cursor, "_child") {
-        require_text(cursor, "_child");
-        var p = *cursor;
-        var index: usize = 0;
-        while *p >= 48 && *p <= 57 {
-            index = 10 * index + convert(usize, *p - 48);
-            if index >= tree.count { trap("Invalid recorded node index", 0); }
-            p++;
-        }
-        if p == *cursor { trap("Missing recorded node index", 0); }
-        *cursor = p;
-        id = flex_node(tree, id).first;
-        for (var i: usize = 0; i < index; i++) { id = flex_node(tree, id).sibling; }
-    }
-    return id;
 }
 
 fn recorded_value(cursor: u8**, tree: FlexTree*, id: usize, label: u8*): f32 {
@@ -67,7 +46,7 @@ fn recorded_value(cursor: u8**, tree: FlexTree*, id: usize, label: u8*): f32 {
     return value.value;
 }
 
-fn run_fixture(tree: FlexTree*, name: u8*, data: u8*, disabled: bool, totals: FixtureCounts*): void {
+fn run_fixture(tree: FlexTree*, name: u8*, data: u8*, disabled: bool, totals: FixtureCounts*, self_auto: bool*, authored: FixtureGrid*): void {
     var marker: u8[512] = default;
     var capacity = sizeof(decltype(marker));
     append_text(&marker[0], capacity, "TEST(YogaTest, ");
@@ -80,6 +59,13 @@ fn run_fixture(tree: FlexTree*, name: u8*, data: u8*, disabled: bool, totals: Fi
     if disabled != (strstr(cursor, "GTEST_SKIP();") != null) {
         trap("Fixture and generated skip disagree", 0);
     }
+    var trace = getenv("FLEXBOX_TRACE");
+    var c: Comparison = { name: name, verbose: trace != null && (same_text(trace, name) || same_text(trace, "all")), ..default };
+    if !disabled {
+        compare_flag(&c, "setup-coverage", fixture_complete(tree, cursor, &c));
+        compare_flag(&c, "dimension-setup", fixture_dimensions(tree, cursor, &c, totals.change == FixtureChange.Dimension));
+    }
+    fixture_dimension_defaults(tree);
     var refs: ReferenceNode*[257];
     var config = oracle_open(tree, &refs[0], sizeof(decltype(refs)) / sizeof(ReferenceNode*));
     defer oracle_close(config, &refs[0]);
@@ -87,8 +73,13 @@ fn run_fixture(tree: FlexTree*, name: u8*, data: u8*, disabled: bool, totals: Fi
         var node = flex_node(tree, id);
         if node.measure == text_measure { reference_text(refs[id], bits(FixtureText*, node.context)); }
     }
-    var trace = getenv("FLEXBOX_TRACE");
-    var c: Comparison = { name: name, verbose: trace != null && (same_text(trace, name) || same_text(trace, "all")), ..default };
+    if !disabled {
+        compare_flag(&c, "box-setup", fixture_box_style(tree, cursor, &c, totals.change, authored));
+        compare_flag(&c, "edge-setup", fixture_edges(tree, cursor, &c, totals.change == FixtureChange.Edges));
+        compare_flag(&c, "track-setup", fixture_tracks(tree, cursor, &c, totals.change == FixtureChange.Repeat));
+        compare_flag(&c, "shape-setup", fixture_topology(tree, cursor, &c, totals.change));
+        compare_flag(&c, "style-setup", fixture_styles(tree, cursor, &c, totals.change, self_auto));
+    }
     var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
     var directions: FlexDirection[2] = {FlexDirection.Ltr, FlexDirection.Rtl};
     foreach (var dir in &directions) {
@@ -129,6 +120,7 @@ fn read_html(path: u8*, totals: FixtureCounts*): void {
     defer free(results);
     var nodes: FlexNode[256];
     var grids: FixtureGrid[256];
+    var self_auto: bool[257];
     var texts: FixtureText[256];
     var tree = flex_tree(&nodes[0], sizeof(decltype(nodes)) / sizeof(FlexNode));
     var current: usize = 0;
@@ -147,7 +139,7 @@ fn read_html(path: u8*, totals: FixtureCounts*): void {
             current = flex_node(&tree, current).parent;
             if current == 0 {
                 totals.cases++;
-                if ok { run_fixture(&tree, name, results, disabled, totals); }
+                if ok { run_fixture(&tree, name, results, disabled, totals, &self_auto[0], &grids[0]); }
                 else {
                     totals.missing++;
                     printf("UNSUPPORTED %s\n", name, 0, 0, 0, "", 0, 0);
@@ -175,7 +167,8 @@ fn read_html(path: u8*, totals: FixtureCounts*): void {
             current = flex_add(&tree, current);
             var style = flex_edit(&tree, current);
             if current == 1 { style.position = FlexPosition.Absolute; }
-            if !css_node(style, &grids[current - 1], tag) { ok = false; }
+            if !fixture_dimension_node(style, &grids[current - 1], tag) { ok = false; }
+            self_auto[current] = grids[current - 1].self_auto;
         } else {
             if *cursor == 60 { trap("Unsupported markup in fixture file", 0); }
             var end = strchr(cursor, 60);
@@ -196,7 +189,24 @@ fn read_html(path: u8*, totals: FixtureCounts*): void {
 export fn main(argc: i32, argv: u8**): i32 {
     if argc < 2 { return 2; }
     var totals: FixtureCounts = default;
-    for (var i = 1; i < argc; i++) {
+    if same_text(argv[1], "--swap-repeat") { totals.change = FixtureChange.Repeat; }
+    if same_text(argv[1], "--drop-spans") { totals.change = FixtureChange.Spans; }
+    if same_text(argv[1], "--wrong-area") { totals.change = FixtureChange.Areas; }
+    if same_text(argv[1], "--wrong-flow") { totals.change = FixtureChange.Flow; }
+    if same_text(argv[1], "--wrong-display") { totals.change = FixtureChange.Display; }
+    if same_text(argv[1], "--wrong-lanes") { totals.change = FixtureChange.Lanes; }
+    if same_text(argv[1], "--wrong-justify") { totals.change = FixtureChange.Justify; }
+    if same_text(argv[1], "--wrong-gap") { totals.change = FixtureChange.Gap; }
+    if same_text(argv[1], "--wrong-web") { totals.change = FixtureChange.Web; }
+    if same_text(argv[1], "--wrong-errata") { totals.change = FixtureChange.Errata; }
+    if same_text(argv[1], "--wrong-insert") { totals.change = FixtureChange.Insert; }
+    if same_text(argv[1], "--wrong-text") { totals.change = FixtureChange.Text; }
+    if same_text(argv[1], "--wrong-normal") { totals.change = FixtureChange.Normal; }
+    if same_text(argv[1], "--wrong-position") { totals.change = FixtureChange.Position; }
+    if same_text(argv[1], "--wrong-number") { totals.change = FixtureChange.Number; }
+    if same_text(argv[1], "--wrong-dimension") { totals.change = FixtureChange.Dimension; }
+    if same_text(argv[1], "--wrong-edges") { totals.change = FixtureChange.Edges; }
+    for (var i = totals.change != FixtureChange.None ? 2 : 1; i < argc; i++) {
         printf("FILE %s\n", argv[i], 0, 0, 0, "", 0, 0);
         read_html(argv[i], &totals);
     }

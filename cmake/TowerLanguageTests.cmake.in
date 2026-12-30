@@ -77,7 +77,7 @@ if(driver_tests)
   register_language_tests(sse2-interpreted library/sse2_test 1 INTERPRETED)
   # Compile each companion once per job count. Explicit imports prevent
   # ordinary companion discovery from pulling the other groups back in.
-  register_language_tests(flexbox-layout tests/flexbox/layout_suite 113 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-layout tests/flexbox/layout_suite 117 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-components tests/flexbox/component_suite 101 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-sizing tests/flexbox/sizing_suite 177 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-style tests/flexbox/style_suite 90 ${compiler_memory_links} --test-suffix _ci_test.tower)

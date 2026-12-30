@@ -1760,3 +1760,118 @@ test() {
         assert(nodes[2].layout.position.left == widths[i] - 10);
     }
 }
+
+// During exact stretch the parent reads the previous overflow before
+// laying out the grid. A repeat with the same offer can cache both flags.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    flex_add(&tree, 0);
+    var column: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &column, count: 1 };
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.height = flex_points(40);
+    panel.grid = &grid;
+    panel.display_grid = true;
+    var widths: f32[6] = { 16, 16, 17, 40, 40, 41 };
+    for (var i: usize = 0; i < 6; i++) {
+        flex_layout(&tree, 1, widths[i], 50, FlexDirection.Ltr);
+        assert(nodes[0].layout.overflow == (i >= 2 && i <= 4));
+        assert(nodes[1].layout.overflow == (i < 3));
+        assert(nodes[1].layout.size.width == widths[i]);
+    }
+}
+
+// A wrapped line gives the grid its natural track width. With start
+// alignment the same width can hide a change to the available space.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        if mode == 0 { root.wrap = FlexWrap.Wrap; }
+        var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &track, count: 1 };
+        grid.rows.tracks = { data: &track, count: 1 };
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        panel.height = flex_points(40);
+        panel.grid = &grid;
+        panel.display_grid = true;
+        if mode == 1 { panel.align = FlexAlign.Start; }
+        var cell = flex_edit(&tree, flex_add(&tree, 2));
+        cell.width = flex_points(5);
+        cell.height = flex_points(6);
+        flex_layout(&tree, 1, 16, 50, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == 40 && !nodes[1].layout.overflow);
+        nodes[2].new_layout = false;
+        flex_layout(&tree, 1, 16, 50, FlexDirection.Ltr);
+        assert(!nodes[2].new_layout);
+        flex_layout(&tree, 1, 17, 50, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == 40 && !nodes[0].layout.overflow);
+        if mode == 1 { assert(nodes[2].new_layout); }
+    }
+}
+
+// A flexible grid can start with a zero basis even when its tracks
+// require more space. Growing back past 40 clears its own overflow
+// one layout before its parent observes the change.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    flex_edit(&tree, flex_add(&tree, 0)).wrap = FlexWrap.Wrap;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+    var grid: FlexGrid = default;
+    grid.rows.tracks = { data: &track, count: 1 };
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_grid = true;
+    panel.grid = &grid;
+    panel.grow = 1;
+    panel.shrink = 1;
+    flex_add(&tree, 1);
+    var heights: f32[3] = { 36, 50, 51 };
+    for (var i: usize = 0; i < countof(heights); i++) {
+        flex_layout(&tree, 1, 80, heights[i], FlexDirection.Ltr);
+        assert(nodes[1].layout.size.height == heights[i]);
+        assert(nodes[1].layout.overflow == (i == 0));
+        assert(nodes[0].layout.overflow == (i == 1));
+    }
+}
+
+// The first stretch includes the widest sibling. A new owner offer
+// only repeats both layouts when extra space enlarges the first line.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var nodes: FlexNode[5];
+        var tree = flex_tree(&nodes[0], 5);
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.wrap = FlexWrap.Wrap;
+        root.content = FlexAlign.Stretch;
+        var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &track, count: 1 };
+        grid.rows.tracks = grid.columns.tracks;
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        panel.display_grid = true;
+        panel.grid = &grid;
+        panel.height = flex_points(40);
+        flex_add(&tree, 2);
+        if mode != 0 {
+            var shared = flex_edit(&tree, flex_add(&tree, 1));
+            shared.width = flex_points(60);
+            shared.height = flex_points(10);
+        }
+        var last = flex_edit(&tree, flex_add(&tree, 1));
+        last.height = flex_points(34);
+        last.width = flex_points(20);
+        var width: f32 = mode == 2 ? 100 : 80;
+        var heights: f32[4] = { 55, 56, 56, 57 };
+        for (var i: usize = 0; i < countof(heights); i++) {
+            nodes[2].new_layout = false;
+            flex_layout(&tree, 1, width, heights[i], FlexDirection.Ltr);
+            assert(nodes[1].layout.size.width == (mode == 0 ? 50 : (mode == 1 ? 60 : 70)));
+            assert(nodes[2].new_layout == (i == 0 || (i != 2 && mode != 1)));
+        }
+    }
+}
