@@ -247,15 +247,15 @@ check_deployment() {
   npm run test:deployment --prefix playground
   release_phase_boundary
 }
-# These checks need the native compiler and installed Chromium. Give WebGPU
-# its own outputs so Node can consume the native link fixtures independently.
-check_devices() (
-  # The CLI copies inputs from the finished site into its own directory.
-  # Check it in this site-dependent slot while Playwright reads the site.
+# The CLI and device checks read the finished site and use private outputs.
+check_cli() (
   release_phase_boundary 'Tower release CLI'
   "$native/tower" distribution/package.tower --library --emit object -o "$core_state/package.o"
   "$native/tower" --link-executable "$core_state/package.o" "$native/guest-host-library.o" -o "$core_state/tower-package"
   "$core_state/tower-package" "$native/tower" "$sdk/bin/wasm-ld" "$repo/playground/dist" "$core_state/cli" "$(git rev-parse HEAD)"
+  release_phase_boundary
+)
+check_devices() (
   release_phase_boundary 'linked WebGPU entries'
   mkdir -p build/webgpu-entries build/js-bridge
   make -C build/webgpu-entries -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/tower" check
@@ -431,8 +431,8 @@ if (( budget >= 12 )); then
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
-  release_goals+=(devices)
-  export -f run_core_lane check_devices check_hosted_elf check_deployment
+  release_goals+=(devices cli)
+  export -f run_core_lane check_cli check_devices check_hosted_elf check_deployment
   export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi build_program_pages check_browser_release check_platforms check_opcode_targets check_package_handoffs check_native_link check_target_links check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
@@ -542,16 +542,16 @@ handoffs: | target-link-checks
 endif
 node-exports: $(node_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports
-# When Chromium waits for Node, let the two short verification jobs
+# When Chromium waits for Node, let the remaining verification jobs
 # follow language checks so they cannot claim the browser's slot.
-linkers devices: | $(if $(filter node-exports,$(browser_dep)),platforms)
+linkers devices cli: | $(if $(filter node-exports,$(browser_dep)),platforms)
 linkers: site core
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" linkers "$$LINENO" "$$BASH_COMMAND"' ERR; check_linkers
-.PHONY: devices
+.PHONY: devices cli
 # Let Make revisit platforms after native-check finishes. Otherwise devices
 # can take the available slot before Make reaches the core join.
-devices: site | $(if $(core_dep),core)
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" devices "$$LINENO" "$$BASH_COMMAND"' ERR; check_devices
+devices cli: site | $(if $(core_dep),core)
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" $@ "$$LINENO" "$$BASH_COMMAND"' ERR; check_$@
 MAKE
   release_pid=$!
   if (( release_signal )); then stop_release "$release_signal"; fi
@@ -567,6 +567,7 @@ else
   check_node_exports
   build_program_pages
   check_browser_release
+  check_cli
   check_devices
 fi
 # Both the per-edit and cached-load limits need the parallel build to drain.

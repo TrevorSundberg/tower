@@ -9,15 +9,22 @@ extern fn fflush(file: void*): i32;
 extern fn scanf(format: u8*, event: u8*, goal: u8*): i32;
 extern fn puts(text: u8*): i32;
 
-var goal_count: usize = 27;
+var goal_count: usize = 28;
 
-fn simulate(goal: u8*, names: u8*[goal_count]*): i32 {
+fn simulate(goal: u8*, cold: bool, names: u8*[goal_count]*): i32 {
     // Three milliseconds per second. Use the last complete language
     // interval (#1408) because Jenkins interrupted that goal in #1410.
-    // The final 31 seconds are the deployment check from #1414.
+    // Deployment takes 31 s from #1414 and CLI 76 s from #1443.
     var seconds: u32[countof(*names)] = {
         115, 356, 409, 390, 272, 0, 69, 4, 35, 66, 24, 5, 93,
-        131, 644, 27, 87, 30, 784, 702, 781, 726, 79, 873, 121, 187, 31};
+        131, 644, 27, 87, 30, 784, 702, 781, 726, 79, 873, 121, 187, 31, 76};
+    // #1443 rebuilt the platform packages and every native fixture. Use
+    // 78 s for the interrupted device goal (14 s linked entries, #1440
+    // bridge and atlas, then #1441 offscreen). CLI is a separate 76 s.
+    if cold {
+        seconds = {7, 403, 342, 256, 68, 0, 65, 17, 34, 5, 12, 4, 89,
+            40, 752, 16, 68, 30, 912, 848, 854, 923, 78, 748, 87, 112, 42, 76};
+    }
     for (var i: usize = 0; i < countof(*names); ++i) {
         if strcmp((*names)[i], goal) != 0 { continue; }
         if printf("start %s\n", goal) < 0 || fflush(null) != 0 { return 2; }
@@ -35,6 +42,10 @@ fn verify(names: u8*[goal_count]*): i32 {
     var target: u8[64];
     var goal = &target[0];
     var ready = false;
+    var site_done = false;
+    var cli = false;
+    var devices = false;
+    var overlap = false;
     var language = false;
     var browser = false;
     var browser_done = false;
@@ -54,12 +65,19 @@ fn verify(names: u8*[goal_count]*): i32 {
             state[i] = 2;
             ++finished;
             if strcmp(goal, "native-check") == 0 { ready = true; }
+            if strcmp(goal, "site") == 0 { site_done = true; }
+            if strcmp(goal, "cli") == 0 { cli = false; }
+            if strcmp(goal, "devices") == 0 { devices = false; }
             if strcmp(goal, "browser") == 0 { browser_done = true; }
             if strcmp(goal, "platforms") == 0 { language_done = true; }
             continue;
         }
         if strcmp(&event[0], "start") != 0 || state[i] != 0 { return 2; }
         state[i] = 1;
+        if strcmp(goal, "cli") == 0 { cli = true; }
+        if strcmp(goal, "devices") == 0 { devices = true; }
+        if (cli || devices) && !site_done { puts("Site still being written"); return 1; }
+        if cli && devices { overlap = true; }
         if strcmp(goal, "browser") == 0 { browser = true; }
         if strcmp(goal, "deployment") == 0 {
             if !browser_done { puts("Deployment overlapped Playwright"); return 1; }
@@ -78,7 +96,8 @@ fn verify(names: u8*[goal_count]*): i32 {
     }
     if finished != countof(*names) { puts("Missing release goal"); return 2; }
     if wrong { return 1; }
-    puts("Browser and language checks received their slots, deployment followed Playwright");
+    if !overlap { puts("CLI and device checks ran serially"); return 1; }
+    puts("Browser and language checks received their slots, deployment followed Playwright, CLI and devices overlapped");
     return 0;
 }
 
@@ -88,8 +107,9 @@ export fn main(argc: i32, argv: u8**): i32 {
         "ide", "packages", "reactors", "llvm-reactors", "compiler-project", "script-image",
         "threaded", "wasi", "comparison", "site-inputs", "site", "program-pages", "browser",
         "opcode-targets", "handoffs", "node-exports", "devices", "platforms", "linkers", "ide-tests",
-        "deployment"};
+        "deployment", "cli"};
     if argc == 1 { return verify(&names); }
-    if argc >= 4 && strcmp(argv[1], "--simulate") == 0 { return simulate(argv[2], &names); }
+    if argc >= 4 && strcmp(argv[1], "--simulate") == 0 { return simulate(argv[2], false, &names); }
+    if argc >= 4 && strcmp(argv[1], "--simulate-cold") == 0 { return simulate(argv[2], true, &names); }
     return 2;
 }

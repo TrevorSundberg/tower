@@ -293637,3 +293637,37 @@ these results. The short frames can execute on the caller, so they
 cannot demonstrate four-thread speed. The next work is to address the
 time spent waking mandatory peers with no measured overlap, and to check
 the 1,025-body full-grant difference independently from the dispatch order.
+
+## 2026-12-30 · Run the release CLI and device checks independently
+
+Jenkins #1443 on 677c3cd6c took 1,201.198 s on the executor. The 190.490 s
+in the initial queue and 42 ms requesting the node were separate. Line
+4578 records cancellation during the JavaScript bridge. Playwright passed
+234 cases in 912 s while Node took 877 s, five platform packages 854 s
+and language checks 748 s including all 126 fixture builds. The release
+CLI started 1,099 s after allocation. Its 76 s and the 14 s for linked
+WebGPU entries left about 11 s for the bridge and everything after it.
+On #1440 the same sequence reached the second offscreen program.
+
+Retain the early browser start from 71af3a397. Make can dispatch devices
+and CLI in separate existing slots after the site is frozen. The CLI
+uses its own package object, executable and output under core_state.
+Device checks use the compiler and installed Chromium, with separate
+directories for the linked shaders, bridge, atlas and offscreen programs.
+Keep the core and low-memory dependencies, serial order on small hosts,
+worker counts, all commands and the join before splice measurements.
+
+Repeat the six-slot tests/release_order.tower replay described above
+with bootstrap/linux-x64/tower, --jobs 1 --library --emit object and
+clang-19 on Linux x64. Use the current early goals including deployment
+and append devices cli. With Make 4.3 and -srR -j6, try both --simulate
+and --simulate-cold as the first shell flag before $@. The latter uses
+the #1443 timings with bridge, atlas and offscreen durations from the
+adjacent runs. Both traces completed 28 goals with overlapping CLI and
+devices. The old graph omitted the independent CLI goal. Adding a
+devices dependency on cli reproduced the serial delay and failed the
+new check. A private override of .SHELLFLAGS to --invalid on either
+goal separately made Make fail and drain every started simulation.
+These are checks of dispatch order. Real contention and cold build
+costs can still exhaust the deadline. Incident b0dcbe3a records the
+measurements and the full 14-job qualification on the President host.
