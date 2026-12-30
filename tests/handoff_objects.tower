@@ -57,11 +57,11 @@ fn check_slots(tool: u8*): bool {
 }
 
 // Use the same pathspecs as both the clean-tree check and the package digest.
-// Exclude only the private proof and language test inputs. Adjacent
+// Exclude only private proof, language and recorder inputs. Adjacent
 // driver, library and build inputs must still count.
 fn check_inputs(paths: u8**, count: usize): bool {
     var diff: u8*[8] = {"git", "-C", "child", "diff", "--quiet", "--cached", "HEAD", "--"};
-    var args: u8*[32] = default;
+    var args: u8*[48] = default;
     if count >= countof(args) - countof(diff) { puts("Too many package input paths"); return false; }
     for (var i: usize = 0; i < countof(diff); ++i) { args[i] = diff[i]; }
     for (var i: usize = 0; i < count; ++i) { args[countof(diff) + i] = paths[i]; }
@@ -78,6 +78,20 @@ fn check_inputs(paths: u8**, count: usize): bool {
         || tool_process_status(tool_process("/usr/bin/git", &args[0])) != 0 {
         puts("Language test registration changes invalidated the native packages"); return false;
     }
+    // #1422 rebuilt all five packages for standalone serial tests. The
+    // adjacent host extension must still invalidate their inputs.
+    if system("cd child/scaffolding && mkdir -p host tests/native_opcodes && touch host/native_opcode_serial.tower") != 0
+        || system("cd child/scaffolding/tests/native_opcodes && touch README.md compiler_splices.tower isolated_heap.tower serial_receipt.tower") != 0
+        || system("cd child/scaffolding/tests/native_opcodes && touch recursive_slots.tower serial_callbacks.tower serial_preview.tower") != 0
+        || system("git -C child add scaffolding") != 0 || tool_process_status(tool_process("/usr/bin/git", &args[0])) != 0 {
+        puts("Serial recorder changes invalidated the native packages"); return false;
+    }
+    if system("cd child && cp example scaffolding/host/native_opcode_extension.tower && git add scaffolding/host") != 0 { return false; }
+    var extension = tool_process("/usr/bin/git", &args[0]);
+    if extension.kind != ToolProcessKind.Exited || extension.exit_code != 1 {
+        puts("The host extension change did not invalidate its package"); return false;
+    }
+    if system("git -C child rm -qf -- scaffolding/host/native_opcode_extension.tower") != 0 { return false; }
     if system("cd child && cp example cmake/TowerDriver.cmake && git add cmake") != 0 { return false; }
     var driver = tool_process("/usr/bin/git", &args[0]);
     if driver.kind != ToolProcessKind.Exited || driver.exit_code != 1 {
@@ -127,7 +141,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     puts("Verified the nested package checkout from a partial Git clone");
     if !check_inputs(&argv[2], convert(usize, argc - 2)) { return 1; }
-    puts("Verified proof, language test, library and driver inputs for the platform packages");
+    puts("Verified proof, language test, serial recorder, library and driver inputs for the platform packages");
     if !check_slots(argv[1]) { puts("Incorrect handoff cache selection"); return 1; }
     puts("Verified alternating handoff inputs and bounded replacement");
     return 0;

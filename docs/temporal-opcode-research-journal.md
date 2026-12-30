@@ -291965,3 +291965,44 @@ Skipping nonfinal gate acquisitions also slowed all eight native
 16/17-body p95 groups against that trial. Keep both policies experimental.
 The next comparison needs to isolate scheduler delay on the combined
 build while preserving all mandatory starts and completions.
+
+### December 30 · Keep platform packages across standalone serial checks
+
+[Jenkins #1422](https://kinmenkill.com/agents/jenkins/job/tower/1422/console)
+ran 1932d82e7 after 310f73860. The node request waited 52 ms. Its
+initial queue item had expired. The executor ran for 1,201.222 s
+including cancellation. All 300 CTests and 234 browser cases passed.
+Line 4748 begins cancellation between the two offscreen checks. Both
+passed but the splice checks started during cancellation. The job
+produced no archive. The critical parallel work included Windows and
+Apple packaging (954 s), Playwright (918 s), Node (874 s) and native
+and Wasm opcode differentials (493 and 375 s in sequence). These times
+overlap. The release still needs time to verify the final site archive.
+
+All five handoffs had already been verified individually on #1421,
+which failed a separate CTest. The changed package inputs on #1422
+were the serial host, three standalone check sources and their README.
+The same host and three other serial checks also changed on 2373e8d6c
+and afd4282ad. I checked uses outside the harness, including the
+Windows driver, Metal and macOS window builds. These files feed the
+opcode checks independently of the packages. Keep the host extension,
+compiler, shared libraries, drivers and examples in the package inputs.
+The opcode harness continues to consume all changed sources, and the
+handoff coordinator still checks the producer, archives and members.
+The coordinator edit itself refreshes all five inputs once.
+
+Using the two shared path lists with each variant's additional paths,
+I compared git diff-tree -r --raw -z --no-abbrev --no-renames
+--ignore-submodules=none from the empty tree through sha256sum. All five
+old keys changed on each of the three serial revisions. All five new
+keys match their respective parents. All five still change between
+e51281000 and 310f73860. These comparisons measure reuse eligibility,
+not a guaranteed wall-time saving.
+
+I built both handoff_objects programs with bootstrap/linux-x64/towerc
+--jobs 1 --library --emit object and clang-19. In separate scratch
+directories the extended tests/handoff_objects.tower rejected the old
+inputs for unnecessary rebuilding, passed the new list, and rejected
+also excluding native_opcode_extension.tower. Keep every registration,
+target and time limit. If a package imports one of these standalone
+inputs in future, restore its path to the digest with that change.

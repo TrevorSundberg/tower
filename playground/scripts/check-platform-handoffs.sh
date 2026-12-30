@@ -17,7 +17,8 @@ prepared=$scratch/window-inputs
 mkdir -p "$prepared/build"
 build_handoff_tool "$PWD" scaffolding/tools/handoff_objects "$prepared/handoff_objects"
 build_handoff_tool "$PWD" tests/handoff_objects "$scratch/check-handoff"
-# The proof and selected language tests have private runners and registrations.
+# The proof, language and serial recorder checks have private runners.
+# The opcode harness rebuilds its own inputs for native and Wasm.
 # Keep the compiler, shared libraries, driver and example sources in the digest.
 shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodules
                ':(exclude)scaffolding/benchmarks'
@@ -26,6 +27,14 @@ shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodule
                ':(exclude)cmake/TowerLanguageTestSuite.cmake'
                ':(exclude)cmake/TowerLanguageTests.cmake.in'
                ':(exclude)scaffolding/tests/selected_test_count.tower'
+               ':(exclude)scaffolding/host/native_opcode_serial.tower'
+               ':(exclude)scaffolding/tests/native_opcodes/README.md'
+               ':(exclude)scaffolding/tests/native_opcodes/compiler_splices.tower'
+               ':(exclude)scaffolding/tests/native_opcodes/isolated_heap.tower'
+               ':(exclude)scaffolding/tests/native_opcodes/recursive_slots.tower'
+               ':(exclude)scaffolding/tests/native_opcodes/serial_callbacks.tower'
+               ':(exclude)scaffolding/tests/native_opcodes/serial_preview.tower'
+               ':(exclude)scaffolding/tests/native_opcodes/serial_receipt.tower'
                ':(exclude)scaffolding/tests/flexbox/component_suite.tower'
                ':(exclude)scaffolding/tests/flexbox/layout_suite.tower'
                ':(exclude)scaffolding/tests/flexbox/sizing_suite.tower'
