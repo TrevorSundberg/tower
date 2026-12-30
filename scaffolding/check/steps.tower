@@ -22,20 +22,28 @@ import library.vector;
 // A step counts as done until something it reads has other contents: its command and
 // environment, the files named in it, those in reads and depfile, and the program itself.
 // So a step that opens a file without saying so is wrong. Name whole folders if in doubt.
+// The compilers {first} and {tower} count with everything in their folder.
+//
+// Exit status 0 alone does not show that a test ran. A step that makes no file therefore
+// has to say what it prints (shows or prints), or how it fails (status or fails). If it
+// really prints nothing when it passes, say silent: true.
 
 struct Step {
     name: u8*;      // unique: "area/what"
     run: u8*;       // the command
     reads: u8*;     // more files and folders that decide the result, separated by spaces
-    makes: u8*;     // files that it writes below {build}, without that prefix. A test has none
+    makes: u8*;     // files and folders that it writes, below {build} and without that prefix.
+                    // Another place needs its whole path. A test has none
     depfile: u8*;   // a file that the command writes, in Make's format, with what it read
     folder: u8*;    // where it runs. Null is an empty folder of its own
     with: u8*;      // environment, "NAME=value NAME='two words'". "NAME" alone removes it
     input: u8*;     // text for its standard input. Null is an empty input
-    shows: u8*;     // lines that its output must contain, one below the other
-    prints: u8*;    // the complete output that it must have
+    shows: u8*;     // texts that its output must contain, one per line, in any order
+    prints: u8*;    // the complete output that it must have. CRLF counts as LF, and the last
+                    // line end may be left out here
     status: i32;    // the exit status that it must have
     fails: bool;    // must end with a status of 1 to 126, so by itself and not by a crash
+    silent: bool;   // prints nothing when it passes. If it does print something, it failed
     threads: u32;   // threads that it keeps busy. 0 is one
     memory: u32;    // megabytes that it needs at most. 0 is 400. Earlier runs correct it
     limit: u32;     // seconds of processor time after which it hangs for sure, measured on a
@@ -141,7 +149,12 @@ fn filled(check: Check*, step: u8*, text: u8*): u8* {
     return check_copy({data: out.data, length: out.length});
 }
 
-// Splits at spaces and line ends, then fills in the values.
+fn absolute_path(path: u8*): bool {
+    return path[0] == b'/' || path[0] == b'\\' || (path[0] != 0 && path[1] == b':');
+}
+
+// Splits at spaces and line ends, then fills in the values. prefix goes before a word that
+// is no absolute path.
 fn filled_words(check: Check*, step: u8*, text: u8*, prefix: u8*, out: vector(u8*)*): void {
     if text == null { return; }
     var word: ByteBuffer = default; defer bytes_dispose(&word);
@@ -151,13 +164,16 @@ fn filled_words(check: Check*, step: u8*, text: u8*, prefix: u8*, out: vector(u8
         if text[at] == 0 { return; }
         word.length = 0;
         if !bytes_append(&word, prefix, text_length(prefix)) { no_memory(); }
+        var start = word.length;
         var quoted = false;
         while text[at] != 0 && (quoted || (text[at] != b' ' && text[at] != b'\n')) {
             if text[at] == b'\'' { quoted = !quoted; at++; continue; }
             append_piece(check, step, text, &at, &word);
         }
         if quoted { check_fault(check, step, "a quote is open in", text); return; }
-        if !vector_push(out, check_copy({data: word.data, length: word.length})) { no_memory(); }
+        if !bytes_push(&word, 0) { no_memory(); }
+        var from: usize = absolute_path(word.data + start) ? start : 0;
+        if !vector_push(out, check_copy({data: word.data + from, length: word.length - 1 - from})) { no_memory(); }
     }
 }
 
@@ -183,6 +199,12 @@ fn step(check: Check*, row: Step): void {
     filled_words(check, name, row.makes, prefix.data, &planned.makes);
     filled_words(check, name, row.with, "", &planned.environment);
     if planned.words.length == 0 { check_fault(check, name, "it has no command", null); return; }
+    var proves = row.makes != null || row.shows != null || row.prints != null || row.status != 0 || row.fails;
+    if proves == row.silent {
+        check_fault(check, name, proves ? "it is silent and has another result as well"
+            : "nothing shows that it ran. Use makes, shows, prints, status or fails, or say silent: true", null);
+        return;
+    }
     foreach (var &other in &check.steps) {
         if !span_equal(other.row.name, name) { continue; }
         if !same_step(other, &planned) { check_fault(check, name, "two different steps have this name", null); }
@@ -205,5 +227,6 @@ fn same_step(left: PlannedStep*, right: PlannedStep*): bool {
         && same_words(&left.makes, &right.makes) && same_words(&left.environment, &right.environment)
         && same_text(a.depfile, b.depfile) && same_text(a.folder, b.folder) && same_text(a.input, b.input)
         && same_text(a.shows, b.shows) && same_text(a.prints, b.prints) && same_text(a.alone, b.alone)
-        && same_text(a.machine, b.machine) && a.status == b.status && a.fails == b.fails && a.limit == b.limit;
+        && same_text(a.machine, b.machine) && a.status == b.status && a.fails == b.fails && a.silent == b.silent
+        && a.limit == b.limit;
 }

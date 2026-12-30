@@ -14,7 +14,7 @@ fn check_with_build(): Check {
 test() {
     var check = check_with_build();
     set(&check, "file", "two words.tower");
-    step(&check, {name: "a/{file}", run: "{build}/run{exe} --test {file} 'one word' '' {{x}", ..default});
+    step(&check, {name: "a/{file}", run: "{build}/run{exe} --test {file} 'one word' '' {{x}", silent: true, ..default});
     assert(check.faults.length == 0 && check.steps.length == 1);
     var planned = &check.steps.data[0];
     assert(span_equal(planned.row.name, "a/two words.tower"));
@@ -32,7 +32,7 @@ test() {
     set_number(&check, "jobs", 1);
     step(&check, {name: "a/{jobs}", run: "x --jobs {jobs}", makes: "out/{jobs}", ..default});
     set_number(&check, "jobs", 4);
-    step(&check, {name: "a/{jobs}", run: "x --jobs {jobs}", with: "A=1 B='2 3'", ..default});
+    step(&check, {name: "a/{jobs}", run: "x --jobs {jobs}", with: "A=1 B='2 3'", shows: "{jobs} jobs", ..default});
     assert(check.faults.length == 0 && check.steps.length == 2);
     assert(span_equal(check.steps.data[0].words.data[2], "1"));
     assert(span_equal(check.steps.data[0].makes.data[0], "/work/build/out/1"));
@@ -43,19 +43,44 @@ test() {
 // Equal steps are one step, different ones a fault.
 test() {
     var check = check_with_build();
-    step(&check, {name: "a/b", run: "x y", ..default});
-    step(&check, {name: "a/b", run: "x  y", ..default});
+    step(&check, {name: "a/b", run: "x y", fails: true, ..default});
+    step(&check, {name: "a/b", run: "x  y", fails: true, ..default});
     assert(check.faults.length == 0 && check.steps.length == 1);
-    step(&check, {name: "a/b", run: "x z", ..default});
+    step(&check, {name: "a/b", run: "x z", fails: true, ..default});
     assert(check.faults.length != 0 && check.steps.length == 1);
 }
 
 // A missing value and an open quote are faults.
 test() {
     var check = check_with_build();
-    step(&check, {name: "a/b", run: "x {nothing}", ..default});
+    step(&check, {name: "a/b", run: "x {nothing}", silent: true, ..default});
     assert(check.faults.length != 0);
     check.faults.length = 0;
-    step(&check, {name: "a/c", run: "x 'y", ..default});
+    step(&check, {name: "a/c", run: "x 'y", silent: true, ..default});
     assert(check.faults.length != 0);
+}
+
+// What a step makes lies below {build}, unless it names a whole path.
+test() {
+    var check = check_with_build();
+    set(&check, "tools", "C:/tools");
+    step(&check, {name: "a/b", run: "x", makes: "out/one {tools}/two '/three four'", ..default});
+    var made = &check.steps.data[0].makes;
+    assert(check.faults.length == 0 && made.length == 3);
+    assert(span_equal(made.data[0], "/work/build/out/one") && span_equal(made.data[1], "C:/tools/two"));
+    assert(span_equal(made.data[2], "/three four"));
+}
+
+// A row has to say how one sees that the step ran.
+test() {
+    var check = check_with_build();
+    step(&check, {name: "a/b", run: "x", ..default});
+    assert(check.faults.length != 0 && check.steps.length == 0);
+    check.faults.length = 0;
+    step(&check, {name: "a/b", run: "x", silent: true, shows: "y", ..default});
+    assert(check.faults.length != 0 && check.steps.length == 0);
+    check.faults.length = 0;
+    step(&check, {name: "a/b", run: "x", silent: true, ..default});
+    step(&check, {name: "a/c", run: "x", status: 3, ..default});
+    assert(check.faults.length == 0 && check.steps.length == 2);
 }
