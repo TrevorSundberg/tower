@@ -171,10 +171,20 @@ fn check_writer_shifts(): void {
         var item = writer_fixture(i);
         item.id += 3;
         require(push_writer(&s.draft.ranges.writes,item),"Cannot seed shifted writers");
+        // Only rows one and three share the same address and lifetime.
+        // Row four uses the same address in a new allocation.
+        if i >= UseRows && i < UseRows+5 {
+            var row = i-UseRows;
+            var address: usize = row == 0 || row == 2 ? 16 : 8;
+            note_overwrite(&s.draft.ranges.writes,address,1,item.birth);
+        }
     }
     s.pending = 1;
     require(tw_native_accept(&s,1),"Cannot publish writer pages");
     defer dispose(&s.old);
+    var page = old.pages.data[1];
+    require(page.covered && page.distant == 1 && covered_writers(page)[0] == generation_bit(1),
+        "Coverage crossed an allocation lifetime");
     var forward: u32[3] = {0,1,4};
     var insert: CallShift = {before:2,after:4,prefix:2,bindings:&forward[0],birth_pivot:2,..default};
     var size = trace_storage(&s.old);
@@ -192,6 +202,8 @@ fn check_writer_shifts(): void {
         } else {
             require(tw_native_accept(&s,ticket) && old.pages.data[0].owners == 1,"Lost shifted writer on acceptance");
         }
+        require(old.pages.data[1] == page && covered_writers(page)[0] == generation_bit(1),
+            "Publication invalidated the shared overwrite mask");
     }
     // Preserve a shift, compose another, undo it, move the cut, then
     // test a prefix birth whose new binding cannot use either offset.
@@ -206,6 +218,7 @@ fn check_writer_shifts(): void {
         var dst = &next.ranges.writes;
         require(extend_writers(&next,old,&m,0,count) &&
             next.shared_bytes == (pass < 3 ? old.bytes : 0) &&
+            (pass >= 3 || (dst.pages.data[1] == page && covered_writers(page)[0] == generation_bit(1))) &&
             dst.shifts.length == (pass < 2 ? old.pages.length : 0),"Combined incompatible writer offsets");
         for (var i: usize = 0; i < count; ++i) {
             var original = writer_fixture(i);
@@ -267,6 +280,69 @@ fn check_writer_pages(): void {
                 writer_at(dst,2*UseRows).birth == writer_fixture(2*UseRows).birth,"Lost accepted writer page");
             dispose(&next);
         }
+    }
+}
+
+// A partial join must keep both writers even if the later wide store
+// would produce exactly the same bytes. At the full join this narrow
+// store can stay in history without allocating a dense writer row.
+fn check_writer_restore(): void {
+    var steps: CompiledEntryStep[3] = default;
+    steps[1] = {tag:convert(u32,NativeOpcode.Store)+1,width:16,..default};
+    steps[2] = {tag:convert(u32,NativeOpcode.Store)+1,width:8,..default};
+    var base = InterpreterStackBytes;
+    var count = 2*UseRows;
+    var s: Serial = {steps:&steps[0],sites:countof(steps),isolated:true,heap_end:base,
+        limit:count+2,..default};
+    s.lane = &s.coordinator;
+    s.lane.pc = 1;
+    defer dispose(&s.old);
+    defer release_work(&s);
+    var t = &s.draft;
+    require(vector_reserve(&t.visits,count+2),"Cannot reserve store visits");
+    var owner = heap_visit(&s,NativeOpcode.Allocate,16,1);
+    t.ranges.enabled = true;
+    var stores: Binding[3] = default;
+    for (var i: usize = 0; i < count; ++i) {
+        var site: u32 = i == count-2 ? 2 : 1;
+        var word: u16 = site == 2 ? 73 : (i == count-1 ? 0x5a49 : 0x5a5a);
+        var id = append(&s,{site:site,value:word,inputs:{0,owner,0},..default},&stores[site]);
+        transfer(&s,base,convert(usize,steps[site].width/8),bits(u8*,&word),id);
+    }
+    var writers = &t.ranges.writes;
+    require(s.problem == null && seal_writers(writers) && writers.pages.length == 2 &&
+        writers.pages.data[1].covered,"Missing sealed overwrite page");
+    s.old = *t;
+    *t = default;
+    for (var pass: usize = 0; pass < 4; ++pass) {
+        defer dispose(t);
+        s.heap_end = base;
+        var full = pass%2;
+        var last = convert(u32,s.old.visits.length-1+full);
+        var shift: CallShift = default;
+        var prefix: u32[3] = {0,1,owner};
+        if pass < 2 {
+            require(extend_rows(&t.visits,&s.old.visits,last),"Missing store visits");
+        } else {
+            // Remove the first store. The second source page now starts
+            // one row before the boundary of the first draft page.
+            require(heap_visit(&s,NativeOpcode.Allocate,16,1) == owner,"Missing allocation");
+            shift = {before:owner+1,after:owner,prefix:owner,bindings:&prefix[0],..default};
+            var links: Binding[countof(steps)] = default;
+            for (var i = shift.before+1; i <= last; ++i) {
+                var v = read_visit(&s.old,i);
+                require(append(&s,v,&links[v.site]) == i-1,"Wrong shifted store");
+            }
+            --last;
+        }
+        t.ranges.enabled = true;
+        require(restore_writers(&s,&shift,last,null) &&
+            stored_writers(&t.ranges.writes) == last-owner,"Lost the writer interval");
+        var actual: u16 = 0;
+        transfer(&s,base,sizeof(actual),&actual,0);
+        require(s.problem == null && actual == 0x5a49 && t.uses.length == 2-full &&
+            t.uses.data[0].writer == last && (full != 0 || t.uses.data[1].writer == last-1) &&
+            t.pages.sources.length == 1-full,"Wrong overwrite at a full or partial join");
     }
 }
 
@@ -1271,6 +1347,14 @@ fn check_borrowed_blocks(): void {
         add_block_fields(next,dense,7,2,3,&chain) && next.ranges.crossing.length == 1 &&
         next.ranges.crossing.data[0].from == id && next.ranges.crossing.data[0].to == id+1 &&
         block_row(next,id).next == id+1,"Missing link across a return");
+    chain.first = 2;
+    require(add_block_fields(next,dense,7,2,3,&chain) && next.ranges.crossing.length == 1 &&
+        block_row(next,id+1).next == id+2 && chain.first == 2,"Invalid link inside a call");
+    require(add_block_fields(next,dense,8,2,3,null) &&
+        vector_push(&next.ranges.returns,init(ReturnRange){last:id+3,..default}) &&
+        add_block_fields(next,dense,7,2,3,&chain) && next.ranges.crossing.length == 2 &&
+        next.ranges.crossing.data[1].from == id+2 && next.ranges.crossing.data[1].to == id+4 &&
+        block_row(next,id+2).next == id+4 && chain.first == 2,"Missing link past a later return");
     s.pending = 2;
     require(tw_native_discard(s,2) && !tw_native_accept(s,2) && trace_storage(old) == prior_size &&
         old.blocks.data[0] == original && block_row(old,2).value == dense &&
@@ -1420,6 +1504,7 @@ fn check_streaming_blocks(): void {
     var accepted = trace_storage(old);
     var second = old.blocks.data[1];
     for (var revision: u32 = 2; revision <= 3; ++revision) {
+        s.repair_bytes = 0;
         require(retain_visits(s,&range) && link_resume(next,2,9) &&
             add_block_fields(next,nan,7,1,0,&inner),"Cannot change a packed prefix");
         pack_blocks(next);
@@ -1433,6 +1518,13 @@ fn check_streaming_blocks(): void {
             draft_storage(next) == own && next.book_bytes == book_size(book) &&
             saved_word(next,2) == zero+7 && saved_row(next,range.last).next == range.last+1 &&
             saved_row(old,range.last).next == 0,"Broken ownership of a packed draft");
+        var scratch = sizeof(u32)*convert(usize,range.last+1);
+        var peak = next.packing_peak+workspace_storage(s)+scratch;
+        s.scratch_bytes += scratch;
+        require(next.packing_peak > own,"Missing packing scratch");
+        measure_packed_draft(s);
+        require(next.packing_peak == 0 && s.repair_bytes == peak,"Packing lost the live prefix map");
+        s.scratch_bytes -= scratch;
         s.pending = revision;
         if revision == 2 {
             require(tw_native_discard(s,revision) && book.owners == DictionaryBlocks &&
@@ -2572,6 +2664,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_heap_join();
         check_retained_heap();
         check_writer_pages();
+        check_writer_restore();
         check_retained_bytes();
         check_heap_generations();
         check_wide_moves();

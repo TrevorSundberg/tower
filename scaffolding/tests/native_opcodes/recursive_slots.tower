@@ -1,5 +1,6 @@
 import tower;
 import library.platform;
+import library.optimization;
 
 // A child writes directly to one of the caller's live local bytes.
 // The nested call at the same allocation site must have a different address.
@@ -66,6 +67,22 @@ fn siblings(depth: u8, bytes: u8*, dst: u8*): u8 {
         value = accumulate(bytes[2]&3,source,dst);
     } else { *dst = local; }
     return (first+local) ^ value;
+}
+
+// The page crossing the two calls holds a wide store, then two
+// alternative writers for its low byte. The high byte stays live.
+[optimize(OptimizeNoInline)]
+fn paint(bytes: u8*, src: u8*, cover: bool): void {
+    if cover { bytes[0] = *src; }
+    // Cross one page per call. The extra addition keeps the result
+    // sensitive to the input after byte wrapping.
+    for (var i: usize = 0; i < 1025; ++i) {
+        bytes[2] += *src;
+    }
+    if !cover {
+        *bits(u16*,bytes) = 23130;
+        bytes[0] = *src;
+    }
 }
 
 var input: u8[16];
@@ -156,6 +173,15 @@ if count == 3 {
     platform_write(1,bits(u8*,pair),sizeof(u16));
     platform_write(2,&input[0],2);
     free(pair);
+} else if count >= 8 && input[7] == *"W" {
+    var word = alloc(u32,1);
+    *word = 0;
+    var bytes = bits(u8*,word);
+    paint(bytes,&input[0],false);
+    if input[1] != 0 { paint(bytes,&input[2],true); }
+    platform_write(1,bytes,3);
+    platform_write(2,&input[8],convert(usize,count)-8);
+    free(word);
 } else if count >= 6 {
     var sum: u8 = 0;
     for (var i: usize = 0; i < convert(usize,count); ++i) {

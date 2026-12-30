@@ -290187,3 +290187,188 @@ with only the f32 floor annotation removed from the local library,
 all 54 expected steering digests on Linux and Windows x64. These are
 correctness checks. Native timings for the Unity comparisons belong to
 the separately built optimizing native compiler.
+
+### December 30 · Preserve the current byte producer across compiled calls
+
+A reader can consume identical bytes from different stores. The next edit
+can expose the earlier store again. This matters both in the compiler
+guest and in a simulation that reuses a call after an input change.
+
+In `native_opcode_serial.tower` the word visitor now accepts scalar
+stores alongside eligible loads and arithmetic. A run stays in one
+invocation. It ends at a scheduled boundary, a control transfer, a third
+operand or an unsupported layout. If the next permitted operation is
+a conditional, call the ordinary branch visitor directly and return to
+the scheduler at the selected successor. Every visit still records its own
+operand IDs, control and memory edges. Loads observe the current byte
+writers even on convergence. A store can reuse its computed bits and
+still become the producer of the next load. An adjacent consumer can
+take its operand straight from the preceding result while recording the
+exact producer ID. A formal argument's producer
+stays fixed within a run. A newly reached isolated call with no old
+interval or read alignment has no old visit to look up. Repeated visits
+in the same private block can link directly within a return interval.
+
+A complete matched call interval can contain many overwritten stores.
+Keep every writer and all incoming reads. When sealing a private writer
+page, an optional 128-byte mask marks earlier stores covered at the same
+address in the same allocation by an equal or wider write. A collision
+in the 16-slot address table just misses that opportunity. Release the
+table before constructing the incoming index. During restoration only a
+*complete source page* inside the proved interval can use its mask.
+A shorter match can expose any writer. A shift can place a page boundary
+at a different row in the draft. Measure the live draft before releasing
+temporary maps, including the compression scratch that overlapped them.
+
+The `serial_preview` parity test checks 0, 2 and 5 executed operations
+for inputs 3, 5 and 4, including the address and producer of a partial
+store. Input 2 also checks a newly reached invocation and its branch. Stop before
+the next word in the input 4 case and resume at its reader.
+The receipt test checks that a two-byte load consumes two writers
+at a partial join and just one at the full join, with identical bits in
+both cases. It also moves the source page by one row. The compiled
+`recursive_slots` guest starts empty, enters sibling calls, shrinks and
+restores the input, removes the second writer, changes the first and
+undoes those changes. Its first edit runs 8,249 of 8,254 operations on
+x64 and 8,250 of 8,255 on Wasm. Compare stdout and stderr, every
+operand and memory producer and the semantic digest after acceptance.
+Discard two provisional edits and reject their late acknowledgements.
+
+#### What the compiler measurements cover
+
+Linux x64, Xeon Gold 6130, one worker pinned to CPU 25, LLVM 19.
+Use `stronghold_guest.tower` and `retained_frontend.tower` in
+`scaffolding/tests/native_opcodes`. The ordinary oracle and recorded
+guest use the same optimized compiler input from `a7f3e6d74`. Feed the
+five language inputs, an imported producer and its caller through the
+guest's bulk read. The guest runs the Tower frontend, Stronghold checks
+and canonical Foundation emission. It stops before foreign object
+generation, linking and application execution. The CLI has no retained
+session from this experiment.
+
+Compare two cycles of changing 23 to 24, undo, inserting 1 before 23
+and undo. Both processes produced the same nine Foundation files and
+empty diagnostic streams. This pair compares the baseline with the
+word visitor and writer masks before the final cold-start changes.
+
+| One process with eight repairs | Baseline | Word visitor and masks |
+| --- | ---: | ---: |
+| Initial recording, seconds | 92.351 | 90.770 |
+| Eight repairs, seconds | 68.183 | 66.205 |
+| Wall, seconds | 161.53 | 158.06 |
+| User and system CPU, seconds | 150.44 + 11.06 | 146.23 + 11.81 |
+| Peak RSS, KiB | 5,845,872 | 5,849,564 |
+| Initial history, bytes | 4,601,683,885 | 4,604,459,717 |
+
+Together the changes cost 2,775,832 more bytes in the initial session,
+including 2,774,400 bytes for 21,675 masks. The
+same-width edit and undo took 15.851 vs 13.856 seconds on the first
+cycle and 14.147 vs 14.393 on the second. For the insertion and undo
+the pairs were 19.167 vs 18.905 and 19.018 vs 19.051 seconds. The
+difference did not repeat reliably. One import edit executed 526
+operations, inspected 31,233,960 and skipped 596,155,208
+through matched calls. The 526 are included in the inspection count.
+Shared blocks physically held 595,542,016 rows. Undo executed
+594. Insertion and undo executed 31,711 and 31,732. Even seven seconds
+is slower than ordinary compilation at about 1.6 seconds. Further work
+should reduce the walk over unchanged callers using their actual
+incoming edges. Reuse must preserve the next edit's producer bindings.
+
+#### Cold repair and memory limits
+
+A short repair prefix prevented indexing the first large call after
+empty input. Keep the full links for indexed sessions. The initial
+broad regression exceeded the x64 peak limit by 15,720 bytes and the
+Wasm limit by 1,352. Releasing only the writer table still left a
+716-byte miss. Charge the overlap before reducing the new reader tail
+on expansion. Growing a short indexed prefix in small increments used
+49 allocations from 64 to 1,024 rows. The ordinary recorder's geometric
+growth used four. In fresh native launches of the sibling test, 14 of
+24 missed the time limit before the growth change and zero of 24 after.
+
+With Node 24.22.3 and WASI SDK 34 the old callback case passed 64 cold
+launches on host source digest `792dd564`, 48 edits per process.
+Its worst broad edit per launch took
+0.342–0.463 ms. The new writer case missed in four of 24 launches. After
+avoiding an empty reservation on host `9d101d52` it missed in two of 24 Wasm
+launches and in a separate first run. Repair took 6.78–7.10 ms in those
+three cases. A 64-site dispatch experiment missed in 12 of 16 and was
+discarded. A separate Linux system call trace caught a V8 tier-up
+sampling CPU frequency with 1 ms and 2 ms sleeps on a passing launch.
+That suggests a source of variation without accounting for every
+miss. Keep the cold edit, clocks, compiler flags and per-edit limits.
+
+Local receipts are in `build/temporal-join-memory/evidence`. See
+`commands.md`, `compiler` for object and source hashes,
+`base_pair` and `words_pair` for the paired output, times and peak RSS,
+and `compact` for individual fresh launches. The first `words_verify`
+process was interrupted after three checks and is excluded from passes.
+
+The `bounded_verify` run on host `9d101d52` used `--check`.
+Across substitution, undo, insertion and undo the four fresh histories
+matched on all visit and operand links, memory producers and semantic
+digests. Wrong results 0, refusals 0, recording fallbacks 0, history
+mismatches 0, live storage failures 0. The discarded edit and its late
+publication left the parent intact. No compiler edit in this run met the
+90% execution threshold. Wall time including fresh oracles and history
+comparison was 656.85 seconds, CPU 625.24 user and 31.54 system seconds,
+peak RSS 10,409,504 KiB.
+
+#### Deleting the entire call tree
+
+Removing the 16-byte input retired all three calls in the wide-store
+test. Nine of ten native launches reached deletion and exceeded the
+peak budget by 20,136 bytes. Launch 2 stopped on insertion timing at
+3,907,969 ns vs 2,215,942 ns fresh. The old prefix reserved 1,024 rows
+even though the new trace fit in 32. Grow the prefix as operations reach
+it, using the configured call stride. Reserve the exact required count
+when the match is proved. On Wasm a second problem remained. The sparse
+table held 53 old sites in 67 slots and grew to 135 slots to accommodate
+new sites. Both allocations overlapped. The peak was 4,312 bytes against
+a 3,952-byte limit. Reserve room for new sites on short indexed paths.
+All 24 Wasm and all 23 native launches that reached deletion passed
+afterward. One native launch missed the insertion limit by 13,970 ns.
+
+Use the host allocator for the private writer tail on x64. Keep Wasm's
+guest allocator. A sealed reader page has copied all the edges. Charge
+the live 8 KiB tail before releasing it, then reserve 4 KiB for new
+edges. Wasm realloc can retain the original backing block on shrink.
+The reported history includes each table's declared capacity. These
+counters omit allocator overhead, larger backing blocks retained on
+nonempty trims and temporary copies made inside realloc.
+
+On the same guest the private writer change passed 24/24 native launches.
+Median broad insertion fell from 3.762 to 3.506 ms over completed
+launches. Median elapsed time stayed at 0.18 s, CPU fell from 0.18
+to 0.17 s, and peak RSS from 13,684 to 13,670 KiB. All nine groups
+matched on operation and peak history counts. One of 24 Wasm launches
+missed timing. With direct conditional dispatch, x64 passed 24/24 and
+Wasm passed 31/32. With explicit reader-tail release, 31/32 Wasm launches
+passed. One insertion took 6,876,219 ns vs 3,333,753 ns fresh. This is
+still a deadline failure. No clock, threshold or test order exception
+was applied. Retain the failed launches alongside the full gate.
+
+For the final host `4322c94b`, repeat one cycle without the fresh-history
+observer. `retired_pair` matched the checked run's five outputs and
+diagnostic streams, writer and reader counts, shared call totals,
+relocations, rejoined operations, dispatches and inspections. With one
+recording it took 6.893, 6.832, 9.272 and 9.361 seconds per edit. Whole
+process elapsed time was 124.43 s vs 128.49 in `base`, user and system
+CPU 115.90 and 8.51 vs 119.97 and 8.47 s, peak RSS 5,849,404 vs 5,845,612
+KiB. This single profile does not recheck every producer in the final
+compiler run or establish phase-level reuse inside the independent
+function. The native and Wasm splice suites check every producer in
+their own fixtures. The preflight and exact tree receipts, including
+failed attempts, are under `evidence/qualification`.
+
+The first full hook stopped at the 900-second local deadline. Tree
+`c600b79826` on `3f729673d` passed native, ASan, TSan and the x64
+opcode checks and had 174 of 236 browser checks complete. Wasm and
+packaging were still running. The deferred timing phase had not run.
+The prior passing hook started Playwright at 114 s and Node at 201 s.
+This run started them at 244 and 470 s. Changes in included Flexbox
+inputs invalidated build products between preflight and qualification.
+Keep every test. Prepare the updated compiler, package and fixture
+inputs once under the repository's cache locks, let the release verify
+their content and rerun the full hook. Checkpoint log
+`qualification/c600b79826-044837.checkpoints` records the failed run.

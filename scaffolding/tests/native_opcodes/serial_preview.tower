@@ -1684,18 +1684,21 @@ fn parity_step(site: u32, slots: void**, context: void*, size: usize, written: u
     *written = sizeof(u64);
 }
 
-// Stop before a fourth eligible site. Changing the stored byte can
-// leave parity unchanged, in which case the add has no callable entry.
+// Stop between a store and its reader, before a branch, or at its successor.
+// On parity convergence the add has no callable entry, but the reader
+// must still bind to the new occurrence of the store.
 fn check_word_run(): void {
-    var read: function(void,u32,void**,void*,usize,usize*) = corrected_read;
     var scalar: function(void,u32,void**,void*,usize,usize*) = parity_step;
-    var steps: CompiledEntryStep[6] = default;
-    steps[1] = {tag:convert(u32,NativeOpcode.Load)+1,width:64,inputs:{5,0,0},callback:bits(void*,read)};
+    var steps: CompiledEntryStep[8] = default;
+    steps[1] = {tag:convert(u32,NativeOpcode.Load)+1,width:64,inputs:{7,0,0},..default};
     steps[2] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:SerialMasked | (1<<SerialWidthBits) | 64,
         inputs:{1,0,0},callback:bits(void*,scalar)};
     steps[3] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,inputs:{2,0,0},..default};
-    steps[4] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,inputs:{3,0,0},..default};
-    var changes: u8[3] = {3,5,4};
+    steps[4] = {tag:convert(u32,NativeOpcode.Store)+1,width:64,inputs:{3,7,0},..default};
+    steps[5] = steps[1];
+    var arms: NativeConditionalTargets = {3,7,0};
+    steps[6] = {tag:convert(u32,NativeOpcode.Conditional)+1,inputs:{2,0,0},callback:bits(void*,&arms),..default};
+    var changes: u8[4] = {3,5,4,2};
     foreach (var after in &changes) {
         var original = (convert(u64,1)<<40) | 3;
         var live = original;
@@ -1709,11 +1712,13 @@ fn check_word_run(): void {
         defer release_work(&s);
         require(open_lane(&s,lane),"No initial word run");
         claim(&s,address,sizeof(live),Area.Loan,0);
-        append(&s,{site:5,value:convert(u64,address),..default},site_binding(lane,5));
+        append(&s,{site:7,value:convert(u64,address),..default},site_binding(lane,7));
         visit(&s,NativeOpcode.Load,original);
         visit(&s,NativeOpcode.Scalar,1);
         visit(&s,NativeOpcode.Scalar,11);
-        require(s.problem == null && lane.pc == 4 && draft_count(&s.draft) == 4,"Wrong initial word run");
+        visit(&s,NativeOpcode.Store,11);
+        visit(&s,NativeOpcode.Load,11);
+        require(s.problem == null && lane.pc == 6 && draft_count(&s.draft) == 6,"Wrong initial word run");
         s.old = s.draft;
         s.draft = default;
         s.accepted = 1;
@@ -1734,15 +1739,35 @@ fn check_word_run(): void {
         }
         var writer = append(&s,{value:convert(u64,after),..default},null);
         transfer(&s,address,1,&after,writer);
-        var ptr = append(&s,{site:5,value:convert(u64,address),..default},site_binding(lane,5));
+        // Exercise both a matched invocation and a newly entered one.
+        if after == 5 || after == 2 {
+            s.isolated = true;
+            require(vector_push(&lane.calls,init(Invocation){entry:1,next:after == 5 ? 2 : 0,end:6,..default}),
+                "Missing word invocation");
+        }
+        var ptr = append(&s,{site:7,value:convert(u64,address),..default},site_binding(lane,7));
         var changed = (after & 1) == 0;
         steps[3].callback = changed ? bits(void*,scalar) : null;
-        var result = visit_until(&s,NativeOpcode.Load,0,4);
+        if after == 4 {
+            require(visit_until(&s,NativeOpcode.Load,0,5) == 10 && lane.pc == 5 &&
+                draft_count(&s.draft) == ptr+4 && s.draft.stats.occurrences == 4 &&
+                s.draft.uses.length == 2,"Ran the reader beyond a scheduled stop");
+        }
+        var branch = after == 2;
+        var result = visit_until(&s,NativeOpcode.Load,0,branch ? 7 : 6);
         var t = &s.draft;
-        require(s.problem == null && lane.pc == 4 && result == (changed ? 10 : 11) &&
-            draft_count(t) == 5 && t.stats.occurrences == 3 && t.stats.edges == 3 &&
-            t.stats.executed == (next == original ? 0 : changed ? 3 : 2),"Missed convergence or run boundary");
-        require(draft_word(t,ptr+1) == next && t.uses.length == 2 &&
+        var extra = convert(usize,branch);
+        require(s.problem == null && lane.pc == (branch ? 3 : 6) && result == (changed ? 10 : 11) &&
+            draft_count(t) == 7+extra && t.stats.occurrences == 5+extra && t.stats.edges == 6+extra &&
+            t.stats.executed == (next == original ? 0 : changed ? 5+extra : 2),"Missed convergence or run boundary");
+        if branch {
+            var decision = read_visit(t,ptr+6);
+            require(lane.pred == 6 && lane.phi == ptr+6 && lane.control == ptr+6 &&
+                decision.site == 6 && decision.inputs[0] == ptr+2 && decision.value == 3,
+                "Lost the decision after a word run");
+        }
+        require(draft_word(t,ptr+1) == next && t.uses.length == 3 &&
+            t.uses.data[2].writer == ptr+4 && t.uses.data[2].reader == ptr+5 &&
             t.uses.data[0].writer == writer && t.uses.data[1].writer == 0 &&
             t.uses.data[0].reader == ptr+1 && t.uses.data[1].reader == ptr+1,
             "Word run lost a partial writer or recovered the wrong bytes");
@@ -1751,6 +1776,11 @@ fn check_word_run(): void {
             require(row.site == i && row.inputs[0] == ptr+i-1 && site_binding(lane,i).latest == ptr+i,
                 "Word run kept a stale operand");
         }
+        var store = read_visit(t,ptr+4);
+        var load = read_visit(t,ptr+5);
+        require(store.inputs[0] == ptr+3 && store.inputs[1] == ptr && load.inputs[0] == ptr &&
+            site_binding(lane,4).latest == ptr+4 && site_binding(lane,5).latest == ptr+5,
+            "Word run kept a stale address producer");
     }
 }
 
