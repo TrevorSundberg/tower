@@ -219,10 +219,11 @@ if count == 3 {
     scratch[4] = input[1];
     fill(scratch,input[3],convert(usize,count));
     var source = input[0] == *"H" ? scratch+4 : &input[3];
-    // Appending a byte changes the trip count before both calls. This
-    // reduction is visible after the calls, without feeding either one.
+    // Reduce the tail after the three call arguments. Appending a fifth
+    // byte turns the loop's only visit into its first of two visits.
+    // The result stays live across both calls without feeding either.
     var sum: u8 = 0;
-    for (var i: usize = 0; i < convert(usize,count); ++i) {
+    for (var i: usize = 3; i < convert(usize,count); ++i) {
         if input[i] == 0 { break; }
         sum = (sum * 33) ^ input[i];
     }

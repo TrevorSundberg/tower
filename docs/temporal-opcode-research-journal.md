@@ -293103,3 +293103,74 @@ checkout-index test both edits used fresh files, the unchanged runtime
 binder kept its original timestamp and an explicit dependency in either a
 .d file or a Ninja dependency log blocked reuse of that browser build.
 No test was removed. The normal full recipe still checks both targets.
+
+### December 30 · First visits when a loop gains a second iteration
+
+In the compiled serial host one row could mean two things. With one
+iteration it is both a site's first visit and its last producer. After
+inserting another iteration, an operand carried out of the loop must
+follow the last producer. Using that mapping to locate the first visit
+prevented the recorder from sharing either of two unaffected calls.
+
+Check first visits by occurrence position in the aligned prefix. Reject
+the match if the old first visit lies in the removed gap. Keep the
+draft's verified entries, including those in any intervening gap before
+a later match, and append only newly reached sites from shared rows.
+A missed match still takes the ordinary forward repair path. The
+isolated splice oracle compares each first-visit index with a fresh
+recording after the timed intervals.
+
+For the four- and five-byte branch of recursive_slots, reduce just the
+tail following three argument bytes. The same 17 sibling edits now
+include one, two and one trips around this loop, both calls, cancellation,
+a no-op and a change of memory producer. Longer prefix reductions remain
+in the nested and three-call cases. No checks or timing limits removed.
+With identical retained and ordinary guest objects, the old host failed
+the shifted-call assertion on x64 and Wasm. Changing only prefix matching
+failed the new first-visit check on both targets. The first such Wasm
+run stopped earlier at the cold covering-write budget (6.920 ms versus
+3.276 ms fresh). The unchanged repeat reached the intended assertion.
+The complete change passed both recursive guests, including three
+discarded previews in the sibling sequence.
+
+An independent partial-store case read a word after replacing its third
+byte. Across nine edits including growth, shrink, shadowed and visible
+changes and a no-op, x64 inspections fell from 15,542 to 13,357 and Wasm
+from 15,566 to 13,381. Guest dispatch stayed at 6,717 and 6,721 respectively.
+Both runs per target matched fresh outputs and histories. Peak history
+grew by 264 bytes to 52,856 and 50,484 bytes. One serial Linux x64 pair
+using the frozen release compiler, LLVM 19 and the Node Wasm host took
+5.694 and 5.514 ms in native repair, 3.430 and 3.169 ms on Wasm. Whole
+process wall time rounded to 0.01 s for both native runs and 0.08 s
+for both Wasm runs. CPU seconds were 0.01 each and 0.14 / 0.13. Peak
+RSS in KiB was 2,372 / 2,148 and 59,000 / 58,232. These single samples
+establish the saved inspections only. No broad edit in this case.
+
+The isolated driver compiled serial_receipt.tower with --jobs 1 and
+linked the configured --isolated-heap guest, independent plain oracle
+and runtime for each target. Commands and observations are under
+build/temporal-share/evidence/pivot-assertions/private, especially
+proof.tKCgdAxa and firstrun.11QO2pSc. Next measure the reader or live
+operand that stops call reuse in the retained compiler. Cold Wasm timing
+remains an independent issue.
+
+The full hook on 544e28ff91 reached 234 Playwright passes and verified
+451 local assets. It then timed out in deployment at the 900 s limit.
+The CLI checks had delayed Playwright by 103 s after the site was ready.
+The browser suite took 650 s, Node 630 s and bootstrap comparison 532 s,
+overlapping. The earlier passing tree used 21 s for the CLI. See
+build/temporal-share/evidence/first-visit-qualification/544e28ff91-151052.checkpoints.
+Keep all fixtures, platforms and timing limits. The CLI takes a private
+copy from the completed site. Move its existing commands to the start
+of the device checks, which already require that site. Both serial and
+parallel paths still run each command once and join before splice timing.
+The parallel slot inherits the enclosing Make job budget. The package
+driver does not read TOWER_BUILD_JOBS. This changes verification order
+only. The compiler and website it verifies have the same inputs.
+
+After integrating c1f016bab the updated configured splice runner passed
+30 histories per target on x64 and Wasm. Each had 1,026 accepted edits,
+292 discarded previews and 132 broad edits. Wrong results, refusals,
+fallbacks, history failures, slow edits and excess peaks were zero per
+target. This separate preflight used the upstream synchronous Wasm
+compilation flags. It does not establish a bound on cold launch time.

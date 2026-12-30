@@ -5464,10 +5464,13 @@ fn align_prefix(s: Serial*, m: CallShift*): bool {
         }
         if id <= m.fixed && id != map[id] { m.fixed = id-1; }
     }
-    // The site's first occurrence index is shared and remains ordered.
+    // A site visited once before an insertion can now have two visits.
+    // Its first visit stays in place even when map[id] reaches the second.
     for (var i: usize = 0; i < t.first.length; ++i) {
-        if i >= old.first.length || old.first.data[i] > a ||
-            map[old.first.data[i]] != t.first.data[i] { return false; }
+        if i >= old.first.length { return false; }
+        var id = old.first.data[i];
+        if id > a || (id >= pivot && id < pivot+m.gap) { return false; }
+        if (id < pivot ? id : id-a+b) != t.first.data[i] { return false; }
     }
     return (t.first.length == old.first.length || old.first.data[t.first.length] > a) &&
         moved_id(m,read_visit(old,old.ranges.call).control) == s.lane.control;
@@ -5838,10 +5841,12 @@ fn retain_bindings(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
     var last = range.last;
     var lane = s.lane;
     t.runs.length = 0;
-    t.first.length = 0;
     t.ranges.crossing.length = 0;
     if !push_private(&t.runs,init(LaneRun){0,lane}) { return false; }
-    foreach (var first in &old.first) {
+    // Keep the actual first visits of the aligned prefix and any gap
+    // already checked in this draft. Only new sites need shifted rows.
+    for (var i = t.first.length; i < old.first.length; ++i) {
+        var first = old.first.data[i];
         if first > last { break; }
         if !push_private(&t.first,moved_id(m,first)) { return false; }
     }

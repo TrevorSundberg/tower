@@ -226,10 +226,6 @@ package_site() {
     --embed-text bridge=scaffolding/library/js/bridge.mjs --embed-text awaits=scaffolding/library/js/await.mjs \
     -o "$repo/build/targets/browser.wasm"
   TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
-  release_phase_boundary 'Tower release CLI'
-  "$native/tower" distribution/package.tower --library --emit object -o "$core_state/package.o"
-  "$native/tower" --link-executable "$core_state/package.o" "$native/guest-host-library.o" -o "$core_state/tower-package"
-  "$core_state/tower-package" "$native/tower" "$sdk/bin/wasm-ld" "$repo/playground/dist" "$core_state/cli" "$(git rev-parse HEAD)"
   release_phase_boundary
 }
 # Tower programs built as web pages, for program-pages.spec.mjs in the browser suite.
@@ -254,6 +250,12 @@ check_deployment() {
 # These checks need the native compiler and installed Chromium. Give WebGPU
 # its own outputs so Node can consume the native link fixtures independently.
 check_devices() (
+  # The CLI copies inputs from the finished site into its own directory.
+  # Check it in this site-dependent slot while Playwright reads the site.
+  release_phase_boundary 'Tower release CLI'
+  "$native/tower" distribution/package.tower --library --emit object -o "$core_state/package.o"
+  "$native/tower" --link-executable "$core_state/package.o" "$native/guest-host-library.o" -o "$core_state/tower-package"
+  "$core_state/tower-package" "$native/tower" "$sdk/bin/wasm-ld" "$repo/playground/dist" "$core_state/cli" "$(git rev-parse HEAD)"
   release_phase_boundary 'linked WebGPU entries'
   mkdir -p build/webgpu-entries build/js-bridge
   make -C build/webgpu-entries -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/tower" check
