@@ -1,0 +1,171 @@
+import tower;
+import spring_launch_data;
+
+// One original Windows SpringPoolCheck intervals.csv. Each synchronous
+// singleton runs on the caller, which need not claim a dynamic batch job.
+extern fn puts(text: u8*): i32;
+extern fn printf(format: u8*, bodies: i64, schedule: i64, lanes: i64, threads: i64,
+    caller_lanes: i64, zero_ticks: i64, peak: i64, overlap: i64, first: i64, last: i64): i32;
+extern fn fflush(stream: void*): i32;
+
+struct Callback { thread: i64; start: i64; end: i64; initial: bool; }
+struct Group {
+    bodies: i64;
+    schedule: i64;
+    lanes: i64;
+    rows: Callback[4];
+}
+
+fn read_group(input: Input*, group: Group*, bodies: i64, schedule: i64): void {
+    group.bodies = bodies;
+    group.schedule = schedule;
+    group.lanes = bodies < 4 ? bodies : 4;
+    for (var i: i64 = 0; i < group.lanes; ++i) {
+        var first = bodies * i / group.lanes;
+        var count = bodies * (i + 1) / group.lanes - first;
+        if number(input,false) != bodies || number(input,false) != schedule ||
+            number(input,false) != i || number(input,false) != first || number(input,false) != count {
+            trap("Wrong spring interval partition or order", 1);
+        }
+        var row = &group.rows[i];
+        row.thread = number(input,false);
+        row.start = number(input,false);
+        row.end = number(input,false);
+        if number(input,true) != 10000000 { trap("Expected 10 MHz spring clock", 1); }
+        if row.thread == 0 || row.thread > 4294967295 || row.end < row.start {
+            trap("Invalid spring callback interval", 1);
+        }
+        row.initial = true;
+        for (var j: i64 = 0; j < i; ++j) {
+            var other = &group.rows[j];
+            if other.thread != row.thread { continue; }
+            row.initial = false;
+            if schedule == 1 { trap("Fixed spring lanes share a thread", 1); }
+            // A worker claims ascending tickets and finishes each one before the next.
+            if row.start < other.end {
+                trap("Out-of-order callbacks on one thread", 1);
+            }
+        }
+    }
+}
+
+fn report(group: Group*, caller: i64): void {
+    var threads: i64 = 0;
+    var caller_lanes: i64 = 0;
+    var zero_ticks: i64 = 0;
+    var origin: i64 = -1;
+    var first: i64 = -1;
+    var last: i64 = -1;
+    var points: i64[8];
+    for (var i: i64 = 0; i < group.lanes; ++i) {
+        var row = &group.rows[i];
+        points[2*i] = row.start;
+        points[2*i+1] = row.end;
+        if row.start == row.end { ++zero_ticks; }
+        if row.thread == caller { ++caller_lanes; }
+
+        // Count each thread once, at its first ticket.
+        if !row.initial { continue; }
+        ++threads;
+        if row.thread == caller { origin = row.start; }
+        else {
+            if first < 0 || row.start < first { first = row.start; }
+            if row.start > last { last = row.start; }
+        }
+    }
+
+    // Count [start,end) coverage between consecutive endpoints. At most
+    // one interval per thread can be active. Count a triple overlap once.
+    for (var i: i64 = 1; i < 2*group.lanes; ++i) {
+        var point = points[i];
+        var j = i;
+        while j > 0 && points[j-1] > point {
+            points[j] = points[j-1];
+            --j;
+        }
+        points[j] = point;
+    }
+    var peak: i64 = 0;
+    var overlap: i64 = 0;
+    for (var i: i64 = 1; i < 2*group.lanes; ++i) {
+        var left = points[i-1];
+        if points[i] == left { continue; }
+        var active: i64 = 0;
+        for (var j: i64 = 0; j < group.lanes; ++j) {
+            var row = &group.rows[j];
+            if row.start <= left && left < row.end { ++active; }
+        }
+        if active > peak { peak = active; }
+        if active >= 2 { overlap = checked_sum(overlap, points[i] - left); }
+    }
+
+    // Report signed offsets relative to caller entry when both sides ran.
+    var measured = origin >= 0 && first >= 0;
+    var format: u8* = measured ? "%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld\n"
+                              : "%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,NA,NA\n";
+    if printf(format, group.bodies, group.schedule, group.lanes, threads, caller_lanes,
+        zero_ticks, peak, overlap, measured ? first-origin : 0, measured ? last-origin : 0) < 0 {
+        trap("Cannot write spring intervals", 1);
+    }
+}
+
+var input: Input = default;
+var header: u8* = "bodies,schedule,lane,first,count,thread,start,end,frequency";
+for (var i: usize = 0; header[i] != 0; ++i) {
+    if next_byte(&input) != convert(i32,header[i]) { trap("Wrong spring interval header", 1); }
+}
+end_row(&input,next_byte(&input));
+
+var groups: Group[12];
+var used: usize = 0;
+var caller: i64 = 0;
+for (var i: usize = 0; i < countof(sizes); ++i) {
+    if sizes[i] == 0 { continue; }
+    for (var schedule: i64 = 0; schedule < 2; ++schedule) {
+        var group = &groups[used];
+        read_group(&input,group,sizes[i],schedule);
+        if sizes[i] == 1 && schedule == 0 { caller = group.rows[0].thread; }
+        ++used;
+    }
+}
+if next_byte(&input) != -1 { trap("Trailing spring intervals", 1); }
+// Both pools stay open for the whole launch. A fixed slot always owns
+// the same worker, and the dynamic pool may use at most three other peers.
+var fixed_peers: i64[3] = default;
+var dynamic_peers: i64[3] = default;
+var peers: usize = 0;
+for (var i: usize = 0; i < used; ++i) {
+    var group = &groups[i];
+    if group.schedule == 1 {
+        if group.rows[group.lanes-1].thread != caller { trap("Wrong fixed spring caller", 1); }
+        for (var j: i64 = 0; j + 1 < group.lanes; ++j) {
+            var id = group.rows[j].thread;
+            if fixed_peers[j] != 0 && fixed_peers[j] != id { trap("Fixed spring worker changed", 1); }
+            fixed_peers[j] = id;
+        }
+    } else {
+        var participants: i64 = 0;
+        for (var j: i64 = 0; j < group.lanes; ++j) {
+            var id = group.rows[j].thread;
+            if id == caller || !group.rows[j].initial { continue; }
+            ++participants;
+            if participants >= group.lanes { trap("Too many peers in spring batch", 1); }
+            var k: usize = 0;
+            while k < peers && dynamic_peers[k] != id { ++k; }
+            if k < peers { continue; }
+            if peers == countof(dynamic_peers) { trap("Too many dynamic spring workers", 1); }
+            dynamic_peers[peers] = id;
+            ++peers;
+        }
+    }
+}
+for (var i: usize = 0; i < peers; ++i) {
+    for (var j: usize = 0; j < countof(fixed_peers); ++j) {
+        if dynamic_peers[i] == fixed_peers[j] { trap("Spring pools share a worker", 1); }
+    }
+}
+if puts("bodies,schedule,lanes,threads,caller_lanes,zero_ticks,peak_threads,overlap_ticks,first_peer_ticks,last_peer_ticks") < 0 {
+    trap("Cannot write spring interval header", 1);
+}
+for (var i: usize = 0; i < used; ++i) { report(&groups[i],caller); }
+if fflush(null) != 0 { trap("Cannot flush spring intervals", 1); }

@@ -292967,3 +292967,97 @@ also reported success with one file lost. Check the formatter session's
 read set and reject colliding products before writing IR or another file.
 The same fixtures now preserve the original bytes. The native backend
 API suite and four focused driver suites passed on Linux x64.
+
+## 2026-12-30 UTC · Burst · Who ran the spring callbacks
+
+The [Unity comparison](../scaffolding/benchmarks/intgine/physics/SpringPoolCheck.cs)
+records callback intervals in a separate update after each timed scene.
+The sample reader alone cannot distinguish a whole dynamic batch executed
+by the caller from one spread over several workers. The new
+[interval reader](../scaffolding/benchmarks/intgine/physics/controls/read_spring_intervals.tower)
+checks one complete launch before printing anything. It derives the caller
+from the singleton, checks ownership across both live pools, and distinguishes
+thread identity from positive-duration overlap. A peer can enter before
+the caller or execute every job. The reader preserves negative offsets
+and marks missing relative times as unavailable.
+
+[Reproduction commands and expected rows](../scaffolding/benchmarks/intgine/physics/README.md#measure-callback-overlap-and-peer-entry)
+use both tracked fixtures. On PID I used Linux x64 under WSL, Clang 19
+and release towerc SHA-256
+`2c166ab2b5dd2c06e1b4cc42fff69392b9791abafccb8424859b5691cb12e08b`
+from the prior qualification. Checked both optimized and `--no-optimize`
+executables, LLVM verification and LF and CRLF input. The 4,097-body
+overlap totals were 11 and 35 dynamic ticks, 37 and 34 fixed ticks. Both
+builds rejected all 18 malformed streams before output, including reordering
+a single thread's jobs, exceeding a group or pool grant, sharing a thread
+across pools, wrong fixed ownership and a corrupted final row. Positive
+controls included touching spans, a triple overlap counted once, an absent
+caller and negative offsets.
+
+I replayed 32 prior Windows x64 Editor traces on the Core Ultra 9 285K
+(`burst-unity-early-20261230-1319`). The independent overlap reader agreed
+on all 384 groups. At 17 bodies the caller took every dynamic range in
+31 launches. All 16 two-processor fixed groups used four distinct threads
+but had zero measured overlap. In the eight release runs the median of
+last-peer entry relative to caller entry was +11.35 µs. The experimental
+wake policy measured +5.65 µs in its eight runs. Each trace is one untimed
+update at 10 MHz. Neither a submission timestamp nor a Burst callback
+interval appears in that file.
+
+For the new trials I used the same PID host, Unity 6000.3.10f1,
+Burst 1.8.25 with safety forced, Entities 1.4.3, and the release inputs
+at bada344f9c on generic and Skylake x64. Every Editor verified the
+oracle. The PID record `burst-intervals-20261230-1453` has hashes,
+invocations and the original files. The experimental diagnostic replaces
+the serial handle in a separate DLL. It requires a real background handoff
+for one chunk of up to 64 bodies. The existing dynamic and mandatory
+four-participant checks remain distinct. Burst requests a batch size
+of 64. Its actual callback assignment is unknown.
+
+On two logical CPUs in the first comparison, 17 bodies scheduled as
+one chunk on the three-peer pool took 6.700 µs at the median against
+2.775 µs in scheduled Burst. The fixed arm in those same eight Editors
+took 14.325 µs. Dispatching a single chunk cut the gap but lost to Burst
+in every launch on both grants. The single-chunk worker identity and
+the 64-body boundaries were checked in a separate native executable.
+The Editor records intervals only for the original dynamic and fixed
+handles. No runtime or benchmark scoring policy changed in this commit.
+
+A further eight two-processor launch pairs at 17 bodies used either
+that same job on the batch pool or a dedicated background worker. The
+latter had median/p95 3.375/7.600 µs against its own scheduled Burst
+2.150/2.800 µs. On 24 CPUs it took 4.500/4.850 µs against 3.600/3.950.
+All 64 new Editors across both experiments passed output checks. All
+2,560 callback rows agreed between both builds and with the earlier
+overlap tool on their shared metrics. The dedicated pool added a thread
+and other arms shifted too. The evidence does not isolate a pure wait
+cost. Keep both trials experimental. Target initial peer wake latency
+while preserving mandatory ownership.
+
+### Keep Wasm compilation outside timed splice comparisons
+
+The first qualification of the interval reader stopped on revision 2
+of the [covering writes test](../scaffolding/tests/native_opcodes/serial_callbacks.tower)
+in the Wasm guest. Its first broad repair ran 8,250 operations in
+5,137,554 ns. The subsequent fresh recording took 1,409,462 ns.
+The existing limit was 2,614,193 ns. The history and memory checks passed.
+
+I ran the exact recursive_slots.wasm on PID using Node 24.22.3.
+In the first 16 comparisons the default launch missed once. Eager
+synchronous Wasm compilation missed zero times. In 48 additional
+alternating pairs the default missed ten times, all on that first
+broad repair. Eager compilation passed all 48. The test command was
+`node scaffolding/tests/native_opcodes/wasm_host.mjs build/native-opcodes/wasm32-unknown-unknown/recursive_slots.wasm recursive_slots`
+from the qualified source directory, with the two switches from the
+[runner](../scaffolding/tests/native_opcodes/configured/splice_checks.tower)
+inserted after `node` for the second configuration.
+
+All Wasm programs passed three more full sets under each configuration.
+Two native scanner timings exceeded their limits during one diagnostic
+set. They use separate executables without Node. The timed Wasm runner
+now compiles the module before starting its entry point, so an edit
+does not pay for lazy compilation of a path reused in its reference.
+Tiering, wall clocks, all program cases, assertions and limits remain
+unchanged. Module compilation still counts toward release elapsed time.
+The local evidence is under `burst-spring-interval-publish-20261230-1504`
+in the spot and holdout directories.

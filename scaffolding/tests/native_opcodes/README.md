@@ -118,8 +118,12 @@ guests check source NULs, import UTF-8 validation, integer magnitudes,
 name equality and a checked conversion that can trap. Each session
 starts with one recording. The release runs the timed serial
 checks after the parallel build and browser jobs exit so their wall-clock
-limits include no competing build jobs. For longer sweeps use the
-resulting executables.
+limits include no competing build jobs. In the timed Wasm checks, Node
+compiles the guest up front. This keeps one-time compilation out of
+the comparison between each repair and a fresh recording. Both use
+the same instance with normal execution tiering. For the release timing
+setup, add `--no-wasm-lazy-compilation --no-wasm-async-compilation`
+after `node` in the longer sweeps below.
 
 ```sh
 build/opcode-check/compiler_join.serial compiler-sweep

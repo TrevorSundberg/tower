@@ -30,7 +30,12 @@ fn check_splices(directory: u8*): bool {
         if tool_process_status(tool_process(path.data,&executable[0])) != 0 { return false; }
         if !tool_join(&path,wasm.data,name) || !bytes_append(&path,".wasm",strlen(".wasm")) ||
             !host_text_terminate(&path) { return false; }
-        var runner: u8*[6] = {"/usr/bin/env","node","scaffolding/tests/native_opcodes/wasm_host.mjs",path.data,name,null};
+        // Compile the guest before its clock starts. Lazy compilation
+        // can charge the first broad repair for compiling paths that
+        // the subsequent fresh recording then reuses. Keep tiering on.
+        var runner: u8*[8] = {"/usr/bin/env","node",
+            "--no-wasm-lazy-compilation","--no-wasm-async-compilation",
+            "scaffolding/tests/native_opcodes/wasm_host.mjs",path.data,name,null};
         puts(path.data);
         fflush(null);
         if tool_process_status(tool_process(runner[0],&runner[0])) != 0 { return false; }

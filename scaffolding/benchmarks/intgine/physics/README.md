@@ -148,6 +148,52 @@ which Tower was faster on both measures. The fixture checks half-tick
 rounding, unresolved values and a case where subtracting independent
 medians gives a different answer.
 
+### Measure callback overlap and peer entry
+
+Use [the interval reader](controls/read_spring_intervals.tower) on the
+separate, untimed `intervals.csv` from the same successful launch. It
+checks all 40 records before reporting the 12 nonempty groups. Schedule 0
+uses dynamic tickets. Schedule 1 assigns fixed ranges. Empty input has
+no callbacks. Each schedule uses the original four-lane handle and keeps
+its workers alive across scenes.
+
+From the checkout root, use the release compiler as `tc` on Linux x64.
+The two saved launches provide a check independent of a local Editor.
+
+```sh
+set -eu
+kit=scaffolding/benchmarks/intgine/physics
+out=$(mktemp -d)
+"$tc" "$kit/controls/read_spring_intervals.tower" --jobs 1 --cc clang-19 \
+    --target x86_64-pc-linux-gnu --emit exe \
+    --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
+    -o "$out/intervals"
+for launch in A B; do
+    "$out/intervals" < "$kit/evidence/intervals-$launch.csv" > "$out/$launch.csv"
+    test "$(wc -l < "$out/$launch.csv")" -eq 13
+done
+grep -Fx '4097,0,4,3,2,0,2,11,14,44' "$out/A.csv"
+grep -Fx '4097,1,4,4,1,0,3,37,2,31' "$out/A.csv"
+grep -Fx '4097,0,4,3,2,0,3,35,11,21' "$out/B.csv"
+grep -Fx '4097,1,4,4,1,0,3,34,8,30' "$out/B.csv"
+```
+
+The 10 MHz clock gives ten ticks per microsecond. `threads` counts distinct
+callback threads, including any whose entire callback fits within one
+clock tick. `zero_ticks` counts those unresolved callbacks. `peak_threads`
+counts simultaneous positive-duration intervals. `overlap_ticks` counts
+time covered by at least two different threads, counting a triple overlap
+once. Touching endpoints give zero overlap. The intervals may include
+preemption. Overlap alone cannot prove simultaneous execution on two cores.
+
+The one-body callback identifies the caller. `caller_lanes` counts its
+ranges. `first_peer_ticks` and `last_peer_ticks` use each other thread's
+first callback start relative to the caller's first callback start. A
+negative offset means a peer entered first. Either missing side produces
+`NA,NA`. Dynamic groups can run entirely on the caller or entirely on
+workers. The file contains no submission timestamp or Burst callbacks.
+Use the separate sample measurements to compare dispatch times.
+
 ## Ordered contacts at fixed body counts
 
 The density fixture keeps the body count fixed at 17, 65 or 257. For each count, three scenes share an X cell and emit all pairs, pairs within groups of four, or zero pairs. A fourth scene spreads X and preserves the third scene's Y coordinates. A deterministic permutation distributes neighbors across input IDs. At 257 bodies the scenes emit 32,896, 384, zero and zero pairs. The spread scene wraps the 256-entry bucket index once. [Generator](contact_density.tower) · [Ordered-ID check](check_density.tower)
