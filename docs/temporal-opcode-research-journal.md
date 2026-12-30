@@ -291847,3 +291847,80 @@ Commands, failures and raw checks are in
 `allocator/actual`, `allocator/workload` (guarded, early, lean,
 lean_observed, deny, deny_room, room, dispatched_final, mutation_final,
 bad_overlap, matrix and matrix_final) and `qualification3`.
+
+## 2026-12-30 · Validate pointers in staged allocations at every size
+
+A result of `comptime` can retain allocated objects across stages. On
+`1337265d9` a pointer written through a cast into a returned byte array
+failed at 255 bytes and succeeded at 256. At the threshold the initializer
+starts copying byte runs. The walker skipped ordinary leaves and could
+copy an evaluator address into target bytes. A second discrepancy came
+from the pointer table. A patch could point into a scalar or record
+padding even though a directly returned address had to name a valid
+place. The [language plan](tower-language-plan.md) includes an executable
+example of the field address that both representations must preserve.
+
+The snapshot copy now compares the number of marked bytes against those
+accounted for by typed leaves in that object. Explicit null stores count
+even when they need no patch. This reuses the copy pass and lets plain
+arrays keep their bulk path. An initial version applied the check to
+optional source module snapshots before their separate slot discovery.
+That rejected a valid callback table containing a null. Restricting the
+comparison to staged allocations restored the original library object
+byte for byte. The shared target layout walk checks nonzero patch offsets
+without constructing unused expressions. Direct references still build
+field and element projections, including a top-level one-past address.
+
+On Linux x64, built the parent and change with Ninja Release and Clang 19,
+using the checked-in bootstrap, three compiler jobs and the execution,
+driver and format test options. For this standalone build, including
+`cmake/TowerBackend.cmake` through `CMAKE_PROJECT_scaffolding_INCLUDE`
+resolved the initial missing `backend_reload_retained` link dependency.
+Ran the following with the native build directory as `$b`.
+
+```bash
+"$b/tower-execution-tests" "$PWD/scaffolding" aggregate-stages
+"$b/tower-execution-tests" "$PWD/scaffolding" core-static
+ctest --test-dir "$b" -j3 -R 'tower-(comptime-aggregate-(owner|direct)-jobs-[14]|driver-library-storage)$' --output-on-failure
+```
+
+Both suites and all five focused tests passed (80.93 s for CTest).
+The parent accepted all four new invalid cases for wasm32-wasi and
+x86_64-pc-linux-gnu. The revised checker points at `comptime` in all eight
+runs. The example printed `true` and `42` under both interpreters at both
+widths. The storage test, example, 1,024-handle allocation and syntax
+snapshot graph emitted identical Foundation bytes across compilers with
+one and four workers for each target. Six alternating pairs after warmup
+on the same executable path measured whole compiles of the storage test
+at 280.89 to 278.94 ms (one worker) and 303.96 to 300.86 ms (four).
+For 1,024 handles the medians were 319.23 to 315.66 ms and 350.63 to
+345.16 ms. Every series had samples moving in both directions.
+
+The focused comparison predates the Flexbox update in `e51281000`.
+Qualify the integrated tree with both hooks and `bash ./internal.sh`,
+including regenerated browser objects. This corrects relocation checks
+for supported typed storage. It leaves the existing storage limits,
+snapshot ownership and treatment of freed allocations in place.
+
+### Integrating browser application support
+
+On `e51281000` all 300 native checks, ASan, TSan, WASI, bootstrap,
+562 Node tests (two optional skips) and 233 Playwright cases passed.
+All 432 asset hashes matched. The 900 s hook timed out during final
+browser deployment checks. Playwright took 448 s. The largest increase
+versus the previous run was the desktop vertex color case at 50.9 s
+versus 34.2 s. Kept the graphics cases on both devices. The full retry
+reused verified compiler inputs, taking WASI from 157 s to 30 s and
+native language checks from 273 s to 167 s. These are build cache
+differences. Stopped that retry after 231.6 s because `310f73860`
+changed the base and full recipe. Both attempts remained uncommitted.
+The next full run includes the browser application and offscreen checks.
+
+The integrated run on `310f73860` passed 234 Playwright cases including
+the new missing-adapter check, plus the offscreen graphics checks on
+SwiftShader. The release CLI ran the offline module and rejected the
+signed entry. At 900 s the hook stopped in deployment after 435 matching
+hashes. The full retry passed the Flexbox component tests at 13.07 and
+11.80 s for one and four compiler workers. Jenkins 1421 for the upstream
+parent had timed out on the one-worker case. Stopped the retry at 293.6 s
+to integrate `1932d82e7` and recheck the native opcode updates.

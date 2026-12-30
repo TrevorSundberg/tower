@@ -79,6 +79,7 @@ fn aggregate_reject_relocation(modules: void*, root: u8*): void {
         "inside a scalar of relocated storage");
     struct_value_reject(modules, "import tower; struct S { a: u8; b: i32; } fn f(): u8* { var p = alloc(S, 1); p[0] = { a: 1, b: 2 }; return bits(u8*, p) + 1; } var p = comptime(f());",
         "padding in relocated storage");
+    execution_staged_rejections(modules, 8);
     struct_value_reject(modules, "import tower; fn f(): u8* { return alloc(u8, 1048577); } var p = comptime(f());",
         "more than 1,048,576 elements");
     struct_value_reject(modules, "import tower; fn f(): u64* { return alloc(u64, 524288); } var p = comptime(f());",

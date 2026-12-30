@@ -958,6 +958,41 @@ Optional known-value
 inference keeps the non-relocatable pointer diagnostic. Relocated storage is
 static and writable; the program must not free it. The 4 MiB module storage
 limit and the 1,048,576-element array limit apply at the stage expression.
+
+Two checks apply to each non-null pointer stored in an allocation reachable
+from a `comptime` result. Neither the allocation's size nor the amount of
+temporary storage used during evaluation changes these rules.
+
+1. Store the address in a pointer field or pointer array element. Writing
+   `*bits(u8**, bytes) = bytes` into a returned `u8` buffer leaves an address
+   in non-pointer data. The cast leaves the buffer's element type unchanged.
+2. Point to the start of an object, element or field. An address one byte
+   into an `i32` or in record padding fails at `comptime`. A pointer one
+   past the allocation is valid for comparison but cannot be dereferenced.
+
+Here `item` still points to the second record's `value` at run time.
+
+```tower
+import tower;
+struct Link { item: i32*; value: i32; }
+
+fn make_links(): Link* {
+    var p = alloc(Link, 2);
+    p[1] = { item: null, value: 42 };
+    p[0] = { item: &p[1].value, value: 0 };
+    return p;
+}
+
+var links = comptime(make_links());
+print(links.item == &links[1].value); // true
+print(*links.item); // 42
+```
+
+The [storage checks](../scaffolding/tests/comptime_storage_runs.tower)
+exercise the same link after a large temporary allocation. The
+[rejection cases](../scaffolding/tests/comptime_aggregate_checks_test.tower)
+cover both diagnostics.
+
 Implemented, December 2026: an object of 256 bytes or more is initialized by
 a generated `fill(destination, text, count)` function from its snapshot
 bytes, 4 KiB per call in a hexadecimal literal decoded inline, and its

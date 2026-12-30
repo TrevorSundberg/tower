@@ -20,6 +20,7 @@ import .library.temporal_region;
 extern fn semantic_format_type(type: FoundationType*, text: vector(u8)*): void;
 
 extern fn entity_component_get(node: void*, kind: void*): void*;
+extern fn frontend_modules_entry_base(environment: void*): usize;
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 extern fn sem_resource_record(program: SemanticProgram*, error: WorkBudgetError, offset: usize): void;
 
@@ -233,10 +234,39 @@ fn execution_structure_binding_tests(modules: void*): void {
     execution_check(changed && execution_structure(original.program.root, reconstructed.program.root), "binding restoration recovers exact correspondence");
 }
 
+fn execution_reject_staged(modules: void*, width: u32, source: u8*, diagnostic: u8*): void {
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    var ok = execution_session_compile(&session, source, strlen(source), width, modules);
+    execution_check(!ok, source);
+    execution_check(strstr(session.error.data, diagnostic) != null, diagnostic);
+    var offset = bits(usize, strstr(source, "comptime(")) - bits(usize, source);
+    execution_check(session.machine.error_offset == frontend_modules_entry_base(modules) + offset,
+        "Invalid storage points to the comptime expression");
+}
+
+fn execution_staged_rejections(modules: void*, width: u32): void {
+    // Check the last word of a 256-byte buffer and a scalar beside a valid pointer in the last record.
+    execution_reject_staged(modules, width,
+        "import tower; fn f(): u8* { var n: usize = 256; var p = alloc(u8, n); *bits(u8**, p + (n - sizeof(u8*))) = p; return p; } var p = comptime(f());",
+        "address in non-pointer data");
+    execution_reject_staged(modules, width,
+        "import tower; struct R { raw: usize; next: R*; } fn f(): R* { var bytes: usize = 256; var n = bytes / sizeof(R); var p = alloc(R, n); p[n - 1].next = p; *bits(R**, &p[n - 1].raw) = p; return p; } var p = comptime(f());",
+        "address in non-pointer data");
+    // At 16 KiB the invalid address reaches relocation through a patch inside the returned allocation.
+    execution_reject_staged(modules, width,
+        "import tower; fn f(): u8** { var p = alloc(i32, 4096); var h = alloc(u8*, 1); h[0] = bits(u8*, p) + 1; return h; } var p = comptime(f());",
+        "inside a scalar of relocated storage");
+    execution_reject_staged(modules, width,
+        "import tower; struct S { a: u8; b: i32; } fn f(): u8** { var p = alloc(S, 2048); var h = alloc(u8*, 1); h[0] = bits(u8*, p) + 1; return h; } var p = comptime(f());",
+        "padding in relocated storage");
+}
+
 // Storage reached from staged results: shared and cyclic edges, literals,
 // callbacks and interior addresses on both engines and pointer widths. Later
 // stages read that storage and keep its identity; large objects use byte runs.
 fn execution_staged_storage_tests(modules: void*): void {
+    execution_staged_rejections(modules, 4);
     var sources: u8*[3] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;",
         "import tower; import tests.comptime_storage_runs;" };
     for (var i: usize = 0; i < countof(sources); i++) {

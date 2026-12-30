@@ -35,12 +35,24 @@ fn small(): i32* {
     return p;
 }
 
+// Live scratch storage selects the patch table without adding 16 KiB to the result.
+struct Link { next: Link*; item: i32*; value: i32; }
+fn patched_links(): Link* {
+    var scratch = alloc(i32, 4096);
+    scratch[0] = 42;
+    var p = alloc(Link, 2);
+    p[1] = { next: null, item: null, value: scratch[0] };
+    p[0] = { next: p + 2, item: &p[1].value, value: 0 };
+    return p;
+}
+
 var bytes = comptime(pattern(1024));
 var large = comptime(constant(5000, 7));
 var nodes = comptime(ring(24));
 var staged_sum = comptime(sum(bytes, 1024));
 var later = comptime(sum(large, 8));
 var few = comptime(small());
+var links = comptime(patched_links());
 
 var failures = 0;
 if bytes[0] != 0 || bytes[255] != 255 || bytes[256] != 0 || bytes[1023] != 255 { failures++; }
@@ -53,4 +65,6 @@ for (var i = 0; i < 24; i++) {
 }
 if total != 276 || at != nodes || nodes.value != 1 || nodes.next.apply(21) != 42 || nodes.apply != null { failures++; }
 if staged_sum != 130560 || later != 56 || few[3] != 9 { failures++; }
+if links.next != links + 2 || links[1].next != null || links[1].item != null { failures++; }
+if links.item != &links[1].value || *links.item != 42 { failures++; }
 print(failures);
