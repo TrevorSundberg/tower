@@ -1722,6 +1722,137 @@ fn check_indexed_preview(): void {
     require(!evaluate(&s,&packet[0]) && s.problem == null,"Preview followed a stale index");
 }
 
+var fall_tests: u32;
+var fall_adds: u32;
+fn fall_word(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
+    require((site == 2 || site == 4) && size == sizeof(u64),"Wrong fallthrough callback");
+    var x = *bits(u64*,slots[1]);
+    var y = *bits(u64*,slots[2]);
+    if site == 2 {
+        ++fall_tests;
+        *bits(u64*,slots[0]) = convert(u64,(x & 1) == y);
+    } else {
+        ++fall_adds;
+        *bits(u64*,slots[0]) = x+y;
+    }
+    *written = sizeof(u64);
+}
+
+// Store 11, test parity, optionally cover the store, then read either writer.
+// Only the independent addend changes on the split and its uninterrupted undo.
+struct FallCase { x: u64; addend: u64; dispatched: usize; }
+fn check_fallthrough(): void {
+    var cases: FallCase[6] = {{3,11,6},{5,11,1},{5,12,3},{5,11,3},{4,11,2},{5,11,4}};
+    var entry: function(void,u32,void**,void*,usize,usize*) = fall_word;
+    var zero = convert(u32,CompiledLiteralSite) | tower_native_entry_count_v1();
+    var arms: NativeConditionalTargets = {4,6,0};
+    var steps: CompiledEntryStep[12] = default;
+    steps[1] = {tag:convert(u32,NativeOpcode.Store)+1,width:64,inputs:{11,10,0},..default};
+    steps[2] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:1,inputs:{8,zero,0},callback:bits(void*,entry)};
+    steps[3] = {tag:convert(u32,NativeOpcode.Conditional)+1,inputs:{2,0,0},callback:bits(void*,&arms),..default};
+    steps[4] = {tag:convert(u32,NativeOpcode.Scalar)+1,width:64,inputs:{2,9,0},callback:bits(void*,entry)};
+    steps[5] = steps[1];
+    steps[5].inputs[0] = 4;
+    steps[6] = {tag:convert(u32,NativeOpcode.Load)+1,width:64,inputs:{10,0,0},..default};
+    steps[7].tag = convert(u32,NativeOpcode.Return)+1;
+    var live: u64 = 0;
+    var address = bits(usize,&live);
+    var s: Serial = {sites:countof(steps),steps:&steps[0],limit:countof(steps),..default};
+    var lane = &s.coordinator;
+    lane.owner = &s;
+    s.lane = lane;
+    defer dispose(&s.old);
+    for (var pass: usize = 0; pass < countof(cases); ++pass) {
+        var c = cases[pass];
+        var cover = (c.x & 1) != 0;
+        require(open_lane(&s,lane) && validate_order(&s),"Missing fallthrough lane");
+        claim(&s,address,sizeof(live),Area.Loan,0);
+        var old_test = pending_visit(lane,2);
+        var old_add = pending_visit(lane,4);
+        // Shift the prefix so the old test ID now names the zero literal.
+        if pass == 1 { append(&s,{value:1,..default},null); }
+        var input = append(&s,{site:8,value:c.x,..default},site_binding(lane,8));
+        var rhs = append(&s,{site:9,value:c.addend,..default},site_binding(lane,9));
+        var ptr = append(&s,{site:10,value:convert(u64,address),..default},site_binding(lane,10));
+        var seed = append(&s,{site:11,value:11,..default},site_binding(lane,11));
+        var first = seed+1;
+        var test = first+2;
+        var decision = test+1;
+        var t = &s.draft;
+        fall_tests = 0;
+        fall_adds = 0;
+        if pass == 0 {
+            visit(&s,NativeOpcode.Store,11);
+            visit(&s,NativeOpcode.Scalar,0);
+            visit(&s,NativeOpcode.Conditional,0);
+            visit(&s,NativeOpcode.Scalar,11);
+            visit(&s,NativeOpcode.Store,11);
+            visit(&s,NativeOpcode.Load,11);
+        } else {
+            var stop: Boundary = {lane:lane,site:7,kind:NativeOpcode.Return,..default};
+            if pass == 1 {
+                // Value-returning callers finish at the decision even on fallthrough.
+                var result = visit_until(&s,NativeOpcode.Store,0,7);
+                require(result == 0 && lane.pc == 4 && draft_count(t) == decision &&
+                    old_add != 0 && pending_visit(lane,4) == old_add,"Crossed value-returning decision");
+            } else if pass == 2 {
+                stop.site = 4;
+                require(reach_boundary(&s,&stop,null) && lane.pc == 4 && draft_count(t) == decision &&
+                    old_add != 0 && pending_visit(lane,4) == old_add &&
+                    t.stats.executed == 0 && t.uses.length == 0,"Crossed scheduled scalar stop");
+                stop.site = 7;
+            } else if pass == 3 {
+                // Observe one entry before the outer loop can dispatch the add a second way.
+                visit_run(&s,NativeOpcode.Store,0,5,true);
+                require(lane.pc == 5 && draft_count(t) == decision+1 && old_add != 0 &&
+                    pending_visit(lane,4) == 0 && t.stats.occurrences == 4 && t.stats.edges == 7 &&
+                    t.stats.executed == 1 && fall_adds == 1 && t.uses.length == 0,"Missed scalar continuation");
+            } else if pass == 4 {
+                visit_run(&s,NativeOpcode.Store,0,7,true);
+                require(lane.pc == 6 && draft_count(t) == decision && t.uses.length == 0 &&
+                    t.stats.occurrences == 3 && t.stats.edges == 5,"Continued across a taken branch");
+            }
+            require(reach_boundary(&s,&stop,null),"Failed fallthrough repair");
+            var prior = cases[pass-1];
+            require(fall_tests == convert(u32,c.x != prior.x) &&
+                fall_adds == convert(u32,cover && (c.addend != prior.addend || (prior.x & 1) == 0)),
+                "Wrong scalar dispatch");
+        }
+        var reader = cover ? decision+3 : decision+1;
+        require(s.problem == null && lane.pc == 7 && draft_count(t) == reader &&
+            t.stats.executed == c.dispatched && t.stats.occurrences == (cover ? 6 : 4) &&
+            t.stats.edges == (cover ? 10 : 6),"Wrong fallthrough work");
+        var literal = read_visit(t,test-1);
+        var parity = read_visit(t,test);
+        var branch = read_visit(t,decision);
+        require(literal.site == 0 && literal.value == 0 && parity.site == 2 && parity.inputs[0] == input &&
+            parity.inputs[1] == test-1 && parity.value == convert(u64,!cover) && branch.site == 3 &&
+            branch.inputs[0] == test && branch.control == 0 && branch.value == (cover ? 4 : 6) && lane.pred == 3 &&
+            lane.control == decision && lane.phi == decision,"Stale selector or control");
+        if pass == 1 {
+            require(old_test == test-1 && saved_word(&s.old,old_test) == literal.value,"Missing equal-bit shift");
+        }
+        if cover {
+            var sum = read_visit(t,decision+1);
+            require(sum.site == 4 && sum.control == decision && sum.inputs[0] == test &&
+                sum.inputs[1] == rhs && sum.value == c.addend && pending_visit(lane,4) == 0,"Wrong successor");
+        } else { require(old_add != 0 && pending_visit(lane,4) == old_add,"Consumed an absent arm"); }
+        var writer = cover ? reader-1 : first;
+        var store = read_visit(t,writer);
+        var load = read_visit(t,reader);
+        require(store.site == (cover ? 5 : 1) && store.control == (cover ? decision : 0) &&
+            store.inputs[0] == (cover ? decision+1 : seed) && store.inputs[1] == ptr &&
+            load.site == 6 && load.control == decision && load.inputs[0] == ptr && load.value == (cover ? c.addend : 11) &&
+            t.uses.length == 1 && t.uses.data[0].reader == reader && t.uses.data[0].writer == writer,
+            "Lost current reader or covering store");
+        release_work(&s);
+        dispose(&s.old);
+        s.old = s.draft;
+        s.draft = default;
+        ++s.accepted;
+    }
+}
+
 fn parity_step(site: u32, slots: void**, context: void*, size: usize, written: usize*): void {
     require((site == 2 || site == 3) && size == sizeof(u64),"Wrong scalar in repair run");
     var x = *bits(u64*,slots[1]);
@@ -2470,6 +2601,7 @@ fn check_serial_preview(): i32 {
     check_line_indices();
     check_corrected_words();
     check_word_run();
+    check_fallthrough();
     check_third_input();
     check_indexed_load();
     check_indexed_preview();

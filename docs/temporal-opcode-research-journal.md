@@ -294359,3 +294359,72 @@ The local runs on 4511c351 and 8531900e were stopped after 2m53s
 and 12m00s when main advanced. Neither run qualifies the change.
 Keep the queue isolation from b9c46e83. The sizing group gains
 three cases and the 511 declarations match at one and four jobs.
+
+### 2026-12-30 · Continue an adjacent scalar after its recorded decision
+
+The serial host can forward a just-recorded one-bit selector to its sole
+conditional operand. It still checks the old operand, records the new
+producer and resolves the selected branch. A single coordinator outside
+calls, visit alignment and call scans can continue in the same word loop
+when the selected scalar is adjacent and precedes the requested stop.
+Reset the forwarded operand across that control edge. Value-returning
+callers still stop at the decision. Other cases retain ordinary dispatch.
+
+Run `scaffolding/tests/native_opcodes/run.sh` on x64 and Wasm, then the
+configured project's `TOWER_SPLICE_TESTS` pass after the builds drain.
+The six serial preview cases check shifted producer IDs, convergence,
+the two stops, direct continuation, skipped and restored writes and the
+load's actual writer. They executed 6, 1, 3, 3, 2 and 4 guest operations.
+Forcing a return at every branch in private builds failed both targets at
+"Missed scalar continuation". A separate compiled overlapping-store guest
+passed nine publications, cancellation and stale rejection per target.
+Removing an equal low-byte store left stdout at AB and changed stderr from
+ABA to AB. The load then read both bytes from the earlier wide store.
+
+Local diagnostic counters on import_scan ticket 6 (undo NUL in 1,000
+bytes) fell from 4,006 to 2,005 validator entries with 12,002 guest
+executions on both targets. The source scanner fell from 2,006 to 1,005
+entries with 8,002 guest executions. These are host entries, separate from
+the guest counts. On a Xeon Gold 6130, LLVM 19, CPU 25 native, CPUs 16–31
+for Node 24.22.3 with eager synchronous Wasm compilation, alternate 24
+probe-free pairs of import_scan processes per target against c6a315db7.
+The three histories per launch passed all 288 checks of results, work,
+history and broad repair limits. Median totals for the 24-edit long group
+in ms follow. Fresh recording includes the instrumented oracle.
+
+| Target | Repair before / after | Repair p95 | Recording before / after | Faster pairs |
+|---|---:|---:|---:|---:|
+| x64 | 7.792 / 7.630 | 9.842 / 7.891 | 13.947 / 14.225 | 21/24 |
+| Wasm | 10.297 / 10.349 | 11.185 / 11.436 | 9.153 / 9.507 | 15/24 |
+
+Across 24 processes per arm wall/CPU seconds and max RSS KiB moved from
+1.95/1.77/3292 to 1.93/1.76/3292 native and 3.42/6.13/64812 to
+3.38/6.10/65004 Wasm. These serial edits establish no parallel gain.
+Wasm latency remains mixed and oracle times rose. A separate diagnostic
+with only selector forwarding missed ticket 31 on Wasm (1,874,729 ns vs
+756,286 ns fresh). Keep the limit and test each broad edit separately.
+The first run wrapper exited 1 after all eight guests succeeded. Repeat
+runs checked each status. Fix the offline process reader's duplicated
+path and verify input hashes before using its totals.
+
+**Compiler follow-up on c6a315db7.** A private one-worker x64 check with
+the frozen 3716ba2e Stronghold frontend passed six accepted edits, a
+cancelled diagnostic and a late rejection. Changing the imported 23 to
+83 ran 507 of 639,184,980 operations, inspected 31,301,109 and changed
+output from 96 to 36. Repeat inspected and ran zero. Removing the
+semicolon produced the diagnostic at byte 322, restoring it recovered
+the earlier Foundation and undo restored the expected digest. Wrong,
+refused, fallback, history and live-size failures were each zero. No edit
+qualified for the broad timing rule. Five changed repairs took 37.355 s
+vs 8.264 s ordinary frontend time. Including six fresh recordings and
+validation took 1,000.82 s wall, 1,000.69 s CPU, 9,779,472 KiB peak RSS.
+The offline checker needed a different parameter name for the reserved
+token `expected`. Five corrupted receipts failed as intended. Backend
+rebuilds were checked separately. The next compiler bottleneck is the
+cost of inspecting unchanged work. The long mixed sweep remains open.
+
+Local commands, frozen hashes, separate probe and timing runs, and failure
+controls are under `build/temporal-columns/evidence` in `commands.md`,
+`requal/scan/direct`, `requal/branch_effect` and `why/syntax`. Jenkins
+#1449 passed c6a315db7 including 1,026 accepted edits per target. The
+public site receipt still named an older revision when checked.

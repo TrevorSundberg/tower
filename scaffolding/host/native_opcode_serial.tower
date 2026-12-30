@@ -3631,11 +3631,16 @@ fn observe_word(s: Serial*, addr: usize, width: u32): u64 {
 }
 
 fn visit_until(s: Serial*, kind: NativeOpcode, observed: u64, stop: usize): u64 {
+    // Value-returning callers stop at the first decision.
+    return visit_run(s,kind,observed,stop,false);
+}
+
+fn visit_run(s: Serial*, kind: NativeOpcode, observed: u64, stop: usize, follow: bool): u64 {
     var t = &s.draft;
     var pc = s.lane.pc;
     var d = &s.steps[pc];
     var word = word_step(d);
-    if s.accepted != 0 && d.inputs[2] == 0 && (word || word_store(d)) { return validate_words(s,stop); }
+    if s.accepted != 0 && d.inputs[2] == 0 && (word || word_store(d)) { return validate_words(s,stop,follow); }
     var b = visit_binding(s.lane,pc);
     if b == null { return 0; }
     // Recording can take a scalar's observed result with all three inputs.
@@ -3666,7 +3671,7 @@ fn visit_until(s: Serial*, kind: NativeOpcode, observed: u64, stop: usize): u64 
         return observed;
     }
     if kind == NativeOpcode.Conditional || kind == NativeOpcode.Branch {
-        return visit_branch(s,kind,observed,b);
+        return visit_branch(s,kind,observed,b,0,0);
     }
     if kind == NativeOpcode.Phi || kind == NativeOpcode.IncomingPhi || kind == NativeOpcode.JoinPhi {
         return visit_phi(s,b);
@@ -3677,7 +3682,8 @@ fn visit_until(s: Serial*, kind: NativeOpcode, observed: u64, stop: usize): u64 
 // Keep branch operands and the previous decision off the common word
 // path. Recording and repair still select the same control occurrence.
 [optimize(OptimizeNoInline)]
-fn visit_branch(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u64 {
+fn visit_branch(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*,
+    adjacent: u32, word: u64): u64 {
     var t = &s.draft;
     var pc = s.lane.pc;
     var d = &s.steps[pc];
@@ -3706,14 +3712,17 @@ fn visit_branch(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u64
     // During the initial recording the guest supplied the comparison
     // bit. Keep each edge, but read its value only during repair.
     var observed_pair = pair && s.accepted == 0;
+    // Only the current selector lookup can be elided. Recheck the old
+    // operand as usual and bind the edge even when its bits converge.
+    var forwarded = adjacent != 0 && !pair && count == 1;
     var operands = operand_map(s.lane);
     for (var i: usize = 0; i < count; ++i) {
-        var from = bound_input(s,sources.inputs[i],operands);
+        var from = forwarded ? adjacent : bound_input(s,sources.inputs[i],operands);
         if from == 0 { return 0; }
         v.inputs[i] = from;
         ++t.stats.edges;
         if observed_pair { continue; }
-        args[i] = draft_word(t,from);
+        args[i] = forwarded ? word : draft_word(t,from);
         if reuse {
             var source = i == 0 ? saved.first : saved.second;
             if source == 0 || saved_word(&s.old,source) != args[i] { reuse = false; }
@@ -5375,7 +5384,7 @@ fn validate_word_memory(s: Serial*, d: CompiledEntryStep*, v: Visit*, args: u64*
 // control, layout, a third input or the scheduled boundary needs the
 // ordinary visitor. Resolve the current producers even on convergence.
 [optimize(OptimizeNoInline)]
-fn validate_words(s: Serial*, stop: usize): u64 {
+fn validate_words(s: Serial*, stop: usize, follow: bool): u64 {
     var lane = s.lane;
     var t = &s.draft;
     var pc = lane.pc;
@@ -5455,12 +5464,25 @@ fn validate_words(s: Serial*, stop: usize): u64 {
         if pc == stop || pc >= s.sites { return v.value; }
         d = &s.steps[pc];
         if d.tag == convert(u32,NativeOpcode.Conditional)+1 {
-            // The decision ends the run. Record its own occurrence and
-            // resume the outer walk at the selected successor.
+            // Record the decision before considering its selected successor.
             var branch = visit_binding(lane,pc);
             if branch == null { return 0; }
-            visit_branch(s,NativeOpcode.Conditional,0,branch);
-            return v.value;
+            // The just-recorded one-bit word is still the current
+            // definition. No binding pointer survives branch insertion.
+            var adjacent: u32 = !ordered && prior_site != 0 && prior_site < CompiledLiteralSite &&
+                d.inputs[0] == prior_site && d.inputs[1] == 0 && d.inputs[2] == 0 &&
+                s.steps[prior_site].width == 1 ? prior_id : 0;
+            visit_branch(s,NativeOpcode.Conditional,0,branch,adjacent,prior_value);
+            if !follow || adjacent == 0 || s.problem != null || lane.returned ||
+                lane.pc != pc+1 || lane.pc == stop || lane.pc >= s.sites { return v.value; }
+            pc = lane.pc;
+            d = &s.steps[pc];
+            if d.tag != convert(u32,NativeOpcode.Scalar)+1 { return v.value; }
+            // The branch established new control. Resolve all live inputs
+            // again, even if this scalar reads the same byte as the test.
+            prior_site = 0;
+            prior_id = 0;
+            prior_value = 0;
         }
         if d.inputs[2] != 0 || (!word_step(d) && !word_store(d)) { return v.value; }
     }
@@ -6976,6 +6998,7 @@ fn validate_indexed(s: Serial*): bool {
 [optimize(OptimizeAlwaysInline)]
 fn reach_boundary(s: Serial*, step: Boundary*, scan: CallScan*): bool {
     var lane = s.lane;
+    var follow = scan == null && lane == &s.coordinator && s.coordinator.next == null;
     while s.problem == null && lane.pc != step.site {
         if scan != null && scan.entry != 0 && lane.pc == scan.site && lane.calls.length == 0 &&
             pending_visit(lane,scan.site) == s.old.ranges.call {
@@ -7019,7 +7042,7 @@ fn reach_boundary(s: Serial*, step: Boundary*, scan: CallScan*): bool {
                 step.result = 0;
                 break;
             }
-            visit_until(s,tag,0,step.site);
+            visit_run(s,tag,0,step.site,follow);
         }
     }
     return s.problem == null;
