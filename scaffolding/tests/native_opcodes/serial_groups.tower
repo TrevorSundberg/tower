@@ -386,6 +386,7 @@ fn check_packed_visits(): void {
     }
     var last = read_visit(t,262144);
     var choice = read_visit(t,64);
+    expect(first_site(t,64) == 3 && first_site(t,262144) == 0x1000000,"Lost a packed site in the index");
     expect(choice.site == 3 && choice.control == 1 && choice.inputs[0] == 9 &&
         choice.inputs[1] == 0 && choice.inputs[2] == 23,"Lost a packed select operand");
     expect(last.site == 0x1000000 && last.control == 512 && last.inputs[0] == 2 &&

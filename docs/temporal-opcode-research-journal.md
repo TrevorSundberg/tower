@@ -287414,6 +287414,60 @@ for a starting value of 6. Keep the rejection, require the full missing
 operator and replacement hint from `c2c43cf7c`. The full standalone
 execution suite passed in 177.17 s on the rerun. No checks were removed.
 
+## 2026-12-29 · Read compact sites directly during ordered repair
+
+The first occurrence index reconnects a lane to the first execution of each
+instruction site in the previous trace. validate_order already reads the
+header of a full row. After a large correction, the next edit also walks
+compact repair rows and overflow blocks. Reading a whole visit to recover
+its site fetched results and reconstructed dependencies that the index
+immediately discarded.
+
+first_site reads the narrow site or masks a plain block header. Its caller
+has already excluded full rows. Wide links, extended tails, dictionary
+blocks and packed tables still use read_visit. The trace format, scheduling,
+repair strategy and simulation code are unchanged. serial_receipt checks
+the width boundary, a wide producer, selects, relocated blocks and the
+same moves under dictionary compression. serial_groups checks a packed
+select and an extended site.
+
+I used the two-player generated shot, cancellation and second shot fixture
+on Linux x64 at 9da701602. The standalone C# reference was
+5dee413fc366e7fd30d2958c08d57198a05d19e8 under Unity 6000.3.10f1 Mono.
+A diagnostic build counted 908,570 occurrences inspected and 15,595 executed
+in the 190 ordered repairs during cancellation. The index walked 476,859
+full entries and 653,343 others. The first and third corrections indexed
+only full entries. Grouping adjacent bindings hurt timing. Bypassing a
+lookup for the immediately previous producer gave little consistent gain.
+I kept only the site read.
+
+I linked the Linux retained guest against each serial host with clang-19
+and lld-19 and ran the same input sequence with the first timed window
+excluded. Four alternating process pairs on CPUs 0,2,4,6 gave 12 warm
+samples per configuration. With the later input at tick 47 aimed away
+or at tick 113 aimed toward the other player, median cancellation including
+the next tick fell from 107.174 to 101.277 ms and from 107.003 to 100.588 ms.
+The later correction alone measured 268.204 to 268.040 and 175.936 to
+175.481 ms. Those ranges overlapped. Large corrections still exceed the
+frame budget.
+
+Across seven later input ticks, two directions and direct and scheduled
+dispatch with one, two and four workers, all 84 cases matched the C#
+controls at four observations including the following tick. Instrumented
+builds agreed on occurrences, executed operations, edges, reads and writes
+across 4,340 projections. History byte and edit counts varied even across
+restarts of the same binary. No memory saving is claimed. These are
+generated standalone cases, with no Editor or whole-game measurement.
+The matching compiler kit matters. An older kit failed during cleanup
+after the backend layout changed. I discarded the output and rebuilt
+with TowerBackend.cmake. bash scaffolding/tests/native_opcodes/run.sh
+with the rebuilt towerc passed x86_64-pc-linux-gnu and wasm32-unknown-unknown.
+Six deliberate faults in a private build triggered the new checks.
+The missing header mask initially crashed the guest before its assertion.
+I reran the layout checks first to verify the specific failure.
+Next investigate why sparse edits spend so much time indexing work
+whose results they end up reusing.
+
 ## 29 December 2026 · Limit nested compilation in the native Intgine checks
 
 Jenkins [#1385](https://kinmenkill.com/agents/jenkins/job/tower/1385/console)

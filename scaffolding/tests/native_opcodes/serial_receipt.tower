@@ -1018,6 +1018,8 @@ fn check_repair_links(): void {
     }
     require(t.links.length == 3 && saved_row(&t,1).next == 256 && saved_row(&t,2).header == 65535 &&
         saved_row(&t,3).first == 65536 && read_visit(&t,511).inputs[2] == 4,"Lost wide operands");
+    require(first_site(&t,1) == 65534 && first_site(&t,2) == 65535 && first_site(&t,3) == 65534 &&
+        first_site(&t,511) == 7,"First-site index confused compact rows and wide links");
     require(reserve_private(&t.repair,1024),"Cannot grow repair links");
     trim_private(&t.repair,0);
     require(t.repair.length == t.repair.capacity && !reserve_private(&t.repair,maxof(usize)) &&
@@ -1724,6 +1726,8 @@ fn check_shifted_moves(packed: bool): void {
     for (var id: u32 = 2; id <= range.last; ++id) {
         var a = read_visit(old,id);
         var b = read_visit(next,id+1);
+        require(first_site(old,id) == a.site && first_site(next,id+1) == b.site,
+            "First-site index changed across a shifted block");
         require(b.value == (id == 2*width+2 ? 1 : a.value) && b.site == a.site &&
             b.control == (a.control == 0 ? 0 : a.control+1) && b.next == (a.next == 0 ? 0 : a.next+1),
             "Shift changed a result, control or forward link");

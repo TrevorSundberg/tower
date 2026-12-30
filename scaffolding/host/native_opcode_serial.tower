@@ -6524,6 +6524,24 @@ fn rejoin_call(s: Serial*, after: u32, limit: ReturnRange*, scan: CallScan*): bo
     return true;
 }
 
+// Beyond the full prefix, ordinary repair rows and block headers carry the
+// site directly. Leave wide links, relocated tails and dictionaries to the
+// decoder. Rebuilding the index needs no values or producers.
+fn first_site(t: Trace*, id: u32): u32 {
+    if id <= t.repair.length {
+        var site = t.repair.data[id-1].site;
+        if site != WideVisit { return convert(u32,site); }
+    } else if t.packed == null {
+        var offset = convert(usize,id-1)-prefix_count(t);
+        var block = t.blocks.data[offset/VisitBlockRows];
+        if block.book == null {
+            var header = writable_rows(block)[offset%VisitBlockRows].header;
+            if header != ExtendedVisit { return header&VisitSiteMask; }
+        }
+    }
+    return read_visit(t,id).site;
+}
+
 fn validate_order(s: Serial*): bool {
     s.coordinator.pc = 1;
     var t = &s.old;
@@ -6545,7 +6563,7 @@ fn validate_order(s: Serial*): bool {
             // The full prefix stores sites in its header or extended tail.
             // Keep the common contiguous walk independent of operand decoding.
             while id > t.visits.length && id >= first {
-                var b = site_binding(lane,read_visit(t,id).site);
+                var b = site_binding(lane,first_site(t,id));
                 if b == null { return false; }
                 b.first = id--;
             }
