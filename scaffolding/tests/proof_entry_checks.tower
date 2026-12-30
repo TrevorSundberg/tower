@@ -2,6 +2,8 @@ import tower;
 import proof_entry_cli;
 import .tools.proof_entry_roots;
 import tools.tool_files_linux;
+import tools.tool_streams_posix;
+import compiler.host_text;
 import library.bytes;
 import library.bytes_types;
 import library.libc;
@@ -32,6 +34,27 @@ fn changed(source: ByteBuffer*, log: ByteBuffer*, required: vector(u8*)*, edited
     // the rejection to the runner's independently required roots.
     return render(source, log, edited) && audited_report(source, log, edited)
         && !audited_report(source, log, required);
+}
+
+fn result_for(name: u8*, target: u8*, result: u8*): bool {
+    var form = strstr(name, ".Exports.");
+    if form == null { return false; }
+    form += strlen(".Exports.");
+    return strncmp(form, target, strlen(target)) == 0 && strcmp(form + strlen(target), result) == 0;
+}
+
+// Repeat a success from another projection. The directive and total
+// count stay unchanged. Only the qualified name in the report differs.
+fn wrong_form(source: ByteBuffer*, log: ByteBuffer*, roots: vector(u8*)*, edited: vector(u8*)*, at: usize): bool {
+    var name = roots.data[at];
+    foreach (var other in roots) {
+        if strcmp(suffix(other), suffix(name)) != 0 || strcmp(other, name) == 0 { continue; }
+        edited.length = 0;
+        foreach (var item in roots) { if !vector_push(edited, item) { return false; } }
+        edited.data[at] = other;
+        return changed(source, log, roots, edited);
+    }
+    return false;
 }
 
 // The two projections use the same short directive. A repeated success
@@ -95,7 +118,7 @@ fn report_checks(helper: bool, library_only: bool): bool {
     if !proof_text(&source, extra) || requested_entry(&source, "read", &roots, library_only)
         || roots.length != 0 { return false; }
     source.length = length;
-    var root_count: usize = library_only ? (helper ? 54 : 34) : (helper ? 114 : 86);
+    var root_count: usize = library_only ? (helper ? 58 : 34) : (helper ? 122 : 86);
     if !requested_entry(&source, "read", &roots, library_only) || roots.length != root_count { return false; }
     // Check the mandatory evidence in each layout and both spellings
     // without duplicating the full list of intermediate theorem names.
@@ -111,16 +134,24 @@ fn report_checks(helper: bool, library_only: bool): bool {
     for (var i: usize = 0; i < roots.length; i++) {
         var name = roots.data[i];
         if strcmp(suffix(name), ".sharedCalls") == 0 {
-            if !library_only || clients >= countof(targets) || strstr(name, targets[clients]) == null
-                || i < 2 || i+1 == roots.length || strcmp(suffix(roots.data[i+1]), ".rejectsClient") != 0
-                || strcmp(suffix(roots.data[i-1]), helper ? ".callerGate" : ".callerContract") != 0
-                || (helper && strcmp(suffix(roots.data[i-2]), ".callerContract") != 0) { return false; }
+            if !library_only || clients >= countof(targets) || i < 2 || i+1 == roots.length { return false; }
+            var target = targets[clients];
+            if !result_for(name, target, "sharedCalls") || !result_for(roots.data[i+1], target, "rejectsClient") { return false; }
+            if helper {
+                if i < 3 || !result_for(roots.data[i-3], target, "callerContract")
+                    || !result_for(roots.data[i-2], target, "callerGate")
+                    || !result_for(roots.data[i-1], target, "clientHelpers") { return false; }
+            } else if !result_for(roots.data[i-1], target, "callerContract") { return false; }
             clients++;
         }
         if strcmp(suffix(name), ".repeatedCalls") == 0 {
-            if library_only || series >= countof(targets) || strstr(name, targets[series]) == null
-                || i == 0 || i+1 == roots.length || strcmp(suffix(roots.data[i-1]), ".allOrigins") != 0
-                || strcmp(suffix(roots.data[i+1]), ".measuredOrigins") != 0 { return false; }
+            if library_only || series >= countof(targets) || i == 0 || i+1 == roots.length { return false; }
+            var target = targets[series];
+            if !result_for(name, target, "repeatedCalls") || !result_for(roots.data[i-1], target, "allOrigins")
+                || !result_for(roots.data[i+1], target, "measuredOrigins") { return false; }
+            if helper && (i+4 >= roots.length || !result_for(roots.data[i+2], target, "helperCalls")
+                || !result_for(roots.data[i+3], target, "measuredHelpers")
+                || !result_for(roots.data[i+4], target, "checkedReruns")) { return false; }
             series++;
         }
         if strcmp(suffix(name), required) != 0 { continue; }
@@ -136,6 +167,11 @@ fn report_checks(helper: bool, library_only: bool): bool {
     log.length = bits(usize, last) - bits(usize, log.data);
     if !proof_text(&log, "' depends on axioms: [sorryAx]\n") || audited_report(&source, &log, &roots) { return false; }
     for (var at: usize = 0; at < roots.length; at++) {
+        var leaf = suffix(roots.data[at]);
+        var client = strcmp(leaf, ".clientHelpers") == 0;
+        if client || strcmp(leaf, ".helperCalls") == 0 || strcmp(leaf, ".measuredHelpers") == 0 {
+            if !helper || client != library_only || !wrong_form(&source, &log, &roots, &altered, at) { return false; }
+        }
         altered.length = 0;
         for (var i: usize = 0; i < roots.length; i++) {
             if i != at && !vector_push(&altered, roots.data[i]) { return false; }
@@ -153,8 +189,119 @@ fn report_checks(helper: bool, library_only: bool): bool {
     return true;
 }
 
+// A single completion line cannot cover two forms, even when all four
+// directives use the same short theorem name.
+fn active_report_checks(): bool {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var log: ByteBuffer = default; defer bytes_dispose(&log);
+    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
+    var altered: vector(u8*) = default; defer vector_dispose(&altered);
+    var forms: u8*[4] = {"Narrow", "Wide", "Printed.Narrow", "Printed.Wide"};
+    if !proof_text(&source, "import inventory_answers\nnamespace ")
+        || !proof_text(&source, active_scope()) || !proof_text(&source, "\n") { return false; }
+    for (var i: usize = 0 .. 4) {
+        if requested_active(&source, "read", &roots)
+            || !proof_text(&source, "namespace ") || !proof_text(&source, forms[i])
+            || !proof_text(&source, "\ndef api : List Nat := [114,101,97,100,]\ndef query : Nat := 0\n")
+            || !proof_text(&source, i % 2 == 0 ? "def w : Nat := 4\n" : "def w : Nat := 8\n")
+            || !proof_text(&source, "#print axioms measured\nend ")
+            || !proof_text(&source, forms[i]) || !proof_text(&source, "\n") { return false; }
+    }
+    if requested_active(&source, "rea", &roots) || requested_entry(&source, "read", &roots, false)
+        || requested_entry(&source, "read", &roots, true) { return false; }
+    var length = source.length;
+    if !proof_text(&source, "import extra\n") || requested_active(&source, "read", &roots) { return false; }
+    source.length = length;
+    if !host_text_terminate(&source) { return false; }
+    var width = strstr(source.data, "4\n#print axioms");
+    if width == null { return false; }
+    *width = *"8";
+    var wrong = requested_active(&source, "read", &roots);
+    *width = *"4";
+    if wrong || roots.length != 0 || !requested_active(&source, "read", &roots) || roots.length != 4
+        || !render(&source, &log, &roots) || !audited_report(&source, &log, &roots)
+        || audit_directives(&source, &log, null, true) { return false; }
+    for (var i: usize = 0 .. 4) {
+        if !wrong_form(&source, &log, &roots, &altered, i) { return false; }
+    }
+    return true;
+}
+
+// The CLI checks one function at a time. Present the existing export
+// with just this function numbered zero, then restore the module index
+// on each required name before comparing the entire report.
+fn collect_entry(module: u8*, first: u8*, current: u8**, index: usize, symbol: u8*,
+    library_only: bool, all: vector(u8*)*): bool {
+    var marker: ByteBuffer = default; defer bytes_dispose(&marker);
+    var entry: ByteBuffer = default; defer bytes_dispose(&entry);
+    var names: vector(u8*) = default; defer tool_paths_dispose(&names);
+    if !proof_text(&marker, "Function") || !host_json_unsigned(&marker, convert(u64, index))
+        || !bytes_push(&marker, *"\n") || !host_text_terminate(&marker) { return false; }
+    var start = *current + strlen("\nnamespace ");
+    if strncmp(start, marker.data, marker.length) != 0 { return false; }
+    start += marker.length;
+    var stop = strstr(start, "\nend Function");
+    if stop == null { return false; }
+    var close = stop + strlen("\nend ");
+    if strncmp(close, marker.data, marker.length) != 0 { return false; }
+    *current = close + marker.length - 1;
+    if !bytes_append(&entry, module, bits(usize, first) - bits(usize, module))
+        || !proof_text(&entry, "\nnamespace Function0\n")
+        || !bytes_append(&entry, start, bits(usize, stop) - bits(usize, start))
+        || !proof_text(&entry, "\nend Function0\n")
+        || !requested_entry(&entry, symbol, &names, library_only) { return false; }
+    var full: ByteBuffer = default; defer bytes_dispose(&full);
+    foreach (var name in &names) {
+        var slot = strstr(name, ".Exports.Function0.");
+        if slot == null { return false; }
+        slot += strlen(".Exports.Function");
+        full.length = 0;
+        if !bytes_append(&full, name, bits(usize, slot) - bits(usize, name))
+            || !host_json_unsigned(&full, convert(u64, index)) || !proof_text(&full, slot + 1)
+            || !host_text_terminate(&full) || !tool_path_keep(all, full.data) { return false; }
+    }
+    return true;
+}
+
+// The test takes the module, expected CMake report and original exporter
+// arguments. Its result checks consistency before any proof replay.
+fn public_reports(argc: i32, argv: u8**): bool {
+    var library_only = argv[3] == "--export-library";
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var report: ByteBuffer = default; defer bytes_dispose(&report);
+    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
+    if !tool_read_file(argv[1], 16777216, &source) || !host_text_terminate(&source)
+        || strlen(source.data) != source.length || !tool_read_file(argv[2], 16777216, &report) {
+        puts("Cannot read the exported module or its expected report."); puts(argv[1]); puts(argv[2]); return false;
+    }
+    if argv[3] == "--active-slots" {
+        return argc == 6 && requested_active(&source, argv[5], &roots) && audited_report(&source, &report, &roots);
+    }
+    var first = strstr(source.data, "\nnamespace Function");
+    var cursor = first;
+    for (var i: i32 = 4; i < argc; i += 2) {
+        if *argv[i] == 0 || *argv[i+1] == 0 || cursor == null
+            || strncmp(cursor, "\nnamespace Function", strlen("\nnamespace Function")) != 0
+            || !collect_entry(source.data, first, &cursor, convert(usize, (i-4)/2), argv[i+1], library_only, &roots) {
+            puts("CLI export selection failed for"); puts(argv[i+1]); return false;
+        }
+    }
+    if strstr(cursor, "\nnamespace Function") != null || strstr(cursor, "\nimport ") != null
+        || !audited_report(&source, &report, &roots) {
+        puts("The generated queries, CMake report and CLI roots disagree."); return false;
+    }
+    return true;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc >= 6 {
+        if argc % 2 != 0 || (argv[3] != "--export-entry" && argv[3] != "--export-library" && argv[3] != "--active-slots") {
+            puts("Expected a module, report, export mode and source/name pairs."); return 2;
+        }
+        return public_reports(argc, argv) ? 0 : 1;
+    }
     if argc != 1 { return proof_entry_cli_check(argc, argv); }
+    if !active_report_checks() { puts("Active prefix proof root check failed."); return 1; }
     if !report_checks(false, false) || !report_checks(false, true) { puts("Inline proof root check failed."); return 1; }
     if !report_checks(true, false) || !report_checks(true, true) { puts("Private helper proof root check failed."); return 1; }
     return 0;

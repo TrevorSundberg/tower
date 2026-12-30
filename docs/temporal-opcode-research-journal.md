@@ -292597,3 +292597,26 @@ The timing and private parity results above used the recorder at
 e5128100097e56fee03f54c7126374533e6e5673. A subsequent change in
 1932d82e7 altered the temporary binding and heap extent storage.
 These measurements do not quantify that change.
+
+### 2026-12-30 · Lend a prefix and read the owner after return
+
+[Active inventory and owner probe](../scaffolding/examples/proofs/README.md#lend-only-the-open-shelves)
+now admit a checked length at the private helper call. The proof follows
+the four measured writes into the helper frame, checks both continuations
+of the bounded call and connects the owner read to one release. See
+[the theorem and its limits](research/stronghold-proofs-proposal.md#2026-12-30--can-a-helper-borrow-only-the-open-shelves).
+In `projection-1057`, Lean and Tower checked all four views of each of
+three exports and the 254 shared results. These function proofs leave
+startup and translation open. The driver run also exposed a stale owner
+test count. Owner discovery includes ten imported checks in addition to
+the five direct driver request tests. Both worker counts keep all fifteen.
+
+### 2026-12-30 · Check repeated shelf loans at the same address
+
+`tower-prove --active-prefix` now checks repeated calls on returned
+storage with fresh identities, initialized reads from this grant alone
+and one release per grant. Prior live objects are preserved under the
+caller preconditions. Both replay kernels accepted the two examples
+on both layouts. The [proof journal](research/stronghold-proofs-proposal.md#2026-12-30--can-the-next-borrower-see-an-old-value-at-the-same-address)
+records the model, controls, exclusions and interrupted qualification
+runs. There is no change to temporal execution or ordinary Tower.

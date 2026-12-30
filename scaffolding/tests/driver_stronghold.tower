@@ -271,6 +271,12 @@ fn profile_array(compiler: u8*): void {
     profile_reject(compiler, "import tower; import bounds; fn copy_price(a:usize*,s:usize,d:usize):void {if can_transfer(2,s,d){a[d]=a[s];}} export fn price(i:usize,j:usize):usize {var r:usize=0; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=7; a[1]=35; copy_price(a,i,j); free(a); copy_price(a,j,i); r=a[1];} return r;}", "Remove this early free");
     profile_reject(compiler, "import tower; import bounds; fn copy_price(a:usize*,s:usize,d:usize):void {if can_transfer(1,s,d){a[d]=a[d];}} export fn price(d:usize,s:usize):usize {var r:usize=0; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=7; copy_price(a,s,d); r=a[0];} return r;} print(price(0,0));", "same source and destination");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "same source and destination");
+    // The call shown is in bounds. The guard also allows s=1,d=0,
+    // where the shifted read would go past the end of the array.
+    var shifted = "Adding one can read past the end of the array. Use the same source index in the guard and the copy.";
+    profile_reject(compiler, "import tower; import bounds; fn copy_price(a:usize*,s:usize,d:usize):void {if can_transfer(2,s,d){\na[d]=a[s+1];}}\nexport fn price(s:usize,d:usize):usize {var r:usize=0; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=7; a[1]=35; copy_price(a,s,d); r=a[0];} return r;} print(price(0,1));", shifted);
+    driver_test_read("driver stderr.txt", "unsafe.tower:2:8:", false);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", shifted);
     // Replace the dependency without touching the entry or clearing caches.
     driver_units_fixture("bounds.tower", "import tower;\nexport fn can_transfer(n:usize,i:usize,j:usize):bool {\nif i>n{return false;}\nif j>=n{return false;}\nreturn i!=j;}");
     profile_build(compiler, "array.tower", "1", true, "denied.foundation", "check both bounds");
@@ -726,7 +732,126 @@ fn profile_local_values(compiler: u8*): void {
     profile_output(compiler, "locals.foundation", "--interpret-fast", null, wanted);
 }
 
+enum InventoryCase: u32 {
+    FirstShelf, LastShelf, LargerAllocation, WrongBound, ReversedBound,
+    OtherLength, CapacityGuard, ClosedRead, ClosedWrite, EarlyFree, WeakGuard,
+    ImmediateFree, NestedAllocation, EmptyCopy, ReversedParameters
+}
+
+fn inventory_path(name: u8*, suffix: u8*): ByteBuffer {
+    var path: ByteBuffer = default;
+    driver_check(driver_text(&path, name) && driver_text(&path, suffix) && host_text_terminate(&path), name);
+    return path;
+}
+
+// Each compiler invocation replaces the driver's capture files.
+fn inventory_save(name: u8*, suffix: u8*, capture: u8*): void {
+    var path = inventory_path(name, suffix);
+    defer bytes_dispose(&path);
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    driver_check(driver_read_file(capture, &text) && driver_write_file(path.data, text.data, text.length), path.data);
+}
+
+// Keep all calls and initial values identical for both owner observations.
+// A write past the prefix can change shelf three without changing shelf zero.
+fn inventory_source(path: u8*, variant: InventoryCase): void {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    var bound = "if active <= 4 {";
+    if variant == InventoryCase.WrongBound { bound = "if active <= 5 {"; }
+    if variant == InventoryCase.ReversedBound { bound = "if active >= 4 {"; }
+    driver_check(driver_text(&text, "import tower;\n")
+        && driver_text(&text, variant == InventoryCase.WeakGuard ? "import weak_transfer as shelf;\n" : "import can_transfer as shelf;\n")
+        && driver_text(&text, "fn copy_stock(levels: usize*, active: usize, ")
+        && driver_text(&text, variant == InventoryCase.ReversedParameters ? "destination: usize, source: usize" : "source: usize, destination: usize")
+        && driver_text(&text, "): void {\n")
+        && driver_text(&text, "    if shelf.can_transfer(")
+        && driver_text(&text, variant == InventoryCase.CapacityGuard ? "4" : "active")
+        && driver_text(&text, ", source, destination) {\n")
+        && (variant == InventoryCase.EmptyCopy
+            || (driver_text(&text, variant == InventoryCase.ClosedWrite ? "        levels[active]" : "        levels[destination]")
+                && driver_text(&text, variant == InventoryCase.ClosedRead ? " = levels[active];\n" : " = levels[source];\n")))
+        && driver_text(&text, "    }\n}\n")
+        && driver_text(&text, "export fn active_inventory(active: usize, source: usize, destination: usize): usize {\n")
+        && driver_text(&text, "    var result: usize = 0;\n")
+        && driver_text(&text, variant == InventoryCase.LargerAllocation ? "    var levels = alloc(usize, 5);\n" : "    var levels = alloc(usize, 4);\n")
+        && driver_text(&text, "    if levels != null {\n")
+        && driver_text(&text, variant == InventoryCase.ImmediateFree ? "        free(levels);\n" : "        defer free(levels);\n")
+        && driver_text(&text, variant == InventoryCase.NestedAllocation
+            ? "        var extra = alloc(usize, 1);\n        if extra != null { defer free(extra); extra[0] = 1; }\n" : "")
+        && driver_text(&text, "        levels[0] = 7;\n        levels[1] = 11;\n        levels[2] = 19;\n        levels[3] = 23;\n")
+        && driver_text(&text, "        ") && driver_text(&text, bound) && driver_text(&text, "\n")
+        && driver_text(&text, "            copy_stock(levels, ")
+        && driver_text(&text, variant == InventoryCase.OtherLength ? "source" : "active")
+        && driver_text(&text, ", source, destination);\n")
+        && driver_text(&text, variant == InventoryCase.EarlyFree ? "            free(levels);\n" : "")
+        && driver_text(&text, variant == InventoryCase.LastShelf ? "            result = levels[3];\n" : "            result = levels[0];\n")
+        && driver_text(&text, "        }\n    }\n    return result;\n}\n"), path);
+    if variant == InventoryCase.FirstShelf || variant == InventoryCase.LastShelf {
+        driver_check(driver_text(&text, "var open_shelves: usize = 3;\nprint(active_inventory(4, 3, 0));\n")
+            && driver_text(&text, "print(active_inventory(open_shelves, 3, 0));\nprint(active_inventory(open_shelves, 0, 3));\n")
+            && driver_text(&text, "print(active_inventory(open_shelves, 2, 0));\nprint(active_inventory(open_shelves, 0, 0));\n")
+            && driver_text(&text, "print(active_inventory(0, 1, 0));\nprint(active_inventory(5, 1, 0));\nprint(active_inventory(4, 0, 3));\n"), path);
+    } else {
+        // An equal count and source at this one call cannot justify the export.
+        driver_check(driver_text(&text, "print(active_inventory(3, 3, 0));\n"), path);
+    }
+    driver_check(driver_write_file(path, text.data, text.length), path);
+}
+
+fn inventory_case(compiler: u8*, name: u8*, variant: InventoryCase, reason: u8*): void {
+    var source = inventory_path(name, ".tower");
+    defer bytes_dispose(&source);
+    var raw = inventory_path(name, ".foundation");
+    defer bytes_dispose(&raw);
+    inventory_source(source.data, variant);
+    // Use the ordinary compiler's actual lowered program in every case.
+    profile_build(compiler, source.data, "1", false, raw.data, null);
+    if reason != null {
+        // Compile only. A rejected program must never reach execution.
+        profile_build(compiler, source.data, "4", true, "denied.foundation", reason);
+        inventory_save(name, ".source.err", "driver stderr.txt");
+        profile_build(compiler, raw.data, "1", true, "denied.foundation", reason);
+        inventory_save(name, ".foundation.err", "driver stderr.txt");
+        return;
+    }
+    profile_build(compiler, source.data, "4", true, "checked_inventory.foundation", null);
+    driver_test_same_file(raw.data, "checked_inventory.foundation");
+    var wanted = variant == InventoryCase.LastShelf ? "23\n23\n23\n23\n23\n23\n0\n7\n" : "23\n7\n7\n19\n7\n7\n0\n7\n";
+    profile_output(compiler, source.data, "--interpret", null, wanted);
+    inventory_save(name, ".source.graph.out", "driver stdout.txt");
+    profile_output(compiler, source.data, "--interpret-fast", null, wanted);
+    inventory_save(name, ".source.fast.out", "driver stdout.txt");
+    profile_output(compiler, raw.data, "--interpret", null, wanted);
+    inventory_save(name, ".foundation.graph.out", "driver stdout.txt");
+    profile_output(compiler, raw.data, "--interpret-fast", null, wanted);
+    inventory_save(name, ".foundation.fast.out", "driver stdout.txt");
+}
+
+fn profile_active_inventory(compiler: u8*): void {
+    driver_units_fixture("can_transfer.tower", "import tower;\nexport fn can_transfer(length:usize, source:usize, destination:usize):bool {\n    if source >= length { return false; }\n    if destination >= length { return false; }\n    return source != destination;\n}\n");
+    driver_units_fixture("weak_transfer.tower", "import tower;\nexport fn can_transfer(length:usize, source:usize, destination:usize):bool {\n    if source >= length { return false; }\n    if destination > length { return false; }\n    return source != destination;\n}\n");
+    inventory_case(compiler, "active_inventory", InventoryCase.FirstShelf, null);
+    inventory_case(compiler, "owner_probe", InventoryCase.LastShelf, null);
+    inventory_case(compiler, "inventory_uninitialized", InventoryCase.LargerAllocation, "every array element initialized");
+    var capacity = "Check the active length against the allocated length";
+    inventory_case(compiler, "inventory_wrong_bound", InventoryCase.WrongBound, capacity);
+    inventory_case(compiler, "inventory_reversed_bound", InventoryCase.ReversedBound, capacity);
+    inventory_case(compiler, "inventory_other_length", InventoryCase.OtherLength, "Pass the same active length you checked");
+    inventory_case(compiler, "inventory_capacity_guard", InventoryCase.CapacityGuard, "Use the borrowed length in can_transfer");
+    inventory_case(compiler, "inventory_closed_read", InventoryCase.ClosedRead, "same source and destination");
+    inventory_case(compiler, "inventory_closed_write", InventoryCase.ClosedWrite, "same source and destination");
+    inventory_case(compiler, "inventory_early_free", InventoryCase.EarlyFree, "Remove this early free");
+    inventory_case(compiler, "inventory_weak_guard", InventoryCase.WeakGuard, "check both bounds");
+    inventory_case(compiler, "inventory_immediate_free", InventoryCase.ImmediateFree, "Remove this early free");
+    inventory_case(compiler, "inventory_nested", InventoryCase.NestedAllocation, "Use one allocation in this owner");
+    inventory_case(compiler, "inventory_empty_copy", InventoryCase.EmptyCopy, "Add array[destination] = array[source] inside the guard");
+    inventory_case(compiler, "inventory_reversed_parameters", InventoryCase.ReversedParameters, "Keep source before destination");
+}
+
 fn driver_test_stronghold(compiler: u8*): void {
+    profile_active_inventory(compiler);
     profile_copies(compiler);
     driver_units_fixture("helper.tower", "import tower; fn next(x:i32):i32 { return x + 1; } export fn choose_value(ok:bool,x:i32):i32 { if ok { return x; } return 0; }");
     driver_units_fixture("counter.tower", "import tower; import helper; var x=10; while x < 42 { x = next(x); } print(x);");

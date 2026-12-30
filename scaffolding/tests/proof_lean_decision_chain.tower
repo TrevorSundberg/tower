@@ -12,6 +12,7 @@ import proof_lean_guarded_fork;
 import proof_lean_owner_layout;
 import proof_lean_owner_values;
 import proof_lean_owner_foundation;
+import proof_lean_active_slots;
 import proof_lean_owner_sources;
 import proof_lean_branch_writers;
 import proof_lean_branch_arguments;

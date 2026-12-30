@@ -47,7 +47,7 @@ path to a fresh `build/proofs/proof.*` directory. Replay can take several
 minutes. Wait for “Both kernels verified the exported array program on
 32-bit and 64-bit layouts.”
 
-On success, Lean and Tower have checked 114 results for this example
+On success, Lean and Tower have checked 122 results for this example
 with a private helper. A direct copy such as [sensors](#prove-a-sensor-reading-through-a-saved-index)
 has 86. Both sets cover source and printed Foundation at both word widths
 and the agreement between those forms. Look for the recorded answers under
@@ -62,6 +62,17 @@ For `readback`, the recorded run prints **13, 13, 29**. The [guard](stronghold_a
 skips an out-of-range index on the first call and a self-copy on the
 second. The third override succeeds. A failed allocation returns zero
 and creates no identity or release.
+
+**Which copy ran?** `measuredHelpers` follows the actual arguments of
+each recorded call. In the first call, source 4 is out of range for
+the second copy. The helper still runs and returns the loan without
+reading or writing the array. In the third call, that copy reads 29
+from index 2 and writes it to index 1. `helperCalls` checks each helper
+position for every ready caller and fitting edit to the inputs. It
+computes the source value from the earlier copies. A successful copy
+writes that word and preserves every other element byte for byte. A
+skipped copy preserves them all. When allocation fails, the function
+returns zero without lending the array.
 
 `safeNestedCalls` checks this recording. `allOffers` also compares runs
 that start with different bytes in reusable stack slots. It assumes
@@ -116,6 +127,68 @@ Try [editing the first call](#borrow-one-array-three-times),
 [using the old index in an assignment](#when-does-the-index-change) or
 [copying a sensor reading directly](#prove-a-sensor-reading-through-a-saved-index).
 
+### Lend only the open shelves
+
+Each call to [active_inventory](stronghold_access/active_inventory.tower)
+asks for four shelves holding 7, 11, 19 and 23 items. On successful allocation with three shelves
+open, the helper may copy between shelves 0, 1 and 2. The
+[guard](stronghold_access/can_transfer.tower) checks both shelf numbers.
+The owner can still read shelf 3 after the helper returns. A length of
+zero leaves all four values unchanged. A length above four skips both
+the helper and the final read and returns zero after freeing the array.
+
+After [setup](#check-an-array-program-with-one-command), run either command
+from the repository root. Both files export the same function name.
+
+```bash
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/active_inventory.tower \
+  active_inventory --active-prefix --lean-bin "$LEAN_BIN"
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/owner_probe.tower \
+  active_inventory --active-prefix --lean-bin "$LEAN_BIN"
+```
+
+**Try opening another shelf.** Run each file with
+`towerc FILE --profile stronghold --interpret`. Change `open_shelves`
+from 3 to 4 in both files and run them again. In the first example,
+the second answer changes from 7 to 23 because the helper can now
+read shelf 3. In [owner_probe](stronghold_access/owner_probe.tower),
+the third answer changes from 23 to 7 because the helper can now
+write shelf 3. You can change any of the four starting counts to a `usize`
+literal that fits both targets. Rerun the proof command after each edit.
+
+Wait for exit zero and “Both kernels verified the active prefix function
+in the four-word inventory model on 32-bit and 64-bit layouts.”
+The proof covers any finite sequence of calls with lengths and indices
+that fit the target word, in source and printed Foundation. For example,
+copying shelf 1 to shelf 0 with four shelves open returns 11. If the next
+allocation fails, that call returns zero. If the third call gets the
+same address with zero shelves open, it returns the initial 7 again.
+
+The proof starts in the model’s initial state and passes the returned
+memory to the next call. A successful allocation gets a fresh identity,
+even at the same address. Every read uses only values written during
+that allocation. The proof checks the result slot before reuse and one
+release per grant. Denials leave the heap alone. A separate check covers
+preservation of other live heap objects, including their padding bytes.
+
+Use `--active-prefix` for this four-element shape with one private call.
+The helper can access the open shelves during the loan. After it returns,
+the owner can read any of the four shelves if the length was valid.
+The model considers every sequence of grants and denials for this
+allocator. It does not prove which requests the startup code makes,
+what gets printed or what a particular runtime will grant. The proof
+trusts the translation from Foundation into the model and the checking
+kernels. Running the compiled program also trusts the backend and runtime.
+`--library` covers other examples with a fixed length, including repeated
+loans.
+
+If a proof stops early, start with the first diagnostic. Allocate once
+and put `defer free(levels)` inside the non-null branch. Pass the active
+length you checked. Keep the source before the destination in the helper
+parameters and both calls. Inside the guard, use
+`levels[destination] = levels[source];`. A larger allocation can pass
+the profile and still be outside the four-word proof.
+
 ### Check a library before writing a caller
 
 A library file contains declarations only. [panel.tower](stronghold_access/panel.tower)
@@ -135,7 +208,7 @@ Put `--library` immediately after the export name. The command rejects
 startup code. Wait for “Both kernels verified the exported library
 function on 32-bit and 64-bit layouts.”
 
-Lean and Tower check **34 results** for the direct copy and **54** for
+Lean and Tower check **34 results** for the direct copy and **58** for
 the helper example. Each proof covers all arguments that fit the target
 word. The guard skips a copy if either index is out of bounds or both
 indices are equal. A successful call reads initialized elements,
@@ -148,6 +221,8 @@ caller state and valid allocation reply. For the helper example,
 `onGate` checks the owner’s allocation test, zero fallback and
 initial writes. `callerGate` checks that each call follows the branch
 selected by its allocation reply.
+`clientHelpers` follows the borrowed calls at every helper position in
+a checked client, including calls after earlier copies changed the array.
 
 **Which callers are covered?** `sharedCalls` covers every finite,
 straight-line caller that passes `Link.ready` with enough room for
@@ -3151,7 +3226,7 @@ trial=$(mktemp -d "$PWD/build/proofs/inventory.XXXXXX") &&
 In that copy, change the first call to `inventory(start, 2, 1, 3)`.
 The 7 now travels through shelves 2 and 1 in that order. Run the
 interpreter and check the new proof with Lean. This step displays
-the Lean report, including `bothEdited` at each width. For all 114
+the Lean report, including `bothEdited` at each width. For all 122
 results in both kernels, use the [one-command check](#check-an-array-program-with-one-command)
 with `"$trial/inventory.tower"` and the export name `inventory`.
 
@@ -3228,7 +3303,36 @@ itself. The third takes 29 from index 2. In the first print statement,
 change `readback(0, 1, 4, 3)` to `readback(0, 1, 2, 3)` and you should see
 **29, 13, 29**.
 
-The Playground runs the program. To check all 114 results, repeat the
+The proof uses the position of the caller instruction and the position
+of the copy inside that call. It counts the preceding allocations,
+releases, reads and writes to locate the copy in the recorded history.
+Two identical copies can start at different positions. Two skips can
+share a position in the history because neither touches the array.
+The instructions still identify them separately.
+
+**Can the same answer hide a different copy?** Replace the three print
+lines with these two and repeat the proof command.
+
+```tower
+print(readback(0, 1, 4, 2));
+print(readback(2, 1, 4, 2));
+```
+
+Both print **37** if allocation succeeds. The first call stages 13 at
+index 1. The second stages 29 there. Both skip the out-of-range
+replacement and copy the staged word to index 2. Neither changes index
+3, which holds the answer. In `Proof.lean`, the first two entries
+named `actualScalars` cover the two target widths. In each, look at
+accesses 6 and 7 for the first copy from index 1 to index 2, then 15
+and 16 for the second.
+
+Now change just the read in `copy_reading` to `values[source + 1]`.
+The two calls can still print 37. The guard allows source 3 with
+destination 1, so that addition could read index 4. Stronghold points
+to the addition. Restore `values[source]` to use the index the guard
+checked.
+
+The Playground runs the program. To check all 122 results, repeat the
 [one-command check](#check-an-array-program-with-one-command) on a local
 copy. The manual replay below selects 38 results. It checks nine per
 layout and input form, plus `bothEdited` once per word width. First

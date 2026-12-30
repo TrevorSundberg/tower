@@ -155,6 +155,9 @@ set(library_frames "${proof_examples}/stronghold_access/panel.tower" right_brigh
 add_test(NAME tower-proof-export-library COMMAND tower-proof-check
   "${proof_root}" --export-library ${library_frames})
 # Exercise both kinds of owner through the public path without fixed answers.
+set(active_frame "${proof_examples}/stronghold_access/active_inventory.tower" active_inventory)
+add_test(NAME tower-proof-active-slots COMMAND tower-proof-check
+  "${proof_root}" --active-slots ${active_frame})
 set(inventory_frame "${proof_examples}/stronghold_access/inventory.tower" inventory)
 set(sensor_frame "${proof_examples}/stronghold_access/sensors.tower" display_reading)
 set(readback_frame "${proof_examples}/stronghold_access/readback.tower" readback)
@@ -309,7 +312,7 @@ if(TOWER_LEAN_KERNEL)
   if(TOWER_LEAN_EXECUTABLE)
     get_filename_component(lean_bin "${TOWER_LEAN_EXECUTABLE}" DIRECTORY)
     add_dependencies(tower-proof-lean-entry-checks tower-prove)
-    foreach(case IN ITEMS missing-symbol unsupported-caller library-caller)
+    foreach(case IN ITEMS missing-symbol unsupported-caller library-caller missing-library unsupported-prefix)
       add_test(NAME tower-proof-lean-entry-${case}
         COMMAND tower-proof-lean-entry-checks "--${case}" "${proof_root}"
           "$<TARGET_FILE_DIR:tower-prove>" "${lean_bin}")
@@ -327,8 +330,10 @@ if(TOWER_LEAN_KERNEL)
 endif()
 if(TOWER_LEAN_EXECUTABLE)
   set(lean_replay_args)
+  set(lean_entry_args)
   if(TOWER_LEAN_KERNEL)
     set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
+    set(lean_entry_args "-DENTRY_CHECKS=$<TARGET_FILE:tower-proof-lean-entry-checks>")
   endif()
   foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output stronghold_void stronghold_void_nested stronghold_void_saved_nested stronghold_void_saved_branch_nested proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_local_address stronghold_control
       stronghold_aliases stronghold_score stronghold_reset stronghold_increment stronghold_copy stronghold_shared stronghold_round
@@ -530,9 +535,10 @@ if(TOWER_LEAN_EXECUTABLE)
       "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DLAST_READER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/last_reader.tower"
       "-DCOPY_ARRAYS=${copy_arrays}" "-DLOCAL_ARRAYS=${local_arrays}" "-DGUARD_ARRAYS=${guard_arrays}"
       "-DEXPORT_FRAMES=${export_frames}" "-DBORROWED_FRAMES=${borrowed_frames}" "-DINVENTORY_FRAME=${inventory_frame}"
+      "-DACTIVE_FRAME=${active_frame}"
       "-DSENSOR_FRAME=${sensor_frame}" "-DREADBACK_FRAME=${readback_frame}" "-DASSIGNMENT_FRAME=${assignment_frame}"
       "-DLIBRARY_FRAMES=${library_frames}" "-DLIBRARY_HELPER=${library_helper}"
-      ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
+      ${lean_entry_args} ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-guarded-changes
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"

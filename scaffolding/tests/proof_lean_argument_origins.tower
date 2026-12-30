@@ -1,6 +1,7 @@
 import tower;
 import utility_checks;
 import proof_lean_nat;
+import proof_lean_helper_visits;
 
 // Relate ordered physical accesses to the values consumed by each
 // initializer instruction, including the body that receives a call.
@@ -435,6 +436,7 @@ export fn startup_word_input(): void {
     puts("end Provenance.Startup");
     admit_direct();
     admit_borrowed();
+    borrowed_sites();
 }
 
 export fn origin_results(width: usize, borrowed: bool): void {
@@ -459,6 +461,7 @@ export fn origin_results(width: usize, borrowed: bool): void {
     puts(borrowed ? "    (Provenance.Startup.protectedPrivate (by decide +kernel)) actualArguments.2"
                   : "    (Provenance.Startup.protectedDirect (by decide +kernel)) recordedCalls");
     puts("#print axioms measuredOrigins");
+    if borrowed { helper_results(); }
 }
 
 fn repeated_runs(): void {
@@ -629,12 +632,45 @@ fn admit_borrowed(): void {
     puts("  let q := d.q");
     puts("  Link.table d.names q.g q.d q.hs q.child q.inner q.h q.slots q.ids q.rows q.outer");
     puts("-- Check the original names before zipping with the five code entries.");
-    puts("def Projection.check (d : Projection) (w : Nat) (api : List Nat) (arity : Nat) : Bool :=");
+    puts("def Projection.inspect (d : Projection) (w : Nat) (api : List Nat) (arity : Nat) : Bool :=");
     puts("  let q := d.q");
     puts("  (Link.matchCalls d.names q.inner q.outer q.h q.g q.d d.p q.ids d.via q.child &&");
     puts("   BorrowedHelper.audit w api arity q.h q.g d.p d.b q.slots q.ids q.rows d.via q.d q.hs q.child) &&");
     puts("  ((atSlots d.p q d.via d.x && checkArms q d.p d.via d.child d.arms) &&");
     puts("   (checkStores q d.p d.stores && gateCheck w q d.g))");
+    puts("-- A declaration alone must not certify a program as using its private helper.");
+    puts("def Projection.check (d : Projection) (w : Nat) (api : List Nat) (arity : Nat) : Bool :=");
+    puts("  d.via.any Option.isSome && d.inspect w api arity");
+    puts("");
+    puts("theorem Projection.used {d : Projection} {w api arity} (ok : d.check w api arity = true) :");
+    puts("    ∃ k i j, getItem d.via k = some (some (i,j)) := by");
+    puts("  have find (vs : List BorrowedHelper.Route) (yes : vs.any Option.isSome = true) :");
+    puts("      ∃ k i j, getItem vs k = some (some (i,j)) := by");
+    puts("    induction vs with");
+    puts("    | nil => cases yes");
+    puts("    | cons route vs ih =>");
+    puts("      cases route with");
+    puts("      | none =>");
+    puts("        obtain ⟨k,i,j,hit⟩ := ih yes");
+    puts("        exact ⟨k+1,i,j,hit⟩");
+    puts("      | some ij =>");
+    puts("        obtain ⟨i,j⟩ := ij");
+    puts("        exact ⟨0,i,j,rfl⟩");
+    puts("  exact find _ (heapSplitBool _ _ ok).1");
+    puts("#print axioms Projection.used");
+    puts("");
+    puts("-- Even a structurally valid table of inline copies has no private call site.");
+    puts("theorem Projection.unused {d : Projection} {w api arity}");
+    puts("    (inline : d.via = Inline.directSteps d.p.sites) : d.check w api arity = false := by");
+    puts("  have noneUsed (cs : List Site) : (Inline.directSteps cs).any Option.isSome = false := by");
+    puts("    induction cs with");
+    puts("    | nil => rfl");
+    puts("    | cons c cs ih => exact ih");
+    puts("  unfold check");
+    puts("  rw [inline,noneUsed]");
+    puts("  rfl");
+    puts("#print axioms Projection.unused");
+    puts("");
     puts("def Projection.target (d : Projection) (w arity root : Nat) :=");
     puts("  Resumed.startup root w arity d.p d.b d.via d.image d.q");
     puts("def Projection.visit (d : Projection) (w root : Nat) :=");
@@ -653,7 +689,7 @@ fn admit_borrowed(): void {
     puts("        Startup.InputEvidence (d.target w arity root) (d.visit w root) cs ∧");
     puts("        AllocationCalls d.child d.arms d.x root w arity d.p d.b d.via d.image d.q cs d.stores d.g ∧");
     puts("        Startup.Universal d.child d.arms d.x root w arity d.p d.b d.via d.image d.q cs := by");
-    puts("  obtain ⟨body,samples⟩ := heapSplitBool _ _ ok");
+    puts("  obtain ⟨body,samples⟩ := heapSplitBool _ _ (heapSplitBool _ _ ok).2");
     puts("  obtain ⟨ends,begin⟩ := heapSplitBool _ _ samples");
     puts("  obtain ⟨tail,arms⟩ := heapSplitBool _ _ ends");
     puts("  obtain ⟨saved,gate⟩ := heapSplitBool _ _ begin");

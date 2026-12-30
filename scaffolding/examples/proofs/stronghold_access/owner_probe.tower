@@ -1,0 +1,41 @@
+import tower;
+import can_transfer as shelf;
+
+// Shelf numbers start at zero. Three open shelves means 0, 1 and 2.
+fn copy_stock(levels: usize*, active: usize, source: usize, destination: usize): void {
+    if shelf.can_transfer(active, source, destination) {
+        levels[destination] = levels[source];
+    }
+}
+
+// Each request starts with a fresh stock count on every shelf.
+export fn active_inventory(active: usize, source: usize, destination: usize): usize {
+    var result: usize = 0;
+    var levels = alloc(usize, 4);
+    if levels != null {
+        // Release all four shelves when this block ends, even if we skip the copy.
+        defer free(levels);
+        levels[0] = 7;
+        levels[1] = 11;
+        levels[2] = 19;
+        levels[3] = 23;
+
+        if active <= 4 {
+            copy_stock(levels, active, source, destination);
+            // The owner can read shelf 3 even when it was closed to the helper.
+            result = levels[3];
+        }
+    }
+    return result;
+}
+
+// Change 3 to 4 and watch the third answer change from 23 to 7.
+var open_shelves: usize = 3;
+print(active_inventory(4, 3, 0));             // Reading shelf 3 leaves it alone.
+print(active_inventory(open_shelves, 3, 0));  // Can the helper read shelf 3?
+print(active_inventory(open_shelves, 0, 3));  // Can the helper write shelf 3?
+print(active_inventory(open_shelves, 2, 0));  // This copy writes to shelf 0.
+print(active_inventory(open_shelves, 0, 0));  // Same shelf, no copy.
+print(active_inventory(0, 1, 0));             // No shelves open. The owner still reads 23.
+print(active_inventory(5, 1, 0));             // Too many shelves. Return zero.
+print(active_inventory(4, 0, 3));             // Shelf 3 can receive the count from shelf 0.

@@ -121,4 +121,10 @@ fn private_client(): void {
     puts("    Provenance.AllocationCalls childArm callerSteps capture root libraryWidth arity program programBranch via image code cs stores entryGate :=");
     puts("  (((Provenance.Borrowed.Projection.sound projectionChecked).2.2.2.2 root fits).2 cs ready).2.1");
     puts("#print axioms callerGate");
+    puts("theorem clientHelpers (root : Nat) (fits : clientRoom root = true)");
+    puts("    (cs : List _root_.OwnerInput.Runtime.Initializer.Action) (ready : Link.ready (client root) cs = true) :");
+    puts("    Provenance.Startup.InputEvidence (client root) (projected.atSites libraryWidth root) cs :=");
+    puts("  Provenance.Borrowed.Projection.allSites (d := projected) (w := libraryWidth) (api := api) (arity := arity)");
+    puts("    (root := root) (cs := cs) projectionChecked fits ready");
+    puts("#print axioms clientHelpers");
 }

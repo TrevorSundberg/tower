@@ -607,18 +607,18 @@ fn binding_symbol(f: FoundationNode*): void {
     lean_text("]");
 }
 
-fn binding_sites(r: FrameReader*, block: FoundationNode*, depth: usize): bool {
+fn binding_sites(r: FrameReader*, block: FoundationNode*, depth: usize, arity: usize): bool {
     if depth > 3 || block == null || block.kind != KBlock { return false; }
     foreach (var item in &block.items) {
         var n = frame_node(item);
         if n == null { return false; }
         if n.kind == KIf {
-            if n.otherwise != null || !binding_sites(r, frame_node(n.body), depth + 1) { return false; }
+            if n.otherwise != null || !binding_sites(r, frame_node(n.body), depth + 1, arity) { return false; }
             continue;
         }
         var call = n.kind == KDeclare ? frame_node(n.value) : n;
         if call == null || call.kind != KCall { continue; }
-        var target = frame_call(r, call, 3);
+        var target = frame_call(r, call, arity);
         if target == null || !same_local_type(&target.type, &call.type) { return false; }
         if r.emit {
             lean_text("  ⟨"); lean_index(r.root.index); lean_text(","); lean_index(target.index);
@@ -649,6 +649,12 @@ fn binding_sites(r: FrameReader*, block: FoundationNode*, depth: usize): bool {
 }
 
 fn binding_table(program: SemanticProgram*, emit: bool): bool {
+    return binding_table_with_arity(program, emit, 3);
+}
+
+// Only the owner can send a pointer and three scalars. The imported
+// guard always takes exactly three scalar operands.
+fn binding_table_with_arity(program: SemanticProgram*, emit: bool, owner_arity: usize): bool {
     if program.functions.length != 5 && program.functions.length != 6 { return false; }
     if emit { puts("def directory : List Link.Name := ["); }
     for (var i: usize = 1 .. program.functions.length) {
@@ -665,7 +671,7 @@ fn binding_table(program: SemanticProgram*, emit: bool): bool {
         var f = frame_node(program.functions.data[i]);
         var read: FrameReader = {program:program, root:f, emit:emit, ..default};
         if emit { puts(i + 1 < program.functions.length ? "def childSites : List Link.Call := [" : "def ownerSites : List Link.Call := ["); }
-        if !binding_sites(&read, frame_node(f.body), 0) { return false; }
+        if !binding_sites(&read, frame_node(f.body), 0, i + 1 == program.functions.length ? owner_arity : 3) { return false; }
         if emit { puts("]"); }
     }
     return true;

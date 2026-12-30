@@ -25550,3 +25550,165 @@ and checked for remaining child processes. The slowest browser
 checks on 747 took 282 s for compiler generations and 168 s for
 activating an edited compiler. Keep both behaviors. Reuse only
 verified build inputs and repeat the whole recipe on the new base.
+
+### 2026-12-30 · Can a helper borrow only the open shelves?
+
+Use the [two example commands](../../scaffolding/examples/proofs/README.md#lend-only-the-open-shelves).
+A caller allocates four words, lends the first `active` to a helper and
+reads its own array after the helper returns. In the first example,
+changing the length from three to four lets the second call copy 23
+from the last shelf to the first. In the second example it lets the
+third call copy 7 to the last shelf. Neither needs a lifetime annotation
+or a proof from the caller.
+
+**Admission.** [The checker](../../scaffolding/stronghold/array_owner.tower)
+requires the length parameter compared with the capacity to be the one
+passed into the private helper. The helper must use that exact length
+and both indices in the checked guard. Reload and declaration identities
+matter even when two values coincide. The owner keeps the allocation
+and defers its release in the successful branch. Stronghold still rejects
+the edit that adds one to the checked source. A larger allocation can
+pass admission but exceeds this proof mode. Ordinary Tower stays unchanged.
+
+**Mechanized result.** The [Tower emitter](../../scaffolding/tests/proof_lean_active_slots.tower)
+records the entry gate, slots, sizes, formal parameters, direct calls,
+initializer words, typed stores, helper instructions and owner read
+from the admitted program and its printed Foundation on each layout.
+For these four views, `measured` proves the agreements and applies
+[`Selected`](../../scaffolding/tests/proof_lean_active_grant.tower) for
+every target-sized length, source and destination. A denied allocation
+returns zero without heap actions. For the modeled grant, the initializer
+decoder consumes four stores from the owner frame. The reference fill
+specifies their heap effect. The helper runs on the machine returned by
+the decoder, including its live locals. The suffix check reads the query
+from the remaining 56 words and verifies both continuations, including
+the skipped branch and release. The helper reads and writes only for
+distinct indices in the active prefix. The other bytes in the array
+remain unchanged. An oversized length skips the helper and owner read,
+returns zero and still frees the grant.
+
+The [permission proof](../../scaffolding/tests/proof_lean_active_views.tower)
+checks that the loan ends before the owner read. The composition checks
+the answer in the caller’s return slot and one heap history from the
+grant through one release. The released allocation identity stays closed
+in valid continuations. The proof assumes the modeled starting machine,
+grant or denial, word layout and primitive meanings. It relies on faithful
+translation from typed Foundation into these records and the proof
+kernels. It does not prove the compiler, startup sequence, printed
+answers, allocator, native backends, concurrency or all Stronghold programs.
+
+**Checks.** In `projection-1057`, built `tower-prove` and
+`tower-proof-lean-entry-checks` with the documented proof configuration
+and Lean 4.37.0. All 20 focused CTests passed in 61.82 s. The shared
+proof had 254 axiom-free reports, 2,309,869 records and 6,695 checked
+declarations. The first-shelf, last-shelf and edited starting count
+(11 to 12) each had four axiom-free reports, 1,150,117 records and
+3,845 declarations. Lean's default checker and the Tower checker with
+one and four workers accepted each export. `projection-1059` changed
+one initializer to the target maximum. Each of its four views passed
+and rejected stale initializer, guard, release, reload and copy rows.
+The width-specific export had 1,150,146 records and 3,845 declarations.
+The 32-bit and 64-bit maximum values differ, so require agreement
+between source and printed form within each target.
+
+Earlier controls in `projection-1046` demonstrated why local record
+agreement was insufficient. Replacing both a recorded store and its
+local comparison could still pass. The separate equality against the
+executed helper rejected all 18 paired edits. In `projection-1056`,
+the former exit-only check missed a changed guard reload. The suffix
+check rejected it on all three fixtures. The earlier independent
+`tower-prove` run in `projection-1047` took 1,050.26 s and 4,609,708 KiB
+peak RSS under load. Optional proof timings are separate from release
+qualification. `projection-1052` recorded 24 early rejections with zero
+proof bytes and two usage errors. In `projection-1058`, Graph and Fast
+matched the eight answers in all 128 runs across both profiles, forms,
+layouts, lengths and starting counts. An explicit copy from shelf 1
+distinguished 11 from 12 in 32 more runs. These are execution tests.
+
+**Build evidence.** The previous proof CLI reached main in `ef8079434`.
+Local run 749 hit the deadline. Runs 750–754 became obsolete when main
+advanced, including two complete passes. The 755 hook ran the whole
+`bash internal.sh` recipe on tree `e7c74fa8b` against `564aee54d` in
+874.980 s. Verified the archive and 95 example files before pushing.
+All 234 browser tests passed. Node passed 562 with two skips. See
+`stronghold-live-results/qualify/live755-checkpoints.log` and the
+archive receipt there. Jenkins queued that commit as item 5701.
+
+The expanded driver run in `projection-1055` passed all three Stronghold
+suites. At both worker counts the driver request owner test ran 15
+passing declarations while CMake still expected five. Direct discovery
+ran five. Reproduced both sets on the earlier sources. The owner now
+includes five work-budget and five decimal-text tests. Kept every case
+and corrected the owner count in the CMake registration. A separate
+identity check rejected 80 substitutions that kept the count unchanged.
+On the combined sources in `projection-1062`, the standalone plus
+both selections at one and four workers passed in 6.81 s. Run
+`ctest --test-dir build/native -R '^tower-driver-request($|-)'` on
+the native driver build. The next proof obligation is relating the startup arguments and repeated
+calls to this function result without assuming independent starting heaps.
+
+**Independent reproduction and qualification.** The fresh `projection-1057`
+CLI rebuilt the first-shelf proof and both kernels accepted it. It took
+1,003.76 s under load with 4,584,192 KiB peak RSS. This optional run has
+its own measurements. The native program comparison in `projection-1061`
+passed 32 executions. Each of the 16 matched pairs had identical x86-64
+text. In `projection-1062` 65 of 66 driver cases passed in the extra
+low-priority run. Formatting with four workers timed out. The isolated
+formatting run passed all five cases including that one in 20.01 s.
+
+Jenkins 1427 for `ef8079434` waited 880.833 s in queue and failed after
+1,183.387 s. All three Stronghold driver tests passed. One archived
+invoice browser test read empty output before its initial run finished.
+The next main revision `ff488074e` waits for the selected invoice and
+backend agreement and keeps the output checks. That case passed in
+13.2 s locally. Hook 756 timed out after 198 browser passes. I stopped
+757 after 191 passes when the packaging compiler changed on main. No
+receipt or commit from either run. See `stronghold-live-results/qualify`
+for `live756-checkpoints.log`, `live757-checkpoints.log` and the Jenkins
+1427 timings. Retain compiler generation and edited compiler activation
+as distinct checks when sharing expensive setup.
+
+### 2026-12-30 · Can the next borrower see an old value at the same address?
+
+The same [two shelf programs](../../scaffolding/examples/proofs/README.md#lend-only-the-open-shelves)
+now check `Program` in each projection. Use `--active-prefix` with the
+export name `active_inventory` for either file. I separated two questions.
+
+* With arbitrary well-formed prior heap objects, stack space reserved,
+  no pending retirement and an admitted grant, `Preserves` proves the
+  bytes and identities of prior live objects survive a successful or
+  denied call. `firstWordKept` instantiates this with an occupied heap.
+* Starting empty, `serial` threads the returned machine through any
+  finite list of requests whose length and indices fit the target word.
+  Each request chooses grant or denial. Read the physical return slot
+  before frame reuse. This allocator reuses the address after release.
+  `ExactTrace` pairs each fresh identity with exactly one release and
+  indexes every event by the actual preceding scalar operations. A denial
+  returns zero with no heap actions. `LocalReads` replays preceding
+  writes for that grant alone against empty bytes. Every scalar read
+  must recover its exact value there. This excludes an apparently
+  correct answer obtained from a prior occupant. The proof also closes
+  all retired identities. See [the generated rules](../../scaffolding/tests/proof_lean_active_grant.tower).
+
+In `projection-1073`, the 20 focused tests passed in 199.21 s under
+load. The 307 shared reports and four reports per program have empty
+axiom sets. Lean's default kernel and Tower with one and four workers
+accepted 2,368,017 records / 6,818 declarations for the shared model
+and 1,214,001 / 3,972 for each client. I checked both generated import
+sources against the inputs of the reused compiled modules. The separate
+`projection-1070/calls` controls exercised six calls with mixed outcomes.
+This theorem still trusts the projection, the model of Foundation and
+the checking kernels. It covers the four-word owner and private guarded
+helper. The series starts with requests supplied to the model. Startup,
+I/O, arbitrary pointer programs, concurrent clients, native allocation
+and compiler correctness require separate evidence.
+
+Jenkins 1428 on `ff488074e` passed all 234 browser cases after the
+invoice fix. Queue wait was 412.290 s and executor time 1,113.401 s.
+The gateway returned 404 for the archived site and checksum and the
+public receipt still named `d9eec2ad2`. Hook 758 timed out after 215
+browser passes. I stopped 759 after 227 passes when `fb5568abd` arrived.
+Both left no receipt. See `stronghold-live-results/qualify/live758-slowest.log`
+and `live759-checkpoints.log`. The compiler generation and editor reset
+checks share setup but test distinct activation and diagnostic paths.
+Retain both cases and reuse only verified build inputs.

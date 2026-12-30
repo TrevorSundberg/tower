@@ -1,0 +1,182 @@
+import tower;
+import utility_checks;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import proof_lean_nat;
+import proof_lean_owner_foundation;
+
+// Read the frame while its matching admission witness remains live.
+// Positions and physical IDs may differ. Check every formal in both
+// tables before using its declaration identity to follow the loads.
+fn view_frame(f: FoundationNode*, w: u32, private_copy: bool): bool {
+    var arity: usize = private_copy ? 4 : 3;
+    if f == null || f.kind != KFunction || f.external || f.exported == private_copy
+        || f.staged_initializer || f.indirect || f.script_call || f.name.length == 0
+        || f.type.scalar != (private_copy ? SVoid : SUSize) || f.type.pointers != 0
+        || f.type.pointer_bytes != w || f.type.record != null || f.type.denied_arithmetic != 0
+        || f.parameters.length != arity || f.locals.length != (private_copy ? 14 : 27)
+        || f.parameters.data == null || f.locals.data == null { return false; }
+    for (var i: usize = 0 .. f.locals.length) {
+        var item = f.locals.data[i];
+        var slot = guard_binding(f, item, i < arity ? KParameter : KDeclare);
+        if slot == null || slot.index != i || slot.type.pointer_bytes != w { return false; }
+        if i < arity {
+            if item != f.parameters.data[i] || slot.type.scalar != SUSize
+                || slot.type.pointers != (private_copy && i == 0 ? 1 : 0) { return false; }
+        } else if !((slot.type.scalar == SUSize && slot.type.pointers <= 1)
+            || (slot.type.scalar == SBool && slot.type.pointers == 0)) { return false; }
+    }
+    return true;
+}
+
+// Caller arguments 0,1,2 become private parameters 1,2,3. The helper
+// then passes its own three fresh loads to the imported guard.
+fn view_triple(r: FrameReader*, rows: void**, first: usize, call: FoundationNode*, offset: usize): bool {
+    if call == null || call.items.data == null || call.items.length != offset + 3
+        || r.root.parameters.length != first + 3 { return false; }
+    for (var i: usize = 0 .. 3) {
+        var local = arm_slot(r, rows[i], 0);
+        if local == null || arm_input(r, local.value, 0) != frame_node(r.root.parameters.data[first+i])
+            || arm_input(r, call.items.data[offset+i], 0) != local { return false; }
+    }
+    return true;
+}
+
+fn view_temps(rows: void**): void {
+    lean_text("⟨"); lean_index(frame_node(rows[0]).index);
+    arm_field(frame_node(rows[1])); arm_field(frame_node(rows[2])); lean_text("⟩");
+}
+
+// Read each declaration separately from the names and operands at the
+// calls. The proof compares the two even when the helper never runs.
+fn view_declaration(f: FoundationNode*, label: u8*): void {
+    lean_text("def "); lean_text(label); lean_text("Symbol : List Nat := "); binding_symbol(f); puts("");
+    lean_text("def "); lean_text(label); lean_text("Formals : List Nat := [");
+    foreach (var item in &f.parameters) { lean_index(frame_node(item).index); lean_text(","); }
+    puts("]");
+}
+
+// This probe covers the admitted four-word fixture. Its raw owner and
+// child rows are read separately by owner_rows. Keep the exact table
+// entry for the guard even when every observed transfer was skipped.
+export fn read_active_slots(program: SemanticProgram*, f: FoundationNode*, helper: void*, bound: void*,
+    w: u32, emit: bool): bool {
+    var child = frame_node(helper);
+    if program == null || (w != 4 && w != 8) || program.pointer_bytes != w
+        || program.functions.length != 6 || program.functions.data == null
+        || !view_frame(f, w, false) || !view_frame(child, w, true)
+        || program.functions.data[4] != helper || child.index != 4
+        || frame_node(program.functions.data[5]) != f || f.index != 5 { return false; }
+    var outer = frame_node(f.body);
+    var nested = frame_node(child.body);
+    if !guard_node(outer, KBlock) || outer.items.length != 8 || outer.items.data == null
+        || !guard_node(nested, KBlock) || nested.items.length != 5 || nested.items.data == null { return false; }
+    var rows = outer.items.data;
+    var branch = frame_node(rows[5]);
+    var caller: FrameReader = {program:program, root:f, emit:emit, ..default};
+    if !guard_node(branch, KIf) || !exit_branch(&caller, rows, branch) { return false; }
+    var live = frame_node(branch.body);
+    if !guard_node(live, KBlock) || live.items.data == null
+        || (live.items.length != 17 && live.items.length != 18) { return false; }
+    var first_store = live.items.length - 17;
+    if first_store != 0 {
+        var empty = frame_node(live.items.data[0]);
+        if !guard_node(empty, KBlock) || empty.items.length != 0 || empty.locals.length != 0 { return false; }
+    }
+    if emit { puts("def stores : List Provenance.InitStore := ["); }
+    for (var i: usize = 0 .. 4) {
+        if !read_initial_store(&caller, &live.items.data[first_store+3*i]) { return false; }
+    }
+    if emit { puts("]"); }
+
+    var after = &live.items.data[first_store+12];
+    var owner = arm_slot(&caller, rows[2], 1);
+    var saved = arm_slot(&caller, after[0], 0);
+    var flag = guard_binding(f, after[1], KDeclare);
+    var take = frame_node(after[2]);
+    if owner == null || saved == null || arm_input(&caller, saved.value, 0) != frame_node(f.parameters.data[0])
+        || flag == null || flag.type.scalar != SBool || flag.type.pointers != 0
+        || after[2] != bound || !guard_node(take, KIf) || guard_use(f, take.value) != flag { return false; }
+    var op = frame_node(flag.value);
+    if !guard_node(op, KBinary) || op.op != OLe || !same_local_type(&op.type, &flag.type)
+        || arm_input(&caller, op.left, 0) != saved || !frame_literal(frame_node(op.right), w, 0)
+        || frame_node(op.right).bits != 4 { return false; }
+    var arm = frame_node(take.body);
+    if !guard_node(arm, KBlock) || arm.items.length != 9 || arm.items.data == null { return false; }
+    var args = arm.items.data;
+    var pointer = arm_slot(&caller, args[0], 1);
+    var call = frame_node(args[4]);
+    if pointer == null || arm_input(&caller, pointer.value, 1) != owner || call == null
+        || frame_call(&caller, call, 4) != child || !same_local_type(&call.type, &child.type)
+        || !view_triple(&caller, &args[1], 0, call, 1)
+        || arm_input(&caller, call.items.data[0], 1) != pointer { return false; }
+
+    var inner: FrameReader = {program:program, root:child, copy:helper, emit:emit};
+    var loads = nested.items.data;
+    var test = guard_binding(child, loads[3], KDeclare);
+    var active = frame_node(loads[4]);
+    if test == null || test.type.scalar != SBool || test.type.pointers != 0
+        || !guard_node(active, KIf) || guard_use(child, active.value) != test { return false; }
+    var edge = frame_node(test.value);
+    if !arm_edges(edge, KCall) || edge.binding != program.functions.data[3]
+        || frame_call(&inner, edge, 3) == null || !same_local_type(&edge.type, &test.type)
+        || !view_triple(&inner, loads, 1, edge, 0) || !read_guard(program, "guardCode", emit)
+        || !binding_table_with_arity(program, emit, 4) { return false; }
+    if emit {
+        view_declaration(f, "owner");
+        view_declaration(child, "helper");
+        lean_text("def caller : Active.Owner := ⟨"); lean_index(owner.index); arm_field(saved);
+        arm_field(flag); arm_field(pointer); lean_text(","); view_temps(&args[1]); puts("⟩");
+        lean_text("def temps : Active.Slots := "); view_temps(loads); puts("");
+    }
+    return true;
+}
+
+// Both source forms must match the same checked helper and caller.
+// Compare the raw slots and rows before applying the measured width.
+export fn active_slot_results(w: u32): void {
+    lean_text("def w : Nat := "); lean_decimal(convert(u64, w)); puts("");
+    puts("def swap := decide (entryGate.test.owner = 4)");
+    puts("def SlotsMatch : Prop :=");
+    puts("  entryGate = ⟨3,0,4,Provenance.gateTypes w,Example.Pairs.gate swap⟩ ∧");
+    puts("  caller = Example.Pairs.loan swap ∧ temps = Example.temps ∧");
+    puts("  ownerSlots = Example.ownerSlots w ∧ childSlots = Example.childSlots w ∧");
+    puts("  ownerBytes = 27*w ∧ childBytes = 14*w ∧ query < 4");
+    puts("def CallsMatch : Prop :=");
+    puts("  ownerFormals = [0,1,2] ∧ helperFormals = [0,1,2,3] ∧ guardCode.parameters = [0,1,2] ∧");
+    puts("  directory = Link.publicNames guardCode ++ [⟨4,helperSymbol,false,helperFormals.length,3⟩,");
+    puts("    ⟨5,ownerSymbol,true,ownerFormals.length,8⟩] ∧");
+    puts("  ownerSites = [⟨5,4,helperSymbol,3,none,[.slot caller.pointer,.slot caller.words.len,");
+    puts("    .slot caller.words.src,.slot caller.words.dst]⟩] ∧");
+    puts("  childSites = [⟨4,guardCode.index,guardCode.symbol,2,some 7,");
+    puts("    [.slot temps.len,.slot temps.src,.slot temps.dst]⟩] ∧");
+    puts("  ownerSymbol ≠ [] ∧ helperSymbol ≠ [] ∧ (directory.map Link.Name.symbol).Nodup");
+    puts("def RowsMatch : Prop :=");
+    puts("  let o := caller.root");
+    puts("  programSlots = 27 ∧ helperSlots = 14 ∧");
+    puts("  programPositions = [if programEmpty then 15 else 14] ∧");
+    puts("  programIds = [entryGate.test.allocated,o,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,3,0,1,2] ∧");
+    puts("  helperIds = [4,5,6,7,8,9,10,11,12,13,0,1,2,3] ∧");
+    puts("  programRows = [3,3,0,4] ++ Provenance.initRows stores ++");
+    puts("    [5,16,0,6,17,11,16,4,13,17,9,5,18,o,5,19,0,5,20,1,5,21,2,11,4,4,18,19,20,21,");
+    puts("     7,22,3,5,23,o,22,24,23,query,4,22,0,24,0,0,5,25,o,28,25,5,26,3,18,26] ∧");
+    puts("  helperRows = [5,4,1,5,5,2,5,6,3,11,7,3,3,0,4,0,5,0,6,13,7,7,5,8,0,5,9,3,");
+    puts("    7,10,8,5,9,5,11,0,5,12,2,22,13,11,5,12,4,10,0,13] ∧ CallsMatch");
+    puts("theorem measured : SlotsMatch ∧ RowsMatch ∧ api = ownerSymbol ∧");
+    puts("    api = Active.Observed.Narrow.api ∧ query = Active.Observed.Narrow.query ∧");
+    // Keep each printed program tied to its source. Different targets
+    // can legitimately evaluate word-sized constants differently.
+    puts(w == 4 ? "    stock = Active.Observed.Narrow.stock ∧" : "    stock = Active.Observed.Wide.stock ∧");
+    puts("    Example.Pairs.Installs swap w stock stores programRows ∧");
+    puts("    Example.Pairs.Program swap rootBytes w guardCode (OwnerInput.get stock) programRows helperRows query := by");
+    puts("  have init : Example.Pairs.Installs swap w stock stores programRows :=");
+    puts("    Example.Pairs.installs rfl (by decide +kernel) rfl rfl");
+    puts("  exact ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,by decide⟩,⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,");
+    puts("    ⟨rfl,rfl,rfl,rfl,rfl,rfl,by decide,by decide,by decide +kernel⟩⟩,");
+    puts("    rfl,rfl,rfl,rfl,init,Example.Pairs.fromRows");
+    puts(w == 4 ? "      (Example.Pairs.narrow swap rootBytes init (by decide +kernel))"
+                : "      (Example.Pairs.wide swap rootBytes init (by decide +kernel))");
+    puts("      rfl rfl (by decide) (by decide)⟩");
+    puts("#print axioms measured");
+}

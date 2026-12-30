@@ -31,13 +31,14 @@ fn entry_roots(out: vector(u8*)*, helper: bool, library_only: bool): bool {
         "typedArms", "malformed", "controls", null};
     var gate: u8*[2] = {"onGate", null};
     var direct_client: u8*[4] = {"callerContract", "sharedCalls", "rejectsClient", null};
-    var helper_client: u8*[5] = {"callerContract", "callerGate", "sharedCalls", "rejectsClient", null};
+    var helper_client: u8*[6] = {"callerContract", "callerGate", "clientHelpers", "sharedCalls", "rejectsClient", null};
     var inline_run: u8*[16] = {"result", "replay", "lifetime", "recordedLifetime", "body",
         "directLifetime", "startupCalls", "allShared", "sharedReplay", "recordedCalls",
         "allOrigins", "repeatedCalls", "measuredOrigins", "noMissing", "noWrongTarget", null};
-    var private_run: u8*[20] = {"result", "replay", "privateCall", "suspendedCalls",
+    var private_run: u8*[22] = {"result", "replay", "privateCall", "suspendedCalls",
         "everyArgument", "everyStore", "onGate", "originOfCalls", "allocations", "actualArguments",
-        "allOrigins", "repeatedCalls", "measuredOrigins", "checkedReruns", "allOffers", "safeNestedCalls",
+        "allOrigins", "repeatedCalls", "measuredOrigins", "helperCalls", "measuredHelpers",
+        "checkedReruns", "allOffers", "safeNestedCalls",
         "everyRelease", "recordedReleases", "withoutStorage", null};
     var agreement: u8*[7] = {"Narrow.same", "Wide.same", "Narrow.both", "Narrow.bothEdited",
         "Wide.both", "Wide.bothEdited", null};
@@ -79,16 +80,22 @@ fn occurrences(text: u8*, marker: u8*): usize {
     return count;
 }
 
+fn requested_symbol(api: ByteBuffer*, symbol: u8*): bool {
+    if !proof_text(api, "\ndef api : List Nat := [") { return false; }
+    for (var i: usize = 0; symbol[i] != 0; i++) {
+        if !host_json_unsigned(api, convert(u64, symbol[i])) || !bytes_push(api, *",") { return false; }
+    }
+    return proof_text(api, "]\n") && host_text_terminate(api);
+}
+
+fn proof_dependency(source: ByteBuffer*, shared: u8*): bool {
+    return host_text_terminate(source) && strlen(source.data) == source.length
+        && strncmp(source.data, shared, strlen(shared)) == 0 && occurrences(source.data, "\nimport ") == 0;
+}
+
 fn requested_entry(source: ByteBuffer*, symbol: u8*, roots: vector(u8*)*, library_only: bool): bool {
     var api: ByteBuffer = default; defer bytes_dispose(&api);
-    var shared = "import recorded_last_reader\n";
-    if !proof_text(&api, "\ndef api : List Nat := [") { return false; }
-    for (var i: usize = 0; symbol[i] != 0; i++) {
-        if !host_json_unsigned(&api, convert(u64, symbol[i])) || !bytes_push(&api, *",") { return false; }
-    }
-    if !proof_text(&api, "]\n") || !host_text_terminate(&api) || !host_text_terminate(source)
-        || strlen(source.data) != source.length || strncmp(source.data, shared, strlen(shared)) != 0
-        || occurrences(source.data, "\nimport ") != 0
+    if !requested_symbol(&api, symbol) || !proof_dependency(source, "import recorded_last_reader\n")
         || occurrences(source.data, "\nnamespace Function0\n") != 1
         || occurrences(source.data, "\ndef api : List Nat := [") != 1
         || occurrences(source.data, api.data) != 1 { return false; }
@@ -107,6 +114,48 @@ fn requested_entry(source: ByteBuffer*, symbol: u8*, roots: vector(u8*)*, librar
     if arms == 4 && bindings == 4 && direct == 0 { return entry_roots(roots, true, library_only); }
     if arms == 0 && bindings == 0 && direct == calls { return entry_roots(roots, false, library_only); }
     return false;
+}
+
+// The active prefix command checks the selected function only. Every
+// projection must carry the explicitly requested symbol and layout.
+fn active_scope(): u8* {
+    return "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Observed";
+}
+
+fn requested_active(source: ByteBuffer*, symbol: u8*, roots: vector(u8*)*): bool {
+    if !proof_dependency(source, "import inventory_answers\n")
+        || occurrences(source.data, "\nnamespace ") != 5
+        || occurrences(source.data, "\ndef api : List Nat := [") != 4
+        || occurrences(source.data, "\ndef w : Nat := ") != 4
+        || occurrences(source.data, "\ndef query : Nat := ") != 4
+        || occurrences(source.data, "\n#print axioms ") != 4 { return false; }
+    var label: u8*[4] = {"Narrow", "Wide", "Printed.Narrow", "Printed.Wide"};
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if !proof_text(&text, "\nnamespace ") || !proof_text(&text, active_scope())
+        || !proof_text(&text, "\n") || !host_text_terminate(&text) { return false; }
+    var cursor = strstr(source.data, text.data);
+    if cursor == null { return false; }
+    for (var i: usize = 0 .. 4) {
+        text.length = 0;
+        if !proof_text(&text, "\nnamespace ") || !proof_text(&text, label[i])
+            || !requested_symbol(&text, symbol) { return false; }
+        cursor = strstr(cursor, text.data);
+        if cursor == null { return false; }
+        cursor = strstr(cursor, i % 2 == 0 ? "\ndef w : Nat := 4\n" : "\ndef w : Nat := 8\n");
+        if cursor == null { return false; }
+        text.length = 0;
+        if !proof_text(&text, "\n#print axioms measured\nend ") || !proof_text(&text, label[i])
+            || !proof_text(&text, "\n") || !host_text_terminate(&text) { return false; }
+        cursor = strstr(cursor, text.data);
+        if cursor == null { return false; }
+    }
+    for (var i: usize = 0 .. 4) {
+        text.length = 0;
+        if !proof_text(&text, active_scope()) || !proof_text(&text, ".")
+            || !proof_text(&text, label[i]) || !proof_text(&text, ".measured")
+            || !host_text_terminate(&text) || !tool_path_keep(roots, text.data) { return false; }
+    }
+    return true;
 }
 
 // Lean qualifies the short names in #print axioms. Check one unambiguous
@@ -130,6 +179,13 @@ fn qualified_end(name: u8*): u8* {
 }
 
 fn audited_report(module: ByteBuffer*, log: ByteBuffer*, roots: vector(u8*)*): bool {
+    return audit_directives(module, log, roots, false);
+}
+
+// Only the two regenerated inventory dependencies include their own
+// FunctionN results. They cannot satisfy a selected entry's root list.
+fn audit_directives(module: ByteBuffer*, log: ByteBuffer*, roots: vector(u8*)*, dependency: bool): bool {
+    if dependency && roots != null { return false; }
     if !host_text_terminate(module) || !host_text_terminate(log)
         || strlen(module.data) != module.length || strlen(log.data) != log.length
         || log.length == 0 { return false; }
@@ -153,7 +209,8 @@ fn audited_report(module: ByteBuffer*, log: ByteBuffer*, roots: vector(u8*)*): b
         var length = bits(usize, end) - bits(usize, name);
         if length < count || (length > count && name[length - count - 1] != *".")
             || memcmp(name + (length - count), short_name, count) != 0 { return false; }
-        if strncmp(name, function, strlen(function)) == 0 {
+        if strncmp(name, active_scope(), strlen(active_scope())) == 0
+            || (!dependency && strncmp(name, function, strlen(function)) == 0) {
             if roots == null || next >= roots.length || strlen(roots.data[next]) != length
                 || memcmp(name, roots.data[next], length) != 0 { return false; }
             next++;

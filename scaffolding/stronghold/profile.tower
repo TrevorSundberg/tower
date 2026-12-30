@@ -760,6 +760,7 @@ struct StrongholdArrayAudit {
 // An optional, caller-owned borrow. Keep its storage and the semantic
 // world live and stationary until the last read. Never serialize this.
 struct StrongholdArrayWitness {
+    bound: void*;
     slot: StrongholdArrayWitness*;
     program: SemanticProgram*;
     root: void*;
@@ -787,9 +788,10 @@ fn stronghold_recheck_array(w: StrongholdArrayWitness*, program: SemanticProgram
     if stronghold_admit(program, width, budget, &at, null, null, &audit) != null { return false; }
     // Substitution can hide a changed formal when two arguments name the same slot.
     if helper != null && (loan == null || loan.source != audit.owner.loan.source
+        || loan.active != audit.owner.loan.active || loan.length != audit.owner.loan.length
         || loan.destination != audit.owner.loan.destination) { return false; }
     return fresh.frame == frame && fresh.helper == helper && fresh.guard == w.guard
-        && fresh.allocation == w.allocation && fresh.binding == w.binding
+        && fresh.bound == w.bound && fresh.allocation == w.allocation && fresh.binding == w.binding
         && fresh.count == w.count && fresh.output == w.output;
 }
 
@@ -1159,7 +1161,7 @@ fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, 
         var o = &array.owner;
         *array.witness = {slot:array.witness, program:program, root:program.root, width:width,
             exported:array.exported, frame:array.frame, allocation:o.allocation, binding:o.binding,
-            guard:o.guard, helper:o.invocation == null ? null : o.invocation.binding, count:o.count, output:o.output};
+            guard:o.guard, bound:o.bound, helper:o.invocation == null ? null : o.invocation.binding, count:o.count, output:o.output};
     }
     admitted = true;
     return null;

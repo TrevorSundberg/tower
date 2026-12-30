@@ -3234,6 +3234,14 @@ function(audit_module)
     file(READ "${output}" detail)
     message(FATAL_ERROR "Proof export failed (${status})\n${detail}")
   endif()
+  # Check the public CLI's ordered roots against this export and CMake's
+  # expectation. Lean and both Tower replays still check the proof below.
+  if(ENTRY_CHECKS AND (mode STREQUAL "--export-entry" OR mode STREQUAL "--export-library" OR mode STREQUAL "--active-slots"))
+    file(WRITE "${output}.expected" "${expected}\n")
+    execute_process(COMMAND "${ENTRY_CHECKS}" "${output}" "${output}.expected" ${inputs}
+      COMMAND_ERROR_IS_FATAL ANY)
+    file(REMOVE "${output}.expected")
+  endif()
   set(compile_args)
   if(REPLAY OR EXPORT_FRAMES)
     set(compile_args -o "${module}.olean")
@@ -3379,7 +3387,36 @@ function(audit_frames module mode frames borrowed_frames)
       Provenance.Startup.wordRun Provenance.Startup.appendWalk Provenance.Startup.runSeries
       Provenance.Startup.repeated Provenance.Startup.inputEvidence Provenance.Startup.agreeInputs
       Provenance.Inline.Projection.sound Provenance.Inline.Projection.admitted
-      Provenance.Borrowed.Projection.sound Provenance.Borrowed.Projection.admitted)
+      Provenance.Borrowed.Projection.used Provenance.Borrowed.Projection.unused
+      Provenance.Borrowed.Projection.sound Provenance.Borrowed.Projection.admitted
+      Provenance.AtBorrow.prepend Provenance.SampledPath.usedAt
+      Provenance.Visit.usedAt Provenance.Borrowed.Projection.granted
+      Provenance.throughBorrow Provenance.Stored.agree Provenance.childEffect
+      Provenance.Effect.length Provenance.pendingWords Provenance.Borrowed.Projection.wordAt
+      Provenance.selectedSlots Provenance.Borrowed.Projection.slots Provenance.Borrowed.Projection.exactHandoff
+      Provenance.Borrowed.Projection.sites Provenance.Borrowed.Projection.allSites
+      Provenance.Startup.orderedCommand Provenance.Startup.orderedPositions
+      Provenance.Startup.Positions.selected Provenance.Startup.recordedPositions
+      Provenance.Borrowed.Projection.knownPrefix Provenance.Borrowed.readPast Provenance.Borrowed.readPart
+      Provenance.Borrowed.slice Provenance.Borrowed.Projection.within Provenance.Borrowed.Projection.atOffset
+      Provenance.Borrowed.Projection.locate
+      Provenance.Borrowed.Projection.recordedSites
+      Provenance.Borrowed.ScalarPosition.Words.more
+      Provenance.Borrowed.ScalarPosition.Words.stores
+      Provenance.Borrowed.ScalarPosition.Words.moves
+      Provenance.Borrowed.ScalarPosition.Words.granted
+      Provenance.Borrowed.ScalarPosition.Words.walk
+      Provenance.Borrowed.ScalarPosition.Words.same
+      Provenance.Borrowed.ScalarPosition.encoded
+      Provenance.Borrowed.ScalarPosition.eventCursor
+      Provenance.Borrowed.ScalarPosition.row
+      Provenance.Borrowed.ScalarPosition.indexAfter
+      Provenance.Borrowed.ScalarPosition.indexed
+      Provenance.Borrowed.ScalarPosition.serialized
+      Provenance.Borrowed.ScalarPosition.paired
+      Provenance.Borrowed.selectedPrefix
+      Provenance.Borrowed.Projection.recordedBytes
+      Provenance.Borrowed.Projection.measured)
     list(APPEND THEOREM "${scope}.Exports.${name}")
   endforeach()
   if(mode STREQUAL "--export-entry" OR mode STREQUAL "--export-library")
@@ -3416,7 +3453,7 @@ function(audit_frames module mode frames borrowed_frames)
           set(case "${fn}.${prefix}${width}")
           list(APPEND THEOREM "${case}.callerContract")
           if(NOT borrowed EQUAL -1)
-            list(APPEND THEOREM "${case}.callerGate")
+            list(APPEND THEOREM "${case}.callerGate" "${case}.clientHelpers")
           endif()
           list(APPEND THEOREM "${case}.sharedCalls" "${case}.rejectsClient")
         endforeach()
@@ -3436,7 +3473,7 @@ function(audit_frames module mode frames borrowed_frames)
           list(APPEND THEOREM "${case}.privateCall" "${case}.suspendedCalls"
             "${case}.everyArgument" "${case}.everyStore" "${case}.onGate" "${case}.originOfCalls"
             "${case}.allocations" "${case}.actualArguments" "${case}.allOrigins" "${case}.repeatedCalls"
-            "${case}.measuredOrigins"
+            "${case}.measuredOrigins" "${case}.helperCalls" "${case}.measuredHelpers"
             "${case}.checkedReruns" "${case}.allOffers" "${case}.safeNestedCalls"
             "${case}.everyRelease" "${case}.recordedReleases" "${case}.withoutStorage")
         endif()
@@ -3493,15 +3530,21 @@ if(LAST_READER AND EXPORT_FRAMES)
       "${scope}.Exports.Function0.${target}.callControls"
       "${scope}.Exports.Function0.${target}.storeControls"
       "${scope}.Exports.Function0.${target}.exitControls"
-      "${scope}.Exports.Function0.${target}.gateControls")
+      "${scope}.Exports.Function0.${target}.gateControls"
+      "${scope}.Exports.Function0.${target}.reachesHelper" "${scope}.Exports.Function0.${target}.prefixChanges")
   endforeach()
   foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
     list(APPEND THEOREM "${scope}.Exports.Function1.${target}.sensorReadings")
   endforeach()
+  list(APPEND THEOREM "${scope}.Exports.Function2.ReverseProbe.distinctRead"
+    "${scope}.Exports.Function2.ReverseProbe.reached")
   foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
     list(APPEND THEOREM "${scope}.Exports.Function2.${target}.readback"
       "${scope}.Exports.Function2.${target}.overlapControls"
-      "${scope}.Exports.Function2.${target}.refreshControls")
+      "${scope}.Exports.Function2.${target}.refreshControls"
+      "${scope}.Exports.Function2.${target}.reachesHelper"
+      "${scope}.Exports.Function2.${target}.swappedGuard" "${scope}.Exports.Function2.${target}.sameAnswer"
+      "${scope}.Exports.Function2.${target}.duplicateCopies")
   endforeach()
   list(APPEND THEOREM "${scope}.Exports.Provenance.Startup.planned" "${scope}.Exports.Provenance.Startup.mixed")
   foreach(index IN ITEMS 0 2)
@@ -3540,5 +3583,178 @@ if(LAST_READER AND EXPORT_FRAMES)
     list(APPEND THEOREM "${scope}.Exports.Function3.${target}.linkedThree")
   endforeach()
   list(APPEND THEOREM "${scope}.Exports.Provenance.Startup.Series.responsesFor")
+  list(APPEND THEOREM
+    ActiveView.fits
+    ActiveView.total
+    OwnerExit.actual
+    OwnerExit.tailPlan
+    OwnerExit.total
+    ActiveView.beforeTail
+    ActiveView.owner
+    ActiveView.filledEvents
+    ActiveView.laterEvents
+    ActiveView.granted
+    ActiveView.checked
+    ActiveInventory.narrow
+    ActiveInventory.wide
+    "${scope}.Exports.Active.staged"
+    "${scope}.Exports.Active.owner"
+    "${scope}.Exports.Active.linked"
+    "${scope}.Exports.Active.observed"
+    "${scope}.Exports.Active.rejectsCapacity"
+    "${scope}.Exports.Active.decisionAt"
+    "${scope}.Exports.Active.Example.applies"
+    "${scope}.Exports.Active.Example.both"
+    "${scope}.Exports.Active.Example.realized"
+    "${scope}.Exports.Active.Example.fixtures"
+    "${scope}.Exports.Active.Example.samples"
+    "${scope}.Exports.Active.Example.rejectsSlots"
+    "${scope}.Exports.Active.stageFrame"
+    "${scope}.Exports.Active.Owner.testFrame"
+    "${scope}.Exports.Active.Owner.sendFrame"
+    "${scope}.Exports.Active.receiveFrame"
+    "${scope}.Exports.Active.routeFrames"
+    "${scope}.Exports.Active.routeMounted"
+    "${scope}.Exports.Active.choose"
+    "${scope}.Exports.Active.performs"
+    "${scope}.Exports.Active.discharged"
+    "${scope}.Exports.Active.Example.stagedWords"
+    "${scope}.Exports.Active.Example.sentWords"
+    "${scope}.Exports.Active.Example.held"
+    "${scope}.Exports.Active.Example.client"
+    "${scope}.Exports.Active.Example.bothClients"
+    ActiveView.prefixApart
+    ActiveView.heldSuffix
+    ActiveView.restorePrefix
+    ActiveView.suffixKept
+    ActiveView.suffixBoundary
+    ActiveView.exactGuard
+    ActiveView.boundaryControls
+    ActiveView.rejoined
+    ActiveView.resumed
+    ActiveView.scopedRights
+    ActiveView.allPermissions
+    "${scope}.Exports.Active.Example.fillFrame"
+    "${scope}.Exports.Active.Example.prepare"
+    "${scope}.Exports.Active.Example.starts"
+    "${scope}.Exports.Active.Example.bothStarts"
+    "${scope}.Exports.Active.Example.inventoryClient"
+    "${scope}.Exports.Active.Example.bothInventory"
+    "${scope}.Exports.Active.Staged.scoped"
+    "${scope}.Exports.Active.Example.scopedClient"
+    "${scope}.Exports.Active.Example.bothScopedClients"
+    "${scope}.Exports.Active.Example.ownerProbe"
+    "${scope}.Exports.Active.Example.probed"
+    "${scope}.Exports.Active.Example.bothProbed"
+    "${scope}.Exports.Active.Example.observation"
+    "${scope}.Exports.Active.Example.measured"
+    "${scope}.Exports.Active.Example.bothMeasured"
+    "${scope}.Exports.Active.Example.inPlace"
+    "${scope}.Exports.Active.Example.Pairs.checks"
+    "${scope}.Exports.Active.Example.Pairs.paths"
+    "${scope}.Exports.Active.Example.Pairs.bothPaths"
+    "${scope}.Exports.Active.Example.Pairs.ExitSlots.slots"
+    "${scope}.Exports.Active.Example.Pairs.ExitSlots.endings"
+    "${scope}.Exports.Active.Example.Pairs.ExitSlots.reloaded"
+    "${scope}.Exports.Active.Example.Pairs.ExitSlots.retired"
+    "${scope}.Exports.Active.Example.Pairs.ExitSlots.oversized"
+    "${scope}.Exports.Active.Example.Pairs.ExitSlots.physical"
+    "${scope}.Exports.Active.Example.Pairs.ExitSlots.fromStaged"
+    "${scope}.Exports.Active.Example.Pairs.ExitSlots.bothWidths"
+    "${scope}.Exports.Active.Example.Pairs.ExitSlots.bothProbes"
+    "${scope}.Exports.Active.Example.Pairs.stageKeep"
+    "${scope}.Exports.Active.Example.Pairs.testKeep"
+    "${scope}.Exports.Active.Example.Pairs.sendKeep"
+    "${scope}.Exports.Active.Example.Pairs.routeKeep"
+    "${scope}.Exports.Active.Example.Pairs.helperResident"
+    "${scope}.Exports.Active.Example.Pairs.stagedReady"
+    "${scope}.Exports.Active.Example.Pairs.agreedOwnerExit"
+    "${scope}.Exports.Active.Example.Pairs.childOwnerExit"
+    "${scope}.Exports.Active.Example.Pairs.ExitSlots.afterHelper"
+    "${scope}.Exports.Active.Example.Pairs.childWindow"
+    "${scope}.Exports.Active.Example.Pairs.concrete"
+    "${scope}.Exports.Active.Example.Pairs.resumeOwner"
+    "${scope}.Exports.Active.Example.Pairs.installs"
+    "${scope}.Exports.Active.Example.Pairs.valuesFit"
+    "${scope}.Exports.Active.Example.Pairs.initializerSlots"
+    "${scope}.Exports.Active.Example.Pairs.fitsGrant"
+    "${scope}.Exports.Active.Example.Pairs.resultGrant"
+    "${scope}.Exports.Active.Example.Pairs.runStock"
+    "${scope}.Exports.Active.Example.Pairs.runInitializers"
+    "${scope}.Exports.Active.Example.Pairs.runInitializersZero"
+    "${scope}.Exports.Active.Example.Pairs.stockReady"
+    "${scope}.Exports.Active.Example.Pairs.whole"
+    "${scope}.Exports.Active.Example.Pairs.complete"
+    "${scope}.Exports.Active.Example.Pairs.splitTail_ok"
+    "${scope}.Exports.Active.Example.Pairs.splitTail_valid"
+    "${scope}.Exports.Active.Example.Pairs.relativeRows"
+    "${scope}.Exports.Active.Example.Pairs.matchesExitOfTail"
+    "${scope}.Exports.Active.Example.Pairs.selected"
+    "${scope}.Exports.Active.Example.Pairs.nextCall"
+    "${scope}.Exports.Active.Example.Pairs.consumedHeap"
+    "${scope}.Exports.Active.Example.Pairs.releasedHeap"
+    "${scope}.Exports.Active.Example.Pairs.cleanCaller"
+    "${scope}.Exports.Active.Example.Pairs.joinCalls"
+    "${scope}.Exports.Active.Example.Pairs.returnedSlot"
+    "${scope}.Exports.Active.Example.Pairs.slotValid"
+    "${scope}.Exports.Active.Example.Pairs.renewable"
+    "${scope}.Exports.Active.Example.Pairs.cursor"
+    "${scope}.Exports.Active.Example.Pairs.first"
+    "${scope}.Exports.Active.Example.Pairs.unsized"
+    "${scope}.Exports.Active.Example.Pairs.returnedClosed"
+    "${scope}.Exports.Active.Example.Pairs.getGrant"
+    "${scope}.Exports.Active.Example.Pairs.noStale"
+    "${scope}.Exports.Active.Example.Pairs.outsideEvent"
+    "${scope}.Exports.Active.Example.Pairs.outsideScalar"
+    "${scope}.Exports.Active.Example.Pairs.outsidePrefix"
+    "${scope}.Exports.Active.Example.Pairs.listedEvent"
+    "${scope}.Exports.Active.Example.Pairs.replayFrame"
+    "${scope}.Exports.Active.Example.Pairs.appendWrites"
+    "${scope}.Exports.Active.Example.Pairs.fillWrites"
+    "${scope}.Exports.Active.Example.Pairs.packetWrites"
+    "${scope}.Exports.Active.Example.Pairs.inventoryWrites"
+    "${scope}.Exports.Active.Example.Pairs.frameOfAgreement"
+    "${scope}.Exports.Active.Example.Pairs.selectedFrame"
+    "${scope}.Exports.Active.Example.Pairs.stockedInputs"
+    "${scope}.Exports.Active.Example.Pairs.firstWordKept"
+    "${scope}.Exports.Active.Example.Pairs.emptyReplay"
+    "${scope}.Exports.Active.Example.Pairs.indexedAppend"
+    "${scope}.Exports.Active.Example.Pairs.indexedExit"
+    "${scope}.Exports.Active.Example.Pairs.indexedGrant"
+    "${scope}.Exports.Active.Example.Pairs.indexedAt"
+    "${scope}.Exports.Active.Example.Pairs.wrongCounter"
+    "${scope}.Exports.Active.Example.Pairs.wrongOrigin"
+    "${scope}.Exports.Active.Example.Pairs.windowStep"
+    "${scope}.Exports.Active.Example.Pairs.freshAccess"
+    "${scope}.Exports.Active.Example.Pairs.prefixAccess"
+    "${scope}.Exports.Active.Example.Pairs.separateEvents"
+    "${scope}.Exports.Active.Example.Pairs.noEventsBefore"
+    "${scope}.Exports.Active.Example.Pairs.localReads"
+    "${scope}.Exports.Active.Example.Pairs.canonicalRelease"
+    "${scope}.Exports.Active.Example.Pairs.grantLog"
+    "${scope}.Exports.Active.Example.Pairs.oneCall"
+    "${scope}.Exports.Active.Example.Pairs.repeated"
+    "${scope}.Exports.Active.Example.Pairs.beginCalls"
+    "${scope}.Exports.Active.Example.Pairs.safeCalls"
+    "${scope}.Exports.Active.Example.Pairs.rejectsChangedReturn"
+    "${scope}.Exports.Active.Example.Pairs.rejectsDeniedAction"
+    "${scope}.Exports.Active.Example.Pairs.rejectsStaleGrant"
+    "${scope}.Exports.Active.Example.Pairs.checkedReload"
+    "${scope}.Exports.Active.Example.Pairs.fromRows"
+    "${scope}.Exports.Active.Example.Pairs.stockFits"
+    "${scope}.Exports.Active.Example.Pairs.narrow"
+    "${scope}.Exports.Active.Example.Pairs.wide"
+    "${scope}.Exports.Active.Example.Pairs.bothComplete")
+  audit_module()
+
+  # Tie the selected return word to all four compiler views. Use the
+  # just-built inventory rules and require the same roots as tower-prove.
+  set(module active_inventory)
+  set(mode --active-slots)
+  set(inputs ${mode} ${ACTIVE_FRAME})
+  set(THEOREM "")
+  foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+    list(APPEND THEOREM "${scope}.Exports.Active.Observed.${target}.measured")
+  endforeach()
   audit_module()
 endif()

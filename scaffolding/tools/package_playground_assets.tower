@@ -194,6 +194,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var fresh_files: u8*[2] = {"fresh_price.tower", "can_transfer.tower"};
     var last_use_files: u8*[2] = {"last_use.tower", "can_transfer.tower"};
     var restock_files: u8*[2] = {"restock.tower", "can_transfer.tower"};
+    var prefix_files: u8*[2] = {"active_inventory.tower", "can_transfer.tower"};
+    var shelf_files: u8*[2] = {"owner_probe.tower", "can_transfer.tower"};
     var inventory_files: u8*[2] = {"inventory.tower", "can_transfer.tower"};
     var readback_files: u8*[2] = {"readback.tower", "can_transfer.tower"};
     var mixer_files: u8*[3] = {"mixer.tower", "delay.tower", "can_transfer.tower"};
@@ -294,6 +296,10 @@ fn playground_examples(root: u8*, source: u8*): bool {
             &relay_files[0], countof(relay_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_restock", "Stronghold use an array after a loan", "program", "",
             &restock_files[0], countof(restock_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_active_inventory", "Stronghold lend the open shelves", "program", "",
+            &prefix_files[0], countof(prefix_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_owner_probe", "Stronghold read a shelf after a loan", "program", "",
+            &shelf_files[0], countof(shelf_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_inventory", "Stronghold update inventory between loans", "program", "",
             &inventory_files[0], countof(inventory_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_readback", "Stronghold read after three array loans", "program", "",

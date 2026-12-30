@@ -1,6 +1,9 @@
 import tower;
 import utility_checks;
 import proof_lean_nat;
+import proof_lean_transfer_examples;
+import proof_lean_active_views;
+import proof_lean_active_grant;
 
 // Only the registered examples have a fixed expected answer. Keep the
 // generic proof export independent of the test suite and its file names.
@@ -318,6 +321,8 @@ export fn inventory_answers(): void {
         if i == 0 || i == 2 { mixed_allocation_answer(4); }
         else { mixed_allocation_answer(8); }
         inventory_arm_controls(i == 0 || i == 2 ? 4 : 8);
+        helper_visit_answer(true);
+        borrowed_words_example();
         lean_text("end "); puts(targets[i]);
     }
     lean_text("end "); puts(scope);
@@ -549,6 +554,7 @@ fn inventory_arm_controls(width: usize): void {
 export fn readback_answers(): void {
     var scope = "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Function2";
     lean_text("namespace "); puts(scope);
+    readback_facts();
     puts("set_option maxRecDepth 65536");
     puts("set_option maxHeartbeats 18000000");
     puts("set_option backward.match.sparseCases false");
@@ -573,10 +579,34 @@ export fn readback_answers(): void {
         puts("#print axioms readback");
         readback_overlap_control();
         readback_refresh_control();
+        helper_visit_answer(false);
+        readback_checks();
         lean_text("end "); puts(targets[i]);
     }
     lean_text("end "); puts(scope);
     check_partial_success();
+}
+
+// Exercise a single call from the empty machine using the recorded grant.
+// Inventory reaches the second helper after an inline copy. Readback
+// reaches its second helper even though index 4 blocks the transfer.
+fn helper_visit_answer(inventory: bool): void {
+    puts("open OwnerInput.Runtime OwnerLayout Cells Cells.StackBoundary");
+    puts("def firstGrant : HeapEvent := ⟨0,1,0,0,0,0,stackEnd,4*wordBytes,4*wordBytes,8,wordBytes⟩");
+    puts("def siteArgs : List Nat :=");
+    puts(inventory ? "  [0,1,2,3]" : "  [0,1,4,3]");
+    puts("theorem reachesHelper : getItem Recorded.actualEvents 0 = some firstGrant ∧");
+    puts("    ∃ out, (∀ seed, shared.evaluate initialMachine (some firstGrant) (Runtime.enterFrame siteArgs seed) = some out) ∧");
+    puts("      visit [] initialMachine (some firstGrant) siteArgs out ∧");
+    puts("      Provenance.UsedAt childArm callerSteps rootFrame wordBytes program programBranch code image capture");
+    puts(inventory ? "        [] initialMachine firstGrant siteArgs out 2 2 3 := by" : "        [] initialMachine firstGrant siteArgs out 1 2 1 := by");
+    puts("  obtain ⟨heap,legal⟩ := Runtime.Initializer.supplies shared (Concrete.offer Recorded.certificate)");
+    puts(inventory ? "    1 initialMachine rfl rfl firstGrant rfl" : "    0 initialMachine rfl rfl firstGrant rfl");
+    puts("  have typed : Runtime.typed (8*wordBytes) arity siteArgs := ⟨rfl,by decide +kernel⟩");
+    puts("  refine ⟨rfl,?_⟩");
+    puts("  exact Provenance.Borrowed.Projection.granted (d := projected) (api := api) (root := rootFrame)");
+    puts("    (by decide +kernel) (by decide +kernel) ⟨rfl,rfl,StackBoundary.initial,rfl⟩ typed legal rfl");
+    puts("#print axioms reachesHelper");
 }
 
 // Keep the original rows, names, child, and declared stack sizes. Move just
@@ -1239,6 +1269,8 @@ export fn assignment_indices(): void {
     denial_controls();
     series_controls();
     response_counts();
+    active_views();
+    active_grant();
 }
 
 // Run two successful assignments on the same machine. The second

@@ -830,7 +830,7 @@ fn heap_history_controls(m: Meaning*): bool {
 }
 
 enum HeapExample: u8 { Valid, Discard, Reused, Outside, Conflict }
-enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner, LastUse, BindingTime, AdmittedFrame, ExportedFrame }
+enum HeapAudit: u8 { History, Program, Permissions, Inferred, Owner, ArrayFunction, ArrayEntry, RecordedEntry, ScoreEntry, SavedOwner, LastUse, BindingTime, AdmittedFrame, ExportedFrame, ActiveFrame }
 
 fn recorded_array_audit(audit: HeapAudit): bool {
     return audit == HeapAudit.RecordedEntry || audit == HeapAudit.ScoreEntry;
@@ -1357,7 +1357,7 @@ fn stop_array_record(data: void*, value: u64, site: ArrayCopySite*): bool {
 fn cleared_array_witness(w: StrongholdArrayWitness*): bool {
     return w.slot == null && w.program == null && w.root == null && w.width == 0 && !w.exported
         && w.frame == null && w.allocation == null && w.binding == null && w.guard == null
-        && w.helper == null && w.count == 0 && w.output == 0;
+        && w.helper == null && w.bound == null && w.count == 0 && w.output == 0;
 }
 
 // Check the whole successful loan witness before reusing its storage on failure.
@@ -1370,7 +1370,7 @@ fn prime_array_witness(program: SemanticProgram*, budget: WorkBudget*, audit: St
         && slot.width == program.pointer_bytes && slot.exported && slot.frame == audit.frame
         && slot.allocation == owner.allocation && slot.binding == owner.binding && slot.guard == owner.guard
         && owner.invocation != null && slot.helper == owner.invocation.binding
-        && slot.count == owner.count && slot.output == owner.output;
+        && slot.bound == owner.bound && slot.count == owner.count && slot.output == owner.output;
 }
 
 // These are the exported loan examples. Start with successful evidence.
@@ -1704,7 +1704,8 @@ fn admitted_initializer(program: SemanticProgram*, selected: FoundationNode*, wi
 
 fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
     width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
-    var public_frame = audit == HeapAudit.ExportedFrame;
+    var active_frame = audit == HeapAudit.ActiveFrame;
+    var public_frame = audit == HeapAudit.ExportedFrame || active_frame;
     if public_frame { audit = HeapAudit.ArrayFunction; }
     var frame_only = audit == HeapAudit.AdmittedFrame;
     var interleaved = audit == HeapAudit.BindingTime || frame_only;
@@ -1782,9 +1783,39 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
             capture.events.observe_local_call = record_local_call;
         }
         profile = stronghold_admit(program, width, budget, &at, null, null, &capture);
-        if profile != null { return heap_problem(profile); }
+        if profile != null {
+            if public_frame && sem_equal(profile, array_shifted_source_message()) {
+                var modules = frontend_units_environment(batch, 1);
+                if modules != null {
+                    var site: HeapUseSite = default;
+                    site.file = frontend_modules_location(modules, at, &site.line, &site.column);
+                    heap_source_note(&site);
+                }
+            }
+            return heap_problem(profile);
+        }
         if capture.frame == null || capture.owner.count == 0 || (!frame_only && capture.owner.count != convert(u64, proof.owner.values.length)) {
             return heap_problem("Expected every initializer from the checked array frame.");
+        }
+        // Legacy rows encode a literal guard bound and three arguments.
+        // Admit the program first, then stop before any old reader or
+        // mutation test tries to interpret a four-argument invocation.
+        if !active_frame && capture.owner.bound != null {
+            return heap_problem("This proof needs a fixed length. For a four-word array with a runtime length and one private helper, use tower-prove SOURCE EXPORT --active-prefix.");
+        }
+        if active_frame {
+            var view = &capture.owner;
+            if view.bound == null || !view.loan.active || view.invocation == null || view.invocation.binding == null
+                || view.invocation.items.length != 4 || proof.owner.sites.length != 1 || !proof.owner.sites.data[0].active {
+                return heap_problem("Expected one private call using a checked prefix length.");
+            }
+            proof.frame = capture.frame;
+            proof.copy = view.invocation.binding;
+            proof.owner.count = view.count;
+            proof.owner.output = view.output;
+            proof.instruction = view.loan;
+            proof.batch = batch;
+            return true;
         }
     } else {
         profile = stronghold_check(program, budget, &at);

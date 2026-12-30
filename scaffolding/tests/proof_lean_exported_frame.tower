@@ -2,6 +2,7 @@ import tower;
 import utility_checks;
 import frontend_units;
 import proof_lean_heap;
+import proof_lean_slots;
 import proof_lean_array_entry;
 import proof_lean_array_boundary;
 import proof_lean_nat;
@@ -17,6 +18,8 @@ import .library.bytes_types;
 import .library.vector;
 
 extern fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helper: void*, w: u32, emit: bool): bool;
+extern fn read_active_slots(program: SemanticProgram*, f: FoundationNode*, helper: void*, bound: void*, w: u32, emit: bool): bool;
+extern fn active_slot_results(w: u32): void;
 
 struct ExportRows {
     recorded: ArrayProjection*;
@@ -34,7 +37,8 @@ fn same_export_row(data: void*, value: u64, site: ArrayCopySite*): bool {
     var saved = &p.sites.data[rows.sites++];
     return saved.count == site.count && saved.source == site.source && saved.destination == site.destination
         && saved.read == site.read && saved.write == site.write && saved.via_call == site.via_call
-        && saved.first == site.first && saved.second == site.second;
+        && saved.first == site.first && saved.second == site.second
+        && saved.active == site.active && saved.length == site.length;
 }
 
 fn current_export(h: HeapProof*, program: SemanticProgram*, w: u32): bool {
@@ -90,7 +94,7 @@ fn witness_controls(h: HeapProof*, other: HeapProof*, w: u32): bool {
 }
 
 fn selected_export(h: HeapProof*, w: u32, emit: bool): bool {
-    if h.batch == null || h.frame == null { return false; }
+    if h.batch == null || h.frame == null || h.checked.bound != null { return false; }
     if !current_export(h, frontend_units_program(h.batch, 1), w) { return false; }
     if h.copy != null && (h.instruction.source < 1 || h.instruction.source > 2
         || h.instruction.destination < 1 || h.instruction.destination > 2) { return false; }
@@ -167,8 +171,85 @@ fn printed_frame(root: u8*, path: u8*, src: HeapProof*, w: u32, dest: HeapProof*
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
     var text: ByteBuffer = {data:formatted.text.data, length:formatted.text.length, ..default};
+    var active = src.checked.bound != null;
     return heap_source_check(dest, root, path, &text, bedrock.data, foundation.data, w, false,
-        HeapAudit.ExportedFrame, HeapExample.Valid) && selected_export(dest, w, false);
+        active ? HeapAudit.ActiveFrame : HeapAudit.ExportedFrame, HeapExample.Valid)
+        && (active ? selected_active_slots(dest, w, false) : selected_export(dest, w, false));
+}
+
+// Keep the test-only prefix projection distinct from every fixed-count
+// export. The old helper records cannot represent a slot-valued length.
+fn selected_active_slots(h: HeapProof*, w: u32, emit: bool): bool {
+    if h.batch == null || h.frame == null || h.copy == null || h.checked.bound == null { return false; }
+    var program = frontend_units_program(h.batch, 1);
+    var after: usize = 0;
+    if !current_export(h, program, w) || !array_declarations(program, h.frame, h.copy, &after)
+        || h.owner.count != 4 || h.owner.values.length != 4
+        || h.owner.output >= h.owner.count || h.owner.sites.length != 1 { return false; }
+    var site = &h.owner.sites.data[0];
+    var loan = &h.instruction;
+    if !site.active || !site.via_call || site.length != 0 || site.first != 1 || site.second != 2
+        || site.source != 1 || site.destination != 2 || site.read != 1 || site.write != 2
+        || !loan.active || loan.length != 1 || loan.source != 2 || loan.destination != 3
+        || loan.read != 2 || loan.write != 3 { return false; }
+    if !read_active_slots(program, h.frame, h.copy, h.checked.bound, w, emit) { return false; }
+    if !emit { return true; }
+    var helper = sem_get(h.copy);
+    h.code.active = true;
+    h.helper.active = true;
+    h.helper.slots = helper.locals.length;
+    if !project_array_call(&h.code, h.frame) || !owner_rows(&h.helper, sem_get(helper.body), 0) { return false; }
+    foreach (var p in &helper.parameters) {
+        if !h.helper.ids.push(convert(u64, sem_get(p).index)) { return false; }
+    }
+    lean_owner_slots(h.frame, "ownerSlots", "ownerBytes");
+    lean_owner_slots(helper, "childSlots", "childBytes");
+    emit_comparison_positions(&h.code, "program");
+    emit_owner_code(&h.code, "program");
+    emit_owner_code(&h.helper, "helper");
+    lean_text("def query : Nat := "); lean_decimal(h.owner.output); puts("");
+    lean_text("def rootBytes : Nat := "); lean_decimal(sem_get(program.root).frame_size); puts("");
+    // The profile captured these events before the independent
+    // traversal collecting stores and the flat instruction encoder.
+    lean_text("def stock : List Nat := [");
+    foreach (var value in &h.owner.values) { lean_decimal(value); lean_text(","); }
+    puts("]");
+    active_slot_results(w);
+    return true;
+}
+
+// Collect all four views before emitting anything. The two forms can
+// number the owner and its allocation temporary in opposite orders.
+fn active_slot_probe(root: u8*, path: u8*, name: u8*): bool {
+    var views: HeapProof[4] = default;
+    defer { for (var i: usize = 0 .. 4) { close_heap_proof(&views[i]); } }
+    if !check_heap_pair(root, path, false, HeapAudit.ActiveFrame, HeapExample.Valid, &views[0], &views[1])
+        || !selected_active_slots(&views[0], 4, false) || !selected_active_slots(&views[1], 8, false)
+        || !printed_frame(root, path, &views[0], 4, &views[2])
+        || !printed_frame(root, path, &views[1], 8, &views[3]) {
+        return heap_problem("Expected a checked four-word owner and a private helper using the active length.");
+    }
+    for (var i: usize = 0 .. 4) {
+        if !matches_export(views[i].frame, name) { return heap_problem("Check the exported array function name."); }
+    }
+    puts("import inventory_answers");
+    puts("set_option maxRecDepth 65536");
+    puts("set_option maxHeartbeats 5000000");
+    puts("namespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Observed");
+    puts("open OwnerLayout OwnerLayout.Initializer OwnerInput.Runtime Cells Cells.StackBoundary LifetimeOfArray");
+    var labels: u8*[4] = {"Narrow","Wide","Printed.Narrow","Printed.Wide"};
+    for (var i: usize = 0 .. 4) {
+        lean_text("namespace "); puts(labels[i]);
+        lean_text("def api : List Nat := [");
+        for (var i: usize = 0; name[i] != 0; i++) { lean_index(convert(usize, name[i])); lean_text(","); }
+        puts("]");
+        if !selected_active_slots(&views[i], i % 2 == 0 ? 4 : 8, true) {
+            return heap_problem("The borrowed view changed during projection.");
+        }
+        lean_text("end "); puts(labels[i]);
+    }
+    puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Observed");
+    return true;
 }
 
 // Keep the saved caller tied to this batch until emission. Rows include
@@ -275,6 +356,11 @@ fn only_declarations(h: HeapProof*): bool {
     return declarations_only(frontend_units_program(h.batch, 1), h.frame, h.copy);
 }
 
+fn library_source(a: HeapProof*, b: HeapProof*, printed_a: HeapProof*, printed_b: HeapProof*): bool {
+    return only_declarations(a) && only_declarations(b)
+        && only_declarations(printed_a) && only_declarations(printed_b);
+}
+
 extern fn library_client_rules(): void;
 extern fn library_projection(label: u8*, width: usize, borrowed: bool): void;
 
@@ -331,12 +417,17 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, mode: FrameMode
         if !inline_copy_controls(&printed_a) { return heap_problem("Check the 32-bit reprinted Foundation operands."); }
         if !inline_copy_controls(&printed_b) { return heap_problem("Check the 64-bit reprinted Foundation operands."); }
     }
-    if mode == FrameMode.Library && (!only_declarations(&a) || !only_declarations(&b)
-        || !only_declarations(&printed_a) || !only_declarations(&printed_b)) {
+    if mode == FrameMode.Library && !library_source(&a, &b, &printed_a, &printed_b) {
         return heap_problem("A library must contain only declarations. Check startup code without --library.");
     }
     if start && (!capture_start(&a, 4, redirect) || !capture_start(&b, 8, redirect)
         || !capture_start(&printed_a, 4, redirect) || !capture_start(&printed_b, 8, redirect)) {
+        if mode == FrameMode.Entry {
+            if library_source(&a, &b, &printed_a, &printed_b) {
+                return heap_problem("This file contains only declarations. Put --library immediately after the export name.");
+            }
+            return heap_problem("Use straight-line startup code with usize locals, assignments, calls to the selected export and prints.");
+        }
         return heap_problem("Expected checked startup operations in both projections.");
     }
     if redirect { return true; }

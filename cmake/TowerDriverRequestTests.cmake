@@ -43,13 +43,16 @@ function(tower_driver_request_tests)
     add_dependencies(tower-driver-request-tests tower-driver-request-services tower-selected-test-count tower-guest-native-test)
     foreach(selection IN ITEMS owner direct)
       set(file driver_request)
+      # Owner discovery also runs five work budget and five decimal text tests.
+      set(expected 15)
       if(selection STREQUAL "direct")
         set(file driver_request_test)
+        set(expected 5)
       endif()
       set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${file}.tower")
       foreach(jobs IN ITEMS 1 4)
         set(name "tower-driver-request-${selection}-jobs-${jobs}")
-        add_test(NAME "${name}" COMMAND tower-selected-test-count "5 tests passed for ${entry}"
+        add_test(NAME "${name}" COMMAND tower-selected-test-count "${expected} tests passed for ${entry}"
           "${TOWER_BOOTSTRAP_COMPILER}" --test "${entry}" --jobs "${jobs}" --test-details
           --test-native-runtime "${guest}" --link "$<TARGET_FILE:tower-driver-request-services>"
           --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-driver-request-services>")

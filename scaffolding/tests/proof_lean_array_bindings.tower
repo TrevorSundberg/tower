@@ -14,6 +14,7 @@ struct OwnerCode {
     slots: usize;
     arguments: usize;
     leading_empty: bool;
+    active: bool;
     positions: vector(usize);
     ids: vector(u64);
     rows: vector(u64);
@@ -39,7 +40,7 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
             if !code.ids.push(dest) { return false; }
             if rhs.kind == KOperand {
                 if !operand_row(code, rhs.kind, dest, slot_of(node.value)) { return false; }
-            } else if rhs.kind == KBinary && rhs.op == OLt && sem_get(rhs.right).constant {
+            } else if rhs.kind == KBinary && rhs.op == (code.active ? OLe : OLt) && sem_get(rhs.right).constant {
                 if !operand_row(code, rhs.kind, dest, convert(u64, rhs.op))
                     || !code.rows.push(slot_of(rhs.left)) || !code.rows.push(sem_get(rhs.right).bits) { return false; }
             } else if (rhs.kind == KLoad || rhs.kind == KAddress) && sem_get(rhs.value).kind == KOperand {
@@ -51,8 +52,12 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
                 if !index.constant && !code.rows.push(convert(u64, index.kind)) { return false; }
                 if !code.rows.push(index.constant ? index.bits : slot_of(pos.right)) { return false; }
             } else if rhs.kind == KCall {
-                if !operand_row(code, rhs.kind, dest, slot_of(node.value)) || rhs.items.length != 3 { return false; }
+                if rhs.items.length != 3 || rhs.binding == null || !operand_row(code, rhs.kind, dest, slot_of(node.value)) { return false; }
+                // In a prefix projection slot 4 and literal 4 have different
+                // meanings. Keep the old fixed-count encoding unchanged.
+                if code.active && !code.rows.push(convert(u64, rhs.items.length)) { return false; }
                 foreach (var arg in &rhs.items) {
+                    if code.active && !code.rows.push(convert(u64, sem_get(arg).constant ? 1 : 0)) { return false; }
                     if !code.rows.push(sem_get(arg).constant ? sem_get(arg).bits : slot_of(arg)) { return false; }
                 }
             } else { return false; }
@@ -79,9 +84,12 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
                 // call for its test and keeps its original fixed rows.
                 if !code.rows.push(0) || !code.rows.push(0) { return false; }
             }
-        } else if node.kind == KCall && (node.items.length == 2 || node.items.length == 3) && node.binding != null {
+        } else if node.kind == KCall && node.binding != null
+            && (code.active ? node.items.length == 4 : (node.items.length == 2 || node.items.length == 3)) {
             if !code.rows.push(convert(u64, node.kind)) || !code.rows.push(convert(u64, sem_get(node.binding).index)) { return false; }
+            if code.active && !code.rows.push(convert(u64, node.items.length)) { return false; }
             foreach (var arg in &node.items) {
+                if code.active && (sem_get(arg).constant || sem_get(arg).binding == null) { return false; }
                 if !code.rows.push(slot_of(arg)) { return false; }
             }
         } else if node.kind == KPrint || node.kind == KFree {
