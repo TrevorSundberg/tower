@@ -293530,3 +293530,110 @@ The full recipe passed on tree `13da4b066` in 759.602 seconds, including
 the timing check and all 234 browser cases. The hook then refused the
 commit because main had advanced. I integrated the Flexbox changes in
 `22e177987` and retained both journal entries for fresh qualification.
+
+## 2026-12-30 UTC · Burst · Budgeting the dynamic spring workers
+
+At 17 bodies the mandatory group in 336166b1f6 used four distinct threads
+on two eligible CPUs but showed no resolved overlap in eight observations.
+The median gap to scheduled Burst was still several microseconds. The Unity
+fixture requests batches of 64 and waits for completion. Its actual worker
+use is unknown. The [dynamic path](../scaffolding/benchmarks/intgine/physics/batch/spring_library.tower)
+can let the caller claim several ranges, so I tested limiting recruitment
+without relaxing mandatory worker ownership in the separate fixed path.
+
+First I tested caller-eligible 64-body chunks in a diagnostic DLL. One
+claim per chunk beat scheduled Burst at median and p95 in 74/80 cases.
+Grouping adjacent chunks under four tickets brought this to 77/80.
+Limiting the groups by process affinity at open gave 80/80 twice. Those
+experiments repurposed the serial slot. I excluded them from ordinary
+scores and kept the stock Editor and all five arms for the test below.
+Three separate attempts to reduce the cost of mandatory worker permits
+lost consistency at 17 bodies. I left that path alone.
+
+The optional dynamic DLL retains the original kernel pool. At open it
+snapshots the single-group Windows process mask when available. The
+participant limit includes the caller. Each additional unit of demand
+beyond the first 64 bodies permits one more peer up to this limit. All
+logical ranges and original callbacks still run. On short inputs the
+caller can claim them all. I checked the x64 spring callback assembly
+against the prior build after normalizing addresses. The ARM64 Windows
+object and LLVM IR are for inspection only.
+
+PID used one Intel Core Ultra 9 285K. The x64 profiles generic and skylake
+are code targets on this CPU. I used release Tower on 677c3cd6c0 with
+LLVM 19, Unity 6000.3.10f1, Burst 1.8.25 with safety forced, and Entities
+1.4.3. See the [build and replay steps](../scaffolding/benchmarks/intgine/physics/README.md#windows-dynamic-spring-batches-with-limited-worker-participation).
+I alternated fresh Editors in four pairs per profile on each process mask
+(3 and 0xffffff). Both used the same fixed DLL from 336166b1f6.
+After warmup, two rounds give 22 samples per arm for each launch and size.
+Use the average of ranks 11 and 12 for median and rank 21 for p95. For
+1,025 and 4,097 bodies each sample averages 1,024 calls. Keep empty and
+one-body controls out of the five scored sizes. A strict win requires
+both ranks below scheduled Burst in the same Editor.
+
+The first series opened 32 Editors. The limited dynamic entry won
+80/80 median and p95 comparisons against scheduled Burst. The previous
+dynamic implementation won 53/80. Across 1,760 paired dynamic samples
+for the candidate, 1,634 were faster and 126 fell below timer resolution.
+All 48 short traces ran on the caller. The separate 4,097-body traces
+showed positive overlap in 3/8 limited runs on two CPUs and 5/8 on
+24 CPUs. Each trace measures an additional call outside the timer.
+For the following times in µs per dispatch, each cell gives the median
+of eight launch medians and the median of eight launch p95s.
+
+| CPUs | Bodies | Original dynamic | Limited dynamic | Burst in limited Editor |
+|---:|---:|---:|---:|---:|
+| 2 | 17 | 2.600 / 2.900 | 0.100 / 0.200 | 3.100 / 3.950 |
+| 2 | 1,025 | 1.428 / 9.310 | 1.446 / 1.479 | 2.832 / 9.463 |
+| 2 | 4,097 | 3.329 / 12.746 | 3.311 / 3.613 | 9.243 / 15.463 |
+| 24 | 17 | 3.825 / 4.050 | 0.100 / 0.100 | 3.575 / 3.800 |
+| 24 | 1,025 | 0.998 / 1.032 | 1.040 / 1.074 | 2.607 / 2.703 |
+| 24 | 4,097 | 2.044 / 2.110 | 2.048 / 2.120 | 4.758 / 4.909 |
+
+The short median is one tick. At 1,025 on the full grant the new DLL lost
+6/8 pairs against prior Tower at both ranks. The median of the paired
+changes was +0.040 / +0.044 µs. All four pairs with stock first regressed
+and scheduled Burst also moved by +0.057 / +0.050 µs in the paired Editors.
+
+I reversed the order of CPU grants for 32 more fresh Editors with
+identical DLLs. The dynamic batch won 80/80 again. Prior Tower won
+51/80 against scheduled Burst in this repeat. The individual counts for
+the batch were 1,635 faster and 125 unresolved. Full-grant 1,025-body
+paired changes versus prior Tower reversed to −0.042 / −0.011 µs,
+so the first regression did not reproduce consistently. Two-CPU p95
+improved in all 16 large frame pairs in each series. Keep this entry
+optional and continue to measure both grants.
+
+The original readers accepted 49,280 records and 2,560 intervals across
+the two series with matching oracle output. All timed caller managed
+allocation deltas were zero. Peak Editor working set reached 1,090,383,872
+bytes. The process CPU counter and working set include the other arms.
+They cannot isolate native retention or the cost of a sub-tick call.
+In the 16 candidate Editors of each series, serial versus Run won 77/80
+then 78/80 at both ranks with three then two unresolved medians. The
+unchanged mandatory DLL won only 20/80 then 19/80 against scheduled
+Burst at both ranks. Generic and Skylake x64 DLL SHA-256 in order are
+`bc0bfa0cf3d2fddd27302742d83004b8ad8f74038f58d214a1aeabfd61c5405c`
+and `50891994ff8dbd2827f9bea76f95550fc709cfbcff90c140b648ab831819b88f`.
+Both rebuilt byte for byte with the README steps. The ARM64 Windows
+link succeeded. Windows i686 and Thumbv7 both rejected the host atomic
+word ABI at work_windows.tower:74 in stock and batch builds.
+
+The standalone Windows test observes the admitted participant budget and
+uses atomic tickets to count paired entry and exit for every job ordinal.
+It checks 24 sizes in both directions, including both sides of each of
+64, 128 and 192, for the serial and dynamic handles. It checks source,
+poisoned destination, trace coverage, guards, nulls, address wraparound,
+alias, busy pool, drain, reuse and close. Both x64 builds passed on masks
+1, 3, 0x15, 0x55 and 0xffffff. I separately tested the observer by
+permitting the extra peer at 64 or delaying it past 65. All eight
+negative controls failed at the intended assertion on masks 3 and
+0xffffff with both profiles. The first compile rejected a reserved
+identifier in the test. I renamed it and reran the checks.
+
+The original top-level historical files, general worker pool, compiler
+and fixed schedule are unchanged. Use the separate entry to reproduce
+these results. The short frames can execute on the caller, so they
+cannot demonstrate four-thread speed. The next work is to address the
+time spent waking mandatory peers with no measured overlap, and to check
+the 1,025-body full-grant difference independently from the dispatch order.

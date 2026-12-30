@@ -349,3 +349,46 @@ and put that DLL at `fixed/spring_pair.dll`. Keep the original
 [launch.ps1](launch.ps1) once per fresh project. Use the launch,
 cohort and interval readers above. Keep each affinity mask separate
 and record all three DLL hashes, compiler hash and launch order.
+
+## Windows dynamic spring batches with limited worker participation
+
+Use [the batch entry](batch/spring_library.tower) to limit how many
+threads can claim dynamic work while keeping the five original timed arms.
+Width one stays serial. Width four describes logical partitions. A frame
+of `n` bodies has `min(n, width)` nonempty ranges with the same endpoints
+as [the original dynamic entry](spring_library.tower). Each job still
+reads the full immutable source and writes its own output. The callback
+and the trace each cover one range.
+
+The participant limit includes the caller and uses the smallest of the
+pool's actual capacity, the number of allowed logical CPUs at open and
+`ceil(n / 64)`. The last term follows the requested batch size of the
+Burst comparison. It controls recruitment and leaves the range boundaries
+unchanged. An ambiguous or unavailable affinity mask leaves the pool limit
+in effect. Reopen the pool after changing affinity. The pool may keep idle
+threads. The caller can run several ranges and completes short frames
+alone. To require distinct threads, use the fixed entry above.
+
+For both x64 profiles use the [fixed build commands](#fixed-windows-workers-with-a-participating-caller)
+with `batch/spring_library.tower` and `batch/check_springs.tower` in place
+of their `fixed/` counterparts. Run the [checker](batch/check_springs.tower)
+on Windows and expect exit zero and a single `0`. It observes admitted lane
+counts and paired callback entries and exits separately from the times.
+Use the same ownership and lifetime rules. Each handle belongs to one DLL
+and one caller. Keep naturally aligned input, output and trace storage
+pinned, pairwise disjoint and separate from the handle until return.
+
+For the [Unity launcher](launch.ps1), put the resulting batch DLL at
+`fixed/spring_pair.dll` in a fresh launch directory. This historical
+directory name supplies the serial and dynamic arms. Keep the fixed
+workers' DLL at `static/spring_pair.dll`, the original negative control
+and the oracle unchanged. Alternate with a second directory using the
+original dynamic entry. Record each DLL hash, grant and launch order.
+Read the ordinary launch, cohort and interval streams as above. Check arm
+0 against Burst Run and arms 1 and 4 against scheduled Burst. Schedule 0
+in the **interval** stream denotes dynamic work. The number of trace rows
+is the number of ranges. Read their thread IDs and timestamps to measure
+observed participation and overlap. These traces are separate
+untimed calls. The launcher does not select or check CPU affinity. For a
+restricted comparison, set and verify the Editor process mask before
+opening the pools. Use a fresh project for each launch.

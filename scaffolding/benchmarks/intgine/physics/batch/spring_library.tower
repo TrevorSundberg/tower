@@ -1,0 +1,104 @@
+import tower;
+import .fixture;
+import .physics;
+import .spring_workers;
+import .windows_spring_host;
+import ....host.work_windows;
+import library.work_pool;
+
+// A private handle owned by one synchronous caller. The requested number
+// of partitions is independent of the number of available worker threads.
+struct SpringBatch {
+    pool: WorkPool;
+    width: i32;
+    participants: usize;
+}
+
+fn spring_mask_limit(limit: usize, groups: u16, allowed: usize, system: usize): usize {
+    if groups != 1 || allowed == 0 || (allowed & system) != allowed { return limit; }
+    var count: usize = 0;
+    while allowed != 0 && count < limit {
+        allowed &= allowed - 1;
+        ++count;
+    }
+    return count;
+}
+
+fn spring_participants(limit: usize): usize {
+    if limit == 1 { return limit; }
+    var allowed: usize = 0;
+    var system: usize = 0;
+    if GetProcessAffinityMask(GetCurrentProcess(), &allowed, &system) == 0 { return limit; }
+    return spring_mask_limit(limit, GetActiveProcessorGroupCount(), allowed, system);
+}
+
+export fn spring_pool_open(width: i32): SpringBatch* {
+    if width != 1 && width != 4 { return null; }
+    var batch = alloc(SpringBatch,1);
+    if batch == null { return null; }
+    *batch = default;
+    batch.width = width;
+    // Keep the stock kernel pool and its wait policy, even under a small mask.
+    if !work_pool_open_kernel(&batch.pool,convert(usize,width),spring_job) { free(batch); return null; }
+    batch.participants = spring_participants(batch.pool.count);
+    return batch;
+}
+
+export fn spring_pool_close(batch: SpringBatch*): void {
+    if batch != null { work_pool_close(&batch.pool); free(batch); }
+}
+
+// Nonempty spans only. Compare distances without forming a wrapping end.
+fn spring_disjoint(a: usize, bytes: usize, b: usize, size: usize): bool {
+    var last = ~convert(usize,0);
+    if a == 0 || b == 0 || a > last-(bytes-1) || b > last-(size-1) { return false; }
+    return a < b ? b-a >= bytes : a-b >= size;
+}
+
+fn run_batch(batch: SpringBatch*, current: Body*, available: i32, next: Body*, capacity: i32,
+    count: i32, trace: SpringInterval*, slots: i32, observe: bool): i32 {
+    if batch == null || batch.pool.running != 0 || count < 0 || count > MaxBodies ||
+        count > available || count > capacity || slots < 0 { return -1; }
+    if count == 0 { return 0; }
+    var bytes = convert(usize,count)*sizeof(Body);
+    var a = bits(usize,current);
+    var b = bits(usize,next);
+    if !spring_disjoint(a,bytes,b,bytes) { return -1; }
+    var lanes = batch.width < count ? batch.width : count;
+    if observe {
+        var size = convert(usize,lanes)*sizeof(SpringInterval);
+        var t = bits(usize,trace);
+        if slots < lanes || !spring_disjoint(a,bytes,t,size) || !spring_disjoint(b,bytes,t,size) { return -1; }
+    } else if lanes == 1 {
+        spring_range(current,count,0,next,count);
+        return 1;
+    }
+
+    var partitions: SpringJob[4];
+    var jobs: void*[4];
+    for (var lane: i32 = 0; lane < lanes; ++lane) {
+        var first = count*lane/lanes;
+        var end = count*(lane+1)/lanes;
+        partitions[lane] = {input: {bodies: current, count: count},
+            output: {rows: &next[first], count: end-first}, first: first,
+            interval: observe ? &trace[lane] : null};
+        jobs[lane] = bits(void*,&partitions[lane]);
+    }
+    // Match the scheduled job's requested 64-body grain for recruitment.
+    // The caller handles the first unit of demand. Keep every original job
+    // and let the pool withdraw unused starts and join all claimed work.
+    var peers = convert(usize,(count-1)/64);
+    if peers >= batch.participants { peers = batch.participants-1; }
+    if !work_pool_batch(&batch.pool,&jobs[0],convert(usize,lanes),0,peers) { return -1; }
+    return lanes;
+}
+
+export fn spring_pool_step(batch: SpringBatch*, current: Body*, available: i32, next: Body*,
+    capacity: i32, count: i32): i32 {
+    return run_batch(batch,current,available,next,capacity,count,null,0,false) < 0 ? 0 : 1;
+}
+
+export fn spring_pool_trace(batch: SpringBatch*, current: Body*, available: i32, next: Body*,
+    capacity: i32, count: i32, intervals: SpringInterval*, slots: i32): i32 {
+    return run_batch(batch,current,available,next,capacity,count,intervals,slots,true);
+}

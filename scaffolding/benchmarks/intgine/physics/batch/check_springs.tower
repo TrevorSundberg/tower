@@ -1,0 +1,193 @@
+// Standalone Windows check for the ticket-based spring batch.
+import tower;
+import .fixture;
+import .physics;
+import .spring_workers;
+import spring_library;
+import .windows_spring_host;
+import ....host.work_windows;
+import library.work_pool;
+
+extern fn GetThreadId(handle: void*): u32;
+export fn work_kernel_execute(raw: void*): void { spring_job(raw); }
+
+fn batch_seed(i: i32): Body {
+    return {p: {x: (i * 7919 + 17) % 400003 - 200001, y: (i * 3217 + 43) % 291023 - 145511},
+        v: {x: (i * 257) % 1709 - 854, y: (i * 503) % 3011 - 1505}};
+}
+
+fn batch_equal(a: Body, b: Body): bool {
+    return a.p.x == b.p.x && a.p.y == b.p.y && a.v.x == b.v.x && a.v.y == b.v.y;
+}
+
+fn check_drained(workers: SpringBatch*): void {
+    if workers.pool.running != 0 {
+        trap("Outstanding spring call",1);
+    }
+    for (var j: usize = 0; j < workers.pool.count; ++j) {
+        var slot = &workers.pool.slots[j];
+        if slot.busy || slot.job != null { trap("Unretired spring job",1); }
+    }
+}
+
+fn batch_safety(w: SpringBatch*, src: Body*, dst: Body*): void {
+    var intervals: SpringInterval[4] = default;
+    for (var i: i32 = 0; i < 18; ++i) { src[i] = batch_seed(i); dst[i] = batch_seed(i+18); }
+    w.pool.running = 1;
+    if spring_pool_step(w,src,1,dst,1,1) != 0 || spring_pool_trace(w,src,1,dst,1,1,&intervals[0],1) != -1 {
+        trap("Overlapping spring dispatch",1);
+    }
+    w.pool.running = 0;
+    var bad = bits(Body*,~convert(usize,0)-3);
+    if spring_pool_step(w,null,0,null,0,0) != 1 || spring_pool_trace(w,null,0,null,0,0,null,0) != 0 ||
+        spring_pool_step(w,src,17,dst,17,-1) != 0 || spring_pool_step(w,src,4098,dst,4098,4098) != 0 ||
+        spring_pool_step(w,src,16,dst,17,17) != 0 || spring_pool_step(w,src,17,dst,16,17) != 0 ||
+        spring_pool_step(w,null,17,dst,17,17) != 0 || spring_pool_step(w,src,17,null,17,17) != 0 ||
+        spring_pool_step(w,src,17,src,17,17) != 0 || spring_pool_step(w,src,17,&src[1],17,17) != 0 ||
+        spring_pool_step(w,&src[1],17,src,17,17) != 0 || spring_pool_step(w,bad,17,dst,17,17) != 0 ||
+        spring_pool_step(w,src,17,bad,17,17) != 0 || spring_pool_trace(w,src,17,dst,17,17,null,4) != -1 ||
+        spring_pool_trace(w,src,16,dst,17,17,&intervals[0],4) != -1 ||
+        spring_pool_trace(w,src,17,dst,17,17,bits(SpringInterval*,src),4) != -1 ||
+        spring_pool_trace(w,src,17,dst,17,17,bits(SpringInterval*,&dst[16]),4) != -1 ||
+        spring_pool_trace(w,src,17,dst,17,17,bits(SpringInterval*,bad),4) != -1 ||
+        spring_pool_trace(w,null,0,null,0,0,null,-1) != -1 {
+        trap("Invalid spring span acceptance",1);
+    }
+    for (var i: i32 = 0; i < 18; ++i) {
+        if !batch_equal(src[i],batch_seed(i)) || !batch_equal(dst[i],batch_seed(i+18)) {
+            trap("Rejected spring span was written",1);
+        }
+    }
+    check_drained(w);
+}
+
+struct Admission {
+    jobs: usize;
+    participants: usize;
+    boundaries: usize;
+    visits: u32[4];
+}
+
+fn observe_batch(raw: void*, job: void*, ordinal: usize, lanes: usize, entering: bool): void {
+    var grant = bits(Admission*,raw);
+    if job != null {
+        if ordinal >= grant.jobs || work_signal_ticket(&grant.visits[ordinal]) != (entering ? 0 : 1) {
+            trap("Duplicate or out-of-order spring callback",1);
+        }
+        return;
+    }
+    if grant.jobs != ordinal || grant.participants != lanes || grant.boundaries != (entering ? 0 : 1) {
+        trap("Incorrect job count or peer limit",1);
+    }
+    for (var i: usize = 0; i < grant.jobs; ++i) {
+        if entering { grant.visits[i] = 0; }
+        else if grant.visits[i] != 2 { trap("Missing spring callback",1); }
+    }
+    ++grant.boundaries;
+}
+
+fn batch_ranges(w: SpringBatch*, n: i32, src: Body*, dst: Body*, reference: Body*): void {
+    var pieces = n < w.width ? n : w.width;
+    var rows: SpringInterval[5] = default;
+    var caller = spring_worker_thread();
+    var allowed = convert(usize,(n+63)/64);
+    if allowed > w.participants { allowed = w.participants; }
+    var grant = init(Admission) {jobs: convert(usize,pieces), participants: allowed, ..default};
+    w.pool.observation = bits(void*,&grant);
+    w.pool.observe = observe_batch;
+    defer { w.pool.observe = null; w.pool.observation = null; }
+    for (var i: i32 = 0; i < n; ++i) { src[i] = batch_seed(i); }
+    spring_range(src,n,0,reference,n);
+    var sentinel = batch_seed(5173);
+    var output = &dst[1];
+    dst[0] = sentinel;
+    dst[n+1] = sentinel;
+    for (var pass: i32 = 0; pass < 2; ++pass) {
+        for (var i: i32 = 0; i < n; ++i) {
+            var b = reference[i];
+            output[i] = {p: {x: ~b.p.x, y: ~b.p.y}, v: {x: ~b.v.x, y: ~b.v.y}};
+        }
+        grant.boundaries = 0;
+        if pass == 0 {
+            if spring_pool_step(w,src,n,output,n,n) != 1 { trap("Valid spring step rejected",1); }
+        } else {
+            if spring_pool_trace(w,src,n,output,n,n,&rows[0],pieces-1) != -1 ||
+                rows[0].thread != 0 || output[0].p.x != ~reference[0].p.x {
+                trap("Short interval array accepted",1);
+            }
+            if spring_pool_trace(w,src,n,output,n,n,&rows[0],pieces) != pieces ||
+                rows[pieces].thread != 0 { trap("Incorrect spring interval count",1); }
+            for (var k: i32 = 0; k < pieces; ++k) {
+                var first = n*k/pieces;
+                var end = n*(k+1)/pieces;
+                var row = &rows[k];
+                if row.first != convert(i64,first) || row.count != convert(i64,end-first) ||
+                    row.thread == 0 || row.start <= 0 || row.end < row.start {
+                    trap("Invalid spring interval",1);
+                }
+                var known = row.thread == caller;
+                for (var j: usize = 0; j+1 < allowed; ++j) {
+                    if row.thread == convert(usize,GetThreadId(w.pool.slots[j].thread)) { known = true; }
+                }
+                if !known { trap("Unexpected spring participant",1); }
+            }
+        }
+        if grant.boundaries != (pieces == 1 && pass == 0 ? 0 : 2) { trap("Missing batch observation",1); }
+        check_drained(w);
+        if !batch_equal(dst[0],sentinel) || !batch_equal(dst[n+1],sentinel) {
+            trap("Spring output guard overwritten",1);
+        }
+        for (var i: i32 = 0; i < n; ++i) {
+            if !batch_equal(src[i],batch_seed(i)) || !batch_equal(output[i],reference[i]) {
+                trap("Spring range or source mismatch",1);
+            }
+        }
+    }
+}
+
+fn batch_checks(): void {
+    if spring_pool_open(0) != null || spring_pool_open(2) != null || spring_pool_open(3) != null ||
+        spring_pool_open(5) != null || spring_pool_step(null,null,0,null,0,0) != 0 ||
+        spring_pool_trace(null,null,0,null,0,0,null,0) != -1 { trap("Invalid spring handle",1); }
+    spring_pool_close(null);
+    if spring_mask_limit(4,1,21,31) != 3 || spring_mask_limit(4,2,1,1) != 4 ||
+        spring_mask_limit(4,1,0,0) != 4 || spring_mask_limit(4,1,7,3) != 4 ||
+        spring_mask_limit(1,1,31,31) != 1 || spring_mask_limit(4,1,31,31) != 4 {
+        trap("Incorrect affinity limit",1);
+    }
+    var one = spring_pool_open(1);
+    if one == null || one.pool.threaded || one.participants != 1 || one.width != 1 {
+        trap("Invalid serial pool",1);
+    }
+    defer spring_pool_close(one);
+    var four = spring_pool_open(4);
+    if four == null || four.width != 4 || four.participants == 0 || four.participants > four.pool.count {
+        trap("Invalid dynamic pool",1);
+    }
+    defer spring_pool_close(four);
+    var mask: usize = 0;
+    var system: usize = 0;
+    if GetActiveProcessorGroupCount() == 1 && GetProcessAffinityMask(GetCurrentProcess(),&mask,&system) != 0 &&
+        system != 0 && mask != 0 && (mask & system) == mask {
+        var budget: usize = 0;
+        while mask != 0 && budget < four.pool.count { budget += mask & 1; mask >>= 1; }
+        if four.participants != budget { trap("Incorrect mask snapshot",1); }
+    }
+    var rows = alloc(Body,3*4099);
+    if rows == null { trap("Missing check storage",1); }
+    defer free(rows);
+    var src = &rows[0]; var dst = &rows[4099]; var reference = &rows[8198];
+    batch_safety(one,src,dst);
+    batch_safety(four,src,dst);
+    var sizes: i32[24] = {1,2,3,16,17,63,64,65,127,128,129,191,192,193,255,256,257,320,321,512,1025,4095,4096,4097};
+    for (var r: i32 = 0; r < 2; ++r) {
+        for (var i: i32 = 0; i < 24; ++i) {
+            var n = sizes[r == 0 ? i : 23-i];
+            batch_ranges(one,n,src,dst,reference);
+            batch_ranges(four,n,src,dst,reference);
+        }
+    }
+}
+
+batch_checks();
+print(0);
