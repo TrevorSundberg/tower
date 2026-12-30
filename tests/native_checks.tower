@@ -1,0 +1,40 @@
+import tower;
+
+// Read a four-slot Debian release transcript. Check the dispatch order
+// even on a fast executor where the old serial schedule met the deadline.
+extern fn fdopen(fd: i32, mode: u8*): void*;
+extern fn fgets(buffer: u8*, capacity: i32, stream: void*): u8*;
+extern fn ferror(stream: void*): i32;
+extern fn fclose(stream: void*): i32;
+extern fn strstr(text: u8*, needle: u8*): u8*;
+extern fn puts(text: u8*): i32;
+
+export fn main(): i32 {
+    var input = fdopen(0, "r");
+    if input == null { return 2; }
+    defer fclose(input);
+    var packages = false;
+    var temporal = 0;
+    var profiles = 0;
+    var restricted = false;
+    var line: u8[65536];
+    var text = &line[0];
+    while fgets(text, convert(i32, countof(line)), input) != null {
+        if strstr(text, "Debian offline package and verification logs:") != null { packages = true; }
+        if strstr(text, "/8 Test #") != null {
+            if strstr(text, "Passed") == null { return 1; }
+            ++temporal;
+            if temporal == 8 && !packages { puts("Native packages waited for Temporal CTest"); return 1; }
+        }
+        if strstr(text, "Compiler host checks passed;") != null { ++profiles; }
+        if strstr(text, "Expected missing Clang confirmed;") != null { restricted = true; }
+        if strstr(text, "Temporal CTest failed.") != null || strstr(text, "package checks failed.") != null
+            || strstr(text, "Core lane native-artifacts interrupted") != null { return 1; }
+    }
+    if ferror(input) != 0 || temporal != 8 || profiles != 2 || !restricted {
+        puts("Incomplete native verification");
+        return 2;
+    }
+    puts("Native packages started before Temporal CTest finished and both packages passed");
+    return 0;
+}

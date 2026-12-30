@@ -64,13 +64,13 @@ if [[ $mode == native || $mode == native-inputs || $mode == native-artifacts ]];
   # Let CTest schedule them together and enforce the IR and package fixtures.
   driver_jobs=$((TOWER_BUILD_JOBS < 4 ? TOWER_BUILD_JOBS : 4))
   ctest --parallel "$driver_jobs" --test-dir "$native" -R '^(tower-format|tower-driver-formatting|tower-driver-library-storage|tower-driver-codegen-policies|tower-driver-stronghold(-units|-references)?|tower-stronghold-lifetimes|tower-driver-dynamic-shift-.*|tower-driver-signed-shift-.*|tower-driver-small-copies-.*|tower-driver-float-reduction-.*|tower-driver-float-width-deterministic|tower-driver-native-values-native|tower-graph-temporal|tower-strict-float-selector-.*|tower-temporal-scalar-.*|tower-type_layout_order-.*|tower-driver-float-options|tower-nested_branch_blocks-(1|4)|tower-many_instances-(1|4)|tower-unwritten-module-variables-.*|tower-shader-host-1|tower-vector-storage-1|tower-shader-(spirv|valid|wgsl)-(edges|filter_pixel|library-sprite_.*)|tower-shader-refuses-(recursion|outside)|tower-platform-.*)$' --no-tests=error --output-on-failure
-  # Each interpreter and source scan owns its session and reads immutable fixtures.
-  temporal_jobs=$((driver_jobs < 3 ? driver_jobs : 3))
-  ctest --parallel "$temporal_jobs" --test-dir "$native" -R '^tower-(temporal-(opcodes|heap-(opcodes|retirement|fast(-retirement)?|checkpoint(-retirement)?))|compiler-source-opcodes)$' --no-tests=error --output-on-failure
+  temporal_tests='^tower-(temporal-(opcodes|heap-(opcodes|retirement|fast(-retirement)?|checkpoint(-retirement)?))|compiler-source-opcodes)$'
   if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then
     executable="$TOWER_RELEASE_CHECK_DIR/verify_release"
-    "$executable" --native-packages "$repo" "$repo/build/native/tower" "$repo/build/distribution"
+    "$executable" --native-checks "$repo" "$repo/build/native/tower" "$repo/build/distribution" "$(command -v ctest)" "$native" "$temporal_tests"
   else
+    temporal_jobs=$((driver_jobs < 3 ? driver_jobs : 3))
+    ctest --parallel "$temporal_jobs" --test-dir "$native" -R "$temporal_tests" --no-tests=error --output-on-failure
     tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)"
     executable="$tools/verify_compiler"
     "$executable" --development-package "$repo/build/native/tower" "$repo/scaffolding/tests" "$repo/build/distribution"

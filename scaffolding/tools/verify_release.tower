@@ -38,6 +38,7 @@ fn release_offline_debian12(repository: u8*, native: u8*, directory: u8*): i32 {
     defer bytes_dispose(&predecessor); defer bytes_dispose(&compiler); defer bytes_dispose(&fixtures); defer bytes_dispose(&strict);
     if !tool_join(&reports, directory, "offline.XXXXXX") || !tool_output_parents(reports.data) || mkdtemp(reports.data) == null { return 1; }
     puts("Debian offline package and verification logs:"); puts(reports.data);
+    fflush(null);
     if !release_debian_patchelf(reports.data, &tool) || !tool_join(&package, reports.data, "Tower Package")
         || !tool_join(&predecessor, repository, "bootstrap/linux-x64/tower") || !tool_join(&fixtures, repository, "scaffolding/tests")
         || !tool_join(&compiler, package.data, "linux-x64/tower") || !tool_join(&strict, reports.data, "strict") { return 1; }
@@ -47,8 +48,7 @@ fn release_offline_debian12(repository: u8*, native: u8*, directory: u8*): i32 {
     return verification_execute(compiler.data, fixtures.data, strict.data, VerificationMode.OfflineDebian12);
 }
 
-// CTest has returned the native lane's slots. The two packages read the
-// same compiler and write to separate, freshly created report directories.
+// Both packages read the same compiler and write to separate report directories.
 fn release_native_packages(repository: u8*, native: u8*, directory: u8*): i32 {
     var fixtures: ByteBuffer = default;
     defer bytes_dispose(&fixtures);
@@ -61,8 +61,14 @@ fn release_native_packages(repository: u8*, native: u8*, directory: u8*): i32 {
     }
     var child = fork();
     if child < 0 { puts("Cannot start development package checks."); return 1; }
-    if child == 0 { return verification_development_package(native, fixtures.data, directory); }
+    if child == 0 {
+        // Only the parent owns the concurrent CTest process.
+        var result = verification_development_package(native, fixtures.data, directory);
+        fflush(null);
+        _exit(result);
+    }
     var offline = release_offline_debian12(repository, native, directory);
+    fflush(null);
     // Drain the child even when the Debian package failed.
     var development = tool_process_status(tool_process_wait(child));
     if offline != 0 { puts("Offline Debian package checks failed."); }
@@ -70,7 +76,38 @@ fn release_native_packages(repository: u8*, native: u8*, directory: u8*): i32 {
     return offline != 0 ? offline : development;
 }
 
+// The interpreters and source scan use their own sessions and immutable
+// fixtures. With four or more slots, reserve two for package verification.
+fn release_native_checks(repository: u8*, native: u8*, directory: u8*, ctest: u8*, build: u8*, pattern: u8*): i32 {
+    var jobs = getenv("TOWER_BUILD_JOBS");
+    var slots = jobs == null ? 1 : strtol(jobs, null, 10);
+    var overlap = slots >= 4;
+    var available = overlap ? slots - 2 : slots;
+    var width = available >= 3 ? "3" : (available == 2 ? "2" : "1");
+    var args: u8*[10] = {ctest, "--parallel", width, "--test-dir", build, "-R", pattern,
+        "--no-tests=error", "--output-on-failure", null};
+    if !overlap {
+        var status = tool_process_status(tool_process(ctest, &args[0]));
+        if status != 0 { return status; }
+        return release_native_packages(repository, native, directory);
+    }
+    var child = fork();
+    if child < 0 { puts("Cannot start Temporal CTest."); return 1; }
+    if child == 0 {
+        execv(ctest, &args[0]);
+        perror(ctest);
+        return 1;
+    }
+    var packages = release_native_packages(repository, native, directory);
+    var temporal = tool_process_status(tool_process_wait(child));
+    if temporal != 0 { puts("Temporal CTest failed."); }
+    return temporal != 0 ? temporal : packages;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 8 && strcmp(argv[1], "--native-checks") == 0 {
+        return release_native_checks(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+    }
     if argc == 5 && strcmp(argv[1], "--native-packages") == 0 { return release_native_packages(argv[2], argv[3], argv[4]); }
     if argc == 5 && strcmp(argv[1], "--offline-debian12") == 0 { return release_offline_debian12(argv[2], argv[3], argv[4]); }
     if argc > 1 && strcmp(argv[1], "--compare") == 0 { return bootstrap_comparison_main(argc, argv); }

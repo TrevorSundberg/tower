@@ -294165,3 +294165,49 @@ On d49ebacc2 Playwright completed all 234 cases in 470 s but the
 15-minute limit interrupted deployment. A retry retained verified inputs
 and reached Playwright in 285 s before c6a315db7 changed the base again.
 All original suites and time limits remain in force.
+
+### 2026-12-30 · Verify native packages during Temporal CTest
+
+Jenkins #1448 ran out of its 595 s core allowance during the native
+package checks. Native inputs took 47 s. After the remaining test
+binaries built, 79 driver checks took 398.87 s and the eight Temporal
+checks took 28.28 s. Both packages waited for all eight even though
+they use the relocated compiler and private report directories.
+Neither printed a verdict. #1449 completed the old schedule in 385 s
+for native-artifacts with warm inputs. No individual package failure
+was established.
+
+With four native slots, run the same Temporal selection on two and
+start the existing two package checks immediately. Keep the three-test
+concurrency cap on larger grants and the old ordering below four slots.
+Report the Debian directory promptly. Only the parent joins CTest.
+An initial experiment returned from the development child into that
+join and failed despite all reports passing. Exit the child explicitly.
+Drain both checks on failure and preserve the deadline.
+
+On Debian 12 x64 with LLVM 19 I copied the qualified d49ebacc2 compiler,
+CTest drivers and configuration to private directories. I used the same
+revision and fixtures for both schedules. I built verify_release with
+build-bootstrap.sh --tools and timed the last eight tests and packages
+with /usr/bin/time -v. Four slots, warm inputs, fresh report directories.
+
+| Schedule | Wall seconds | User + system seconds | Maximum child RSS KiB |
+| --- | ---: | ---: | ---: |
+| Previous | 17.05 | 37.21 | 284392 |
+| Concurrent | 12.01 | 35.95 | 284368 |
+| Concurrent | 12.10 | 36.21 | 284304 |
+| Previous | 15.73 | 34.56 | 285136 |
+
+All 24 Debian, 21 development and 14 restricted results and compiler
+hashes matched. The three-slot control passed in 15.63 s. An empty
+CTest selection returned 8 with all three package reports complete.
+Omitting the LLVM license returned 1 with eight CTests and both
+relocation profiles complete. No test or platform was removed.
+
+Compile [native_checks.tower](../../tests/native_checks.tower) with
+the bootstrap using --library --jobs 1 --emit object, link with clang-19
+and feed the four-slot Debian console on stdin. It rejected #1448,
+the previous successful schedule, the child wait error and both failure
+controls. It accepted both concurrent runs. These are local measurements.
+Executor contention and the earlier driver group can still exhaust the
+core deadline.
