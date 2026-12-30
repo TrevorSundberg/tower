@@ -4,13 +4,14 @@
 // Compare single lines, wrapped lines with space or a main-axis deficit,
 // start alignment and a fixed cross dimension. Supply a seed for details.
 import tower;
+import observe_grid;
 import ..library.libc;
 import ..library.flexbox;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 import oracle;
 
-fn grid_history(seed: usize, wrong: bool, trace: bool): Comparison {
+fn grid_history(totals: GridTotals*, seed: usize, wrong: bool, trace: bool): Comparison {
     var key = seed - 1;
     var row = (key & 2) != 0;
     var direction = (key & 4) != 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
@@ -60,7 +61,7 @@ fn grid_history(seed: usize, wrong: bool, trace: bool): Comparison {
         var span: f32 = profile == 2 ? 35 : 50;
         var size: FlexSize = { width: row ? span : cross[i], height: row ? cross[i] : span };
         compare_nodes(&tree, &refs[0], &c, false);
-        compare_tree(&tree, &refs[0], &c, size, direction);
+        observe_grid(totals, &tree, &refs[0], &c, size, direction);
         if trace {
             for (var id: usize = 1; id <= 2; id++) {
                 printf("%s seed=%zu step=%zu node=%zu %s Tower=%u Yoga=%u\n", "stretch", seed, i, id, "overflow",
@@ -76,21 +77,24 @@ fn grid_history(seed: usize, wrong: bool, trace: bool): Comparison {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    var corrupt = argc == 2 && strcmp(argv[1], "--wrong-event") == 0;
     var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
-    var trace = argc == 2 && !wrong;
+    var trace = argc == 2 && !wrong && !corrupt;
     var first = trace ? convert(usize, atoi(argv[1])) : 1;
     if argc > 2 || first == 0 || first > 30720 { return 2; }
-    var last = trace ? first : (wrong ? 64 : 30720);
+    var last = trace ? first : (wrong || corrupt ? 64 : 30720);
+    var totals: GridTotals = { wrong: corrupt, ..default };
     var failed: usize = 0;
     var errors: usize = 0;
     var visits: usize = 0;
     for (var i = first; i <= last; i++) {
-        var result = grid_history(i, wrong, trace);
+        var result = grid_history(&totals, i, wrong, trace);
         visits += result.visits;
         errors += result.errors;
         if result.errors != 0 { failed++; }
     }
     printf("%s histories=%zu layouts=%zu visits=%zu %s failures=%u differences=%u\n", "stretch",
         last - first + 1, (last - first + 1) * 10, visits, "comparison", convert(u32, failed), convert(u32, errors));
+    report_grid(&totals);
     return failed != 0 ? 1 : 0;
 }

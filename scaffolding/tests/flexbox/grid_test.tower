@@ -1875,3 +1875,93 @@ test() {
         }
     }
 }
+
+struct WrappedGridTrace { count: usize; visits: FlexEvent[4]; }
+
+fn record_wrapped_grid(context: usize, event: FlexEvent): void {
+    if event.kind != FlexEventKind.Visit { return; }
+    var trace = bits(WrappedGridTrace*, context);
+    if trace.count < 4 { trace.visits[trace.count] = event; }
+    trace.count++;
+}
+
+// The second child starts a new line. Complete the first line's
+// stretch before laying out the second, even with no grid cells.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    flex_edit(&tree, flex_add(&tree, 0)).wrap = FlexWrap.Wrap;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_grid = true;
+    panel.grid = &grid;
+    panel.height = flex_points(40);
+    var peer = flex_edit(&tree, flex_add(&tree, 1));
+    peer.width = flex_points(60);
+    peer.height = flex_points(14);
+    var trace: WrappedGridTrace = default;
+    var listener: FlexListener = { call: record_wrapped_grid, context: bits(usize, &trace) };
+    var events: FlexEvents = { listeners: &listener, capacity: 1, count: 1, ..default };
+    tree.events = &events;
+    flex_layout(&tree, 1, 100, 53, FlexDirection.Ltr);
+    assert(nodes[1].layout.size.width == 40 && nodes[2].layout.position.left == 40);
+    assert(trace.count == 4);
+    assert(trace.visits[0].id == 2 && trace.visits[0].visit == FlexVisit.Measure);
+    assert(trace.visits[1].id == 2 && trace.visits[1].visit == FlexVisit.Layout);
+    assert(trace.visits[2].id == 3 && trace.visits[2].visit == FlexVisit.Layout);
+    assert(trace.visits[3].id == 1 && trace.visits[3].visit == FlexVisit.Layout);
+}
+
+// An intrinsic grid has a basis query before fitting its assigned height.
+// Start alignment with a fixed height needs only the final grid layout.
+test() {
+    for (var mode: u32 = 0; mode < 3; mode++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        if mode != 0 { root.wrap = FlexWrap.Wrap; }
+        var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &track, count: 1 };
+        grid.rows.tracks = grid.columns.tracks;
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        panel.display_grid = true;
+        panel.grid = &grid;
+        if mode != 2 { panel.height = flex_points(40); }
+        if mode == 0 { panel.align = FlexAlign.Start; }
+        var events: FlexEvents = default;
+        tree.events = &events;
+        var height: f32 = mode == 0 ? 50 : 35;
+        flex_layout(&tree, 1, 16, height, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == 40);
+        assert(events.current.measures == mode && events.current.layouts == 2);
+        flex_layout(&tree, 1, 17, height, FlexDirection.Ltr);
+        assert(events.current.measures == mode);
+        assert(events.current.cached_layouts == (mode == 0 ? 0 : 1));
+    }
+}
+
+// Stretch distributes extra width after both lines have been laid out.
+// The initial line layouts still appear in the event summary.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.wrap = FlexWrap.Wrap;
+    root.content = FlexAlign.Stretch;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_grid = true;
+    panel.grid = &grid;
+    panel.height = flex_points(40);
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(14);
+    var events: FlexEvents = default;
+    tree.events = &events;
+    flex_layout(&tree, 1, 100, 53, FlexDirection.Ltr);
+    assert(nodes[1].layout.size.width == 70 && nodes[2].layout.position.left == 70);
+    assert(events.current.measures == 2 && events.current.layouts == 5);
+}

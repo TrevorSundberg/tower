@@ -2,11 +2,13 @@
 // Resize a wrapped line across the exact fit for a grid and a taller peer.
 // Run all histories, a verbose seed, or an inclusive pair of seed bounds.
 import tower;
+import ..library.libc;
+import observe_grid;
 import oracle;
 import trees;
 import ..library.flexbox.model;
 
-fn line_history(seed: usize, trace: bool): Comparison {
+fn line_history(totals: GridTotals*, seed: usize, trace: bool): Comparison {
     // Preserve seed numbers across wrapping and no-wrap controls.
     // Some styles coincide when the shrink-only setting overrides growth.
     var key = (seed - 1) % 1024;
@@ -81,7 +83,7 @@ fn line_history(seed: usize, trace: bool): Comparison {
         }
         var owner: FlexSize = {width: row ? spans[i] : cross[i], height: row ? cross[i] : spans[i]};
         compare_nodes(&tree, &refs[0], &c, false);
-        compare_tree(&tree, &refs[0], &c, owner, i == 11 ? opposite : dir);
+        observe_grid(totals, &tree, &refs[0], &c, owner, i == 11 ? opposite : dir);
         if trace {
             printf("%s seed=%zu step=%zu peer=%zu %s got=%u ref=%u\n", "peer", seed, i, convert(usize, peer_main),
                 "parent-overflow", convert(u32, nodes[0].layout.overflow), convert(u32, YGNodeLayoutGetHadOverflow(refs[1])));
@@ -98,16 +100,18 @@ fn line_history(seed: usize, trace: bool): Comparison {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    var corrupt = argc == 2 && strcmp(argv[1], "--wrong-event") == 0;
     var total: usize = 40960;
-    var first: usize = argc > 1 ? convert(usize, seed_value(argv[1])) : 1;
-    var last = argc > 2 ? convert(usize, seed_value(argv[2])) : argc == 2 ? first : total;
+    var first: usize = argc > 1 && !corrupt ? convert(usize, seed_value(argv[1])) : 1;
+    var last = corrupt ? 64 : argc > 2 ? convert(usize, seed_value(argv[2])) : argc == 2 ? first : total;
     if argc > 3 || first > last || last > total { return 2; }
+    var totals: GridTotals = { wrong: corrupt, ..default };
     var failed: usize = 0;
     var visits: usize = 0;
     var layouts: usize = 0;
     var errors: usize = 0;
     for (var seed = first; seed <= last; seed++) {
-        var c = line_history(seed, first == last);
+        var c = line_history(&totals, seed, first == last);
         if c.errors != 0 { failed++; }
         visits += c.visits;
         layouts += c.pass / 2;
@@ -115,5 +119,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     printf("%s histories=%zu layouts=%zu visits=%zu %s failures=%u differences=%u\n", "grid-line",
         last - first + 1, layouts, visits, "comparison", convert(u32, failed), convert(u32, errors));
+    report_grid(&totals);
     return failed == 0 ? 0 : 1;
 }

@@ -145,7 +145,10 @@ fn flex_owner_matches(node: FlexNode*, owner: FlexSize): bool {
     // Let the measurement cache decide whether their previous result fits.
     if node.measure != null && !node.item.loose && (!flex_near(owner.width, node.last_owner.width) ||
             !flex_near(owner.height, node.last_owner.height)) { return false; }
-    if node.first == 0 && node.measure == null && node.parent != 0 {
+    // An empty grid still sizes its tracks. A loose stretch uses the
+    // line offer already checked by the caller, like a populated grid.
+    if node.first == 0 && node.measure == null && node.parent != 0 &&
+        !(node.style.display_grid && node.item.loose) {
         var old = node.last_owner;
         if node.last_request.width != node.last_request.width &&
             !flex_near(flex_empty_limit(node, true, old.width, old.width),

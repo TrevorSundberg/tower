@@ -1852,6 +1852,20 @@ in the owner suite. `open` has no credited equivalent.
   covers a line with a wider sibling. The first stretch already
   accounts for that sibling. A change in the owner's height alone
   need not cause the grid's descendants to receive another layout.
+- [x] Compare the [ordered visits and pass summaries](../scaffolding/tests/flexbox/observe_grid.tower)
+  on the same two grid sets. The node checks alone missed 6,144
+  single-grid histories and 37,824 sibling histories with event
+  differences on `3f729673`. Seed 12321 requires separate intrinsic
+  and allocated measurements. Seed 18433 uses the declared main size
+  and start alignment. It needs no measurement before layout. The
+  empty grid in 12289 can reuse its natural layout on a new offer.
+  In sibling seed 1, moving the second child onto another line changes
+  when its layout occurs. Finish the first line's stretch before
+  fitting the second. Extra space can stretch both lines again later.
+  Check 928,768 and 2,680,224 visits respectively per configuration.
+  Each driver's `--wrong-event` control changes a reported node and
+  cache maximum on 64 histories. Require 64 order and 64 summary
+  failures with the original layout inputs.
 - [x] Cross [track resizes and content edits](../scaffolding/tests/flexbox/grid_tracks.tower)
   with percentages, fractions, minmax, spans, nesting and direction.
   The first resize implementation failed 42 of 4,096 histories per
@@ -2076,6 +2090,17 @@ layout should reach the UI when a later callback throws. Some earlier
 measurements can be reused on the successful retry. Validation of actual
 Temporal replay, the heuristic and UI updates remains open.
 
+The retained-list experiment recorded in the journal uses stable keys,
+visible order, clipped rectangles and paint values. Over 34 frames,
+skipping publication when visible colors and boxes matched
+missed 20 writes, including additions and removals. Rewriting made 71
+redundant writes. A second replay varied color and clipping with
+fixed layout over 30 frames. Losing an edit while a child was clipped
+left stale paint on six frames despite matching write counts and kinds.
+Check the complete ordered output as well as the writes. These CPU
+experiments scan the list on every frame. Temporal and an actual
+renderer have yet to run this comparison.
+
 ### CPU baseline for the future UI tests
 
 [ui_changes.tower](../scaffolding/tests/flexbox/ui_changes.tower)
@@ -2142,16 +2167,16 @@ cmake --build "$base" --parallel 8
 
 Run the 227 library tests, the 199 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 49 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 52 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 55 lifecycle tests, 28 distribution tests, 65 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 485 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 488 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
-[layout](../scaffolding/tests/flexbox/layout_suite.tower) 117 tests,
+[layout](../scaffolding/tests/flexbox/layout_suite.tower) 120 tests,
 [tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
 [sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 177 and
 [style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 90.
@@ -2627,17 +2652,21 @@ clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{differential,host}.o "$out/releas
 "$tc" "$src/grid_cases.tower" --library --emit object --jobs 4 -o "$out/grid_cases.o"
 clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{grid_cases,host}.o "$out/release/libyogacore.a" -o "$out/grid_cases"
 "$out/grid_cases" 1 65536
-"$tc" "$src/grid_overflow.tower" --library --emit object --jobs 4 -o "$out/grid_overflow.o" || exit 1
-clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{grid_overflow,host}.o "$out/release/libyogacore.a" -o "$out/grid_overflow" || exit 1
-FLEXBOX_FUSED_SIZES=0 "$out/grid_overflow" || exit 1
+event=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
+for name in grid_overflow peer_wrap; do
+  "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
+  clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out/$name.o" "$out/host.o" \
+    -Wl,--wrap="$event" "$out/release/libyogacore.a" -o "$out/$name" || exit 1
+  FLEXBOX_FUSED_SIZES=0 "$out/$name" || exit 1
+  rc=0
+  FLEXBOX_FUSED_SIZES=0 "$out/$name" --wrong-event > "$out/$name-events.log" || rc=$?
+  test "$rc" = 1 && grep -q 'order=64 stats=64 payload=0$' "$out/$name-events.log" || exit 1
+done
 FLEXBOX_FUSED_SIZES=0 "$out/grid_overflow" 6145 || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/peer_wrap" 1043 || exit 1
 rc=0
 FLEXBOX_FUSED_SIZES=0 "$out/grid_overflow" --wrong > "$out/grid-control.log" || rc=$?
 test "$rc" = 1 && grep -q 'failures=64 differences=64$' "$out/grid-control.log" || exit 1
-"$tc" "$src/peer_wrap.tower" --library --emit object --jobs 4 -o "$out/peer_wrap.o" || exit 1
-clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{peer_wrap,host}.o "$out/release/libyogacore.a" -o "$out/peer_wrap" || exit 1
-FLEXBOX_FUSED_SIZES=0 "$out/peer_wrap" || exit 1
-FLEXBOX_FUSED_SIZES=0 "$out/peer_wrap" 1043 || exit 1
 "$tc" "$src/benchmark.tower" --library --emit object --jobs 2 -o "$out/bench.o"
 clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{bench,host}.o "$out/release/libyogacore.a" \
   -Wl,--wrap=tower_allocate,--wrap=_Znwm,--wrap=_ZnwmRKSt9nothrow_t -o "$out/benchmark"

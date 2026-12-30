@@ -290820,3 +290820,188 @@ On cancellation the scalar and load loop kept 522,735 results but only
 Three changes to sparse indexing produced no consistent benefit.
 Long corrections are still over budget. Further work should measure
 which checks on changed or reused instructions dominate wall time.
+
+## 2026-12-30 · Flexbox grid measurements and visit order
+
+The last two local gates for the previous entry used main `7993653f`
+and tree `00adb8864040f2a82f8a01d88414b32dad204917`. The first
+reached the time limit at 15:00.71 during Intgine. The second passed
+in 13:22.37, including 236 browser tests, eight Flexbox groups and
+the native, ASan and TSan checks. The push hook verified the local
+archive with SHA-256
+`e28fcc62eaf623d9ba846a222d7728aa3c0134d8a4499ad2d28e07e889209eec`.
+I pushed `3f729673def55844304b5803f9d1506e278bf9ea` to main
+and checked the remote revision. The automatic Jenkins job is #1408.
+See `receipt8.log` and `gate-7993653f-00adb8864040` under
+`../flexbox-evidence/swarm/grid-overflow-8c31faee` on Flexbox.
+
+### Observing the same layouts with listeners
+
+The two resize programs matched node states, including the grid
+and parent overflow flags. I added a Tower listener and paired it
+with the live C++ event stream using the existing Linux linker wrapper.
+Yoga remains at `d2023f775376c1e8bf7895983a0f2d34052d22c1`.
+I compared visit order, identity, kind and final layout statistics
+on every pass. Each engine retains its own tree between passes.
+The tests consume notifications after comparing the nodes.
+
+The first private observer passed the wrong number of arguments to
+the fixed test declaration of printf. The second build missed the
+libc import in the sibling program, so an early invocation also lacked
+its executable. See `gvBuild1.sh`, `gvBuild2.sh` and `gvSample.log`.
+The corrected `gvBuild3.sh` and `gvEvents1.sh` exposed the same
+failures on x64 and QEMU Arm64, with both size policies. See
+`check-grid-events/replay` and `veEarly.sh`. The expected failing
+programs returned 1. The parallel launcher returned 123.
+
+* In the single-grid set, 6,144 of 30,720 histories differed.
+  The 2,048 intrinsic cases with a main-axis deficit lacked a second
+  measurement. The 4,096 start-aligned grids with known main sizes
+  had an extra one. That affected 52,224 passes. In seed 12321 the
+  basis receives the stretched cross offer. The line then requests
+  the natural cross size for the allocated main dimension. In seed
+  18433 the grid can go directly to layout at its assigned height.
+* With a sibling, 37,824 of 40,960 histories differed. There were
+  406,336 passes with order differences and 168,960 with different
+  statistics. Those counts overlap. At 55 points in seed 1, a grid
+  of 40, a gap of 2 and a sibling of 14 need two lines. Yoga finishes
+  the grid before fitting the next line. One point wider, both siblings
+  fit together and the second child precedes the final grid stretch.
+
+I checked basis sizing, flex distribution and line alignment against
+the pinned C++ implementation, especially the two separate passes
+through each line in `yoga/algorithm/CalculateLayout.cpp`.
+The Tower implementation fits non-stretching grids in sibling order.
+It finishes a loose stretch with the line. When content stretches,
+it commits the grid or empty leaf at the first line size and can
+enlarge it again after distributing spare space. The parent still
+observes overflow from before that stretch. No per-node fields were
+added. The listeners use the current ordinary Tower callback API.
+A borrow covering the complete synchronous call would strengthen the
+lifetime of the two observer buffers.
+
+The first change in `gvTest1.sh` cleared the sibling failures but
+missed empty-grid cache hits in 3,072 histories. The empty leaf rule
+invalidated a loose grid when the owner changed even if its line
+offer was unchanged. Seed 12289 needs the same reuse with or without
+cells. The second change passed both sets. An independent three-node
+reduction found that stretching a second line with an empty peer
+still omitted its initial layout. With a 100 by 53 column, a 40 by
+40 grid and an auto-width peer of height 14, both lines grow by 30.
+Yoga visits the grid, then the peer, then stretches both again.
+The third change fixed all 64 variations including reversed axes and
+RTL. See `gvTest2.sh`, `gvTest3.sh` and `check-keys/wrap/recheck.md`.
+The first attempt at that last recheck selected the older snapshot.
+Its logs are retained separately.
+
+### Independent edit checks
+
+The original private drivers and receipts are in `check-depth`,
+`check-keys` and `check-measured-rows` under the evidence directory.
+The first depth build needed an explicit integer conversion. Its
+corrected direct comparison at depths 3, 9 and 15 matched 36 histories,
+360 layouts, 5,922 edits, 13,980 measurements and 2,189,520 node
+observations per configuration. On x64 an independent serial and
+worker comparison checked 720 jobs including 360 clean replays. A
+post-join change to one notification failed 36 comparisons. On 216
+further histories per x64 sizing mode, equal writes did not dirty
+the tree. Editing and undoing before a layout still triggered 16,245
+dirty notifications and 1,230 measurements, the same as one edit
+batch. Both engines agreed. See `check-depth/writes-first/0-0.log`.
+
+On `3f729673` I varied measured leaves from 0 to 1,024 on 1,057-node
+trees. Each x64 policy matched Yoga over 40 histories, 5,160 layouts
+and 10,908,240 node observations. Timed runs on CPU 4 used four
+alternating pairs with 64 edited frames each. Yoga had the lower
+median edit-loop time in every case. With 256 synthetic labels,
+eight grid edits in a single row achieved 11,252 Tower and 14,865
+Yoga frames per second with separate sizing. Edits across eight rows
+gave 4,382 and 6,886. These short same-process samples include target
+reads and allocation counters. See `check-measured-rows/receipt.md`.
+The 20-history boundary replay measured 0, 0, 612 and 648 Tower bytes
+per changed grid row with 15, 16, 17 and 18 combined tracks.
+The direct allocation counters omit allocator overhead and stack use.
+They cover tower_allocate and two forms of scalar C++ new.
+
+The retained output tests compare each record against a fresh
+projection of the live Yoga tree. The 34 stable-key frames required
+97 writes. Comparing only painted order missed 20 writes including additions and removals.
+Rewriting everything added 71 redundant writes. In 30 more frames
+with paint edits the publisher made 40 writes. Dropping changes
+outside the clip left six stale paint values despite identical write
+counts. These tests scan all records. They provide expected results
+for future Temporal work. The runtime heuristic, an actual renderer,
+physical Arm64, GPU execution and complete host equivalence remain
+open. See `check-keys/event3/verified.md`.
+
+### Verification of the event comparison
+
+Use `bash veFreeze3.sh`, `bash veUnit3.sh`, `bash veGen3.sh`,
+`bash veEvents3.sh` and `bash veDoc3.sh` to identify the exact
+inputs and commands in the evidence directory. The launchers create
+fresh output directories. The tests and generators are entirely in
+Tower. The compiler and scaffolding were frozen from the previous
+revision with the six changed Tower files. Clang and LLD 19 linked
+the private drivers. See `docs/flexbox.md` for reproduction of the
+link step and the new controls. The ordinary library has no native
+dependency on Yoga.
+
+* All 488 test locations agreed under interpretation and both native
+  compilations, including three new grid regressions. The CI groups
+  contain 120, 101, 177 and 90 declarations. The documented x64
+  examples matched the standalone comparison logs.
+* In each of four configurations the same 71,680 histories matched
+  across 880,640 layouts, 9,564,160 node observations and 3,608,992
+  visits. There were no order or statistics differences. Each
+  `--wrong-event` control perturbed the receiver and the reported
+  cache maximum. Each detected 128 differences in 64 histories.
+  The older overflow control still detected all 64 changes.
+* All 3,370 enabled generated setups and their results matched per
+  configuration, with the same three skips. The 4,069 inventory
+  rows are unchanged. The eight-family replay passed 1,048,576
+  histories and 140,960,494 observations per x64 policy. The QEMU
+  replay uses an overlapping subset of 32,768 histories and 4,401,290
+  observations per policy. Original-runner records from the prior
+  audit still apply to that pinned upstream checkout.
+* Rechecked the independent edits above with the final Flexbox files.
+  I compared the allocation and callback logs without retiming.
+  The depth, write and worker logs matched after excluding worker
+  scheduling totals. The initial log comparison assumed the scheduling
+  line always came first. The corrected check selects it by name.
+  An earlier allocation replay failed on a staging path before any
+  test started. See `check-depth/depth-receipt.md` and
+  `check-measured-rows/regression-v3/receipt.md` for those results.
+
+The 26-entry `event3/verified.sha256` manifest checked by
+`bash veProof3.sh` has digest
+`23feea28bf4f2d58df801552fd5dfe02a09518d6f29a3a10d9f7ea27cd0f0f67`.
+Main fast-forwarded to `d72331f2` during the replay. Its standalone
+x64 rounding changes are included in the next exact-tree gate.
+
+The local gate on `d72331f2` with tree `4cc7dc40d186` timed
+out at 15:00.73 during Intgine check 48 of 127. All eight Flexbox
+groups, core sanitizer checks and 236 Playwright cases had passed.
+I stopped its repeat at 7:47.64 after `afd4282a` changed Temporal.
+The cancellation interrupted Node and core checks. I verified the
+workers exited, fast-forwarded, retained both journal entries and
+rechecked the source manifest. See `gate-d72331f2-4cc7dc40d186`.
+The separate upstream job #1408 reached its 20-minute limit during
+deployment verification. The eight Flexbox groups and 236 browser
+cases passed, but it archived no site.
+
+I stopped the next gate at 11:29.49 when `1796828c` superseded
+`afd4282a`. The eight Flexbox groups on tree `44b73c5935f6`
+had passed. The cancellation interrupted other checks. All 250
+Flexbox inputs match the verified replay after the fast-forward.
+
+The next run on `1796828c` passed all eight Flexbox groups and
+core sanitizers before `d9ab89b7` changed the worker pool. I stopped
+the superseded run at 12:26.90 and fast-forwarded. The private
+worker results above used the earlier pool.
+
+The next three runs on `d9ab89b7`, `ddcb71c0` and `e23d9676`
+passed the Flexbox groups but I stopped each when the base changed.
+Tree `2788e8857d73` on `eda90479` timed out at 15:00.68 at
+Intgine check 119 of 127 after all 233 current browser cases, all eight
+Flexbox groups and the sanitizer checks passed. I fetched `70063096`
+with its scheduling change and checked the same 250 inputs again.

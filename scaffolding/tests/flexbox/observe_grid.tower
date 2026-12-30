@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+// Link the native event wrapper from visit_trace. Use a fresh pair of
+// observers for each layout without resetting either tree or its caches.
+import tower;
+import oracle;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+
+struct GridTotals {
+    events: usize;
+    layouts: usize;
+    cached_layouts: usize;
+    measurements: usize;
+    cached_measurements: usize;
+    failures: VisitFailures;
+    wrong: bool;
+}
+
+fn observe_grid(totals: GridTotals*, tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, owner: FlexSize, dir: FlexDirection): void {
+    var cfg = YGNodeGetConfig(refs[1]);
+    if YGConfigGetContext(cfg) != null || tree.events != null { trap("Need private listeners", 0); }
+    var ref: Observed = { refs: refs, nodes: tree.count, ..default };
+    var hook: VisitHook = { log: &ref, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var result: Observed = default;
+    var storage: FlexListener = default;
+    var events = flex_events(&storage, 1);
+    if !flex_listen(&events, bits(usize, &result), capture) { trap("Listener rejected", 0); }
+    tree.events = &events;
+    defer { tree.events = null; }
+    compare_tree(tree, refs, c, owner, dir);
+    if result.count == 0 || ref.count == 0 { trap("Missing root observation", 0); }
+    // Perturb only the first observed visit and the pass summary. The
+    // underlying layout and all later queries remain unchanged.
+    if totals.wrong && c.pass == 2 {
+        result.visits[0] += 10;
+        result.summary.max_cache++;
+    }
+    var report = *c;
+    report.pass = (c.pass / 2) - 1;
+    inspect_events(&report, &result, &ref, &totals.failures, c.verbose);
+    c.errors = report.errors;
+    totals.events += ref.count;
+    totals.layouts += convert(usize, ref.summary.layouts);
+    totals.measurements += convert(usize, ref.summary.measures);
+    totals.cached_layouts += convert(usize, ref.summary.cached_layouts);
+    totals.cached_measurements += convert(usize, ref.summary.cached_measures);
+}
+
+fn report_grid(t: GridTotals*): void {
+    printf("%s visits=%zu layout=%zu measure=%zu %s cached-layout=%u cached-measure=%u\n",
+        "events", t.events, t.layouts, t.measurements, "hits", convert(u32, t.cached_layouts), convert(u32, t.cached_measurements));
+    printf("%s order=%zu stats=%zu payload=%zu\n", "event failures",
+        t.failures.order, t.failures.stats, t.failures.payload, "", 0, 0);
+}
