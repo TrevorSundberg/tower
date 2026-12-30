@@ -754,6 +754,43 @@ struct StrongholdArrayAudit {
     events: ArrayEvents;
     frame: FoundationNode*;
     owner: ArrayOwner;
+    witness: StrongholdArrayWitness*;
+}
+
+// An optional, caller-owned borrow. Keep its storage and the semantic
+// world live and stationary until the last read. Never serialize this.
+struct StrongholdArrayWitness {
+    slot: StrongholdArrayWitness*;
+    program: SemanticProgram*;
+    root: void*;
+    width: u32;
+    exported: bool;
+    frame: FoundationNode*;
+    allocation: void*;
+    binding: void*;
+    guard: void*;
+    helper: void*;
+    count: u64;
+    output: u64;
+}
+
+// A matching identity does not establish that the graph still checks.
+// Recheck the live program and let the consumer compare its recorded
+// operands with those visited now. No replay is needed on the driver path.
+fn stronghold_recheck_array(w: StrongholdArrayWitness*, program: SemanticProgram*, width: u32,
+    frame: FoundationNode*, helper: void*, loan: ArrayCopySite*, budget: WorkBudget*, events: ArrayEvents): bool {
+    if w == null || w.slot != w || program == null || w.program != program || w.root != program.root
+        || w.width != width || w.frame != frame || w.helper != helper { return false; }
+    var fresh: StrongholdArrayWitness = default;
+    var audit: StrongholdArrayAudit = {exported:w.exported, events:events, witness:&fresh, ..default};
+    var at: usize = 0;
+    if stronghold_admit(program, width, budget, &at, null, null, &audit) != null { return false; }
+    // Substitution can hide a changed formal when two arguments name the same slot.
+    if helper != null && (loan == null || loan.source != audit.owner.loan.source
+        || loan.destination != audit.owner.loan.destination) { return false; }
+    return fresh.frame == frame && fresh.helper == helper && fresh.guard == w.guard
+        && fresh.allocation == w.allocation && fresh.binding == w.binding
+        && fresh.count == w.count && fresh.output == w.output;
 }
 
 fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
@@ -768,6 +805,7 @@ fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, 
         }
     }
     if array != null {
+        if array.witness != null { *array.witness = default; }
         array.frame = null;
         array.owner = default;
     }
@@ -1116,6 +1154,12 @@ fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, 
     if array != null && array.frame == null {
         return array.exported ? "This proof needs an exported function with a scoped array."
             : "This proof needs a scoped array in the program initializer.";
+    }
+    if array != null && array.witness != null {
+        var o = &array.owner;
+        *array.witness = {slot:array.witness, program:program, root:program.root, width:width,
+            exported:array.exported, frame:array.frame, allocation:o.allocation, binding:o.binding,
+            guard:o.guard, helper:o.invocation == null ? null : o.invocation.binding, count:o.count, output:o.output};
     }
     admitted = true;
     return null;

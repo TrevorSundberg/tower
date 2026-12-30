@@ -189,6 +189,14 @@ fn suspended_call(): void {
     puts("    some (z,xs,tail)");
     puts("  else none");
     puts("");
+    puts("-- Compare the physical return with the heap effect starting from the");
+    puts("-- suspended caller's actual bytes. Only the child's storage may differ.");
+    puts("def ChildReturn (root w : Nat) (ss : List SlotShape) (q : Link.Loaded) (a : ArrayRef)");
+    puts("    (x y : Nat) (pending z : Machine) (xs : List HeapAction) : Prop :=");
+    puts("  let r := moveValue pending a (pick q.child.binding.readSecond x y) (pick q.child.binding.writeSecond x y)");
+    puts("  Link.enough root q = true ∧ OwnerLayout.Safe (8*w) w q.h.size ss ∧");
+    puts("    xs = r.2.2 ∧ Frame (Link.childAt root q) q.child.size r.2.1 z");
+    puts("");
     puts("theorem borrowed {root w ss s arity args d bound caller e t n m i j image} {q : Link.Loaded}");
     puts("    (ok : Parameters.Checked (fun _ => 0) (8*w) w q.h.size arity ss)");
     puts("    (typed : Runtime.typed (8*w) arity args)");
@@ -213,7 +221,8 @@ fn suspended_call(): void {
     puts("      ∃ u, prepare ss b w m (pass s d i j ++ tail) =");
     puts("          some (u,a.block.start,get args i,get args j,tail) ∧");
     puts("        Frame b q.h.size m u ∧ StackBoundary.Unchanged (b+q.h.size) u z ∧");
-    puts("        During.HandedBack u a bs src dst ∧ SafeHistory a.width u r.2.2 := by");
+    puts("        During.HandedBack u a bs src dst ∧ SafeHistory a.width u r.2.2 ∧");
+    puts("        ChildReturn root w ss q a (get args i) (get args j) u z r.2.2 := by");
     puts("  obtain ⟨_,above,fits⟩ := of_decide_eq_true enough");
     puts("  have ownerRoom : Link.ownerAt root + q.h.size ≤ stackEnd :=");
     puts("    Nat.le_trans above (Nat.le_trans (Nat.le_add_right _ _) fits)");
@@ -230,7 +239,7 @@ fn suspended_call(): void {
     puts("  have result := move apart reserve ready (pick q.child.binding.readSecond (get args i) (get args j))");
     puts("    (pick q.child.binding.writeSecond (get args i) (get args j))");
     puts("  refine ⟨z,?_,prior,join result.2 ⟨atChild.1,fun p h => atChild.2 p (Nat.lt_of_lt_of_le h under)⟩,");
-    puts("    u,run,frame,before,loans,?_⟩");
+    puts("    u,run,frame,before,loans,?_,enough,ok.memory,result.1.symm,kept⟩");
     puts("  · rw [invokeFrom,run,Option.bind_eq_bind,Option.bind_some]");
     puts("    dsimp only");
     puts("    rw [ite_eq_left (rfl : (array e n).block.start = (array e n).block.start),fired,");

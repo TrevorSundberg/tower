@@ -4,7 +4,7 @@ import utility_checks;
 // Compare the checked Foundation execution with the byte machine.
 // The universal entry theorem remains independent of the
 // concrete allocator, fuel limit, print trace and mutation controls.
-fn lean_array_concrete(recorded: bool, score: bool, examples: bool): void {
+export fn lean_array_concrete(recorded: bool, score: bool, examples: bool): void {
     puts("namespace OwnerInput.Runtime.Concrete");
     puts("open Cells Cells.StackBoundary _root_.OwnerInput.Runtime.Initializer _root_.OwnerInput.Runtime.Unified");
     puts("set_option maxRecDepth 65536");

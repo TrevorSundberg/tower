@@ -1,0 +1,28 @@
+import tower;
+import can_transfer as guard;
+
+// Copy a delay preset to one speaker, returning the array to the mixer.
+fn copy_delay(delays: usize*, preset: usize, speaker: usize): void {
+    if guard.can_transfer(5, preset, speaker) {
+        delays[speaker] = delays[preset];
+    }
+}
+
+// Read speaker 2 after applying the same preset to two speakers.
+// All presets are positive, so zero means the mixer could not allocate.
+export fn cue_delay(preset: usize, left: usize, right: usize): usize {
+    var result: usize = 0;
+    var delays = alloc(usize, 5);
+    if delays != null {
+        defer free(delays);
+        delays[0] = 120;
+        delays[1] = 240;
+        delays[2] = 360;
+        delays[3] = 480;
+        delays[4] = 600;
+        copy_delay(delays, preset, left);
+        copy_delay(delays, preset, right);
+        result = delays[2];
+    }
+    return result;
+}

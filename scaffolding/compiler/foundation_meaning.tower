@@ -547,8 +547,32 @@ fn meaning_local_begin(m: Meaning*, write: MeaningWrite*, step: void*, n: Founda
     return true;
 }
 
-// Only a simple copy or indexed heap read may intervene. In particular
-// no call, loop or control transfer can carry an unfinished permission.
+// The projected owner runs in its own frame. Pass words from the caller
+// by value. Neither the saved address nor another pointer may escape to it.
+fn meaning_assignment_call(m: Meaning*, write: MeaningWrite*, call: FoundationNode*): bool {
+    var owner = m.assignment_owner;
+    if m.depth != 1 || call.value != null || call.binding == null || owner == null
+        || sem_get(call.binding) != owner || owner.external || owner.kind != KFunction
+        || !meaning_word(m, &call.type, 0) || !meaning_word(m, &owner.type, 0)
+        || call.items.length != owner.parameters.length { return false; }
+    for (var i: usize = 0 .. call.items.length) {
+        var arg = sem_get(call.items.data[i]);
+        var parameter = sem_get(owner.parameters.data[i]);
+        if arg == null || parameter == null || arg.kind != KOperand || !meaning_word(m, &arg.type, 0)
+            || !meaning_word(m, &parameter.type, 0) { return false; }
+        if arg.constant {
+            if arg.binding != null { return false; }
+        } else {
+            var source = sem_get(arg.binding);
+            if source == null || arg.binding == write.slot || !meaning_word(m, &source.type, 0)
+                || !meaning_frame_word(m, source) || meaning_place(m, arg.binding, arg.start) == write.address { return false; }
+        }
+    }
+    return true;
+}
+
+// Allow scalar copies, indexed reads and a checked call. No branch or
+// loop in this block can carry an unfinished destination to another path.
 fn meaning_local_step(m: Meaning*, write: MeaningWrite*, step: void*, n: FoundationNode*): bool {
     if write.slot == null { return meaning_local_begin(m, write, step, n); }
     if n.kind == KDeclare && n.value != null && (meaning_word(m, &n.type, 0) || meaning_word(m, &n.type, 1))
@@ -557,6 +581,7 @@ fn meaning_local_step(m: Meaning*, write: MeaningWrite*, step: void*, n: Foundat
         var place = meaning_place(m, step, n.start);
         var simple = input.kind == KOperand && input.binding != write.slot
             && meaning_word(m, &input.type, n.type.pointers);
+        if input.kind == KCall && n.type.pointers == 0 { simple = meaning_assignment_call(m, write, input); }
         if input.kind == KIndex && input.indirect && input.left != null && input.right != null
             && n.type.pointers == 0 && meaning_word(m, &input.type, 0) {
             var left = sem_get(input.left);
@@ -608,7 +633,7 @@ fn meaning_block(m: Meaning*, node: void*, start: usize): MeaningFlow {
         if m.outcome != MeaningOutcome.Running || m.fuel == 0 {
             flow.control = MeaningControl.Exhausted; break;
         }
-        if !m.checked_heap || !m.checked_assignments || !meaning_local_step(m, &pending, step, n) { flow = meaning_statement(m, step, n); }
+        if !m.checked_heap || m.assignment_owner == null || !meaning_local_step(m, &pending, step, n) { flow = meaning_statement(m, step, n); }
         if m.fuel != 0 { m.fuel--; }
         if flow.control != MeaningControl.Next { break; }
     }

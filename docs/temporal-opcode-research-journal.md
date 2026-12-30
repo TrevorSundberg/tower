@@ -292256,3 +292256,22 @@ without the components suite failed before execution and named
 `tower-selected-flexbox-components-jobs-1`. No test was removed
 from the actual suite. Check the entire release on the staged
 tree and retain the per-test times for comparison with Jenkins.
+
+### 2026-12-30 · Stronghold follows a saved index across a call
+
+In `index = forward(1, index)`, the checked Foundation evaluator saves
+the destination, passes the old index by value and rechecks the pointer
+before writing. Four changes to the owner, argument or saved pointer
+stop execution before output on both layouts in both forms. The proof
+distinguishes copies that print the same value and follows two successful
+calls that reuse an address with different allocation identities.
+The old identity stays revoked. See the [assignment and reuse checks](research/stronghold-proofs-proposal.md#2026-12-30--can-a-caller-safely-replace-its-old-index)
+for the private helper proof, library scope, assumptions and replay logs.
+
+Use [tower-prove](../scaffolding/examples/proofs/README.md#check-an-array-program-with-one-command)
+to check a supported program or its imported array library. Editing the
+last destination in the mixer changed the caller's layout. Both kernels
+checked the new read, copy and release in `projection-954`.
+The proof still relies on faithful translation into the model.
+The previous sensor tree passed the full local recipe in 775.970 s
+on run 742 and reached main in `1337265d9`.

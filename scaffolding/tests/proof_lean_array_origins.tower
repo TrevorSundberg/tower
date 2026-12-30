@@ -5,7 +5,7 @@ import utility_checks;
 // that every actual read observes this invocation's latest write, even
 // for a temporarily saved address. Keep all trace construction in the
 // proof language. No write history is needed in the generated program.
-fn lean_array_origins(recorded: bool, score: bool, examples: bool): void {
+export fn lean_array_origins(recorded: bool, score: bool, examples: bool): void {
     puts("namespace OwnerInput.Runtime.ReadOrigin");
     puts("open Cells Cells.StackBoundary ArrayReads _root_.OwnerInput.Runtime.Initializer _root_.OwnerInput.Runtime.Sequence _root_.OwnerInput.Runtime.Unified _root_.OwnerInput.Runtime.Concrete");
     puts("set_option maxRecDepth 65536");

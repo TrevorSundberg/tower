@@ -1,0 +1,7 @@
+import tower;
+import delay as audio;
+
+var monitor: usize = 2;
+print(audio.cue_delay(0, monitor, 4));
+print(audio.cue_delay(3, 5, monitor));
+print(audio.cue_delay(4, 4, 5));

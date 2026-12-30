@@ -140,8 +140,9 @@ struct Meaning {
     heap_scalar_bytes: vector(MeaningHeapScalarByte);
     last_identity: u64;
     checked_heap: bool;
-    // Only the projected array entry opts in to one-shot local assignments.
-    checked_assignments: bool;
+    // Only a checked array entry enables one-shot local assignments.
+    // A pending destination can survive a direct call to this exact owner.
+    assignment_owner: FoundationNode*;
     slots: vector(MeaningSlot);
     borrows: vector(MeaningBorrow);
     strings: vector(MeaningLiteral);

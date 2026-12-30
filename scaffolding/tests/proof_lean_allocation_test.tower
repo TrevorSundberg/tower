@@ -1,8 +1,16 @@
 import tower;
 import utility_checks;
 
-// Bind each typed allocation test to the exact instructions used by a visit.
-fn allocation_test_rules(): void {
+fn store_alignment(): void {
+    puts("-- A second walk of declarations supplies the seven fields independently.");
+    puts("def checkStores (q : Link.Loaded) (p : Program) (xs : List InitStore) :=");
+    puts("  decide (xs = initStores (get q.ids) 4 0 p.values)");
+    puts("");
+}
+
+// Public calls can check the sampled allocation and initialization
+// instructions independently of a particular startup sequence.
+fn gate_alignment(): void {
     puts("def gateCheck (w : Nat) (q : Link.Loaded) (g : Gate) : Bool :=");
     puts("  checkBranch g.test && (OwnerInput.header g.test q.ids &&");
     puts("    decide (g.types = gateTypes w ∧ g.answer = get q.rows 1 ∧ g.initial = get q.rows 2 ∧");
@@ -60,6 +68,10 @@ fn allocation_test_rules(): void {
     puts("  · rw [code,answer,initial,count];rfl");
     puts("#print axioms gateAgrees");
     puts("");
+}
+
+fn allocation_test_rules(): void {
+    gate_alignment();
     puts("-- Discharge the branch and all initialization operands on the same run.");
     puts("def TookGate (root w : Nat) (q : Link.Loaded) (g : Gate) (p : Program) (x : Tail)");
     puts("    (vs : List BorrowedHelper.Route) (stores : List InitStore)");
@@ -100,7 +112,7 @@ fn allocation_test_rules(): void {
     puts("    exact ⟨incoming,tested,entered,choice,owner,zero,z,skip,returned⟩");
     puts("  | some e =>");
     puts("    obtain ⟨_,sampled,_⟩ := call");
-    puts("    obtain ⟨_,_,_,incoming,tested,u,writes,z,actions,last,entered,choice,began,filled,_,_,final,_,count,history,retired⟩ := sampled");
+    puts("    obtain ⟨_,_,_,incoming,tested,u,writes,z,actions,last,entered,choice,began,filled,_,_,_,final,_,count,history,retired⟩ := sampled");
     puts("    obtain ⟨t,admit,init⟩ := filled");
     puts("    rw [dst,initial] at choice");
     puts("    unfold TookGate");

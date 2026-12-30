@@ -1,0 +1,24 @@
+import tower;
+import ..examples.proofs.stronghold_access.can_transfer as access;
+
+// Each caller chooses the indices. Keep the first value if the
+// request is invalid. Return zero if allocation fails.
+export fn forward(from: usize, into: usize): usize {
+    var result: usize = 0;
+    var values = alloc(usize, 2);
+    if values != null {
+        defer free(values);
+        values[0] = 7;
+        values[1] = 42;
+        if access.can_transfer(2, from, into) {
+            values[into] = values[from];
+        }
+        result = values[0];
+    }
+    return result;
+}
+
+var index: usize = 0;
+index = forward(1, index);
+// Only the caller branches. The supported assignment uses an unconditional print.
+if index != 0 { print(index); }

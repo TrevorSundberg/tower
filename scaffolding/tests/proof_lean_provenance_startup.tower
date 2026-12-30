@@ -4,6 +4,7 @@ import proof_lean_nat;
 import proof_lean_guarded_operands;
 import proof_lean_allocation_test;
 import proof_lean_argument_origins;
+import proof_lean_nested_loans;
 
 // Bind each argument to the execution used for the checked memory history.
 export fn provenance_startup(): void {
@@ -251,7 +252,7 @@ export fn provenance_startup(): void {
     puts("    obtain ⟨h,admit,_⟩ := handoff.2");
     puts("    obtain ⟨z,steps,_,kept⟩ := every m valid idle reserve loans active vals actual e h admit");
     puts("    cases Option.some.inj (call.symm.trans steps.1)");
-    puts("    exact ⟨steps,sampledExecution aligned steps child arms sample,kept,onReturn aligned steps⟩");
+    puts("    exact ⟨steps,sampledExecution cert readCode size actual aligned steps child arms sample,kept,onReturn aligned steps⟩");
     puts("#print axioms dispatches");
     puts("");
     puts("def AllCalls (child : Arm) (arms : List CallerStep) (x : Tail) (root w arity : Nat) (p : Program) (b : Branch) (vs : List BorrowedHelper.Route)");
@@ -301,8 +302,27 @@ export fn provenance_startup(): void {
     puts("    Anchored child arms x root w arity p b vs image q cs count spec c rows output := by");
     puts("  exact ⟨matchCode,Startup.recorded complete audit⟩");
     puts("#print axioms anchored");
+    replayed_visits();
     identity_rules();
     puts("end Provenance");
+    nested_loan_rules();
+    startup_word_input();
+}
+
+fn gate_result(width: usize): void {
+    lean_text("theorem onGate : Provenance.BoundGate "); lean_index(width);
+    puts(" code programBranch program capture stores entryGate :=");
+    puts("  Provenance.gateAgrees loaded rfl aligned (by decide +kernel) (by decide +kernel)");
+    puts("#print axioms onGate");
+}
+
+export fn library_gate_results(): void {
+    puts("namespace Narrow");
+    gate_result(4);
+    puts("end Narrow");
+    puts("namespace Wide");
+    gate_result(8);
+    puts("end Wide");
 }
 
 export fn provenance_result(width: usize): void {
@@ -314,10 +334,7 @@ export fn provenance_result(width: usize): void {
     puts(" arity program programBranch code via stores :=");
     puts("  Provenance.checkedStores (root := rootFrame) (q := code) loaded rfl (by decide +kernel) (by decide +kernel)");
     puts("#print axioms everyStore");
-    lean_text("theorem onGate : Provenance.BoundGate "); lean_index(width);
-    puts(" code programBranch program capture stores entryGate :=");
-    puts("  Provenance.gateAgrees loaded rfl aligned (by decide +kernel) (by decide +kernel)");
-    puts("#print axioms onGate");
+    gate_result(width);
     lean_text("theorem originOfCalls : Provenance.AllCalls childArm callerSteps capture rootFrame "); lean_index(width);
     puts(" arity program programBranch via image code actions :=");
     puts("  Provenance.allCalls (q := code) (root := rootFrame) loaded rfl (by decide +kernel) aligned typedArms (by decide +kernel)");
@@ -334,6 +351,15 @@ export fn provenance_result(width: usize): void {
     puts("    (Resumed.measuredReads (Provenance.reads originOfCalls) rfl (by decide +kernel) (by decide +kernel))");
     puts("#print axioms actualArguments");
     origin_results(width, true);
+    puts("theorem checkedReruns :");
+    puts("    let observed := Provenance.WithReruns childArm callerSteps capture rootFrame Recorded.certificate.width");
+    puts("      program programBranch code image via");
+    puts("    Provenance.Startup.All shared via observed actions ∧");
+    puts("    Provenance.Startup.Recorded shared via observed actions (Runtime.Initializer.requests actions)");
+    puts("      (Provenance.outputs program actions) Recorded.certificate Recorded.accesses Recorded.prints :=");
+    puts("  ⟨Provenance.AllCalls.rerun originOfCalls,Provenance.Anchored.rerun actualArguments⟩");
+    puts("#print axioms checkedReruns");
+    nested_loan_result();
     puts("open Cells Cells.StackBoundary");
     lean_text("theorem everyRelease : Provenance.Discipline childArm callerSteps capture rootFrame "); lean_index(width);
     puts(" arity program programBranch via image code actions :=");
@@ -631,4 +657,60 @@ fn identity_rules(): void {
     puts("      | none => rfl");
     puts("      | some out => dsimp only [Option.bind_eq_bind,Option.bind_some];rw [ih]");
     puts("#print axioms sameRun");
+}
+
+fn replayed_visits(): void {
+    puts("-- Keep the caller, actual arguments, offer and answer from one recorded");
+    puts("-- invocation. A denied allocation returns zero without lending storage.");
+    puts("def Reruns (arms : List CallerStep) (x : Tail) (root w : Nat) (p : Program) (b : Branch)");
+    puts("    (q : Link.Loaded) (image : Link.Image) (vs : List BorrowedHelper.Route) (rs : List Borrow) : Unified.Accepted :=");
+    puts("  fun caller offer args out => match offer with");
+    puts("    | none => Skipped root w b (onlyOwner q) x caller args out");
+    puts("    | some e =>");
+    puts("      let ss := q.h.shapes");
+    puts("      let base := Link.ownerAt root");
+    puts("      let a := array e p.count");
+    puts("      let rows := Inline.instructions arms ++ x.rows");
+    puts("      ∃ incoming test u writes actions,");
+    puts("        Incoming.enterShared ss base caller args q.h.params.length = some incoming ∧");
+    puts("        BeginOwner.branch ss base w incoming b (some e) (get q.rows 1) (get q.rows 2) = some (test,1) ∧");
+    puts("        BeginOwner.run ss base w a p.count test [] (q.rows.drop 4) = some (u,writes,rows) ∧");
+    puts("        TransferLogs a args p.sites actions ∧");
+    puts("        SafeReruns x root w p b q image vs caller rs args e out u rows writes actions");
+    puts("");
+    puts("theorem Visit.rerun {child arms root w p b q image vs x rs caller offer args out}");
+    puts("    (visit : Visit child arms root w p b q image vs x rs caller offer args out) :");
+    puts("    Reruns arms x root w p b q image vs rs caller offer args out := by");
+    puts("  cases offer with");
+    puts("  | none => exact visit.2.2");
+    puts("  | some e =>");
+    puts("    have checked : SampledExecution child arms x root w p b q image vs caller rs args e out := visit.2.2.1");
+    puts("    obtain ⟨_,_,incoming,test,u,writes,z,actions,last,entered,branch,began,_,_,_,logs,_,_,_,safe⟩ := checked.rerun");
+    puts("    exact ⟨incoming,test,u,writes,actions,entered,branch,began,logs,safe⟩");
+    puts("#print axioms Visit.rerun");
+    puts("");
+    puts("-- Strengthen the same Assigned derivation. No second provider call,");
+    puts("-- replacement step list or choice of different arguments is involved.");
+    puts("def WithReruns (child : Arm) (arms : List CallerStep) (x : Tail) (root w : Nat) (p : Program)");
+    puts("    (b : Branch) (q : Link.Loaded) (image : Link.Image) (vs : List BorrowedHelper.Route)");
+    puts("    (rs : List Borrow) : Unified.Accepted := fun m e args out =>");
+    puts("  Visit child arms root w p b q image vs x rs m e args out ∧ Reruns arms x root w p b q image vs rs m e args out");
+    puts("");
+    puts("theorem AllCalls.rerun {child arms x root w arity p b vs image q cs}");
+    puts("    (ok : AllCalls child arms x root w arity p b vs image q cs) :");
+    puts("    Startup.All (Resumed.startup root w arity p b vs image q) vs");
+    puts("      (WithReruns child arms x root w p b q image vs) cs := by");
+    puts("  intro m valid idle reserve rs active proposal seed");
+    puts("  obtain ⟨n,steps,bits,ran,path,rest⟩ := ok m valid idle reserve rs active proposal seed");
+    puts("  exact ⟨n,steps,bits,ran,refineVisits path (fun _ _ _ _ seen => seen.rerun),rest⟩");
+    puts("#print axioms AllCalls.rerun");
+    puts("");
+    puts("theorem Anchored.rerun {child arms x root w arity p b vs image q cs count spec c rows output}");
+    puts("    (ok : Anchored child arms x root w arity p b vs image q cs count spec c rows output) :");
+    puts("    Startup.Recorded (Resumed.startup root w arity p b vs image q) vs");
+    puts("      (WithReruns child arms x root w p b q image vs) cs count spec c rows output := by");
+    puts("  obtain ⟨_,width,audit,history,n,steps,bits,ran,path,rest⟩ := ok");
+    puts("  exact ⟨width,audit,history,n,steps,bits,ran,refineVisits path (fun _ _ _ _ seen => seen.rerun),rest⟩");
+    puts("#print axioms Anchored.rerun");
+    puts("");
 }

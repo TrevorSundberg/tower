@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Derive borrow and release steps from the requests, then check their order against the ordinary heap permission predicate.
-fn lean_array_permissions(examples: bool): void {
+export fn lean_array_permissions(examples: bool): void {
     puts("namespace LifetimeOfArray");
     puts("open Cells Cells.ElementCopy GuardExecution Reentrant");
     puts("set_option maxHeartbeats 4000000");

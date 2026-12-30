@@ -3,6 +3,8 @@ import utility_checks;
 import proof_lean_copy_execution;
 import proof_lean_copy_sites;
 import proof_lean_guard_heap;
+import proof_lean_last_write;
+import proof_lean_conditional;
 
 extern fn lean_startup_rules(): void;
 

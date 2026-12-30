@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Compose guard calls with the array lifetime and prove the matching release works, including coalescing adjacent free ranges.
-fn lean_array_ownership(examples: bool): void {
+export fn lean_array_ownership(examples: bool): void {
     puts("namespace LifetimeOfArray");
     puts("open Cells Cells.ElementCopy GuardExecution Reentrant");
     puts("set_option maxHeartbeats 3000000");

@@ -150,11 +150,19 @@ set(export_frames "${proof_examples}/stronghold_access/prices.tower" first_price
   "${proof_examples}/stronghold_access/forward.tower" forward ${borrowed_frames})
 add_test(NAME tower-proof-export-frames COMMAND tower-proof-check
   "${proof_root}" --audit-entry ${export_frames})
+set(library_helper "${proof_examples}/stronghold_access/delay.tower" cue_delay)
+set(library_frames "${proof_examples}/stronghold_access/panel.tower" right_brightness ${library_helper})
+add_test(NAME tower-proof-export-library COMMAND tower-proof-check
+  "${proof_root}" --export-library ${library_frames})
 # Exercise both kinds of owner through the public path without fixed answers.
 set(inventory_frame "${proof_examples}/stronghold_access/inventory.tower" inventory)
 set(sensor_frame "${proof_examples}/stronghold_access/sensors.tower" display_reading)
+set(readback_frame "${proof_examples}/stronghold_access/readback.tower" readback)
+set(assignment_frame "${proof_examples}/stronghold_access/assign_result.tower" forward)
 add_test(NAME tower-proof-export-inventory COMMAND tower-proof-check
-  "${proof_root}" --export-entry ${inventory_frame} ${sensor_frame})
+  "${proof_root}" --export-entry ${inventory_frame} ${sensor_frame} ${readback_frame} ${assignment_frame})
+add_test(NAME tower-proof-assignment-target COMMAND tower-proof-check --mutations
+  "${proof_root}" --export-entry ${assignment_frame})
 add_test(NAME tower-proof-guarded-changes COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/guarded_changes.tower")
 add_test(NAME tower-proof-sale-label COMMAND tower-proof-check
@@ -279,6 +287,10 @@ if(TOWER_LEAN_KERNEL)
     set_target_properties(${name} PROPERTIES LINKER_LANGUAGE C)
   endfunction()
   tower_lean_program(tower-check-lean tools/check_lean)
+  tower_lean_program(tower-prove tools/prove)
+  add_dependencies(tower-prove tower-proof-check tower-check-lean)
+  tower_lean_program(tower-proof-lean-entry-checks tests/proof_entry_checks)
+  add_test(NAME tower-proof-lean-entry-checks COMMAND tower-proof-lean-entry-checks)
   target_link_libraries(tower-check-lean PRIVATE "${TOWER_GMP_LIBRARY}")
   tower_lean_program(tower-lean-successor examples/proofs/successor)
   tower_lean_program(tower-lean-reader tests/lean_reader)
@@ -296,6 +308,12 @@ if(TOWER_LEAN_KERNEL)
   endforeach()
   if(TOWER_LEAN_EXECUTABLE)
     get_filename_component(lean_bin "${TOWER_LEAN_EXECUTABLE}" DIRECTORY)
+    add_dependencies(tower-proof-lean-entry-checks tower-prove)
+    foreach(case IN ITEMS missing-symbol unsupported-caller library-caller)
+      add_test(NAME tower-proof-lean-entry-${case}
+        COMMAND tower-proof-lean-entry-checks "--${case}" "${proof_root}"
+          "$<TARGET_FILE_DIR:tower-prove>" "${lean_bin}")
+    endforeach()
     tower_lean_program(tower-lean-mutation tests/lean_successor)
     target_link_libraries(tower-lean-mutation PRIVATE "${TOWER_GMP_LIBRARY}")
     add_test(NAME tower-proof-lean-successor
@@ -512,7 +530,8 @@ if(TOWER_LEAN_EXECUTABLE)
       "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DLAST_READER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/last_reader.tower"
       "-DCOPY_ARRAYS=${copy_arrays}" "-DLOCAL_ARRAYS=${local_arrays}" "-DGUARD_ARRAYS=${guard_arrays}"
       "-DEXPORT_FRAMES=${export_frames}" "-DBORROWED_FRAMES=${borrowed_frames}" "-DINVENTORY_FRAME=${inventory_frame}"
-      "-DSENSOR_FRAME=${sensor_frame}"
+      "-DSENSOR_FRAME=${sensor_frame}" "-DREADBACK_FRAME=${readback_frame}" "-DASSIGNMENT_FRAME=${assignment_frame}"
+      "-DLIBRARY_FRAMES=${library_frames}" "-DLIBRARY_HELPER=${library_helper}"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-guarded-changes
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

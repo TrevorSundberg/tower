@@ -11,7 +11,7 @@ extern fn lean_fork_results(): void;
 
 // The forward check visits both arms once and checks the shared tail
 // against the permissions that remain on both paths.
-fn lean_conditional_rules(): void {
+export fn lean_conditional_rules(): void {
     puts("-- Only pre-existing address names can escape the two arms. A caller");
     puts("-- can introduce more names once control has joined again.");
     puts("structure Versions where");
@@ -3745,7 +3745,7 @@ fn lean_fork_load_events(): void {
     puts("");
 }
 
-fn lean_conditional_recorded(guarded: bool): void {
+export fn lean_conditional_recorded(guarded: bool): void {
     if !guarded {
         puts("def capacity32 := physical32Slots");
         puts("def capacity64 := physical64Slots");
@@ -3803,7 +3803,7 @@ fn lean_conditional_recorded(guarded: bool): void {
     lean_conditional_audit();
 }
 
-fn lean_conditional_audit(): void {
+export fn lean_conditional_audit(): void {
     lean_loan_end();
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.mergeEarlier");
     puts("#print axioms OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.mergeCurrent");

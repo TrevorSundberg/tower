@@ -1,0 +1,251 @@
+import tower;
+import proof_entry_roots;
+import tools.tool_process_linux;
+import tools.tool_files_posix;
+import tools.tool_files_linux;
+import tools.tool_streams_posix;
+import library.libc;
+import library.vector;
+import library.bytes;
+import library.bytes_types;
+import host.driver_files;
+import compiler.host_text;
+
+extern fn fileno(file: void*): i32;
+extern fn fflush(file: void*): i32;
+extern fn access(path: u8*, mode: i32): i32;
+
+struct ProofTools {
+    root: u8*;
+    tools: u8*;
+    lean: u8*;
+    work: u8*;
+    library_only: bool;
+}
+
+fn proof_error(message: u8*): bool { puts(message); return false; }
+
+fn executable(directory: u8*, name: u8*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if tool_join(&path, directory, name) && tool_file_kind(path.data, true) == ToolFileKind.Regular
+        && access(path.data, 1) == 0 { return true; }
+    puts("Missing executable");
+    puts(name);
+    return false;
+}
+
+// Every child starts in the new directory. Absolute executable paths,
+// a fresh LEAN_PATH, and no inherited LEAN_SYSROOT or arbitrary options.
+fn proof_stage(p: ProofTools*, bin: u8*, name: u8*, args: u8**, names: vector(u8*)*,
+    jobs: u8*, file: u8*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    var search: ByteBuffer = default; defer bytes_dispose(&search);
+    var cmd: vector(u8*) = default; defer vector_dispose(&cmd);
+    if !tool_join(&path, bin, name) || !tool_join(&output, p.work, file) { return false; }
+    // Lean 4.37 leanexport asks "lean --print-prefix" for its own sysroot.
+    if !proof_text(&search, "PATH=") || !proof_text(&search, p.lean)
+        || !proof_text(&search, ":/usr/bin:/bin") || !host_text_terminate(&search) { return false; }
+    var initial: u8*[11] = {"/usr/bin/env", "--ignore-environment", "--chdir", p.work,
+        search.data, "LANG=C.UTF-8", "LEAN_PATH=.", "IN=Proof.ndjson",
+        jobs ?? "TOWER_LEAN_JOBS=1", path.data, null};
+    for (var i: usize = 0; initial[i] != null; i++) {
+        if !tool_process_argument(&cmd, initial[i]) { return false; }
+    }
+    for (var i: usize = 0; args[i] != null; i++) {
+        if !tool_process_argument(&cmd, args[i]) { return false; }
+    }
+    if names != null {
+        foreach (var root in names) { if !tool_process_argument(&cmd, root) { return false; } }
+    }
+    if !tool_process_argument(&cmd, null) { return false; }
+    puts(file);
+    fflush(null);
+    var stream = fopen(output.data, "wbxe");
+    if stream == null { return proof_error("Cannot create the proof output file."); }
+    var fd = fileno(stream);
+    if fd < 0 { fclose(stream); return false; }
+    var status = tool_process_output(initial[0], cmd.data, fd);
+    if fclose(stream) != 0 || status.kind != ToolProcessKind.Exited || status.exit_code != 0 {
+        if strcmp(file, "Proof.lean") == 0 {
+            return proof_error("Proof export failed. See the diagnostic above.");
+        }
+        puts("Check the failed stage and its output");
+        puts(output.data);
+        return false;
+    }
+    return true;
+}
+
+fn read_output(p: ProofTools*, file: u8*, buffer: ByteBuffer*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    return tool_join(&path, p.work, file) && tool_read_file(path.data, 16777216, buffer)
+        && buffer.length != 0;
+}
+
+fn fresh_module(p: ProofTools*, file: u8*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    return tool_join(&path, p.work, file) && tool_file_kind(path.data, false) == ToolFileKind.Regular;
+}
+
+fn lean_version(p: ProofTools*): bool {
+    var args: u8*[2] = {"--version", null};
+    var version: ByteBuffer = default; defer bytes_dispose(&version);
+    var required = "Lean (version 4.37.0, x86_64-unknown-linux-gnu,";
+    if !proof_stage(p, p.lean, "lean", &args[0], null, null, "Lean.version")
+        || !read_output(p, "Lean.version", &version) || version.length <= strlen(required)
+        || memcmp(version.data, required, strlen(required)) != 0 {
+        return proof_error("Use the Linux x64 Lean 4.37.0 bin directory containing lean, leanexport and leanchecker.");
+    }
+    return true;
+}
+
+fn generate(p: ProofTools*, input: u8*, symbol: u8*, names: vector(u8*)*): bool {
+    var selected: u8*[5] = {p.root, p.library_only ? "--export-library" : "--export-entry", input, symbol, null};
+    if !proof_stage(p, p.tools, "tower-proof-check", &selected[0], null, null, "Proof.lean") { return false; }
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    if !read_output(p, "Proof.lean", &source) || !requested_entry(&source, symbol, names, p.library_only) {
+        return proof_error("Expected the named export on both layouts in source and printed Foundation.");
+    }
+    // Use one fixed input for the existing general rules. No fixture answer
+    // tables, precompiled user modules or other proof tests are imported.
+    var base: ByteBuffer = default; defer bytes_dispose(&base);
+    if !tool_join(&base, p.root, "examples/proofs/stronghold_access/last_reader.tower") { return false; }
+    var rules: u8*[6] = {p.root, "--record-bindings", base.data, "--admit-arrays", base.data, null};
+    return proof_stage(p, p.tools, "tower-proof-check", &rules[0], null, null, "recorded_last_reader.lean");
+}
+
+// Do not accept a truncated or followed-by-extra-output success line.
+fn after_count(text: u8*): u8* {
+    if *text < *"1" || *text > *"9" { return null; }
+    while *text >= *"0" && *text <= *"9" { text++; }
+    return text;
+}
+
+fn tower_accepted(report: ByteBuffer*): bool {
+    if !host_text_terminate(report) || strlen(report.data) != report.length { return false; }
+    var head = "Lean logic accepted at line ";
+    var middle = " after ";
+    if strncmp(report.data, head, strlen(head)) != 0 { return false; }
+    var line = after_count(report.data + strlen(head));
+    if line == null || strncmp(line, middle, strlen(middle)) != 0 { return false; }
+    var declarations = after_count(line + strlen(middle));
+    return declarations != null && strcmp(declarations, " declarations (checked)\n") == 0;
+}
+
+fn compile_proof(p: ProofTools*, names: vector(u8*)*): bool {
+    var log: ByteBuffer = default; defer bytes_dispose(&log);
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var base: u8*[4] = {"-o", "recorded_last_reader.olean", "recorded_last_reader.lean", null};
+    if !proof_stage(p, p.lean, "lean", &base[0], null, null, "recorded_last_reader.log") { return false; }
+    if !fresh_module(p, "recorded_last_reader.olean") || !read_output(p, "recorded_last_reader.lean", &source)
+        || !read_output(p, "recorded_last_reader.log", &log)
+        || !audited_report(&source, &log, null) {
+        return proof_error("Shared rules failed their axiom audit. Check your proof tool versions.");
+    }
+    var entry: u8*[4] = {"-o", "Proof.olean", "Proof.lean", null};
+    if !proof_stage(p, p.lean, "lean", &entry[0], null, null, "Proof.log") { return false; }
+    if !fresh_module(p, "Proof.olean") || !read_output(p, "Proof.lean", &source)
+        || !read_output(p, "Proof.log", &log)
+        || !audited_report(&source, &log, names) {
+        return proof_error("The entry proof did not report the complete expected set of axiom-free results.");
+    }
+    return true;
+}
+
+fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
+    var emit: u8*[3] = {"Proof", "--", null};
+    var replay: u8*[3] = {"--from-export", "Proof.ndjson", null};
+    var require: u8*[2] = {"--require-theorems", null};
+    if !proof_stage(p, p.lean, "leanexport", &emit[0], names, null, "Proof.ndjson")
+        || !proof_stage(p, p.lean, "leanchecker", &replay[0], null, null, "Proof.kernel.log") { return false; }
+    var lean: ByteBuffer = default; defer bytes_dispose(&lean);
+    var success = "Lean default kernel accepts the solution\n";
+    if !read_output(p, "Proof.kernel.log", &lean)
+        || bytes_compare(lean.data, lean.length, success, strlen(success)) != 0 {
+        return proof_error("Missing Lean kernel acceptance.");
+    }
+    if !proof_stage(p, p.tools, "tower-check-lean", &require[0], names, "TOWER_LEAN_JOBS=1", "Proof.1.log")
+        || !proof_stage(p, p.tools, "tower-check-lean", &require[0], names, "TOWER_LEAN_JOBS=4", "Proof.4.log") {
+        return false;
+    }
+    var one: ByteBuffer = default; defer bytes_dispose(&one);
+    var four: ByteBuffer = default; defer bytes_dispose(&four);
+    if !read_output(p, "Proof.1.log", &one) || !read_output(p, "Proof.4.log", &four)
+        || !tower_accepted(&one)
+        || bytes_compare(one.data, one.length, four.data, four.length) != 0 {
+        return proof_error("Missing or mismatched Tower kernel acceptance.");
+    }
+    return true;
+}
+
+fn usage(): void {
+    puts("Usage: tower-prove SOURCE EXPORT [--library] [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
+    puts("Use Lean 4.37.0 on Linux x64. Set LEAN_BIN or use --lean-bin. The output parent must exist.");
+    puts("The output directory receives a fresh proof.XXXXXX directory for each attempt.");
+    puts("This verifies supported exported word-array programs at the Foundation level.");
+    puts("Use --library after the export name for a file with declarations only.");
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 2 && argv[1] == "--help" { usage(); return 0; }
+    if argc < 3 || *argv[1] == 0 || *argv[2] == 0 { usage(); return 2; }
+    var resource: u8* = null;
+    var tools: u8* = null;
+    var lean: u8* = null;
+    var out: u8* = null;
+    var library_only = argc > 3 && argv[3] == "--library";
+    var first: i32 = library_only ? 4 : 3;
+    if (argc - first) % 2 != 0 { usage(); return 2; }
+    for (var i: i32 = first; i < argc; i += 2) {
+        var value = argv[i+1];
+        if *value == 0 { usage(); return 2; }
+        if argv[i] == "--root" && resource == null { resource = value; }
+        else if argv[i] == "--tools" && tools == null { tools = value; }
+        else if argv[i] == "--lean-bin" && lean == null { lean = value; }
+        else if argv[i] == "--out" && out == null { out = value; }
+        else { usage(); return 2; }
+    }
+    lean = lean ?? getenv_or("LEAN_BIN", null);
+    if lean == null { usage(); return 2; }
+    // The source spelling determines how sibling imports resolve. Convert
+    // a relative input to an absolute path without following the last link.
+    var here = realpath(".", null); defer free(here);
+    var name: ByteBuffer = default; defer bytes_dispose(&name);
+    var source = argv[1];
+    if *source != *"/" {
+        if here == null || !tool_join(&name, here, source) { return 2; }
+        source = name.data;
+    }
+    if tool_file_kind(source, true) != ToolFileKind.Regular || access(source, 4) != 0 {
+        puts("Supply a readable Tower source file."); return 2;
+    }
+    var p: ProofTools = default;
+    p.library_only = library_only;
+    p.root = realpath(resource ?? "scaffolding", null); defer free(p.root);
+    p.tools = realpath(tools ?? "build/proofs", null); defer free(p.tools);
+    p.lean = realpath(lean, null); defer free(p.lean);
+    if p.root == null || !tool_directory(p.root) { puts("Cannot open the scaffolding directory."); return 2; }
+    if p.tools == null || !tool_directory(p.tools) { puts("Cannot open the proof tools directory."); return 2; }
+    if p.lean == null || !tool_directory(p.lean) { puts("Cannot open the Lean bin directory."); return 2; }
+    if strstr(p.lean, ":") != null { puts("Choose a Lean bin path without a PATH separator."); return 2; }
+    if !executable(p.tools, "tower-proof-check") || !executable(p.tools, "tower-check-lean")
+        || !executable(p.lean, "lean") || !executable(p.lean, "leanexport") || !executable(p.lean, "leanchecker") { return 2; }
+    var parent = realpath(out ?? p.tools, null); defer free(parent);
+    var stage: ByteBuffer = default; defer bytes_dispose(&stage);
+    if parent == null || !tool_join(&stage, parent, "proof.XXXXXX") || mkdtemp(stage.data) == null {
+        puts("Choose an existing writable output directory."); return 2;
+    }
+    p.work = stage.data;
+    puts("Proof evidence");
+    puts(p.work);
+    var names: vector(u8*) = default; defer tool_paths_dispose(&names);
+    if !lean_version(&p) || !generate(&p, source, argv[2], &names)
+        || !compile_proof(&p, &names) || !replay_proof(&p, &names) {
+        puts("Proof incomplete."); return 1;
+    }
+    if library_only {
+        puts("Both kernels verified the exported library function on 32-bit and 64-bit layouts.");
+    } else { puts("Both kernels verified the exported array program on 32-bit and 64-bit layouts."); }
+    return 0;
+}

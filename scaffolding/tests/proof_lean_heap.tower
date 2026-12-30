@@ -1009,29 +1009,108 @@ fn disturb_result_address(m: Meaning*, node: void*, address: u64, size: usize, v
     meaning_write(m, address, size, value == m.frame ? value + m.width : convert(u64, m.frame), n.start);
 }
 
-fn rejects_changed_address(root: void*, width: u32): bool {
+fn rejects_changed_address(root: void*, width: u32, owner: FoundationNode*): bool {
     var test: Meaning = default;
     defer meaning_close(&test);
     test.checked_heap = true;
-    test.checked_assignments = true;
+    test.assignment_owner = owner;
     test.after_scalar_write = disturb_result_address;
     foundation_meaning(&test, root, convert(usize, width), 12000);
     return test.outcome == MeaningOutcome.Undefined && test.after_scalar_write == null
         && test.undefined != null && sem_equal(test.undefined, "Changed local write address");
 }
 
-fn concrete_entry(proof: HeapProof*, root: void*, width: u32, controls: bool): bool {
+// Change the call before argument evaluation or the saved pointer after return.
+enum CallerChange: u8 { Owner, Argument, Redirect, Uninitialized }
+
+struct CallerAddressTest {
+    slot: u64;
+    redirected: u64;
+    change: CallerChange;
+    copied: FoundationNode*;
+    offset: usize;
+    observed: bool;
+    continued: bool;
+}
+
+fn observe_redirect(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    var test = bits(CallerAddressTest*, m.context);
+    if !test.observed && address == test.slot && value == test.redirected && size == m.width
+        && sem_get(node).type.pointers == 1 { test.observed = true; }
+    else { test.continued = true; }
+}
+
+fn disturb_caller(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    if m.depth != 1 || size != m.width || node == null { return; }
+    var n = sem_get(node);
+    if n.kind != KDeclare || n.value == null { return; }
+    var input = sem_get(n.value);
+    var test = bits(CallerAddressTest*, m.context);
+    if input.kind == KAddress { test.slot = address; }
+    if test.slot == 0 || test.slot == address { return; }
+    if test.change == CallerChange.Owner || test.change == CallerChange.Argument {
+        // Let the copy finish normally. Keep its word type and binding.
+        if input.kind != KOperand { return; }
+        test.copied = n;
+        test.offset = n.byte_offset;
+        if test.change == CallerChange.Argument { n.byte_offset = convert(usize, test.slot) - m.frame; }
+    } else {
+        if input.kind != KCall { return; }
+        test.redirected = address;
+        if test.change == CallerChange.Uninitialized { m.initialized.data[convert(usize, test.slot) + size - 1] = 0; }
+        else { meaning_write(m, test.slot, size, address, n.start); }
+    }
+    m.after_scalar_read = observe_redirect;
+    m.after_scalar_write = observe_redirect;
+}
+
+// Checked heap mode alone must still reject the first saved local address.
+fn rejects_unmarked_caller(root: void*, width: u32): bool {
+    var test: Meaning = {checked_heap:true, ..default};
+    defer meaning_close(&test);
+    foundation_meaning(&test, root, convert(usize, width), 12000);
+    return test.outcome == MeaningOutcome.Unsupported && test.events.length == 0 && test.output.length == 0
+        && test.error != null && sem_equal(test.error, "Expected an indirect scalar place");
+}
+
+fn rejects_changed_caller(root: void*, width: u32, owner: FoundationNode*, change: CallerChange): bool {
+    if change == CallerChange.Owner && !rejects_unmarked_caller(root, width) { return false; }
+    var saved: CallerAddressTest = {change:change, ..default};
+    var test: Meaning = default;
+    defer meaning_close(&test);
+    test.checked_heap = true;
+    // Match even the signature, index and body. Only declaration identity differs.
+    var twin = *owner;
+    test.assignment_owner = change == CallerChange.Owner ? &twin : owner;
+    test.context = bits(void*, &saved);
+    test.after_scalar_write = disturb_caller;
+    foundation_meaning(&test, root, convert(usize, width), 12000);
+    if saved.copied != null {
+        saved.copied.byte_offset = saved.offset;
+        return test.outcome == MeaningOutcome.Unsupported && !saved.observed && !saved.continued
+            && test.events.length == 0 && test.output.length == 0 && test.error != null
+            && sem_equal(test.error, "Finish the local assignment before another operation");
+    }
+    var uninitialized = change == CallerChange.Uninitialized;
+    return test.outcome == MeaningOutcome.Undefined && saved.redirected != 0 && saved.observed != uninitialized
+        && !saved.continued && test.output.length == 0 && test.undefined != null
+        && sem_equal(test.undefined, uninitialized ? "Uninitialized read" : "Changed local write address");
+}
+
+fn concrete_entry(proof: HeapProof*, root: void*, width: u32, owner: FoundationNode*, controls: bool): bool {
     // The score regression expects an executed callee address. An arbitrary
     // initializer may print a variable without calling the function at all.
-    if controls && !rejects_changed_address(root, width) { return heap_problem("Expected a changed local address to fail."); }
+    if owner == null { return heap_problem("Expected an admitted array owner."); }
+    if controls && !rejects_changed_address(root, width, owner) { return heap_problem("Expected a changed local address to fail."); }
     var test = &proof.meaning;
     test.checked_heap = true;
-    test.checked_assignments = true;
+    test.assignment_owner = owner;
     test.context = bits(void*, &proof.concrete);
     test.after_scalar_read = capture_entry_read;
     test.after_scalar_write = capture_entry_write;
     test.after_print = capture_entry_print;
     foundation_meaning(test, root, convert(usize,width), 12000);
+    test.assignment_owner = null;
     test.context = null;
     test.after_scalar_read = null;
     test.after_scalar_write = null;
@@ -1044,6 +1123,7 @@ fn concrete_entry(proof: HeapProof*, root: void*, width: u32, controls: bool): b
 }
 
 struct HeapProof {
+    checked: StrongholdArrayWitness;
     unguarded: bool;
     // Keep the checked Foundation nodes alive for the guard projection.
     batch: void*;
@@ -1091,6 +1171,7 @@ fn close_heap_proof(proof: HeapProof*): void {
     proof.search.uses.dispose();
     proof.frame = null;
     proof.copy = null;
+    proof.checked = default;
     if proof.batch != null { frontend_units_close(proof.batch); }
 }
 
@@ -1273,6 +1354,25 @@ fn stop_array_record(data: void*, value: u64, site: ArrayCopySite*): bool {
     return *remaining != 0;
 }
 
+fn cleared_array_witness(w: StrongholdArrayWitness*): bool {
+    return w.slot == null && w.program == null && w.root == null && w.width == 0 && !w.exported
+        && w.frame == null && w.allocation == null && w.binding == null && w.guard == null
+        && w.helper == null && w.count == 0 && w.output == 0;
+}
+
+// Check the whole successful loan witness before reusing its storage on failure.
+fn prime_array_witness(program: SemanticProgram*, budget: WorkBudget*, audit: StrongholdArrayAudit*, slot: StrongholdArrayWitness*): bool {
+    var request: StrongholdArrayAudit = {exported:true, witness:slot, ..default};
+    var at: usize = 0;
+    var owner = &audit.owner;
+    return stronghold_admit(program, program.pointer_bytes, budget, &at, null, null, &request) == null
+        && slot.slot == slot && slot.program == program && slot.root == program.root
+        && slot.width == program.pointer_bytes && slot.exported && slot.frame == audit.frame
+        && slot.allocation == owner.allocation && slot.binding == owner.binding && slot.guard == owner.guard
+        && owner.invocation != null && slot.helper == owner.invocation.binding
+        && slot.count == owner.count && slot.output == owner.output;
+}
+
 // These are the exported loan examples. Start with successful evidence.
 // Neither a missing initializer owner nor a recorder failure can reuse it.
 fn array_admission_controls(program: SemanticProgram*, audit: StrongholdArrayAudit*, budget: WorkBudget*): bool {
@@ -1287,21 +1387,27 @@ fn array_admission_controls(program: SemanticProgram*, audit: StrongholdArrayAud
     if missing == null || !sem_equal(missing, "This proof needs a scoped array in the program initializer.")
         || remaining != length || probe.frame != null || probe.owner.count != 0 { return false; }
     probe.exported = true;
+    var slot: StrongholdArrayWitness = default;
+    probe.witness = &slot;
+    if !prime_array_witness(program, budget, audit, &slot) { return false; }
     var stopped = stronghold_admit(program, program.pointer_bytes, budget, &at, null, null, &probe);
     if stopped == null || !sem_equal(stopped, "Stronghold ran out of space while checking this array.")
-        || remaining != 0 || probe.frame != null || probe.owner.count != 0 { return false; }
+        || remaining != 0 || probe.frame != null || probe.owner.count != 0
+        || !cleared_array_witness(&slot) { return false; }
 
     // A valid exported loan can be recorded before the entry frame fails.
     // Count every initializer to distinguish this case from early rejection.
     var root = sem_get(program.root);
     if root.locals.length == 0 { return true; }
+    if !prime_array_witness(program, budget, audit, &slot) { return false; }
     var bytes = root.frame_size;
     root.frame_size = 0;
     remaining = convert(usize, audit.owner.count) + 1;
     var late = stronghold_admit(program, program.pointer_bytes, budget, &at, null, null, &probe);
     root.frame_size = bytes;
     return late != null && sem_equal(late, "Stronghold found an invalid variable layout. Rebuild from source and check the declaration.")
-        && remaining == 1 && probe.frame == null && probe.owner.count == 0;
+        && remaining == 1 && probe.frame == null && probe.owner.count == 0
+        && cleared_array_witness(&slot);
 }
 
 // Mutate typed references, not bytes. Each replacement is in this
@@ -1613,7 +1719,12 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     if batch == null { return false; }
     // An audit that keeps a live Foundation node retains its batch
     // through export. Other modes can drop it before the next width.
-    defer { if proof.batch == null { frontend_units_close(batch); } }
+    defer {
+        if proof.batch == null {
+            proof.checked = default;
+            frontend_units_close(batch);
+        }
+    }
     if !frontend_units_source(batch, 1, path, source.data, source.length) { return false; }
     while !frontend_units_step(batch, true) {}
     var program = frontend_units_program(batch, 1);
@@ -1648,6 +1759,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     // Other witnesses exercise the heap model on ordinary Tower input.
     var exported = audit == HeapAudit.ArrayFunction || array_entry_audit(audit);
     var capture: StrongholdArrayAudit = {exported:exported, ..default};
+    if public_frame { capture.witness = &proof.checked; }
     var profile: u8* = null;
     if exported || audit == HeapAudit.Owner {
         proof.owner.interleaved = interleaved;
@@ -1726,7 +1838,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
                 return heap_problem("Use --record-array-entry to check the private call and its guard together.");
             }
             var helper = sem_get(target);
-            if public_frame { proof.copy = target; proof.helper.target = helper.index; }
+            if public_frame { proof.helper.target = helper.index; }
             proof.instruction = observed.loan;
             // The first guarded copy can be inline. The helper theorem
             // must refer to an actual call in the checked sequence.
@@ -1747,12 +1859,12 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
             }
         }
         if array_entry_audit(audit) && !project_array_entry(&proof.entry, program, selected, width, target) {
-            return heap_problem("Use usize declarations, copies, direct calls, assignments and prints. Write through a temporary address once before the next call or print. Use --array-function for the function alone.");
+            return heap_problem("Use usize declarations, copies, direct calls, assignments and prints. Pass only numbers to the array function and finish each assignment before printing. Use --array-function for the function alone.");
         }
-        if recorded_array_audit(audit) && !concrete_entry(proof, program.root, width, audit == HeapAudit.ScoreEntry) { return false; }
+        if recorded_array_audit(audit) && !concrete_entry(proof, program.root, width, selected, audit == HeapAudit.ScoreEntry) { return false; }
         if !project_array_call(&proof.code, selected) { return heap_problem("Cannot recover the array function instructions."); }
         if audit == HeapAudit.RecordedEntry { proof.batch = batch; }
-        if public_frame { proof.batch = batch; proof.frame = selected; }
+        if public_frame { proof.batch = batch; proof.frame = selected; proof.copy = target; }
         return true;
     }
     var expected_reads: usize = 0;

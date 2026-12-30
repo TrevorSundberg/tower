@@ -1,9 +1,20 @@
 import tower;
 import utility_checks;
+import proof_lean_allocation_test;
 
-// Attach the independently sampled guard operands to the same invocation,
-// with the entry and exit states of each inline or private helper arm.
-fn guarded_operands(): void {
+// A library export has no startup code. Its helper proof uses the same
+// alignment check as a program with a caller.
+export fn frame_arm_alignment(): void {
+    puts("namespace Provenance");
+    puts("open OwnerLayout OwnerInput.Runtime Cells Cells.ElementCopy Reentrant");
+    puts("open LifetimeOfArray AccessLog.ByteRun.WithCaller Exports.Exit Parameters BorrowedHelper");
+    arm_alignment();
+    store_alignment();
+    gate_alignment();
+    puts("end Provenance");
+}
+
+fn arm_alignment(): void {
     puts("def checkArms (q : Link.Loaded) (p : Program) (vs : List BorrowedHelper.Route) (child : Arm) (xs : List CallerStep) :=");
     puts("  decide (child = childAtArm p.count q.child) &&");
     puts("    sitesAt (get q.ids) p.count (nextCopy p) vs p.sites xs");
@@ -29,6 +40,12 @@ fn guarded_operands(): void {
     puts("  exact ⟨code,same,by rw [same,helper]; rfl,others⟩");
     puts("#print axioms alignArms");
     puts("");
+}
+
+// Attach the independently sampled guard operands to the same invocation,
+// with the entry and exit states of each inline or private helper arm.
+fn guarded_operands(): void {
+    arm_alignment();
     puts("-- The entry that executes the sampled helper must also be the one");
     puts("-- receiving this invocation's arguments and the caller's borrow.");
     puts("def ChildUsed (child : Arm) (prior : HeapState) (e : HeapEvent) (n root w : Nat) (q : Link.Loaded)");
@@ -304,6 +321,27 @@ fn guarded_operands(): void {
     puts("    rfl");
     puts("#print axioms exactRelease");
     puts("");
+    puts("-- All witnesses refer to the same changed execution. The input policy");
+    puts("-- supplies arbitrary bytes only after returning from a private call.");
+    puts("def SafeReruns (x : Tail) (root w : Nat) (p : Program) (b : Branch) (q : Link.Loaded) (image : Link.Image)");
+    puts("    (vs : List BorrowedHelper.Route) (caller : Machine) (loans : List Borrow) (args : List Nat) (e : HeapEvent)");
+    puts("    (out : Sequence.Outcome) (u : Machine) (rows : List Nat) (writes actions : List HeapAction) :=");
+    puts("  let a := array e p.count");
+    puts("  let base := Link.ownerAt root");
+    puts("  let s := get q.ids");
+    puts("  let ss := q.h.shapes");
+    puts("  let call := Sequence.dispatch (q.g.image w) (q.g.headers w) (8*w)");
+    puts("  let start := filling s base w 4 0 a p.values (firstOwner b base w e)");
+    puts("  ∀ choose : Nat → Machine → HeapBytes, ∃ finish after last,");
+    puts("    RerunPath caller.heap e p.count root w q ss image call args loans s choose (nextCopy p) u start");
+    puts("      vs p.sites rows finish actions x.rows last ∧");
+    puts("    rerun ss root w q image call a choose p.sites.length u rows = some (finish,actions,x.rows) ∧");
+    puts("    EndOwner.close ss base w e a finish writes actions x.rows = some after ∧");
+    puts("    EndOwner.Returns base out after ∧ ClosedForever after.2.2.1 e.identity ∧");
+    puts("    FinalUse caller.heap e p.count w ss base s (lastSlot p vs) x.query last finish writes actions after ∧");
+    puts("    Retired x e p.count w ss base finish writes actions after");
+    puts("");
+    puts("");
     puts("def SampledExecution (child : Arm) (arms : List CallerStep) (x : Tail) (root w : Nat) (p : Program) (b : Branch) (q : Link.Loaded) (image : Link.Image)");
     puts("    (vs : List BorrowedHelper.Route) (caller : Machine) (loans : List Borrow) (args : List Nat)");
     puts("    (e : HeapEvent) (out : Sequence.Outcome) :=");
@@ -326,6 +364,7 @@ fn guarded_operands(): void {
     puts("      Initialization ss base w q.h.params.length s b p caller args e t test (q.rows.drop 4) rows");
     puts("        (initStores s 4 0 p.values) writes) ∧");
     puts("    Suspended.many ss root w image call a p.sites.length u rows = some (z,actions,tail) ∧");
+    puts("    SafeReruns x root w p b q image vs caller loans args e out u rows writes actions ∧");
     puts("    SampledPath child caller.heap e p.count root w q ss image call args loans s (nextCopy p) u start vs p.sites arms rows z actions tail last ∧");
     puts("    FinalUse caller.heap e p.count w ss base s (lastSlot p vs) x.query last z writes actions out ∧");
     puts("    EndOwner.close ss base w e a z writes actions x.rows = some out ∧");
@@ -334,7 +373,9 @@ fn guarded_operands(): void {
     puts("");
     puts("-- Use the same suspended callers and the same result and release");
     puts("-- witnesses for the guard samples and the independently read tail.");
-    puts("theorem sampledExecution {root w p b q image vs m rs args e out x}");
+    puts("theorem sampledExecution {root w api arity p b q image vs m rs args e out x}");
+    puts("    (cert : Link.Certified w api arity p b vs image) (read : Link.load image = some q)");
+    puts("    (size : Link.enough root q = true) (typed : Runtime.typed (8*w) arity args)");
     puts("    (exit : Aligned w p b q vs x) (run : Executes root w p b q image vs m rs args e out) :");
     puts("    ∀ child arms, ArmsAligned q p vs child arms →");
     puts("      SampledExecution child arms x root w p b q image vs m rs args e out := by");
@@ -345,15 +386,81 @@ fn guarded_operands(): void {
     puts("  obtain ⟨_,target,same,ok⟩ := aligned");
     puts("  have detail := path.sampled target same ok");
     puts("  have changes := recordedMoves detail");
-    puts("  have copy := filled");
-    puts("  obtain ⟨_,_,init⟩ := copy");
+    puts("  obtain ⟨placed,allowed⟩ := Suspended.helperPlacement cert read size");
+    puts("  obtain ⟨ar,_,shape,dispatch,valid,_,space,_,_,_,_,_,endWords,apart⟩ := placed");
+    puts("  subst arity");
+    puts("  obtain ⟨_,rest⟩ := heapSplitBool _ _ valid");
+    puts("  obtain ⟨counts,rest⟩ := heapSplitBool _ _ rest");
+    puts("  obtain ⟨_,scan⟩ := heapSplitBool _ _ rest");
+    puts("  obtain ⟨t,admit,init⟩ := filled");
+    puts("  have issued : z.heap = t := Option.some.inj (path.owner.issuedHeap.symm.trans admit.1)");
+    puts("  have resumed := continued.2.rerun (p := p) shape typed admit space dispatch.2.2 size scan allowed");
+    puts("    (Nat.lt_of_lt_of_le (by decide : 1 < 4) (Nat.le_add_right _ _))");
+    puts("    (fun _ _ => ⟨q,rfl,rfl,rfl,size,read,_,_,_,cert⟩) path.entry rfl");
+    puts("    (Exit.actualSlots shape.memory endWords) apart (of_decide_eq_true counts).2 issued close");
     puts("  obtain ⟨_,count,valid⟩ := firstWrites init began");
     puts("  have ending : FinalUse m.heap e p.count w q.h.shapes (Link.ownerAt root) (get q.ids)");
     puts("      (lastSlot p vs) x.query last z writes actions out := by rw [eq];exact final");
-    puts("  refine ⟨finish,ran,dead,incoming,test,u,writes,z,actions,last,entered,chosen,began,filled,continued,");
-    puts("    detail,ending,?_,count,changes,exactRelease (q := onlyOwner q) (vs := vs) (p := p) (x := x) finish.1 valid (moveActions changes) ending⟩");
-    puts("  rw [rows];exact close");
+    puts("  refine ⟨finish,ran,dead,incoming,test,u,writes,z,actions,last,entered,chosen,began,⟨t,admit,init⟩,continued.1,");
+    puts("    ?_,detail,ending,?_,count,changes,exactRelease (q := onlyOwner q) (vs := vs) (p := p) (x := x) finish.1 valid (moveActions changes) ending⟩");
+    puts("  · intro choose");
+    puts("    obtain ⟨after,returned,route,steps,done,agrees,retired,used⟩ := resumed choose");
+    puts("    have finalUse : FinalUse m.heap e p.count w q.h.shapes (Link.ownerAt root) (get q.ids)");
+    puts("        (lastSlot p vs) x.query route after writes actions returned := by rw [eq];exact used");
+    puts("    refine ⟨after,returned,route,?_,?_,?_,agrees,retired,finalUse,");
+    puts("      exactRelease (q := onlyOwner q) (vs := vs) (p := p) (x := x) finish.1 valid (moveActions changes) finalUse⟩");
+    puts("    · rw [rows];exact steps");
+    puts("    · rw [rows];exact steps.run.1");
+    puts("    · rw [rows];exact done");
+    puts("  · rw [rows];exact close");
     puts("#print axioms sampledExecution");
+
+    puts("");
+    puts("theorem SampledPath.rowsAndLengths {child prior e n root w q ss image call args loans s d m trace vs sites arms rows z xs tail last}");
+    puts("    (path : SampledPath child prior e n root w q ss image call args loans s d m trace vs sites arms rows z xs tail last) :");
+    puts("    vs.length = sites.length ∧ arms.length = sites.length ∧ rows = Inline.instructions arms ++ tail := by");
+    puts("  induction path with");
+    puts("  | done => exact ⟨rfl,rfl,rfl⟩");
+    puts("  | direct _ _ _ _ _ _ _ _ ih | borrowed _ _ _ _ _ _ _ _ ih =>");
+    puts("    refine ⟨congrArg Nat.succ ih.1,congrArg Nat.succ ih.2.1,?_⟩");
+    puts("    rw [Inline.instructions,Filling.append,ih.2.2]");
+    puts("#print axioms SampledPath.rowsAndLengths");
+    puts("");
+    puts("-- The observed input, writes, actions, last read and release are fixed before");
+    puts("-- choosing any replacements for returned private frames.");
+    puts("theorem SampledExecution.rerun {child arms x root w p b q image vs caller loans args e out}");
+    puts("    (checked : SampledExecution child arms x root w p b q image vs caller loans args e out) :");
+    puts("    let ss := q.h.shapes");
+    puts("    let base := Link.ownerAt root");
+    puts("    let a := array e p.count");
+    puts("    let call := Sequence.dispatch (q.g.image w) (q.g.headers w) (8*w)");
+    puts("    let rows := Inline.instructions arms ++ x.rows");
+    puts("    let s := get q.ids");
+    puts("    let stores := initStores s 4 0 p.values");
+    puts("    let start := filling s base w 4 0 a p.values (firstOwner b base w e)");
+    puts("    q.rows.drop 4 = initRows stores ++ rows ∧ arms.length = p.sites.length ∧");
+    puts("    ∃ incoming test u writes z actions last,");
+    puts("      Incoming.enterShared ss base caller args q.h.params.length = some incoming ∧");
+    puts("      BeginOwner.branch ss base w incoming b (some e) (get q.rows 1) (get q.rows 2) = some (test,1) ∧");
+    puts("      BeginOwner.run ss base w a p.count test [] (q.rows.drop 4) = some (u,writes,rows) ∧");
+    puts("      (∃ t, Admitted caller e t p.count w ∧");
+    puts("        Initialization ss base w q.h.params.length (get q.ids) b p caller args e t test (q.rows.drop 4) rows stores writes) ∧");
+    puts("      Suspended.many ss root w image call a p.sites.length u rows = some (z,actions,x.rows) ∧");
+    puts("      SampledPath child caller.heap e p.count root w q ss image call args loans s (nextCopy p) u start");
+    puts("        vs p.sites arms rows z actions x.rows last ∧");
+    puts("      TransferLogs a args p.sites actions ∧");
+    puts("      FinalUse caller.heap e p.count w ss base s (lastSlot p vs) x.query last z writes actions out ∧");
+    puts("      EndOwner.close ss base w e a z writes actions x.rows = some out ∧");
+    puts("      Retired x e p.count w ss base z writes actions out ∧");
+    puts("      SafeReruns x root w p b q image vs caller loans args e out u rows writes actions := by");
+    puts("  obtain ⟨ok,_,_,incoming,test,u,writes,z,actions,last,entered,chosen,began,filled,continued,tree,path,final,close,_,changes,ret⟩ := checked");
+    puts("  obtain ⟨_,_,_,_,_,_,_,_,suffix⟩ := ok");
+    puts("  obtain ⟨_,ac,code⟩ := path.rowsAndLengths");
+    puts("  rw [code,←suffix] at began filled continued tree path");
+    puts("  obtain ⟨t,admit,init⟩ := filled");
+    puts("  exact ⟨(init 0 (Nat.zero_le _)).1,ac,incoming,test,u,writes,z,actions,last,entered,chosen,began,");
+    puts("    ⟨t,admit,init⟩,continued,path,changes,final,close,ret,tree⟩");
+    puts("#print axioms SampledExecution.rerun");
     puts("");
     puts("-- Untaken arms and unused formals also have unique source slots.");
     puts("theorem sitesEqual {s n d vs cs xs ys}");
@@ -504,7 +611,7 @@ fn inline_operands(): void {
     puts("  obtain ⟨_,count,valid⟩ := firstWrites initial began");
     puts("  have ending : FinalUse m.heap e p.count w q.h.shapes (Link.ownerAt root) (get q.ids)");
     puts("      (lastSlot p vs) x.query last z writes actions out := by rw [aligned]; exact final");
-    puts("  refine ⟨ran,dead,incoming,test,u,writes,z,actions,last,entered,chosen,began,⟨t,admit,?_⟩,continued,");
+    puts("  refine ⟨ran,dead,incoming,test,u,writes,z,actions,last,entered,chosen,began,⟨t,admit,?_⟩,continued.1,");
     puts("    detail,ending,?_,count,valid,changes,exactRelease (q := q) aligned valid (moveActions changes) ending⟩");
     puts("  · rw [init];exact initial");
     puts("  · rw [aligned];exact close");

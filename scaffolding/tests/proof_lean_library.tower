@@ -1,0 +1,124 @@
+import tower;
+import utility_checks;
+import proof_lean_nat;
+import proof_lean_argument_origins;
+
+// Parameterize the client by its frame capacity. Never insert a caller
+// into a declarations-only projection or invent a recorded execution.
+export fn library_projection(label: u8*, width: usize, borrowed: bool): void {
+    lean_text("namespace "); puts(label);
+    puts("set_option maxRecDepth 65536");
+    puts("set_option maxHeartbeats 4000000");
+    lean_text("def libraryWidth : Nat := "); lean_index(width); puts("");
+    projected_input(borrowed);
+    puts("theorem projectionChecked : projected.check libraryWidth api arity = true := by decide +kernel");
+    if borrowed { private_client(); } else { direct_client(); }
+    lean_text("theorem sharedCalls : Resumed.Clients libraryWidth client clientRoom ");
+    puts(borrowed ? "via :=" : "(Provenance.Inline.directSteps program.sites) :=");
+    puts("  Resumed.library clientBody (by decide +kernel)");
+    puts("#print axioms sharedCalls");
+    puts("theorem rejectsClient : let t := client libraryWidth");
+    puts("    Link.ready t (Resumed.probeCode (t.index+1) t.arity) = false ∧");
+    puts("    Link.ready {t with frame := t.frame-1} (Resumed.probe t) = false := by decide +kernel");
+    puts("#print axioms rejectsClient");
+    lean_text("end "); puts(label);
+}
+
+// Optional strengthening within Resumed. This variant pins the singleton
+// response to the filtered proposal observed at entry.
+export fn library_client_rules(): void {
+    puts("namespace Resumed");
+    puts("open Cells Reentrant GuardExecution LifetimeOfArray ArrayReads Sequence CallerLoans Acquire");
+    puts("open Cells.StackBoundary _root_.OwnerInput.Runtime _root_.OwnerInput.Runtime.Initializer _root_.OwnerInput.Runtime.Unified");
+    puts("open AccessLog.ByteRun.WithCaller");
+    puts("set_option maxRecDepth 65536");
+    puts("set_option maxHeartbeats 2000000");
+    puts("set_option backward.match.sparseCases false");
+    puts("def probeCode (target arity : Nat) : List Runtime.Initializer.Action :=");
+    puts("  [.store 0 0 (.call target (List.replicate arity (.literal 0))),.print (.read 0 0)]");
+    puts("def probe (t : Runtime.Initializer.Target) := probeCode t.index t.arity");
+    puts("def probeCheck (w : Nat) (t : Runtime.Initializer.Target) (room : Bool) : Bool :=");
+    puts("  room && (decide (t.image.width = w ∧ t.frame = w) && Link.ready t (probe t))");
+    puts("");
+    puts("-- Every accepted caller has a complete execution on the same byte map.");
+    puts("-- The one-word caller demonstrates that both guards can hold together.");
+    puts("def Clients (w : Nat) (image : Nat → Runtime.Initializer.Target) (room : Nat → Bool)");
+    puts("    (via : List BorrowedHelper.Route) : Prop :=");
+    puts("  (∀ root, room root = true → Call (image root) via ∧");
+    puts("    ∀ cs, Link.ready (image root) cs = true →");
+    puts("      EveryRead (image root) via cs (Runtime.Initializer.requests cs) (expected (image root) cs)) ∧");
+    puts("  let t := image w");
+    puts("  room w = true ∧ t.image.width = w ∧ t.frame = w ∧ Link.ready t (probe t) = true ∧");
+    puts("  Runtime.Initializer.requests (probe t) = 1 ∧");
+    puts("  ∀ offer seed,");
+    puts("    let b := (supply t offer 0 initialMachine).isSome");
+    puts("    ∃ n steps, Unified.run t frameBase (supply t offer) seed initialMachine 0 (probe t) =");
+    puts("      some (n,steps,[answer t.program (fun _ => 0) b (.call t.index (List.replicate t.arity (.literal 0)))],[b]) ∧");
+    puts("    Balanced [b] (lifecycle (Concrete.flatten steps)) ∧ MemorySafe t.image.width initialMachine steps n ∧");
+    puts("    Supplied t [] initialMachine (probe t) steps n");
+    puts("");
+    puts("theorem library {w : Nat} {image : Nat → Runtime.Initializer.Target} {room : Nat → Bool} {via}");
+    puts("    (body : ∀ root, room root = true → Call (image root) via)");
+    puts("    (check : probeCheck w (image w) (room w) = true) : Clients w image room via := by");
+    puts("  obtain ⟨fits,rest⟩ := heapSplitBool _ _ check");
+    puts("  obtain ⟨size,ready⟩ := heapSplitBool _ _ rest");
+    puts("  obtain ⟨width,frame⟩ := of_decide_eq_true size");
+    puts("  refine ⟨fun root ok => ⟨body root ok,fun _ pass => allOutcomes (body root ok) pass⟩,");
+    puts("    fits,width,frame,ready,rfl,?_⟩");
+    puts("  intro offer seed");
+    puts("  obtain ⟨n,steps,bits,exec,len,_,pairs,safe,reads,_⟩ :=");
+    puts("    allOutcomes (body w fits) ready initialMachine rfl rfl initial [] rfl offer seed");
+    puts("  have bit : bits = [(supply (image w) offer 0 initialMachine).isSome] := by");
+    puts("    unfold probe probeCode at exec");
+    puts("    rw [Unified.run] at exec");
+    puts("    obtain ⟨_,_,tail⟩ := bindResult exec");
+    puts("    obtain ⟨⟨_,_,_,bs⟩,_,result⟩ := bindResult tail");
+    puts("    cases result");
+    puts("    cases bs with");
+    puts("    | nil => rfl");
+    puts("    | cons _ _ => exact Nat.noConfusion (Nat.succ.inj len)");
+    puts("  cases bit");
+    puts("  exact ⟨n,steps,exec,pairs,safe,reads⟩");
+    puts("#print axioms library");
+    puts("end Resumed");
+}
+
+// Emit after the complete provenance rules, inside one selected direct projection.
+// The sampled owner and visits depend only on this export and the supplied frame size.
+fn direct_client(): void {
+    puts("def clientRoom (root : Nat) := Link.roomFor root header");
+    puts("def clientTable := Link.localTable directory guardCode header programSlots programIds");
+    puts("  (Provenance.Inline.sampled capture entryGate stores callerSteps) ownerSites");
+    puts("def client (root : Nat) := Resumed.direct root libraryWidth arity program entryGate.test clientTable guardCode");
+    puts("def clientVisit (root : Nat) := Provenance.Startup.VisitDirect root libraryWidth program entryGate.test clientTable");
+    puts("  ⟨header,guardCode,programIds,Provenance.Inline.sampled capture entryGate stores callerSteps⟩ capture stores callerSteps");
+    puts("theorem clientBody (root : Nat) (fits : clientRoom root = true) :");
+    puts("    Resumed.Call (client root) (Provenance.Inline.directSteps program.sites) :=");
+    puts("  ((Provenance.Inline.Projection.sound projectionChecked).2.2.2 root fits).1");
+    puts("theorem callerContract (root : Nat) (fits : clientRoom root = true)");
+    puts("    (cs : List _root_.OwnerInput.Runtime.Initializer.Action) (ready : Link.ready (client root) cs = true) :");
+    puts("    Provenance.Startup.InputEvidence (client root) (clientVisit root) cs :=");
+    puts("  ((Provenance.Inline.Projection.sound projectionChecked).2.2.2 root fits).2 cs ready");
+    puts("#print axioms callerContract");
+}
+
+// Emit inside the selected helper projection after library_gate_results().
+// The separately certified onGate remains available for Provenance.visitGate.
+fn private_client(): void {
+    puts("def clientRoom (root : Nat) := Link.enough root code");
+    puts("def client (root : Nat) := Resumed.startup root libraryWidth arity program programBranch via image code");
+    puts("def clientVisit (root : Nat) := Provenance.Visit childArm callerSteps root libraryWidth program programBranch code image via capture");
+    puts("theorem clientBody (root : Nat) (fits : clientRoom root = true) :");
+    puts("    Resumed.Call (client root) via :=");
+    puts("  ((Provenance.Borrowed.Projection.sound projectionChecked).2.2.2.2 root fits).1");
+    puts("theorem callerContract (root : Nat) (fits : clientRoom root = true)");
+    puts("    (cs : List _root_.OwnerInput.Runtime.Initializer.Action) (ready : Link.ready (client root) cs = true) :");
+    puts("    Provenance.Startup.InputEvidence (client root) (clientVisit root) cs :=");
+    puts("  (((Provenance.Borrowed.Projection.sound projectionChecked).2.2.2.2 root fits).2 cs ready).1");
+    puts("#print axioms callerContract");
+    puts("theorem callerGate (root : Nat) (fits : clientRoom root = true)");
+    puts("    (cs : List _root_.OwnerInput.Runtime.Initializer.Action) (ready : Link.ready (client root) cs = true) :");
+    puts("    Provenance.AllocationCalls childArm callerSteps capture root libraryWidth arity program programBranch via image code cs stores entryGate :=");
+    puts("  (((Provenance.Borrowed.Projection.sound projectionChecked).2.2.2.2 root fits).2 cs ready).2.1");
+    puts("#print axioms callerGate");
+}

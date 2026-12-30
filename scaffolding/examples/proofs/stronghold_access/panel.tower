@@ -1,0 +1,20 @@
+import tower;
+import can_transfer as guard;
+
+// Preview the right panel after copying one panel's brightness to another.
+// Zero means that no preview was available.
+export fn right_brightness(source: usize, destination: usize): usize {
+    var result: usize = 0;
+    var panels = alloc(usize, 3);
+    if panels != null {
+        defer free(panels);
+        panels[0] = 15;
+        panels[1] = 45;
+        panels[2] = 80;
+        if guard.can_transfer(3, source, destination) {
+            panels[destination] = panels[source];
+        }
+        result = panels[2];
+    }
+    return result;
+}

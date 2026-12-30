@@ -1,0 +1,164 @@
+import tower;
+import tools.tool_files_linux;
+import library.libc;
+import library.bytes;
+import library.bytes_types;
+import library.vector;
+import compiler.host_text;
+
+// Keep this list independent of Lean diagnostics and the chosen filename.
+// It is the one-entry subset of TowerLeanAudit.cmake's --export-entry.
+fn proof_text(b: ByteBuffer*, text: u8*): bool {
+    return bytes_append(b, text, strlen(text));
+}
+
+fn root_group(out: vector(u8*)*, form: u8*, target: u8*, suffixes: u8**): bool {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    for (var i: usize = 0; suffixes[i] != null; i++) {
+        name.length = 0;
+        if !proof_text(&name, "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Function0.")
+            || !proof_text(&name, form) || !proof_text(&name, target)
+            || !proof_text(&name, suffixes[i]) || !host_text_terminate(&name)
+            || !tool_path_keep(out, name.data) { return false; }
+    }
+    return true;
+}
+
+fn entry_roots(out: vector(u8*)*, helper: bool, library_only: bool): bool {
+    var direct: u8*[6] = {"safe", "onOperands", "resolved", "bindings", "controls", null};
+    var borrowed: u8*[9] = {"safe", "resolved", "bindings", "loaded", "aligned",
+        "typedArms", "malformed", "controls", null};
+    var gate: u8*[2] = {"onGate", null};
+    var direct_client: u8*[4] = {"callerContract", "sharedCalls", "rejectsClient", null};
+    var helper_client: u8*[5] = {"callerContract", "callerGate", "sharedCalls", "rejectsClient", null};
+    var inline_run: u8*[16] = {"result", "replay", "lifetime", "recordedLifetime", "body",
+        "directLifetime", "startupCalls", "allShared", "sharedReplay", "recordedCalls",
+        "allOrigins", "repeatedCalls", "measuredOrigins", "noMissing", "noWrongTarget", null};
+    var private_run: u8*[20] = {"result", "replay", "privateCall", "suspendedCalls",
+        "everyArgument", "everyStore", "onGate", "originOfCalls", "allocations", "actualArguments",
+        "allOrigins", "repeatedCalls", "measuredOrigins", "checkedReruns", "allOffers", "safeNestedCalls",
+        "everyRelease", "recordedReleases", "withoutStorage", null};
+    var agreement: u8*[7] = {"Narrow.same", "Wide.same", "Narrow.both", "Narrow.bothEdited",
+        "Wide.both", "Wide.bothEdited", null};
+    var frame = helper ? &borrowed[0] : &direct[0];
+    var startup = helper ? &private_run[0] : &inline_run[0];
+    var forms: u8*[2] = {"", "Printed."};
+    for (var i: usize = 0; i < 2; i++) {
+        if !root_group(out, forms[i], "Narrow.", frame)
+            || !root_group(out, forms[i], "Wide.", frame) { return false; }
+        if library_only {
+            if helper && (!root_group(out, forms[i], "Narrow.", &gate[0])
+                || !root_group(out, forms[i], "Wide.", &gate[0])) { return false; }
+            var client = helper ? &helper_client[0] : &direct_client[0];
+            if !root_group(out, forms[i], "Narrow.", client)
+                || !root_group(out, forms[i], "Wide.", client) { return false; }
+            continue;
+        }
+        if !root_group(out, forms[i], "Narrow.", startup)
+            || !root_group(out, forms[i], "Wide.", startup) { return false; }
+    }
+    if library_only {
+        var same: u8*[3] = {"Narrow.same", "Wide.same", null};
+        return root_group(out, "", "", &same[0]);
+    }
+    return root_group(out, "", "", &agreement[0]);
+}
+
+// Require the generated definition of the requested symbol. Select the
+// independent theorem list by the projected body, never by which theorems
+// the exporter happened to print. The kernels still have to prove the four
+// typed projections and the agreement statements.
+fn occurrences(text: u8*, marker: u8*): usize {
+    var count: usize = 0;
+    var found = strstr(text, marker);
+    while found != null {
+        count++;
+        found = strstr(found + strlen(marker), marker);
+    }
+    return count;
+}
+
+fn requested_entry(source: ByteBuffer*, symbol: u8*, roots: vector(u8*)*, library_only: bool): bool {
+    var api: ByteBuffer = default; defer bytes_dispose(&api);
+    var shared = "import recorded_last_reader\n";
+    if !proof_text(&api, "\ndef api : List Nat := [") { return false; }
+    for (var i: usize = 0; symbol[i] != 0; i++) {
+        if !host_json_unsigned(&api, convert(u64, symbol[i])) || !bytes_push(&api, *",") { return false; }
+    }
+    if !proof_text(&api, "]\n") || !host_text_terminate(&api) || !host_text_terminate(source)
+        || strlen(source.data) != source.length || strncmp(source.data, shared, strlen(shared)) != 0
+        || occurrences(source.data, "\nimport ") != 0
+        || occurrences(source.data, "\nnamespace Function0\n") != 1
+        || occurrences(source.data, "\ndef api : List Nat := [") != 1
+        || occurrences(source.data, api.data) != 1 { return false; }
+    // The command selects the scope. A shortened program report cannot
+    // turn into a library proof by losing its startup declarations.
+    var calls: usize = library_only ? 0 : 4;
+    if occurrences(source.data, "\ndef entryGate : Provenance.Gate := ") != 4
+        || occurrences(source.data, "\ndef client (root : Nat) := ") != (library_only ? 4 : 0)
+        || occurrences(source.data, "\ndef rootFrame : Nat := ") != calls
+        || occurrences(source.data, "\ndef actions : List _root_.OwnerInput.Runtime.Initializer.Action := ") != calls {
+        return false;
+    }
+    var arms = occurrences(source.data, "\ndef childArm : Provenance.Arm := ");
+    var bindings = occurrences(source.data, "\ndef binding : BorrowedHelper.Binding := ");
+    var direct = occurrences(source.data, "\ndef inlineImage := Link.localTable ");
+    if arms == 4 && bindings == 4 && direct == 0 { return entry_roots(roots, true, library_only); }
+    if arms == 0 && bindings == 0 && direct == calls { return entry_roots(roots, false, library_only); }
+    return false;
+}
+
+// Lean qualifies the short names in #print axioms. Check one unambiguous
+// success line per directive in source order. Only the common rule names
+// can vary. The selected entry roots must also match our independent list.
+fn qualified_end(name: u8*): u8* {
+    var at = name;
+    var segment = false;
+    while *at != 0 {
+        var c = *at;
+        if c == *"." {
+            if !segment { return null; }
+            segment = false;
+        } else if (c >= *"a" && c <= *"z") || (c >= *"A" && c <= *"Z") || c == *"_"
+            || (segment && c >= *"0" && c <= *"9") {
+            segment = true;
+        } else { break; }
+        at++;
+    }
+    return segment ? at : null;
+}
+
+fn audited_report(module: ByteBuffer*, log: ByteBuffer*, roots: vector(u8*)*): bool {
+    if !host_text_terminate(module) || !host_text_terminate(log)
+        || strlen(module.data) != module.length || strlen(log.data) != log.length
+        || log.length == 0 { return false; }
+    var directive = "\n#print axioms ";
+    var success = "' does not depend on any axioms\n";
+    var function = "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Function";
+    var source = module.data;
+    var line = log.data;
+    var next: usize = 0;
+    while *line != 0 {
+        var found = strstr(source, directive);
+        if found == null || *line != *"'" { return false; }
+        var short_name = found + strlen(directive);
+        source = qualified_end(short_name);
+        var name = line + 1;
+        var end = qualified_end(name);
+        if source == null || *source != *"\n" || end == null || strncmp(end, success, strlen(success)) != 0 {
+            return false;
+        }
+        var count = bits(usize, source) - bits(usize, short_name);
+        var length = bits(usize, end) - bits(usize, name);
+        if length < count || (length > count && name[length - count - 1] != *".")
+            || memcmp(name + (length - count), short_name, count) != 0 { return false; }
+        if strncmp(name, function, strlen(function)) == 0 {
+            if roots == null || next >= roots.length || strlen(roots.data[next]) != length
+                || memcmp(name, roots.data[next], length) != 0 { return false; }
+            next++;
+        }
+        line = end + strlen(success);
+    }
+    return strstr(source, directive) == null && (roots == null || (next != 0 && next == roots.length));
+}

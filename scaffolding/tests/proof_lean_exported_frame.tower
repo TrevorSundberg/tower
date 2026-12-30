@@ -4,21 +4,94 @@ import frontend_units;
 import proof_lean_heap;
 import proof_lean_array_entry;
 import proof_lean_array_boundary;
-import proof_lean_array_origins;
-import proof_lean_array_concrete;
 import proof_lean_nat;
 import proof_lean_array_bindings;
 import proof_lean_array_contract;
+import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .compiler.format_types;
 import .compiler.semantic_program_types;
+import .stronghold.array_owner;
+import .stronghold.profile;
 import .library.bytes_types;
 import .library.vector;
 
 extern fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helper: void*, w: u32, emit: bool): bool;
 
+struct ExportRows {
+    recorded: ArrayProjection*;
+    values: usize;
+    sites: usize;
+}
+
+fn same_export_row(data: void*, value: u64, site: ArrayCopySite*): bool {
+    var rows = bits(ExportRows*, data);
+    var p = rows.recorded;
+    if site == null {
+        return rows.values < p.values.length && value == p.values.data[rows.values++];
+    }
+    if rows.sites >= p.sites.length { return false; }
+    var saved = &p.sites.data[rows.sites++];
+    return saved.count == site.count && saved.source == site.source && saved.destination == site.destination
+        && saved.read == site.read && saved.write == site.write && saved.via_call == site.via_call
+        && saved.first == site.first && saved.second == site.second;
+}
+
+fn current_export(h: HeapProof*, program: SemanticProgram*, w: u32): bool {
+    var rows: ExportRows = {recorded:&h.owner, ..default};
+    var events: ArrayEvents = {context:bits(void*, &rows), record:same_export_row, ..default};
+    return h.checked.exported && h.checked.count == h.owner.count && h.checked.output == h.owner.output
+        && stronghold_recheck_array(&h.checked, program, w, h.frame, h.copy, &h.instruction,
+            frontend_units_work_budget(h.batch), events)
+        && rows.values == h.owner.values.length && rows.sites == h.owner.sites.length;
+}
+
+// Keep both batches open so this check cannot pass by address recycling.
+fn witness_controls(h: HeapProof*, other: HeapProof*, w: u32): bool {
+    var program = frontend_units_program(h.batch, 1);
+    var budget = frontend_units_work_budget(h.batch);
+    var old = h.checked;
+    if old.guard == null || old.binding == null || old.binding == old.allocation
+        || h.owner.values.length == 0 || !current_export(h, program, w)
+        || current_export(h, frontend_units_program(other.batch, 1), w)
+        || stronghold_recheck_array(&old, program, w, h.frame, h.copy, &h.instruction, budget, default) { return false; }
+    if h.copy != null {
+        // Keep each altered guard consistent with its copy, and leave every caller row unchanged.
+        var original = h.instruction;
+        h.instruction.source = original.source == 1 ? 2 : 1;
+        h.instruction.read = h.instruction.source;
+        var wrong_source = current_export(h, program, w);
+        h.instruction = original;
+        h.instruction.destination = original.destination == 1 ? 2 : 1;
+        h.instruction.write = h.instruction.destination;
+        var wrong_destination = current_export(h, program, w);
+        h.instruction = original;
+        if wrong_source || wrong_destination { return false; }
+    }
+    h.checked.guard = old.root;
+    var wrong_guard = current_export(h, program, w);
+    h.checked = old;
+    h.checked.binding = old.allocation;
+    var wrong_owner = current_export(h, program, w);
+    h.checked = old;
+    var first = h.owner.values.data[0];
+    h.owner.values.data[0] = first == 0 ? 1 : 0;
+    var wrong_value = current_export(h, program, w);
+    h.owner.values.data[0] = first;
+    if wrong_guard || wrong_owner || wrong_value || !current_export(h, program, w) { return false; }
+    var at: usize = 0;
+    var probe: StrongholdArrayWitness = default;
+    var request: StrongholdArrayAudit = {exported:true, witness:&probe, ..default};
+    if stronghold_admit(program, w, budget, &at, null, null, &request) != null
+        || probe.frame != h.frame || probe.program != program { return false; }
+    request.exported = false;
+    return stronghold_admit(program, w, budget, &at, null, null, &request) != null
+        && cleared_array_witness(&probe);
+}
+
 fn selected_export(h: HeapProof*, w: u32, emit: bool): bool {
     if h.batch == null || h.frame == null { return false; }
+    if !current_export(h, frontend_units_program(h.batch, 1), w) { return false; }
     if h.copy != null && (h.instruction.source < 1 || h.instruction.source > 2
         || h.instruction.destination < 1 || h.instruction.destination > 2) { return false; }
     if emit { puts(w == 4 ? "namespace Narrow" : "namespace Wide"); }
@@ -48,6 +121,8 @@ fn selected_export(h: HeapProof*, w: u32, emit: bool): bool {
 }
 
 extern fn export_frame_rules(): void;
+extern fn frame_arm_alignment(): void;
+extern fn library_gate_results(): void;
 extern fn startup_rules(): void;
 extern fn argument_origins(): void;
 extern fn startup_result(width: usize, borrowed: bool): void;
@@ -96,13 +171,91 @@ fn printed_frame(root: u8*, path: u8*, src: HeapProof*, w: u32, dest: HeapProof*
         HeapAudit.ExportedFrame, HeapExample.Valid) && selected_export(dest, w, false);
 }
 
-fn capture_start(h: HeapProof*, w: u32): bool {
+// Keep the saved caller tied to this batch until emission. Rows include
+// address saves, stores, direct targets and each read's slot and offset.
+enum StartupMatch: u8 { Invalid, Layout, Rows, Same }
+
+fn current_start(h: HeapProof*, w: u32): StartupMatch {
+    if h.batch == null || h.frame == null { return StartupMatch.Invalid; }
     var program = frontend_units_program(h.batch, 1);
-    return project_array_entry(&h.entry, program, h.frame, w, h.copy)
-        && concrete_entry(h, program.root, w, false);
+    var live: ArrayEntry = default;
+    defer live.rows.dispose();
+    if !current_export(h, program, w) || !project_array_entry(&live, program, h.frame, w, h.copy)
+        || live.rows.length == 0 || h.entry.rows.data == null { return StartupMatch.Invalid; }
+    if live.frame != h.entry.frame || live.rows.length != h.entry.rows.length { return StartupMatch.Layout; }
+    for (var i: usize = 0 .. live.rows.length) {
+        if live.rows.data[i] != h.entry.rows.data[i] { return StartupMatch.Rows; }
+    }
+    return StartupMatch.Same;
 }
 
-fn startup_projection(h: HeapProof*, label: u8*, width: usize, audit: bool, index: usize): void {
+// Find the unique recorded store to this call's result slot. Keep the
+// live call intact so only comparison with the saved target can object.
+fn rejects_recorded_target(h: HeapProof*, w: u32, result: FoundationNode*): bool {
+    var data = h.entry.rows.data;
+    var target: u64* = null;
+    for (var i: usize = 4; i < h.entry.rows.length; i++) {
+        if data[i-4] != KDeclare || data[i-3] != convert(u64, result.index)
+            || data[i-2] != convert(u64, result.byte_offset) || data[i-1] != KCall
+            || data[i] != convert(u64, h.frame.index) { continue; }
+        if target != null { return false; }
+        target = &data[i];
+    }
+    if target == null || h.checked.guard == null { return false; }
+    var original = *target;
+    *target = convert(u64, sem_get(h.checked.guard).index);
+    var changed = current_start(h, w);
+    *target = original;
+    return changed == StartupMatch.Rows;
+}
+
+// In assign_result the second argument copies the old index. Reading
+// the original slot instead gives the same value but a different caller.
+fn caller_projection_controls(h: HeapProof*, w: u32): bool {
+    if current_start(h, w) != StartupMatch.Same { return false; }
+    var program = frontend_units_program(h.batch, 1);
+    var frame = h.entry.frame;
+    h.entry.frame = frame + 1;
+    var wrong_frame = current_start(h, w);
+    h.entry.frame = frame;
+    if wrong_frame != StartupMatch.Layout { return false; }
+    foreach (var item in &sem_get(program.root).items) {
+        var n = sem_get(item);
+        if n.kind != KDeclare || n.value == null { continue; }
+        var call = sem_get(n.value);
+        if call.kind != KCall || call.items.length != 2 { continue; }
+        if !rejects_recorded_target(h, w, n) { return false; }
+        var target = call.binding;
+        call.binding = h.checked.guard;
+        var wrong_target = current_start(h, w);
+        call.binding = target;
+        var arg = call.items.data[1];
+        var saved = sem_get(sem_get(arg).binding);
+        if wrong_target != StartupMatch.Invalid || saved == null || saved.kind != KDeclare || saved.value == null
+            || sem_get(saved.value).kind != KOperand || sem_get(saved.value).binding == null { return false; }
+        call.items.data[1] = saved.value;
+        var wrong_read = current_start(h, w);
+        call.items.data[1] = arg;
+        return wrong_read == StartupMatch.Rows && current_start(h, w) == StartupMatch.Same;
+    }
+    return false;
+}
+
+fn capture_start(h: HeapProof*, w: u32, redirect: bool): bool {
+    var program = frontend_units_program(h.batch, 1);
+    if !project_array_entry(&h.entry, program, h.frame, w, h.copy)
+        || !concrete_entry(h, program.root, w, h.frame, false) { return false; }
+    return !redirect || caller_projection_controls(h, w)
+        && rejects_changed_caller(program.root, w, h.frame, CallerChange.Owner)
+        && rejects_changed_caller(program.root, w, h.frame, CallerChange.Argument)
+        && rejects_changed_caller(program.root, w, h.frame, CallerChange.Redirect)
+        && rejects_changed_caller(program.root, w, h.frame, CallerChange.Uninitialized);
+}
+
+fn startup_projection(h: HeapProof*, label: u8*, width: usize, audit: bool, index: usize): bool {
+    if current_start(h, convert(u32, width)) != StartupMatch.Same {
+        return heap_problem("The startup instructions changed before proof emission.");
+    }
     lean_text("namespace "); puts(label);
     emit_array_entry(&h.entry, h.frame.parameters.length, "root", "actions");
     emit_concrete_entry(h, "Recorded");
@@ -113,9 +266,31 @@ fn startup_projection(h: HeapProof*, label: u8*, width: usize, audit: bool, inde
     }
     if audit { startup_example_answers(index, width); }
     lean_text("end "); puts(label);
+    return true;
 }
 
-fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, audit: bool): bool {
+enum FrameMode: u8 { Frame, Library, Entry, Audit, Redirect }
+
+fn only_declarations(h: HeapProof*): bool {
+    return declarations_only(frontend_units_program(h.batch, 1), h.frame, h.copy);
+}
+
+extern fn library_client_rules(): void;
+extern fn library_projection(label: u8*, width: usize, borrowed: bool): void;
+
+fn frame_clients(mode: FrameMode, borrowed: bool): void {
+    if mode != FrameMode.Frame && mode != FrameMode.Library { return; }
+    if borrowed { library_gate_results(); }
+    if mode == FrameMode.Library {
+        library_projection("Narrow", 4, borrowed);
+        library_projection("Wide", 8, borrowed);
+    }
+}
+
+fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, mode: FrameMode): bool {
+    var audit = mode == FrameMode.Audit;
+    var redirect = mode == FrameMode.Redirect;
+    var start = audit || redirect || mode == FrameMode.Entry;
     var a: HeapProof = default;
     var b: HeapProof = default;
     defer close_heap_proof(&a);
@@ -141,6 +316,9 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
         return heap_problem("Check that both emitted Foundation programs preserve the public function and its arguments.");
     }
     var borrowed = a.copy != null;
+    if (audit || redirect) && (!witness_controls(&a, &printed_a, 4) || !witness_controls(&b, &printed_b, 8)) {
+        return heap_problem("Expected fresh array admission on the selected program.");
+    }
     if audit && borrowed != (index >= 2) {
         return heap_problem("Expected two inline exports followed by six private helper exports.");
     }
@@ -153,13 +331,19 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
         if !inline_copy_controls(&printed_a) { return heap_problem("Check the 32-bit reprinted Foundation operands."); }
         if !inline_copy_controls(&printed_b) { return heap_problem("Check the 64-bit reprinted Foundation operands."); }
     }
-    if start && (!capture_start(&a, 4) || !capture_start(&b, 8)
-        || !capture_start(&printed_a, 4) || !capture_start(&printed_b, 8)) {
+    if mode == FrameMode.Library && (!only_declarations(&a) || !only_declarations(&b)
+        || !only_declarations(&printed_a) || !only_declarations(&printed_b)) {
+        return heap_problem("A library must contain only declarations. Check startup code without --library.");
+    }
+    if start && (!capture_start(&a, 4, redirect) || !capture_start(&b, 8, redirect)
+        || !capture_start(&printed_a, 4, redirect) || !capture_start(&printed_b, 8, redirect)) {
         return heap_problem("Expected checked startup operations in both projections.");
     }
+    if redirect { return true; }
     if index == 0 {
+        var callers = start || mode == FrameMode.Library;
         puts("import recorded_last_reader");
-        if start {
+        if callers {
             puts("namespace OwnerInput.Runtime");
             emit_array_entry_header();
             puts("end Initializer");
@@ -173,7 +357,7 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
             startup_renaming();
         }
         export_frame_rules();
-        if start {
+        if callers {
             startup_rules();
             shared_frame_rules();
             suspended_rules();
@@ -185,7 +369,8 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
             provenance_rules();
             provenance_calls();
             provenance_startup();
-        }
+            if mode == FrameMode.Library { library_client_rules(); }
+        } else { frame_arm_alignment(); }
     }
     // Generate only numeric namespace suffixes. The identifier bytes
     // are proof data, never fragments of the proof language.
@@ -200,9 +385,10 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
     lean_text("def arity : Nat := "); lean_index(a.frame.parameters.length); puts("");
     export_frame_theorem("Narrow", 4, borrowed);
     export_frame_theorem("Wide", 8, borrowed);
+    frame_clients(mode, borrowed);
     if start {
-        startup_projection(&a, "Narrow", 4, audit, index);
-        startup_projection(&b, "Wide", 8, audit, index);
+        if !startup_projection(&a, "Narrow", 4, audit, index)
+            || !startup_projection(&b, "Wide", 8, audit, index) { return false; }
     }
     puts("namespace Printed");
     if !selected_export(&printed_a, 4, true) || !selected_export(&printed_b, 8, true) {
@@ -210,9 +396,10 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
     }
     export_frame_theorem("Narrow", 4, borrowed);
     export_frame_theorem("Wide", 8, borrowed);
+    frame_clients(mode, borrowed);
     if start {
-        startup_projection(&printed_a, "Narrow", 4, audit, index);
-        startup_projection(&printed_b, "Wide", 8, audit, index);
+        if !startup_projection(&printed_a, "Narrow", 4, audit, index)
+            || !startup_projection(&printed_b, "Wide", 8, audit, index) { return false; }
     }
     puts("end Printed");
     export_frame_agreement("Narrow", 4, borrowed);
@@ -250,15 +437,15 @@ fn entry_examples(root: u8*, args: u8**, count: i32): bool {
     return true;
 }
 
-fn exported_frames(root: u8*, args: u8**, count: i32, start: bool, audit: bool): bool {
-    if audit && !entry_examples(root, args, count) {
+fn exported_frames(root: u8*, args: u8**, count: i32, mode: FrameMode): bool {
+    if mode == FrameMode.Audit && !entry_examples(root, args, count) {
         return heap_problem("Supply all eight startup examples once in the order of their expected outputs.");
     }
     if count <= 0 || count % 2 != 0 {
         return heap_problem("Give a source path and the export name for each function.");
     }
     for (var i: i32 = 0; i < count; i += 2) {
-        if !exported_frame(root, args[i], args[i+1], convert(usize, i/2), start, audit) { return false; }
+        if !exported_frame(root, args[i], args[i+1], convert(usize, i/2), mode) { return false; }
     }
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports");
     return true;

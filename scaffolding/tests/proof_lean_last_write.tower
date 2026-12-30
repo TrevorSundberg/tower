@@ -5,7 +5,7 @@ import utility_checks;
 // program. Include assignments and calls with indexed or saved addresses.
 // Branch-local bindings have their own scan. Generate the extra
 // operation only for the straight-line permission language.
-fn lean_loan_rules(copies: bool, has_guard: bool): void {
+export fn lean_loan_rules(copies: bool, has_guard: bool): void {
     puts("namespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement ElementCall CallerFlow");
     puts("set_option maxHeartbeats 8000000");
@@ -1658,7 +1658,7 @@ extern fn lean_scope_audit(): void;
 extern fn lean_common_scope(): void;
 extern fn lean_word_origins(): void;
 
-fn lean_loan_recorded(guarded: bool): void {
+export fn lean_loan_recorded(guarded: bool): void {
     if !guarded {
         puts("def capacity32 := physical32Slots");
         puts("def capacity64 := physical64Slots");

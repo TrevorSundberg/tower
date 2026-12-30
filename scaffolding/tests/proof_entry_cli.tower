@@ -1,0 +1,68 @@
+import tower;
+import .tools.tool_process_linux;
+import .tools.tool_capture_linux;
+import .tools.tool_files_linux;
+import .tools.tool_files_posix;
+import .tools.tool_streams_posix;
+import .host.driver_files;
+import .library.bytes;
+import .library.bytes_types;
+import .library.libc;
+
+// Exercise the command and the real exporter. A rejected input
+// stops after lean --version, before the shared rules or either kernel.
+fn rejected_request(args: u8**, diagnostic: u8*): bool {
+    var out = tmpfile();
+    if out == null { return false; }
+    defer fclose(out);
+    var err = tmpfile();
+    if err == null { return false; }
+    defer fclose(err);
+    if fileno(out) < 0 || fileno(err) < 0 { return false; }
+    var result = tool_process_streams(args[0], args, fileno(out), fileno(err));
+    if result.kind != ToolProcessKind.Exited || result.exit_code != 1 { return false; }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if fseek(err, 0, 0) != 0 || !tool_read_stream(err, 4096, &text)
+        || bytes_compare(text.data, text.length, diagnostic, strlen(diagnostic)) != 0 { return false; }
+    var stop = "\nLean.version\nProof.lean\nProof export failed. See the diagnostic above.\nProof incomplete.\n";
+    return fseek(out, 0, 0) == 0 && tool_read_stream(out, 8192, &text)
+        && text.length >= strlen(stop) && memcmp(text.data + (text.length - strlen(stop)), stop, strlen(stop)) == 0;
+}
+
+fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
+    if argc != 5 || (argv[1] != "--missing-symbol" && argv[1] != "--unsupported-caller" && argv[1] != "--library-caller") {
+        puts("Usage: tower-proof-lean-entry-checks (--missing-symbol | --unsupported-caller | --library-caller) ROOT TOOLS LEAN_BIN");
+        return 2;
+    }
+    var missing = argv[1] == "--missing-symbol";
+    var library_only = argv[1] == "--library-caller";
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var runner: ByteBuffer = default; defer bytes_dispose(&runner);
+    var work: ByteBuffer = default; defer bytes_dispose(&work);
+    var file = missing || library_only ? "examples/proofs/stronghold_access/assign_result.tower" : "tests/proof_calls/conditional_print.tower";
+    if !tool_join(&source, argv[2], file) || !tool_join(&runner, argv[3], "tower-prove")
+        || !tool_join(&work, "/tmp", "tower-proof-entry.XXXXXX") { return 1; }
+    if missing {
+        // Omitting EXPORT is a usage error. A supplied prefix must reach
+        // the exporter and fail with its own diagnostic instead.
+        var omitted: u8*[3] = {runner.data, source.data, null};
+        var usage = tool_process(runner.data, &omitted[0]);
+        if usage.kind != ToolProcessKind.Exited || usage.exit_code != 2 { return 1; }
+    }
+    if mkdtemp(work.data) == null { return 1; }
+    var args: u8*[13] = {runner.data, source.data, missing ? "forwar" : "forward",
+        "--library", "--root", argv[2], "--tools", argv[3], "--lean-bin", argv[4], "--out", work.data, null};
+    if !library_only { for (var i = 3 .. 12) { args[i] = args[i+1]; } }
+    var diagnostic = missing
+        ? "Both targets must export the requested function. Check the name after the source path.\n"
+        : (library_only ? "A library must contain only declarations. Check startup code without --library.\n"
+                        : "Expected checked startup operations in both projections.\n");
+    var passed = rejected_request(&args[0], diagnostic);
+    var clean: u8*[5] = {"rm", "-r", "--", work.data, null};
+    if tool_process_status(tool_process("/usr/bin/rm", &clean[0])) != 0 || !passed {
+        puts("Unexpected proof command result or cleanup failure.");
+        puts(argv[1]);
+        return 1;
+    }
+    return 0;
+}

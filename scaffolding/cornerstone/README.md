@@ -9,17 +9,20 @@ Lean file does not add any rule or theorem to the HOL checker.
 
 ## Try a proof
 
-From the repository root on Linux x86-64 with glibc, GMP 6
-(`libgmp.so.10`), Ninja, CMake, Clang 19 and a Lean 4.37 installation,
-set `LEAN_BIN` to the directory containing the actual `lean`,
-`leanexport` and `leanchecker` binaries. With elan, use
-`LEAN_BIN=$(dirname "$(elan which lean)")` in the selected toolchain.
+Use Linux x86-64 with glibc, GMP 6 (`libgmp.so.10`), Ninja, CMake 3.20
+or newer, Clang 19 and LLVM 19 including `llvm-config-19` and
+`libLLVM.so.19.1`. Select Lean 4.37.0 with `lean`, `leanexport` and
+`leanchecker` in the same directory. Run from the repository root
+with that Lean on your path.
 
 ```sh
+LEAN_BIN="$(lean --print-prefix)/bin"
+export PATH="$LEAN_BIN:$PATH"
 cmake -S . -B build/lean -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 \
   -DTOWER_PARSER_ONLY=ON -DTOWER_LEAN_KERNEL=ON \
   -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc" \
+  -DTOWER_RUNTIME_HOST_CC="$(command -v clang-19)" \
   -DTOWER_LEAN_EXECUTABLE="$LEAN_BIN/lean"
 cmake --build build/lean --target tower-check-lean tower-lean-reader \
   tower-lean-successor tower-lean-mutation

@@ -1,8 +1,12 @@
 import tower;
 import utility_checks;
 import proof_lean_guard_entries;
+import proof_lean_nested;
 import proof_lean_heap_results;
 import proof_lean_array_identity;
+import proof_lean_array_ownership;
+import proof_lean_array_permissions;
+import proof_lean_array_slices;
 import proof_loan_rules;
 import proof_lean_operands;
 import proof_lean_startup;
@@ -16,8 +20,11 @@ import proof_lean_owner_provenance;
 import proof_lean_provenance_calls;
 import proof_lean_provenance_startup;
 import proof_lean_argument_origins;
+import proof_lean_library;
 import proof_lean_startup_examples;
 import proof_lean_array_unified;
+import proof_lean_array_concrete;
+import proof_lean_array_origins;
 
 // Execution of exported functions in byte-addressed frames. The proof
 // receives layouts and operations from the two admitted programs.

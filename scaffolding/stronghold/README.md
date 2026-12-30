@@ -18,6 +18,10 @@ that same graph, skipping the ordinary CLI's LLVM normalization pass.
 Use a separate build for LLVM output. Precompiled bytecode cannot stand
 in for source. The Playground runs the example as ordinary Tower.
 
+To check a proof separately, [edit `readback` and run `tower-prove`](../examples/proofs/README.md#check-an-array-program-with-one-command).
+Lean and Tower verify the guarded copies and caller in the Foundation
+model on both word widths. You can also [check a library before writing its caller](../examples/proofs/README.md#check-a-library-before-writing-a-caller).
+
 To try [checking pointer copies without annotations](../examples/proofs/README.md#check-a-pointer-copy-without-annotations),
 use the separate `--infer-heap` proof command. It checks a closed
 sequence of scalar accesses on both target widths. The profile

@@ -3275,6 +3275,9 @@ function(audit_frames module mode frames borrowed_frames)
   foreach(name IN ITEMS equal allChoices together controls)
     list(APPEND THEOREM "OwnerInput.Runtime.Initializer.Renaming.${name}")
   endforeach()
+  foreach(name IN ITEMS checks advance requests acceptedActions count layout paired equal permuted stillWrong)
+    list(APPEND THEOREM "OwnerInput.Runtime.Initializer.Rewrite.${name}")
+  endforeach()
   foreach(name IN ITEMS checked word installed preserved arguments connected)
     list(APPEND THEOREM "${scope}.Parameters.${name}")
   endforeach()
@@ -3328,13 +3331,19 @@ function(audit_frames module mode frames borrowed_frames)
       Provenance.uniqueIdentity Provenance.noSubstitution Provenance.armOrigin Provenance.guardOrigin
       Provenance.resumeOrigin Provenance.checkedChild Provenance.invokeTraced Provenance.sameCall
       Provenance.present Provenance.suppliedPair Provenance.helperOrigin Provenance.atChild
-      Provenance.revoke Provenance.lastUse Provenance.Path.owner
-      Provenance.traced Provenance.across Provenance.inlineSites Provenance.everySite
+      Provenance.revoke Provenance.lastUse Provenance.outsideChild
+      Provenance.AtSite.reclaim Provenance.AtSite.refresh Provenance.FromAllocation.issuedHeap
+      Provenance.stillInitialized Provenance.Path.owner Provenance.Path.entry Provenance.Path.single
+      Provenance.sameReturn Provenance.FromAllocation.replace Provenance.Repeated.empty
+      Provenance.Repeated.one Provenance.Repeated.replace Provenance.SiteRun.terminal
+      Provenance.traced Provenance.RerunPath.run Provenance.tracedRerun Provenance.SiteRun.rerun
+      Provenance.across Provenance.inlineSites Provenance.everySite
       Provenance.skipped Provenance.onReturn Provenance.alignArms
       Provenance.fromChild Provenance.Path.sampled
       Provenance.guardLog Provenance.chosenValue Provenance.recordedMoves Provenance.appendActions
       Provenance.initActions Provenance.moveActions Provenance.noEvents Provenance.firstWrites
       Provenance.exactRelease Provenance.sampledExecution
+      Provenance.SampledPath.rowsAndLengths Provenance.SampledExecution.rerun
       Provenance.sitesEqual Provenance.onlyArms
       Provenance.Path.directOps Provenance.Path.directLogs Provenance.inlineRelease Provenance.inlineArguments
       Provenance.uniqueGate Provenance.gateAgrees
@@ -3343,16 +3352,43 @@ function(audit_frames module mode frames borrowed_frames)
       Provenance.Startup.protectedDirect Provenance.Startup.protectedPrivate Provenance.Startup.origins
       Provenance.Startup.everyOrigin Provenance.Startup.recordedOrigin Provenance.dispatches Provenance.allCalls
       Provenance.refineVisits Provenance.allAllocations Provenance.reads
-      Provenance.anchored Provenance.emptyHeap Provenance.emptyPost Provenance.issued
+      Provenance.anchored Provenance.Visit.rerun Provenance.AllCalls.rerun Provenance.Anchored.rerun
+      Provenance.emptyHeap Provenance.emptyPost Provenance.issued
       Provenance.higher Provenance.increasing Provenance.once Provenance.misses Provenance.noStorage
       Provenance.discipline Provenance.replayOrder Provenance.newOffer Provenance.refusesOld
-      Provenance.normalize Provenance.sameRun)
+      Provenance.normalize Provenance.sameRun
+      EndOwner.apartEvent EndOwner.apartFill EndOwner.apartMoves EndOwner.apartTrace
+      BorrowedHelper.During.HandedBack.joined BorrowedHelper.During.joined
+      BorrowedHelper.During.filled BorrowedHelper.During.prepared BorrowedHelper.During.complete
+      Provenance.Startup.sameStore Provenance.Startup.sameSource Provenance.Startup.readOne
+      Provenance.Startup.retargetArgs Provenance.Startup.stableHeap
+      Provenance.Startup.stableSupply Provenance.Startup.anyStore Provenance.Startup.anyStartup
+      Provenance.Startup.reuseReturns Provenance.Startup.changedSafe
+      Provenance.Startup.ReadyCaller.change Provenance.Startup.Visits.withCallerState
+      Provenance.Startup.changeVisit Provenance.Startup.noneReturns Provenance.Startup.someReturns
+      Provenance.Startup.compareOutcomes Provenance.Startup.reuseOne
+      Provenance.Startup.allocationAtEnd Provenance.Startup.Recycled.terminal
+      Provenance.Startup.FinalUse.retainsWord Provenance.Startup.Recycled.unique
+      Provenance.Startup.permissionSuffix Provenance.Startup.returnSchedule
+      Provenance.Startup.recycledSafe Provenance.Startup.granted Provenance.Startup.allSeeds
+      Provenance.Startup.anyReturn Provenance.Startup.anyChange Provenance.Startup.shadowArgs
+      Provenance.Startup.shadowRows Provenance.Startup.frameTransport
+      Provenance.Startup.findRelease Provenance.Startup.retiredAfter Provenance.Startup.allIssued
+      Provenance.Startup.ended Provenance.Startup.universal Provenance.Startup.nested
+      Link.firstLiteral Link.firstLiteralFits Link.changed
+      Provenance.Startup.wordRun Provenance.Startup.appendWalk Provenance.Startup.runSeries
+      Provenance.Startup.repeated Provenance.Startup.inputEvidence Provenance.Startup.agreeInputs
+      Provenance.Inline.Projection.sound Provenance.Inline.Projection.admitted
+      Provenance.Borrowed.Projection.sound Provenance.Borrowed.Projection.admitted)
     list(APPEND THEOREM "${scope}.Exports.${name}")
   endforeach()
-  if(mode STREQUAL "--export-entry")
+  if(mode STREQUAL "--export-entry" OR mode STREQUAL "--export-library")
     # The public command has no table of expected outputs.
     list(REMOVE_ITEM THEOREM "${scope}.Exports.Output.covers" "${scope}.Exports.Output.sound"
       "${scope}.Exports.Resumed.verifiedOutput" "${scope}.Exports.Resumed.allAccess")
+  endif()
+  if(mode STREQUAL "--export-library")
+    list(APPEND THEOREM "${scope}.Exports.Resumed.library")
   endif()
   set(index 0)
   while(frames)
@@ -3372,6 +3408,20 @@ function(audit_frames module mode frames borrowed_frames)
         endif()
         list(APPEND THEOREM "${case}.controls")
       endforeach()
+      if(mode STREQUAL "--export-library")
+        if(NOT borrowed EQUAL -1)
+          list(APPEND THEOREM "${fn}.${prefix}Narrow.onGate" "${fn}.${prefix}Wide.onGate")
+        endif()
+        foreach(width IN ITEMS Narrow Wide)
+          set(case "${fn}.${prefix}${width}")
+          list(APPEND THEOREM "${case}.callerContract")
+          if(NOT borrowed EQUAL -1)
+            list(APPEND THEOREM "${case}.callerGate")
+          endif()
+          list(APPEND THEOREM "${case}.sharedCalls" "${case}.rejectsClient")
+        endforeach()
+        continue()
+      endif()
       foreach(width IN ITEMS Narrow Wide)
         set(case "${fn}.${prefix}${width}")
         list(APPEND THEOREM "${case}.result" "${case}.replay")
@@ -3379,12 +3429,15 @@ function(audit_frames module mode frames borrowed_frames)
           list(APPEND THEOREM "${case}.lifetime" "${case}.recordedLifetime")
           list(APPEND THEOREM "${case}.body" "${case}.directLifetime" "${case}.startupCalls"
             "${case}.allShared" "${case}.sharedReplay" "${case}.recordedCalls"
-            "${case}.allOrigins" "${case}.measuredOrigins" "${case}.noMissing" "${case}.noWrongTarget")
+            "${case}.allOrigins" "${case}.repeatedCalls" "${case}.measuredOrigins"
+            "${case}.noMissing" "${case}.noWrongTarget")
         endif()
         if(NOT borrowed EQUAL -1)
           list(APPEND THEOREM "${case}.privateCall" "${case}.suspendedCalls"
             "${case}.everyArgument" "${case}.everyStore" "${case}.onGate" "${case}.originOfCalls"
-            "${case}.allocations" "${case}.actualArguments" "${case}.allOrigins" "${case}.measuredOrigins"
+            "${case}.allocations" "${case}.actualArguments" "${case}.allOrigins" "${case}.repeatedCalls"
+            "${case}.measuredOrigins"
+            "${case}.checkedReruns" "${case}.allOffers" "${case}.safeNestedCalls"
             "${case}.everyRelease" "${case}.recordedReleases" "${case}.withoutStorage")
         endif()
         if(mode STREQUAL "--export-entry")
@@ -3404,7 +3457,10 @@ function(audit_frames module mode frames borrowed_frames)
         endif()
       endforeach()
     endforeach()
-    list(APPEND THEOREM "${fn}.Narrow.same" "${fn}.Wide.same" "${fn}.Narrow.both" "${fn}.Wide.both")
+    list(APPEND THEOREM "${fn}.Narrow.same" "${fn}.Wide.same")
+    if(NOT mode STREQUAL "--export-library")
+      list(APPEND THEOREM "${fn}.Narrow.both" "${fn}.Narrow.bothEdited" "${fn}.Wide.both" "${fn}.Wide.bothEdited")
+    endif()
     if(mode STREQUAL "--audit-entry" AND index EQUAL 1 AND symbol STREQUAL "forward")
       foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
         list(APPEND THEOREM "${fn}.${target}.sameOutput" "${fn}.${target}.changedSource")
@@ -3418,8 +3474,11 @@ endfunction()
 
 if(LAST_READER AND EXPORT_FRAMES)
   audit_frames(exported_frames --audit-entry "${EXPORT_FRAMES}" "${BORROWED_FRAMES}")
-  audit_frames(exported_inventory --export-entry "${INVENTORY_FRAME};${SENSOR_FRAME}" "${INVENTORY_FRAME}")
-  # Check both exports against independently specified answers.
+  audit_frames(exported_library --export-library "${LIBRARY_FRAMES}" "${LIBRARY_HELPER}")
+  audit_frames(exported_inventory --export-entry
+    "${INVENTORY_FRAME};${SENSOR_FRAME};${READBACK_FRAME};${ASSIGNMENT_FRAME}"
+    "${INVENTORY_FRAME};${READBACK_FRAME}")
+  # Check the four exports against independently specified answers.
   set(module inventory_answers)
   set(inputs --entry-answers)
   set(THEOREM "${scope}.Exports.Provenance.Controls.stale"
@@ -3439,5 +3498,47 @@ if(LAST_READER AND EXPORT_FRAMES)
   foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
     list(APPEND THEOREM "${scope}.Exports.Function1.${target}.sensorReadings")
   endforeach()
+  foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+    list(APPEND THEOREM "${scope}.Exports.Function2.${target}.readback"
+      "${scope}.Exports.Function2.${target}.overlapControls"
+      "${scope}.Exports.Function2.${target}.refreshControls")
+  endforeach()
+  list(APPEND THEOREM "${scope}.Exports.Provenance.Startup.planned" "${scope}.Exports.Provenance.Startup.mixed")
+  foreach(index IN ITEMS 0 2)
+    foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+      list(APPEND THEOREM "${scope}.Exports.Function${index}.${target}.mixedOffers")
+    endforeach()
+  endforeach()
+  foreach(result IN ITEMS previousIndex assignmentTarget)
+    foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+      list(APPEND THEOREM "${scope}.Exports.Function3.${target}.${result}")
+    endforeach()
+  endforeach()
+  foreach(result IN ITEMS assignedBounds assignedGuard assignedAnswer bothIndices
+      appendEmpty sameRead queryAt touched visitMoves deliveredOperands deliveredMoves executed)
+    list(APPEND THEOREM "${scope}.Exports.Provenance.Startup.${result}")
+  endforeach()
+  foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+    list(APPEND THEOREM "${scope}.Exports.Function3.${target}.bothWords"
+      "${scope}.Exports.Function3.${target}.actualTrace")
+  endforeach()
+  foreach(result IN ITEMS successful stillRevoked sameAddress filter returned twice)
+    list(APPEND THEOREM "${scope}.Exports.Provenance.Startup.Reuse.${result}")
+  endforeach()
+  foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+    list(APPEND THEOREM "${scope}.Exports.Function3.${target}.acceptedTwice")
+  endforeach()
+  foreach(result IN ITEMS deniedOne pairAt retryOne)
+    list(APPEND THEOREM "${scope}.Exports.Provenance.Startup.Reuse.${result}")
+  endforeach()
+  foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+    list(APPEND THEOREM "${scope}.Exports.Function3.${target}.staleThenFresh")
+  endforeach()
+  list(APPEND THEOREM "${scope}.Exports.Provenance.Startup.Series.after"
+    "${scope}.Exports.Provenance.Startup.Reuse.triple")
+  foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+    list(APPEND THEOREM "${scope}.Exports.Function3.${target}.linkedThree")
+  endforeach()
+  list(APPEND THEOREM "${scope}.Exports.Provenance.Startup.Series.responsesFor")
   audit_module()
 endif()

@@ -1,5 +1,6 @@
 import tower;
 import utility_checks;
+import proof_lean_allocation_test;
 
 // Trace the actual pointer store and copies back to one live allocation.
 export fn provenance_rules(): void {
@@ -51,6 +52,14 @@ export fn provenance_rules(): void {
     puts("      StackBoundary.Unchanged (base+bytes) m z → m.heap = z.heap →");
     puts("      FromAllocation before e count w ss base z src (.resumed root src x y :: trace)");
     puts("");
+    puts("  -- Replacing bytes inside the checked child frame leaves the caller's");
+    puts("  -- pointer route intact. No pointer is carried across in a child slot.");
+    puts("  | reclaimed {ss root g src trace next} {q : Link.Loaded} :");
+    puts("      FromAllocation before e count w ss (Link.ownerAt root) g src trace →");
+    puts("      OwnerLayout.Safe (8*w) w q.h.size ss → Link.enough root q = true →");
+    puts("      Frame (Link.childAt root q) q.child.size g next →");
+    puts("      FromAllocation before e count w ss (Link.ownerAt root) next src trace");
+    puts("");
     puts("theorem source {before e n w ss base m src trace}");
     puts("    (came : FromAllocation before e n w ss base m src trace) :");
     puts("    e.identity = before.last + 1 ∧ e.start < byteCapacity w ∧");
@@ -77,6 +86,10 @@ export fn provenance_rules(): void {
     puts("    exact ⟨ih.1,ih.2.1,ih.2.2.1,(localRead layout above ih.2.2.1).trans ih.2.2.2⟩");
     puts("  | returned _ layout _ same _ ih =>");
     puts("    exact ⟨ih.1,ih.2.1,ih.2.2.1,(localRead layout same ih.2.2.1).trans ih.2.2.2⟩");
+    puts("  | reclaimed _ layout enough frame ih =>");
+    puts("    obtain ⟨_,above,_⟩ := of_decide_eq_true enough");
+    puts("    refine ⟨ih.1,ih.2.1,ih.2.2.1,(localRead layout ?_ ih.2.2.1).trans ih.2.2.2⟩");
+    puts("    exact fun p h => frame.2.2 p (.inl (Nat.lt_of_lt_of_le h above))");
     puts("#print axioms source");
     puts("");
     puts("theorem noPrevious {before e n w ss base m src trace}");
@@ -447,10 +460,7 @@ export fn provenance_rules(): void {
     puts("  · rw [firstRows,rows];exact run");
     puts("#print axioms atEntry");
     puts("");
-    puts("-- A second walk of declarations supplies the seven fields independently.");
-    puts("def checkStores (q : Link.Loaded) (p : Program) (xs : List InitStore) :=");
-    puts("  decide (xs = initStores (get q.ids) 4 0 p.values)");
-    puts("");
+    store_alignment();
     puts("-- Quantify over the actual incoming, tested and allocated states. A caller");
     puts("-- may use any stack and argument values allowed by the linked program.");
     puts("def CheckedStores (root w arity : Nat) (p : Program) (b : Branch) (q : Link.Loaded)");
@@ -512,6 +522,7 @@ export fn provenance_rules(): void {
     puts("    unfold afterScalar");
     puts("    split <;> exact ih");
     puts("  | returned _ _ _ _ same ih => rw [← same];exact ih");
+    puts("  | reclaimed _ _ _ frame ih => rw [← frame.1]; exact ih");
     puts("#print axioms current");
     puts("");
     puts("theorem uniqueIdentity {p q e f n k w v ss ts base top m src dst trace path}");

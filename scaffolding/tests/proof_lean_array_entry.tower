@@ -11,6 +11,8 @@ import .library.vector;
 // Emit the common rules in the export proof object to keep the driver
 // within the bootstrap compiler's Foundation memory budget.
 extern fn lean_array_unified(score: bool, examples: bool): void;
+extern fn lean_array_concrete(recorded: bool, score: bool, examples: bool): void;
+extern fn lean_array_origins(recorded: bool, score: bool, examples: bool): void;
 
 // The compiler can reserve a named slot before the temporary that
 // initializes it. Keep declaration order, slot numbers and offsets
@@ -36,15 +38,16 @@ fn project_entry_operand(view: ArrayEntry*, entry: FoundationNode*, item: void*,
         && view.rows.push(convert(u64, sem_get(source).byte_offset));
 }
 
-fn project_array_entry(view: ArrayEntry*, program: SemanticProgram*, f: FoundationNode*, w: u32, helper: void*): bool {
+// Check the same declaration prefix for executables and libraries. A
+// library ends exactly here, before any code that could run on import.
+fn array_declarations(program: SemanticProgram*, f: FoundationNode*, helper: void*, after: usize*): bool {
     var entry = sem_get(program.root);
     var index: usize = helper == null ? ArrayGuardIndex + 1 : ArrayBorrowerIndex;
     if program.functions.length != index + 1 || program.functions.data[0] != program.root
         || !array_shape(entry, KProgram) || entry.index != 0 { return false; }
     var target = program.functions.data[index];
     if helper != null && program.functions.data[ArrayHelperIndex] != helper { return false; }
-    if sem_get(target) != f { return false; }
-    var declared: usize = 0;
+    if sem_get(target) != f || f.index != index { return false; }
     var at: usize = 0;
     var next: usize = 1;
     while at < entry.items.length {
@@ -59,10 +62,28 @@ fn project_array_entry(view: ArrayEntry*, program: SemanticProgram*, f: Foundati
         } else if n.external || n.exported { return false; }
         at++;
     }
-    if next != index + 1 || at == entry.items.length { return false; }
+    *after = at;
+    return next == index + 1;
+}
+
+fn declarations_only(program: SemanticProgram*, f: FoundationNode*, helper: void*): bool {
+    var after: usize = 0;
+    if !array_declarations(program, f, helper, &after) { return false; }
+    var entry = sem_get(program.root);
+    return after == entry.items.length && entry.locals.length == 0;
+}
+
+fn project_array_entry(view: ArrayEntry*, program: SemanticProgram*, f: FoundationNode*, w: u32, helper: void*): bool {
+    var at: usize = 0;
+    if !array_declarations(program, f, helper, &at) { return false; }
+    var entry = sem_get(program.root);
+    if at == entry.items.length { return false; }
+    var target = program.functions.data[f.index];
+    var declared: usize = 0;
     view.frame = entry.frame_size;
-    // Keep each address live through scalar copies until its matching
-    // store. Emit the producer and actual consumer as separate records.
+    // An assignment may save its destination before evaluating the RHS.
+    // Copies and calls below can only consume words, never this address.
+    // Keep it until the matching store, including across a returning call.
     var held: void* = null;
     while at < entry.items.length {
         var item = entry.items.data[at];
@@ -111,7 +132,6 @@ fn project_array_entry(view: ArrayEntry*, program: SemanticProgram*, f: Foundati
                 || !view.rows.push(convert(u64, n.byte_offset)) { return false; }
             if rhs == null { return false; }
             if rhs.kind == KCall {
-                if held != null { return false; }
                 if !stronghold_reader_node(rhs, KCall, f.parameters.length) || rhs.binding != target
                     || rhs.value != null || !owned_element_type(&rhs.type, w, SUSize, 0)
                     || !view.rows.push(convert(u64, KCall))
@@ -565,7 +585,8 @@ fn lean_array_entry(examples: bool): void {
     puts("");
     puts("def permitted (s : State) : Expression → Bool");
     puts("  | .copy x => permit s x");
-    puts("  | .call _ args => s.ref.isNone && args.all (permit s)");
+    puts("  -- A pending destination can survive a call. Its address cannot be an argument.");
+    puts("  | .call _ args => args.all (permit s)");
     puts("");
     puts("def advance (s : State) : Action → State");
     puts("  | .address i a j b => ⟨(i,a)::s.words,(i,a)::s.temps,some ⟨i,a,j,b⟩⟩");
@@ -651,7 +672,7 @@ fn lean_array_entry(examples: bool): void {
     puts("  | copy x => exact readEqual same (t := t) (x := x) ok visible");
     puts("  | call id args =>");
     puts("    have allowed := (heapSplitBool _ _ ok).2");
-    puts("    have readable := (heapSplitBool _ _ visible).2");
+    puts("    have readable : args.all (permit s) = true := visible");
     puts("    have h : args.map (value env) = args.map (value ideal) := by");
     puts("      clear ok visible");
     puts("      induction args with");
@@ -751,7 +772,7 @@ fn lean_array_entry(examples: bool): void {
     puts("    rw [invoke,invoke,(agree holds ok).1,(agree rel ok).1,readEqual equal ok visible,readEqual same ok visible]");
     puts("  | call id args =>");
     puts("    have checkedArgs := (heapSplitBool _ _ ready).2");
-    puts("    have permittedArgs := (heapSplitBool _ _ visible).2");
+    puts("    have permittedArgs : args.all (permit s) = true := visible");
     puts("    rw [invoke,invoke,loads holds equal checkedArgs permittedArgs,loads rel same checkedArgs permittedArgs]");
     puts("");
     puts("def executeAt (t : Target) (base : Nat) (ask : Provider) (seed : Nat → Local) :");
@@ -1195,6 +1216,8 @@ fn lean_array_entry_controls(): void {
     puts("  let useRef := Action.assign 2 w (.read 3 (3*w))");
     puts("  let copy := Action.store 3 (3*w) (.copy (.read 1 0))");
     puts("  let write := Action.assign 2 w (.literal 42)");
+    puts("  let call := fun a x => Action.store 3 a (.call t.index [.literal 1,x])");
+    puts("  let result := call (3*w) (.read 0 (2*w))");
     puts("  let valid := fun cs => acceptsAll t start (before ++ cs)");
     puts("  let after := fun cs => valid ([addr,copy,useRef] ++ cs)");
     puts("  valid [.replace 0 (2*w) (.read 1 0),.replace 1 0 (.literal 12)] &&");
@@ -1210,7 +1233,14 @@ fn lean_array_entry_controls(): void {
     puts("  !(valid [addr,copy,.assign 1 w (.literal 42)]) &&");
     puts("  !(valid [addr,.store 3 w (.copy (.literal 0)),useRef]) &&");
     puts("  !(valid [addr,.store 3 (3*w) (.copy (.read 2 w)),useRef]) &&");
-    puts("  !(valid [addr,.store 3 (3*w) (.call 4 [.literal 0,.literal 1]),useRef]) &&");
+    puts("  valid [addr,.store 3 (3*w) (.call 4 [.literal 0,.literal 1]),useRef] &&");
+    puts("  valid [addr,result,useRef,.print (.read 0 (2*w))] &&");
+    puts("  !(valid [addr,call (3*w) (.read 2 w),useRef]) &&");
+    puts("  !(valid [addr,call w (.read 0 (2*w)),useRef]) &&");
+    puts("  !(valid [addr,call (2*w) (.read 0 (2*w)),useRef]) &&");
+    puts("  !(valid [addr,call (3*w) (.read 3 (3*w)),useRef]) &&");
+    puts("  !(valid [addr,result]) && !(valid [addr,result,.assign 1 0 (.read 3 (3*w))]) &&");
+    puts("  !(valid [addr,result,useRef,write]) &&");
     puts("  !(valid [addr,.print (.read 1 0),write]) &&");
     puts("  !(valid [addr,.address 7 (7*w) 1 0,write]) &&");
     puts("  !(valid [.address 2 (w+1) 0 (2*w),write]) &&");

@@ -1,0 +1,173 @@
+import tower;
+import proof_entry_cli;
+import .tools.proof_entry_roots;
+import tools.tool_files_linux;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.vector;
+extern fn strrchr(text: u8*, character: i32): u8*;
+
+fn suffix(name: u8*): u8* { return strrchr(name, convert(i32, *".")); }
+
+// These are inputs to the report reader, not proof terms. Test that
+// matching edits to both the directives and the reported successes
+// cannot silently weaken the list submitted for kernel replay.
+fn render(source: ByteBuffer*, log: ByteBuffer*, names: vector(u8*)*): bool {
+    source.length = 0;
+    log.length = 0;
+    if !proof_text(source, "namespace Example\n#print axioms common\n")
+        || !proof_text(log, "'Example.common' does not depend on any axioms\n") { return false; }
+    foreach (var name in names) {
+        var tail = suffix(name);
+        if tail == null || !proof_text(source, "#print axioms ") || !proof_text(source, tail + 1)
+            || !bytes_push(source, *"\n") || !bytes_push(log, *"'") || !proof_text(log, name)
+            || !proof_text(log, "' does not depend on any axioms\n") { return false; }
+    }
+    return true;
+}
+
+fn changed(source: ByteBuffer*, log: ByteBuffer*, required: vector(u8*)*, edited: vector(u8*)*): bool {
+    // The edited report must be valid against its own list. This isolates
+    // the rejection to the runner's independently required roots.
+    return render(source, log, edited) && audited_report(source, log, edited)
+        && !audited_report(source, log, required);
+}
+
+// The two projections use the same short directive. A repeated success
+// for Wide cannot stand in for Printed.Wide, even with the right count.
+fn recorded_origin_checks(source: ByteBuffer*, log: ByteBuffer*, roots: vector(u8*)*): bool {
+    var target = ".Function0.Printed.Wide.measuredOrigins";
+    var at = strstr(log.data, target);
+    var success = "' does not depend on any axioms\n";
+    if at == null || strstr(log.data, ".Function0.Wide.measuredOrigins'") == null
+        || strncmp(at + strlen(target), success, strlen(success)) != 0 { return false; }
+    var changed_log: ByteBuffer = default; defer bytes_dispose(&changed_log);
+    var layout = at + strlen(".Function0.");
+    if !bytes_append(&changed_log, log.data, bits(usize, layout) - bits(usize, log.data))
+        || !proof_text(&changed_log, layout + strlen("Printed."))
+        || audited_report(source, &changed_log, roots) { return false; }
+
+    // Leave every later success intact after an unexpected axiom.
+    changed_log.length = 0;
+    var end = at + strlen(target);
+    if !bytes_append(&changed_log, log.data, bits(usize, end) - bits(usize, log.data))
+        || !proof_text(&changed_log, "' depends on axioms: [propext, Classical.choice]\n")
+        || !proof_text(&changed_log, end + strlen(success))
+        || audited_report(source, &changed_log, roots) { return false; }
+
+    // Keep the actual log fixed and change only a valid short name.
+    var directive = strstr(source.data, "\n#print axioms measuredOrigins\n");
+    if directive == null { return false; }
+    var first = directive + strlen("\n#print axioms ");
+    *first = *"M";
+    var accepted = audited_report(source, log, roots);
+    *first = *"m";
+    return !accepted && audited_report(source, log, roots);
+}
+
+fn projection(source: ByteBuffer*, helper: bool, library_only: bool): bool {
+    if !proof_text(source, "def entryGate : Provenance.Gate := example\n") { return false; }
+    if helper {
+        if !proof_text(source, "def childArm : Provenance.Arm := example\n")
+            || !proof_text(source, "def binding : BorrowedHelper.Binding := example\n") { return false; }
+    } else if !library_only && !proof_text(source, "def inlineImage := Link.localTable example\n") {
+        return false;
+    }
+    if library_only { return proof_text(source, "def client (root : Nat) := example\n"); }
+    return proof_text(source, "def rootFrame : Nat := 0\ndef actions : List _root_.OwnerInput.Runtime.Initializer.Action := []\n");
+}
+
+fn report_checks(helper: bool, library_only: bool): bool {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var log: ByteBuffer = default; defer bytes_dispose(&log);
+    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
+    var altered: vector(u8*) = default; defer vector_dispose(&altered);
+    var header = "import recorded_last_reader\nnamespace Function0\ndef api : List Nat := [114,101,97,100,]\n";
+    if !proof_text(&source, header) { return false; }
+    for (var i = 0 .. 3) { if !projection(&source, helper, library_only) { return false; } }
+    if requested_entry(&source, "read", &roots, library_only) || !projection(&source, helper, library_only)
+        || requested_entry(&source, "real", &roots, library_only)
+        || requested_entry(&source, "read", &roots, !library_only) { return false; }
+    if library_only && !client_marker_check(&source, &roots) { return false; }
+    var length = source.length;
+    var extra = helper ? "def inlineImage := Link.localTable extra\n" : "def childArm : Provenance.Arm := extra\n";
+    if !proof_text(&source, extra) || requested_entry(&source, "read", &roots, library_only)
+        || roots.length != 0 { return false; }
+    source.length = length;
+    var root_count: usize = library_only ? (helper ? 54 : 34) : (helper ? 114 : 86);
+    if !requested_entry(&source, "read", &roots, library_only) || roots.length != root_count { return false; }
+    // Check the mandatory evidence in each layout and both spellings
+    // without duplicating the full list of intermediate theorem names.
+    var targets: u8*[4] = {"Function0.Narrow.", "Function0.Wide.",
+        "Function0.Printed.Narrow.", "Function0.Printed.Wide."};
+    if !render(&source, &log, &roots) || !audited_report(&source, &log, &roots) { return false; }
+    if !library_only && !recorded_origin_checks(&source, &log, &roots) { return false; }
+    var hits: usize = 0;
+    var series: usize = 0;
+    var clients: usize = 0;
+    var required = library_only ? (helper ? ".onGate" : ".onOperands")
+        : (helper ? ".allOffers" : ".directLifetime");
+    for (var i: usize = 0; i < roots.length; i++) {
+        var name = roots.data[i];
+        if strcmp(suffix(name), ".sharedCalls") == 0 {
+            if !library_only || clients >= countof(targets) || strstr(name, targets[clients]) == null
+                || i < 2 || i+1 == roots.length || strcmp(suffix(roots.data[i+1]), ".rejectsClient") != 0
+                || strcmp(suffix(roots.data[i-1]), helper ? ".callerGate" : ".callerContract") != 0
+                || (helper && strcmp(suffix(roots.data[i-2]), ".callerContract") != 0) { return false; }
+            clients++;
+        }
+        if strcmp(suffix(name), ".repeatedCalls") == 0 {
+            if library_only || series >= countof(targets) || strstr(name, targets[series]) == null
+                || i == 0 || i+1 == roots.length || strcmp(suffix(roots.data[i-1]), ".allOrigins") != 0
+                || strcmp(suffix(roots.data[i+1]), ".measuredOrigins") != 0 { return false; }
+            series++;
+        }
+        if strcmp(suffix(name), required) != 0 { continue; }
+        if hits >= countof(targets) || strstr(name, targets[hits]) == null { return false; }
+        if !library_only && helper && (i == 0 || i+1 == roots.length || strcmp(suffix(roots.data[i-1]), ".checkedReruns") != 0
+            || strcmp(suffix(roots.data[i+1]), ".safeNestedCalls") != 0) { return false; }
+        hits++;
+    }
+    if hits != countof(targets) || series != (library_only ? 0 : countof(targets))
+        || clients != (library_only ? countof(targets) : 0) { return false; }
+    var last = strrchr(log.data, convert(i32, *"'"));
+    if last == null { return false; }
+    log.length = bits(usize, last) - bits(usize, log.data);
+    if !proof_text(&log, "' depends on axioms: [sorryAx]\n") || audited_report(&source, &log, &roots) { return false; }
+    for (var at: usize = 0; at < roots.length; at++) {
+        altered.length = 0;
+        for (var i: usize = 0; i < roots.length; i++) {
+            if i != at && !vector_push(&altered, roots.data[i]) { return false; }
+        }
+        // First omit this root. Then exchange it with its neighbor.
+        if !changed(&source, &log, &roots, &altered) { puts(roots.data[at]); return false; }
+        if at+1 == roots.length { break; }
+        altered.length = 0;
+        for (var i: usize = 0; i < roots.length; i++) {
+            var selected = i == at ? at+1 : (i == at+1 ? at : i);
+            if !vector_push(&altered, roots.data[selected]) { return false; }
+        }
+        if !changed(&source, &log, &roots, &altered) { puts(roots.data[at]); return false; }
+    }
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 1 { return proof_entry_cli_check(argc, argv); }
+    if !report_checks(false, false) || !report_checks(false, true) { puts("Inline proof root check failed."); return 1; }
+    if !report_checks(true, false) || !report_checks(true, true) { puts("Private helper proof root check failed."); return 1; }
+    return 0;
+}
+
+// Keep all four entry gates and change only the first client name.
+// The preceding requested_entry call has terminated the source.
+fn client_marker_check(source: ByteBuffer*, roots: vector(u8*)*): bool {
+    var marker = strstr(source.data, "\ndef client (root : Nat) := ");
+    if marker == null { return false; }
+    var first = marker + strlen("\ndef ");
+    *first = *"C";
+    var accepted = requested_entry(source, "read", roots, true);
+    *first = *"c";
+    return !accepted && roots.length == 0;
+}

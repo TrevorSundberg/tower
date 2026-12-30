@@ -1,7 +1,7 @@
 import tower;
 import utility_checks;
 
-fn lean_call_rules(): void {
+export fn lean_call_rules(): void {
     puts("namespace NestedAccess");
     puts("set_option backward.match.sparseCases false");
     puts("open RuntimeAccess OperandTarget AccessLog OrderedAccess");
@@ -278,7 +278,7 @@ fn lean_call_rules(): void {
     puts("");
 }
 
-fn lean_nested_access(): void {
+export fn lean_nested_access(): void {
     lean_call_rules();
     puts("-- The direct consumer picks up the precise state produced by the");
     puts("-- first return. Its destination declaration distinguishes the calls.");

@@ -78,6 +78,10 @@ struct ArrayEvents {
 }
 
 struct ArrayOwner {
+    // Declaration identities from the checked allocation and its guarded scope.
+    allocation: void*;
+    binding: void*;
+    guard: void*;
     // Only a checked direct call can suspend the owner.
     invocation: FoundationNode*;
     element_helper: void*;
@@ -1796,6 +1800,9 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         || !sem_get(op.right).constant || sem_get(op.right).binding != null || sem_get(op.right).bits != 0 { return unsupported; }
     var success = array_arm(a[4], a[3], w);
     if success == null { return unsupported; }
+    result.allocation = a[0];
+    result.binding = owner;
+    result.guard = guard;
     var nodes = success.items.data;
     var length = success.items.length;
     var i: usize = 0;
