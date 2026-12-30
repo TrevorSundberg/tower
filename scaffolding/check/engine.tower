@@ -24,7 +24,7 @@ import steps;
 // passed. A step whose files are as they were when it passed does not run again.
 
 // A new number makes every kept result invalid. For a change in how steps are run or judged.
-var EngineVersion: u64 = 1;
+var EngineVersion: u64 = 2;
 var Megabyte: u64 = 1048576;
 var Second: u64 = 1000000000;
 var LongStep: u64 = 10000000000;        // a step that took longer gets a line of its own
@@ -276,7 +276,8 @@ fn start_steps(engine: Engine*): bool {
 }
 fn file_problem(what: u8*, path: u8*, error: u32): u8* {
     var line: TextBuilder = default; defer line.dispose();
-    line.text(what).text(" ").text(path).text(": ").text(file_error_text(error));
+    line.text(what).text(" ").text(path);
+    if error != 0 { line.text(": ").text(file_error_text(error)); }
     return check_copy(line.span());
 }
 fn make_parent(path: u8*): u32 {
@@ -371,7 +372,7 @@ fn watch_step(work: Work*): void {
     if work.trouble != null { process_stop(&work.process); }
 }
 
-struct FoundFiles { engine: Engine*; work: Work*; numbers: vector(u32); folder: u8*; unknown: u8*; }
+struct FoundFiles { engine: Engine*; work: Work*; numbers: vector(u32); folder: u8*; unknown: u8*; there: bool; }
 fn found_file(context: void*, text: ByteSpan): void {
     var found = bits(FoundFiles*, context);
     var path = plain_path(text); defer free(path);
@@ -382,6 +383,7 @@ fn found_file(context: void*, text: ByteSpan): void {
         path = check_copy({data: full.data, length: full.length});
     }
     var number = file_number(found.engine.files, path);
+    if !found.there { var digest = file_digest(found.engine.files, number); found.there = !no_digest(&digest); }
     foreach (var made in &found.work.paths.makes) { if made == number { return; } }
     foreach (var read in &found.work.paths.reads) { if read == number { return; } }
     if text_starts_with(path, found.engine.order.build) && found.unknown == null {
@@ -446,6 +448,8 @@ fn judge_step(engine: Engine*, work: Work*, result: Result*): u8* {
         var own = step_place(engine, work, "/steps/", ""); defer free(own);
         var found: FoundFiles = {engine: engine, work: work, folder: row.folder == null ? own : row.folder, ..default};
         if !read_depfile({data: text.data, length: text.length}, &found, found_file) { return file_problem("not in Make's format:", row.depfile, 0); }
+        // A compiler can name files that it looked for in vain, but not only those.
+        if !found.there { return file_problem("none of these files exists:", row.depfile, 0); }
         if found.unknown != null {
             line.text("it read ").text(found.unknown).text(", which its row does not mention");
             return check_copy(line.span());

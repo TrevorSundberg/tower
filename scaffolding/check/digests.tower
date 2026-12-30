@@ -17,6 +17,8 @@ import steps;
 //   elsewhere       a file with the same size and time as in an earlier run has the same digest
 //   otherwise       SHA-256 of its bytes
 //
+// A folder that belongs to the system, such as an installed compiler, counts by the names,
+// sizes and times of its files alone.
 // All zeros mean that there is no such file.
 struct Digest { words: u64[4]; }
 
@@ -57,6 +59,7 @@ struct Files {
     items: vector(KnownFile);
     repo: u8*;                  // "{repo}/"
     tools: u8*;                 // "{tools}/"
+    build: u8*;                 // "{build}/"
     tree: TextMap;              // path below {repo} to its place in ids
     ids: vector(Digest);
     listing: ByteBuffer;        // owns the names in tree
@@ -143,12 +146,14 @@ fn folder_digest(files: Files*, path: u8*): Digest {
     if error != 0 { return default; }
     var state: Sha256; sha256_init(&state);
     var full: ByteBuffer = default; defer bytes_dispose(&full);
+    var ours = files.build != null && text_starts_with(path, files.build);
     for (var i: usize = 0 .. list.count) {
         var name = file_list_name(&list, i);
         var entry = &list.entries[i];
         mix_text(&state, name);
         mix_number(&state, entry.directory ? 1 : 0);
         if entry.directory { continue; }
+        if !ours { mix_number(&state, entry.size); mix_number(&state, bits(u64, entry.modified)); continue; }
         if !path_join(&full, path, name) { no_memory(); }
         var status: FileStatus = {size: entry.size, modified: entry.modified, ..default};
         var digest = content_digest(files, file_number(files, full.data), &status);

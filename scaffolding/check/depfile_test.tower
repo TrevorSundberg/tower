@@ -14,6 +14,8 @@ test() {
     assert(reads_as("a.o: b.c d.h\n", "b.c|d.h|") && reads_as("a.o:", "") && reads_as("a.o: \\\n  b.c \\\r\n  d.h", "b.c|d.h|"));
     assert(reads_as("C:/x/a.o: C:\\y\\b.c C:/two\\ words/#1\\#2 cash$$\n\nb.c:\nd.h:\n", "C:/y/b.c|C:/two words/#1#2|cash$|"));
     assert(reads_as("a.o a.d: x\ny: z", "x|z|"));
+    // Tower itself writes "C\:/x".
+    assert(reads_as("C\\:/x/a.o: C\\:/y/b.c \\\n C\\:/z/d.h\n", "C:/y/b.c|C:/z/d.h|"));
     var out: TextBuilder = default; defer out.dispose();
     assert(!read_depfile("nothing here\n", &out, collect) && !read_depfile("", &out, collect));
 }

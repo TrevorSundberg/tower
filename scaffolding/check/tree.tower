@@ -266,6 +266,7 @@ fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
     var check = &opened.check;
     opened.files.repo = filled(check, null, "{repo}/");
     opened.files.tools = filled(check, null, "{tools}/");
+    opened.files.build = filled(check, null, "{build}/");
     opened.results.files = &opened.files;
     opened.results.folder = state;
     opened.engine.check = check;
