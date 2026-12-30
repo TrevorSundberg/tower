@@ -1,0 +1,88 @@
+import tower;
+import library.loopback;
+
+// Implements library/loopback.tower on Linux and macOS. The few values that differ come
+// from loopback_linux.tower and loopback_macos.tower.
+
+struct PosixPoll { file: i32; wanted: i16; ready: i16; }
+extern fn socket(family: i32, kind: i32, protocol: i32): i32;
+extern fn setsockopt(socket: i32, level: i32, option: i32, value: void*, length: u32): i32;
+extern fn bind(socket: i32, address: u8*, length: u32): i32;
+extern fn listen(socket: i32, waiting: i32): i32;
+extern fn getsockname(socket: i32, address: u8*, length: u32*): i32;
+extern fn accept(socket: i32, address: u8*, length: u32*): i32;
+extern fn connect(socket: i32, address: u8*, length: u32): i32;
+extern fn poll(files: PosixPoll*, count: usize, milliseconds: i32): i32;
+extern fn send(socket: i32, data: u8*, count: usize, flags: i32): i64;
+extern fn recv(socket: i32, data: u8*, count: usize, flags: i32): i64;
+extern fn fcntl(file: i32, command: i32, value: i32): i32;
+extern fn close(file: i32): i32;
+
+extern fn loopback_address(address: u8*): void;       // the first two of its 16 bytes
+extern fn loopback_quiet(stream: i32): i32;           // flags for send, so that a dead reader sends no signal
+extern fn loopback_interrupted(): bool;
+
+// 127.0.0.1 and a port, as the system wants to have it.
+fn posix_loopback(address: u8*, port: u32): void {
+    fill(address, 0, 16);
+    loopback_address(address);
+    address[2] = convert(u8, port >> 8); address[3] = convert(u8, port & 255);
+    address[4] = 127; address[7] = 1;
+}
+fn posix_socket(): i32 {
+    var file = socket(2, 1, 6); // AF_INET, SOCK_STREAM, IPPROTO_TCP
+    if file >= 0 { fcntl(file, 2, 1); } // F_SETFD, FD_CLOEXEC: a child process does not get it
+    return file;
+}
+// What is sent goes out at once, not collected with what may follow.
+fn posix_stream(stream: i32): i64 {
+    if stream < 0 { return -1; }
+    var one: i32 = 1;
+    fcntl(stream, 2, 1);
+    setsockopt(stream, 6, 1, bits(void*, &one), 4); // TCP_NODELAY
+    return convert(i64, stream);
+}
+
+export fn loopback_listen(port: u32*): i64 {
+    var listener = posix_socket();
+    if listener < 0 { return -1; }
+    var address: u8[16]; var length: u32 = 16;
+    posix_loopback(&address[0], 0);
+    if bind(listener, &address[0], 16) != 0 || listen(listener, 1) != 0 || getsockname(listener, &address[0], &length) != 0 {
+        close(listener);
+        return -1;
+    }
+    *port = convert(u32, address[2]) * 256 + convert(u32, address[3]);
+    return convert(i64, listener);
+}
+export fn loopback_accept(listener: i64, milliseconds: i32): i64 {
+    var files: PosixPoll = {file: convert(i32, listener), wanted: 1, ready: 0}; // POLLIN
+    if poll(&files, 1, milliseconds) <= 0 { return -1; }
+    return posix_stream(accept(convert(i32, listener), null, null));
+}
+export fn loopback_connect(port: u32): i64 {
+    var stream = posix_socket();
+    if stream < 0 { return -1; }
+    var address: u8[16];
+    posix_loopback(&address[0], port);
+    if connect(stream, &address[0], 16) != 0 { close(stream); return -1; }
+    return posix_stream(stream);
+}
+export fn loopback_send(stream: i64, data: u8*, count: usize): bool {
+    var flags = loopback_quiet(convert(i32, stream));
+    while count != 0 {
+        var done = send(convert(i32, stream), data, count, flags);
+        if done < 0 && loopback_interrupted() { continue; }
+        if done <= 0 { return false; }
+        data += done; count -= convert(usize, done);
+    }
+    return true;
+}
+export fn loopback_receive(stream: i64, data: u8*, room: usize): usize {
+    loop {
+        var done = recv(convert(i32, stream), data, room, 0);
+        if done < 0 && loopback_interrupted() { continue; }
+        return done > 0 ? convert(usize, done) : 0;
+    }
+}
+export fn loopback_close(stream: i64): void { if stream >= 0 { close(convert(i32, stream)); } }

@@ -1,0 +1,86 @@
+import tower;
+import linux_calls;
+
+// A program for Linux that does one thing, named by its first argument, so that
+// emulator_test.tower can see whether it happens the same way in the emulator.
+
+var words: u8*[32]; var word_count: usize = 0;
+var text: u8[65536];
+
+fn say(file: i64, line: u8*): void { call(SysWrite, file, address(line), bits(i64, length_of(line))); }
+fn quit(status: i64): void { call(SysExit, status, 0, 0); }
+fn same(left: u8*, right: u8*): bool {
+    var i: usize = 0;
+    while left[i] != 0 && left[i] == right[i] { i++; }
+    return left[i] == right[i];
+}
+fn number(digits: u8*): i64 {
+    var value: i64 = 0;
+    for (var i: usize = 0; digits[i] != 0; i++) { value = value * 10 + convert(i64, digits[i] - b'0'); }
+    return value;
+}
+// Copies a file to standard output, with another byte for each end of a text.
+fn show(path: u8*, instead: u8): void {
+    var file: i64 = 0;
+    if path != null { file = system_call(SysOpenAt, Here, address(path), ReadOnly, 0, 0, 0); }
+    if file < 0 { say(2, "cannot open "); say(2, path); say(2, "\n"); quit(2); }
+    loop {
+        var count = call(SysRead, file, address(&text[0]), sizeof(decltype(text)));
+        if count <= 0 { return; }
+        for (var i: usize = 0; i < convert(usize, count); i++) { if text[i] == 0 { text[i] = instead; } }
+        call(SysWrite, 1, address(&text[0]), count);
+    }
+}
+fn store(path: u8*, contents: u8*): void {
+    var file = system_call(SysOpenAt, Here, address(path), CreateNew, 420, 0, 0);
+    if file < 0 { say(2, "cannot create "); say(2, path); quit(3); }
+    say(file, contents);
+    call(SysClose, file, 0, 0);
+}
+
+fn probe(): void {
+    // The start code for programs without a C library does not hand over the arguments.
+    var file = system_call(SysOpenAt, Here, address("/proc/self/cmdline"), ReadOnly, 0, 0, 0);
+    var length = call(SysRead, file, address(&text[0]), 65535);
+    var line: u8[4096];
+    if length <= 0 || length > 4096 { quit(99); }
+    copy(&line[0], &text[0], convert(usize, length));
+    for (var at: usize = 0; at < convert(usize, length) && word_count < 32; at += length_of(&line[at]) + 1) { words[word_count++] = &line[at]; }
+    if word_count < 2 { quit(98); }
+    var what = words[1];
+    if same(what, "print") { say(1, "one\n"); say(2, "two\n"); say(1, "three\n"); quit(0); }
+    if same(what, "status") { quit(number(words[2])); }
+    if same(what, "signal") { call(SysKill, call(SysProcess, 0, 0, 0), number(words[2]), 0); quit(97); }
+    if same(what, "crash") { *bits(u8*, number(words[2])) = 1; quit(97); }
+    if same(what, "input") { show(null, 0); quit(0); }
+    if same(what, "arguments") { for (var i: usize = 2 .. word_count) { say(1, "["); say(1, words[i]); say(1, "]\n"); } quit(0); }
+    if same(what, "environment") { show("/proc/self/environ", b'\n'); quit(0); }
+    if same(what, "folder") { call(SysFolder, address(&text[0]), 4096, 0); say(1, &text[0]); quit(0); }
+    if same(what, "show") { show(words[2], 0); quit(0); }
+    if same(what, "store") {
+        store("made.txt", words[2]);
+        call(SysMakeFolderAt, Here, address("tree"), 493); call(SysMakeFolderAt, Here, address("tree/inner"), 493);
+        call(SysMakeFolderAt, Here, address("tree/empty"), 493);
+        store("tree/first.txt", "first"); store("tree/inner/second.txt", "second");
+        quit(0);
+    }
+    if same(what, "many") {
+        for (var i: usize = 0 .. sizeof(decltype(text))) { text[i] = convert(u8, i % 251); }
+        for (var i: i64 = 0 .. number(words[2])) { call(SysWrite, 1, address(&text[0]), sizeof(decltype(text))); }
+        quit(0);
+    }
+    if same(what, "leave") {
+        // The child keeps standard output open for a long time.
+        if call(SysClone, SignalChild, 0, 0) == 0 { loop { sleep_milliseconds(100000); } }
+        say(1, "gone\n");
+        quit(4);
+    }
+    if same(what, "work") {
+        var sum: u64 = 1; var until = microseconds(2) + 200000; // of processor time
+        while microseconds(2) < until { for (var i: u64 = 0 .. 1000) { sum = sum * 6364136223846793005 + i; } }
+        quit(sum == 0 ? 1 : 0);
+    }
+    if same(what, "hang") { say(1, "hanging\n"); loop { sleep_milliseconds(100000); } }
+    quit(96);
+}
+probe();

@@ -1,0 +1,467 @@
+import tower;
+import emulator_protocol;
+import library.atomics;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.loopback;
+import library.text_builder;
+import library.threads;
+import library.vector;
+
+// Runs programs for Linux x64 and arm64 on any computer, without any rights or settings.
+// QEMU starts a small Linux whose only program is emulator_guest.tower. That takes 1 to 10
+// seconds. Then it runs one program after the other, each of them alone in an empty file
+// system with the files it was given, and sends back what it printed and how it ended.
+//
+// A path below a drive of Windows gets the drive as its first folder: C:/x/y is /c/x/y for
+// the program. Its arguments and environment are changed the same way.
+//
+// On Linux the user mode of QEMU can run the program without a machine.
+//
+// QEMU_LD_PREFIX=FOLDER in the environment of a program means the same in both cases: what is
+// in the folder is found below / as well. That is how a program gets its C library.
+
+struct EmulatorOptions {
+    system: u8*;        // "linux-x64" or "linux-arm64"
+    user: u8*;          // qemu-x86_64 or qemu-aarch64 on Linux. Nothing below is needed then
+    qemu: u8*;          // qemu-system-x86_64 or qemu-system-aarch64
+    firmware: u8*;      // the folder "share" of QEMU. Null if QEMU knows it
+    kernel: u8*;        // a Linux kernel for that system
+    guest: u8*;         // emulator_guest.tower, built for that system
+    folder: u8*;        // for its own files. It must exist, and be another one for each emulator
+    plain: bool;        // never use the processor's help for virtual machines
+}
+
+// One program. Lists end with null, and may be null.
+struct EmulatorJob {
+    arguments: u8**;    // the first is the program's file
+    environment: u8**;  // "NAME=value". The program gets no others
+    folder: u8*;        // where it runs. Created there if it is missing
+    input: u8*;         // a file for its standard input. Null is an empty input
+    output: u8*;        // a file for what it prints
+    errors: u8*;        // a file for its error output. Null is the same as output
+    reads: u8**;        // files and folders that it can open. The program itself is always there
+    makes: u8**;        // files and folders to copy back afterwards. Missing ones are left out
+}
+
+struct EmulatorResult {
+    fault: u8*;         // Null, or why the machine and not the program failed. Stays until the
+                        // next start
+    status: i32;        // 0 to 255, or 128 plus the signal that ended it
+    processor: u64;     // nanoseconds that the program used
+}
+
+struct Emulator {
+    options: EmulatorOptions;
+    process: ChildProcess;      // QEMU, while a program runs or the machine waits for one
+    running: bool;
+    helped: bool;               // the processor's help is on
+    listener: i64;
+    booted: u64;                // when
+    job: EmulatorJob;
+    thread: Thread*;            // sends the job and waits for the answers
+    // Shared with that thread.
+    ready: u32;                 // the machine has answered
+    heard: u32;                 // goes up with everything that the machine says about the program
+    gone: u32;                  // QEMU ended
+    finished: u32;              // the thread will not touch anything here any more
+    result: EmulatorResult;
+    failed: bool;
+    stream: i64;
+    fault: TextBuilder;
+}
+
+// With the processor's help a machine is there in a few seconds. If it isn't, that help
+// does not work on this computer.
+var EmulatorHelpLimit: u64 = 60000000000;
+
+fn emulator_letter(c: u8): bool { return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z'); }
+
+// Appends a text for the program. Changes every path that starts with a drive.
+fn emulator_guest_text(out: ByteBuffer*, text: u8*): bool {
+    for (var i: usize = 0; text[i] != 0; ) {
+        var before: u8 = i == 0 ? b' ' : text[i - 1];
+        if !emulator_letter(text[i]) || emulator_letter(before) || (before >= b'0' && before <= b'9')
+            || text[i + 1] != b':' || !path_separator(text[i + 2]) {
+            if !bytes_push(out, text[i++]) { return false; }
+            continue;
+        }
+        if !bytes_push(out, b'/') || !bytes_push(out, text[i] | 32) { return false; }
+        for (i += 2; text[i] != 0 && text[i] != b' ' && text[i] != b'"' && text[i] != b'\'' && text[i] != b';' && text[i] != b','; i++) {
+            if !bytes_push(out, text[i] == b'\\' ? b'/' : text[i]) { return false; }
+        }
+    }
+    return true;
+}
+// And back, for a path. `like` is a path of this computer.
+fn emulator_host_path(out: ByteBuffer*, path: u8*, length: usize, like: u8*): bool {
+    out.length = 0;
+    if like[0] != 0 && like[1] == b':' && length >= 3 && path[0] == b'/' && path[2] == b'/' {
+        return bytes_push(out, path[1]) && bytes_push(out, b':') && bytes_append(out, path + 2, length - 2) && bytes_push(out, 0);
+    }
+    return bytes_append(out, path, length) && bytes_push(out, 0);
+}
+
+// The initial memory disk: a "newc" cpio archive with one file, which the kernel starts.
+fn emulator_disk(emulator: Emulator*, path: u8*): u32 {
+    var guest: ByteBuffer = default; var disk: ByteBuffer = default;
+    defer { bytes_dispose(&guest); bytes_dispose(&disk); }
+    try file_read_all(emulator.options.guest, 16777216, &guest);
+    var ok = emulator_disk_entry(&disk, "init", 33261, guest.data, guest.length) // a file with mode 755
+        && emulator_disk_entry(&disk, "TRAILER!!!", 0, null, 0);
+    return ok ? file_write_atomic(path, disk.data, disk.length) : FileError.NoMemory;
+}
+fn emulator_disk_entry(disk: ByteBuffer*, name: u8*, mode: u32, data: u8*, length: usize): bool {
+    // number, mode, owner, group, links, time, size, 4 of devices, length of the name, check sum
+    var numbers: u32[13] = {1, mode, 0, 0, 1, 0, convert(u32, length), 0, 0, 0, 0, convert(u32, text_length(name) + 1), 0};
+    var digits: u8* = "0123456789ABCDEF";
+    if !bytes_append(disk, "070701", 6) { return false; }
+    foreach (var number in &numbers) {
+        for (var i: u32 = 0 .. 8) { if !bytes_push(disk, digits[number >> (28 - i * 4) & 15]) { return false; } }
+    }
+    return bytes_append(disk, name, text_length(name) + 1) && emulator_disk_align(disk)
+        && bytes_append(disk, data, length) && emulator_disk_align(disk);
+}
+fn emulator_disk_align(disk: ByteBuffer*): bool {
+    while disk.length % 4 != 0 { if !bytes_push(disk, 0) { return false; } }
+    return true;
+}
+
+fn emulator_boot(emulator: Emulator*): bool {
+    var options = &emulator.options;
+    var arm = span_equal(options.system, "linux-arm64");
+    var disk: TextBuilder = default; var log: TextBuilder = default; var console: TextBuilder = default; var line: TextBuilder = default;
+    defer { disk.dispose(); log.dispose(); console.dispose(); line.dispose(); }
+    var port: u32 = 0;
+    emulator.listener = loopback_listen(&port);
+    if emulator.listener < 0 { emulator.fault.text("Cannot listen on 127.0.0.1\n"); return false; }
+    disk.format("{}/disk.cpio").text(options.folder);
+    log.format("{}/qemu.txt").text(options.folder);
+    console.format("file:{}/console.txt").text(options.folder);
+    line.format("socket,id=check,host=127.0.0.1,port={}").value(port);
+    if disk.c_text() == null || log.c_text() == null || console.c_text() == null || line.c_text() == null { return false; }
+    var error = emulator_disk(emulator, disk.c_text());
+    if error != 0 {
+        emulator.fault.format("Cannot make {} from {}: {}\n").text(disk.span()).text(options.guest).text(file_error_text(error));
+        return false;
+    }
+    var words: u8*[48]; var count: usize = 0;
+    words[count++] = options.qemu;
+    words[count++] = "-machine"; words[count++] = arm ? "virt" : "q35";
+    // The first of these that this computer has.
+    if emulator.helped {
+        words[count++] = "-accel"; words[count++] = "whpx";
+        words[count++] = "-accel"; words[count++] = "kvm";
+        words[count++] = "-accel"; words[count++] = "hvf";
+    }
+    words[count++] = "-accel"; words[count++] = "tcg";
+    words[count++] = "-cpu"; words[count++] = "max";
+    words[count++] = "-smp"; words[count++] = "2";
+    words[count++] = "-m"; words[count++] = "1024";
+    words[count++] = "-kernel"; words[count++] = options.kernel;
+    words[count++] = "-initrd"; words[count++] = disk.c_text();
+    // Without no_timer_check the kernel stops on a computer that is so busy that the machine
+    // misses a few ticks of its clock.
+    words[count++] = "-append"; words[count++] = arm ? "console=ttyAMA0 panic=-1 quiet loglevel=1"
+                                                      : "console=ttyS0 panic=-1 quiet loglevel=1 no_timer_check";
+    words[count++] = "-display"; words[count++] = "none";
+    words[count++] = "-nodefaults"; words[count++] = "-no-reboot";
+    words[count++] = "-serial"; words[count++] = console.c_text();
+    words[count++] = "-device"; words[count++] = "virtio-serial-pci";
+    words[count++] = "-chardev"; words[count++] = line.c_text();
+    words[count++] = "-device"; words[count++] = "virtserialport,chardev=check";
+    if options.firmware != null { words[count++] = "-L"; words[count++] = options.firmware; }
+    words[count] = null;
+    var opened: ProcessOptions = {output: log.c_text(), tree: true, ..default};
+    if !process_open(&emulator.process, &words[0], &opened) {
+        emulator.fault.format("Cannot start {}\n").text(options.qemu);
+        return false;
+    }
+    emulator.running = true;
+    emulator.booted = clock_now();
+    emulator.ready = 0;
+    emulator.gone = 0;
+    return true;
+}
+
+// Ends QEMU and gives back everything that belongs to it.
+fn emulator_halt(emulator: Emulator*): void {
+    if emulator.running { process_stop(&emulator.process); }
+    // This ends the thread, too: nobody can answer it any more.
+    tower_atomic_store_release_u32(&emulator.gone, 1);
+    if emulator.thread != null { thread_join(emulator.thread); }
+    if emulator.running { process_wait(&emulator.process); }
+    loopback_close(emulator.stream);
+    loopback_close(emulator.listener);
+    emulator.thread = null; emulator.running = false;
+    emulator.stream = -1; emulator.listener = -1;
+}
+
+// False if there is no such system. Starts nothing yet. The texts in options must stay
+// until emulator_close.
+fn emulator_open(emulator: Emulator*, options: EmulatorOptions*): bool {
+    *emulator = {options: *options, helped: !options.plain, listener: -1, stream: -1, ..default};
+    return span_equal(options.system, "linux-x64") || span_equal(options.system, "linux-arm64");
+}
+// Begins one program and returns at once. Boots the machine if that has not happened yet.
+// Everything in job must stay until emulator_poll returned true.
+fn emulator_start(emulator: Emulator*, job: EmulatorJob*): void {
+    emulator.job = *job;
+    emulator.fault.clear();
+    if emulator.options.user != null { emulator_start_user(emulator); } else { emulator_send(emulator); }
+}
+fn emulator_start_user(emulator: Emulator*): void {
+    var job = &emulator.job;
+    var words: vector(u8*) = default; defer vector_dispose(&words);
+    var ok = vector_push(&words, emulator.options.user);
+    for (var i: usize = 0; ok; i++) {
+        ok = vector_push(&words, job.arguments[i]);
+        if job.arguments[i] == null { break; }
+    }
+    var nothing: u8*[1] = {null};
+    var opened: ProcessOptions = {folder: job.folder, environment: job.environment == null ? &nothing[0] : job.environment,
+        input: job.input, output: job.output, errors: job.errors, tree: true, ..default};
+    emulator.result = default;
+    emulator.running = ok && process_open(&emulator.process, words.data, &opened);
+    if !emulator.running { emulator.fault.format("Cannot start {}\n").text(emulator.options.user); }
+}
+fn emulator_send(emulator: Emulator*): void {
+    emulator.result = default;
+    emulator.failed = false;
+    emulator.finished = 0;
+    if emulator.running || emulator_boot(emulator) {
+        emulator.thread = thread_open(emulator_converse, bits(void*, emulator), ThreadPriority.Normal);
+        if emulator.thread == null { emulator.fault.text("Cannot start a thread\n"); }
+    }
+    if emulator.thread == null { emulator_halt(emulator); emulator.failed = true; emulator.finished = 1; }
+}
+// True once the program ended or the machine failed. Never waits.
+fn emulator_poll(emulator: Emulator*, result: EmulatorResult*): bool {
+    if emulator.options.user != null {
+        if emulator.running && !process_ended(&emulator.process) { return false; }
+        if emulator.running { emulator.result = {status: emulator.process.status, processor: emulator.process.used.processor, ..default}; }
+        else { emulator.result.fault = emulator.fault.c_text(); }
+        emulator.running = false;
+        *result = emulator.result;
+        return true;
+    }
+    if tower_atomic_load_acquire_u32(&emulator.finished) == 0 {
+        if process_ended(&emulator.process) { tower_atomic_store_release_u32(&emulator.gone, 1); }
+        else if emulator.helped && tower_atomic_load_acquire_u32(&emulator.ready) == 0
+            && clock_now() - emulator.booted > EmulatorHelpLimit { process_stop(&emulator.process); }
+        return false;
+    }
+    if emulator.thread != null { thread_join(emulator.thread); }
+    emulator.thread = null;
+    if emulator.failed {
+        emulator_halt(emulator);
+        if emulator.helped && emulator.ready == 0 {
+            emulator.helped = false;
+            emulator_send(emulator);
+            return false;
+        }
+        emulator_explain(emulator);
+    }
+    *result = emulator.result;
+    return true;
+}
+// Ends a program that hangs, and its machine. The next start boots a new one.
+fn emulator_stop(emulator: Emulator*): void { emulator_halt(emulator); }
+fn emulator_close(emulator: Emulator*): void {
+    emulator_halt(emulator);
+    emulator.fault.dispose();
+}
+
+// Adds the end of what QEMU and the kernel wrote.
+fn emulator_explain(emulator: Emulator*): void {
+    var names: u8*[2] = {"qemu.txt", "console.txt"};
+    foreach (var name in &names) {
+        var path: ByteBuffer = default; var text: ByteBuffer = default;
+        defer { bytes_dispose(&path); bytes_dispose(&text); }
+        if !path_join(&path, emulator.options.folder, name) || file_read_all(path.data, 1048576, &text) != 0 { continue; }
+        emulator.fault.text(span_slice({data: text.data, length: text.length}, text.length > 4000 ? text.length - 4000 : 0, text.length));
+    }
+    var fault = emulator.fault.c_text();
+    emulator.result.fault = fault == null || fault[0] == 0 ? "The emulator failed" : fault;
+}
+
+// The other thread. It ends when the program ended, or when the line to the machine did.
+
+struct EmulatorTalk { emulator: Emulator*; stream: i64; out: ByteBuffer; }
+
+fn emulator_converse(context: void*): void {
+    var emulator = bits(Emulator*, context);
+    emulator.failed = !emulator_talk(emulator);
+    tower_atomic_store_release_u32(&emulator.finished, 1);
+}
+fn emulator_talk(emulator: Emulator*): bool {
+    if emulator.stream < 0 {
+        while emulator.stream < 0 {
+            if tower_atomic_load_acquire_u32(&emulator.gone) != 0 { return false; }
+            emulator.stream = loopback_accept(emulator.listener, 100);
+        }
+        var header: EmulatorHeader = default; var ready: EmulatorReady = default;
+        if !emulator_receive(emulator.stream, bits(u8*, &header), sizeof(EmulatorHeader))
+            || header.kind != EmulatorAnswer.Ready || convert(usize, header.length) != sizeof(EmulatorReady)
+            || !emulator_receive(emulator.stream, bits(u8*, &ready), sizeof(EmulatorReady)) { return false; }
+        if ready.version != EmulatorVersion { return emulator_wrong(emulator, "The machine's program has another version", ""); }
+        tower_atomic_store_release_u32(&emulator.ready, 1);
+    }
+    var talk: EmulatorTalk = {emulator: emulator, stream: emulator.stream, ..default};
+    defer bytes_dispose(&talk.out);
+    return emulator_describe(&talk, &emulator.job) && emulator_listen(&talk, &emulator.job);
+}
+fn emulator_wrong(emulator: Emulator*, what: u8*, detail: u8*): bool {
+    emulator.fault.text(what).text(detail).text("\n");
+    return false;
+}
+fn emulator_receive(stream: i64, data: u8*, count: usize): bool {
+    while count != 0 {
+        var done = loopback_receive(stream, data, count);
+        if done == 0 { return false; }
+        data += done; count -= done;
+    }
+    return true;
+}
+
+fn emulator_flush(talk: EmulatorTalk*): bool {
+    var ok = loopback_send(talk.stream, talk.out.data, talk.out.length);
+    talk.out.length = 0;
+    return ok;
+}
+fn emulator_order(talk: EmulatorTalk*, kind: EmulatorOrder, data: u8*, count: usize): bool {
+    var header: EmulatorHeader = {kind: kind, length: convert(u32, count)};
+    return bytes_append(&talk.out, bits(u8*, &header), sizeof(EmulatorHeader)) && bytes_append(&talk.out, data, count)
+        && (talk.out.length < 1048576 || emulator_flush(talk));
+}
+fn emulator_order_text(talk: EmulatorTalk*, kind: EmulatorOrder, text: u8*): bool {
+    var line: ByteBuffer = default; defer bytes_dispose(&line);
+    return emulator_guest_text(&line, text) && emulator_order(talk, kind, line.data, line.length);
+}
+// The same for a path, without its first `omit` bytes.
+fn emulator_order_path(talk: EmulatorTalk*, kind: EmulatorOrder, path: u8*, omit: usize): bool {
+    return emulator_order_text(talk, kind, path[omit] == 0 ? "/" : path + omit);
+}
+fn emulator_send_contents(talk: EmulatorTalk*, path: u8*): bool {
+    var file: void* = null; var size: u64 = 0;
+    if file_open(path, &file, &size) != 0 { return emulator_wrong(talk.emulator, "Cannot read ", path); }
+    defer file_close(file);
+    var piece = alloc(u8, 1048576); defer free(piece);
+    if piece == null { return false; }
+    for (var at: u64 = 0; at < size; at += 1048576) {
+        var count: usize = size - at < 1048576 ? convert(usize, size - at) : 1048576;
+        if file_read_at(file, at, piece, count) != 0 { return emulator_wrong(talk.emulator, "Cannot read ", path); }
+        if !emulator_order(talk, EmulatorOrder.Contents, piece, count) { return false; }
+    }
+    return true;
+}
+// A file, or a folder with everything in it. The program finds it without its first `omit` bytes.
+fn emulator_send_path(talk: EmulatorTalk*, path: u8*, omit: usize): bool {
+    var status: FileStatus = default;
+    if file_status(path, &status) != 0 { return emulator_wrong(talk.emulator, "There is no ", path); }
+    if !status.directory { return emulator_order_path(talk, EmulatorOrder.File, path, omit) && emulator_send_contents(talk, path); }
+    var list: FileList = default; var full: ByteBuffer = default;
+    defer { file_list_dispose(&list); bytes_dispose(&full); }
+    if !emulator_order_path(talk, EmulatorOrder.Folder, path, omit) { return false; }
+    if directory_list(path, true, &list) != 0 { return emulator_wrong(talk.emulator, "Cannot list ", path); }
+    for (var i: usize = 0 .. list.count) {
+        if !path_join(&full, path, file_list_name(&list, i)) { return false; }
+        if list.entries[i].directory { if !emulator_order_path(talk, EmulatorOrder.Folder, full.data, omit) { return false; } }
+        else if !emulator_order_path(talk, EmulatorOrder.File, full.data, omit) || !emulator_send_contents(talk, full.data) { return false; }
+    }
+    return true;
+}
+fn emulator_send_list(talk: EmulatorTalk*, kind: EmulatorOrder, list: u8**): bool {
+    for (var i: usize = 0; list != null && list[i] != null; i++) { if !emulator_order_text(talk, kind, list[i]) { return false; } }
+    return true;
+}
+fn emulator_describe(talk: EmulatorTalk*, job: EmulatorJob*): bool {
+    if job.input != null && !emulator_send_contents(talk, job.input) { return false; }
+    for (var i: usize = 0; job.environment != null && job.environment[i] != null; i++) {
+        var root = job.environment[i] + text_length("QEMU_LD_PREFIX=");
+        if text_starts_with(job.environment[i], "QEMU_LD_PREFIX=") && !emulator_send_path(talk, root, text_length(root)) { return false; }
+    }
+    for (var i: usize = 0; job.reads != null && job.reads[i] != null; i++) { if !emulator_send_path(talk, job.reads[i], 0) { return false; } }
+    if !emulator_send_path(talk, job.arguments[0], 0) { return false; }
+    var run: EmulatorRun = {separate_errors: job.errors != null ? 1 : 0};
+    return emulator_send_list(talk, EmulatorOrder.Argument, job.arguments)
+        && emulator_send_list(talk, EmulatorOrder.Environment, job.environment)
+        && (job.folder == null || emulator_order_text(talk, EmulatorOrder.Enter, job.folder))
+        && emulator_send_list(talk, EmulatorOrder.Fetch, job.makes)
+        && emulator_order(talk, EmulatorOrder.Run, bits(u8*, &run), sizeof(EmulatorRun))
+        && emulator_flush(talk);
+}
+
+// A file that is written while its bytes arrive.
+struct EmulatorSink { file: void*; at: u64; failed: bool; }
+fn emulator_sink_open(sink: EmulatorSink*, path: u8*): bool {
+    *sink = default;
+    return path == null || file_open_write(path, &sink.file) == 0;
+}
+fn emulator_sink_write(sink: EmulatorSink*, data: u8*, count: usize): void {
+    if sink.file == null { return; }
+    if file_write_at(sink.file, sink.at, data, count) != 0 { sink.failed = true; }
+    sink.at += convert(u64, count);
+}
+// False if something did not reach the file.
+fn emulator_sink_close(sink: EmulatorSink*): bool {
+    if sink.file != null && file_finish(sink.file) != 0 { sink.failed = true; }
+    sink.file = null;
+    return !sink.failed;
+}
+
+fn emulator_listen(talk: EmulatorTalk*, job: EmulatorJob*): bool {
+    var emulator = talk.emulator;
+    var output: EmulatorSink; var errors: EmulatorSink; var fetched: EmulatorSink = default;
+    var path: ByteBuffer = default; var data: ByteBuffer = default;
+    defer { bytes_dispose(&path); bytes_dispose(&data); }
+    var opened = emulator_sink_open(&output, job.output);
+    if !emulator_sink_open(&errors, job.errors) { opened = false; }
+    var ended = false; var stored = true; var end: EmulatorEnd = default;
+    if opened {
+        loop {
+            var header: EmulatorHeader = default;
+            if !emulator_receive(talk.stream, bits(u8*, &header), sizeof(EmulatorHeader)) { break; }
+            var count = convert(usize, header.length);
+            if count > 1048576 || !bytes_reserve(&data, count + 1) || !emulator_receive(talk.stream, data.data, count) { break; }
+            data.data[count] = 0;
+            tower_atomic_store_release_u32(&emulator.heard, emulator.heard + 1);
+            var kind = bits(EmulatorAnswer, header.kind);
+            if kind == EmulatorAnswer.Output { emulator_sink_write(&output, data.data, count); }
+            else if kind == EmulatorAnswer.Error { emulator_sink_write(&errors, data.data, count); }
+            else if kind == EmulatorAnswer.Contents { emulator_sink_write(&fetched, data.data, count); }
+            else if kind == EmulatorAnswer.Fault { emulator_wrong(emulator, data.data, ""); }
+            else if kind == EmulatorAnswer.File || kind == EmulatorAnswer.Folder {
+                if !emulator_sink_close(&fetched) || !emulator_host_path(&path, data.data, count, emulator.options.folder)
+                    || !emulator_receive_path(&path, kind == EmulatorAnswer.Folder, &fetched) { stored = false; }
+            } else {
+                ended = kind == EmulatorAnswer.Ended && count == sizeof(EmulatorEnd);
+                if ended { copy(bits(u8*, &end), data.data, count); }
+                break;
+            }
+        }
+    }
+    if !emulator_sink_close(&fetched) || !emulator_sink_close(&errors) || !emulator_sink_close(&output) { stored = false; }
+    if !opened || !stored { return emulator_wrong(emulator, "Cannot write what the program made", ""); }
+    if !ended || end.started == 0 { return false; }
+    var signal = end.status & 127;
+    emulator.result = {
+        status: bits(i32, signal != 0 ? 128 + signal : end.status >> 8 & 255),
+        processor: end.processor_microseconds * 1000, ..default
+    };
+    return true;
+}
+// Creates a folder that the program made, or opens a file that it made.
+fn emulator_receive_path(path: ByteBuffer*, folder: bool, sink: EmulatorSink*): bool {
+    if folder { return directory_create(path.data) == 0; }
+    var parent: ByteBuffer = default; defer bytes_dispose(&parent);
+    if !bytes_append(&parent, path.data, path.length) { return false; }
+    parent.length--;
+    if path_parent(&parent) && directory_create(parent.data) != 0 { return false; }
+    return emulator_sink_open(sink, path.data);
+}

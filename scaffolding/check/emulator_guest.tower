@@ -1,0 +1,328 @@
+import tower;
+import emulator_protocol;
+import linux_calls;
+
+// The first program of the small Linux machine that runs programs for Linux on other
+// systems. It is the only file in the machine besides the kernel. It has no C library and
+// talks to the kernel directly. It takes a program from the check (emulator_protocol.tower),
+// runs it alone in an empty file system with the files it needs, and sends back what it
+// printed and how it ended.
+
+struct Poll { file: i32; wanted: i16; ready: i16; }
+struct Usage { user_seconds: i64; user_micros: i64; system_seconds: i64; system_micros: i64; rest: i64[14]; }
+
+var port: i64 = -1;                   // the line to the check
+var buffer: u8[65536];
+
+fn power_off(): void {
+    system_call(SysReboot, 4276215469, 672274793, 1126301404, 0, 0, 0); // RB_POWER_OFF
+    call(SysExit, 0, 0, 0);
+}
+// The console goes into the log of the emulator.
+fn give_up(text: u8*): void {
+    call(SysWrite, 2, address(text), bits(i64, length_of(text)));
+    power_off();
+}
+
+fn send_bytes(data: u8*, count: usize): void {
+    while count != 0 {
+        var done = call(SysWrite, port, address(data), bits(i64, count));
+        if done == ErrorInterrupted { continue; }
+        if done <= 0 { give_up("The check has gone\n"); }
+        data += done; count -= convert(usize, done);
+    }
+}
+fn send(kind: EmulatorAnswer, data: u8*, count: usize): void {
+    var header: EmulatorHeader = {kind: kind, length: convert(u32, count)};
+    send_bytes(bits(u8*, &header), EmulatorHeaderBytes);
+    send_bytes(data, count);
+}
+fn receive(data: u8*, count: usize): void {
+    while count != 0 {
+        var done = call(SysRead, port, address(data), bits(i64, count));
+        if done == ErrorInterrupted { continue; }
+        // The first answer waited for the check to connect, so this is the end of it.
+        if done <= 0 { give_up("The check has gone\n"); }
+        data += done; count -= convert(usize, done);
+    }
+}
+
+// Tells the check what went wrong and with which error number. The program is not started then.
+var broken = false;
+struct Message { text: u8[4250]; length: usize; }
+fn say(message: Message*, text: u8*): void {
+    for (var i: usize = 0; text[i] != 0 && message.length < 4150; i++) { message.text[message.length++] = text[i]; }
+}
+fn describe(message: Message*, what: u8*, detail: u8*, error: i64): void {
+    message.length = 0;
+    say(message, what); say(message, " "); say(message, detail); say(message, ": error ");
+    var number = -error; var digits: u8[24]; var at: usize = 23;
+    digits[at] = 0;
+    loop { digits[--at] = b'0' + convert(u8, number % 10); number /= 10; if number == 0 { break; } }
+    say(message, &digits[at]); say(message, "\n");
+}
+fn fault(what: u8*, detail: u8*, error: i64): void {
+    broken = true;
+    var message: Message;
+    describe(&message, what, detail, error);
+    send(EmulatorAnswer.Fault, &message.text[0], message.length);
+}
+
+// Every program gets a new root, so nothing of the one before is left.
+var Root: u8* = "/job";
+fn mount(source: u8*, target: u8*, kind: u8*, flags: i64, data: u8*): i64 {
+    return system_call(SysMount, address(source), address(target), address(kind), flags, address(data), 0);
+}
+fn make_folder(path: u8*): i64 { return call(SysMakeFolderAt, Here, address(path), 493); }
+fn open_root(): void {
+    make_folder(Root);
+    if mount("tmpfs", Root, "tmpfs", 0, "size=100%,mode=755") < 0
+        || make_folder("/job/dev") < 0 || make_folder("/job/proc") < 0 || make_folder("/job/tmp") < 0
+        || mount("devtmpfs", "/job/dev", "devtmpfs", 0, "") < 0
+        || mount("proc", "/job/proc", "proc", 0, "") < 0 { give_up("Cannot mount the root of a program\n"); }
+}
+fn close_root(): void {
+    call(SysUnmount, address("/job/dev"), 2, 0);
+    call(SysUnmount, address("/job/proc"), 2, 0);
+    call(SysUnmount, address(Root), 2, 0); // MNT_DETACH
+}
+
+// The path below the root. The check sends absolute paths.
+struct GuestPath { text: u8[4096]; }
+fn receive_path(path: GuestPath*, count: usize): void {
+    if count > 4000 { give_up("A path is too long\n"); }
+    copy(&path.text[0], Root, 4);
+    receive(&path.text[4], count);
+    path.text[count + 4] = 0;
+}
+fn make_parents(path: GuestPath*): void {
+    for (var i: usize = 5; path.text[i] != 0; i++) {
+        if path.text[i] != b'/' { continue; }
+        path.text[i] = 0;
+        var error = make_folder(&path.text[0]);
+        if error < 0 && error != ErrorExists { fault("Cannot create the folder", &path.text[4], error); }
+        path.text[i] = b'/';
+    }
+}
+
+// The program that is being described. Its texts lie one behind the other.
+var StringRoom: usize = 1048576;
+var StringCount: usize = 4096;
+var strings: u8*; var strings_used: usize = 0;
+var arguments: u8*[4097]; var argument_count: usize = 0;
+var environment: u8*[4097]; var environment_count: usize = 0;
+var fetches: u8*[4097]; var fetch_count: usize = 0;
+var folder: GuestPath;
+var open_file: i64 = -1;
+
+fn receive_string(count: usize, prefix: u8*): u8* {
+    var before = length_of(prefix);
+    if strings_used + before + count + 1 > StringRoom { give_up("Too many arguments\n"); }
+    var text = strings + strings_used;
+    copy(text, prefix, before);
+    receive(text + before, count);
+    text[before + count] = 0;
+    strings_used += before + count + 1;
+    return text;
+}
+fn add_string(list: u8**, count: usize*, text: u8*): void {
+    if *count == StringCount { give_up("Too many arguments\n"); }
+    list[(*count)++] = text;
+    list[*count] = null;
+}
+fn close_file(): void { if open_file >= 0 { call(SysClose, open_file, 0, 0); } open_file = -1; }
+fn receive_file(count: usize): void {
+    var path: GuestPath;
+    receive_path(&path, count);
+    close_file();
+    make_parents(&path);
+    open_file = system_call(SysOpenAt, Here, address(&path.text[0]), CreateNew | CloseOnStart, 493, 0, 0);
+    if open_file < 0 { fault("Cannot create the file", &path.text[4], open_file); }
+}
+fn receive_contents(count: usize): void {
+    while count != 0 {
+        var part = count < sizeof(decltype(buffer)) ? count : sizeof(decltype(buffer));
+        receive(&buffer[0], part);
+        count -= part;
+        var data = &buffer[0];
+        while part != 0 && open_file >= 0 {
+            var done = call(SysWrite, open_file, address(data), bits(i64, part));
+            if done <= 0 { fault("Cannot write", "a file", done); close_file(); break; }
+            data += done; part -= convert(usize, done);
+        }
+    }
+}
+
+// The child: never returns.
+fn start_program(input: i64, output: i64, error: i64): void {
+    call(SysNewSession, 0, 0, 0);
+    call(SysDuplicate, input, 0, 0);
+    call(SysDuplicate, output, 1, 0);
+    call(SysDuplicate, error, 2, 0);
+    var error = call(SysChangeRoot, address(Root), 0, 0);
+    if error >= 0 { error = call(SysChangeFolder, address(&folder.text[4]), 0, 0); }
+    if error >= 0 { error = call(SysExecute, address(arguments[0]), address(&arguments[0]), address(&environment[0])); }
+    var message: Message;
+    describe(&message, "Cannot run", arguments[0], error);
+    call(SysWrite, 2, address(&message.text[0]), bits(i64, message.length));
+    call(SysExit, 127, 0, 0);
+}
+
+// Sends what is there. False at the end of the pipe.
+fn forward(file: i64, kind: EmulatorAnswer): bool {
+    var done = call(SysRead, file, address(&buffer[0]), sizeof(decltype(buffer)));
+    if done == ErrorInterrupted { return true; }
+    if done <= 0 { return false; }
+    send(kind, &buffer[0], convert(usize, done));
+    return true;
+}
+
+fn run_program(run: EmulatorRun*): EmulatorEnd {
+    var end: EmulatorEnd = default;
+    if broken || argument_count == 0 { return end; }
+    // The ends to read and to write for output and errors.
+    var pipes: i32[4] = {-1, -1, -1, -1};
+    var input = system_call(SysOpenAt, Here, address("/input"), ReadOnly | CloseOnStart, 0, 0, 0);
+    var ok = input >= 0 && call(SysPipe, address(&pipes[0]), CloseOnStart, 0) >= 0;
+    if ok && run.separate_errors != 0 { ok = call(SysPipe, address(&pipes[2]), CloseOnStart, 0) >= 0; }
+    if !ok { give_up("Cannot open the pipes of a program\n"); }
+    var started = microseconds(1);
+    var child = call(SysClone, SignalChild, 0, 0);
+    if child == 0 { start_program(input, convert(i64, pipes[1]), convert(i64, pipes[run.separate_errors != 0 ? 3 : 1])); }
+    call(SysClose, input, 0, 0);
+    call(SysClose, convert(i64, pipes[1]), 0, 0);
+    call(SysClose, convert(i64, pipes[3]), 0, 0);
+    if child < 0 { fault("Cannot start", arguments[0], child); return end; }
+    var process = call(SysProcessFile, child, 0, 0);
+
+    var files: Poll[4] = {{pipes[0], PollReadable, 0}, {pipes[2], PollReadable, 0}, {convert(i32, process), PollReadable, 0}, {convert(i32, port), 0, 0}};
+    var kinds: EmulatorAnswer[2] = {EmulatorAnswer.Output, EmulatorAnswer.Error};
+    var status: i32 = 0; var usage: Usage = default;
+    while files[0].file >= 0 || files[1].file >= 0 || files[2].file >= 0 {
+        var ready = system_call(SysPoll, address(&files[0]), 4, 0, 0, 0, 0);
+        if ready == ErrorInterrupted { continue; }
+        if ready < 0 { give_up("Cannot wait for a program\n"); }
+        if (files[3].ready & PollGone) != 0 { give_up("The check has gone\n"); }
+        for (var i: usize = 0 .. 2) {
+            if files[i].ready != 0 && !forward(convert(i64, files[i].file), kinds[i]) {
+                call(SysClose, convert(i64, files[i].file), 0, 0);
+                files[i].file = -1; // poll skips it
+            }
+        }
+        if files[2].ready != 0 {
+            system_call(SysWait, child, address(&status), 0, address(&usage), 0, 0);
+            end.wall_microseconds = microseconds(1) - started;
+            // Whatever it left running would hold the pipes open.
+            call(SysKill, -1, SignalKill, 0);
+            call(SysClose, convert(i64, files[2].file), 0, 0);
+            files[2].file = -1; files[2].ready = 0;
+        }
+    }
+    while system_call(SysWait, -1, 0, 0, 0, 0, 0) > 0 {}
+    end.started = 1;
+    end.status = bits(u32, status);
+    end.processor_microseconds = convert(u64, usage.user_seconds + usage.system_seconds) * 1000000
+        + convert(u64, usage.user_micros + usage.system_micros);
+    return end;
+}
+
+// A file, or a folder with everything in it. The check reports what is missing.
+fn send_tree(path: GuestPath*, length: usize): void {
+    var file = system_call(SysOpenAt, Here, address(&path.text[0]), OnlyFolder | CloseOnStart, 0, 0, 0);
+    if file < 0 {
+        file = system_call(SysOpenAt, Here, address(&path.text[0]), ReadOnly | CloseOnStart, 0, 0, 0);
+        if file < 0 { return; }
+        send(EmulatorAnswer.File, &path.text[4], length - 4);
+        while forward(file, EmulatorAnswer.Contents) {}
+        call(SysClose, file, 0, 0);
+        return;
+    }
+    send(EmulatorAnswer.Folder, &path.text[4], length - 4);
+    var entries: u8[4096];
+    loop {
+        var used = call(SysReadFolder, file, address(&entries[0]), 4096);
+        if used <= 0 { break; }
+        for (var at: usize = 0; at < convert(usize, used); at += convert(usize, entries[at + 16]) + convert(usize, entries[at + 17]) * 256) {
+            var name = &entries[at + 19];
+            var count = length_of(name);
+            if (name[0] == b'.' && (name[1] == 0 || (name[1] == b'.' && name[2] == 0))) || length + count + 2 > 4096 { continue; }
+            path.text[length] = b'/';
+            copy(&path.text[length + 1], name, count + 1);
+            send_tree(path, length + 1 + count);
+        }
+        path.text[length] = 0;
+    }
+    call(SysClose, file, 0, 0);
+}
+fn send_fetches(): void {
+    for (var i: usize = 0 .. fetch_count) {
+        var path: GuestPath; var length = length_of(fetches[i]);
+        if length > 4000 { continue; }
+        copy(&path.text[0], fetches[i], length + 1);
+        send_tree(&path, length);
+    }
+}
+
+fn open_input(): void {
+    open_file = system_call(SysOpenAt, Here, address("/input"), CreateNew | CloseOnStart, 384, 0, 0);
+}
+fn reset_program(): void {
+    close_file();
+    strings_used = 0; argument_count = 0; environment_count = 0; fetch_count = 0;
+    arguments[0] = null; environment[0] = null;
+    copy(&folder.text[0], "/job/", 6);
+    broken = false;
+    open_root();
+    open_input();
+}
+
+fn processors(): u32 {
+    var mask: u64[16] = default; var count: u32 = 0;
+    call(SysAffinity, 0, sizeof(decltype(mask)), address(&mask[0]));
+    for (var i: usize = 0 .. 16) { for (var word = mask[i]; word != 0; word &= word - 1) { count++; } }
+    return count;
+}
+
+fn serve(): void {
+    make_folder("/dev"); make_folder("/proc");
+    mount("devtmpfs", "/dev", "devtmpfs", 0, "");
+    for (var tries = 0; port < 0; tries++) {
+        port = system_call(SysOpenAt, Here, address("/dev/vport0p1"), ReadWrite | CloseOnStart, 0, 0, 0);
+        if port < 0 { if tries == 2000 { give_up("The machine has no line to the check\n"); } sleep_milliseconds(5); }
+    }
+    strings = alloc(u8, StringRoom);
+    reset_program();
+    var ready: EmulatorReady = {version: EmulatorVersion, processors: processors()};
+    send(EmulatorAnswer.Ready, bits(u8*, &ready), sizeof(EmulatorReady));
+    loop {
+        var header: EmulatorHeader;
+        receive(bits(u8*, &header), EmulatorHeaderBytes);
+        var count = convert(usize, header.length);
+        match bits(EmulatorOrder, header.kind) {
+            EmulatorOrder.File => { receive_file(count); }
+            EmulatorOrder.Contents => { receive_contents(count); }
+            EmulatorOrder.Folder => {
+                var path: GuestPath;
+                receive_path(&path, count);
+                make_parents(&path); make_folder(&path.text[0]);
+            }
+            EmulatorOrder.Argument => { add_string(&arguments[0], &argument_count, receive_string(count, "")); }
+            EmulatorOrder.Environment => { add_string(&environment[0], &environment_count, receive_string(count, "")); }
+            EmulatorOrder.Enter => { receive_path(&folder, count); make_parents(&folder); make_folder(&folder.text[0]); }
+            EmulatorOrder.Fetch => { add_string(&fetches[0], &fetch_count, receive_string(count, Root)); }
+            EmulatorOrder.Run => {
+                var run: EmulatorRun;
+                receive(bits(u8*, &run), sizeof(EmulatorRun));
+                close_file();
+                var end = run_program(&run);
+                send_fetches();
+                send(EmulatorAnswer.Ended, bits(u8*, &end), sizeof(EmulatorEnd));
+                close_root();
+                reset_program();
+            }
+            EmulatorOrder.Stop => { power_off(); }
+            _ => { give_up("The check sent an unknown order\n"); }
+        }
+    }
+}
+serve();

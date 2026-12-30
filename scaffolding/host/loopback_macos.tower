@@ -1,0 +1,14 @@
+import tower;
+import loopback_posix;
+
+// macOS. See loopback_posix.tower.
+extern fn __error(): i32*;
+
+// An address starts with its length here.
+export fn loopback_address(address: u8*): void { address[0] = 16; address[1] = 2; }
+export fn loopback_quiet(stream: i32): i32 {
+    var one: i32 = 1;
+    setsockopt(stream, 65535, 4130, bits(void*, &one), 4); // SOL_SOCKET, SO_NOSIGPIPE
+    return 0;
+}
+export fn loopback_interrupted(): bool { return *__error() == 4; }

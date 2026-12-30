@@ -1,0 +1,9 @@
+import tower;
+import loopback_posix;
+
+// Linux. See loopback_posix.tower.
+extern fn __errno_location(): i32*;
+
+export fn loopback_address(address: u8*): void { address[0] = 2; address[1] = 0; }
+export fn loopback_quiet(stream: i32): i32 { return 16384; } // MSG_NOSIGNAL
+export fn loopback_interrupted(): bool { return *__errno_location() == 4; }

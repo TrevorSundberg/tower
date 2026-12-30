@@ -1,0 +1,44 @@
+import tower;
+
+// What the check and the small Linux machine in its emulator say to each other. Both
+// sides send records: the kind, the number of bytes, then the bytes. Numbers are little
+// endian. The machine answers only after a Run, so the two never write at the same time.
+
+struct EmulatorHeader { kind: u32; length: u32; }
+var EmulatorHeaderBytes: usize = sizeof(EmulatorHeader);
+var EmulatorVersion: u32 = 1;
+
+// From the check. Everything before a Run describes that one program. Paths are absolute.
+enum EmulatorOrder: u32 {
+    None,
+    File,          // a file to create, with the folders above it: its path. Contents follows
+    Contents,      // more bytes of that file, or of the standard input before the first File
+    Folder,        // a folder to create, with those above it: its path
+    Argument,      // one more argument. The first is the program's path
+    Environment,   // NAME=value
+    Enter,         // the folder that the program starts in. Created if it is missing
+    Fetch,         // a file or folder to send back after the program ended: its path
+    Run,           // EmulatorRun
+    Stop           // switch the machine off
+}
+struct EmulatorRun { separate_errors: u32; } // 0: standard error goes to the same pipe as standard output
+
+// From the machine.
+enum EmulatorAnswer: u32 {
+    None,
+    Ready,         // it has started: EmulatorReady
+    Output,        // bytes of standard output
+    Error,         // bytes of standard error, if it is separate
+    File,          // a fetched file: its path. Contents follows
+    Contents,
+    Folder,        // a fetched folder: its path. What is in it follows
+    Fault,         // something the machine could not do, as text
+    Ended          // EmulatorEnd. The last answer to a Run
+}
+struct EmulatorReady { version: u32; processors: u32; }
+struct EmulatorEnd {
+    started: u32;            // 0 if a Fault says why it was not started
+    status: u32;             // as wait4 stores it: the signal in the low 7 bits, else the status above 8
+    processor_microseconds: u64;
+    wall_microseconds: u64;
+}

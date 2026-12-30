@@ -1,0 +1,78 @@
+import tower;
+import emulator;
+import library.bytes;
+import library.bytes_types;
+import library.clock;
+import library.libc;
+import library.program;
+import library.threads;
+import library.vector;
+
+// Runs one program for Linux x64 or arm64 on this computer, whatever it is:
+//
+//     emulate SYSTEM --qemu PROGRAM --kernel FILE --guest FILE --work FOLDER [options] -- PROGRAM [ARGUMENTS]
+//
+//     --firmware FOLDER    QEMU's own files, if it does not find them
+//     --plain              without the processor's help for virtual machines
+//     --folder FOLDER      where the program runs
+//     --input FILE         its standard input
+//     --output FILE        what it prints
+//     --errors FILE        its error output, separately
+//     --read PATH          a file or folder that it can open. As often as needed
+//     --make PATH          a file or folder that it writes. As often as needed
+//     --with NAME=VALUE    its environment. As often as needed
+//
+// Ends with the status of the program, or with 125 if the machine failed.
+// tower check/emulate.tower -o emulate.exe --providers host/tool_targets.tower
+
+fn emulate(): i32 {
+    var words: vector(u8*) = default; var reads: vector(u8*) = default; var makes: vector(u8*) = default; var environment: vector(u8*) = default;
+    var options: EmulatorOptions = default;
+    var job: EmulatorJob = default;
+    var program: usize = 0;
+    for (var i: usize = 0; ; i++) {
+        var word: ByteBuffer = default; // stays until the program ends
+        if !program_argument(i, &word) { break; }
+        if !vector_push(&words, word.data) { return 125; }
+    }
+    if words.length == 0 { program_print("usage: emulate SYSTEM --qemu PROGRAM --kernel FILE --guest FILE --work FOLDER [options] -- PROGRAM [ARGUMENTS]"); return 125; }
+    options.system = words.data[0];
+    for (var i: usize = 1; i < words.length; i++) {
+        var word = words.data[i];
+        if strcmp(word, "--") == 0 { program = i + 1; break; }
+        if strcmp(word, "--plain") == 0 { options.plain = true; continue; }
+        if ++i == words.length { program_print("A value is missing"); return 125; }
+        var value = words.data[i];
+        var ok = true;
+        if strcmp(word, "--qemu") == 0 { options.qemu = value; }
+        else if strcmp(word, "--firmware") == 0 { options.firmware = value; }
+        else if strcmp(word, "--kernel") == 0 { options.kernel = value; }
+        else if strcmp(word, "--guest") == 0 { options.guest = value; }
+        else if strcmp(word, "--work") == 0 { options.folder = value; }
+        else if strcmp(word, "--folder") == 0 { job.folder = value; }
+        else if strcmp(word, "--input") == 0 { job.input = value; }
+        else if strcmp(word, "--output") == 0 { job.output = value; }
+        else if strcmp(word, "--errors") == 0 { job.errors = value; }
+        else if strcmp(word, "--read") == 0 { ok = vector_push(&reads, value); }
+        else if strcmp(word, "--make") == 0 { ok = vector_push(&makes, value); }
+        else if strcmp(word, "--with") == 0 { ok = vector_push(&environment, value); }
+        else { program_print("Unknown option"); program_print(word); return 125; }
+        if !ok { return 125; }
+    }
+    if program == 0 || program == words.length || options.qemu == null || options.kernel == null || options.guest == null || options.folder == null {
+        program_print("--qemu, --kernel, --guest, --work and a program after -- are needed");
+        return 125;
+    }
+    if !vector_push(&words, null) || !vector_push(&reads, null) || !vector_push(&makes, null) || !vector_push(&environment, null) { return 125; }
+    job.arguments = words.data + program;
+    job.reads = reads.data; job.makes = makes.data; job.environment = environment.data;
+    var emulator: Emulator = default; var result: EmulatorResult = default;
+    if !emulator_open(&emulator, &options) { program_print("There is no such system"); return 125; }
+    defer emulator_close(&emulator);
+    emulator_start(&emulator, &job);
+    while !emulator_poll(&emulator, &result) { thread_sleep_until(clock_now() + 2000000); }
+    if result.fault == null { return result.status; }
+    program_print(result.fault);
+    return 125;
+}
+program_exit(emulate());

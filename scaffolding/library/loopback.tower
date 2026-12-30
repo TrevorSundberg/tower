@@ -1,0 +1,21 @@
+import tower;
+
+// A stream of bytes to another program on this computer: TCP on 127.0.0.1, which no
+// other computer can reach. Backends: host/loopback_*.tower. Every call but the closing
+// ones may wait, so use a thread of its own. A stream belongs to one thread at a time.
+// It ends for both programs when either of them closes it or dies.
+
+// A listener or a stream. Below zero it is none.
+var Loopback: type = i64;
+
+// Listens on a port that is free. Below zero without a network.
+extern fn loopback_listen(port: u32*): i64;
+// A stream to the program that listens there. Below zero if there is none.
+extern fn loopback_connect(port: u32): i64;
+// The next program that connects, or -1 if none did in that time.
+extern fn loopback_accept(listener: i64, milliseconds: i32): i64;
+// False when the stream has ended.
+extern fn loopback_send(stream: i64, data: u8*, count: usize): bool;
+// Waits for at least one byte, and returns how many it stored. 0 when the stream has ended.
+extern fn loopback_receive(stream: i64, data: u8*, room: usize): usize;
+extern fn loopback_close(stream: i64): void;

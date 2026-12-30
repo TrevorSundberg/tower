@@ -1,0 +1,65 @@
+import tower;
+
+// What the kernel of Linux offers to programs without a C library, for the machine's own
+// program (emulator_guest.tower) and the one that tests it (emulator_probe.tower).
+
+var Arm64: bool = false; // --define Arm64=true
+
+// Of the runtime for programs without a C library: host/runtime_platform.tower.
+extern fn system_call(number: i64, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64): i64;
+
+// Numbers that differ between the processors. arm64 has only the newer calls.
+var SysRead: i64 = Arm64 ? 63 : 0;
+var SysWrite: i64 = Arm64 ? 64 : 1;
+var SysClose: i64 = Arm64 ? 57 : 3;
+var SysOpenAt: i64 = Arm64 ? 56 : 257;
+var SysMakeFolderAt: i64 = Arm64 ? 34 : 258;
+var SysPipe: i64 = Arm64 ? 59 : 293;
+var SysDuplicate: i64 = Arm64 ? 24 : 292;
+var SysPoll: i64 = Arm64 ? 73 : 271;
+var SysClone: i64 = Arm64 ? 220 : 56;
+var SysExecute: i64 = Arm64 ? 221 : 59;
+var SysExit: i64 = Arm64 ? 94 : 231;
+var SysWait: i64 = Arm64 ? 260 : 61;
+var SysKill: i64 = Arm64 ? 129 : 62;
+var SysNewSession: i64 = Arm64 ? 157 : 112;
+var SysMount: i64 = Arm64 ? 40 : 165;
+var SysUnmount: i64 = Arm64 ? 39 : 166;
+var SysChangeRoot: i64 = Arm64 ? 51 : 161;
+var SysChangeFolder: i64 = Arm64 ? 49 : 80;
+var SysReboot: i64 = Arm64 ? 142 : 169;
+var SysClock: i64 = Arm64 ? 113 : 228;
+var SysSleep: i64 = Arm64 ? 101 : 35;
+var SysAffinity: i64 = Arm64 ? 123 : 204;
+var SysProcessFile: i64 = 434;
+var SysReadFolder: i64 = Arm64 ? 61 : 217;
+var SysProcess: i64 = Arm64 ? 172 : 39;
+var SysFolder: i64 = Arm64 ? 17 : 79;
+
+var Here: i64 = -100;                 // AT_FDCWD
+var ReadOnly: i64 = 0;
+var ReadWrite: i64 = 2;
+var CreateNew: i64 = 577;             // write only, create, truncate
+var CloseOnStart: i64 = 524288;       // O_CLOEXEC
+var OnlyFolder: i64 = Arm64 ? 16384 : 65536; // O_DIRECTORY
+var ErrorInterrupted: i64 = -4;
+var ErrorExists: i64 = -17;
+var SignalKill: i64 = 9;
+var SignalChild: i64 = 17;
+var PollReadable: i16 = 1;
+var PollGone: i16 = 16;               // POLLHUP, reported without being asked for
+
+fn call(number: i64, a: i64, b: i64, c: i64): i64 { return system_call(number, a, b, c, 0, 0, 0); }
+fn address(T: type, value: T*): i64 { return bits(i64, value); }
+fn length_of(text: u8*): usize { var n: usize = 0; while text[n] != 0 { n++; } return n; }
+struct Time { seconds: i64; nanoseconds: i64; }
+// Clock 1 is the time since the start, 2 the processor time of this program.
+fn microseconds(clock: i64): u64 {
+    var now: Time = default;
+    call(SysClock, clock, address(&now), 0);
+    return convert(u64, now.seconds) * 1000000 + convert(u64, now.nanoseconds) / 1000;
+}
+fn sleep_milliseconds(count: i64): void {
+    var time: Time = {seconds: count / 1000, nanoseconds: count % 1000 * 1000000};
+    call(SysSleep, address(&time), 0, 0);
+}

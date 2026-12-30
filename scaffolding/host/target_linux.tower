@@ -11,3 +11,4 @@ import audio_desktop;
 import audio_headless;
 import vulkan_linux;
 import process_linux;
+import loopback_linux;

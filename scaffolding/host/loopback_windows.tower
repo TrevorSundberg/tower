@@ -1,0 +1,105 @@
+import tower;
+import library.loopback;
+
+// Windows x64. Implements library/loopback.tower. The system's sockets are loaded while
+// the program runs, so a program links nothing for them.
+
+extern fn LoadLibraryA(name: u8*): void*;
+extern fn GetProcAddress(module: void*, name: u8*): void*;
+
+struct WindowsPoll { socket: i64; wanted: i16; ready: i16; }
+struct WindowsSockets {
+    open: function(i64, i32, i32, i32);
+    set: function(i32, i64, i32, i32, u8*, i32);
+    bind: function(i32, i64, u8*, i32);
+    listen: function(i32, i64, i32);
+    name: function(i32, i64, u8*, i32*);
+    accept: function(i64, i64, u8*, i32*);
+    connect: function(i32, i64, u8*, i32);
+    poll: function(i32, WindowsPoll*, u32, i32);
+    send: function(i32, i64, u8*, i32, i32);
+    receive: function(i32, i64, u8*, i32, i32);
+    close: function(i32, i64);
+}
+var windows_sockets: WindowsSockets; // every loopback_listen stores the same values
+
+fn windows_sockets_load(): bool {
+    var library = LoadLibraryA("ws2_32.dll");
+    if library == null { return false; }
+    var start = bits(function(i32, u32, u8*), GetProcAddress(library, "WSAStartup"));
+    var data: u8[512];
+    if start == null || start(514, &data[0]) != 0 { return false; } // version 2.2
+    var s = &windows_sockets;
+    s.open = bits(function(i64, i32, i32, i32), GetProcAddress(library, "socket"));
+    s.set = bits(function(i32, i64, i32, i32, u8*, i32), GetProcAddress(library, "setsockopt"));
+    s.bind = bits(function(i32, i64, u8*, i32), GetProcAddress(library, "bind"));
+    s.listen = bits(function(i32, i64, i32), GetProcAddress(library, "listen"));
+    s.name = bits(function(i32, i64, u8*, i32*), GetProcAddress(library, "getsockname"));
+    s.accept = bits(function(i64, i64, u8*, i32*), GetProcAddress(library, "accept"));
+    s.connect = bits(function(i32, i64, u8*, i32), GetProcAddress(library, "connect"));
+    s.poll = bits(function(i32, WindowsPoll*, u32, i32), GetProcAddress(library, "WSAPoll"));
+    s.send = bits(function(i32, i64, u8*, i32, i32), GetProcAddress(library, "send"));
+    s.receive = bits(function(i32, i64, u8*, i32, i32), GetProcAddress(library, "recv"));
+    s.close = bits(function(i32, i64), GetProcAddress(library, "closesocket"));
+    return s.open != null && s.set != null && s.bind != null && s.listen != null && s.name != null && s.accept != null
+        && s.connect != null && s.poll != null && s.send != null && s.receive != null && s.close != null;
+}
+
+// 127.0.0.1 and a port, as the system wants to have it.
+fn windows_loopback(address: u8*, port: u32): void {
+    fill(address, 0, 16);
+    address[0] = 2; // AF_INET
+    address[2] = convert(u8, port >> 8); address[3] = convert(u8, port & 255);
+    address[4] = 127; address[7] = 1;
+}
+// What is sent goes out at once, not collected with what may follow.
+fn windows_stream(stream: i64): i64 {
+    var one: i32 = 1;
+    if stream != -1 { windows_sockets.set(stream, 6, 1, bits(u8*, &one), 4); } // TCP_NODELAY
+    return stream;
+}
+
+export fn loopback_listen(port: u32*): i64 {
+    if !windows_sockets_load() { return -1; }
+    var s = &windows_sockets;
+    var listener = s.open(2, 1, 6); // AF_INET, SOCK_STREAM, IPPROTO_TCP
+    if listener == -1 { return -1; }
+    var address: u8[16]; var length: i32 = 16;
+    windows_loopback(&address[0], 0);
+    if s.bind(listener, &address[0], 16) != 0 || s.listen(listener, 1) != 0 || s.name(listener, &address[0], &length) != 0 {
+        s.close(listener);
+        return -1;
+    }
+    *port = convert(u32, address[2]) * 256 + convert(u32, address[3]);
+    return listener;
+}
+export fn loopback_accept(listener: i64, milliseconds: i32): i64 {
+    var s = &windows_sockets;
+    var poll: WindowsPoll = {socket: listener, wanted: 256, ready: 0}; // POLLRDNORM
+    if s.poll(&poll, 1, milliseconds) <= 0 { return -1; }
+    return windows_stream(s.accept(listener, null, null));
+}
+export fn loopback_connect(port: u32): i64 {
+    if !windows_sockets_load() { return -1; }
+    var s = &windows_sockets;
+    var stream = s.open(2, 1, 6);
+    if stream == -1 { return -1; }
+    var address: u8[16];
+    windows_loopback(&address[0], port);
+    if s.connect(stream, &address[0], 16) != 0 { s.close(stream); return -1; }
+    return windows_stream(stream);
+}
+export fn loopback_send(stream: i64, data: u8*, count: usize): bool {
+    while count != 0 {
+        var part: i32 = count > 1073741824 ? 1073741824 : convert(i32, count);
+        var done = windows_sockets.send(stream, data, part, 0);
+        if done <= 0 { return false; }
+        data += done; count -= convert(usize, done);
+    }
+    return true;
+}
+export fn loopback_receive(stream: i64, data: u8*, room: usize): usize {
+    var done = windows_sockets.receive(stream, data, room > 1073741824 ? 1073741824 : convert(i32, room), 0);
+    return done > 0 ? convert(usize, done) : 0;
+}
+export fn loopback_close(stream: i64): void { if stream >= 0 { windows_sockets.close(stream); } }
