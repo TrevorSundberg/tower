@@ -292821,3 +292821,39 @@ remove a worker twice and to insert it once. Both fresh schedules ran.
 These are open failures. Re-execute the changed thread operation and
 derive the next synchronization from current lane effects. Neither
 preserving the parent on refusal nor a passing fixed schedule closes this.
+
+## 2026-12-30 · Isolate single-worker Flexbox components during release checks
+
+On bada344f9c Jenkins #1432 hit the 60 s limit after 60.07 s for
+tower-selected-flexbox-components-jobs-1. The other 43 language
+invocations passed. Library values with four workers and then one
+overlapped components, and took 39.16 and 36.64 s. In #1431 components
+took 40.69 s and the values checks took 27.70 and 24.21 s. The same
+components check passed locally on bada344f9c in 17.90 s. These data
+show a broader slowdown. They do not identify its sole cause.
+
+Extend the release queue isolation in 36285573e2 to components with one
+worker. Keep sizing at cost 61, components at 60, all four Flexbox
+groups at both widths, every assertion and every 60 s limit. Other
+release phases can still overlap the language checks. Components
+already combines 55 children and 46 model tests in one compilation.
+
+On PID, use LLVM 19 and the qualified Linux x64 native build. For the
+contention control set TOWER_LANGUAGE_CI=4 and run
+`taskset -c 18 ctest --test-dir BUILD -V --parallel 3 --no-tests=error -R '^tower-selected-(flexbox-components-jobs-1|library-values-jobs-(1|4))$'`.
+The candidate ran first. Components took 7.49 s alone versus 16.78 s
+overlapping values. The three checks took 17.49 versus 18.30 s. All
+261 sorted test reports matched.
+
+In the full 44-check selection from selected_test_count.tower, use the
+same options with CPUs 22,23 and the full name pattern. The original
+schedule ran first. Components took 7.28 s before and 6.85 s after.
+The queue took 62.33 s before and 67.47 s after. Accept this measured
+tradeoff for additional margin on the constrained worker. The focused
+one-CPU comparison overlapped part of the latter run on CPU 18.
+Both schedules ran the same commands and produced the same 1,792
+sorted reports ending in "test passed". Peak RSS was 807820 and
+809336 KiB. Release and unoptimized builds of check_queue.tower in
+PID evidence burst-components-20261230-1349 accepted the new queue
+and rejected overlap in the original, truncation, a changed name and
+a failed result. No tests were removed.

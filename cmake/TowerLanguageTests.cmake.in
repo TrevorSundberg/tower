@@ -85,10 +85,11 @@ if(driver_tests)
   register_language_tests(flexbox-layout tests/flexbox/layout_suite 120 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-components tests/flexbox/component_suite 101 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-sizing tests/flexbox/sizing_suite 197 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  # Start the longest single-worker compile before the other language checks.
-  # The three-slot release queue still overlaps the remaining seven with library tests.
+  # Give single-worker sizing and components the full language queue.
+  # Keep sizing first and overlap the other six Flexbox checks with library tests.
   if("$ENV{TOWER_LANGUAGE_CI}" STREQUAL "4")
     set_tests_properties(tower-selected-flexbox-sizing-jobs-1 PROPERTIES COST 61 RUN_SERIAL TRUE)
+    set_tests_properties(tower-selected-flexbox-components-jobs-1 PROPERTIES RUN_SERIAL TRUE)
   endif()
   register_language_tests(flexbox-style tests/flexbox/style_suite 90 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(integer-bits library/integer_bits 3 --test-suffix _width_test.tower)
