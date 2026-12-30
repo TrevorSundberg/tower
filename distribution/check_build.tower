@@ -23,6 +23,17 @@ fn check_program(wanted: u8*): void {
     check(equal_text(actual, wanted), wanted);
 }
 
+fn reject_shader(args: u8**, diagnostic: u8*, previous: u8*): void {
+    var fd = open("diagnostic", 577, 420);
+    check(fd >= 0, "diagnostic");
+    var result = tool_process_streams(args[0], args, -1, fd);
+    check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, diagnostic);
+    check_build_text("diagnostic", diagnostic);
+    var actual = read_text("vertex.tower");
+    defer free(actual);
+    check(equal_text(previous, actual), "preserve previous shader output");
+}
+
 fn smoke_build(): void {
     var identity = "; ModuleID = 'Tower'\nsource_filename = \"Tower\"";
     check_build_text("tower/lib/targets/sdk/runtime-wasm32.ll", identity);
@@ -72,25 +83,43 @@ fn smoke_build(): void {
     check_program("5\n");
 
     var shader: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/vertex.tower",
-        "--emit", "wgsl-module", "-o", "vertex.tower", "--one-module", null};
+        "--emit", "wgsl-module", "-o", "vertex.tower", "--one-module", null, null, null, null};
     command(&shader[0]);
     check_build_text("vertex.tower", "@vertex");
+    check_build_text("vertex.tower", "fn shader_shared_code()");
+    shader[8] = "--entries-per-module";
+    shader[9] = "2";
+    command(&shader[0]);
+    check_build_text("vertex.tower", "fn shader_group_code(");
+    check_build_text("vertex.tower", "@vertex");
+    shader[9] = null;
     shader[5] = "glsl-module";
     shader[8] = null;
     command(&shader[0]);
     check_build_text("vertex.tower", "#version 300 es");
-    // A rejected compile must leave the previous generated module intact.
+    // Require a diagnostic, exit code 1 and the same file after each rejection.
+    var previous = read_text("vertex.tower");
+    defer free(previous);
     shader[8] = "--one-module";
+    reject_shader(&shader[0], "--one-module requires wgsl-module", previous);
+    shader[5] = "wgsl-module";
+    shader[8] = "--entries-per-module";
+    shader[9] = "0";
+    reject_shader(&shader[0], "--entries-per-module", previous);
+    shader[9] = "2";
+    shader[10] = "--entry";
+    shader[11] = "vertex";
+    reject_shader(&shader[0], "--entries-per-module requires --emit wgsl-module", previous);
+    shader[10] = "--one-module";
+    shader[11] = null;
+    reject_shader(&shader[0], "--entries-per-module requires --emit wgsl-module", previous);
+    shader[10] = null;
+    shader[5] = "glsl-module";
+    reject_shader(&shader[0], "--entries-per-module requires --emit wgsl-module", previous);
+    shader[7] = "generated.ToWeR"; shader[8] = null;
     var fd = open("diagnostic", 577, 420);
     check(fd >= 0, "diagnostic");
     var result = tool_process_streams(shader[0], &shader[0], -1, fd);
-    check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "reject combined GLSL module");
-    check_build_text("diagnostic", "--one-module requires wgsl-module");
-    check_build_text("vertex.tower", "#version 300 es");
-    shader[7] = "generated.ToWeR"; shader[8] = null;
-    fd = open("diagnostic", 577, 420);
-    check(fd >= 0, "diagnostic");
-    result = tool_process_streams(shader[0], &shader[0], -1, fd);
     check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "reject ambiguous shader output");
     check_build_text("diagnostic", "Use lowercase .tower");
     check(access("generated.ToWeR", 0) != 0, "invalid shader output created a file");

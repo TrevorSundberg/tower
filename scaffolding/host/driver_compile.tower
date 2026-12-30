@@ -709,13 +709,12 @@ fn driver_shader_module_output(state: DriverCompilation*): i32 {
     if !driver_output_safe(options.source, output) || !driver_depfile(request, request.modules, output, DriverDepfileRule.Source) {
         return 1;
     }
-    var length = strlen(output);
-    var tower_module = length > 6 && driver_same(output + length - 6, ".tower");
+    var tower_module = driver_tower_source_output(output);
     var text: ByteBuffer = default;
     defer bytes_dispose(&text);
     var offset: usize = 0;
     var error = driver_emit_shader_module(&state.execution.program, request.modules, options.entry, driver_same(options.emit, "glsl-module"),
-        (tower_module ? 1 : 0) | (options.one_module ? 2 : 0), options.source, &text, &offset);
+        (tower_module ? 1 : 0) | (options.one_module ? 2 : 0), options.entries_per_module, options.source, &text, &offset);
     if error != null {
         var input = &request.text[DriverSourceText];
         driver_report(error, offset, input.data, input.length, options.source, request.modules);

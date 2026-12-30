@@ -50,6 +50,7 @@ fn llvm_driver_option_error(options: DriverOptions*): u8* {
         DriverOptionError.EmbedText => { return "--embed-text requires a unique identifier as NAME=path"; }
         DriverOptionError.Define => { return "Expected --define NAME=value or module.path.NAME=value"; }
         DriverOptionError.Sanitizer => { return "Expected --sanitize address, memory or thread"; }
+        DriverOptionError.EntriesPerModule => { return "Use --entries-per-module once with a count from 1 to 4294967295"; }
         DriverOptionError.Optimize => { return "Expected --optimize speed or size"; }
         DriverOptionError.RelocationModel => { return "Expected --relocation-model pic or static"; }
         DriverOptionError.AddressSemantics => { return "Expected --address-semantics wrapping or object"; }
@@ -74,6 +75,9 @@ fn llvm_driver_options(o: DriverOptions*): u8* {
     }
     if !shader && !ir && !exe && !driver_equal(o.emit, "object") { return "Unsupported portable compiler output"; }
     if o.one_module && (!wgsl || o.entry != null) { return "--one-module requires wgsl-module without --entry"; }
+    if o.entries_per_module != 0 && (!wgsl || o.entry != null || o.one_module || !driver_tower_source_output(o.output)) {
+        return "--entries-per-module requires --emit wgsl-module and -o NAME.tower without --entry or --one-module";
+    }
     if o.entry != null && !shader { return "--entry requires a module shader"; }
     if o.library && (exe || shader) { return "--library requires LLVM or object output"; }
     if o.unit_count != 0 || o.link_count != 0 || o.link_executable || o.execution_profile != null
@@ -128,8 +132,8 @@ export fn llvm_driver_configure(backend: void*, options: DriverOptions*, ir: boo
 }
 
 export fn llvm_driver_shader(program: SemanticProgram*, modules: void*, options: DriverOptions*, output: ByteBuffer*, offset: usize*): u8* {
-    var length = text_length(options.output);
-    var generate = length > 6 && driver_equal(options.output + length - 6, ".tower");
+    var generate = driver_tower_source_output(options.output);
     var format: u32 = (generate ? 1 : 0) | (options.one_module ? 2 : 0);
-    return sm_emit_module(program, modules, options.entry, driver_equal(options.emit, "glsl-module"), format, options.source, output, offset);
+    return sm_emit_module(program, modules, options.entry, driver_equal(options.emit, "glsl-module"), format,
+        options.entries_per_module, options.source, output, offset);
 }

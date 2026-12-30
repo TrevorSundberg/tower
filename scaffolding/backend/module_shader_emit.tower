@@ -643,8 +643,11 @@ fn sm_error_offset(m: SmModule*): usize {
 // format 0: one entry's text (entry != null) or a JSON manifest of all entries;
 // format 1: a generated Tower module describing every selected entry.
 // Returns null or a diagnostic; *offset locates it in the source map.
-fn sm_emit_module(program: SemanticProgram*, modules: void*, entry: u8*, glsl: bool, format: u32, source: u8*,
-    result: ByteBuffer*, offset: usize*): u8* {
+fn sm_emit_module(program: SemanticProgram*, modules: void*, entry: u8*, glsl: bool, format: u32,
+    entries_per_module: usize, source: u8*, result: ByteBuffer*, offset: usize*): u8* {
+    if entries_per_module != 0 && (format != 1 || glsl || entry != null) {
+        return "--entries-per-module requires --emit wgsl-module and -o NAME.tower without --entry or --one-module";
+    }
     var m: SmModule = default;
     defer sm_module_dispose(&m);
     if !sm_module_init(&m, program, modules, glsl ? SmDialect.GLSL : SmDialect.WGSL) { return "Out of memory"; }
@@ -686,15 +689,15 @@ fn sm_emit_module(program: SemanticProgram*, modules: void*, entry: u8*, glsl: b
     var one = (format & 2) != 0;
     format &= 1;
     if one && (glsl || entry != null) { return "--one-module emits WGSL for all entries: drop --entry and --emit glsl-module"; }
-    if sm_ok(&m) && one {
+    if sm_ok(&m) && (one || entries_per_module != 0) {
         var c: SmCombined = {m: &m, ..default};
         defer sm_combined_dispose(&c);
         var code: ByteBuffer = default;
         defer bytes_dispose(&code);
-        if sm_combined_build(&m, &c) && sm_write_combined(&m, &c, &code) {
+        if sm_combined_build(&m, &c) && sm_write_groups(&c, entries_per_module, &code) {
             if format == 1 {
                 var problem: u8* = null;
-                if !sm_write_one_tower(&c, &code, source, result, &problem) { return problem ?? "Out of memory"; }
+                if !sm_write_one_tower(&c, &code, entries_per_module, source, result, &problem) { return problem ?? "Out of memory"; }
                 return null;
             }
             var ok = sm_json_raw(result, "{\"dialect\":\"wgsl\",\"code\":") && sm_json_text(result, code.data, code.length)
@@ -916,14 +919,41 @@ fn sm_combined_build(m: SmModule*, c: SmCombined*): bool {
     return true;
 }
 
-fn sm_write_combined(m: SmModule*, c: SmCombined*, out: ByteBuffer*): bool {
+// A group shares the program's names. Only emit declarations used by the entries in
+// [first, end). Workgroup and storage declarations also depend on the access mode.
+fn sm_group_type(c: SmCombined*, first: usize, end: usize, t: SmType*): bool {
+    for (var i = first; i < end; i++) {
+        foreach (var used in &c.entries.data[i].closure.structs) { if used == t { return true; } }
+    }
+    return false;
+}
+
+fn sm_group_global(c: SmCombined*, first: usize, end: usize, v: SmVariable*): bool {
+    for (var i = first; i < end; i++) {
+        foreach (var used in &c.entries.data[i].closure.globals) { if used == v { return true; } }
+    }
+    return false;
+}
+
+fn sm_group_variant(c: SmCombined*, first: usize, end: usize, variant: SmVariant*): bool {
+    for (var i = first; i < end; i++) {
+        foreach (var &u in &c.entries.data[i].uses) {
+            if u.variable == variant.variable && u.mode == variant.mode { return true; }
+        }
+    }
+    return false;
+}
+
+fn sm_write_combined(m: SmModule*, c: SmCombined*, first: usize, end: usize, out: ByteBuffer*): bool {
+    var all = first == 0 && end == c.entries.length;
     sm_mark_array_aliases(m, &c.structs);
     foreach (var v in &c.globals) { sm_keep_held_structs(v); }
     foreach (var &variant in &c.variants) { sm_keep_held_structs(variant.variable); }
     var w: SmWriter = {m: m, out: out, dialect: m.dialect, ..default};
-    foreach (var t in &c.structs) { sw_struct(&w, t); }
-    foreach (var v in &c.globals) { sw_global(&w, v); }
+    foreach (var t in &c.structs) { if all || sm_group_type(c, first, end, t) { sw_struct(&w, t); } }
+    foreach (var v in &c.globals) { if all || sm_group_global(c, first, end, v) { sw_global(&w, v); } }
     foreach (var &variant in &c.variants) {
+        if !all && !sm_group_variant(c, first, end, variant) { continue; }
         var v = variant.variable;
         v.name = variant.name;
         v.atomic = variant.mode == 2;
@@ -934,7 +964,8 @@ fn sm_write_combined(m: SmModule*, c: SmCombined*, out: ByteBuffer*): bool {
         var f = copy.function;
         // A copy is printed with the ways of an entry that uses it.
         var entry: SmEntryUse* = null;
-        foreach (var e in &c.entries) {
+        for (var i = first; i < end; i++) {
+            var e = c.entries.data[i];
             var matches = f.entry != SmEntry.None ? e.entry == f : sm_copy_for(c, f, e, false) == copy;
             if matches && (f.entry != SmEntry.None || sm_reaches(e, f)) { entry = e; break; }
         }
@@ -1039,10 +1070,40 @@ fn sm_tower_enum(out: ByteBuffer*, comment: u8*, name: u8*, names: vector(u8*)*)
     return ok && sm_json_raw(out, "\n}\n");
 }
 
-// --one-module as a generated Tower module: the text once, enums that name the entries and the
+// --one-module writes raw WGSL. Grouped output writes a Tower function selecting a text
+// and a compact table of lengths. A library cannot statically initialize a pointer table.
+// Make the text before reflection so every entry has its final WGSL name.
+fn sm_write_groups(c: SmCombined*, per_module: usize, out: ByteBuffer*): bool {
+    if per_module == 0 { return sm_write_combined(c.m, c, 0, c.entries.length, out); }
+    var lengths: vector(u32) = default;
+    defer vector_dispose(&lengths);
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    var ok = sm_json_raw(out, "\nfn shader_group_code(group: usize): u8* {\n");
+    var first: usize = 0;
+    while ok && first < c.entries.length {
+        var end = c.entries.length;
+        if per_module < end - first { end = first + per_module; }
+        text.length = 0;
+        if !sm_write_combined(c.m, c, first, end, &text) { return false; }
+        if convert(u64, text.length) > 4294967295 {
+            sm_fail(c.m, null, "Expected a WGSL module smaller than 4 GiB");
+            return false;
+        }
+        ok &&= sm_json_raw(out, "    if group == ") && host_json_unsigned(out, convert(u64, lengths.length))
+            && sm_json_raw(out, " { return ") && sm_tower_string(out, text.data, text.length)
+            && sm_json_raw(out, "; }\n") && vector_push(&lengths, convert(u32, text.length));
+        first = end;
+    }
+    ok &&= sm_json_raw(out, "    return null;\n}\n") && sm_tower_table(out, null, "SHADER_CODE_LENGTHS", &lengths);
+    if !ok { c.m.arena.failed = true; }
+    return ok;
+}
+
+// Compact generated Tower output: one set of enums that name the entries and the
 // pipeline constants, and tables of small numbers behind the accessors that
 // library.graphics.shader_module_info lists for this form.
-fn sm_write_one_tower(c: SmCombined*, code: ByteBuffer*, source: u8*, out: ByteBuffer*, problem: u8**): bool {
+fn sm_write_one_tower(c: SmCombined*, code: ByteBuffer*, per_module: usize, source: u8*, out: ByteBuffer*, problem: u8**): bool {
     var overrides: vector(SmVariable*) = default;
     defer vector_dispose(&overrides);
     foreach (var v in &c.globals) {
@@ -1104,14 +1165,20 @@ fn sm_write_one_tower(c: SmCombined*, code: ByteBuffer*, source: u8*, out: ByteB
         ok &&= vector_push(&override_names, v.source_name) && vector_push(&ids, sm_short_text(c, v.name)) && vector_push(&types, described)
             && vector_push(&defaults, bits);
     }
-    ok &&= sm_json_raw(out, "// Generated by tower --emit wgsl-module --one-module from ") && sm_json_raw(out, source)
+    ok &&= sm_json_raw(out, "// Generated by tower --emit wgsl-module ");
+    if per_module == 0 { ok &&= sm_json_raw(out, "--one-module"); }
+    else { ok &&= sm_json_raw(out, "--entries-per-module ") && host_json_unsigned(out, convert(u64, per_module)); }
+    ok &&= sm_json_raw(out, " from ") && sm_json_raw(out, source)
         && sm_json_raw(out, ". Do not edit.\nimport tower;\nimport library.graphics.shader_module_info;\n\n")
         && sm_tower_enum(out, "The entry points, as shader_module_at numbers them.", "ShaderEntryIndex", &entry_names);
     if overrides.length > 0 {
         ok &&= sm_tower_enum(out, "The pipeline constants, as shader_module_override numbers them.", "ShaderOverrideIndex", &override_names);
     }
-    ok &&= sm_json_raw(out, "\nfn shader_shared_code(): u8* { return ") && sm_tower_string(out, code.data, code.length)
-        && sm_json_raw(out, "; }\nfn shader_module_count(): usize { return ") && host_json_unsigned(out, convert(u64, c.entries.length))
+    if per_module == 0 {
+        ok &&= sm_json_raw(out, "\nfn shader_shared_code(): u8* { return ") && sm_tower_string(out, code.data, code.length)
+            && sm_json_raw(out, "; }\n");
+    } else { ok &&= bytes_append(out, code.data, code.length); }
+    ok &&= sm_json_raw(out, "fn shader_module_count(): usize { return ") && host_json_unsigned(out, convert(u64, c.entries.length))
         && sm_json_raw(out, "; }\nfn shader_module_override_count(): usize { return ") && host_json_unsigned(out, convert(u64, overrides.length))
         && sm_json_raw(out, "; }\n\n")
         && sm_tower_strings(out, "The WGSL name of each entry point", "SHADER_ENTRY_POINT_TEXT", "SHADER_ENTRY_POINT_STARTS", &points)
@@ -1126,16 +1193,21 @@ fn sm_write_one_tower(c: SmCombined*, code: ByteBuffer*, source: u8*, out: ByteB
             "SHADER_OVERRIDE_ID_STARTS", &ids)
         && sm_tower_table(out, "The ShaderOverrideType of each pipeline constant, plus 16 when it has a default", "SHADER_OVERRIDE_TYPES", &types)
         && sm_tower_table(out, "The bits of each default", "SHADER_OVERRIDE_DEFAULTS", &defaults);
-    ok &&= sm_json_raw(out, "\nfn shader_module_at(index: usize): ShaderModuleInfo {\n")
-        && sm_json_raw(out, "    return {entry: &SHADER_ENTRY_POINT_TEXT[SHADER_ENTRY_POINT_STARTS[index]],\n")
+    ok &&= sm_json_raw(out, "\nfn shader_module_at(index: usize): ShaderModuleInfo {\n");
+    if per_module != 0 {
+        ok &&= sm_json_raw(out, "    var group = index / ") && host_json_unsigned(out, convert(u64, per_module)) && sm_json_raw(out, ";\n");
+    }
+    ok &&= sm_json_raw(out, "    return {entry: &SHADER_ENTRY_POINT_TEXT[SHADER_ENTRY_POINT_STARTS[index]],\n")
         && sm_json_raw(out, "        stage: convert(ShaderModuleStage, SHADER_ENTRY_STAGES[index]),\n")
         && sm_json_raw(out, "        workgroup_x: SHADER_WORKGROUPS[index * 3], workgroup_y: SHADER_WORKGROUPS[index * 3 + 1],\n")
         && sm_json_raw(out, "        workgroup_z: SHADER_WORKGROUPS[index * 3 + 2],\n")
         && sm_json_raw(out, "        binding_count: SHADER_BINDING_STARTS[index + 1] - SHADER_BINDING_STARTS[index],\n")
         && sm_json_raw(out, "        override_count: SHADER_OVERRIDE_STARTS[index + 1] - SHADER_OVERRIDE_STARTS[index],\n")
-        && sm_json_raw(out, "        code_length: ") && host_json_unsigned(out, convert(u64, code.length))
-        && sm_json_raw(out, ", code: shader_shared_code()};\n}\n")
-        && sm_json_raw(out, "fn shader_binding_at(entry: usize, index: usize): ShaderBindingInfo {\n")
+        && sm_json_raw(out, "        code_length: ");
+    if per_module == 0 {
+        ok &&= host_json_unsigned(out, convert(u64, code.length)) && sm_json_raw(out, ", code: shader_shared_code()};\n}\n");
+    } else { ok &&= sm_json_raw(out, "SHADER_CODE_LENGTHS[group], code: shader_group_code(group)};\n}\n"); }
+    ok &&= sm_json_raw(out, "fn shader_binding_at(entry: usize, index: usize): ShaderBindingInfo {\n")
         && sm_json_raw(out, "    return shader_binding_unpack(SHADER_BINDINGS[SHADER_BINDING_STARTS[entry] + index]);\n}\n")
         && sm_json_raw(out, "fn shader_override_index(entry: usize, index: usize): usize {\n")
         && sm_json_raw(out, "    return SHADER_ENTRY_OVERRIDES[SHADER_OVERRIDE_STARTS[entry] + index];\n}\n")

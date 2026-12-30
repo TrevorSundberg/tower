@@ -8,6 +8,7 @@ entry reaches, into WGSL for WebGPU or GLSL ES 3.00 for WebGL2:
 tower shaders.tower --emit wgsl-module -o shaders.json                # manifest of every entry
 tower shaders.tower --emit wgsl-module -o generated.tower             # the same as a Tower module
 tower shaders.tower --emit wgsl-module --one-module -o generated.tower    # one WGSL module, all entries
+tower shaders.tower --emit wgsl-module --entries-per-module 4 -o generated.tower
 tower shaders.tower --emit glsl-module --entry color -o color.glsl    # the text of one entry
 ```
 
@@ -145,9 +146,26 @@ var index = gpu.shader_override_index(gpu.ShaderEntryIndex.blocks, 0);         /
 `id`, are null): `shader_entry_name(i)` and `shader_override_name(i)` return them, and a program keeps
 their text only if it calls them.
 
+Use `--entries-per-module N` to keep the same compact tables while limiting the number of
+entry points in each WGSL source. A group contains N consecutive entries in `shader_module_at`
+order, except for a possibly shorter final group. Each source includes the declarations and
+helpers its entries reach. A helper needed by two groups appears in both. A smaller group
+can reduce how much code a graphics driver processes for one pipeline and increase the
+total amount of shader text.
+
+`N` is a decimal integer from 1 to 4294967295. This option requires `--emit wgsl-module`
+and a `.tower` output. It cannot be combined with `--entry` or `--one-module`.
+Use the `code` and `code_length` fields of `shader_module_at(i)` instead of calling
+`shader_shared_code()`, which is specific to `--one-module`. Entries sharing a text return
+the same code pointer. Use that pointer to reuse the WebGPU shader module on one device.
+Use `shader_override_at(i, k)` for the constants of entry i. A constant in the global
+table may belong only to a different group.
+
 In WGSL, set each override with the pipeline's `constants`, keyed by its `id`. An entry needs only the
-overrides in its own list, and a pipeline can also be given every constant of the module, since WebGPU
-ignores the constants that its entry point does not use. A GLSL text starts with exactly `#version 300 es\n`. Insert
+overrides in its own list. WebGPU also accepts other constants declared in the selected WGSL source.
+With `--one-module`, every constant in the table is declared in that source.
+
+A GLSL text starts with exactly `#version 300 es\n`. Insert
 `#define ID VALUE` for every override after that line (`640u` for `u32`, `-3` for `i32`, a value with a
 point or an exponent for `f32`, `true` or `false` for `bool`). A GLSL fragment entry writes `out T o_`,
 a texture is `uniform highp sampler2D ID`, and a plain uniform is `uniform T ID`, whose location is

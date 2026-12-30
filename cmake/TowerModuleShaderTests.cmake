@@ -1,6 +1,23 @@
 # Module shaders (library.graphics.shader_modules, tower --emit wgsl-module|glsl-module): every
 # output form of the fixtures, the tables of --one-module, the CPU bodies of the intrinsics, and each
 # refusal with its message.
+# Check the exit status and saved output as well as the diagnostic.
+if(CMAKE_SCRIPT_MODE_FILE AND DEFINED shader_rejection)
+  file(WRITE "${shader_rejection}" "existing shader output\n")
+  file(SHA256 "${shader_rejection}" before)
+  file(WRITE "${shader_rejection}.d" "existing dependencies\n")
+  file(SHA256 "${shader_rejection}.d" dep_before)
+  execute_process(COMMAND "${compiler}" "${input}" -o "${shader_rejection}" --depfile "${shader_rejection}.d"
+    --bedrock "${resources}/bedrock.tower" --foundation "${resources}/foundation.tower" ${flags}
+    RESULT_VARIABLE status OUTPUT_VARIABLE report ERROR_VARIABLE report)
+  file(SHA256 "${shader_rejection}" after)
+  file(SHA256 "${shader_rejection}.d" dep_after)
+  string(FIND "${report}" "${expected}" diagnostic)
+  if(NOT status STREQUAL "1" OR diagnostic EQUAL -1 OR NOT before STREQUAL after OR NOT dep_before STREQUAL dep_after)
+    message(FATAL_ERROR "Expected rejection with '${expected}' and unchanged files. Exit ${status}, output ${before} -> ${after}, depfile ${dep_before} -> ${dep_after}\n${report}")
+  endif()
+  return()
+endif()
 if(NOT TARGET tower)
   return()
 endif()
@@ -34,6 +51,45 @@ add_test(NAME tower-module-shader-compute-one-library COMMAND $<TARGET_FILE:towe
   --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
 set_tests_properties(tower-module-shader-compute-one-library PROPERTIES FIXTURES_REQUIRED module_shader_one TIMEOUT 120
   LABELS "native;focused")
+# Compare per-entry WGSL and bounded groups against the original shared module.
+foreach(count IN ITEMS 1 2)
+  tower_module_shader_test(tower-module-shader-group-${count} compute compute_group_${count}.tower
+    --emit wgsl-module --entries-per-module ${count})
+  set_tests_properties(tower-module-shader-group-${count} PROPERTIES FIXTURES_SETUP module_shader_groups)
+endforeach()
+# Tower resolves the owner module by removing the _test suffix.
+configure_file("${module_shader_cases}/compute_groups_test.tower" "${module_shader_output}/compute_group_2_test.tower" COPYONLY)
+add_test(NAME tower-module-shader-group-tables COMMAND $<TARGET_FILE:tower> --test "${module_shader_output}/compute_group_2_test.tower"
+  --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
+  --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+set_tests_properties(tower-module-shader-group-tables PROPERTIES FIXTURES_REQUIRED "module_shader_one;module_shader_groups"
+  TIMEOUT 120 LABELS "native;focused")
+add_test(NAME tower-module-shader-group-library COMMAND $<TARGET_FILE:tower> "${module_shader_output}/compute_group_2.tower" --library
+  -o "${module_shader_output}/compute_group_2.o"
+  --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
+  --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+set_tests_properties(tower-module-shader-group-library PROPERTIES FIXTURES_REQUIRED module_shader_groups TIMEOUT 120
+  LABELS "native;focused")
+function(tower_group_rejection name suffix expected)
+  add_test(NAME tower-module-shader-${name} COMMAND "${CMAKE_COMMAND}"
+    "-Dcompiler=$<TARGET_FILE:tower>" "-Dinput=${module_shader_cases}/compute.tower"
+    "-Dresources=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" "-Dflags=${ARGN}"
+    "-Dshader_rejection=${module_shader_output}/${name}.${suffix}" "-Dexpected=${expected}" -P "${CMAKE_CURRENT_LIST_FILE}")
+  set_tests_properties(tower-module-shader-${name} PROPERTIES TIMEOUT 120 LABELS "native;focused")
+endfunction()
+set(invalid_count "Use --entries-per-module once")
+foreach(count IN ITEMS 0 -1 4294967296 1x)
+  tower_group_rejection(invalid-group-${count} tower "${invalid_count}" --emit wgsl-module --entries-per-module ${count})
+endforeach()
+tower_group_rejection(repeat-group tower "${invalid_count}" --emit wgsl-module --entries-per-module 1 --entries-per-module 2)
+set(invalid_group "--entries-per-module requires --emit wgsl-module")
+tower_group_rejection(group-one tower "${invalid_group}" --emit wgsl-module --entries-per-module 1 --one-module)
+tower_group_rejection(group-entry tower "${invalid_group}" --emit wgsl-module --entry blocks --entries-per-module 2)
+tower_group_rejection(group-glsl tower "${invalid_group}" --emit glsl-module --entries-per-module 2)
+tower_group_rejection(group-json json "${invalid_group}" --emit wgsl-module --entries-per-module 2)
+tower_group_rejection(group-case ToWeR "${invalid_group}" --emit wgsl-module --entries-per-module 2)
+tower_group_rejection(group-missing tower "Missing argument for" --emit wgsl-module --entries-per-module)
+tower_group_rejection(group-object o "${invalid_group}" --emit object --entries-per-module 2)
 tower_module_shader_test(tower-module-shader-graphics-wgsl graphics graphics.json --emit wgsl-module)
 tower_module_shader_test(tower-module-shader-graphics-glsl graphics graphics_glsl.json --emit glsl-module)
 tower_module_shader_test(tower-module-shader-graphics-entry graphics scene.glsl --emit glsl-module --entry scene)

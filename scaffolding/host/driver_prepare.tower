@@ -168,6 +168,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             DriverOptionError.Unexpected => {
                 driver_error("Unexpected argument: ", options.argument);
             }
+            DriverOptionError.EntriesPerModule => {
+                driver_error("Use --entries-per-module once with a count from 1 to 4294967295, got: ", options.argument);
+            }
             DriverOptionError.Jobs => {
                 driver_error("Invalid worker count: ", options.argument);
             }
@@ -233,6 +236,12 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     // Keep the path opaque while parsing. Validate its contents when preparing the command.
     if options.output_explicit && options.output[0] == 0 {
         driver_error("Missing argument for ", "-o");
+        return 1;
+    }
+    // Reject an invalid output before the module writer can update the depfile.
+    if options.entries_per_module != 0 && (!driver_same(options.emit, "wgsl-module") || options.entry != null
+        || options.one_module || !driver_tower_source_output(options.output)) {
+        driver_error("--entries-per-module requires --emit wgsl-module and -o NAME.tower without --entry or --one-module", "");
         return 1;
     }
     if options.run {

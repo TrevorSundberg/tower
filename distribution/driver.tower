@@ -46,7 +46,8 @@ fn policy_value(name: u8*): bool {
     return same(name, "--target-features") || same(name, "--optimize") || same(name, "--small-aggregates")
         || same(name, "--slp-vectorization") || same(name, "--array-bounds") || same(name, "--sanitize")
         || same(name, "--relocation-model") || same(name, "--address-semantics")
-        || same(name, "--embed-text") || same(name, "--define") || same(name, "--wasm-memory-bytes");
+        || same(name, "--embed-text") || same(name, "--define") || same(name, "--wasm-memory-bytes")
+        || same(name, "--entries-per-module");
 }
 
 // Use a copy so the source path in diagnostics is never shortened.
@@ -89,11 +90,12 @@ export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, 
     var process = false;
     var linking = false;
     var combined_shader = false;
+    var grouped_shader = false;
     for (var i = 0; i < argc; i++) {
         var arg = argv[i];
         if options && same(arg, "--") { options = false; continue; }
         if options && (same(arg, "--help") || same(arg, "-h")) {
-            message("tower FILE.tower [-o OUTPUT] [--target TARGET]\n  Compiles to FILE in the current directory (FILE.exe on Windows).\n  Targets: linux, linux-arm, windows, mac, mac-arm, wasm, wasip1, browser\n  [--project-root DIR] [--process] [--unit SOURCE] [--link OBJECT]\n  [--library] [--emit object|llvm|llvm-optimized] [--target-features FEATURES]\n  [--wasm-memory-bytes LIMIT]\n  [--define NAME=VALUE] [--embed-text NAME=FILE] [--optimize speed|size]\n  [--no-optimize] [--no-builtins] [--no-tower-imports] [--relocation-model pic|static]\n  [--address-semantics wrapping|object] [--small-aggregates memory|registers]\n  [--slp-vectorization on|off] [--array-bounds checked|unchecked] [--sanitize address|memory|thread]\ntower FILE.tower --emit wgsl-module|glsl-module [--one-module] -o OUTPUT.tower\ntower FILE.tower --target browser [--emit html|js|esm] [--entry NAME]\n  [--shell-file PAGE] [--pre-js FILE] [--post-js FILE]\ntower --run FILE.tower\n  Compile and run a local program without keeping an executable.\ntower --version");
+            message("tower FILE.tower [-o OUTPUT] [--target TARGET]\n  Compiles to FILE in the current directory (FILE.exe on Windows).\n  Targets: linux, linux-arm, windows, mac, mac-arm, wasm, wasip1, browser\n  [--project-root DIR] [--process] [--unit SOURCE] [--link OBJECT]\n  [--library] [--emit object|llvm|llvm-optimized] [--target-features FEATURES]\n  [--wasm-memory-bytes LIMIT]\n  [--define NAME=VALUE] [--embed-text NAME=FILE] [--optimize speed|size]\n  [--no-optimize] [--no-builtins] [--no-tower-imports] [--relocation-model pic|static]\n  [--address-semantics wrapping|object] [--small-aggregates memory|registers]\n  [--slp-vectorization on|off] [--array-bounds checked|unchecked] [--sanitize address|memory|thread]\ntower FILE.tower --emit wgsl-module|glsl-module [--one-module] -o OUTPUT.tower\ntower FILE.tower --emit wgsl-module --entries-per-module COUNT -o OUTPUT.tower\ntower FILE.tower --target browser [--emit html|js|esm] [--entry NAME]\n  [--shell-file PAGE] [--pre-js FILE] [--post-js FILE]\ntower --run FILE.tower\n  Compile and run a local program without keeping an executable.\ntower --version");
             return 0;
         }
         if options && same(arg, "--version") { message(version); return 0; }
@@ -131,6 +133,7 @@ export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, 
             if policy_value(arg) || same(arg, "--link") || same(arg, "--unit") || same(arg, "--project-root") {
                 i++;
                 if i >= argc || *argv[i] == 0 { return fail("Missing compiler option value"); }
+                if same(arg, "--entries-per-module") { grouped_shader = true; }
                 if same(arg, "--project-root") {
                     if project { return fail("Only one --project-root is allowed"); }
                     project = true;
@@ -167,6 +170,10 @@ export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, 
     if (object || shader) && (run || process || linking) { return fail("Only programs can run or link additional inputs"); }
     if process && (browser || same(target, "wasm") || same(target, "wasip1")) { return fail("--process requires a native target"); }
     if same(target, "wasip1") && !object { return fail("wasip1 requires object or LLVM output"); }
+    // --entry is otherwise a browser option and never reaches the common shader parser.
+    if grouped_shader && (!shader || !same(emit, "wgsl-module") || combined_shader || entry != null) {
+        return fail("--entries-per-module requires --emit wgsl-module and -o NAME.tower without --entry or --one-module");
+    }
     if combined_shader && !shader { return fail("--one-module requires shader module output"); }
     if shader && (output == null || library) { return fail("Shader modules require -o OUTPUT and cannot use --library"); }
     if browser {

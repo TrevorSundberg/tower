@@ -26,6 +26,10 @@ import tower;
 // and pipeline constants where the program is compiled, and a program that needs the names as
 // text calls the last two, whose tables it keeps only then. A pipeline can be given every
 // constant of the module, since WebGPU ignores the constants that its entry point does not use.
+//
+// --entries-per-module N keeps these tables across groups of N WGSL entries. Read code
+// and code_length from shader_module_at instead of shader_shared_code(). Entries within
+// one group return the same pointer. Pass only that entry's constants to WebGPU.
 
 enum ShaderModuleStage: u32 { Compute, Fragment, Vertex }
 

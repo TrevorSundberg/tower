@@ -293953,3 +293953,46 @@ the passing two-CPU run, and rejected both #1443 and #1444 at the start
 of formats. The new schedule passed. Removing the style check, failing
 layout or starting formats inside layout each failed the audit.
 President incident 4aa9904a records the complete qualification.
+
+### 2026-12-31 · WGSL modules with a bounded number of entry points
+
+The combined WGSL emitter shares identifiers, resource variants, helper
+specializations and compact reflection across all entries. The separate
+module path emits different accessors and local names. A video application
+needs compact reflection and a choice of how much source to give WebGPU
+for each pipeline.
+
+In 30 fresh headless Chrome 159 contexts on a Windows 11 Radeon 8060S, six
+recordings each used the reference, the v0.2.13 combined module or one of
+three experimental shader arrangements. All 90-frame 1080p files matched.
+Median time from submission of the last pipeline to resolution of all 21
+was 368.3 ms for the reference, 496.7 ms for the 48,074-byte combined
+module, 383.8 ms with per-entry source, 378.6 ms with literal constants
+and 394.4 ms with four groups. These measurements include driver effects.
+They cannot establish how many times a driver parses a module.
+
+On main after 06c9ecef4 the proposed `--entries-per-module N` for
+`--emit wgsl-module` keeps the compact tables and name assignment of
+`--one-module` but emits a separate source string for each consecutive
+group. Each group includes the declarations reached by its entry points.
+The old shared-code function remains specific to the single-module option.
+Verify the native driver, installed command, generated reflection tests,
+real device compilation, output bytes and bundle size.
+
+After correcting the test companion name, the native Linux x64 build of
+this change passed all 35 cases selected by `ctest --test-dir /tmp/wgsl-native
+-j 4 --output-on-failure -R ^tower-module-shader`. The initial run passed
+31/32 and missed the companion. Negative cases now verify both files and
+the diagnostic. Group sizes 1, 2, 4 and 5 reproduced the expected 39
+individual text lengths and declaration sets. Combined output remained
+byte-identical. A count of 4294967295 also produced a compilable module.
+
+A second test used complete companion binaries with identical main JS.
+In six balanced rounds per browser on the same Radeon, all 72 recordings
+matched the reference. Chrome 159 median creation fell from 595.25 ms
+with a shared source to 470.50 ms in pairs. Edge fell from 615.60 to
+519.05 ms. The reference still took 453.40 and 499.10 ms. The production
+bundle using pairs was 247,911 bytes. This is a choice for each application,
+so the defaults stay unchanged. The tracked hooks exercise distribution
+and platform behavior on this exact tree. Downstream testing of the
+published release remains separate.

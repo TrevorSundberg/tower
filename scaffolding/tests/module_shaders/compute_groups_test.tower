@@ -1,0 +1,76 @@
+// Same entries and layout in one module, groups of two and separate WGSL sources.
+import tower;
+import library.testing;
+import library.graphics.shader_module_info;
+import compute_one as whole;
+import compute_group_1 as singles;
+import compute_group_2 as pairs;
+
+fn group_text_equal(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+fn group_contains(text: u8*, part: u8*): bool {
+    for (var i: usize = 0; text[i] != 0; i++) {
+        var k: usize = 0;
+        while part[k] != 0 && part[k] == text[i + k] { k++; }
+        if part[k] == 0 { return true; }
+    }
+    return false;
+}
+
+fn group_declares(text: u8*, name: u8*): bool {
+    for (var i: usize = 0; text[i] != 0; i++) {
+        if text[i] != b'f' || text[i + 1] != b'n' || text[i + 2] != b' ' { continue; }
+        var k: usize = 0;
+        while name[k] != 0 && name[k] == text[i + 3 + k] { k++; }
+        if name[k] == 0 && text[i + 3 + k] == b'(' { return true; }
+    }
+    return false;
+}
+
+test() {
+    assert(whole.shader_module_count() == 3 && pairs.shader_module_count() == 3 && singles.shader_module_count() == 3);
+    assert(pairs.shader_module_override_count() == whole.shader_module_override_count());
+    assert(singles.shader_module_override_count() == whole.shader_module_override_count());
+    for (var i: usize = 0; i < 3; i++) {
+        var source = whole.shader_module_at(i);
+        var pair = pairs.shader_module_at(i);
+        var single = singles.shader_module_at(i);
+        assert(group_text_equal(source.entry, pair.entry) && group_text_equal(source.entry, single.entry));
+        assert(group_text_equal(whole.shader_entry_name(i), pairs.shader_entry_name(i)));
+        assert(pair.code_length > 0 && pair.code[pair.code_length] == 0);
+        assert(single.code_length > 0 && single.code[single.code_length] == 0);
+        assert(pair.stage == source.stage && pair.workgroup_x == source.workgroup_x && pair.workgroup_y == source.workgroup_y);
+        assert(pair.binding_count == source.binding_count && single.binding_count == source.binding_count);
+        assert(pair.override_count == source.override_count && single.override_count == source.override_count);
+        for (var k: usize = 0; k < source.binding_count; k++) {
+            var b = whole.shader_binding_at(i, k);
+            var p = pairs.shader_binding_at(i, k);
+            var s = singles.shader_binding_at(i, k);
+            assert(b.kind == p.kind && b.binding == p.binding && b.group == p.group);
+            assert(b.kind == s.kind && b.binding == s.binding && b.group == s.group);
+        }
+        for (var k: usize = 0; k < source.override_count; k++) {
+            var n = whole.shader_override_index(i, k);
+            assert(pairs.shader_override_index(i, k) == n && singles.shader_override_index(i, k) == n);
+            assert(group_text_equal(whole.shader_override_at(i, k).id, pairs.shader_override_at(i, k).id));
+            assert(group_text_equal(whole.shader_override_at(i, k).id, singles.shader_override_at(i, k).id));
+        }
+        for (var j: usize = 0; j < 3; j++) {
+            var other = whole.shader_module_at(j);
+            assert(group_declares(pair.code, other.entry) == (i / 2 == j / 2));
+            assert(group_declares(single.code, other.entry) == (i == j));
+            assert((pair.code == pairs.shader_module_at(j).code) == (i / 2 == j / 2));
+        }
+    }
+    var blocks = singles.shader_module_at(singles.ShaderEntryIndex.blocks);
+    var totals = singles.shader_module_at(singles.ShaderEntryIndex.totals);
+    var picture = pairs.shader_module_at(pairs.ShaderEntryIndex.convert_picture);
+    assert(group_contains(blocks.code, "atomic<u32>") && !group_contains(totals.code, "atomic<u32>"));
+    assert(group_contains(blocks.code, "workgroupBarrier()") && !group_contains(totals.code, "workgroupBarrier()"));
+    assert(!group_contains(blocks.code, "texture_2d") && group_contains(picture.code, "texture_2d"));
+    assert(!group_contains(totals.code, "override ") && !group_contains(picture.code, "atomic<u32>"));
+}
