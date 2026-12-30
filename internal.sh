@@ -407,7 +407,7 @@ if (( budget >= 12 )); then
   # Browser checks read the packaged site. Node builds its own
   # packaging fixture from the tested native tools and target packs.
   TOWER_BUILD_JOBS=$((budget - 1)) MAKEFLAGS= MFLAGS= MAKELEVEL=0 \
-    timeout --kill-after=5s 0 make -rR -j"$release_lanes" -f - "${release_goals[@]}" browser_dep="$browser_dep" comparison_deps="$comparison_deps" comparison_jobs="$comparison_jobs" native_jobs="${lane_args[1]}" address_jobs="${lane_args[3]}" thread_jobs="${lane_args[5]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
+    timeout --kill-after=5s 0 make -rR -j"$release_lanes" -f - "${release_goals[@]}" release_lanes="$release_lanes" browser_dep="$browser_dep" comparison_deps="$comparison_deps" comparison_jobs="$comparison_jobs" native_jobs="${lane_args[1]}" address_jobs="${lane_args[3]}" thread_jobs="${lane_args[5]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site program-pages platforms opcode-targets handoffs browser node-exports linkers
@@ -445,6 +445,13 @@ threaded:
 # Chromium waits for Node, reserve that slot for Node's link checks.
 wasi: $(if $(filter node-exports,$(browser_dep)),site,program-pages)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" wasi "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS="$$target_compile_jobs" check_wasi
+# With six slots and independent browser checks, let Chromium start
+# during WASI. Bootstrap comparison can use a later slot.
+ifeq ($(release_lanes),6)
+ifeq ($(browser_dep),)
+comparison: | wasi
+endif
+endif
 comparison: $(comparison_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" comparison "$$LINENO" "$$BASH_COMMAND"' ERR; check_bootstrap $(comparison_jobs)
 site-inputs: $(site_deps)

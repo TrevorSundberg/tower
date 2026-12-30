@@ -1,0 +1,85 @@
+import tower;
+
+// Stand in for Make's shell on the six-slot #1410 graph. Only the goal
+// name is used. The real build commands must never run in this test.
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn usleep(micros: u32): i32;
+extern fn printf(format: u8*, goal: u8*): i32;
+extern fn fflush(file: void*): i32;
+extern fn scanf(format: u8*, event: u8*, goal: u8*): i32;
+extern fn puts(text: u8*): i32;
+
+var goal_count: usize = 26;
+
+fn simulate(goal: u8*, names: u8*[goal_count]*): i32 {
+    // Three milliseconds per second. Use the last complete language
+    // interval (#1408) because Jenkins interrupted that goal in #1410.
+    var seconds: u32[countof(*names)] = {
+        115, 356, 409, 390, 272, 0, 69, 4, 35, 66, 24, 5, 93,
+        131, 644, 27, 87, 30, 784, 702, 781, 726, 79, 873, 121, 187};
+    for (var i: usize = 0; i < countof(*names); ++i) {
+        if strcmp((*names)[i], goal) != 0 { continue; }
+        if printf("start %s\n", goal) < 0 || fflush(null) != 0 { return 2; }
+        if usleep(seconds[i] * 3000) != 0 || printf("done %s\n", goal) < 0 { return 2; }
+        return 0;
+    }
+    puts("Unknown release goal");
+    puts(goal);
+    return 2;
+}
+
+// Check actual dispatch order, without relying on exact sleep durations.
+fn verify(names: u8*[goal_count]*): i32 {
+    var event: u8[16];
+    var target: u8[64];
+    var goal = &target[0];
+    var ready = false;
+    var language = false;
+    var browser = false;
+    var wrong = false;
+    var state: u8[countof(*names)] = default;
+    var finished: usize = 0;
+    loop {
+        var fields = scanf("%15s %63s", &event[0], goal);
+        if fields < 0 { break; }
+        if fields != 2 { return 2; }
+        var i: usize = 0;
+        while i < countof(*names) && strcmp((*names)[i], goal) != 0 { ++i; }
+        if i == countof(*names) { puts("Unknown goal in trace"); return 2; }
+        if strcmp(&event[0], "done") == 0 {
+            if state[i] != 1 { puts("Unexpected completion"); return 2; }
+            state[i] = 2;
+            ++finished;
+            if strcmp(goal, "native-check") == 0 { ready = true; }
+            continue;
+        }
+        if strcmp(&event[0], "start") != 0 || state[i] != 0 { return 2; }
+        state[i] = 1;
+        if strcmp(goal, "browser") == 0 { browser = true; }
+        if strcmp(goal, "platforms") == 0 {
+            if !ready { puts("Language tests started before native checks finished"); return 1; }
+            language = true;
+        }
+        if strcmp(goal, "comparison") == 0 {
+            if !browser { puts("Bootstrap comparison took the browser slot"); wrong = true; }
+        }
+        if strcmp(goal, "ide-tests") == 0 {
+            if !language { puts("IDE tests took the language slot"); wrong = true; }
+        }
+    }
+    if finished != countof(*names) { puts("Missing release goal"); return 2; }
+    if wrong { return 1; }
+    puts("Browser and language checks received their slots");
+    return 0;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var names: u8*[goal_count] = {
+        "native-inputs", "native-check", "native-language", "thread", "address", "core",
+        "ide", "packages", "reactors", "llvm-reactors", "compiler-project", "script-image",
+        "threaded", "wasi", "comparison", "site-inputs", "site", "program-pages", "browser",
+        "opcode-targets", "handoffs", "node-exports", "devices", "platforms", "linkers", "ide-tests"};
+    if argc == 1 { return verify(&names); }
+    if argc >= 4 && strcmp(argv[1], "--simulate") == 0 { return simulate(argv[2], &names); }
+    return 2;
+}

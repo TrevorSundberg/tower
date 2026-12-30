@@ -290708,3 +290708,48 @@ The run ended after 519 seconds without deployment verification and
 remained uncommitted. Main advanced to e23d96761e. Keep its initial C
 example, cancellation coverage, extra diagnostic and journal entries.
 Rerun the entire release gate with the original splice limit intact.
+
+## 2026-12-30 · Let the six-slot browser run during WASI
+
+On #1410, with the site and program pages ready, bootstrap comparison
+took the free slot 276 seconds after setup began. Playwright waited
+until WASI finished at 360 seconds. Windows and Apple handoffs started
+at 409 seconds and finished about three seconds before cancellation.
+The native join change in eda90479e independently addressed the
+187-second IDE delay. Keep that change. On six slots with parallel
+Node and Chromium, wait for WASI before starting comparison. Leave
+worker limits, all tests, timeouts and release verification intact.
+
+I exported 1796828c1 on Linux x64, rebuilt towerc with Clang 19, and
+compiled the four interrupted fixtures in 6.79 seconds on two CPUs.
+All 126 native fixtures passed. Interrupting those four rebuilds after
+600 ms left 122 ready stamps. The next full check-intgine regenerated
+only those four, ran all 126 and reproduced every binary digest.
+
+Build tests/release_order.tower with bootstrap/linux-x64/towerc using
+--library --emit object and link with clang-19. Use its absolute path
+as test below. Extract the embedded Makefile from the SHELL assignment
+in internal.sh up to the line before the closing MAKE marker as rules.
+Use the early reactor release_goals from that revision as goals.
+
+    make -rR -j6 -f rules SHELL="$test" '.SHELLFLAGS=--simulate $@' \
+      $goals devices release_lanes=6 browser_dep= comparison_deps=site \
+      core_dep=native-check site_deps='packages native-inputs' \
+      node_deps='site-inputs compiler-project script-image threaded' > trace
+    "$test" < trace
+
+Make 4.3 ran the actual graph with scaled waits. The test rejected
+both delays on 1796828c1 and the remaining browser delay on eda90479e.
+It accepted all 26 goals with this change. In the timed replay of the
+cold case, browser dispatch moved from 361 to 276 seconds, handoffs
+from 409 to 361 and opcode checks from 457 to 410. Comparison moved
+from 276 to 457. Language checks stayed at 472. Warm, low-memory and
+eight-slot traces kept the same order of dependencies. Injected WASI
+and language failures each failed Make and drained all started jobs.
+
+The two scaled runs took 4.03 s each, 0.01 and 0.02 CPU seconds and
+2,116 and 1,940 KiB peak RSS. Both used the 873-second language time
+from #1408 for the interrupted lane. Dispatch measurements exclude
+contention and do not establish total Jenkins time. The first local
+gate on e23d96761 passed 300 CTests and 126 fixtures before eda90479e
+superseded it. The President incident 472f4070 records the fresh gate.
