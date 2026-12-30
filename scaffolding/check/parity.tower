@@ -12,7 +12,8 @@ import steps;
 // Finds every test of the old check that the new one has forgotten. Two kinds of files say
 // what there is, with tabs between their columns. Lines that start with # are comments.
 //
-//     parity/old.tsv    name | part of the old check | seconds | why it only seemed to run, or nothing
+//     parity/old.tsv    name | part of the old check | seconds | why it only seemed to run, or nothing |
+//                       how many test blocks it ran, if it is a file of Tower tests
 //     parity/AREA.tsv   old name | name of the new step | remark
 //
 // A test that only seemed to run needs no step. "suite: *" in an area's file stands for all

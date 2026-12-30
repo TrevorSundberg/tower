@@ -4,11 +4,13 @@ import library.bytes;
 import library.bytes_types;
 import library.libc;
 import library.program;
+import library.text_builder;
 import library.vector;
 import engine;
 import order;
 import results;
 import helpers;
+import parity;
 import steps;
 import table;
 import tree;
@@ -49,6 +51,15 @@ fn inside(words: vector(u8*)*): i32 {
     if status != 2 { say_summary(&opened.engine); }
     return status;
 }
+// {table} do parity FOLDER: does every test of the old check have a step in this table?
+fn compare_with_old_check(folder: u8*): i32 {
+    var check: Check = default;
+    var report: TextBuilder = default; defer report.dispose();
+    if !fill_table(&check, "") { return 2; }
+    var fine = parity_check(&check, folder, &report);
+    say_bytes(report.buffer.data, report.buffer.length);
+    return fine ? 0 : 1;
+}
 fn check_main(): i32 {
     var words: vector(u8*) = default;
     words_of_program(&words);
@@ -56,6 +67,7 @@ fn check_main(): i32 {
     if words.length != 0 && words.data[0] == "do" {
         for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }
         words.length--;
+        if words.length == 2 && words.data[0] == "parity" { return compare_with_old_check(words.data[1]); }
         return run_helper(&words);
     }
     var place: Place = default;

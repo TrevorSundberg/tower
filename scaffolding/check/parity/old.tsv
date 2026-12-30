@@ -1,0 +1,350 @@
+# Every test of the old complete check (internal.sh), as it ran on Linux x64 on 31 December 2026. parity.tower compares it
+# with the AREA.tsv files beside it. The columns, with a tab between them:
+#   name | part of the old check | seconds | why it only seemed to run, or nothing | how many test blocks it ran, if it is a Tower test file
+# CTest tests have their plain name. Others are "FILE: TITLE" or "PROGRAM: NAME", with outer titles first, joined by " > ".
+tower-temporal-scalar-project	native	2.35
+tower-shader-spirv-filter_pixel	native	3.56
+tower-temporal-scalar-recorder	native	1.39
+tower-temporal-scalar-ordinary-object	native	1.02
+tower-temporal-scalar-tracked-object	native	1.12
+tower-shader-spirv-edges	native	1.53
+tower-shader-spirv-library-sprite_vertex	native	4.45
+tower-shader-spirv-library-sprite_pixel	native	4.27
+tower-temporal-scalar-bulk-ordinary	native	1.11
+tower-temporal-scalar-tracked-link	native	2.12
+tower-temporal-scalar-ordinary-link	native	2.2
+tower-driver-signed-shift-ir	native	0.93
+tower-driver-dynamic-shift-ir	native	1.03
+tower-driver-float-reduction-ir	native	0.9
+tower-driver-small-copies-ir	native	0.99
+tower-strict-float-selector-encode	native	1.43
+tower-unwritten-module-variables-optimized-compile	native	1.61
+tower-unwritten-module-variables-unoptimized-compile	native	1.74
+tower-shader-host-1	native	2.36
+tower-vector-storage-1	native	1.95
+tower-type_layout_order-1	native	1.21
+tower-nested_branch_blocks-1	native	1.25
+tower-type_layout_order-4	native	1.12
+tower-many_instances-1	native	2.43
+tower-nested_branch_blocks-4	native	1.2
+tower-many_instances-4	native	2.48
+tower-shader-valid-filter_pixel	native	0.01
+tower-shader-wgsl-edges	native	1.67
+tower-shader-valid-edges	native	0.01
+tower-shader-wgsl-filter_pixel	native	4.81
+tower-shader-valid-library-sprite_vertex	native	0.01
+tower-shader-wgsl-library-sprite_vertex	native	4.62
+tower-shader-valid-library-sprite_pixel	native	0.01
+tower-shader-wgsl-library-sprite_pixel	native	4.39
+tower-shader-refuses-recursion	native	1.5
+tower-temporal-scalar-bulk-rejection	native	1.06
+tower-temporal-scalar-ordinary	native	0.02
+tower-temporal-scalar-tracked	native	0.02
+tower-shader-refuses-outside	native	1.5
+tower-driver-stronghold-references	native	164.19
+tower-driver-stronghold	native	185.27
+tower-driver-library-storage	native	8.16
+tower-driver-float-options	native	2.54
+tower-driver-float-width-deterministic	native	1.57
+tower-driver-native-values-native	native	1.92
+tower-driver-dynamic-shift-values	native	1.9
+tower-driver-dynamic-shift-shape	native	0.01
+tower-driver-signed-shift-values	native	1.53
+tower-driver-signed-shift-shape	native	0.01
+tower-driver-small-copies-shape	native	0.01
+tower-driver-float-reduction-shape	native	0.01
+tower-driver-codegen-policies	native	89.73
+tower-driver-stronghold-units	native	148.31
+tower-format	native	0.79
+tower-strict-float-selector-graph	native	1.07
+tower-strict-float-selector-fast	native	1.1
+tower-strict-float-selector-fast-raw	native	1.45
+tower-strict-float-selector-reload	native	0.39
+tower-unwritten-module-variables-optimized	native	0
+tower-unwritten-module-variables-unoptimized	native	0
+tower-stronghold-lifetimes	native	2.09
+tower-graph-temporal	native	2.1
+tower-driver-formatting	native	45.7
+tower-platform-compile	native	14.01
+tower-platform-closing	native	2.13
+tower-platform-program	native	0.4
+tower-platform-requests	native	3.49
+tower-platform-requests-again	native	0.07
+tower-platform-files	native	0.14
+tower-platform-process	native	0.02
+tower-platform-window	native	0.14
+tower-platform-closing-again	native	2.05
+tower-platform-audio	native	1.07
+tower-platform-audio-stress	native	0.21
+tower-platform-program-alert	native	0.01
+tower-platform-screen	native	0.01
+tower-platform-audio-policy	native	1.24
+tower-platform-compiles-windows	native	17.58
+tower-platform-compiles-mac	native	4.53
+tower-compiler-source-opcodes	native	10.05
+tower-temporal-heap-opcodes	native	2.23
+tower-temporal-opcodes	native	12.92
+tower-temporal-heap-retirement	native	1.64
+tower-temporal-heap-fast	native	1.53
+tower-temporal-heap-fast-retirement	native	1.54
+tower-temporal-heap-checkpoint	native	1.83
+tower-temporal-heap-checkpoint-retirement	native	1.71
+verify_release: the package for Debian 12 without a network	native		it runs only when the building computer itself is Debian 12
+verify_release: development package, help	native
+verify_release: development package, version	native
+verify_release: development package, invalid_option	native
+verify_release: development package, missing_source	native
+verify_release: development package, diagnostic	native
+verify_release: development package, interpret	native
+verify_release: development package, foreign_interpret	native
+verify_release: development package, foreign_fast	native
+verify_release: development package, compile_0	native
+verify_release: development package, compile_1	native
+verify_release: development package, compile_2	native
+verify_release: development package, library	native
+verify_release: development package, foreign_library	native
+verify_release: development package, link	native
+verify_release: development package, linked_execution	native
+verify_release: development package, foreign_link	native
+verify_release: development package, foreign_execution	native
+verify_release: development package, compile_executable	native
+verify_release: development package, execution_0	native
+verify_release: development package, execution_1	native
+verify_release: development package, execution_2	native
+verify_release: package without Clang, help	native
+verify_release: package without Clang, version	native
+verify_release: package without Clang, invalid_option	native
+verify_release: package without Clang, missing_source	native
+verify_release: package without Clang, diagnostic	native
+verify_release: package without Clang, interpret	native
+verify_release: package without Clang, foreign_interpret	native
+verify_release: package without Clang, foreign_fast	native
+verify_release: package without Clang, compile_0	native
+verify_release: package without Clang, compile_1	native
+verify_release: package without Clang, compile_2	native
+verify_release: package without Clang, library	native
+verify_release: package without Clang, foreign_library	native
+verify_release: package without Clang, link	native
+tower-utf8-tests	native language	0.39
+tower-bytes-tests	native language	0.67
+tower-utility-utf8-jobs-1	native language	4.41		1
+tower-utility-utf8_test-jobs-1	native language	4.41		1
+tower-utility-utf8_boundary_test-jobs-1	native language	3.1		1
+tower-utility-utf8_boundary-jobs-1	native language	3.29		2
+tower-utility-bytes-jobs-1	native language	2.67		1
+tower-utility-bytes_test-jobs-1	native language	2.93		1
+tower-selected-lexer_table_test-jobs-1	native language	5.57		6
+tower-selected-lexer_table-jobs-1	native language	6.31		11
+tower-selected-entity_store-native-jobs-1	native language	5.76		1
+tower-selected-entity_store_native_test-native-jobs-1	native language	5.56		1
+tower-parser-format-direct-jobs-1	native language	12.22		17
+tower-parser-format-owner-jobs-1	native language	13.43		29
+tower-syntax-nodes-owner-jobs-1	native language	4.19		4
+tower-syntax-nodes-direct-jobs-1	native language	4.16		4
+tower-reader-owner-jobs-1	native language	5.34		19
+tower-structure-reuse-owner-jobs-1	native language	8.34		13
+tower-reader-direct-jobs-1	native language	3.39		7
+tower-live-replacements-owner-jobs-1	native language	3.85		7
+tower-live-replacements-direct-jobs-1	native language	4.63		2
+tower-validation-owner-jobs-1	native language	5.18		10
+tower-validation-direct-jobs-1	native language	3.94		5
+tower-selected-syntax_emission-jobs-1	native language	3.29		9
+tower-selected-syntax_emission_test-jobs-1	native language	3.24		9
+tower-selected-regex-jobs-1	native language	5.52		12
+tower-selected-regex_test-jobs-1	native language	4.7		7
+tower-lexicon-owner-jobs-1	native language	2.99		4
+tower-lexicon-direct-jobs-1	native language	2.86		4
+tower-lr-grammar-direct-jobs-1	native language	3.99		4
+tower-lr-grammar-owner-jobs-1	native language	4.12		9
+tower-lr-analysis-direct-tree-jobs-1	native language	2.17		3
+tower-proof-swap	native language	0.06
+tower-proof-triangle	native language	0.09
+tower-proof-slots	native language	1.87
+tower-lr-analysis-owner-jobs-1	native language	7.1		29
+tower-proof-temporal	native language	0.06
+tower-proof-control-slots	native language	5.2
+tower-proof-void-progress	native language	2.67
+tower-proof-void-nested-progress	native language	1.98
+tower-proof-void-saved-nested-progress	native language	1.83
+tower-proof-reuse	native language	1.83
+tower-proof-tally	native language	4.27
+tower-proof-reset	native language	2.35
+tower-proof-increment	native language	2.91
+tower-proof-copy	native language	2.91
+tower-proof-shared	native language	2.25
+tower-proof-score	native language	1.84
+tower-proof-via-name	native language	0.3
+tower-proof-round	native language	5.86
+tower-proof-aliases	native language	1.83
+tower-proof-void-saved-branch-nested-progress	native language	2
+tower-proof-array-entry	native language	2.44
+tower-proof-array-copy	native language	2.5
+tower-proof-guarded-transfer	native language	7.95
+tower-proof-array-relay	native language	1.91
+tower-proof-array-restock	native language	2.21
+tower-proof-array-inventory	native language	2.5
+tower-proof-saved-element	native language	2.56
+tower-proof-last-use	native language	2.68
+tower-proof-bindings	native language	2.45
+tower-proof-element-call	native language	4.01
+tower-proof-copy-reference	native language	5.26
+tower-proof-element-store	native language	5.48
+tower-proof-index-read	native language	4.72
+tower-proof-previous-price	native language	4.1
+tower-proof-swap-prices	native language	4.76
+tower-proof-update-prices	native language	5.07
+tower-proof-write-through	native language	4.82
+tower-proof-guarded-restore	native language	2.61
+tower-proof-restore-price	native language	4.91
+tower-proof-return-price	native language	4.11
+tower-proof-branch-price	native language	4.18
+tower-proof-choose-price	native language	5.65
+tower-proof-optional-offer	native language	5.44
+tower-proof-offer-helper	native language	2.45
+tower-proof-guarded-offer	native language	2.5
+tower-proof-guarded-sequence	native language	2.84
+tower-proof-local-offer	native language	4.89
+tower-proof-local-price	native language	4.3
+tower-proof-branch-call	native language	4.22
+tower-proof-price-changes	native language	4.63
+tower-proof-shared-price	native language	4.6
+tower-proof-checkout-price	native language	4.9
+tower-proof-last-reader	native language	5.49
+tower-proof-admitted-arrays	native language	15.31
+tower-proof-export-library	native language	5
+tower-proof-active-slots	native language	2.63
+tower-proof-export-frames	native language	20.98
+tower-proof-assignment-target	native language	3.32
+tower-proof-guarded-changes	native language	2.87
+tower-proof-sale-label	native language	6
+tower-proof-export-inventory	native language	13.62
+tower-proof-trial-price	native language	5.76
+tower-proof-capped-price	native language	5.91
+tower-proof-saved-read	native language	4.82
+tower-proof-heap-update	native language	4.52
+tower-contract-certificates-jobs-1	native language	2.77		3
+tower-proof-heap	native language	10.75
+tower-contract-sum-jobs-1	native language	4.58		1
+tower-contract-sort-jobs-1	native language	5.05		1
+tower-contract-rows-jobs-1	native language	5.72		1
+tower-contract-reject-jobs-1	native language	25.46		11
+tower-proof-reject-wrong_projection	native language	0.06
+tower-proof-reject-bad_induction	native language	0.07
+tower-proof-reject-wrong_hypothesis	native language	0.11
+tower-proof-reject-stale_request	native language	0.07
+tower-proof-callback-export	native language	2.4
+tower-proof-recursive-export	native language	1.89
+tower-proof-repeated-export	native language	0.25
+tower-proof-imported-export	native language	1.74
+tower-proof-scoped-calls-export	native language	1.67
+tower-proof-mixed-calls-export	native language	2.23
+tower-proof-saved-calls-export	native language	1.88
+tower-proof-branch-calls-export	native language	1.88
+tower-proof-closed-export	native language	1.88
+tower-proof-loop-export	native language	1.49
+tower-contract-loans-jobs-1	native language	21.55		13
+tower-proof-public-export	native language	2.49
+tower-proof-rides-export	native language	2.58
+tower-proof-parcel-export	native language	2.36
+tower-proof-seats-export	native language	2.26
+tower-proof-tickets-export	native language	2.51
+tower-proof-admission-export	native language	2.3
+tower-proof-fees-export	native language	1.98
+tower-utility-utf8-jobs-4	native language	1.92		1
+tower-utility-utf8_test-jobs-4	native language	1.82		1
+tower-utility-utf8_boundary-jobs-4	native language	2.18		2
+tower-utility-utf8_boundary_test-jobs-4	native language	1.65		1
+tower-utility-bytes-jobs-4	native language	1.55		1
+tower-utility-bytes_test-jobs-4	native language	1.59		1
+tower-lexer-tests	native language	0.02
+tower-selected-lexer_table-jobs-4	native language	3.2		11
+tower-selected-lexer_table_test-jobs-4	native language	2.75		6
+tower-entity-tests	native language	0
+tower-selected-entity_store-native-jobs-4	native language	3.44		1
+tower-selected-entity_store_native_test-native-jobs-4	native language	3.73		1
+tower-parser-format-owner-jobs-4	native language	5.54		29
+tower-parser-format-direct-jobs-4	native language	5.31		17
+tower-syntax-nodes-tests	native language	0
+tower-syntax-nodes-owner-jobs-4	native language	2.67		4
+tower-syntax-nodes-direct-jobs-4	native language	2.31		4
+tower-reader	native language	0.29
+tower-structure-reuse-owner-jobs-4	native language	5.21		13
+tower-structure-reuse-direct-jobs-4	native language	4.91		6
+tower-reader-owner-jobs-4	native language	3.81		19
+tower-reader-direct-jobs-4	native language	3.41		7
+tower-live-syntax	native language	0.99
+tower-live-syntax: Grammar attributes	native language
+tower-live-syntax: Live syntax	native language
+tower-live-replacements	native language	0.22
+tower-live-replacements-owner-jobs-4	native language	3.35		7
+tower-live-replacements-direct-jobs-4	native language	3.62		2
+tower-validation	native language	0.42
+tower-validation-owner-jobs-4	native language	3.71		10
+tower-validation-direct-jobs-4	native language	3.19		5
+tower-emission-tests	native language	0.74
+tower-selected-syntax_emission-jobs-4	native language	3.37		9
+tower-selected-syntax_emission_test-jobs-4	native language	4.09		9
+tower-parser-tests	native language	4.26
+tower-parser-tests: Tower parser integration	native language
+tower-parser-tests: Grammar attributes	native language
+tower-parser-tests: Live syntax	native language
+tower-parser-tests: Formatter	native language
+tower-parser-tests: Tower compiler storage	native language
+tower-parser-tests: Tower regex	native language
+tower-parser-tests: Tower contextual lexer	native language
+tower-parser-tests: Syntax nodes	native language
+tower-parser-tests: Syntax reader	native language
+tower-parser-tests: Syntax validation	native language
+tower-parser-tests: LR grammar	native language
+tower-parser-tests: LR tree	native language
+tower-parser-tests: LR failures	native language
+tower-parser-tests: LR precedence	native language
+tower-parser-tests: LR comparison	native language
+tower-parser-tests: Shared entity worlds	native language
+tower-parser-tests: Shared entity provenance	native language
+tower-parser-tests: Shared entity metadata	native language
+tower-parser-tests: Tower and parser	native language
+tower-foreach-example	native language	0.18
+tower-regex	native language	0.04
+tower-selected-regex-jobs-4	native language	4.78		12
+tower-selected-regex_test-jobs-4	native language	5.3		7
+tower-lexicon	native language	0.01
+tower-lexicon-owner-jobs-4	native language	3.89		4
+tower-lexicon-direct-jobs-4	native language	2.83		4
+tower-lr-grammar	native language	0.02
+tower-lr-grammar-owner-jobs-4	native language	2.86		9
+tower-lr-grammar-direct-jobs-4	native language	3.9		4
+tower-lr-analysis	native language	0.49
+tower-lr-analysis: LR grammar	native language
+tower-lr-analysis: LR tree	native language
+tower-lr-analysis: LR failures	native language
+tower-lr-analysis: LR precedence	native language
+tower-lr-analysis: LR comparison	native language
+tower-lr-analysis-direct-tree-jobs-4	native language	2.77		3
+tower-lr-analysis-owner-jobs-4	native language	7.56		29
+tower-row-pool	native language	0.01
+not listed yet: address	address
+not listed yet: thread	thread
+not listed yet: bootstrap comparison	bootstrap comparison
+not listed yet: commit hook checks	commit hook checks
+not listed yet: IDE reactor tests	IDE reactor tests
+not listed yet: linker handoffs	linker handoffs
+not listed yet: site packaging	site packaging
+not listed yet: language checks	language checks
+not listed yet: hosted ELF	hosted ELF
+not listed yet: WASI tests	WASI tests
+not listed yet: Windows and Apple package handoffs	Windows and Apple package handoffs
+not listed yet: temporal opcode differential tests	temporal opcode differential tests
+not listed yet: native link checks	native link checks
+not listed yet: target link checks	target link checks
+not listed yet: Node tests	Node tests
+not listed yet: browser exports	browser exports
+not listed yet: program pages	program pages
+not listed yet: Playwright	Playwright
+not listed yet: Tower release CLI	Tower release CLI
+not listed yet: linked WebGPU entries	linked WebGPU entries
+not listed yet: JavaScript bridge	JavaScript bridge
+not listed yet: atlas receiver	atlas receiver
+not listed yet: offscreen drawing and sprites	offscreen drawing and sprites
+not listed yet: splice timings	splice timings
+not listed yet: deployment verification	deployment verification
