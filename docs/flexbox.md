@@ -1604,6 +1604,36 @@ in the owner suite. `open` has no credited equivalent.
   With `--edit`, changes to direction and width give 636 layouts,
   4,704 observations, 2,536 visits and 51 measurements. Changing a
   single observed width must fail all 53 trees.
+- [x] Compare [256 nested measurement histories](../scaffolding/tests/flexbox/scroll_offer.tower).
+  Vary row direction, scrolling, stretch, panel axis, alignment,
+  maximum width, text width and errata. Repeat a clean pass, dirty the
+  label, narrow the viewport in RTL and restore LTR. Check the width
+  mode as well as the value. Each policy covers 1,280 layouts, 7,680
+  node observations, 1,024 measurements and 8,192 visits. Altering
+  only the first recorded width mode must fail every history.
+- [x] Check an [inner width below zero](../scaffolding/library/flexbox/sizing_test.tower)
+  when a row's 25% maximum is smaller than its 14 points of padding.
+  At owner widths 48 and 55 the parent reports overflow. At 56 and
+  57 it does not. The stretched panel fits its final box in all four
+  cases. Check both directions, with and without a measured leaf.
+  With a 17-point frame, a minimum of 20 and a maximum of 18,
+  compare the 20-point allocated width with the 18-point result
+  of fitting the same content in a centered column. A 2-point
+  label leaves the centered panel below the minimum, so neither
+  box reports overflow. At 3 points both do. When both bounds
+  fall one point below the frame, a child with a margin of −3
+  receives a 2-point offer.
+- [ ] Check shrinking and wrapping rows with signed margins.
+  A sweep of 27,648 column layouts matched 18,483 in full.
+  The remaining 9,165 differ in at least one observed field,
+  callback or visit. Compare the measurements before changing
+  how a line distributes space.
+- [ ] Close the remaining gaps in scrolling and recorded UI layouts.
+  A wider 2,048-history comparison matched node state and callback
+  inputs across 10,240 frames. Visit order or layout statistics still
+  differed in 1,136 histories. Check the first differing visit before
+  changing cache reuse. Recheck positive flex shorthand, a zero basis
+  and overflow on the four larger recorded layouts.
 - [ ] Verify the remaining host contracts. Some companions read a Tower
   style or layout field directly. Exercise more wrapper conversions,
   clone policies, host error transport and platform logging.
@@ -2165,7 +2195,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 227 library tests, the 199 checks in the
+Run the 231 library tests, the 199 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 52 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
@@ -2173,12 +2203,12 @@ six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 55 lifecycle tests, 28 distribution tests, 65 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 488 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 492 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
 [layout](../scaffolding/tests/flexbox/layout_suite.tower) 120 tests,
 [tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
-[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 177 and
+[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 181 and
 [style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 90.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -2662,6 +2692,14 @@ for name in grid_overflow peer_wrap; do
   FLEXBOX_FUSED_SIZES=0 "$out/$name" --wrong-event > "$out/$name-events.log" || rc=$?
   test "$rc" = 1 && grep -q 'order=64 stats=64 payload=0$' "$out/$name-events.log" || exit 1
 done
+"$tc" "$src/scroll_offer.tower" --library --emit object --jobs 4 -o "$out/scroll_offer.o" || exit 1
+clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{scroll_offer,host}.o \
+  -Wl,--wrap="$event" "$out/release/libyogacore.a" -o "$out/scroll_offer" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/scroll_offer" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/scroll_offer" 1 || exit 1
+rc=0
+FLEXBOX_FUSED_SIZES=0 "$out/scroll_offer" --wrong > "$out/scroll-control.log" || rc=$?
+test "$rc" = 1 && grep -q 'failures=256$' "$out/scroll-control.log" || exit 1
 FLEXBOX_FUSED_SIZES=0 "$out/grid_overflow" 6145 || exit 1
 FLEXBOX_FUSED_SIZES=0 "$out/peer_wrap" 1043 || exit 1
 rc=0

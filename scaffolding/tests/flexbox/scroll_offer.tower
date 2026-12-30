@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+// Contrast visible and scrolling rows. One auto panel separates the
+// scrolling owner from the measured label. Pass --wrong to alter only
+// the first recorded width mode, or a seed to inspect one history.
+import tower;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import input;
+import oracle;
+import measure_trace;
+import observe_grid;
+
+struct ScrollTotals {
+    frames: usize;
+    nodes: usize;
+    calls: usize;
+    events: GridTotals;
+}
+
+fn scroll_panel(t: ScrollTotals*, seed: usize, detail: bool, wrong: bool): usize {
+    var key = seed - 1;
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4] = default;
+    var tree = flex_tree(&nodes[0], 3);
+    if (key & 1) != 0 { tree.errata = 0x7fffffff; }
+    tree.scale = 3;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = (key & 2) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    if (key & 4) == 0 { root.overflow = FlexOverflow.Scroll; }
+    if (key & 8) != 0 { root.items = FlexAlign.Center; }
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    if (key & 16) == 0 { panel.axis = FlexAxis.Row; }
+    if (key & 32) == 0 { panel.items = FlexAlign.Center; }
+    if (key & 64) != 0 { panel.max_width = flex_points(57); }
+    var a: Trace = { intrinsic: { width: (key & 128) == 0 ? 24 : 131, height: 19 }, ..default };
+    var b = a;
+    var label = flex_add(&tree, 2);
+    flex_set_measure(&tree, label, bits(usize, &a), trace_measure);
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    YGNodeSetContext(refs[label], &b);
+    YGNodeSetMeasureFunc(refs[label], reference_measure);
+    var c: Comparison = { name: "scroll-panel", seed: seed, verbose: detail, ..default };
+    for (var step = 0; step < 5; step++) {
+        if step == 2 {
+            flex_dirty(&tree, label);
+            YGNodeMarkDirty(refs[label]);
+        }
+        var owner: FlexSize = { width: step == 3 ? 51 : 96, height: 37 };
+        var direction = step == 3 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        compare_nodes(&tree, &refs[0], &c, false);
+        observe_grid(&t.events, &tree, &refs[0], &c, owner, direction);
+        if wrong && step == 0 && a.count > 0 {
+            var x = &a.calls[0].width;
+            x.mode = x.mode == FlexMode.AtMost ? FlexMode.Undefined : FlexMode.AtMost;
+        }
+        if detail && a.count > 0 && b.count > 0 {
+            printf("OFFER %s seed=%zu step=%zu calls=%zu %s tower=%u yoga=%u\n",
+                c.name, seed, convert(usize, step), b.count, "width-mode",
+                convert(u32, a.calls[0].width.mode), convert(u32, b.calls[0].width.mode));
+        }
+        compare_calls(&c, &a, &b);
+        t.calls += b.count;
+        a.count = 0;
+        b.count = 0;
+        t.frames++;
+    }
+    t.nodes += c.visits;
+    return c.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var wrong = argc == 2 && same_text(argv[1], "--wrong");
+    var detail = argc == 2 && !wrong;
+    var first: usize = detail ? convert(usize, atoi(argv[1])) : 1;
+    if first == 0 || first > 256 { return 2; }
+    var count: usize = detail ? 1 : 256;
+    var totals: ScrollTotals = default;
+    var failed: u32 = 0;
+    for (var seed = first; seed < first + count; seed++) {
+        if scroll_panel(&totals, seed, detail, wrong) != 0 { failed++; }
+    }
+    report_grid(&totals.events);
+    printf("%s histories=%zu layouts=%zu observations=%zu %s reference=%u failures=%u\n",
+        "scroll-panel", count, totals.frames, totals.nodes, "calls", convert(u32, totals.calls), failed);
+    return failed == 0 ? 0 : 1;
+}

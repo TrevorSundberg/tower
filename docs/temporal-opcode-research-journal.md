@@ -291265,3 +291265,302 @@ the serial Flexbox compiles in the four-slot run. All 44 checks
 passed in 117.34 s versus 148.65 s sequential by group. Kept all
 timeouts and both compiler worker counts. See the Stronghold journal
 and the local comparison in `stronghold-resume-results/projection-776`.
+
+## 2026-12-30 · Flexbox measurement inside scrolling rows
+
+The last grid change reached main as `742b685e8d249c4b2c0c54bd56dc0fb7e95a5cba`.
+On base `70063096` the gate timed out after 15:00.70 at Intgine
+114 of 127. On `187f54d5` the full local recipe passed in 12:28.56
+on tree `5d1c62ecde3debec61e90bad293e3165b13b8afd`. The push hook
+verified that tree. Hosted Jenkins #1415 passed the eight Flexbox
+groups, native, ASan, TSan and 233 browser tests. It ran out of
+time during deployment verification after 20 minutes. No site
+artifact or deployment receipt for this revision was available.
+The published build repeated the 71,680 grid histories, the
+name inventory and all 465 selected companion reports. See
+`grid-overflow-8c31faee/visit-order.md` under the worker's
+`/home/agent/projects/flexbox-evidence/swarm` directory.
+
+### Recording and reduction
+
+I compared all six benchmark recordings at Yoga
+`d2023f775376c1e8bf7895983a0f2d34052d22c1`. The original C++
+benchmark used `--no-measure-delay --relayout --repetitions 10`.
+Independent Tower readers load the input at runtime and run a
+second copy of the tree through live C++. The two grid inputs
+matched. The four larger inputs had different geometry. For those
+four, the C++ side repeated the original initial and relayout hashes,
+callback counts and fallback totals. Each hash covers only left,
+top, width and height. Keep direct node, callback and event checks.
+
+The first build had a source path error and two attempts used a
+reserved identifier. The first chat replay exhausted the 8,192-entry
+visit buffer. The private reader now reserves 65,536 entries. See
+`qCapture5.sh` and `qReduce1.sh` in the grid evidence directory.
+The reducer removes subtrees, intermediate boxes, callbacks and
+declarations while retaining a difference at a chosen node.
+
+In a three-node reduction of feed-android a horizontal scroll area
+contains an auto row with a measured label. The viewport is 360 by
+586. Tower passed a width of at most 360 to the label. Yoga asked
+for its natural width. The recording returns 10 by 10 on a miss.
+A fixed response hides the error if the test only compares sizes.
+The full header had four such misses. Its width was 213 instead of
+289. The first 21 nodes now match without overriding any response.
+
+### Implementation and experiments
+
+Pass the unbounded main-axis offer through the panel, retaining
+the original owner for percentage resolution. Apply the panel's
+own maximum before measuring its contents. Keep the intrinsic
+measurement separate from published layout. Fit a stretched panel
+again at its allocated size for a single-line scrolling row. A
+wrapping line must first determine its own height. No node fields
+or allocations were added.
+
+In the first 256 histories the previous build failed 128. Removing
+the outer ceiling alone left 112. The capped basis preview left 64
+with visit differences. Deferring the panel or requesting the exact
+fit in wrapping rows both passed those 256. A wider run exposed
+eight new bad heights with the second approach. Seed 33 fits on
+one line with wrapping enabled. It needs a panel height of 19 and
+a label top of zero. Early stretch gave 37 and 9. Restricting the
+new exact fit to nowrap removed all twelve state failures in that
+trial. The two new ordinary tests cover wrapped height and both
+axes of a capped or uncapped panel. See the previous directory's
+`qScroll1.sh` through `qScroll5.sh` and
+`check-measured-rows/scroll-review/stress/receipt.md`.
+
+### Verification on the Linux x64 worker
+
+The new evidence directory is
+`/home/agent/projects/flexbox-evidence/swarm/scroll-742b685e`.
+Its scripts preserve the commands and expect fresh output paths.
+I ran `bash stFreeze1.sh` at main `2373e8d6`, using the last
+qualified native compiler from `742b685e` for the independent
+replays. The frozen input list covers 251 Flexbox files. The
+comparison programs and generators are Tower. The C++ link is for
+the reference side only. Clang and LLD 19 link both targets. The
+four configurations cover separate and fused arithmetic on native
+x64 and on Arm64 under QEMU. Counts below are per configuration
+unless specified.
+
+* `bash stUnits1.sh` compared all 490 declaration locations in
+  interpreter and native one-job and four-job runs. The four CI
+  groups contain 120, 101, 179 and 90 tests.
+* `bash stScroll1.sh` repeated the previous 128 failures. All 256
+  histories now agree over 1,280 layouts, 7,680 observations,
+  1,024 callback requests and 8,192 visits. Each first-mode
+  corruption was detected. The documentation commands in
+  `stDoc1.sh` ran successfully. Its wrapper rejected six LLVM
+  vectorization remarks. `bash stDoc2.sh` checked the diagnostics
+  and matched the object and positive and negative logs.
+* `bash stFull1.sh` compared all 3,370 enabled generated setups,
+  the 5,292 numeric inputs and eight broader families. Each x64
+  mode passed 1,048,576 histories with 140,960,494 observations.
+  The overlapping Arm64 sample passed 32,768 and 4,401,290.
+* `bash stVisit1.sh` repeated the 71,680 grid histories without a
+  state, order or statistics difference. Both event controls and
+  the overflow control detected the altered records.
+* `bash stOrig1.sh` passed 1,685 original C++ tests, five assertion
+  tests, five JNI tests, 1,214 JUnit tests, 1,131 ordinary Jest tests,
+  four Jest benchmarks and three generator tests. `bash stNames1.sh`
+  checked all 4,069 identities. The 4,043 enabled tests consist of
+  3,370 generated comparisons and 673 mapped companions. The three
+  upstream skips, 22 benchmarks and one fuzz entry are separate.
+  The mapping alone cannot establish every host assertion.
+* Run the scripts `stLedgerReplay1.sh`, `stLedgerHost1.sh`,
+  `stLedgerValue1.sh`, `stLedgerCompare1.sh`, `stLedgerNegative1.sh`,
+  `stLedgerDebug1.sh` and `stLedgerStable1.sh` with Bash. All 465
+  selected reports repeated byte for byte, including their controls.
+  The 1,024-tree worker comparison passed five times and both
+  Stronghold interpreter runs passed the existing slot proof.
+  The mutable tree and foreign callback contexts still rely on the
+  caller for storage lifetimes. Borrowing could protect a future
+  scoped callback registration.
+* `bash stProof1.sh` checked the candidate and the independent
+  feed, wrapping and grid results. The 64-entry manifest digest is
+  `db8afb1d323b978bf7e9ba64e07e2bd8c71639ab623e59110b294cddf0212c8c`.
+  Main advanced to `efae3ecf` with packaging changes. I verified all
+  251 source hashes again after the fast-forward.
+
+### Remaining mismatches
+
+The wider 2,048-history stress run still exits 1. Node state,
+callback inputs and measurement payloads match over 10,240 frames,
+71,680 observations and 8,192 calls. Visit order differs on 4,544
+frames in 1,136 histories. Statistics differ on 4,096 frames.
+The old build failed 1,392 histories. No new frame failed in this
+matrix. See `check-wrap/receipt.md`. Investigate the missing
+allocated measurement in wrapping rows without changing line height.
+
+The grid recordings and their edit controls still match. The four
+larger recordings still fail in both x64 modes. The first feed
+difference is now overflow at node 33 and the first profile
+difference is overflow at 24. The rendering sample still puts
+112 at top 0 instead of 13. Chat still differs at 76. Chat's geometry
+digests stayed the same as before this change, with 50 more
+visit-index differences in the narrowed pass. The counts include
+shifts in the stream. See `check-feed/verification.md` and
+`check-grid/verification.md`.
+
+A separate 13-node reduction points to a zero basis in a flexible
+column. A positive flex shorthand experiment fixed 360 of 960
+histories but left 240 measured failures. Keep those experiments
+separate until the geometry, calls and visits agree. Physical Arm64,
+device-specific bindings, real Temporal replay and the GPU path
+remain open. Compare retained UI results and full layout on resizes
+after correctness work.
+
+### Capped rows and the second boundary check
+
+I stopped the gate on `efae3ecf` at 2:00.23, tree
+`1fc9185b917732aa085d5a5bf3bb520663520c7c`. A new comparison of
+2,048 histories found 16 fresh layouts that had acquired a wrong
+overflow flag. The cancellation interrupted compilation. I drained
+the outstanding workers of that session and checked the input tree.
+The first drain command misread process IDs padded with spaces.
+The second filtered them by session ID and verified an empty list.
+
+With a width of 48, 25% leaves 12 points for a panel with 14 points
+of padding. During the basis query the parent should see the deficit
+even when the label gets a zero-width offer. During final placement
+the panel itself can fit. Yoga's `sizeFlexLine` in
+`yoga/algorithm/CalculateLayout.cpp` uses the signed difference
+between the maximum and frame when deciding overflow. The available
+content width for the callback has a separate lower bound.
+
+I also applied the percentage cap to a visible row's offer. The
+second snapshot matched all 2,048 margin histories and 128 single
+layouts on the four configurations. It passed 491 tests. A further
+72-case check added borders and explicit minimums and found 28
+failures. The previous commit failed all 72 but had ten correct
+parent flags that the new version missed. See `stProof2.sh` and
+`check-grid/margins/final2-check`.
+
+The private `stPadding3.sh` trial kept the minimum when width was
+allocated and fixed those 72 cases. It broke registration 12 in
+`registered_basis.tower`. The centered or start-aligned item of a
+column can have an automatic cross size even after its containing
+line has assigned a numeric width. Applying a maximum to that
+content-sized result keeps the registered row at 40. A stretched
+item or a panel allocated along the main axis keeps its minimum
+instead. The final version distinguishes the two operations, checks
+the signed inner extent when both explicit limits fall below the
+frame, and retains the result of the intrinsic overflow check for
+the parent. The two additional unit tests cover the frame boundary,
+conflicting limits and the different parent axes.
+
+### Recheck after fetching `15264195`
+
+The final source manifest is `final3/draft-7/inputs.sha256`.
+Its library SHA-256 is
+`df6683cd5b2849f29b85410c14586360fac888472b2a860e6a5f08e95fc658ef`.
+The command records in the same directory as `stFreeze3.sh` use the
+suffix 3 in place of 1 above. `bash stOrig2.sh` reran the original
+suites. `bash stOrig3.sh` verified and reused those 21 report digests
+at the same pin. `bash stExample3.sh` checked the documentation
+commands. Counts are per configuration.
+
+* All 492 declarations passed, with 181 in the sizing group.
+  The generated, numeric, eight-family, 71,680 grid, 256 scroll and
+  companion comparisons retained the results above. `bash stBounds3.sh`
+  exercised all 25 basis registrations with edits, the conflict
+  registration alone and 30 more histories with and without edits.
+  `bash stExtra3.sh` passed 14 more x64 drivers including padding,
+  alignment, growth, wrapping and reuse. They covered 159,304 histories
+  and 15,509,784 observations per sizing mode.
+* The 2,048 margin histories covered 14,336 retained layouts and
+  14,336 fresh layouts. All matched. The 128 frame boundaries and
+  72 border cases also matched. A separate 1,728-case expansion
+  matches all panel widths but 472 cases still have other differences.
+  All 472 have column parents. Of these, 432 differ on events,
+  216 on callbacks and 72 on overflow flags, with overlap. There
+  are no newly failing histories. See the extended comparison in
+  `check-grid/final3-check`.
+* The 2,048-history wrapping trial still fails 1,136 histories on
+  visits. The two grid captures still match. All four non-grid
+  captures still fail. Relative to the first snapshot only the chat
+  order totals changed in those normal runs, from 52,306 to 52,275
+  total differences, 19 above the previous commit. Its geometry hashes
+  and callbacks stayed unchanged. See `check-feed/final3-check`,
+  `check-grid/final3-check` and `check-wrap/final3-check`.
+
+The next issue is intrinsic sizing of flexible columns. A seven-node
+profile reduction reproduces a row at height 80 instead of 20 without
+any scrolling or callbacks. In a separate private trial all 960
+positive shorthand checks passed, but a larger chat replay exposed
+a height of 64 instead of 658. Explicit grow plus a zero basis already
+produces that error on the earlier library. No shorthand change is
+included. Check the automatic basis, explicit zero and shorthand
+forms together on both definite and indefinite owners.
+
+The 77 entries in `final3/verified.sha256` checked by
+`bash stProof3.sh` include the three independent replay receipts.
+The manifest SHA-256 is
+`03cb1b455f3ce1c2929ba0bce611c8b3afc32f7d05f169d4eb0f70ab0d019109`.
+
+### Correcting the column case against C++
+
+Main advanced to `a284db44` during qualification. I stopped the old
+run on `15264195` at 7:34.94, drained that session and incorporated
+the release ordering change. I stopped the next gate at 1:38.64 on
+tree `81475de43ab0e742caa2f3cb72014093dfe01cbb`. A private trial
+had failed the new sizing test at line 1763. Direct C++ replay in
+`check-grid/column/exact` showed that my assertion in the test was
+wrong. The centered row at width 18 and its column both overflow.
+Tower had sent 55 to the label instead of 3 and missed both flags.
+
+In a row with 17 points of padding and border, a minimum of 20
+and maximum of 18, the inner limits are 3 and 1. A 2-point label
+still leaves the line strictly below the minimum. The maximum
+clips the box but the row does not overflow. At 3 points the row
+reaches the minimum and exceeds the maximum. The C++ reference
+uses the minimum first in `sizeFlexLine`. The updated test checks
+both sides, the parent and the first callback offer.
+
+For an auto-width, nonwrapping row whose children cannot shrink,
+measure under its width ceiling before publishing the layout.
+Apply the same overflow comparison to the intrinsic query and a
+row fitted to the column's cross axis. A separate case with a
+16-point minimum and maximum and a 17-point frame leaves a signed
+budget of −1. Taking out the child's −3 margin leaves 2 points.
+This follows the handling of both explicit limits in
+`calculateAvailableInnerDimension`. The callback still receives
+a nonnegative length.
+
+A broad preview trial acquired 66 wrong root flags inside existing
+failures. A signed budget applied to every row still missed 72
+cases in the 1,728 comparison, and on the wider set the modes
+disagreed. The narrower revision passed all 24 label checks and
+1,728 parent combinations. The intentionally wrong width was
+detected on all 24. The 27,648-case comparison improved from
+12,294 failing layouts to 9,165 per x64 policy. The detailed
+comparison found no new diagnostics, including in cases already
+failing. These sets overlap. See `stFitted1.sh` through
+`stFitted3.sh` and `check-grid/final5-check`.
+
+The source frozen by `bash stFreeze5.sh` has library SHA-256
+`bfbfcd8f4e5e362e1282af2da9107b3886bd81d3c823fd882fc14743025fd2e0`.
+A private experiment wrote six summary lines into an untracked
+`status` in the reference checkout. The clean-tree checks stopped
+before replay. I verified its exact contents against the log, moved
+the file into the experiment's directory and checked the reference
+pin and clean status again. The additional driver run initially
+started before the oracle manifest existed. The retry scripts
+use suffix `5b` for Orig, Full, LedgerReplay, Extra and Proof.
+The first verification script had a quoting error. The others
+use suffix `5`. The original runner digests are from `stOrig2.sh`.
+
+All 492 declarations and all 3,370 generated registrations passed
+again. The thread and Stronghold checks passed. The 465 reviewed
+reports were byte-identical. The grid, basis, numerical, scrolling
+and eight-family runs retained the counts above. All six UI
+recordings and the 2,048 wrapping histories gave the same results
+as the previous snapshot. Four screens and 1,136 wrap histories
+still differ from Yoga. The next experiments target height changes
+in growing columns and extra measurement visits in wrapped rows.
+
+The command and input record is `final5/verified.sha256`.
+Its SHA-256 from `bash stProof5b.sh` is
+`29fcf294a4119117f36a439267fbcabc0f244992708b898b0395da6010fd09e6`.
