@@ -192,7 +192,8 @@ export fn process_open(process: ChildProcess*, arguments: u8**, given: ProcessOp
     var flags: u32 = 524288 | 1024; // EXTENDED_STARTUPINFO_PRESENT, CREATE_UNICODE_ENVIRONMENT
     // A child using console handles needs the parent's console. When the
     // parent has none, CREATE_NO_WINDOW keeps console programs headless.
-    if options.tree || GetConsoleCP() == 0 { flags |= 134217728; }
+    var files = options.input != null && options.output != null;
+    if (options.tree && files) || GetConsoleCP() == 0 { flags |= 134217728; }
     if CreateProcessW(null, &wide[0], null, null, 1, flags, bits(void*, environment.data),
         options.folder == null ? null : &folder[0], &startup, &info) == 0 {
         var error = GetLastError();

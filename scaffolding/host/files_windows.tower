@@ -18,6 +18,7 @@ extern fn CloseHandle(handle: void*): i32;
 extern fn MoveFileExW(from: u16*, to: u16*, flags: u32): i32;
 extern fn DeleteFileW(name: u16*): i32;
 extern fn RemoveDirectoryW(name: u16*): i32;
+extern fn SetFileAttributesW(name: u16*, attributes: u32): i32;
 extern fn CreateDirectoryW(name: u16*, security: void*): i32;
 extern fn GetDiskFreeSpaceExW(name: u16*, available: u64*, total: u64*, unused: u64*): i32;
 extern fn FindFirstFileW(pattern: u16*, found: WindowsFound*): void*;
@@ -36,6 +37,7 @@ struct WindowsAttributes {
 struct WindowsFound { basic: WindowsAttributes; reserved: u32[2]; name: u16[260]; short_name: u16[14]; padding: u32[3]; }
 
 var WindowsInvalidHandle: usize = 18446744073709551615;
+var WindowsReadOnlyAttribute: u32 = 1;
 var WindowsDirectoryAttribute: u32 = 16;
 var WindowsShareAll: u32 = 7;
 var WindowsEpochUnits: i64 = 116444736000000000; // 100 ns units from 1601 to 1970
@@ -168,7 +170,16 @@ fn windows_missing(done: i32): u32 {
 }
 export fn file_remove(path: u8*): u32 {
     var name: u16[4096];
-    return windows_path(path, &name[0]) ? windows_missing(DeleteFileW(&name[0])) : convert(u32, FileError.BadPath);
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    var done = DeleteFileW(&name[0]);
+    // Elsewhere a file that may not be written can still be removed.
+    var native: WindowsAttributes = default;
+    if done == 0 && GetLastError() == 5 && GetFileAttributesExW(&name[0], 0, &native) != 0
+        && (native.attributes & (WindowsReadOnlyAttribute | WindowsDirectoryAttribute)) == WindowsReadOnlyAttribute {
+        SetFileAttributesW(&name[0], native.attributes & ~WindowsReadOnlyAttribute);
+        done = DeleteFileW(&name[0]);
+    }
+    return windows_missing(done);
 }
 export fn directory_remove(path: u8*): u32 {
     var name: u16[4096];

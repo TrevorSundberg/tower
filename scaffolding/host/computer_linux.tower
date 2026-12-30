@@ -1,0 +1,56 @@
+import tower;
+import library.computer;
+
+// Linux x64 and ARM64. Implements library/computer.tower.
+
+extern fn sysconf(name: i32): i64;
+extern fn open(path: u8*, flags: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn pread(fd: i32, data: u8*, count: usize, offset: i64): i64;
+extern fn uname(names: u8*): i32;
+
+// The number after a name in a text such as "MemAvailable:   123 kB".
+fn linux_number(text: u8*, name: u8*, value: u64*): bool {
+    for (var at: usize = 0; text[at] != 0; at++) {
+        var i: usize = 0;
+        while name[i] != 0 && text[at + i] == name[i] { i++; }
+        if name[i] != 0 || (at != 0 && text[at - 1] != b'\n') { continue; }
+        at += i;
+        while text[at] == b' ' { at++; }
+        *value = 0;
+        while text[at] >= b'0' && text[at] <= b'9' { *value = *value * 10 + convert(u64, text[at] - b'0'); at++; }
+        return true;
+    }
+    return false;
+}
+fn linux_text(path: u8*, out: u8*, size: usize): bool {
+    var file = open(path, 524288);
+    if file < 0 { return false; }
+    var got = pread(file, out, size - 1, 0);
+    close(file);
+    out[got > 0 ? convert(usize, got) : 0] = 0;
+    return got > 0;
+}
+
+export fn computer_look(computer: Computer*): bool {
+    var threads = sysconf(84);                     // _SC_NPROCESSORS_ONLN
+    *computer = {system: ComputerSystem.Linux, threads: threads < 1 ? 1 : convert(u32, threads), ..default};
+    var names: u8[390];                            // six texts of 65 bytes
+    computer.arm64 = uname(&names[0]) == 0 && names[260] == b'a';    // "aarch64", not "x86_64"
+    var text: u8[4096];
+    var kilobytes: u64 = 0;
+    if !linux_text("/proc/meminfo", &text[0], 4096) || !linux_number(&text[0], "MemTotal:", &kilobytes) { return false; }
+    computer.memory = kilobytes * 1024;
+    if !linux_number(&text[0], "MemAvailable:", &kilobytes) && !linux_number(&text[0], "MemFree:", &kilobytes) { return false; }
+    computer.free_memory = kilobytes * 1024;
+    // A container can have less than the computer.
+    var limit: u64 = 0; var used: u64 = 0;
+    if linux_text("/sys/fs/cgroup/memory.max", &text[0], 4096) && linux_number(&text[0], "", &limit) && limit != 0 && limit < computer.memory {
+        computer.memory = limit;
+        if linux_text("/sys/fs/cgroup/memory.current", &text[0], 4096) && linux_number(&text[0], "", &used) {
+            var left = used < limit ? limit - used : 0;
+            if left < computer.free_memory { computer.free_memory = left; }
+        }
+    }
+    return true;
+}

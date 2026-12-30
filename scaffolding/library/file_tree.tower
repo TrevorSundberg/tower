@@ -1,8 +1,10 @@
 import tower;
 import library.bytes;
 import library.bytes_types;
+import library.clock;
 import library.libc;
 import library.file_system;
+import library.threads;
 
 // Paths, sorted recursive listings and tree copies over library/file_system.tower.
 
@@ -151,4 +153,25 @@ fn directory_copy(source: u8*, destination: u8*, overwrite: bool): u32 {
         try file_write_atomic(to.data, data.data, data.length);
     }
     return FileError.None;
+}
+
+// Removes a file, or a folder with everything in it. A missing one is not an error. A link
+// goes alone: what it leads to stays.
+fn tree_remove(path: u8*): u32 {
+    // In this order a link is never entered. Only a folder with something in it gets past here.
+    if file_remove(path) == 0 || directory_remove(path) == 0 { return FileError.None; }
+    var list: FileList = default; defer file_list_dispose(&list);
+    var full: ByteBuffer = default; defer bytes_dispose(&full);
+    var error = directory_list(path, false, &list);
+    if error != 0 && error != convert(u32, FileError.NotFound) { return error; }
+    for (var i: usize = 0 .. list.count) {
+        if !path_join(&full, path, file_list_name(&list, i)) { return FileError.NoMemory; }
+        try tree_remove(full.data);
+    }
+    // Windows refuses while a virus scanner or indexer reads it.
+    for (var attempt = 0; ; attempt++) {
+        error = list.count != 0 || directory_exists(path) ? directory_remove(path) : file_remove(path);
+        if error != convert(u32, FileError.Denied) || attempt == 20 { return error; }
+        thread_sleep_until(clock_now() + 25000000);
+    }
 }

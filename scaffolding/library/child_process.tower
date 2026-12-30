@@ -33,8 +33,9 @@ struct ProcessOptions {
     append: bool;         // adds to these files
     tree: bool;           // Everything that it starts belongs to it: process_stop ends all
                           // of it, and so does the end of the process itself or of this
-                          // program, however it ends. It has no terminal. Start and
-                          // collect it on a thread that lives until then
+                          // program, however it ends. With files for input and output it
+                          // has no terminal. Start and collect it on a thread that lives
+                          // until then
 }
 
 // arguments ends with null. The first names the program: a path, or a name to look

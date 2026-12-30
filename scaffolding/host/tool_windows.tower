@@ -10,6 +10,7 @@ import clock_windows;
 import files_windows;
 import process_windows;
 import computer_windows;
+import jobs_windows;
 
 // No C library is linked, only kernel32, whose import library comes with the compiler. So
 // a tool can be built on a computer that has no Windows SDK.
