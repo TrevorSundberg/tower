@@ -274,3 +274,78 @@ done
 CHECKS
 )
 ```
+
+## Fixed Windows workers with a participating caller
+
+[Build this entry](fixed/spring_library.tower) to measure mandatory ranges
+without changing the [dynamic DLL](spring_library.tower) or the historical
+pair. This is an optional Windows x64 experiment. Use a machine with host
+capacity for four participants. The full grant opens three private peers.
+Each call uses the first `min(count, width) - 1` peers for nonempty input
+and leaves the last range to the caller. Width one runs inline. Empty input
+does no work. Keep each handle on one owner, the input and output pinned
+and disjoint, and any trace buffer separate through synchronous return.
+
+When fewer logical processors are allowed than the number of retained
+peers, the [group](fixed/worker_group.tower) publishes private tokens before
+waking parked peers. A registered owner may wake one receipt early but
+always waits for the entire group. Other grants use ordinary Tower signals.
+The test imposes thread ownership. Scheduled Burst requests batches of 64
+and does not report which workers actually executed them.
+
+From the checkout root on Linux x64, set `tc` to the native release Tower
+executable with its matching runtime. Use LLVM 19 and an empty output
+directory for each profile. Replace `generic` with `skylake` for the second
+x64 build.
+
+```sh
+set -eu
+tc=$(realpath "$tc")
+src="$PWD/scaffolding"
+kit="$src/benchmarks/intgine/physics"
+runtime="$(dirname "$tc")/share/tower/runtime-windows-x64.ll"
+target=x86_64-pc-windows-msvc
+cpu=generic
+out=$(mktemp -d)
+cd "$out"
+"$tc" "$kit/fixed/spring_library.tower" --library --jobs 1 --cc clang-19 \
+    --target "$target" --cpu "$cpu" --bedrock "$src/bedrock.tower" \
+    --foundation "$src/foundation.tower" --emit object -o library.obj \
+    --raw-ir library.raw.ll --optimized-ir library.opt.ll
+opt-19 -passes=verify -disable-output library.opt.ll
+opt-19 -passes='internalize,globaldce' \
+    -internalize-public-api-list=tower_allocate,tower_deallocate,tower_trap,platform_write,tower_reallocate \
+    "$runtime" -S -o runtime.ll
+clang-19 --target="$target" -Xclang -triple -Xclang "$target" -O2 -c runtime.ll -o runtime.obj
+llvm-dlltool-19 -m i386:x86-64 -d "$src/targets/kernel32_exports.def" -l kernel32.lib
+llvm-dlltool-19 -m i386:x86-64 -d "$src/targets/dynamic_windows_ucrtbase.def" -l ucrtbase.lib
+lld-link-19 /dll /noentry /nodefaultlib /machine:x64 /brepro /noimplib \
+    /export:spring_pool_open /export:spring_pool_close /export:spring_pool_step \
+    /export:spring_pool_trace /export:work_windows_entry /out:spring_pair.dll \
+    library.obj runtime.obj kernel32.lib ucrtbase.lib
+sha256sum library.obj library.opt.ll spring_pair.dll
+"$tc" "$kit/fixed/check_springs.tower" --jobs 1 --cc clang-19 \
+    --target "$target" --cpu "$cpu" --bedrock "$src/bedrock.tower" \
+    --foundation "$src/foundation.tower" --emit object -o check.obj
+clang-19 --target="$target" -Xclang -triple -Xclang "$target" -O2 -c "$runtime" -o windows.obj
+lld-link-19 /entry:mainCRTStartup /subsystem:console /nodefaultlib /machine:x64 \
+    /brepro /export:work_windows_entry /noimplib /out:check.exe \
+    check.obj windows.obj kernel32.lib ucrtbase.lib
+echo "$out"
+```
+
+Run `check.exe` on Windows. Expect exit zero and a single `0`. The
+[control](fixed/check_springs.tower) checks the fixed DLL entry functions
+directly against serial arithmetic, including prefix changes, thread IDs,
+guards, aliasing, bounds, traces, handle reuse and close. The Unity run
+separately checks the linked DLL against the independent oracle.
+
+For an Editor launch use a fresh copy of the input files from the
+[reproduction procedure](#reproduce). Put this DLL at
+`static/spring_pair.dll`. For the dynamic control compile
+`$kit/spring_library.tower` with the same command in another directory
+and put that DLL at `fixed/spring_pair.dll`. Keep the original
+`baseline/spring_pair.dll` negative control and `oracle.bin`. Run
+[launch.ps1](launch.ps1) once per fresh project. Use the launch,
+cohort and interval readers above. Keep each affinity mask separate
+and record all three DLL hashes, compiler hash and launch order.

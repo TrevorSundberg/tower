@@ -1,0 +1,74 @@
+import tower;
+import .fixture;
+import .physics;
+import .spring_workers;
+import .windows_spring_host;
+import worker_group;
+
+// Same C ABI as the ticket-based DLL. Its opaque handles are not exchangeable.
+// The caller owns each handle exclusively, including during trace and close.
+// Keep naturally aligned buffers pinned and separate from the opaque group
+// and its storage until the synchronous call returns.
+export fn spring_pool_open(width: i32): FixedGroup* {
+    if width != 1 && width != 4 { return null; }
+    var group = alloc(FixedGroup,1);
+    if group == null { return null; }
+    *group = default;
+    if !fixed_open(group,convert(usize,width),spring_job) { free(group); return null; }
+    return group;
+}
+
+export fn spring_pool_close(group: FixedGroup*): void {
+    if group != null { fixed_close(group); free(group); }
+}
+
+// Each nonempty buffer must be addressable through its last byte.
+// Compare distances so the check also works at the top of address space.
+fn fixed_disjoint(a: usize, aBytes: usize, b: usize, bBytes: usize): bool {
+    var last = ~convert(usize,0);
+    if a == 0 || b == 0 || a > last-(aBytes-1) || b > last-(bBytes-1) { return false; }
+    return a < b ? b-a >= aBytes : a-b >= bBytes;
+}
+
+fn fixed_step(group: FixedGroup*, current: Body*, available: i32, next: Body*, capacity: i32,
+    count: i32, trace: SpringInterval*, slots: i32, observe: bool): i32 {
+    if group == null || group.busy || count < 0 || count > MaxBodies || count > available || count > capacity ||
+        slots < 0 { return -1; }
+    if count == 0 { return 0; }
+    var bytes = convert(usize,count)*sizeof(Body);
+    var a = bits(usize,current);
+    var b = bits(usize,next);
+    if !fixed_disjoint(a,bytes,b,bytes) { return -1; }
+    var lanes = convert(i32,group.count);
+    if lanes > count { lanes = count; }
+    var partitions: SpringJob[4];
+    var jobs: void*[4];
+    if lanes < 1 || lanes > convert(i32,countof(jobs)) { return -1; }
+    if observe {
+        var size = convert(usize,lanes)*sizeof(SpringInterval);
+        var c = bits(usize,trace);
+        if slots < lanes || !fixed_disjoint(a,bytes,c,size) || !fixed_disjoint(b,bytes,c,size) { return -1; }
+    } else if lanes == 1 {
+        spring_range(current,count,0,next,count);
+        return 1;
+    }
+    for (var lane: i32 = 0; lane < lanes; ++lane) {
+        var first = count * lane / lanes;
+        var end = count * (lane+1) / lanes;
+        partitions[lane] = {input: {bodies: current, count: count},
+            output: {rows: &next[first], count: end-first}, first: first,
+            interval: observe ? &trace[lane] : null};
+        jobs[lane] = bits(void*,&partitions[lane]);
+    }
+    return fixed_run(group,&jobs[0],convert(usize,lanes)) ? lanes : -1;
+}
+
+export fn spring_pool_step(group: FixedGroup*, current: Body*, available: i32, next: Body*,
+    capacity: i32, count: i32): i32 {
+    return fixed_step(group,current,available,next,capacity,count,null,0,false) < 0 ? 0 : 1;
+}
+
+export fn spring_pool_trace(group: FixedGroup*, current: Body*, available: i32, next: Body*, capacity: i32,
+    count: i32, intervals: SpringInterval*, slots: i32): i32 {
+    return fixed_step(group,current,available,next,capacity,count,intervals,slots,true);
+}

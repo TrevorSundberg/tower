@@ -293197,3 +293197,87 @@ TOWER_BACKEND_TESTS and TOWER_BROWSER_LLVM enabled, backend-worlds.test.mjs
 passed with TOWER_REQUIRE_BACKEND_TESTS=1. Both checks had zero skips.
 The original failure and corrected run used the same complete set of
 backend fixtures. No runtime, bootstrap, budget or hook changed.
+
+## 2026-12-30 UTC · Burst · Waking a mandatory group of spring workers
+
+I measured the fixed schedule from the previous spring entry on PID.
+The original DLL creates four background slots for width four, submits
+three stack-owned spans, executes the final one on the caller and receives
+three finishes individually. The [new entry](../scaffolding/benchmarks/intgine/physics/fixed/spring_library.tower)
+reserves the caller's lane before creating threads. It keeps three
+mandatory peers and shares the existing spring arithmetic and callback.
+I kept this as a separate benchmark DLL. The historical launcher, ordinary
+WorkPool, compiler and default dynamic fixture stay unchanged.
+
+I tested two alternating start semaphores, one event per peer with a
+final wake, and earlier wake variants. The semaphore trial slowed repeated
+17-body steps with the full affinity mask by roughly 9 µs in a native
+panel. I discarded an incomplete native rotation with a duplicated arm,
+then verified all four distinct arms in each group. In 32 fresh Editors
+the private event variant improved the 17-body paired median on two
+logical processors by 6.275 µs but added 2.025 µs at 24. The second
+trial keeps the private events only when the number of retained peers
+exceeds the available logical processors. Unrestricted groups use normal
+Tower polling and parking. Every peer still runs its assigned callback.
+A late event only requests a recheck. The owner waits for the actual
+receipt count and joins all threads before releasing handles.
+
+[Build and validation](../scaffolding/benchmarks/intgine/physics/README.md#fixed-windows-workers-with-a-participating-caller)
+used an Intel Core Ultra 9 285K on Windows, WSL x64, LLVM 19 and the
+previous qualified native release compiler
+`bf429ba54ff3f5a4a1b9c8f96bcbb05a5353b91c5e6d51d09e1639f41034b0fc`.
+The retained study `burst-fixed-gate-20261230-1632` contains the commands, raw
+samples, CPU and memory counters, callbacks, oracle, IR and binary hashes.
+The measured x64 fixed DLLs are
+`5b7ef3d93f11aa50e10e3b417019005f04abbf9f73ac72582e5661ccfdc85122`
+and `cafe717142229bfe32c8a8d4b3a25ad90487de56b0415a8d736c8201d501f540`
+for generic and Skylake. The dynamic binaries were identical across all
+trials within a profile. The original fixed control used the same
+compiler with the existing submit, caller and drain sequence.
+
+Unity 6000.3.10f1, Burst 1.8.25 with safety forced and Entities 1.4.3
+used the same pinned project. The second experiment alternated each
+profile and condition over four launch pairs per profile and grant.
+In the following table each change is the median of eight paired
+differences in µs per call. Negative means the new fixed DLL took less
+time. The last column counts strict wins against scheduled Burst at
+both ranks inside the same Editor. One-body and empty controls are
+excluded.
+
+| CPUs | Bodies | Median change | p95 change | Both vs Burst |
+|---:|---:|---:|---:|---:|
+| 2 | 3 | −4.950 | −2.400 | 0/8 |
+| 2 | 16 | −5.700 | −8.050 | 0/8 |
+| 2 | 17 | −5.850 | −6.000 | 0/8 |
+| 2 | 1,025 | −7.478 | −7.432 | 0/8 |
+| 2 | 4,097 | −5.266 | −5.221 | 7/8 |
+| 24 | 3 | +0.125 | +1.200 | 0/8 |
+| 24 | 16 | +0.125 | +0.150 | 0/8 |
+| 24 | 17 | −0.200 | +0.050 | 0/8 |
+| 24 | 1,025 | +0.029 | +0.042 | 8/8 |
+| 24 | 4,097 | −0.034 | −0.018 | 8/8 |
+
+The constrained schedule improved both ranks against the prior fixed DLL
+in 38/40 comparisons. At 17 bodies all eight pairs improved. The median
+of the eight last-peer entry offsets fell from 10.05 to 6.25 µs. Four
+distinct threads ran in every trace. No overlap resolved there on two
+processors. Scheduled Burst still won, 2.550 versus 8.925 µs for the
+medians of the per-Editor medians. Burst requests batches of 64 and its
+actual worker membership is unknown. At 24 processors only 11/40 fixed
+comparisons improved on both ranks against prior Tower, including a
+regression at three bodies. Keep the alternative opt-in.
+
+All 49,280 sample records and 2,560 interval rows passed across the two
+32-Editor trials. No caller-managed allocation was reported. Process
+working set and CPU include all interleaved arms. The 17-body calls often
+fell below CPU counter resolution. Each trial restored the original
+plugins and 26 pinned inputs. Separate Windows controls used masks 1, 3
+and 0xffffff, including forced peer rendezvous, failure at each of seven
+construction points, handle counts, stale wakes on the event path and
+immediate reuse after shutdown. The x64 callback listings matched after
+address normalization. ARM64 Windows IR verified and both DLLs linked
+in a cross-build. There is no ARM64 timing here.
+
+Next measure the cost of waiting for the final peer with the same job
+ownership on both sides. The scheduled comparator alone cannot isolate
+that cost.

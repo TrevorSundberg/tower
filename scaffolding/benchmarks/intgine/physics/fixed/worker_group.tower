@@ -1,0 +1,176 @@
+import tower;
+import ....host.work_windows;
+import library.work_buffer;
+import library.work_buffer_types;
+import library.work_budget_types;
+import library.work_pool;
+
+extern fn tower_atomic_exchange_acq_rel_u32(address: u32*, value: u32): u32;
+extern fn CreateEventW(attributes: void*, manual: i32, signalled: i32, name: u8*): void*;
+extern fn SetEvent(event: void*): i32;
+extern fn tower_atomic_store_release_u32(address: u32*, value: u32): void;
+
+// Experimental fixed dispatch for the Windows spring benchmark. Keep the
+// zero-initialized group at one address until close. Its sole owner runs
+// the last lane. Other lanes each have one thread and one start token.
+// Callbacks may depend on other lanes. Jobs cannot be withdrawn or stolen.
+struct FixedPeer {
+    group: FixedGroup*;
+    index: usize;
+    thread: void*;
+    wake: void*;
+    state: u32; // 0 running or polling, 1 posted, 2 parked or parking
+    pad: u32[7]; // Separate adjacent start tokens by 64 bytes on x64.
+}
+struct FixedGroup {
+    count: usize;
+    threaded: bool;
+    peers: usize;
+    slots: FixedPeer*;
+    storage: WorkBuffer;
+    constrained: bool;
+    done: void*;
+    execute: function(void, void*);
+    jobs: void**;
+    active: usize;
+    receipts: u32; // Low bits count completions. Bit 31 requests a wake.
+    busy: bool;
+}
+
+// With exclusive publication, only this peer clears a posted token.
+// A wake is advisory. It can be left over from a prior round.
+fn fixed_take(peer: FixedPeer*): void {
+    if tower_atomic_compare_exchange_acq_rel_u32(&peer.state,0,2) == 0 {
+        while tower_atomic_load_acquire_u32(&peer.state) != 1 {
+            if WaitForSingleObject(peer.wake,0xffffffff) != 0 { trap("Cannot await fixed start",1); }
+        }
+    }
+    tower_atomic_store_release_u32(&peer.state,0);
+}
+
+fn fixed_entry(raw: void*): u32 {
+    var peer = bits(FixedPeer*,raw);
+    var group = peer.group;
+    var constrained = group.constrained;
+    loop {
+        if constrained { fixed_take(peer); }
+        else { work_signal_wait(peer.wake); }
+        if group.jobs == null { break; }
+        var requiredReceipts = convert(u32,group.active);
+        group.execute(group.jobs[peer.index]);
+        // No descriptor or other mutable call data is accessed after
+        // publishing the receipt. The coordinator joins before destruction.
+        var arrived = tower_atomic_fetch_add_acq_rel_u32(&group.receipts,1) + 1;
+        if !constrained {
+            if arrived == requiredReceipts { work_signal_post(group.done); }
+            continue;
+        }
+        // An early wake can overlap the last job. The final receipt always
+        // wakes a registered owner, even if the earlier poster is stalled.
+        if arrived == (requiredReceipts | SignalSleeping) ||
+            (requiredReceipts > 2 && arrived == ((requiredReceipts-1) | SignalSleeping)) {
+            if SetEvent(group.done) == 0 { trap("Cannot signal fixed completion",1); }
+        }
+    }
+    return 0;
+}
+
+fn fixed_start(group: FixedGroup*, jobs: void**, active: usize): void {
+    group.jobs = jobs;
+    group.active = active;
+    tower_atomic_store_release_u32(&group.receipts,0);
+    if !group.constrained {
+        for (var i: usize = 0; i < active; ++i) { work_signal_post(group.slots[i].wake); }
+        return;
+    }
+    var sleeping: bool[256];
+    for (var i: usize = 0; i < active; ++i) {
+        sleeping[i] = tower_atomic_exchange_acq_rel_u32(&group.slots[i].state,1) == 2;
+    }
+    for (var i: usize = 0; i < active; ++i) {
+        if sleeping[i] && SetEvent(group.slots[i].wake) == 0 { trap("Cannot wake fixed peer",1); }
+    }
+}
+
+fn fixed_wait(group: FixedGroup*, target: u32): void {
+    // On unconstrained hosts use the regular polling signals and consume
+    // exactly one token, posted by the last peer after acquiring all receipts.
+    if !group.constrained { work_signal_wait(group.done); return; }
+    // Register in the counter itself, then recheck it after every wake.
+    // A delayed or coalesced event cannot substitute for the final receipt.
+    tower_atomic_fetch_or_acq_rel_u32(&group.receipts,SignalSleeping);
+    while (tower_atomic_load_acquire_u32(&group.receipts) & SignalLimit) != target {
+        if WaitForSingleObject(group.done,0xffffffff) != 0 { trap("Cannot wait for fixed peers",1); }
+    }
+}
+
+fn fixed_signal(constrained: bool): void* {
+    return constrained ? CreateEventW(null,0,0,null) : work_signal_open();
+}
+
+fn fixed_release(group: FixedGroup*, handle: void*): void {
+    if handle == null { return; }
+    if !group.constrained { work_signal_close(handle); }
+    else if CloseHandle(handle) == 0 { trap("Cannot close fixed handle",1); }
+}
+
+fn fixed_close(group: FixedGroup*): void {
+    if group.busy { trap("Closing an active fixed group",1); }
+    // Only successfully constructed peers receive a shutdown permit.
+    if group.peers != 0 { fixed_start(group,null,group.peers); }
+    for (var i: usize = 0; i < group.peers; ++i) { work_thread_close(group.slots[i].thread); }
+    for (var i: usize = 0; i < group.peers; ++i) { fixed_release(group,group.slots[i].wake); }
+    fixed_release(group,group.done);
+    work_buffer_dispose(&group.storage);
+    *group = default;
+}
+
+fn fixed_open_budget(group: FixedGroup*, width: usize, execute: function(void,void*), budget: WorkBudget*): bool {
+    if group.count != 0 || execute == null || width == 0 || width > 256 || width > WorkPoolMaximumCapacity ||
+        width > work_thread_pool_capacity() || (width > 1 && !work_thread_available()) { return false; }
+    group.count = width;
+    group.execute = execute;
+    if width == 1 { return true; }
+    var peers = width - 1;
+    if work_buffer_resize(&group.storage,budget,peers*sizeof(FixedPeer),0) != WorkBudgetError.None {
+        fixed_close(group); return false;
+    }
+    group.slots = bits(FixedPeer*,group.storage.data);
+    // A missing or ambiguous mask keeps the ordinary platform signals.
+    group.constrained = windows_short_wait(peers);
+    group.done = fixed_signal(group.constrained);
+    if group.done == null { fixed_close(group); return false; }
+    while group.peers < peers {
+        var peer = &group.slots[group.peers];
+        *peer = {group: group, index: group.peers, ..default};
+        peer.wake = fixed_signal(group.constrained);
+        if peer.wake == null { fixed_close(group); return false; }
+        peer.thread = CreateThread(null,0,fixed_entry,bits(void*,peer),0,null);
+        if peer.thread == null { fixed_release(group,peer.wake); fixed_close(group); return false; }
+        ++group.peers;
+    }
+    group.threaded = true;
+    return true;
+}
+
+fn fixed_open(group: FixedGroup*, width: usize, execute: function(void,void*)): bool {
+    return fixed_open_budget(group,width,execute,null);
+}
+
+// Jobs, the vector and payloads remain pinned and disjoint until return.
+// Validate all entries before publishing. The last lane is the caller.
+fn fixed_run(group: FixedGroup*, jobs: void**, count: usize): bool {
+    if group.count == 0 || group.busy || count > group.count { return false; }
+    if count == 0 { return true; }
+    if jobs == null { return false; }
+    for (var i: usize = 0; i < count; ++i) { if jobs[i] == null { return false; } }
+    group.busy = true;
+    if count > 1 { fixed_start(group,jobs,count-1); }
+    group.execute(jobs[count-1]);
+    if count > 1 {
+        fixed_wait(group,convert(u32,count-1));
+        group.jobs = null;
+    }
+    group.busy = false;
+    return true;
+}

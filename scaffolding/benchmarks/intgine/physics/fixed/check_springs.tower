@@ -1,0 +1,125 @@
+import tower;
+import spring_library;
+import worker_group;
+import .fixture;
+import .physics;
+import .spring_workers;
+import .windows_spring_host;
+import ....host.work_windows;
+
+extern fn GetThreadId(thread: void*): u32;
+extern fn GetProcessHandleCount(process: void*, count: u32*): i32;
+export fn work_kernel_execute(raw: void*): void { spring_job(raw); }
+
+fn handles(): u32 {
+    var count: u32;
+    if GetProcessHandleCount(GetCurrentProcess(),&count) == 0 { trap("Missing handle count",1); }
+    return count;
+}
+
+fn seed(i: i32): Body {
+    return {p: {x: i*7919-200001, y: i*3217-145511}, v: {x: i*257-854, y: i*503-1505}};
+}
+
+fn same(a: Body, b: Body): bool {
+    return a.p.x == b.p.x && a.p.y == b.p.y && a.v.x == b.v.x && a.v.y == b.v.y;
+}
+
+fn rejected(g: FixedGroup*, a: Body*, b: Body*): void {
+    var t: SpringInterval[4] = default;
+    var top = ~convert(usize,0)-7;
+    for (var i: i32 = 0; i < 32; ++i) { a[i] = seed(i); b[i] = seed(32+i); }
+    // Simulate occupied ownership while no worker is using a descriptor.
+    g.busy = true;
+    if spring_pool_step(g,a,1,b,1,1) != 0 || spring_pool_trace(g,a,1,b,1,1,&t[0],1) != -1 {
+        trap("Reentered occupied spring group",1);
+    }
+    g.busy = false;
+    if spring_pool_step(g,a,17,b,17,-1) != 0 || spring_pool_step(g,a,4098,b,4098,4098) != 0 ||
+        spring_pool_step(g,a,16,b,17,17) != 0 || spring_pool_step(g,a,17,b,16,17) != 0 ||
+        spring_pool_step(g,null,17,b,17,17) != 0 || spring_pool_step(g,a,17,null,17,17) != 0 ||
+        spring_pool_step(g,a,17,a,17,17) != 0 || spring_pool_step(g,a,17,&a[1],17,17) != 0 ||
+        spring_pool_step(g,&a[1],17,a,17,17) != 0 ||
+        spring_pool_step(g,bits(Body*,top),17,b,17,17) != 0 ||
+        spring_pool_step(g,a,17,bits(Body*,top),17,17) != 0 ||
+        spring_pool_trace(g,a,17,b,17,17,null,4) != -1 ||
+        spring_pool_trace(g,a,17,b,17,17,&t[0],convert(i32,g.count)-1) != -1 ||
+        spring_pool_trace(g,a,17,b,17,17,bits(SpringInterval*,top),4) != -1 ||
+        spring_pool_trace(g,a,17,b,17,17,bits(SpringInterval*,&a[16]),4) != -1 ||
+        spring_pool_trace(g,a,17,b,17,17,bits(SpringInterval*,&b[16]),4) != -1 ||
+        spring_pool_trace(g,&a[1],17,b,17,17,bits(SpringInterval*,a),4) != -1 ||
+        spring_pool_trace(g,a,17,&b[1],17,17,bits(SpringInterval*,b),4) != -1 ||
+        spring_pool_trace(g,a,17,b,17,17,bits(SpringInterval*,a),4) != -1 ||
+        spring_pool_trace(g,a,17,b,17,17,bits(SpringInterval*,b),4) != -1 ||
+        spring_pool_trace(g,a,17,b,17,0,null,-1) != -1 || t[0].thread != 0 {
+        trap("Bad spring rejection",1);
+    }
+    for (var i: i32 = 0; i < 32; ++i) {
+        if !same(a[i],seed(i)) || !same(b[i],seed(32+i)) { trap("Rejected spring wrote data",1); }
+    }
+}
+
+fn check_width(width: i32, a: Body*, b: Body*, ref_rows: Body*): void {
+    var before = handles();
+    var g = spring_pool_open(width);
+    if g == null || g.count != convert(usize,width) || g.peers+1 != g.count ||
+        g.threaded != (width > 1) { trap("Wrong spring grant",1); }
+    var caller = spring_worker_thread();
+    var ids: usize[4] = default;
+    for (var i: usize = 0; i < g.peers; ++i) {
+        ids[i] = convert(usize,GetThreadId(g.slots[i].thread));
+        if ids[i] == 0 || ids[i] == caller { trap("Wrong spring worker",1); }
+        for (var j: usize = 0; j < i; ++j) {
+            if ids[j] == ids[i] { trap("Repeated spring worker",1); }
+        }
+    }
+    if spring_pool_step(g,null,0,null,0,0) != 1 ||
+        spring_pool_trace(g,null,0,null,0,0,null,0) != 0 { trap("Empty spring rejected",1); }
+    var sizes: i32[12] = {17,0,1,3,2,4,16,4097,3,1025,1,17};
+    for (var r: i32 = 0; r < 24; ++r) {
+        if r == 12 { rejected(g,a,b); }
+        var n = sizes[r % 12];
+        var lanes = n < width ? n : width;
+        for (var i: i32 = 0; i < n; ++i) { a[i] = seed(i+r); }
+        if n != 0 { spring_range(a,n,0,ref_rows,n); }
+        for (var pass: i32 = 0; pass < 2; ++pass) {
+            b[n] = seed(9999);
+            for (var i: i32 = 0; i < n; ++i) {
+                var v = ref_rows[i];
+                b[i] = {p: {x: ~v.p.x, y: ~v.p.y}, v: {x: ~v.v.x, y: ~v.v.y}};
+            }
+            if pass == 0 {
+                if spring_pool_step(g,a,n,b,n,n) != 1 { trap("Spring step failed",1); }
+            } else {
+                var t: SpringInterval[5] = default;
+                if spring_pool_trace(g,a,n,b,n,n,&t[0],lanes) != lanes ||
+                    t[lanes].thread != 0 { trap("Bad spring trace width",1); }
+                for (var k: i32 = 0; k < lanes; ++k) {
+                    var first = n*k/lanes;
+                    var id = k+1 == lanes ? caller : ids[k];
+                    if t[k].thread != id || t[k].first != convert(i64,first) ||
+                        t[k].count != convert(i64,n*(k+1)/lanes-first) ||
+                        t[k].start <= 0 || t[k].end < t[k].start { trap("Bad fixed lane",1); }
+                }
+            }
+            if g.busy || g.jobs != null || !same(b[n],seed(9999)) { trap("Bad spring return",1); }
+            for (var i: i32 = 0; i < n; ++i) {
+                if !same(a[i],seed(i+r)) || !same(b[i],ref_rows[i]) { trap("Bad spring state",1); }
+            }
+        }
+    }
+    spring_pool_close(g);
+    if handles() != before { trap("Fixed spring handle leak",1); }
+}
+
+if spring_pool_open(0) != null || spring_pool_open(2) != null || spring_pool_open(5) != null ||
+    spring_pool_step(null,null,0,null,0,0) != 0 || spring_pool_trace(null,null,0,null,0,0,null,0) != -1 {
+    trap("Invalid fixed handle accepted",1);
+}
+spring_pool_close(null);
+var rows = alloc(Body,3*4098);
+if rows == null { trap("No spring buffers",1); }
+check_width(1,rows,rows+4098,rows+8196);
+check_width(4,rows,rows+4098,rows+8196);
+free(rows);
+print(0);
