@@ -43,20 +43,28 @@ sound, and there may be no threads.
   `program_exit(status)`.
 - `clock`: nanoseconds that never go back. `threads`: single long-lived threads, such as
   a decoder. Use a work pool for parallel jobs.
-- `child_process` starts programs on Linux and Windows. A page cannot start one.
+- `child_process` starts programs on Linux and Windows, and the portable CLI
+  also supplies a macOS provider. A page cannot start a child process.
 
 ### Child processes
 
-Import `library.child_process` with `library.program` and build with the host providers.
+The portable CLI builds the following example with
+`tower tool.tower --process -o tool`. On Linux it uses the target system's
+`Scrt1.o` and `libc.so.6`. The macOS provider uses `posix_spawnp`.
+When using `towerc` on Linux x64 or Windows, also import `library.program`
+and build with the host providers described above.
 Give the executable and each argument as separate UTF-8 strings. The last pointer
 must be null. Windows passes the strings to CreateProcessW with Microsoft CRT
 quoting. An absolute executable path avoids differences in the platform search order.
 
 ```tower
+import tower;
+import library.child_process;
+
 var child: ChildProcess = default;
 var args: u8*[3] = {"git", "--version", null};
 if process_start(&child, &args[0], "build.log") && process_wait(&child) {
-    if child.status == 0 { program_print("Version written to build.log"); }
+    print(child.status);
 }
 ```
 

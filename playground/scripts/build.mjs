@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { toolPath, tool } from './linux-tool.mjs';
 import { landingPage } from './landing-page.mjs';
-import { targets, targetInputs } from '../src/targets.mjs';
+import { targets, targetInputs, processAssets } from '../src/targets.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = path.join(root, 'dist');
 const fullDeployment = process.env.TOWER_REQUIRE_BACKENDS === '1';
@@ -90,7 +90,19 @@ if (crossBytes) {
     const inputs = await targetInputs(target, name => readFile(path.join(root, '../build', name)));
     for (const [name, bytes] of Object.entries(inputs)) await writeFile(path.join(dist, 'targets', name), bytes);
   }
-  if (fullDeployment) await copyFile(path.join(root, '../build/targets/browser.wasm'), path.join(dist, 'targets/browser.wasm'));
+  if (fullDeployment) {
+    // The verified site also supplies the installed driver. Keep its files
+    // out of browser startup and outside the editable compiler project.
+    const packs = path.join(dist, 'targets');
+    for (const file of ['browser.wasm', ...Object.values(targets).flatMap(processAssets)])
+      await copyFile(path.join(root, '../build/targets', file), path.join(packs, file));
+    const sdk = path.join(packs, 'sdk');
+    await mkdir(path.join(sdk, 'library/js'), {recursive:true});
+    for (const name of ['runtime-wasm32.ll', 'runtime-wasip1.ll', 'runtime-host-linux-x64.ll'])
+      await copyFile(path.join(root, '../build/native/share/tower', name), path.join(sdk, name));
+    for (const name of ['await.mjs', 'bridge.mjs', 'fibers.mjs', 'packed.mjs', 'worker.mjs'])
+      await copyFile(path.join(root, '../scaffolding/library/js', name), path.join(sdk, 'library/js', name));
+  }
   await writeFile(path.join(dist, 'tower-cross.wasm'), crossBytes);
   cross = true;
 }

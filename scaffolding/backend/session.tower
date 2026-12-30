@@ -37,6 +37,10 @@ struct BackendSession {
     times: u64[6];
     // Synchronous borrow during a retained optimized library-object request.
     previous_raw: u8*;
+    // Borrowed from the active backend until reset. LLVM output never needs
+    // a second copy in the linker or an object-code disassembly.
+    ir: u8*;
+    ir_length: usize;
 }
 
 extern fn semantic_format_type(type: FoundationType*, output: vector(u8)*): void;
@@ -96,6 +100,8 @@ export fn backend_session_reset(s: BackendSession*): void {
     s.backend = null;
     s.decoder = null;
     s.object_only = false;
+    s.ir = null;
+    s.ir_length = 0;
     s.response.length = 0;
     s.response_fallback = null;
     backend_link_reset_plan(s.linker);
@@ -208,6 +214,10 @@ export fn backend_session_begin(s: BackendSession*, source: u8*, length: usize):
 }
 
 export fn backend_session_begin_codegen(s: BackendSession*, source: u8*, length: usize, codegen: BackendCodegen): u32 {
+    return backend_session_begin_cpu(s, source, length, codegen, "generic");
+}
+
+fn backend_session_begin_cpu(s: BackendSession*, source: u8*, length: usize, codegen: BackendCodegen, cpu: u8*): u32 {
     backend_session_reset(s);
     var invalid = source == null;
     if length > 8388608 {
@@ -224,7 +234,7 @@ export fn backend_session_begin_codegen(s: BackendSession*, source: u8*, length:
         }
     }
     s.times[0] = backend_session_clock();
-    s.backend = backend_open_codegen(s.target.data, codegen);
+    s.backend = backend_open_codegen_cpu(s.target.data, codegen, cpu);
     if s.backend == null {
         backend_session_failure(s, "Unable to allocate backend storage", 0);
         return 0;
@@ -237,6 +247,7 @@ export fn backend_session_begin_codegen(s: BackendSession*, source: u8*, length:
 }
 
 export fn backend_session_bytes(s: BackendSession*): u8* {
+    if s.ir != null { return s.ir; }
     if s.object_only {
         return backend_bytes(s.backend);
     }
@@ -244,6 +255,7 @@ export fn backend_session_bytes(s: BackendSession*): u8* {
 }
 
 export fn backend_session_size(s: BackendSession*): usize {
+    if s.ir != null { return s.ir_length; }
     if s.object_only {
         return backend_size(s.backend);
     }
@@ -305,7 +317,7 @@ fn backend_session_names(b: Backend*, out: vector(u8)*, functions: void**, count
     backend_text(out, "]");
 }
 
-fn backend_session_report(s: BackendSession*, functions: void**, count: usize): void {
+fn backend_session_report(s: BackendSession*, functions: void**, count: usize, emit: u8*): void {
     var out = &s.response;
     out.length = 0;
     backend_text(out, "{\"status\":\"compiled\",\"format\":");
@@ -322,7 +334,7 @@ fn backend_session_report(s: BackendSession*, functions: void**, count: usize): 
     if s.object_only {
         format = "object";
     }
-    backend_json_text(out, format);
+    backend_json_text(out, s.ir != null ? emit : format);
     backend_text(out, ",\"target\":");
     backend_json_text(out, s.target.data);
     if backend_opcode_profile(s.backend.execution_profile) {
@@ -459,11 +471,16 @@ fn backend_session_report(s: BackendSession*, functions: void**, count: usize): 
 }
 
 export fn backend_session_compile(s: BackendSession*, root: void*, functions: void**, count: usize, width: u32, flags: u32): u8* {
+    return backend_session_compile_as(s, root, functions, count, width, flags, null);
+}
+
+// A null emit value preserves the editor's inspection and object naming policy.
+fn backend_session_compile_as(s: BackendSession*, root: void*, functions: void**, count: usize, width: u32, flags: u32, emit: u8*): u8* {
     var started = backend_session_clock();
     s.times[0] = started - s.times[0];
     var object_flags = flags &3;
     s.object_only = object_flags != 0;
-    s.backend.brief_names = s.object_only;
+    s.backend.brief_names = s.object_only && emit == null;
     s.backend.x64_without_libm = !s.object_only && (backend_equal(s.target.data, "x86_64-unknown-linux-gnu")
         || backend_equal(s.target.data, "x86_64-pc-windows-msvc"));
     var library_flag = flags &2;
@@ -486,7 +503,13 @@ export fn backend_session_compile(s: BackendSession*, root: void*, functions: vo
     next = backend_session_clock();
     s.times[2] = next - started;
     started = next;
-    ok &&= backend_emit(s.backend);
+    if ok && emit != null && (backend_equal(emit, "llvm") || backend_equal(emit, "llvm-optimized")) {
+        s.ir = backend_equal(emit, "llvm") ? backend_raw(s.backend) : backend_optimized(s.backend);
+        if s.ir == null { return backend_session_failure(s, "Requested LLVM IR was not retained", 0); }
+        s.ir_length = backend_length(s.ir);
+    } else {
+        ok &&= backend_emit(s.backend);
+    }
     next = backend_session_clock();
     s.times[3] = next - started;
     started = next;
@@ -507,10 +530,10 @@ export fn backend_session_compile(s: BackendSession*, root: void*, functions: vo
     next = backend_session_clock();
     s.times[4] = next - started;
     started = next;
-    s.decoder = backend_disassemble(backend_session_bytes(s), backend_session_size(s), s.target.data);
+    if emit == null { s.decoder = backend_disassemble(backend_session_bytes(s), backend_session_size(s), s.target.data); }
     next = backend_session_clock();
     s.times[5] = next - started;
-    backend_session_report(s, functions, count);
+    backend_session_report(s, functions, count, emit);
     if backend_failed(s.backend) { return backend_session_resource_failure(s, s.backend.error_offset); }
     return s.response.data;
 }

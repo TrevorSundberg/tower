@@ -1,0 +1,84 @@
+// Exercise the installed compiler against local inputs, including a static
+// array initializer and a different SIMD feature set for each Wasm target.
+import tower;
+import library.inferred_arrays;
+import "release_files.tower";
+import "publish.tower";
+import "version.tower";
+import "../scaffolding/tools/tool_process_linux.tower";
+
+extern fn strstr(text: u8*, part: u8*): u8*;
+
+fn check_build_text(path: u8*, part: u8*): void {
+    var text = read_text(path);
+    defer free(text);
+    check(strstr(text, part) != null, part);
+}
+
+fn check_program(wanted: u8*): void {
+    var run: u8*[_] = {"./program", null};
+    capture(&run[0], "output", 420);
+    var actual = read_text("output");
+    defer free(actual);
+    check(equal_text(actual, wanted), wanted);
+}
+
+fn smoke_build(): void {
+    store_text("some text", "OK");
+    var compile: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/data.tower",
+        "--project-root", ".", "--library", "--target", "wasm", "--define", "offset=37",
+        "--embed-text", "note=some text", "--emit", "llvm-optimized", "-o", "data.ll",
+        "--target-features", "+simd128", "--no-builtins", "--no-tower-imports", "--small-aggregates",
+        "registers", "--slp-vectorization", "off", "--address-semantics", "object", null};
+    command(&compile[0]);
+    check_build_text("data.ll", "wasm32-unknown-unknown");
+    check_build_text("data.ll", ", 40");
+    check_build_text("data.ll", "no-builtins");
+    compile[8] = "wasip1";
+    compile[17] = null;
+    command(&compile[0]);
+    check_build_text("data.ll", "wasm32-wasip1");
+    check_build_text("data.ll", ", 39");
+
+    compile[8] = "linux";
+    compile[14] = "llvm";
+    compile[17] = "--array-bounds";
+    compile[18] = "checked";
+    compile[19] = "--sanitize";
+    compile[20] = "address";
+    compile[21] = null;
+    command(&compile[0]);
+    check_build_text("data.ll", "sanitize_address");
+    compile[14] = "object";
+    compile[16] = "data.o";
+    compile[17] = null;
+    command(&compile[0]);
+    var link: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/library.tower",
+        "--link", "data.o", "-o", "program", null, null, null};
+    command(&link[0]);
+    check_program("42\n");
+    link[4] = "--unit";
+    link[5] = "checks/data.tower";
+    link[8] = "--embed-text";
+    link[9] = "note=some text";
+    command(&link[0]);
+    check_program("5\n");
+
+    var shader: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/vertex.tower",
+        "--emit", "wgsl-module", "-o", "vertex.tower", "--one-module", null};
+    command(&shader[0]);
+    check_build_text("vertex.tower", "@vertex");
+    shader[5] = "glsl-module";
+    shader[8] = null;
+    command(&shader[0]);
+    check_build_text("vertex.tower", "#version 300 es");
+    // A rejected compile must leave the previous generated module intact.
+    shader[8] = "--one-module";
+    var fd = open("diagnostic", 577, 420);
+    check(fd >= 0, "diagnostic");
+    var result = tool_process_streams(shader[0], &shader[0], -1, fd);
+    check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "reject combined GLSL module");
+    check_build_text("diagnostic", "--one-module requires wgsl-module");
+    check_build_text("vertex.tower", "#version 300 es");
+    puts("Tower release CLI compiled libraries, Wasm and WASI IR, native objects and shader modules");
+}

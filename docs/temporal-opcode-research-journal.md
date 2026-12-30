@@ -292857,3 +292857,33 @@ sorted reports ending in "test passed". Peak RSS was 807820 and
 PID evidence burst-components-20261230-1349 accepted the new queue
 and rejected overlap in the original, truncation, a changed name and
 a failed result. No tests were removed.
+
+## Portable Tower builds for libraries and shaders, 30 December 2026
+
+Proposal. A project using shader modules, multiple WebAssembly objects,
+LLVM IR and explicit SIMD policy currently needs to build the development
+compiler from a checkout. Tested the Windows v0.2.10 archive at 73082e508.
+The public driver rejected all 17 advanced requests in a downstream build
+probe. Compiling the Windows build program then failed at CloseHandle.
+The packaged foundation was already present. Its absence was not the cause.
+
+Plan to reuse the installed cross reactor and Tower option validation,
+keep asset I/O in the existing host, make the project import root explicit
+and ship the corresponding SDK resources through verified target packs.
+Check the resulting command against real modules before accepting it.
+Implementation and evidence. Added a release link of the cross compiler
+that shares the browser backend and includes the offline command driver.
+The editable project still builds the browser compiler. The first attempt
+to put the whole driver there needed offline support symbols and exceeded
+the available object budget. With shorter private literal names the
+headless first edit rebuilt all 25 objects at 4,435,395 bytes, leaving
+21,053 bytes within the existing limit. Two real units produced identical
+stripped Wasm before and after shortening the names.
+
+A candidate installation passed the release smoke tests for multi-unit
+linking, raw and optimized IR, Wasm, shaders, child processes and browser
+output. Sixteen invalid requests preserved existing outputs. A downstream
+Windows build using the candidate ran 441 Node tests, 322 browser cases,
+25 bundler cases and reproduced 996 C reference outputs. Linux passed 24
+sanitizer cases using unoptimized IR for the host Clang instrumenter.
+Both Darwin architectures linked. They still need testing on macOS.

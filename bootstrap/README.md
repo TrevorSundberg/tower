@@ -753,15 +753,17 @@ invocations retain their existing default worker policy.
 The small foreign fixture compiled after the Wasm build explicitly uses one
 worker; that separate shell command does not inherit CMake cache options.
 
-`package_targets RUNTIME_RESOURCE_DIRECTORY TARGET_DESCRIPTION_DIRECTORY CLANG OUTPUT_DIRECTORY`
-uses the native package's existing bound runtime IR and the repository's target
-descriptions to produce five runtime objects, `kernel32.lib` and `libSystem.tbd`.
-Tower writes the Windows short-import metadata and indexed archive; Clang consumes
-the existing target IR with the runtime's established freestanding flags. No
-`llvm-dlltool` or native CMake build directory is required for packaging.
+`package_targets RUNTIME_RESOURCE_DIRECTORY TARGET_DESCRIPTION_DIRECTORY CLANG OUTPUT_DIRECTORY TOWERC`
+uses the native package's bound runtime IR and the repository's `scaffolding/targets`
+directory. Clang produces the five ordinary runtime objects and the two hosted
+Linux runtimes. The supplied Tower compiler builds the process providers for
+all five native targets from the neighboring `scaffolding/host` sources.
+Tower packages `kernel32.lib`, a lazy `bytes.lib` for the Windows provider
+and the macOS import description `libSystem.tbd`. Packaging does not require
+`llvm-dlltool` or a native CMake build directory.
 The Windows object disables incremental-link timestamps for repeatable bytes.
 The import definition subset is `LIBRARY bare.dll`, `EXPORTS`, then one bare
-function name per line (up to 256); aliases, ordinals and data/visibility flags
+function name per line (up to 2,048). Aliases, ordinals and data/visibility flags
 are rejected. Packaging stages the complete set before replacing files, with
 atomic replacement per file. Failed stages remain available for inspection;
 concurrent consumers still need an external generation/publication lock.

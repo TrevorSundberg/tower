@@ -8,6 +8,7 @@ import tool_process_linux;
 import .library.bytes;
 import .library.bytes_types;
 import .library.vector;
+import .library.ar_archive;
 import .compiler.host_text;
 import .host.driver_files;
 
@@ -18,7 +19,7 @@ extern fn strcmp(left: u8*, right: u8*): i32;
 var TargetPackFileBytes: usize = 67108864;
 var TargetPackDefinitionBytes: usize = 65536;
 struct TargetPack {
-    resources: u8*; descriptions: u8*; clang: u8*; output: u8*;
+    resources: u8*; descriptions: u8*; clang: u8*; towerc: u8*; output: u8*;
     stage: ByteBuffer; products: vector(ByteBuffer); failure_status: i32;
 }
 
@@ -40,7 +41,7 @@ fn target_pack_write(pack: TargetPack*, name: u8*, data: ByteBuffer*): bool {
 // Native packaging consumes the exact bound runtime IR already distributed
 // beside towerc. Preserve TowerGuestRuntime's code generation flags; disable
 // Windows incremental-link timestamps for reproducible distributed objects.
-fn target_pack_runtime(pack: TargetPack*, triple: u8*, profile: u8*): bool {
+fn target_pack_runtime(pack: TargetPack*, triple: u8*, profile: u8*, suffix: u8*): bool {
     var resource: ByteBuffer = default; var input: ByteBuffer = default; var name: ByteBuffer = default;
     var target: ByteBuffer = default; defer bytes_dispose(&target);
     var output: ByteBuffer = default; var data: ByteBuffer = default; var args: vector(u8*) = default;
@@ -49,7 +50,7 @@ fn target_pack_runtime(pack: TargetPack*, triple: u8*, profile: u8*): bool {
     if !target_pack_text(&resource, "runtime-") || !target_pack_text(&resource, profile)
         || !target_pack_text(&resource, ".ll") || !host_text_terminate(&resource)
         || !tool_join(&input, pack.resources, resource.data)
-        || !target_pack_text(&name, triple) || !target_pack_text(&name, "-runtime.o")
+        || !target_pack_text(&name, triple) || !target_pack_text(&name, suffix)
         || !host_text_terminate(&name) || !tool_join(&output, pack.stage.data, name.data)
         || tool_file_kind(input.data, true) != ToolFileKind.Regular { return false; }
     // These bound resources already declare this exact target. Keep Clang's
@@ -73,12 +74,48 @@ fn target_pack_runtime(pack: TargetPack*, triple: u8*, profile: u8*): bool {
         && target_pack_product(pack, name.data);
 }
 
+// Compile each provider once on the publishing machine. The portable CLI
+// links these target objects with the guest using the embedded Tower linkers.
+fn target_pack_unit(pack: TargetPack*, triple: u8*, module_path: u8*, output: u8*): bool {
+    var source: ByteBuffer = default; var bedrock: ByteBuffer = default; var foundation: ByteBuffer = default;
+    defer bytes_dispose(&source); defer bytes_dispose(&bedrock); defer bytes_dispose(&foundation);
+    if !tool_join(&source, pack.descriptions, module_path) || !tool_join(&bedrock, pack.descriptions, "../bedrock.tower")
+        || !tool_join(&foundation, pack.descriptions, "../foundation.tower") { return false; }
+    var args: u8*[16] = {pack.towerc, source.data, "--library", "--emit", "object", "--jobs", "1", "--target", triple,
+        "--bedrock", bedrock.data, "--foundation", foundation.data, "-o", output, null};
+    var status = tool_process_status(tool_process(pack.towerc, &args[0]));
+    if status != 0 { pack.failure_status = status; return false; }
+    return tool_file_kind(output, true) == ToolFileKind.Regular;
+}
+
+// The Windows provider shares library.bytes with clients that import it.
+// Offer a lazy member for clients that only import library.child_process.
+fn target_pack_windows_bytes(pack: TargetPack*, triple: u8*): bool {
+    var path: ByteBuffer = default; var object: ByteBuffer = default; var archive: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&object); defer bytes_dispose(&archive);
+    if !tool_join(&path, pack.stage.data, "bytes.obj") || !target_pack_unit(pack, triple, "../library/bytes.tower", path.data)
+        || !tool_read_file(path.data, TargetPackFileBytes, &object) || object.length == 0 || remove(path.data) != 0 { return false; }
+    var member: ArMember = {"bytes.obj", 9, object.data, object.length};
+    var symbols: ArSymbol[3] = {{"bytes_push", 10, 0}, {"bytes_dispose", 13, 0}, {"bytes_reserve", 13, 0}};
+    return ar32_write(&member, 1, &symbols[0], 3, TargetPackFileBytes, &archive) == ArResult.Ok
+        && target_pack_write(pack, "bytes.lib", &archive);
+}
+
+fn target_pack_profile(pack: TargetPack*, triple: u8*, profile: u8*, provider: u8*): bool {
+    var name: ByteBuffer = default; var output: ByteBuffer = default;
+    defer bytes_dispose(&name); defer bytes_dispose(&output);
+    return target_pack_runtime(pack, triple, profile, "-runtime.o")
+        && target_pack_text(&name, triple) && target_pack_text(&name, "-process.o") && host_text_terminate(&name)
+        && tool_join(&output, pack.stage.data, name.data) && target_pack_unit(pack, triple, provider, output.data)
+        && target_pack_product(pack, name.data);
+}
+
 fn target_pack_descriptions(pack: TargetPack*): bool {
     var path: ByteBuffer = default; var definition: ByteBuffer = default; var archive: ByteBuffer = default;
     var tbd: ByteBuffer = default; var imports: TargetImports = default;
     defer bytes_dispose(&path); defer bytes_dispose(&definition); defer bytes_dispose(&archive);
     defer bytes_dispose(&tbd); defer target_imports_close(&imports);
-    if !tool_join(&path, pack.descriptions, "kernel32.def") || !tool_read_file(path.data, TargetPackDefinitionBytes, &definition)
+    if !tool_join(&path, pack.descriptions, "kernel32_exports.def") || !tool_read_file(path.data, TargetPackDefinitionBytes, &definition)
         || !target_imports_read(&definition, &imports) || !target_imports_archive(&imports, &archive) {
         puts("Unsupported or unreadable Windows import definition"); return false;
     }
@@ -109,11 +146,15 @@ fn target_pack_publish(pack: TargetPack*): bool {
 fn target_pack_build(pack: TargetPack*): bool {
     if !tool_join(&pack.stage, pack.output, ".target_pack_XXXXXX") || !tool_output_parents(pack.stage.data)
         || mkdtemp(pack.stage.data) == null { return false; }
+    var x64 = "x86_64-unknown-linux-gnu"; var arm = "aarch64-unknown-linux-gnu"; var windows = "x86_64-pc-windows-msvc";
     return target_pack_descriptions(pack)
-        && target_pack_runtime(pack, "x86_64-unknown-linux-gnu", "linux-x64")
-        && target_pack_runtime(pack, "aarch64-unknown-linux-gnu", "linux-arm64")
-        && target_pack_runtime(pack, "x86_64-pc-windows-msvc", "windows-x64")
-        && target_pack_runtime(pack, "x86_64-apple-macos11", "macos-x64")
-        && target_pack_runtime(pack, "arm64-apple-macos11", "macos-arm64")
+        && target_pack_profile(pack, x64, "linux-x64", "../host/process_linux.tower")
+        && target_pack_profile(pack, arm, "linux-arm64", "../host/process_linux.tower")
+        && target_pack_runtime(pack, x64, "host-linux-x64", "-host-runtime.o")
+        && target_pack_runtime(pack, arm, "host-linux-arm64", "-host-runtime.o")
+        && target_pack_profile(pack, windows, "windows-x64", "../host/process_windows.tower")
+        && target_pack_windows_bytes(pack, windows)
+        && target_pack_profile(pack, "x86_64-apple-macos11", "macos-x64", "../host/process_macos.tower")
+        && target_pack_profile(pack, "arm64-apple-macos11", "macos-arm64", "../host/process_macos.tower")
         && target_pack_publish(pack);
 }

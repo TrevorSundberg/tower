@@ -1,0 +1,16 @@
+import tower;
+import library.child_process;
+
+// LLVM can turn repeated stores into this libSystem call on Darwin. Keep
+// the link check independent of the optimizer's choice for a small example.
+extern fn memset_pattern16(out: void*, pattern: void*, size: usize): void;
+var pattern: u64[2] = {17, 25};
+var values: u64[6];
+memset_pattern16(bits(void*, &values[0]), bits(void*, &pattern[0]), sizeof(u64[6]));
+if values[4] + values[5] != 42 { trap("Bad repeated pattern", 1); }
+
+var child: ChildProcess = default;
+var args: u8*[2] = {"./hello world", null};
+if !process_start(&child, &args[0], null) || !process_wait(&child) || child.status != 0 {
+    trap("Could not run the example", 1);
+}

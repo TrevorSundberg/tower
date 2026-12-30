@@ -64,11 +64,21 @@ fn backend_source_program_close(program: SemanticProgram*): void {
 }
 
 fn backend_source_program(program: SemanticProgram*, world: void*, text: u8*, length: usize, width: u32, environment: void*): bool {
+    return backend_source_program_mode(program, world, text, length, width, environment, false, false);
+}
+
+// The portable CLI selects the same pre-checking modes as execution_session_compile_mode.
+// Static storage stages module initializers for --library. Target SIMD controls
+// compile-time queries as well as the vector lowering selected later by LLVM.
+fn backend_source_program_mode(program: SemanticProgram*, world: void*, text: u8*, length: usize, width: u32, environment: void*,
+                              static_storage: bool, target_simd128: bool): bool {
     *program = default;
     var error = WorkBudgetError.None;
     var root = entity_create_result(bits(EntityStore*, compiler_world_store(world)), &error);
     if root == null { program.resource.error = error; return false; }
     semantic_initialize(program, bits(void*, root), width);
+    program.static_storage = static_storage;
+    program.target_simd128 = target_simd128;
     var input: FrontendSource;
     input.data = text;
     input.length = length;

@@ -199,7 +199,7 @@ prepare_site_inputs() {
   fi
   release_phase_boundary 'site target packs'
   tools="$(bash playground/scripts/build-bootstrap.sh --tools package_targets)"
-  "$tools/package_targets" "$repo/build/native/share/tower" "$repo/scaffolding/targets" "$llvm_bin/clang" "$repo/build/targets"
+  "$tools/package_targets" "$repo/build/native/share/tower" "$repo/scaffolding/targets" "$llvm_bin/clang" "$repo/build/targets" "$repo/build/native/towerc"
   release_phase_boundary 'browser installation'
   (cd playground && npx playwright install chromium)
   # The site build and the isolated packaging test run the same host program on

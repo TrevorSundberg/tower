@@ -76,8 +76,57 @@ the linked Wasm and its JavaScript runtime. Use `--emit js` for a classic
 script or `--emit esm` for a module. The compiler can also take a custom
 page shell and startup code. These builds work offline.
 
-For compiler development, custom native libraries and lower-level options,
-use the development tools below.
+## Libraries, shaders and build tools
+
+Use the installed `tower` for these builds. Each release contains its own
+compiler, standard library and target resources. A source checkout is
+only needed to work on the compiler itself.
+
+```sh
+tower tools/build.tower --project-root . --process -o build
+tower math.tower --library --emit object -o math.o
+tower main.tower --link math.o -o app
+tower main.tower --unit math.tower -o app
+tower kernels.tower --library --target wasm --target-features +simd128 --emit llvm-optimized -o kernels.ll
+tower tools/command.tower --target wasip1 --emit object -o command.o
+tower shaders.tower --emit wgsl-module --one-module -o gpu.tower
+tower shaders.tower --emit glsl-module -o gl.tower
+```
+
+- `--project-root DIR` makes the named directory the import root. The
+  entry and additional units must be inside it. Use this when a source
+  imports code from a sibling directory. Explicit file arguments still
+  resolve from the current working directory.
+- `--process` links the [child process provider](platform-modules.md).
+  Linux programs using it need the target glibc and its startup object
+  (`libc6-dev` on Debian or Ubuntu). Other Linux commands still use the
+  freestanding runtime. The Windows and macOS import files are bundled.
+- Use `--library` to compile exported functions and static data without a
+  program entry point. The default output for a library is an object.
+  Repeat `--unit` for source units or `--link` for object files. Units
+  compile separately with the same target and compiler switches.
+- `--emit llvm` writes IR before optimization and `--emit llvm-optimized`
+  writes optimized IR. Use a compatible LLVM when processing that output.
+  `wasip1` supports object and LLVM output for an external WASI link.
+  The full target names `wasm32-unknown-unknown` and `wasm32-wasip1` work too.
+- `--target-features +simd128` selects Wasm SIMD at compile time. Compile
+  again without that feature for scalar code. Use `--optimize size` for
+  compact output or `--optimize speed` for throughput.
+- `--define NAME=value` sets a declared module constant for this build.
+  `--embed-text note=notice.txt` makes the file available through
+  `import embedded.note;` with `data()` and `length()`. Supply UTF-8
+  without NUL bytes. The length counts bytes.
+- Use `--sanitize address`, `memory` or `thread` with native LLVM output
+  to mark functions for instrumentation. Run the corresponding Clang
+  sanitizer pass and link its runtime. For fixed arrays,
+  `--array-bounds checked` emits index checks.
+- A shader module can generate Tower source for a later compilation.
+  `--one-module` combines the WGSL passes. Use a dedicated generated
+  output path, separate from handwritten files.
+
+Run `tower --help` for the remaining code generation controls. For a
+custom link or host, the matching runtime IR and JavaScript resources
+are in `lib/targets/sdk` under the extracted release directory.
 
 ## PATH and removal
 

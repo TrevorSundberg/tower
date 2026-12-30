@@ -44,3 +44,30 @@ export async function targetInputs(target, fetchBytes) {
   const names = target === targets.wasm ? [] : [target.triple + '-runtime.o', ...target.inputs];
   return Object.fromEntries(await Promise.all(names.map(async name => [name, await fetchBytes('./targets/' + name)])));
 }
+
+// Extra native files installed with the CLI. Browser downloads still fetch
+// only the freestanding profile above.
+export function processAssets(target) {
+  if (!Object.values(targets).includes(target)) throw new Error('Unknown compilation target');
+  if (target === targets.wasm) return [];
+  const names = [target.triple + '-process.o'];
+  if (target.os === 'windows') names.push('bytes.lib');
+  if (target.os === 'linux') names.push(target.triple + '-host-runtime.o');
+  return names;
+}
+
+export async function processInputs(target, fetchBytes, readSystem) {
+  const names = processAssets(target);
+  if (!names.length) throw new Error('--process requires a native target');
+  const inputs = target.os === 'linux' ? {} : await targetInputs(target, fetchBytes);
+  for (const name of names) inputs[name] = await fetchBytes('./targets/' + name);
+  if (target.os === 'linux') {
+    // Follow driver_linux_libraries.tower. Use the local target SDK for glibc
+    // and the startup object, without running an external compiler or linker.
+    const arch = target.architecture === 'arm64' ? 'aarch64' : 'x86_64';
+    const dirs = [`/usr/lib/${arch}-linux-gnu`, `/lib/${arch}-linux-gnu`, `/usr/${arch}-linux-gnu/lib`,
+      '/usr/lib64', '/lib64', '/usr/lib', '/lib'];
+    for (const name of ['Scrt1.o', 'libc.so.6']) inputs[name] = await readSystem(dirs.map(dir => dir + '/' + name));
+  }
+  return inputs;
+}

@@ -1,0 +1,7 @@
+import tower;
+import library.float_vectors;
+import library.graphics.shader_modules;
+
+[vertex] fn triangle(input: VertexInput): vec(f32, 4) {
+    return {input.vertex_index == 1 ? 3.0 : -1.0, input.vertex_index == 2 ? 3.0 : -1.0, 0.0, 1.0};
+}

@@ -1,0 +1,44 @@
+import tower;
+import library.child_process;
+import process_posix;
+
+// Darwin has opaque file actions and a process environment accessed through
+// _NSGetEnviron. Let posix_spawnp perform the open in the child with Darwin's
+// native mode and flags on both x86-64 and ARM64.
+extern fn _NSGetEnviron(): u8***;
+extern fn __error(): i32*;
+extern fn posix_spawn_file_actions_init(actions: void**): i32;
+extern fn posix_spawn_file_actions_destroy(actions: void**): i32;
+extern fn posix_spawn_file_actions_addopen(actions: void**, fd: i32, path: u8*, flags: i32, mode: u16): i32;
+extern fn posix_spawn_file_actions_adddup2(actions: void**, from: i32, to: i32): i32;
+extern fn posix_spawnp(id: i32*, file: u8*, actions: void**, attributes: void*, arguments: u8**, environment: u8**): i32;
+
+fn macos_start(process: ChildProcess*, arguments: u8**, output: u8*, append: bool): bool {
+    *process = default;
+    if arguments == null || arguments[0] == null || arguments[0][0] == 0 { return false; }
+    var actions: void* = null;
+    if posix_spawn_file_actions_init(&actions) != 0 { return false; }
+    defer posix_spawn_file_actions_destroy(&actions);
+    if output != null {
+        // O_WRONLY | O_CREAT | (O_APPEND or O_TRUNC), mode 0644.
+        if posix_spawn_file_actions_addopen(&actions, 1, output, append ? 521 : 1537, 420) != 0
+            || posix_spawn_file_actions_adddup2(&actions, 1, 2) != 0 { return false; }
+    }
+    var id: i32 = 0;
+    var error = posix_spawnp(&id, arguments[0], &actions, null, arguments, *_NSGetEnviron());
+    if error == 0 { process.id = id; return true; }
+    // ENOENT, ENOEXEC, EACCES, ENOTDIR or EBADARCH.
+    if error != 2 && error != 8 && error != 13 && error != 20 && error != 86 { return false; }
+    process.status = 127;
+    process.ended = true;
+    return true;
+}
+export fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool {
+    return macos_start(process, arguments, output, false);
+}
+export fn process_start_append(process: ChildProcess*, arguments: u8**, output: u8*): bool {
+    return macos_start(process, arguments, output, true);
+}
+export fn process_ended(process: ChildProcess*): bool { return posix_collect(process, 1, __error()) == 1; }
+export fn process_wait(process: ChildProcess*): bool { return posix_collect(process, 0, __error()) == 1; }
+export fn process_wait_any(processes: ChildProcess*, count: usize): usize { return posix_wait_any(processes, count, __error()); }

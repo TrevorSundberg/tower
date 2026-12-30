@@ -6,6 +6,8 @@ import "../scaffolding/tools/tool_process_linux.tower";
 import "version.tower";
 import "publish.tower";
 import "release_files.tower";
+import "check_build.tower";
+import "check_process.tower";
 fn expect_text(path: u8*, wanted: u8*): void {
     var fd = open(path, 0, 0);
     check(fd >= 0, path);
@@ -233,6 +235,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     check(close(fd) == 0, "version.txt");
     smoke(location_example, dynamic_example);
     if argc == 6 {
+        smoke_build();
+        smoke_process();
         var compile_rounding: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/rounding.tower", "--target", "linux", "-o", "rounding", null};
         command(&compile_rounding[0]);
         var run_rounding: u8*[_] = {"./rounding", null};

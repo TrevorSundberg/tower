@@ -159,7 +159,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
     },
-    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? 'tower.temporal.opcodes.v1' : undefined, previousRaw, collect = false, inspect = true, diagnosticLocation = false, target = 'wasm32-unknown-unknown', dynamic } = {}) {
+    compile(source, { inputs = {}, driverArgs, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, temporal = false, executionProfile = temporal ? 'tower.temporal.opcodes.v1' : undefined, previousRaw, collect = false, inspect = true, diagnosticLocation = false, target = 'wasm32-unknown-unknown', dynamic } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
       if (executionProfile !== undefined && (executionProfile !== 'tower.temporal.opcodes.v1' || !['object','foundation'].includes(emit) || library || liveIndexedCompute))
         throw new Error('Temporal opcodes require a top-level object or Foundation');
@@ -190,7 +190,22 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         const collectObject = collect && flags === 3 && target === 'wasm32-unknown-unknown';
         if (collectObject && canTrace) trace = e.frontend_object_trace_open(modules.environment);
         let response;
-        if (previousRaw && e.tw_llvm_check_library_object && flags === 3 && target === 'wasm32-unknown-unknown') {
+        if (driverArgs) {
+          // Copy the offline command's UTF-8 argv after its pointer table.
+          const argv = driverArgs.map(arg => new TextEncoder().encode(arg + '\0'));
+          const bytes = argv.reduce((size, arg) => size + 4 + arg.length, 0);
+          response = withBytes(new Uint8Array(bytes), p => {
+            const addresses = new Uint32Array(e.memory.buffer, p, argv.length);
+            const memory = new Uint8Array(e.memory.buffer);
+            let at = p + addresses.byteLength;
+            for (const [index, arg] of argv.entries()) {
+              addresses[index] = at;
+              memory.set(arg, at);
+              at += arg.length;
+            }
+            return e.tw_llvm_compile_driver(pointer, text.length, modules.environment, argv.length, p);
+          });
+        } else if (previousRaw && e.tw_llvm_check_library_object && flags === 3 && target === 'wasm32-unknown-unknown') {
           if (!previousRaw.length || previousRaw.at(-1) !== 0) throw new Error('Invalid retained LLVM text');
           response = withBytes(previousRaw,p => e.tw_llvm_check_library_object(pointer,text.length,modules.environment,p));
         } else if (dynamic?.key !== undefined) {

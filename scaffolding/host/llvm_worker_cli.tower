@@ -1,0 +1,82 @@
+// The release host shares the cross compiler and adds offline build inputs.
+// The editor can rebuild its three reactors without a command-line parser.
+import tower;
+import llvm_worker;
+import driver_types;
+import .backend.source_api;
+import .backend.target;
+import .backend.shader_interface;
+import .library.vector;
+import .backend.context;
+import .backend.source_session;
+import .backend.session;
+import .backend.text;
+import .compiler.semantic_program_types;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.work_budget_types;
+
+// These operations live in a separate compiler unit. The shader writer and
+// option parser borrow this worker's checked program only for this request.
+extern fn llvm_driver_configure(backend: void*, options: DriverOptions*, ir: bool): bool;
+extern fn llvm_driver_shader(program: SemanticProgram*, modules: void*, options: DriverOptions*, output: ByteBuffer*, offset: usize*): u8*;
+extern fn frontend_modules_set_target_simd128(environment: void*, value: bool): void;
+extern fn frontend_modules_target_simd128(environment: void*): bool;
+
+export fn llvm_worker_driver_request(text: u8*, length: usize, environment: void*, options: DriverOptions*, problem: u8*): u8* {
+    var state = llvm_worker();
+    var source = state.source;
+    var session = source.backend;
+    if problem != null || !backend_session_set_target(session, options.target) {
+        backend_session_reset(session);
+        return backend_session_failure(session, problem ?? "Invalid compiler target", 0);
+    }
+    var shader = backend_equal(options.emit, "wgsl-module") || backend_equal(options.emit, "glsl-module");
+    var codegen = options.optimize && !shader ? BackendCodegen.Default : BackendCodegen.None;
+    var width = backend_session_begin_cpu(session, text, length, codegen, options.cpu);
+    if width == 0 { return backend_session_response(session); }
+    if state.foundation_error.length != 0 { return backend_session_failure(session, state.foundation_error.data, 0); }
+    var world = frontend_modules_world(environment);
+    if world == null { return backend_session_failure(session, "Missing compiler module environment", 0); }
+    if shader { width = ShaderFrontendPointerBytes; }
+    var ir = backend_equal(options.emit, "llvm") || backend_equal(options.emit, "llvm-optimized");
+    if !shader && !llvm_driver_configure(bits(void*, session.backend), options, ir) {
+        // A rejected target option has no location in the source or prelude.
+        return backend_session_failure(session, backend_error(session.backend), ~convert(usize, 0));
+    }
+    var previous = frontend_modules_target_simd128(environment);
+    var simd = !shader && backend_simd128_target(session.backend, options.target_features);
+    frontend_modules_set_target_simd128(environment, simd);
+    defer frontend_modules_set_target_simd128(environment, previous);
+    var terminated = alloc(u8, length + 1);
+    if terminated == null { return backend_session_failure(session, "Cannot allocate compiler source", 0); }
+    defer free(terminated);
+    copy(terminated, text, length);
+    terminated[length] = 0;
+    var program: SemanticProgram = default;
+    defer backend_source_program_close(&program);
+    if !backend_source_program_mode(&program, world, terminated, length, width, environment, options.library, simd)
+        || program.resource.error != WorkBudgetError.None || program.error.length != 0 {
+        return backend_source_error(source, &program);
+    }
+    if shader {
+        var output: ByteBuffer = default;
+        defer bytes_dispose(&output);
+        var offset: usize = 0;
+        var error = llvm_driver_shader(&program, environment, options, &output, &offset);
+        if error != null { return backend_session_failure(session, error, offset); }
+        if !backend_text_append(&session.linker.output, output.data, output.length)
+            || !backend_text(&session.response, "{\"status\":\"compiled\",\"format\":")
+            || !backend_json_text(&session.response, options.emit)
+            || !backend_text(&session.response, ",\"target\":") || !backend_json_text(&session.response, options.target)
+            || !backend_text(&session.response, ",\"bytes\":") || !backend_decimal(&session.response, convert(u64, output.length))
+            || !backend_text(&session.response, "}") {
+            return backend_session_failure(session, "Cannot allocate shader response", offset);
+        }
+        return backend_session_response(session);
+    }
+    var flags: u32 = options.optimize ? 0 : BackendSourceUnoptimized;
+    if options.library { flags |= 2; }
+    if ir || backend_equal(options.emit, "object") { flags |= BackendSourceObject; }
+    return backend_session_compile_as(session, program.root, program.functions.data, program.functions.length, width, flags, options.emit);
+}

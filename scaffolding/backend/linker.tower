@@ -177,9 +177,21 @@ export fn backend_link_plan(link: BackendLink*, triple: u8*, functions: void**, 
                 backend_link_argument(link, "", "-e");
                 backend_link_argument(link, "", "_main");
             } else {
-                backend_link_argument(link, "", "tower-elf-ld");
+                // A hosted Linux request supplies the target's startup object
+                // and libc explicitly. Ordinary downloads stay freestanding.
+                var startup = false; var libc = false;
+                foreach (var & input in &link.inputs) {
+                    startup ||= backend_equal(input.name.data, "Scrt1.o");
+                    libc ||= backend_equal(input.name.data, "libc.so.6");
+                }
+                var hosted = startup && libc;
+                backend_link_argument(link, "", hosted ? "tower-elf-link" : "tower-elf-ld");
                 backend_link_argument(link, "", "--threads=1");
-                backend_link_argument(link, "", "-static");
+                if hosted {
+                    backend_link_argument(link, "", "-pie");
+                    backend_link_argument(link, "", "--dynamic-linker");
+                    backend_link_argument(link, "", backend_prefix(triple, "aarch64-") ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2");
+                } else { backend_link_argument(link, "", "-static"); }
                 backend_link_argument(link, "", "--build-id=none");
                 backend_link_argument(link, "", "-e");
                 backend_link_argument(link, "", "_start");

@@ -49,6 +49,22 @@ wraps the Wasm image made by the installed compiler without downloading
 tools or running user JavaScript during compilation. The packaging test
 executes a generated module and checks that a failed compile preserves it.
 
+## Portable build inputs
+
+The offline driver passes a checked list of options to the cross compiler.
+It creates a fresh module environment and LLVM state for each unit. Native
+and portable builds share the option parser, code generation settings,
+shader writer and text embedding rules. The default editor never needs
+the command-line parser or the system C library linker.
+
+The site ships one cross image. The release link adds the command-line
+entry to the same compiler sources and LLVM libraries as the browser
+link. The editable project still rebuilds the browser link. Its first-edit
+object set excludes the offline command and its hosted ELF support.
+The verified target directory also carries the native process providers,
+JavaScript runtime modules and LLVM runtime inputs. See the
+[command examples](../docs/install.md#libraries-shaders-and-build-tools).
+
 ## What Jenkins checks
 
 Run the complete [Tower recipe](../AGENTS.md). Its CLI stage builds

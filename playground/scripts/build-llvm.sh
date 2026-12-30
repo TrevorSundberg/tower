@@ -64,13 +64,15 @@ cmake -S "$repo" -B "$cross" -G Ninja \
   -DTOWER_LLVM_SOURCE_DIR="$source" \
   -DLLVM_TABLEGEN="$host/bin/llvm-tblgen" -DLLVM_NATIVE_TOOL_DIR="$host/bin"
 targets=(tower-browser-llvm)
-if [ "${TOWER_BROWSER_CROSS:-OFF}" = ON ]; then targets+=(tower-browser-cross); fi
+if [ "${TOWER_BROWSER_CROSS:-OFF}" = ON ]; then targets+=(tower-browser-cross tower-release-cross); fi
 cmake --build "$cross" --target "${targets[@]}" --parallel "${TOWER_BUILD_JOBS:-6}"
 mkdir -p "$repo/build/browser-wasi-llvm"
 cp "$cross/tower-llvm.wasm" "$repo/build/browser-wasi-llvm/tower-llvm.wasm"
 "$sdk/bin/llvm-strip" "$repo/build/browser-wasi-llvm/tower-llvm.wasm"
 if [ "${TOWER_BROWSER_CROSS:-OFF}" = ON ]; then
-  cp "$cross/tower-cross.wasm" "$repo/build/browser-wasi-llvm/tower-cross.wasm"
+  # Share the release image between browser downloads and offline packages.
+  # package_project uses tower-cross.wasm, the editable browser-only link.
+  cp "$cross/tower-release.wasm" "$repo/build/browser-wasi-llvm/tower-cross.wasm"
   "$sdk/bin/llvm-strip" "$repo/build/browser-wasi-llvm/tower-cross.wasm"
 fi
 

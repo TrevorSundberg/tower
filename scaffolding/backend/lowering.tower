@@ -449,7 +449,9 @@ fn backend_read(b: Backend*, entity: void*): void* {
         var value = backend_find(&b.strings, entity);
         if value == null {
             var data = LLVMConstStringInContext(b.context, backend_name(n), convert(u32, n.name.length), 0);
-            value = LLVMAddGlobal(b.module, LLVMTypeOf(data), b.brief_names ? ".s" : "tower.string");
+            // A Wasm object repeats this private prefix in its symbol and
+            // segment names. A single dot cannot name a Tower declaration.
+            value = LLVMAddGlobal(b.module, LLVMTypeOf(data), b.brief_names ? "." : "tower.string");
             LLVMSetLinkage(value, 9);
             LLVMSetInitializer(value, data);
             LLVMSetAlignment(value, 1);

@@ -1,0 +1,130 @@
+// The installed compiler passes one checked argument vector per reactor.
+// This object shares the native parser and code generation policies, but
+// never opens paths. The caller owns files, target inputs and the lifetime
+// of argv. The host's module environment owns the copied source overlays.
+import tower;
+import driver_types;
+import driver_options;
+import driver_embedded_source;
+import driver_codegen_policy;
+import {backend_retain_ir} from driver_api;
+import .backend.codegen_types;
+import .backend.module_shader_emit;
+import .compiler.semantic_program_types;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+extern fn frontend_modules_source(environment: void*, path: u8*, text: u8*, length: usize): bool;
+extern fn frontend_modules_builtin(environment: void*, name: u8*, path: u8*): void;
+extern fn frontend_modules_define(environment: void*, values: u8**, count: usize): void;
+extern fn frontend_modules_defined(environment: void*, values: u8***, count: usize*): void;
+extern fn frontend_modules_allow_large(environment: void*): void;
+extern fn llvm_worker_driver_request(text: u8*, length: usize, environment: void*, options: DriverOptions*, problem: u8*): u8*;
+
+fn llvm_driver_embed(environment: void*, argument: u8*): bool {
+    var split = driver_embedded_name_length(argument);
+    var data = argument + split + 1;
+    var name: ByteBuffer = default;
+    var path: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    defer {
+        bytes_dispose(&source);
+        bytes_dispose(&path);
+        bytes_dispose(&name);
+    }
+    if !embedded_literal(&name, "embedded/") || !bytes_append(&name, argument, split)
+        || !embedded_literal(&path, ".tower/") || !bytes_append(&path, name.data, name.length)
+        || !embedded_literal(&path, ".tower") || !bytes_push(&name, 0) || !bytes_push(&path, 0)
+        || !driver_embedded_source(&source, data, text_length(data))
+        || !frontend_modules_source(environment, path.data, source.data, source.length) { return false; }
+    frontend_modules_builtin(environment, name.data, path.data);
+    return true;
+}
+
+// The host sends file contents in the --embed-text argument. Keep that
+// data out of diagnostics, including the duplicate-identifier case.
+fn llvm_driver_option_error(options: DriverOptions*): u8* {
+    match convert(DriverOptionError, options.error) {
+        DriverOptionError.EmbedText => { return "--embed-text requires a unique identifier as NAME=path"; }
+        DriverOptionError.Define => { return "Expected --define NAME=value or module.path.NAME=value"; }
+        DriverOptionError.Sanitizer => { return "Expected --sanitize address, memory or thread"; }
+        DriverOptionError.Optimize => { return "Expected --optimize speed or size"; }
+        DriverOptionError.RelocationModel => { return "Expected --relocation-model pic or static"; }
+        DriverOptionError.AddressSemantics => { return "Expected --address-semantics wrapping or object"; }
+        DriverOptionError.SmallAggregates => { return "Expected --small-aggregates memory or registers"; }
+        DriverOptionError.ArrayBounds => { return "Expected --array-bounds unchecked or checked"; }
+        DriverOptionError.SlpVectorization => { return "Expected --slp-vectorization on or off"; }
+        DriverOptionError.Allocation => { return "Unable to allocate command-line inputs"; }
+        _ => { return "Invalid portable compiler option or value"; }
+    }
+}
+
+fn llvm_driver_options(o: DriverOptions*): u8* {
+    if o.source[0] == 0 || o.output[0] == 0 { return "Expected a source name and -o output"; }
+    if driver_equal(o.emit, "executable") { o.emit = "exe"; }
+    var wgsl = driver_equal(o.emit, "wgsl-module");
+    var shader = wgsl || driver_equal(o.emit, "glsl-module");
+    var ir = driver_equal(o.emit, "llvm") || driver_equal(o.emit, "llvm-optimized");
+    var exe = driver_equal(o.emit, "exe");
+    if !shader && !ir && !exe && !driver_equal(o.emit, "object") { return "Unsupported portable compiler output"; }
+    if o.one_module && (!wgsl || o.entry != null) { return "--one-module requires wgsl-module without --entry"; }
+    if o.entry != null && !shader { return "--entry requires a module shader"; }
+    if o.library && (exe || shader) { return "--library requires LLVM or object output"; }
+    if o.unit_count != 0 || o.link_count != 0 || o.link_executable || o.execution_profile != null
+        || o.providers != null || o.interpret || o.test_mode != DriverTestMode.None || o.stronghold || o.help || o.version {
+        return "Unsupported portable compilation request";
+    }
+    if shader && (o.optimize_size || o.static_relocation || o.no_tower_imports || o.object_addressing || o.small_aggregates
+        || o.no_builtins || o.no_slp_vectorization || o.checked_indexing || o.target_features[0] != 0) {
+        return "LLVM code generation options require LLVM, object or executable output";
+    }
+    if o.sanitizer != BackendSanitizer.None && (!ir || span_starts_with(o.target, "wasm")) {
+        return "--sanitize requires native LLVM output";
+    }
+    if !o.optimize && o.optimize_size { return "--optimize size is incompatible with --no-optimize"; }
+    if !o.optimize && o.small_aggregates { return "--small-aggregates registers is incompatible with --no-optimize"; }
+    if o.static_relocation && !span_starts_with(o.target, "wasm32") {
+        return "--relocation-model static requires a wasm32 target";
+    }
+    if o.no_tower_imports && !driver_equal(o.target, "wasm32-unknown-unknown") {
+        return "--no-tower-imports requires wasm32-unknown-unknown";
+    }
+    return null;
+}
+
+export fn tw_llvm_compile_driver(text: u8*, length: usize, environment: void*, argc: i32, argv: u8**): u8* {
+    var options: DriverOptions = default;
+    defer driver_dispose(&options);
+    var error: u8* = null;
+    if environment == null || argc <= 0 || argv == null { error = "Missing portable compiler arguments"; }
+    else if !driver_parse_arguments(&options, convert(usize, argc), argv, "wasm32-unknown-unknown", true) {
+        error = llvm_driver_option_error(&options);
+    } else { error = llvm_driver_options(&options); }
+    if error != null { return llvm_worker_driver_request(text, length, environment, &options, error); }
+    for (var i = 0 .. options.embedded_text_count) {
+        if !llvm_driver_embed(environment, options.embedded_texts[i]) {
+            return llvm_worker_driver_request(text, length, environment, &options, "Cannot create --embed-text module");
+        }
+    }
+    // Match the native CLI's large-program limits. Only the standalone host
+    // uses this entry. Restore borrowed definitions before freeing the vector.
+    frontend_modules_allow_large(environment);
+    var previous: u8** = null;
+    var count: usize = 0;
+    frontend_modules_defined(environment, &previous, &count);
+    frontend_modules_define(environment, options.defines, options.define_count);
+    defer frontend_modules_define(environment, previous, count);
+    return llvm_worker_driver_request(text, length, environment, &options, null);
+}
+
+export fn llvm_driver_configure(backend: void*, options: DriverOptions*, ir: bool): bool {
+    return driver_codegen_policy(backend, options) && backend_retain_ir(backend, ir);
+}
+
+export fn llvm_driver_shader(program: SemanticProgram*, modules: void*, options: DriverOptions*, output: ByteBuffer*, offset: usize*): u8* {
+    var length = text_length(options.output);
+    var generate = length > 6 && driver_equal(options.output + length - 6, ".tower");
+    var format: u32 = (generate ? 1 : 0) | (options.one_module ? 2 : 0);
+    return sm_emit_module(program, modules, options.entry, driver_equal(options.emit, "glsl-module"), format, options.source, output, offset);
+}

@@ -1,0 +1,13 @@
+import tower;
+import backend.link_types;
+import backend.text;
+import backend.linker_wasi_cross;
+import backend.linker_tower_hosted_elf;
+
+// Only the command can supply native startup objects and a system C library.
+export fn backend_link_wasi(link: BackendLink*, triple: u8*): bool {
+    if link.arguments.length != 0 && backend_equal(link.arguments.data[0], "tower-elf-link") {
+        return backend_link_tower_hosted_elf(link, triple);
+    }
+    return backend_link_cross(link, triple);
+}

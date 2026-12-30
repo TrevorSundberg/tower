@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
-import {targets} from '../src/targets.mjs';
+import {targets, processAssets} from '../src/targets.mjs';
 import {fetchBytes} from '../src/fetch-bytes.mjs';
 import {refreshStockSources} from '../src/projects.mjs';
 
@@ -60,6 +60,9 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const target of Object.values(targets)) if (target.pointerBytes !== 4)
       for (const name of [target.triple + '-runtime.o', ...target.inputs]) await put('build/targets/' + name);
     await put('build/targets/browser.wasm');
+    for (const name of Object.values(targets).flatMap(processAssets)) await put('build/targets/' + name);
+    for (const name of ['runtime-wasm32.ll', 'runtime-wasip1.ll', 'runtime-host-linux-x64.ll'])
+      await put('build/native/share/tower/' + name);
     // Each case owns both requirements, independent of the outer release suite.
     const build = (backends = false, threads = false) => {
       const result = spawnSync(process.execPath, [path.join(fixture, 'playground/scripts/build.mjs')], {
@@ -82,6 +85,11 @@ test('deployment bundles remove stale backends, require complete packs and check
       'tower-llvm.wasm.gz':createHash('sha256').update(await readFile(path.join(dist, 'tower-llvm.wasm.gz'))).digest('hex'),
     });
     assert.equal(await readFile(path.join(dist,'targets/browser.wasm'),'utf8'), 'fixture');
+    for (const name of [...Object.values(targets).flatMap(processAssets), 'sdk/runtime-wasip1.ll', 'sdk/runtime-host-linux-x64.ll', 'sdk/runtime-wasm32.ll'])
+      assert.equal(await readFile(path.join(dist, 'targets', name), 'utf8'), 'fixture', name);
+    for (const name of ['await.mjs', 'bridge.mjs', 'fibers.mjs', 'packed.mjs', 'worker.mjs'])
+      assert.deepEqual(await readFile(path.join(dist, 'targets/sdk/library/js', name)),
+        await readFile(path.join(repository, 'scaffolding/library/js', name)));
     result = build(false, true);
     assert.equal(result.status, 0, result.stderr);
     const cname = await readFile(path.join(repository, 'playground/CNAME'), 'utf8');

@@ -1,0 +1,25 @@
+import tower;
+import library.inferred_arrays;
+import "release_files.tower";
+import "version.tower";
+
+// The ordinary release smoke test already built ./hello world. Use its
+// spaced filename and verify that a second child appends to the same log.
+fn smoke_process(): void {
+    var compile: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/process.tower", "--process",
+        "--target", "linux", "-o", "check-process", null};
+    command(&compile[0]);
+    var execute: u8*[_] = {"./check-process", null};
+    capture(&execute[0], "process-output", 420);
+    var result = read_text("process-output"); defer free(result);
+    var log = read_text("process output.txt"); defer free(log);
+    check(equal_text(result, "42\n") && equal_text(log, "42\n42\n"), "native child status or redirected output");
+    compile[6] = "windows"; compile[8] = "check-process.exe";
+    command(&compile[0]);
+    compile[3] = "checks/macos.tower";
+    compile[6] = "mac"; compile[8] = "check-process-mac";
+    command(&compile[0]);
+    compile[6] = "mac-arm"; compile[8] = "check-process-mac-arm";
+    command(&compile[0]);
+    puts("Tower release CLI ran child processes on Linux x64 and linked Windows x64 and both macOS targets");
+}

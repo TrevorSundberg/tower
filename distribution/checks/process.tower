@@ -1,0 +1,16 @@
+import tower;
+import library.child_process;
+
+// The target provider must work without a separate import of library.bytes.
+fn check(): i32 {
+    var child: ChildProcess = default;
+    var run: u8*[2] = {"./hello world", null};
+    var missing: u8*[2] = {"./no-such-child", null};
+    var log = "process output.txt";
+    if !process_start(&child, &run[0], log) || process_wait_any(&child, 1) != 0 || child.status != 0 { return 1; }
+    if !process_start_append(&child, &run[0], log) || !process_wait(&child) || child.status != 0 { return 2; }
+    if !process_start(&child, &missing[0], null) || !process_wait(&child) || !process_ended(&child)
+        || child.status != 127 { return 3; }
+    return 42;
+}
+print(check());

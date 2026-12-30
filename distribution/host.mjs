@@ -7,22 +7,35 @@ import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:
 import {gunzipSync} from 'node:zlib';
 import {loadLLVM} from './llvm-host.mjs';
 import {TowerWASI} from './wasi-host.mjs';
-import {targets, targetInputs} from './targets.mjs';
+import {targets, targetInputs, processInputs} from './targets.mjs';
 
 const asset = name => readFileSync(new URL(name, import.meta.url));
 const decoder = new TextDecoder('utf-8', {fatal:true});
 async function argumentsFromTower(args) {
-  let invocation;
+  let invocation, project, processes = false;
+  const flags = [], links = [], resources = [];
   const string = ptr => {
     const bytes = new Uint8Array(memory.buffer);
     return decoder.decode(bytes.subarray(ptr, bytes.indexOf(0, ptr)));
   };
   const {instance} = await WebAssembly.instantiate(asset('driver.wasm'), {env:{
     message: ptr => { invocation = string(ptr); },
+    argument: (name, ptr) => {
+      const key = string(name), value = ptr ? string(ptr) : undefined;
+      if (key === '--project-root') project = value;
+      else if (key === '--process') processes = true;
+      else if (key === '--unit' || key === '--link') links.push({unit:key === '--unit', path:value});
+      else if (key === '--embed-text') resources.push(value);
+      else { flags.push(key); if (ptr) flags.push(value); }
+    },
     request: (source, output, target, run, ...args) => {
       const [emit, entry, shell, before, after] = args.map(ptr => ptr ? string(ptr) : undefined);
       const browser = string(target) === 'browser' ? {emit, entry, shell, before, after} : undefined;
-      invocation = {source:string(source), output:string(output), target:browser ? targets.wasm : targets[string(target)], run, browser};
+      const profile = string(target);
+      const machine = profile === 'wasip1' ? {...targets.wasm, triple:'wasm32-wasip1'}
+        : browser ? targets.wasm : targets[profile];
+      invocation = {source:string(source), output:string(output), target:machine, run, browser,
+        project, processes, flags, links, resources, emit:browser ? undefined : emit};
     }
   }});
   const {memory, driver_entry} = instance.exports;
@@ -105,33 +118,79 @@ async function browserOutput(options, result, destination) {
   return memory.subarray(ptr, ptr + size);
 }
 
-async function compile({source, output, target, run, browser}) {
-  const entry = basename(source), root = dirname(resolve(source));
+function systemInput(paths) {
+  for (const path of paths) {
+    try { return readFileSync(path); }
+    catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; }
+  }
+  throw new Error('Missing system linker input. Tried ' + paths.join(', '));
+}
+
+// Each compilation unit owns a separate module environment and LLVM state.
+// The read boundary defaults to the entry directory, even for --unit.
+async function translate(module, builtins, {source, output, target, project, flags, emit}, inputs) {
+  const root = realpathSync(project ?? dirname(resolve(source)));
+  const entry = project ? relative(root, realpathSync(source)).split(sep).join('/') : basename(source);
+  if (!entry || entry === '..' || entry.startsWith('../') || isAbsolute(entry))
+    throw new Error('Source is outside --project-root: ' + source);
   const text = decoder.decode(readFileSync(source));
   const wasi = new Project(root);
-  const builtins = JSON.parse(decoder.decode(asset('builtin-sources.json')));
-  const compiler = await loadLLVM(gunzipSync(asset('tower-cross.wasm.gz')), console.error,
+  const compiler = await loadLLVM(module, console.error,
     builtins.foundation, builtins.foundation, builtins.bedrock, {tower:builtins.tower, builtins, wasi});
   compiler.configureModules({entry});
-  const inputs = await targetInputs(target, asset);
-  const result = compiler.compile(text, {target:target.triple, emit:'executable', inputs, diagnosticLocation:true});
+  const driverArgs = emit || flags.length ?
+    [source, '--target', target.triple, '-o', output, ...flags, '--emit', emit ?? 'executable'] : undefined;
+  const result = compiler.compile(text, {target:target.triple, emit:'executable', inputs, driverArgs, inspect:false, diagnosticLocation:true});
   if (result.status === 'error') {
     const file = result.errorFile || entry;
-    throw new Error(join(dirname(source), file) + ':' + (result.errorLine || 1) + ':' + (result.errorColumn || 1) + ': ' + result.error);
+    throw new Error(join(project ?? dirname(source), file) + ':' + (result.errorLine || 1) + ':' + (result.errorColumn || 1) + ': ' + result.error);
   }
   const [dynamic] = compiler.scriptRoots();
   if (dynamic) {
-    throw new Error('The portable compiler cannot reload ' + join(dirname(source), dynamic) + '. Use the Playground or the native compiler for import dynamic.');
+    throw new Error('The portable compiler cannot reload ' + join(project ?? dirname(source), dynamic) + '. Use the Playground or the native compiler for import dynamic.');
   }
-  if (!run && (resolve(source) === resolve(output) || /\.tower$/i.test(output))) {
+  return result;
+}
+
+async function compile(options) {
+  const {source, output, target, run, browser, flags, resources, links, processes, emit} = options;
+  const destination = run ? undefined : statSync(output, {bigint:true, throwIfNoEntry:false});
+  function distinct(path) {
+    if (!destination) return;
+    const file = statSync(path, {bigint:true});
+    if (destination.dev === file.dev && destination.ino === file.ino)
+      throw new Error('Output overlaps input: ' + path);
+  }
+  distinct(source);
+  const shader = emit === 'wgsl-module' || emit === 'glsl-module';
+  if (!run && /\.tower$/i.test(output) && (!shader || (destination &&
+      !/^\/\/ Generated by towerc? --emit (?:wgsl|glsl)-module /.test(readFileSync(output, 'utf8')))))
     throw new Error('Refusing to replace a Tower source file');
+  for (const input of resources) {
+    const split = input.indexOf('=');
+    if (split < 1 || split === input.length - 1) throw new Error('--embed-text requires NAME=FILE');
+    const path = input.slice(split + 1);
+    distinct(path);
+    const data = readFileSync(path);
+    if (data.includes(0)) throw new Error('NUL in embedded text: ' + path);
+    flags.push('--embed-text', input.slice(0, split + 1) + new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(data));
   }
-  const bytes = browser ? await browserOutput(browser, result, statSync(output, {bigint:true, throwIfNoEntry:false}))
-    : result.binary ?? result.wasm;
+  const builtins = JSON.parse(decoder.decode(asset('builtin-sources.json')));
+  const module = await WebAssembly.compile(gunzipSync(asset('tower-cross.wasm.gz')));
+  const inputs = processes ? await processInputs(target, asset, systemInput) : emit ? {} : await targetInputs(target, asset);
+  for (const [i, {unit, path}] of links.entries()) {
+    distinct(path);
+    const name = 'input-' + i + (unit ? '.o' : '-' + basename(path).replace(/[^a-zA-Z0-9_.-]/g, '_'));
+    inputs[name] = unit ? (await translate(module, builtins, {...options, source:path, emit:'object',
+      flags:[...flags, '--library']}, {})).object : readFileSync(path);
+  }
+  const result = await translate(module, builtins, options, inputs);
+  const bytes = browser ? await browserOutput(browser, result, destination)
+    : result.binary ?? result.wasm ?? result.object;
   const folder = mkdtempSync(join(run ? tmpdir() : dirname(resolve(output)), '.tower-'));
   try {
     const executable = join(folder, basename(output));
-    writeFileSync(executable, bytes, {mode:browser ? 0o644 : 0o755, flag:'wx'});
+    writeFileSync(executable, bytes, {mode:browser || emit ? 0o644 : 0o755, flag:'wx'});
     if (!run) return renameSync(executable, output);
     const child = spawnSync(executable, [], {stdio:'inherit'});
     if (child.error) throw child.error;

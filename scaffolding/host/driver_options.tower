@@ -64,12 +64,12 @@ fn driver_define_valid(text: u8*): bool {
 
 // Each resource name is one simple identifier under embedded. The path
 // can contain spaces, additional equals signs and non-ASCII bytes.
-fn driver_embed_valid(options: DriverOptions*, text: u8*): bool {
+fn driver_embed_valid(options: DriverOptions*, text: u8*, contents: bool): bool {
     var n: usize = 0;
     for (; text[n] != 0 && text[n] != b'='; n++) {
         if !driver_identifier_byte(text[n], n == 0) { return false; }
     }
-    if n == 0 || text[n] == 0 || text[n + 1] == 0 { return false; }
+    if n == 0 || text[n] == 0 || (!contents && text[n + 1] == 0) { return false; }
     for (var i = 0 .. options.embedded_text_count) {
         var previous = options.embedded_texts[i];
         var j: usize = 0;
@@ -94,6 +94,12 @@ fn driver_unsigned_limit(text: u8*, limit: usize): usize {
 }
 
 export fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target: u8*): bool {
+    return driver_parse_arguments(options, argc, argv, target, false);
+}
+
+// The portable host omits the executable name and replaces each explicit
+// --embed-text file with its UTF-8 contents. An empty file is valid.
+fn driver_parse_arguments(options: DriverOptions*, argc: usize, argv: u8**, target: u8*, portable: bool): bool {
     options.source = "";
     options.output = "";
     options.target = target;
@@ -177,7 +183,7 @@ export fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target:
     options.checked_indexing = false;
     options.no_slp_vectorization = false;
     options.target_features = "";
-    var index: usize = 1;
+    var index: usize = portable ? 0 : 1;
     loop {
         if index >= argc {
             if options.emit == null && driver_equal(options.target, "browser") { options.emit = "html"; }
@@ -435,7 +441,7 @@ export fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target:
                 options.argument = value;
                 return false;
             }
-            if embed && !driver_embed_valid(options, value) {
+            if embed && !driver_embed_valid(options, value, portable) {
                 options.error = convert(u32, DriverOptionError.EmbedText);
                 options.argument = value;
                 return false;

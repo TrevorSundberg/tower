@@ -3,6 +3,7 @@
 import tower;
 
 extern fn message(text: u8*): void;
+extern fn argument(name: u8*, value: u8*): void;
 extern fn request(source: u8*, output: u8*, target: u8*, run: bool,
                   emit: u8*, entry: u8*, shell: u8*, before: u8*, after: u8*): void;
 
@@ -31,7 +32,21 @@ fn executable_target(os: u8*, arch: u8*): u8* {
 
 fn valid_target(name: u8*): bool {
     return same(name, "linux") || same(name, "linux-arm") || same(name, "mac")
-        || same(name, "mac-arm") || same(name, "windows") || same(name, "wasm") || same(name, "browser");
+        || same(name, "mac-arm") || same(name, "windows") || same(name, "wasm") || same(name, "wasip1") || same(name, "browser");
+}
+
+// The shared compiler driver validates policy values. Only transport options
+// represent file reads here. Never forward arbitrary flags to the reactor.
+fn policy_flag(name: u8*): bool {
+    return same(name, "--no-builtins") || same(name, "--no-tower-imports")
+        || same(name, "--no-optimize") || same(name, "--library") || same(name, "--one-module");
+}
+
+fn policy_value(name: u8*): bool {
+    return same(name, "--target-features") || same(name, "--optimize") || same(name, "--small-aggregates")
+        || same(name, "--slp-vectorization") || same(name, "--array-bounds") || same(name, "--sanitize")
+        || same(name, "--relocation-model") || same(name, "--address-semantics")
+        || same(name, "--embed-text") || same(name, "--define");
 }
 
 // Use a copy so the source path in diagnostics is never shortened.
@@ -47,6 +62,10 @@ fn default_output(path: u8*, target: u8*, emit: u8*, out: u8*): bool {
     var suffix = same(target, "windows") ? ".exe" : (same(target, "wasm") ? ".wasm" : "");
     if same(target, "browser") {
         suffix = same(emit, "html") ? ".html" : (same(emit, "esm") ? ".mjs" : ".js");
+    }
+    if emit != null {
+        if same(emit, "object") { suffix = same(target, "windows") ? ".obj" : ".o"; }
+        if same(emit, "llvm") || same(emit, "llvm-optimized") { suffix = ".ll"; }
     }
     for (var i = 0..length) { out[i] = path[start + i]; }
     while *suffix != 0 { out[length++] = *suffix; suffix++; }
@@ -65,11 +84,16 @@ export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, 
     var after: u8* = null;
     var run = false;
     var options = true;
+    var project = false;
+    var library = false;
+    var process = false;
+    var linking = false;
+    var combined_shader = false;
     for (var i = 0; i < argc; i++) {
         var arg = argv[i];
         if options && same(arg, "--") { options = false; continue; }
         if options && (same(arg, "--help") || same(arg, "-h")) {
-            message("tower FILE.tower [-o OUTPUT] [--target TARGET]\n  Compiles to FILE in the current directory (FILE.exe on Windows).\n  Targets: linux, linux-arm, windows, mac, mac-arm, wasm, browser\ntower FILE.tower --target browser [--emit html|js|esm] [--entry NAME]\n  [--shell-file PAGE] [--pre-js FILE] [--post-js FILE]\ntower --run FILE.tower\n  Compile and run a local program without keeping an executable.\ntower --version");
+            message("tower FILE.tower [-o OUTPUT] [--target TARGET]\n  Compiles to FILE in the current directory (FILE.exe on Windows).\n  Targets: linux, linux-arm, windows, mac, mac-arm, wasm, wasip1, browser\n  [--project-root DIR] [--process] [--unit SOURCE] [--link OBJECT]\n  [--library] [--emit object|llvm|llvm-optimized] [--target-features FEATURES]\n  [--define NAME=VALUE] [--embed-text NAME=FILE] [--optimize speed|size]\n  [--no-optimize] [--no-builtins] [--no-tower-imports] [--relocation-model pic|static]\n  [--address-semantics wrapping|object] [--small-aggregates memory|registers]\n  [--slp-vectorization on|off] [--array-bounds checked|unchecked] [--sanitize address|memory|thread]\ntower FILE.tower --emit wgsl-module|glsl-module [--one-module] -o OUTPUT.tower\ntower FILE.tower --target browser [--emit html|js|esm] [--entry NAME]\n  [--shell-file PAGE] [--pre-js FILE] [--post-js FILE]\ntower --run FILE.tower\n  Compile and run a local program without keeping an executable.\ntower --version");
             return 0;
         }
         if options && same(arg, "--version") { message(version); return 0; }
@@ -82,13 +106,39 @@ export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, 
         }
         if options && same(arg, "--target") {
             i++;
-            if i >= argc || target != null || !valid_target(argv[i]) {
-                return fail("Expected one --target from linux, linux-arm, windows, mac, mac-arm, wasm, browser");
-            }
+            if i >= argc || target != null { return fail("Expected one --target value"); }
             target = argv[i];
+            if same(target, "wasm32-unknown-unknown") { target = "wasm"; }
+            if same(target, "wasm32-wasip1") { target = "wasip1"; }
+            if !valid_target(target) {
+                return fail("Expected one --target from linux, linux-arm, windows, mac, mac-arm, wasm, wasip1, browser");
+            }
             continue;
         }
         if options {
+            if same(arg, "--process") {
+                if process { return fail("Only one --process is allowed"); }
+                process = true;
+                argument(arg, null);
+                continue;
+            }
+            if policy_flag(arg) {
+                if same(arg, "--library") { library = true; }
+                if same(arg, "--one-module") { combined_shader = true; }
+                argument(arg, null);
+                continue;
+            }
+            if policy_value(arg) || same(arg, "--link") || same(arg, "--unit") || same(arg, "--project-root") {
+                i++;
+                if i >= argc || *argv[i] == 0 { return fail("Missing compiler option value"); }
+                if same(arg, "--project-root") {
+                    if project { return fail("Only one --project-root is allowed"); }
+                    project = true;
+                }
+                if same(arg, "--link") || same(arg, "--unit") { linking = true; }
+                argument(arg, argv[i]);
+                continue;
+            }
             var slot: u8** = null;
             if same(arg, "--emit") { slot = &emit; }
             if same(arg, "--entry") { slot = &entry; }
@@ -97,7 +147,7 @@ export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, 
             if same(arg, "--post-js") { slot = &after; }
             if slot != null {
                 i++;
-                if i >= argc || *argv[i] == 0 || *slot != null { return fail("Each browser option requires one value and may occur only once"); }
+                if i >= argc || *argv[i] == 0 || *slot != null { return fail("Each output option requires one value and may occur only once"); }
                 *slot = argv[i];
                 continue;
             }
@@ -110,14 +160,25 @@ export fn driver_entry(argc: i32, argv: u8**, os: u8*, arch: u8*, version: u8*, 
     if run && (target != null || output != null) { return fail("--run uses the host target and a temporary output"); }
     if target == null { target = executable_target(os, arch); }
     if target == null { return fail("Unsupported host architecture. Specify a --target"); }
-    if same(target, "browser") {
+    var browser = same(target, "browser");
+    var shader = emit != null && (same(emit, "wgsl-module") || same(emit, "glsl-module"));
+    if library && emit == null { emit = "object"; }
+    var object = emit != null && (same(emit, "object") || same(emit, "llvm") || same(emit, "llvm-optimized"));
+    if (object || shader) && (run || process || linking) { return fail("Only programs can run or link additional inputs"); }
+    if process && (browser || same(target, "wasm") || same(target, "wasip1")) { return fail("--process requires a native target"); }
+    if same(target, "wasip1") && !object { return fail("wasip1 requires object or LLVM output"); }
+    if combined_shader && !shader { return fail("--one-module requires shader module output"); }
+    if shader && (output == null || library) { return fail("Shader modules require -o OUTPUT and cannot use --library"); }
+    if browser {
+        if library { return fail("A browser program cannot use --library"); }
         if emit == null { emit = "html"; }
         if !same(emit, "html") && !same(emit, "js") && !same(emit, "esm") {
             return fail("--target browser supports --emit html, js or esm");
         }
         if shell != null && !same(emit, "html") { return fail("--shell-file requires --target browser --emit html"); }
-    } else if emit != null || entry != null || shell != null || before != null || after != null {
-        return fail("Browser options require --target browser");
+    } else {
+        if entry != null || shell != null || before != null || after != null { return fail("Browser options require --target browser"); }
+        if emit != null && !shader && !object { return fail("Unsupported output format. See tower --help"); }
     }
     if !default_output(source, target, emit, scratch) { return fail("Expected a file named like hello.tower"); }
     request(source, output ?? scratch, target, run, emit, entry, shell, before, after);

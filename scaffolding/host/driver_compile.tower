@@ -6,6 +6,7 @@ import .backend.codegen_types;
 import .compiler.frontend_revision_types;
 import .compiler.component_kinds;
 import driver_api;
+import driver_codegen_policy;
 import driver_execution;
 import driver_embedded_text;
 import driver_browser_output;
@@ -498,25 +499,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         driver_backend_failed(state);
         return 1;
     }
-    if !backend_set_numeric_semantics(state.backend, options.numeric_semantics) {
-        driver_backend_failed(state);
-        return 1;
-    }
-    // Target features also select the library.simd128 vector lowering.
-    if !backend_set_target_features(state.backend, options.target_features) {
-        driver_backend_failed(state);
-        return 1;
-    }
-    if (options.sanitizer != BackendSanitizer.None && !backend_set_sanitizer(state.backend, options.sanitizer))
-        || (options.no_builtins && !backend_disable_builtins(state.backend))
-        || (options.optimize_size && !backend_set_size_optimization(state.backend, true))
-        || (options.static_relocation && !backend_set_static_relocation(state.backend))
-        || ((options.wasm_module || options.wasm_linker_exports) && !backend_wasm_linker_exports(state.backend))
-        || (options.no_tower_imports && !backend_omit_tower_imports(state.backend))
-        || (options.object_addressing && !backend_set_object_addressing(state.backend))
-        || (options.small_aggregates && !backend_set_small_aggregates(state.backend))
-        || (options.checked_indexing && !backend_set_checked_indexing(state.backend))
-        || (options.no_slp_vectorization && !backend_disable_slp_vectorization(state.backend)) {
+    if !driver_codegen_policy(state.backend, options) {
         driver_backend_failed(state);
         return 1;
     }

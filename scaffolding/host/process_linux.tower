@@ -1,18 +1,16 @@
 import tower;
 import library.child_process;
+import process_posix;
 
-// Linux x64. Implements library/child_process.tower.
+// Linux x64 and ARM64. Implements library/child_process.tower.
 
 extern fn fork(): i32;
 extern fn execvp(file: u8*, arguments: u8**): i32;
 extern fn _exit(status: i32): void;
-extern fn waitpid(id: i32, status: i32*, options: i32): i32;
-extern fn kill(id: i32, signal: i32): i32;
 extern fn dup2(from: i32, to: i32): i32;
 extern fn close(fd: i32): i32;
 extern fn openat(directory: i32, path: u8*, flags: i32, mode: u32): i32;
 extern fn __errno_location(): i32*;
-extern fn usleep(microseconds: u32): i32;
 
 fn linux_start(process: ChildProcess*, arguments: u8**, output: u8*, append: bool): bool {
     *process = default;
@@ -38,36 +36,6 @@ export fn process_start_append(process: ChildProcess*, arguments: u8**, output: 
     return linux_start(process, arguments, output, true);
 }
 
-// 1 when finished, 0 while running, -1 on error. Waiting for pid 0 or -1 could
-// consume an unrelated child's status. An interrupted call is safe to retry.
-fn linux_collect(process: ChildProcess*, options: i32): i32 {
-    if process.ended { return 1; }
-    if process.id <= 0 { return -1; }
-    var status: i32 = 0;
-    loop {
-        var result = waitpid(process.id, &status, options);
-        if result == 0 { return 0; }
-        if result == process.id { break; }
-        if *__errno_location() != 4 { return -1; }
-    }
-    process.ended = true;
-    process.status = (status & 127) != 0 ? 128 + (status & 127) : (status >> 8) & 255;
-    return 1;
-}
-export fn process_ended(process: ChildProcess*): bool { return linux_collect(process, 1) == 1; }
-export fn process_wait(process: ChildProcess*): bool { return linux_collect(process, 0) == 1; }
-export fn process_wait_any(processes: ChildProcess*, count: usize): usize {
-    if processes == null || count == 0 || count > 64 { return count; }
-    if count == 1 { return process_wait(processes) ? 0 : count; }
-    loop {
-        for (var i: usize = 0; i < count; i++) {
-            var result = linux_collect(&processes[i], 1);
-            if result < 0 { return count; }
-            if result > 0 { return i; }
-        }
-        usleep(1000);
-    }
-}
-export fn process_stop(process: ChildProcess*): void {
-    if process.id > 0 && !process.ended { kill(process.id, 9); }
-}
+export fn process_ended(process: ChildProcess*): bool { return posix_collect(process, 1, __errno_location()) == 1; }
+export fn process_wait(process: ChildProcess*): bool { return posix_collect(process, 0, __errno_location()) == 1; }
+export fn process_wait_any(processes: ChildProcess*, count: usize): usize { return posix_wait_any(processes, count, __errno_location()); }

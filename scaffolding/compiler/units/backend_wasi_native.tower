@@ -1,2 +1,7 @@
 import tower;
+import backend.link_types;
 import backend.linker_wasi_cross;
+
+export fn backend_link_wasi(link: BackendLink*, triple: u8*): bool {
+    return backend_link_cross(link, triple);
+}

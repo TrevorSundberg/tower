@@ -716,7 +716,7 @@ Build the native-target browser module/support packs under Linux or WSL:
 TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
 bash playground/scripts/build-native.sh
 tools="$(bash playground/scripts/build-bootstrap.sh --tools package_targets)"
-"$tools/package_targets" "$PWD/build/native/share/tower" "$PWD/scaffolding/targets" "$(llvm-config-19 --bindir)/clang" "$PWD/build/targets"
+"$tools/package_targets" "$PWD/build/native/share/tower" "$PWD/scaffolding/targets" "$(llvm-config-19 --bindir)/clang" "$PWD/build/targets" "$PWD/build/native/towerc"
 npm run build --prefix playground
 ```
 
@@ -803,7 +803,7 @@ bash playground/scripts/build-wasm.sh
 (cd build/linking && "$native/tower-driver-tests" --linking "$native/towerc" "$repo/scaffolding" \
   "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$sdk/bin/wasm-ld" "$repo/build/linking/wasm-fixture.a" "$llvm_lib/libLLVM.so")
 tools="$(bash playground/scripts/build-bootstrap.sh --tools package_targets)"
-"$tools/package_targets" "$repo/build/native/share/tower" "$repo/scaffolding/targets" "$llvm_bin/clang" "$repo/build/targets"
+"$tools/package_targets" "$repo/build/native/share/tower" "$repo/scaffolding/targets" "$llvm_bin/clang" "$repo/build/targets" "$repo/build/native/towerc"
 mkdir -p build/target-checks
 (cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/towerc" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
 (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \

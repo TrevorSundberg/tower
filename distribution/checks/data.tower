@@ -1,0 +1,10 @@
+import tower;
+import library.simd128;
+import embedded.note;
+
+var offset: i32 = 0;
+var samples: i32[3] = {1, 2, 3};
+
+export fn sample(index: usize): i32 {
+    return samples[index] + offset + convert(i32, length()) + (simd128_enabled() ? 1 : 0);
+}
