@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Compare all boxes on two layouts. The zero-limit edit also compares the
-// measured leaf's calls. Use --all-calls to include the initial offers and
-// the scrolling case, where the two engines still disagree.
+// Compare the full tree and every measured call on both layouts.
+// Keep --all-calls as an explicit spelling of the default comparison.
 import tower;
 import oracle;
 import measure_trace;
@@ -43,7 +42,7 @@ fn indefinite_row(inject: bool): usize {
 
 // The scrolling column overflows its 29-point parent even on a clean
 // repeat. In the other tree a new zero cap must reach the first callback.
-fn measured_limit(scroll: bool, inject: bool, all_calls: bool): usize {
+fn measured_limit(scroll: bool, inject: bool): usize {
     var nodes: FlexNode[4] = default;
     var refs: ReferenceNode*[5] = default;
     var tree = flex_tree(&nodes[0], countof(nodes));
@@ -92,10 +91,8 @@ fn measured_limit(scroll: bool, inject: bool, all_calls: bool): usize {
             if scroll { nodes[root - 1].layout.overflow = !nodes[root - 1].layout.overflow; }
             else { local.count = 0; }
         }
-        if all_calls || (!scroll && step == 1) {
-            c.node = leaf;
-            compare_calls(&c, &local, &native);
-        }
+        c.node = leaf;
+        compare_calls(&c, &local, &native);
         compare_nodes(&tree, &refs[0], &c, true);
     }
     if c.visits != 2 * tree.count { trap("Missing measured observations", 0); }
@@ -110,9 +107,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     var count = argc == 2 && strcmp(argv[1], "--wrong-count") == 0;
     if argc == 2 && !all_calls && !height && !overflow && !count { return 2; }
     var a = indefinite_row(height);
-    var b = measured_limit(true, overflow, all_calls);
-    var c = measured_limit(false, count, all_calls);
+    var b = measured_limit(true, overflow);
+    var c = measured_limit(false, count);
     printf("TOTAL %s row=%zu scroll=%zu zero=%zu %s\n",
-        "height-limits", a, b, c, all_calls ? "all-calls" : "edit-calls", 0, 0);
+        "height-limits", a, b, c, "all-calls", 0, 0);
     return a + b + c == 0 ? 0 : 1;
 }

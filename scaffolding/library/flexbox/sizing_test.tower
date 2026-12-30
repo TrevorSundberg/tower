@@ -3106,3 +3106,68 @@ test() {
     assert(nodes[2].layout.raw.height == 29 && nodes[2].layout.overflow);
     assert(nodes[3].layout.raw.height == 37 && !nodes[1].layout.overflow);
 }
+
+// A fixed-size label can exceed the width offered by a scrolling
+// viewport. Its line keeps the natural width, including in RTL.
+test() {
+    var nodes: FlexNode[4];
+    var tree = capped_label_tree(&nodes[0], countof(nodes));
+    flex_edit(&tree, 1).items = FlexAlign.Stretch;
+    flex_edit(&tree, 2).items = FlexAlign.Start;
+    var viewport = flex_add(&tree, 2);
+    var pane = flex_edit(&tree, viewport);
+    pane.overflow = FlexOverflow.Scroll;
+    pane.shrink = 1;
+    pane.shrink_set = true;
+    var log: ColumnMinimums = default;
+    var label = flex_add(&tree, viewport);
+    flex_set_measure(&tree, label, bits(usize, &log), ordinary_column_label);
+    flex_layout(&tree, 1, 51, 100, FlexDirection.Rtl);
+    assert(nodes[1].layout.raw.width == 51 && nodes[2].layout.raw.width == 51);
+    assert(nodes[3].layout.raw.width == 73 && nodes[3].layout.position.left == -22);
+    assert(nodes[2].layout.raw.height == 29 && nodes[2].layout.overflow);
+    assert(log.ordinary == 1);
+    flex_set_dimension(&tree, 2, FlexDimension.MaxHeight, flex_percent(29));
+    flex_layout(&tree, 1, 51, 100, FlexDirection.Rtl);
+    assert(log.ordinary == 1 && nodes[3].layout.position.left == -22);
+    flex_set_dimension(&tree, viewport, FlexDimension.MaxWidth, flex_points(60));
+    flex_layout(&tree, 1, 51, 100, FlexDirection.Rtl);
+    assert(nodes[2].layout.raw.width == 51 && nodes[3].layout.raw.width == 60);
+    assert(nodes[3].layout.position.left == -9);
+}
+
+// The column maximum constrains the first intrinsic measurement even
+// when a legacy stretch basis lets the parent use the entire line.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.errata = FlexStretchBasis;
+    tree.scale = 0;
+    var root = flex_add(&tree, 0);
+    var panel = flex_add(&tree, root);
+    flex_edit(&tree, panel).max_height = flex_points(29);
+    var log: PanelProbe = default;
+    var label = flex_add(&tree, panel);
+    flex_set_measure(&tree, label, bits(usize, &log), first_label_offer);
+    flex_layout(&tree, root, 160, 100, FlexDirection.Ltr);
+    assert(log.calls == 1 && log.y.mode == FlexMode.AtMost && log.y.value == 29);
+    assert(nodes[1].layout.raw.height == 29 && nodes[2].layout.raw.height == 180);
+}
+
+// The column's minimum can exceed its maximum. The single line
+// still stretches the measured leaf only to the smaller maximum.
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, FlexUndefined, FlexUndefined);
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    var panel = label_box(&t, 1);
+    panel.overflow = FlexOverflow.Scroll;
+    panel.min_width = flex_points(54);
+    panel.max_width = flex_points(25);
+    t.response = { width: 193, height: 37 };
+    label_add(&t, 2);
+    flex_layout(&t.tree, 1, 51, 100, FlexDirection.Ltr);
+    assert(t.nodes[1].layout.raw.width == 54 && t.nodes[2].layout.raw.width == 25);
+    assert(t.nodes[2].layout.raw.height == 37);
+}

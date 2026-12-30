@@ -294265,3 +294265,97 @@ order. Those calls were ranks 121–127 of each block. Trace overhead can
 change the distribution, and the probe alone cannot establish the cause
 of the Editor gap. Check untraced durations and worker CPU cost before
 advancing any new wake policy to Unity.
+
+## 2026-12-30 · Bound Flexbox scrolling columns and their measured contents
+
+The previous height comparison reached main as 22e17798. The local
+hook passed tree 7d098b54b963 on 336166b1 in 13:37.49. Jenkins 1443
+passed all 44 selected language checks and 234 browser cases before
+the release timed out in the JavaScript bridge. Keep the hosted and
+local results separate.
+
+### Layout rules
+
+A row can give a column a finite width without requiring it to use
+that width. Preserve the limit for a scrolling column's children.
+A loose percentage can resolve for the basis while the line still
+needs a content measurement at the distributed height. Apply any
+maximum to the outer offer, subtract margins and bound the available
+width again. Keep the incoming request for cache lookup. A fixed
+viewport whose minimum exceeds its maximum keeps the larger box
+while stretching the line to the smaller maximum.
+
+A capped column of leaves with the stretch-basis erratum now limits
+the initial height query. Bound the inner height after removing
+margins if the margin round trip raised it above that limit. Keep
+the previous handling for an authored minimum or nested dependencies.
+The existing overflow test for a padded pane caught an overly broad
+shortcut for an exhausted width. Restrict the shortcut to automatic
+widths. This recovered 42 ancestor overflow histories in the
+stretch-basis run, including a resize from 160×100 to 144×64 and back.
+
+### Replays against d2023f775376c1e8bf7895983a0f2d34052d22c1
+
+Use the [Linux and Arm64 commands](flexbox.md) for the two hosted
+Tower comparisons. Run height_limits with no arguments or with
+--all-calls. Both now check the complete callback history. Against
+22e17798 either form reports two discrepancies for the scrolling
+label and two for the zero-height edit. The scrolling label received
+an undefined width instead of 160. The other label saw 100 then 29
+instead of a single call at 29. The updated library matches on both.
+
+Run scroll_columns without arguments, or pass a history number
+from 1 through 1024. The small scroller above repeats the beginning
+of 257. In each separate and fused run, native Linux x64 and emulated
+Linux Arm64 match Yoga on 8,192 layouts, 61,440 node observations,
+4,384 measurement callbacks and 79,412 visits. Each of --wrong-width,
+--wrong-flag and --wrong-event fails all 1,024 histories. The previous
+library fails all 1,024 without injecting any error. Added three unit
+regressions to the sizing suite, including a 51-point RTL viewport
+and a 54-point minimum paired with a 25-point maximum.
+
+Local replay records are under ../flexbox-evidence/swarm/change-signals
+on Flexbox. The library SHA-256 is
+20307c0f0b8da239838ebd66a42aa01616ea59ab2a714fc5bbc2f23272f72113.
+The direct3.sha256 digest is
+47f017b8a473d4d66bb828feef4b457059e7c4acf2ff768370cf492b6833f1d2.
+The columnEndx86, columnEndarm, heightEndx86 and heightEndarm
+directories contain compiler, linker and invocation traces. Use the
+frozen Tower sources with their recorded compiler and reference
+archives. The source and command records remain outside Git.
+
+### Remaining discrepancies
+
+Counts below are histories with at least one discrepancy. Panels
+overlap. Repetition across arithmetic modes and hosts is a cross-check.
+
+| Local comparison | Histories | Before | Now |
+| --- | ---: | ---: | ---: |
+| Mixed fixed and measured columns | 6,144 | 4,642 | 3,112 |
+| Nested visible columns | 384 | 160 | 160 |
+| Horizontal bounds and edges | 8,192 | 6,912 | 372 |
+| Percentage widths and maximums | 8,192 | 4,256 | 0 |
+| Retained vertical margins | 8,192 | 3,761 | 0 |
+| Stretch-basis only, including visible controls | 8,192 | 626 | 606 |
+| Extreme widths, direct | 3,072 | 3,072 | 88 |
+| Extreme widths, nested | 3,072 | 3,072 | 326 |
+
+In the mixed run, 19,520 of 49,152 layouts differ with separate
+arithmetic and 19,540 with fusion. The Arm64 records agree with
+x64 for each mode. The wider signed-margin sweep still differs on
+9,165 of 27,648 layouts. Four of six recorded UI workloads still
+differ. No change to the named upstream inventory or its three
+preserved skips. No new Temporal, performance or GPU result.
+
+Next, isolate the extra height query in nested case 258. A visible
+auto column below a 29-point cap gets 100 for the first measurement.
+Yoga offers 29, calls once and keeps both descendants at 29. There
+are 128 failing nested histories with just the stretch-basis erratum.
+The other 32 are shrinking fixed leaves. Their geometry matches
+but the new-layout flags and visits differ. Preserve the cache and
+flag comparisons when extending the cap through a second column.
+
+The local runs on 4511c351 and 8531900e were stopped after 2m53s
+and 12m00s when main advanced. Neither run qualifies the change.
+Keep the queue isolation from b9c46e83. The sizing group gains
+three cases and the 511 declarations match at one and four jobs.

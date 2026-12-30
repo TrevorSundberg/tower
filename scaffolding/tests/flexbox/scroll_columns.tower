@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+// Compare direct and nested scrolling columns, then vary the widths of
+// the viewport and its label under a changing height limit.
+import tower;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import input;
+import oracle;
+import measure_trace;
+import observe_grid;
+
+struct ColumnTotals {
+    layouts: usize;
+    observations: usize;
+    calls: usize;
+    visits: GridTotals;
+    wrong_width: bool;
+    wrong_flag: bool;
+}
+
+fn scroll_column(totals: ColumnTotals*, seed: usize, detail: bool): usize {
+    var key = seed - 1;
+    var extra = key >= 512;
+    // The first two groups cross every row/column direction, cap unit,
+    // flexibility, label and callback. The last group varies width rules.
+    var nested = extra || (key & 256) != 0;
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    if (key & 1) != 0 { tree.errata = 0; }
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = (key & (extra ? 16 : 2)) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    root.items = nested ? FlexAlign.Stretch : FlexAlign.Start;
+    var panel = flex_add(&tree, 1);
+    var style = flex_edit(&tree, panel);
+    var percent = !extra && (key & 4) != 0;
+    style.max_height = percent ? flex_percent(29) : flex_points(29);
+    var viewport = panel;
+    if nested {
+        style.items = FlexAlign.Start;
+        viewport = flex_add(&tree, panel);
+    }
+    var column = flex_edit(&tree, viewport);
+    column.axis = extra || (key & 8) == 0 ? FlexAxis.Column : FlexAxis.ColumnReverse;
+    column.overflow = FlexOverflow.Scroll;
+    if nested || (key & 16) != 0 { column.shrink = 1; column.shrink_set = true; }
+    if nested && (extra ? (key & 8) != 0 : (key & 16) != 0) { column.grow = 1; column.grow_set = true; }
+    var label = flex_add(&tree, viewport);
+    if extra {
+        var shape = (key - 512) / 64;
+        if shape == 0 { column.min_width = flex_points(59); }
+        if shape == 1 { column.max_width = flex_points(60); }
+        if shape == 2 { column.max_width = flex_percent(120); }
+        if shape == 3 || shape == 5 { column.width = flex_percent(70); }
+        if shape == 4 { column.width = flex_percent(100); }
+        if shape == 5 { column.max_width = flex_points(84); }
+        if shape == 6 { flex_edit(&tree, label).width = flex_percent(65); }
+        if shape == 7 { flex_set(&column.margin, FlexEdge.Right, flex_points(-9)); }
+    }
+    var a: Trace = { intrinsic: { width: (key & 32) == 0 ? 73 : 193, height: 37 }, ..default };
+    a.response = convert(Response, (key / (extra ? 2 : 64)) % 4);
+    var b = a;
+    flex_set_measure(&tree, label, bits(usize, &a), trace_measure);
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    YGNodeSetContext(refs[label], &b);
+    YGNodeSetMeasureFunc(refs[label], reference_measure);
+    var c: Comparison = { name: "scroll-column", seed: seed, verbose: detail, ..default };
+    for (var i: usize = 0; i < 8; i++) {
+        if i == 2 || i == 3 || i == 4 {
+            var cap: f32 = i == 2 ? 37 : i == 3 ? 57 : 29;
+            flex_set_dimension(&tree, panel, FlexDimension.MaxHeight, flex_points(cap));
+            YGNodeStyleSetMaxHeight(refs[panel], cap);
+        }
+        if i == 7 {
+            flex_set_dimension(&tree, panel, FlexDimension.MaxHeight, flex_percent(29));
+            YGNodeStyleSetMaxHeightPercent(refs[panel], 29);
+        }
+        if totals.wrong_flag && i == 1 { nodes[label - 1].new_layout = true; }
+        compare_nodes(&tree, &refs[0], &c, false);
+        var owner: FlexSize = { width: i == 5 ? 51 : 160, height: i == 4 ? 23 : 100 };
+        observe_grid(&totals.visits, &tree, &refs[0], &c, owner, i == 5 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        if totals.wrong_width && i == 0 {
+            if a.count == 0 { trap("Missing scrolling label", 0); }
+            a.calls[0].width.value = -1;
+        }
+        c.node = label;
+        compare_calls(&c, &a, &b);
+        totals.calls += b.count;
+        totals.layouts++;
+        a.count = 0;
+        b.count = 0;
+    }
+    if c.visits != 16 * tree.count { trap("Missing node observation", 0); }
+    totals.observations += c.visits;
+    return c.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var t: ColumnTotals = default;
+    t.wrong_width = argc == 2 && same_text(argv[1], "--wrong-width");
+    t.wrong_flag = argc == 2 && same_text(argv[1], "--wrong-flag");
+    t.visits.wrong = argc == 2 && same_text(argv[1], "--wrong-event");
+    var detail = argc == 2 && !t.wrong_width && !t.wrong_flag && !t.visits.wrong;
+    var first: usize = 1;
+    if detail {
+        first = 0;
+        for (var p = argv[1]; *p != 0; p++) {
+            if *p < 48 || *p > 57 { return 2; }
+            first = first * 10 + convert(usize, *p - 48);
+            if first > 1024 { return 2; }
+        }
+        if first == 0 { return 2; }
+    }
+    var count: usize = detail ? 1 : 1024;
+    var failed: u32 = 0;
+    for (var seed = first; seed < first + count; seed++) {
+        if scroll_column(&t, seed, detail) != 0 { failed++; }
+    }
+    report_grid(&t.visits);
+    printf("%s histories=%zu layouts=%zu observations=%zu %s reference=%u failures=%u\n",
+        "scroll-column", count, t.layouts, t.observations, "calls", convert(u32, t.calls), failed);
+    return failed == 0 ? 0 : 1;
+}

@@ -1686,21 +1686,44 @@ in the owner suite. `open` has no credited equivalent.
   root overflow above a shrinking scroller and a measured child when
   its column maximum changes from 29 to zero. The [height limit
   comparison](../scaffolding/tests/flexbox/height_limits.tower) checks
-  all 20 node observations over six layouts and the callback sequence
-  on the zero-height edit. This runs separately from the 508 unit tests.
-- [ ] Match the first measurement in the two capped columns. Run
-  `FLEXBOX_FUSED_SIZES=0 "$out/height_limits" --all-calls` after the
-  Linux build below. It currently exits 1. The scrolling case passes
-  an undefined width where Yoga supplies 160. In the other case
-  the first layout calls the leaf twice instead of once and offers
-  100 points first where Yoga offers 29. Compare overflow on both
-  the first layout and a cached repeat when changing these offers.
+  20 node observations over six layouts. It now checks the callback
+  sequence from the first measurement by default. `--all-calls` is
+  an alias. The scroller passes a width limit of 160 to the label.
+  With the stretch-basis erratum the other label gets a height limit
+  of 29 on the first call. Neither needs a corrective call.
+- [x] Exercise [scrolling columns](../scaffolding/tests/flexbox/scroll_columns.tower)
+  in 1,024 eight-layout histories. Check all nodes before and after
+  layout, callback arguments and order, visit kinds, counters and
+  event payloads. The first 256 put the viewport in a row, the next
+  256 let it shrink inside a capped column and the last 512 vary viewport and
+  label widths, bounds and negative margins. History 257 includes
+  both steps of the small scroller check above. The two comparisons
+  run separately from the 511 unit tests.
+  Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
+  measurements and 79,412 visits on x64 and under QEMU Arm64.
+  Wrong widths, stale layout flags and bad visit order each fail
+  every history. On a 51-point line in RTL, a 73-point label starts
+  at −22. Limiting the viewport to 60 leaves 51 visible and moves
+  the label to −9. When the viewport minimum is 54 and the maximum
+  is 25, the viewport keeps 54 while the content line stretches to 25.
+- [x] Check scrolling columns with a width of 70% or 100% under
+  point and percentage maximums. Both x64 arithmetic modes matched
+  8,192 histories, 81,920 layouts, 47,202 callbacks and 590,568
+  visits. Include a resize to 224 with 5.5% and 12% horizontal margins.
+  Apply the outer limit before removing margins, then bound the
+  descendant width separately from the measurement cache key.
 - [ ] Finish the remaining scroll limits, measurements and visits.
-  With only the stretch-basis erratum, 326 of 8,192 histories
-  differ in node state and 537 differ in measurements or visits.
-  There are 626 failures in their union, including visible controls.
-  In a column aligned to start, check the width constraint that
-  reaches a measured leaf through a scrolling pane.
+  With only the stretch-basis erratum, 319 of 8,192 histories
+  differ in node state and 517 differ in measurements or visits.
+  There are 606 failures in their union, including visible controls.
+  Of 6,144 separate mixed histories, 3,112 still differ, down from
+  4,642. Another 160 of 384 nested histories still differ.
+  In the wider check of edges and widths, 372 of 8,192 histories
+  differ. Of these, 340 differ in public state, 116 in callback
+  arguments or counts and 180 in visits or measurement events.
+  Recheck the second callback after an RTL resize to 51 with 5.5%
+  and 12% side margins and a 61.5% maximum on an automatic width.
+  These panels overlap. Their counts cannot be added.
 - [ ] Check shrinking and wrapping rows with signed margins.
   A sweep of 27,648 column layouts matched 18,483 in full.
   The remaining 9,165 differ in at least one observed field,
@@ -2273,7 +2296,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 247 library tests, the 199 checks in the
+Run the 250 library tests, the 199 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 52 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
@@ -2281,12 +2304,12 @@ six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 55 lifecycle tests, 28 distribution tests, 65 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 508 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 511 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
 [layout](../scaffolding/tests/flexbox/layout_suite.tower) 120 tests,
 [tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
-[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 197 and
+[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 200 and
 [style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 90.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -2783,6 +2806,22 @@ FLEXBOX_FUSED_SIZES=0 "$out/scroll_offer" 1 || exit 1
 rc=0
 FLEXBOX_FUSED_SIZES=0 "$out/scroll_offer" --wrong > "$out/scroll-control.log" || rc=$?
 test "$rc" = 1 && grep -q 'failures=256$' "$out/scroll-control.log" || exit 1
+"$tc" "$src/scroll_columns.tower" --library --emit object --jobs 2 -o "$out/scroll_columns.o" || exit 1
+clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{scroll_columns,host}.o \
+  -Wl,--wrap="$event" "$out/release/libyogacore.a" -o "$out/scroll_columns" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" 257 || exit 1
+for control in width flag event; do
+  rc=0
+  FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" "--wrong-$control" > "$out/column-$control.log" || rc=$?
+  test "$rc" = 1 && grep -q 'failures=1024$' "$out/column-$control.log" || exit 1
+done
+grep -q 'order=1024 stats=1024 payload=0$' "$out/column-event.log" || exit 1
+for seed in 0 1025 -1 1x 2.0 99999999999999999; do
+  rc=0
+  FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" "$seed" || rc=$?
+  test "$rc" = 2 || exit 1
+done
 "$tc" "$src/viewport.tower" --library --emit object --jobs 4 -o "$out/viewport.o" || exit 1
 clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{viewport,host}.o \
   -Wl,--wrap="$event" "$out/release/libyogacore.a" -o "$out/viewport" || exit 1
@@ -3390,7 +3429,7 @@ if [ -n "${arm_headers:-}" ]; then
 fi
 clang++-19 --target="$target" "${includes[@]}" -std=c++20 -O0 -femit-all-decls -ffunction-sections -fdata-sections \
   -ffp-contract=off -I../yoga -c ../yoga/yoga/YGNode.cpp -o "$out/arm-YGNode.o" || exit 1
-for name in native_placement measure_arm64 height_limits shared_grids track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits resize_axes clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
+for name in native_placement measure_arm64 height_limits scroll_columns shared_grids track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits resize_axes clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
   "$tc" "$src/$name.tower" --target "$target" --library --emit object --jobs 2 \
     -o "$out/arm-$name.o" || exit 1
 done
@@ -3410,6 +3449,12 @@ for mode in 0 1; do
   clang++-19 --target="$target" -fuse-ld=lld -L"$arm/lib" \
     "$out/arm-height_limits.o" "$out/arm-measure_arm64.o" "$arm/host.o" \
     -Wl,--wrap=main,--wrap=YGNodeSetMeasureFunc,--wrap=YGNodeSetMinContentMeasureFunc \
+    "$lib" "$ffi" -o "$exe" || exit 1
+  FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" || exit 1
+  exe="$out/arm-$mode-scroll_columns"
+  clang++-19 --target="$target" -fuse-ld=lld -L"$arm/lib" \
+    "$out/arm-scroll_columns.o" "$out/arm-measure_arm64.o" "$arm/host.o" "$arm/test-util.o" \
+    -Wl,--wrap="$event" -Wl,--wrap=main,--wrap=YGNodeSetMeasureFunc,--wrap=YGNodeSetMinContentMeasureFunc \
     "$lib" "$ffi" -o "$exe" || exit 1
   FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" || exit 1
   exe="$out/arm-$mode-shared_grids"
