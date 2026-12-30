@@ -294104,3 +294104,64 @@ and maximum RSS in KiB were 2.23 / 2.16 / 11,856 then
 ordinary and cold-history verification. No parallel repair or reliable
 speed gain was established. Local commands, hashes and raw costs are
 under build/temporal-columns/evidence/qualification/cold.
+
+## Mach-O jump tables for staged syntax values (2026-12-30)
+
+On b9c46e83b, the optimized Intel Mac builds of
+[the storage example](../scaffolding/tests/comptime_storage_syntax.tower)
+failed on `tower-input.o`. The object contains a 28-byte jump table at
+address 0x2f8, ending at 0x314. The bytes start at file position 0x670.
+The reader checked object addresses against file length. The metadata
+writer then subtracted each section's position in the input file. This
+also misplaced a 40-byte runtime table in successful links by 728 bytes.
+
+Keep directory bounds and kind checks at the load command. After reading
+the segments, bind each entry to a unique retained file-backed section and
+check the remaining bytes by subtraction. Emit the section's final file
+position plus the local offset. Length and kind use the two 16-bit fields
+in the format. The input remains immutable during layout and emission.
+
+The [regression](../scaffolding/tests/macho_link_checks.tower) failed with
+the previous reader at the object address check. It builds two objects
+with the directory before the segment and reversed entries in the second
+section. Check exact-end, order, merge placement, widths and kinds. Reject
+truncation, a file position used as an address, ambiguous ownership,
+zero-fill, a one-byte overrun and an invalid kind at the expected offsets.
+`bash playground/scripts/check-macho-linker.sh OUT --use-built-cli` passed
+raw and optimized x64 and Arm64 with LLVM 19.1.7. Regenerated all four old
+Intel image pins with the original binaries. In all four, only two offset
+bytes and the corresponding signature digest changed. The four Arm64 and
+two Windows pins remain identical. All ten new comparisons passed.
+
+Built native Release with Ninja and cmake/TowerBackend.cmake on Linux x64
+(the initial focused configuration omitted that include and failed to link
+backend_function_name). Ran four syntax clients with `--target` set to
+`x86_64-apple-macos11` or `arm64-apple-macos11`, each with default,
+`--optimize size` and `--no-optimize`. All 24 object digests match before
+and after. Links went from 22 to 24 successes. The ten previously linked
+Intel images had the same runtime correction as the pinned images.
+`llvm-objdump-19 --macho --data-in-code` and byte comparisons with
+`ld64.lld -dylib -arch x86_64 -platform_version macos 12.0 12.0 -undefined dynamic_lookup`
+confirmed all 28 and 56 bytes at 0x938 and 0x8f4 respectively. This is
+cross-link evidence. No macOS execution claim.
+
+Warm alternating compile and link trials on a Ryzen 5 9600X, three per
+build and worker count, Intel target without optimization. For a single
+key and a copied snapshot, mean wall seconds before/after at one worker
+were 0.450/0.450 and 0.460/0.460. Four workers gave 0.480/0.473 and
+0.483/0.483. Mean CPU seconds stayed within 0.004 per pair. Peak RSS
+was 118300/117444 KiB across the trials. No speed claim. Recheck these
+cases with the published compiler after full qualification.
+
+The first local hook on b9c46e83b was stopped when bb593129d superseded
+its base. At 695 seconds 303 CTest, 562 Node and 95 browser cases had
+passed. This is an incomplete run. Reconciled the upstream WGSL change
+and retained all tests for a new full run. The measurements above refer
+to the original baseline and focused compiler.
+The second run on bb593129d was superseded by the splice diagnostic
+change d49ebacc2. It recorded 303 CTest, 562 Node and 142 Playwright
+passes before cancellation. Neither incomplete run qualifies a commit.
+On d49ebacc2 Playwright completed all 234 cases in 470 s but the
+15-minute limit interrupted deployment. A retry retained verified inputs
+and reached Playwright in 285 s before c6a315db7 changed the base again.
+All original suites and time limits remain in force.

@@ -72,7 +72,7 @@ struct MachoSymbol {
 }
 struct MachoPatch { section: usize; offset: u64; symbol: u32; kind: u32; width: u64; external: bool; relative: bool; }
 struct MachoFixup { file: u64; symbol: MachoSymbol*; addend: u64; }
-struct MachoDataRange { file: u64; length: u64; kind: u64; }
+struct MachoDataRange { section: usize; offset: u64; length: u16; kind: u16; }
 struct MachoObject { name: WasmBytes; bytes: WasmBytes; sections: vector(MachoSection); symbols: vector(MachoSymbol); patches: vector(MachoPatch); compact: ByteBuffer; fixups: vector(MachoFixup); data_ranges: vector(MachoDataRange); }
 struct MachoObjectEntry { node: Entity*; object: MachoObject*; }
 struct MachoArchive { name: WasmBytes; archive: WasmArchive; selected: vector(bool); }

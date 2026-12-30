@@ -82,13 +82,15 @@ fn macho_object_read(object: MachoObject*, cpu: MachoCpu, error: MachoDiagnostic
             if !elf_span(bytes, sym_at, sym_count * MachoSymbolBytes) || !elf_span(bytes, start, length) { return macho_fail(error, MachoError.Input, object.name, at); }
             strings = init(WasmBytes) { data: bytes.data + convert(usize, start), length: convert(usize, length) };
         } else { if kind == MachoCommand.DataInCode {
-            var record_command: u64 = 16; var size_at: u64 = 12; var maximum_kind: u64 = 5;
+            var record_command: u64 = 16; var size_at: u64 = 12; var maximum_kind: u16 = 5;
             if size != record_command { return macho_fail(error, MachoError.Input, object.name, at); }
             var start = elf_uint(bytes, at + MachoAddress, MachoWord); var length = elf_uint(bytes, at + size_at, MachoWord);
             if length % MachoAddress != 0 || !elf_span(bytes, start, length) { return macho_fail(error, MachoError.Input, object.name, at); }
             for (var entry: u64 = 0; entry < length; entry += MachoAddress) {
-                var range: MachoDataRange = { file: elf_uint(bytes, start + entry, MachoWord), length: elf_uint(bytes, start + entry + MachoWord, MachoHalf), kind: elf_uint(bytes, start + entry + MachoWord + MachoHalf, MachoHalf) };
-                if range.kind == 0 || range.kind > maximum_kind || !elf_span(bytes, range.file, range.length) { return macho_fail(error, MachoError.Input, object.name, start + entry); }
+                var range: MachoDataRange = { offset: elf_uint(bytes, start + entry, MachoWord),
+                    length: convert(u16, elf_uint(bytes, start + entry + MachoWord, MachoHalf)),
+                    kind: convert(u16, elf_uint(bytes, start + entry + MachoWord + MachoHalf, MachoHalf)), ..default };
+                if range.kind == 0 || range.kind > maximum_kind { return macho_fail(error, MachoError.Input, object.name, start + entry); }
                 if !vector_push(&object.data_ranges, range) { return false; }
             }
         } else { if kind == MachoCommand.OptimizationHint {
@@ -106,6 +108,24 @@ fn macho_object_read(object: MachoObject*, cpu: MachoCpu, error: MachoDiagnostic
         at += size;
     }
     if at != end || !have_symbols { return macho_fail(error, MachoError.Input, object.name, at); }
+    // LC_DATA_IN_CODE locates the table by file offset. Its entries use object
+    // addresses. Bind them after all segments are known, in either command order.
+    foreach (var & range in &object.data_ranges) {
+        var owner = object.sections.length;
+        for (var index: usize = 0; index < object.sections.length; index++) {
+            var section = &object.sections.data[index];
+            if section.discarded || section.compact || section.bytes.length == 0 || range.offset < section.address { continue; }
+            var within = range.offset - section.address;
+            if within >= section.size { continue; }
+            if owner != object.sections.length || convert(u64, range.length) > section.size - within {
+                return macho_fail(error, MachoError.Input, object.name, range.offset);
+            }
+            owner = index;
+        }
+        if owner == object.sections.length { return macho_fail(error, MachoError.Input, object.name, range.offset); }
+        range.section = owner;
+        range.offset -= object.sections.data[owner].address;
+    }
     for (var index: u64 = 0; index < sym_count; index++) {
         var offset = sym_at + index * MachoSymbolBytes;
         var symbol: MachoSymbol = { kind: convert(u8, elf_uint(bytes, offset + convert(u64, MachoSymbolAt.Type), 1)),

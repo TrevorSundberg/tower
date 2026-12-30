@@ -39,6 +39,13 @@ The current profile includes:
 - Compact unwind and DWARF FDE references, data-in-code ranges, and deterministic
   SHA-256 ad-hoc code signatures written entirely in Tower.
 
+In an object file, `LC_DATA_IN_CODE.dataoff` locates the directory in the file.
+Each entry identifies bytes by their object address. The linker resolves the
+entry against one file-backed input section and adds the offset within that
+section to its final file position. A jump table can end exactly at the
+section boundary. [The linker checks](../scaffolding/tests/macho_link_checks.tower)
+exercise two objects whose code sections merge, including out-of-order records.
+
 This is the supported Tower executable profile, not an implementation of every
 ld64 option. Unsupported semantic commands, relocations, TLS/TLV, authenticated
 ARM pointers, exception personalities/LSDA and unsupported Objective-C metadata

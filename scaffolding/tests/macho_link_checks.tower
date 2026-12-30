@@ -73,6 +73,76 @@ fn macho_check_signature(link: MachoLink*): void {
         utility_check(utility_equal(&digest.bytes[0], link.output.data + convert(usize, link.signature_at + MachoSignHeaders + index * MachoSignDigest), convert(usize, MachoSignDigest)), "every signature code slot");
     }
 }
+fn macho_bad_data_in_code(cpu: MachoCpu, bytes: WasmBytes, offset: u64, message: u8*): void {
+    var link: MachoLink = default; defer macho_link_close(&link);
+    utility_check(macho_link_open(&link, cpu) && !macho_link_input(&link, wasm_text_bytes("bad.o"), bytes)
+        && link.error.kind == MachoError.Input && link.error.offset == offset && link.output.length == 0, message);
+}
+fn macho_check_data_in_code(cpu: MachoCpu): void {
+    // The directory precedes its segment. Both records refer to object addresses
+    // beyond the end of the file. The first ends exactly at the end of __text.
+    var directory_size: u64 = 16; var symbols_size: u64 = 24; var commands: u64 = 3; var x64_subtype: u64 = 3;
+    var layout: MachoLink = default; defer vector_dispose(&layout.sections);
+    var prefix: MachoOutputSection = { name: wasm_text_bytes("__const"), segment: wasm_text_bytes("__TEXT"),
+        size: MachoAddress, alignment: MachoAddress, ..default };
+    var section: MachoOutputSection = { name: wasm_text_bytes("__text"), segment: prefix.segment,
+        size: MachoAddress * 2, alignment: MachoWord, flags: MachoInstructions, ..default };
+    utility_check(vector_push(&layout.sections, prefix) && vector_push(&layout.sections, section), "Mach-O fixture sections");
+    layout.stub_section = layout.sections.length;
+    var data = MachoHeaderBytes + directory_size + symbols_size + MachoSegmentBytes + MachoSectionBytes * convert(u64, layout.sections.length);
+    var text = data + prefix.size;
+    var address: u64 = 4096; var table = text + section.size;
+    layout.sections.data[0].file = data; layout.sections.data[0].va = address - prefix.size;
+    layout.sections.data[1].file = text; layout.sections.data[1].va = address;
+    var writer: MachoWriter = { ok: true, ..default }; defer bytes_dispose(&writer.bytes);
+    macho_w32(&writer, MachoMagic); macho_w32(&writer, convert(u64, cpu)); macho_w32(&writer, cpu == MachoCpu.X64 ? x64_subtype : 0);
+    macho_w32(&writer, MachoObjectKind); macho_w32(&writer, commands); macho_w32(&writer, data - MachoHeaderBytes); macho_w64(&writer, 0);
+    macho_command(&writer, MachoCommand.DataInCode, directory_size); macho_w32(&writer, table); macho_w32(&writer, MachoAddress * 2);
+    macho_command(&writer, MachoCommand.Symbols, symbols_size); macho_w64(&writer, 0); macho_w64(&writer, 0);
+    var read_execute: u64 = 5;
+    macho_segment(&layout, &writer, "__TEXT", address - prefix.size, table - data, data, table - data, read_execute);
+    var jump32: u64 = 4; var jump16: u64 = 3;
+    var last = section.size - MachoWord; var first = MachoWord;
+    macho_w64(&writer, 0); macho_w64(&writer, 0); macho_w64(&writer, 0);
+    utility_check(writer.ok && convert(u64, writer.bytes.length) == table
+        && macho_number(&writer.bytes, MachoWord, address + last) && macho_number(&writer.bytes, MachoHalf, MachoWord) && macho_number(&writer.bytes, MachoHalf, jump32)
+        && macho_number(&writer.bytes, MachoWord, address + first) && macho_number(&writer.bytes, MachoHalf, MachoHalf) && macho_number(&writer.bytes, MachoHalf, jump16), "Mach-O data-in-code fixture");
+    var bytes: WasmBytes = { data: writer.bytes.data, length: writer.bytes.length };
+    {
+        var link: MachoLink = default; defer macho_link_close(&link);
+        utility_check(macho_link_open(&link, cpu), "Mach-O data-in-code world");
+        link.library = true; link.base = 0; link.install_name = wasm_text_bytes("ranges.dylib");
+        utility_check(macho_link_input(&link, wasm_text_bytes("a.o"), bytes) && macho_link_input(&link, wasm_text_bytes("b.o"), bytes)
+            && link.objects.length == 2 && macho_link_run(&link), "Mach-O data-in-code object addresses");
+        var output: WasmBytes = { data: link.data_in_code.data, length: link.data_in_code.length };
+        var at: u64 = 0; var file = link.sections.data[1].file;
+        for (var index: usize = 0; index < link.objects.length; index++) {
+            utility_check(elf_span(output, at, MachoAddress * 2) && elf_uint(output, at, MachoWord) == file + first
+                && elf_uint(output, at + MachoWord, MachoHalf) == MachoHalf && elf_uint(output, at + MachoWord + MachoHalf, MachoHalf) == jump16,
+                "Mach-O sorted jump table");
+            at += MachoAddress;
+            utility_check(elf_uint(output, at, MachoWord) == file + last && elf_uint(output, at + MachoWord, MachoHalf) == MachoWord
+                && elf_uint(output, at + MachoWord + MachoHalf, MachoHalf) == jump32, "Mach-O exact-end jump table");
+            at += MachoAddress; file += section.size;
+        }
+        utility_check(convert(u64, output.length) == at, "Mach-O merged range count");
+    }
+    bytes.length--; macho_bad_data_in_code(cpu, bytes, MachoHeaderBytes, "Mach-O truncated directory"); bytes.length++;
+    var prefix_at = data - MachoSectionBytes * convert(u64, layout.sections.length);
+    var prefix_address = prefix_at + convert(u64, MachoSectionAt.Address);
+    elf_put(bytes.data, prefix_address, MachoAddress, address + last);
+    macho_bad_data_in_code(cpu, bytes, address + last, "Mach-O ambiguous range owner");
+    elf_put(bytes.data, prefix_address, MachoAddress, address - prefix.size);
+    var text_flags = data - MachoSectionBytes + convert(u64, MachoSectionAt.Flags);
+    elf_put(bytes.data, text_flags, MachoWord, convert(u64, MachoZeroFill));
+    macho_bad_data_in_code(cpu, bytes, address + last, "Mach-O zero-fill has no table bytes");
+    elf_put(bytes.data, text_flags, MachoWord, convert(u64, section.flags));
+    elf_put(bytes.data, table, MachoWord, text + last); macho_bad_data_in_code(cpu, bytes, text + last, "Mach-O raw file offset is not an object address");
+    elf_put(bytes.data, table, MachoWord, address + last);
+    elf_put(bytes.data, table + MachoWord, MachoHalf, MachoWord + 1); macho_bad_data_in_code(cpu, bytes, address + last, "Mach-O jump table crosses section end");
+    elf_put(bytes.data, table + MachoWord, MachoHalf, MachoWord);
+    elf_put(bytes.data, table + MachoWord + MachoHalf, MachoHalf, 0); macho_bad_data_in_code(cpu, bytes, table, "Mach-O invalid range kind");
+}
 fn macho_check_inputs(inputs: vector(ByteBuffer)*, reference: MachoLink*): void {
     var worker_limit: usize = 8;
     for (var workers: usize = 1; workers <= worker_limit; workers *= 2) {
@@ -80,7 +150,7 @@ fn macho_check_inputs(inputs: vector(ByteBuffer)*, reference: MachoLink*): void 
         utility_check(macho_link_run(&link) && link.output.length == reference.output.length && utility_equal(link.output.data, reference.output.data, link.output.length), "Mach-O deterministic worker output");
         utility_check(!macho_link_run(&link) && link.output.length == 0, "Mach-O single-use request clears stale output");
     }
-    macho_check_overlap(inputs, reference); macho_check_signature(reference);
+    macho_check_overlap(inputs, reference); macho_check_signature(reference); macho_check_data_in_code(reference.cpu);
     var cancel: MachoLink = default; defer macho_link_close(&cancel); macho_check_load(&cancel, inputs, reference.cpu); cancel.workers = worker_limit;
     var cancellation: MachoCancelProbe = { link: &cancel, ..default }; cancel.cancel = macho_check_cancel; cancel.cancel_context = bits(void*, &cancellation);
     utility_check(!macho_link_run(&cancel) && cancel.error.kind == MachoError.Cancelled && cancel.output.length == 0 && cancellation.polls > 1 && cancel.store.views == 0, "Mach-O cancellation drains active jobs");

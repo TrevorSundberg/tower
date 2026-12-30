@@ -121,27 +121,22 @@ fn macho_metadata(link: MachoLink*): bool {
     var ranges: vector(MachoDataRange) = default; defer vector_dispose(&ranges);
     foreach (var & entry in &link.objects) {
         foreach (var & range in &entry.object.data_ranges) {
-            var found = false;
-            foreach (var & section in &entry.object.sections) {
-                if section.discarded || section.compact || section.bytes.length == 0 { continue; }
-                var file = convert(u64, bits(usize, section.bytes.data) - bits(usize, entry.object.bytes.data));
-                if range.file < file || range.file - file >= section.size || range.length > section.size - (range.file - file) { continue; }
-                var output = *range; output.file += section.file - file;
-                if !vector_push(&ranges, output) { return false; }
-                found = true; break;
-            }
-            if !found { return macho_fail(&link.error, MachoError.Input, entry.object.name, range.file); }
+            var output = *range;
+            output.offset += entry.object.sections.data[range.section].file;
+            if !vector_push(&ranges, output) { return false; }
         }
     }
     // Small optional jump-table directory, independent of symbol/relocation
     // scale. Keep its file ranges ordered for dyld and disassemblers.
     for (var index: usize = 1; index < ranges.length; index++) {
         var range = ranges.data[index]; var at = index;
-        while at != 0 && ranges.data[at - 1].file > range.file { ranges.data[at] = ranges.data[at - 1]; at--; }
+        while at != 0 && ranges.data[at - 1].offset > range.offset { ranges.data[at] = ranges.data[at - 1]; at--; }
         ranges.data[at] = range;
     }
     foreach (var & range in &ranges) {
-        if !macho_number(&link.data_in_code, MachoWord, range.file) || !macho_number(&link.data_in_code, MachoHalf, range.length) || !macho_number(&link.data_in_code, MachoHalf, range.kind) { return false; }
+        if !macho_number(&link.data_in_code, MachoWord, range.offset)
+            || !macho_number(&link.data_in_code, MachoHalf, convert(u64, range.length))
+            || !macho_number(&link.data_in_code, MachoHalf, convert(u64, range.kind)) { return false; }
     }
     var got_section = &link.sections.data[link.got_section]; var stubs = &link.sections.data[link.stub_section];
     foreach (var symbol in &link.got) {
