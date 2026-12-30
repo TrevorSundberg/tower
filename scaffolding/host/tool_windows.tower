@@ -1,0 +1,89 @@
+import tower;
+import library.libc;
+import library.bytes;
+import library.bytes_types;
+import library.program_types;
+import windows_text;
+// Windows x64 for a program without a window. See tool_targets.tower.
+import libc_text;
+import clock_windows;
+import files_windows;
+import process_windows;
+import computer_windows;
+
+// No C library is linked, only kernel32, whose import library comes with the compiler. So
+// a tool can be built on a computer that has no Windows SDK.
+
+extern fn GetCommandLineW(): u16*;
+extern fn GetEnvironmentVariableW(name: u16*, out: u16*, size: u32): u32;
+extern fn ExitProcess(status: u32): void;
+
+export fn program_exit(status: i32): void { ExitProcess(bits(u32, status)); }
+export fn program_print(text: u8*): void {
+    // One write for the line and its end, so that lines of several programs do not mix.
+    var line: ByteBuffer = default;
+    defer bytes_dispose(&line);
+    if !bytes_append(&line, text, strlen(text)) || !bytes_push(&line, b'\n') { return; }
+    var output = GetStdHandle(4294967285);
+    var at: usize = 0;
+    while at < line.length {
+        var done: u32 = 0;
+        if WriteFile(output, line.data + at, convert(u32, line.length - at), &done, null) == 0 || done == 0 { return; }
+        at += convert(usize, done);
+    }
+}
+export fn program_flush(): void {}
+export fn program_host_alert(title: u8*, text: u8*): bool { return false; }
+
+// Argument index of the command line, by the rules of Microsoft's C library. Index 0 is
+// the program, which has simpler rules.
+fn windows_argument(line: u16*, index: usize, out: u16*): bool {
+    var quoted = false;
+    if index == 0 { return false; }
+    while *line != 0 && (quoted || (*line != b' ' && *line != b'\t')) { if *line == b'"' { quoted = !quoted; } line++; }
+    for (var at: usize = 1; ; at++) {
+        while *line == b' ' || *line == b'\t' { line++; }
+        if *line == 0 { return false; }
+        quoted = false;
+        var length: usize = 0;
+        while *line != 0 && (quoted || (*line != b' ' && *line != b'\t')) {
+            var slashes: usize = 0;
+            while *line == b'\\' { slashes++; line++; }
+            var quote = *line == b'"';
+            for (var i: usize = 0 .. quote ? slashes / 2 : slashes) { if at == index { out[length] = b'\\'; } length++; }
+            if quote && slashes % 2 == 0 {
+                line++;
+                if quoted && *line == b'"' { if at == index { out[length] = b'"'; } length++; line++; } else { quoted = !quoted; }
+            } else if quote || slashes == 0 {
+                if at == index { out[length] = *line; }
+                length++;
+                line++;
+            }
+        }
+        if at == index { out[length] = 0; return true; }
+    }
+}
+export fn program_argument(index: usize, out: ByteBuffer*): bool {
+    var line = GetCommandLineW();
+    var count: usize = 1;
+    while line[count - 1] != 0 { count++; }
+    var word = alloc(u16, count);
+    defer free(word);
+    return word != null && windows_argument(line, index + 1, word) && windows_utf8(out, word);
+}
+
+export fn puts(text: u8*): i32 { program_print(text); return 0; }
+export fn exit(status: i32): void { program_exit(status); }
+export fn abort(): void { program_exit(3); }
+// The text stays until the program ends.
+export fn getenv(name: u8*): u8* {
+    var wide_name: u16[1024];
+    if !windows_wide(name, &wide_name[0], 1024) { return null; }
+    var size = GetEnvironmentVariableW(&wide_name[0], null, 0);
+    if size == 0 { return null; }
+    var value = alloc(u16, convert(usize, size) + 1);
+    defer free(value);
+    var text: ByteBuffer = default;
+    if value == null || GetEnvironmentVariableW(&wide_name[0], value, size) >= size || !windows_utf8(&text, value) { return null; }
+    return text.data;
+}

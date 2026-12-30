@@ -9,7 +9,8 @@ import driver_windows_arguments;
 
 // Windows x64. Start a program directly, with no shell and no new console.
 // The child inherits only its three standard streams, even during parallel
-// starts with separate logs.
+// starts with separate logs. A tree of processes is a job object: Windows ends
+// everything in it when its last handle is closed, so also when this program is killed.
 struct ProcessSecurity { size: u32; descriptor: void*; inherit: i32; }
 struct ProcessStartup {
     size: u32; reserved: void*; desktop: u16*; title: u16*;
@@ -17,6 +18,17 @@ struct ProcessStartup {
     input: void*; output: void*; error: void*; attributes: void*;
 }
 struct ProcessInfo { process: void*; thread: void*; id: u32; thread_id: u32; }
+struct JobCounters { reads: u64; writes: u64; others: u64; read_bytes: u64; written_bytes: u64; other_bytes: u64; }
+// JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION and JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+struct JobAccounting {
+    user: u64; kernel: u64; period_user: u64; period_kernel: u64;
+    faults: u32; processes: u32; active: u32; terminated: u32; counters: JobCounters;
+}
+struct JobLimits {
+    process_time: u64; job_time: u64; flags: u32; least_set: usize; most_set: usize; active: u32; affinity: usize;
+    priority: u32; scheduling: u32; counters: JobCounters;
+    process_memory: usize; job_memory: usize; peak_process: usize; peak_job: usize;
+}
 
 extern fn GetStdHandle(kind: u32): void*;
 extern fn GetCurrentProcess(): void*;
@@ -33,7 +45,22 @@ extern fn TerminateProcess(handle: void*, status: u32): i32;
 extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
 extern fn WaitForMultipleObjects(count: u32, handles: void**, all: i32, milliseconds: u32): u32;
 extern fn GetExitCodeProcess(handle: void*, code: u32*): i32;
+extern fn GetProcessTimes(handle: void*, created: u64*, ended: u64*, kernel: u64*, user: u64*): i32;
+extern fn GetProcessIoCounters(handle: void*, counters: JobCounters*): i32;
 extern fn GetLastError(): u32;
+extern fn GetErrorMode(): u32;
+extern fn SetErrorMode(mode: u32): u32;
+extern fn CreateJobObjectW(security: void*, name: u16*): void*;
+extern fn SetInformationJobObject(job: void*, kind: i32, value: void*, size: u32): i32;
+extern fn QueryInformationJobObject(job: void*, kind: i32, value: void*, size: u32, length: u32*): i32;
+extern fn TerminateJobObject(job: void*, status: u32): i32;
+extern fn GetEnvironmentStringsW(): u16*;
+extern fn FreeEnvironmentStringsW(texts: u16*): i32;
+
+var JobAccountingKind: i32 = 8;
+var JobLimitKind: i32 = 9;
+var ProcessForever: u32 = 4294967295;
+var ProcessStopped: u32 = 137;                    // as if by signal 9
 
 fn windows_child_file(path: u8*, access: u32, creation: u32): void* {
     var security: ProcessSecurity = {24, null, 1};
@@ -54,9 +81,68 @@ fn windows_child_stream(kind: u32): void* {
     return copy;
 }
 
-fn windows_start(process: ChildProcess*, arguments: u8**, output: u8*, append: bool): bool {
+// FILE_APPEND_DATA with OPEN_ALWAYS, or GENERIC_WRITE with CREATE_ALWAYS.
+fn windows_child_output(path: u8*, append: bool, kind: u32): void* {
+    if path == null { return windows_child_stream(kind); }
+    return windows_child_file(path, append ? 4 : 1073741824, append ? 4 : 2);
+}
+
+fn windows_upper(c: u16): u16 { return c >= b'a' && c <= b'z' ? c - 32 : c; }
+fn windows_name_before(left: u16*, right: u16*): bool {
+    for (var i: usize = 0; ; i++) {
+        var a = left[i] == b'=' ? convert(u16, 0) : windows_upper(left[i]);
+        var b = right[i] == b'=' ? convert(u16, 0) : windows_upper(right[i]);
+        if a != b { return a < b; }
+        if a == 0 { return false; }
+    }
+}
+// The texts one after the other, sorted by name as Windows wants them, and a NUL at the end.
+fn windows_environment(environment: u8**, out: ByteBuffer*): bool {
+    var count: usize = 0;
+    var units: usize = 1;
+    for (; environment[count] != null; count++) {
+        var size = MultiByteToWideChar(WindowsUtf8, WindowsBadText, environment[count], -1, null, 0);
+        if size <= 0 { return false; }
+        units += convert(usize, size);
+    }
+    var texts = alloc(u16, units); var order = alloc(u16*, count + 1);
+    defer { free(texts); free(order); }
+    if texts == null || order == null || !bytes_reserve(out, units * 2 + 2) { return false; }
+    var at: usize = 0;
+    for (var i: usize = 0 .. count) {
+        var size = MultiByteToWideChar(WindowsUtf8, WindowsBadText, environment[i], -1, texts + at, convert(i32, units - at));
+        if size <= 0 { return false; }
+        var place = i;
+        while place > 0 && windows_name_before(texts + at, order[place - 1]) { order[place] = order[place - 1]; place--; }
+        order[place] = texts + at;
+        at += convert(usize, size);
+    }
+    var block = bits(u16*, out.data);
+    var end: usize = 0;
+    for (var i: usize = 0 .. count) {
+        for (var from: usize = 0; ; from++) { block[end++] = order[i][from]; if order[i][from] == 0 { break; } }
+    }
+    block[end] = 0;
+    if count == 0 { block[1] = 0; }
+    return true;
+}
+
+fn windows_job(): void* {
+    // Neither a missing library nor a crash opens a window. Children inherit this.
+    SetErrorMode(GetErrorMode() | 3);
+    var job = CreateJobObjectW(null, null);
+    if job == null { return null; }
+    var limits: JobLimits = {flags: 9216, ..default};  // KILL_ON_JOB_CLOSE, DIE_ON_UNHANDLED_EXCEPTION
+    if SetInformationJobObject(job, JobLimitKind, &limits, convert(u32, sizeof(JobLimits))) != 0 { return job; }
+    CloseHandle(job);
+    return null;
+}
+
+export fn process_open(process: ChildProcess*, arguments: u8**, given: ProcessOptions*): bool {
     *process = default;
     if arguments == null || arguments[0] == null || arguments[0][0] == 0 { return false; }
+    var none: ProcessOptions = default;
+    var options = given == null ? &none : given;
     var command: ByteBuffer = default; defer bytes_dispose(&command);
     for (var i: usize = 0; arguments[i] != null; i++) {
         if i != 0 && !bytes_push(&command, 32) { return false; }
@@ -64,40 +150,51 @@ fn windows_start(process: ChildProcess*, arguments: u8**, output: u8*, append: b
     }
     var wide: u16[32768];
     if !bytes_push(&command, 0) || !windows_wide(command.data, &wide[0], 32767) { return false; }
+    var folder: u16[4096];
+    if options.folder != null && !windows_wide(options.folder, &folder[0], 4096) { return false; }
+    var environment: ByteBuffer = default; defer bytes_dispose(&environment);
+    if options.environment != null && !windows_environment(options.environment, &environment) { return false; }
 
     var startup: ProcessStartup = default;
     startup.size = 112; // STARTUPINFOEXW
     startup.flags = 256; // STARTF_USESTDHANDLES
-    startup.input = windows_child_stream(4294967286);
+    startup.input = options.input != null ? windows_child_file(options.input, 2147483648, 3) : windows_child_stream(4294967286);
     if startup.input == null { return false; }
     defer CloseHandle(startup.input);
-    // FILE_APPEND_DATA with OPEN_ALWAYS, or GENERIC_WRITE with CREATE_ALWAYS.
-    startup.output = output != null ? windows_child_file(output, append ? 4 : 1073741824, append ? 4 : 2)
-                                    : windows_child_stream(4294967285);
+    startup.output = windows_child_output(options.output, options.append, 4294967285);
     if startup.output == null { return false; }
     defer CloseHandle(startup.output);
-    startup.error = output != null ? startup.output : windows_child_stream(4294967284);
+    var shared = options.errors == null && options.output != null;
+    startup.error = shared ? startup.output : windows_child_output(options.errors, options.append, 4294967284);
     if startup.error == null { return false; }
-    defer { if output == null { CloseHandle(startup.error); } }
+    defer { if !shared { CloseHandle(startup.error); } }
 
+    var job: void* = null;
+    if options.tree { job = windows_job() ?? return false; }
+    var started = false;
+    defer { if job != null && !started { CloseHandle(job); } }
+
+    var count: u32 = options.tree ? 2 : 1;
     var size: usize = 0;
-    InitializeProcThreadAttributeList(null, 1, 0, &size);
+    InitializeProcThreadAttributeList(null, count, 0, &size);
     var list: ByteBuffer = default; defer bytes_dispose(&list);
     if size == 0 || !bytes_reserve(&list, size) { return false; }
     startup.attributes = bits(void*, list.data);
-    if InitializeProcThreadAttributeList(startup.attributes, 1, 0, &size) == 0 { return false; }
+    if InitializeProcThreadAttributeList(startup.attributes, count, 0, &size) == 0 { return false; }
     defer DeleteProcThreadAttributeList(startup.attributes);
     var handles: void*[3] = {startup.input, startup.output, startup.error};
-    var bytes: usize = output == null ? 24 : 16;
-    // PROC_THREAD_ATTRIBUTE_HANDLE_LIST
+    var bytes: usize = shared ? 16 : 24;
+    // PROC_THREAD_ATTRIBUTE_HANDLE_LIST, and _JOB_LIST. In the job from its first instruction.
     if UpdateProcThreadAttribute(startup.attributes, 0, 131074, bits(void*, &handles[0]), bytes, null, null) == 0 { return false; }
+    if options.tree && UpdateProcThreadAttribute(startup.attributes, 0, 131085, bits(void*, &job), 8, null, null) == 0 { return false; }
 
     var info: ProcessInfo = default;
-    var flags: u32 = 524288; // EXTENDED_STARTUPINFO_PRESENT
+    var flags: u32 = 524288 | 1024; // EXTENDED_STARTUPINFO_PRESENT, CREATE_UNICODE_ENVIRONMENT
     // A child using console handles needs the parent's console. When the
     // parent has none, CREATE_NO_WINDOW keeps console programs headless.
-    if GetConsoleCP() == 0 { flags |= 134217728; }
-    if CreateProcessW(null, &wide[0], null, null, 1, flags, null, null, &startup, &info) == 0 {
+    if options.tree || GetConsoleCP() == 0 { flags |= 134217728; }
+    if CreateProcessW(null, &wide[0], null, null, 1, flags, bits(void*, environment.data),
+        options.folder == null ? null : &folder[0], &startup, &info) == 0 {
         var error = GetLastError();
         if error != 2 && error != 3 && error != 5 && error != 193 { return false; }
         process.status = 127;
@@ -107,14 +204,43 @@ fn windows_start(process: ChildProcess*, arguments: u8**, output: u8*, append: b
     CloseHandle(info.thread);
     process.id = bits(i32, info.id);
     process.handle = info.process;
+    process.tree = job;
+    started = true;
     return true;
 }
 
-export fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool {
-    return windows_start(process, arguments, output, false);
+fn windows_usage(process: ChildProcess*, usage: ProcessUsage*): bool {
+    if process.tree == null {
+        var created: u64; var ended: u64; var kernel: u64 = 0; var user: u64 = 0;
+        var counters: JobCounters = default;
+        if GetProcessTimes(process.handle, &created, &ended, &kernel, &user) == 0 { return false; }
+        GetProcessIoCounters(process.handle, &counters);
+        *usage = {processor: (kernel + user) * 100, written: counters.written_bytes, ..default};
+        return true;
+    }
+    var accounting: JobAccounting = default;
+    var limits: JobLimits = default;
+    if QueryInformationJobObject(process.tree, JobAccountingKind, &accounting, convert(u32, sizeof(JobAccounting)), null) == 0
+        || QueryInformationJobObject(process.tree, JobLimitKind, &limits, convert(u32, sizeof(JobLimits)), null) == 0 { return false; }
+    *usage = {processor: (accounting.user + accounting.kernel) * 100, memory: convert(u64, limits.peak_job),
+        written: accounting.counters.written_bytes};
+    return true;
 }
-export fn process_start_append(process: ChildProcess*, arguments: u8**, output: u8*): bool {
-    return windows_start(process, arguments, output, true);
+export fn process_usage(process: ChildProcess*, usage: ProcessUsage*): bool {
+    if process.ended { *usage = process.used; return true; }
+    return process.handle != null && windows_usage(process, usage);
+}
+
+// Ends what is left of a job. Its files are free afterwards.
+fn windows_end_job(job: void*): void {
+    TerminateJobObject(job, ProcessStopped);
+    var self = GetCurrentProcess();
+    for (var attempt = 0; attempt < 2000; attempt++) {
+        var accounting: JobAccounting = default;
+        if QueryInformationJobObject(job, JobAccountingKind, &accounting, convert(u32, sizeof(JobAccounting)), null) == 0
+            || accounting.active == 0 { return; }
+        WaitForSingleObject(self, 1);              // this program does not end, so it sleeps
+    }
 }
 
 fn windows_collect(process: ChildProcess*, timeout: u32): bool {
@@ -122,15 +248,19 @@ fn windows_collect(process: ChildProcess*, timeout: u32): bool {
     if process.handle == null || WaitForSingleObject(process.handle, timeout) != 0 { return false; }
     var status: u32 = 0;
     if GetExitCodeProcess(process.handle, &status) == 0 { return false; }
+    if process.tree != null { windows_end_job(process.tree); }
+    windows_usage(process, &process.used);
+    if process.tree != null { CloseHandle(process.tree); }
     CloseHandle(process.handle);
     process.handle = null;
+    process.tree = null;
     process.status = bits(i32, status);
     process.ended = true;
     return true;
 }
 
 export fn process_ended(process: ChildProcess*): bool { return windows_collect(process, 0); }
-export fn process_wait(process: ChildProcess*): bool { return windows_collect(process, 4294967295); }
+export fn process_wait(process: ChildProcess*): bool { return windows_collect(process, ProcessForever); }
 export fn process_wait_any(processes: ChildProcess*, count: usize): usize {
     if processes == null || count == 0 || count > 64 { return count; }
     var handles: void*[64];
@@ -139,9 +269,31 @@ export fn process_wait_any(processes: ChildProcess*, count: usize): usize {
         if processes[i].handle == null { return count; }
         handles[i] = processes[i].handle;
     }
-    var index = convert(usize, WaitForMultipleObjects(convert(u32, count), &handles[0], 0, 4294967295));
+    var index = convert(usize, WaitForMultipleObjects(convert(u32, count), &handles[0], 0, ProcessForever));
     return index < count && process_ended(&processes[index]) ? index : count;
 }
 export fn process_stop(process: ChildProcess*): void {
-    if !process.ended && process.handle != null { TerminateProcess(process.handle, 137); }
+    if process.ended || process.handle == null { return; }
+    if process.tree != null { TerminateJobObject(process.tree, ProcessStopped); }
+    else { TerminateProcess(process.handle, ProcessStopped); }
+}
+
+export fn process_environment(context: void*, visit: function(void, void*, u8*)): bool {
+    var texts = GetEnvironmentStringsW() ?? return false;
+    defer FreeEnvironmentStringsW(texts);
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var at: usize = 0;
+    while texts[at] != 0 {
+        // "=C:=C:\\folder" is where the command prompt was on a drive.
+        var hidden = texts[at] == b'=';
+        if !hidden && !windows_utf8(&text, texts + at) { return false; }
+        while texts[at] != 0 { at++; }
+        at++;
+        if hidden { continue; }
+        for (var i: usize = 0; i < text.length && text.data[i] != b'='; i++) {
+            if text.data[i] >= b'a' && text.data[i] <= b'z' { text.data[i] -= 32; }
+        }
+        visit(context, text.data);
+    }
+    return true;
 }

@@ -2,7 +2,7 @@ import tower;
 
 // Preserve the compiler's resource order, including the prelude and the
 // foreign grammar. Browser clients use the export from list_builtin_modules.
-struct BuiltinModuleSources { paths: u8*[285]; }
+struct BuiltinModuleSources { paths: u8*[287]; }
 
 fn builtin_module_sources(): BuiltinModuleSources {
     var modules: BuiltinModuleSources = {{
@@ -42,6 +42,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/color_text.tower",
         "library/compiler_work.tower",
         "library/compiler_work_types.tower",
+        "library/computer.tower",
         "library/control_flow_joins.tower",
         "library/crc32.tower",
         "library/decimal_text.tower",
@@ -209,6 +210,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/platform.tower",
         "library/platform_input.tower",
         "library/png.tower",
+        "library/process_environment.tower",
         "library/program.tower",
         "library/program_loop.tower",
         "library/program_types.tower",

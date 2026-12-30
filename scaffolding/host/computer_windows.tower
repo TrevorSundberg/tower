@@ -1,0 +1,23 @@
+import tower;
+import library.computer;
+
+// Windows x64. Implements library/computer.tower.
+
+struct WindowsMemory {
+    size: u32; load: u32; physical: u64; free_physical: u64; commit: u64; free_commit: u64;
+    address_space: u64; free_address_space: u64; extended: u64;
+}
+extern fn GlobalMemoryStatusEx(memory: WindowsMemory*): i32;
+extern fn GetActiveProcessorCount(group: u32): u32;
+
+export fn computer_look(computer: Computer*): bool {
+    var threads = GetActiveProcessorCount(65535);      // of all processor groups
+    *computer = {system: ComputerSystem.Windows, threads: threads == 0 ? 1 : threads, ..default};
+    var memory: WindowsMemory = default;
+    memory.size = convert(u32, sizeof(WindowsMemory));
+    if GlobalMemoryStatusEx(&memory) == 0 { return false; }
+    computer.memory = memory.physical;
+    // Windows refuses an allocation once the commit limit is reached, whatever is free.
+    computer.free_memory = memory.free_physical < memory.free_commit ? memory.free_physical : memory.free_commit;
+    return true;
+}

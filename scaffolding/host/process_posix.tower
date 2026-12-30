@@ -18,6 +18,8 @@ fn posix_collect(process: ChildProcess*, options: i32, error: i32*): i32 {
         if result == process.id { break; }
         if *error != 4 { return -1; }
     }
+    if process.tree != null { kill(-process.id, 9); }    // what it left behind in its session
+    process.tree = null;
     process.ended = true;
     process.status = (status & 127) != 0 ? 128 + (status & 127) : (status >> 8) & 255;
     return 1;
@@ -35,5 +37,5 @@ fn posix_wait_any(processes: ChildProcess*, count: usize, error: i32*): usize {
     }
 }
 export fn process_stop(process: ChildProcess*): void {
-    if process.id > 0 && !process.ended { kill(process.id, 9); }
+    if process.id > 0 && !process.ended { kill(process.tree != null ? -process.id : process.id, 9); }
 }

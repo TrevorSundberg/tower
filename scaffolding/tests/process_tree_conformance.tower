@@ -1,0 +1,150 @@
+import tower;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import library.byte_span;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.platform;
+import library.process_environment;
+import library.program;
+import library.text_builder;
+import library.threads;
+
+// What ProcessOptions adds to a start, on every system. The children are this program
+// itself, whose path is the first argument. Run it in an empty folder of its own.
+
+fn pause(milliseconds: u64): void { thread_sleep_until(clock_now() + milliseconds * 1000000); }
+fn write_text(path: u8*, text: u8*): bool { return file_write_atomic(path, text, strlen(text)) == 0; }
+fn has_text(path: u8*, wanted: u8*): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    return file_read_all(path, 1000000, &text) == 0 && span_equal(text.data, wanted);
+}
+fn size_of(path: u8*): u64 {
+    var status: FileStatus = default;
+    return file_status(path, &status) == 0 ? status.size : 0;
+}
+
+// Grows a file for as long as the program lives, at most 20 seconds.
+fn beat(path: u8*): i32 {
+    var file: void* = null;
+    if file_open_write(path, &file) != 0 { return 3; }
+    for (var i: u64 = 0 .. 2000) { file_write_at(file, i, ".", 1); pause(10); }
+    file_finish(file);
+    return 4;
+}
+// Waits until the file grows.
+fn beats(path: u8*): bool {
+    for (var i = 0 .. 1000) { if size_of(path) > 2 { return true; } pause(10); }
+    return false;
+}
+fn silent_now(path: u8*): bool {
+    var size = size_of(path);
+    pause(200);
+    return size > 0 && size_of(path) == size;
+}
+
+fn child(name: u8*, word: u8*): i32 {
+    if word == "place" {
+        // Its own folder, environment, input and both outputs.
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        bytes_reserve(&text, 100);
+        var got = platform_read(0, text.data, 99);
+        text.data[got > 0 ? convert(usize, got) : 0] = 0;
+        var good = getenv("TREE_TEST_SET") == "two words, 雪" && getenv("TREE_TEST_GONE") == null && text.data == "typed";
+        platform_write(1, "out", 3);
+        platform_write(2, "err", 3);
+        return write_text("made here", "x") && good ? 5 : 6;
+    }
+    if word == "beat" { return beat("beat"); }
+    if word == "leave" || word == "hold" {
+        // Starts a program that outlives it, or that it waits for.
+        var words: u8*[5] = {name, "child", "beat", name, null};
+        var process: ChildProcess = default;
+        var options: ProcessOptions = {tree: word == "hold", ..default};
+        if !process_open(&process, &words[0], &options) || !beats("beat") { return 7; }
+        if word == "hold" { process_wait(&process); }
+        return 8;
+    }
+    if word == "work" {
+        var size: usize = 64 * 1048576;
+        var data = alloc(u8, size);
+        if data == null { return 9; }
+        var sum: u32 = 0;
+        var end = clock_now() + 300000000;
+        while clock_now() < end { for (var i: usize = 0; i < size; i += 4096) { data[i] += 1; sum += data[i]; } }
+        for (var i = 0 .. 100) { write_text("written", "0123456789"); }
+        return sum == 0 ? 10 : 11;
+    }
+    return 12;
+}
+
+fn check_all(name: u8*): i32 {
+    var process: ChildProcess = default;
+    var words: u8*[5] = {name, "child", "place", name, null};
+
+    // Folder, environment, input and two output files.
+    assert(directory_create("place 雪") == 0 && write_text("typed.txt", "typed"), "prepare");
+    var environment: Environment = default; defer environment.dispose();
+    assert(environment.inherit() && environment.texts.length > 1, "inherit an environment");
+    var had = environment.texts.length;
+    assert(environment.change("TREE_TEST_GONE=1") && environment.change("TREE_TEST_SET=1")
+        && environment.change("TREE_TEST_GO*") && environment.change("TREE_TEST_SET=two words, 雪")
+        && environment.change("TREE_TEST_MORE=1") && environment.change("TREE_TEST_MORE"), "change it");
+    assert(environment.texts.length == had + 1, "one more variable");
+    var options: ProcessOptions = {folder: "place 雪", environment: environment.list(), input: "typed.txt",
+        output: "out.txt", errors: "err.txt", ..default};
+    assert(process_open(&process, &words[0], &options) && process_wait(&process) && process.status == 5, "folder, environment and input");
+    assert(file_exists("place 雪/made here") && !file_exists("made here"), "its folder");
+    assert(has_text("out.txt", "out") && has_text("err.txt", "err"), "two files");
+    options.append = true;
+    options.errors = null;
+    assert(process_open(&process, &words[0], &options) && process_wait(&process) && process.status == 5, "again");
+    assert(has_text("out.txt", "outouterr") && has_text("err.txt", "err"), "one file, longer");
+
+    // Time, memory and bytes of a tree.
+    words[2] = "work";
+    options = {tree: true, output: "work.txt", ..default};
+    assert(process_open(&process, &words[0], &options), "start");
+    var usage: ProcessUsage = default;
+    while !process_ended(&process) { assert(process_usage(&process, &usage), "usage of a live process"); pause(5); }
+    assert(process.status == 11 && process.used.processor > 100000000 && process.used.memory > 60000000
+        && process.used.written >= 1000, "what it used");
+    assert(process_usage(&process, &usage) && usage.processor == process.used.processor, "the same afterwards");
+
+    // The end of a program ends what it left behind, but only in a tree.
+    words[2] = "leave";
+    assert(process_open(&process, &words[0], &options) && process_wait(&process) && process.status == 8, "leave a child behind");
+    assert(silent_now("beat"), "the child ended with the tree");
+    file_remove("beat");
+
+    // Stopping ends all of it.
+    words[2] = "hold";
+    assert(process_open(&process, &words[0], &options) && beats("beat"), "two levels");
+    process_stop(&process);
+    assert(process_wait(&process) && process.status == 137 && silent_now("beat"), "all levels stopped");
+    file_remove("beat");
+
+    // So does the end of the program that opened the tree, even when it is killed.
+    assert(process_start(&process, &words[0], null) && beats("beat"), "a program with a tree of its own");
+    process_stop(&process);
+    assert(process_wait(&process) && process.status == 137 && silent_now("beat"), "its tree ended with it");
+    file_remove("beat");
+
+    // A program that does not exist.
+    var missing: u8*[2] = {"./no such program", null};
+    assert(process_open(&process, &missing[0], &options) && process_wait(&process) && process.status == 127, "missing program");
+    program_print("PASS process trees");
+    return 0;
+}
+fn process_tree_main(): i32 {
+    var first: ByteBuffer = default; var word: ByteBuffer = default; var name: ByteBuffer = default;
+    defer { bytes_dispose(&first); bytes_dispose(&word); bytes_dispose(&name); }
+    if !program_argument(0, &first) { program_print("Give the path of this program"); return 2; }
+    if first.data == "child" { return program_argument(1, &word) && program_argument(2, &name) ? child(name.data, word.data) : 2; }
+    return check_all(first.data);
+}
+program_exit(process_tree_main());

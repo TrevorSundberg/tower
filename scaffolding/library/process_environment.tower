@@ -1,0 +1,61 @@
+import tower;
+import library.byte_span;
+import library.child_process;
+import library.vector;
+
+// The environment of a program to start:
+//
+//     var environment: Environment = default; defer environment.dispose();
+//     environment.inherit() && environment.change("GIT_*") && environment.change("LANG=C")
+//     options.environment = environment.list();
+//
+// Write names in capitals. Windows ignores their case, and the inherited ones come so.
+struct Environment { texts: vector(u8*); failed: bool; }
+
+fn environment_name(text: ByteSpan): ByteSpan {
+    var end: usize = 0;
+    while end < text.length && text.data[end] != b'=' { end++; }
+    return {data: text.data, length: end};
+}
+// "NAME=value" sets a variable, "NAME" removes it, and "NAME*" removes all that begin so.
+// False means out of memory.
+fn Environment_change(environment: Environment*, text: ByteSpan): bool {
+    var name = environment_name(text);
+    var set = name.length != text.length;
+    var all = !set && span_ends_with(name, "*");
+    if all { name.length--; }
+    var kept: usize = 0;
+    foreach (var item in &environment.texts) {
+        var other = environment_name(item);
+        if all ? span_starts_with(other, name) : span_equal(other, name) { free(item); }
+        else { environment.texts.data[kept++] = item; }
+    }
+    environment.texts.length = kept;
+    if !set { return true; }
+    var item = alloc(u8, text.length + 1);
+    if item == null { return false; }
+    copy(item, text.data, text.length);
+    item[text.length] = 0;
+    if vector_push(&environment.texts, item) { return true; }
+    free(item);
+    return false;
+}
+fn environment_add(context: void*, text: u8*): void {
+    var environment = bits(Environment*, context);
+    if !environment.change(text) { environment.failed = true; }
+}
+// Adds everything that this program has. False if the system does not tell, or out of memory.
+fn Environment_inherit(environment: Environment*): bool {
+    return process_environment(environment, environment_add) && !environment.failed;
+}
+// Ends with null. Good until the next change. Null means out of memory.
+fn Environment_list(environment: Environment*): u8** {
+    var texts = &environment.texts;
+    if !vector_reserve(texts, texts.length + 1) { return null; }
+    texts.data[texts.length] = null;
+    return texts.data;
+}
+fn Environment_dispose(environment: Environment*): void {
+    foreach (var item in &environment.texts) { free(item); }
+    vector_dispose(&environment.texts);
+}

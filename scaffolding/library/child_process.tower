@@ -3,17 +3,59 @@ import tower;
 // Pass an argument array without shell interpolation. Linux follows execvp,
 // including its shell fallback for an executable text file. Windows uses CreateProcessW.
 // Each successful start needs a matching wait or a poll that reports completion.
-// A live process owns its native handle. Do not copy it or wait from two threads.
-struct ChildProcess { id: i32; ended: bool; status: i32; handle: void*; }
+// A live process owns its native handles. Do not copy it or wait from two threads.
+struct ChildProcess {
+    id: i32;
+    ended: bool;
+    status: i32;
+    handle: void*;
+    tree: void*;          // the group that ProcessOptions.tree made
+    used: ProcessUsage;   // complete once it ended
+}
+
+// What a process used so far. With ProcessOptions.tree it counts everything that the
+// process started, directly or not. Otherwise the children that a system adds up.
+struct ProcessUsage {
+    processor: u64;       // nanoseconds on all threads together
+    memory: u64;          // bytes, the most that was in use at once. Linux and macOS
+                          // look at it only when process_usage is called
+    written: u64;         // bytes handed to the system for files, pipes and the like
+}
+
+// Zero is what process_start does.
+struct ProcessOptions {
+    folder: u8*;          // where it runs. Null is this program's folder. A relative
+                          // program name then means another file on each system
+    environment: u8**;    // "NAME=value", ends with null. Null is this program's
+    input: u8*;           // a file for its standard input. Null is this program's
+    output: u8*;          // a file for what it prints. Null is where this program prints
+    errors: u8*;          // a file for its error output. Null is the same as output
+    append: bool;         // adds to these files
+    tree: bool;           // Everything that it starts belongs to it: process_stop ends all
+                          // of it, and so does the end of the process itself or of this
+                          // program, however it ends. It has no terminal. Start and
+                          // collect it on a thread that lives until then
+}
 
 // arguments ends with null. The first names the program: a path, or a name to look
 // for in PATH. What it prints replaces the file output, or goes where this program
 // prints if that is null. False when nothing was started. A program that cannot be
 // run ends with status 127. Windows takes UTF-8 and uses Microsoft CRT quoting.
 // Use an absolute executable path when the search order matters.
-extern fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool;
+fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool {
+    var options: ProcessOptions = {output: output, ..default};
+    return process_open(process, arguments, &options);
+}
 // As above, but append to the log, creating it if necessary.
-extern fn process_start_append(process: ChildProcess*, arguments: u8**, output: u8*): bool;
+fn process_start_append(process: ChildProcess*, arguments: u8**, output: u8*): bool {
+    var options: ProcessOptions = {output: output, append: true, ..default};
+    return process_open(process, arguments, &options);
+}
+// The same with everything that ProcessOptions has. Null options are zero.
+extern fn process_open(process: ChildProcess*, arguments: u8**, options: ProcessOptions*): bool;
+// Until process_ended or process_wait collected it. Afterwards process.used has the
+// complete figures. False when the system does not tell.
+extern fn process_usage(process: ChildProcess*, usage: ProcessUsage*): bool;
 // True once it ended. status is then its exit status, or 128 plus the signal that
 // ended it. Never waits. Call it until it returns true, also after process_stop.
 extern fn process_ended(process: ChildProcess*): bool;
@@ -23,5 +65,9 @@ extern fn process_wait(process: ChildProcess*): bool;
 // or count on error. Completed entries are eligible too. Remove them before
 // waiting for more. Never collects the status of a child outside this list.
 extern fn process_wait_any(processes: ChildProcess*, count: usize): usize;
-// Ends it at once. Programs that it started itself go on.
+// Ends it at once. Programs that it started itself go on, unless it was opened with tree.
 extern fn process_stop(process: ChildProcess*): void;
+// Calls visit(context, "NAME=value") for this program's environment. Case does not matter in
+// names on Windows, so they come in capitals there. process_environment.tower makes a list
+// for ProcessOptions out of it.
+extern fn process_environment(context: void*, visit: function(void, void*, u8*)): bool;

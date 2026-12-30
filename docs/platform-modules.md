@@ -77,6 +77,19 @@ count means an error. Remove finished entries before waiting for others.
 `process_stop` requests termination of that child alone. Always collect the
 child afterward to release its native resources.
 
+`process_open` takes `ProcessOptions`: the folder it runs in, its environment, a file
+for its input, separate files for output and errors, and `tree`. A program that is
+opened as a tree owns everything that it starts. All of it ends when the program ends,
+when it is stopped, and when the program that opened it goes away. `process_usage` tells
+the processor time, memory and written bytes of the whole tree while it runs, and
+`child.used` has the final figures. `process_environment` makes an environment out of
+this program's own one.
+
+`computer` tells the system, the threads and the memory of the computer. A tool that
+opens no window can use
+[tool_targets.tower](../scaffolding/host/tool_targets.tower) as its providers. It then
+builds in seconds and needs no other library, on Windows not even the Windows SDK.
+
 ## Files
 
 - `file_system`: read, write, list, copy and replace a file in one step. Errors are one
@@ -134,7 +147,7 @@ drawn, and opens another device after one was lost. The program makes what it dr
 | Contract | Windows | Linux | Page |
 | --- | --- | --- | --- |
 | Program, clock, threads, files, requests | yes | yes | yes, without threads |
-| Child processes | no | yes | no |
+| Child processes | yes | yes | no |
 | Window and input | Win32, XInput | headless | canvas |
 | Sound | WASAPI | headless | Web Audio |
 | `graphics/gpu_device` | Vulkan 1.1 | Vulkan 1.1, without a window | WebGPU |

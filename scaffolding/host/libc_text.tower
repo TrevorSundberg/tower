@@ -1,0 +1,42 @@
+import tower;
+import library.libc;
+
+// The functions of library/libc.tower that work on memory alone, for a program that links
+// no C library.
+
+export fn strlen(text: u8*): usize {
+    var i: usize = 0;
+    while text[i] != 0 { i++; }
+    return i;
+}
+export fn strcmp(left: u8*, right: u8*): i32 {
+    var i: usize = 0;
+    while left[i] != 0 && left[i] == right[i] { i++; }
+    return convert(i32, left[i]) - convert(i32, right[i]);
+}
+export fn strncmp(left: u8*, right: u8*, count: usize): i32 {
+    for (var i: usize = 0; i < count; i++) {
+        if left[i] != right[i] || left[i] == 0 { return convert(i32, left[i]) - convert(i32, right[i]); }
+    }
+    return 0;
+}
+export fn strstr(text: u8*, part: u8*): u8* {
+    var count = strlen(part);
+    loop {
+        if strncmp(text, part, count) == 0 { return text; }
+        if *text == 0 { return null; }
+        text++;
+    }
+}
+export fn memcmp(left: u8*, right: u8*, count: usize): i32 {
+    for (var i: usize = 0; i < count; i++) { if left[i] != right[i] { return convert(i32, left[i]) - convert(i32, right[i]); } }
+    return 0;
+}
+export fn atoi(text: u8*): i32 {
+    while *text == b' ' || (*text >= 9 && *text <= 13) { text++; }
+    var negative = *text == b'-';
+    if negative || *text == b'+' { text++; }
+    var value: i32 = 0;
+    while *text >= b'0' && *text <= b'9' { value = value * 10 - convert(i32, *text - b'0'); text++; }
+    return negative ? value : -value;
+}

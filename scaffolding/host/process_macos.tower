@@ -11,33 +11,52 @@ extern fn posix_spawn_file_actions_init(actions: void**): i32;
 extern fn posix_spawn_file_actions_destroy(actions: void**): i32;
 extern fn posix_spawn_file_actions_addopen(actions: void**, fd: i32, path: u8*, flags: i32, mode: u16): i32;
 extern fn posix_spawn_file_actions_adddup2(actions: void**, from: i32, to: i32): i32;
-extern fn posix_spawnp(id: i32*, file: u8*, actions: void**, attributes: void*, arguments: u8**, environment: u8**): i32;
+extern fn posix_spawn_file_actions_addchdir_np(actions: void**, path: u8*): i32;   // macOS 10.15
+extern fn posix_spawnattr_init(attributes: void**): i32;
+extern fn posix_spawnattr_destroy(attributes: void**): i32;
+extern fn posix_spawnattr_setflags(attributes: void**, flags: i16): i32;
+extern fn posix_spawnp(id: i32*, file: u8*, actions: void**, attributes: void**, arguments: u8**, environment: u8**): i32;
 
-fn macos_start(process: ChildProcess*, arguments: u8**, output: u8*, append: bool): bool {
+export fn process_open(process: ChildProcess*, arguments: u8**, given: ProcessOptions*): bool {
     *process = default;
     if arguments == null || arguments[0] == null || arguments[0][0] == 0 { return false; }
+    var none: ProcessOptions = default;
+    var options = given == null ? &none : given;
     var actions: void* = null;
     if posix_spawn_file_actions_init(&actions) != 0 { return false; }
     defer posix_spawn_file_actions_destroy(&actions);
-    if output != null {
-        // O_WRONLY | O_CREAT | (O_APPEND or O_TRUNC), mode 0644.
-        if posix_spawn_file_actions_addopen(&actions, 1, output, append ? 521 : 1537, 420) != 0
-            || posix_spawn_file_actions_adddup2(&actions, 1, 2) != 0 { return false; }
-    }
+    var attributes: void* = null;
+    if posix_spawnattr_init(&attributes) != 0 { return false; }
+    defer posix_spawnattr_destroy(&attributes);
+    // POSIX_SPAWN_SETSID
+    if options.tree && posix_spawnattr_setflags(&attributes, 1024) != 0 { return false; }
+    // O_WRONLY | O_CREAT | (O_APPEND or O_TRUNC), mode 0644. The files are opened in this
+    // program's folder, so before the change.
+    var writing: i32 = options.append ? 521 : 1537;
+    if options.input != null && posix_spawn_file_actions_addopen(&actions, 0, options.input, 0, 0) != 0 { return false; }
+    if options.output != null && posix_spawn_file_actions_addopen(&actions, 1, options.output, writing, 420) != 0 { return false; }
+    if options.errors != null { if posix_spawn_file_actions_addopen(&actions, 2, options.errors, writing, 420) != 0 { return false; } }
+    else if options.output != null && posix_spawn_file_actions_adddup2(&actions, 1, 2) != 0 { return false; }
+    if options.folder != null && posix_spawn_file_actions_addchdir_np(&actions, options.folder) != 0 { return false; }
     var id: i32 = 0;
-    var error = posix_spawnp(&id, arguments[0], &actions, null, arguments, *_NSGetEnviron());
-    if error == 0 { process.id = id; return true; }
+    var environment = options.environment == null ? *_NSGetEnviron() : options.environment;
+    var error = posix_spawnp(&id, arguments[0], &actions, &attributes, arguments, environment);
+    if error == 0 {
+        process.id = id;
+        if options.tree { process.tree = bits(void*, convert(usize, id)); }
+        return true;
+    }
     // ENOENT, ENOEXEC, EACCES, ENOTDIR or EBADARCH.
     if error != 2 && error != 8 && error != 13 && error != 20 && error != 86 { return false; }
     process.status = 127;
     process.ended = true;
     return true;
 }
-export fn process_start(process: ChildProcess*, arguments: u8**, output: u8*): bool {
-    return macos_start(process, arguments, output, false);
-}
-export fn process_start_append(process: ChildProcess*, arguments: u8**, output: u8*): bool {
-    return macos_start(process, arguments, output, true);
+export fn process_usage(process: ChildProcess*, usage: ProcessUsage*): bool { return false; }
+export fn process_environment(context: void*, visit: function(void, void*, u8*)): bool {
+    var texts = *_NSGetEnviron();
+    for (var i: usize = 0; texts[i] != null; i++) { visit(context, texts[i]); }
+    return true;
 }
 export fn process_ended(process: ChildProcess*): bool { return posix_collect(process, 1, __error()) == 1; }
 export fn process_wait(process: ChildProcess*): bool { return posix_collect(process, 0, __error()) == 1; }

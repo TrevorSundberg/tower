@@ -1,0 +1,14 @@
+import library.provider_constraint;
+
+// The backends of a tool: program start, clock, threads, files, processes and what the
+// computer has. No window, sound, graphics or requests, so it builds in a moment and
+// links no other library. Use it in place of targets.tower:
+//     tower tool.tower --providers scaffolding/host/tool_targets.tower
+// A tool ends with program_exit, not with program_run.
+
+[provider_for(ProviderLinuxX64Gnu)]
+struct tool_linux {}
+[provider_for(ProviderWindowsX64Gnu | ProviderWindowsX64Msvc)]
+struct tool_windows {}
+[provider_for(ProviderMacArm64)]
+struct tool_macos {}
