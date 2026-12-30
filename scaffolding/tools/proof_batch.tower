@@ -1,0 +1,125 @@
+import tower;
+import proof_entry_roots;
+import tool_files_posix;
+import tool_files_linux;
+import .host.driver_files;
+import .compiler.host_text;
+import .library.libc;
+import .library.bytes;
+import .library.bytes_types;
+import .library.vector;
+
+// One batch owns exactly three private objects. No path to this directory
+// comes from the caller, a prior result or an environment variable.
+struct SharedRule { file: u8*; object: u8*; report: u8*; header: u8*; }
+struct SharedRules { rows: SharedRule[3]; }
+fn shared_rules(): SharedRules {
+    return {{
+        {"recorded_last_reader.lean", "recorded_last_reader.olean", "recorded_last_reader.log", "namespace Cells\n"},
+        {"exported_inventory.lean", "exported_inventory.olean", "exported_inventory.log", "import recorded_last_reader\n"},
+        {"inventory_answers.lean", "inventory_answers.olean", "inventory_answers.log", "import exported_inventory\n"}
+    }};
+}
+
+struct ProofBatch {
+    directory: ByteBuffer;
+    search: ByteBuffer;
+    export_path: ByteBuffer;
+    version: ByteBuffer;
+    sources: ByteBuffer[3];
+    reports: ByteBuffer[3];
+    verified: bool;
+}
+
+fn open_batch(batch: ProofBatch*): bool {
+    var dir: ByteBuffer = default;
+    defer bytes_dispose(&dir);
+    if !proof_text(&dir, "/tmp/tower-rules.XXXXXX") || !host_text_terminate(&dir)
+        || mkdtemp(dir.data) == null { return false; }
+    batch.directory = dir;
+    dir = default;
+    // Only leanexport needs to find the just-compiled client module in ".".
+    return proof_text(&batch.search, "LEAN_PATH=") && proof_text(&batch.search, batch.directory.data)
+        && host_text_terminate(&batch.search) && proof_text(&batch.export_path, batch.search.data)
+        && proof_text(&batch.export_path, ":.") && host_text_terminate(&batch.export_path);
+}
+
+fn clear_batch(batch: ProofBatch*): bool {
+    batch.verified = false;
+    var ok = true;
+    var rules = shared_rules();
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    for (var i: usize = 0 .. countof(rules.rows)) {
+        bytes_dispose(&batch.sources[i]);
+        bytes_dispose(&batch.reports[i]);
+        if batch.directory.data == null { continue; }
+        if !tool_join(&path, batch.directory.data, rules.rows[i].object)
+            || (tool_file_kind(path.data, false) != ToolFileKind.Missing && remove(path.data) != 0) { ok = false; }
+    }
+    bytes_dispose(&batch.version);
+    return ok;
+}
+
+fn close_batch(batch: ProofBatch*): bool {
+    var ok = clear_batch(batch);
+    if batch.directory.data != null && rmdir(batch.directory.data) != 0 {
+        puts("Cannot remove the private proof directory.");
+        puts(batch.directory.data);
+        ok = false;
+    }
+    bytes_dispose(&batch.directory);
+    bytes_dispose(&batch.search);
+    bytes_dispose(&batch.export_path);
+    return ok;
+}
+
+fn same_text(left: ByteBuffer*, right: ByteBuffer*): bool {
+    return left.length != 0 && left.length == right.length && memcmp(left.data, right.data, left.length) == 0;
+}
+
+fn same_rules(batch: ProofBatch*, version: ByteBuffer*, sources: ByteBuffer*): bool {
+    if batch == null || !batch.verified || !same_text(version, &batch.version) { return false; }
+    for (var i: usize = 0 .. countof(batch.sources)) {
+        if !same_text(&sources[i], &batch.sources[i]) { return false; }
+    }
+    return true;
+}
+
+// Only the driver's own verified reports may accompany a reused rule.
+// Exclusive creation keeps each item's evidence separate.
+fn write_rule_report(work: u8*, file: u8*, report: ByteBuffer*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if report.length == 0 || !tool_join(&path, work, file) { return false; }
+    var stream = fopen(path.data, "wbxe");
+    if stream == null { return false; }
+    var ok = fwrite(report.data, 1, report.length, stream) == report.length && ferror(stream) == 0;
+    return fclose(stream) == 0 && ok;
+}
+
+enum ProofMode: u8 { Entry, Library, ActivePrefix, ActiveEntry, Heap, Held }
+struct ProofRequest { source: u8*; symbol: u8*; mode: ProofMode; }
+
+// Collect complete requests before any path options or proof generation.
+// An omitted mode after --also always includes startup, even after a prefix.
+fn batch_options(argc: i32, argv: u8**, requests: vector(ProofRequest)*): i32 {
+    var at: i32 = 1;
+    while at < argc {
+        if argc - at < 2 || *argv[at] == 0 || *argv[at+1] == 0 { return -1; }
+        var first = at == 1;
+        if !first && (strncmp(argv[at], "--", 2) == 0 || strncmp(argv[at+1], "--", 2) == 0) { return -1; }
+        var item: ProofRequest = {argv[at], argv[at+1], first ? ProofMode.Entry : ProofMode.ActiveEntry};
+        at += 2;
+        if first && item.symbol == "--infer-heap" { item.mode = ProofMode.Heap; }
+        else if at < argc {
+            if first && argv[at] == "--held-entry" { item.mode = ProofMode.Held; at++; }
+            else if first && argv[at] == "--library" { item.mode = ProofMode.Library; at++; }
+            else if argv[at] == "--active-prefix" { item.mode = ProofMode.ActivePrefix; at++; }
+            else if argv[at] == "--active-entry" { item.mode = ProofMode.ActiveEntry; at++; }
+        }
+        if !vector_push(requests, item) { return -1; }
+        if at == argc || argv[at] != "--also" { return at; }
+        if item.mode != ProofMode.ActiveEntry && item.mode != ProofMode.ActivePrefix { return -1; }
+        at++;
+    }
+    return -1;
+}

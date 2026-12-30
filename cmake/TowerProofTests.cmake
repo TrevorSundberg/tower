@@ -9,8 +9,10 @@ tower_runtime_object(tower-proof-check "${proof_root}/tests/proof_check.tower" "
 tower_runtime_object(tower-proof-decisions "${proof_root}/tests/proof_lean_decision_chain.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-copies "${proof_root}/tests/proof_lean_copy_expansion.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-exports "${proof_root}/tests/proof_lean_exported_execution.tower" "${proof_triple}")
+tower_runtime_object(tower-proof-capacity "${proof_root}/tests/proof_lean_capacity.tower" "${proof_triple}")
+tower_runtime_object(tower-proof-held "${proof_root}/tests/proof_lean_saved_loan.tower" "${proof_triple}")
 add_executable(tower-proof-check "${tower-proof-check_OBJECT}" "${tower-proof-decisions_OBJECT}"
-  "${tower-proof-copies_OBJECT}" "${tower-proof-exports_OBJECT}")
+  "${tower-proof-copies_OBJECT}" "${tower-proof-exports_OBJECT}" "${tower-proof-capacity_OBJECT}" "${tower-proof-held_OBJECT}")
 set_target_properties(tower-proof-check PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(tower-proof-check PRIVATE tower-compiler-parser-nodes tower-compiler-semantics
   tower-compiler-entities tower-compiler-utilities tower-compiler-memory tower-parser-fixtures)
@@ -158,6 +160,20 @@ add_test(NAME tower-proof-export-library COMMAND tower-proof-check
 set(active_frame "${proof_examples}/stronghold_access/active_inventory.tower" active_inventory)
 add_test(NAME tower-proof-active-slots COMMAND tower-proof-check
   "${proof_root}" --active-slots ${active_frame})
+add_test(NAME tower-proof-active-capacity COMMAND tower-proof-check
+  "${proof_root}" --active-capacity "${proof_examples}/stronghold_access/five_shelves.tower" active_inventory)
+add_test(NAME tower-proof-active-starts COMMAND tower-proof-check
+  "${proof_root}" --active-starts "${proof_examples}/stronghold_access/five_shelves.tower" active_inventory)
+add_test(NAME tower-proof-active-width-stock COMMAND tower-proof-check
+  "${proof_root}" --active-starts "${proof_examples}/stronghold_access/width_stock.tower" active_inventory)
+add_test(NAME tower-proof-active-delayed-entry COMMAND tower-proof-check
+  "${proof_root}" --active-starts "${proof_examples}/stronghold_access/delayed.tower" active_inventory)
+add_test(NAME tower-proof-active-entry COMMAND tower-proof-check
+  "${proof_root}" --active-entry ${active_frame})
+add_test(NAME tower-proof-active-saved-entry COMMAND tower-proof-check
+  "${proof_root}" --active-entry "${proof_examples}/stronghold_access/dependent.tower" active_inventory)
+add_test(NAME tower-proof-held-entry COMMAND tower-proof-check --mutations
+  "${proof_root}" --held-entry "${proof_examples}/stronghold_access/held.tower" active_inventory shelf-counts)
 set(inventory_frame "${proof_examples}/stronghold_access/inventory.tower" inventory)
 set(sensor_frame "${proof_examples}/stronghold_access/sensors.tower" display_reading)
 set(readback_frame "${proof_examples}/stronghold_access/readback.tower" readback)
@@ -178,13 +194,13 @@ add_test(NAME tower-proof-saved-read COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/read_saved.tower")
 add_test(NAME tower-proof-heap-update COMMAND tower-proof-check --mutations
   "${proof_root}" --infer-heap "${proof_examples}/update_heap.tower"
-  --conflict "${proof_root}/tests/proof_invalid/competing_update.tower")
+  --conflict "${proof_root}/tests/./proof_invalid/competing_update.tower")
 add_test(NAME tower-proof-heap COMMAND tower-proof-check --mutations
   "${proof_root}" --heap-permissions "${proof_root}/examples/stronghold_heap.tower"
   "${proof_root}/tests/proof_invalid/discarded_element.tower"
   "${proof_root}/tests/proof_invalid/reused_address.tower"
   "${proof_root}/tests/proof_invalid/outside_element.tower"
-  "${proof_root}/tests/proof_invalid/loan_conflict.tower")
+  "${proof_root}/tests/proof_invalid/../proof_invalid/loan_conflict.tower")
 
 # The parser-only Linux CI build already owns a verified host compiler.
 # Replay with that compiler, the current grammar and only the recorded bytes.
@@ -274,6 +290,12 @@ endif()
 option(TOWER_LEAN_KERNEL "Build the independent Lean export reader and checker on Linux x64" OFF)
 set(TOWER_LEAN_ARENA "" CACHE FILEPATH "Pinned lean-arena-tests.tar.gz for offline replay")
 set(TOWER_LEAN_MATHLIB "" CACHE FILEPATH "Pinned complete Mathlib.ndjson for offline replay")
+# Exercise the same example through the public proof command when both
+# checkers are available. The ordinary build still checks its projection.
+if(NOT (TOWER_LEAN_KERNEL AND TOWER_LEAN_EXECUTABLE))
+  add_test(NAME tower-proof-heap-reuse COMMAND tower-proof-check
+    "${proof_root}" --infer-heap "${proof_examples}/reuse_heap.tower")
+endif()
 if((TOWER_LEAN_ARENA OR TOWER_LEAN_MATHLIB) AND NOT TOWER_LEAN_KERNEL)
   message(FATAL_ERROR "Set TOWER_LEAN_KERNEL=ON to run the requested Lean export tests")
 endif()
@@ -312,11 +334,17 @@ if(TOWER_LEAN_KERNEL)
   if(TOWER_LEAN_EXECUTABLE)
     get_filename_component(lean_bin "${TOWER_LEAN_EXECUTABLE}" DIRECTORY)
     add_dependencies(tower-proof-lean-entry-checks tower-prove)
-    foreach(case IN ITEMS missing-symbol unsupported-caller library-caller missing-library unsupported-prefix)
+    # The five-shelves batch checks both the library and the startup
+    # claim. It also checks target-specific stock and delayed prints.
+    foreach(case IN ITEMS five-shelves held-entry held-literal heap-reuse heap-conflict missing-symbol unsupported-caller library-caller missing-library unsupported-prefix missing-startup
+        stale-copy redirected-copy reversed-print extra-print missing-print)
       add_test(NAME tower-proof-lean-entry-${case}
         COMMAND tower-proof-lean-entry-checks "--${case}" "${proof_root}"
           "$<TARGET_FILE_DIR:tower-prove>" "${lean_bin}")
     endforeach()
+    add_test(NAME tower-proof-lean-entry-wrong-print
+      COMMAND tower-proof-lean-entry-checks --wrong-print "${proof_root}"
+        "$<TARGET_FILE_DIR:tower-prove>" "${lean_bin}" "${TOWER_BOOTSTRAP_COMPILER}")
     tower_lean_program(tower-lean-mutation tests/lean_successor)
     target_link_libraries(tower-lean-mutation PRIVATE "${TOWER_GMP_LIBRARY}")
     add_test(NAME tower-proof-lean-successor
@@ -358,7 +386,7 @@ if(TOWER_LEAN_EXECUTABLE)
   add_test(NAME tower-proof-lean-inferred-heap
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
-      "-DINFER_SOURCE=${proof_examples}/shared_heap.tower"
+      "-DINFER_SOURCE=${proof_examples}/shared_heap.tower" ${lean_entry_args}
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-heap-update
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
@@ -369,7 +397,7 @@ if(TOWER_LEAN_EXECUTABLE)
   add_test(NAME tower-proof-lean-offset-heap
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
-      "-DINFER_SOURCE=${proof_examples}/offset_heap.tower" "-DINFER_SUFFIX=_offset"
+      "-DINFER_SOURCE=${proof_examples}/offset_heap.tower" "-DINFER_SUFFIX=_offset" ${lean_entry_args}
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-guarded-transfer
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"
@@ -536,6 +564,7 @@ if(TOWER_LEAN_EXECUTABLE)
       "-DCOPY_ARRAYS=${copy_arrays}" "-DLOCAL_ARRAYS=${local_arrays}" "-DGUARD_ARRAYS=${guard_arrays}"
       "-DEXPORT_FRAMES=${export_frames}" "-DBORROWED_FRAMES=${borrowed_frames}" "-DINVENTORY_FRAME=${inventory_frame}"
       "-DACTIVE_FRAME=${active_frame}"
+      "-DACTIVE_SAVED_FRAME=${proof_examples}/stronghold_access/dependent.tower;active_inventory"
       "-DSENSOR_FRAME=${sensor_frame}" "-DREADBACK_FRAME=${readback_frame}" "-DASSIGNMENT_FRAME=${assignment_frame}"
       "-DLIBRARY_FRAMES=${library_frames}" "-DLIBRARY_HELPER=${library_helper}"
       ${lean_entry_args} ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")

@@ -109,6 +109,34 @@ struct ArrayOwner {
     events: ArrayEvents;
 }
 
+// A single immutable saved caller address across a checked active owner.
+// These pointers belong to the live semantic world. They identify which
+// declarations to measure again, never a substitute for that measurement.
+struct HeldCall {
+    program: SemanticProgram*;
+    root: void*;
+    width: u32;
+    target: void*;
+    callee: ArrayOwner;
+    stock: work_vector(u64);
+    allocation: void*;
+    owner: void*;
+    saved: void*;
+    answer: void*;
+    read: void*;
+    initial: u64;
+    length: u64;
+    source: u64;
+    destination: u64;
+}
+
+// Initialize the destination with default. Release the snapshot before
+// closing the semantic world, also when reusing it for a failed check.
+fn clear_held_call(held: HeldCall*): void {
+    held.stock.dispose();
+    *held = default;
+}
+
 // The caller checks the containing frame for width, alignment, bounds and
 // separation. Consume every slot by declaration identity exactly once.
 // Emitting and reading Foundation can reorder temporary slots.
@@ -439,7 +467,7 @@ fn array_function_candidate(f: FoundationNode*): bool {
         && sem_get(n.value).kind == KAllocate && sem_get(n.value).element.scalar == SUSize;
 }
 
-fn check_array_function(program: SemanticProgram*, f: FoundationNode*, budget: WorkBudget*, at: usize*, result: ArrayOwner*): u8* {
+fn check_array_function(program: SemanticProgram*, f: FoundationNode*, budget: WorkBudget*, at: usize*, result: ArrayOwner*, held: HeldCall*): u8* {
     var w = program.pointer_bytes;
     if !array_function_candidate(f) || !array_shape(f, KFunction) || !owned_element_type(&f.type, w, SUSize, 0)
         || f.parameters.length > f.locals.length {
@@ -448,7 +476,7 @@ fn check_array_function(program: SemanticProgram*, f: FoundationNode*, budget: W
     if f.index <= ArrayGuardIndex || program.functions.length <= ArrayGuardIndex || !array_guard(program.functions.data[ArrayGuardIndex], w, at) {
         return "Stronghold needs can_transfer to check both bounds and distinct indices. Import the checked array helper before the function.";
     }
-    return check_array_body(program, f, &sem_get(f.body).items.data[1], false, program.functions.data[ArrayGuardIndex], w, budget, at, result);
+    return check_array_body(program, f, &sem_get(f.body).items.data[1], false, program.functions.data[ArrayGuardIndex], w, budget, at, result, held);
 }
 
 
@@ -547,12 +575,14 @@ fn array_element_transfer(a: void**, owner: void*, w: u32, layout: ArrayLayout*,
 
 // One owner, no escaping references. Only the non-null arm can create
 // an address. A failed allocation skips all accesses and the release.
-fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*, result: ArrayOwner*): u8* {
+fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*, result: ArrayOwner*, held: HeldCall*): u8* {
     var entry = sem_get(program.root);
     var w = program.pointer_bytes;
     var unsupported = "Stronghold needs one scoped array. Check it against null before use and put defer free(array) inside that branch.";
     if !array_shape(entry, KProgram) || !array_candidate(entry)
-        || program.functions.length < ArrayGuardIndex || program.functions.length > ArrayHelperIndex + 1 { return unsupported; }
+        || program.functions.length < ArrayGuardIndex
+        || (held == null ? program.functions.length > ArrayHelperIndex + 1
+                         : program.functions.length != ArrayBorrowerIndex + 1) { return unsupported; }
     var start = entry.items.length - 5;
     var next: usize = 1;
     for (var i: usize = 0 .. start) {
@@ -577,7 +607,13 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
         }
         at_helper++;
     }
-    if next > at_helper {
+    if held != null {
+        // Both identities came from the already checked exported body.
+        // The private prefix helper is never a two-address element helper.
+        if guard == null || guard != held.callee.guard || held.target != program.functions.data[ArrayBorrowerIndex]
+            || held.callee.bound == null || !held.callee.loan.active || held.callee.invocation == null
+            || held.callee.invocation.binding != program.functions.data[ArrayHelperIndex] { return unsupported; }
+    } else if next > at_helper {
         if next != at_helper + 1 { return unsupported; }
         result.element_helper = program.functions.data[at_helper];
         *at = sem_get(result.element_helper).start;
@@ -585,7 +621,7 @@ fn check_array_owner(program: SemanticProgram*, budget: WorkBudget*, at: usize*,
             return "Stronghold needs a private element helper. Read only the second argument and write its value through the first.";
         }
     }
-    var issue = check_array_body(program, entry, &entry.items.data[start], true, guard, w, budget, at, result);
+    var issue = check_array_body(program, entry, &entry.items.data[start], true, guard, w, budget, at, result, held);
     if issue == null && result.element_helper != null && result.invocation == null {
         return "Stronghold needs the private element helper to be called. Remove the unused helper.";
     }
@@ -1767,10 +1803,13 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
     }
     // A transfer consumes a read even if the caller prints nothing.
     if length-i != 2 || (result.reads == 0 && !result.assigned && result.invocation == null) { return stale; }
-    if !array_alias(nodes[i], owner, w, layout) || !array_typed(nodes[i+1], KFree, w, SVoid, 0)
-        || !array_refers(sem_get(nodes[i+1]).left, nodes[i], w, SUSize, 1) {
-        *at = sem_get(nodes[length-1]).start;
-        return "Stronghold needs one scoped array. Release the original array in the owner, using defer free(array) after the null check.";
+    return saved_array_release(&nodes[i], owner, w, layout, at, stale);
+}
+
+fn saved_array_release(end: void**, owner: void*, w: u32, layout: ArrayLayout*, at: usize*, stale: u8*): u8* {
+    if !array_alias(end[0], owner, w, layout) || !array_typed(end[1], KFree, w, SVoid, 0)
+        || !array_refers(sem_get(end[1]).left, end[0], w, SUSize, 1) {
+        return array_issue_at(end[1], at, "Stronghold needs one scoped array. Release the original array in the owner, using defer free(array) after the null check.");
     }
     if layout.used != layout.seen.length { return stale; }
     return null;
@@ -1780,6 +1819,160 @@ fn saved_array_read(end: void**, reference: void*, w: u32, layout: ArrayLayout*)
     if !array_alias(end[0], reference, w, layout) || !array_local(end[1], w, SUSize, 0, false, layout) { return false; }
     var load = sem_get(end[1]).value;
     return array_typed(load, KLoad, w, SUSize, 0) && array_refers(sem_get(load).value, end[0], w, SUSize, 1);
+}
+
+// The typed checks establish all uses, signatures and releases.
+// Match the three frames to Held.linked by declaration identity.
+// The type checker visits some slots before their execution site.
+fn held_frame_slots(frame: FoundationNode*, count: usize, w: u32): bool {
+    if frame.locals.length != count || frame.frame_size != count*w { return false; }
+    for (var i: usize = 0 .. count) {
+        var slot = sem_get(frame.locals.data[i]);
+        if slot.index != i || slot.byte_offset != i*w { return false; }
+    }
+    return true;
+}
+
+fn held_declarations(frame: FoundationNode*, rows: void**, first: usize, count: usize): bool {
+    for (var i: usize = 0 .. count) {
+        if frame.locals.data[first+i] != rows[i] { return false; }
+    }
+    return true;
+}
+
+fn held_caller_frame(root: FoundationNode*, w: u32): bool {
+    if !held_frame_slots(root, 13, w) { return false; }
+    var gate = &root.items.data[root.items.length-5];
+    var frame = root.locals.data;
+    var arm = sem_get(sem_get(gate[4]).body);
+    if arm.items.length != 14 { return false; }
+    var rows = &arm.items.data[1];
+    var tail = &rows[3];
+    // The formatter declares temporaries in execution order. Source
+    // assigns the saved address a slot before the allocation temporary.
+    if gate[0] == frame[0] {
+        if !held_declarations(root, gate, 0, 4) || !held_declarations(root, rows, 4, 2)
+            || !held_declarations(root, tail, 6, 3) { return false; }
+    } else if gate[0] != frame[2] || gate[1] != frame[0]
+        || !held_declarations(root, &gate[2], 3, 2) || !held_declarations(root, rows, 5, 2)
+        || !held_declarations(root, tail, 7, 2) || tail[2] != frame[1] { return false; }
+    return tail[3] == frame[9] && held_declarations(root, &tail[5], 10, 2) && tail[8] == frame[12];
+}
+
+// Capacity.space rounds every frame up to a 16-byte boundary. Start
+// after the initial reserved bytes and check the remaining stack before
+// calculating any capacity-dependent offsets in a host-sized integer.
+fn held_frames_fit(held: HeldCall*, w: u32): bool {
+    var room: usize = 4194304 - 16;
+    var frames: usize[4] = {13*w, sem_get(held.target).frame_size, 14*w, sem_get(held.callee.guard).frame_size};
+    foreach (var bytes in &frames) {
+        if bytes > room { return false; }
+        room -= ((bytes+15)/16)*16;
+    }
+    return true;
+}
+
+fn held_inventory_frames(held: HeldCall*, w: u32): bool {
+    var owner = sem_get(held.target);
+    var child = sem_get(held.callee.invocation.binding);
+    var count = held.stock.length;
+    // Capacity.Tied uses two pointer locals per store. Each store has
+    // three instructions. Derive both boundaries from the admitted count.
+    if count == 0 || count > 4194304/w || convert(u64, count) != held.callee.count
+        || !held_frame_slots(owner, 19+2*count, w) || !held_frame_slots(child, 14, w) { return false; }
+    var gate = sem_get(owner.body).items.data;
+    var frame = owner.locals.data;
+    var next = 8+2*count;
+    if gate[0] != frame[3] || gate[6] != frame[next+10] || !held_declarations(owner, &gate[3], 6, 2)
+        || !(gate[1] == frame[4] && gate[2] == frame[5] || gate[1] == frame[5] && gate[2] == frame[4]) {
+        return false;
+    }
+    var arm = sem_get(sem_get(gate[5]).body);
+    var rows = 3*count+5;
+    if arm.items.length != rows && arm.items.length != rows+1 { return false; }
+    var stores = &arm.items.data[arm.items.length-rows];
+    for (var i: usize = 0 .. count) {
+        if !held_declarations(owner, &stores[3*i], 8+2*i, 2) { return false; }
+    }
+    var tail = &stores[3*count];
+    var take = sem_get(sem_get(tail[2]).body);
+    var helper = sem_get(child.body).items.data;
+    var copy = sem_get(sem_get(helper[4]).body);
+    return held_declarations(owner, tail, next, 2)
+        && held_declarations(owner, take.items.data, next+2, 4)
+        && held_declarations(owner, &take.items.data[5], next+6, 3) && tail[3] == frame[next+9]
+        && held_declarations(child, helper, 4, 4) && held_declarations(child, copy.items.data, 8, 6);
+}
+
+fn held_directory(program: SemanticProgram*): bool {
+    var table = program.functions.data;
+    for (var i: usize = 1 .. program.functions.length) {
+        var f = sem_get(table[i]);
+        if f.name.data == null || f.name.length == 0 || f.external || f.staged_initializer { return false; }
+        foreach (var byte in &f.name) { if byte == 0 { return false; } }
+        if i < ArrayGuardIndex && (f.parameters.length != 1
+            || !sem_equal(sem_name(f), i == 1 ? "signed_integer" : "unsigned_integer")) { return false; }
+        for (var j: usize = 1 .. i) {
+            if sem_equal(sem_name(f), sem_name(sem_get(table[j]))) { return false; }
+        }
+    }
+    return true;
+}
+
+// A local argument adds declarations before the call. Diagnose it only
+// after the caller has already failed the exact statement count.
+fn held_caller_issue(branch: void*, rows: void**, count: usize, target: void*, w: u32, at: usize*): u8* {
+    for (var i: usize = 0 .. count) {
+        if !array_typed(rows[i], KDeclare, w, SUSize, 0) { continue; }
+        var rhs = sem_get(rows[i]).value;
+        if !array_typed(rhs, KCall, w, SUSize, 0) { continue; }
+        var call = sem_get(rhs);
+        if call.binding != target || call.items.data == null { continue; }
+        foreach (var arg in &call.items) {
+            if array_typed(arg, KOperand, w, SUSize, 0) && !sem_get(arg).constant && sem_get(arg).binding != null {
+                return array_issue_at(arg, at, "This saved-address check needs three usize literals. Pass the shelf number directly instead of using a local.");
+            }
+        }
+    }
+    return array_issue_at(branch, at, "Stronghold needs one saved address, a call and its print, then the saved read, its print and release.");
+}
+
+// The only intervening effect is a direct call with three scalar literals.
+// No address, mutable argument or callback reaches the separate allocation.
+fn check_held_call(a: void**, owner: void*, w: u32, layout: ArrayLayout*, at: usize*, held: HeldCall*): u8* {
+    var stale = "Stronghold needs the saved address of the initialized word. Read and print through that same address after the call.";
+    var invalid = "Stronghold needs a direct call to the checked array owner with three usize literals. Print its result before reading the saved word.";
+    var index: u64 = 0;
+    if !array_alias(a[0], owner, w, layout) || !array_address(a[1], a[0], w, layout, &index)
+        || index != 0 || !array_alias(a[2], a[1], w, layout) { return array_issue_at(a[0], at, stale); }
+    if !array_local(a[3], w, SUSize, 0, false, layout) { return array_issue_at(a[3], at, invalid); }
+    var rhs = sem_get(a[3]).value;
+    if !array_typed(rhs, KCall, w, SUSize, 0) { return array_issue_at(rhs, at, invalid); }
+    var call = sem_get(rhs);
+    if call.binding != held.target || call.items.data == null { return array_issue_at(rhs, at, invalid); }
+    foreach (var arg in &call.items) {
+        if !array_literal(arg, w, SUSize) { return array_issue_at(arg, at, invalid); }
+    }
+    var callee = sem_get(held.target);
+    var signature = stronghold_call(call, callee, &callee.type);
+    if signature != null { return array_issue_at(rhs, at, signature); }
+    if !array_typed(a[4], KPrint, w, SVoid, 0) || !array_refers(sem_get(a[4]).value, a[3], w, SUSize, 0) {
+        return array_issue_at(a[4], at, invalid);
+    }
+    if !saved_array_read(&a[5], a[2], w, layout)
+        || !array_typed(a[7], KPrint, w, SVoid, 0) || !array_refers(sem_get(a[7]).value, a[6], w, SUSize, 0) {
+        return array_issue_at(a[5], at, stale);
+    }
+    var issue = saved_array_release(&a[8], owner, w, layout, at, stale);
+    if issue != null { return issue; }
+    held.owner = owner;
+    held.saved = a[2];
+    held.answer = a[3];
+    held.read = a[6];
+    held.length = sem_get(call.items.data[0]).bits;
+    held.source = sem_get(call.items.data[1]).bits;
+    held.destination = sem_get(call.items.data[2]).bits;
+    return null;
 }
 
 // Prefer the unexpected operand when a typed row is available.
@@ -2011,7 +2204,7 @@ fn check_active_call(program: SemanticProgram*, a: void**, owner: void*, guard: 
 }
 
 fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**, top: bool, guard: void*, w: u32,
-    budget: WorkBudget*, at: usize*, result: ArrayOwner*): u8* {
+    budget: WorkBudget*, at: usize*, result: ArrayOwner*, held: HeldCall*): u8* {
     var unsupported = "Stronghold needs one scoped array. Check it against null before use and put defer free(array) inside that branch.";
     var full = "Stronghold ran out of space while checking this array.";
     var layout: ArrayLayout = {frame:entry, ..default};
@@ -2048,6 +2241,7 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
     var allocation = sem_get(value);
     if !owned_element_type(&allocation.element, w, SUSize, 0) || !array_literal(allocation.right, w, SUSize) { return unsupported; }
     result.count = sem_get(allocation.right).bits;
+    if held != null && top && result.count != 1 { return "Stronghold needs exactly one caller word across the array call."; }
     var limit: u64 = w == 4 ? 2147483647 : maxof(u64)/2;
     if result.count == 0 || result.count > limit/w { return "Stronghold needs a positive array length that fits this target."; }
     var owner = a[1];
@@ -2082,6 +2276,10 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         }
         var rhs = sem_get(nodes[i+2]).value;
         if !array_literal(rhs, w, SUSize) { return incomplete; }
+        if held != null {
+            if top { held.initial = sem_get(rhs).bits; }
+            else if !held.stock.push(budget, sem_get(rhs).bits) { return full; }
+        }
         if result.events.record != null && !result.events.record(result.events.context, sem_get(rhs).bits, null) { return full; }
         i += 3;
     }
@@ -2089,7 +2287,23 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
     var size: usize = top ? 2 : 4;
     if length == 0 || !array_typed(nodes[length-1], KFree, w, SVoid, 0) {
         *at = sem_get(a[4]).start;
+        if held != null && top {
+            foreach (var item in &success.items) {
+                if item != null && sem_get(item) != null && sem_get(item).kind == KFree {
+                    *at = sem_get(item).start;
+                    break;
+                }
+            }
+        }
         return "Stronghold needs one scoped array. Put defer free(array) inside the non-null branch to release it after the last read.";
+    }
+    if held != null && top {
+        if length-i != 10 { return held_caller_issue(a[4], &nodes[i], length-i, held.target, w, at); }
+        held.allocation = a[0];
+        return check_held_call(&nodes[i], owner, w, &layout, at, held);
+    }
+    if held != null && length-i != 5 {
+        return array_issue_at(a[4], at, "Stronghold needs the bounded call immediately after the array initializers.");
     }
     var initialized = i;
     while length-i > tail || (top && length-i == tail && array_typed(nodes[i+2], KDeclare, w, SUSize, 0)) {

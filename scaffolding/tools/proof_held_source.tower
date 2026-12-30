@@ -1,0 +1,94 @@
+import tower;
+import proof_entry_roots;
+import proof_held_roots;
+import library.libc;
+import library.vector;
+import library.bytes;
+import library.bytes_types;
+import compiler.host_text;
+
+// The request comes from the command line. The two compiler observations
+// (API and owner name) are byte lists with a trailing comma on each view.
+fn held_name(buf: ByteBuffer*, field: u8*, name: u8*, trailing: bool): bool {
+    buf.length = 0;
+    if !proof_text(buf, "\ndef ") || !proof_text(buf, field)
+        || !proof_text(buf, " : List Nat := [") { return false; }
+    for (var i: usize = 0; name[i] != 0; i++) {
+        if !host_json_unsigned(buf, convert(u64, name[i]))
+            || ((trailing || name[i+1] != 0) && !bytes_push(buf, *",")) { return false; }
+    }
+    return proof_text(buf, "]") && host_text_terminate(buf);
+}
+
+// Bind both the source and printed layouts to the selected interface.
+// The kernels decide the field values, instruction order, memory accesses,
+// matching operands, query and initial contents of every shelf.
+fn requested_held(source: ByteBuffer*, symbol: u8*, roots: vector(u8*)*): bool {
+    if symbol == null || *symbol == 0 || !proof_dependency(source, "import inventory_answers\n")
+        || occurrences(source.data, "\nnamespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports\n") != 1
+        || occurrences(source.data, "\nnamespace Active.Example.Pairs.Held\nnamespace Measured\n") != 1
+        || occurrences(source.data, "\nnamespace ") != 7 || occurrences(source.data, "\nend ") != 7
+        || occurrences(source.data, "\ndef ") != 173 || occurrences(source.data, "\ntheorem ") != 5
+        || occurrences(source.data, "\n#") != 5 { return false; }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if !held_name(&text, "selected", symbol, false) { return false; }
+    var cursor = strstr(source.data, "\ndef ");
+    if cursor == null || strncmp(cursor, text.data, text.length) != 0 { return false; }
+    cursor += text.length;
+    var labels: u8*[4] = {"Narrow", "Printed.Narrow", "Wide", "Printed.Wide"};
+    var fields: u8*[38] = {
+        "target", "callerBranch", "callerEmpty", "callerPositions", "callerSlots", "callerIds",
+        "callerRows", "rootSlots", "rootBytes", "ownerSlots", "ownerBytes", "childSlots",
+        "childBytes", "guardSlots", "guardBytes", "api", "entryGate", "stores",
+        "guardCode", "directory", "childSites", "ownerSites", "ownerSymbol", "ownerFormals",
+        "helperSymbol", "helperFormals", "caller", "temps", "programEmpty", "programPositions",
+        "programSlots", "programIds", "programRows", "helperSlots", "helperIds", "helperRows",
+        "query", "stock"};
+    var project = "\nopen Active.Example.Pairs\ndef image : Admission.Image :=\n  ⟨api,entryGate,stores,guardCode,directory,childSites,ownerSites,ownerSymbol,ownerFormals,\n   helperSymbol,helperFormals,caller,temps,ownerSlots,ownerBytes,childSlots,childBytes,\n   programEmpty,programPositions,programSlots,programIds,programRows,helperSlots,helperIds,\n   helperRows,query,rootBytes,stock,w⟩\n\ndef input : Input :=\n  ⟨wordBytes,target,callerBranch,callerEmpty,callerPositions,callerSlots,callerIds,callerRows,\n   rootSlots,rootBytes⟩\ndef sameGuard := decide (guardSlots = guardCode.locals.map Local.shape ∧ guardBytes = guardCode.bytes)";
+    for (var i: usize = 0 .. countof(labels)) {
+        text.length = 0;
+        if !proof_text(&text, "\nnamespace ") || !proof_text(&text, labels[i])
+            || !proof_text(&text, i < 2 ? "\ndef wordBytes : Nat := 4" : "\ndef wordBytes : Nat := 8")
+            || strncmp(cursor, text.data, text.length) != 0 { return false; }
+        cursor += text.length;
+        for (var j: usize = 0 .. countof(fields)) {
+            var field = fields[j];
+            if strncmp(cursor, "\ndef ", 5) != 0 || strncmp(cursor + 5, field, strlen(field)) != 0
+                || strncmp(cursor + 5 + strlen(field), " : ", 3) != 0 { return false; }
+            var start = cursor;
+            cursor = strstr(start + 5, "\ndef ");
+            if cursor == null { return false; }
+            if field == "api" || field == "ownerSymbol" {
+                if !held_name(&text, field, symbol, true)
+                    || bytes_compare(start, bits(usize, cursor) - bits(usize, start), text.data, text.length) != 0 {
+                    return false;
+                }
+            }
+        }
+        text.length = 0;
+        if !proof_text(&text, i < 2 ? "\ndef w : Nat := 4" : "\ndef w : Nat := 8")
+            || !proof_text(&text, project) || !proof_text(&text, "\nend ") || !proof_text(&text, labels[i])
+            || !proof_text(&text, "\n") || strncmp(cursor, text.data, text.length) != 0 { return false; }
+        cursor += text.length - 1;
+    }
+    // Independently require the statement for every view. Proof tactic
+    // choices belong to the emitter and are checked by both kernels.
+    var start = strstr(cursor, "\n#print axioms allBound\n\ntheorem verified :\n");
+    if start == null { return false; }
+    text.length = 0;
+    if !proof_text(&text, "\n#print axioms allBound\n\ntheorem verified :\n    (Narrow.sameGuard = true ∧ Printed.Narrow.sameGuard = true ∧\n     Wide.sameGuard = true ∧ Printed.Wide.sameGuard = true) ∧\n") { return false; }
+    for (var i: usize = 0 .. countof(labels)) {
+        if !proof_text(&text, "    Agreed selected Narrow.input Narrow.image ")
+            || !proof_text(&text, i % 2 == 0 ? "false " : "true ")
+            || !proof_text(&text, i < 2 ? "4 " : "8 ")
+            || !proof_text(&text, labels[i]) || !proof_text(&text, ".input ")
+            || !proof_text(&text, labels[i]) || !proof_text(&text, ".image")
+            || !proof_text(&text, i == 3 ? " := by\n" : " ∧\n") { return false; }
+    }
+    if strncmp(start, text.data, text.length) != 0 { return false; }
+    var body = start + text.length;
+    var final = strstr(body, "\n#print axioms verified");
+    return final != null && final != body && strcmp(final,
+        "\n#print axioms verified\n\nend Measured\nend Active.Example.Pairs.Held\nend OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports\n") == 0
+        && select_held(roots);
+}

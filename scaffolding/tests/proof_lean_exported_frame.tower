@@ -18,8 +18,8 @@ import .library.bytes_types;
 import .library.vector;
 
 extern fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helper: void*, w: u32, emit: bool): bool;
-extern fn read_active_slots(program: SemanticProgram*, f: FoundationNode*, helper: void*, bound: void*, w: u32, emit: bool): bool;
-extern fn active_slot_results(w: u32): void;
+extern fn read_active_slots(program: SemanticProgram*, f: FoundationNode*, helper: void*, bound: void*, w: u32, capacity: u64, emit: bool): bool;
+extern fn active_slot_results(w: u32, records: bool): void;
 
 struct ExportRows {
     recorded: ArrayProjection*;
@@ -174,25 +174,29 @@ fn printed_frame(root: u8*, path: u8*, src: HeapProof*, w: u32, dest: HeapProof*
     var active = src.checked.bound != null;
     return heap_source_check(dest, root, path, &text, bedrock.data, foundation.data, w, false,
         active ? HeapAudit.ActiveFrame : HeapAudit.ExportedFrame, HeapExample.Valid)
-        && (active ? selected_active_slots(dest, w, false) : selected_export(dest, w, false));
+        && (active ? selected_active_slots(dest, w, ActiveOutput.Check) : selected_export(dest, w, false));
 }
 
-// Keep the test-only prefix projection distinct from every fixed-count
-// export. The old helper records cannot represent a slot-valued length.
-fn selected_active_slots(h: HeapProof*, w: u32, emit: bool): bool {
+enum ActiveOutput: u8 { Check, Records, Proof }
+
+// A prefix call loads its length from a slot. Collect the same typed
+// fields for the startup and function proofs before choosing the theorem.
+fn selected_active_slots(h: HeapProof*, w: u32, output: ActiveOutput): bool {
     if h.batch == null || h.frame == null || h.copy == null || h.checked.bound == null { return false; }
     var program = frontend_units_program(h.batch, 1);
     var after: usize = 0;
     if !current_export(h, program, w) || !array_declarations(program, h.frame, h.copy, &after)
-        || h.owner.count != 4 || h.owner.values.length != 4
+        || h.checked.count == 0 || convert(u64, h.owner.values.length) != h.checked.count
         || h.owner.output >= h.owner.count || h.owner.sites.length != 1 { return false; }
     var site = &h.owner.sites.data[0];
     var loan = &h.instruction;
-    if !site.active || !site.via_call || site.length != 0 || site.first != 1 || site.second != 2
+    if !site.active || !site.via_call || site.count != h.checked.count
+        || site.length != 0 || site.first != 1 || site.second != 2
         || site.source != 1 || site.destination != 2 || site.read != 1 || site.write != 2
         || !loan.active || loan.length != 1 || loan.source != 2 || loan.destination != 3
         || loan.read != 2 || loan.write != 3 { return false; }
-    if !read_active_slots(program, h.frame, h.copy, h.checked.bound, w, emit) { return false; }
+    var emit = output != ActiveOutput.Check;
+    if !read_active_slots(program, h.frame, h.copy, h.checked.bound, w, h.checked.count, emit) { return false; }
     if !emit { return true; }
     var helper = sem_get(h.copy);
     h.code.active = true;
@@ -214,23 +218,122 @@ fn selected_active_slots(h: HeapProof*, w: u32, emit: bool): bool {
     lean_text("def stock : List Nat := [");
     foreach (var value in &h.owner.values) { lean_decimal(value); lean_text(","); }
     puts("]");
-    active_slot_results(w);
+    active_slot_results(w, output == ActiveOutput.Records);
+    return true;
+}
+
+// Each immutable word remembers its original declaration. The slot number
+// alone cannot identify an operand or establish earlier initialization.
+fn active_origin(operand: void*, entry: FoundationNode*, origins: vector(void*)*, w: u32): void* {
+    if !array_typed(operand, KOperand, w, SUSize, 0) { return null; }
+    var source = sem_get(operand).binding;
+    if !array_refers(operand, source, w, SUSize, 0) || sem_get(source) == null { return null; }
+    var slot = sem_get(source).index;
+    if slot >= origins.length || entry.locals.data[slot] != source { return null; }
+    return origins.data[slot];
+}
+
+// A result can be copied before printing and used again by later calls.
+// The queue contains call declarations in order. Copies keep their original
+// declaration, including copies made after another call or an earlier print.
+fn capture_active_start(h: HeapProof*, w: u32): u8* {
+    var shape = "At startup, use usize copies and print each call to the selected export once in call order.";
+    var program = frontend_units_program(h.batch, 1);
+    var at: usize = 0;
+    if !project_array_entry(&h.entry, program, h.frame, w, h.copy)
+        || !array_declarations(program, h.frame, h.copy, &at) { return shape; }
+    var entry = sem_get(program.root);
+    var origins: vector(void*) = default;
+    defer origins.dispose();
+    if !vector_reserve(&origins, entry.locals.length) { return "Ran out of space while checking startup values."; }
+    origins.length = entry.locals.length;
+    for (var i: usize = 0 .. origins.length) { origins.data[i] = null; }
+    var calls: vector(void*) = default;
+    defer calls.dispose();
+    var printed: usize = 0;
+    while at < entry.items.length {
+        var item = entry.items.data[at++];
+        var n = sem_get(item);
+        if array_shape(n, KPrint) {
+            if printed == calls.length { return "Print each call result once. Remove the extra print."; }
+            if active_origin(n.value, entry, &origins, w) != calls.data[printed] {
+                return "Print results in call order. Use the earliest unprinted result or a copy, even when two calls return the same number.";
+            }
+            printed++;
+            continue;
+        }
+        if !array_typed(item, KDeclare, w, SUSize, 0) || n.index >= origins.length
+            || entry.locals.data[n.index] != item || origins.data[n.index] != null { return shape; }
+        var rhs = sem_get(n.value);
+        var origin = item;
+        if rhs.kind == KCall {
+            foreach (var arg in &rhs.items) {
+                if !array_literal(arg, w, SUSize) && active_origin(arg, entry, &origins, w) == null { return shape; }
+            }
+            if !calls.push(item) { return "Ran out of space while checking startup values."; }
+        } else if !array_literal(n.value, w, SUSize) {
+            origin = active_origin(n.value, entry, &origins, w);
+            if origin == null { return shape; }
+        }
+        origins.data[n.index] = origin;
+    }
+    if printed != calls.length { return "Print each remaining result in call order before startup ends."; }
+    return calls.length != 0 ? null : shape;
+}
+
+fn emit_active_start(h: HeapProof*, w: u32): bool {
+    if current_start(h, w) != StartupMatch.Same { return false; }
+    var entry = sem_get(frontend_units_program(h.batch, 1).root);
+    lean_shapes(&entry.locals, "rootSlots", true);
+    lean_text("def rootRows : List Nat := [");
+    for (var i: usize = 0 .. h.entry.rows.length) {
+        if i != 0 { lean_text(","); }
+        lean_decimal(h.entry.rows.data[i]);
+    }
+    puts("]");
+    emit_array_entry(&h.entry, h.frame.parameters.length, "root", "actions");
     return true;
 }
 
 // Collect all four views before emitting anything. The two forms can
 // number the owner and its allocation temporary in opposite orders.
-fn active_slot_probe(root: u8*, path: u8*, name: u8*): bool {
+enum ActiveMode: u8 { Prefix, Entry, Capacity, Starts }
+
+// A folded usize constant can depend on the target. Only compare the
+// two source images to choose a claim. The kernels independently require
+// each printed image to agree with the source at its own word width.
+fn different_stock(narrow: HeapProof*, wide: HeapProof*): bool {
+    var a = &narrow.owner.values;
+    var b = &wide.owner.values;
+    if a.length != b.length { return true; }
+    for (var i: usize = 0 .. a.length) {
+        if a.data[i] != b.data[i] { return true; }
+    }
+    return false;
+}
+
+fn active_slot_probe(root: u8*, path: u8*, name: u8*, mode: ActiveMode): bool {
+    var startup = mode == ActiveMode.Entry || mode == ActiveMode.Starts;
+    var records = mode == ActiveMode.Capacity || mode == ActiveMode.Starts;
+    var shape_message = records ? "Expected an initialized array and one private helper using its active length."
+                           : "Expected a checked four-word owner and a private helper using the active length.";
     var views: HeapProof[4] = default;
     defer { for (var i: usize = 0 .. 4) { close_heap_proof(&views[i]); } }
     if !check_heap_pair(root, path, false, HeapAudit.ActiveFrame, HeapExample.Valid, &views[0], &views[1])
-        || !selected_active_slots(&views[0], 4, false) || !selected_active_slots(&views[1], 8, false)
+        || !selected_active_slots(&views[0], 4, ActiveOutput.Check) || !selected_active_slots(&views[1], 8, ActiveOutput.Check)
         || !printed_frame(root, path, &views[0], 4, &views[2])
         || !printed_frame(root, path, &views[1], 8, &views[3]) {
-        return heap_problem("Expected a checked four-word owner and a private helper using the active length.");
+        return heap_problem(shape_message);
     }
     for (var i: usize = 0 .. 4) {
+        // The standalone regression proofs use the original four-word
+        // layout. Both public modes check the measured length instead.
+        if !records && views[i].checked.count != 4 { return heap_problem(shape_message); }
         if !matches_export(views[i].frame, name) { return heap_problem("Check the exported array function name."); }
+        if startup {
+            var problem = capture_active_start(&views[i], i % 2 == 0 ? 4 : 8);
+            if problem != null { return heap_problem(problem); }
+        }
     }
     puts("import inventory_answers");
     puts("set_option maxRecDepth 65536");
@@ -243,10 +346,56 @@ fn active_slot_probe(root: u8*, path: u8*, name: u8*): bool {
         lean_text("def api : List Nat := [");
         for (var i: usize = 0; name[i] != 0; i++) { lean_index(convert(usize, name[i])); lean_text(","); }
         puts("]");
-        if !selected_active_slots(&views[i], i % 2 == 0 ? 4 : 8, true) {
+        var width: u32 = i % 2 == 0 ? 4 : 8;
+        if startup && !emit_active_start(&views[i], width) {
+            return heap_problem("The startup instructions changed before proof emission.");
+        }
+        if !selected_active_slots(&views[i], width, records ? ActiveOutput.Records : ActiveOutput.Proof) {
             return heap_problem("The borrowed view changed during projection.");
         }
+        if startup {
+            puts("def callerCode : Admission.Startup := ⟨rootSlots,rootRows,rootFrame,actions⟩");
+        }
+        if startup && !records {
+            puts("def checked := Requests.Flow.check w rootBytes rootSlots rootRows actions");
+            puts("theorem fromStartup : Requests.Flow.Proved swap rootBytes w guardCode (OwnerInput.get stock)");
+            puts("    programRows helperRows query rootFrame rootSlots rootRows actions ∧");
+            puts("    stock = Active.Observed.Narrow.stock ∧");
+            puts("    Requests.Flow.During swap rootBytes w guardCode (OwnerInput.get stock) programRows helperRows query actions ∧");
+            puts("    Requests.Flow.Reports w (OwnerInput.get stock) query actions ∧");
+            puts("    Requests.Flow.SameRun swap rootBytes w guardCode (OwnerInput.get Active.Observed.Narrow.stock)");
+            puts("      programRows helperRows Active.Observed.Narrow.query actions Active.Observed.Narrow.actions := by");
+            puts(width == 4 ? "  have ok : Admission.accept 4 Active.Observed.Narrow.api image callerCode"
+                        : "  have ok : Admission.accept 8 Active.Observed.Narrow.api image callerCode");
+            puts("    Active.Observed.Narrow.image Active.Observed.Narrow.callerCode = true := by decide +kernel");
+            puts("  obtain ⟨_,⟨start,safe,display⟩,_,_,values,_,run⟩ := Admission.admitted ok");
+            puts("  exact ⟨start,values,safe,display,run⟩");
+            puts("#print axioms fromStartup");
+            if i >= 2 {
+                puts("theorem agrees : Runtime.Initializer.Renaming.check [] Runtime.Initializer.start Runtime.Initializer.start");
+                lean_text("    Active.Observed."); lean_text(labels[i-2]);
+                puts(".actions actions = true := by decide +kernel");
+                puts("#print axioms agrees");
+            }
+        }
         lean_text("end "); puts(labels[i]);
+    }
+    var per_target = records && different_stock(&views[0], &views[1]);
+    if startup && records {
+        puts("open Active.Example.Pairs.Capacity.StartupCalls");
+        puts(per_target
+            ? "theorem verified : TargetStartup Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image"
+            : "theorem verified : StartupLibrary Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image");
+        puts("    Narrow.callerCode Printed.Narrow.callerCode Wide.callerCode Printed.Wide.callerCode :=");
+        puts(per_target ? "  verifiedTargetStarts (by decide +kernel)" : "  verifiedStarts (by decide +kernel)");
+        puts("#print axioms verified");
+    } else if records {
+        puts("open Active.Example.Pairs.Capacity.Projection");
+        puts(per_target
+            ? "theorem verified : TargetLibrary Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image :="
+            : "theorem verified : UniformLibrary Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image :=");
+        puts(per_target ? "  verifiedTargets (by decide +kernel)" : "  verifiedUniform (by decide +kernel)");
+        puts("#print axioms verified");
     }
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Observed");
     return true;

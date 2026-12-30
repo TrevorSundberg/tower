@@ -3,7 +3,7 @@ import utility_checks;
 
 // The frame and evaluator apply equally to explicit calls in a
 // program that writes back a number saved before entering the helper.
-fn lean_element_frame(): void {
+export fn lean_element_frame(): void {
     puts("namespace OwnerInput.Runtime.ElementCall");
     puts("open Cells Cells.ElementCopy LifetimeOfArray ArrayReads");
     puts("set_option maxHeartbeats 8000000");

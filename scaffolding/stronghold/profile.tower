@@ -725,8 +725,8 @@ fn stronghold_roots(program: SemanticProgram*, visited: work_vector(u8)*, at: us
 // the provenance of each operand. Preserve ordinary signature and frame
 // validation even though this private body is not a separate public root.
 fn stronghold_array_function(program: SemanticProgram*, f: FoundationNode*, budget: WorkBudget*,
-                             at: usize*, owner: ArrayOwner*): u8* {
-    var issue = check_array_function(program, f, budget, at, owner);
+                             at: usize*, owner: ArrayOwner*, held: HeldCall*): u8* {
+    var issue = check_array_function(program, f, budget, at, owner, held);
     if issue != null { return issue; }
     return stronghold_array_frame(program, owner, at);
 }
@@ -797,10 +797,20 @@ fn stronghold_recheck_array(w: StrongholdArrayWitness*, program: SemanticProgram
 
 fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
                     trace: StrongholdObserver*, array: StrongholdArrayAudit*): u8* {
+    return stronghold_admit_with_held(program, width, budget, at, exports, trace, array, null);
+}
+
+// Both the driver and the proof request check the same two scopes in
+// one walk. Only an explicit proof request can keep the resulting record.
+fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
+                             trace: StrongholdObserver*, array: StrongholdArrayAudit*, requested: HeldCall*): u8* {
+    var inferred: HeldCall = default;
+    var held = requested;
     // An export can finish before another export or the initializer fails.
     // Invalidate that tentative result on every unsuccessful exit.
     var admitted = false;
     defer {
+        if held != null && (!admitted || requested == null) { clear_held_call(held); }
         if array != null && !admitted {
             array.frame = null;
             array.owner = default;
@@ -810,6 +820,12 @@ fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, 
         if array.witness != null { *array.witness = default; }
         array.frame = null;
         array.owner = default;
+    }
+    if held != null {
+        clear_held_call(held);
+        if exports != null || trace != null || array != null {
+            return "This saved-address check needs its own combined record.";
+        }
     }
     var pending: work_vector(StrongholdVisit) = default;
     var live: work_vector(void*) = default;
@@ -838,6 +854,17 @@ fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, 
     var roots = stronghold_roots(program, &visited, at, &pending, budget, trace);
     if roots != null { return roots; }
     var frame = sem_get(program.root);
+    // Only a single-program build can infer this combined scope. The
+    // separate observers cannot account for the other allocation. The
+    // old initializer rule accepts at most ArrayHelperIndex+1 entries.
+    if held == null && array == null && trace == null && exports == null
+        && program.functions.length == ArrayBorrowerIndex+1 && array_candidate(frame)
+        && array_function_candidate(sem_get(program.functions.data[ArrayBorrowerIndex])) {
+        held = &inferred;
+    }
+    if held != null && (program.functions.length != ArrayBorrowerIndex+1 || !array_candidate(frame)) {
+        return "Stronghold needs one scoped caller and one checked active array owner.";
+    }
     var in_loop = false;
     while pending.length != 0 {
         var visit = pending.data[--pending.length];
@@ -942,7 +969,7 @@ fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, 
         if node == program.root && trace == null && array_candidate(n) {
             var owner: ArrayOwner = default;
             if array != null && !array.exported { owner.events = array.events; }
-            var issue = check_array_owner(program, budget, at, &owner);
+            var issue = check_array_owner(program, budget, at, &owner, held);
             if issue != null { return issue; }
             var helper_issue = stronghold_array_frame(program, &owner, at);
             if helper_issue != null { return helper_issue; }
@@ -962,8 +989,18 @@ fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, 
                 if array.frame != null { return "Choose one exported array function for this proof."; }
                 owner.events = array.events;
             }
-            var issue = stronghold_array_function(program, n, budget, at, &owner);
+            var issue = stronghold_array_function(program, n, budget, at, &owner, held);
             if issue != null { return issue; }
+            if held != null {
+                // The active owner ends in exactly one bounded private call.
+                // No other copy may intervene after its initialization.
+                if held.target != null || n.index != ArrayBorrowerIndex || owner.bound == null || !owner.loan.active
+                    || convert(u64, held.stock.length) != owner.count {
+                    return "Stronghold needs one checked active array owner.";
+                }
+                held.target = node;
+                held.callee = owner;
+            }
             if array != null && array.exported {
                 array.frame = n;
                 array.owner = owner;
@@ -1162,6 +1199,26 @@ fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, 
         *array.witness = {slot:array.witness, program:program, root:program.root, width:width,
             exported:array.exported, frame:array.frame, allocation:o.allocation, binding:o.binding,
             guard:o.guard, bound:o.bound, helper:o.invocation == null ? null : o.invocation.binding, count:o.count, output:o.output};
+    }
+    if held != null {
+        if held.answer == null { return "Stronghold could not bind the saved caller to the active owner."; }
+        if !held_directory(program) {
+            return "Stronghold needs distinct names for the imported guard, private helper and public array function.";
+        }
+        if !held_caller_frame(sem_get(program.root), width) {
+            return "Stronghold cannot match this saved reference to its frame. Use defer free inside the null check and keep the saved read after the call.";
+        }
+        if held.callee.guard == null || !held_frames_fit(held, width) {
+            *at = sem_get(held.target).start;
+            return "Stronghold cannot fit these calls on the checked stack. Allocate fewer words, use that length in the guard and initialize every remaining word.";
+        }
+        if !held_inventory_frames(held, width) {
+            *at = sem_get(held.target).start;
+            return "Stronghold needs one array owner with one guarded helper. Keep the length check and result read together.";
+        }
+        held.program = program;
+        held.root = program.root;
+        held.width = width;
     }
     admitted = true;
     return null;

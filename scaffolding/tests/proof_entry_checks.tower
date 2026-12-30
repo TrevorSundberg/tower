@@ -1,5 +1,7 @@
 import tower;
 import proof_entry_cli;
+import proof_held_checks;
+import .tools.proof_batch;
 import .tools.proof_entry_roots;
 import tools.tool_files_linux;
 import tools.tool_streams_posix;
@@ -189,9 +191,9 @@ fn report_checks(helper: bool, library_only: bool): bool {
     return true;
 }
 
-// A single completion line cannot cover two forms, even when all four
-// directives use the same short theorem name.
-fn active_report_checks(): bool {
+// A function report must never discharge the startup obligation. Check
+// both modes against the same projection names and export spelling.
+fn active_report_checks(startup: bool): bool {
     var source: ByteBuffer = default; defer bytes_dispose(&source);
     var log: ByteBuffer = default; defer bytes_dispose(&log);
     var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
@@ -200,28 +202,50 @@ fn active_report_checks(): bool {
     if !proof_text(&source, "import inventory_answers\nnamespace ")
         || !proof_text(&source, active_scope()) || !proof_text(&source, "\n") { return false; }
     for (var i: usize = 0 .. 4) {
-        if requested_active(&source, "read", &roots)
+        if requested_active(&source, "read", &roots, startup)
             || !proof_text(&source, "namespace ") || !proof_text(&source, forms[i])
-            || !proof_text(&source, "\ndef api : List Nat := [114,101,97,100,]\ndef query : Nat := 0\n")
+            || !proof_text(&source, "\ndef api : List Nat := [114,101,97,100,]\n") { return false; }
+        if startup && (!proof_text(&source, "def rootSlots : List SlotShape := []\ndef rootRows : List Nat := []\n")
+            || !proof_text(&source, "def rootFrame : Nat := 0\n")
+            || !proof_text(&source, "def actions : List _root_.OwnerInput.Runtime.Initializer.Action := []\n")) { return false; }
+        if !proof_text(&source, "def query : Nat := 0\n")
             || !proof_text(&source, i % 2 == 0 ? "def w : Nat := 4\n" : "def w : Nat := 8\n")
-            || !proof_text(&source, "#print axioms measured\nend ")
+            || !proof_text(&source, "#print axioms measured\n")
+            || (startup && !proof_text(&source, "#print axioms fromStartup\n"))
+            || (startup && i >= 2 && !proof_text(&source, "#print axioms agrees\n"))
+            || !proof_text(&source, "end ")
             || !proof_text(&source, forms[i]) || !proof_text(&source, "\n") { return false; }
     }
-    if requested_active(&source, "rea", &roots) || requested_entry(&source, "read", &roots, false)
+    if requested_active(&source, "read", &roots, !startup) || requested_active(&source, "rea", &roots, startup)
+        || requested_capacity(&source, "read", &roots, false) || requested_capacity(&source, "read", &roots, true)
+        || requested_entry(&source, "read", &roots, false)
         || requested_entry(&source, "read", &roots, true) { return false; }
     var length = source.length;
-    if !proof_text(&source, "import extra\n") || requested_active(&source, "read", &roots) { return false; }
+    if !proof_text(&source, "import extra\n") || requested_active(&source, "read", &roots, startup) { return false; }
     source.length = length;
     if !host_text_terminate(&source) { return false; }
     var width = strstr(source.data, "4\n#print axioms");
     if width == null { return false; }
     *width = *"8";
-    var wrong = requested_active(&source, "read", &roots);
+    var wrong = requested_active(&source, "read", &roots, startup);
     *width = *"4";
-    if wrong || roots.length != 0 || !requested_active(&source, "read", &roots) || roots.length != 4
+    if startup {
+        var markers: u8*[6] = {"rootSlots ", "rootRows ", "rootFrame ", "actions :", "fromStartup\n", "agrees\n"};
+        for (var i: usize = 0 .. 6) {
+            var field = strstr(source.data, markers[i]);
+            if field == null { return false; }
+            var saved = *field;
+            *field = *"X";
+            var accepted = requested_active(&source, "read", &roots, true);
+            *field = saved;
+            if accepted || roots.length != 0 { return false; }
+        }
+    }
+    var count: usize = startup ? 10 : 4;
+    if wrong || roots.length != 0 || !requested_active(&source, "read", &roots, startup) || roots.length != count
         || !render(&source, &log, &roots) || !audited_report(&source, &log, &roots)
         || audit_directives(&source, &log, null, true) { return false; }
-    for (var i: usize = 0 .. 4) {
+    for (var i: usize = 0 .. count) {
         if !wrong_form(&source, &log, &roots, &altered, i) { return false; }
     }
     return true;
@@ -265,6 +289,47 @@ fn collect_entry(module: u8*, first: u8*, current: u8**, index: usize, symbol: u
 
 // The test takes the module, expected CMake report and original exporter
 // arguments. Its result checks consistency before any proof replay.
+// Use the real two-target export and CMake's independent expected report.
+// Keep every axiom directive intact while changing the measured claim.
+fn heap_root_checks(source: ByteBuffer*, report: ByteBuffer*): bool {
+    var names: vector(u8*) = default; defer tool_paths_dispose(&names);
+    if !requested_heap(source, &names) || !audited_report(source, report, &names) { return false; }
+    var edited: ByteBuffer = default; defer bytes_dispose(&edited);
+    if !bytes_assign_text(&edited, source.data, source.length) { return false; }
+    var marker = "\ndef actual : Certificate := ⟨";
+    var narrow = strstr(edited.data, marker);
+    if narrow == null { return false; }
+    narrow += strlen(marker);
+    var wide = strstr(narrow, marker);
+    if wide == null { return false; }
+    wide += strlen(marker);
+    if *narrow != *"4" || *wide != *"8" { return false; }
+    *narrow = *"8"; *wide = *"4";
+    var swapped: vector(u8*) = default; defer tool_paths_dispose(&swapped);
+    if requested_heap(&edited, &swapped) { return false; }
+
+    // The repeated first conjunct can prove itself on both sides. Neither
+    // the theorem name nor the number of directives detects the omission.
+    if !bytes_assign_text(&edited, source.data, source.length) { return false; }
+    var first = "VerifiedEnd Heap32.actual Heap32.limit Heap32.code Heap32.printed Heap32.claims";
+    var second = "VerifiedEnd Heap64.actual Heap64.limit Heap64.code Heap64.printed Heap64.claims";
+    var tail = strstr(edited.data, "\ntheorem inferred_heap :\n");
+    if tail == null || strstr(tail, first) == null || strlen(first) != strlen(second) { return false; }
+    var repeat = strstr(tail, second);
+    if repeat == null { return false; }
+    copy(repeat, first, strlen(first));
+    var repeated: vector(u8*) = default; defer tool_paths_dispose(&repeated);
+    if requested_heap(&edited, &repeated) { return false; }
+
+    // An unrelated namespace can report success for the same short name.
+    var last = strstr(report.data, "'inferred_heap' does not depend on any axioms\n");
+    if last == null { return false; }
+    edited.length = 0;
+    return bytes_append(&edited, report.data, bits(usize, last) - bits(usize, report.data))
+        && proof_text(&edited, "'Other.") && proof_text(&edited, last + 1)
+        && !audited_report(source, &edited, &names);
+}
+
 fn public_reports(argc: i32, argv: u8**): bool {
     var library_only = argv[3] == "--export-library";
     var source: ByteBuffer = default; defer bytes_dispose(&source);
@@ -274,8 +339,16 @@ fn public_reports(argc: i32, argv: u8**): bool {
         || strlen(source.data) != source.length || !tool_read_file(argv[2], 16777216, &report) {
         puts("Cannot read the exported module or its expected report."); puts(argv[1]); puts(argv[2]); return false;
     }
-    if argv[3] == "--active-slots" {
-        return argc == 6 && requested_active(&source, argv[5], &roots) && audited_report(&source, &report, &roots);
+    if argv[3] == "--infer-heap" { return heap_root_checks(&source, &report); }
+    if argv[3] == "--held-entry" {
+        return argc == 6 && held_command_checks(&source, &report, argv[5]);
+    }
+    if argv[3] == "--active-capacity" || argv[3] == "--active-starts" {
+        return argc == 6 && capacity_client_checks(&source, &report, argv[5], argv[3] == "--active-starts");
+    }
+    if argv[3] == "--active-slots" || argv[3] == "--active-entry" {
+        return argc == 6 && requested_active(&source, argv[5], &roots, argv[3] == "--active-entry")
+            && audited_report(&source, &report, &roots);
     }
     var first = strstr(source.data, "\nnamespace Function");
     var cursor = first;
@@ -293,15 +366,84 @@ fn public_reports(argc: i32, argv: u8**): bool {
     return true;
 }
 
+fn request_boundary(argc: i32, argv: u8**): i32 {
+    var items: vector(ProofRequest) = default; defer vector_dispose(&items);
+    return batch_options(argc, argv, &items);
+}
+
+fn batch_requests(): bool {
+    var args: u8*[12] = {"prove", "a", "a", "--active-entry", "--also", "b", "b",
+        "--also", "c", "c", "--root", "root"};
+    if request_boundary(12, &args[0]) != 10 || request_boundary(7, &args[0]) != 7
+        || request_boundary(8, &args[0]) >= 0 || request_boundary(9, &args[0]) >= 0 { return false; }
+    args[9] = "--out";
+    if request_boundary(12, &args[0]) >= 0 { return false; }
+    var mixed: u8*[17] = {"prove", "a", "f", "--active-prefix", "--also", "b", "g",
+        "--also", "a", "f", "--active-prefix", "--also", "a", "h", "--active-entry", "--out", "out"};
+    var items: vector(ProofRequest) = default; defer vector_dispose(&items);
+    if batch_options(17, &mixed[0], &items) != 15 || items.length != 4
+        || items.data[0].mode != ProofMode.ActivePrefix || items.data[1].mode != ProofMode.ActiveEntry
+        || items.data[2].mode != ProofMode.ActivePrefix || items.data[3].mode != ProofMode.ActiveEntry
+        || items.data[1].source != "b" || items.data[1].symbol != "g" || items.data[3].symbol != "h" { return false; }
+    mixed[3] = "--held-entry";
+    if request_boundary(17, &mixed[0]) >= 0 { return false; }
+    mixed[3] = "--library";
+    return request_boundary(17, &mixed[0]) < 0;
+}
+
+// These exercise the driver's reuse boundary without substituting a
+// program's roots or importing any object into a proof.
+fn batch_controls(batch: ProofBatch*): bool {
+    if !batch_requests() { return false; }
+    var rules = shared_rules();
+    var version: ByteBuffer = default; defer bytes_dispose(&version);
+    var current: ByteBuffer[3] = default;
+    defer { for (var i: usize = 0 .. countof(current)) { bytes_dispose(&current[i]); } }
+    if !proof_text(&version, "lean") || !proof_text(&batch.version, "lean") { return false; }
+    for (var i: usize = 0 .. countof(current)) {
+        var rule = &rules.rows[i];
+        if !proof_text(&current[i], rule.header) || !proof_text(&batch.sources[i], rule.header)
+            || !write_rule_report(batch.directory.data, rule.object, &current[i])
+            || write_rule_report(batch.directory.data, rule.object, &current[i]) { return false; }
+    }
+    if same_rules(batch, &version, &current[0]) { return false; }
+    batch.verified = true;
+    if !same_rules(batch, &version, &current[0]) { return false; }
+    for (var i: usize = 0 .. countof(current)) {
+        var last = current[i].length - 1;
+        current[i].data[last] = 0;
+        if same_rules(batch, &version, &current[0]) { return false; }
+        current[i].data[last] = batch.sources[i].data[last];
+    }
+    version.length--;
+    return !same_rules(batch, &version, &current[0]);
+}
+
+fn check_batch(): bool {
+    var batch: ProofBatch = default;
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var ok = open_batch(&batch) && proof_text(&path, batch.directory.data)
+        && host_text_terminate(&path) && batch_controls(&batch);
+    return close_batch(&batch) && ok && tool_file_kind(path.data, false) == ToolFileKind.Missing;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc >= 6 {
-        if argc % 2 != 0 || (argv[3] != "--export-entry" && argv[3] != "--export-library" && argv[3] != "--active-slots") {
+    if argc == 5 && argv[3] == "--infer-heap" { return public_reports(argc, argv) ? 0 : 1; }
+    if argc >= 6 && argv[1] != "--wrong-print" {
+        if argc % 2 != 0 || (argv[3] != "--export-entry" && argv[3] != "--export-library"
+            && argv[3] != "--active-capacity" && argv[3] != "--active-starts"
+            && argv[3] != "--active-slots" && argv[3] != "--active-entry" && argv[3] != "--held-entry") {
             puts("Expected a module, report, export mode and source/name pairs."); return 2;
         }
         return public_reports(argc, argv) ? 0 : 1;
     }
     if argc != 1 { return proof_entry_cli_check(argc, argv); }
-    if !active_report_checks() { puts("Active prefix proof root check failed."); return 1; }
+    if !check_batch() { puts("Active entry batch check failed."); return 1; }
+    if !capacity_report_checks(false, false) || !capacity_report_checks(true, false)
+        || !capacity_report_checks(false, true) || !capacity_report_checks(true, true) {
+        puts("Active capacity proof root check failed."); return 1;
+    }
+    if !active_report_checks(false) || !active_report_checks(true) { puts("Active prefix proof root check failed."); return 1; }
     if !report_checks(false, false) || !report_checks(false, true) { puts("Inline proof root check failed."); return 1; }
     if !report_checks(true, false) || !report_checks(true, true) { puts("Private helper proof root check failed."); return 1; }
     return 0;
@@ -317,4 +459,136 @@ fn client_marker_check(source: ByteBuffer*, roots: vector(u8*)*): bool {
     var accepted = requested_entry(source, "read", roots, true);
     *first = *"c";
     return !accepted && roots.length == 0;
+}
+
+// Keep the result name intact while changing the command or its four inputs.
+fn reject_capacity_edit(source: ByteBuffer*, symbol: u8*, startup: bool, before: u8*, after: u8*): bool {
+    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
+    var changed: ByteBuffer = default; defer bytes_dispose(&changed);
+    var marker = strstr(source.data, before);
+    if marker == null { return false; }
+    return bytes_append(&changed, source.data, bits(usize, marker) - bits(usize, source.data))
+        && proof_text(&changed, after) && proof_text(&changed, marker + strlen(before))
+        && !requested_capacity(&changed, symbol, &roots, startup) && roots.length == 0;
+}
+
+fn capacity_client_checks(source: ByteBuffer*, report: ByteBuffer*, symbol: u8*, startup: bool): bool {
+    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
+    var required_name = "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Observed.verified";
+    if !requested_capacity(source, symbol, &roots, startup) || roots.length != 1 || strcmp(roots.data[0], required_name) != 0
+        || !audited_report(source, report, &roots) || audit_directives(source, report, null, true) {
+        puts("Expected the one axiom-free active capacity library result."); return false;
+    }
+    var wrong: ByteBuffer = default; defer bytes_dispose(&wrong);
+    var unchanged: vector(u8*) = default; defer tool_paths_dispose(&unchanged);
+    if !proof_text(&wrong, symbol) || !proof_text(&wrong, "_other") || !host_text_terminate(&wrong)
+        || requested_capacity(source, wrong.data, &unchanged, startup) || requested_capacity(source, symbol, &unchanged, !startup)
+        || requested_active(source, symbol, &unchanged, false) || requested_active(source, symbol, &unchanged, true)
+        || unchanged.length != 0 {
+        puts("The selected symbol or mode was not enforced."); return false;
+    }
+    var separate = strstr(source.data, "\ntheorem verified : Target") != null;
+    var shared_claim = startup ? "StartupLibrary" : "UniformLibrary";
+    var target_claim = startup ? "TargetStartup" : "TargetLibrary";
+    var shared_proof = startup ? "verifiedStarts (by decide +kernel)" : "verifiedUniform (by decide +kernel)";
+    var target_proof = startup ? "verifiedTargetStarts (by decide +kernel)" : "verifiedTargets (by decide +kernel)";
+    if !reject_capacity_edit(source, symbol, startup, "import inventory_answers\n", "import exported_inventory\n")
+        || !reject_capacity_edit(source, symbol, startup, "\nnamespace Printed.Wide\n", "\nnamespace Wide\n")
+        || !reject_capacity_edit(source, symbol, startup, "Printed.Wide\ndef api : List Nat := [", "Printed.Wide\ndef api : List Nat := [0,")
+        || !reject_capacity_edit(source, symbol, startup, "\ndef w : Nat := 4\n", "\ndef w : Nat := 8\n")
+        || !reject_capacity_edit(source, symbol, startup, "def stock : ", "def rootRows : ")
+        || !reject_capacity_edit(source, symbol, startup, "def stock : List Nat := [", "def stock : List Nat := [0,")
+        || !reject_capacity_edit(source, symbol, startup, "helperRows,query,rootBytes,stock,w", "helperRows,query,rootBytes,[],w")
+        || !reject_capacity_edit(source, symbol, startup, separate ? target_claim : shared_claim, "VerifiedLibrary")
+        || !reject_capacity_edit(source, symbol, startup, separate ? target_claim : shared_claim, separate ? shared_claim : target_claim)
+        || !reject_capacity_edit(source, symbol, startup, "Narrow.api Narrow.image", "Wide.api Narrow.image")
+        || !reject_capacity_edit(source, symbol, startup, "Narrow.image Printed.Narrow.image", "Narrow.image Narrow.image")
+        || !reject_capacity_edit(source, symbol, startup, "Wide.image Printed.Wide.image", "Printed.Wide.image Wide.image")
+        || !reject_capacity_edit(source, symbol, startup, separate ? target_proof : shared_proof, "by trivial")
+        || !reject_capacity_edit(source, symbol, startup, "#print axioms verified", "")
+        || !reject_capacity_edit(source, symbol, startup, "#print axioms verified", "#print axioms verified\n#print axioms verified") {
+        puts("An edited active capacity client passed command validation."); return false;
+    }
+    if startup && (!reject_capacity_edit(source, symbol, true, "def rootSlots : List SlotShape", "def rootSlots : List Nat")
+        || !reject_capacity_edit(source, symbol, true, "def rootRows : ", "def ownerRows : ")
+        || !reject_capacity_edit(source, symbol, true, "def rootFrame : Nat", "def rootFrame : Bool")
+        || !reject_capacity_edit(source, symbol, true, "def actions : ", "def calls : ")
+        || !reject_capacity_edit(source, symbol, true, "rootSlots,rootRows,rootFrame,actions", "rootSlots,programRows,rootFrame,actions")
+        || !reject_capacity_edit(source, symbol, true, "rootFrame,actions⟩", "rootFrame,[]⟩")
+        || !reject_capacity_edit(source, symbol, true, "Narrow.callerCode Printed.Narrow.callerCode", "Narrow.callerCode Narrow.callerCode")
+        || !reject_capacity_edit(source, symbol, true, "Wide.callerCode Printed.Wide.callerCode", "Printed.Wide.callerCode Wide.callerCode")
+        || !reject_capacity_edit(source, symbol, true, " Printed.Wide.callerCode :=", " :=")) {
+        puts("An edited startup caller passed command validation."); return false;
+    }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if audited_report(source, &text, &roots) || !proof_text(&text, "'") || !proof_text(&text, required_name)
+        || !proof_text(&text, "' depends on axioms: [sorryAx]\n")
+        || audited_report(source, &text, &roots) { return false; }
+    text.length = 0;
+    if !proof_text(&text, "'") || !proof_text(&text, active_scope())
+        || !proof_text(&text, ".Printed.Wide.verified' does not depend on any axioms\n")
+        || audited_report(source, &text, &roots) { return false; }
+    text.length = 0;
+    return proof_text(&text, report.data) && proof_text(&text, report.data)
+        && !audited_report(source, &text, &roots) && audited_report(source, report, &roots);
+}
+
+// Mirror the emitter's command, field order and image construction. Only
+// the checker for the command and report sees these placeholder values.
+fn capacity_report_checks(startup: bool, separate: bool): bool {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var log: ByteBuffer = default; defer bytes_dispose(&log);
+    var forms: u8*[4] = {"Narrow", "Wide", "Printed.Narrow", "Printed.Wide"};
+    if !proof_text(&source, "import inventory_answers\nnamespace ") || !proof_text(&source, active_scope())
+        || !proof_text(&source, "\nopen OwnerLayout OwnerLayout.Initializer OwnerInput.Runtime Cells Cells.StackBoundary LifetimeOfArray\n") {
+        return false;
+    }
+    for (var i: usize = 0 .. 4) {
+        if !proof_text(&source, "namespace ") || !proof_text(&source, forms[i])
+            || !proof_text(&source, "\ndef api : List Nat := [114,101,97,100,]\n") { return false; }
+        if startup && (!proof_text(&source, "def rootSlots : List SlotShape := []\ndef rootRows : List Nat := []\n")
+            || !proof_text(&source, "def rootFrame : Nat := 0\ndef actions : List _root_.OwnerInput.Runtime.Initializer.Action := []\n")) {
+            return false;
+        }
+        if !proof_text(&source, "def entryGate : Provenance.Gate := example\ndef stores : List Provenance.InitStore := []\n")
+            || !proof_text(&source, "def guardCode : Imported.Guard := example\ndef directory : List Link.Name := []\n")
+            || !proof_text(&source, "def childSites : List Link.Call := []\ndef ownerSites : List Link.Call := []\n")
+            || !proof_text(&source, "def ownerSymbol : List Nat := api\ndef ownerFormals : List Nat := [0,1,2]\n")
+            || !proof_text(&source, "def helperSymbol : List Nat := [99]\ndef helperFormals : List Nat := [0,1,2,3]\n")
+            || !proof_text(&source, "def caller : Active.Owner := example\ndef temps : Active.Slots := example\n")
+            || !proof_text(&source, "def ownerSlots : List SlotShape := []\ndef ownerBytes : Nat := 0\n")
+            || !proof_text(&source, "def childSlots : List SlotShape := []\ndef childBytes : Nat := 0\n")
+            || !proof_text(&source, "def programEmpty : Bool := true\ndef programPositions : List Nat := [18]\n")
+            || !proof_text(&source, "def programSlots : Nat := 29\ndef programIds : List Nat := []\ndef programRows : List Nat := []\n")
+            || !proof_text(&source, "def helperSlots : Nat := 14\ndef helperIds : List Nat := []\ndef helperRows : List Nat := []\n")
+            || !proof_text(&source, "def query : Nat := 0\ndef rootBytes : Nat := 0\n")
+            || !proof_text(&source, separate && i % 2 == 1
+                ? "def stock : List Nat := [18446744073709551615,5,19,23,29,]\n"
+                : "def stock : List Nat := [7,5,19,23,29,]\n")
+            || !proof_text(&source, i % 2 == 0 ? "def w : Nat := 4\n" : "def w : Nat := 8\n")
+            || !proof_text(&source, "open Active.Example.Pairs\ndef image : Admission.Image :=\n")
+            || !proof_text(&source, "  ⟨api,entryGate,stores,guardCode,directory,childSites,ownerSites,ownerSymbol,ownerFormals,\n")
+            || !proof_text(&source, "   helperSymbol,helperFormals,caller,temps,ownerSlots,ownerBytes,childSlots,childBytes,\n")
+            || !proof_text(&source, "   programEmpty,programPositions,programSlots,programIds,programRows,helperSlots,helperIds,\n")
+            || !proof_text(&source, "   helperRows,query,rootBytes,stock,w⟩\n")
+            || (startup && !proof_text(&source, "def callerCode : Admission.Startup := ⟨rootSlots,rootRows,rootFrame,actions⟩\n"))
+            || !proof_text(&source, "end ") || !proof_text(&source, forms[i])
+            || !proof_text(&source, "\n") { return false; }
+    }
+    if startup {
+        if !proof_text(&source, "open Active.Example.Pairs.Capacity.StartupCalls\n")
+            || !proof_text(&source, separate ? "theorem verified : TargetStartup " : "theorem verified : StartupLibrary ")
+            || !proof_text(&source, "Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image\n")
+            || !proof_text(&source, "    Narrow.callerCode Printed.Narrow.callerCode Wide.callerCode Printed.Wide.callerCode :=\n")
+            || !proof_text(&source, separate ? "  verifiedTargetStarts (by decide +kernel)\n" : "  verifiedStarts (by decide +kernel)\n") { return false; }
+    } else {
+        if !proof_text(&source, "open Active.Example.Pairs.Capacity.Projection\n")
+            || !proof_text(&source, separate ? "theorem verified : TargetLibrary " : "theorem verified : UniformLibrary ")
+            || !proof_text(&source, "Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image :=\n")
+            || !proof_text(&source, separate ? "  verifiedTargets (by decide +kernel)\n" : "  verifiedUniform (by decide +kernel)\n") { return false; }
+    }
+    return proof_text(&source, "#print axioms verified\nend ")
+        && proof_text(&source, active_scope()) && proof_text(&source, "\n")
+        && proof_text(&log, "'") && proof_text(&log, active_scope()) && proof_text(&log, ".verified' does not depend on any axioms\n")
+        && capacity_client_checks(&source, &log, "read", startup);
 }

@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 import proof_lean_word_progress;
 
-fn lean_word_kinds(): void {
+export fn lean_word_kinds(): void {
     puts("namespace OwnerInput.Runtime.BindingTime.SavedWord");
     puts("-- A scalar-only declaration has its own physical slot but contributes");
     puts("-- no address to the memory plan. Derive the sublist of memory slots and");

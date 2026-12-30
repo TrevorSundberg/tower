@@ -1,0 +1,74 @@
+import tower;
+import proof_entry_roots;
+import tool_files_linux;
+import .compiler.host_text;
+import .library.bytes;
+import .library.bytes_types;
+import .library.libc;
+import .library.vector;
+
+// Only ask leanexport for the public result. All the supporting proofs
+// must be reachable from that result in the exported term.
+fn held_scope(): u8* {
+    return "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Example.Pairs.";
+}
+
+fn held_verified(): u8* {
+    return "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Example.Pairs.Held.Measured.verified";
+}
+
+fn select_held(roots: vector(u8*)*): bool {
+    return roots.length == 0 && tool_path_keep(roots, held_verified());
+}
+
+fn held_selected(roots: vector(u8*)*): bool {
+    return roots.length == 1 && strcmp(roots.data[0], held_verified()) == 0;
+}
+
+// The report has five queries even though the export has just one root.
+// Check the directives against the report, then pin their complete names.
+fn audited_held(source: ByteBuffer*, report: ByteBuffer*, roots: vector(u8*)*): bool {
+    if !held_selected(roots) || !audited_report(source, report, null) { return false; }
+    var required: ByteBuffer = default; defer bytes_dispose(&required);
+    var results: u8*[5] = {"observed", "sameGuards", "sameInputs", "allBound", "verified"};
+    for (var i: usize = 0 .. countof(results)) {
+        if !proof_text(&required, "'") || !proof_text(&required, held_scope())
+            || !proof_text(&required, "Held.Measured.") || !proof_text(&required, results[i])
+            || !proof_text(&required, "' does not depend on any axioms\n") { return false; }
+    }
+    return bytes_compare(required.data, required.length, report.data, report.length) == 0;
+}
+
+// Append these requirements only after leanexport has finished. Giving
+// leanexport the list would pull in omitted dependencies as extra roots.
+fn require_held_support(names: vector(u8*)*): bool {
+    if !held_selected(names) { return false; }
+    var support: u8*[64] = {
+        "Held.positions", "Held.reset", "Held.store", "Held.callKeeps", "Held.finishSafe",
+        "Held.completed", "Held.both", "Held.consume", "Held.proceed", "Held.runSafe",
+        "Held.exactRun", "Held.preserves", "Held.safety",
+        "Held.Denial.refused", "Held.Denial.entered", "Held.Denial.zeroByte",
+        "Held.Denial.appendZero", "Held.Denial.bytes", "Held.Denial.untouched", "Held.Denial.denied",
+        "Held.Outcomes.outerStep", "Held.Outcomes.atClose", "Held.Outcomes.vacant", "Ambient.resume",
+        "Held.callFacts", "Held.Outcomes.measured", "Held.Outcomes.padded", "Held.Outcomes.location",
+        "Held.Outcomes.shape", "Held.Outcomes.granted", "Held.Outcomes.calleeCount", "Held.Outcomes.placement", "Held.Outcomes.effective",
+        "Held.SavedAddress.positions", "Held.SavedAddress.space", "Held.SavedAddress.branchRun",
+        "Held.SavedAddress.empty", "Held.SavedAddress.obtainOwner", "Held.SavedAddress.lookup",
+        "Held.SavedAddress.atZero", "Held.SavedAddress.pastEnd", "Held.SavedAddress.save",
+        "Held.SavedAddress.clear", "Held.SavedAddress.fitsPrice", "Held.SavedAddress.beginStore",
+        "Held.SavedAddress.sequence", "Held.SavedAddress.reached", "Held.SavedAddress.arrival",
+        "Held.checkedRows", "Held.binding",
+        "Held.livePrice", "Capacity.Client.monitor", "Capacity.Client.isolation",
+        "Capacity.Client.conflictNeedsReturn", "Capacity.Client.releaseNeedsReturn",
+        "Capacity.StartupCalls.keepsCaller", "Capacity.StartupCalls.Borrowed.issued",
+        "Held.sameWords", "Held.samePrice", "Held.agree",
+        "Held.Measured.observed", "Held.Measured.sameGuards", "Held.Measured.sameInputs", "Held.Measured.allBound"
+    };
+    var name: ByteBuffer = default; defer bytes_dispose(&name);
+    for (var i: usize = 0 .. countof(support)) {
+        name.length = 0;
+        if !proof_text(&name, held_scope()) || !proof_text(&name, support[i])
+            || !host_text_terminate(&name) || !tool_path_keep(names, name.data) { return false; }
+    }
+    return true;
+}

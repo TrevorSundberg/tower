@@ -1,10 +1,10 @@
 import tower;
 import utility_checks;
-import proof_lean_last_use;
 import proof_lean_element_invocations;
 import proof_lean_caller_flow;
 import proof_lean_current_heap;
 import proof_lean_saved_word;
+import proof_lean_last_use;
 
 // Keep frame replay in the smaller proof object alongside the history rules.
 extern fn lean_frame_progress(): void;
@@ -12,7 +12,7 @@ extern fn lean_frame_progress(): void;
 // Reconstruct the permissions needed at each new binding. The forward
 // scan needs no count of future uses. The proof supplies one claim
 // per remaining read and checks when the final claim is released.
-fn lean_fresh(): void {
+export fn lean_fresh(): void {
     puts("namespace OwnerInput.Runtime.Fresh");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement LastUse");
     puts("set_option maxHeartbeats 8000000");
@@ -285,7 +285,7 @@ fn lean_fresh(): void {
     puts("#print axioms OwnerInput.Runtime.Fresh.renewed");
 }
 
-fn lean_binding_time(): void {
+export fn lean_binding_time(): void {
     puts("namespace OwnerInput.Runtime.BindingTime");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads");
     puts("set_option maxHeartbeats 8000000");
@@ -904,7 +904,7 @@ fn lean_binding_time(): void {
     puts("#print axioms OwnerInput.Runtime.BindingTime.interleaved");
 }
 
-fn lean_binding_program(direct: bool, words: bool): void {
+export fn lean_binding_program(direct: bool, words: bool): void {
     puts("namespace OwnerInput.Runtime.LastUse");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement");
     lean_last_use_indices();
@@ -2786,7 +2786,7 @@ fn lean_binding_program(direct: bool, words: bool): void {
 }
 
 // Rebuild the same temporary slots for direct and saved arguments.
-fn lean_transfer_rows(): void {
+export fn lean_transfer_rows(): void {
     puts("def addressRows (s : Nat → Nat) (d i : Nat) : Option Nat → List Nat");
     puts("  | none => [5,s d,s 1, 7,s (d+1),s d,i]");
     puts("  | some slot => [5,s d,slot]");
@@ -2805,7 +2805,7 @@ fn lean_transfer_rows(): void {
     puts("");
 }
 
-fn lean_helper_record(): void {
+export fn lean_helper_record(): void {
     puts("structure Helper where");
     puts("  target : Nat");
     puts("  arity : Nat");

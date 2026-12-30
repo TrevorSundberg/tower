@@ -4,7 +4,7 @@ import utility_checks;
 // The compiler tracks the latest write to each element. The proof
 // checks the same condition from the other direction, using remaining
 // reads to keep each permission active through its final use.
-fn lean_reference_groups(): void {
+export fn lean_reference_groups(): void {
     puts("namespace OwnerInput.Runtime.Many");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement");
     puts("");
@@ -166,7 +166,7 @@ fn lean_reference_groups(): void {
     puts("#print axioms OwnerInput.Runtime.Many.controls");
 }
 
-fn lean_last_use(): void {
+export fn lean_last_use(): void {
     puts("namespace OwnerInput.Runtime.LastUse");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement");
     puts("set_option maxHeartbeats 8000000");
@@ -463,7 +463,7 @@ fn lean_last_use_indices(): void {
     puts("  | .copy i j :: rest => (i,j) :: copies rest");
 }
 
-fn lean_last_use_program(): void {
+export fn lean_last_use_program(): void {
     puts("namespace OwnerInput.Runtime.LastUse");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans HeldElement");
     puts("set_option maxHeartbeats 8000000");

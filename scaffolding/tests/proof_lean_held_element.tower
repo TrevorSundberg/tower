@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Check earlier loans from the indices used by the guarded operations.
-fn lean_held_element(): void {
+export fn lean_held_element(): void {
     puts("namespace OwnerInput.Runtime.HeldElement");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow Acquire CallerLoans");
     puts("");
@@ -191,7 +191,7 @@ fn lean_held_element(): void {
 }
 
 // A saved reference in the top-level array owner.
-fn lean_saved_owner(): void {
+export fn lean_saved_owner(): void {
     puts("namespace OwnerInput.Runtime.Saved");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads HeldElement");
     puts("");

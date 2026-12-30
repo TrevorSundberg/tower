@@ -154,17 +154,17 @@ fn heap_code_rules(): void {
     puts("  audit (changedStore c) && !(heapProgram (changedStore c) limit ops [42]) &&");
     puts("  (List.range 7).all (fun k => decide (run (editOp k ops) ≠ some [42])) &&");
     puts("    decide (runHeapCode c.width 0 (startFrame c) ops = none ∧ run ops ≠ some [43])");
-}
-
-// The invalid operation has no scalar row. Recover the memory at the end
-// of the recorded prefix and the first unconsumed instruction separately.
-fn heap_stop_rules(): void {
     puts("def rebuild (m : Machine) : List HeapAction → Option Machine");
     puts("  | [] => some m");
     puts("  | .event e :: rest => do");
     puts("    let next ← eventStep m.heap e");
     puts("    rebuild (afterEvent m e next) rest");
     puts("  | .scalar a :: rest => rebuild (afterScalar m a) rest");
+}
+
+// The invalid operation has no scalar row. Recover the memory at the end
+// of the recorded prefix and the first unconsumed instruction separately.
+fn heap_stop_rules(): void {
     puts("def missingBytes (w : Nat) (m : Machine) (p : Binding) : Bool :=");
     puts("  match liveBlock m.heap p.identity with");
     puts("  | none => false");

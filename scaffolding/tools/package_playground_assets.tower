@@ -195,6 +195,11 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var last_use_files: u8*[2] = {"last_use.tower", "can_transfer.tower"};
     var restock_files: u8*[2] = {"restock.tower", "can_transfer.tower"};
     var prefix_files: u8*[2] = {"active_inventory.tower", "can_transfer.tower"};
+    var five_shelves_files: u8*[2] = {"five_shelves.tower", "can_transfer.tower"};
+    var width_stock_files: u8*[2] = {"width_stock.tower", "can_transfer.tower"};
+    var dependent_files: u8*[2] = {"dependent.tower", "can_transfer.tower"};
+    var delayed_files: u8*[2] = {"delayed.tower", "can_transfer.tower"};
+    var held_files: u8*[2] = {"held.tower", "can_transfer.tower"};
     var shelf_files: u8*[2] = {"owner_probe.tower", "can_transfer.tower"};
     var inventory_files: u8*[2] = {"inventory.tower", "can_transfer.tower"};
     var readback_files: u8*[2] = {"readback.tower", "can_transfer.tower"};
@@ -298,6 +303,16 @@ fn playground_examples(root: u8*, source: u8*): bool {
             &restock_files[0], countof(restock_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_active_inventory", "Stronghold lend the open shelves", "program", "",
             &prefix_files[0], countof(prefix_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_dependent_inventory", "Stronghold pass a count to the next call", "program", "",
+            &dependent_files[0], countof(dependent_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_delayed_inventory", "Stronghold save results across calls", "program", "",
+            &delayed_files[0], countof(delayed_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_held_inventory", "Stronghold keep a price across an inventory call", "program", "",
+            &held_files[0], countof(held_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_five_shelves", "Stronghold open the fifth shelf", "program", "",
+            &five_shelves_files[0], countof(five_shelves_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_width_stock", "Stronghold save the largest word", "program", "",
+            &width_stock_files[0], countof(width_stock_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_owner_probe", "Stronghold read a shelf after a loan", "program", "",
             &shelf_files[0], countof(shelf_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_inventory", "Stronghold update inventory between loans", "program", "",

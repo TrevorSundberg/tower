@@ -1,0 +1,14 @@
+import tower;
+
+// The second allocation needs its own write even if its address is reused.
+// The program prints 17 and then the target's word size in bytes.
+var first = alloc(usize, 1);
+first[0] = 17;
+var reader = first;
+print(reader[0]);
+free(first);
+
+var next = alloc(usize, 1);
+next[0] = comptime(sizeof(usize));
+print(next[0]);
+free(next);

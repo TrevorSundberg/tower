@@ -731,8 +731,8 @@ fn loan_conflicts(): void {
 
 fn inferred_entry(): void {
     puts("theorem inferred_heap :");
-    puts("    VerifiedHeap Heap32.actual Heap32.limit Heap32.code Heap32.printed Heap32.claims ∧");
-    puts("    VerifiedHeap Heap64.actual Heap64.limit Heap64.code Heap64.printed Heap64.claims :=");
-    puts("  ⟨verifiedHeap (by decide),verifiedHeap (by decide)⟩");
+    puts("    VerifiedEnd Heap32.actual Heap32.limit Heap32.code Heap32.printed Heap32.claims ∧");
+    puts("    VerifiedEnd Heap64.actual Heap64.limit Heap64.code Heap64.printed Heap64.claims :=");
+    puts("  ⟨verifiedEnd (by decide),verifiedEnd (by decide)⟩");
     puts("#print axioms inferred_heap");
 }

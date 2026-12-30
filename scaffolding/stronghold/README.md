@@ -22,10 +22,40 @@ To check a proof separately, [edit `readback` and run `tower-prove`](../examples
 Lean and Tower verify the guarded copies and caller in the Foundation
 model on both word widths. You can also [check a library before writing its caller](../examples/proofs/README.md#check-a-library-before-writing-a-caller).
 
-To try [checking pointer copies without annotations](../examples/proofs/README.md#check-a-pointer-copy-without-annotations),
-use the separate `--infer-heap` proof command. It checks a closed
-sequence of scalar accesses on both target widths. The profile
-requires a scoped owner before it permits heap access.
+To follow a borrow through startup, [use one result as the next length](../examples/proofs/README.md#lend-only-the-open-shelves)
+and run `tower-prove` with `--active-entry`.
+You can also [save results across calls](../examples/proofs/stronghold_access/delayed.tower).
+The startup proof follows each saved word to its print, even if a later
+array uses the same heap address.
+
+To [keep a price across an inventory call](../examples/proofs/README.md#keep-a-price-across-an-inventory-call),
+save `&prices[0]` before the call and read through that address afterward.
+The caller owns one price. The inventory function owns a separate array.
+To try five shelves, allocate five words, initialize shelves 0 through 4
+in order and check `active <= 5`. With 31 on shelf 4, the call
+`active_inventory(5, 4, 0)` copies 31 to shelf 0 if allocation succeeds.
+Both the profile and the proof require three `usize` literals in this
+call. Inside `copy_stock`, keep `shelf.can_transfer(active, source, destination)`
+so the guard checks how many shelves are open.
+
+The build profile checks the selected target before execution. Run
+`tower-prove` with `--held-entry` separately to check the Foundation
+model on both word widths. Once the caller stores 17, the proof follows
+that same live allocation through every modeled heap and borrow step
+of the inventory call, even if its allocation fails. A separate check
+shows that the borrow can be returned after the call with no pending
+operations. In the full program the caller keeps it through the final
+read and then releases the storage.
+
+Two independent runs can return different counts and still read 17
+through their saved addresses. The comparison applies when both callers
+get their price storage and store 17, and both programs pass the model’s
+checks for the same exported name. Running the profile exercises one path.
+
+To [check a pointer copy or a reused address](../examples/proofs/README.md#verify-a-top-level-heap-program),
+run `tower-prove` with `--infer-heap`. This checks one closed sequence of
+heap operations on both target widths, assuming allocation succeeds.
+The build profile still requires a scoped owner for heap access.
 
 The profile checks the expanded program even without a Stronghold
 import. The driver supplies the target pointer width independently for

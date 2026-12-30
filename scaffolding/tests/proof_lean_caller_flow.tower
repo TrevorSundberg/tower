@@ -3,7 +3,7 @@ import utility_checks;
 
 // The allocation root and its initialized address slots are shared by
 // both caller interpreters, including programs with saved word stores.
-fn lean_caller_initialization(): void {
+export fn lean_caller_initialization(): void {
     puts("namespace CallerFlow");
     puts("open ElementCall");
     puts("");

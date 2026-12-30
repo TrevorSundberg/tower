@@ -1,5 +1,8 @@
 import tower;
 import proof_entry_roots;
+import proof_batch;
+import proof_held_roots;
+import proof_held_source;
 import tools.tool_process_linux;
 import tools.tool_files_posix;
 import tools.tool_files_linux;
@@ -20,9 +23,14 @@ struct ProofTools {
     tools: u8*;
     lean: u8*;
     work: u8*;
-    library_only: bool;
-    active_prefix: bool;
+    mode: ProofMode;
+    batch: ProofBatch*;
+    mixed: bool;
 }
+
+fn active(p: ProofTools*): bool { return p.mode == ProofMode.ActivePrefix || p.mode == ProofMode.ActiveEntry; }
+
+fn needs_inventory(p: ProofTools*): bool { return active(p) || p.mode == ProofMode.Held; }
 
 fn proof_error(message: u8*): bool { puts(message); return false; }
 
@@ -47,8 +55,12 @@ fn proof_stage(p: ProofTools*, bin: u8*, name: u8*, args: u8**, names: vector(u8
     // Lean 4.37 leanexport asks "lean --print-prefix" for its own sysroot.
     if !proof_text(&search, "PATH=") || !proof_text(&search, p.lean)
         || !proof_text(&search, ":/usr/bin:/bin") || !host_text_terminate(&search) { return false; }
+    var modules = "LEAN_PATH=.";
+    if p.batch != null {
+        modules = strcmp(name, "leanexport") == 0 ? p.batch.export_path.data : p.batch.search.data;
+    }
     var initial: u8*[11] = {"/usr/bin/env", "--ignore-environment", "--chdir", p.work,
-        search.data, "LANG=C.UTF-8", "LEAN_PATH=.", "IN=Proof.ndjson",
+        search.data, "LANG=C.UTF-8", modules, "IN=Proof.ndjson",
         jobs ?? "TOWER_LEAN_JOBS=1", path.data, null};
     for (var i: usize = 0; initial[i] != null; i++) {
         if !tool_process_argument(&cmd, initial[i]) { return false; }
@@ -89,12 +101,11 @@ fn fresh_module(p: ProofTools*, file: u8*): bool {
     return tool_join(&path, p.work, file) && tool_file_kind(path.data, false) == ToolFileKind.Regular;
 }
 
-fn lean_version(p: ProofTools*): bool {
+fn lean_version(p: ProofTools*, version: ByteBuffer*): bool {
     var args: u8*[2] = {"--version", null};
-    var version: ByteBuffer = default; defer bytes_dispose(&version);
     var required = "Lean (version 4.37.0, x86_64-unknown-linux-gnu,";
     if !proof_stage(p, p.lean, "lean", &args[0], null, null, "Lean.version")
-        || !read_output(p, "Lean.version", &version) || version.length <= strlen(required)
+        || !read_output(p, "Lean.version", version) || version.length <= strlen(required)
         || memcmp(version.data, required, strlen(required)) != 0 {
         return proof_error("Use the Linux x64 Lean 4.37.0 bin directory containing lean, leanexport and leanchecker.");
     }
@@ -113,23 +124,42 @@ fn inventory_rules(p: ProofTools*): bool {
     for (var i: usize = 0 .. 4) { if !tool_join(&paths[i], folder.data, files[i]) { return false; } }
     var examples: u8*[11] = {p.root, "--export-entry", paths[0].data, "inventory", paths[1].data, "display_reading",
         paths[2].data, "readback", paths[3].data, "forward", null};
-    var answers: u8*[3] = {p.root, "--entry-answers", null};
+    var answers: u8*[3] = {p.root, p.mode == ProofMode.Held ? "--held-rules" : "--capacity-rules", null};
     return proof_stage(p, p.tools, "tower-proof-check", &examples[0], null, null, "exported_inventory.lean")
         && proof_stage(p, p.tools, "tower-proof-check", &answers[0], null, null, "inventory_answers.lean");
 }
 
 fn generate(p: ProofTools*, input: u8*, symbol: u8*, names: vector(u8*)*): bool {
-    var mode = p.library_only ? "--export-library" : "--export-entry";
-    if p.active_prefix { mode = "--active-slots"; }
+    if p.mode == ProofMode.Heap {
+        var args: u8*[4] = {p.root, "--infer-heap", input, null};
+        var heap: ByteBuffer = default; defer bytes_dispose(&heap);
+        if !proof_stage(p, p.tools, "tower-proof-check", &args[0], null, null, "Proof.lean")
+            || !read_output(p, "Proof.lean", &heap) { return false; }
+        if !requested_heap(&heap, names) {
+            return proof_error("Expected both heap executions and their final states. Check that the proof tools come from the same build.");
+        }
+        return true;
+    }
+    var mode = p.mode == ProofMode.Library ? "--export-library" : "--export-entry";
+    if p.mode == ProofMode.ActivePrefix { mode = "--active-capacity"; }
+    if p.mode == ProofMode.ActiveEntry { mode = "--active-starts"; }
+    if p.mode == ProofMode.Held { mode = "--held-entry"; }
     var selected: u8*[5] = {p.root, mode, input, symbol, null};
     if !proof_stage(p, p.tools, "tower-proof-check", &selected[0], null, null, "Proof.lean") { return false; }
     var source: ByteBuffer = default; defer bytes_dispose(&source);
     if !read_output(p, "Proof.lean", &source) { return false; }
-    if p.active_prefix {
-        if !requested_active(&source, symbol, names) {
+    if p.mode == ProofMode.Held {
+        if !requested_held(&source, symbol, names) {
+            return proof_error("Expected the selected inventory function and saved address in source and printed Foundation on both layouts.");
+        }
+    } else if active(p) {
+        if !requested_capacity(&source, symbol, names, p.mode == ProofMode.ActiveEntry) {
+            if p.mode == ProofMode.ActiveEntry {
+                return proof_error("Expected the named function, startup calls and printed words on both layouts in source and printed Foundation.");
+            }
             return proof_error("Expected the named active prefix function on both layouts in source and printed Foundation.");
         }
-    } else if !requested_entry(&source, symbol, names, p.library_only) {
+    } else if !requested_entry(&source, symbol, names, p.mode == ProofMode.Library) {
         return proof_error("Expected the named export on both layouts in source and printed Foundation.");
     }
     // Use one fixed input for the general rules in every mode.
@@ -137,7 +167,7 @@ fn generate(p: ProofTools*, input: u8*, symbol: u8*, names: vector(u8*)*): bool 
     if !tool_join(&base, p.root, "examples/proofs/stronghold_access/last_reader.tower") { return false; }
     var rules: u8*[6] = {p.root, "--record-bindings", base.data, "--admit-arrays", base.data, null};
     return proof_stage(p, p.tools, "tower-proof-check", &rules[0], null, null, "recorded_last_reader.lean")
-        && (!p.active_prefix || inventory_rules(p));
+        && (!needs_inventory(p) || inventory_rules(p));
 }
 
 // Do not accept a truncated or followed-by-extra-output success line.
@@ -158,36 +188,87 @@ fn tower_accepted(report: ByteBuffer*): bool {
     return declarations != null && strcmp(declarations, " declarations (checked)\n") == 0;
 }
 
-fn compile_dependency(p: ProofTools*, file: u8*, object: u8*, report: u8*, header: u8*): bool {
-    var log: ByteBuffer = default; defer bytes_dispose(&log);
-    var source: ByteBuffer = default; defer bytes_dispose(&source);
-    var args: u8*[4] = {"-o", object, file, null};
-    if !read_output(p, file, &source) || !proof_dependency(&source, header) {
-        return proof_error("Unexpected proof dependency. Check that the proof tools come from the same build.");
+fn compile_rules(p: ProofTools*, version: ByteBuffer*): bool {
+    var rules = shared_rules();
+    var count: usize = needs_inventory(p) ? countof(rules.rows) : 1;
+    var batch = p.batch;
+    var sources: ByteBuffer[3] = default;
+    defer { for (var i: usize = 0 .. count) { bytes_dispose(&sources[i]); } }
+    // Compare the complete ordered input before making any reuse decision.
+    for (var i: usize = 0 .. count) {
+        var rule = &rules.rows[i];
+        if !read_output(p, rule.file, &sources[i]) || !proof_dependency(&sources[i], rule.header) {
+            return proof_error("Unexpected proof dependency. Check that the proof tools come from the same build.");
+        }
     }
-    if !proof_stage(p, p.lean, "lean", &args[0], null, null, report) { return false; }
-    if !fresh_module(p, object) || !read_output(p, report, &log)
-        || !audit_directives(&source, &log, null, strcmp(file, "recorded_last_reader.lean") != 0) {
-        return proof_error("Shared rules failed their axiom audit. Check your proof tool versions.");
+    var reuse = same_rules(batch, version, &sources[0]);
+    if batch != null && !reuse && !clear_batch(batch) { return false; }
+    var log: ByteBuffer = default; defer bytes_dispose(&log);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    for (var i: usize = 0 .. count) {
+        var rule = &rules.rows[i];
+        var directory = batch == null ? p.work : batch.directory.data;
+        if !tool_join(&path, directory, rule.object) { return false; }
+        if reuse {
+            if tool_file_kind(path.data, false) != ToolFileKind.Regular
+                || !audit_directives(&sources[i], &batch.reports[i], null, i != 0)
+                || !write_rule_report(p.work, rule.report, &batch.reports[i]) {
+                return proof_error("Cannot verify the shared rules for this program.");
+            }
+            continue;
+        }
+        var args: u8*[4] = {"-o", batch == null ? rule.object : path.data, rule.file, null};
+        if !proof_stage(p, p.lean, "lean", &args[0], null, null, rule.report) { return false; }
+        if tool_file_kind(path.data, false) != ToolFileKind.Regular || !read_output(p, rule.report, &log)
+            || !audit_directives(&sources[i], &log, null, i != 0) {
+            return proof_error("Shared rules failed their axiom audit. Check your proof tool versions.");
+        }
+        if batch != null {
+            batch.sources[i] = sources[i]; sources[i] = default;
+            batch.reports[i] = log; log = default;
+        }
+    }
+    if reuse { puts("Reused the same verified rules from this batch."); }
+    else if batch != null {
+        batch.version = *version;
+        *version = default;
     }
     return true;
 }
 
 fn compile_proof(p: ProofTools*, names: vector(u8*)*): bool {
-    if !compile_dependency(p, "recorded_last_reader.lean", "recorded_last_reader.olean",
-        "recorded_last_reader.log", "namespace Cells\n") { return false; }
-    if p.active_prefix && (!compile_dependency(p, "exported_inventory.lean", "exported_inventory.olean",
-        "exported_inventory.log", "import recorded_last_reader\n")
-        || !compile_dependency(p, "inventory_answers.lean", "inventory_answers.olean",
-            "inventory_answers.log", "import exported_inventory\n")) { return false; }
     var log: ByteBuffer = default; defer bytes_dispose(&log);
     var source: ByteBuffer = default; defer bytes_dispose(&source);
     var entry: u8*[4] = {"-o", "Proof.olean", "Proof.lean", null};
     if !proof_stage(p, p.lean, "lean", &entry[0], null, null, "Proof.log") { return false; }
     if !fresh_module(p, "Proof.olean") || !read_output(p, "Proof.lean", &source)
         || !read_output(p, "Proof.log", &log)
-        || !audited_report(&source, &log, names) {
+        || !(p.mode == ProofMode.Held ? audited_held(&source, &log, names) : audited_report(&source, &log, names)) {
         return proof_error("The entry proof did not report the complete expected set of axiom-free results.");
+    }
+    return true;
+}
+
+// Check the evidence brought in by the public theorem. Requesting these
+// names from leanexport would include them even if the client dropped them.
+fn require_capacity_support(mode: ProofMode, names: vector(u8*)*): bool {
+    var support: u8*[17] = {"Capacity.Client.safe", "Capacity.Client.monitor", "Capacity.Client.perGrant",
+        "Capacity.Client.FreshStores.atLoad", "Capacity.Client.isolation", "Capacity.Client.reclaimed",
+        mode == ProofMode.ActiveEntry ? "Capacity.StartupCalls.Borrowed.onCaller" : null,
+        "Capacity.StartupCalls.Borrowed.stationaryWalk", "Requests.Flow.indexedCalls",
+        "Capacity.StartupCalls.Borrowed.RootWords.everyPrint",
+        "Capacity.StartupCalls.Borrowed.RootWords.Written.site",
+        "Capacity.StartupCalls.Borrowed.RootWords.Trace.boundaries",
+        "Capacity.StartupCalls.Borrowed.RootWords.Trace.exclusive",
+        "Capacity.StartupCalls.Borrowed.RootWords.Trace.Linked.uniqueTag",
+        "Capacity.StartupCalls.Borrowed.RootWords.Trace.FromCall.atRequest",
+        "Capacity.StartupCalls.Borrowed.RootWords.Trace.AtRequest.lifetime", null};
+    var name: ByteBuffer = default; defer bytes_dispose(&name);
+    for (var i: usize = 0; support[i] != null; i++) {
+        name.length = 0;
+        if !proof_text(&name, "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Example.Pairs.")
+            || !proof_text(&name, support[i]) || !host_text_terminate(&name)
+            || !tool_path_keep(names, name.data) { return false; }
     }
     return true;
 }
@@ -204,6 +285,8 @@ fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
         || bytes_compare(lean.data, lean.length, success, strlen(success)) != 0 {
         return proof_error("Missing Lean kernel acceptance.");
     }
+    if p.mode == ProofMode.Held && !require_held_support(names) { return false; }
+    if active(p) && !require_capacity_support(p.mode, names) { return false; }
     if !proof_stage(p, p.tools, "tower-check-lean", &require[0], names, "TOWER_LEAN_JOBS=1", "Proof.1.log")
         || !proof_stage(p, p.tools, "tower-check-lean", &require[0], names, "TOWER_LEAN_JOBS=4", "Proof.4.log") {
         return false;
@@ -219,29 +302,74 @@ fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
 }
 
 fn usage(): void {
-    puts("Usage: tower-prove SOURCE EXPORT [--library | --active-prefix] [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
+    puts("Usage: tower-prove SOURCE EXPORT [--library | --active-prefix | --active-entry | --held-entry] [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
+    puts("       tower-prove SOURCE --infer-heap [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
+    puts("After either active mode, repeat --also SOURCE EXPORT [--active-entry | --active-prefix] before path options.");
+    puts("Each added program defaults to --active-entry. Use --active-prefix on each function-only request.");
+    puts("Each program gets a fresh proof and both kernel checks. The batch stops at the first failure.");
     puts("Use Lean 4.37.0 on Linux x64. Set LEAN_BIN or use --lean-bin. The output parent must exist.");
     puts("The output directory receives a fresh proof.XXXXXX directory for each attempt.");
-    puts("This verifies supported exported word-array programs at the Foundation level.");
-    puts("Use --library after the export name for a file with declarations only.");
-    puts("Use --active-prefix for the four-word inventory function with a runtime length and one private copy helper.");
-    puts("This mode checks the named function only. Startup calls and printed output are outside its scope.");
+    puts("Use --infer-heap instead of an export name for a closed, straight-line heap program.");
+    puts("It checks one execution with successful allocations, separately from Stronghold build admission.");
+    puts("For an exported word-array function, give the source file followed by the export name.");
+    puts("The default checks a fixed-length array program with startup code.");
+    puts("To select another mode, put it immediately after EXPORT, before path options.");
+    puts("Use --library for a fixed-length array library containing declarations only.");
+    puts("Use --active-prefix for an initialized array with a runtime length and one private copy helper.");
+    puts("This checks the named function only, even when the file also has startup code.");
+    puts("Use --active-entry to check at least one startup call and each word passed to print as well.");
+    puts("At startup, use usize literals or copies in fresh variables. You can pass saved results to later calls.");
+    puts("Print each result or a copy of it once, in call order. You can save several results before printing.");
+    puts("Use --held-entry to keep a shared reference to one initialized word during an inventory call.");
+    puts("Pass the open shelf count, source and destination directly as three usize literals.");
+    puts("Print the call result, then the saved word. Put defer free inside each non-null branch.");
+    puts("This checks one source file at a time. Both targets must use the same words, query and arguments.");
+    puts("I/O formatting and the runtime remain outside the proof.");
+}
+
+fn prove_request(p: ProofTools*, parent: u8*, source: u8*, symbol: u8*): i32 {
+    var stage: ByteBuffer = default; defer bytes_dispose(&stage);
+    if parent == null || !tool_join(&stage, parent, "proof.XXXXXX") || mkdtemp(stage.data) == null {
+        puts("Choose an existing writable output directory."); return 2;
+    }
+    p.work = stage.data;
+    defer { p.work = null; }
+    if p.batch != null {
+        puts("Checking program"); puts(source); puts(symbol);
+        if p.mixed { puts(p.mode == ProofMode.ActiveEntry ? "--active-entry" : "--active-prefix"); }
+    }
+    puts("Proof evidence");
+    puts(p.work);
+    var names: vector(u8*) = default; defer tool_paths_dispose(&names);
+    var version: ByteBuffer = default; defer bytes_dispose(&version);
+    if !lean_version(p, &version) || !generate(p, source, symbol, &names)
+        || (p.mode != ProofMode.Heap && !compile_rules(p, &version))
+        || !compile_proof(p, &names) || !replay_proof(p, &names) {
+        puts("Proof incomplete."); return 1;
+    }
+    if p.batch != null { p.batch.verified = true; }
+    return 0;
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
     if argc == 2 && argv[1] == "--help" { usage(); return 0; }
     if argc < 3 || *argv[1] == 0 || *argv[2] == 0 { usage(); return 2; }
+    var heap = argv[2] == "--infer-heap";
+    if !heap && strncmp(argv[2], "--", 2) == 0 {
+        puts("Put the exported function name after the source path, before any options.");
+        usage(); return 2;
+    }
     var resource: u8* = null;
     var tools: u8* = null;
     var lean: u8* = null;
     var out: u8* = null;
-    var library_only = argc > 3 && argv[3] == "--library";
-    var active_prefix = argc > 3 && argv[3] == "--active-prefix";
-    var first: i32 = library_only || active_prefix ? 4 : 3;
-    if (argc - first) % 2 != 0 { usage(); return 2; }
+    var p: ProofTools = default;
+    var requests: vector(ProofRequest) = default; defer vector_dispose(&requests);
+    var first = batch_options(argc, argv, &requests);
+    if first < 0 || (argc - first) % 2 != 0 { usage(); return 2; }
     for (var i: i32 = first; i < argc; i += 2) {
         var value = argv[i+1];
-        if *value == 0 { usage(); return 2; }
+        if *value == 0 || strncmp(value, "--", 2) == 0 { usage(); return 2; }
         if argv[i] == "--root" && resource == null { resource = value; }
         else if argv[i] == "--tools" && tools == null { tools = value; }
         else if argv[i] == "--lean-bin" && lean == null { lean = value; }
@@ -253,18 +381,23 @@ export fn main(argc: i32, argv: u8**): i32 {
     // The source spelling determines how sibling imports resolve. Convert
     // a relative input to an absolute path without following the last link.
     var here = realpath(".", null); defer free(here);
+    var paths: vector(u8*) = default; defer tool_paths_dispose(&paths);
     var name: ByteBuffer = default; defer bytes_dispose(&name);
-    var source = argv[1];
-    if *source != *"/" {
-        if here == null || !tool_join(&name, here, source) { return 2; }
-        source = name.data;
+    for (var i: usize = 0 .. requests.length) {
+        var item = &requests.data[i];
+        if item.mode != requests.data[0].mode { p.mixed = true; }
+        var source = item.source;
+        if *source != *"/" {
+            if here == null || !tool_join(&name, here, source) || !tool_path_keep(&paths, name.data) { return 2; }
+            source = paths.data[paths.length-1];
+            item.source = source;
+        }
+        if tool_file_kind(source, true) != ToolFileKind.Regular || access(source, 4) != 0 {
+            puts("Supply a readable Tower source file.");
+            puts(source);
+            return 2;
+        }
     }
-    if tool_file_kind(source, true) != ToolFileKind.Regular || access(source, 4) != 0 {
-        puts("Supply a readable Tower source file."); return 2;
-    }
-    var p: ProofTools = default;
-    p.library_only = library_only;
-    p.active_prefix = active_prefix;
     p.root = realpath(resource ?? "scaffolding", null); defer free(p.root);
     p.tools = realpath(tools ?? "build/proofs", null); defer free(p.tools);
     p.lean = realpath(lean, null); defer free(p.lean);
@@ -275,24 +408,44 @@ export fn main(argc: i32, argv: u8**): i32 {
     if !executable(p.tools, "tower-proof-check") || !executable(p.tools, "tower-check-lean")
         || !executable(p.lean, "lean") || !executable(p.lean, "leanexport") || !executable(p.lean, "leanchecker") { return 2; }
     var parent = realpath(out ?? p.tools, null); defer free(parent);
-    var stage: ByteBuffer = default; defer bytes_dispose(&stage);
-    if parent == null || !tool_join(&stage, parent, "proof.XXXXXX") || mkdtemp(stage.data) == null {
-        puts("Choose an existing writable output directory."); return 2;
+    var batch: ProofBatch = default;
+    var result: i32 = 0;
+    if requests.length > 1 {
+        p.batch = &batch;
+        if !open_batch(&batch) { puts("Cannot create a private directory for shared rules."); result = 1; }
     }
-    p.work = stage.data;
-    puts("Proof evidence");
-    puts(p.work);
-    var names: vector(u8*) = default; defer tool_paths_dispose(&names);
-    if !lean_version(&p) || !generate(&p, source, argv[2], &names)
-        || !compile_proof(&p, &names) || !replay_proof(&p, &names) {
-        puts("Proof incomplete."); return 1;
+    for (var i: usize = 0; result == 0 && i < requests.length; i++) {
+        var item = &requests.data[i];
+        p.mode = item.mode;
+        result = prove_request(&p, parent, item.source, item.symbol);
     }
-    if active_prefix {
-        puts("Both kernels verified the active prefix function in the four-word inventory model on 32-bit and 64-bit layouts.");
+    if p.batch != null && !close_batch(&batch) { return 1; }
+    if result != 0 { return result; }
+    if p.batch != null { puts("All programs in this batch passed."); }
+    if p.mixed {
+        puts("Both kernels verified each requested function on 32-bit and 64-bit layouts.");
+        puts("Only --active-entry requests covered startup calls and each word passed to print.");
+        puts("I/O formatting and the runtime remain outside the proof.");
+    } else if heap {
+        puts("Both kernels verified this top-level heap execution on 32-bit and 64-bit layouts.");
+        puts("The proof covers successful allocations and resizes. Allocation failure and Stronghold build admission remain outside this proof.");
+    } else if p.mode == ProofMode.Held {
+        puts("Both kernels verified the saved reference across the call on 32-bit and 64-bit layouts.");
+        puts("The proof covers allocation failure, both words on success and release of every allocated block.");
+        puts("Stronghold build admission, I/O formatting and the runtime remain outside the proof.");
+    } else if p.mode == ProofMode.ActiveEntry {
+        puts("Both kernels verified startup calls and each word passed to print on 32-bit and 64-bit layouts.");
+        puts("I/O formatting and the runtime remain outside the proof.");
+    } else if p.mode == ProofMode.ActivePrefix {
+        puts("Both kernels verified the active prefix function on 32-bit and 64-bit layouts.");
         puts("Checked repeated calls, fresh allocation identities, owner reads and releases.");
         puts("Startup calls and printed output were outside this proof.");
-    } else if library_only {
+    } else if p.mode == ProofMode.Library {
         puts("Both kernels verified the exported library function on 32-bit and 64-bit layouts.");
     } else { puts("Both kernels verified the exported array program on 32-bit and 64-bit layouts."); }
+    if active(&p) {
+        puts("Each array read uses bytes written in that allocation. Every successful allocation is released.");
+        puts("Given a valid caller heap, reserved stack and legal loans, the caller's live blocks stay untouched.");
+    }
     return 0;
 }

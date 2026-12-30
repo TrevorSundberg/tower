@@ -1,0 +1,41 @@
+import tower;
+import can_transfer as shelf;
+
+// Shelf numbers start at zero. Three open shelves means 0, 1 and 2.
+fn copy_stock(levels: usize*, active: usize, source: usize, destination: usize): void {
+    if shelf.can_transfer(active, source, destination) {
+        levels[destination] = levels[source];
+    }
+}
+
+// Each request starts with a fresh stock count on every shelf.
+export fn active_inventory(active: usize, source: usize, destination: usize): usize {
+    var result: usize = 0;
+    var levels = alloc(usize, 5);
+    if levels != null {
+        // Release all five shelves when this block ends, even if we skip the copy.
+        defer free(levels);
+        levels[0] = type_layout(usize).max;
+        levels[1] = 5;
+        levels[2] = 19;
+        levels[3] = 23;
+        levels[4] = 29;
+
+        if active <= 5 {
+            copy_stock(levels, active, source, destination);
+            // The helper has returned. The owner can read the first shelf.
+            result = levels[0];
+        }
+    }
+    return result;
+}
+
+// Shelf 4 is closed. Save the target word maximum from shelf 0.
+var saved: usize = active_inventory(4, 4, 0);
+print(saved);
+
+// The next request returns 5. Reading that result instead would copy 29.
+print(active_inventory(5, 1, 0));
+// The saved maximum exceeds capacity. If the first request was denied,
+// zero open shelves leave the initial maximum in shelf 0.
+print(active_inventory(saved, 4, 0));

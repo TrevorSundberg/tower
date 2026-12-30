@@ -7,7 +7,7 @@ import proof_lean_current_heap;
 
 // Share the physical caller's heap operations and local consumers.
 // The word program writes from saved slots and needs no guard or helper.
-fn lean_restore_rules(): void {
+export fn lean_restore_rules(): void {
     puts("namespace OwnerInput.Runtime.ElementCall");
     puts("open Cells");
     lean_element_outcome();
@@ -579,7 +579,7 @@ fn lean_restore_rules(): void {
     puts("  ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩");
 }
 
-fn lean_restore_recorded(): void {
+export fn lean_restore_recorded(): void {
     puts("theorem recorded :");
     puts("    Recorded Guest.Heap32.actual 32 4 input32Branch input32 physical32Slots");
     puts("      physical32Ids physical32Rows input32Ops input32Output ∧");

@@ -1,0 +1,43 @@
+import tower;
+import can_transfer as shelf;
+
+// With four shelves open, the valid shelf numbers are 0 through 3.
+fn copy_stock(levels: usize*, active: usize, source: usize, destination: usize): void {
+    if shelf.can_transfer(active, source, destination) {
+        levels[destination] = levels[source];
+    }
+}
+
+// The caller passes a count and two shelf numbers. The shelves belong to this call.
+export fn active_inventory(active: usize, source: usize, destination: usize): usize {
+    // If allocation fails, return zero and let the caller finish reading its price.
+    var result: usize = 0;
+    var levels = alloc(usize, 4);
+    if levels != null {
+        defer free(levels);
+        levels[0] = 7;
+        levels[1] = 3;
+        levels[2] = 19;
+        levels[3] = 23;
+
+        if active <= 4 {
+            copy_stock(levels, active, source, destination);
+            // Save the count before the shelves are freed.
+            result = levels[0];
+        }
+    }
+    return result;
+}
+
+// If there is no space for the price, skip both prints and the inventory call.
+var prices = alloc(usize, 1);
+if prices != null {
+    defer free(prices);
+    prices[0] = 17;
+    // Save the address now. Read the price only after the call returns.
+    var regular = &prices[0];
+    // Open four shelves and copy shelf 1 to shelf 0. Try shelf 2 as the source.
+    print(active_inventory(4, 1, 0));
+    // The shelves are gone. The price is still here until this block ends.
+    print(*regular);
+}

@@ -1,0 +1,95 @@
+import tower;
+import .tools.proof_entry_roots;
+import .tools.proof_held_roots;
+import .tools.proof_held_source;
+import tools.tool_files_linux;
+import compiler.host_text;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.vector;
+
+// Change one byte in the emitted module and require a clean refusal.
+// The successful selection below has already terminated the source.
+fn reject_held_byte(source: ByteBuffer*, symbol: u8*, before: u8*, replacement: u8): bool {
+    var found = strstr(source.data, before);
+    if found == null { return false; }
+    var last = found + strlen(before) - 1;
+    var saved = *last;
+    *last = replacement;
+    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
+    var accepted = requested_held(source, symbol, &roots);
+    *last = saved;
+    return saved != replacement && !accepted && roots.length == 0;
+}
+
+// Exercise source selection directly. A refusal must leave the root vector empty.
+// In the whitespace case check the original five-line report and the one export.
+fn held_statement_edit(source: ByteBuffer*, report: ByteBuffer*, symbol: u8*,
+                       before: u8*, after: u8*, accept: bool): bool {
+    var site = strstr(source.data, before);
+    if site == null || strstr(site + strlen(before), before) != null || strcmp(before, after) == 0 { return false; }
+    var copy: ByteBuffer = default; defer bytes_dispose(&copy);
+    if !bytes_append(&copy, source.data, bits(usize, site) - bits(usize, source.data))
+        || !proof_text(&copy, after) || !proof_text(&copy, site + strlen(before)) { return false; }
+    var names: vector(u8*) = default; defer tool_paths_dispose(&names);
+    var ok = requested_held(&copy, symbol, &names);
+    if !accept { return !ok && names.length == 0; }
+    return ok && held_selected(&names) && audited_held(&copy, report, &names);
+}
+
+fn held_statement_checks(source: ByteBuffer*, report: ByteBuffer*, symbol: u8*): bool {
+    return held_statement_edit(source, report, symbol,
+        "true 8 Printed.Wide.input Printed.Wide.image := by\n",
+        "false 8 Wide.input Wide.image := by\n", false)
+        && held_statement_edit(source, report, symbol,
+            "Printed.Wide.sameGuard = true) ∧\n    Agreed",
+            "Printed.Wide.sameGuard = false) ∧\n    Agreed", false)
+        && held_statement_edit(source, report, symbol,
+            "Printed.Wide.image := by\n", "Printed.Wide.image := by\n\n", true);
+}
+
+fn held_command_checks(source: ByteBuffer*, report: ByteBuffer*, symbol: u8*): bool {
+    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
+    var result = "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Example.Pairs.Held.Measured.verified";
+    if !requested_held(source, symbol, &roots) || roots.length != 1 || strcmp(roots.data[0], result) != 0
+        || !audited_held(source, report, &roots) || !held_statement_checks(source, report, symbol) { return false; }
+
+    var wrong: ByteBuffer = default; defer bytes_dispose(&wrong);
+    var unused: vector(u8*) = default; defer tool_paths_dispose(&unused);
+    if !proof_text(&wrong, symbol) || !proof_text(&wrong, "_") || !host_text_terminate(&wrong)
+        || requested_held(source, wrong.data, &unused) || unused.length != 0
+        || !reject_held_byte(source, symbol, "\ndef wordBytes : Nat := 4", *"8")
+        || !reject_held_byte(source, symbol, "\nnamespace Printed.Wide", *"x")
+        || !reject_held_byte(source, symbol, "\ndef w : Nat := 8", *"4")
+        || !reject_held_byte(source, symbol, "Agreed selected Narrow.input Narrow.image true 8", *"4") {
+        return false;
+    }
+
+    // The short theorem names and number of successful queries still match.
+    var line = strstr(report.data, ".Held.Measured.sameInputs'");
+    if line == null { return false; }
+    line[1] = *"X";
+    var accepted = audited_held(source, report, &roots);
+    line[1] = *"H";
+    if accepted || !audited_held(source, report, &roots) { return false; }
+
+    // A same-suffix root from a different namespace cannot supply the proof.
+    roots.data[0][0] = *"X";
+    var accepted_root = audited_held(source, report, &roots) || require_held_support(&roots);
+    roots.data[0][0] = *"O";
+    if accepted_root || !require_held_support(&roots) || roots.length != 65 || strcmp(roots.data[0], result) != 0
+        || require_held_support(&roots) || roots.length != 65 { return false; }
+    // A final price comparison alone would miss a change during the call.
+    var scope = "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Example.Pairs.";
+    var length = strlen(scope);
+    var required: u8*[4] = {"Held.samePrice", "Held.livePrice", "Capacity.Client.monitor", "Capacity.Client.isolation"};
+    foreach (var suffix in &required) {
+        var hits: usize = 0;
+        foreach (var name in &roots) {
+            if strncmp(name, scope, length) == 0 && strcmp(name + length, suffix) == 0 { hits++; }
+        }
+        if hits != 1 { return false; }
+    }
+    return true;
+}

@@ -29,6 +29,7 @@ import .library.bytes_types;
 extern fn heap_result_theorems(reused: bool, outside: bool, mutate: bool): void;
 extern fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helper: void*, w: u32, emit: bool): bool;
 extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
+extern fn frontend_modules_entry_base(environment: void*): usize;
 extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn competing_heap_path(): void;
 extern fn lean_copy_sites(): void;
@@ -1269,7 +1270,7 @@ fn heap_access_note(site: HeapUseSite*, ordinal: usize): void {
 }
 
 fn check_heap_demands(search: HeapLoanSearch*, root: void*, m: Meaning*, conflict: bool,
-                       projection: HeapProjection*, modules: void*, fixture: u8*, record: HeapConflictRecord*): bool {
+                       projection: HeapProjection*, modules: void*, check_sites: bool, record: HeapConflictRecord*): bool {
     var result = infer_heap_loans(search, root, m);
     if result == HeapLoans.Unsupported { return heap_problem("Cannot reconstruct the heap accesses."); }
     if result == HeapLoans.Conflict {
@@ -1277,15 +1278,20 @@ fn check_heap_demands(search: HeapLoanSearch*, root: void*, m: Meaning*, conflic
         if !heap_conflict_sites(root, projection, modules, search, &sites) {
             return heap_problem("Cannot reconstruct the pointer copy and both conflicting heap accesses.");
         }
-        if conflict {
-            // Both paired regression fixtures use three distinct
-            // source locations. Keep this out of ordinary inference.
-            if fixture != null && (!has_heap_location(&sites.copy) || !has_heap_location(&sites.first)
-                || !has_heap_location(&sites.second) || !sem_equal(sites.copy.file, fixture)
-                || !sem_equal(sites.first.file, fixture) || !sem_equal(sites.second.file, fixture)
-                || !before_heap_site(&sites.copy, &sites.first) || !before_heap_site(&sites.first, &sites.second)) {
+        if conflict && check_sites {
+            // Compare all three locations with the entry in the same source
+            // map. Its lexical path can differ from the command-line spelling.
+            var line: usize = 0;
+            var column: usize = 0;
+            var entry = modules == null ? null : frontend_modules_location(modules, frontend_modules_entry_base(modules), &line, &column);
+            if entry == null || entry[0] == 0 || !has_heap_location(&sites.copy) || !has_heap_location(&sites.first)
+                || !has_heap_location(&sites.second) || !sem_equal(sites.copy.file, entry)
+                || !sem_equal(sites.first.file, entry) || !sem_equal(sites.second.file, entry)
+                || !before_heap_site(&sites.copy, &sites.first) || !before_heap_site(&sites.first, &sites.second) {
                 return heap_problem("Missing or out-of-order source locations for the heap conflict.");
             }
+        }
+        if conflict {
             *record = {copy: sites.copy.instruction, first: sites.first.instruction, first_write: sites.first.write,
                 second: sites.second.instruction, second_write: sites.second.write};
             return true;
@@ -1801,7 +1807,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         // Admit the program first, then stop before any old reader or
         // mutation test tries to interpret a four-argument invocation.
         if !active_frame && capture.owner.bound != null {
-            return heap_problem("This proof needs a fixed length. For a four-word array with a runtime length and one private helper, use tower-prove SOURCE EXPORT --active-prefix.");
+            return heap_problem("This mode needs a fixed length. For a runtime length and one private copy helper, use --active-prefix to check the function. Use --active-entry to include startup calls and prints.");
         }
         if active_frame {
             var view = &capture.owner;
@@ -2044,7 +2050,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     meaning.context = null;
     if (inferred || audit == HeapAudit.Permissions && !denied)
         && !check_heap_demands(&proof.search, program.root, meaning, example == HeapExample.Conflict,
-            &proof.projection, frontend_units_environment(batch, 1), mutate ? path : null, &proof.sites) { return false; }
+            &proof.projection, frontend_units_environment(batch, 1), mutate, &proof.sites) { return false; }
     return true;
 }
 

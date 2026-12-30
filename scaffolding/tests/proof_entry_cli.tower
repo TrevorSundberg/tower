@@ -1,4 +1,6 @@
 import tower;
+import proof_held_checks;
+import .tools.proof_entry_roots;
 import .tools.tool_process_linux;
 import .tools.tool_capture_linux;
 import .tools.tool_files_linux;
@@ -9,6 +11,22 @@ import .compiler.host_text;
 import .library.bytes;
 import .library.bytes_types;
 import .library.libc;
+import .library.vector;
+
+// Argument and file errors must stop before even the first exporter.
+fn preflight_failure(args: u8**, diagnostic: u8*, path: u8*): bool {
+    var out = tmpfile();
+    if out == null { return false; }
+    defer fclose(out);
+    if fileno(out) < 0 { return false; }
+    var result = tool_process_output(args[0], args, fileno(out));
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    return result.kind == ToolProcessKind.Exited && result.exit_code == 2
+        && fseek(out, 0, 0) == 0 && tool_read_stream(out, 8192, &text)
+        && host_text_terminate(&text) && strlen(text.data) == text.length
+        && strstr(text.data, diagnostic) == text.data && (path == null || strstr(text.data, path) != null)
+        && strstr(text.data, "Proof evidence") == null && strstr(text.data, "Lean.version") == null;
+}
 
 // Exercise the command and the real exporter. A rejected input
 // stops after lean --version, before the shared rules or either kernel.
@@ -32,19 +50,449 @@ fn rejected_request(args: u8**, diagnostic: u8*): bool {
         && text.length >= strlen(stop) && memcmp(text.data + (text.length - strlen(stop)), stop, strlen(stop)) == 0;
 }
 
+// A closed heap program takes no export name. Invalid combinations must
+// stop at argument parsing, while a real conflict reaches the exporter.
+fn heap_cli_controls(argv: u8**, runner: u8*, source: u8*, work: u8*, expected_text: ByteBuffer*): bool {
+    var absent: ByteBuffer = default; defer bytes_dispose(&absent);
+    if !tool_join(&absent, work, "missing source.tower") { return false; }
+    var missing: u8*[12] = {runner, absent.data, "--infer-heap", "--root", argv[2],
+        "--tools", argv[3], "--lean-bin", argv[4], "--out", work, null};
+    var unnamed: u8*[3] = {runner, "--infer-heap", null};
+    var extra: u8*[13] = {runner, source, "--infer-heap", "forward", "--root", argv[2],
+        "--tools", argv[3], "--lean-bin", argv[4], "--out", work, null};
+    var also: u8*[15] = {runner, source, "--infer-heap", "--also", source, "forward",
+        "--root", argv[2], "--tools", argv[3], "--lean-bin", argv[4], "--out", work, null};
+    var usage = "Usage: tower-prove ";
+    if !preflight_failure(&missing[0], "Supply a readable Tower source file.\n", absent.data)
+        || !preflight_failure(&unnamed[0], usage, null) || !preflight_failure(&also[0], usage, null) { return false; }
+    var invalid: u8*[4] = {"forward", "--library", "--active-prefix", "--active-entry"};
+    for (var i: usize = 0 .. countof(invalid)) {
+        extra[3] = invalid[i];
+        if !preflight_failure(&extra[0], usage, null) { return false; }
+    }
+    extra[2] = "forward"; extra[3] = "--infer-heap";
+    if !preflight_failure(&extra[0], usage, null) { return false; }
+    var lines: u8*[3] = {
+        ":13:1: Write at heap access 4 (Foundation instruction 21) conflicts with a pointer still in use.\n",
+        ":10:1: Pointer copied here (Foundation instruction 12).\n",
+        ":14:7: Read at heap access 5 (Foundation instruction 23) needs that pointer. Copy the pointer after the first access or finish using it before writing.\n"};
+    for (var i: usize = 0 .. countof(lines)) {
+        if !bytes_append(expected_text, source, strlen(source)) || !bytes_append(expected_text, lines[i], strlen(lines[i])) { return false; }
+    }
+    return host_text_terminate(expected_text);
+}
+
+// Keep the real function and its imported guard. Vary only startup code.
+fn startup_fixture(root: u8*, work: u8*, source: ByteBuffer*, contents: ByteBuffer*): bool {
+    var guard_path: ByteBuffer = default; defer bytes_dispose(&guard_path);
+    return tool_join(&guard_path, root, "examples/proofs/stronghold_access/can_transfer.tower")
+        && tool_read_file(guard_path.data, 65536, contents)
+        && tool_join(&guard_path, work, "can_transfer.tower")
+        && driver_write_file(guard_path.data, contents.data, contents.length)
+        && tool_read_file(source.data, 65536, contents) && host_text_terminate(contents)
+        && tool_join(source, work, "declarations.tower");
+}
+
+fn replace_startup(path: u8*, contents: ByteBuffer*, startup: u8*): bool {
+    var stop = strstr(contents.data, "\nvar open_shelves:");
+    if stop == null { return false; }
+    contents.length = bits(usize, stop) - bits(usize, contents.data);
+    return proof_text(contents, startup) && driver_write_file(path, contents.data, contents.length);
+}
+
+fn held_edit_rejected(args: u8**, text: u8*, before: u8*, after: u8*, diagnostic: u8*): bool {
+    var site = strstr(text, before);
+    if site == null || strstr(site + strlen(before), before) != null { return false; }
+    var edited: ByteBuffer = default; defer bytes_dispose(&edited);
+    if !bytes_append(&edited, text, bits(usize, site) - bits(usize, text))
+        || !proof_text(&edited, after) || !proof_text(&edited, site + strlen(before))
+        || !driver_write_file(args[1], edited.data, edited.length) { return false; }
+    if rejected_request(args, diagnostic) { return true; }
+    puts("Expected the saved-address check to reject this edit");
+    puts(after);
+    return false;
+}
+
+// Reuse held.tower and its guard. The first two edits preserve the
+// successful output, but one skips the read and the other adds a local.
+fn held_rejections(args: u8**, text: u8*): bool {
+    var read = "print(*regular);";
+    if !held_edit_rejected(args, text, read, "print(17);",
+        "Stronghold needs one saved address, a call and its print, then the saved read, its print and release.\n")
+        || !held_edit_rejected(args, text, "print(active_inventory(4, 1, 0));",
+            "var from_shelf: usize = 1;\n    print(active_inventory(4, from_shelf, 0));",
+            "This saved-address check needs three usize literals. Pass the shelf number directly instead of using a local.\n") {
+        return false;
+    }
+    // Move the sole price release to immediately before the saved read.
+    var marker = "defer free(prices);";
+    var release = strstr(text, marker);
+    if release == null || strstr(release + strlen(marker), marker) != null { return false; }
+    fill(release, *" ", strlen(marker));
+    return held_edit_rejected(args, text, read, "free(prices);\n    print(*regular);",
+        "Stronghold needs one scoped array. Put defer free(array) inside the non-null branch to release it after the last read.\n");
+}
+
+// Both calls return 7 on successful allocation. If only the second
+// allocation fails, printing the first result again hides a zero.
+// Use Foundation so no implicit copy separates a call from its print.
+fn wrong_print_source(compiler: u8*, root: u8*, work: u8*, source: ByteBuffer*): bool {
+    var bedrock: ByteBuffer = default; defer bytes_dispose(&bedrock);
+    var foundation: ByteBuffer = default; defer bytes_dispose(&foundation);
+    var raw: ByteBuffer = default; defer bytes_dispose(&raw);
+    var contents: ByteBuffer = default; defer bytes_dispose(&contents);
+    if !tool_join(&bedrock, root, "bedrock.tower") || !tool_join(&foundation, root, "foundation.tower")
+        || !tool_join(&raw, work, "wrong_print.tower") { return false; }
+    var emit: u8*[13] = {compiler, source.data, "--jobs", "1", "--emit", "foundation",
+        "--bedrock", bedrock.data, "--foundation", foundation.data, "-o", raw.data, null};
+    var startup = "\nvar first: usize = active_inventory(3, 3, 0);\nprint(first);\nvar second: usize = active_inventory(3, 0, 3);\nprint(first);\n";
+    return tool_process_status(tool_process(compiler, &emit[0])) == 0
+        && tool_read_file(raw.data, 65536, &contents) && bytes_append(&contents, startup, strlen(startup))
+        && driver_write_file(raw.data, contents.data, contents.length)
+        && tool_join(source, work, "wrong_print.tower");
+}
+
+fn proof_folder(args: u8**, work: u8*, text: ByteBuffer*, message: u8*): u8* {
+    if tool_capture(args[0], args, 8192, text) != 0
+        || !host_text_terminate(text) || strlen(text.data) != text.length { return null; }
+    var header = "Proof evidence\n";
+    if strncmp(text.data, header, strlen(header)) != 0 { return null; }
+    var folder = text.data + strlen(header);
+    var end = strstr(folder, "\n");
+    if end == null || strstr(end, "Proof incomplete.") != null { return null; }
+    var confirmation = strstr(end, "\nBoth kernels verified");
+    if confirmation == null || strcmp(confirmation, message) != 0 { return null; }
+    *end = 0;
+    if strncmp(folder, work, strlen(work)) != 0 || strstr(folder + strlen(work), "/proof.") != folder + strlen(work) { return null; }
+    return folder;
+}
+
+// Reuse must start a new lifetime. Distinct printed values also catch a
+// repeated target projection, even if each individual proof would pass.
+fn heap_reuse_request(args: u8**, work: u8*): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var folder = proof_folder(args, work, &text, "\nBoth kernels verified this top-level heap execution on 32-bit and 64-bit layouts.\nThe proof covers successful allocations and resizes. Allocation failure and Stronghold build admission remain outside this proof.\n");
+    if folder == null { return false; }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    // Pin the first address of the model's initialHeap. The host allocator
+    // need not return that address. Each lifetime needs its own write.
+    return tool_join(&path, folder, "Proof.lean") && tool_read_file(path.data, 16777216, &source)
+        && host_text_terminate(&source) && strlen(source.data) == source.length
+        && strstr(source.data, "\nnamespace Heap32\ndef printed : List Nat := [17,4,]\n") != null
+        && strstr(source.data, "\nnamespace Heap64\ndef printed : List Nat := [17,8,]\n") != null
+        && strstr(source.data, "\ndef claims : List Borrow := [\n  ⟨1,4194304,4,true⟩,\n  ⟨1,4194304,4,false⟩,\n  ⟨2,4194304,4,true⟩,\n  ⟨2,4194304,4,false⟩,\n]\n") != null
+        && strstr(source.data, "\ndef claims : List Borrow := [\n  ⟨1,4194304,8,true⟩,\n  ⟨1,4194304,8,false⟩,\n  ⟨2,4194304,8,true⟩,\n  ⟨2,4194304,8,false⟩,\n]\n") != null;
+}
+
+fn proof_file(folder: u8*, file: u8*, out: ByteBuffer*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    return tool_join(&path, folder, file) && tool_read_file(path.data, 16777216, out)
+        && host_text_terminate(out) && strlen(out.data) == out.length;
+}
+
+// Pin the teaching example only here. The generic report reader accepts
+// other prices and requests. Check each row before advancing to the next.
+fn held_example_inputs(text: u8*): bool {
+    var header = "\ndef callerRows : List Nat := [";
+    var call = "3,1,4,1,1,1,0,"; // Three literals, active_inventory(4, 1, 0).
+    var next = text;
+    for (var view: usize = 0 .. 4) {
+        var row = strstr(next, header);
+        if row == null { return false; }
+        var field = row + strlen(header);
+        var end = strstr(field, "\n");
+        if end == null { return false; }
+        for (var i: usize = 0 .. 25) {
+            if i == 11 && strncmp(field, "17,", 3) != 0 { return false; }
+            var comma = strstr(field, ",");
+            if comma == null || bits(usize, comma) >= bits(usize, end) { return false; }
+            field = comma + 1;
+        }
+        if strncmp(field, call, strlen(call)) != 0 { return false; }
+        next = end;
+    }
+    return strstr(next, header) == null && occurrences(text, "\ndef query : Nat := 0\ndef stock : List Nat := [7,3,19,23,]\n") == 4;
+}
+
+// Import this run's public result. On the printed wide view, both child
+// allocation choices must reach every prefix and finish the loan schedule.
+fn held_consumer(folder: u8*, lean_bin: u8*): bool {
+    var lines: u8*[24] = {
+        "import Proof",
+        "open OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Example.Pairs",
+        "open Held Requests.Flow",
+        "open Held.Measured",
+        "theorem heldPrice (child : Bool) :",
+        "  let i := Printed.Wide.input",
+        "  let e := Outcomes.outer i",
+        "  ∃ final m mid last ops ss,",
+        "    let plan := Capacity.Client.outer (rights e) ss",
+        "    Held.execute true i Printed.Wide.image true child = some (final,wordsAt Narrow.input Narrow.image true child) ∧",
+        "    SavedAddress.Execution true i e (Fixed.held 1 i.w 0) m ∧",
+        "    Ended true i Printed.Wide.image e m child mid last final ops ss ∧",
+        "    (∃ u, ticks plan.length ⟨m,[],ops,plan⟩ = some ⟨u,[],[],[]⟩ ∧ u.retiring = 0) ∧",
+        "    ∀ k, k ≤ plan.length → ∃ q, ticks k ⟨m,[],ops,plan⟩ = some q ∧",
+        "      Cells.readHeap q.mem.bytes e.start i.w = some i.args.price := by",
+        "  obtain ⟨final,ran,safe⟩ := Measured.verified.2.2.2.2.returns true child",
+        "  have granted : Granted true Printed.Wide.input Printed.Wide.image child (wordsAt Narrow.input Narrow.image true child) final := safe.proof.2",
+        "  obtain ⟨m,mid,last,ops,ss,start,_,ended,_,_⟩ := granted",
+        "  obtain ⟨_,total,complete,stable⟩ := ended.call.isolated",
+        "  refine ⟨final,m,mid,last,ops,ss,ran,start,ended,complete,?_⟩",
+        "  intro k within",
+        "  obtain ⟨q,step⟩ := (total k).mpr within",
+        "  exact ⟨q,step,(stable k q step).2⟩",
+        "#print axioms heldPrice"};
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    foreach (var line in &lines) {
+        if !proof_text(&source, line) || !proof_text(&source, "\n") { return false; }
+    }
+    var file: ByteBuffer = default; defer bytes_dispose(&file);
+    var lean: ByteBuffer = default; defer bytes_dispose(&lean);
+    if !tool_join(&file, folder, "HeldPrice.lean") || !tool_join(&lean, lean_bin, "lean")
+        || !driver_write_file(file.data, source.data, source.length) { return false; }
+    var args: u8*[10] = {"/usr/bin/env", "--ignore-environment", "--chdir", folder, "LANG=C.UTF-8",
+        "LEAN_PATH=.", lean.data, "-j1", "HeldPrice.lean", null};
+    var report: ByteBuffer = default; defer bytes_dispose(&report);
+    var axiom_report = "'heldPrice' does not depend on any axioms\n";
+    if tool_capture(args[0], &args[0], 8192, &report) == 0
+        && bytes_compare(report.data, report.length, axiom_report, strlen(axiom_report)) == 0 { return true; }
+    puts("The saved-price proof did not establish every prefix and terminal cleanup.");
+    return false;
+}
+
+// Exercise the complete command once, then reuse its output to check
+// symbol binding, the four views, report order and the export boundary.
+fn held_request(args: u8**, work: u8*, lean_bin: u8*): bool {
+    var batch: u8*[8] = {args[0], args[1], args[2], "--held-entry", "--also", args[1], args[2], null};
+    if !preflight_failure(&batch[0], "Usage: tower-prove ", null) { return false; }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var folder = proof_folder(args, work, &text, "\nBoth kernels verified the saved reference across the call on 32-bit and 64-bit layouts.\nThe proof covers allocation failure, both words on success and release of every allocated block.\nStronghold build admission, I/O formatting and the runtime remain outside the proof.\n");
+    if folder == null { return false; }
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var report: ByteBuffer = default; defer bytes_dispose(&report);
+    return proof_file(folder, "Proof.lean", &source) && proof_file(folder, "Proof.log", &report)
+        && held_example_inputs(source.data) && held_command_checks(&source, &report, args[2])
+        && held_consumer(folder, lean_bin);
+}
+
+// In both examples the third call consumes a copy of the first result.
+// Check its producer in source 32/64, then in printed Foundation 32/64.
+fn saved_shelf_producers(source: u8*): bool {
+    var copies: u8*[4] = {".store 4 16 (.copy (.read 0 0)),\n  .store 5 20",
+        ".store 4 32 (.copy (.read 0 0)),\n  .store 5 40",
+        ".store 4 16 (.copy (.read 1 4)),\n  .store 5 20",
+        ".store 4 32 (.copy (.read 1 8)),\n  .store 5 40"};
+    var next = source;
+    foreach (var copy in &copies) {
+        var end = strstr(next, "\nend ");
+        var saved = strstr(next, copy);
+        if end == null || saved == null || bits(usize, saved) >= bits(usize, end)
+            || occurrences(source, copy) != 1 { return false; }
+        next = end + 1;
+    }
+    return true;
+}
+
+// Both modes use the same theorem name. Check which inputs it covers.
+fn five_shelves_client(source: u8*, startup: bool): bool {
+    var actions = occurrences(source, "\ndef actions : List _root_.OwnerInput.Runtime.Initializer.Action := [\n");
+    if !startup {
+        return actions == 0 && strstr(source, "callerCode") == null
+            && occurrences(source, "\ntheorem verified : UniformLibrary Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image :=\n") == 1;
+    }
+    return actions == 4 && occurrences(source, "\n  .print (.read ") == 16
+        && occurrences(source, "(.call 5 [.literal 5,.literal 1,.literal 0])") == 4
+        && occurrences(source, "(.call 5 [.literal 4,.literal 4,.literal 0])") == 4
+        && saved_shelf_producers(source)
+        && occurrences(source, "(.call 5 [.read 4 16,.literal 4,.literal 0]),\n  .print (.read 5 20)") == 2
+        && occurrences(source, "(.call 5 [.read 4 32,.literal 4,.literal 0]),\n  .print (.read 5 40)") == 2
+        && occurrences(source, "(.call 5 [.literal 6,.literal 4,.literal 0])") == 4
+        && occurrences(source, "\ndef callerCode : Admission.Startup := ⟨rootSlots,rootRows,rootFrame,actions⟩\n") == 4
+        && occurrences(source, "\ntheorem verified : StartupLibrary Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image\n    Narrow.callerCode Printed.Narrow.callerCode Wide.callerCode Printed.Wide.callerCode :=\n") == 1;
+}
+
+// Check the measured initializer and target in each image separately.
+// The printed tree assigns the owner to slot 5 instead of slot 4.
+fn width_stock_client(source: u8*): bool {
+    var roles: u8*[4] = {"\nnamespace Narrow\n", "\nnamespace Wide\n", "\nnamespace Printed.Narrow\n", "\nnamespace Printed.Wide\n"};
+    var first: u8*[4] = {"\n⟨8,4,9,8,0,9,4294967295⟩,", "\n⟨8,4,9,8,0,9,18446744073709551615⟩,",
+        "\n⟨8,5,9,8,0,9,4294967295⟩,", "\n⟨8,5,9,8,0,9,18446744073709551615⟩,"};
+    var next = source;
+    for (var i: usize = 0 .. 4) {
+        var view = strstr(next, roles[i]);
+        if view == null { return false; }
+        var end = strstr(view, "\nend ");
+        var store = strstr(view, first[i]);
+        var stock = strstr(view, i % 2 == 0
+            ? "\ndef stock : List Nat := [4294967295,5,19,23,29,]\ndef w : Nat := 4\n"
+            : "\ndef stock : List Nat := [18446744073709551615,5,19,23,29,]\ndef w : Nat := 8\n");
+        if end == null || store == null || stock == null
+            || bits(usize, store) >= bits(usize, stock) || bits(usize, stock) >= bits(usize, end) { return false; }
+        next = end;
+    }
+    return occurrences(source, "\n  .print (.read ") == 12
+        && occurrences(source, "\ndef actions : List _root_.OwnerInput.Runtime.Initializer.Action := [\n") == 4
+        && occurrences(source, "\ndef callerCode : Admission.Startup := ⟨rootSlots,rootRows,rootFrame,actions⟩\n") == 4
+        && occurrences(source, "\ntheorem verified : TargetStartup Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image\n") == 1
+        && occurrences(source, "\n  verifiedTargetStarts (by decide +kernel)\n") == 1
+        && occurrences(source, "(.call 5 [.literal 4,.literal 4,.literal 0])") == 4
+        && occurrences(source, "(.call 5 [.literal 5,.literal 1,.literal 0])") == 4
+        && saved_shelf_producers(source)
+        && occurrences(source, "(.call 5 [.read 4 16,.literal 4,.literal 0])") == 2
+        && occurrences(source, "(.call 5 [.read 4 32,.literal 4,.literal 0])") == 2;
+}
+
+// The kernels prove each copy. Here pin the delayed print order and the
+// operands used by both later calls in source 32/64 and printed 32/64.
+fn delayed_client(source: ByteBuffer*): bool {
+    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
+    if !requested_capacity(source, "active_inventory", &roots, true) || roots.length != 1
+        || occurrences(source.data, "(.call ") != 12 || occurrences(source.data, "\n  .print ") != 12 { return false; }
+    var second: u8*[4] = {
+        ".store 7 28 (.call 5 [.read 6 24,.literal 2,.literal 0])",
+        ".store 7 56 (.call 5 [.read 6 48,.literal 2,.literal 0])",
+        ".store 3 12 (.call 5 [.read 2 8,.literal 2,.literal 0])",
+        ".store 3 24 (.call 5 [.read 2 16,.literal 2,.literal 0])"};
+    var saved: u8*[4] = {".store 8 32 (.copy (.read 0 0))", ".store 8 64 (.copy (.read 0 0))",
+        ".store 5 20 (.copy (.read 1 4))", ".store 5 40 (.copy (.read 1 8))"};
+    var first_print: u8*[4] = {".print (.read 9 36)", ".print (.read 9 72)",
+        ".print (.read 7 28)", ".print (.read 7 56)"};
+    var third: u8*[4] = {
+        ".store 11 44 (.call 5 [.literal 4,.read 10 40,.literal 0])",
+        ".store 11 88 (.call 5 [.literal 4,.read 10 80,.literal 0])",
+        ".store 9 36 (.call 5 [.literal 4,.read 8 32,.literal 0])",
+        ".store 9 72 (.call 5 [.literal 4,.read 8 64,.literal 0])"};
+    var next = source.data;
+    for (var i: usize = 0 .. 4) {
+        var narrow = i % 2 == 0;
+        var steps: u8*[9] = {"(.call 5 [.literal 4,.literal 1,.literal 0])",
+            second[i], saved[i], first_print[i], third[i],
+            narrow ? ".print (.read 13 52)" : ".print (.read 13 104)",
+            narrow ? ".print (.read 14 56)]" : ".print (.read 14 112)]",
+            narrow ? "\ndef ownerBytes : Nat := 108\n" : "\ndef ownerBytes : Nat := 216\n",
+            narrow ? "\ndef query : Nat := 0\ndef rootBytes : Nat := 60\ndef stock : List Nat := [7,3,19,23,]\n"
+                   : "\ndef query : Nat := 0\ndef rootBytes : Nat := 120\ndef stock : List Nat := [7,3,19,23,]\n"};
+        var end = strstr(next, "\nend ");
+        if end == null { return false; }
+        foreach (var step in &steps) {
+            next = strstr(next, step);
+            if next == null || bits(usize, next) >= bits(usize, end) { return false; }
+            next += strlen(step);
+        }
+        next = end + 1;
+    }
+    return true;
+}
+
+// All four clients use the same root. Check each measurement and both
+// replays in its own directory, even for the repeated source and name.
+fn shelf_receipts(folder: u8*, index: usize): bool {
+    var receipt: ByteBuffer = default; defer bytes_dispose(&receipt);
+    var other: ByteBuffer = default; defer bytes_dispose(&other);
+    var root = "'OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Observed.verified' does not depend on any axioms\n";
+    if !proof_file(folder, "Proof.lean", &receipt) { return false; }
+    if index == 3 {
+        if !delayed_client(&receipt) { return false; }
+    } else if index == 2 {
+        if !width_stock_client(receipt.data) { return false; }
+    } else if !five_shelves_client(receipt.data, index == 1)
+        || occurrences(receipt.data, "\ndef stock : List Nat := [7,5,19,23,29,]\n") != 4 { return false; }
+    if index != 3 && (occurrences(receipt.data, "\ndef ownerBytes : Nat := 116\n") != 2
+        || occurrences(receipt.data, "\ndef ownerBytes : Nat := 232\n") != 2) { return false; }
+    return proof_file(folder, "Proof.log", &receipt) && strcmp(receipt.data, root) == 0
+        && proof_file(folder, "Proof.kernel.log", &receipt)
+        && strcmp(receipt.data, "Lean default kernel accepts the solution\n") == 0
+        && proof_file(folder, "Proof.1.log", &receipt) && proof_file(folder, "Proof.4.log", &other)
+        && strstr(receipt.data, "Lean logic accepted at line ") == receipt.data
+        && occurrences(receipt.data, "\n") == 1
+        && strstr(receipt.data, " declarations (checked)\n") != null && receipt.data[receipt.length-1] == *"\n"
+        && bytes_compare(receipt.data, receipt.length, other.data, other.length) == 0;
+}
+
+fn shelf_progress(cursor: u8**, step: u8*): bool {
+    var count = strlen(step);
+    if strncmp(*cursor, step, count) != 0 { return false; }
+    *cursor = *cursor + count;
+    return true;
+}
+
+fn shelf_batch(text: u8*, work: u8*, shelves: u8*, width: u8*, delayed: u8*): bool {
+    var cursor = text;
+    var inputs: u8*[4] = {shelves, shelves, width, delayed};
+    var folders: u8*[4] = default;
+    for (var i: usize = 0 .. countof(folders)) {
+        if !shelf_progress(&cursor, "Checking program\n")
+            || !shelf_progress(&cursor, inputs[i])
+            || !shelf_progress(&cursor, "\nactive_inventory\n")
+            || !shelf_progress(&cursor, i == 0 ? "--active-prefix\n" : "--active-entry\n")
+            || !shelf_progress(&cursor, "Proof evidence\n") { return false; }
+        folders[i] = cursor;
+        if !shelf_progress(&cursor, work) || !shelf_progress(&cursor, "/proof.") { return false; }
+        var end = strstr(cursor, "\n");
+        if end == null || bits(usize, end) - bits(usize, cursor) != 6 { return false; }
+        *end = 0;
+        if strstr(cursor, "/") != null { return false; }
+        cursor = end + 1;
+        for (var j: usize = 0 .. i) { if strcmp(folders[j], folders[i]) == 0 { return false; } }
+        if !shelf_progress(&cursor, "Lean.version\nProof.lean\nrecorded_last_reader.lean\nexported_inventory.lean\ninventory_answers.lean\n")
+            || !shelf_progress(&cursor, i == 0 ? "recorded_last_reader.log\nexported_inventory.log\ninventory_answers.log\n"
+                : "Reused the same verified rules from this batch.\n")
+            || !shelf_progress(&cursor, "Proof.log\nProof.ndjson\nProof.kernel.log\nProof.1.log\nProof.4.log\n")
+            || !shelf_receipts(folders[i], i) { return false; }
+    }
+    return shelf_progress(&cursor, "All programs in this batch passed.\nBoth kernels verified each requested function on 32-bit and 64-bit layouts.\n")
+        && shelf_progress(&cursor, "Only --active-entry requests covered startup calls and each word passed to print.\n")
+        && shelf_progress(&cursor, "I/O formatting and the runtime remain outside the proof.\n")
+        && shelf_progress(&cursor, "Each array read uses bytes written in that allocation. Every successful allocation is released.\n")
+        && strcmp(cursor, "Given a valid caller heap, reserved stack and legal loans, the caller's live blocks stay untouched.\n") == 0;
+}
+
+fn five_shelves_request(argv: u8**, runner: u8*, source: u8*, work: u8*): bool {
+    var width: ByteBuffer = default; defer bytes_dispose(&width);
+    var delayed: ByteBuffer = default; defer bytes_dispose(&delayed);
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if !tool_join(&width, argv[2], "examples/proofs/stronghold_access/width_stock.tower")
+        || !tool_join(&delayed, argv[2], "examples/proofs/stronghold_access/delayed.tower") { return false; }
+    var symbol = "active_inventory";
+    var batch: u8*[23] = {runner, source, symbol, "--active-prefix",
+        "--also", source, symbol, "--also", width.data, symbol, "--active-entry",
+        "--also", delayed.data, symbol,
+        "--root", argv[2], "--tools", argv[3], "--lean-bin", argv[4], "--out", work, null};
+    return tool_capture(batch[0], &batch[0], 8192, &text) == 0 && host_text_terminate(&text)
+        && strlen(text.data) == text.length && shelf_batch(text.data, work, source, width.data, delayed.data);
+}
+
 fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
-    if argc != 5 || (argv[1] != "--missing-symbol" && argv[1] != "--unsupported-caller"
-        && argv[1] != "--library-caller" && argv[1] != "--missing-library" && argv[1] != "--unsupported-prefix") {
-        puts("Usage: tower-proof-lean-entry-checks (--missing-symbol | --unsupported-caller | --library-caller | --missing-library | --unsupported-prefix) ROOT TOOLS LEAN_BIN");
+    if argc < 2 { return 2; }
+    var wrong_print = argc == 6 && argv[1] == "--wrong-print";
+    var redirected_copy = argv[1] == "--redirected-copy";
+    var active_entry = redirected_copy || argv[1] == "--missing-startup" || wrong_print || argv[1] == "--stale-copy"
+        || argv[1] == "--reversed-print" || argv[1] == "--extra-print" || argv[1] == "--missing-print";
+    var heap = argv[1] == "--heap-conflict";
+    var reuse = argv[1] == "--heap-reuse";
+    var shelves = argv[1] == "--five-shelves";
+    var held = argv[1] == "--held-entry";
+    var literal = argv[1] == "--held-literal";
+    var known = held || literal || heap || reuse || shelves || active_entry || argv[1] == "--missing-symbol" || argv[1] == "--unsupported-caller"
+        || argv[1] == "--library-caller" || argv[1] == "--missing-library" || argv[1] == "--unsupported-prefix";
+    if !known || (!wrong_print && argc != 5) {
+        puts("Usage: tower-proof-lean-entry-checks (--five-shelves | --held-entry | --held-literal | --heap-reuse | --heap-conflict | --missing-symbol | --unsupported-caller | --library-caller | --missing-library | --unsupported-prefix) ROOT TOOLS LEAN_BIN");
+        puts("       tower-proof-lean-entry-checks (--missing-startup | --stale-copy | --redirected-copy | --reversed-print | --extra-print | --missing-print) ROOT TOOLS LEAN_BIN");
+        puts("       tower-proof-lean-entry-checks --wrong-print ROOT TOOLS LEAN_BIN COMPILER");
         return 2;
     }
     var missing = argv[1] == "--missing-symbol";
     var library_only = argv[1] == "--library-caller";
     var active_prefix = argv[1] == "--unsupported-prefix";
+    var startup = "";
     var file = "examples/proofs/stronghold_access/assign_result.tower";
     var symbol = "forward";
     var diagnostic = "A library must contain only declarations. Check startup code without --library.\n";
-    if missing {
+    if heap || reuse {
+        file = reuse ? "examples/proofs/reuse_heap.tower" : "tests/proof_invalid/competing_update.tower";
+        symbol = "--infer-heap";
+    } else if missing {
         symbol = "forwar";
         diagnostic = "Both targets must export the requested function. Check the name after the source path.\n";
     } else if argv[1] == "--missing-library" {
@@ -54,10 +502,39 @@ fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
     } else if argv[1] == "--unsupported-caller" {
         file = "tests/proof_calls/conditional_print.tower";
         diagnostic = "Use straight-line startup code with usize locals, assignments, calls to the selected export and prints.\n";
+    } else if held || literal {
+        file = "examples/proofs/stronghold_access/held.tower";
+        symbol = "active_inventory";
+    } else if shelves {
+        file = "examples/proofs/stronghold_access/five_shelves.tower";
+        symbol = "active_inventory";
     } else if active_prefix {
         file = "examples/proofs/stronghold_access/readback.tower";
         symbol = "readback";
-        diagnostic = "Expected one private call using a checked prefix length.\nExpected a checked four-word owner and a private helper using the active length.\n";
+        diagnostic = "Expected one private call using a checked prefix length.\nExpected an initialized array and one private helper using its active length.\n";
+    } else if active_entry {
+        file = "examples/proofs/stronghold_access/active_inventory.tower";
+        symbol = "active_inventory";
+        diagnostic = "At startup, use usize copies and print each call to the selected export once in call order.\n";
+        if wrong_print || redirected_copy || argv[1] == "--stale-copy" || argv[1] == "--reversed-print" {
+            if redirected_copy {
+                // If only the first call gets storage, the correct prints are 7 and 0.
+                // Redirecting this copy prints 0 twice. Two grants hide the mistake.
+                startup = "\nvar first = active_inventory(3, 3, 0);\nvar saved = first;\nvar second = active_inventory(3, 0, 3);\nvar original = second;\nvar shown = original;\nprint(shown);\nprint(second);\n";
+            } else if argv[1] == "--reversed-print" {
+                // Both calls return 7 on success. Printing an alias of the second first still changes the order.
+                startup = "\nvar first = active_inventory(3, 3, 0);\nvar second = active_inventory(3, 0, 3);\nvar saved = second;\nprint(saved);\nprint(first);\n";
+            } else if !wrong_print {
+                startup = "\nvar first = active_inventory(3, 3, 0);\nvar saved = first;\nprint(saved);\nvar second = active_inventory(3, 0, 3);\nprint(saved);\n";
+            }
+            diagnostic = "Print results in call order. Use the earliest unprinted result or a copy, even when two calls return the same number.\n";
+        } else if argv[1] == "--extra-print" {
+            startup = "\nvar first = active_inventory(3, 3, 0);\nvar saved = first;\nprint(first);\nprint(saved);\n";
+            diagnostic = "Print each call result once. Remove the extra print.\n";
+        } else if argv[1] == "--missing-print" {
+            startup = "\nvar first = active_inventory(3, 3, 0);\nvar saved = first;\n";
+            diagnostic = "Print each remaining result in call order before startup ends.\n";
+        }
     }
     var source: ByteBuffer = default; defer bytes_dispose(&source);
     var runner: ByteBuffer = default; defer bytes_dispose(&runner);
@@ -72,11 +549,41 @@ fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
         if usage.kind != ToolProcessKind.Exited || usage.exit_code != 2 { return 1; }
     }
     if mkdtemp(work.data) == null { return 1; }
+    var fixture: ByteBuffer = default; defer bytes_dispose(&fixture);
+    var prepared = (!active_entry && !literal) || startup_fixture(argv[2], work.data, &source, &fixture);
+    if prepared && active_entry { prepared = replace_startup(source.data, &fixture, startup); }
+    var expected_text: ByteBuffer = default; defer bytes_dispose(&expected_text);
+    if heap {
+        prepared = heap_cli_controls(argv, runner.data, source.data, work.data, &expected_text);
+        diagnostic = expected_text.data;
+    }
+    if missing {
+        var absent: ByteBuffer = default; defer bytes_dispose(&absent);
+        prepared = tool_join(&absent, work.data, "missing example.tower");
+        var no_name: u8*[12] = {runner.data, source.data, "--active-entry",
+            "--root", argv[2], "--tools", argv[3], "--lean-bin", argv[4], "--out", work.data, null};
+        var no_file: u8*[16] = {runner.data, source.data, "forward", "--active-entry", "--also",
+            absent.data, "active_inventory", "--root", argv[2], "--tools", argv[3],
+            "--lean-bin", argv[4], "--out", work.data, null};
+        prepared = prepared && preflight_failure(&no_name[0],
+            "Put the exported function name after the source path, before any options.\n", null)
+            && preflight_failure(&no_file[0], "Supply a readable Tower source file.\n", absent.data);
+    }
+    if prepared && wrong_print { prepared = wrong_print_source(argv[5], argv[2], work.data, &source); }
     var args: u8*[13] = {runner.data, source.data, symbol,
         "--library", "--root", argv[2], "--tools", argv[3], "--lean-bin", argv[4], "--out", work.data, null};
-    if active_prefix { args[3] = "--active-prefix"; }
+    if held || literal { args[3] = "--held-entry"; }
+    else if active_entry { args[3] = "--active-entry"; }
+    else if active_prefix || shelves { args[3] = "--active-prefix"; }
     else if !library_only { for (var i = 3 .. 12) { args[i] = args[i+1]; } }
-    var passed = rejected_request(&args[0], diagnostic);
+    var passed = false;
+    if prepared {
+        if held { passed = held_request(&args[0], work.data, argv[4]); }
+        else if literal { passed = held_rejections(&args[0], fixture.data); }
+        else if shelves { passed = five_shelves_request(argv, runner.data, source.data, work.data); }
+        else if reuse { passed = heap_reuse_request(&args[0], work.data); }
+        else { passed = rejected_request(&args[0], diagnostic); }
+    }
     var clean: u8*[5] = {"rm", "-r", "--", work.data, null};
     if tool_process_status(tool_process("/usr/bin/rm", &clean[0])) != 0 || !passed {
         puts("Unexpected proof command result or cleanup failure.");

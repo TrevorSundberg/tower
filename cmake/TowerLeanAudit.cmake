@@ -260,7 +260,8 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
     BorrowRanges.beforeScalar BorrowRanges.sourceOfByte
     BorrowRanges.readSources BorrowRanges.reservedAfterCopy
     BorrowRanges.inferredCopies
-    verifiedHeap)
+    verifiedHeap consumesRebuild sameBlock sameBlocks sameState auditedEnd
+    rebuildConsumes auditFinal sameEnd permissionEnd finishCode verifiedEnd)
   if(INFER_SOURCE OR RECORD_ENTRY)
     set(module "inferred${INFER_SUFFIX}")
     set(mutations)
@@ -423,6 +424,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
             OwnerInput.Runtime.Lent.trimmed OwnerInput.Runtime.Lent.one
             OwnerInput.Runtime.Lent.performed OwnerInput.Runtime.Lent.repeated
             OwnerInput.Runtime.Lent.connected OwnerInput.Runtime.Lent.safeCall
+            OwnerInput.Runtime.Initializer.contract32 OwnerInput.Runtime.Initializer.contract64
             OwnerInput.Runtime.Initializer.separate OwnerInput.Runtime.Initializer.extend
             OwnerInput.Runtime.Initializer.agree OwnerInput.Runtime.Initializer.arguments
             OwnerInput.Runtime.Initializer.frames OwnerInput.Runtime.Initializer.emptyScope
@@ -2981,7 +2983,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
                     OwnerInput.Runtime.Saved.observed)
                 endif()
               else()
-                list(FIND THEOREM OwnerInput.Runtime.Initializer.separate initializer)
+                list(FIND THEOREM OwnerInput.Runtime.Initializer.contract32 initializer)
                 list(INSERT THEOREM ${initializer}
                   OwnerInput.Runtime.Lent.targets OwnerInput.Runtime.Lent.callerAndBorrow)
               endif()
@@ -3021,12 +3023,13 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
       firstFaultStops faultWitness faultDenies stepMore safeTail faultBlocksMore noSafeExtension
       missingWitness missingDenies reused32 reused64 replacement32 replacement64 reuseSafe
       outside32 outside64 rejectedDenials distinctReasons
-      consumesRebuild loadCannotStep earlierFault siteCons consumeNext splitFirst
+      loadCannotStep earlierFault siteCons consumeNext splitFirst
       faultBeforeNext faultAddress noFurther blockedNow liveNotExpired missingInside
       missingNotOutside reasonUnique faultUnique denialUnique stoppedProgress reachedStop
-      arrivesAtFault checkedStop resultSafe executedResult resultUnique agrees
+      arrivesAtFault checkedStop resultSafe executedResult resultUnique agrees throughStop
       outcomeHeap32 outcomeHeap64 outcomeDenied32 outcomeDenied64 outcomeReused32
       outcomeReused64 outcomeOutside32 outcomeOutside64 earlierConflictRejected
+      fixedTrace sameChecked layout32 layout64
       heapTransition eventStepValid
       replayValid auditSafe heapAccesses rejectedCode heapRejects
       rawBytesRejected heapModelLaws copyByteScanEqual copyByteScanBound copyDisjointOfCheck)
@@ -3236,7 +3239,9 @@ function(audit_module)
   endif()
   # Check the public CLI's ordered roots against this export and CMake's
   # expectation. Lean and both Tower replays still check the proof below.
-  if(ENTRY_CHECKS AND (mode STREQUAL "--export-entry" OR mode STREQUAL "--export-library" OR mode STREQUAL "--active-slots"))
+  if(ENTRY_CHECKS AND (inputs STREQUAL "--infer-heap;${INFER_SOURCE}"
+      OR mode STREQUAL "--export-entry" OR mode STREQUAL "--export-library"
+      OR mode STREQUAL "--active-slots" OR mode STREQUAL "--active-entry"))
     file(WRITE "${output}.expected" "${expected}\n")
     execute_process(COMMAND "${ENTRY_CHECKS}" "${output}" "${output}.expected" ${inputs}
       COMMAND_ERROR_IS_FATAL ANY)
@@ -3732,7 +3737,18 @@ if(LAST_READER AND EXPORT_FRAMES)
     "${scope}.Exports.Active.Example.Pairs.localReads"
     "${scope}.Exports.Active.Example.Pairs.canonicalRelease"
     "${scope}.Exports.Active.Example.Pairs.grantLog"
+    "${scope}.Exports.Active.Example.Pairs.requested"
+    "${scope}.Exports.Active.Example.Pairs.noRequest"
     "${scope}.Exports.Active.Example.Pairs.oneCall"
+    "${scope}.Exports.Active.Example.Pairs.transfer"
+    "${scope}.Exports.Active.Example.Pairs.Copied.prepend"
+    "${scope}.Exports.Active.Example.Pairs.Copied.append"
+    "${scope}.Exports.Active.Example.Pairs.copiesCons"
+    "${scope}.Exports.Active.Example.Pairs.accessesAppend"
+    "${scope}.Exports.Active.Example.Pairs.moveAccess"
+    "${scope}.Exports.Active.Example.Pairs.exitAccess"
+    "${scope}.Exports.Active.Example.Pairs.callAccess"
+    "${scope}.Exports.Active.Example.Pairs.accessesCons"
     "${scope}.Exports.Active.Example.Pairs.repeated"
     "${scope}.Exports.Active.Example.Pairs.beginCalls"
     "${scope}.Exports.Active.Example.Pairs.safeCalls"
@@ -3744,11 +3760,93 @@ if(LAST_READER AND EXPORT_FRAMES)
     "${scope}.Exports.Active.Example.Pairs.stockFits"
     "${scope}.Exports.Active.Example.Pairs.narrow"
     "${scope}.Exports.Active.Example.Pairs.wide"
-    "${scope}.Exports.Active.Example.Pairs.bothComplete")
+    "${scope}.Exports.Active.Example.Pairs.bothComplete"
+    "${scope}.Exports.Active.Example.Pairs.Prefix.stack"
+    "${scope}.Exports.Active.Example.Pairs.Prefix.indirect"
+    "${scope}.Exports.Active.Example.Pairs.Prefix.putLow"
+    "${scope}.Exports.Active.Example.Pairs.Prefix.fillLow"
+    "${scope}.Exports.Active.Example.Pairs.Prefix.copyLow"
+    "${scope}.Exports.Active.Example.Pairs.Prefix.closeLow"
+    "${scope}.Exports.Active.Example.Pairs.Prefix.releaseLow"
+    "${scope}.Exports.Active.Example.Pairs.invokeKeepsRoot"
+    "${scope}.Exports.Active.Example.Pairs.startupBound"
+    "${scope}.Exports.Active.Example.Pairs.invokeHolds"
+    "${scope}.Exports.Active.Example.Pairs.invokeRead"
+    "${scope}.Exports.Active.Example.Pairs.putReplay"
+    "${scope}.Exports.Active.Example.Pairs.rootPutBound"
+    "${scope}.Exports.Active.Example.Pairs.Requests.reservedSlot"
+    "${scope}.Exports.Active.Example.Pairs.Requests.physicalSlot"
+    "${scope}.Exports.Active.Example.Pairs.Requests.widen"
+    "${scope}.Exports.Active.Example.Pairs.Requests.storeCopy"
+    "${scope}.Exports.Active.Example.Pairs.Requests.fitsCapacity"
+    "${scope}.Exports.Active.Example.Pairs.Requests.expectedFits"
+    "${scope}.Exports.Active.Example.Pairs.Requests.three"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.carried"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.capacityFits"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.classified"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.initialized"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.present"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.runAll"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.inFrame"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.extend"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.validFrame"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.prove"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.matching"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.uniform"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.fromSource"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.Holds.keep"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.clear"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.newResult"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.identified"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.copiedResult"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.noMore"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.takeResult"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.appendWord"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.printedTail"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.printedCalls"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.Waiting.Delayed.selected"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.Waiting.Delayed.order"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.Waiting.Delayed.sameWords"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.propagate"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.printSource"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.numbered"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.indexedCalls"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.scheduled"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.reports"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.enabled"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.progresses"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.stationaryAppend"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.stays"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.outstanding"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.boundary"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.prefixesFrom"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.prefixes"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.tickExact"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.advanceOne"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.counted"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.reached"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.totalSteps"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.terminal"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.evaluates"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.wordSafe"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.during"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.library"
+    "${scope}.Exports.Active.Example.Pairs.OmittedReturn.stillHeld"
+    "${scope}.Exports.Active.Example.Pairs.OmittedReturn.appendSteps"
+    "${scope}.Exports.Active.Example.Pairs.OmittedReturn.rejects"
+    "${scope}.Exports.Active.Example.Pairs.Requests.Flow.reuseBoth"
+    "${scope}.Exports.Active.Example.Pairs.Admission.guards"
+    "${scope}.Exports.Active.Example.Pairs.Admission.initWidth"
+    "${scope}.Exports.Active.Example.Pairs.Admission.separate"
+    "${scope}.Exports.Active.Example.Pairs.Admission.sound"
+    "${scope}.Exports.Active.Example.Pairs.Admission.startup"
+    "${scope}.Exports.Active.Example.Pairs.Admission.admitted"
+    "${scope}.Exports.Active.Example.Pairs.Admission.Tests.missing"
+    "${scope}.Exports.Active.Example.Pairs.Admission.Tests.rejectsFinalCall")
   audit_module()
 
   # Tie the selected return word to all four compiler views. Use the
-  # just-built inventory rules and require the same roots as tower-prove.
+  # just-built inventory rules and retain the four legacy measured roots.
   set(module active_inventory)
   set(mode --active-slots)
   set(inputs ${mode} ${ACTIVE_FRAME})
@@ -3756,5 +3854,23 @@ if(LAST_READER AND EXPORT_FRAMES)
   foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
     list(APPEND THEOREM "${scope}.Exports.Active.Observed.${target}.measured")
   endforeach()
+  audit_module()
+
+  # Reuse the inventory rules. Every projection must prove startup
+  # and each printed form must also agree with its source.
+  set(module active_entry)
+  set(mode --active-entry)
+  set(inputs ${mode} ${ACTIVE_FRAME})
+  set(THEOREM "")
+  foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+    set(view "${scope}.Exports.Active.Observed.${target}")
+    list(APPEND THEOREM "${view}.measured" "${view}.fromStartup")
+    if(target MATCHES "^Printed[.]")
+      list(APPEND THEOREM "${view}.agrees")
+    endif()
+  endforeach()
+  audit_module()
+  set(module active_saved_entry)
+  set(inputs ${mode} ${ACTIVE_SAVED_FRAME})
   audit_module()
 endif()

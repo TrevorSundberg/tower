@@ -33,17 +33,23 @@ cmake -S . -B build/proofs -G Ninja -DTOWER_PARSER_ONLY=ON \
   -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTOWER_LEAN_KERNEL=ON \
   -DTOWER_LEAN_EXECUTABLE="$LEAN_BIN/lean" &&
-cmake --build build/proofs --target tower-prove --parallel 4 &&
+cmake --build build/proofs --target tower-prove --parallel 4
+```
+
+Building `tower-prove` also builds both Tower checkers. No earlier
+proof run is required. In the same shell, give the source file and
+exported name. For a [top-level heap program](#verify-a-top-level-heap-program),
+put `--infer-heap` in place of the name.
+
+```bash
 build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/readback.tower \
   readback --lean-bin "$LEAN_BIN"
 ```
 
-Building `tower-prove` also builds both Tower checkers. No earlier
-proof run is required. Give `tower-prove` the source file and exported
-function name. Keep `can_transfer.tower` beside the example if you copy
-it. Repeat the last command after each edit. It rebuilds the shared rules from
-[last_reader.tower](stronghold_access/last_reader.tower) and prints the
-path to a fresh `build/proofs/proof.*` directory. Replay can take several
+If you copy `readback.tower`, keep `can_transfer.tower` beside it.
+Repeat the last command after each edit. For this example the command
+rebuilds shared rules from [last_reader.tower](stronghold_access/last_reader.tower)
+and prints the path to a fresh `build/proofs/proof.*` directory. Replay can take several
 minutes. Wait for “Both kernels verified the exported array program on
 32-bit and 64-bit layouts.”
 
@@ -129,65 +135,442 @@ Try [editing the first call](#borrow-one-array-three-times),
 
 ### Lend only the open shelves
 
-Each call to [active_inventory](stronghold_access/active_inventory.tower)
-asks for four shelves holding 7, 11, 19 and 23 items. On successful allocation with three shelves
-open, the helper may copy between shelves 0, 1 and 2. The
-[guard](stronghold_access/can_transfer.tower) checks both shelf numbers.
-The owner can still read shelf 3 after the helper returns. A length of
-zero leaves all four values unchanged. A length above four skips both
-the helper and the final read and returns zero after freeing the array.
+[active_inventory](stronghold_access/active_inventory.tower) and
+[owner_probe](stronghold_access/owner_probe.tower) both export
+`active_inventory`. Each call asks for four shelves holding 7, 11, 19
+and 23 items. With three shelves open, the helper may copy between
+shelves 0, 1 and 2. The [guard](stronghold_access/can_transfer.tower)
+checks both shelf numbers. The owner can still read shelf 3 after the
+helper returns. With zero shelves open the helper changes nothing.
+A length above four skips both the helper and the final read. The
+owner frees the array and returns zero.
 
-After [setup](#check-an-array-program-with-one-command), run either command
-from the repository root. Both files export the same function name.
+Choose how much of the program to check. Put one mode immediately
+after the export name, before options such as `--lean-bin`.
+
+* `--active-prefix` checks the exported function for any finite sequence
+  of calls with lengths and indices that fit the target word. Use it
+  even if you have only written the declarations. Startup calls and
+  printed words remain outside this proof.
+* `--active-entry` also checks the calls made at startup and each
+  word passed to `print`. Use straight-line code
+  with at least one call. Pass `usize` literals or copies of initialized
+  words. Use a fresh variable for each saved word. Reassignment is
+  unsupported. Save results, copy them and pass them to later calls.
+  Print each result or one of its copies exactly once, in call order.
+  You can make several calls before printing the first result.
+
+**Try five shelves.** Follow the [setup](#check-an-array-program-with-one-command)
+through the build step. In [five_shelves](stronghold_access/five_shelves.tower)
+the array holds five words. Each caller chooses how many shelves to open.
+To change the capacity, change the count in `alloc`, initialize every
+shelf in order and use the same count in the `active <= 5` check.
 
 ```bash
-build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/active_inventory.tower \
-  active_inventory --active-prefix --lean-bin "$LEAN_BIN"
-build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/owner_probe.tower \
-  active_inventory --active-prefix --lean-bin "$LEAN_BIN"
+examples=scaffolding/examples/proofs/stronghold_access
+build/proofs/tower-prove "$examples/five_shelves.tower" active_inventory \
+  --active-prefix --lean-bin "$LEAN_BIN"
 ```
 
-**Try opening another shelf.** Run each file with
-`tower FILE --profile stronghold --interpret`. Change `open_shelves`
-from 3 to 4 in both files and run them again. In the first example,
-the second answer changes from 7 to 23 because the helper can now
-read shelf 3. In [owner_probe](stronghold_access/owner_probe.tower),
-the third answer changes from 23 to 7 because the helper can now
-write shelf 3. You can change any of the four starting counts to a `usize`
-literal that fits both targets. Rerun the proof command after each edit.
-
 Wait for exit zero and “Both kernels verified the active prefix function
-in the four-word inventory model on 32-bit and 64-bit layouts.”
-The proof covers any finite sequence of calls with lengths and indices
-that fit the target word, in source and printed Foundation. For example,
-copying shelf 1 to shelf 0 with four shelves open returns 11. If the next
-allocation fails, that call returns zero. If the third call gets the
-same address with zero shelves open, it returns the initial 7 again.
+on 32-bit and 64-bit layouts.” Given the same calls with 32-bit arguments
+and the same allocation decisions, source and printed Foundation return
+the same words on both layouts.
 
-The proof starts in the model’s initial state and passes the returned
-memory to the next call. A successful allocation gets a fresh identity,
-even at the same address. Every read uses only values written during
-that allocation. The proof checks the result slot before reuse and one
-release per grant. Denials leave the heap alone. A separate check covers
-preservation of other live heap objects, including their padding bytes.
+If allocation succeeds, the owner initializes all five words. The
+[guard](stronghold_access/can_transfer.tower) allows a copy only between
+different open shelves. With zero open, the owner still reads shelf 0
+and returns 7. A length above five skips the helper and owner read,
+returning zero. Both paths free the array. If allocation fails, the
+function returns zero without reading, writing or freeing any array.
 
-Use `--active-prefix` for this four-element shape with one private call.
-The helper can access the open shelves during the loan. After it returns,
-the owner can read any of the four shelves if the length was valid.
-The model considers every sequence of grants and denials for this
-allocator. It does not prove which requests the startup code makes,
-what gets printed or what a particular runtime will grant. The proof
-trusts the translation from Foundation into the model and the checking
-kernels. Running the compiled program also trusts the backend and runtime.
-`--library` covers other examples with a fixed length, including repeated
-loans.
+**Check startup too.** Run the second command on the same file to check
+how the caller uses the first result.
+
+```bash
+examples=scaffolding/examples/proofs/stronghold_access
+build/proofs/tower-prove "$examples/five_shelves.tower" active_inventory \
+  --active-entry --lean-bin "$LEAN_BIN"
+```
+
+Wait for exit zero and “Both kernels verified startup calls and each word
+passed to print on 32-bit and 64-bit layouts.” With all four allocations
+granted, the program passes **5, 7, 29, 0** to `print`. Shelf 4 is closed
+on the second call. The third call uses the first result, 5, to open it.
+If only the first allocation fails, the third call gets zero open shelves
+and leaves shelf 0 alone. The words are then **0, 7, 7, 0**.
+
+Each command writes a separate proof directory. In both, `Proof.log`
+lists one axiom-free result ending in `Active.Observed.verified`. Open
+`Proof.lean` and find `theorem verified` to see the scope.
+`UniformLibrary` covers the exported function. `StartupLibrary` also
+checks the recorded startup instructions, including each argument to
+`print`. I/O formatting and the runtime remain outside both proofs.
+
+**Keep the full word.** In [width_stock](stronghold_access/width_stock.tower)
+the first shelf holds `type_layout(usize).max`. The program saves it,
+makes another call that returns 5, then uses the saved value as a length.
+The saved length is too large, so the third call returns zero. Using
+the second result by mistake would open all five shelves and return 29.
+
+| Target | All allocations succeed | Only the first allocation fails |
+| --- | --- | --- |
+| 32-bit | 4294967295, 5, 0 | 0, 5, 4294967295 |
+| 64-bit | 18446744073709551615, 5, 0 | 0, 5, 18446744073709551615 |
+
+When initial values differ between targets, look for `TargetLibrary`
+or `TargetStartup`. Each target's source and printed Foundation must
+agree for the same calls. Only the startup proof checks the calls
+written in the file. Each target keeps its own answers. The startup
+proof still requires matching literal arguments
+and corresponding reads across targets. Saved results can differ.
+
+Check the function on its own, its caller, a target-specific example
+and a program that saves results for later in one command.
+
+```bash
+examples=scaffolding/examples/proofs/stronghold_access
+build/proofs/tower-prove "$examples/five_shelves.tower" active_inventory --active-prefix \
+  --also "$examples/five_shelves.tower" active_inventory \
+  --also "$examples/width_stock.tower" active_inventory --active-entry \
+  --also "$examples/delayed.tower" active_inventory --lean-bin "$LEAN_BIN"
+```
+
+Each `--also` checks startup by default. Add `--active-prefix` after
+that export name to check just that function. The command prints
+the scope of each request when modes differ.
+
+**Save results across calls.** In [delayed](stronghold_access/delayed.tower)
+the first call returns a shelf count. The next call uses that count
+before either result is printed. The program prints a copy of the count,
+makes a third call, then prints the saved price and the last result.
+
+```bash
+examples=scaffolding/examples/proofs/stronghold_access
+build/proofs/tower-prove "$examples/delayed.tower" active_inventory \
+  --active-entry --lean-bin "$LEAN_BIN"
+```
+
+Running the program with all three allocations granted prints 3, 19, 23.
+The proof command checks the words without running the program. Change the first
+call from `active_inventory(4, 1, 0)` to `active_inventory(1, 1, 0)`.
+The first shelf stays at 7. The next call asks for seven shelves, so
+it returns zero. The last call skips the copy from shelf 7. Run the
+command again to check the edited program. With all three grants the
+output is now 7, 0, 7.
+
+Try replacing the last `print(other);` with `print(saved_count);`.
+Both words are 7 on that run, but the first call has already been printed.
+The startup proof stops and tells you to use the earliest unprinted
+result. Restore `print(other);` to check the program again.
+
+The array is freed at the end of each successful call. What survives
+is a word in the caller’s own storage. The proof follows copies back
+to the numbered call and checks the bytes of the printed word against
+its most recent store. It checks alignment, bounds and the later stores
+between that write and the print. The numbers identifying calls are
+used only in the proof. The runtime does not have to track them.
+
+Try changing which call supplies an intermediate copy. The proof follows
+every copy to the original call, even when the two calls return the same
+number. It also checks cleanup between any two startup instructions. A
+later array can reuse the same address while the earlier allocation
+identity stays retired.
+
+For a four-word caller that passes a result as the next length, try
+[dependent](stronghold_access/dependent.tower).
+
+```bash
+examples=scaffolding/examples/proofs/stronghold_access
+build/proofs/tower-prove "$examples/dependent.tower" active_inventory \
+  --active-entry --lean-bin "$LEAN_BIN"
+```
+
+To check the three four-word examples together, put each extra file and its
+exported function name after `--also`. Keep the path options last.
+
+```bash
+build/proofs/tower-prove "$examples/active_inventory.tower" active_inventory --active-entry \
+  --also "$examples/owner_probe.tower" active_inventory \
+  --also "$examples/dependent.tower" active_inventory --lean-bin "$LEAN_BIN"
+```
+
+Wait for exit zero and the same startup confirmation. The batch
+also prints “All programs in this batch
+passed.” It checks all input paths before starting and stops at the
+first failure. Keep the source path and function name with the proof
+directory printed for that program. All three programs use the same
+theorem names.
+
+Each invocation builds its own rules. A batch can share three compiled
+modules within that invocation. It regenerates their source for each
+program, checks that all three files and the Lean version are identical
+and checks the axiom reports again. The next run starts fresh.
+
+Each request gets its own `Proof.lean`, export and kernel replays.
+
+The axiom report precedes kernel replay. Check `Proof.kernel.log` for
+Lean’s acceptance and `Proof.1.log` and `Proof.4.log` for matching
+acceptance by Tower. If the command ends with `Proof incomplete.`,
+the files in that directory only describe the attempt.
+
+**Use a result as the next length.** In [dependent](stronghold_access/dependent.tower),
+shelf 1 starts with three items. The first call copies that count to
+shelf 0 and saves the result in `count`. After printing it, the program
+passes `count` to the second call. If both allocations succeed, it
+prints 3 then 19. If only the first allocation fails, the second call
+receives zero open shelves. It leaves shelf 0 alone and prints 7.
+
+**Change one argument.** Replace `active_inventory(4, 1, 0)` with
+`active_inventory(1, 1, 0)` in the first call and rerun the same command.
+With only shelf 0 open, the first copy skips shelf 1. The result is 7,
+which is too large for the next call’s four shelves. If both allocations
+succeed the program now prints 7 then 0. The proof also covers denials.
+
+For these equal initial values and the same allocation decisions, the entry proof checks that both
+word widths and both forms of the program agree on the starting stock,
+the arguments passed to each call and the words sent to `print`.
+The same argument can occupy a different slot or byte offset in each
+layout. In `Proof.lean`, follow each `.read` back to its `.store` under
+`def actions` to see which earlier result supplied that argument.
+
+**Check every word access.** The model predicts the exact sequence
+of heap word reads and writes for each request, in order. It keeps
+identical values and repeated addresses separate.
+
+| What happens | Initial writes | Helper | Owner read |
+| --- | ---: | --- | --- |
+| Allocation fails | 0 | None | None |
+| Length exceeds capacity | One per shelf | None | None |
+| Length fits, but either index is outside the prefix or the indices are equal | One per shelf | None | One |
+| Length fits and both indices are inside and different | One per shelf | Read source, then write destination | One |
+
+Every successful allocation is freed. In `inventory_answers.lean`,
+`Series.accessesAll` specifies the sequence. `Evaluates` follows the permission
+schedule to its last step, where the call’s temporary loans have ended. `wordSafe`
+derives the value of a load from the bytes present at that step.
+The proof identifies both the allocation and the address. A later
+allocation can reuse the address without inheriting the earlier value.
+
+**See where the proof stops.** Restore the original
+[dependent](stronghold_access/dependent.tower) and add a second
+`print(count);` immediately after the first. With both allocations
+successful, the Stronghold interpreter prints 3, 3, 19. Repeat the
+`--active-entry` command. It stops before replay with “Print each call
+result once. Remove the extra print.” This proof mode covers one print
+per call. The `--active-prefix` mode leaves startup unchecked. Remove the extra
+print and rerun the entry proof.
+
+**Try opening another shelf.** Change `open_shelves` from 3 to 4 in
+the two files below and rerun their proof commands. To see the output
+as well, use a [compiler built from this checkout](../../../docs/install.md#build-from-source).
+The proof setup builds the proof tools separately. The bootstrap compiler
+can predate support for these examples.
+
+```bash
+./build/linux_x64/tower scaffolding/examples/proofs/stronghold_access/active_inventory.tower --profile stronghold --interpret
+./build/linux_x64/tower scaffolding/examples/proofs/stronghold_access/owner_probe.tower --profile stronghold --interpret
+```
+
+With successful allocations, only the following answers change.
+
+| File | Call | Three open | Four open | What the helper can do now |
+| --- | --- | --- | --- | --- |
+| `active_inventory.tower` | Second | 7 | 23 | Read shelf 3 and write shelf 0 |
+| `owner_probe.tower` | Third | 23 | 7 | Read shelf 0 and write shelf 3 |
+
+A failed allocation can hide a wrong input. If the second call in
+`active_inventory.tower` is denied, both `(3, 3, 0)` and `(4, 3, 0)`
+return zero. The entry proof checks the actual arguments for every
+pattern of allocation successes and failures. Look under `def actions`
+in the new `Proof.lean` for the copied length changing from
+`.copy (.literal 3)` to `.copy (.literal 4)`. To try a different initial
+count, change `levels[3] = 23;` to `levels[3] = 29;` in the first file.
+Rerun its command and check `def stock` in the new proof. With successful
+allocations and four open shelves the first two answers are now 29.
+
+One startup theorem starts with an empty heap and passes each call’s
+final memory to the next. A successful allocation gets a fresh identity even
+at a reused address. Each array read uses a word initialized during that
+allocation. The proof checks the result slot before reuse and one
+release per success. Denials leave the heap alone.
+
+**What if my caller already owns memory?** Both commands also prove a
+function property. Start with a valid heap that leaves the model’s stack
+space free, no release in progress and any legal set of caller loans.
+For any finite sequence of well-typed requests, the calls preserve every
+byte of each live caller allocation, including padding. The proof checks
+the actual placement and reloads each answer from the return slot.
+In the model a call can return zero because allocation was declined or
+there was no admissible block. A successful call can also return zero.
+
+For a concrete example, look for `stockedContinuations` in
+`inventory_answers.lean`. Lend a word containing 7 for reading. After
+the calls it still contains 7. Writing 8 or releasing the block while
+the loan remains active fails the permission check. Return the loan and
+either operation can proceed. These are two possible next steps from
+the same state. This theorem supplies the caller and its loans in the
+model. With `--active-entry`, the startup proof now runs the actual
+projected calls, saved arguments and prints on that caller heap too.
+See `Borrowed.OnCaller` for how each request for memory becomes a
+grant at a free address or a denial. Later calls use the words the
+program actually saved, including zero when an allocation fails.
+
+Both modes reconstruct which shelves are borrowed and when the owner
+gets them back. At every step the next heap action can proceed or the
+sequence has finished. After a release, no later action needs that
+allocation. With an existing caller heap, the proof checks each load
+against the bytes present at that step. A callee cannot return a caller’s
+loan early, write the same value and borrow again. Look for
+[`Client.Monitored`](../../tests/proof_lean_capacity.tower) in the rules.
+
+**Which write supplied a read?** Suppose the caller and the new array
+both hold 7. Returning 7 alone cannot tell you which one the function
+read. In both active modes, `Client.PerGrant` traces every byte to the
+last write covering it since the current allocation. An old value at a
+reused address cannot supply the answer. This works even when the
+caller has no record of how it initialized its own blocks.
+
+The proof starts with a valid heap, space reserved for the stack, no
+pending release and legal caller loans. `Client.Isolation` checks every
+step. Each array access is outside every live block the caller had at
+entry, including blocks it never lent. `Client.Reclaimed` checks that
+only the caller's original live blocks remain. A later operation cannot
+read, write or free a retired identity, even if a new array uses the same
+address. The allocator may retain free space for reuse.
+
+Find these results in `inventory_answers.lean` in your proof directory.
+The checker also follows the [permission schedule](../../tests/proof_lean_active_start.tower).
+With a checked caller history it can trace byte origins across that
+history and the new calls.
+
+Both modes use one private copy helper. Keep the allocation size positive
+and initialize every shelf in order with a constant that fits `usize`
+on its target. Use the same size in the allocation and the length check.
+The model leaves I/O formatting and the runtime outside the
+result. It trusts the translation from Foundation and the checking
+kernels. Running compiled code also trusts the backend. Use
+`--library` for the fixed-length examples with repeated loans.
 
 If a proof stops early, start with the first diagnostic. Allocate once
 and put `defer free(levels)` inside the non-null branch. Pass the active
 length you checked. Keep the source before the destination in the helper
 parameters and both calls. Inside the guard, use
-`levels[destination] = levels[source];`. A larger allocation can pass
-the profile and still be outside the four-word proof.
+`levels[destination] = levels[source];`.
+
+### Keep a price across an inventory call
+
+In [held.tower](stronghold_access/held.tower), the caller saves the
+address of a price. The inventory function allocates its own shelves,
+copies the count on shelf 1 to shelf 0 and frees the shelves. Only then
+does the caller read its price through the saved address.
+
+```tower
+prices[0] = 17;
+var regular = &prices[0];
+print(active_inventory(4, 1, 0));
+print(*regular);
+```
+
+For this example, both the Stronghold profile and `--held-entry` require
+three `usize` literals in the caller’s `active_inventory` call. Here `4`
+is the number of open shelves, `1` is the source and `0` is the destination.
+
+Inside `copy_stock`, keep `shelf.can_transfer(active, source, destination)`.
+The guard must use the length passed to the helper. With four shelves
+allocated and only three open, a hard-coded `4` would let the helper
+read shelf 3 while it’s closed.
+
+From the repository root, use the native compiler built by
+`bash playground/scripts/build-native.sh`. Keep
+[can_transfer.tower](stronghold_access/can_transfer.tower) beside `held.tower`.
+
+```bash
+examples=scaffolding/examples/proofs/stronghold_access
+build/native/tower "$examples/held.tower" --profile stronghold --interpret
+```
+
+The profile checks one target before execution. With both allocations
+granted, the interpreter prints **3** and then **17**. This run tests
+one path. If admission fails, keep `--profile stronghold` and resolve
+the diagnostic. Never fall back to ordinary Tower.
+
+After [building `tower-prove`](#check-an-array-program-with-one-command),
+run the separate proof in the same shell with Lean 4.37.0 on your path.
+
+```bash
+LEAN_BIN="$(lean --print-prefix)/bin"
+build/proofs/tower-prove "$examples/held.tower" active_inventory \
+  --held-entry --lean-bin "$LEAN_BIN"
+```
+
+Require exit zero and “Both kernels verified the saved reference
+across the call on 32-bit and 64-bit layouts.” Lean and Tower check
+the source and printed Foundation in a sequential model. They check
+the read through `regular`, both allocation decisions, the words
+passed to `print` and one release for each successful allocation.
+The proof command does not run the program.
+
+**Try five shelves.** The allocation sets the capacity. The first
+argument says how many shelves are open for this call. To use the
+fifth shelf, make these four edits in `held.tower` and rerun both commands.
+
+1. Change `alloc(usize, 4)` to `alloc(usize, 5)` for `levels`.
+2. Add `levels[4] = 31;` immediately after `levels[3] = 23;`.
+3. Change `if active <= 4` to `if active <= 5`.
+4. Call `active_inventory(5, 4, 0)`. Shelf numbers start at zero.
+
+| Price allocation | Inventory allocation | Original words | Five-shelf words |
+| --- | --- | --- | --- |
+| Succeeds | Succeeds | 3, 17 | 31, 17 |
+| Succeeds | Fails | 0, 17 | 0, 17 |
+| Fails | Never requested | None | None |
+
+The proof checks these cases for the supplied program. Rerun it on
+the edited file to check the new allocation, stores and call.
+
+**What happens during the call?** Once the caller gets its price storage,
+`Held.livePrice` proves that every modeled heap and borrow step of the
+inventory call can run. The same price allocation stays live and its
+bytes still hold 17 at every step, even if the inventory allocation
+fails. The proof checks a separate schedule that opens the borrow, runs
+the inventory operations and returns the borrow. That schedule finishes
+with no pending operations or loans. In the caller’s full schedule,
+the borrow stays open through the read via `regular`. The caller then
+ends the borrow and frees its storage.
+
+Look for `theorem livePrice` in `inventory_answers.lean` in the proof
+directory. The fifth result in `Proof.log` has a name ending in
+`Held.Measured.verified`. It covers all four views of your program.
+
+**Why does the second word stay the same?** Imagine two runs with the
+same starting price and the same exported function name. In one,
+inventory succeeds and returns 3. In the other, it gets no storage
+and returns 0. If both callers get their price storage, both read 17
+through the addresses they saved. The comparison theorem
+(`Held.samePrice`, used by `Held.Agreed.compare`) applies when each program
+satisfies the model’s checks. The requests and stock can differ.
+Each run starts on its own heap. The command takes one program at a time.
+Within one proof, all four views must agree on the price, the arguments,
+the queried shelf and every initial count, including unused shelves.
+
+**Try a rejection.** Once the five-shelf version passes, remove just
+`levels[4] = 31;` and repeat the profile check. Stronghold should stop
+before the copy can read an uninitialized shelf. Restore the store.
+
+Now replace `print(*regular);` with `print(17);` and repeat the profile
+check. With both allocations granted, **31, 17** would still look right.
+Only `*regular` reads the price through the saved address after the call.
+Stronghold rejects the literal before execution. Restore the read before
+rerunning the proof.
+
+The proof trusts the compiler’s translation into Foundation, the loaded
+definitions and both kernels. Profile admission, native code generation,
+the runtime and text formatting remain outside the proof.
+
+To explore the code in the Playground, select **Stronghold keep a price
+across an inventory call** in **Project**. The Playground runs ordinary
+Tower. Use the local commands above for profile and proof checks.
 
 ### Check a library before writing a caller
 
@@ -923,6 +1306,51 @@ reason. The registered test also moves a pointer copy across a write.
 The stale read would still occur, but the earlier write now conflicts
 with the copy. The result check rejects that history.
 
+### Verify a top-level heap program
+
+[update_heap.tower](update_heap.tower) runs from top to bottom and prints
+**55, 37, 81**. After [building `tower-prove`](#check-an-array-program-with-one-command),
+run this from the repository root in the same shell. The program has no
+exported function to name.
+
+```bash
+build/proofs/tower-prove scaffolding/examples/proofs/update_heap.tower --infer-heap --lean-bin "$LEAN_BIN"
+```
+
+Look for “Both kernels verified this top-level heap execution on 32-bit
+and 64-bit layouts.” Open the reported directory. The last line of
+`Proof.log` should name `inferred_heap`. Search for `def printed` in
+`Proof.lean` to see the three numbers for each width.
+
+The proof checks each projected instruction and its inferred permissions.
+At every reachable step, the remaining memory operations are safe and
+lead to the same final machine state. The operations determine the bytes.
+The heap extent, last allocation number and ordered block list must also
+match the recorded result.
+
+**Try address reuse.** Substitute [reuse_heap.tower](reuse_heap.tower)
+for `update_heap.tower`. The first allocation stores 17, then the program
+reads it and frees the storage. The second allocation gets the same
+address in this model and a different identity. It needs a fresh write.
+The second print is the word size in bytes, 4 or 8. Remove the write to
+`next[0]` and repeat the proof command to see it reject the read.
+
+**Try a conflicting write.** Replace the source path with
+[`scaffolding/tests/proof_invalid/competing_update.tower`](../../tests/proof_invalid/competing_update.tower).
+Ordinary Tower prints the original three numbers. The checker stops with
+“Proof incomplete.” It points to the write through `cells[3]` on line 13,
+the copy on line 10 and the read through `handle[1]` on line 14.
+Write `handle[1] = 37;` or finish using `handle` before writing through
+`cells[3]`.
+
+This mode covers closed, straight-line top-level code with constant
+indices in ordinary Tower. It assumes successful allocations and resizes
+and faithful projection from typed Foundation. The theorem leaves
+allocation failure, private function bodies, output formatting and
+generated machine code open. It grants no build permission under
+`--profile stronghold`. For a scoped owner that handles allocation
+failure, try [the open shelves](#lend-only-the-open-shelves).
+
 ### Check a pointer copy without annotations
 
 Open [shared_heap.tower](shared_heap.tower). Both copies read the first
@@ -930,9 +1358,9 @@ element. The write to the second element can happen between the reads.
 After the last read through the copy, the original pointer can write
 the first element again. The program prints 14 three times and then 81.
 
-Use the proof driver built above to check your own version. The first
-command generates the proof obligations for both pointer widths.
-Lean checks the proof, including the inferred reads and writes.
+To check your own version with both kernels, use the [heap command](#verify-a-top-level-heap-program).
+To inspect the generated file separately, the following commands
+export the obligations for both widths and check them with Lean alone.
 
 ```sh
 root=$PWD/scaffolding
@@ -1016,8 +1444,8 @@ machine code. The production profile still rejects raw allocation.
 
 Open [update_heap.tower](update_heap.tower), called **Update an
 array through a copied pointer** in the Playground. Ordinary Tower
-prints 55, 37 and 81. Check the program separately with the proof
-driver built above.
+prints 55, 37 and 81. Use the [heap command](#verify-a-top-level-heap-program)
+for both kernels. To inspect the generated file and check it with Lean alone, run
 
 ```sh
 root=$PWD/scaffolding

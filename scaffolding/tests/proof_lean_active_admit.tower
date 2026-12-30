@@ -1,0 +1,273 @@
+import tower;
+import utility_checks;
+
+// Emit one executable check and its soundness proof for every supported
+// four-word program. Keep all measured data in the client module.
+export fn active_admit(): void {
+    admission_records();
+    admission_stores();
+    admission_layout();
+    admission_library();
+    admission_caller();
+    admission_safety();
+    admission_missing();
+}
+
+fn admission_records(): void {
+    puts("namespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports");
+    puts("namespace Active.Example.Pairs.Admission");
+    puts("open OwnerLayout OwnerInput.Runtime Cells Cells.StackBoundary LifetimeOfArray");
+    puts("set_option maxRecDepth 65536");
+    puts("set_option maxHeartbeats 5000000");
+    puts("set_option backward.match.sparseCases false");
+    puts("set_option synthInstance.maxSize 2048");
+    puts("");
+    puts("deriving instance DecidableEq for Provenance.Gate");
+    puts("deriving instance DecidableEq for Active.Slots");
+    puts("deriving instance DecidableEq for Active.Owner");
+    puts("");
+    puts("-- Input observations only. Programs do not supply a permission trace or results.");
+    puts("structure Image where");
+    puts("  api : List Nat");
+    puts("  entryGate : Provenance.Gate");
+    puts("  stores : List Provenance.InitStore");
+    puts("  guardCode : Imported.Guard");
+    puts("  directory : List Link.Name");
+    puts("  childSites : List Link.Call");
+    puts("  ownerSites : List Link.Call");
+    puts("  ownerSymbol : List Nat");
+    puts("  ownerFormals : List Nat");
+    puts("  helperSymbol : List Nat");
+    puts("  helperFormals : List Nat");
+    puts("  caller : Active.Owner");
+    puts("  temps : Active.Slots");
+    puts("  ownerSlots : List SlotShape");
+    puts("  ownerBytes : Nat");
+    puts("  childSlots : List SlotShape");
+    puts("  childBytes : Nat");
+    puts("  programEmpty : Bool");
+    puts("  programPositions : List Nat");
+    puts("  programSlots : Nat");
+    puts("  programIds : List Nat");
+    puts("  programRows : List Nat");
+    puts("  helperSlots : Nat");
+    puts("  helperIds : List Nat");
+    puts("  helperRows : List Nat");
+    puts("  query : Nat");
+    puts("  rootBytes : Nat");
+    puts("  stock : List Nat");
+    puts("  w : Nat");
+    puts("");
+    puts("structure Startup where");
+    puts("  rootSlots : List SlotShape");
+    puts("  rootRows : List Nat");
+    puts("  rootFrame : Nat");
+    puts("  actions : List Requests.Act");
+    puts("");
+    puts("def Image.swap (p : Image) := decide (p.entryGate.test.owner = 4)");
+    puts("");
+    puts("def recognized (w : Nat) (g : Imported.Guard) : Bool :=");
+    puts("  decide ((w = 4 ∧ g = Function2.Narrow.guardCode) ∨ (w = 8 ∧ g = Function2.Wide.guardCode))");
+    puts("");
+    puts("theorem guards {w g} (h : recognized w g = true) :");
+    puts("    (w = 4 ∧ g = Function2.Narrow.guardCode) ∨ (w = 8 ∧ g = Function2.Wide.guardCode) :=");
+    puts("  of_decide_eq_true h");
+    puts("#print axioms guards");
+    puts("");
+    puts("-- Recover the exact boundary of the four writes from their encoding.");
+}
+
+fn admission_stores(): void {
+    puts("theorem initWidth (ss : List Provenance.InitStore) :");
+    puts("    (Provenance.initRows ss).length = 11 * ss.length := by");
+    puts("  induction ss with");
+    puts("  | nil => rfl");
+    puts("  | cons s ss ih =>");
+    puts("    change (Provenance.initRows ss).length + 11 = 11 * (ss.length + 1)");
+    puts("    rw [ih,Nat.mul_succ]");
+    puts("#print axioms initWidth");
+    puts("");
+    puts("theorem separate {swap stock stores rows k}");
+    puts("    (count : List.length stock = 4)");
+    puts("    (stored : stores = Provenance.initStores (indices swap) 4 0 stock)");
+    puts("    (code : rows = [3,3,0,4] ++ (Provenance.initRows stores ++ ownerTail swap k)) :");
+    puts("    (List.drop 4 rows).take 44 = Provenance.initRows stores ∧");
+    puts("    List.drop 48 rows = ownerTail swap k := by");
+    puts("  have size : (Provenance.initRows stores).length = 44 := by");
+    puts("    rw [initWidth,stored,Provenance.writtenCount,count]");
+    puts("  rw [code]");
+    puts("  change (Provenance.initRows stores ++ ownerTail swap k).take 44 = Provenance.initRows stores ∧");
+    puts("    (Provenance.initRows stores ++ ownerTail swap k).drop 44 = ownerTail swap k");
+    puts("  rw [← size,List.take_left,List.drop_left]");
+    puts("  exact ⟨rfl,rfl⟩");
+    puts("#print axioms separate");
+    puts("");
+}
+
+fn admission_layout(): void {
+    puts("abbrev SlotsMatch (p : Image) : Prop :=");
+    puts("  p.entryGate = ⟨3,0,4,Provenance.gateTypes p.w,Example.Pairs.gate p.swap⟩ ∧");
+    puts("  p.caller = Example.Pairs.loan p.swap ∧ p.temps = Example.temps ∧");
+    puts("  p.ownerSlots = Example.ownerSlots p.w ∧ p.childSlots = Example.childSlots p.w ∧");
+    puts("  p.ownerBytes = 27*p.w ∧ p.childBytes = 14*p.w ∧ p.query < 4");
+    puts("abbrev CallsMatch (p : Image) : Prop :=");
+    puts("  p.ownerFormals = [0,1,2] ∧ p.helperFormals = [0,1,2,3] ∧ p.guardCode.parameters = [0,1,2] ∧");
+    puts("  p.directory = Link.publicNames p.guardCode ++ [⟨4,p.helperSymbol,false,p.helperFormals.length,3⟩,");
+    puts("    ⟨5,p.ownerSymbol,true,p.ownerFormals.length,8⟩] ∧");
+    puts("  p.ownerSites = [⟨5,4,p.helperSymbol,3,none,[.slot p.caller.pointer,.slot p.caller.words.len,");
+    puts("    .slot p.caller.words.src,.slot p.caller.words.dst]⟩] ∧");
+    puts("  p.childSites = [⟨4,p.guardCode.index,p.guardCode.symbol,2,some 7,");
+    puts("    [.slot p.temps.len,.slot p.temps.src,.slot p.temps.dst]⟩] ∧");
+    puts("  p.ownerSymbol ≠ [] ∧ p.helperSymbol ≠ [] ∧ (p.directory.map Link.Name.symbol).Nodup");
+    puts("abbrev RowsMatch (p : Image) : Prop :=");
+    puts("  p.programSlots = 27 ∧ p.helperSlots = 14 ∧");
+    puts("  p.programPositions = [if p.programEmpty then 15 else 14] ∧");
+    puts("  p.programIds = [p.entryGate.test.allocated,p.caller.root,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,3,0,1,2] ∧");
+    puts("  p.helperIds = [4,5,6,7,8,9,10,11,12,13,0,1,2,3] ∧");
+    puts("  p.programRows = [3,3,0,4] ++ (Provenance.initRows p.stores ++ ownerTail p.swap p.query) ∧");
+    puts("  p.helperRows = instructions");
+    puts("");
+    puts("abbrev Shape (w : Nat) (api : List Nat) (p : Image) : Prop :=");
+    puts("  p.w = w ∧ p.api = api ∧ p.api = p.ownerSymbol ∧");
+    puts("  SlotsMatch p ∧ CallsMatch p ∧ RowsMatch p");
+    puts("");
+    puts("abbrev Contents (p : Image) : Prop :=");
+    puts("  p.stock.length = 4 ∧");
+    puts("  OwnerInput.encodes (array (ActiveInventory.offer p.w) 4) p.stock = true ∧");
+    puts("  p.stores = Provenance.initStores (indices p.swap) 4 0 p.stock");
+    puts("");
+    puts("-- Compare the requested symbol, layout, guard, call sites and complete instructions.");
+}
+
+fn admission_library(): void {
+    puts("def admit (w : Nat) (api : List Nat) (p : Image) : Bool :=");
+    puts("  recognized p.w p.guardCode && Fits p.rootBytes p.w p.guardCode &&");
+    puts("  decide (Shape w api p) && decide (Contents p)");
+    puts("");
+    puts("def Ready (w : Nat) (api : List Nat) (p : Image) : Prop :=");
+    puts("  Shape w api p ∧");
+    puts("  Installs p.swap p.w p.stock p.stores p.programRows ∧");
+    puts("  Requests.Flow.Library p.swap p.rootBytes p.w p.guardCode (OwnerInput.get p.stock)");
+    puts("    p.programRows p.helperRows p.query");
+    puts("");
+    puts("theorem sound {w api p} (ok : admit w api p = true) : Ready w api p := by");
+    puts("  obtain ⟨head,words⟩ := heapSplitBool _ _ ok");
+    puts("  obtain ⟨layout,sh⟩ := heapSplitBool _ _ head");
+    puts("  obtain ⟨guarded,room⟩ := heapSplitBool _ _ layout");
+    puts("  have shape : Shape w api p := of_decide_eq_true sh");
+    puts("  have inside : p.query < 4 := shape.2.2.2.1.2.2.2.2.2.2.2");
+    puts("  obtain ⟨size,fit,stored⟩ := of_decide_eq_true words");
+    puts("  obtain ⟨_,_,_,_,_,code,helper⟩ := shape.2.2.2.2.2");
+    puts("  obtain ⟨raw,tail⟩ := separate size stored code");
+    puts("  have init : Installs p.swap p.w p.stock p.stores p.programRows := installs size fit stored raw");
+    puts("  refine ⟨shape,init,Requests.Flow.library (fromRows ?_ tail helper inside ?_)⟩");
+    puts("  · generalize width : p.w = width at init guarded room ⊢");
+    puts("    generalize code : p.guardCode = code at guarded room ⊢");
+    puts("    rcases guards guarded with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩");
+    puts("    · exact narrow _ _ init room");
+    puts("    · exact wide _ _ init room");
+    puts("  · rcases guards guarded with ⟨h,_⟩ | ⟨h,_⟩");
+    puts("    · exact .inl h");
+    puts("    · exact .inr h");
+    puts("#print axioms sound");
+    puts("");
+}
+
+fn admission_caller(): void {
+    puts("open Requests");
+    puts("");
+    puts("def startCheck (p : Image) (s : Startup) : Bool :=");
+    puts("  Flow.check p.w p.rootBytes s.rootSlots s.rootRows s.actions &&");
+    puts("  decide (s.rootFrame = p.rootBytes) && Flow.origins [] s.actions && Flow.hasCall s.actions");
+    puts("");
+    puts("def accept (w : Nat) (api : List Nat) (p : Image) (s : Startup) (ref : Image) (source : Startup) : Bool :=");
+    puts("  admit w api p && startCheck p s &&");
+    puts("  admit 4 api ref && startCheck ref source &&");
+    puts("  decide (p.stock = ref.stock ∧ p.query = ref.query) &&");
+    puts("  Runtime.Initializer.Renaming.check [] Runtime.Initializer.start Runtime.Initializer.start");
+    puts("    s.actions source.actions");
+    puts("");
+    puts("def Verified (p : Image) (s : Startup) : Prop :=");
+    puts("  Flow.Proved p.swap p.rootBytes p.w p.guardCode (OwnerInput.get p.stock)");
+    puts("    p.programRows p.helperRows p.query s.rootFrame s.rootSlots s.rootRows s.actions ∧");
+    puts("  Flow.During p.swap p.rootBytes p.w p.guardCode (OwnerInput.get p.stock)");
+    puts("    p.programRows p.helperRows p.query s.actions ∧");
+    puts("  Flow.Reports p.w (OwnerInput.get p.stock) p.query s.actions");
+    puts("");
+    puts("theorem startup {w api p s} (ready : Ready w api p) (ok : startCheck p s = true) :");
+    puts("    Verified p s := by");
+    puts("  obtain ⟨printed,called⟩ := heapSplitBool _ _ ok");
+    puts("  obtain ⟨layout,paired⟩ := heapSplitBool _ _ printed");
+    puts("  obtain ⟨checked,frame⟩ := heapSplitBool _ _ layout");
+    puts("  have good := Flow.prove ready.2.2.1 ready.2.1 (show s.rootFrame = p.rootBytes from of_decide_eq_true frame)");
+    puts("    (show Flow.check p.w p.rootBytes s.rootSlots s.rootRows s.actions = true from checked)");
+    puts("  exact ⟨good, Flow.during good, Flow.reports checked paired called _ _⟩");
+    puts("#print axioms startup");
+    puts("");
+    puts("-- Both callers are checked. Slot numbering can differ across projections.");
+}
+
+fn admission_safety(): void {
+    puts("theorem admitted {w api p s ref source} (ok : accept w api p s ref source = true) :");
+    puts("    Ready w api p ∧ Verified p s ∧ Ready 4 api ref ∧ Verified ref source ∧");
+    puts("    p.stock = ref.stock ∧ p.query = ref.query ∧");
+    puts("    Flow.SameRun p.swap p.rootBytes p.w p.guardCode (OwnerInput.get ref.stock)");
+    puts("      p.programRows p.helperRows ref.query s.actions source.actions := by");
+    puts("  obtain ⟨both,names⟩ := heapSplitBool _ _ ok");
+    puts("  obtain ⟨pair,same⟩ := heapSplitBool _ _ both");
+    puts("  obtain ⟨left,base⟩ := heapSplitBool _ _ pair");
+    puts("  obtain ⟨code,first⟩ := heapSplitBool _ _ left");
+    puts("  obtain ⟨actual,entry⟩ := heapSplitBool _ _ code");
+    puts("  have r := sound actual");
+    puts("  have orig := sound first");
+    puts("  have saved := startup orig base");
+    puts("  have checked := startup r entry");
+    puts("  obtain ⟨stock,query⟩ := of_decide_eq_true same");
+    puts("  refine ⟨r,checked,orig,saved,stock,query,?_⟩");
+    puts("  have sourceOk := saved.1.1");
+    puts("  rw [orig.1.1] at sourceOk");
+    puts("  rw [← stock, ← query]");
+    puts("  exact Flow.fromSource checked.1 sourceOk names");
+    puts("#print axioms admitted");
+    puts("end Active.Example.Pairs.Admission");
+    puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports");
+    puts("");
+}
+
+fn admission_missing(): void {
+    puts("namespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports");
+    puts("namespace Active.Example.Pairs.Admission.Tests");
+    puts("open OwnerLayout OwnerInput.Runtime Cells Cells.StackBoundary LifetimeOfArray Requests");
+    puts("set_option backward.match.sparseCases false");
+    puts("set_option maxHeartbeats 400000");
+    puts("");
+    puts("theorem missing (cs : List Act) (pending : List Requests.Map) (i a : Nat) (x y z : Arg) :");
+    puts("    Flow.origins pending (cs ++ [.store i a (.call 5 [x,y,z])]) = false := by");
+    puts("  induction cs generalizing pending with");
+    puts("  | nil => cases pending <;> rfl");
+    puts("  | cons action cs ih =>");
+    puts("    rw [List.cons_append]");
+    puts("    cases action with");
+    puts("    | assign _ _ _ | address _ _ _ _ | replace _ _ _ => rfl");
+    puts("    | print arg =>");
+    puts("      cases pending with");
+    puts("      | nil => rfl");
+    puts("      | cons _ _ => change (_ && Flow.origins _ _) = false; rw [ih,Bool.and_false]");
+    puts("    | store j b rhs =>");
+    puts("      cases rhs with");
+    puts("      | copy arg => rw [Flow.origins,ih]");
+    puts("      | call id args =>");
+    puts("        rcases id with _|_|_|_|_|_|id <;> try rfl");
+    puts("        rcases args with _|⟨_,_|⟨_,_|⟨_,_|tail⟩⟩⟩ <;> try rfl");
+    puts("        rw [Flow.origins,ih]");
+    puts("#print axioms missing");
+    puts("");
+    puts("theorem rejectsFinalCall (w api p) (s : Startup) (ref source) (i a : Nat) (x y z : Arg) :");
+    puts("    accept w api p {s with actions := s.actions ++ [.store i a (.call 5 [x,y,z])]} ref source = false := by");
+    puts("  dsimp only [accept,startCheck]");
+    puts("  rw [missing,Bool.and_false,Bool.false_and,Bool.and_false]");
+    puts("  rfl");
+    puts("#print axioms rejectsFinalCall");
+    puts("end Active.Example.Pairs.Admission.Tests");
+    puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports");
+}

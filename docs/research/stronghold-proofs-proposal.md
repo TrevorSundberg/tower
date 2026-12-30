@@ -25712,3 +25712,1080 @@ Both left no receipt. See `stronghold-live-results/qualify/live758-slowest.log`
 and `live759-checkpoints.log`. The compiler generation and editor reset
 checks share setup but test distinct activation and diagnostic paths.
 Retain both cases and reuse only verified build inputs.
+
+### 2026-12-30 · Borrow from a length returned by an earlier call
+
+[Run the example](../../scaffolding/examples/proofs/README.md#lend-only-the-open-shelves)
+with `tower-prove`, the export name `active_inventory` and `--active-entry`.
+The [program](../../scaffolding/examples/proofs/stronghold_access/dependent.tower)
+saves a result, prints it and uses it as the next length. With both
+allocations granted it prints 3 then 19. Reducing the first length
+to one changes the answers to 7 and 0. No proof annotation is required.
+
+The [startup proof](../../scaffolding/tests/proof_lean_active_start.tower)
+checks the typed frame, raw rows, slot offsets, initialization and
+copy sources. It follows a finite straight-line caller from the initial
+machine. Each result or a copy of that result supplies exactly one
+printed word. A copy of another call with the same value does not count.
+`SameRun` relates source and printed Foundation on both word widths
+to the same requests and printed words for each allocation policy.
+
+The [loan plan](../../scaffolding/tests/proof_lean_active_grant.tower)
+uses grant decisions, fresh identities and the actual length and indices.
+`During` and `Library` identify this exact plan in the physical run.
+`SafePrefixes` covers every consumed heap prefix and each reachable
+state of that schedule. Live permissions still name live storage.
+Each heap byte read has an earlier write in this allocation. After a
+release no pending action needs the old allocation. The next action can
+step or the sequence has finished. Dropping the parent return in the
+modeled successful call fails even with arbitrary operations and
+permission steps appended. A separate same-address control rejects
+a borrow, write and repeated release using the old identity.
+
+The distinction matters. In `projection-1070/opcheck`, deny/deny,
+deny/grant, grant/deny and grant/grant produced 0, 7, 9 and 18 heap
+actions. Swapping the mixed decisions while keeping the old length of
+three can still pass the standalone permission check on nine actions.
+The actual first denial makes the next length zero. Recomputing it
+rejects that changed schedule. We require equality to the inferred plan.
+
+In `projection-1078` the 28 focused tests passed in 60.87 s. All 363
+shared results, four library and ten startup results per example reported
+no axioms. Lean and Tower with one and four workers accepted 2,479,707
+records / 7,112 declarations for the common rules, 1,271,548 / 4,133
+per library, 1,330,700 / 4,360 for each original startup and 1,329,942 /
+4,360 for the dependent one. Replacing the granted plan with an empty
+list broke the proof in both worker configurations. Before the plan
+equality change, `projection-1077` passed the four native driver tests
+in 298.24 s and 14 changed proofs failed with each worker count. The
+first separate native build lacked the backend include. Reconfiguring
+with `cmake/TowerBackend.cmake` as in the recipe fixed the link.
+All 24 local package runs matched across the two edits, profiles,
+interpreters and default or explicit targets.
+
+This establishes the stated properties for the four-element owner,
+guarded helper and supported startup operations. The compiler's
+extraction of typed Foundation, the model and the kernels are trusted.
+Formatting, arbitrary heap programs, concurrency and backend behavior
+remain outside the theorem. Admission by the profile alone is insufficient.
+
+For the preceding change, hook 760 timed out after 207 browser passes
+and 761 became obsolete after 14. See `stronghold-live-results/qualify`
+for `live760-slowest.log` and `live761-checkpoints.log`. The 282 s
+compiler generation and 168 s editor reset tests have distinct outcomes.
+Keep both, sharing verified setup. Hook 762 passed in 835.325 s on
+tree `93f4512fdff1bd86c7aa7b95eab6d526b40e7004` with 234 browser
+passes. Jenkins canceled item 5715 for `e6c8ef0dc` before executor
+allocation. No remote pass or publication is attributed to it.
+
+### 2026-12-30 · The same address can belong to two allocations
+
+[Admission](../../scaffolding/tests/proof_lean_active_admit.tower)
+accepts a measured library image only after checking the symbol,
+directory, formals, layout, guard, calls, initial stores and complete
+owner and helper instructions. The startup check also matches raw
+rows with actions, checks the sources of copied arguments and pairs
+each call with its print. It checks the narrow reference separately.
+`Admission.admitted` takes a single Boolean success as its premise and
+derives safety and agreement for both records under every grant policy.
+This moves the reasoning common to all examples into one theorem.
+It still trusts the exporter's account of the compiler input.
+
+[CopiesIn](../../scaffolding/tests/proof_lean_active_grant.tower)
+ties a successful, distinct, in-range transfer to adjacent scalar
+actions on the physical trace. The load reads the initialized stock at
+the requested index. The next store writes that value to the requested
+destination. Both use this grant's identity and the full word width.
+Earlier denials consume no identity. The argument applies both to an
+arbitrary finite library request sequence and to the schedule inferred
+from a supported startup. It is an existence claim for each transfer.
+By itself it does not exclude other actions.
+
+With the [1080 rules](../../scaffolding/tests/proof_lean_active_slots.tower),
+51 cases in each of four views gave the same output as the reference.
+The check rejected 188 altered records and accepted the 16 controls.
+A re-encoded read of an equal value from a different copy failed only
+the slot correspondence check. The unreported final call failed the
+print obligation. A separate general theorem rejects that extension.
+See `projection-1070/integrated/matrix.tsv` for the measured cases.
+In the same-address test with every initial value equal to three,
+changing only the second identity from two to one disabled both the
+read and the write in the model.
+
+The native profile test now runs the four interpreter checks of the
+dependent example in the existing release selection. The previous
+standalone test name was outside the release filter. Its direct
+`--stronghold-dependent` driver option remains available. Changing
+the expected edited output from 7 then 0 to 7 then 1 failed the
+registered command on its third interpreter invocation. No assertion
+was dropped.
+
+Attempts 763, 765 and 766 became obsolete when main changed. Hook 764
+hit the 900 s deadline despite 234 browser passes. No pass is claimed
+for any of these runs. See `stronghold-live-results/qualify/live764-slowest.log`
+and `live766-checkpoints.log`. Keep separate checks of compiler
+generations, editor reset and drawing. Share verified inputs across
+retries and repeat the full recipe after integration.
+
+In `projection-1082` Lean and Tower at one and four workers accepted
+the shared rules (375 axiom-free results, 2,502,699 records and 7,259
+declarations), all three libraries (four results, 1,300,062 records and
+4,388 declarations each) and their startup proofs (ten results and
+4,612 declarations each, 1,359,158 records for the first and last
+shelf and 1,358,400 for the dependent caller). All 28 focused cases
+passed in 60.65 s. That private build also tested a proposed batch
+driver. `projection-1083` rebuilt the single-program driver from the
+staged sources and passed the entry checks and all eleven negative
+CLI cases. The release check uses the single-program driver. The
+batch feature and proof of the complete scalar access sequence are
+separate experiments.
+
+### 2026-12-30 · Can an admitted trace hide an extra read?
+
+A permitted copy can leave the value unchanged. An existence proof for
+the right load and store also allows a second, redundant load. Require
+[equality of the whole scalar sequence](../../scaffolding/tests/proof_lean_active_grant.tower#L2703)
+for both the library and the startup caller. Include kind, identity,
+address, size, alignment and value in order, with multiplicity. A
+successful allocation contributes four writes. The guard contributes
+a read and a write exactly when it permits a distinct in-range copy.
+The owner reads once when the length is at most four. Allocation
+denial contributes no scalar operation or permission step. The next
+request can depend on the zero returned by that denial.
+
+The [evaluator](../../scaffolding/tests/proof_lean_active_start.tower#L1274)
+runs the operations and permission changes without consulting the
+history or permission checker. Each successful tick corresponds to
+exactly one relational step in either direction. `Evaluates` says the
+successful tick counts are precisely zero through the schedule length.
+They cover every reachable state. Each prefix has compatible live loans
+and at its end the next operation preserves the protected bytes. The
+last tick leaves no action, loan or retirement pending. The resulting
+heap and bytes at and above the stack limit agree with the actual
+modeled call. Private stack bytes can differ. `wordSafe` is a separate
+corollary applicable at any reached scalar step. It obtains the value
+of a load from memory and proves initialized bytes, a live allocation,
+bounds, alignment, element size and compatibility with every loan.
+`During` and `Library` include `Evaluates`. The full rule audit checks
+`wordSafe` separately. The clients need no proof annotations.
+
+A six-tick control in `projection-1070/ticks` writes 7. Replacing the
+recorded read with any different value leaves the final raw state
+unchanged and still passes the permission check. The proof excludes
+`Evaluates` for every such read. A missing return leaves a loan and a
+wrong return identity stops execution. Both widths passed the Lean
+axiom audit. In `projection-1070/denied`, induction on the earlier
+requests shows a denied call cannot hide a duplicate scalar or loan
+between the two parts of the actual schedule.
+
+[Try the examples](../../scaffolding/examples/proofs/README.md#lend-only-the-open-shelves)
+with the Linux x64 Lean 4.37.0 setup. The optional `--also` list
+shares three private compiled rule modules only after the preceding
+client has passed both kernels. Regenerate and compare their source
+bytes in order, the Lean version and the directive reports. Check
+each program in a fresh evidence directory with both kernels and
+Tower at one and four workers. Stop at the first failure and discard
+the private modules. Program names alone cannot identify proof records.
+Keep each source path with its proof directory. This assumes stable
+local files and trusted tools. The batch checks in `projection-1081`
+passed three clients. Eight independent controls in
+`projection-1071/batch-invalidation` include changes to each module and
+to the version. A failing third client stopped the batch before a fourth.
+
+With the exact scalar sequence in `projection-1084`, all seven exports
+passed both kernels. The shared proof had 380 axiom-free results,
+2,513,133 records and 7,283 declarations. With the evaluator added in
+`projection-1085`, the 28 focused cases passed. All 388 requested
+rule reports matched the ordered axiom-free list. Tower accepted
+2,528,525 records and 7,312 declarations with both worker counts. Both
+kernels accepted all three library exports at 1,321,347 records and
+4,438 declarations each. Six earlier substituted proof terms failed in
+both configurations in `projection-1068/replay1082`.
+
+The separate `projection-1071/heap-rows` test checked 32 Graph and Fast
+recordings of the original and edited caller on both widths with all
+four grant choices. It checked 64 prints, 140 writes, 40 reads and
+32 guest releases. The harness controlled allocator availability and
+counted controller lifetimes separately. This is differential evidence.
+The proof still assumes faithful projection from typed Foundation, the
+model and kernel implementations. It covers these four-word owners and
+supported callers. General heap programs, arbitrary control flow,
+concurrency, machine code and output formatting remain open.
+
+Full hook 767 hit the 900 s deadline with 229 browser passes. Hook 768
+reused verified inputs and passed native and both sanitizer lanes in
+352 s. It became obsolete at 87 browser passes when `7588d1f6a`
+changed the build recipe. No receipt or commit came from either run.
+Inspect `stronghold-live-results/qualify/live767-slowest.log` for
+duplicated setup. Keep the distinct editor, compiler and graphics
+checks. See `live768-checkpoints.log` for partial timings. Repeat the
+complete recipe after integrating the new main. Next connect the
+evaluator to the general heap certificate and checked failures.
+
+### 2026-12-30 · Which heap remains after the last access?
+
+The previous result described successful accesses or a blocked load. Its
+proposition did not determine the recorded final layout. The executable
+audit already checked that layout. `sameChecked` demonstrates the
+distinction by substituting an arbitrary final heap in the old proposition.
+On each width, `layout32` and `layout64` replace one retired 48-byte block
+by two adjacent free blocks of 16 and 32 bytes. The substituted heap passes
+its local shape check and the old proposition. The same trace rules it out.
+
+`SameEnd` now ties the recorded layout to the recovered machine, including
+the heap extent, last identity and ordered block list. Each reachable
+instruction frame has a safe remaining history ending in the same
+machine, including the byte contents determined by the operations.
+`VerifiedEnd` retains the access, initialization, provenance, loan and
+prefix proofs and requires a completed frame with no remaining actions
+and exactly the recorded output. `ThroughStop` also handles a blocked
+load. It ties the final machine to that instruction, its position and
+the output so far. The permission tests cover a discarded element, a
+retired identity at a reused address and an out-of-bounds read on both
+targets. The term `fixedTrace` proves that a different final layout with
+the same actions cannot meet the strengthened claim.
+
+After the [proof tool setup](../../scaffolding/examples/proofs/README.md#check-an-array-program-with-one-command),
+run from the repository root with Lean 4.37.0 on Linux x64.
+
+```sh
+build/proofs/tower-prove scaffolding/examples/proofs/reuse_heap.tower --infer-heap --lean-bin "$LEAN_BIN"
+```
+
+This checks the full conjunction for two independently projected targets.
+Tests change the widths, repeat one conjunct or omit the final axiom
+report. The example prints 17 and then 4 or 8. The new occupant of the
+same address has its own identity and needs its own write. The normal
+suite checks the projection. With both checkers configured the test
+instead drives the public command, verifies the two distinct outputs
+and compares the grants at the model's initial address. The neighboring
+conflict test rejects a competing write even with identical output.
+
+In local proof build `projection-1088`, Lean and the Tower checker with
+one and four workers accepted the four public heap runs (update,
+shared, offset and resize). Each had 139 axiom-free
+reports and 1,322 replayed declarations. The separate heap audit had
+278 reports and 1,946 declarations. The first optional transfer audit
+found 593 reports against 591 expected. The array initializer emits
+`contract32` and `contract64` for concrete examples. Require both in order
+before `separate`, after the private helper's targets where present. The
+generic rules start at `separate` and supply neither example. Keep the
+exact report comparison. In `projection-1089` the corrected transfer replay passed both
+kernels at 593 axiom-free reports and 5,162 declarations. All 17 focused
+CLI and heap controls passed in 61.79 s. Reproduce the targeted checks with the
+`tower-proof-lean-entry-checks` build target and CTest in `build/proofs`.
+
+```sh
+ctest --test-dir build/proofs --output-on-failure -j1 \
+  -R '^tower-proof-lean-(entry-heap-.*|heap|heap-update|inferred-heap|offset-heap|guarded-transfer|array-(entry|copy|relay|restock))$'
+```
+
+This command proves a projected closed, straight-line ordinary Tower
+execution with successful allocations and resizes. It trusts faithful
+projection of typed Foundation and the kernel implementations. It
+neither changes Stronghold admission nor proves allocation success,
+leak freedom, arbitrary private code, concurrency or backend correctness.
+The separate owner mode covers failed requests. The current native
+profile accepted the five-word source and destination controls in
+`projection-1071/five-words` and rejected the missing initializer on
+both interpreters and widths. The startup proof still requires four.
+Next connect parameterized capacity to the admitted frame and grants.
+
+Local checks 769 and 771 reached the 900 s limit with 206 and 229 browser
+passes. Upstream changes superseded 770 and 772. Verified build inputs
+reduced the core time from 481 s to 289 s on the last pair. Inspect the
+compiler generations, browser rebuild and first edit checkpoints for
+duplicate setup. Preserve the independent reset, retained-object and
+cold-start behavior. No tests were removed. The exact qualification
+trees, logs and checksums are in `stronghold-live-results/qualify`.
+
+### 2026-12-30 · Prove array calls at the measured capacity
+
+The [five-shelf program](../../scaffolding/examples/proofs/stronghold_access/five_shelves.tower)
+keeps an answer live across an intervening call. The third call uses that
+answer to decide whether the last shelf is open. A fixed four-word model
+cannot justify this read. Reproduce the proof with the toolchain in the
+[example guide](../../scaffolding/examples/proofs/README.md#check-an-array-program-with-one-command).
+
+```sh
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/five_shelves.tower active_inventory --active-entry --lean-bin "$LEAN_BIN"
+```
+
+The projection measures the allocation from typed Foundation. For capacity
+c the encoded prefix has four header words and eleven per initializer.
+A 56-word continuation covers the route, return and release. The
+checker verifies the 19 + 2c owner slots,
+the guard, all initializers, helper accesses, returned word and cleanup.
+The five-shelf owner needs 116 and 232 frame bytes on the two layouts.
+The [rules](../../scaffolding/tests/proof_lean_capacity.tower) expose two claims.
+
+* With `--active-prefix`, `UniformLibrary` covers finite series of typed
+  argument triples and allocation decisions. The series starts empty,
+  reuses one block and retires its identity on release. The proof connects
+  the access schedule to checked prefixes and derives each read from bytes
+  initialized in the current allocation. Separately, a single call on a
+  valid idle caller heap with reserved frame space preserves the other
+  live blocks and padding on an admitted grant. The denial theorem needs
+  no available grant. It also applies when the heap is full.
+* With `--active-entry`, `StartupLibrary` additionally checks saved results,
+  loads across intervening calls and which word is printed. Equal requests
+  and allocation decisions give matching answers on source and printed
+  Foundation at both widths. Four-word examples retain the earlier
+  admission and execution claims as well.
+
+With all grants the four words are 5, 7, 29, 0. Denying only the first request
+gives 0, 7, 7, 0. A stale print can give the same second sequence.
+Checking print origins catches that change. Replacing 29 with 31 changed
+the third granted answer on both widths. Raising the guard to six
+failed admission. A separate occupied-heap witness checks that denial
+returns and reloads zero while the live client object survives.
+
+In projection-1092, 18 focused tests passed in 41.60 s. In the split
+replay the 137 new axiom reports were clean. Lean and Tower accepted
+the entry and library exports (4,956 and 4,700 declarations). Tower
+at one and four workers rejected each of eight replaced proofs.
+These replays use a separately compiled rule module. The public command
+regenerates the full chain. The trusted inputs include the compiler
+projection, the meaning assigned to Foundation and the checking kernels.
+One private helper, fully initialized literal shelves, matching stock
+across widths and one print per startup call bound the claim. General
+pointer code, concurrency, platform allocation, formatting and backend
+correctness remain open.
+
+Local qualification 777 on tree `59e45ed85` took 800.095 s and passed
+234 browser cases. All 101 packaged sources matched. The base moved
+during the run so the hook prevented committing it. Runs 774 and 776
+hit 900 s and 775 was superseded. Timings are in
+`stronghold-live-results/qualify/live776-{checkpoints,slowest}.log`.
+With verified inputs core, x86 and Wasm fell from 519, 318 and 243 s
+to 326, 41 and 49 s. Preserve distinct browser and bootstrap cases
+while sharing setup. The merged tree requires its own complete run.
+
+### 2026-12-30 · Preserve the full word at each target width
+
+The first capacity proof required identical initial values across targets.
+The earlier four-word function proof accepted `type_layout(usize).max`.
+That constant has a different value at each width. In a focused replay
+the earlier four roots passed and the proposed uniform check failed
+on the same program. Qualification 778 on `96c018613` was stopped at
+437 s with 60 browser passes to fix the regression before committing.
+Partial checkpoints and slowest cases are in
+`stronghold-live-results/qualify/live778-{checkpoints,slowest}.log`.
+
+The [new example](../../scaffolding/examples/proofs/stronghold_access/width_stock.tower)
+saves that value and uses it after another call returns five. With all
+grants the final length exceeds capacity. Reloading five instead would
+produce 29. Run the mixed batch in the [guide](../../scaffolding/examples/proofs/README.md#check-an-array-program-with-one-command).
+The only extra state shared between requests is the private compilation
+of the same three rules, after a previous proof has passed. Source and
+Lean version bytes must agree. A request after `--also` includes startup
+unless explicitly restricted to the function. Each proof must still
+pass its own axiom audit, export and both kernel checks.
+
+* `TargetLibrary` requires different stock in the source images, the
+  same capacity, query and export, and matching stock at **every**
+  position in each source and printed pair. Each width can take any
+  sequence of typed requests at that width. `TargetStartup` additionally
+  proves each original startup and its printed counterpart agree for
+  every schedule of allocation decisions. Only the source slot
+  correspondence and literal arguments need agree across layouts.
+  Saved loads refer to the correct earlier call on each target.
+* Equal stock keeps the stronger uniform result. Changing the printed
+  copy alone cannot select a different theorem. The public reader checks
+  the four stock records and exact named theorem. The independent kernel
+  checks every field and the conclusion. Folded constants are observed
+  values. The model cannot recover their source spelling. Differing
+  **startup literal operands** still require a further proof. Stock and
+  startup operands have different roles.
+* In projection-1092 the public batch for five shelves and dependent
+  startup passed with 4,944 declarations per client, 525 inventory
+  reports and matching Tower checks at one and four workers. The split
+  projection-1093 proof added three axiom-free rules. Eight clients
+  covering four different sources and both scopes passed Lean. Seven
+  altered clients failed including an unread changed initializer with
+  unchanged predicted output. In the separate four-call FiveSaved replay
+  both kernels accepted 4,916 declarations and 15 axiom-free results.
+  All 16 allocation schedules preserve the full width. Truncating
+  the length can preserve every answer while changing the physical read.
+* The native driver rejected both a stale saved argument and a hard-coded
+  32-bit maximum on the wider target. Source and printed Foundation produced
+  the same words on both target widths in the width regression. The
+  combined observer checks the previous standalone function and startup
+  cases in one invocation plus the width-specific caller. It requires
+  three distinct evidence directories. In observer controls 55 altered
+  captures failed. A further 14 substitutions changed both the producer
+  in the root rows and the corresponding saved copy. The per-view checks
+  caught all 14, including nine the earlier observer missed. These test
+  the observer. They do not measure kernel rejection. In projection-1095,
+  21 focused tests passed in
+  33.68 s. Run CTest with `-R '^tower-proof-(active-.*|heap|heap-update|lean-entry-.*)$'`
+  after the proof build. The focused timing excluded the full public
+  replays named five-shelves and heap-reuse. The ordinary heap tests
+  also use equivalent paths containing dot segments. The three conflict
+  locations are checked against the source map entry for that module.
+
+These are specific claims about the checked instructions and model.
+Open work includes proving that projection itself faithfully represents
+every admitted Foundation path, other owners and helpers, arbitrary
+allocation histories and concurrent interference. A successful profile
+build alone does not imply that these proof commands have run.
+
+### 2026-12-30 · Keep caller loans across repeated array calls
+
+Can a caller lend memory across a series of calls that reuse addresses
+and sometimes fail to allocate? The earlier startup theorem began at
+the empty heap. Proving preservation for one call left a gap at the
+next call, especially when a free block sits between two live blocks.
+
+**Proof.** In [the capacity rules](../../scaffolding/tests/proof_lean_capacity.tower),
+`Projection.Protected` now requires both `Client.Allocations` and
+`Client.Safe` on each source and printed image. Both function and
+entry proofs include that obligation. Check the following statements
+in the generated `inventory_answers.lean`.
+
+* `allocations` characterizes the chooser in both directions. A grant
+  must be requested, carry the current scalar cursor and satisfy the
+  fresh, aligned first-fit transition for this capacity and width.
+  Denial means the caller declined or no grant is admissible, even
+  with a different cursor. `choiceControls` must split an earlier
+  eight-word hole before a later exact fit, issue identities 5 and 6,
+  reject stale identity 2 and deny a request on a full heap.
+* `safe` starts from any valid caller heap reserving the stack with no
+  retirement pending, admissible caller loans and a finite list of
+  well-typed requests. Each step runs the call on the preceding heap.
+  `History` ties the chosen event to the answer and an independent
+  load from the result slot. The proof composes the action and
+  permission traces, preserves all live caller blocks through their
+  full capacity including padding, and keeps the loans admissible.
+* `ReturnedStep` compares two orders for the same next action. An
+  attempted release of a borrowed block or a conflicting write to
+  an initialized shared word fails while borrowed. Returning all
+  caller loans first permits the action with a complete replay.
+  The released identity stays closed. `stockedContinuations` checks
+  both continuations on the same run with caller word 7 and new
+  value 8. The caller, loans and requests here are model inputs.
+  The dependent startup theorem still begins at the initial machine.
+  Arbitrary Tower callers, translation correctness, other allocators,
+  interference and backend behavior remain outside this result.
+
+**Reproduction and tests.** Follow [the array proof guide](../../scaffolding/examples/proofs/README.md#check-an-array-program-with-one-command).
+Run the mixed `--also` example and inspect each directory's
+`Proof.lean` and shared rules. In projection-1099 the generator
+reproduced the corrected rules byte for byte. Lean reported all 552
+queried declarations free of axioms. The first run failed on an
+indented local binding. The report reader rejected that failed build.
+The fix removed a stray `in` from the generator. The 21 focused
+controls passed on the preceding build, as did the two longer
+five-shelf and heap-reuse public tests in projection-1095. Those
+earlier controls exercise command behavior separately from the new
+theorem.
+
+Before integration, both kernels checked the six public invocations
+in projection-1094 and the caller proofs independently. In
+projection-1098 the four width-specific source and printed images
+preserved 67305985 under a shared loan. A declined request and a
+grant returned 0 then 19. Exhaustion gave 0 twice. The 22 roots
+replayed with 4,903 declarations. Separate exclusive-loan and
+freshness controls replayed 4,807 and 628 declarations, including
+an unreadable empty word that admitted a reader after return and
+initialization. These controls use constructed callers. They give
+no general guarantee for programs merely admitted by the profile.
+
+**Qualification.** Runs 779 and 780 became obsolete when main
+advanced. Local logs under `stronghold-live-results/qualify` retain
+179 and 178 browser passes respectively, checkpoint timings and
+checksums. The longest browser tests cover distinct compiler
+generation and reactivation behavior. Keep both and share setup
+where possible. Reconciled both journals and the platform package
+reuse change at `677c3cd6c` before rerunning the complete recipe.
+
+Lean’s export checker and Tower with one and four workers independently
+accepted the corrected projection-1099 caller rules. Requiring all 26
+roots from `ownerLoans` through `Projection.protectedImage` including
+all of `Capacity.Client` checked 4,553 declarations in 1,465,761 records.
+The 72 omitted, renamed or reordered report controls are tests of
+the report reader. They do not establish the truth of any theorem.
+The occupied-heap control in projection-1100 also confirms the limit
+above. The startup executor’s fixed first address collides with the
+existing block. The separate function execution places its temporary
+array above the caller. The next proof must carry the startup frame
+through those actual placements.
+
+Qualification 781 passed the core lanes in 352 seconds. Main advanced
+to `3ec3f294c` after 123 browser passes. Stopped the obsolete run,
+verified no pending receipt, kept its partial timings alongside the
+previous runs, and merged the staged syntax journal entry.
+
+### 2026-12-30 · Run the projected startup on a borrowed heap
+
+**Decision.** Use one startup executor. The occupied-heap control in
+projection-1100 showed that a fixed allocation at the stack boundary
+failed when the caller already had a live array there. Reusing an
+abstract list of requests on a different heap would miss a wrong
+argument read or a misplaced save. The [capacity emitter](../../scaffolding/tests/proof_lean_capacity.tower)
+now runs the actual startup acts against that heap. The public
+`--active-entry` theorem carries `InitialStartup` and `Borrowed.OnCaller`
+for each of the four views. The original function command and ordinary
+Tower use the same syntax as before.
+
+**What follows from the proof.** Given a checked startup, clean
+reserved heap, admissible loans, scalar cursor and any allocation
+request policy, `attempt` reads each physical argument, chooses on
+the current heap and stores the independently reloaded result. The
+record includes the effective grant. The disabled and exhausted
+cases both store zero. `fixedChoice` proves the original policy
+still governs the empty and returned single-block states.
+
+* `keepsCaller` bounds the earlier saved words below the owner frame
+  for any admitted placement. `issued` uses that bound and the
+  fresh slot proof to establish that the new word and older words
+  are available after the store.
+* `Borrowed.every` inducts over checked copies, calls and prints.
+  `Walk` relates each call to its actual address, result slot,
+  release and permission steps. `Span` composes the caller frame
+  and loan guarantees across the complete execution.
+* `Borrowed.onCaller` reconstructs the policy from the effective
+  grants. The independent named specification and the original
+  startup proof with those decisions agree on every request and
+  printed word. This includes the inputs to denied calls. The
+  borrowed execution has its own heap trace. Addresses and allocation
+  identities need not match the empty-heap trace. A shared caller
+  word remains protected and can be updated after return.
+
+**Evidence.** Regenerate with the mixed command in the
+[array guide](../../scaffolding/examples/proofs/README.md#check-an-array-program-with-one-command).
+The precursor nine-root export checked 4,541 declarations. Sixteen
+kernel controls used the 32-bit and 64-bit source and printed views
+of `dependent` and `width_stock`. One case has a live first word 7
+and grants the first request above its block. The other really fills
+the heap before requesting every allocation. It yields only denials
+and no temporary heap actions. The staged generator reproduced the
+integrated 563-query rule file byte for byte. The complete module
+reported no axioms for these roots. Lean and Tower replayed the
+export of 7,741 declarations in 2,773,282 records. The two Tower
+worker counts agreed. All 21 focused active, heap and entry command
+checks passed in the same isolated build. The two longer entry tests
+run separately. In projection-1101 the integrated executor matched
+the same 16 receipts and all eight startup views carried both the
+shared-word update and release conclusions.
+
+The first local qualification against `3ec3f294c` timed out with
+233 browser passes, 562 Node passes and two skips. Native, ASan and
+TSan took 560 s and bootstrap comparison took 515 s. Checkpoints
+in `stronghold-live-results/qualify/live782-slowest.log` identify
+distinct compiler generation, reactivation and first-edit scenarios.
+Retain them and reuse only verified inputs for the next full run.
+
+The theorem concerns this startup fragment of the Foundation
+model. Unproved links still include the projection of arbitrary
+programs, physical implementations of the allocator and stack,
+interference, native code and I/O. The empty-heap word evaluator
+theorem uses a separate trace from the new borrowed execution.
+Transferring its per-step conclusions directly to every borrowed
+trace remains open.
+
+### 2026-12-30 · Check each memory operation on the caller heap
+
+**Decision.** Carry the caller's actual machine through the executable
+heap evaluator and both entry modes. Keep the earlier empty-heap
+conclusions. Reconstructing the same answers with a different allocator
+cannot establish the liveness of a particular caller allocation.
+
+**Mechanized scope.** In [the evaluator](../../scaffolding/tests/proof_lean_active_start.tower),
+`prefixesFrom` accepts a replay, a seed with no pending retirement and
+an event stream without moves. At every reachable prefix, the remaining
+claims are live and execution can advance or finish. A release excludes
+the retired identity from later use. `EvaluatesFrom` relates all reachable
+states to indices of the unchecked stepper. It succeeds exactly through
+the length of the permission plan. At the last index no actions, loans
+or retirements remain, and the result agrees with the call above the
+private stack. The earlier empty-heap `SafePrefixes` still includes
+the origin theorem for every byte.
+
+In [the array rules](../../scaffolding/tests/proof_lean_capacity.tower),
+`Client.Monitored` covers the plan that acquires the caller loans, executes
+the actual heap actions and returns those loans. Both `Client.Safe` and
+`Borrowed.OnCaller` now entail it. The proof uses the inner permission
+check as well as the surrounding check. At every heap action the entire
+original loan list is a suffix of the live stack, even for identical
+shared loans. Each action preserves the borrowed bytes. An event cannot
+retire or move a borrowed identity. Each scalar operation has a live typed
+block, a positive aligned in-bounds width and compatible access. For a
+load the proof reconstructs the word from initialized bytes at that step.
+Given an execution history reaching the caller, `Continues` also establishes
+origins over the concatenated history. A valid starting heap alone
+supplies no account of how its existing bytes were written.
+
+**Checks.** Regenerate the module with `tower-proof-check scaffolding
+--capacity-rules` and follow the [example commands](../../scaffolding/examples/proofs/README.md#check-an-array-program-with-one-command).
+The projection-1102 generator produced 572 distinct axiom-free queries.
+Lean and Tower checked 2,795,345 records and 7,780 declarations. The
+one-worker and four-worker reports agree. Three separate proof controls
+checked 1,233 declarations. Returning a share early, rewriting the same
+value and borrowing again passes the outer check but fails the inner one.
+The positive trace releases identity 2 while the caller's loan on 1 stays
+live. Both widths are covered. Neither case depends on a change to the caller’s
+final bytes. These controls use the emitted module and are additional local
+experiments. The public theorem depends on the general proofs.
+
+**Qualification.** The run on `3ec3f294c` stopped after 197.85 s when
+upstream changed. The run on `d91deef21` passed all 234 browser checks in
+601 s, 178 language checks, the sanitizer lanes in 329 s, bootstrap in
+498 s, Node with 562 passes and two skips, both differential targets
+and local deployment verification. Upstream changed the release recipe
+during platform checks. Stopped at 763.09 s without a passing receipt.
+See `stronghold-live-results/qualify/live784-checkpoints.log` and
+`live784-slowest.log`. The long compiler generation, reactivation and
+first-edit tests cover distinct behavior. Preserve those checks and
+review shared setup before simplifying fixtures. Requalify the combined
+tree on `1747e674c` with the revised release order.
+
+The proof is specific to the admitted array programs. It trusts the
+projection into the model, the kernel and the stated initial conditions.
+The proof leaves open the safety of arbitrary Stronghold builds,
+concurrent memory, the allocator implementation, native execution and I/O. Next connect
+each caller-side read to stores of the current grant even without a
+prior caller history.
+
+The combined Tower checker regenerated both rule sets. Its capacity
+output matched the independently replayed file byte for byte. All 21
+focused tests passed in 36.16 s. Separate consumers of `dependent` and
+`width_stock` prove a load at a positive tick with the caller loan
+still active for all eight views. Lean and both Tower worker counts
+replayed the two exports with 5,129 and 5,061 declarations respectively.
+The index is existential. These checks are evidence for those programs.
+
+The full run on `1747e674c` passed all 234 browser tests in 635 s,
+deployment verification in 35 s, the core and sanitizer checks in 541 s,
+178 language checks and both differential targets. Bootstrap took 507 s.
+Node passed 562 tests with two skips. Platform packaging was still
+running at 900 s. The hook wrote no receipt or commit. The partial times
+are in `stronghold-live-results/qualify/live785-checkpoints.log` and
+`live785-slowest.log`. Reuse verified build inputs and keep the distinct
+browser workflows. Merged the concurrent journal addition on `4511c3517`
+before requalification.
+
+### 2026-12-30 · Identify the last writer and return every temporary block
+
+**Decision.** Telling the programmer that a read is initialized leaves
+a question open. Both the caller and a new array might hold 7. Which
+one did the program read? The two active modes of
+[`tower-prove`](../../scaffolding/tools/prove.tower) now check the origin
+of each byte, preservation of the caller's live blocks throughout the
+call and cleanup on return. Both use the measured capacity, including
+when the array has four words. The older `tower-proof-check --active-entry`
+test exercises a separate four-word projection.
+
+**Proof.** In [the array rules](../../scaffolding/tests/proof_lean_capacity.tower),
+`GrantData` preserves the ordered whole-word evidence from an admitted
+call. `FreshStores` groups heap actions by grant and release. Failed
+requests contribute no heap action. Every successful grant introduces
+the next identity, including when its address has been used before.
+
+* `Client.PerGrant` applies to any split at a scalar operation.
+  `Located` identifies the preceding allocation. Only scalars for that
+  identity intervene. `SourcedLoad` reconstructs the full word starting
+  with absent bytes at that grant. For each byte it produces a covering
+  store with the right digit and proves no later store before the load
+  covers it. This needs no account of the caller's earlier writes.
+* `Client.Isolation` holds at every reachable permission step. All
+  initially live blocks remain present and their full capacities keep
+  their bytes. Every pending scalar access has a different identity and
+  lies outside every such block, including blocks never lent.
+* `Client.Reclaimed` connects the actual replay to the returned heap.
+  Every live block on return existed on entry. Together with
+  `Sequence.Framed`, this gives equality of live blocks while allowing
+  adjacent free ranges to merge. All heap operations use temporary
+  identities between the initial and final counters. Every identity
+  issued in that interval stays retired under any further modeled
+  execution. A stale access, owner or second release cannot succeed.
+
+Both `Client.Safe` for repeated calls and `Borrowed.OnCaller` for
+projected startup require these conclusions on the same trace and
+machine as the result. An early version of the cleanup lemma used
+Lean's numeric offset elimination, which brought in `propext`.
+Injectivity of successor and disjointness of zero and successor prove
+the impossible release case directly. The axiom audit remains strict.
+
+**Regression tests.** `Controls.comparedBoth` uses two individually
+legal reads returning seven and leaving the same final state. Only
+the fresh read can satisfy the allocation trace. `Controls.checkedExample`
+models returning and reacquiring a loan around a same-value write.
+`cleanupControl` keeps an old shared loan and shows the difference
+between stopping just after a grant and performing the matching free.
+These are controls on parts of the model. They make no claim that a
+checked program can leak. All three passed in a separate 1,351-declaration
+export. Changing only the final proposition to claim cleanup before
+the release changed two bytes of the export. Lean and Tower with one
+and four workers each rejected it.
+
+**Reproduction.** Follow the [active array guide](../../scaffolding/examples/proofs/README.md#lend-only-the-open-shelves).
+Generate the shared module with `tower-proof-check scaffolding --capacity-rules`.
+The driver exports only the requested program theorem. After export it
+requires the supporting declarations in Tower's two replays. This
+checks presence in the exported proof. It does not certify the
+translator. On the previous five-shelf startup export, replacing
+the monitor's proof with a different proof left the printed axiom
+report and public root record intact. Both kernels rejected it.
+
+**Replay.** In `stronghold-resume-results/projection-1103` a fresh
+build produced byte-identical `regenerated.lean` and
+`final/direct/inventory_answers.lean`. The audit covered 606 distinct
+axiom-free roots, 389 shared with the entry rules and 217 additional
+ones. Lean and Tower with one and four workers accepted the same
+2,833,840 records and 7,853 declarations. The 21 focused CTests passed
+in 38.48 s. The two longer CLI checks run separately. These are test
+results for this version.
+
+**Scope.** The premise is a valid, idle caller heap with a reserved
+stack and admissible loans. The proof concerns the admitted array
+shape, checked arguments, allocator model, projected calls and startup
+actions. It trusts the Foundation projection and the checking kernels.
+It does not cover general pointers, arbitrary profile admissions,
+I/O, threads or the native backend.
+
+**Qualification.** The preceding optional command-line run in
+`projection-1102` passed the mixed three-program batch and heap reuse
+in 1,429.18 s and 42.31 s at idle priority. These are separate from the
+release recipe. Local run 786 passed the core and sanitizers in 348 s,
+178 language tests and 137 browser checks before the platform inputs
+changed on main. Stopped the obsolete run at 602.01 s. No receipt or
+commit. Keep the distinct compiler workflows and inspect shared setup
+in `stronghold-live-results/qualify/live786-slowest.log`. Reconciled
+the journal with `8531900ee` and retained the checkpoint log.
+
+### 2026-12-30 · Can a saved result outlive a later allocation?
+
+**Decision.** Let a caller make another array call before printing a saved
+word. Keep the contract that each result, or a copy of it, is printed
+exactly once in call order. This is a contract of the optional entry proof.
+A Tower program can legitimately choose a different display order.
+The build profile continues to check that program independently.
+
+**Source.** In [delayed](../../scaffolding/examples/proofs/stronghold_access/delayed.tower)
+the count controls the next request before either result is printed.
+A new call can reuse the array's address. The count and price are
+`usize` values in the caller. Neither is a pointer into the old array.
+The caller copies the price after the third call. It needs no proof
+syntax, lifetime annotations or new runtime state.
+
+**Admission.** [The exporter](../../scaffolding/tests/proof_lean_exported_frame.tower)
+connects each immutable declaration to its producing declaration and
+compares each print with the next call in a vector. No stack addresses
+or return values are used as call identities. An independent check in
+[the semantics](../../scaffolding/tests/proof_lean_active_start.tower)
+keeps one group of declaration and offset pairs per outstanding call.
+A copy joins the group containing its source. A print consumes the
+oldest group. The value of a consumed group is still available to
+later calls. Admission also requires an exact row encoding, fresh
+identities, aligned disjoint slots, initialized operands and a call.
+The group check alone would be insufficient if a declaration could
+be rebound over the old slot.
+
+**Proof.** `Flow.numbered` interprets each call as a distinct positive
+ordinal and each literal as zero, independently of answers and grant
+decisions. `Flow.indexedCalls` proves that the producer labels of all
+printed words are exactly one through the number of calls. `printedTail`
+and `StartupCalls.printed` establish the value relation with each
+allocator policy. Both `Flow.Reports` and `InitialStartup` carry the
+ordinal property. The latter covers the capacity measured from
+Foundation, including different stock on the two word widths.
+
+[The caller theorem](../../scaffolding/tests/proof_lean_capacity.tower)
+now includes `RootWords.CheckedPrints` in the same `OnCaller` execution
+as the allocation, access and cleanup proofs. At any print, split the
+action list just before it. `RootWords.everyPrint` locates the operand's
+slot and output position, shows the ordinary evaluator reaches that
+machine at that prefix, and identifies the value of each byte. The read
+is aligned and inside the root frame. For the last write, `Written.site`
+identifies the actual store and the execution on either side, including
+the callee's returned machine for a call. No subsequent initializer
+store in the gap uses that identity or overlaps those bytes. Every
+intervening call preserves the caller frame at its boundary. Executing
+the print by itself with the same frame emits the same word and no
+heap actions. A copy can be the last write. The call labels and the
+physical slot proof address different questions.
+
+**Reproduction.** Follow [the guide](../../scaffolding/examples/proofs/README.md#lend-only-the-open-shelves).
+With the tools built and Lean 4.37.0 on PATH, run
+
+```sh
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/delayed.tower \
+  active_inventory --active-entry --lean-bin "$(lean --print-prefix)/bin"
+```
+
+Only the public `verified` theorem is requested at export. On replay,
+[tower-prove](../../scaffolding/tools/prove.tower) requires all six
+shared supporting theorems and five more for startup, including
+`indexedCalls`, `everyPrint` and `Written.site`. A 26-case model
+removed each dependency in turn. Both Tower worker counts rejected
+every missing required name. The function-only path accepted each
+of the five startup-only omissions. Membership tests check the runner.
+The statements and proof terms establish the guarantees.
+
+**Controls.** The private evidence is in
+`stronghold-resume-results/projection-1104`. In `frontend`, 80 runs
+agreed on five source programs across ordinary and Stronghold,
+source and printed Foundation, Graph and Fast, 32 and 64 bits.
+The 27 projection checks included five callers outside the entry
+contract. All five failed before theorem output in both startup modes
+and passed the function-only projection. The negative case previously
+requiring immediate output is now a positive case. Its replacement
+reverses two distinct calls with the same answer. The old extra,
+missing and stale print checks remain.
+
+The earlier 617-root module in `combined` includes the ordinal proof.
+The `compare` consumers obtained [1, 2, 3] on all four compiler views.
+Reordering prints kept the layout valid but yielded [1, 3, 2]. A
+reversed equal-output pair yielded [2, 1]. The `edits` consumers
+specialized both source lengths under all eight grant combinations.
+Changing the first length from 4 to 1 changes all-grant output from
+3, 19, 23 to 7, 0, 7. If the first allocation fails and the others
+succeed both print 0, 7, 7. The requests still differ. These extra
+consumers were checked for axioms in Lean.
+
+**Replay.** On the final rules `tower-proof-check` regenerated
+`--capacity-rules` and the delayed `--active-starts` record byte for
+byte. The SHA-256 digests were
+`d4fe16f026bcae086d3de4f62f563695b6f8f9666d80ef776201f28aff658b43`
+and `3f359c9b0b00833cac48bd937ad594f8da1d55357d5d9a0acf26797288c185b9`.
+The 400 `--entry-answers` reports and 238 additional capacity reports
+were axiom-free. Lean 4.37.0 and Tower with one and four workers
+accepted 2,863,097 records and 7,928 declarations. A separate replay
+of only the delayed client's public root reached all eleven supports
+and checked 1,699,728 records and 5,229 declarations. See `final/direct`
+and `final/delayed`. The original and edited policy consumers also passed
+on the final module, with 14 axiom-free reports. The guide's three
+variants passed 24 checked interpreter runs. The last variant prints
+the first result again. Its output remains 7, 0, 7 on success, but
+entry verification rejects it. Function-only evidence is unchanged.
+
+**Limits.** The source projection, Lean environment, kernels and
+the existing sequential Foundation model remain trusted. The proof
+needs a valid caller heap, admissible loans, an idle allocator and
+reserved stack. It concerns words, disjoint initializers and caller
+state at call boundaries. It does not establish the absence of
+transient callee writes by machine code, general escaping references,
+threads, stdout formatting or arbitrary Stronghold admission.
+Next, follow the physical source of each intermediate copy across
+a general chain and extend the proof to more borrower shapes.
+
+**Qualification.** The preceding three-request and heap-reuse tests
+passed in 1,402.02 s and 19.18 s at idle priority. The 22 focused
+tests for the new rules passed in 169.72 s under load. The independent
+four-request and heap-reuse tests started at 19:27 UTC under CTest
+PID 3771033 in `projection-1104/input/build/proofs`. Keep those
+build inputs until CTest exits. Verify the logs and retain the proof
+inputs and checksums. These optional tests are separate from the
+release recipe. Local run 787 stopped for the Flexbox queue update.
+Run 788 timed out during the remaining language checks after passing
+234 browser tests, both differential targets and local deployment
+verification. The same inputs in run 789 reduced core and sanitizers
+from 538 to 336 s. Stopped after 120 browser passes when main advanced
+to `bb593129d`. No receipt or commit from those runs. Timings are in
+`stronghold-live-results/qualify/live78{7,8,9}-checkpoints.log`.
+Inspect the compiler generation, first edit and activation cases for
+shared setup. Keep all three workflows and both devices.
+
+**Qualification update, 20:05 UTC.** The four-request batch and
+heap-reuse tests above both passed in 1,305.51 and 52.04 s under
+contention. CTest exited and the evidence remains in
+`projection-1104/batch.log`. These are independent proof checks.
+Run 791 on `d49ebacc2` reached 234 browser passes and then timed
+out at 900 s during deployment verification. Run 792 on the same
+tree cut core and sanitizer time from 537 to 322 s. I stopped it at
+460 s after 103 browser passes because `c6a315db7` changed the base.
+Neither run produced a commit or receipt. The checkpoints and
+slowest cases remain in `stronghold-live-results/qualify/live79{1,2}-*.log`.
+Inspect compiler activation and first-edit setup for repeated work.
+Preserve both checks and their different behavior. No tests removed.
+
+### 2026-12-30 · Which call supplied each copy?
+
+**Decision.** Require a unique chain of actual slot reads and writes for
+every printed word in the startup proof, including equal answers. Keep
+the function-only proof available for callers with a different output
+contract. No change to ordinary execution, runtime bookkeeping or the
+pointer grammar. See [the trace](../../scaffolding/tests/proof_lean_active_trace.tower)
+and the [entry replay](../../scaffolding/tools/prove.tower).
+
+**Argument.** For each print, link its actual slot and byte offset
+back through any number of immutable copies to the store of an
+invocation's result. The invocation, arguments, allocation choice,
+scalar cursor, caller memory, action trace and permissions are from
+one walk. Linked.uniqueTag rules out another call as the same slot's
+origin. AtRequest.lifetime establishes reclamation or absence of heap
+effects on denial. Trace.boundaries splits that walk at *any* startup
+instruction boundary. The two segments execute from the corresponding
+actual machine states. They preserve caller loans and reclaim temporary
+blocks. Each identity used in the first segment stays closed at the cut
+and at exit. Later actions use strictly newer identities. These cuts
+are between complete startup instructions. Inside a call the separate
+monitor covers heap operations.
+
+**Reproduce.** Use the [proof build](../../scaffolding/examples/proofs/README.md#check-an-array-program-with-one-command)
+with Lean 4.37.0. From the repository root run
+
+```bash
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/delayed.tower \
+  active_inventory --active-entry --lean-bin "$(lean --print-prefix)/bin"
+ctest --test-dir build/proofs -R '^tower-proof-(active-.*|heap|heap-update|lean-entry-.*)$' \
+  -E 'five-shelves|heap-reuse' --output-on-failure
+```
+
+**Evidence.** In stronghold-resume-results/projection-1105/boundary
+the rule generator reproduced SHA-256
+`2c9b0d177e3844afe4da2eb5fb4b28b0755bbaaf31b494c230b3508d33f0b3a6`.
+The 400 entry reports and 276 additional reports all showed no
+axioms. Lean and Tower with one and four workers accepted 2,966,459
+records and 8,004 declarations. Exporting only the delayed client
+reached all 16 required supports, 1,803,884 records and 5,309
+declarations. The shared rules and delayed source regenerated byte for
+byte. The 23 focused tests passed in 208.10 s under load. In 36
+synthetic dependency controls, 13 complete or permitted combinations
+passed and 23 missing required dependencies failed. The earlier
+673-report version also passed the four-request batch and heap-reuse
+checks in 1,654.53 s and 22.10 s under contention. Those two optional
+tests are separate from the release build.
+
+The new redirected-copy test binds an intermediate to the second
+answer. With both grants the altered and repaired versions print 7
+twice. Only the first grant would require 7 then 0, while the
+altered code would print 0 twice. All 32 Graph and Fast runs with
+both grants agreed in ordinary Tower and Stronghold, source and
+printed Foundation, both widths. The startup exporter rejected
+the altered inputs without writing a theorem and accepted the repair.
+The function-only exporter accepted both. The test comment now states
+which output belongs to each case.
+
+**Separate experiment.** A private check and evaluator now compose an
+initialized one-word caller, a saved shared address, one inventory call,
+two prints and the original release from the empty machine. See
+stronghold-resume-results/projection-1105/generic/README.md. The
+executable check binds the caller rows to the measured frame, target,
+arguments, owner, helper and guard. The saved address moves from slot
+1 to 8 on a Foundation round trip. Held.safety proves progress to a
+typed result, legal heap replay, clean exit, no live block and permanent
+retirement of every issued identity for the two allocation choices.
+The concrete client yields no output on outer denial, 0 and 17 on
+inner denial, 3 and 17 on success. The single client export passed
+Lean and Tower at both worker counts with 51 required names, 1,582,721
+records and 5,150 declarations. The private emitter reproduced all four
+inputs. This remains outside the public build profile. Integrate it
+only with an explicit matching projection and a replayed proof.
+
+**Limits and qualification.** Both proofs trust the compiler projection,
+sequential Foundation model, checker kernels and imported environment.
+Neither establishes all Stronghold programs, thread safety or native
+lowering. Main advanced during runs 793 and 795. Run 794 timed out
+after 232 browser passes with no commit or receipt. The next run cut
+core and sanitizer time from 558 to 329 s. See the commands, partial
+timings and checksums in stronghold-live-results/qualify/RESULTS.md.
+Review repeated setup before simplifying fixtures. Compiler activation
+tests the edited diagnostic and reset. First edit tests both object
+delivery modes. The generation test shares its compiler work across
+shader and retained object checks. Keep the distinct coverage. No
+tests removed. Reconcile the physics benchmark and qualify the combined
+tree from scratch with both tracked hooks.
+
+### 2026-12-30 · Can a saved address survive another allocation?
+
+**Decision.** Add `--held-entry` to [tower-prove](../../scaffolding/tools/prove.tower)
+for the [saved price example](../../scaffolding/examples/proofs/README.md#keep-a-price-across-an-inventory-call).
+The [profile](../../scaffolding/stronghold/array_owner.tower) checks one
+target before execution. A caller saves the address of one initialized
+word across a direct inventory call with three literal arguments.
+The [projection](../../scaffolding/tests/proof_lean_held_entry.tower)
+measures capacity from the allocation. It checks the ordered stores,
+bound, frame slots and operands again after printing and reparsing
+Foundation at each width. Four helper parameters do not imply four shelves.
+
+**Argument.** The [proof](../../scaffolding/tests/proof_lean_saved_loan.tower)
+starts with an empty machine. For every pair of allocation decisions it
+establishes execution, legal accesses, exact words passed to print and
+permanent retirement of every issued allocation. Price denial skips
+the call and prints nothing. Inventory denial gives 0 then the saved
+price. With price storage granted, `Held.Agreed.compare` relates two independently
+checked runs of the same export with equal starting prices. Each reads
+through its own saved address even when stock, capacity and answers differ.
+Printing a literal 17 loses that read and fails admission.
+
+**Proof during the call.** A final read alone cannot distinguish
+an untouched word from one overwritten and then restored. `Held.livePrice`
+uses the exact heap operations recorded by the invocation and the
+permission schedule inferred for it. Given a successful caller allocation,
+each prefix through the full length of the monitored schedule exists
+and has the same live price block and initialized word. No tick succeeds
+beyond that length. This separate check opens the loan around the child
+operations and returns it, ending with an empty cursor and no pending
+retirement. The actual caller keeps the loan through its subsequent read
+and then releases its price. The theorem follows heap and borrow steps.
+It makes no claim about every private stack instruction or physical CPU
+store.
+
+**Reproduce.** From the repository root with Lean 4.37.0 and the
+proof tools built, keep `can_transfer.tower` beside the selected source.
+`--root` supplies the language files and proof examples. `--tools`
+locates the two checker executables.
+
+```bash
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/held.tower \
+  active_inventory --held-entry --root scaffolding --tools build/proofs \
+  --lean-bin "$(lean --print-prefix)/bin"
+```
+
+**Evidence.** In `stronghold-resume-results/projection-1106`, Graph and
+Fast agreed on source and printed Foundation at both widths. One, four
+and five shelves gave 7, 3 and 31 respectively, each followed by 17.
+The [command](../../scaffolding/tools/proof_held_roots.tower) exports
+only `Held.Measured.verified`, then requires 64 supporting names.
+In `total/verified`, all 736 inventory queries and five queries per
+client reported no axiom dependencies. Lean and Tower with one and
+four workers accepted each stream in `total/replayed`. One, four and
+five shelves used 1,595,499, 1,595,714 and 1,595,824 records respectively.
+Tower checked 5,197 declarations per program. Two separate consumers
+of the four-shelf export checked all four views for either child grant.
+They reach the exact saved address, prohibit another price at any valid
+step and exclude a step past completion. Lean and Tower accepted both
+consumers with 5,203 and 5,206 declarations. Requiring just the generic
+monitor and isolation lemmas on the earlier proof still passed. Requiring
+`Held.livePrice` made both worker counts reject it by name. In the earlier
+`five/regress` comparison, changing unused stock preserved both outputs
+yet broke agreement with the original image.
+
+**Boundary check.** In `zero/proof`, changing the fifth shelf from 31
+to 41 and the saved price from 17 to 4,294,967,295 gave the measured
+values in each projection. The single-root replay passed both kernels
+with 1,595,833 records and 5,197 declarations including all 65 required
+names. The source runs also covered a zero price and an equal-index
+request. These are examples. The general statement in `Held.livePrice`
+uses the recorded caller value at its measured width.
+
+**Driver cost.** The profile driver finished last of 79 tests in runs 800 and 801
+at 297.38 and 293.16 s. [Six successful cases](../../scaffolding/tests/driver_stronghold.tower)
+now share 17 disjoint slots. They cover copying the writer again,
+restoring a saved value, retaining one writer across a choice, skipped
+and taken optional writes, arm-local writers and all four direct or
+indirect assignment pairs. The group gives up six separate allocations
+and emitted files to drop from 14 compiler calls to three.
+`five/copy-group` reproduced every original Fast answer and both Graph
+slices. Both interpreters matched all 21 combined lines. The 12 source
+rejections and seven additional Foundation rejections stayed separate.
+
+Changing one comparison input in `five/group-check` changed only line 8,
+matching the standalone copy. Both forms rejected an out-of-range read
+in the untaken arm. In the saved-address test an early release, a
+missing store, a literal print and a local shelf argument each fail.
+The local adds two declarations before the call. Inspect those operands
+on the rejected path to explain the three-literal restriction accurately.
+Both source and printed Foundation diagnosed that argument. Rebuilding
+the two proof tools explicitly caught an initial test run against older
+binaries in a private incremental build. The refreshed 17-test selection
+passed, as did both native driver groups. The catalog test checked both
+editable files and reproduced all 107 earlier projects with the new pair
+removed.
+
+**Limits.** This checks a restricted caller in sequential Foundation.
+It trusts the compiler projection, definitions and both kernels. General
+borrow checking, profile soundness, native lowering, runtime behavior
+and text formatting remain open.

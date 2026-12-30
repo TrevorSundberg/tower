@@ -116,20 +116,28 @@ fn requested_entry(source: ByteBuffer*, symbol: u8*, roots: vector(u8*)*, librar
     return false;
 }
 
-// The active prefix command checks the selected function only. Every
-// projection must carry the explicitly requested symbol and layout.
+// The requested mode determines the roots before any proof is checked.
+// A function-only report can never satisfy a request to include startup.
 fn active_scope(): u8* {
     return "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Observed";
 }
 
-fn requested_active(source: ByteBuffer*, symbol: u8*, roots: vector(u8*)*): bool {
+fn requested_active(source: ByteBuffer*, symbol: u8*, roots: vector(u8*)*, startup: bool): bool {
+    var records: usize = startup ? 4 : 0;
+    var total: usize = startup ? 10 : 4;
     if !proof_dependency(source, "import inventory_answers\n")
         || occurrences(source.data, "\nnamespace ") != 5
         || occurrences(source.data, "\ndef api : List Nat := [") != 4
         || occurrences(source.data, "\ndef w : Nat := ") != 4
         || occurrences(source.data, "\ndef query : Nat := ") != 4
-        || occurrences(source.data, "\n#print axioms ") != 4 { return false; }
+        || occurrences(source.data, "\n#print axioms ") != total { return false; }
+    var record: u8*[4] = {"\ndef rootSlots : List SlotShape := [", "\ndef rootRows : List Nat := [",
+        "\ndef rootFrame : Nat := ", "\ndef actions : List _root_.OwnerInput.Runtime.Initializer.Action := ["};
+    for (var i: usize = 0 .. 4) {
+        if occurrences(source.data, record[i]) != records { return false; }
+    }
     var label: u8*[4] = {"Narrow", "Wide", "Printed.Narrow", "Printed.Wide"};
+    var result: u8*[3] = {"measured", "fromStartup", "agrees"};
     var text: ByteBuffer = default; defer bytes_dispose(&text);
     if !proof_text(&text, "\nnamespace ") || !proof_text(&text, active_scope())
         || !proof_text(&text, "\n") || !host_text_terminate(&text) { return false; }
@@ -141,21 +149,76 @@ fn requested_active(source: ByteBuffer*, symbol: u8*, roots: vector(u8*)*): bool
             || !requested_symbol(&text, symbol) { return false; }
         cursor = strstr(cursor, text.data);
         if cursor == null { return false; }
+        if startup {
+            for (var j: usize = 0 .. 4) {
+                cursor = strstr(cursor, record[j]);
+                if cursor == null { return false; }
+            }
+        }
+        cursor = strstr(cursor, "\ndef query : Nat := ");
+        if cursor == null { return false; }
         cursor = strstr(cursor, i % 2 == 0 ? "\ndef w : Nat := 4\n" : "\ndef w : Nat := 8\n");
         if cursor == null { return false; }
+        var count: usize = startup ? (i >= 2 ? 3 : 2) : 1;
+        for (var j: usize = 0 .. count) {
+            text.length = 0;
+            if !proof_text(&text, "\n#print axioms ") || !proof_text(&text, result[j])
+                || !proof_text(&text, "\n") || !host_text_terminate(&text) { return false; }
+            cursor = strstr(cursor, text.data);
+            if cursor == null { return false; }
+            cursor += text.length - 1;
+        }
         text.length = 0;
-        if !proof_text(&text, "\n#print axioms measured\nend ") || !proof_text(&text, label[i])
+        if !proof_text(&text, "\nend ") || !proof_text(&text, label[i])
             || !proof_text(&text, "\n") || !host_text_terminate(&text) { return false; }
-        cursor = strstr(cursor, text.data);
-        if cursor == null { return false; }
+        if strncmp(cursor, text.data, text.length) != 0 { return false; }
     }
     for (var i: usize = 0 .. 4) {
-        text.length = 0;
-        if !proof_text(&text, active_scope()) || !proof_text(&text, ".")
-            || !proof_text(&text, label[i]) || !proof_text(&text, ".measured")
-            || !host_text_terminate(&text) || !tool_path_keep(roots, text.data) { return false; }
+        var count: usize = startup ? (i >= 2 ? 3 : 2) : 1;
+        for (var j: usize = 0 .. count) {
+            text.length = 0;
+            if !proof_text(&text, active_scope()) || !proof_text(&text, ".")
+                || !proof_text(&text, label[i]) || !proof_text(&text, ".")
+                || !proof_text(&text, result[j]) || !host_text_terminate(&text)
+                || !tool_path_keep(roots, text.data) { return false; }
+        }
     }
     return true;
+}
+
+// Closed heap proofs are self-contained. The two certificates must have
+// distinct word widths, and the final theorem must check the whole run
+// of each, including its printed values and pending memory operations.
+fn requested_heap(source: ByteBuffer*, roots: vector(u8*)*): bool {
+    if !proof_dependency(source, "set_option maxRecDepth 4096\n")
+        || occurrences(source.data, "\nnamespace Heap") != 2
+        || occurrences(source.data, "\ndef actual : Certificate := ") != 2
+        || occurrences(source.data, "\ntheorem inferred_heap ") != 1
+        || occurrences(source.data, "\n#print axioms inferred_heap\n") != 1 { return false; }
+    var cursor = strstr(source.data, "\n#print axioms verifiedEnd\n");
+    if cursor == null { return false; }
+    var labels: u8*[2] = {"\nnamespace Heap32\ndef printed : List Nat := [", "\nnamespace Heap64\ndef printed : List Nat := ["};
+    var certificates: u8*[2] = {"\ndef actual : Certificate := ⟨4, ", "\ndef actual : Certificate := ⟨8, "};
+    var fields: u8*[3] = {"\ndef limit : Nat := ", "\ndef code : List HeapCode := [", "\ndef claims : List Borrow := ["};
+    for (var i: usize = 0 .. 2) {
+        cursor = strstr(cursor, labels[i]);
+        if cursor == null { return false; }
+        for (var j: usize = 0 .. countof(fields)) {
+            cursor = strstr(cursor, fields[j]);
+            if cursor == null { return false; }
+        }
+        cursor = strstr(cursor, certificates[i]);
+        if cursor == null { return false; }
+        if i == 0 {
+            cursor = strstr(cursor, "\nend Heap32\nnamespace Heap64\n");
+            if cursor == null { return false; }
+        }
+    }
+    var claim = "\nend Heap64\ntheorem inferred_heap :\n    VerifiedEnd Heap32.actual Heap32.limit Heap32.code Heap32.printed Heap32.claims ∧\n    VerifiedEnd Heap64.actual Heap64.limit Heap64.code Heap64.printed Heap64.claims :=\n  ";
+    var conclusion = strstr(cursor, claim);
+    if conclusion == null { return false; }
+    var proof = "⟨verifiedEnd (by decide),verifiedEnd (by decide)⟩\n#print axioms inferred_heap\n";
+    return strcmp(conclusion + strlen(claim), proof) == 0 && tool_path_keep(roots, "inferred_heap");
 }
 
 // Lean qualifies the short names in #print axioms. Check one unambiguous
@@ -209,7 +272,8 @@ fn audit_directives(module: ByteBuffer*, log: ByteBuffer*, roots: vector(u8*)*, 
         var length = bits(usize, end) - bits(usize, name);
         if length < count || (length > count && name[length - count - 1] != *".")
             || memcmp(name + (length - count), short_name, count) != 0 { return false; }
-        if strncmp(name, active_scope(), strlen(active_scope())) == 0
+        if (length == strlen("inferred_heap") && memcmp(name, "inferred_heap", length) == 0)
+            || strncmp(name, active_scope(), strlen(active_scope())) == 0
             || (!dependency && strncmp(name, function, strlen(function)) == 0) {
             if roots == null || next >= roots.length || strlen(roots.data[next]) != length
                 || memcmp(name, roots.data[next], length) != 0 { return false; }
@@ -218,4 +282,80 @@ fn audit_directives(module: ByteBuffer*, log: ByteBuffer*, roots: vector(u8*)*, 
         line = end + strlen(success);
     }
     return strstr(source, directive) == null && (roots == null || (next != 0 && next == roots.length));
+}
+
+// Both commands print the same root. Bind the four images and, for
+// --active-starts, the four startup records in the selected theorem.
+// Both kernels check the field values and proof of that statement.
+fn requested_capacity(source: ByteBuffer*, symbol: u8*, roots: vector(u8*)*, startup: bool): bool {
+    var labels: u8*[4] = {"Narrow", "Wide", "Printed.Narrow", "Printed.Wide"};
+    var caller: u8*[4] = {"\ndef rootSlots : List SlotShape := [", "\ndef rootRows : List Nat := [",
+        "\ndef rootFrame : Nat := ", "\ndef actions : List _root_.OwnerInput.Runtime.Initializer.Action := ["};
+    var fields: u8*[27] = {"entryGate", "stores", "guardCode", "directory", "childSites", "ownerSites",
+        "ownerSymbol", "ownerFormals", "helperSymbol", "helperFormals", "caller", "temps", "ownerSlots",
+        "ownerBytes", "childSlots", "childBytes", "programEmpty", "programPositions", "programSlots",
+        "programIds", "programRows", "helperSlots", "helperIds", "helperRows", "query", "rootBytes", "stock"};
+    if symbol == null || *symbol == 0 || !proof_dependency(source, "import inventory_answers\n")
+        || occurrences(source.data, "\nnamespace ") != 5 || occurrences(source.data, "\nend ") != 5
+        || occurrences(source.data, "\ndef ") != 4 * (countof(fields) + 3 + (startup ? countof(caller) + 1 : 0))
+        || occurrences(source.data, "\ntheorem ") != 1 || occurrences(source.data, "\n#") != 1 { return false; }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if !proof_text(&text, "\nnamespace ") || !proof_text(&text, active_scope())
+        || !proof_text(&text, "\nopen OwnerLayout OwnerLayout.Initializer OwnerInput.Runtime Cells Cells.StackBoundary LifetimeOfArray")
+        || !host_text_terminate(&text) { return false; }
+    var cursor = strstr(source.data, text.data);
+    if cursor == null { return false; }
+    cursor += text.length;
+    var image = "\nopen Active.Example.Pairs\ndef image : Admission.Image :=\n  ⟨api,entryGate,stores,guardCode,directory,childSites,ownerSites,ownerSymbol,ownerFormals,\n   helperSymbol,helperFormals,caller,temps,ownerSlots,ownerBytes,childSlots,childBytes,\n   programEmpty,programPositions,programSlots,programIds,programRows,helperSlots,helperIds,\n   helperRows,query,rootBytes,stock,w⟩";
+    var stock: u8*[2] = default;
+    var size: usize[2] = default;
+    for (var i: usize = 0 .. countof(labels)) {
+        text.length = 0;
+        if !proof_text(&text, "\nnamespace ") || !proof_text(&text, labels[i])
+            || !requested_symbol(&text, symbol) || strncmp(cursor, text.data, text.length) != 0 { return false; }
+        cursor += text.length - 1;
+        if startup {
+            for (var j: usize = 0 .. countof(caller)) {
+                if strncmp(cursor, caller[j], strlen(caller[j])) != 0 { return false; }
+                cursor = strstr(cursor + 5, "\ndef ");
+                if cursor == null { return false; }
+            }
+        }
+        for (var j: usize = 0 .. countof(fields)) {
+            if strncmp(cursor, "\ndef ", 5) != 0 || strncmp(cursor + 5, fields[j], strlen(fields[j])) != 0
+                || strncmp(cursor + 5 + strlen(fields[j]), " : ", 3) != 0 { return false; }
+            var start = cursor;
+            cursor = strstr(cursor + 5, "\ndef ");
+            if cursor == null { return false; }
+            // The final field is the entire emitted stock list. Tie each
+            // printed list to its own target before choosing a conclusion.
+            if j + 1 == countof(fields) {
+                var length = bits(usize, cursor) - bits(usize, start);
+                if i < 2 { stock[i] = start; size[i] = length; }
+                else if bytes_compare(start, length, stock[i-2], size[i-2]) != 0 { return false; }
+            }
+        }
+        text.length = 0;
+        if !proof_text(&text, i % 2 == 0 ? "\ndef w : Nat := 4" : "\ndef w : Nat := 8")
+            || !proof_text(&text, image)
+            || (startup && !proof_text(&text, "\ndef callerCode : Admission.Startup := ⟨rootSlots,rootRows,rootFrame,actions⟩"))
+            || !proof_text(&text, "\nend ") || !proof_text(&text, labels[i])
+            || !host_text_terminate(&text) || strncmp(cursor, text.data, text.length) != 0 { return false; }
+        cursor += text.length;
+    }
+    text.length = 0;
+    var claim = startup
+        ? "\nopen Active.Example.Pairs.Capacity.StartupCalls\ntheorem verified : StartupLibrary Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image\n    Narrow.callerCode Printed.Narrow.callerCode Wide.callerCode Printed.Wide.callerCode :=\n  verifiedStarts (by decide +kernel)"
+        : "\nopen Active.Example.Pairs.Capacity.Projection\ntheorem verified : UniformLibrary Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image :=\n  verifiedUniform (by decide +kernel)";
+    if bytes_compare(stock[0], size[0], stock[1], size[1]) != 0 {
+        claim = startup
+            ? "\nopen Active.Example.Pairs.Capacity.StartupCalls\ntheorem verified : TargetStartup Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image\n    Narrow.callerCode Printed.Narrow.callerCode Wide.callerCode Printed.Wide.callerCode :=\n  verifiedTargetStarts (by decide +kernel)"
+            : "\nopen Active.Example.Pairs.Capacity.Projection\ntheorem verified : TargetLibrary Narrow.api Narrow.image Printed.Narrow.image Wide.image Printed.Wide.image :=\n  verifiedTargets (by decide +kernel)";
+    }
+    if !proof_text(&text, claim) || !proof_text(&text, "\n#print axioms verified\nend ")
+        || !proof_text(&text, active_scope()) || !proof_text(&text, "\n")
+        || !host_text_terminate(&text) || strcmp(cursor, text.data) != 0 { return false; }
+    text.length = 0;
+    return proof_text(&text, active_scope()) && proof_text(&text, ".verified")
+        && host_text_terminate(&text) && tool_path_keep(roots, text.data);
 }
