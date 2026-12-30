@@ -8,6 +8,12 @@ function displayedExecution() {
     path:location.pathname,
     status:element('status')?.textContent,
     executionStatus:element('execution-status')?.textContent,
+    cTarget:element('target-c') && {
+      selected:element('target-c').checked,
+      phase:element('c-phase')?.textContent,
+      download:element('c-download')?.protocol ?? null,
+      error:element('c-error')?.textContent?.slice(0,200),
+    },
     inputBytes:new TextEncoder().encode(element('program-input')?.value ?? '').length,
     panes:['execution-output','fast-output','llvm-output'].map(id => {
       const pane = element(id);

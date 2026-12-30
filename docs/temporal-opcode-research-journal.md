@@ -290633,3 +290633,36 @@ Blocking standalone creation still left the final prediction trace.
 An unusable prediction directory still left the final browser worker
 output. Both attempts returned failure. See the President's
 incident-1ecf0b17-tower1408 records for traces and release timings.
+
+### Start C output with the cancellation example
+
+Jenkins #1409 on d72331f2b lost the desktop export test before the
+Windows cancellation. The link assertion exhausted 10 s. The failure
+snapshot showed matching output and no browser error but did not say
+whether C was selected, still compiling or had a download. The separate
+executor timeout interrupted Intgine after 119 of 127 Ninja steps.
+
+Open the memory example once with C already enabled. Wait for the
+existing completed comparison before checking the C blob and idle
+worker. The application publishes that state after the selected target
+worker finishes. The Windows request, cancellation, real rebuild, edit
+failure and revocation assertions stay intact. The C source case still
+turns C on through the menu and checks the downloaded bytes. On failure
+record the C selection, phase, link protocol and error in the console.
+No deadlines changed and no test was removed.
+
+On the President Linux host, Chromium 159.0.8154.6 with hardware WebGPU
+used a private copy of the site built from 1796828c1 with the independent
+Intgine scheduling experiment. The export test blob matched #1409.
+In a browser probe, delay the first C-only Worker.postMessage by 11 s.
+The old case failed on #c-download while execution was updating. The
+new case waited 12.95 s for completion and passed in 18.9 s. Removing
+that link with a MutationObserver still failed the assertion and logged
+C selected, no link and matching output. Both experiments demonstrate
+a failure mode. Neither identifies the precise worker state in #1409.
+
+With the probes removed, bash playground/scripts/check-release-browser.sh
+--workers=1 --reporter=list --trace on export.spec.mjs c-source.spec.mjs
+passed all seven desktop and mobile cases in 37.0 s. The complete recipe,
+timings and artifact checks are recorded separately in the President
+incident directory incident-ceaf363d-tower1409.

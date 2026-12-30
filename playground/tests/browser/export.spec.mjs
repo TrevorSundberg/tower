@@ -2,15 +2,16 @@ import { outputText } from './output-text.mjs';
 import {expectWorkspaceViewport, openExample, selectDocument} from './project-helpers.mjs';
 import {test,expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
-test.beforeEach(async({page})=>{
+async function openMemory(page){
  await openExample(page,'memory');
- await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:30000});
-});
+ await expect(page.locator('#execution-status')).toHaveText('Finished · backends match',{timeout:30000});
+}
 async function choose(page,key,checked){
  await page.locator('#build-targets summary').click();await page.locator('#target-'+key).setChecked(checked);
  await page.locator('#build-targets summary').click();
 }
 test('target selection controls compilation and equal columns without stopping the interpreter',async({page},info)=>{
+ await openMemory(page);
  await expect(page.locator('#wasm-disassembly-column #llvm-download')).toBeVisible();
  await expect(page.locator('.output-phase:visible')).toHaveCount(0);
  await expect(page.locator('.target-phase')).toHaveCount(0);
@@ -37,6 +38,7 @@ test('target selection controls compilation and equal columns without stopping t
 });
 test('native targets compile automatically, display disassembly and download platform files', {tag:'@desktop-only'}, async({page},info)=>{
  test.setTimeout(180000);
+ await openMemory(page);
  await choose(page,'wasm',false);
  await page.locator('#auto-execute').uncheck();
  for(const key of ['windows','linux','mac','linux-arm','mac-arm']) await choose(page,key,true);
@@ -75,10 +77,10 @@ test('native targets compile automatically, display disassembly and download pla
 test('cancel stops pending native builds and edits discard stale downloads', {tag:'@desktop-only'}, async({page})=>{
  // The cancelled compiler and its replacement each load a real cross-target module.
  test.setTimeout(60000);
- // Reuse the idle C emitter so the Windows build owns the first cross-compiler fetch.
- await choose(page,'c',true);
+ // Build C on the initial run. Its idle worker must handle the first Windows fetch.
+ await page.addInitScript(()=>localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:true,c:true})));
+ await openMemory(page);
  await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/);
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
  const workers=page.workers().filter(worker=>worker.url().endsWith('/target-worker.js'));
  expect(workers).toHaveLength(1);
  const [worker]=workers;
