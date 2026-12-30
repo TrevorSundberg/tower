@@ -183,6 +183,11 @@ fn latency_target(directory: u8*, runner: u8*, phases: bool): bool {
     return latency_check(runner, root.data, directory, samples, !phases, inputs.data);
 }
 
+fn check_streams(runner: u8*, root: u8*, source: u8*): bool {
+    return repair(runner, root, source, "graph-effects", "graph-effects.trace")
+        && repair(runner, root, source, "fast-effects", "fast-effects.trace");
+}
+
 fn check(): bool {
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
@@ -199,14 +204,28 @@ fn check(): bool {
     if measure { return latency_target(directory, runner, phases); }
     if !cross && !timed && strcmp(target, "native") != 0 { commands.message("Unknown prediction project target\n"); return false; }
     var samples: i32 = timed ? sample_count(5, false) : 1;
-    if samples <= 0 || !check_target(directory, source.data, false, cross)
-        || (cross && !check_target(directory, source.data, true, true)) { return false; }
-    if runner == null { return true; }
+    if samples <= 0 || !check_target(directory, source.data, false, cross) { return false; }
+    if runner == null { return !cross || check_target(directory, source.data, true, true); }
     var root: ByteBuffer = default;
     defer bytes_dispose(&root);
-    if !tool_join(&root, directory, "../../..")
-        || !repair(runner, root.data, source.data, "graph-effects", "graph-effects.trace")
-        || !repair(runner, root.data, source.data, "fast-effects", "fast-effects.trace") { return false; }
+    if !tool_join(&root, directory, "../../..") { return false; }
+    // The four-slot release check now has all x64 inputs. ARM64 uses
+    // separate files and the untimed latency runs write only 8-* and
+    // 64-* results. Only retained() writes status.csv. Join on failure too.
+    if cross && strcmp(getenv_or("TOWER_BUILD_JOBS", "1"), "4") == 0 {
+        var pid = fork();
+        if pid < 0 { perror("fork"); return false; }
+        if pid == 0 {
+            var ok = check_target(directory, source.data, true, true)
+                && latency_check(runner, root.data, directory, 0, false, null);
+            _exit(ok ? 0 : 1);
+        }
+        var passed = check_streams(runner, root.data, source.data)
+            && retained(runner, root.data, directory, true, false, samples);
+        return tool_process_status(tool_process_wait(pid)) == 0 && passed;
+    }
+    if cross && !check_target(directory, source.data, true, true) { return false; }
+    if !check_streams(runner, root.data, source.data) { return false; }
     if !cross && !timed { return true; }
     if timed {
         var oracle = getenv("TOWER_PREDICTION_ORACLE");

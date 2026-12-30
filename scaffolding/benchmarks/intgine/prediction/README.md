@@ -85,9 +85,23 @@ and capture (`.clean`) as binary data.
 ## Run retained scenarios
 
 With a matching execution runner, the default `check` target runs the full
-matrix once after the guest checks. Jenkins uses this path. It needs
-neither .NET nor a process timer. The `native` target stops after the
-native guest and effect checks.
+matrix once. In the Jenkins language phase (`TOWER_BUILD_JOBS=4`), the
+x64 guest produces the reference files first. The ARM64 guest and the
+8- and 64-tick checks then run alongside stream repair and retained
+scenarios. Both branches must finish successfully. The timed experiments
+remain serial. The `native` target stops after native guest and effect checks.
+
+To test error handling with the project and native build above, use a
+fresh output directory. Each invocation below the test driver deliberately
+fails one operation. The driver checks the exit code and the last trace
+of the other branch.
+
+```sh
+export TOWER_PREDICTION_RUNNER="$(realpath "$build/tower-execution-tests")"
+"$TOWERC" tests/prediction_join.tower --library --emit object -o "$out/join.o"
+"$TOWERC" --link-executable "$out/join.o" "$build/guest-host-library.o" --cc clang-19 -o "$out/join"
+TOWER_PROJECT_TARGET=check TOWER_BUILD_JOBS=4 "$out/join" "$out/project" "$out/arm" "$out/history"
+```
 
 For timed Linux x64 runs, use the [Tower entry](project.tower) from the
 example above, a fresh directory and GNU time. This example uses the

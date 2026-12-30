@@ -289664,3 +289664,52 @@ then the original took 22.05 s wall and 42.71 s CPU. All four SHA-256
 manifests matched across 293 files including inputs and reference data.
 These local trials used different affinities and cache states. They
 do not predict the time Jenkins will spend archiving artifacts.
+
+## 30 December 2026 · Leave time for Jenkins to archive the verified site
+
+Tower #1403 at 9898342bd passed all 300 CTest registrations, 236
+Playwright checks and local verification of 433 assets. The 821 s
+language phase was the last parallel work to finish, 75 s after Node.
+Prediction followed the standalone checks and preceded the 126 native
+Intgine fixtures. Archiving began with 9.902 s left on the executor.
+Jenkins interrupted the copy, leaving a truncated gzip and no digest.
+The preceding success #1399 took 21.626 s from archive start to node exit.
+Queue waits of 501.160 s and 46 ms were outside the #1403 executor clock.
+
+I traced the prediction project with strace -f -ttt on Linux x64.
+After generating x64 inputs, the driver ran ARM64 guests, two effects
+checks, 16 retained cases and 12 latency cases in series. The latter
+two sets alone took 7.38 and 6.12 s in the trace. The untimed release
+check can share the completed x64 inputs without sharing any writers.
+Keep the timed experiments serial and preserve every independent guest,
+trace, output comparison, sample count and deadline.
+
+With four language slots and a runner, let one child run ARM64 and
+then the 8- and 64-tick checks. The parent checks stream repairs and
+retained scenarios. Only the parent writes status.csv. Both paths
+finish before the project returns. No fixture or assertion was removed.
+Run tests/prediction_join.tower as documented in the prediction README.
+Blocking arm64-predicted.in and status.csv in separate fresh directories
+each made the project fail with status 1. The other branch produced its
+last trace in both cases. Those bytes matched the successful run.
+The original driver failed the regression because each early error
+prevented the other checks from finishing.
+
+On the President Linux x64 host with Clang 19, QEMU and the same native
+compiler and execution runner, I built each project with towerc
+--target x86_64-pc-linux-gnu --cc clang-19 and ran the check target
+under /usr/bin/time -v. The original, revised, revised and original
+runs took 16.86, 9.55, 9.59 and 16.78 seconds in fresh directories.
+CPU times were 17.95, 18.24, 18.31 and 17.85 seconds. The lists of
+253 output files and hashes for 175 inputs, references, captures,
+traces, forward outputs and status files matched, including a repeat
+at one slot. These local samples measure elapsed time for the prediction
+project alone. They cannot predict executor contention. See the
+President's incident-d58c83c5-tower1403 records for logs and checksums.
+
+The first full local recipe on 996afd924 passed 300 CTests and the
+language phase in 259 s. Prediction took 16.95 s from the project
+build announcement through the last check under concurrent load.
+I stopped the superseded browser run at 636.88 s after bcb52bb10
+landed. The process group drained. Repeat the full recipe with
+the earlier hook checks and the separate change to standalone builds.

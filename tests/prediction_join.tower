@@ -1,0 +1,42 @@
+import tower;
+import .scaffolding.tools.tool_process_linux;
+
+extern fn mkdir(path: u8*, mode: i32): i32;
+extern fn chdir(path: u8*): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fgetc(file: void*): i32;
+extern fn fclose(file: void*): i32;
+extern fn puts(line: u8*): i32;
+
+// Force an output error in one branch of the real four-slot check.
+// The other branch must have written its final trace when the driver exits.
+fn exercise(project: u8*, scratch: u8*, blocked: u8*, last: u8*): bool {
+    if mkdir(scratch, 448) != 0 || chdir(scratch) != 0 || mkdir(blocked, 448) != 0 {
+        puts("Could not prepare prediction failure fixture");
+        return false;
+    }
+    var args: u8*[2] = {project, null};
+    var result = tool_process(project, &args[0]);
+    if result.kind != ToolProcessKind.Exited || result.exit_code != 1 {
+        puts("Expected prediction failure");
+        puts(blocked);
+        return false;
+    }
+    var stream = fopen(last, "rb");
+    if stream == null { puts("Missing sibling result"); puts(last); return false; }
+    defer fclose(stream);
+    if fgetc(stream) < 0 { puts("Empty sibling result"); puts(last); return false; }
+    puts("Failure propagated and sibling output present");
+    puts(last);
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 || *argv[1] != 47 || *argv[2] != 47 || *argv[3] != 47 {
+        puts("Pass absolute paths for the project and two fresh output directories");
+        return 2;
+    }
+    var arm = exercise(argv[1], argv[2], "arm64-predicted.in", "scene-stress-fast-1.trace");
+    var history = exercise(argv[1], argv[3], "status.csv", "64-fast-identical-0.trace");
+    return arm && history ? 0 : 1;
+}
