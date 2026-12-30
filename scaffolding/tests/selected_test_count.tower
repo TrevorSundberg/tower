@@ -58,13 +58,13 @@ fn language_checks(build: u8*): i32 {
             }
         }
     }
-    // Cap concurrent Flexbox compiles separately from the compiler job
-    // count. Two at a time leaves headroom under the per-test deadline
-    // while the other release stages share the executor.
+    // The Flexbox compiles compete for CPU with the other release stages.
+    // Run one at a time, preserving both compiler worker counts and the
+    // full slot budget for the remaining language tests.
     var jobs = getenv_or("TOWER_BUILD_JOBS", "2");
     if strcmp(jobs, "4") == 0 {
         var flexbox = "^tower-selected-flexbox-(layout|components|sizing|style)-jobs-(1|4)$";
-        var status = run_language_checks(build, flexbox, "2", null);
+        var status = run_language_checks(build, flexbox, "1", null);
         if status != 0 { return status; }
         return run_language_checks(build, pattern.data, jobs, flexbox);
     }

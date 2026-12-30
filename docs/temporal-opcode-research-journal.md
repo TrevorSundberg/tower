@@ -289040,3 +289040,48 @@ a missing slot and malformed input metadata. The released helper
 failed the extended test. The changed helper passed it with the
 partial-clone and path selection checks in 0.12 s. The incident
 e924fb8c records the commands, build logs and exact qualification tree.
+## 2026-12-30 · Keep the Flexbox compiler runs inside their time limits
+
+Jenkins tower/1395 at 5ced52e933 timed out components with four
+compiler workers (60.07 s) alongside layout with one (60.01 s).
+On PID the same registrations took 13.44 and 15.02 s in the full
+local recipe. The four-slot language stage still overlaps the
+bootstrap, package, browser and opcode stages on the executor.
+
+To isolate competition on PID, give two copies of CTest the same
+native inputs and initial costs. Run each with taskset -c 18 ctest
+--test-dir BUILD -V --parallel P --no-tests=error -R
+'^tower-selected-flexbox-(layout|components|sizing|style)-jobs-(1|4)$'.
+With P=2 then P=1, the longest test took 14.99 then 6.62 s, elapsed
+56.57 then 50.24 s, user plus system 56.36 then 50.02 s. The sorted
+944 case reports matched, 472 per worker count. This is one local
+pressure experiment. More free cores may favor overlap.
+
+Run those eight tests one at a time in the four-slot release lane.
+Keep the 60 s limit, all 44 registrations, compiler worker counts,
+case summaries and four-way execution for the other 36. Removing
+the style registration in a scratch copy made the rebuilt runner
+exit 1 naming flexbox-style-jobs-1 before execution. No tests were
+removed from the suite. Inspect the slowest checkpoints on failure,
+simplify fixtures and share setup across redundant assertions while
+retaining coverage of distinct failures. See the PID evidence in
+burst-extent-order-20261229-233640/flexbox for logs, costs and
+resource measurements. Verify the full tracked recipe and check
+the timing again on the Jenkins executor.
+
+The first full run on 5ced52e933 passed locally in 537 s. Under
+that full load the eight tests took 114.22 s with a maximum of
+17.99 s. Two at a time took 55.99 s with a maximum of 15.32 s in
+the previous run, which also had substantially faster native builds.
+Serialization trades throughput on available cores for less
+competition under pressure. The hook correctly refused the old base
+when main advanced to 0c79bd4dbb. Repeat the complete recipe.
+
+On 0c79bd4dbb all 298 CTests and 236 browser checks passed. The
+full run failed at 433 s in Wasm import_scan revision 9. Repair took
+3,255,844 ns against a 559,331 ns budget. Running the standalone
+configured splice suite four times each with taskset -c 2-23, 2-7,
+4 and 4-23 gave 3, 3, 2 and 4 full passes respectively. Slow edits
+varied. See flexbox/qualification2/replay.log. Keep the same checks
+and limits, leave vCPUs 0 through 3 available for other work, and
+qualify again after integrating 86261beca1.
