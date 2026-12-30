@@ -1238,8 +1238,26 @@ fn remember_transfer(s: Serial*, area: Span*, addr: usize, n: usize, writer: u32
     // The birth occurrence distinguishes successive uses of a slot.
     if writer != 0 {
         var birth = area.kind == Area.Global ? 0 : area.generation;
-        if !push_writer(&ranges.writes,init(WriterOccurrence){writer,birth}) { ranges.enabled = false; }
-        else { note_overwrite(&ranges.writes,addr,n,birth); }
+        var writers = &ranges.writes;
+        if writers.tail.length == UseRows && s.accepted != 0 && s.coordinator.next == null {
+            var prior = &s.old.ranges.writes;
+            if writers.pages.length+1 == prior.pages.length && prior.tail.length < UseRows/2 {
+                // Charge the page and its source before the reader index
+                // can grow. Only the empty tail is private scratch. Keep
+                // the overwrite window and the sealed writer identities.
+                if !seal_writers(writers) { ranges.enabled = false; return; }
+                measure_draft(s);
+                release_private(writers.tail.data);
+                writers.tail = default;
+                // The old remainder is a hint. Keep ordinary doubling
+                // aligned to the page size when the new tail grows.
+                var count: usize = 8;
+                while count < prior.tail.length { count *= 2; }
+                reserve_private(&writers.tail,count);
+            }
+        }
+        if !push_writer(writers,init(WriterOccurrence){writer,birth}) { ranges.enabled = false; }
+        else { note_overwrite(writers,addr,n,birth); }
     }
 }
 
@@ -5061,7 +5079,11 @@ fn open_lane(s: Serial*, lane: Lane*): bool {
     var initial = (count+extra)|1;
     if initial < 15 { initial = 15; }
     var dense = block*sizeof(Binding);
-    var sparse = (s.sites > BindingCount && short) ||
+    // An indexed call path may touch several blocks and still use
+    // fewer sites than one. Start sparse while even a single block
+    // costs more, and allow promotion after sharing a matching call.
+    var indexed = s.old.ranges.enabled && count < block && initial*sizeof(SiteBinding) < dense;
+    var sparse = (s.sites > BindingCount && (short || indexed)) ||
         (count < block && dense+sizeof(Binding*) > SmallBindingBytes &&
             (3*initial+1)*sizeof(SiteBinding) < dense);
     if s.accepted != 0 && s.coordinator.next == null && sparse {

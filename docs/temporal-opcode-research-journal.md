@@ -294033,3 +294033,74 @@ fresh. In 192 subsequent alternating pairs all covering-write checks
 passed. Two original runs missed later three-byte edits and all 192
 revised runs passed. These results do not establish a timing improvement.
 No test was removed. President incident 889f7710 records qualification.
+
+### December 30 · Peak storage when a changed call seals a writer page
+
+The failed x64 assertion in [Jenkins 1446](https://kinmenkill.com/agents/jenkins/job/tower/1446/console)
+did not identify which condition failed. Keep the separate diagnostics
+from d49ebacc2. All 36 local launches of the original release guest
+passed. A second build sampled thread CPU, page faults and switches outside
+the timing window. All 64 cold launches passed, with no context switches
+in either measured interval and at least 883,533 ns of timing headroom.
+These samples cannot diagnose that Jenkins failure.
+
+An independent stress variant of [paint](../scaffolding/tests/native_opcodes/recursive_slots.tower)
+kept the no-inline boundary and both branches. It ran 64 trips of sixteen
+ordered additions followed by one more, preserving all 1,025 updates per
+call. Build both the retained and ordinary guest from that source with
+the configured isolated-heap fixture driver. Link each pair with
+serial_receipt and invoke recursive_slots. The altered loop control
+made tickets 6 and 7 broad edits. Each dispatched 3,135 operations of
+3,437 on x64 or 3,438 on Wasm. The old host exceeded the fresh peak
+budget twice per target.
+
+| Private draft plus workspace per edit, bytes | Prior | Writer change alone | Both changes | Fresh ceiling |
+| --- | ---: | ---: | ---: | ---: |
+| Linux x64 | 101,296 | 95,712 | 91,896 | 97,240 |
+| Wasm32 | 101,028 | 95,740 | 91,416 | 94,624 |
+
+The writer page sealed before the matching reader page. Six new
+writers and nine reads each held a full 1,024-slot buffer. Retiring
+just the reader buffer still peaked at 99,448 bytes on x64. The
+[serial host](../scaffolding/host/native_opcode_serial.tower) now
+charges the sealed writer page and its source together and releases
+the empty private tail at the prior last full page when the remainder
+was small. Reserve the previous remainder rounded up for doubling.
+A larger result still grows. The overwrite mask and producer IDs
+stay with the page. Rounding six slots to eight costs 16 extra bytes
+in the accepted revision on each target.
+
+Wasm still exceeded budget before the old buffer could be released.
+It had 99 visited sites across a 558-entry module. For indexed serial
+repairs, start with sparse bindings when the initial table costs less
+than one direct block. The growth path still charges both tables.
+Shared blocks can still pay for promotion. This changes allocation only.
+The first edit from empty history kept the original peak on both targets.
+The Wasm stress case had only 40 bytes to spare on that edit. Sparse
+growth can cost more than direct lookup for clustered paths, so continue
+checking the migration peak as well as retained capacity.
+
+[The regression](../scaffolding/tests/native_opcodes/serial_receipt.tower)
+uses the existing heap and local_resize groups. It checks the charge
+before freeing, growth through another seal, allocation reuse at the
+same address, cancellation, the first rehash and incoming phi links.
+Both checks failed against the earlier host on both targets. The new
+host passed those controls and all 13 configured splice fixtures per
+target. Each target had 1,026 accepted, 292 cancelled, 164 identical,
+132 broad, zero wrong results, zero refusals, zero fallbacks, zero
+history failures, zero slow edits and zero excess peaks. The standard
+guest, edit schedule, cold ordering and limits are unchanged.
+
+On a Xeon Gold 6130 with LLVM 19 and the local release compiler, link
+the frozen 4511c3517 guest objects and runtime with each serial receipt.
+Alternate twelve pairs per target. Pin native processes to CPU 25 and
+Node to 16–31 with eager synchronous Wasm compilation. All 528 group
+receipts matched on work counts. Median total repair time for the first
+seven edits went from 4.096 to 4.253 ms on x64 and from 6.468 to
+6.329 ms on Wasm. Across twelve whole invocations wall / CPU seconds
+and maximum RSS in KiB were 2.23 / 2.16 / 11,856 then
+2.24 / 2.17 / 11,868 on x64, 3.33 / 6.10 / 79,692 then
+3.33 / 6.11 / 79,948 on Wasm. These are serial guest checks with
+ordinary and cold-history verification. No parallel repair or reliable
+speed gain was established. Local commands, hashes and raw costs are
+under build/temporal-columns/evidence/qualification/cold.
