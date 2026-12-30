@@ -2634,7 +2634,9 @@ Use `--export-frame` for a function without any callers. The optional
 [startup proof](../../tests/proof_lean_startup.tower) needs a call in
 the initializer. It assumes the compiler faithfully extracts the typed
 instructions, the modeled allocator and primitives, and enough space for
-the disjoint frames. The callee's stack uses a separate byte map.
+the disjoint frames. The earlier `result` and `both` proofs keep the
+callee's stack separate. The private helper proofs below follow
+caller and callee in the same memory.
 
 ### Lend an array to a helper
 
@@ -2741,10 +2743,82 @@ The same examples have an `observedRun` result. This checks the
 recorded output, startup reads and writes, ordered allocation and
 release events, and final heap against the model. It also checks that
 a later allocation at the same address cannot revive a retired identity.
-The model still relies on the compiler to identify the allocation
-associated with a raw pointer. The two examples with inline copies only
+The new argument proofs below also follow the allocation into each
+private call. The two examples with inline copies only
 use the separate frame proof. On both paths the function table checks
 distinguish a literal from a slot with the same number.
+
+### Follow a borrowed array back to its allocation
+
+Open **Stronghold update inventory between loans** or edit
+[inventory.tower](stronghold_access/inventory.tower). The owner fills
+four shelves with 7, 11, 19 and 23. In the first run a helper copies
+7 from shelf 0 to shelf 1. The owner copies it to shelf 2 and the
+helper copies it to shelf 3. Each call hands back the array before
+the next change. The owner releases it once.
+
+With successful allocations the four runs print 7, 11, 23 and 23.
+An index of 4 skips a copy. Copying a shelf onto itself leaves its
+value alone. If allocation fails, that run returns 0. Try swapping
+the middle two arguments of the first call to `inventory`. Then try
+changing just the helper's write to `levels[source]`. Stronghold
+rejects the second edit because the destination no longer matches
+the checked copy.
+
+Use a current compiler build. With the proof build above, run the
+last-reader test once to prepare the imported module. Then replay
+your edited program from the repository root.
+
+```sh
+program=scaffolding/examples/proofs/stronghold_access/inventory.tower
+build/native/towerc "$program" --profile stronghold --interpret
+ctest --test-dir build/proofs -R '^tower-proof-lean-last-reader$' --no-tests=error
+build/proofs/tower-proof-check scaffolding --export-entry "$program" inventory > Inventory.lean &&
+  LEAN_PATH=build/proofs lean Inventory.lean
+```
+
+Look for these results at each word width, for source and printed
+Foundation. `everyArgument` follows the array from its allocation
+through the caller's stores into the helper's first slot. Both
+index arguments must exist. The guard and the copy must agree on
+which to use, even if both accesses select the same argument.
+For both the helper and the direct copy, the proof follows the
+two base pointers into the index calculations. When the guard
+allows a copy, the address saved for the destination survives the
+read. The store writes the source value and leaves the other
+shelves unchanged. When the guard skips a copy, the body makes
+no heap access.
+
+The last read and the release use pointers copied from the same
+owner. The proof follows the value into the result slot, then
+checks the release operand and the returned value. Immediately
+after release the old address is still readable from a scratch
+slot. That does not make it usable. Even when a later allocation
+gets the same address, the old identity cannot authorize a read,
+write, resize or second release in any checked continuation.
+
+`originOfCalls` connects each loan to the same execution that
+initializes, reads and releases the array, across all modeled
+allocation outcomes. `actualArguments` ties that execution to the
+recorded startup output, accesses, heap events and final heap.
+
+`typedArms` checks the helper and inline guard operands against a
+second reading of the typed program. Even an untaken branch must
+use the right slots. `onlyArms` proves that a second accepted list
+has to match the first, including the operands of the final store.
+
+`everyRelease` tracks successful allocations in order. A failed
+request consumes no identity and issues no release. `withoutStorage`
+shows what happens when all four allocations fail. The program
+prints four zeros and makes no heap accesses. The separate inventory
+checks try reusing an old identity at the same address, then allow
+a later allocation. That later call still gets a fresh identity.
+
+These proofs cover one owner with a fixed-size array and a private
+guarded copy helper. There is no intervening allocation during the
+loan. The proof relies on the compiler's translation into the model
+and on the modeled allocator and memory operations. It does not yet
+track every interior pointer through arbitrary Tower code.
 
 ### Copy between shelves
 

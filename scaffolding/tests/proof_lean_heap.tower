@@ -9,7 +9,6 @@ import proof_lean_heap_permissions;
 import proof_lean_heap_accesses;
 import proof_lean_heap_loans;
 import proof_lean_heap_elements;
-import proof_lean_heap_results;
 import proof_lean_array_contract;
 import proof_lean_array_bindings;
 import proof_lean_array_entry;
@@ -27,6 +26,8 @@ import .library.work_vector_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 
+extern fn heap_result_theorems(reused: bool, outside: bool, mutate: bool): void;
+extern fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helper: void*, w: u32, emit: bool): bool;
 extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
 extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn competing_heap_path(): void;
@@ -1303,6 +1304,133 @@ fn array_admission_controls(program: SemanticProgram*, audit: StrongholdArrayAud
         && remaining == 1 && probe.frame == null && probe.owner.count == 0;
 }
 
+// Mutate typed references, not bytes. Each replacement is in this
+// function and has the same type, and can even hold the same value.
+// A later access must name the binding checked for that use.
+fn changed_exit_input(program: SemanticProgram*, budget: WorkBudget*, operand: void*, alternate: void*): bool {
+    var use = sem_get(operand);
+    var saved = use.binding;
+    if saved == null || alternate == null || saved == alternate { return false; }
+    use.binding = alternate;
+    var at: usize = maxof(usize);
+    var issue = stronghold_check(program, budget, &at);
+    use.binding = saved;
+    return issue != null && at == use.start && stronghold_check(program, budget, &at) == null;
+}
+
+// Alter the comparison while preserving its pointer type and runtime value.
+// The allocation slot and the alias normally contain exactly the same bits.
+fn failed_branch_controls(program: SemanticProgram*, owner: FoundationNode*, target: void*,
+    rows: void**, budget: WorkBudget*): bool {
+    var test = sem_get(sem_get(rows[4]).value);
+    var compared = sem_get(test.left);
+    var initial = sem_get(sem_get(rows[0]).value);
+    if initial.bits != 0 || test.op != ONe || compared.binding != rows[3] { return false; }
+    compared.binding = rows[1];
+    var origin = broken_owner_operand(program, owner, target, budget);
+    compared.binding = rows[3];
+    test.op = OEq;
+    var reversed = broken_owner_operand(program, owner, target, budget);
+    test.op = ONe;
+    initial.bits = 1;
+    var result = broken_owner_operand(program, owner, target, budget);
+    initial.bits = 0;
+    var alloc = sem_get(sem_get(rows[1]).value);
+    var count = sem_get(alloc.right);
+    var nil = sem_get(test.right);
+    if alloc.left != null || nil.type.pointers != 1 || count.bits == 0 { return false; }
+    alloc.left = alloc.right;
+    var extra = broken_owner_operand(program, owner, target, budget);
+    alloc.left = null;
+    nil.type.pointers = 0;
+    var null_type = broken_owner_operand(program, owner, target, budget);
+    nil.type.pointers = 1;
+    var saved = count.bits;
+    count.bits = 0;
+    var empty = broken_owner_operand(program, owner, target, budget);
+    count.bits = saved;
+    var at: usize = 0;
+    return origin && reversed && result && extra && null_type && empty
+        && stronghold_check(program, budget, &at) == null
+        && read_linked_frame(program, owner, target, program.pointer_bytes, false);
+}
+
+fn owner_exit_controls(program: SemanticProgram*, owner: FoundationNode*, target: void*,
+    arm: FoundationNode*, budget: WorkBudget*): bool {
+    var body = sem_get(owner.body);
+    if body.items.length != 8 || arm.items.length < 6 || owner.parameters.length == 0 { return false; }
+    var rows = body.items.data;
+    var end = &arm.items.data[arm.items.length-6];
+    var index = sem_get(sem_get(end[2]).value);
+    var store = sem_get(end[3]);
+    var release = sem_get(end[5]);
+    var returned = sem_get(rows[7]);
+    return failed_branch_controls(program, owner, target, rows, budget)
+        && changed_exit_input(program, budget, index.left, rows[2])
+        && changed_exit_input(program, budget, sem_get(store.target).value, end[1])
+        && changed_exit_input(program, budget, store.value, rows[0])
+        && changed_exit_input(program, budget, sem_get(end[4]).value, end[1])
+        && changed_exit_input(program, budget, release.left, end[1])
+        && changed_exit_input(program, budget, sem_get(rows[6]).value, owner.parameters.data[0])
+        && changed_exit_input(program, budget, returned.value, rows[0]);
+}
+
+// Neither the count nor the operand slot numbers reveal a displaced
+// or bounded address. Require the profile and the independent frame
+// reader to catch each change, then accept the restored typed program.
+fn broken_owner_operand(program: SemanticProgram*, owner: FoundationNode*, target: void*, budget: WorkBudget*): bool {
+    var at: usize = 0;
+    return !read_linked_frame(program, owner, target, program.pointer_bytes, false)
+        && stronghold_check(program, budget, &at) != null;
+}
+
+fn index_controls(program: SemanticProgram*, owner: FoundationNode*, target: void*,
+    node: FoundationNode*, budget: WorkBudget*): bool {
+    if node == null || node.kind != KIndex || !node.indirect || node.byte_offset != 0 || node.index_limit != 0 { return false; }
+    node.byte_offset = 1;
+    var displaced = broken_owner_operand(program, owner, target, budget);
+    node.byte_offset = 0;
+    node.indirect = false;
+    var direct = broken_owner_operand(program, owner, target, budget);
+    node.indirect = true;
+    node.index_limit = 1;
+    var bounded = broken_owner_operand(program, owner, target, budget);
+    node.index_limit = 0;
+    var at: usize = 0;
+    return displaced && direct && bounded && read_linked_frame(program, owner, target, program.pointer_bytes, false)
+        && stronghold_check(program, budget, &at) == null;
+}
+
+fn copy_index_controls(program: SemanticProgram*, owner: FoundationNode*, target: void*,
+    arm: FoundationNode*, budget: WorkBudget*): bool {
+    if arm == null || arm.kind != KBlock || arm.items.length != 7 { return false; }
+    var rows = arm.items.data;
+    var address = sem_get(sem_get(rows[2]).value);
+    var read = sem_get(sem_get(rows[5]).value);
+    return index_controls(program, owner, target, sem_get(address.value), budget)
+        && index_controls(program, owner, target, read, budget);
+}
+
+// Change only the allocated element type, leaving the expression's
+// result pointer unchanged. Check every initializer's address separately.
+fn initial_store_controls(program: SemanticProgram*, owner: FoundationNode*, target: void*, live: FoundationNode*,
+    end: usize, count: u64, budget: WorkBudget*): bool {
+    var allocation = sem_get(sem_get(sem_get(owner.body).items.data[1]).value);
+    if allocation.kind != KAllocate || allocation.element.scalar != SUSize { return false; }
+    allocation.element.scalar = SU8;
+    var wrong_type = broken_owner_operand(program, owner, target, budget);
+    allocation.element.scalar = SUSize;
+    var first: usize = sem_get(live.items.data[0]).kind == KBlock ? 1 : 0;
+    if !wrong_type || first > end || count == 0 || count != convert(u64, (end-first)/3)
+        || (end-first)%3 != 0 { return false; }
+    while first < end {
+        var address = sem_get(sem_get(live.items.data[first+1]).value);
+        if !index_controls(program, owner, target, sem_get(address.value), budget) { return false; }
+        first += 3;
+    }
+    return true;
+}
+
 // Each change starts from the same admitted, typed program. Re-run
 // the production profile on the entire program. Restore the exact edge
 // before the next change, including an operand whose value can coincide
@@ -1366,7 +1494,12 @@ fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, proje
     // A slot used by a previous operation can contain the very same address
     // and still be out of scope. Try it at each change of access form.
     if live.items.length < 6 || projection.sites.length > (live.items.length-6)/4 { return false; }
+    if !owner_exit_controls(program, owner, target, live, budget) { return false; }
+    var query = sem_get(sem_get(live.items.data[live.items.length-4]).value);
+    if !copy_index_controls(program, owner, target, arm, budget)
+        || !index_controls(program, owner, target, query, budget) { return false; }
     var cursor = live.items.length-6 - projection.sites.length*4;
+    if !initial_store_controls(program, owner, target, live, cursor, observed.count, budget) { return false; }
     var after: usize = 0;
     var previous: void* = null;
     var borrowed = false;
@@ -1375,11 +1508,12 @@ fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, proje
         var end = sem_get(row[3]);
         var pointer: void* = null;
         if site.via_call {
-            if end.kind != KCall || end.binding != target { return false; }
+            if end.kind != KCall || end.binding != target || !caller_controls(program, owner, target, row, budget) { return false; }
             pointer = row[0];
             after = cursor+4;
         } else {
             if end.kind != KIf { return false; }
+            if !copy_index_controls(program, owner, target, sem_get(end.body), budget) { return false; }
             pointer = sem_get(end.body).items.data[3];
         }
         if previous != null && borrowed != site.via_call {
@@ -1399,14 +1533,14 @@ fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, proje
     if last.kind != KCall || last.binding != target { return false; }
     if last != call {
         last.binding = program.functions.data[ArrayGuardIndex];
-        var changed_later = stronghold_check(program, budget, &at) != null;
+        var changed_later = broken_owner_operand(program, owner, target, budget);
         last.binding = target;
         if !changed_later { return false; }
         for (var i: usize = 0 .. last.items.length) {
             var item = sem_get(last.items.data[i]);
             var correct = item.binding;
             item.binding = sem_get(call.items.data[i]).binding;
-            var reused = stronghold_check(program, budget, &at) != null;
+            var reused = broken_owner_operand(program, owner, target, budget);
             item.binding = correct;
             if !reused { return false; }
         }
@@ -1414,12 +1548,14 @@ fn private_copy_controls(program: SemanticProgram*, observed: ArrayOwner*, proje
         var from = sem_get(alias.value);
         var owner_slot = from.binding;
         from.binding = argument.binding;
-        var prior = stronghold_check(program, budget, &at) != null;
+        var prior = broken_owner_operand(program, owner, target, budget);
         from.binding = owner_slot;
         if !prior { return false; }
     }
     return excess && wrong_read && wrong_write && foreign && changed && escaped
-        && imported && overlap && stale && extra && stronghold_check(program, budget, &at) == null;
+        && imported && overlap && stale && extra
+        && read_linked_frame(program, owner, target, program.pointer_bytes, false)
+        && stronghold_check(program, budget, &at) == null;
 }
 
 // The compiler selects the frame. A projection of its initializer must
@@ -2046,4 +2182,37 @@ fn lean_heap(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, denied: u8*, 
     puts("#print axioms copyByteScanBound");
     puts("#print axioms copyDisjointOfCheck");
     return true;
+}
+
+// All three arguments must come from this group. The earlier owner and
+// the new pointer temporary have identical bits. Reversing the scalar
+// arguments is also invisible when the two index values happen to agree.
+fn caller_controls(program: SemanticProgram*, owner: FoundationNode*, target: void*,
+    rows: void**, budget: WorkBudget*): bool {
+    var call = sem_get(rows[3]);
+    if call.items.length != 3 { return false; }
+    var pointer = sem_get(call.items.data[0]);
+    var first = sem_get(call.items.data[1]);
+    var second = sem_get(call.items.data[2]);
+    var original = sem_get(sem_get(rows[0]).value).binding;
+    if pointer.binding != rows[0] || first.binding != rows[1] || second.binding != rows[2] { return false; }
+    pointer.binding = original;
+    var bypass = broken_owner_operand(program, owner, target, budget);
+    pointer.binding = rows[0];
+    first.binding = rows[2];
+    second.binding = rows[1];
+    var reversed = broken_owner_operand(program, owner, target, budget);
+    first.binding = rows[1];
+    second.binding = rows[2];
+    var first_source = sem_get(sem_get(rows[1]).value);
+    var second_source = sem_get(sem_get(rows[2]).value);
+    var left = first_source.binding;
+    var right = second_source.binding;
+    first_source.binding = rows[2];
+    var future = broken_owner_operand(program, owner, target, budget);
+    first_source.binding = left;
+    second_source.binding = rows[1];
+    var previous = broken_owner_operand(program, owner, target, budget);
+    second_source.binding = right;
+    return bypass && reversed && future && previous;
 }

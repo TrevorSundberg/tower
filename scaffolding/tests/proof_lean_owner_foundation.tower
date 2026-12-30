@@ -48,6 +48,12 @@ fn frame_reference(r: FrameReader*, item: void*): FoundationNode* {
     return slot;
 }
 
+fn frame_allocation(n: FoundationNode*, width: u32): bool {
+    return n != null && n.kind == KAllocate && n.element.scalar == SUSize
+        && n.element.pointer_bytes == width && n.element.pointers == 0
+        && n.element.record == null && n.element.denied_arithmetic == 0;
+}
+
 fn frame_literal(n: FoundationNode*, width: u32, pointers: u32): bool {
     return n != null && n.kind == KOperand && n.constant && n.binding == null
         && n.type.scalar == SUSize && n.type.pointers == pointers && n.type.pointer_bytes == width
@@ -80,7 +86,7 @@ fn frame_line(r: FrameReader*, item: void*): bool {
         if frame_slot(r, item) == null || rhs == null || !same_local_type(&node.type, &rhs.type) { return false; }
         if rhs.kind == KAddress || rhs.kind == KIndex {
             var pos = rhs.kind == KAddress ? frame_node(rhs.value) : rhs;
-            if pos == null || pos.kind != KIndex || !pos.indirect || pos.byte_offset != 0 { return false; }
+            if pos == null || pos.kind != KIndex || !pos.indirect || pos.byte_offset != 0 || pos.index_limit != 0 { return false; }
             var base = frame_reference(r, pos.left);
             var index = frame_node(pos.right);
             if base == null || !frame_literal(index, r.program.pointer_bytes, 0) { return false; }
@@ -207,9 +213,7 @@ fn frame_header(r: FrameReader*, items: void**, startup: bool): bool {
         || branch.kind != KIf || branch.otherwise != null { return false; }
     var width = r.program.pointer_bytes;
     var storage = frame_node(alloc.value);
-    if storage == null || storage.kind != KAllocate || storage.element.scalar != SUSize
-        || storage.element.pointer_bytes != width || storage.element.pointers != 0
-        || storage.element.record != null || storage.element.denied_arithmetic != 0 { return false; }
+    if !frame_allocation(storage, width) { return false; }
     var count = frame_node(storage.right);
     var test = frame_node(cond.value);
     if !frame_literal(count, width, 0) || test == null || test.kind != KBinary { return false; }
@@ -532,6 +536,9 @@ export fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helpe
     if next != index + 1 || !read_guard(program, "guardCode", emit) { return false; }
     if !binding_table(program, emit) { return false; }
     if helper != null {
+        var reader: FrameReader = {program:program, root:f, emit:emit, ..default};
+        if !read_owner_exit(&reader) { return false; }
+        if !read_guarded_arms(program, f, helper, emit) { return false; }
         var copy = frame_node(helper);
         if helper != program.functions.data[4] || copy == null || copy.index != 4 || copy.external
             || copy.exported || copy.staged_initializer || copy.indirect || copy.script_call
@@ -661,5 +668,354 @@ fn binding_table(program: SemanticProgram*, emit: bool): bool {
         if !binding_sites(&read, frame_node(f.body), 0) { return false; }
         if emit { puts("]"); }
     }
+    return true;
+}
+// Re-read the typed final arm and its return directly. In particular,
+// neither the proposed slot order nor flat instruction rows select any operand.
+fn exit_word(value: FoundationNode*, kind: u32, w: u32, ptr: u32): bool {
+    return value != null && value.kind == kind && value.type.pointer_bytes == w
+        && value.type.scalar == SUSize && value.type.pointers == ptr
+        && value.type.record == null && value.type.denied_arithmetic == 0;
+}
+
+fn exit_input(r: FrameReader*, item: void*, ptr: u32): FoundationNode* {
+    var slot = frame_reference(r, item);
+    if !exit_word(slot, KDeclare, r.program.pointer_bytes, ptr) { return null; }
+    return slot;
+}
+
+fn exit_slot(r: FrameReader*, item: void*, ptr: u32): FoundationNode* {
+    var slot = frame_slot(r, item);
+    if !exit_word(slot, KDeclare, r.program.pointer_bytes, ptr) { return null; }
+    return slot;
+}
+
+// Recheck the binding chain that decides whether the guarded body runs.
+// A null result skips every read, write and release in the arm.
+fn exit_branch(r: FrameReader*, rows: void**, branch: FoundationNode*): bool {
+    var w = r.program.pointer_bytes;
+    var storage = arm_slot(r, rows[1], 1);
+    var owner = arm_slot(r, rows[2], 1);
+    var alias = arm_slot(r, rows[3], 1);
+    var flag = guard_binding(r.root, rows[4], KDeclare);
+    if storage == null || owner == null || alias == null || flag == null || flag.type.scalar != SBool
+        || flag.type.pointers != 0 || flag.type.pointer_bytes != w { return false; }
+    var test = frame_node(flag.value);
+    if !guard_node(test, KBinary) || !same_local_type(&flag.type, &test.type) || test.op != ONe { return false; }
+    var literal = frame_node(test.right);
+    var origin = arm_input(r, owner.value, 1);
+    var base = arm_input(r, alias.value, 1);
+    var compared = arm_input(r, test.left, 1);
+    var tested = guard_use(r.root, branch.value);
+    if !guard_node(literal, KOperand) || !frame_literal(literal, w, 1) || literal.bits != 0
+        || origin != storage || base != owner || compared != alias || tested != flag { return false; }
+    var answer = arm_slot(r, rows[0], 0);
+    if answer == null { return false; }
+    var initial = frame_node(answer.value);
+    var alloc = frame_node(storage.value);
+    if !guard_node(initial, KOperand) || !frame_literal(initial, w, 0) || initial.bits != 0
+        || !arm_edges(alloc, KAllocate) || !frame_allocation(alloc, w) || !exit_word(alloc, KAllocate, w, 1) { return false; }
+    var length = frame_node(alloc.right);
+    if !guard_node(length, KOperand) || !frame_literal(length, w, 0) || length.bits == 0 { return false; }
+    if r.emit {
+        lean_text("def entryGate : Provenance.Gate := ⟨"); lean_index(answer.index);
+        lean_text(","); lean_decimal(initial.bits); lean_text(","); lean_decimal(length.bits); lean_text(",[");
+        entry_type(&initial.type); entry_type(&alloc.element); entry_type(&alloc.type);
+        entry_type(&length.type); entry_type(&literal.type); entry_type(&flag.type);
+        lean_text("],⟨"); lean_index(storage.index); arm_field(origin); arm_field(owner); arm_field(base);
+        arm_field(alias); arm_field(compared); lean_text(","); lean_decimal(convert(u64, test.op));
+        lean_text(","); lean_decimal(literal.bits); arm_field(flag); arm_field(tested); puts("⟩⟩");
+    }
+    return true;
+}
+
+fn entry_type(t: FoundationType*): void {
+    lean_decimal(convert(u64, t.scalar)); lean_text(","); lean_decimal(convert(u64, t.pointers));
+    lean_text(","); lean_decimal(convert(u64, t.pointer_bytes)); lean_text(",");
+}
+
+fn read_owner_exit(r: FrameReader*): bool {
+    var w = r.program.pointer_bytes;
+    var body = frame_node(r.root.body);
+    if body == null || body.kind != KBlock || body.items.length != 8 { return false; }
+    var rows = body.items.data;
+    var answer = exit_slot(r, rows[0], 0);
+    var owner = exit_slot(r, rows[2], 1);
+    var branch = frame_node(rows[5]);
+    var result = exit_slot(r, rows[6], 0);
+    var returned = frame_node(rows[7]);
+    if owner == null || answer == null || result == null || !guard_node(returned, KReturn)
+        || !guard_node(branch, KIf) || !exit_branch(r, rows, branch) { return false; }
+    var fetched = exit_input(r, result.value, 0);
+    var last = exit_input(r, returned.value, 0);
+    var arm = frame_node(branch.body);
+    if fetched == null || last == null || arm == null || arm.kind != KBlock || arm.items.length < 6 { return false; }
+    var first = frame_node(arm.items.data[0]);
+    if first == null || (first.kind == KBlock && (first.items.length != 0 || first.locals.length != 0)) { return false; }
+    var end = &arm.items.data[arm.items.length-6];
+    var address = exit_slot(r, end[0], 1);
+    var reader = exit_slot(r, end[1], 1);
+    var value = exit_slot(r, end[2], 0);
+    var store = frame_node(end[3]);
+    var releasing = exit_slot(r, end[4], 1);
+    var release = frame_node(end[5]);
+    if address == null || reader == null || value == null || releasing == null
+        || store == null || store.kind != KAssign || release == null || release.kind != KFree
+        || release.type.pointer_bytes != w || release.type.scalar != SVoid || release.type.pointers != 0
+        || release.type.record != null || release.type.denied_arithmetic != 0 { return false; }
+    var via = frame_node(address.value);
+    var access = frame_node(value.value);
+    var target = frame_node(store.target);
+    if !exit_word(via, KAddress, w, 1) || !exit_word(access, KIndex, w, 0)
+        || !access.indirect || access.byte_offset != 0 || access.index_limit != 0 || !exit_word(target, KLoad, w, 0) { return false; }
+    var addressed = exit_input(r, via.value, 0);
+    var copied = exit_input(r, reader.value, 1);
+    var indexed = exit_input(r, access.left, 1);
+    var query = frame_node(access.right);
+    var destination = exit_input(r, target.value, 1);
+    var stored = exit_input(r, store.value, 0);
+    var original = exit_input(r, releasing.value, 1);
+    var freed = exit_input(r, release.left, 1);
+    if addressed == null || copied == null || indexed == null || !frame_literal(query, w, 0)
+        || destination == null || stored == null || original == null || freed == null { return false; }
+    if r.emit {
+        lean_text("def capture : Provenance.Tail := ⟨"); lean_index(arm.items.length);
+        lean_text(first.kind == KBlock ? ",true," : ",false,");
+        lean_index(owner.index); lean_text(","); lean_index(answer.index);
+        lean_text(","); lean_index(address.index); lean_text(","); lean_index(addressed.index);
+        lean_text(","); lean_index(reader.index); lean_text(","); lean_index(copied.index);
+        lean_text(","); lean_index(value.index); lean_text(","); lean_index(indexed.index);
+        lean_text(","); lean_decimal(query.bits);
+        lean_text(","); lean_index(destination.index); lean_text(","); lean_index(stored.index);
+        lean_text(","); lean_index(releasing.index); lean_text(","); lean_index(original.index);
+        lean_text(","); lean_index(freed.index); lean_text(","); lean_index(result.index);
+        lean_text(","); lean_index(fetched.index); lean_text(","); lean_index(last.index); puts("⟩");
+    }
+    return true;
+}
+// Read the guarded element copy from the admitted declarations. The helper
+// uses a pointer parameter where an inline arm uses a local owner. Resolve
+// both through the current frame, retaining the actual slot on every use.
+fn arm_input(r: FrameReader*, item: void*, ptr: u32): FoundationNode* {
+    var use = frame_node(item);
+    if !exit_word(use, KOperand, r.program.pointer_bytes, ptr)
+        || use.byte_offset != 0 || use.index_limit != 0 { return null; }
+    var slot = guard_use(r.root, item);
+    if slot == null { return null; }
+    if slot.kind == KParameter && (slot.index >= r.root.parameters.length
+        || r.root.parameters.data[slot.index] != use.binding) { return null; }
+    return slot;
+}
+
+fn arm_slot(r: FrameReader*, item: void*, ptr: u32): FoundationNode* {
+    var slot = guard_binding(r.root, item, KDeclare);
+    return exit_word(slot, KDeclare, r.program.pointer_bytes, ptr) ? slot : null;
+}
+
+// Only KIndex follows an indirect base. Both indices use a raw usize*
+// and a target-width scalar subscript. No field displacement, fixed-array
+// limit or extra executable child is lost at the address, load or store.
+fn arm_edges(n: FoundationNode*, kind: u32): bool {
+    if n == null || n.kind != kind || n.staged_initializer || n.external || n.exported
+        || n.script_call || n.indirect != (kind == KIndex) || n.byte_offset != 0 || n.index_limit != 0
+        || n.body != null || n.otherwise != null || n.third != null
+        || n.parameters.length != 0 || n.locals.length != 0 { return false; }
+    return (n.binding != null) == (kind == KCall) && n.items.length == (kind == KCall ? 3 : 0)
+        && (n.left != null) == (kind == KIndex) && (n.right != null) == (kind == KIndex || kind == KAllocate)
+        && (n.target != null) == (kind == KAssign)
+        && (n.value != null) == (kind == KAddress || kind == KLoad || kind == KAssign);
+}
+
+fn arm_field(slot: FoundationNode*): void {
+    lean_text(","); lean_index(slot.index);
+}
+
+fn read_guarded_arm(r: FrameReader*, rows: void**): bool {
+    var w = r.program.pointer_bytes;
+    var src = arm_slot(r, rows[0], 0);
+    var dst = arm_slot(r, rows[1], 0);
+    var flag = guard_binding(r.root, rows[2], KDeclare);
+    var branch = frame_node(rows[3]);
+    if src == null || dst == null || flag == null || flag.type.scalar != SBool
+        || flag.type.pointers != 0 || flag.type.pointer_bytes != w || !guard_node(branch, KIf) { return false; }
+    var src_arg = arm_input(r, src.value, 0);
+    var dst_arg = arm_input(r, dst.value, 0);
+    var call = frame_node(flag.value);
+    var tested = guard_use(r.root, branch.value);
+    if src_arg == null || dst_arg == null || tested == null || !same_local_type(&tested.type, &flag.type)
+        || !arm_edges(call, KCall) || !same_local_type(&call.type, &flag.type) { return false; }
+    var guard = frame_call(r, call, 3);
+    var count = frame_node(call.items.data[0]);
+    var call_src = arm_input(r, call.items.data[1], 0);
+    var call_dst = arm_input(r, call.items.data[2], 0);
+    if guard == null || !same_local_type(&guard.type, &call.type)
+        || !guard_node(count, KOperand) || !frame_literal(count, w, 0)
+        || (w == 4 && count.bits > 4294967295) || call_src == null || call_dst == null { return false; }
+
+    var arm = frame_node(branch.body);
+    if !guard_node(arm, KBlock) || arm.items.length != 7 { return false; }
+    var b = arm.items.data;
+    var write_base = arm_slot(r, b[0], 1);
+    var write_index = arm_slot(r, b[1], 0);
+    var address = arm_slot(r, b[2], 1);
+    var read_base = arm_slot(r, b[3], 1);
+    var read_index = arm_slot(r, b[4], 0);
+    var word = arm_slot(r, b[5], 0);
+    var store = frame_node(b[6]);
+    if write_base == null || write_index == null || address == null || read_base == null
+        || read_index == null || word == null || !arm_edges(store, KAssign) { return false; }
+    var via = frame_node(address.value);
+    var load = frame_node(word.value);
+    var target = frame_node(store.target);
+    if !arm_edges(via, KAddress) || !exit_word(via, KAddress, w, 1)
+        || !arm_edges(load, KIndex) || !exit_word(load, KIndex, w, 0)
+        || !arm_edges(target, KLoad) || !exit_word(target, KLoad, w, 0) { return false; }
+    var place = frame_node(via.value);
+    if !arm_edges(place, KIndex) || !exit_word(place, KIndex, w, 0) { return false; }
+    var write_owner = arm_input(r, write_base.value, 1);
+    var write_arg = arm_input(r, write_index.value, 0);
+    var addressed_base = arm_input(r, place.left, 1);
+    var addressed_index = arm_input(r, place.right, 0);
+    var read_owner = arm_input(r, read_base.value, 1);
+    var read_arg = arm_input(r, read_index.value, 0);
+    var indexed_base = arm_input(r, load.left, 1);
+    var indexed_index = arm_input(r, load.right, 0);
+    var stored_address = arm_input(r, target.value, 1);
+    var stored_word = arm_input(r, store.value, 0);
+    if write_owner == null || write_arg == null || addressed_base == null || addressed_index == null
+        || read_owner == null || read_arg == null || indexed_base == null || indexed_index == null
+        || stored_address == null || stored_word == null { return false; }
+    if r.emit {
+        lean_text("⟨"); lean_index(src.index); arm_field(src_arg); arm_field(dst); arm_field(dst_arg);
+        arm_field(flag); arm_field(guard); lean_text(","); lean_decimal(count.bits);
+        arm_field(call_src); arm_field(call_dst); arm_field(tested);
+        arm_field(write_base); arm_field(write_owner); arm_field(write_index); arm_field(write_arg);
+        arm_field(address); arm_field(addressed_base); arm_field(addressed_index);
+        arm_field(read_base); arm_field(read_owner); arm_field(read_index); arm_field(read_arg);
+        arm_field(word); arm_field(indexed_base); arm_field(indexed_index);
+        arm_field(stored_address); arm_field(stored_word); lean_text("⟩");
+    }
+    return true;
+}
+
+// A store has three statements. Read both pointer declarations and
+// every use independently, including the load on the left of the store.
+// Neither the instruction rows nor the expected slot order are inputs.
+fn read_initial_store(r: FrameReader*, rows: void**): bool {
+    var w = r.program.pointer_bytes;
+    var base = arm_slot(r, rows[0], 1);
+    var address = arm_slot(r, rows[1], 1);
+    var store = frame_node(rows[2]);
+    if base == null || address == null || !arm_edges(store, KAssign) { return false; }
+    var owner = arm_input(r, base.value, 1);
+    var via = frame_node(address.value);
+    var target = frame_node(store.target);
+    if owner == null || !arm_edges(via, KAddress) || !exit_word(via, KAddress, w, 1)
+        || !arm_edges(target, KLoad) || !exit_word(target, KLoad, w, 0) { return false; }
+    var place = frame_node(via.value);
+    if !arm_edges(place, KIndex) || !exit_word(place, KIndex, w, 0) { return false; }
+    var from = arm_input(r, place.left, 1);
+    var to = arm_input(r, target.value, 1);
+    var index = frame_node(place.right);
+    var literal = frame_node(store.value);
+    if from == null || to == null || !guard_node(index, KOperand) || !frame_literal(index, w, 0)
+        || index.byte_offset != 0 || index.index_limit != 0
+        || !guard_node(literal, KOperand) || !frame_literal(literal, w, 0)
+        || literal.byte_offset != 0 || literal.index_limit != 0 { return false; }
+    if r.emit {
+        lean_text("⟨"); lean_index(base.index); arm_field(owner); arm_field(address); arm_field(from);
+        lean_text(","); lean_decimal(index.bits); arm_field(to); lean_text(","); lean_decimal(literal.bits); puts("⟩,");
+    }
+    return true;
+}
+
+// Inspect the actual arguments before entering the helper. Both scalar
+// origins matter even when the helper selects the same formal twice.
+fn read_call_inputs(r: FrameReader*, rows: void**, owner: FoundationNode*, child: FoundationNode*): bool {
+    var pointer = arm_slot(r, rows[0], 1);
+    var first = arm_slot(r, rows[1], 0);
+    var second = arm_slot(r, rows[2], 0);
+    var call = frame_node(rows[3]);
+    if pointer == null || first == null || second == null || !arm_edges(call, KCall)
+        || frame_call(r, call, 3) != child || !same_local_type(&call.type, &child.type) { return false; }
+    var source = arm_input(r, pointer.value, 1);
+    var left = arm_input(r, first.value, 0);
+    var right = arm_input(r, second.value, 0);
+    var actual = arm_input(r, call.items.data[0], 1);
+    var lhs = arm_input(r, call.items.data[1], 0);
+    var rhs = arm_input(r, call.items.data[2], 0);
+    if source != owner || left == null || right == null || left.kind != KParameter || right.kind != KParameter
+        || actual != pointer || lhs != first || rhs != second { return false; }
+    if r.emit {
+        lean_text(".borrowed ⟨"); lean_index(pointer.index); arm_field(source);
+        arm_field(first); arm_field(left); arm_field(second); arm_field(right);
+        arm_field(child); arm_field(actual); arm_field(lhs); arm_field(rhs); puts("⟩,");
+    }
+    return true;
+}
+
+// This form has a private three-argument helper. The caller has already
+// checked the function table, typed call sites and final six instructions.
+// Locate the transfer groups by the actual allocation length, accounting
+// for the optional empty defer block. Each group ends in a call or an if.
+fn read_guarded_arms(program: SemanticProgram*, owner: FoundationNode*, helper: void*, emit: bool): bool {
+    if program == null || owner == null || helper == null || program.functions.length != 6
+        || program.functions.data[4] != helper || frame_node(program.functions.data[5]) != owner { return false; }
+    var child = frame_node(helper);
+    if child == null || child.kind != KFunction || child.external || child.exported { return false; }
+    var nested = frame_node(child.body);
+    var body = frame_node(owner.body);
+    if !guard_node(nested, KBlock) || nested.items.length != 4
+        || !guard_node(body, KBlock) || body.items.length != 8 { return false; }
+    var callee: FrameReader = {program:program, root:child, emit:emit, ..default};
+    if emit { lean_text("def childArm : Provenance.Arm := "); }
+    if !read_guarded_arm(&callee, nested.items.data) { return false; }
+    if emit { puts(""); }
+
+    var caller: FrameReader = {program:program, root:owner, emit:emit, ..default};
+    var storage = arm_slot(&caller, body.items.data[1], 1);
+    var branch = frame_node(body.items.data[5]);
+    if storage == null || !guard_node(branch, KIf) { return false; }
+    var alloc = frame_node(storage.value);
+    var block = frame_node(branch.body);
+    if !arm_edges(alloc, KAllocate) || !frame_allocation(alloc, program.pointer_bytes)
+        || !exit_word(alloc, KAllocate, program.pointer_bytes, 1)
+        || !guard_node(block, KBlock) || block.items.length < 6 { return false; }
+    var length = frame_node(alloc.right);
+    if !guard_node(length, KOperand) || !frame_literal(length, program.pointer_bytes, 0)
+        || length.bits == 0 { return false; }
+    var rows = block.items.data;
+    var first = frame_node(rows[0]);
+    var end = block.items.length - 6;
+    var i: usize = 0;
+    if first == null { return false; }
+    if first.kind == KBlock {
+        if !guard_node(first, KBlock) || first.items.length != 0 || first.locals.length != 0 { return false; }
+        i++;
+    }
+    if i > end || length.bits > convert(u64, (end-i)/3) { return false; }
+    if emit { puts("def stores : List Provenance.InitStore := ["); }
+    for (var j: usize = 0 .. convert(usize, length.bits)) {
+        if !read_initial_store(&caller, &rows[i]) { return false; }
+        i += 3;
+    }
+    if emit { puts("]"); }
+    var source = arm_slot(&caller, body.items.data[2], 1);
+    if source == null { return false; }
+    if emit { puts("def callerSteps : List Provenance.CallerStep := ["); }
+    while i < end {
+        if end-i < 4 { return false; }
+        var step = frame_node(rows[i+3]);
+        if step == null { return false; }
+        if step.kind == KCall {
+            if !read_call_inputs(&caller, &rows[i], source, child) { return false; }
+        } else {
+            if emit { lean_text(".direct "); }
+            if step.kind != KIf || !read_guarded_arm(&caller, &rows[i]) { return false; }
+            if emit { puts(","); }
+        }
+        i += 4;
+    }
+    if emit { puts("]"); }
     return true;
 }

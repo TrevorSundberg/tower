@@ -285,7 +285,7 @@ export fn owner_return_rules(): void {
     puts("      Nat.mul_comm _ 16,Nat.mul_add]");
     puts("  subst arity");
     puts("  intro caller good idle reserve loans legal args typed");
-    puts("  obtain ⟨⟨entry,begin,keep⟩,success⟩ := delivered caller good idle reserve loans legal args typed");
+    puts("  obtain ⟨⟨entry,begin,keep,_⟩,success⟩ := delivered caller good idle reserve loans legal args typed");
     puts("  obtain ⟨⟨_,segment,_⟩,checked⟩ :=");
     puts("    body base ⟨_,rfl⟩ _ aligned above fits (fun _ => 0) caller good idle loans legal args typed");
     puts("  dsimp only");

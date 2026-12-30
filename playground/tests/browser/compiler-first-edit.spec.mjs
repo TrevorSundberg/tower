@@ -334,7 +334,7 @@ async function shaderProbe(page) {
     resolveDir:fileURLToPath(new URL('../../src/',import.meta.url))},bundle:true,format:'esm',write:false});
   await page.addScriptTag({type:'module',content:host.outputFiles[0].text});
   // An inline module can still be pending when its script element is attached.
-  await page.waitForFunction(() => typeof window.shaderHost?.useCompiler === "function");
+  await page.waitForFunction(() => typeof window.shaderHost?.useCompiler === "function", undefined, {timeout:10000});
   return generation => page.evaluate(async ({files,generation}) => {
     const {useCompiler,getCompiler,getTower,getCanonicalSources} = window.shaderHost;
     if (window.lastModules) useCompiler({...window.lastModules,revision:generation});

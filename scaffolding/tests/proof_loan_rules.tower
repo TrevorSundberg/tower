@@ -65,6 +65,14 @@ fn helper_instance(width: usize): void {
     lean_text("theorem loaded : Link.Certified "); lean_index(width); puts(" api arity program programBranch via image :=");
     puts("  Link.checked (by decide +kernel)");
     puts("#print axioms loaded");
+    puts("def code : Link.Loaded := ⟨guardCode,declaration,helperSlots,child,childSites,");
+    puts("  header,programSlots,programIds,programRows,ownerSites⟩");
+    lean_text("theorem aligned : Provenance.Aligned "); lean_index(width); puts(" program programBranch code via capture :=");
+    puts("  Provenance.align loaded rfl (by decide +kernel)");
+    puts("#print axioms aligned");
+    puts("theorem typedArms : Provenance.ArmsAligned code program via childArm callerSteps :=");
+    puts("  Provenance.alignArms loaded rfl (by decide +kernel)");
+    puts("#print axioms typedArms");
     lean_text("theorem malformed : Link.wrongBodies "); lean_index(width); puts(" api arity program programBranch via image = true := by decide +kernel");
     puts("#print axioms malformed");
     lean_text("theorem controls : BorrowedHelper.rejects "); lean_index(width);

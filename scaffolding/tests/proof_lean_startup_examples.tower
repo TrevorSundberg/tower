@@ -139,6 +139,51 @@ export fn startup_example_rules(): void {
     puts("  | [] => false");
     puts("  | e::_ => exercise root w image q e i j x y copies left right tmp");
     puts("end Output");
+    // A reused address alone does not authenticate the allocation or its release.
+    puts("namespace Provenance.Controls");
+    puts("open OwnerLayout OwnerInput.Runtime Cells Cells.StackBoundary Cells.ElementCopy Reentrant");
+    puts("open LifetimeOfArray AccessLog.ByteRun.WithCaller Exports.Exit Parameters BorrowedHelper Actual Suspended");
+    puts("set_option maxRecDepth 65536");
+    puts("set_option maxHeartbeats 16000000");
+    puts("set_option backward.match.sparseCases false");
+    puts("");
+    puts("open _root_.OwnerInput.Runtime.Concrete");
+    puts("def allowed (e : HeapEvent) (n w : Nat) : Bool :=");
+    puts("  decide (e.kind = 0 ∧ e.movedFrom = 0 ∧ (e.elementPointerBytes = 4 ∨ e.elementPointerBytes = 8) ∧");
+    puts("    0 < (array e n).stride ∧ e.start % (array e n).stride = 0 ∧ e.length = n * (array e n).stride ∧");
+    puts("    e.elementPointerBytes = w ∧ e.elementScalar = 8)");
+    puts("");
+    puts("def matchesRelease (r : HeapEvent) (t : HeapState) (a : Block) (k : Nat) : Bool :=");
+    puts("  decide (r.kind = 2 ∧ r.identity = 0 ∧ r.oldIdentity = a.identity ∧ r.movedFrom = 0 ∧");
+    puts("    r.scalarCount = k ∧ r.previousLast = t.last ∧ r.start = a.start ∧ r.capacity = a.capacity ∧");
+    puts("    r.length = a.length ∧ r.elementScalar = a.elementScalar ∧ r.elementPointerBytes = a.elementPointerBytes)");
+    puts("");
+    puts("def sameAddress (n w : Nat) : List HeapEvent → Bool");
+    puts("  | e::r::f::_ =>");
+    puts("    allowed e n w && allowed f n w &&");
+    puts("    decide (e.start = f.start) &&");
+    puts("    match eventStep initialHeap e with");
+    puts("    | none => false");
+    puts("    | some t => matchesRelease r t (array e n).block f.scalarCount && (eventStep (released t (array e n).block 0) f).isSome");
+    puts("  | _ => false");
+    puts("");
+    puts("def shift (c : Cells.Certificate) (change : HeapEvent → HeapEvent → HeapEvent × HeapEvent) :=");
+    puts("  match c.events with");
+    puts("  | e :: r :: f :: tail => {c with events := e :: (change r f).1 :: (change r f).2 :: tail}");
+    puts("  | _ => c");
+    puts("");
+    puts("def late (c : Cells.Certificate) := shift c (fun r f =>");
+    puts("  ({r with scalarCount := r.scalarCount + 1}, {f with scalarCount := f.scalarCount + 1}))");
+    puts("def old (c : Cells.Certificate) := shift c (fun r f => (r, {f with identity := r.oldIdentity}))");
+    puts("def moved (c : Cells.Certificate) := shift c (fun r f => (r, {f with start := f.start + 16}))");
+    puts("");
+    puts("def rejects (c : Cells.Certificate) (n : Nat) :=");
+    puts("  sameAddress n c.width c.events && Cells.audit c &&");
+    puts("  sameAddress n c.width (late c).events && !Cells.audit (late c) &&");
+    puts("  !sameAddress n c.width (old c).events && !Cells.audit (old c) &&");
+    puts("  !sameAddress n c.width (moved c).events && !Cells.audit (moved c)");
+    retired_release_rule();
+    puts("end Provenance.Controls");
 }
 
 export fn startup_example_answers(index: usize, width: usize): void {
@@ -162,6 +207,10 @@ export fn startup_example_answers(index: usize, width: usize): void {
         puts("      Recorded.certificate Recorded.accesses Recorded.prints :=");
         puts("  Resumed.measuredReads throughStartup rfl (by decide +kernel) (by decide +kernel)");
         puts("#print axioms observedRun");
+        puts("theorem alteredHistory : Provenance.Controls.rejects Recorded.certificate program.count = true :=");
+        puts("  by decide +kernel");
+        puts("#print axioms alteredHistory");
+        retired_release_answer();
         // The second call to the same helper must skip. Its old item
         // temporary must never be treated as a new transfer.
         lean_text("theorem reuse : Output.casesAt rootFrame "); lean_index(width);
@@ -183,4 +232,234 @@ export fn startup_example_answers(index: usize, width: usize): void {
             puts("#print axioms wrongOperands");
         }
     }
+}
+
+// Check the actual public export as an imported module. Keep fixed
+// answers out of --export-entry, including for a file named inventory.
+export fn inventory_answers(): void {
+    var scope = "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Function0";
+    puts("import exported_inventory");
+    puts("namespace OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Provenance.Controls");
+    retired_release_rule();
+    mixed_allocation_rules();
+    puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Provenance.Controls");
+    lean_text("namespace "); puts(scope);
+    puts("def inventorySpec (p : Program) (routes : List BorrowedHelper.Route) (binding : BorrowedHelper.Binding)");
+    puts("    (actions : List Runtime.Initializer.Action) (printed : List Nat) : Prop :=");
+    puts("  api = [105,110,118,101,110,116,111,114,121] ∧ arity = 4 ∧");
+    puts("  p = ⟨4,[7,11,19,23],[⟨4,0,1,0,1⟩,⟨4,1,2,1,2⟩,⟨4,2,3,2,3⟩],3⟩ ∧");
+    puts("  routes = [some (0,1),none,some (2,3)] ∧ binding = ⟨false,true⟩ ∧");
+    puts("  printed = [7,11,23,23] ∧ Runtime.Initializer.requests actions = 4 ∧");
+    puts("  ∀ a b c d : Bool, Provenance.outputs p actions [a,b,c,d] =");
+    puts("    [if a then 7 else 0, if b then 11 else 0, if c then 23 else 0, if d then 23 else 0]");
+    var targets: u8*[4] = {"Narrow", "Wide", "Printed.Narrow", "Printed.Wide"};
+    for (var i: usize = 0 .. 4) {
+        lean_text("namespace "); puts(targets[i]);
+        puts("theorem inventory : inventorySpec program via binding actions Recorded.prints :=");
+        puts("  ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,fun _ _ _ _ => rfl⟩");
+        puts("#print axioms inventory");
+        retired_release_answer();
+        if i == 0 || i == 2 { mixed_allocation_answer(4); }
+        else { mixed_allocation_answer(8); }
+        inventory_arm_controls(i == 0 || i == 2 ? 4 : 8);
+        lean_text("end "); puts(targets[i]);
+    }
+    lean_text("end "); puts(scope);
+}
+
+fn retired_release_rule(): void {
+    puts("set_option backward.match.sparseCases false");
+    puts("-- Reuse the first identity only at the second release. Keep the");
+    puts("-- address, timing, second allocation and every access unchanged.");
+    puts("def rejectsRetiredRelease (c : Cells.Certificate) : Bool :=");
+    puts("  match c.events with");
+    puts("  | e :: r :: f :: u :: tail =>");
+    puts("    let wrong := {u with oldIdentity := e.identity}");
+    puts("    let changed := {c with events := e :: r :: f :: wrong :: tail}");
+    puts("    decide (e.kind = 0 ∧ r.kind = 2 ∧ f.kind = 0 ∧ u.kind = 2 ∧");
+    puts("      r.oldIdentity = e.identity ∧ u.oldIdentity = f.identity ∧ e.identity ≠ f.identity ∧");
+    puts("      e.start = r.start ∧ e.start = f.start ∧ e.start = u.start) &&");
+    puts("    Cells.audit c && !Cells.audit changed");
+    puts("  | _ => false");
+}
+
+fn retired_release_answer(): void {
+    puts("theorem rejectRetired : Provenance.Controls.rejectsRetiredRelease Recorded.certificate = true :=");
+    puts("  by decide +kernel");
+    puts("#print axioms rejectRetired");
+}
+
+fn mixed_allocation_rules(): void {
+    puts("open OwnerInput.Runtime Cells Cells.StackBoundary Runtime.Initializer Runtime.Concrete Resumed");
+    puts("set_option maxRecDepth 65536");
+    puts("set_option maxHeartbeats 16000000");
+    puts("-- Try the previous identity on the second call. Keep the proposal's");
+    puts("-- address, size, alignment and other fields. Explicitly miss one later call.");
+    puts("def mixed (c : Cells.Certificate) (denied : Nat) : Provider := fun pos m =>");
+    puts("  if pos = 3 then (offer c pos m).map fun e => {e with identity := m.heap.last}");
+    puts("  else if pos = denied then none else offer c pos m");
+    puts("");
+    puts("theorem stale (c : Cells.Certificate) (t : Runtime.Initializer.Target) (denied : Nat) (m : Machine) :");
+    puts("    supply t (mixed c denied) 3 m = none := by");
+    puts("  cases eq : offer c 3 m with");
+    puts("  | none => unfold Runtime.Initializer.supply mixed; rw [ite_eq_left rfl,eq]; rfl");
+    puts("  | some e =>");
+    puts("    have offered : mixed c denied 3 m = some {e with identity := m.heap.last} := by");
+    puts("      unfold mixed; rw [ite_eq_left rfl,eq]; rfl");
+    puts("    exact refusesOld offered (Nat.le_refl _) t");
+    puts("#print axioms stale");
+    puts("");
+    puts("-- Offer is indexed by the last identity. Inspect every machine with");
+    puts("-- one successful request, independently of the rest of its bytes.");
+    puts("def second (c : Cells.Certificate) :=");
+    puts("  match allocationAt c.events 1 with");
+    puts("  | none => false");
+    puts("  | some e => decide (e.start = stackEnd ∧ e.previousLast = 1 ∧ e.identity = 2)");
+    puts("");
+    puts("theorem changedOnlyIdentity {c : Cells.Certificate} (check : second c = true)");
+    puts("    (denied : Nat) (m : Machine) (first : m.heap.last = 1) :");
+    puts("    ∃ e, offer c 3 m = some e ∧ e.start = stackEnd ∧ e.previousLast = 1 ∧ e.identity = 2 ∧");
+    puts("      mixed c denied 3 m = some {e with identity := 1} := by");
+    puts("  unfold second at check");
+    puts("  cases eq : allocationAt c.events 1 with");
+    puts("  | none => rw [eq] at check; cases check");
+    puts("  | some e =>");
+    puts("    rw [eq] at check");
+    puts("    obtain ⟨addr,last,id⟩ := of_decide_eq_true check");
+    puts("    have given : offer c 3 m = some e := by unfold offer; rw [first,eq]");
+    puts("    refine ⟨e,given,addr,last,id,?_⟩");
+    puts("    unfold mixed");
+    puts("    rw [ite_eq_left rfl,given,first]");
+    puts("    rfl");
+    puts("#print axioms changedOnlyIdentity");
+    puts("");
+    puts("def sample (t : Runtime.Initializer.Target) (cs : List Runtime.Initializer.Action) (c : Cells.Certificate)");
+    puts("    (denied : Nat) (bits : List Bool) (expected : List Nat) (accesses : Nat) :=");
+    puts("  match Unified.run t frameBase (supply t (mixed c denied)) (fun _ _ => 0) initialMachine 0 cs with");
+    puts("  | none => false");
+    puts("  | some (n,steps,printed,replies) =>");
+    puts("    let data := Concrete.flatten steps");
+    puts("    let events := lifecycle data");
+    puts("    decide (printed = expected ∧ replies = bits ∧ n.heap.last = 2 ∧ releases events = [1,2] ∧");
+    puts("      data.length = accesses + 4 ∧ events.map HeapEvent.start = [stackEnd,stackEnd,stackEnd,stackEnd])");
+}
+
+fn mixed_allocation_answer(width: usize): void {
+    puts("open OwnerInput.Runtime Cells Cells.StackBoundary");
+    puts("set_option maxRecDepth 65536");
+    puts("set_option maxHeartbeats 16000000");
+    puts("theorem releasesOnce :");
+    puts("    Provenance.releases Recorded.certificate.events = [1,2,3,4] ∧");
+    puts("    (Provenance.releases Recorded.certificate.events).Nodup :=");
+    puts("  ⟨by decide +kernel,recordedReleases.2.1⟩");
+    puts("#print axioms releasesOnce");
+    puts("theorem noInventory :");
+    lean_text("    let t := Resumed.startup rootFrame "); lean_index(width);
+    puts(" arity program programBranch via image code");
+    puts("    ∃ n steps,");
+    puts("      Unified.run t frameBase (Runtime.Initializer.supply t (fun _ _ => none)) (fun _ _ => 0) initialMachine 0 actions =");
+    puts("        some (n,steps,[0,0,0,0],[false,false,false,false]) ∧");
+    puts("      Concrete.flatten steps = [] ∧ Mounted.Agree stackEnd initialMachine n ∧ Acquire.admissible n [] = true :=");
+    puts("  withoutStorage initialMachine rfl rfl Cells.StackBoundary.initial [] rfl (fun _ _ => 0)");
+    puts("#print axioms noInventory");
+    puts("theorem retry :");
+    lean_text("    let t := Resumed.startup rootFrame "); lean_index(width);
+    puts(" arity program programBranch via image code");
+    puts("    Provenance.Controls.second Recorded.certificate = true ∧");
+    puts("    Provenance.Controls.sample t actions Recorded.certificate 7 [true,false,true,false] [7,0,23,0] 16 = true ∧");
+    puts("    Provenance.Controls.sample t actions Recorded.certificate 5 [true,false,false,true] [7,0,0,23] 18 = true := by");
+    puts("  dsimp only");
+    puts("  exact ⟨by decide +kernel,by decide +kernel,by decide +kernel⟩");
+    puts("#print axioms retry");
+}
+
+fn inventory_arm_controls(width: usize): void {
+    // The controls open a new namespace after the earlier option has expired.
+    // Use the same structural matcher here to avoid classical case selection.
+    puts("set_option backward.match.sparseCases false");
+    // Both base slots contain the owner pointer. Using the other slot
+    // changes the source of the read even when all printed values agree.
+    puts("theorem armControls :");
+    puts("    let accepts := Provenance.checkArms code program via");
+    puts("    (match callerSteps with");
+    puts("    | [.borrowed a, .direct x, .borrowed b] =>");
+    puts("      decide (accepts childArm callerSteps = true ∧");
+    puts("      accepts {childArm with storedAddress := childArm.writeBase} callerSteps = false ∧");
+    puts("      accepts {childArm with storedWord := childArm.readIndex} callerSteps = false ∧");
+    puts("      accepts {childArm with indexedBase := childArm.writeBase} callerSteps = false ∧");
+    puts("      accepts childArm [.borrowed a,.direct {x with storedAddress := x.writeBase},.borrowed b] = false ∧");
+    puts("      accepts childArm [.borrowed a,.direct {x with storedWord := x.readIndex},.borrowed b] = false ∧");
+    puts("      accepts childArm [.borrowed a,.borrowed b] = false ∧");
+    puts("      accepts childArm [.borrowed a,.direct x,.direct x,.borrowed b] = false ∧");
+    puts("      accepts childArm [] = false ∧ accepts childArm (callerSteps ++ callerSteps) = false)");
+    puts("    | _ => false) = true := by");
+    puts("  decide +kernel");
+    puts("#print axioms armControls");
+    puts("theorem callControls :");
+    puts("    let accepts := Provenance.checkArms code program via childArm");
+    puts("    (match callerSteps with");
+    puts("    | [.borrowed a, .direct x, .borrowed b] =>");
+    puts("      let change := fun t => accepts [.borrowed a,.direct x,.borrowed t]");
+    puts("      decide (change b = true ∧ change {b with pointer := a.pointer} = false ∧");
+    puts("      change {b with owner := a.pointer} = false ∧ change {b with firstSlot := a.firstSlot} = false ∧");
+    puts("      change {b with first := b.second} = false ∧ change {b with secondSlot := a.secondSlot} = false ∧");
+    puts("      change {b with second := b.first} = false ∧ change {b with target := x.guardTarget} = false ∧");
+    puts("      change {b with passedPointer := a.pointer} = false ∧");
+    puts("      change {b with passedFirst := b.secondSlot} = false ∧ change {b with passedSecond := b.firstSlot} = false ∧");
+    puts("      change {b with first := b.second, second := b.first} = false ∧");
+    puts("      change {b with pointer := a.pointer, passedPointer := a.pointer} = false ∧");
+    puts("      accepts [.borrowed b,.direct x,.borrowed a] = false ∧");
+    puts("      accepts [.direct x,.borrowed a,.borrowed b] = false ∧");
+    puts("      accepts [.borrowed a,.direct x] = false ∧ accepts [.borrowed a,.direct x,.borrowed b,.borrowed b] = false)");
+    puts("    | _ => false) = true := by");
+    puts("  decide +kernel");
+    puts("#print axioms callControls");
+    puts("theorem storeControls :");
+    puts("    let accepts := Provenance.checkStores code program");
+    puts("    stores.length = 4 ∧ accepts stores = true ∧");
+    puts("    accepts (stores.modify 0 fun a => {a with base := a.owner}) = false ∧");
+    puts("    accepts (stores.modify 0 fun a => {a with owner := a.base}) = false ∧");
+    puts("    accepts (stores.modify 1 fun a => {a with address := a.via}) = false ∧");
+    puts("    accepts (stores.modify 1 fun a => {a with via := a.owner}) = false ∧");
+    puts("    accepts (stores.modify 2 fun a => {a with index := 3}) = false ∧");
+    puts("    accepts (stores.modify 2 fun a => {a with target := a.base}) = false ∧");
+    puts("    accepts (stores.modify 3 fun a => {a with value := 0}) = false ∧");
+    puts("    accepts (stores.drop 1) = false ∧ accepts (stores ++ stores) = false ∧");
+    puts("    accepts stores.reverse = false := by");
+    puts("  dsimp only");
+    puts("  decide +kernel");
+    puts("#print axioms storeControls");
+    puts("theorem exitControls :");
+    puts("    let accepts := Provenance.atSlots program code via");
+    puts("    accepts capture = true ∧");
+    puts("    accepts {capture with owner := capture.reader} = false ∧");
+    puts("    accepts {capture with answer := capture.item} = false ∧");
+    puts("    accepts {capture with destination := capture.reader} = false ∧");
+    puts("    accepts {capture with stored := capture.answer} = false ∧");
+    puts("    accepts {capture with original := capture.reader} = false ∧");
+    puts("    accepts {capture with fetched := 0} = false := by");
+    puts("  dsimp only");
+    puts("  decide +kernel");
+    puts("#print axioms exitControls");
+    puts("theorem gateControls :");
+    puts("    let g := entryGate");
+    lean_text("    let w := "); lean_index(width); puts("");
+    puts("    let accepts := Provenance.gateCheck w code");
+    puts("    let limit := (2^(8*w-1) - 1) / w");
+    puts("    let fits := fun n => Provenance.gateCheck w {code with rows := code.rows.set 3 n} {g with count := n}");
+    puts("    fits limit = true ∧ fits (limit+1) = false ∧ fits 0 = false ∧");
+    puts("    accepts g = true ∧");
+    puts("    accepts {g with count := g.count+1} = false ∧");
+    puts("    accepts {g with types := [8,0,w, 8,0,w, 8,1,w, 8,0,w, 8,0,w, 2,0,w]} = false ∧");
+    puts("    accepts {g with types := [8,0,w, 7,0,w, 8,1,w, 8,0,w, 8,1,w, 2,0,w]} = false ∧");
+    puts("    accepts {g with types := Provenance.gateTypes (if w = 4 then 8 else 4)} = false ∧");
+    puts("    accepts {g with answer := g.test.owner} = false ∧");
+    puts("    accepts {g with initial := 1} = false ∧");
+    puts("    accepts {g with test := {g.test with compared := g.test.allocated}} = false ∧");
+    puts("    accepts {g with test := {g.test with opcode := 8}} = false ∧");
+    puts("    accepts {g with test := {g.test with literal := 1}} = false ∧");
+    puts("    accepts {g with test := {g.test with tested := g.answer}} = false := by");
+    puts("  dsimp only");
+    puts("  decide +kernel");
+    puts("#print axioms gateControls");
 }

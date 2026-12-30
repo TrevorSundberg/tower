@@ -67,6 +67,8 @@ add_test(NAME tower-proof-array-relay COMMAND tower-proof-check --mutations
   "${proof_root}" --record-array-entry "${proof_examples}/stronghold_access/relay.tower")
 add_test(NAME tower-proof-array-restock COMMAND tower-proof-check --mutations
   "${proof_root}" --record-array-entry "${proof_examples}/stronghold_access/restock.tower")
+add_test(NAME tower-proof-array-inventory COMMAND tower-proof-check --mutations
+  "${proof_root}" --record-array-entry "${proof_examples}/stronghold_access/inventory.tower")
 add_test(NAME tower-proof-saved-element COMMAND tower-proof-check
   "${proof_root}" --record-saved-element "${proof_examples}/stronghold_access/saved_price.tower")
 add_test(NAME tower-proof-last-use COMMAND tower-proof-check
@@ -148,6 +150,10 @@ set(export_frames "${proof_examples}/stronghold_access/prices.tower" first_price
   "${proof_examples}/stronghold_access/forward.tower" forward ${borrowed_frames})
 add_test(NAME tower-proof-export-frames COMMAND tower-proof-check
   "${proof_root}" --audit-entry ${export_frames})
+# The public export path must work with an owner outside the answer table.
+set(inventory_frame "${proof_examples}/stronghold_access/inventory.tower" inventory)
+add_test(NAME tower-proof-export-inventory COMMAND tower-proof-check
+  "${proof_root}" --export-entry ${inventory_frame})
 add_test(NAME tower-proof-guarded-changes COMMAND tower-proof-check
   "${proof_root}" --record-bindings "${proof_examples}/stronghold_access/guarded_changes.tower")
 add_test(NAME tower-proof-sale-label COMMAND tower-proof-check
@@ -504,7 +510,7 @@ if(TOWER_LEAN_EXECUTABLE)
       "-DLEAN=${TOWER_LEAN_EXECUTABLE}" "-DROOT=${proof_root}"
       "-DBINDINGS=ON" "-DBRANCH_PRICE=ON" "-DLAST_READER=ON" "-DRECORD_ENTRY=${proof_examples}/stronghold_access/last_reader.tower"
       "-DCOPY_ARRAYS=${copy_arrays}" "-DLOCAL_ARRAYS=${local_arrays}" "-DGUARD_ARRAYS=${guard_arrays}"
-      "-DEXPORT_FRAMES=${export_frames}" "-DBORROWED_FRAMES=${borrowed_frames}"
+      "-DEXPORT_FRAMES=${export_frames}" "-DBORROWED_FRAMES=${borrowed_frames}" "-DINVENTORY_FRAME=${inventory_frame}"
       ${lean_replay_args} -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanAudit.cmake")
   add_test(NAME tower-proof-lean-guarded-changes
     COMMAND "${CMAKE_COMMAND}" "-DCHECKER=$<TARGET_FILE:tower-proof-check>"

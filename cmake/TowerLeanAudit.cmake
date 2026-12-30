@@ -468,6 +468,7 @@ elseif(HEAP_SOURCE OR INFER_SOURCE OR RECORD_ENTRY)
             OwnerInput.Runtime.Unified.inside OwnerInput.Runtime.Unified.preserve
             OwnerInput.Runtime.Unified.protectedEnd OwnerInput.Runtime.Unified.finish
             OwnerInput.Runtime.Unified.observed OwnerInput.Runtime.Unified.addressRead
+            OwnerInput.Runtime.Unified.continued OwnerInput.Runtime.Unified.evaluator
             OwnerInput.Runtime.Unified.continueWith
             OwnerInput.Runtime.Unified.progress OwnerInput.Runtime.Unified.sound
             OwnerInput.Runtime.Unified.entries OwnerInput.Runtime.Unified.outcome
@@ -3265,9 +3266,8 @@ endfunction()
 audit_module()
 # The export audit imports the just-checked definitions. Keep it in the
 # same test so a stale module or concurrently running test cannot supply them.
-if(LAST_READER AND EXPORT_FRAMES)
-  set(module exported_frames)
-  set(inputs --audit-entry ${EXPORT_FRAMES})
+function(audit_frames module mode frames borrowed_frames)
+  set(inputs ${mode} ${frames})
   set(THEOREM ${entry_rules})
   foreach(name IN ITEMS equal allChoices together controls)
     list(APPEND THEOREM "OwnerInput.Runtime.Initializer.Renaming.${name}")
@@ -3286,7 +3286,9 @@ if(LAST_READER AND EXPORT_FRAMES)
       BorrowedHelper.During.blocked BorrowedHelper.During.exchange
       BorrowedHelper.During.all BorrowedHelper.During.controls
       BorrowedHelper.sequence BorrowedHelper.sound BorrowedHelper.linked BorrowedHelper.agree
-      Link.resolve Link.tagged Link.resolveLocal Link.rebuilds Link.checked Link.reads Link.unpack Link.contract
+      Link.resolve Link.tagged Link.resolveLocal Link.rebuilds Link.checked
+      Provenance.align Provenance.unambiguous Provenance.noSwitch
+      Link.reads Link.unpack Link.contract
       Link.Structural.independent Link.fromEntry Link.directContract Link.directEntry
       Incoming.digits Incoming.sameByte Incoming.enter Incoming.offset Incoming.initialized
       Actual.Frame.self Actual.Frame.trans Actual.Frame.word Actual.Frame.mounted
@@ -3305,20 +3307,47 @@ if(LAST_READER AND EXPORT_FRAMES)
       Resumed.finalState Resumed.progress Resumed.projectPast Resumed.allCalls Resumed.noResize
       Resumed.unusable Resumed.finishTail Resumed.noRevival Resumed.memorySafe
       Resumed.exactEvents Resumed.exactBlocks Resumed.exactState Resumed.callerPath
-      Resumed.noStaleSlots Resumed.verifiedOutput Resumed.allAccess Resumed.measuredReads)
+      Resumed.noStaleSlots Resumed.verifiedOutput Resumed.allAccess Resumed.measuredReads
+      Provenance.source Provenance.noPrevious Provenance.begins Provenance.passed
+      Provenance.forwarded Provenance.filled Provenance.initSplit Provenance.suffixEmpty
+      Provenance.missesEmpty Provenance.throughIndex Provenance.writePrefix
+      Provenance.atEntry Provenance.checkedStores Provenance.current
+      Provenance.uniqueIdentity Provenance.noSubstitution Provenance.armOrigin Provenance.guardOrigin
+      Provenance.resumeOrigin Provenance.checkedChild Provenance.invokeTraced Provenance.sameCall
+      Provenance.present Provenance.suppliedPair Provenance.helperOrigin Provenance.atChild
+      Provenance.revoke Provenance.lastUse Provenance.Path.owner
+      Provenance.traced Provenance.everySite
+      Provenance.skipped Provenance.onReturn Provenance.armRows Provenance.callRows Provenance.alignArms
+      Provenance.oneArm Provenance.fromChild Provenance.Path.sampled
+      Provenance.guardLog Provenance.chosenValue Provenance.recordedMoves Provenance.appendActions
+      Provenance.initActions Provenance.moveActions Provenance.noEvents Provenance.firstWrites
+      Provenance.exactRelease Provenance.sampledExecution
+      Provenance.sitesEqual Provenance.onlyArms
+      Provenance.canonicalTest Provenance.uniqueGate Provenance.writtenCount Provenance.gateAgrees
+      Provenance.visitGate Provenance.dispatches Provenance.policy Provenance.allCalls
+      Provenance.refineVisits Provenance.allAllocations Provenance.reads
+      Provenance.anchored Provenance.emptyHeap Provenance.emptyPost Provenance.issued
+      Provenance.higher Provenance.increasing Provenance.once Provenance.misses Provenance.noStorage
+      Provenance.discipline Provenance.replayOrder Provenance.newOffer Provenance.refusesOld
+      Provenance.normalize Provenance.sameRun)
     list(APPEND THEOREM "${scope}.Exports.${name}")
   endforeach()
+  if(mode STREQUAL "--export-entry")
+    # The public command has no table of expected outputs.
+    list(REMOVE_ITEM THEOREM "${scope}.Exports.Output.covers" "${scope}.Exports.Output.sound"
+      "${scope}.Exports.Resumed.verifiedOutput" "${scope}.Exports.Resumed.allAccess")
+  endif()
   set(index 0)
-  while(EXPORT_FRAMES)
-    list(POP_FRONT EXPORT_FRAMES source symbol)
-    list(FIND BORROWED_FRAMES "${source}" borrowed)
+  while(frames)
+    list(POP_FRONT frames source symbol)
+    list(FIND borrowed_frames "${source}" borrowed)
     set(fn "${scope}.Exports.Function${index}")
     foreach(prefix IN ITEMS "" "Printed.")
       foreach(width IN ITEMS Narrow Wide)
         set(case "${fn}.${prefix}${width}")
         list(APPEND THEOREM "${case}.safe" "${case}.resolved" "${case}.bindings")
         if(NOT borrowed EQUAL -1)
-          list(APPEND THEOREM "${case}.loaded" "${case}.malformed")
+          list(APPEND THEOREM "${case}.loaded" "${case}.aligned" "${case}.typedArms" "${case}.malformed")
         endif()
         list(APPEND THEOREM "${case}.controls")
       endforeach()
@@ -3326,11 +3355,18 @@ if(LAST_READER AND EXPORT_FRAMES)
         set(case "${fn}.${prefix}${width}")
         list(APPEND THEOREM "${case}.result" "${case}.replay")
         if(NOT borrowed EQUAL -1)
-          list(APPEND THEOREM "${case}.privateCall" "${case}.suspendedCalls")
+          list(APPEND THEOREM "${case}.privateCall" "${case}.suspendedCalls"
+            "${case}.everyArgument" "${case}.everyStore" "${case}.onGate" "${case}.originOfCalls"
+            "${case}.allocations" "${case}.actualArguments"
+            "${case}.everyRelease" "${case}.recordedReleases" "${case}.withoutStorage")
+        endif()
+        if(mode STREQUAL "--export-entry")
+          continue()
         endif()
         list(APPEND THEOREM "${case}.allOutcomes")
         if(NOT borrowed EQUAL -1)
-          list(APPEND THEOREM "${case}.throughStartup" "${case}.observedRun" "${case}.reuse")
+          list(APPEND THEOREM "${case}.throughStartup" "${case}.observedRun" "${case}.alteredHistory"
+            "${case}.rejectRetired" "${case}.reuse")
           if(index GREATER_EQUAL 5)
             list(APPEND THEOREM "${case}.wrongOperands")
           endif()
@@ -3340,5 +3376,28 @@ if(LAST_READER AND EXPORT_FRAMES)
     list(APPEND THEOREM "${fn}.Narrow.same" "${fn}.Wide.same" "${fn}.Narrow.both" "${fn}.Wide.both")
     math(EXPR index "${index} + 1")
   endwhile()
+  audit_module()
+endfunction()
+
+if(LAST_READER AND EXPORT_FRAMES)
+  audit_frames(exported_frames --audit-entry "${EXPORT_FRAMES}" "${BORROWED_FRAMES}")
+  audit_frames(exported_inventory --export-entry "${INVENTORY_FRAME}" "${INVENTORY_FRAME}")
+  # Check the exact export above against an independently specified fixture.
+  set(module inventory_answers)
+  set(inputs --inventory-answers)
+  set(THEOREM "${scope}.Exports.Provenance.Controls.stale"
+    "${scope}.Exports.Provenance.Controls.changedOnlyIdentity")
+  foreach(target IN ITEMS Narrow Wide Printed.Narrow Printed.Wide)
+    list(APPEND THEOREM "${scope}.Exports.Function0.${target}.inventory"
+      "${scope}.Exports.Function0.${target}.rejectRetired"
+      "${scope}.Exports.Function0.${target}.releasesOnce"
+      "${scope}.Exports.Function0.${target}.noInventory"
+      "${scope}.Exports.Function0.${target}.retry"
+      "${scope}.Exports.Function0.${target}.armControls"
+      "${scope}.Exports.Function0.${target}.callControls"
+      "${scope}.Exports.Function0.${target}.storeControls"
+      "${scope}.Exports.Function0.${target}.exitControls"
+      "${scope}.Exports.Function0.${target}.gateControls")
+  endforeach()
   audit_module()
 endif()

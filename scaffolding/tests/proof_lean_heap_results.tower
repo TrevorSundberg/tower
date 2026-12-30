@@ -387,7 +387,7 @@ fn heap_result_rules(): void {
     puts("");
 }
 
-fn heap_result_theorems(reused: bool, outside: bool, mutate: bool): void {
+export fn heap_result_theorems(reused: bool, outside: bool, mutate: bool): void {
     heap_fault_prefixes();
     heap_blocked_site();
     heap_fault_uniqueness();

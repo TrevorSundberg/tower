@@ -72,17 +72,22 @@ export fn main(argc: i32, argv: u8**): i32 {
     var scratch = argv[2];
     var rsync = argv[3];
     // The caller owns the source and target paths and holds the workspace lock.
-    var inputs: u8*[34] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
+    var inputs: u8*[39] = {"git", "ls-files", "--stage", "--", "bootstrap", "CMakeLists.txt",
         "cmake", "scaffolding", "third_party", ".gitmodules", "internal.sh", "playground/scripts",
         ":(exclude)scaffolding/benchmarks", ":(exclude)scaffolding/tools/qualification_inputs.tower",
         ":(exclude)cmake/TowerLeanAudit.cmake",
+        ":(exclude)scaffolding/tests/selected_test_count.tower",
+        ":(exclude)scaffolding/tests/driver_stronghold.tower",
         ":(exclude,glob)scaffolding/library/intgine/**/*.tower",
         ":(exclude,glob)scaffolding/tests/proof_lean_*.tower",
         ":(exclude,glob)scaffolding/examples/stronghold_*.tower",
         ":(exclude)scaffolding/examples/proofs/README.md",
         ":(exclude)playground/scripts/check-core-lane.sh",
+        ":(exclude)playground/scripts/check-platform-handoffs.sh",
         ":(exclude)scaffolding/tools/verify_release.tower",
         ":(exclude)scaffolding/host/native_opcode_serial.tower",
+        ":(exclude)scaffolding/host/native_opcode_extension.tower",
+        ":(exclude)scaffolding/tests/native_opcodes/extension_receipt.tower",
         ":(exclude)scaffolding/tests/native_opcodes/serial_receipt.tower",
         ":(exclude)scaffolding/tests/native_opcodes/compiler_splices.tower",
         ":(exclude)scaffolding/tests/native_opcodes/configured/project.tower",
@@ -105,21 +110,31 @@ export fn main(argc: i32, argv: u8**): i32 {
     // built from source when invoked. Never carry a dependent reactor.
     // internal.sh builds the configured opcode driver on every run. Both
     // targets hash that executable and all scaffolding inputs, including
-    // the serial receipt and its callback, preview and group fixtures.
+    // the serial and extension receipts and their implementations.
     // Withhold any reactor that depends on these standalone test inputs.
     // internal.sh runs check-core-lane directly. Its tower-tools target
     // unconditionally compiles and links verify_release from this checkout.
     // The optional Lean audit runs directly with cmake -P on the fresh
     // file. Its registration and every build rule remain exact inputs.
-    var names: u8*[24] = {"git", "ls-files", "--format=%(objectmode) %(stage) %(path)", "--",
+    // internal.sh runs the platform handoff script directly from the fresh
+    // checkout. It builds both handoff tools and verifies every package.
+    // Both native test runners depend directly on selected_test_count.tower.
+    // The driver test depfile also tracks driver_stronghold.tower. Rebuild
+    // affected runners on edits and reject any dependent reactor below.
+    var names: u8*[29] = {"git", "ls-files", "--format=%(objectmode) %(stage) %(path)", "--",
         "cmake/TowerLeanAudit.cmake",
+        "scaffolding/tests/selected_test_count.tower",
+        "scaffolding/tests/driver_stronghold.tower",
         ":(glob)scaffolding/library/intgine/**/*.tower",
         ":(glob)scaffolding/tests/proof_lean_*.tower",
         ":(glob)scaffolding/examples/stronghold_*.tower",
         "scaffolding/examples/proofs/README.md",
         "playground/scripts/check-core-lane.sh",
+        "playground/scripts/check-platform-handoffs.sh",
         "scaffolding/tools/verify_release.tower",
         "scaffolding/host/native_opcode_serial.tower",
+        "scaffolding/host/native_opcode_extension.tower",
+        "scaffolding/tests/native_opcodes/extension_receipt.tower",
         "scaffolding/tests/native_opcodes/serial_receipt.tower",
         "scaffolding/tests/native_opcodes/compiler_splices.tower",
         "scaffolding/tests/native_opcodes/configured/project.tower",
@@ -151,11 +166,13 @@ export fn main(argc: i32, argv: u8**): i32 {
         var prior = argv[4 + lane];
         if access(prior, 0) != 0 { continue; }
         // Ninja can absorb a depfile into its binary dependency log.
-        var dependencies: u8*[43] = {"grep", "-raqF", "--include=*.d", "--include=.ninja_deps",
+        var dependencies: u8*[53] = {"grep", "-raqF", "--include=*.d", "--include=.ninja_deps",
             "-e", "scaffolding/benchmarks/", "-e", "intgine/", "-e", "proof_lean_",
             "-e", "TowerLeanAudit.cmake", "-e", "stronghold_", "-e", "examples/proofs/README.md",
             "-e", "check-core-lane.", "-e", "verify_release.",
+            "-e", "selected_test_count.", "-e", "check-platform-handoffs.",
             "-e", "native_opcode_serial.", "-e", "serial_receipt.",
+            "-e", "native_opcode_extension.", "-e", "extension_receipt.", "-e", "driver_stronghold.",
             "-e", "compiler_splices.", "-e", "native_opcodes/configured/",
             "-e", "recursive_slots.", "-e", "serial_callbacks.",
             "-e", "serial_preview.", "-e", "serial_groups.",

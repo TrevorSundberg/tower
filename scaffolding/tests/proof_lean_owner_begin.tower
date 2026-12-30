@@ -13,8 +13,8 @@ export fn owner_entry_rules(): void {
     puts("def Inputs (ss : List SlotShape) (base w arity : Nat) (args : List Nat) (m : Machine) :=");
     puts("  ∀ i, i < arity → load ss base w i m = some (get args i)");
     puts("");
-    puts("theorem receive {w bytes ss arity args}");
-    puts("    (ok : Parameters.Checked (fun _ => 0) (8*w) w bytes arity ss)");
+    puts("theorem receive {depth w bytes ss arity args}");
+    puts("    (ok : Parameters.Checked depth (8*w) w bytes arity ss)");
     puts("    (typed : Runtime.typed (8*w) arity args) (base m) :");
     puts("    ∃ u, Incoming.enterShared ss base m args arity = some u ∧ Frame base bytes m u ∧");
     puts("      Inputs ss base w arity args u := by");
@@ -346,7 +346,15 @@ export fn owner_entry_rules(): void {
     puts("    let base := Link.ownerAt root");
     puts("    let s := get q.ids");
     puts("    let run := through root w image p b vs caller args");
-    puts("    (∃ z, run none = some (z,some 0,[],[],[]) ∧ Frame base q.h.size caller z) ∧");
+    puts("    (∃ z, run none = some (z,some 0,[],[],[]) ∧ Frame base q.h.size caller z ∧");
+    puts("      ∃ entered tested,");
+    puts("        Incoming.enterShared q.h.shapes base caller args q.h.params.length = some entered ∧");
+    puts("        branch q.h.shapes base w entered b none (get q.rows 1) (get q.rows 2) = some (tested,0) ∧");
+    puts("        load q.h.shapes base w b.owner tested = some 0 ∧");
+    puts("        load q.h.shapes base w (s (lastSlot p vs+5)) tested = some 0 ∧");
+    puts("        skip q.h.shapes base w tested (Sequence.ending s (lastSlot p vs) p.query) = some (z,0) ∧");
+    puts("        z = write q.h.shapes base w tested (s (lastSlot p vs+4)) 0 ∧");
+    puts("        load q.h.shapes base w (s (lastSlot p vs+4)) z = some 0) ∧");
     puts("    ∀ e t, Admitted caller e t p.count w →");
     puts("      let a := array e p.count");
     puts("      let first := fill (afterEvent caller e t) a (OwnerInput.inputs p) p.count");
@@ -410,7 +418,7 @@ export fn owner_entry_rules(): void {
     puts("  obtain ⟨entry,enter,kept,live⟩ := receive shape typed base caller");
     puts("  dsimp only");
     puts("  constructor");
-    puts("  · obtain ⟨tested,began,keep,_,_,result⟩ :=");
+    puts("  · obtain ⟨tested,began,keep,_,owner,result⟩ :=");
     puts("      BeginOwner.tested shape branchOK places free live kept reserve room");
     puts("        (show GoodAllocation caller p.count w none caller 0 from ⟨rfl,rfl⟩)");
     puts("    let endState := write q.h.shapes base w tested (s (d+4)) 0");
@@ -420,7 +428,10 @@ export fn owner_entry_rules(): void {
     puts("      dsimp only");
     puts("      rw [readBack slots.returned (capacityPositive w)]");
     puts("      rfl");
-    puts("    refine ⟨endState,?_,keep.word shape.memory slots.returned 0⟩");
+    puts("    have fired : branch q.h.shapes base w entry b none (get q.rows 1) (get q.rows 2) = some (tested,0) := by");
+    puts("      rw [dst,zero];exact began");
+    puts("    refine ⟨endState,?_,keep.word shape.memory slots.returned 0,entry,tested,enter,fired,");
+    puts("      owner,result,skipOK,rfl,readBack slots.returned (capacityPositive w) _ _⟩");
     puts("    dsimp only [through,Option.bind_eq_bind]");
     puts("    rw [read,Option.bind_some]");
     puts("    rw [enter,Option.bind_some,dst,zero,began,Option.bind_some]");

@@ -192,6 +192,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var fresh_files: u8*[2] = {"fresh_price.tower", "can_transfer.tower"};
     var last_use_files: u8*[2] = {"last_use.tower", "can_transfer.tower"};
     var restock_files: u8*[2] = {"restock.tower", "can_transfer.tower"};
+    var inventory_files: u8*[2] = {"inventory.tower", "can_transfer.tower"};
     // Preserve the source paths used by relative imports. Each contract
     // project carries its own editable checker and offline inputs.
     var sum_files: u8*[8] = {"examples/sum_contract.tower", "stronghold/contracts.tower",
@@ -284,6 +285,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
             &relay_files[0], countof(relay_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_restock", "Stronghold use an array after a loan", "program", "",
             &restock_files[0], countof(restock_files), false, null)
+        && playground_project(&json, source, "proofs/stronghold_access", "stronghold_inventory", "Stronghold update inventory between loans", "program", "",
+            &inventory_files[0], countof(inventory_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_saved_price", "Stronghold keep a reference while copying", "program", "",
             &saved_files[0], countof(saved_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_last_use", "Stronghold write after the last read", "program", "",

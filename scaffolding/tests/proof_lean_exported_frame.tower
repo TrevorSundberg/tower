@@ -56,7 +56,11 @@ extern fn shared_frame_rules(): void;
 extern fn suspended_rules(): void;
 extern fn owner_entry_rules(): void;
 extern fn owner_return_rules(): void;
-extern fn resumed_rules(): void;
+extern fn resumed_rules(audit: bool): void;
+extern fn provenance_rules(): void;
+extern fn provenance_calls(): void;
+extern fn provenance_startup(): void;
+extern fn provenance_result(width: usize): void;
 extern fn shared_frame_result(width: usize): void;
 extern fn startup_example_rules(): void;
 extern fn startup_example_answers(index: usize, width: usize): void;
@@ -100,12 +104,15 @@ fn startup_projection(h: HeapProof*, label: u8*, width: usize, audit: bool, inde
     emit_array_entry(&h.entry, h.frame.parameters.length, "root", "actions");
     emit_concrete_entry(h, "Recorded");
     startup_result(width, h.copy != null);
-    if h.copy != null { shared_frame_result(width); }
+    if h.copy != null {
+        shared_frame_result(width);
+        provenance_result(width);
+    }
     if audit { startup_example_answers(index, width); }
     lean_text("end "); puts(label);
 }
 
-fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, audit: bool): bool {
+fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, audit: bool, owners: bool*): bool {
     var a: HeapProof = default;
     var b: HeapProof = default;
     defer close_heap_proof(&a);
@@ -160,13 +167,19 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, start: bool, au
             startup_rules();
             shared_frame_rules();
             suspended_rules();
-            if audit {
-                startup_example_rules();
-                owner_entry_rules();
-                owner_return_rules();
-                resumed_rules();
-            }
+            if audit { startup_example_rules(); }
         }
+    }
+    // An inline-only export may precede the first borrowed one. Emit the
+    // shared proof once, before its first user, even outside the audit.
+    if start && !*owners && (borrowed || audit) {
+        owner_entry_rules();
+        owner_return_rules();
+        resumed_rules(audit);
+        provenance_rules();
+        provenance_calls();
+        provenance_startup();
+        *owners = true;
     }
     // Generate only numeric namespace suffixes. The identifier bytes
     // are proof data, never fragments of the proof language.
@@ -237,8 +250,9 @@ fn exported_frames(root: u8*, args: u8**, count: i32, start: bool, audit: bool):
     if count <= 0 || count % 2 != 0 {
         return heap_problem("Give a source path and the export name for each function.");
     }
+    var owners = false;
     for (var i: i32 = 0; i < count; i += 2) {
-        if !exported_frame(root, args[i], args[i+1], convert(usize, i/2), start, audit) { return false; }
+        if !exported_frame(root, args[i], args[i+1], convert(usize, i/2), start, audit, &owners) { return false; }
     }
     puts("end OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports");
     return true;

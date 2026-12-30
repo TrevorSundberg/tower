@@ -288799,3 +288799,210 @@ compiler generation and browser suite still run in the full hook.
 Upstream 5ced52e93 independently added this readiness check. Kept
 the upstream browser fixture and retained the delayed-load evidence
 above. No additional browser change is needed for this increment.
+
+### 2026-12-29 · Stronghold follows a borrowed array into a private helper
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--which-allocation-supplied-the-helper-argument)
+records the allocation identity, slot copies, checked selection of
+both index arguments and correspondence to recorded startup. The
+[editable inventory program](../scaffolding/examples/proofs/stronghold_access/inventory.tower)
+interleaves an owner write with two loans. It uses the public
+exporter. An independent proof checks all four allocation choices,
+including failures. Lean and Tower accepted all 334 named results
+for source and raw Foundation. All 45 altered proof replays and six
+altered compiler inputs failed as expected. These results assume
+faithful projection and a single array with no allocation inside
+the helper. Deriving the interior pointer used by each access from
+the owner route remains open.
+
+The preceding change on `700fb5ae3` passed the full local recipe in
+812.582 s and Jenkins 1376 in 1118.561 s plus 3 ms queue time.
+The public receipt still identified `d9eec2ad2` and both listed
+archive downloads returned HTTP 404. The current proof work has a
+separate qualification record in `stronghold-live-results/qualify`.
+
+### 2026-12-29 · Stronghold checks both interior addresses of a copy
+
+The [next proof](research/stronghold-proofs-proposal.md#2026-12-29--which-bytes-does-the-borrowed-copy-change)
+follows the borrowed allocation through both base loads and the
+saved destination. It proves the value at that destination and
+preservation of the other shelves at the store. A skipped copy has
+no heap actions. Source and raw Foundation exports each replayed
+336 axiom-free results in Lean and Tower. The result assumes a
+faithful projection of the supported single-array program.
+
+The old tree passed local qualification in 814.067 s after one
+timeout. Main changed before commit. Reconciled the journal with
+`ae5eeafcb`, retained all checks and included the new proof in the
+next full run. The final query and release operand are next.
+
+### 2026-12-29 · The last Stronghold array read and release
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--can-reused-pointer-bytes-authorize-the-next-release)
+follows the final owner slot into the query and release. Immediately
+after release the pointer word is still there. In any checked
+continuation the retired identity cannot justify an access, resize,
+second release or owner route. A control reusing the first identity
+at the second release failed in 28 projections while all original
+histories passed. Public inventory export checked 339 axiom-free
+results per input. The proof assumes faithful compiler projection
+and modeled memory behavior for this restricted program shape.
+
+The preceding run passed local qualification in 861.189 s. Main
+advanced before commit. Kept the incoming grid changes and all
+Stronghold work. Qualification records are under
+`stronghold-live-results/qualify`.
+
+### 2026-12-29 · Stronghold owner proof qualification and test scheduling
+
+The optional full last-reader replay passed both worker counts.
+The full local recipe passed on 7452585d0 in 723.685 s, including
+236 browser cases. The hook blocked the commit on upstream change.
+Repeated cold builds took roughly 500 s for core checks before
+starting language checks. For the scheduler change in eb00098f5,
+preserve verified compiler inputs while rebuilding both native test
+runners from the fresh scheduler. Independent checks confirmed
+both rebuild once, dependent reactors are withheld and changes to
+checker, compiler and build rules invalidate reuse. All tests and
+deadlines remain in place. See the
+[experiment](research/stronghold-proofs-proposal.md#2026-12-29--qualifying-the-owner-proof-across-concurrent-changes)
+and the local per-tree record in `stronghold-live-results/qualify`.
+
+### 2026-12-29 · Stronghold qualification across a handoff script change
+
+The complete local build on eb00098f5 passed in 783.711 s. The
+next backend change required a cold compiler build and timed out
+at Intgine step 77 of 127. The later handoff change in 040e014d8
+now preserves unrelated compiler inputs. The fresh handoff script
+and test matched the new checkout. The recipe still runs both tools
+and verifies the packages. See the [controls](research/stronghold-proofs-proposal.md#2026-12-29--qualifying-the-owner-proof-across-concurrent-changes).
+
+### 2026-12-29 · Wait for the shader probe before checking the shipped compiler
+
+During the Stronghold qualification on 9986ef6fe, the shipped compiler
+probe read `window.shaderHost` before its inline module ran. In Playwright's
+trace, adding the tag returned at 240564.794 ms and evaluating the probe
+started at 240567.969 ms. The concurrent converged page had time to
+initialize while compiling. Its first probe came 132 seconds later.
+Wait for the module to expose `useCompiler` in each page. A missing host
+fails within ten seconds. Keep both contexts, the generation checks,
+the comparison of shaders and object hashes and the original test deadline.
+Reproduce with the full `bash ./internal.sh` recipe including the desktop
+compiler generation test in `compiler-first-edit.spec.mjs`. The local
+trace and screenshots are in `stronghold-live-results/qualify/live692-browser`.
+
+### 2026-12-29 · Stronghold checks guard operands and allocator outcomes
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--does-the-proof-use-the-same-slots-as-the-checked-copy)
+records the typed reader, compiler diagnostics, single-owner lifetime
+theorems, assumptions and reproduction commands. At both target widths
+the modeled execution now uses the exact guarded operands and return
+sample. The allocation tests exercise repeated addresses, a stale offer
+and a later successful request. The program and answer checks passed
+Lean and both Tower worker counts. This covers the private-copy
+fragment. General compiler admission and concurrency remain open.
+
+On 2b88e4000 the complete recipe passed in 852.362 s including the
+compiler generation probe, 236 browser passes, bootstrap comparison
+and all 428 local assets. Verified the package checksum. The hook
+declined to commit after main moved. Fast-forwarded to b23fe788d,
+verified both appended journal entries and preserved every other
+input. A fresh proof build and nine focused tests passed on the
+combined change. No qualification deadline or coverage was reduced.
+
+### 2026-12-29 · Stronghold checks each initializing store
+
+See the [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--can-a-borrower-read-a-byte-the-owner-has-yet-to-write)
+for the exact prefix and unreadable byte guarantees, assumptions and
+replay steps. The integrated checker regenerated all six focused
+exports exactly and the nine native tests passed. The general proof
+for every accepted program remains open.
+
+**Local qualification.** Tree 9301872cb on 30d6ca428 hit 900 s
+after 236 browser passes in 681 s, native and sanitizer lanes in
+523 s and platform handoffs in 635 s. No receipt or commit. The
+282 s generation and 168 s compiler activation scenarios test
+different edits and both remain. In the native artifact lane the
+Stronghold driver groups took 227.80, 243.69 and 274.57 s. Share
+one allocation and disjoint indices within each related group.
+Preserve the same interpreter and input forms. The following
+positive cases now share compiler setup and expected transcripts.
+
+| Fixture | Original behavior and first line of its check |
+| --- | --- |
+| readers | shared readers 1, local writers 5, callee's last read 9, direct source 13, waiting reader 15, older reader 18 |
+| element | direct addresses 1, saved source 4, renewed destination 6 |
+| locals | nested loop return 10, fixed callback 11, after the existing nine local cases |
+
+Changed one input per original case. All eleven produced a mismatch
+at the indicated line. Rechecked source and raw interpreter results
+in each retained mode. The three complete driver groups passed with
+135 unchanged negative calls. This removes 26 compiler launches
+across those workflows. No browser or negative test was dropped.
+
+**Inputs.** After reconciling 0950e777a, verify the extension,
+its receipt and the Stronghold driver by names, modes and clean
+status alongside the existing standalone tests. Carry timestamps
+only for identical bytes. The native driver depfile names the test,
+the opcode runner hashes all scaffolding for both targets, and a
+matching reactor depfile or Ninja dependency log prevents reuse of
+that reactor. The extension feeds the browser opcode entry. A direct
+check from 9301872cb to c62763cdf found zero file differences from
+the candidate, a shared unchanged Bedrock inode and fresh copies
+of all four checked edits. Synthetic text and binary dependencies
+withheld both reactors. Changing Bedrock or adding a proof module
+prevented all reuse. Every release check and packaging step still runs.
+
+### 2026-12-29 · Stronghold links every scalar action to the released allocation
+
+The [proof journal](research/stronghold-proofs-proposal.md#2026-12-29--which-accesses-belong-to-the-array-that-was-released)
+records the exact access sequence, branch controls, remaining
+assumptions, proof driver split and focused replay. The complete
+local recipe passed on 356f2f114 against 0950e777a in 869.462 s.
+Verified archive 398839b12fb97b2952e87ba8aa13ae9e759758f53fa482556f992971b8b0a13d
+and 86 packaged files in 71 examples. All 236 browser tests passed.
+The three Stronghold driver groups finished in 135.05, 145.93 and
+163.59 s. This run also rebuilt the browser opcode entry, proof
+checker and driver tests. The difference in timings includes other
+changed build inputs. Main moved before commit. Incorporated the
+new compiler, async restriction, release checks and journal from
+9da701602. The previous result does not qualify the new base.
+
+### 2026-12-29 · Stronghold checks the allocation decision at every call
+
+[The proof journal](research/stronghold-proofs-proposal.md) records
+the declaration order, zero initializer, allocation extent and typed
+branch observations. With the independent reader enabled, the
+inventory proof retains those facts on all initializer assignments,
+including failed requests. The experiment on 9da701602 replayed 420
+program and 38 answer obligations through Lean and both Tower
+worker counts. All four projections test agreeing yet out-of-range
+counts as well as alterations to individual operands. The result
+still assumes faithful extraction of the modeled fragment.
+
+Full local recipe 697 reached the 900 s limit building Intgine
+fixtures. Rerun 698 on 6c865a872 passed in 804.872 s, including
+236 browser checks and a 459 s bootstrap comparison. Verified the
+site archive and packaged examples. The hook kept the changes
+uncommitted after main advanced. Merged the journal entries on
+c9b02bb0d and included the allocation proof for requalification.
+
+### 2026-12-30 · Stronghold checks the caller's three assignments
+
+[The proof journal](research/stronghold-proofs-proposal.md#2026-12-30--did-the-borrow-use-this-callers-arguments)
+records the independent read of both index arguments and the borrowed
+pointer, their ordered uses in the suspended caller, and what the kernel
+assumes. A matcher setting had expired at a namespace boundary. The
+corrected export has 421 named results and 42 controls without axioms.
+Both Tower worker counts and the independent Lean kernel accepted them.
+The reader and the policy rejected 48 additional typed substitutions.
+The replay covers the private-helper fragment. Inline-only exports and
+the general admission theorem are still open.
+
+The 699 deadline stopped language fixture generation after 236 browser
+passes. Keep all negative cases, both interpreter paths and all expected
+output lines. Sharing the setup for six reference cases saves twelve
+compiler launches. Six separate output changes exposed regressions in
+the intended sections. Commands, measurements and qualification details
+are in the linked entry and `stronghold-live-results/qualify/RESULTS.md`
+beside the checkout.

@@ -3,7 +3,7 @@ import utility_checks;
 
 // Carry the actual return through the rest of startup and relate every
 // read, successful allocation and release to that same execution.
-export fn resumed_rules(): void {
+export fn resumed_rules(audit: bool): void {
     puts("namespace Resumed");
     puts("open Cells Reentrant GuardExecution LifetimeOfArray ArrayReads Sequence CallerLoans Acquire");
     puts("open Cells.StackBoundary _root_.OwnerInput.Runtime _root_.OwnerInput.Runtime.Initializer _root_.OwnerInput.Runtime.Unified");
@@ -568,40 +568,7 @@ export fn resumed_rules(): void {
     puts("      stateValid n.heap = true ∧ n.retiring = 0 ∧ Reserved stackEnd n.heap ∧");
     puts("      admissible n rs = true ∧ Sequence.Framed m n ∧ NoNewLive m n");
     puts("");
-    puts("theorem verifiedOutput {t via cs count spec} (body : Call t via)");
-    puts("    (ok : Runtime.Initializer.accepted t cs = true) (span : Runtime.Initializer.room t frameBase) (space : frameBase+t.frame ≤ stackEnd)");
-    puts("    (calls : Runtime.Initializer.requests cs = count)");
-    puts("    (proof : Output.verifies t.program cs count spec = true) : EveryRead t via cs count spec := by");
-    puts("  intro m valid idle reserved rs loans proposal seed");
-    puts("  obtain ⟨sizes,more⟩ := heapSplitBool _ _ ok");
-    puts("  obtain ⟨width,remaining⟩ := heapSplitBool _ _ more");
-    puts("  obtain ⟨_,code⟩ := heapSplitBool _ _ remaining");
-    puts("  have empty : represents t Runtime.Initializer.start frameBase (fun _ => 0) (fun _ => 0) (fun _ => 0) :=");
-    puts("    by refine ⟨span,?_,fun _ _ _ => rfl,True.intro⟩; intro _ _ p; cases p");
-    puts("  have unique : Distinct t.image.width Runtime.Initializer.start.words := by intro _ _ p; cases p");
-    puts("  have held : Holds t frameBase m (fun _ => 0) Runtime.Initializer.start.words := by intro _ _ p; cases p");
-    puts("  obtain ⟨n,steps,bits,exec,len,safe,final⟩ :=");
-    puts("    Resumed.progress (pos := 0) body sizes (of_decide_eq_true width) unique empty held space");
-    puts("      reserved code (supplies t proposal) valid idle loans seed");
-    puts("  have size := len.trans calls");
-    puts("  have result := of_decide_eq_true (Output.covers proof bits size)");
-    puts("  rw [result] at exec");
-    puts("  exact ⟨n,steps,bits,exec,size,safe,balanced safe,memorySafe space reserved safe,noStaleSlots (of_decide_eq_true width) span space code safe exec,final,finalState space safe⟩");
-    puts("#print axioms Resumed.verifiedOutput");
-    puts("");
-    puts("theorem allAccess {root w api arity p b vs image q cs count spec}");
-    puts("    (cert : Link.Certified w api arity p b vs image) (read : Link.load image = some q)");
-    puts("    (size : Link.enough root q = true)");
-    puts("    (ok : Link.ready (Link.startup root w arity p b vs image q (fun _ => 0)) cs = true)");
-    puts("    (calls : Runtime.Initializer.requests cs = count)");
-    puts("    (proof : Output.verifies p cs count spec = true) :");
-    puts("    EveryRead (startup root w arity p b vs image q) vs cs count spec := by");
-    puts("  have ready : Link.ready (startup root w arity p b vs image q) cs = true :=");
-    puts("    (Link.Structural.independent _ (dispatch root w p b vs image) cs).trans ok");
-    puts("  obtain ⟨layout,code⟩ := heapSplitBool _ _ ready");
-    puts("  obtain ⟨_,span,space⟩ := of_decide_eq_true layout");
-    puts("  exact Resumed.verifiedOutput (checkedBody cert read size) code span space calls proof");
-    puts("#print axioms Resumed.allAccess");
+    if audit { resumed_answers(); }
     puts("");
     puts("");
     puts("open _root_.OwnerInput.Runtime.Concrete");
@@ -639,4 +606,42 @@ export fn resumed_rules(): void {
     puts("    events,pairs,exactState state,none⟩");
     puts("#print axioms Resumed.measuredReads");
     puts("end Resumed");
+}
+
+// Fixture-specific output checks are independent of the general safety proof.
+fn resumed_answers(): void {
+    puts("theorem verifiedOutput {t via cs count spec} (body : Call t via)");
+    puts("    (ok : Runtime.Initializer.accepted t cs = true) (span : Runtime.Initializer.room t frameBase) (space : frameBase+t.frame ≤ stackEnd)");
+    puts("    (calls : Runtime.Initializer.requests cs = count)");
+    puts("    (proof : Output.verifies t.program cs count spec = true) : EveryRead t via cs count spec := by");
+    puts("  intro m valid idle reserved rs loans proposal seed");
+    puts("  obtain ⟨sizes,more⟩ := heapSplitBool _ _ ok");
+    puts("  obtain ⟨width,remaining⟩ := heapSplitBool _ _ more");
+    puts("  obtain ⟨_,code⟩ := heapSplitBool _ _ remaining");
+    puts("  have empty : represents t Runtime.Initializer.start frameBase (fun _ => 0) (fun _ => 0) (fun _ => 0) :=");
+    puts("    by refine ⟨span,?_,fun _ _ _ => rfl,True.intro⟩; intro _ _ p; cases p");
+    puts("  have unique : Distinct t.image.width Runtime.Initializer.start.words := by intro _ _ p; cases p");
+    puts("  have held : Holds t frameBase m (fun _ => 0) Runtime.Initializer.start.words := by intro _ _ p; cases p");
+    puts("  obtain ⟨n,steps,bits,exec,len,safe,final⟩ :=");
+    puts("    Resumed.progress (pos := 0) body sizes (of_decide_eq_true width) unique empty held space");
+    puts("      reserved code (supplies t proposal) valid idle loans seed");
+    puts("  have size := len.trans calls");
+    puts("  have result := of_decide_eq_true (Output.covers proof bits size)");
+    puts("  rw [result] at exec");
+    puts("  exact ⟨n,steps,bits,exec,size,safe,balanced safe,memorySafe space reserved safe,noStaleSlots (of_decide_eq_true width) span space code safe exec,final,finalState space safe⟩");
+    puts("#print axioms Resumed.verifiedOutput");
+    puts("");
+    puts("theorem allAccess {root w api arity p b vs image q cs count spec}");
+    puts("    (cert : Link.Certified w api arity p b vs image) (read : Link.load image = some q)");
+    puts("    (size : Link.enough root q = true)");
+    puts("    (ok : Link.ready (Link.startup root w arity p b vs image q (fun _ => 0)) cs = true)");
+    puts("    (calls : Runtime.Initializer.requests cs = count)");
+    puts("    (proof : Output.verifies p cs count spec = true) :");
+    puts("    EveryRead (startup root w arity p b vs image q) vs cs count spec := by");
+    puts("  have ready : Link.ready (startup root w arity p b vs image q) cs = true :=");
+    puts("    (Link.Structural.independent _ (dispatch root w p b vs image) cs).trans ok");
+    puts("  obtain ⟨layout,code⟩ := heapSplitBool _ _ ready");
+    puts("  obtain ⟨_,span,space⟩ := of_decide_eq_true layout");
+    puts("  exact Resumed.verifiedOutput (checkedBody cert read size) code span space calls proof");
+    puts("#print axioms Resumed.allAccess");
 }

@@ -127,6 +127,9 @@ fn array_edges(n: FoundationNode*, kind: u32, public_function: bool, items: usiz
 fn array_edges_with_else(n: FoundationNode*, kind: u32, public_function: bool, items: usize, allow_else: bool): bool {
     if n == null || n.kind != kind || n.third != null || (n.otherwise != null && (!allow_else || kind != KIf))
         || n.external || n.script_call || n.indirect != (kind == KIndex)
+        // This owner uses indirect pointer indexing. A fixed-array bound
+        // would insert a check that is absent from the admitted program.
+        || (kind == KIndex && n.index_limit != 0)
         || n.exported != public_function { return false; }
     var binary = kind == KBinary || kind == KIndex;
     var value = kind == KDeclare || kind == KAddress || kind == KLoad || kind == KIf
@@ -1728,6 +1731,18 @@ fn saved_array_read(end: void**, reference: void*, w: u32, layout: ArrayLayout*)
     return array_typed(load, KLoad, w, SUSize, 0) && array_refers(sem_get(load).value, end[0], w, SUSize, 1);
 }
 
+// Prefer the unexpected operand when a typed row is available.
+// An incomplete Foundation row can lack that edge entirely.
+fn array_issue_at(item: void*, at: usize*, message: u8*): u8* {
+    if item != null && sem_get(item) != null { *at = sem_get(item).start; }
+    return message;
+}
+
+fn array_source(item: void*): void* {
+    if item == null || sem_get(item) == null || sem_get(item).value == null { return item; }
+    return sem_get(item).value;
+}
+
 // The initializer prints the final read. A function instead writes it to
 // its own initialized scalar and returns that scalar after the release.
 fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**, top: bool, guard: void*, w: u32,
@@ -1750,10 +1765,15 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         }
         answer = sem_get(entry.body).items.data[0];
         if !array_local(answer, w, SUSize, 0, false, &layout) || !array_literal(sem_get(answer).value, w, SUSize)
-            || sem_get(sem_get(answer).value).bits != 0 || !array_local(a[5], w, SUSize, 0, false, &layout)
-            || !array_refers(sem_get(a[5]).value, answer, w, SUSize, 0) || a[6] == null
-            || !array_shape(sem_get(a[6]), KReturn) || !array_refers(sem_get(a[6]).value, a[5], w, SUSize, 0) {
-            return "Stronghold needs an initial result of zero. Return the result after the array scope.";
+            || sem_get(sem_get(answer).value).bits != 0 {
+            return array_issue_at(array_source(answer), at, "Stronghold needs an initial result of zero in case the array allocation fails.");
+        }
+        var final_value = "Stronghold needs the saved result after the array scope. Return the local result you assigned before release.";
+        if !array_local(a[5], w, SUSize, 0, false, &layout) || !array_refers(sem_get(a[5]).value, answer, w, SUSize, 0) {
+            return array_issue_at(array_source(a[5]), at, final_value);
+        }
+        if a[6] == null || !array_shape(sem_get(a[6]), KReturn) || !array_refers(sem_get(a[6]).value, a[5], w, SUSize, 0) {
+            return array_issue_at(array_source(a[6]), at, final_value);
         }
     }
     *at = sem_get(a[0]).start;
@@ -1850,12 +1870,31 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
     if length-i != tail { return unsupported; }
     var end = &nodes[length-5];
     if end[2] != null && sem_get(end[2]) != null { *at = sem_get(end[2]).start; }
-    if !array_alias(end[0], owner, w, &layout) || !array_local(end[1], w, SUSize, 0, false, &layout)
-        || !array_index(sem_get(end[1]).value, end[0], w, &result.output) { return unsupported; }
-    if !array_alias(end[3], owner, w, &layout) || !array_typed(end[4], KFree, w, SVoid, 0)
-        || !array_refers(sem_get(end[4]).left, end[3], w, SUSize, 1) {
-        *at = sem_get(end[4]).start;
-        return "Stronghold needs one scoped array. Release the original array in the owner, using defer free(array) after the null check.";
+    var read_error = "Stronghold cannot trace the final read to this allocation. Index the original array directly before release.";
+    if !array_alias(end[0], owner, w, &layout) {
+        return array_issue_at(array_source(end[0]), at, read_error);
+    }
+    if !array_local(end[1], w, SUSize, 0, false, &layout) {
+        return array_issue_at(end[1], at, read_error);
+    }
+    var access = sem_get(end[1]).value;
+    if !array_index(access, end[0], w, &result.output) {
+        if array_typed(access, KIndex, w, SUSize, 0) {
+            var index = sem_get(access);
+            if !array_refers(index.left, end[0], w, SUSize, 1) { return array_issue_at(index.left, at, read_error); }
+            if !array_literal(index.right, w, SUSize) {
+                return array_issue_at(index.right, at, "Stronghold needs a constant index for the final array read. Choose an in-bounds usize literal.");
+            }
+        }
+        return array_issue_at(access, at, read_error);
+    }
+    var release_error = "Stronghold needs one scoped array. Release the original array in the owner, using defer free(array) after the null check.";
+    if !array_alias(end[3], owner, w, &layout) {
+        return array_issue_at(array_source(end[3]), at, release_error);
+    }
+    if !array_typed(end[4], KFree, w, SVoid, 0) { return array_issue_at(end[4], at, release_error); }
+    if !array_refers(sem_get(end[4]).left, end[3], w, SUSize, 1) {
+        return array_issue_at(sem_get(end[4]).left, at, release_error);
     }
     if top {
         if !array_typed(end[2], KPrint, w, SVoid, 0) { return unsupported; }

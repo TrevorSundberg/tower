@@ -215,8 +215,6 @@ export fn startup_result(width: usize, borrowed: bool): void {
     puts("set_option maxRecDepth 65536");
     puts("set_option maxHeartbeats 18000000");
     if borrowed {
-        puts("def code : Link.Loaded := ⟨guardCode,declaration,helperSlots,child,childSites,");
-        puts("  header,programSlots,programIds,programRows,ownerSites⟩");
         lean_text("def target (st : Bytes) := Link.startup rootFrame "); lean_index(width);
         puts(" arity program programBranch via image code st");
     } else {

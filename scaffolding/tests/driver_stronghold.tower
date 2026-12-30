@@ -102,6 +102,36 @@ fn profile_unit(compiler: u8*, jobs: u8*, source: u8*, reason: u8*): void {
     profile_link(compiler, jobs, "entry.tower", source, reason);
 }
 
+// Keep the three forms of element transfer on disjoint triples. Read the
+// nine results in order on the source and again after reloading Foundation.
+fn profile_element_arguments(compiler: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    driver_check(driver_text(&source, "import tower;\nfn put(d:usize*,s:usize*):void {*d=*s;}\n")
+        && driver_text(&source, "var a=alloc(usize,9);\nif a!=null {\n    defer free(a);\n")
+        && driver_text(&source, "    a[0]=16; a[1]=24; a[2]=32;\n    a[3]=16; a[4]=24; a[5]=32;\n    a[6]=16; a[7]=24; a[8]=32;\n")
+        && driver_text(&source, "\n    // element\n    // Check fresh addresses on each call while the source has a reader.\n")
+        && driver_text(&source, "    var before=&a[0]; var shared_price=&a[1]; print(*before);\n")
+        && driver_text(&source, "    put(&a[0],&a[1]); var after_copy=&a[0]; put(&a[2],&a[0]);\n")
+        && driver_text(&source, "    print(*shared_price); print(*after_copy);\n")
+        && driver_text(&source, "\n    // argument\n    // The first saved source ends at the call. The second stays live.\n")
+        && driver_text(&source, "    var first_source=&a[3]; var second_source=&a[4];\n")
+        && driver_text(&source, "    put(&a[5],first_source); put(&a[3],second_source);\n")
+        && driver_text(&source, "    var copied_price=&a[5]; print(*copied_price); print(*second_source);\n")
+        && driver_text(&source, "\n    // destination\n    // Write twice through one name, then pass that name as the source.\n")
+        && driver_text(&source, "    var updated_price=&a[6]; var other_price=&a[7]; var last_source=&a[8];\n")
+        && driver_text(&source, "    put(updated_price,&a[7]); print(*updated_price);\n")
+        && driver_text(&source, "    put(updated_price,last_source); print(*updated_price);\n")
+        && driver_text(&source, "    put(other_price,updated_price); print(*other_price); print(*last_source);\n}\n")
+        && host_text_terminate(&source), "Prepare Stronghold element arguments");
+    driver_units_fixture("element.tower", source.data);
+    profile_build(compiler, "element.tower", "4", true, "element.foundation", null);
+    // element 1-3, argument 4-5, destination 6-9.
+    var wanted = "16\n24\n24\n16\n24\n24\n32\n32\n32\n";
+    profile_output(compiler, "element.tower", "--interpret", null, wanted);
+    profile_output(compiler, "element.foundation", "--interpret-fast", null, wanted);
+}
+
 fn profile_array(compiler: u8*): void {
     // Compile the same imported guard and array from source and raw
     // Foundation. One invalid request is skipped before a valid copy.
@@ -139,35 +169,18 @@ fn profile_array(compiler: u8*): void {
     profile_output(compiler, "updated.foundation", "--interpret-fast", null, "24\n24\n");
     profile_reject(compiler, "import tower; import bounds; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; if can_transfer(2,1,0){a[0]=a[1];} var p=&a[0]; print(*p); if can_transfer(2,1,0){a[0]=a[1];} var q=&a[0]; print(*p);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
-    // A helper may read a live shared source and write a different
-    // destination. The second invocation needs a fresh argument check.
-    driver_units_fixture("element.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; var p=&a[0]; var q=&a[1]; print(*p); put(&a[0],&a[1]); var r=&a[0]; put(&a[2],&a[0]); print(*q); print(*r);}");
-    profile_build(compiler, "element.tower", "4", true, "element.foundation", null);
-    profile_output(compiler, "element.tower", "--interpret", null, "16\n24\n24\n");
-    profile_output(compiler, "element.foundation", "--interpret-fast", null, "16\n24\n24\n");
+    profile_element_arguments(compiler);
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[0]); put(&a[0],&a[1]); print(*p);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[1]); print(*p);}", "distinct indices");
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[2]); print(*p);}", "past the array");
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*s=*d;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[1],&a[0]); print(*p);}", "private element helper");
-    // The callee's load is a use of the actual source binding, even
-    // if the caller never prints the written element. After the call
-    // that binding may be dead while a second reader stays live.
-    driver_units_fixture("argument.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; var p=&a[0]; var q=&a[1]; put(&a[2],p); put(&a[0],q); var r=&a[2]; print(*r); print(*q);}");
-    profile_build(compiler, "argument.tower", "4", true, "argument.foundation", null);
-    profile_output(compiler, "argument.tower", "--interpret", null, "16\n24\n");
-    profile_output(compiler, "argument.foundation", "--interpret-fast", null, "16\n24\n");
+    // Overwriting a saved source before the call invalidates the read
+    // inside the helper, even if the destination is never printed.
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,3); if a!=null {defer free(a); a[0]=24; a[1]=24; a[2]=32; var p=&a[0]; var q=&a[1]; put(&a[0],q); var r=&a[0]; put(&a[2],p); print(*r);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; put(&a[0],p); var r=&a[0]; print(*r);}", "distinct indices");
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var q=&a[1]; p=q; put(&a[0],p); print(*q);}", "Bind a new name");
-    // Only the supplied destination can be reused after the write.
-    // Exercise both argument forms, a second write, and a later read
-    // through the renewed name in a different argument position.
-    driver_units_fixture("destination.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; var p=&a[0]; var q=&a[1]; var r=&a[2]; put(p,&a[1]); print(*p); put(p,r); print(*p); put(q,p); print(*q); print(*r);}");
-    profile_build(compiler, "destination.tower", "4", true, "destination.foundation", null);
-    profile_output(compiler, "destination.tower", "--interpret", null, "24\n32\n32\n32\n");
-    profile_output(compiler, "destination.foundation", "--interpret-fast", null, "24\n32\n32\n32\n");
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=16; var p=&a[0]; var alias=&a[0]; put(p,&a[1]); print(*alias);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var other=&a[0]; put(p,other);}", "distinct indices");
@@ -357,6 +370,49 @@ fn profile_growing_log(compiler: u8*, tail: u8*, reason: u8*): void {
     profile_output(compiler, "writers.tower", "--interpret", reason, reason == null ? "15\n15\n" : "");
 }
 
+// Check both arms of each comparison. The six groups share a helper and
+// one allocation. Each gets its own elements, names and output lines.
+fn profile_branch_references(compiler: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    driver_check(driver_text(&source, "import tower;\nfn put(d:usize*,s:usize*):void {*d=*s;}\n")
+        && driver_text(&source, "var a=alloc(usize,13);\nif a!=null {\n    defer free(a);\n")
+        && driver_text(&source, "    a[0]=16; a[1]=31; a[2]=16; a[3]=31;\n    a[4]=16; a[5]=31; a[6]=16; a[7]=31;\n")
+        && driver_text(&source, "    a[8]=16; a[9]=31; a[10]=22;\n    a[11]=16; a[12]=31;\n")
+        && driver_text(&source, "\n    // readers\n    // End each borrow at its own last use, even across a helper call.\n")
+        && driver_text(&source, "    var p_read=&a[0]; var q_read=&a[1]; var price_read=*q_read;\n")
+        && driver_text(&source, "    if price_read<40 {\n        var x=&a[0]; var y=&a[1]; print(*y); put(q_read,x); print(*x); print(*q_read);\n")
+        && driver_text(&source, "    } else {\n        var u=&a[0]; var r=&a[0]; print(*r); print(*u); *p_read=price_read;\n    }\n    print(*p_read);\n")
+        && driver_text(&source, "\n    // writers\n    // Read a local writer, lend it as a source, then borrow after the join.\n")
+        && driver_text(&source, "    var p_write=&a[2]; var q_write=&a[3]; var old=*p_write; var sale=*q_write;\n")
+        && driver_text(&source, "    if sale<40 {\n        var x=&a[2]; put(x,q_write); print(*x); *x=old; print(*x); put(q_write,x);\n")
+        && driver_text(&source, "    } else {\n        var y=&a[2]; *y=sale; print(*y);\n    }\n    var latest=&a[2]; print(*latest); print(*q_write);\n")
+        && driver_text(&source, "\n    // offer\n    // The callee makes the last read of the local after a disjoint store.\n")
+        && driver_text(&source, "    var p_offer=&a[4]; var q_offer=&a[5]; var price_offer=*q_offer;\n")
+        && driver_text(&source, "    if price_offer<40 {\n        var x=&a[4]; print(*x); put(q_offer,p_offer); print(*x);\n")
+        && driver_text(&source, "        *q_offer=price_offer; print(*q_offer); put(q_offer,x);\n    } else {print(*p_offer);}\n    print(*q_offer);\n")
+        && driver_text(&source, "\n    // direct\n    // A fresh source may be read again or end at the call.\n")
+        && driver_text(&source, "    var p_direct=&a[6]; var q_direct=&a[7]; var price_direct=*q_direct;\n")
+        && driver_text(&source, "    if price_direct<40 {\n        var x=&a[6]; put(q_direct,x); print(*x);\n")
+        && driver_text(&source, "    } else {\n        var y=&a[7]; put(p_direct,y);\n    }\n    print(*q_direct);\n")
+        && driver_text(&source, "\n    // waiting\n    // An unrelated call precedes the first use of the local.\n")
+        && driver_text(&source, "    var p_wait=&a[8]; var q_wait=&a[9]; var r_wait=&a[10]; var price_wait=*q_wait;\n")
+        && driver_text(&source, "    if price_wait<40 {\n        var x=&a[8]; put(q_wait,r_wait); print(*q_wait); put(q_wait,x); print(*x);\n")
+        && driver_text(&source, "    } else {\n        var y=&a[8]; *q_wait=price_wait; print(*y);\n    }\n    print(*q_wait);\n")
+        && driver_text(&source, "\n    // earlier\n    // Lend the older name while the new reader waits. Compare again after the join.\n")
+        && driver_text(&source, "    var p_early=&a[11]; var q_early=&a[12]; var price_early=*q_early;\n")
+        && driver_text(&source, "    if price_early<12 {\n        var x=&a[11]; put(q_early,p_early); print(*x);\n")
+        && driver_text(&source, "    } else {\n        var x=&a[11]; put(q_early,p_early); print(*x);\n    }\n")
+        && driver_text(&source, "    var now=*q_early;\n    if now<30 {\n        var y=&a[11]; var z=&a[12];\n")
+        && driver_text(&source, "        print(*p_early); print(*q_early); print(*z); put(q_early,y);\n    } else {print(*p_early);}\n    print(*q_early);\n}\n")
+        && host_text_terminate(&source), "Prepare Stronghold branch references");
+    driver_units_fixture("readers.tower", source.data);
+    profile_build(compiler, "readers.tower", "4", true, "readers.foundation", null);
+    // readers 1-4, writers 5-8, offer 9-12, direct 13-14, waiting 15-17, earlier 18-22.
+    var wanted = "31\n16\n16\n16\n31\n16\n16\n16\n16\n16\n31\n16\n16\n16\n22\n16\n16\n16\n16\n16\n16\n16\n";
+    profile_output(compiler, "readers.foundation", "--interpret-fast", null, wanted);
+}
+
 // These cases use their own files. Run them with the single-unit
 // checks so both driver processes can make progress together.
 fn profile_local_references(compiler: u8*): void {
@@ -373,11 +429,7 @@ fn profile_local_references(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {print(*p);} else {var x=&a[1]; print(*x);} print(*p);}", "past the array");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {var x=&a[0]; print(*p);} else {print(*p);} print(*p);}", "branch-local reference");
-    // End each borrow at its own last use, even with a helper
-    // between reads of a different element. Test both paths.
-    driver_units_fixture("readers.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; var y=&a[1]; print(*y); put(q,x); print(*x); print(*q);} else {var u=&a[0]; var r=&a[0]; print(*r); print(*u); *p=v;} print(*p);}");
-    profile_build(compiler, "readers.tower", "4", true, "readers.foundation", null);
-    profile_output(compiler, "readers.foundation", "--interpret-fast", null, "31\n16\n16\n16\n");
+    profile_branch_references(compiler);
     // An unread source and its writer refer to the same element.
     // Reading the source earlier cannot make this call safe.
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; var y=&a[1]; print(*y); put(p,x);} else {print(*p);} print(*q);}", "cannot write and read the same element");
@@ -387,11 +439,6 @@ fn profile_local_references(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
     // A read of the other name at the same address does not count.
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<40 {var x=&a[0]; var y=&a[0]; print(*x); print(*x);} else {print(*p);} print(*p);}", "a use of each branch-local reference");
-    // Either arm can introduce a writer. Read its own updates, pass it
-    // as a source, and borrow the element again after the join.
-    driver_units_fixture("writers.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var old=*p; var sale=*q; if sale<40 {var x=&a[0]; put(x,q); print(*x); *x=old; print(*x); put(q,x);} else {var y=&a[0]; *y=sale; print(*y);} var latest=&a[0]; print(*latest); print(*q);}");
-    profile_build(compiler, "writers.tower", "4", true, "writers.foundation", null);
-    profile_output(compiler, "writers.foundation", "--interpret-fast", null, "31\n16\n16\n16\n");
     // Even an equal store in an untaken arm invalidates the incoming
     // reference. A later writer cannot rescue a stale local either.
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<12 {var x=&a[0]; *x=v;} else {print(*p);} print(*p);}", "path to this use");
@@ -415,30 +462,10 @@ fn profile_local_references(compiler: u8*): void {
     // after the join, even when this path is untaken.
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[1]; var q=&a[1]; var v=*p; if v<12 {var x=&a[0]; print(*x); *p=v; print(*x);} else {print(*p);} print(*q);}", "path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
-    // Keep the local live through both sorts of argument, including
-    // a read performed only by the callee after a disjoint store.
-    driver_units_fixture("offer.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; print(*x); put(q,p); print(*x); *q=v; print(*q); put(q,x);} else {print(*p);} print(*q);}");
-    profile_build(compiler, "offer.tower", "4", true, "offer.foundation", null);
-    profile_output(compiler, "offer.foundation", "--interpret-fast", null, "16\n16\n31\n16\n");
-    // A fresh reference can supply a helper's only read. The first arm
-    // keeps it alive for a second read, the second arm drops it immediately.
-    driver_units_fixture("direct.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<40 {var x=&a[0]; put(q,x); print(*x);} else {var y=&a[1]; put(p,y);} print(*q);}");
-    profile_build(compiler, "direct.tower", "4", true, "direct.foundation", null);
-    profile_output(compiler, "direct.foundation", "--interpret-fast", null, "16\n16\n");
-    // An unrelated helper can run before the first use. Follow the
-    // value in q through both calls, then read it after the join.
-    driver_units_fixture("waiting.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=31; a[2]=22; var p=&a[0]; var q=&a[1]; var r=&a[2]; var v=*q; if v<40 {var x=&a[0]; put(q,r); print(*q); put(q,x); print(*x);} else {var y=&a[0]; *q=v; print(*y);} print(*q);}");
-    profile_build(compiler, "waiting.tower", "4", true, "waiting.foundation", null);
-    profile_output(compiler, "waiting.foundation", "--interpret-fast", null, "22\n16\n16\n");
     // An equal-value write via an alias still invalidates a waiting
     // reader. Check both paths even with a constant false decision.
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*p; if v<12 {var x=&a[0]; print(*q); *p=v; print(*x);} else {print(*q);} print(*p);}", "before writing its element");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "before writing its element");
-    // The helper can read through an older name while the new
-    // reader waits. Also check ordinary aliases in a later arm.
-    driver_units_fixture("earlier.tower", "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<12 {var x=&a[0]; put(q,p); print(*x);} else {var x=&a[0]; put(q,p); print(*x);} var now=*q; if now<30 {var y=&a[0]; var z=&a[1]; print(*p); print(*q); print(*z); put(q,y);} else {print(*p);} print(*q);}");
-    profile_build(compiler, "earlier.tower", "4", true, "earlier.foundation", null);
-    profile_output(compiler, "earlier.foundation", "--interpret-fast", null, "16\n16\n16\n16\n16\n");
     // A helper read through p does not count as a read through x.
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var v=*q; if v<12 {var x=&a[0]; put(q,p);} else {print(*q);} print(*q);}", "branch-local reference");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "branch-local reference");
@@ -448,12 +475,7 @@ fn profile_local_references(compiler: u8*): void {
     // A later call cannot read through an alias invalidated by the branch.
     profile_reject(compiler, "import tower; fn put(d:usize*,s:usize*):void {*d=*s;} var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var r=&a[1]; var v=*q; if v<20 {var x=&a[0]; print(*x); put(q,x); print(*x);} else {print(*p);} put(p,r);}", "path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
-    // A branch can swap using a local number, then hide that name at
-    // the join. The next comparison reads the new value from the array.
-    driver_units_fixture("swap-local.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var offer=a[1]; if offer<40 {var p=&a[0]; var old=*p; a[0]=offer; a[1]=old; print(old);} else {var old=a[0]; print(old);} var now=a[0]; if now<21 {var keep=a[1]; print(keep);} else {var keep=a[0]; a[0]=a[1]; print(keep);} print(a[0]); print(a[1]);}");
-    profile_build(compiler, "swap-local.tower", "4", true, "swap-local.foundation", null);
-    profile_output(compiler, "swap-local.tower", "--interpret", null, "16\n31\n16\n16\n");
-    profile_output(compiler, "swap-local.foundation", "--interpret-fast", null, "16\n31\n16\n16\n");
+    profile_local_changes(compiler);
     // Saving a number through the wrong reader cannot discharge p.
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var v=a[1]; if v<20 {var p=&a[0]; var old=a[0]; a[0]=v; print(old);} else {print(v);} print(a[0]);}", "other branch-local references");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "other branch-local references");
@@ -475,12 +497,6 @@ fn profile_local_references(compiler: u8*): void {
     // Only the untaken branch replaces the price. It still retires p.
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; if a[1]<20 {a[0]=a[1];} else {print(*p);} if *p<25 {print(a[0]);} else {print(a[1]);}}", "on a path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "on a path to this use");
-    // An indexed read borrows only for its load. Compare the word
-    // before and after the copy through the same branch-local writer.
-    driver_units_fixture("label.tower", "import tower; var prices=alloc(usize, 3); if prices!=null {defer free(prices); prices[0]=24; prices[1]=16; prices[2]=12; var offer=&prices[1]; var amount=*offer; if amount<20 {var label=&prices[0]; print(prices[0]); *label=*offer; print(prices[0]);} else {var backup=&prices[0]; *backup=prices[2]; print(prices[0]);} var current=&prices[0]; print(*current); print(*offer);}");
-    profile_build(compiler, "label.tower", "4", true, "label.foundation", null);
-    profile_output(compiler, "label.tower", "--interpret", null, "24\n16\n16\n16\n");
-    profile_output(compiler, "label.foundation", "--interpret-fast", null, "24\n16\n16\n16\n");
     // The untaken arm must be safe too. A print through the owner
     // cannot consume a pending borrow or renew a stale name.
     profile_reject(compiler, "import tower; var a=alloc(usize, 2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {print(a[0]);} else {print(a[2]);} print(a[0]);}", "read past the array");
@@ -495,12 +511,6 @@ fn profile_local_references(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "earlier write through another reference");
     profile_reject(compiler, "import tower; var a=alloc(usize, 2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {print(a[old]);} else {print(a[1]);} print(a[0]);}", "constant index");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "constant index");
-    // Read the array before updating its source. The next decision
-    // reads 16 through q and copies it to the first element.
-    driver_units_fixture("copy.tower", "import tower; var a=alloc(usize,2); if a != null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {*p=a[1]; print(*p); *q=old; print(*q);} else {print(*p);} var n=*p; if n<40 {*p=*q; print(*p);} else {print(*p);} print(*p); print(*q);}");
-    profile_build(compiler, "copy.tower", "4", true, "copy.foundation", null);
-    profile_output(compiler, "copy.tower", "--interpret", null, "31\n16\n16\n16\n16\n");
-    profile_output(compiler, "copy.foundation", "--interpret-fast", null, "31\n16\n16\n16\n16\n");
     // Check both source forms, including the arm that will not run.
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a != null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var alias=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<12 {var x=&a[0]; *x=a[3];} else {print(*p);} var now=&a[0]; print(*now); print(*q);}", "past the array");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "past the array");
@@ -514,14 +524,64 @@ fn profile_local_references(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
 }
 
+// Each section has distinct storage. Keep the original branch order,
+// including the second test that depends on the preceding write.
+fn profile_local_changes(compiler: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    driver_check(driver_text(&source, "import tower;\nvar a=alloc(usize,7);\nif a!=null {\n    defer free(a);\n")
+        && driver_text(&source, "    a[0]=16; a[1]=31; a[2]=24; a[3]=16; a[4]=12; a[5]=16; a[6]=31;\n")
+        && driver_text(&source, "\n    // Swap with a branch-local number and reread the array at the join.\n")
+        && driver_text(&source, "    var offer=a[1];\n    if offer<40 {var p=&a[0]; var old=*p; a[0]=offer; a[1]=old; print(old);}\n")
+        && driver_text(&source, "    else {var old=a[0]; print(old);}\n    var now=a[0];\n")
+        && driver_text(&source, "    if now<21 {var keep=a[1]; print(keep);}\n    else {var keep=a[0]; a[0]=a[1]; print(keep);}\n")
+        && driver_text(&source, "    print(a[0]); print(a[1]);\n")
+        && driver_text(&source, "\n    // An indexed read ends before the write through the branch-local label.\n")
+        && driver_text(&source, "    var quoted=&a[3]; var amount=*quoted;\n")
+        && driver_text(&source, "    if amount<20 {var label=&a[2]; print(a[2]); *label=*quoted; print(a[2]);}\n")
+        && driver_text(&source, "    else {var backup=&a[2]; *backup=a[4]; print(a[2]);}\n")
+        && driver_text(&source, "    var current=&a[2]; print(*current); print(*quoted);\n")
+        && driver_text(&source, "\n    // Overwrite the source, then copy its new value through the writer.\n")
+        && driver_text(&source, "    var dst=&a[5]; var alias=&a[5]; var src=&a[6]; var before=*dst; var v=*src;\n")
+        && driver_text(&source, "    if v<40 {*dst=a[6]; print(*dst); *src=before; print(*src);} else {print(*dst);}\n")
+        && driver_text(&source, "    var n=*dst; if n<40 {*dst=*src; print(*dst);} else {print(*dst);}\n")
+        && driver_text(&source, "    print(*dst); print(*src);\n}\n")
+        && host_text_terminate(&source), "Prepare branch-local swaps and indexed reads");
+    driver_units_fixture("changes.tower", source.data);
+    profile_build(compiler, "changes.tower", "4", true, "changes.foundation", null);
+    // swap-local 1-4, label 5-8, copy 9-13.
+    var wanted = "16\n31\n16\n16\n24\n16\n16\n16\n31\n16\n16\n16\n16\n";
+    profile_output(compiler, "changes.tower", "--interpret", null, wanted);
+    profile_output(compiler, "changes.foundation", "--interpret-fast", null, wanted);
+}
+
+// Start with indexing alone. A later reference on a separate range
+// survives a swap, and only the current writer can follow its writes.
+fn profile_indexed_transfers(compiler: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    driver_check(driver_text(&source, "import tower;\nvar a=alloc(usize,8);\nif a!=null {\n    defer free(a);\n")
+        && driver_text(&source, "    a[0]=16; a[1]=24; a[2]=32; a[3]=16; a[4]=24; a[5]=32; a[6]=16; a[7]=24;\n")
+        && driver_text(&source, "\n    // Reading by index takes a temporary permission through the print.\n")
+        && driver_text(&source, "    print(a[0]); a[0]=a[1]; print(a[0]); a[1]=a[2]; print(a[0]); print(a[1]);\n")
+        && driver_text(&source, "\n    // The saved word survives a swap and a second write.\n")
+        && driver_text(&source, "    var held=&a[5]; var saved=a[3]; a[3]=a[4]; a[4]=saved; var swapped=&a[4];\n")
+        && driver_text(&source, "    print(a[3]); print(*swapped); print(*held); a[5]=saved; print(a[5]); print(saved);\n")
+        && driver_text(&source, "\n    // Finish reading the alias before both writes through the destination.\n")
+        && driver_text(&source, "    var p=&a[6]; var other=&a[6]; var q=&a[7]; var old=*other;\n")
+        && driver_text(&source, "    *p=*q; print(*p); *p=old; print(*p); print(*q);\n}\n")
+        && host_text_terminate(&source), "Prepare indexed transfers and surviving references");
+    driver_units_fixture("transfers.tower", source.data);
+    profile_build(compiler, "transfers.tower", "4", true, "transfers.foundation", null);
+    // indexed 1-4, swap 5-9, through 10-12.
+    var wanted = "16\n24\n24\n32\n24\n16\n32\n16\n16\n24\n16\n24\n";
+    profile_output(compiler, "transfers.tower", "--interpret", null, wanted);
+    profile_output(compiler, "transfers.foundation", "--interpret-fast", null, wanted);
+}
+
 fn profile_element_reads(compiler: u8*): void {
     var conflict = "while a reference will read it later";
-    // Reading by index takes a temporary permission. It ends at the
-    // print and cannot renew a reference made stale by another write.
-    driver_units_fixture("indexed.tower", "import tower; var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; print(a[0]); a[0]=a[1]; print(a[0]); a[1]=a[2]; print(a[0]); print(a[1]);}");
-    profile_build(compiler, "indexed.tower", "4", true, "indexed.foundation", null);
-    profile_output(compiler, "indexed.tower", "--interpret", null, "16\n24\n24\n32\n");
-    profile_output(compiler, "indexed.foundation", "--interpret-fast", null, "16\n24\n24\n32\n");
+    profile_indexed_transfers(compiler);
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=24; a[1]=24; var p=&a[0]; a[0]=a[1]; print(a[0]); print(*p);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; print(a[0]); print(a[2]);}", "read past the array");
@@ -537,21 +597,9 @@ fn profile_element_reads(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var old=a[0]; old=24; print(old);}", "saved number to stay unchanged");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var old=a[1]; print(old);}", "read past the array");
-    // Swap after the source changes. The saved value may be used
-    // twice. A reference to an untouched element remains valid.
-    driver_units_fixture("swap.tower", "import tower; var a=alloc(usize,3); if a!=null {defer free(a); a[0]=16; a[1]=24; a[2]=32; var p=&a[2]; var old=a[0]; a[0]=a[1]; a[1]=old; var q=&a[1]; print(a[0]); print(*q); print(*p); a[2]=old; print(a[2]); print(old);}");
-    profile_build(compiler, "swap.tower", "4", true, "swap.foundation", null);
-    profile_output(compiler, "swap.tower", "--interpret", null, "24\n16\n32\n16\n16\n");
-    profile_output(compiler, "swap.foundation", "--interpret-fast", null, "24\n16\n32\n16\n16\n");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=16; var p=&a[1]; var old=a[0]; a[1]=old; print(*p);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var old=a[0]; a[1]=old;}", "write past the array");
-    // Only the pointer used as the destination can follow its own
-    // writes. An alias to the same element must finish beforehand.
-    driver_units_fixture("through.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[0]; var other=&a[0]; var q=&a[1]; var old=*other; *p=*q; print(*p); *p=old; print(*p); print(*q);}");
-    profile_build(compiler, "through.tower", "4", true, "through.foundation", null);
-    profile_output(compiler, "through.tower", "--interpret", null, "24\n16\n24\n");
-    profile_output(compiler, "through.foundation", "--interpret-fast", null, "24\n16\n24\n");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var old=*q; *p=old; print(*q);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var old=*p; *p=old; *q=old;}", "invalidates a saved destination");
@@ -664,10 +712,14 @@ fn profile_local_values(compiler: u8*): void {
         && driver_text(&source, "// increment\nfn increment(p:i32*):void {*p=*p+1;} fn check_increment(n:i32):i32 {var other=17;var saved=&n;increment(&n);increment(&other);return *saved+other*2-18;} print(check_increment(23));\n\n")
         && driver_text(&source, "// transfer\nfn put(d:i32*,s:i32*):void {*d=*s;} fn check_transfer(n:i32):i32 {var x=7;var a=&n;var b=a;put(&x,a);*b=18;put(a,&x);return *b+x;} print(check_transfer(21));\n\n")
         && driver_text(&source, "// shared\nfn add(a:i32*,b:i32*):i32 {return *a+*b;} fn gain(a:i32*,b:i32*):i32 {return *b-*a;} fn check_shared(n:i32):i32 {var x=7;var p=&n;var q=p;var first=add(p,q);*q=13;var extra=gain(&x,p);*q=extra+7;return first+add(&x,p);} print(check_shared(11));\n")
+        && driver_text(&source, "\n// returns\n// The inner break leaves only the inner loop. Both outer paths return.\n")
+        && driver_text(&source, "fn choose(x:i32):i32 { loop { loop { break; } if x < 1 { return 0; } return x; } } print(choose(42));\n\n")
+        && driver_text(&source, "// callback\n// Call the named function through a fixed parameter.\n")
+        && driver_text(&source, "fn twice(x:i32):i32{return x*2;} fn apply(f:function(i32,i32), x:i32):i32{return f(x);} print(apply(twice,21));\n")
         && host_text_terminate(&source), "Prepare Stronghold local values");
     driver_units_fixture("locals.tower", source.data);
     profile_build(compiler, "locals.tower", "4", true, "locals.foundation", null);
-    var wanted = "42\n42\n42\n42\n42\n42\n42\n42\n42\n";
+    var wanted = "42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n";
     profile_output(compiler, "locals.tower", "--interpret", null, wanted);
     profile_output(compiler, "locals.tower", "--interpret-fast", null, wanted);
     profile_output(compiler, "locals.foundation", "--interpret", null, wanted);
@@ -779,15 +831,6 @@ fn driver_test_stronghold(compiler: u8*): void {
     var escape = "Stronghold needs this address to stay in its own function";
     profile_reject(compiler, "import tower; export fn escape(start:i32):i32* {var x=start;var a=&x;var b=a;return b;}", escape);
     profile_execution(compiler, "ordinary.foundation", escape);
-    // The inner break leaves only the inner loop. Both outer paths return.
-    driver_units_fixture("returns.tower", "import tower; fn choose(x:i32):i32 { loop { loop { break; } if x < 1 { return 0; } return x; } } print(choose(42));");
-    profile_build(compiler, "returns.tower", "4", true, "returns.foundation", null);
-    profile_execution(compiler, "returns.tower", null);
-    profile_execution(compiler, "returns.foundation", null);
-    driver_units_fixture("callback.tower", "import tower; fn twice(x:i32):i32{return x*2;} fn apply(f:function(i32,i32), x:i32):i32{return f(x);} print(apply(twice,21));");
-    profile_build(compiler, "callback.tower", "4", true, "checked_callback.foundation", null);
-    profile_execution(compiler, "callback.tower", null);
-    profile_execution(compiler, "checked_callback.foundation", null);
     profile_reject(compiler, "import tower; fn get():i32{var x:i32; return x;} var f:function(i32)=get; print(f());", initial);
     profile_reject(compiler, "import tower; export fn invoke(f:function(i32)):i32{return f();}", "Stronghold cannot check callbacks");
     profile_reject(compiler, "import tower; var f:function(i32)=null; print(f());", "Stronghold needs a named, checked function");

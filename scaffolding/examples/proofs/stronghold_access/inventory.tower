@@ -1,0 +1,35 @@
+import tower;
+import can_transfer as shelf;
+
+fn copy_stock(levels: usize*, source: usize, destination: usize): void {
+    if shelf.can_transfer(4, source, destination) {
+        levels[destination] = levels[source];
+    }
+}
+
+// The owner updates a shelf between two calls that borrow the array.
+export fn inventory(first: usize, second: usize, third: usize, last: usize): usize {
+    var result: usize = 0;
+    var levels = alloc(usize, 4);
+    if levels != null {
+        defer free(levels);
+        levels[0] = 7;
+        levels[1] = 11;
+        levels[2] = 19;
+        levels[3] = 23;
+        copy_stock(levels, first, second);
+        if shelf.can_transfer(4, second, third) {
+            levels[third] = levels[second];
+        }
+        copy_stock(levels, third, last);
+        result = levels[3];
+    }
+    return result;
+}
+
+// The final three runs exercise invalid and repeated shelf numbers.
+var start: usize = 0;
+print(inventory(start, 1, 2, 3));
+print(inventory(4, 1, 2, 3));
+print(inventory(1, 1, 1, 1));
+print(inventory(1, 1, 2, 4));
