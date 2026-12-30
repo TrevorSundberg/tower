@@ -292205,3 +292205,54 @@ The comparison results above use the named compiler on `1932d82e`.
 The tracked precommit recipe builds the staged tree from its own
 base. See `fit/verified.sha256` for the 78 comparison receipts,
 lists, scripts and logs.
+
+## 2026-12-30 · Bound competing tests during the selected Flexbox builds
+
+The scorer passed the full local build on tree
+`121d1533b51daf51161c3a9c42b4e70832429483` in 532.608 seconds.
+Jenkins #1424 on `6f59e04d81` waited 106.826 seconds in queue 5693.
+The one-worker component check timed out at 60.06 seconds, after
+both layout checks had taken over 51 seconds. The same component
+check took 18.25 seconds locally. Job #1421 also timed out there.
+The intervening successful job #1423 used the same 101 cases.
+The 55 child and 46 model cases already share one native compilation.
+A paired experiment keeping the branch and property setup helpers
+out of line gave inconsistent results with one compiler worker.
+Keep those tests and fixtures intact.
+
+The four-slot release selection in `1337265d91` reserves two CTest
+slots for a Flexbox compilation. The existing resource lock prevents
+a second Flexbox compile, but two other tests can still compete with
+the first. Keep that lock and reservation and give the child CTest
+three slots. This allows one independent test during the eight
+Flexbox compilations. Simply requesting a three-job build would
+disable the four-slot registrations. Do not change the public build
+job count, other modes, compiler worker counts, 60-second limits
+or checks for missing tests.
+
+I replayed the frozen native build locally on Linux x64 on PID.
+Each copy used the original CTest registration and executables.
+With `TOWER_LANGUAGE_CI=4`, I ran `taskset -c 18,19 ctest --test-dir
+COPY --no-tests=error -V --parallel N -R PATTERN` on the exact
+44-test selection from `language_checks`, first at four then three
+slots. The total fell from 69.93 to 62.05 seconds. The one-worker
+component check fell from 10.26 to 7.61 seconds. The slowest Flexbox
+invocation fell from 12.08 to 7.78 seconds. All 1,760 individual test
+records matched, including 492 Flexbox cases at each worker count.
+
+On CPU 23, in the opposite order, the component check took
+16.73 seconds with three slots and 24.76 seconds with four.
+Three slots cost 2.64 seconds overall in this configuration
+(127.35 versus 124.71 seconds), but the longest Flexbox
+invocation fell from 26.92 to 17.06 seconds. Local contention
+does not reproduce the executor's hardware or other active work.
+
+I built the edited runner using the pinned Linux x64 bootstrap and
+the native guest host object. On CPUs 18 and 19 the ordinary
+`TOWER_BUILD_JOBS=4` entry passed in 60.97 seconds. Compare lines
+ending in `test passed` to avoid counting commands or summaries.
+All five transcripts match on those lines. A private registry
+without the components suite failed before execution and named
+`tower-selected-flexbox-components-jobs-1`. No test was removed
+from the actual suite. Check the entire release on the staged
+tree and retain the per-test times for comparison with Jenkins.
