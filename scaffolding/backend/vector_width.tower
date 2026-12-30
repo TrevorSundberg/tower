@@ -300,3 +300,74 @@ fn align_short_circuit_loops(context: void*, module: void*): bool {
     }
     return changed;
 }
+
+extern fn LLVMGetPreviousInstruction(i: void*): void*;
+extern fn LLVMGetEnumAttributeAtIndex(f: void*, index: u32, kind: u32): void*;
+extern fn LLVMGetVectorSize(type: void*): u32;
+
+// Scalar floats and 256-bit vectors share the same registers. Work
+// backwards from uses, dropping definitions as we pass them. Ignore phi
+// inputs (they live on predecessor edges), constants and narrower masks.
+fn crowded_vector_loop(branch: void*): bool {
+    var live: void*[16] = default;
+    var count: usize = 0;
+    for (var i = LLVMGetPreviousInstruction(branch); i != null; i = LLVMGetPreviousInstruction(i)) {
+        if LLVMGetInstructionOpcode(i) == convert(u32, VectorWidthOp.Phi) { break; }
+        for (var j: usize = 0; j < count; ++j) {
+            if live[j] == i {
+                --count;
+                live[j] = live[count];
+                break;
+            }
+        }
+        var n = LLVMGetNumOperands(i);
+        for (var k: i32 = 0; k < n; ++k) {
+            var operand = LLVMGetOperand(i, convert(u32, k));
+            if operand == null || LLVMIsAInstruction(operand) == null { continue; }
+            var type = LLVMTypeOf(operand);
+            var kind = LLVMGetTypeKind(type);
+            if kind == 13 && LLVMGetVectorSize(type) == 8 {
+                var element = LLVMGetElementType(type);
+                var lane = LLVMGetTypeKind(element);
+                if lane != 2 && !(lane == 8 && LLVMGetIntTypeWidth(element) == 32) { continue; }
+            } else if kind != 2 && kind != 3 { continue; }
+            var pos: usize = 0;
+            while pos < count && live[pos] != operand { ++pos; }
+            if pos != count { continue; }
+            if count == countof(live) {
+                // Scalar-only pressure does not justify a larger alignment.
+                if kind == 13 { return true; }
+                for (var j: usize = 0; j < count; ++j) {
+                    if LLVMGetTypeKind(LLVMTypeOf(live[j])) == 13 { return true; }
+                }
+                return false;
+            }
+            live[count] = operand;
+            ++count;
+        }
+    }
+    return false;
+}
+
+// Win64 gives the callee 16-byte alignment. When a loop exceeds the
+// sixteen AVX2 registers, ask LLVM to realign its own spill slots so a
+// YMM spill and reload cannot straddle a page. Leave caller data alone.
+fn align_vector_spills(context: void*, module: void*): bool {
+    if !backend_equal(LLVMGetTarget(module), "x86_64-pc-windows-msvc") { return false; }
+    var kind = LLVMGetEnumAttributeKindForName("alignstack", 10);
+    var changed = false;
+    for (var f = LLVMGetFirstFunction(module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMGetEnumAttributeAtIndex(f, BackendFunctionAttributeIndex, kind) != null { continue; }
+        for (var b = LLVMGetFirstBasicBlock(f); b != null; b = LLVMGetNextBasicBlock(b)) {
+            var branch = LLVMGetBasicBlockTerminator(b);
+            if LLVMGetInstructionOpcode(branch) != convert(u32, VectorWidthOp.Branch)
+                || LLVMGetNumSuccessors(branch) != 2
+                || (LLVMGetSuccessor(branch, 0) != b && LLVMGetSuccessor(branch, 1) != b)
+                || !crowded_vector_loop(branch) { continue; }
+            LLVMAddAttributeAtIndex(f, BackendFunctionAttributeIndex, LLVMCreateEnumAttribute(context, kind, 32));
+            changed = true;
+            break;
+        }
+    }
+    return changed;
+}

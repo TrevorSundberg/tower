@@ -94,9 +94,57 @@ fn check_short_circuit_alignment(triple: u8*, extra: bool, existing: bool, enabl
     return !invalid && aligned == enabled && retained == existing;
 }
 
+// Volatile loads stay live until their stores. Two uses of each value
+// must cost only one register. A scalar also competes with the YMM set.
+fn check_spill_alignment(triple: u8*, type: u8*, count: u64, existing: bool, enabled: bool): bool {
+    var ir: vector(u8) = default;
+    defer vector_dispose(&ir);
+    if !backend_text(&ir, "define void @live(ptr %p, i1 %again) ")
+        || (existing && !backend_text(&ir, "alignstack(64) "))
+        || !backend_text(&ir, "{\nentry:\nbr label %loop\nloop:\n%scalar = load volatile float, ptr %p\n") { return false; }
+    for (var i: u64 = 0; i < count; ++i) {
+        if !backend_text(&ir, "%v") || !backend_decimal(&ir, i) || !backend_text(&ir, " = load volatile ")
+            || !backend_text(&ir, type) || !backend_text(&ir, ", ptr %p, align 1\n") { return false; }
+    }
+    for (var i: u64 = 0; i < count; ++i) {
+        for (var use: u32 = 0; use < 2; ++use) {
+            if !backend_text(&ir, "store volatile ") || !backend_text(&ir, type) || !backend_text(&ir, " %v")
+                || !backend_decimal(&ir, i) || !backend_text(&ir, ", ptr %p, align 1\n") { return false; }
+        }
+    }
+    if !backend_text(&ir, "store volatile float %scalar, ptr %p\nbr i1 %again, label %loop, label %exit\nexit:\nret void\n}\n") { return false; }
+    var context = LLVMContextCreate();
+    defer LLVMContextDispose(context);
+    var module: void* = null;
+    var error: u8* = null;
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data, ir.length, "vector spills");
+    if LLVMParseIRInContext(context, buffer, &module, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return false;
+    }
+    defer LLVMDisposeModule(module);
+    LLVMSetTarget(module, triple);
+    if align_vector_spills(context, module) != enabled || align_vector_spills(context, module) {
+        puts("unexpected vector spill alignment"); return false;
+    }
+    var printed = LLVMPrintModuleToString(module);
+    defer LLVMDisposeMessage(printed);
+    var invalid = LLVMVerifyModule(module, 2, &error) != 0;
+    if invalid { puts(error); }
+    LLVMDisposeMessage(error);
+    return !invalid && backend_contains(printed, "alignstack=32") == enabled
+        && backend_contains(printed, "alignstack=64") == existing;
+}
+
 fn backend_vector_width_tests(): bool {
     var x64 = "x86_64-pc-windows-msvc";
     return check_short_circuit_alignment(x64, true, false, true)
+        && check_spill_alignment(x64, "<8 x float>", 16, false, true)
+        && check_spill_alignment(x64, "<8 x float>", 15, false, false)
+        && check_spill_alignment(x64, "<8 x i32>", 16, false, true)
+        && check_spill_alignment(x64, "<4 x float>", 16, false, false)
+        && check_spill_alignment(x64, "float", 16, false, false)
+        && check_spill_alignment(x64, "<8 x float>", 16, true, false)
+        && check_spill_alignment("aarch64-pc-windows-msvc", "<8 x float>", 16, false, false)
         && check_short_circuit_alignment(x64, false, false, false)
         && check_short_circuit_alignment(x64, true, true, false)
         && check_short_circuit_alignment("aarch64-pc-windows-msvc", true, false, false)

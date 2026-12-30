@@ -280,6 +280,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
         }
         if error == null && sizeof(usize) == 8 && b.execution_profile == BackendExecutionProfile.Ordinary {
             lower_bit_count_tests(b.context, b.module);
+            if b.baseline_avx2 { align_vector_spills(b.context, b.module); }
             if b.float_lowering == FloatLowering.Native {
                 combine_tagged_reads(b.context, b.module);
                 schedule_indexed_scales(b.context, b.module);

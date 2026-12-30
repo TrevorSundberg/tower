@@ -288478,3 +288478,89 @@ The maximum resident size of the larger program fell from 719480 to
 file and line entries before and after. Removing the text builder
 import from a private copy yielded 57 instead of 65 cases and the
 count checker exited 1. Keep both widths and the 60-second limits.
+
+### 2026-12-30 · Align wide Win64 spills when a loop exhausts vector registers
+
+PID, Core Ultra 9 285K. In two of eight Windows Editors the same
+release DLL took 4.50 and 4.52 µs per 257-row packet classification.
+The other six took 0.65–0.67 µs. This also affected the combined
+transform and packet test. All 28 wall p95 losses in that control
+group were nonempty Skylake packet cases. An independent change to
+the order of extent additions left this code identical and still lost
+both paired perspective medians at 65,537 rows. Discarded it.
+
+A native Tower driver swept 256 call stack positions against 256
+packet locations, both in 16-byte steps. It timed eight calls per
+sample after four warmups, with the same fixed inputs, scalar oracle,
+canaries and output digest 1628650247701448072. The caller records
+the address of the start counter at rsp + 48. At counter offset 736
+the callee's return address, eight pushes and 680-byte frame put
+rsp + 48 at offset 4080. The YMM spill and reload cross a 4 KiB
+page there. Every packet location at that stack position was slow
+in each of two original sweeps and a later control. Median time
+was 4.50 µs there and 0.663 µs elsewhere. Original Editor stack
+addresses are unavailable.
+
+For ordinary static AVX2 Win64 code, scan single-block loops backwards.
+Estimate simultaneous demand from scalar float and double values and
+eight-lane float and i32 instructions. Ignore constants, repeated uses
+and phi inputs. If the first set exceeding sixteen registers includes
+a wide value, request alignstack=32 for that function. Preserve existing
+alignment. LLVM realigns its own frame and emits aligned vector spills.
+No caller alignment requirement, new input check or arithmetic change.
+This is a register pressure estimate before instruction selection.
+
+At the affected position the new medians were 0.688 and 0.675 µs,
+at a cost of about 0.025 µs at other positions. A separate control,
+trial, trial, control run checked 40,960 samples across both shapes,
+both packet modes and three sizes with the full fixture allocation.
+For 65,537 perspective rows with transforms, each run measured one
+two-call batch at the affected position. The controls took 1308.0
+and 1302.75 µs per call and the trials took 581.75 and 601.65 µs.
+Generic x64 and both flocking DLLs were unchanged. Windows ARM64
+objects and IR also matched in cross compilation.
+
+On the locked graphics fixture run Unity 6000.6.8f1 in batch mode
+with Burst 2.0.0 and Entities and Entities.Graphics 6.6.0, safety on.
+Across 40 Editors in both launch orders, all 960 verification and
+23,040 timed output pairs matched. The aligned build won against
+Burst on both independent medians for 160/160, both individual p95
+counts were 158/160 and 157/160 won all four. All packet cases won
+all four. There was no comparable stall in this second control group.
+At 257 perspective rows classification rose from 654 to 676 ns versus
+Burst at 2052 ns in the trial. At 65,537 rows with transforms the
+Skylake trial took 616.65 vs 654.55 µs median and 657.50 vs 706.50 µs
+p95. Perspective transform alone still lost paired wall medians by
+0.05 and 0.85 µs across targets. Serial CPU 0, no managed allocation
+at the boundary, peak sampled working set 734,908,416 bytes. No claim
+about concurrent jobs, retained memory or other Unity features.
+
+Reproduce with the source and manifests under PID evidence
+burst-extent-order-20261229-233640, placement/ and packet/. Release
+LLVM 19.1.7 from c9b02bb0d9 with the three backend and test files
+here. Build towerc and tower-backend-tests with CMake and Ninja.
+The added check failed with code 105 with the pass disabled and
+passed after enabling it. A stricter live-set check emitted byte-identical
+DLLs to the measured trial. Compile visible.tower with --library
+--target x86_64-pc-windows-msvc --cpu skylake --emit object,
+capture --raw-ir and --optimized-ir and inspect llvm-objdump-19 -dr.
+Four warm repeats after one warmup at --jobs 1 averaged the same
+0.385 s wall and 0.355 s CPU for this compilation. At --jobs 4
+wall time rose from 0.440 to 0.445 s. Peak RSS for both fixtures and
+both compilers was at most 135,356 KiB. All serial and parallel
+objects matched their own release reference. The exact reconciled
+tree must pass the tracked Jenkins recipe before publication.
+
+The local gate on 958a6f9739 stopped after 534 s with 235 of 236
+Playwright checks passed. The trace for compiler-first-edit showed the
+module tag inserted at 125867.136 ms and the shipped shader probe
+started at 125869.803 ms with window.shaderHost still undefined. Wait
+for its exported useCompiler function on that page before returning
+the probe. This is browser integration only. Keep both independent
+builds, generations, artifacts, shader comparisons and assertions.
+No timeout was increased and no test was removed. The first gate
+logs and trace are in packet/qualification. Inspect the slowest
+checkpoints before simplifying fixtures and sharing setup across
+redundant assertions. The new upstream ae49694c6f splits formatting
+and JSON checks and reschedules the language phase. Retest the
+complete reconciled tree.
