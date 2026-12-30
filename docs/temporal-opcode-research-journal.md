@@ -293281,3 +293281,172 @@ in a cross-build. There is no ARM64 timing here.
 Next measure the cost of waiting for the final peer with the same job
 ownership on both sides. The scheduled comparator alone cannot isolate
 that cost.
+
+## 2026-12-30 · Check Flexbox height limits against Yoga
+
+The viewport change 3716ba2e and the capped column change fb5568ab
+reached main. The exact tree d9c0ef73f1fb05bfec5f63d6efae7a3debcd26e0
+on 73082e50 passed the full hook in 12:04.66 after a timeout during
+platform checks. The passing run included the native, ASan and TSan
+lanes, 44 language checks, 234 browser tests and local verification
+of 435 assets. The push hook rechecked the same archive. Queue item
+5711 selected fb5568ab for Jenkins 1430. Native, ASan, TSan and
+234 browser checks passed there. The single-worker sizing check
+timed out at 60.02 seconds after overlapping scene and JSON checks.
+Its four-worker partner passed in 48.06 seconds. Jenkins failed the
+build with 43 of 44 selected checks passing. No site artifact was
+published. The live receipt still named d9eec2ad at 13:14 UTC.
+
+### Test scheduling
+
+In the local scheduling experiment keep all 508 Flexbox test declarations, both compiler job counts, the
+shared lock and the 60-second limit. The four-job release gives CTest
+three slots. Reserve all three for the single-worker sizing check and
+give it first priority. Leave one slot for independent checks during
+each of the other seven Flexbox runs. Other release stages remain
+concurrent. No change to the language runner beyond its explanation.
+
+On Flexbox with Debian 12 and Clang 19, moving the 28 minimum and
+nine value tests to style raised the longest one-worker observation
+from 17.78 to 19.34 seconds. Moving just the nine values lowered it
+from 17.77 to 17.62 but increased the four-worker maximum from 16.39
+to 16.81. Both experiments preserved the sorted source locations.
+Keep the original grouping.
+
+With TOWER_LANGUAGE_CI=4 and ctest --parallel 3, compare the original
+and reserved registrations for single-worker sizing and library JSON.
+On one logical CPU, sizing fell from 29.03 to 18.14 seconds and the pair
+from 29.04 to 27.97. On two CPUs, sizing fell from 18.21 to 17.73 but
+the pair took 27.43 instead of 18.22. This trades overlap for headroom
+under contention. It does not predict the hosted schedule. In a fresh
+native build on ca61a5d8 I ran the language selection with
+`TOWER_BUILD_JOBS=4 "$b/tower-selected-test-count" --language-ci "$b"`.
+Sizing ran first in 14.84 seconds. The 44 checks passed in 134.56
+seconds. All 1,016 Flexbox test records matched two copies of
+interpreter discovery. The runner comment was updated afterward.
+
+### Measurements on retained trees
+
+An experimental pair of library files (SHA-256 prefixes 2491e460
+and b1661d3c) changed stretch resolution, aspect ratio, overflow and
+absolute measurement. Keep the published implementation. Although
+8,192 stretch cases, 8,192 ratio cases and 8,192 fractional limit
+cases each matched the pinned C++ on x64 and emulated Arm64 in both
+arithmetic modes, wider comparisons exposed regressions.
+
+* In the 6,144 measured-descendant histories the same 4,642 still
+  failed, but 44 gained new state errors. There were 188 newly wrong
+  frames for layout state across 96 histories. All 288 new node
+  field differences involved overflow. Check the flag on the first
+  stretch pass and on the next cached layout.
+* In 8,192 margin histories the trial reduced failures from 3,761
+  to 3,581 but introduced an extra call on the zero-maximum step
+  in 450 histories. In 9,216 explicit stretch histories, 96 still
+  failed. Each gained incorrect state at indefinite owner heights.
+* The larger sweep still found 9,165 failures in 27,648 histories.
+  Dashboard and Gallery matched. Profile, Feed, Chat and the
+  rendering sample still failed. No GPU or Temporal claim follows.
+
+The new standalone [height comparison](../scaffolding/tests/flexbox/height_limits.tower)
+reduces three of those regressions. Use the [Linux commands](flexbox.md#wider-corpus-and-single-thread-measurements)
+and the [Arm64 adapter](flexbox.md#running-packed-measurement-probes-on-linux-arm64).
+The original reference is d2023f775376c1e8bf7895983a0f2d34052d22c1.
+All four platform and arithmetic configurations agreed. The default
+run checks all 20 node observations in six layouts plus calls on the
+zero-maximum edit. It passed against the published library and exposed
+12 row, two overflow and two callback errors on the trial. Deliberate
+height, overflow and count errors each triggered one diagnostic on
+the published code. The separate --all-calls comparison exits 1 on
+the published version. In the scroll case the first width and mode
+are wrong. The initial 29-point cap case calls twice instead of once,
+first with height 100. Preserve these failures for the next fix.
+
+The local records under flexbox-evidence/swarm/columns-e5128100 include
+ci1430Balance.sh, ci1430Light.sh, ci1430Order.sh, ci1430Selected.sh,
+ci1430Integrated1.sh, ci1430Example.sh and roundedProof.sh with their
+logs. The full hook records each staged tree and upstream base.
+
+Main advanced from e6c8ef0d to bada344f during the run on tree
+c69daf5847a6ecfbbb82f2b26b7b6a42a4202abe. I stopped the obsolete
+recipe after 7:10.87, drained its two native lanes, fast-forwarded
+the Intgine changes and retained both journal entries. Repeat the
+full check on the reconciled tree. The new hosted comparison runs
+separately from the native language registrations.
+
+The next gate on tree c44798eb1bf11a837abfd11366ac62f7f08e64a5
+passed Native, ASan, TSan and all 44 language checks. Single-worker
+sizing ran first in 30.52 s. I stopped the run after 11:03.56 when
+36285573 landed on main. That change independently gave single-worker
+sizing the whole queue with RUN_SERIAL. Keep its CMake registration
+and runner comments unchanged. The three-slot measurements above
+describe the separate local experiment. This change adds the Tower
+height comparisons, updates the coverage ledger and records these
+results. Repeat the full recipe on the upstream schedule.
+
+Hosted build 1431 passed on ca61a5d8 with the original schedule and
+the same Flexbox sources as fb5568ab. Single-worker sizing took
+59.17 s. All 44 language and 234 browser checks passed. The Jenkins
+API listed both site artifacts. Its checksum route returned HTTP 404
+and the live receipt still listed d9eec2ad at 13:36 UTC.
+
+The full local gate on 36285573 and tree
+b0599ebd06f458e3e3f3b1a0e15925583075265a passed the core lanes,
+44 language tests and 234 browser checks. Single-worker sizing
+ran first in 34.32 s. The standalone Windows test then failed
+in workers.exe. Wine reported shared user data mapping failure
+c0000018 while capturing windows/ring_negative.ecs. I retried
+the same tree, stopped after 4:22.20 when 34dbf092 advanced main,
+and fast-forwarded with the Temporal journal entry preserved.
+Hosted 1432 on the earlier bada344f passed sizing but timed out
+in single-worker components at 60.07 s.
+
+### Percentage margins and retained overflow
+
+Keep these experiments outside the library. On visible,
+nonwrapping columns with a point maximum and StretchFlexBasis,
+trial 389a9073 bounded the measurement offer before visiting the
+children. It cleared all 55 discrepancies in ten layouts of 2753.
+Failures fell from 3,761 to 559 of 8,192 margin histories.
+In 2765 the width shrinks from 160 to 144. Adding two 5% margins to
+29 and then subtracting them can leave 29.0000019. Yoga bounds the
+inner space again. Trial fc918366 applied that limit during the
+basis query, keeping the outer cache key. It cleared 11 more callback
+heights and matching event records, leaving 548 failing histories.
+
+The same 4,642 of 6,144 measured-descendant histories still failed.
+In both native x64 modes, 44 gained layout errors. In 4657 the root
+lost overflow on changing a 29-point maximum to 29%. In 4098 the
+first layout now called the leaf twice where Yoga called once.
+Of 188 distinct layouts with a new state or callback error, 68
+had state errors and 120 had callback errors. The next fix needs to
+preserve the first offer and the overflow of a cached scroll child
+across changes of unit. The 384 nested controls retained 160 failures.
+In the local columns-e5128100 records, zeroInner.sh reproduces the
+margin check. Under ci1430-guard, zero-measured/run-inner.sh checks
+the measured columns and wrappers. The zero-limits and zero-stretch
+receipts cover the other bounds and fixed-leaf controls.
+
+All 508 unit locations and 3,370 enabled generated comparisons
+still passed on fc918366. The 4,069 inventory rows matched. The
+broader selection passed 1,048,576 x64 and 32,768 emulated Arm64
+histories per arithmetic mode. The 27,648 wrapping cases still had
+9,165 failures. See zeroRunUnits.sh, zeroRunFull.sh,
+zeroRunRegistrations.sh and zeroRunWide.sh.
+
+Applying the limit through final layout (1150d4b3) still left 44
+new state failures by history. Also allowing percentage maxima
+(21ff2cdd) cleared 161 of the 4,642 failing histories and restored
+4657. Four frames still gained incorrect state. Check root and
+panel overflow in 4729 through 4732 on changing the height limit
+from 29 to 37. The same four failed when using this limit in the
+measurement cache key too. See zeropOffer.sh and zeropKey.sh.
+These experiments do not change the callback behavior in main.
+
+A review of both failure masks corrected the count to 188 distinct
+layouts before qualification. I stopped the next gate after 5:42.06
+when 9f9c2958 also isolated single-worker components. The guide now
+describes that schedule. Keep both upstream changes. The earlier
+three-slot experiment only isolated sizing. Hosted build 1433 on
+36285573 passed all 44 language checks, including sizing in 44.01 s,
+and all 234 browser checks. It failed in Temporal compiler splice
+timings with "Covering writes exceeded the edit budget at 1".

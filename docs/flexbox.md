@@ -1682,6 +1682,19 @@ in the owner suite. `open` has no credited equivalent.
   60-point header. Editing the growing body from 20 to 9 reduces
   the panel height from 80 to 69. The row stays at the height of
   its body, including after a clean repeat.
+- [x] Compare a stretch-height column in a row with indefinite height,
+  root overflow above a shrinking scroller and a measured child when
+  its column maximum changes from 29 to zero. The [height limit
+  comparison](../scaffolding/tests/flexbox/height_limits.tower) checks
+  all 20 node observations over six layouts and the callback sequence
+  on the zero-height edit. This runs separately from the 508 unit tests.
+- [ ] Match the first measurement in the two capped columns. Run
+  `FLEXBOX_FUSED_SIZES=0 "$out/height_limits" --all-calls` after the
+  Linux build below. It currently exits 1. The scrolling case passes
+  an undefined width where Yoga supplies 160. In the other case
+  the first layout calls the leaf twice instead of once and offers
+  100 points first where Yoga offers 29. Compare overflow on both
+  the first layout and a cached repeat when changing these offers.
 - [ ] Finish the remaining scroll limits, measurements and visits.
   With only the stretch-basis erratum, 326 of 8,192 histories
   differ in node state and 537 differ in measurements or visits.
@@ -2279,6 +2292,12 @@ Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSu
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
 combined file and line list against all five local entries.
 
+With four build jobs the language runner gives CTest three slots.
+The single-worker sizing and component checks each run alone,
+with sizing first. The other six Flexbox checks share a lock
+and can run alongside one independent language check. Other
+release stages can run concurrently.
+
 ```sh
 export PATH=/usr/lib/llvm-19/bin:"$PATH"
 b="$out/native"
@@ -2786,6 +2805,15 @@ for control in keyword parent undefined; do
   rc=0
   FLEXBOX_FUSED_SIZES=0 "$out/keywords" "--wrong-$control" > "$out/keywords-$control.log" || rc=$?
   test "$rc" = 1 || exit 1
+done
+"$tc" "$src/height_limits.tower" --library --emit object --jobs 1 -o "$out/height_limits.o" || exit 1
+clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{height_limits,host}.o \
+  "$out/release/libyogacore.a" -o "$out/height_limits" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/height_limits" || exit 1
+for control in height overflow count; do
+  rc=0
+  FLEXBOX_FUSED_SIZES=0 "$out/height_limits" "--wrong-$control" > "$out/limits-$control.log" || rc=$?
+  test "$rc" = 1 && test "$(grep -c '^DIFF ' "$out/limits-$control.log")" = 1 || exit 1
 done
 FLEXBOX_FUSED_SIZES=0 "$out/grid_overflow" 6145 || exit 1
 FLEXBOX_FUSED_SIZES=0 "$out/peer_wrap" 1043 || exit 1
@@ -3363,7 +3391,7 @@ if [ -n "${arm_headers:-}" ]; then
 fi
 clang++-19 --target="$target" "${includes[@]}" -std=c++20 -O0 -femit-all-decls -ffunction-sections -fdata-sections \
   -ffp-contract=off -I../yoga -c ../yoga/yoga/YGNode.cpp -o "$out/arm-YGNode.o" || exit 1
-for name in native_placement measure_arm64 shared_grids track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits resize_axes clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
+for name in native_placement measure_arm64 height_limits shared_grids track_responses callback_changes span_intrinsic width_minimums grid_cascade grid_single_fraction registered_ratios registered_deficit baseline_pairs grid_baseline_edits resize_axes clone_visits relayout_pairs grid_offers event_minimum native_grid registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers; do
   "$tc" "$src/$name.tower" --target "$target" --library --emit object --jobs 2 \
     -o "$out/arm-$name.o" || exit 1
 done
@@ -3379,6 +3407,12 @@ for mode in 0 1; do
     FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu \
       "$out/arm-$mode-native_placement" "${args[@]}" || exit 1
   done
+  exe="$out/arm-$mode-height_limits"
+  clang++-19 --target="$target" -fuse-ld=lld -L"$arm/lib" \
+    "$out/arm-height_limits.o" "$out/arm-measure_arm64.o" "$arm/host.o" \
+    -Wl,--wrap=main,--wrap=YGNodeSetMeasureFunc,--wrap=YGNodeSetMinContentMeasureFunc \
+    "$lib" "$ffi" -o "$exe" || exit 1
+  FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" || exit 1
   exe="$out/arm-$mode-shared_grids"
   clang++-19 --target="$target" -fuse-ld=lld -L"$arm/lib" \
     "$out/arm-shared_grids.o" "$out/arm-measure_arm64.o" "$arm/host.o" "$arm/test-util.o" \

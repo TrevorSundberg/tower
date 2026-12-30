@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+// Compare all boxes on two layouts. The zero-limit edit also compares the
+// measured leaf's calls. Use --all-calls to include the initial offers and
+// the scrolling case, where the two engines still disagree.
+import tower;
+import oracle;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+// Without a definite owner height the column still needs its child's
+// intrinsic height. Repeat with the same owner to exercise cache reuse.
+fn indefinite_row(inject: bool): usize {
+    var nodes: FlexNode[3] = default;
+    var refs: ReferenceNode*[4] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var root = flex_add(&tree, 0);
+    var row = flex_edit(&tree, root);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    var panel = flex_add(&tree, root);
+    var column = flex_edit(&tree, panel);
+    column.width = flex_points(31);
+    column.height = { unit: FlexUnit.Stretch, ..default };
+    var leaf = flex_edit(&tree, flex_add(&tree, panel));
+    leaf.width = flex_points(23);
+    leaf.height = flex_points(17);
+
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "row", seed: 1909, verbose: true, ..default };
+    for (var step = 0; step < 2; step++) {
+        flex_layout(&tree, root, 160, FlexUndefined, FlexDirection.Ltr);
+        YGNodeCalculateLayout(refs[root], 160, FlexUndefined, convert(u32, FlexDirection.Ltr));
+        if inject && step == 1 { nodes[panel - 1].layout.raw.height += 1; }
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    if c.visits != 6 { trap("Missing row observations", 0); }
+    return c.errors;
+}
+
+// The scrolling column overflows its 29-point parent even on a clean
+// repeat. In the other tree a new zero cap must reach the first callback.
+fn measured_limit(scroll: bool, inject: bool, all_calls: bool): usize {
+    var nodes: FlexNode[4] = default;
+    var refs: ReferenceNode*[5] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var root = flex_add(&tree, 0);
+    var panel = flex_add(&tree, root);
+    flex_edit(&tree, panel).max_height = flex_points(29);
+    var parent = panel;
+    var local: Trace = default;
+    if scroll {
+        var row = flex_edit(&tree, root);
+        row.axis = FlexAxis.Row;
+        row.items = FlexAlign.Stretch;
+        flex_edit(&tree, panel).items = FlexAlign.Start;
+        parent = flex_add(&tree, panel);
+        var carrier = flex_edit(&tree, parent);
+        carrier.shrink = 1;
+        carrier.shrink_set = true;
+        carrier.overflow = FlexOverflow.Scroll;
+        local.intrinsic = { width: 73, height: 37 };
+    } else {
+        tree.scale = 0;
+        tree.errata = FlexStretchBasis;
+        local.intrinsic = { width: 40, height: 180 };
+        local.response = Response.Fixed;
+    }
+    var leaf = flex_add(&tree, parent);
+    var native = local;
+    flex_set_measure(&tree, leaf, bits(usize, &local), trace_measure);
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    YGNodeSetContext(refs[leaf], &native);
+    YGNodeSetMeasureFunc(refs[leaf], reference_measure);
+
+    var c: Comparison = { name: scroll ? "scroll" : "zero", seed: scroll ? 1558 : 2753,
+        verbose: true, ..default };
+    for (var step = 0; step < 2; step++) {
+        if !scroll && step == 1 {
+            flex_set_dimension(&tree, panel, FlexDimension.MaxHeight, flex_points(0));
+            YGNodeStyleSetMaxHeight(refs[panel], 0);
+        }
+        local.count = 0;
+        native.count = 0;
+        flex_layout(&tree, root, 160, 100, FlexDirection.Ltr);
+        YGNodeCalculateLayout(refs[root], 160, 100, convert(u32, FlexDirection.Ltr));
+        if inject && step == 1 {
+            if scroll { nodes[root - 1].layout.overflow = !nodes[root - 1].layout.overflow; }
+            else { local.count = 0; }
+        }
+        if all_calls || (!scroll && step == 1) {
+            c.node = leaf;
+            compare_calls(&c, &local, &native);
+        }
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    if c.visits != 2 * tree.count { trap("Missing measured observations", 0); }
+    return c.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var all_calls = argc == 2 && strcmp(argv[1], "--all-calls") == 0;
+    var height = argc == 2 && strcmp(argv[1], "--wrong-height") == 0;
+    var overflow = argc == 2 && strcmp(argv[1], "--wrong-overflow") == 0;
+    var count = argc == 2 && strcmp(argv[1], "--wrong-count") == 0;
+    if argc == 2 && !all_calls && !height && !overflow && !count { return 2; }
+    var a = indefinite_row(height);
+    var b = measured_limit(true, overflow, all_calls);
+    var c = measured_limit(false, count, all_calls);
+    printf("TOTAL %s row=%zu scroll=%zu zero=%zu %s\n",
+        "height-limits", a, b, c, all_calls ? "all-calls" : "edit-calls", 0, 0);
+    return a + b + c == 0 ? 0 : 1;
+}
