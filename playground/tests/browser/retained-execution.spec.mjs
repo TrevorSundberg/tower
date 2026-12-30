@@ -165,6 +165,9 @@ test('script input cache tracks the imported closure of an archived project', {t
       await expect(out.locator('span').last()).toHaveAttribute('data-entries',String(calls));
     }
   };
+  // ZIP selection precedes the first compilation of the imported scripts.
+  await expect(page.locator('#filename')).toHaveText('invoice.tower');
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
   await check(6,1);
   async function edit(path,text) {
     await page.locator('#file-tree button[data-path="'+path+'"]').click();

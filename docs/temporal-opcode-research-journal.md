@@ -292275,3 +292275,38 @@ checked the new read, copy and release in `projection-954`.
 The proof still relies on faithful translation into the model.
 The previous sensor tree passed the full local recipe in 775.970 s
 on run 742 and reached main in `1337265d9`.
+
+## 2026-12-30 — Wait for the imported invoice before checking retained output
+
+Jenkins 1426 passed all 44 selected language tests, including the
+one-worker components check in 45.42 seconds. Playwright passed 233 cases.
+The archived script input case saw an empty graph pane for ten seconds
+during its first execution. Selecting a ZIP starts asynchronous project
+loading in `playground/src/app.mjs`. The file input can return while the
+new program is still compiling.
+
+On the packaged Linux x64 site from `564aee54d1`, I ran the following
+from playground with Node 24.22.3, Playwright 1.65.1 and software WebGPU.
+The test and browser sources were unchanged on `ef80794342`.
+
+```sh
+TOWER_REQUIRE_BACKENDS=1 taskset -c 20 node scripts/check-browser.mjs \
+  --set full retained-execution.spec.mjs --project=desktop \
+  --grep 'script input cache tracks' --workers=3 --repeat-each=3 \
+  --trace retain-on-failure --reporter=list
+```
+
+One worker alone passed in 8.6 seconds. Three sharing one logical CPU
+reproduced all three output timeouts on the original fixture. Their
+snapshots showed Invoice selected and execution still updating. The
+browser now checks the selected filename and waits for successful
+agreement of the backends before inspecting the first output. All
+three workers passed in 25.7–26.1 seconds per case within the unchanged
+30-second test budget. This is a focused contention check. It cannot
+establish the cause of every hosted delay.
+
+Changing the Tower cost function to multiply by four instead of two
+failed the output check with 12 instead of 6. The three engines, entry
+counts, unused input, failed edit and repair checks all remain. No
+production behavior or suite timeout changed. Use the complete release
+recipe for publication and check the hosted result independently.
