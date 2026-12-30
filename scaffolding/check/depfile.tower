@@ -1,0 +1,44 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.byte_span;
+import steps;
+
+// Reads a dependency file in Make's format, "TARGET: FILE FILE \" with "\ " for a space in a
+// name, and calls visit(context, path) for each file behind a colon. A name keeps its
+// spelling, apart from "/" for "\". False if it is no such file.
+fn read_depfile(text: ByteSpan, context: void*, visit: function(void, void*, ByteSpan)): bool {
+    var word: ByteBuffer = default; defer bytes_dispose(&word);
+    var targets = true;
+    var rules: usize = 0;
+    for (var at: usize = 0; at <= text.length; at++) {
+        var c: u8 = at < text.length ? text.data[at] : b'\n';
+        var next: u8 = at + 1 < text.length ? text.data[at + 1] : 0;
+        if c == b'\\' && (next == b'\n' || next == b'\r') {
+            // The rule goes on in the next line.
+            at += next == b'\r' ? 2 : 1;
+            c = b' ';
+        } else if (c == b'\\' && (next == b' ' || next == b'#')) || (c == b'$' && next == b'$') {
+            if !bytes_push(&word, next) { no_memory(); }
+            at++;
+            continue;
+        }
+        var blank = c == b' ' || c == b'\t' || c == b'\r';
+        // A colon ends the targets, but not the one in "C:/x" or "C:\x".
+        var ends = c == b':' && targets
+            && (next <= b' ' || (next == b'\\' && word.length != 1));
+        if !blank && c != b'\n' && !ends {
+            if !bytes_push(&word, c == b'\\' ? b'/' : c) { no_memory(); }
+            continue;
+        }
+        if word.length != 0 && !targets { visit(context, {data: word.data, length: word.length}); }
+        var named = word.length != 0;
+        word.length = 0;
+        if ends { targets = false; rules++; }
+        if c == b'\n' {
+            if targets && named { return false; }
+            targets = true;
+        }
+    }
+    return rules != 0;
+}

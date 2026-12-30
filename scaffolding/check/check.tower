@@ -1,0 +1,86 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.program;
+import library.vector;
+import engine;
+import order;
+import results;
+import helpers;
+import steps;
+import table;
+import tree;
+import tree_types;
+
+// The complete check of this project, on any computer:
+//
+//     check                 the files as they are now, also new ones that Git does not ignore
+//     check NAME...         only the steps whose names begin so, and what they need
+//     check --list          the names of all steps
+//     check --fresh ...     without results of earlier runs
+//     check --tree ID ...   a tree that Git has, instead of the files
+//
+// docs/ci/check.md explains it. The rows are in the area_*.tower files.
+
+fn words_of_program(out: vector(u8*)*): void {
+    var word: ByteBuffer = default; defer bytes_dispose(&word);
+    for (var i: usize = 0; program_argument(i, &word); i++) { add_text(out, check_copy({data: word.data, length: word.length})); }
+}
+fn inside(words: vector(u8*)*): i32 {
+    var opened: Opened = default;
+    var state = words.data[1];
+    var list = false;
+    var names: vector(u8*) = default;
+    for (var i: usize = 3 .. words.length) {
+        if words.data[i] == "--fresh" { opened.engine.fresh = true; }
+        else if words.data[i] == "--list" { list = true; }
+        else { add_text(&names, words.data[i]); }
+    }
+    if !fill_table(&opened.check, state) { return 2; }
+    if list {
+        foreach (var &item in &opened.check.steps) { say_line(item.row.name, "", ""); }
+        return 0;
+    }
+    if !open_engine(&opened, state, words.data[2]) { return 2; }
+    var status = run_steps(&opened.engine, &names);
+    if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }
+    if status != 2 { say_summary(&opened.engine); }
+    return status;
+}
+fn check_main(): i32 {
+    var words: vector(u8*) = default;
+    words_of_program(&words);
+    if words.length >= 3 && words.data[0] == "--inside" { return inside(&words); }
+    if words.length != 0 && words.data[0] == "do" {
+        for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }
+        words.length--;
+        return run_helper(&words);
+    }
+    var place: Place = default;
+    var tree: ByteBuffer = default;
+    for (var i: usize = 0 .. words.length) {
+        var word = words.data[i];
+        if word == "--fresh" { place.fresh = true; }
+        else if word == "--list" { place.list = true; }
+        else if word == "--tree" && i + 1 < words.length {
+            i++;
+            if !bytes_append(&tree, words.data[i], strlen(words.data[i]) + 1) { no_memory(); }
+            tree.length--;
+        } else if word[0] == b'-' {
+            say_line("Unknown option ", word, ". Usage: check [--fresh] [--list] [--tree ID] [NAME...]");
+            return 2;
+        } else { add_text(&place.names, word); }
+    }
+    var clone: ByteBuffer = default;
+    place.repository = find_repository(null, &clone);
+    if place.repository == null { say_line("Start this in a clone of the repository", "", ""); return 2; }
+    match run_check(&place, clone.data, &tree, null, null) {
+        TreeVerdict.Passed => { return 0; }
+        TreeVerdict.Failed => { return 1; }
+        TreeVerdict.Moved => { return 3; }
+        _ => { return 2; }
+    }
+}
+program_exit(check_main());

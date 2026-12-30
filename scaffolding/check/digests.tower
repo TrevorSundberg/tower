@@ -1,0 +1,182 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.hex_text;
+import library.sha256;
+import library.text_map;
+import library.vector;
+import steps;
+
+// What files and folders contain. A path gets a number, and its digest is looked up at most
+// once in a run. Three sources, from fast to slow:
+//
+//   below {repo}    Git's own ids of the tree under test, for files and folders
+//   elsewhere       a file with the same size and time as in an earlier run has the same digest
+//   otherwise       SHA-256 of its bytes
+//
+// All zeros mean that there is no such file.
+struct Digest { words: u64[4]; }
+
+fn same_digest(left: Digest*, right: Digest*): bool {
+    for (var i: usize = 0 .. 4) { if left.words[i] != right.words[i] { return false; } }
+    return true;
+}
+fn no_digest(digest: Digest*): bool { return (digest.words[0] | digest.words[1] | digest.words[2] | digest.words[3]) == 0; }
+
+// Text and digests, each with its length or kind, so that different lists never look alike.
+fn mix_bytes(state: Sha256*, data: u8*, length: usize): void {
+    var size = convert(u64, length);
+    if !sha256_update(state, bits(u8*, &size), 8) || !sha256_update(state, data, length) { trap("Too much to hash", 0); }
+}
+fn mix_text(state: Sha256*, text: u8*): void {
+    if text == null { mix_number(state, maxof(u64)); return; }
+    mix_bytes(state, text, text_length(text));
+}
+fn mix_number(state: Sha256*, value: u64): void { sha256_update(state, bits(u8*, &value), 8); }
+fn mix_digest(state: Sha256*, digest: Digest*): void { sha256_update(state, bits(u8*, digest), 32); }
+fn finish_digest(state: Sha256*): Digest {
+    var bytes = sha256_finish(state);
+    return *bits(Digest*, &bytes);
+}
+
+struct KnownFile {
+    path: u8*;
+    known: bool;                // digest holds for this run
+    digest: Digest;
+    fresh: bool;                // the rest is new and not kept yet
+    looked: bool;               // the rest is what the last look found
+    size: u64;
+    modified: i64;
+    content: Digest;
+}
+struct Files {
+    names: TextMap;             // path to number
+    items: vector(KnownFile);
+    repo: u8*;                  // "{repo}/"
+    tools: u8*;                 // "{tools}/"
+    tree: TextMap;              // path below {repo} to its place in ids
+    ids: vector(Digest);
+    listing: ByteBuffer;        // owns the names in tree
+    block: ByteBuffer;          // for reading
+    hashed: u64;                // bytes read in this run
+}
+
+fn file_number(files: Files*, path: ByteSpan): u32 {
+    var number: u32 = 0;
+    if files.names.get(path.data, path.length, &number) { return number; }
+    number = convert(u32, files.items.length);
+    var owned = check_copy(path);
+    if !vector_push(&files.items, {path: owned, ..default}) || !files.names.put(owned, path.length, number) { no_memory(); }
+    return number;
+}
+fn file_path(files: Files*, number: u32): u8* { return files.items.data[number].path; }
+
+// The next question looks again. For what a step is about to write.
+fn forget_file(files: Files*, number: u32): void { files.items.data[number].known = false; }
+
+// Reads the output of `git ls-tree -r -t -z`: "100644 blob ID<tab>PATH<NUL>". Takes its buffer.
+fn read_tree(files: Files*, listing: ByteBuffer*, tree: ByteSpan): bool {
+    files.listing = *listing;
+    *listing = default;
+    if !add_tree_entry(files, "", tree, 0) { return false; }
+    var data = files.listing.data;
+    for (var at: usize = 0; at < files.listing.length;) {
+        var line = data + at;
+        var length = text_length(line);
+        var tab: usize; var space: usize;
+        if !span_find({data: line, length: length}, "\t", 0, &tab) || !span_find({data: line, length: tab}, " ", 7, &space) { return false; }
+        // An executable differs from the same bytes without that right, a link from a file.
+        var kind: u64 = line[5] == b'5' ? 1 : line[1] == b'2' ? 2 : 0;
+        if !add_tree_entry(files, line + tab + 1, {data: line + space + 1, length: tab - space - 1}, kind) { return false; }
+        at += length + 1;
+    }
+    return true;
+}
+fn add_tree_entry(files: Files*, path: u8*, id: ByteSpan, kind: u64): bool {
+    var digest: Digest = default;
+    if id.length < 40 || id.length > 64 { return false; }
+    for (var i: usize = 0 .. id.length) {
+        var digit = hex_value(id.data[i]);
+        if digit < 0 { return false; }
+        digest.words[i / 16] = (digest.words[i / 16] << 4) | convert(u64, digit);
+    }
+    digest.words[3] ^= kind;
+    if !files.tree.put(path, text_length(path), convert(u32, files.ids.length)) || !vector_push(&files.ids, digest) { no_memory(); }
+    return true;
+}
+
+fn file_digest(files: Files*, number: u32): Digest {
+    if !files.items.data[number].known {
+        var digest = look_at(files, number);
+        var item = &files.items.data[number];
+        item.digest = digest;
+        item.known = true;
+    }
+    return files.items.data[number].digest;
+}
+fn look_at(files: Files*, number: u32): Digest {
+    var path = file_path(files, number);
+    if files.repo != null && text_starts_with(path, files.repo) {
+        var inside = path + text_length(files.repo);
+        var at: u32;
+        return files.tree.get(inside, text_length(inside), &at) ? files.ids.data[at] : default;
+    }
+    // A download counts as the list that names what was downloaded. It has thousands of files.
+    var start = files.tools == null ? 0 : text_length(files.tools);
+    if start != 0 && text_starts_with(path, files.tools) && path[start] != 0 {
+        var end = start;
+        while path[end] != 0 && path[end] != b'/' { end++; }
+        var list: ByteBuffer = default; defer bytes_dispose(&list);
+        if !bytes_append(&list, path, end) || !bytes_append(&list, "/.download", 11) { no_memory(); }
+        if !span_equal(list.data, path) { return file_digest(files, file_number(files, list.data)); }
+    }
+    var status: FileStatus = default;
+    if file_status(path, &status) != 0 { return default; }
+    return status.directory ? folder_digest(files, path) : content_digest(files, number, &status);
+}
+fn folder_digest(files: Files*, path: u8*): Digest {
+    var list: FileList = default; defer file_list_dispose(&list);
+    var error = directory_list(path, true, &list);
+    if error != 0 { return default; }
+    var state: Sha256; sha256_init(&state);
+    var full: ByteBuffer = default; defer bytes_dispose(&full);
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        var entry = &list.entries[i];
+        mix_text(&state, name);
+        mix_number(&state, entry.directory ? 1 : 0);
+        if entry.directory { continue; }
+        if !path_join(&full, path, name) { no_memory(); }
+        var status: FileStatus = {size: entry.size, modified: entry.modified, ..default};
+        var digest = content_digest(files, file_number(files, full.data), &status);
+        mix_digest(&state, &digest);
+    }
+    return finish_digest(&state);
+}
+fn content_digest(files: Files*, number: u32, status: FileStatus*): Digest {
+    var item = &files.items.data[number];
+    if item.looked && item.size == status.size && item.modified == status.modified { return item.content; }
+    var file: void* = null;
+    var size: u64 = 0;
+    if file_open(item.path, &file, &size) != 0 { return default; }
+    defer file_close(file);
+    var state: Sha256; sha256_init(&state);
+    var step: usize = 1048576;
+    if !bytes_reserve(&files.block, step) { no_memory(); }
+    for (var at: u64 = 0; at < size;) {
+        var count = size - at < convert(u64, step) ? convert(usize, size - at) : step;
+        if file_read_at(file, at, files.block.data, count) != 0 { return default; }
+        sha256_update(&state, files.block.data, count);
+        at += convert(u64, count);
+    }
+    files.hashed += size;
+    item.content = finish_digest(&state);
+    item.size = size;
+    item.modified = status.modified;
+    item.looked = size == status.size;
+    item.fresh = item.looked;
+    return item.content;
+}

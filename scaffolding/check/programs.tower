@@ -1,0 +1,26 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.file_system;
+import library.vector;
+import steps;
+
+// Runs a program to its end and returns its exit status, with everything that it printed in
+// out. `scratch` is the path of a file that it may use. Output and errors are mixed unless
+// `errors` is another path. A negative status means that it could not be started.
+fn run_captured(words: u8**, options: ProcessOptions*, scratch: u8*, out: ByteBuffer*): i32 {
+    var process: ChildProcess = default;
+    options.output = scratch;
+    if !process_open(&process, words, options) || !process_wait(&process) { return -1; }
+    var error = file_read_all(scratch, 1 << 30, out);
+    file_remove(scratch);
+    return error == 0 ? process.status : -1;
+}
+// Without the line ends at its end.
+fn trim_lines(text: ByteBuffer*): void {
+    while text.length > 0 && (text.data[text.length - 1] == b'\n' || text.data[text.length - 1] == b'\r') { text.length--; }
+    if !bytes_push(text, 0) { no_memory(); }
+    text.length--;
+}

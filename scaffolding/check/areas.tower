@@ -1,0 +1,8 @@
+import tower;
+import area_check;
+import steps;
+
+// Every area of the project adds its rows here.
+fn areas(check: Check*): void {
+    area_check(check);
+}

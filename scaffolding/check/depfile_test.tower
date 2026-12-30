@@ -1,0 +1,19 @@
+import tower;
+import library.byte_span;
+import library.testing;
+import library.text_builder;
+import depfile;
+
+fn collect(context: void*, path: ByteSpan): void { bits(TextBuilder*, context).text(path).text("|"); }
+fn reads_as(text: u8*, files: u8*): bool {
+    var out: TextBuilder = default; defer out.dispose();
+    return read_depfile(text, &out, collect) && span_equal(out.span(), files);
+}
+
+test() {
+    assert(reads_as("a.o: b.c d.h\n", "b.c|d.h|") && reads_as("a.o:", "") && reads_as("a.o: \\\n  b.c \\\r\n  d.h", "b.c|d.h|"));
+    assert(reads_as("C:/x/a.o: C:\\y\\b.c C:/two\\ words/#1\\#2 cash$$\n\nb.c:\nd.h:\n", "C:/y/b.c|C:/two words/#1#2|cash$|"));
+    assert(reads_as("a.o a.d: x\ny: z", "x|z|"));
+    var out: TextBuilder = default; defer out.dispose();
+    assert(!read_depfile("nothing here\n", &out, collect) && !read_depfile("", &out, collect));
+}

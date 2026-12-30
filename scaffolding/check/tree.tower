@@ -1,0 +1,354 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.hex_text;
+import library.libc;
+import library.process_environment;
+import library.sha256;
+import library.text_builder;
+import library.threads;
+import library.vector;
+import digests;
+import engine;
+import order;
+import programs;
+import results;
+import steps;
+import table;
+import tree_types;
+
+// Checks one state of the files. Everything happens in a folder of its own, one for each
+// clone, so edits during the check do not matter:
+//
+//     ~/.cache/tower/check/NAME-ID/
+//         files/      the files under test. An update touches only what changed
+//         build/      {build}
+//         program/    the check program of these files, which has their table
+//         steps/      where steps run. What a failed one left behind stays until its next run
+//         output/     what each step printed
+//         git/        Git's data about files/, and objects that are not in the clone
+//
+// The clone itself is only read.
+struct Place {
+    system: CheckSystem;
+    repository: u8*;            // the folder with the objects
+    state: u8*;
+    lock: void*;
+    fresh: bool;
+    list: bool;
+    names: vector(u8*);
+}
+
+struct GitRun { process: ChildProcess; output: u8*; }
+
+fn place_path(place: Place*, name: u8*): u8* { return plain_text(place.state, name); }
+fn say_line(first: u8*, second: u8*, third: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(first).text(second).text(third).text("\n");
+    say_bytes(line.buffer.data, line.buffer.length);
+}
+
+// Starts Git on the private copy, or in `clone` on the user's files with an index of our own.
+// `name` is a file for its output.
+fn git_start(place: Place*, run: GitRun*, words: u8**, clone: u8*, input: u8*, name: u8*): bool {
+    var environment: Environment = default; defer environment.dispose();
+    // A hook that starts the check has set these for its own repository.
+    if !environment.inherit() || !environment.change("GIT_*") { no_memory(); }
+    var line: TextBuilder = default; defer line.dispose();
+    var good = true;
+    if clone == null {
+        line.text("GIT_DIR=").text(place.state).text("/git");
+        good = environment.change(line.span()); line.clear();
+        line.text("GIT_WORK_TREE=").text(place.state).text("/files");
+        good = good && environment.change(line.span());
+    } else {
+        line.text("GIT_INDEX_FILE=").text(place.state).text("/git/clone.index");
+        good = environment.change(line.span()); line.clear();
+        line.text("GIT_OBJECT_DIRECTORY=").text(place.state).text("/git/objects");
+        good = good && environment.change(line.span()); line.clear();
+        line.text("GIT_ALTERNATE_OBJECT_DIRECTORIES=").text(place.repository).text("/objects");
+        good = good && environment.change(line.span());
+    }
+    // No question may wait for somebody.
+    if !good || !environment.change("GIT_TERMINAL_PROMPT=0") || !environment.change("GIT_OPTIONAL_LOCKS=0") { no_memory(); }
+    run.output = place_path(place, name);
+    var folder = clone == null ? place_path(place, "/files") : check_copy(clone); defer free(folder);
+    var errors = place_path(place, "/git/errors.txt"); defer free(errors);
+    var options: ProcessOptions = {folder: folder, environment: environment.list(), input: input, output: run.output, errors: errors, ..default};
+    if clone == null && !directory_exists(folder) { directory_create(folder); }
+    if process_open(&run.process, words, &options) { return true; }
+    say_line("Cannot start git", "", "");
+    return false;
+}
+// Its output without the last line end. False, after saying why, if it failed.
+fn git_finish(place: Place*, run: GitRun*, words: u8**, out: ByteBuffer*): bool {
+    if !process_wait(&run.process) || run.process.status != 0 {
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("This failed:");
+        for (var i: usize = 0; words[i] != null; i++) { line.text(" ").text(words[i]); }
+        line.format(" (exit status {})").value(run.process.status);
+        say_line(line.c_text(), "", "");
+        var errors = place_path(place, "/git/errors.txt"); defer free(errors);
+        say_file(errors);
+        return false;
+    }
+    if out == null { return true; }
+    if file_read_all(run.output, 1 << 30, out) != 0 { say_line("Cannot read ", run.output, ""); return false; }
+    return true;
+}
+fn git(place: Place*, words: u8**, clone: u8*, input: u8*, out: ByteBuffer*): bool {
+    var run: GitRun = default;
+    return git_start(place, &run, words, clone, input, "/git/output.txt") && git_finish(place, &run, words, out);
+}
+fn write_file(path: u8*, text: u8*): bool {
+    var error = file_write_atomic(path, text, strlen(text));
+    if error != 0 { say_line("Cannot write ", path, ""); }
+    return error == 0;
+}
+
+// The absolute path of the folder with the objects of a clone, asked from any folder in it.
+fn find_repository(folder: u8*, top: ByteBuffer*): u8* {
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    var environment: Environment = default; defer environment.dispose();
+    if !environment.inherit() || (folder != null && !environment.change("GIT_*")) { no_memory(); }
+    var options: ProcessOptions = {folder: folder, environment: environment.list(), ..default};
+    var scratch = scratch_file(); defer free(scratch);
+    var words: u8*[5] = {"git", "rev-parse", "--path-format=absolute", "--git-common-dir", null};
+    if run_captured(&words[0], &options, scratch, &out) != 0 { return null; }
+    trim_lines(&out);
+    var repository = check_copy({data: out.data, length: out.length});
+    if top != null {
+        words[3] = "--show-toplevel";
+        if run_captured(&words[0], &options, scratch, top) != 0 { return null; }
+        trim_lines(top);
+    }
+    return repository;
+}
+fn scratch_file(): u8* {
+    var folder = getenv_or("TEMP", getenv_or("TMPDIR", "/tmp"));
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("/tower-check-").hex(clock_now(), 0).text(".txt");
+    return plain_text(folder, line.c_text());
+}
+
+// The folder of this clone: its name, and a number that comes from its whole path.
+fn find_state(place: Place*): bool {
+    var check: Check = default;
+    this_system(&check);
+    place.system = check.system;
+    var root = getenv_or("TOWER_CHECK", null);
+    var parent = root != null ? plain_text(root, "") : cache_folder(check.system);
+    if parent == null { say_line("There is no home folder to work in", "", ""); return false; }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !bytes_append(&path, place.repository, strlen(place.repository) + 1) { no_memory(); }
+    path.length--;
+    var state: Sha256; sha256_init(&state);
+    for (var i: usize = 0 .. path.length) {
+        var c = path.data[i];
+        if check.system == CheckSystem.Windows && c >= b'A' && c <= b'Z' { c += 32; }
+        sha256_update(&state, &c, 1);
+    }
+    var digest = sha256_finish(&state);
+    if path_ends_with(path.data, "/.git") { path_parent(&path); }
+    var start = path.length;
+    while start > 0 && path.data[start - 1] != b'/' { start--; }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(parent).text(root != null ? "/" : "/check/");
+    for (var i = start; i < path.length && i < start + 24; i++) {
+        var c = path.data[i];
+        line.byte((c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'-' || c == b'.' ? c : b'_');
+    }
+    var id: u8[8]; hex_bytes(&id[0], &digest.bytes[0], 4);
+    line.text("-").text({data: &id[0], length: 8});
+    place.state = check_copy(line.span());
+    var git_folder = place_path(place, "/git"); defer free(git_folder);
+    if directory_create(git_folder) != 0 { say_line("Cannot create ", git_folder, ""); return false; }
+    return true;
+}
+// Git's data about the private copy. Its objects are those of the clone, and a few of its own.
+fn open_git(place: Place*): bool {
+    var link = place_path(place, "/git/objects/info/alternates"); defer free(link);
+    if !file_exists(link) {
+        var words: u8*[6] = {"git", "init", "--quiet", "--initial-branch=main", null, null};
+        if !git(place, &words[0], null, null, null) { return false; }
+        var text = plain_text(place.repository, "/objects\n"); defer free(text);
+        var parent = place_path(place, "/git/objects/info"); defer free(parent);
+        directory_create(parent);
+        if !write_file(link, text) { return false; }
+    }
+    return true;
+}
+
+// The options that make files/ hold exactly the bytes that Git has.
+var ExactFiles: u8* = "core.autocrlf=false";
+
+// Brings files/ to a tree, or to the user's files as they are now if `tree` is empty. Then
+// `tree` is what they are.
+fn prepare_files(place: Place*, clone: u8*, tree: ByteBuffer*): bool {
+    if !open_git(place) { return false; }
+    var marker = place_path(place, "/git/files.txt"); defer free(marker);
+    var current: ByteBuffer = default; defer bytes_dispose(&current);
+    if file_read_all(marker, 1000, &current) != 0 { current.length = 0; }
+    // These three take most of the time of a check without changes, so they run together.
+    var add_words: u8*[6] = {"git", "-c", "core.safecrlf=false", "add", "-A", null};
+    var changed_words: u8*[5] = {"git", "diff-files", "--name-only", "-z", null};
+    var other_words: u8*[5] = {"git", "ls-files", "--others", "-z", null};
+    var add: GitRun = default; var changed: GitRun = default; var others: GitRun = default;
+    if tree.length == 0 {
+        copy_index(place, clone);
+        if !git_start(place, &add, &add_words[0], clone, null, "/git/add.txt") { return false; }
+    }
+    var known = current.length != 0;
+    if known && (!git_start(place, &changed, &changed_words[0], null, null, "/git/changed.txt")
+        || !git_start(place, &others, &other_words[0], null, null, "/git/others.txt")) { return false; }
+    if tree.length == 0 {
+        if !git_finish(place, &add, &add_words[0], null) { return false; }
+        var words: u8*[3] = {"git", "write-tree", null};
+        if !git(place, &words[0], clone, null, tree) { return false; }
+        trim_lines(tree);
+    }
+    if known {
+        var list: ByteBuffer = default; defer bytes_dispose(&list);
+        if !git_finish(place, &changed, &changed_words[0], &list) { return false; }
+        if list.length != 0 {
+            say_line("Something changed files of the private copy. Restored: ", list.data, "");
+            var words: u8*[8] = {"git", "-c", ExactFiles, "checkout-index", "--force", "-z", "--stdin", null};
+            if !git(place, &words[0], null, changed.output, null) { return false; }
+        }
+        if !git_finish(place, &others, &other_words[0], &list) { return false; }
+        for (var at: usize = 0; at < list.length;) {
+            var path = plain_text(place.state, "/files/");
+            var whole = plain_text(path, list.data + at);
+            if at == 0 { say_line("Something put files into the private copy. Removed: ", list.data, ""); }
+            tree_remove(whole);
+            at += strlen(list.data + at) + 1;
+            free(path); free(whole);
+        }
+    }
+    if known && span_equal({data: current.data, length: current.length}, {data: tree.data, length: tree.length}) { return true; }
+    file_remove(marker);
+    var words: u8*[9] = {"git", "-c", ExactFiles, "-c", "core.longpaths=true", "read-tree", "--reset", "-u", null};
+    var with_tree: u8*[10];
+    for (var i: usize = 0 .. 8) { with_tree[i] = words[i]; }
+    with_tree[8] = tree.data;
+    with_tree[9] = null;
+    if !git(place, &with_tree[0], null, null, null) { return false; }
+    // Git's list of what is in the tree, for the digests.
+    var list_words: u8*[7] = {"git", "ls-tree", "-r", "-t", "-z", tree.data, null};
+    var listing: GitRun = default;
+    if !git_start(place, &listing, &list_words[0], null, null, "/git/listing") || !git_finish(place, &listing, &list_words[0], null) { return false; }
+    return write_file(marker, tree.data);
+}
+// Starts our index with the clone's own, which knows the times of all files.
+fn copy_index(place: Place*, clone: u8*): void {
+    var own = place_path(place, "/git/clone.index"); defer free(own);
+    if file_exists(own) { return; }
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    var environment: Environment = default; defer environment.dispose();
+    if !environment.inherit() { no_memory(); }
+    var options: ProcessOptions = {folder: clone, environment: environment.list(), ..default};
+    var words: u8*[6] = {"git", "rev-parse", "--path-format=absolute", "--git-path", "index", null};
+    var scratch = place_path(place, "/git/index-path.txt"); defer free(scratch);
+    if run_captured(&words[0], &options, scratch, &data) != 0 { return; }
+    trim_lines(&data);
+    var path = check_copy({data: data.data, length: data.length}); defer free(path);
+    if file_read_all(path, 1 << 30, &data) == 0 { file_write_atomic(own, data.data, data.length); }
+}
+
+// Opens the engine on the private copy.
+struct Opened { check: Check; files: Files; results: Results; engine: Engine; }
+fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
+    var check = &opened.check;
+    opened.files.repo = filled(check, null, "{repo}/");
+    opened.files.tools = filled(check, null, "{tools}/");
+    opened.results.files = &opened.files;
+    opened.results.folder = state;
+    opened.engine.check = check;
+    opened.engine.files = &opened.files;
+    opened.engine.results = &opened.results;
+    opened.engine.state = state;
+    opened.engine.path = step_path(check);
+    opened.engine.stop = plain_text(state, "/stop");
+    var threads = getenv_or("TOWER_BUILD_JOBS", null);
+    if threads != null && atoi(threads) > 0 { opened.engine.threads = convert(u32, atoi(threads)); }
+    var message: TextBuilder = default; defer message.dispose();
+    if !results_open(&opened.results, &message) { say_line(message.c_text(), "", ""); return false; }
+    var listing: ByteBuffer = default;
+    var path = plain_text(state, "/git/listing"); defer free(path);
+    if file_read_all(path, 1 << 30, &listing) != 0 || !read_tree(&opened.files, &listing, tree) { say_line("Cannot read ", path, ""); return false; }
+    return true;
+}
+// Makes the check program of the files under test, unless it is there. A table of one row.
+fn make_program(place: Place*, tree: u8*): i32 {
+    var opened: Opened = default;
+    var check = &opened.check;
+    if !common_values(check, place.state) { return 2; }
+    set(check, "build", "{state}/program");
+    step(check, {name: "check program", run: check.system == CheckSystem.Windows
+        ? "{first} {scaffolding}/check/check.tower -o {build}/check{exe} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/check.d --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"
+        : "{first} {scaffolding}/check/check.tower -o {build}/check{exe} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/check.d",
+        makes: "check{exe}", depfile: "{build}/check.d", ..default});
+    if !open_engine(&opened, place.state, tree) { return 2; }
+    var names: vector(u8*) = default;
+    var status = run_steps(&opened.engine, &names);
+    if !results_close(&opened.results) { say_line("Cannot write into ", place.state, ""); return 2; }
+    return status;
+}
+
+fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool, void*), context: void*): TreeVerdict {
+    if !find_state(place) { return TreeVerdict.Stopped; }
+    var lock_path = place_path(place, "/lock"); defer free(lock_path);
+    var error = file_lock(lock_path, false, &place.lock);
+    if error == convert(u32, FileError.Denied) {
+        say_line("Another check of this clone is running. Waiting for it.", "", "");
+        error = file_lock(lock_path, true, &place.lock);
+    }
+    if error != 0 { say_line("Cannot lock ", lock_path, ""); return TreeVerdict.Stopped; }
+    defer file_unlock(place.lock);
+    var stop = place_path(place, "/stop"); defer free(stop);
+    file_remove(stop);
+    if !prepare_files(place, clone, tree) { return TreeVerdict.Stopped; }
+    var status = make_program(place, tree.data);
+    if status != 0 { return status == 1 ? TreeVerdict.Failed : TreeVerdict.Stopped; }
+
+    // The rest is up to the check program of these files.
+    var program = place_path(place, place.system == CheckSystem.Windows ? "/program/check.exe" : "/program/check"); defer free(program);
+    var words: vector(u8*) = default; defer vector_dispose(&words);
+    add_text(&words, program); add_text(&words, "--inside"); add_text(&words, place.state); add_text(&words, tree.data);
+    if place.fresh { add_text(&words, "--fresh"); }
+    if place.list { add_text(&words, "--list"); }
+    foreach (var name in &place.names) { add_text(&words, name); }
+    add_text(&words, null);
+    var inner: ChildProcess = default;
+    var options: ProcessOptions = {tree: true, ..default};
+    if !process_open(&inner, words.data, &options) { say_line("Cannot start ", program, ""); return TreeVerdict.Stopped; }
+    var asked = clock_now();
+    while !process_ended(&inner) {
+        thread_sleep_until(clock_now() + 20000000);
+        if moved == null || clock_now() - asked < 3 * Second { continue; }
+        asked = clock_now();
+        if moved(context) { write_file(stop, "stop"); moved = null; }
+    }
+    match inner.status {
+        0 => { return TreeVerdict.Passed; }
+        3 => { return TreeVerdict.Moved; }
+        1 => { return TreeVerdict.Failed; }
+        _ => { return TreeVerdict.Stopped; }
+    }
+}
+
+// The complete check of a tree that is in a repository. Prints its own report.
+fn check_tree(request: TreeRequest*): TreeVerdict {
+    var place: Place = default;
+    place.repository = find_repository(request.repository, null);
+    if place.repository == null { say_line("This is no Git repository: ", request.repository, ""); return TreeVerdict.Stopped; }
+    var tree: ByteBuffer = default; defer bytes_dispose(&tree);
+    if !bytes_append(&tree, request.tree, strlen(request.tree) + 1) { no_memory(); }
+    tree.length--;
+    return run_check(&place, null, &tree, request.moved, request.context);
+}

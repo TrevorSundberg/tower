@@ -1,0 +1,85 @@
+import tower;
+import library.byte_span;
+import library.testing;
+import library.vector;
+import digests;
+import order;
+import steps;
+
+fn new_order(check: Check*, files: Files*): Order {
+    set(check, "build", "/w/build");
+    set(check, "repo", "/w/files");
+    set(check, "tools", "/tools");
+    set(check, "first", "{repo}/bootstrap/tower");
+    set(check, "tower", "{build}/compiler/tower");
+    return {check: check, files: files, ..default};
+}
+fn needs(check: Check*, index: usize, other: usize): bool {
+    foreach (var need in &check.steps.data[index].needs) { if need == other { return true; } }
+    return false;
+}
+fn has_fault(check: Check*, text: u8*): bool {
+    return span_contains({data: check.faults.data, length: check.faults.length}, text);
+}
+
+// A step waits for the makers of what it mentions, wherever it stands.
+test() {
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    step(&check, {name: "use", run: "{build}/a/x -I{build}/b/one;{build}/c {build}/d", silent: true, ..default});
+    step(&check, {name: "x", run: "{first} {repo}/x.tower -o {build}/a/x", makes: "a/x", ..default});
+    step(&check, {name: "b", run: "y -o {build}/b", makes: "b", depfile: "{build}/b.d", ..default});
+    step(&check, {name: "c1", run: "y", makes: "c/one", ..default});
+    step(&check, {name: "c2", run: "y", makes: "c/two", with: "A={build}/b.d", ..default});
+    step(&check, {name: "d", run: "y", makes: "d", input: "read {build}/a/x", ..default});
+    step(&check, {name: "e", run: "y", makes: "d-e {tools}/e", ..default});
+    step(&check, {name: "f", run: "{tools}/e/bin/f", silent: true, ..default});
+    order_steps(&order);
+    assert(check.faults.length == 0);
+    for (var i: usize = 1 .. 6) { assert(needs(&check, 0, i)); }
+    assert(!needs(&check, 0, 6) && check.steps.data[1].needs.length == 0);
+    assert(needs(&check, 4, 2) && needs(&check, 5, 1) && needs(&check, 7, 6) && !needs(&check, 7, 5));
+    // {first} counts as its folder, and a step does not read what it makes.
+    assert(order.paths.data[1].reads.length == 2);
+    assert(span_equal(file_path(&files, order.paths.data[1].reads.data[0]), "/w/files/bootstrap"));
+}
+
+// {tower} waits for everything that makes up the compiler's folder.
+test() {
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    step(&check, {name: "tower", run: "x", makes: "compiler/tower", ..default});
+    step(&check, {name: "share", run: "x", makes: "compiler/share", ..default});
+    step(&check, {name: "use", run: "{tower} --version", shows: "tower", ..default});
+    step(&check, {name: "compile", run: "{tower} x", makes: "x.o", depfile: "{build}/x.d", ..default});
+    order_steps(&order);
+    assert(check.faults.length == 0);
+    for (var i: usize = 2 .. 4) { assert(needs(&check, i, 0) && needs(&check, i, 1) && order.paths.data[i].reads.length == 1); }
+    // A depfile names what the compiler read from its folder, so only the program itself counts.
+    assert(span_equal(file_path(&files, order.paths.data[2].reads.data[0]), "/w/build/compiler"));
+    assert(span_equal(file_path(&files, order.paths.data[3].reads.data[0]), "/w/build/compiler/tower"));
+}
+
+// What is wrong with a table is said, and by the name of the step.
+test() {
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    step(&check, {name: "a", run: "x {build}/none", silent: true, ..default});
+    step(&check, {name: "b", run: "x", makes: "out/one", ..default});
+    step(&check, {name: "c", run: "x", makes: "out/one", ..default});
+    step(&check, {name: "d", run: "x", makes: "out/one/more", ..default});
+    step(&check, {name: "e", run: "x", makes: "e", reads: "x/y", ..default});
+    order_steps(&order);
+    assert(has_fault(&check, "a: no step makes /w/build/none"));
+    assert(has_fault(&check, "c: b makes /w/build/out/one too") && has_fault(&check, "d: ") && has_fault(&check, "e: reads needs"));
+}
+test() {
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    step(&check, {name: "a", run: "x {build}/c", makes: "a", ..default});
+    step(&check, {name: "b", run: "x {build}/a", makes: "b", ..default});
+    step(&check, {name: "c", run: "x {build}/b", makes: "c", ..default});
+    step(&check, {name: "d", run: "x {build}/c", makes: "d", ..default});
+    order_steps(&order);
+    assert(has_fault(&check, "it waits for itself: ") && has_fault(&check, "a, which is needed by b, which is needed by c, which is needed by a"));
+}

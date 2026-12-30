@@ -1,0 +1,102 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.program;
+import library.text_builder;
+import library.vector;
+import steps;
+
+// Small commands for rows of the table, in place of a shell's:
+//
+//     {check} do copy FROM TO       a file or a folder
+//     {check} do write FILE TEXT    a file with exactly this text
+//     {check} do same LEFT RIGHT    fails unless both files or folders have the same bytes
+//
+// They print nothing when all is well. {check} is a program of its own, made from this file
+// alone, so that a changed row elsewhere does not run every step again that uses it.
+
+// words holds the name and its arguments. The result is the exit status.
+fn run_helper(words: vector(u8*)*): i32 {
+    var count = words.length;
+    var name: u8* = count == 0 ? "" : words.data[0];
+    if name == "copy" && count == 3 { return report(copy_path(words.data[1], words.data[2])); }
+    if name == "write" && count == 3 { return report(write_text(words.data[1], words.data[2])); }
+    if name == "same" && count == 3 { return report(same_paths(words.data[1], words.data[2])); }
+    program_print("Usage: do copy FROM TO, do write FILE TEXT, or do same LEFT RIGHT");
+    return 2;
+}
+fn report(problem: u8*): i32 {
+    if problem == null { return 0; }
+    program_print(problem);
+    return 1;
+}
+fn problem_with(what: u8*, path: u8*, why: u8*): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(what).text(" ").text(path).text(why[0] == 0 ? "" : ": ").text(why);
+    return check_copy(line.span());
+}
+fn make_folder_of(path: u8*): void {
+    var parent: ByteBuffer = default; defer bytes_dispose(&parent);
+    if bytes_assign_text(&parent, path, strlen(path)) && path_parent(&parent) { directory_create(parent.data); }
+}
+
+fn copy_path(from: u8*, to: u8*): u8* {
+    make_folder_of(to);
+    var error: u32;
+    if directory_exists(from) { error = directory_copy(from, to, true); }
+    else {
+        var data: ByteBuffer = default; defer bytes_dispose(&data);
+        error = file_read_all(from, maxof(usize) - 1, &data);
+        if error != 0 { return problem_with("Cannot read", from, file_error_text(error)); }
+        error = file_write_atomic(to, data.data, data.length);
+    }
+    return error == 0 ? null : problem_with("Cannot write", to, file_error_text(error));
+}
+fn write_text(path: u8*, text: u8*): u8* {
+    make_folder_of(path);
+    var error = file_write_atomic(path, text, strlen(text));
+    return error == 0 ? null : problem_with("Cannot write", path, file_error_text(error));
+}
+
+fn same_paths(left: u8*, right: u8*): u8* {
+    if directory_exists(left) != directory_exists(right) { return problem_with("Only one is a folder:", left, right); }
+    if !directory_exists(left) { return same_files(left, right); }
+    var first: FileList = default; var second: FileList = default;
+    var one: ByteBuffer = default; var other: ByteBuffer = default;
+    defer { file_list_dispose(&first); file_list_dispose(&second); bytes_dispose(&one); bytes_dispose(&other); }
+    if directory_list(left, true, &first) != 0 { return problem_with("Cannot read", left, ""); }
+    if directory_list(right, true, &second) != 0 { return problem_with("Cannot read", right, ""); }
+    for (var i: usize = 0; i < first.count || i < second.count; i++) {
+        // Both are sorted, so the first name that differs is missing on one side.
+        var name: u8* = i < first.count ? file_list_name(&first, i) : null;
+        var its: u8* = i < second.count ? file_list_name(&second, i) : null;
+        var order = name == null ? 1 : its == null ? -1 : strcmp(name, its);
+        if order != 0 { return problem_with("Only one side has", order < 0 ? name : its, order < 0 ? left : right); }
+        if first.entries[i].directory != second.entries[i].directory { return problem_with("Only one is a folder:", name, left); }
+        if first.entries[i].directory { continue; }
+        if !path_join(&one, left, name) || !path_join(&other, right, name) { no_memory(); }
+        var problem = same_files(one.data, other.data);
+        if problem != null { return problem; }
+    }
+    return null;
+}
+fn same_files(left: u8*, right: u8*): u8* {
+    var first: ByteBuffer = default; var second: ByteBuffer = default;
+    defer { bytes_dispose(&first); bytes_dispose(&second); }
+    var limit = maxof(usize) - 1;
+    var error = file_read_all(left, limit, &first);
+    if error != 0 { return problem_with("Cannot read", left, file_error_text(error)); }
+    error = file_read_all(right, limit, &second);
+    if error != 0 { return problem_with("Cannot read", right, file_error_text(error)); }
+    var at: usize = 0;
+    while at < first.length && at < second.length && first.data[at] == second.data[at] { at++; }
+    if at == first.length && at == second.length { return null; }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(left).text(" and ").text(right).format(" differ at byte {}. They have {} and {} bytes")
+        .value(convert(u64, at)).value(convert(u64, first.length)).value(convert(u64, second.length));
+    return check_copy(line.span());
+}

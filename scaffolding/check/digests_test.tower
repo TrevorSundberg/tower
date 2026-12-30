@@ -1,0 +1,21 @@
+import tower;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import library.byte_span;
+import digests;
+
+// Git's list of a tree gives the digests below {repo}.
+test() {
+    var files: Files = {repo: "/work/files/", ..default};
+    var listing: ByteBuffer = default;
+    var lines: u8*[2] = {"100644 blob 00112233445566778899aabbccddeeff00112233\ta.txt",
+        "100755 blob 00112233445566778899aabbccddeeff00112233\tb c"};
+    foreach (var line in &lines) { assert(bytes_append(&listing, line, text_length(line) + 1)); }
+    assert(read_tree(&files, &listing, "0123456789012345678901234567890123456789"));
+    var a = file_digest(&files, file_number(&files, "/work/files/a.txt"));
+    var b = file_digest(&files, file_number(&files, "/work/files/b c"));
+    var none = file_digest(&files, file_number(&files, "/work/files/c"));
+    assert(a.words[0] == 0x0011223344556677 && !same_digest(&a, &b) && no_digest(&none));
+    assert(file_number(&files, "/work/files/b c") == 1);
+}

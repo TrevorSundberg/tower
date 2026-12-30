@@ -1,0 +1,260 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.stable_sort;
+import library.text_builder;
+import library.vector;
+import digests;
+import steps;
+
+// Finds out what each step reads and which steps have to come first. Nobody writes that
+// down: it follows from the paths in a row.
+
+struct StepPaths {
+    reads: vector(u32);         // numbers of the files and folders that it names, without its own
+    makes: vector(u32);         // in the order of its row. The depfile is the last if it has one
+}
+struct MadeFile { path: u8*; step: usize; }
+fn MadeFile_compare(left: MadeFile, right: MadeFile): i32 {
+    var i: usize = 0;
+    while left.path[i] != 0 && left.path[i] == right.path[i] { i++; }
+    return convert(i32, left.path[i]) - convert(i32, right.path[i]);
+}
+
+struct Order {
+    check: Check*;
+    files: Files*;
+    paths: vector(StepPaths);   // one for each step
+    made: vector(MadeFile);     // sorted by path
+    build: u8*;                 // "{build}/"
+    roots: vector(u8*);         // folders whose paths count wherever they stand in a word
+    compilers: vector(u8*);     // {first} and {tower}. They count as the folder that they are in
+}
+
+fn order_steps(order: Order*): void {
+    var check = order.check;
+    order.build = filled(check, null, "{build}/");
+    var names: u8*[8] = {"build", "repo", "tools", "llvm", "node", "clang", "first", "tower"};
+    foreach (var name in &names) {
+        var value = value_of(check, name);
+        if value == null { continue; }
+        if name == "first" || name == "tower" { add_text(&order.compilers, value); }
+        if absolute_path(value) { add_text(&order.roots, value); }
+    }
+    for (var i: usize = 0 .. check.steps.length) { made_files(order, i); }
+    var scratch = alloc(MadeFile, order.made.length + 1);
+    if scratch == null { no_memory(); }
+    stable_sort(order.made.data, scratch, order.made.length);
+    free(scratch);
+    check_made_files(order);
+    for (var i: usize = 0 .. check.steps.length) { read_files(order, i); }
+    if check.faults.length == 0 { check_circles(check); }
+}
+fn add_text(list: vector(u8*)*, text: u8*): void { if !vector_push(list, text) { no_memory(); } }
+fn add_number(list: vector(u32)*, number: u32): void {
+    foreach (var other in list) { if other == number { return; } }
+    if !vector_push(list, number) { no_memory(); }
+}
+
+// Without "/" at the end, and "\" as "/".
+fn plain_path(text: ByteSpan): u8* {
+    var path = check_copy(text);
+    var length = text.length;
+    for (var i: usize = 0 .. length) { if path[i] == b'\\' { path[i] = b'/'; } }
+    while length > 1 && path[length - 1] == b'/' { length--; path[length] = 0; }
+    return path;
+}
+fn made_files(order: Order*, index: usize): void {
+    var paths = vector_extend(&order.paths);
+    if paths == null { no_memory(); }
+    var planned = &order.check.steps.data[index];
+    for (var i: usize = 0 .. planned.makes.length) { made_file(order, index, planned.makes.data[i], paths); }
+    if planned.row.depfile != null { made_file(order, index, planned.row.depfile, paths); }
+}
+fn made_file(order: Order*, index: usize, text: u8*, paths: StepPaths*): void {
+    var path = plain_path(text);
+    if !vector_push(&order.made, {path: path, step: index}) || !vector_push(&paths.makes, file_number(order.files, path)) { no_memory(); }
+}
+
+// The first entry of order.made that is not before the text.
+fn made_from(order: Order*, text: ByteSpan): usize {
+    var low: usize = 0;
+    var high = order.made.length;
+    while low < high {
+        var middle = (low + high) / 2;
+        var path = order.made.data[middle].path;
+        var i: usize = 0;
+        while i < text.length && path[i] == text.data[i] { i++; }
+        if i < text.length && path[i] < text.data[i] { low = middle + 1; } else { high = middle; }
+    }
+    return low;
+}
+// The step that makes this file, or a folder that it is in. False if there is none.
+fn maker_of(order: Order*, path: ByteSpan, step: usize*): bool {
+    for (var end = path.length; end > 0; end--) {
+        if end != path.length && path.data[end] != b'/' { continue; }
+        var at = made_from(order, {data: path.data, length: end});
+        if at == order.made.length { continue; }
+        var made = &order.made.data[at];
+        if text_length(made.path) == end && bytes_equal(made.path, path.data, end) { *step = made.step; return true; }
+    }
+    return false;
+}
+
+fn step_name(check: Check*, index: usize): u8* { return check.steps.data[index].row.name; }
+fn check_made_files(order: Order*): void {
+    for (var i: usize = 0 .. order.made.length) {
+        var made = &order.made.data[i];
+        var length = text_length(made.path);
+        for (var end = length; end > 1; end--) {
+            if end != length && made.path[end] != b'/' { continue; }
+            var at = made_from(order, {data: made.path, length: end});
+            var other = &order.made.data[at];
+            if at >= i || text_length(other.path) != end || !bytes_equal(other.path, made.path, end) { continue; }
+            var line: TextBuilder = default; defer line.dispose();
+            line.format("{} makes {} too, which holds").value(step_name(order.check, other.step)).value(other.path);
+            if other.step == made.step {
+                line.clear();
+                line.text("it makes this twice:");
+            }
+            check_fault(order.check, step_name(order.check, made.step), line.c_text(), made.path);
+            break;
+        }
+    }
+}
+
+fn read_files(order: Order*, index: usize): void {
+    var planned = &order.check.steps.data[index];
+    foreach (var word in &planned.words) { paths_in(order, index, word); }
+    foreach (var word in &planned.environment) { paths_in(order, index, word); }
+    foreach (var word in &planned.reads) {
+        if absolute_path(word) { read_file(order, index, word); }
+        else { check_fault(order.check, planned.row.name, "reads needs a whole path, such as {repo}/... instead of", word); }
+    }
+    if planned.row.input != null { paths_in(order, index, planned.row.input); }
+    if planned.row.prints_file != null { read_file(order, index, planned.row.prints_file); }
+    if planned.row.folder != null { paths_in(order, index, planned.row.folder); }
+    // The program itself, wherever it lies.
+    if absolute_path(planned.words.data[0]) { read_file(order, index, planned.words.data[0]); }
+}
+// The paths below a root in a text: "-I{repo}/a", "{build}/a;{build}/b".
+fn paths_in(order: Order*, index: usize, text: u8*): void {
+    for (var at: usize = 0; text[at] != 0;) {
+        var length: usize = 0;
+        foreach (var root in &order.roots) {
+            var size = text_length(root);
+            if size > length && text_starts_with(text + at, root) && (text[at + size] == b'/' || path_ends(text[at + size])) { length = size; }
+        }
+        if length == 0 { at++; continue; }
+        while !path_ends(text[at + length]) { length++; }
+        var path = plain_path({data: text + at, length: length});
+        read_file(order, index, path);
+        free(path);
+        at += length;
+    }
+}
+fn path_ends(c: u8): bool {
+    return c == 0 || c == b';' || c == b',' || c == b'"' || c == b'|' || c == b'*' || c == b'?' || c == b'<' || c == b'>'
+        || c == b':' || c == b'\n';
+}
+
+fn read_file(order: Order*, index: usize, text: u8*): void {
+    var path = plain_path(text); defer free(path);
+    foreach (var compiler in &order.compilers) {
+        if !span_equal(path, compiler) { continue; }
+        // It reads files in its folder, so all of them have to be there. A depfile names the
+        // ones that it did read. Without one they all count.
+        var folder = check_copy(path); defer free(folder);
+        var end = text_length(folder);
+        while end > 0 && folder[end - 1] != b'/' { end--; }
+        folder[end - 1] = 0;
+        var counts = order.check.steps.data[index].row.depfile == null;
+        read_path(order, index, folder, counts);
+        if !counts { read_path(order, index, path, true); }
+        return;
+    }
+    read_path(order, index, path, true);
+}
+// `path` is plain. It counts for the result of the step if `counts` is true.
+fn read_path(order: Order*, index: usize, path: u8*, counts: bool): void {
+    var length = text_length(path);
+    var number = file_number(order.files, path);
+    if !text_starts_with(path, order.build) {
+        // Another place, such as {tools}, can be filled by a step too.
+        var maker: usize;
+        if maker_of(order, path, &maker) { if maker == index { return; } need(order, index, maker); }
+        if counts { add_number(&order.paths.data[index].reads, number); }
+        return;
+    }
+    var maker: usize;
+    if maker_of(order, path, &maker) {
+        if maker == index { return; }
+        need(order, index, maker);
+        if counts { add_number(&order.paths.data[index].reads, number); }
+        return;
+    }
+    // A folder: everything that is made in it.
+    path[length] = b'/';                                 // instead of the NUL
+    var found = false; var others = false;
+    for (var at = made_from(order, {data: path, length: length + 1}); at < order.made.length; at++) {
+        var made = &order.made.data[at];
+        if !bytes_equal_start(made.path, path, length + 1) { break; }
+        found = true;
+        if made.step != index { others = true; need(order, index, made.step); }
+    }
+    path[length] = 0;
+    if others && counts { add_number(&order.paths.data[index].reads, number); }
+    if !found && !own_folder(order, index, path) {
+        check_fault(order.check, step_name(order.check, index), "no step makes", path);
+    }
+}
+fn bytes_equal_start(text: u8*, start: u8*, length: usize): bool {
+    for (var i: usize = 0 .. length) { if text[i] != start[i] { return false; } }
+    return true;
+}
+// A step may run in a folder below {build} that nobody fills.
+fn own_folder(order: Order*, index: usize, path: u8*): bool {
+    var folder = order.check.steps.data[index].row.folder;
+    return folder != null && span_equal(folder, path);
+}
+fn need(order: Order*, index: usize, other: usize): void {
+    var needs = &order.check.steps.data[index].needs;
+    foreach (var known in needs) { if known == other { return; } }
+    if !vector_push(needs, other) { no_memory(); }
+}
+
+// Reports one circle, step by step.
+fn check_circles(check: Check*): void {
+    var count = check.steps.length;
+    var state = alloc(u8, count + 1); var from = alloc(usize, count + 1); var next = alloc(usize, count + 1);
+    defer { free(state); free(from); free(next); }
+    if state == null || from == null || next == null { no_memory(); }
+    fill(state, 0, count + 1);
+    for (var start: usize = 0 .. count) {
+        if state[start] != 0 { continue; }
+        var here = start;
+        state[here] = 1; next[here] = 0; from[here] = count;
+        loop {
+            var needs = &check.steps.data[here].needs;
+            if next[here] == needs.length {
+                state[here] = 2;
+                if from[here] == count { break; }
+                here = from[here];
+                continue;
+            }
+            var other = needs.data[next[here]++];
+            if state[other] == 2 { continue; }
+            if state[other] == 1 {
+                var line: TextBuilder = default; defer line.dispose();
+                line.text(step_name(check, other));
+                for (var at = here; at != other; at = from[at]) { line.text(", which is needed by ").text(step_name(check, at)); }
+                line.text(", which is needed by ").text(step_name(check, other));
+                check_fault(check, step_name(check, other), "it waits for itself:", line.c_text());
+                return;
+            }
+            state[other] = 1; next[other] = 0; from[other] = here;
+            here = other;
+        }
+    }
+}

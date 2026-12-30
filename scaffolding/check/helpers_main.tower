@@ -1,0 +1,20 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.program;
+import library.vector;
+import helpers;
+import steps;
+
+// The program behind {check}.
+fn helpers_main(): i32 {
+    var words: vector(u8*) = default;
+    var word: ByteBuffer = default;
+    for (var i: usize = 0; program_argument(i, &word); i++) {
+        var text = check_copy({data: word.data, length: word.length});
+        if i == 0 { if text == "do" { continue; } program_print("Usage: do COMMAND ..."); return 2; }
+        if !vector_push(&words, text) { no_memory(); }
+    }
+    return run_helper(&words);
+}
+program_exit(helpers_main());
