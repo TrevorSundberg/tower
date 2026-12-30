@@ -16,26 +16,73 @@ struct ColumnTotals {
     observations: usize;
     calls: usize;
     visits: GridTotals;
+    edges: bool;
+    legacy: bool;
     wrong_width: bool;
     wrong_flag: bool;
 }
 
+// Cross sixteen width rules with eight combinations of margins,
+// padding and borders. A panel and its viewport can be the same node.
+fn column_edges(key: usize, panel: FlexStyle*, column: FlexStyle*, label: FlexStyle*): void {
+    var rule = key % 16;
+    if rule == 1 { column.min_width = flex_points(92); }
+    if rule == 2 { column.max_width = flex_points(84); }
+    if rule == 3 { column.max_width = flex_percent(61.5); }
+    if rule == 4 { column.width = flex_percent(70); }
+    if rule == 5 { column.width = flex_percent(100); }
+    if rule == 6 { column.min_width = flex_percent(75); }
+    if rule == 7 { column.width = flex_points(111); }
+    if rule == 8 { column.max_width = flex_points(0); }
+    if rule == 9 {
+        column.min_width = flex_points(54);
+        column.max_width = flex_percent(50);
+    }
+    if rule == 10 { panel.max_width = flex_percent(72.5); }
+    if rule == 11 { panel.width = flex_percent(67); }
+    if rule == 12 { label.width = flex_percent(65); }
+    if rule == 13 { label.max_width = flex_percent(68); }
+    if rule == 14 { label.min_width = flex_points(172); }
+    if rule == 15 { column.max_width = flex_percent(110); }
+
+    var frame = key / 16 % 8;
+    if frame == 1 || frame == 6 { flex_set(&column.margin, FlexEdge.Left, flex_points(7)); }
+    if frame == 2 { flex_set(&column.margin, FlexEdge.Right, flex_points(-9)); }
+    if frame == 3 || frame == 7 {
+        flex_set(&column.margin, FlexEdge.Left, flex_percent(5.5));
+        flex_set(&column.margin, FlexEdge.Right, flex_percent(12));
+    }
+    if frame == 4 || frame >= 6 {
+        flex_set(&column.padding, FlexEdge.Left, flex_points(8));
+        flex_set(&column.padding, FlexEdge.Right, flex_points(3));
+    }
+    if frame >= 5 {
+        flex_set(&column.border, FlexEdge.Left, flex_points(2));
+        flex_set(&column.border, FlexEdge.Right, flex_points(1));
+    }
+    column.content_box = (key & 4096) != 0;
+}
+
 fn scroll_column(totals: ColumnTotals*, seed: usize, detail: bool): usize {
     var key = seed - 1;
-    var extra = key >= 512;
+    var edges = totals.edges;
+    var extra = !edges && key >= 512;
     // The first two groups cross every row/column direction, cap unit,
     // flexibility, label and callback. The last group varies width rules.
-    var nested = extra || (key & 256) != 0;
+    var nested = edges ? (key & 128) != 0 : extra || (key & 256) != 0;
+    var flexible = (key & (edges ? 256 : 16)) != 0;
     var nodes: FlexNode[4];
     var refs: ReferenceNode*[5] = default;
     var tree = flex_tree(&nodes[0], countof(nodes));
-    if (key & 1) != 0 { tree.errata = 0; }
+    var alternate = (key & (edges ? 2048 : 1)) != 0;
+    if totals.legacy { tree.errata = alternate ? 0x7fffffff : FlexStretchBasis; }
+    else if alternate { tree.errata = 0; }
     var root = flex_edit(&tree, flex_add(&tree, 0));
-    root.axis = (key & (extra ? 16 : 2)) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    root.axis = edges || (key & (extra ? 16 : 2)) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
     root.items = nested ? FlexAlign.Stretch : FlexAlign.Start;
     var panel = flex_add(&tree, 1);
     var style = flex_edit(&tree, panel);
-    var percent = !extra && (key & 4) != 0;
+    var percent = !edges && !extra && (key & 4) != 0;
     style.max_height = percent ? flex_percent(29) : flex_points(29);
     var viewport = panel;
     if nested {
@@ -43,10 +90,10 @@ fn scroll_column(totals: ColumnTotals*, seed: usize, detail: bool): usize {
         viewport = flex_add(&tree, panel);
     }
     var column = flex_edit(&tree, viewport);
-    column.axis = extra || (key & 8) == 0 ? FlexAxis.Column : FlexAxis.ColumnReverse;
+    column.axis = edges || extra || (key & 8) == 0 ? FlexAxis.Column : FlexAxis.ColumnReverse;
     column.overflow = FlexOverflow.Scroll;
-    if nested || (key & 16) != 0 { column.shrink = 1; column.shrink_set = true; }
-    if nested && (extra ? (key & 8) != 0 : (key & 16) != 0) { column.grow = 1; column.grow_set = true; }
+    if nested || flexible { column.shrink = 1; column.shrink_set = true; }
+    if nested && (extra ? (key & 8) != 0 : flexible) { column.grow = 1; column.grow_set = true; }
     var label = flex_add(&tree, viewport);
     if extra {
         var shape = (key - 512) / 64;
@@ -61,6 +108,12 @@ fn scroll_column(totals: ColumnTotals*, seed: usize, detail: bool): usize {
     }
     var a: Trace = { intrinsic: { width: (key & 32) == 0 ? 73 : 193, height: 37 }, ..default };
     a.response = convert(Response, (key / (extra ? 2 : 64)) % 4);
+    if edges {
+        column_edges(key, style, column, flex_edit(&tree, label));
+        var response = key / 512 % 4;
+        a.intrinsic.width = response == 1 ? 73 : 193;
+        a.response = response == 2 ? Response.Constrained : response == 3 ? Response.FromHeight : Response.Fixed;
+    }
     var b = a;
     flex_set_measure(&tree, label, bits(usize, &a), trace_measure);
     var config = oracle_open(&tree, &refs[0], countof(refs));
@@ -99,23 +152,28 @@ fn scroll_column(totals: ColumnTotals*, seed: usize, detail: bool): usize {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc > 2 { return 2; }
     var t: ColumnTotals = default;
-    t.wrong_width = argc == 2 && same_text(argv[1], "--wrong-width");
-    t.wrong_flag = argc == 2 && same_text(argv[1], "--wrong-flag");
-    t.visits.wrong = argc == 2 && same_text(argv[1], "--wrong-event");
-    var detail = argc == 2 && !t.wrong_width && !t.wrong_flag && !t.visits.wrong;
+    t.legacy = argc >= 2 && same_text(argv[1], "--legacy");
+    var arg: i32 = t.legacy ? 2 : 1;
+    t.edges = argc > arg && same_text(argv[arg], "--edges");
+    if t.edges { arg++; }
+    var limit: usize = t.edges ? 8192 : 1024;
+    if argc > arg + 1 { return 2; }
+    t.wrong_width = argc > arg && same_text(argv[arg], "--wrong-width");
+    t.wrong_flag = argc > arg && same_text(argv[arg], "--wrong-flag");
+    t.visits.wrong = argc > arg && same_text(argv[arg], "--wrong-event");
+    var detail = argc > arg && !t.wrong_width && !t.wrong_flag && !t.visits.wrong;
     var first: usize = 1;
     if detail {
         first = 0;
-        for (var p = argv[1]; *p != 0; p++) {
+        for (var p = argv[arg]; *p != 0; p++) {
             if *p < 48 || *p > 57 { return 2; }
             first = first * 10 + convert(usize, *p - 48);
-            if first > 1024 { return 2; }
+            if first > limit { return 2; }
         }
         if first == 0 { return 2; }
     }
-    var count: usize = detail ? 1 : 1024;
+    var count: usize = detail ? 1 : limit;
     var failed: u32 = 0;
     for (var seed = first; seed < first + count; seed++) {
         if scroll_column(&t, seed, detail) != 0 { failed++; }

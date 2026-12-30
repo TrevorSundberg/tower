@@ -3171,3 +3171,96 @@ test() {
     assert(t.nodes[1].layout.raw.width == 54 && t.nodes[2].layout.raw.width == 25);
     assert(t.nodes[2].layout.raw.height == 37);
 }
+
+// A 51pt row gives the label a 61.5% limit. Restoring the margins
+// can take the width one float step above or below that limit.
+test() {
+    for (var nested = 0; nested < 2; nested++) {
+        var t: LabelTrial = default;
+        var root = label_begin(&t, FlexUndefined, FlexUndefined);
+        root.axis = FlexAxis.Row;
+        root.items = nested == 0 ? FlexAlign.Start : FlexAlign.Stretch;
+        var panel = label_box(&t, 1);
+        panel.max_height = flex_points(29);
+        var pane = panel;
+        if nested != 0 {
+            panel.items = FlexAlign.Start;
+            pane = label_box(&t, 2);
+            pane.shrink_set = true;
+            pane.shrink = 1;
+            flex_set(&pane.margin, FlexEdge.Left, flex_points(7));
+        } else {
+            flex_set(&pane.margin, FlexEdge.Left, flex_percent(5.5));
+            flex_set(&pane.margin, FlexEdge.Right, flex_percent(12));
+        }
+        pane.overflow = FlexOverflow.Scroll;
+        pane.max_width = flex_percent(61.5);
+        t.response = { width: 193, height: 37 };
+        label_add(&t, nested == 0 ? 2 : 3);
+        flex_layout(&t.tree, 1, 51, 100, FlexDirection.Rtl);
+        assert(t.calls == 2 && t.first_width.mode == FlexMode.AtMost);
+        if nested == 0 {
+            assert(bits(u32, t.first_width.value) == 0x41faeb85);
+            assert(t.nodes[2].layout.raw.width == t.first_width.value);
+        } else { assert(bits(u32, t.first_width.value) == 0x41faeb84); }
+    }
+}
+
+// The enclosing column settles at 80pt. The viewport keeps its 54pt
+// minimum, but its natural line exceeds the 40pt maximum.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined).axis = FlexAxis.Row;
+    var panel = label_box(&t, 1);
+    panel.items = FlexAlign.Start;
+    panel.max_height = flex_points(29);
+    var pane = label_box(&t, 2);
+    pane.overflow = FlexOverflow.Scroll;
+    pane.shrink_set = true;
+    pane.shrink = 1;
+    pane.min_width = flex_points(54);
+    pane.max_width = flex_percent(50);
+    t.response = { width: 193, height: 37 };
+    label_add(&t, 3);
+    flex_layout(&t.tree, 1, 160, 100, FlexDirection.Ltr);
+    assert(t.nodes[1].layout.raw.width == 80);
+    assert(t.nodes[2].layout.raw.width == 54 && t.nodes[3].layout.raw.width == 40);
+}
+
+fn legacy_scroll_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var probe = bits(PanelProbe*, context);
+    if probe.calls == 0 { probe.x = x; }
+    probe.calls++;
+    return { width: x.mode == FlexMode.Exactly || x.value < 193 ? x.value : 193, height: 19 };
+}
+
+// A percentage maximum still caps the first measurement under the
+// legacy stretch basis. The margins round the content width down.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.errata = FlexStretchBasis;
+    tree.scale = 0;
+    var root = flex_add(&tree, 0);
+    flex_edit(&tree, root).items = FlexAlign.Start;
+    var pane = flex_add(&tree, root);
+    var style = flex_edit(&tree, pane);
+    style.width = flex_auto();
+    style.overflow = FlexOverflow.Scroll;
+    style.content_box = true;
+    style.max_width = flex_percent(61.5);
+    flex_set(&style.margin, FlexEdge.Start, flex_percent(5.5));
+    flex_set(&style.margin, FlexEdge.End, flex_percent(12));
+    flex_set(&style.padding, FlexEdge.Left, flex_points(0.1));
+    flex_set(&style.padding, FlexEdge.Right, flex_points(0.2));
+    flex_set(&style.border, FlexEdge.Horizontal, flex_points(0.125));
+    var probe: PanelProbe = default;
+    var leaf = flex_add(&tree, pane);
+    flex_set_measure(&tree, leaf, bits(usize, &probe), legacy_scroll_label);
+    flex_layout(&tree, root, 51, 67, FlexDirection.Rtl);
+    assert(probe.calls == 1 && probe.x.mode == FlexMode.AtMost);
+    assert(bits(u32, probe.x.value) == 0x41faeb84);
+    assert(bits(u32, nodes[1].layout.raw.width) == 0x41ff51ea);
+    assert(nodes[2].layout.raw.width == probe.x.value);
+    assert(bits(u32, nodes[2].layout.position.left) == 0x3e666634);
+}

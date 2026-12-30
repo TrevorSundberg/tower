@@ -1697,8 +1697,8 @@ in the owner suite. `open` has no credited equivalent.
   event payloads. The first 256 put the viewport in a row, the next
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
-  both steps of the small scroller check above. The two comparisons
-  run separately from the 511 unit tests.
+  both steps of the small scroller check above. These comparisons
+  run separately from the 514 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -1707,23 +1707,40 @@ in the owner suite. `open` has no credited equivalent.
   the label to −9. When the viewport minimum is 54 and the maximum
   is 25, the viewport keeps 54 while the content line stretches to 25.
 - [x] Check scrolling columns with a width of 70% or 100% under
-  point and percentage maximums. Both x64 arithmetic modes matched
+  point and percentage maximums. Both arithmetic modes on x64 and
+  QEMU Arm64 matched
   8,192 histories, 81,920 layouts, 47,202 callbacks and 590,568
   visits. Include a resize to 224 with 5.5% and 12% horizontal margins.
   Apply the outer limit before removing margins, then bound the
   descendant width separately from the measurement cache key.
+- [x] Run `scroll_columns --edges` with 16 width rules, eight edge
+  configurations, both box models, direct and nested viewports,
+  two flex settings, four label cases and default or zero errata.
+  All 8,192 histories match, up from 7,820. Each arithmetic mode
+  on x64 and QEMU Arm64 checks 65,536 layouts, 458,752 node
+  observations, 37,304 Yoga callbacks and 546,100 visits. Replay
+  seeds 52 and 148 for opposite rounding directions at a 61.5%
+  maximum on a 51-point RTL line. In seed 138 a 54-point minimum
+  holds the viewport open, but its label stretches to 40.
+- [x] Repeat both comparisons with `--legacy` before the other
+  arguments. This replaces the default and zero policies with the
+  stretch-basis erratum alone and all errata. The 1,024 regular
+  histories and 8,192 edge histories now match, up from zero and
+  1,536 respectively. The counts of observations, callbacks and
+  visits are unchanged. In `--legacy 321` a row stretches the parent
+  of a single scrolling column. The first layout needs 15 visits.
+  Refit the column at the height assigned to its parent.
 - [ ] Finish the remaining scroll limits, measurements and visits.
-  With only the stretch-basis erratum, 319 of 8,192 histories
-  differ in node state and 517 differ in measurements or visits.
-  There are 606 failures in their union, including visible controls.
-  Of 6,144 separate mixed histories, 3,112 still differ, down from
-  4,642. Another 160 of 384 nested histories still differ.
-  In the wider check of edges and widths, 372 of 8,192 histories
-  differ. Of these, 340 differ in public state, 116 in callback
-  arguments or counts and 180 in visits or measurement events.
-  Recheck the second callback after an RTL resize to 51 with 5.5%
-  and 12% side margins and a 61.5% maximum on an automatic width.
-  These panels overlap. Their counts cannot be added.
+  With only the stretch-basis erratum, 319 of 8,192 height histories
+  differ in node state and 389 differ in measurements or visits.
+  There are 478 failures in their union, down from 606 including
+  visible controls. A scrolling column with measured or fixed-size
+  leaves now keeps the width limit on its first measurement.
+  Of 6,144 separate mixed histories, 2,624 still differ, down from
+  3,112. Another 160 of 384 nested histories still differ. Check
+  visible overflow, multiple scrolling siblings and the first height
+  offer when the row leaves its panel at natural height. The
+  panels overlap.
 - [ ] Check shrinking and wrapping rows with signed margins.
   A sweep of 27,648 column layouts matched 18,483 in full.
   The remaining 9,165 differ in at least one observed field,
@@ -2296,7 +2313,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 250 library tests, the 199 checks in the
+Run the 253 library tests, the 199 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 52 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
@@ -2304,12 +2321,12 @@ six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 55 lifecycle tests, 28 distribution tests, 65 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 511 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 514 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
 [layout](../scaffolding/tests/flexbox/layout_suite.tower) 120 tests,
 [tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
-[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 200 and
+[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 203 and
 [style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 90.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -2809,18 +2826,32 @@ test "$rc" = 1 && grep -q 'failures=256$' "$out/scroll-control.log" || exit 1
 "$tc" "$src/scroll_columns.tower" --library --emit object --jobs 2 -o "$out/scroll_columns.o" || exit 1
 clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{scroll_columns,host}.o \
   -Wl,--wrap="$event" "$out/release/libyogacore.a" -o "$out/scroll_columns" || exit 1
-FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" || exit 1
-FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" 257 || exit 1
-for control in width flag event; do
-  rc=0
-  FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" "--wrong-$control" > "$out/column-$control.log" || rc=$?
-  test "$rc" = 1 && grep -q 'failures=1024$' "$out/column-$control.log" || exit 1
-done
-grep -q 'order=1024 stats=1024 payload=0$' "$out/column-event.log" || exit 1
-for seed in 0 1025 -1 1x 2.0 99999999999999999; do
-  rc=0
-  FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" "$seed" || rc=$?
-  test "$rc" = 2 || exit 1
+for group in regular edges legacy legacy-edges; do
+  args=()
+  count=1024
+  seeds=(257 321)
+  if [[ "$group" == legacy* ]]; then args+=(--legacy); fi
+  if [[ "$group" == *edges ]]; then
+    args+=(--edges)
+    count=8192
+    seeds=(52 138 148 1002)
+  fi
+  FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" "${args[@]}" || exit 1
+  for seed in "${seeds[@]}"; do
+    FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" "${args[@]}" "$seed" || exit 1
+  done
+  for control in width flag event; do
+    rc=0
+    log="$out/column-$group-$control.log"
+    FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" "${args[@]}" "--wrong-$control" > "$log" || rc=$?
+    test "$rc" = 1 && grep -q "failures=$count$" "$log" || exit 1
+  done
+  grep -q "order=$count stats=$count payload=0$" "$out/column-$group-event.log" || exit 1
+  for seed in 0 "$((count+1))" -1 1x 2.0 99999999999999999; do
+    rc=0
+    FLEXBOX_FUSED_SIZES=0 "$out/scroll_columns" "${args[@]}" "$seed" || rc=$?
+    test "$rc" = 2 || exit 1
+  done
 done
 "$tc" "$src/viewport.tower" --library --emit object --jobs 4 -o "$out/viewport.o" || exit 1
 clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{viewport,host}.o \
@@ -3457,6 +3488,9 @@ for mode in 0 1; do
     -Wl,--wrap="$event" -Wl,--wrap=main,--wrap=YGNodeSetMeasureFunc,--wrap=YGNodeSetMinContentMeasureFunc \
     "$lib" "$ffi" -o "$exe" || exit 1
   FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" || exit 1
+  FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" --edges || exit 1
+  FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" --legacy || exit 1
+  FLEXBOX_FUSED_SIZES="$mode" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" --legacy --edges || exit 1
   exe="$out/arm-$mode-shared_grids"
   clang++-19 --target="$target" -fuse-ld=lld -L"$arm/lib" \
     "$out/arm-shared_grids.o" "$out/arm-measure_arm64.o" "$arm/host.o" "$arm/test-util.o" \
