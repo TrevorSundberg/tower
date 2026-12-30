@@ -290517,3 +290517,72 @@ Node, let those two short checks follow the language checks instead.
 This preserves the earlier WASI start on large hosts. No verification
 was dropped. The d72331f2b integration keeps both new rounding checks
 in the release CLI and the standalone x64 flag alongside reload state.
+
+## Windows retained pool waiting on limited processor masks, 2026-12-30 UTC
+
+The Intgine fixed spring ranges exposed a scheduling loss when a retained
+pool has more workers than allowed processors. Polling up to 2,000 times
+can occupy a processor needed by another worker. Reducing capacity is
+unsafe for work whose jobs must meet at a barrier. A blanket reduction
+to one probe regressed all 32 large normal-grant worker medians and p95s.
+
+Record the actual peer count after clamping and accounting for the
+caller. The Windows host samples the process mask once before starting
+the first ordinary pool thread. With a known single-group mask and more
+peers than set bits, a waiter tries to take a permit, then registers
+under the SRW lock. The existing locked recheck, counting permits,
+payload publication, cancellation and shutdown remain intact. Other
+waits keep their old polling. The process mask can change. Its snapshot
+only selects the wait path, never the width or progress requirements.
+One-peer background pools, independent signals and named entries keep
+the regular wait. No processor-group or mask-query success is assumed.
+
+The first conditional version lost 16-body fixed p95 against the previous
+build in 13 of 16 unrestricted pairs, including all eight Skylake pairs.
+The split version keeps the second claim site in a cold helper. The x64
+polls now fall through and unroll twice on generic and four times on
+Skylake. This also changes inlining. Normalized spring arithmetic matched
+in all four object files, so this comparison measures dispatch.
+
+On PID (Core Ultra 9 285K, Windows x64) the independent Q16.16 oracle and
+worker controls passed in all 48 split/control Editors. Use the existing
+Intgine physics benchmark and its fixed-range companion. Compare
+d72331f2b9 and the split wait using the same release towerc with
+`--library --jobs 1 --cc clang-19 --target x86_64-pc-windows-msvc`,
+`--cpu generic` and `--cpu skylake`. Link with the x64 runtime and LLVM 19
+lld-link. The independent Unity 6000.3.10f1, Burst 1.8.25, Entities 1.4.3
+project and its lockfile stay outside Tower. Run `Unity.exe -batchmode
+-nographics -quit -job-worker-count 4 -projectPath <copy> -logFile <log>
+-executeMethod SpringPoolCheck.Run` on each plugin pair. Mask 3 restricts
+the whole process. Mask 0xffffff is the full grant. Repeat that grant
+with initial order reversed. Rotate all five arms, two rounds of three
+warmups and eleven samples per size, one call through 17 bodies and
+1,024 calls for 1,025 and 4,097. Report rank 21 of 22 for p95. Compare
+each run with Burst in its own Editor. Tiny calls can read zero ticks.
+
+On two CPUs, all 40 fixed and 16 large dynamic paired medians and p95s
+improved against the prior build. For 17 bodies the generic and Skylake
+fixed medians were 15.225 and 14.800 us against 2.750 us for scheduled
+Burst on each profile. No fixed median across the five measured sizes
+from 3 to 4,097 beat Burst under that constraint. The two schedulers
+can assign different numbers of workers to small ranges.
+
+Both full-mask panels beat Burst for all 64 large worker medians and
+p95s combined. Relative to prior Tower, median paired time and p95
+increased 0.75% and 0.55% across those comparisons. Large dynamic
+medians on generic increased 1.32%. Fixed 16-body p95 was one timer
+tick worse across both panels and lost on generic in six of eight
+pairs. Skylake reversed direction in the second panel. This trades
+small, mixed full-mask changes for the large repeatable gain under
+oversubscription. The process CPU median across all five timed arms
+on two CPUs fell from 8.453 to 2.445 s. These timings include the
+other Editor threads. They do not establish full Burst parity.
+
+Native gate and pool controls in scaffolding/tests/README.md passed
+on process masks 1, 3, 5, 0xf and 0xffffff with LLVM 19 and Windows
+SDK 10.0.26100.0. Wrong mode and long affinity settings were rejected.
+Additional Windows ARM64 links are cross checks only. Reproduction
+commands, hashes, timing rows, resource and overlap limits are retained
+on PID in `burst-spring-refresh-20261230-0459/RESULTS.md`. The next
+experiment should isolate private start notification costs without
+changing independent users of counting signals.

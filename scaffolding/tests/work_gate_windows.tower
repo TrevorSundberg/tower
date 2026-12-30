@@ -2,6 +2,7 @@ import tower;
 import work_budget_shared;
 import work_budget_shared_fixture_test;
 import work_thread_windows;
+import .host.work_windows;
 import .library.work_pool;
 import .library.work_gate;
 
@@ -100,7 +101,46 @@ fn windows_signal_hop(payload: void*): void {
     }
 }
 
-fn windows_signal_ring(): void {
+extern fn SetProcessAffinityMask(process: void*, mask: usize): i32;
+
+fn windows_check_signals(pool: WorkPool*, peers: usize, short_wait: bool): void {
+    if !pool.threaded || pool.count != peers || pool.completion == null {
+        trap("Wrong worker count", 1);
+    }
+    var completion = bits(WindowsSignal*, pool.completion);
+    if !completion.configured || completion.short_wait != short_wait { trap("Pool wait policy", 1); }
+    for (var i: usize = 0; i < peers; ++i) {
+        var slot = &pool.slots[i];
+        if convert(usize, slot.peer_count) != peers || slot.thread == null
+            || bits(WindowsSignal*, slot.start).short_wait != short_wait
+            || bits(WindowsSignal*, slot.finished).short_wait != short_wait {
+            trap("Unexpected worker wait policy", 1);
+        }
+    }
+}
+
+// A background slot has no caller lane. A finite batch includes its
+// caller, so its waiting peers number one less than its participants.
+fn windows_check_participants(participants: usize, peers: usize, short_wait: bool): void {
+    var pool: WorkPool = default;
+    var opened = participants == 0
+        ? work_pool_open_background(&pool, windows_signal_hop)
+        : work_pool_open_batch(&pool, participants, windows_signal_hop);
+    if !opened { trap("Wait policy admission", 1); }
+    defer work_pool_close(&pool);
+    windows_check_signals(&pool, peers, short_wait);
+}
+
+fn windows_gate_affinity(mask: usize): void {
+    if SetProcessAffinityMask(GetCurrentProcess(), mask) == 0 { trap("Cannot change gate affinity", 1); }
+    var actual: usize;
+    var system: usize;
+    if GetProcessAffinityMask(GetCurrentProcess(), &actual, &system) == 0 || actual != mask {
+        trap("Unexpected gate affinity", 1);
+    }
+}
+
+fn windows_signal_ring(restore: usize): void {
     var boxes: WindowsMailbox[4] = default;
     var hops: WindowsHop[4];
     var count = countof(boxes);
@@ -114,7 +154,14 @@ fn windows_signal_ring(): void {
         boxes[i].signal = work_signal_open();
         if boxes[i].signal == null { trap("Signal ring allocation", 0); }
     }
+    var want = windows_short_wait(count);
+    if restore != 0 && !want { trap("Expected one probe on a constrained mask", 1); }
+    // Expand after the signal and worker lifetimes have begun. A stale
+    // scheduling hint must leave every publication and permit intact.
+    if restore != 0 { windows_gate_affinity(restore); }
+    windows_check_signals(&pool, count, want);
     for (var i: usize = 0; i < count; ++i) {
+        if bits(WindowsSignal*, boxes[i].signal).short_wait { trap("Unrelated signal policy", 1); }
         hops[i] = { inbox: &boxes[i], outbox: &boxes[(i + 1) % count], index: i, count: count, rounds: rounds };
         if !work_pool_submit(&pool, bits(void*, &hops[i])) { trap("Signal ring submit", 0); }
     }
@@ -130,7 +177,43 @@ var mode: u8[2] = default;
 var length = GetEnvironmentVariableA("TOWER_GATE_WORKERS", &mode[0], convert(u32, sizeof(decltype(mode))));
 if length != 1 || (mode[0] != 49 && mode[0] != 52) { trap("Set TOWER_GATE_WORKERS to 1 or 4", 0); }
 var parallel = mode[0] == 52;
-if parallel { windows_signal_ring(); }
+if parallel {
+    if windows_pool_is_wide(4, 0) || windows_pool_is_wide(1, 32)
+        || !windows_pool_is_wide(4, 5) || !windows_pool_is_wide(4, 0x111)
+        || windows_pool_is_wide(4, 0x1111) || windows_pool_is_wide(4, 0x11111) {
+        trap("Sparse pool affinity mask", 1);
+    }
+    windows_signal_ring(0);
+    // Restricted runners may forbid changing affinity. The regular mode
+    // always checks the live pool and the synthetic masks above.
+    var affinity: u8[2] = default;
+    var affinity_length = GetEnvironmentVariableA("TOWER_GATE_AFFINITY", &affinity[0], 2);
+    if affinity_length != 0 {
+        if affinity_length != 1 || affinity[0] != 49 || GetActiveProcessorGroupCount() != 1 {
+            trap("TOWER_GATE_AFFINITY=1 needs a single processor group", 1);
+        }
+        var allowed: usize;
+        var system: usize;
+        if GetProcessAffinityMask(GetCurrentProcess(), &allowed, &system) == 0 || allowed == 0 {
+            trap("Cannot read gate affinity", 1);
+        }
+        // Restrict this test process to its lowest allowed processor.
+        windows_gate_affinity(allowed & ~(allowed - 1));
+        windows_check_participants(0, 1, false);
+        windows_check_participants(2, 1, false);
+        windows_check_participants(3, 2, true);
+        windows_signal_ring(allowed);
+        if windows_short_wait(4) != windows_pool_is_wide(4, allowed) { trap("Stale gate affinity", 1); }
+        var first = allowed & (~allowed + 1);
+        var others = allowed ^ first;
+        if others != 0 {
+            windows_gate_affinity(first | (others & (~others + 1)));
+            windows_check_participants(3, 2, false);
+            windows_check_participants(4, 3, true);
+            windows_signal_ring(allowed);
+        }
+    }
+}
 for(var cycle: usize = 0; cycle < WindowsGateCycles; cycle++) {
     windows_gate_counter(parallel, false);
     if parallel { budget_shared(); windows_gate_counter(true, true); }

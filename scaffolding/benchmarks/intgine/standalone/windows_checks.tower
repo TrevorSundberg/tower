@@ -43,7 +43,7 @@ fn library_file(path: ByteBuffer*, out: u8*, name: u8*, symbols: u8*): bool {
 }
 
 fn libraries(out: u8*, threads: ByteBuffer*, memory: ByteBuffer*): bool {
-    var kernel = "LIBRARY KERNEL32.dll\nEXPORTS\nAcquireSRWLockExclusive\nCloseHandle\nCloseThreadpoolWork\nCreateThread\nCreateThreadpoolWork\nGetActiveProcessorCount\nGetModuleHandleW\nGetProcAddress\nInitializeConditionVariable\nInitializeSRWLock\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nSubmitThreadpoolWork\nWaitForSingleObject\nWaitForThreadpoolWorkCallbacks\nWakeConditionVariable\n";
+    var kernel = "LIBRARY KERNEL32.dll\nEXPORTS\nAcquireSRWLockExclusive\nCloseHandle\nCloseThreadpoolWork\nCreateThread\nCreateThreadpoolWork\nGetActiveProcessorCount\nGetActiveProcessorGroupCount\nGetCurrentProcess\nGetProcessAffinityMask\nGetModuleHandleW\nGetProcAddress\nInitializeConditionVariable\nInitializeSRWLock\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nSubmitThreadpoolWork\nWaitForSingleObject\nWaitForThreadpoolWorkCallbacks\nWakeConditionVariable\n";
     var crt = "LIBRARY ucrtbase.dll\nEXPORTS\nabort\nfree\nmalloc\nmemmove\nmemset\nrealloc\n";
     return library_file(threads, out, "threads.lib", kernel) && library_file(memory, out, "memory.lib", crt);
 }

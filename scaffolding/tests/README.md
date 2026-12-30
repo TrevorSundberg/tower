@@ -1374,6 +1374,15 @@ before gate release. An invalid mode must exit1 with its diagnostic. No Wine or
 object-only result is Windows runtime evidence; see the
 [actual Windows receipt](../../docs/windows_budget_gate_cabc2062.md).
 
+On a single processor group with permission to change the test process
+affinity, also run `gate.exe` with `TOWER_GATE_WORKERS=4` and
+`TOWER_GATE_AFFINITY=1`. It checks ordinary, background and batch pools
+with one and, when available, two allowed processors. Only worker slots
+count toward the wait threshold. A batch with one caller and two workers
+can poll on two processors. The ring restores the original mask before
+submitting work and checks delivery with the original wait hint. The
+ordinary run needs no permission to set affinity.
+
 The Windows gate test also passes one message through a ring of four
 workers for 128 laps. Every reader checks the value sent by its peer.
 After all workers return, there must be one permit left for the caller.

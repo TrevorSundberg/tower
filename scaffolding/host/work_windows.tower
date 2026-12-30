@@ -1,5 +1,7 @@
 import tower;
 import .library.work_callback_types;
+import .library.optimization;
+import .library.work_pool;
 export fn work_thread_retention(): bool { return true; }
 export fn work_thread_pool_capacity(): usize { return work_thread_capacity(); }
 
@@ -35,6 +37,17 @@ export fn work_thread_capacity(): usize {
     return convert(usize, count > 256 ? 256 : count);
 }
 export fn work_thread_open(argument: void*): void* {
+    // A pool owns its start, finish and completion signals. Configure
+    // the shared completion once before the first worker starts, then
+    // each private pair before handing it to CreateThread.
+    var slot = bits(WorkSlot*, argument);
+    var completion = bits(WindowsSignal*, slot.completion);
+    if !completion.configured {
+        completion.short_wait = windows_short_wait(convert(usize, slot.peer_count));
+        completion.configured = true;
+    }
+    bits(WindowsSignal*, slot.start).short_wait = completion.short_wait;
+    bits(WindowsSignal*, slot.finished).short_wait = completion.short_wait;
     return CreateThread(null, 0, work_windows_entry, argument, 0, null);
 }
 export fn work_thread_open_named(argument: void*, posix_entry: u8*, windows_entry: u8*): void* {
@@ -75,6 +88,8 @@ struct WindowsSignal {
     condition: usize;
     state: u32;
     waiters: u32;
+    short_wait: bool;
+    configured: bool;
 }
 
 export fn work_signal_open(): void* {
@@ -120,10 +135,25 @@ export fn work_signal_try(signal: void*): bool {
 }
 
 export fn work_signal_wait(signal: void*): void {
+    if bits(WindowsSignal*, signal).short_wait {
+        windows_signal_wait_constrained(signal);
+        return;
+    }
     for (var i: u32 = 0; i < 2000; ++i) {
         if work_signal_try(signal) { return; }
         tower_atomic_relax();
     }
+    windows_signal_park(signal);
+}
+
+// Keep the extra claim out of the normal polling loop. A parked
+// waiter always rechecks the counter after registration.
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn windows_signal_wait_constrained(signal: void*): void {
+    if !work_signal_try(signal) { windows_signal_park(signal); }
+}
+
+fn windows_signal_park(signal: void*): void {
     var slot = bits(WindowsSignal*, signal);
     AcquireSRWLockExclusive(&slot.gate);
     if slot.waiters == 0 { tower_atomic_fetch_or_acq_rel_u32(&slot.state, SignalSleeping); }
@@ -199,4 +229,30 @@ fn windows_callback_close(slot: WorkCallback*): void {
     }
     WaitForThreadpoolWorkCallbacks(slot.work, 1);
     CloseThreadpoolWork(slot.work);
+}
+
+// The process mask is only a scheduling hint. A missing or ambiguous
+// mask keeps the normal wait. Never reduce the number of workers needed
+// by a client whose jobs depend on each other.
+extern fn GetActiveProcessorGroupCount(): u16;
+extern fn GetCurrentProcess(): void*;
+extern fn GetProcessAffinityMask(process: void*, allowed: usize*, system: usize*): i32;
+
+fn windows_pool_is_wide(peers: usize, allowed: usize): bool {
+    if allowed == 0 { return false; }
+    var remaining = peers;
+    while allowed != 0 {
+        if remaining == 0 { return false; }
+        allowed &= allowed - 1;
+        --remaining;
+    }
+    return remaining != 0;
+}
+
+fn windows_short_wait(peers: usize): bool {
+    if peers <= 1 || GetActiveProcessorGroupCount() != 1 { return false; }
+    var allowed: usize = 0;
+    var system: usize = 0;
+    if GetProcessAffinityMask(GetCurrentProcess(), &allowed, &system) == 0 { return false; }
+    return windows_pool_is_wide(peers, allowed);
 }
