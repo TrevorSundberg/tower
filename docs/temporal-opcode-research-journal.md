@@ -291105,3 +291105,56 @@ Local inputs, commands and raw checks are in
 `build/temporal-join-memory/evidence/commands.md`, `first-return`
 (`packed-layout`, `regress5`, `negative`, `candidate`),
 `transfer-review`, `corpus-review` and `qualification2`.
+
+## 30 December 2026 · Catch invalid release lines in the local gate
+
+The CLI smoke path accepted a skipped minor. In a private export based on
+70063096a, setting the exported distribution/VERSION to v0.4.0 over
+v0.2.0 passed the driver and scalar checks. The archive path correctly
+rejected that transition. Discovering the mistake only after Jenkins
+success would hold the in-order release publisher on that build.
+
+The local qualification checkout puts the proposed tree directly above
+the fetched main revision. In the six-argument package check, read that
+first parent's line with Git transports disabled and apply the same
+next_tag rule used by publication. Discard the trial tag. An executor
+with only the shallow tip checks the canonical line without fetching
+history. The nine-argument archive path still consults the public index.
+A second line change before the first one publishes can still disagree
+with GitHub. Wait for the preceding line to publish.
+
+I used the qualified Linux compiler to build distribution/package.tower
+as an object and linked it with guest-host-library.o. The executable's
+--test passed. With the same exported inputs, the packaged site and WASI
+SDK 34, the revised smoke path rejected v0.4.0, v0.1.0, v1.1.0 and
+v0.2.1 before creating driver.o. Both v0.2.0 and v0.3.0 passed. With
+the candidate as the Git shallow boundary, v0.2.0 passed with the same
+compiler label. The checkout stays on v0.2.0.
+
+In a separate offline packaging rehearsal, a v0.3.0 line after v0.2.2
+selected v0.3.0. A second simulated Jenkins number for that same source
+selected v0.3.1 and retained the first tag for the commit pin. Each set
+passed nine checksum checks. Both Linux compilers ran the README example
+as a standalone executable and via --run, printing 42 in both modes.
+Neither simulated release was published.
+
+## 30 December 2026 · Wait for a newly created release draft
+
+GitHub created draft 503563995 for Jenkins 1414 at 07:18:00 UTC.
+The publisher's immediate list request missed it. The next scheduled
+poll reused the prepared files and published v0.2.4 at 07:20:23 with
+that same draft ID. The tag and all ten asset hashes matched. Builds
+1407 and 1413 had shown the same delay.
+
+After successful creation, retry an empty list result with delays of
+2, 4, 8 and 16 seconds. The first lookup for an existing draft stays
+immediate. Keep the build header, revision, tag and unpublished checks
+on each read. The next poll can still recover a prepared package.
+
+I tested created_draft_id with a local Tower process that accepts only
+the release list read and applies the caller's filter to fixture JSON.
+Immediate visibility used one read. Two empty responses then a matching
+draft used three. Five empty responses stopped after 30 seconds of
+waiting. A conflicting header and a failed request each stopped on the
+first request. An empty result followed by a conflict stopped on the
+second. The test process made no network calls.

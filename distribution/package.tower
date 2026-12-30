@@ -96,6 +96,33 @@ fn release(inputs: u8*, manifest: u8*): void {
     capture(&sums[0], "SHA256SUMS", 420);
 }
 
+// The commit hook puts the tested main revision directly under the candidate.
+// A depth-one Jenkins checkout may only have the candidate. Never fetch
+// history here. Publication checks the actual release index in either case.
+fn check_source_line(revision: u8*, line: u8*, out: u8*): void {
+    check(is_revision(revision), "expected a Git revision for release checks");
+    var path = join(out, "base-version");
+    defer free(path);
+    var parents: u8*[_] = {"/usr/bin/env", "GIT_ALLOW_PROTOCOL=", "git", "rev-list", "-1", "--parents", revision, null};
+    capture(&parents[0], path, 384);
+    var row = line_text(path);
+    defer free(row);
+    if equal_text(row, revision) { return; }
+
+    var source = concat(revision, "^1:distribution/VERSION");
+    defer free(source);
+    var read_line: u8*[_] = {"/usr/bin/env", "GIT_ALLOW_PROTOCOL=", "git", "cat-file", "blob", source, null};
+    capture(&read_line[0], path, 384);
+    var base = line_text(path);
+    defer free(base);
+    var tag: u8[32];
+    if !next_tag(base, line, &tag[0]) {
+        var parts: u8*[_] = {"Cannot change distribution/VERSION from ", base, " to ", line,
+            ". Keep the line for a patch, or advance one minor or major and reset the lower fields to zero.", null};
+        check(false, assemble(&parts[0]));
+    }
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     check(version_tests() && publisher_tests(), "release version tests");
     if argc == 4 && equal_text(argv[1], "--poll") { return poll(argv, true); }
@@ -120,10 +147,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     var revision = argv[5];
     var root: u8[4096];
     check(getcwd(&root[0], countof(root)) != null && mkdir(out, 493) == 0, out);
-    var object = join(out, "driver.o");
-    defer free(object);
-    var compile: u8*[_] = {compiler, "distribution/driver.tower", "--target", "wasm32-wasi", "--library", "--emit", "object", "-o", object, null};
-    command(&compile[0]);
     var version: u8[64] = default;
     var fd = open("distribution/VERSION", 0, 0);
     check(fd >= 0, "VERSION");
@@ -133,6 +156,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var line: ReleaseVersion;
     check(strlen(&version[0]) == convert(usize, n - 1) && parse_tag(&version[0], &line) && line.patch == 0,
         "distribution/VERSION must contain vMAJOR.MINOR.0");
+    if argc == 6 { check_source_line(revision, &version[0], out); }
     var rows: u8* = null;
     var first = false;
     if argc == 9 {
@@ -143,6 +167,10 @@ export fn main(argc: i32, argv: u8**): i32 {
         first = history.first_tag[0] == 0;
         check(allocate_tag(&history, build, &version[0], &version[0]), "expected a new Jenkins build and a valid VERSION release line");
     }
+    var object = join(out, "driver.o");
+    defer free(object);
+    var compile: u8*[_] = {compiler, "distribution/driver.tower", "--target", "wasm32-wasi", "--library", "--emit", "object", "-o", object, null};
+    command(&compile[0]);
     check(chdir(out) == 0 && mkdir("tower", 493) == 0 && mkdir("tower/lib", 493) == 0, out);
     var bind: u8*[_] = {linker, "--no-entry", "--allow-undefined", "--export=driver_entry", "--strip-all", "-o", "tower/lib/driver.wasm", "driver.o", null};
     command(&bind[0]);

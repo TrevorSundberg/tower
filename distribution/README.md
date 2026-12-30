@@ -18,6 +18,11 @@ Reserve v1 for the owner's explicit stability decision.
 | v0.3.0 | v0.3.0 | v0.3.1 |
 | v0.3.7 | v1.0.0, future example only | v1.0.0 |
 
+The full local hook checks the line against the fetched main parent before
+compiling the release driver. A depth-one Jenkins checkout can lack that
+parent. It checks the format without fetching history. Wait for one line
+change to publish before requesting another.
+
 The publisher reads the line from the exact Jenkins revision. It accepts
 only the current line, the next minor, or the next major with minor zero.
 It rejects malformed, skipped and older lines on new revisions. Failed
@@ -108,6 +113,10 @@ and assets are verified after publication. A per-build receipt stays in
 `STATE/NUMBER`.
 
 ## Diagnose and recover
+
+After creating a draft, the publisher can see an empty result while
+GitHub updates its list. It retries that read after delays of 2, 4, 8
+and 16 seconds. A conflicting draft or failed request stops the poll.
 
 A failed poll leaves the cursor in place. Inspect the log and
 `STATE/working` before the next attempt. Keep its `prepared` marker and

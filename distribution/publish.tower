@@ -8,6 +8,7 @@ import "release_files.tower";
 import "../scaffolding/tools/tool_process_linux.tower";
 
 extern fn rename(source: u8*, destination: u8*): i32;
+extern fn sleep(seconds: u32): u32;
 
 fn line_text(path: u8*): u8* {
     var text = read_text(path);
@@ -235,6 +236,21 @@ fn draft_id(tag: u8*, revision: u8*, header: u8*): u8* {
     return result;
 }
 
+// A successful create can precede the draft appearing in GitHub's list.
+// Retry only empty reads. A conflicting draft or failed request still stops
+// publication and leaves the prepared package for the next poll.
+fn created_draft_id(tag: u8*, revision: u8*, header: u8*): u8* {
+    var delays: u32[_] = {2, 4, 8, 16};
+    var id = draft_id(tag, revision, header);
+    foreach (var seconds in &delays) {
+        if *id != 0 { break; }
+        free(id);
+        sleep(seconds);
+        id = draft_id(tag, revision, header);
+    }
+    return id;
+}
+
 // An interrupted upload can leave a zero-byte starter reserving the name.
 // Validate the complete draft before removing one placeholder by ID. Read
 // it again after identifying the publisher and after each removal.
@@ -318,7 +334,7 @@ fn publish(repo: u8*, build: u8*, revision: u8*, latest: u8*, tag: u8*): void {
         check(close(fd) == 0, "notes");
         var create: u8*[_] = {"/usr/bin/env", "gh", "release", "create", tag, "-R", project, "--draft", "--target", revision, "--title", title, "--notes-file", "notes.md", null};
         command(&create[0]);
-        id = draft_id(tag, revision, header);
+        id = created_draft_id(tag, revision, header);
     }
     defer free(id);
     check(*id != 0, "missing draft");
