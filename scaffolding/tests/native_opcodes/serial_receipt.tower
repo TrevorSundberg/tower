@@ -1182,11 +1182,26 @@ fn check_repair_links(): void {
     var wide: Binding = {latest:2,..default};
     require(link_repeat(&t,&wide,511) && wide.prior == 2 && wide.latest == 511 &&
         saved_row(&t,2).next == 511 && t.links.length == 4,"Changed a wide repair link");
+    // Adjacent predecessors straddle the prefix. Link the last compact
+    // row now and the first overflow row from the following block.
+    require(add_block_fields(&t,tail,7,511,2,&wide) && saved_row(&t,511).next == 513 &&
+        wide.prior == 511 && wide.latest == 513,"Lost the last compact predecessor");
+    for (var i: usize = 2; i < VisitBlockRows; ++i) {
+        require(add_block_fields(&t,full,8,2,3,null),"Cannot fill the first overflow block");
+    }
+    var next = 512+convert(u32,VisitBlockRows);
+    require(add_block_fields(&t,full,7,512,2,&chain) && chain.prior == 512 && chain.latest == next &&
+        saved_row(&t,512).next == next && saved_row(&t,513).next == 0 &&
+        saved_row(&t,next-1).next == 0,"Linked the wrong overflow predecessor");
     t.ranges.enabled = true;
     var indexed: Binding = {latest:4,..default};
     require(vector_push(&t.ranges.returns,init(ReturnRange){last:5,..default}) &&
         link_repeat(&t,&indexed,6) && saved_row(&t,4).next == 6 && t.ranges.crossing.length == 1 &&
         t.ranges.crossing.data[0].from == 4 && t.ranges.crossing.data[0].to == 6,"Lost an indexed repair link");
+    require(vector_push(&t.ranges.returns,init(ReturnRange){last:next-1,..default}) &&
+        add_block_fields(&t,tail,7,513,2,&wide) && saved_row(&t,513).next == next+1 &&
+        t.ranges.crossing.length == 2 && t.ranges.crossing.data[1].from == 513 &&
+        t.ranges.crossing.data[1].to == next+1,"Missed a return between overflow blocks");
 }
 
 // Repeat the same sites in a call. A literal has no site in either scope.
@@ -1605,10 +1620,11 @@ fn check_streaming_blocks(): void {
     var zero: u64 = 0x8000000000000000;
     var nan: u64 = 0x7ff8000000000019;
     var outer: Binding = default;
+    var pending: Binding = default;
     var inner: Binding = default;
     for (var i: u32 = 0; i < count; ++i) {
         require(add_block_fields(old,i%2 == 0 ? zero : nan,7,i+1,i == 0 ? 0x12345678 : 0,
-            i == 0 ? &outer : &inner),"Failed to append streaming row");
+            i == 0 ? &outer : (i == 1 ? &pending : &inner)),"Failed to append streaming row");
     }
     var range: ReturnRange = {last:count+1,complete_columns:complete_columns(old),..default};
     var plain = trace_storage(old);
@@ -1617,6 +1633,13 @@ fn check_streaming_blocks(): void {
         old.packing_peak > plain && trace_storage(old) < plain/2,"Failed to seal completed rows");
     var book = old.blocks.data[0].book;
     check_distance_codes(book);
+    // Even without a return index, an open link in a sealed block
+    // belongs to the encoded distance table.
+    old.ranges.enabled = false;
+    require(add_block_fields(old,nan,7,1,0,&pending) && old.blocks.data[0].book == book &&
+        saved_row(old,3).next == count+3 && saved_row(old,2).next == count+2 &&
+        pending.prior == 3 && pending.latest == count+3,"Lost an unindexed packed link");
+    old.ranges.enabled = true;
     require(book.owners == DictionaryBlocks && saved_row(old,2).next == count+2 &&
         link_resume(old,2,count+2) && old.blocks.data[0].book == null &&
         book.owners == DictionaryBlocks-1,"Lost an open link or a returning call");
@@ -1628,14 +1651,16 @@ fn check_streaming_blocks(): void {
     for (var i: u32 = 1; i < count; ++i) {
         var row = saved_row(old,i+2);
         require(row.value == (i%2 == 0 ? zero : nan) && row.header == 7 && row.first == i+1 &&
-            row.second == 0 && row.next == (i+1 == count ? 0 : i+3),"Changed a packed producer");
+            row.second == 0 && row.next == (i == 1 ? count+3 : (i+1 == count ? 0 : i+3)),"Changed a packed producer");
     }
     var accepted = trace_storage(old);
     var second = old.blocks.data[1];
     for (var revision: u32 = 2; revision <= 3; ++revision) {
         s.repair_bytes = 0;
+        var resumed: Binding = {latest:3,..default};
         require(retain_visits(s,&range) && link_resume(next,2,9) &&
-            add_block_fields(next,nan,7,1,0,&inner),"Cannot change a packed prefix");
+            add_block_fields(next,nan,7,1,0,&inner) &&
+            add_block_fields(next,nan,7,1,0,&resumed),"Cannot change a packed prefix");
         // The two end blocks are private. Check the shared charge separately
         // so offsetting errors in saved and borrowed bytes cannot cancel.
         var shared = book_size(book)+(DictionaryBlocks-2)*encoded_size(encoded_rows(second));
@@ -1649,7 +1674,8 @@ fn check_streaming_blocks(): void {
         require(next.copies.length == 2 && first.book == book && last.book == book &&
             next.blocks.data[1] == second && book.owners == DictionaryBlocks+2 &&
             next.shared_bytes == shared && draft_storage(next) == own && next.book_bytes == book_size(book) &&
-            saved_word(next,2) == zero+7 && saved_row(next,range.last).next == range.last+1 &&
+            saved_word(next,2) == zero+7 && saved_row(next,3).next == range.last+2 &&
+            saved_row(next,range.last).next == range.last+1 &&
             saved_row(old,range.last).next == 0,"Broken ownership of a packed draft");
         var scratch = sizeof(u32)*convert(usize,range.last+1);
         var peak = next.packing_peak+workspace_storage(s)+scratch;

@@ -2634,10 +2634,21 @@ fn add_block_fields(t: Trace*, value: u64, header: u32, first: u32, second: u32,
         // block needs no copy or lookup. Keep crossing-call bookkeeping.
         var gap = id-chain.latest;
         var r = &t.ranges;
-        if gap > at || (r.enabled && r.returns.length != 0 && chain.latest <= r.returns.data[r.returns.length-1].last) {
+        if r.enabled && r.returns.length != 0 && chain.latest <= r.returns.data[r.returns.length-1].last {
             return link_visit(t,chain,id);
         }
-        writable_rows(block)[at-gap].gap = gap;
+        if gap <= at {
+            writable_rows(block)[at-gap].gap = gap;
+        } else {
+            // The prefix ends just before the first block. A longer gap
+            // can reach into that prefix, or into a shared or sealed block.
+            if gap >= t.block_rows || r.enabled { return link_visit(t,chain,id); }
+            var slot = t.block_rows-1-gap;
+            var owner = slot/VisitBlockRows;
+            var earlier = t.blocks.data[owner];
+            if owner < t.borrowed || earlier.book != null { return link_visit(t,chain,id); }
+            writable_rows(earlier)[slot%VisitBlockRows].gap = gap;
+        }
         chain.prior = chain.latest;
         chain.latest = id;
     }
