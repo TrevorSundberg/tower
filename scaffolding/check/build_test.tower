@@ -53,6 +53,24 @@ test() {
     }
 }
 
+// A library of libraries has no file. Its modules can still be listed, each one once.
+test() {
+    var check = check_for(CheckSystem.Linux);
+    unit(&check, "a/one", "one.tower");
+    unit(&check, "a/two", "two.tower");
+    archive(&check, "a/first", "a/one");
+    archive(&check, "a/both", "a/first a/two llvm");
+    archive(&check, "a/names", "a/first a/both");
+    assert(check.faults.length == 0 && planned(&check, "a/both.a") != null && planned(&check, "a/names.a") == null);
+    program(&check, "a/run", "a/names");
+    var run = planned(&check, "a/run (program)");
+    assert(check.faults.length == 0 && has_word(run, "/b/a/first.a") && has_word(run, "/b/a/both.a") && !has_word(run, "/b/a/names.a"));
+    assert(has_word(run, "/llvm/lib/libLLVM.so"));
+    var modules: vector(BuildPart) = default; defer vector_dispose(&modules);
+    listed_modules(&check, "a/run", "a/names a/one", &modules);
+    assert(modules.length == 2 && span_equal(modules.data[0].source, "/s/one.tower") && span_equal(modules.data[1].name, "a/two"));
+}
+
 // A module that defines functions of the runtime passes through the binder and Clang.
 test() {
     var check = check_for(CheckSystem.Windows);

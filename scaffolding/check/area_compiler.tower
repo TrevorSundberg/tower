@@ -1,0 +1,172 @@
+import tower;
+import library.byte_span;
+import library.text_builder;
+import library.vector;
+import tools.builtin_module_sources;
+import tools.guest_resource_plan;
+import build;
+import steps;
+
+// The compiler of this tree with everything in its folder, {build}/compiler, and the
+// libraries of its modules that test programs link:
+//
+//     core/runtime          memory, print, trap and strict floating point, as an ordinary
+//                           program gets them. One unit, so nothing in it can be replaced
+//     core/memory           the same in pieces, and what the compiler wants from a system
+//     core/threads          threads for library.work_pool
+//     core/clock            library.clock and library.threads
+//     core/compiler         the compiler without driver, memory and threads
+//     core/compiler-checks  the same with the test cases that live inside of its modules
+//
+// The last two need core/interpreter or core/evaluation, with or without -checks.
+
+fn area_compiler(check: Check*): void {
+    set(check, "os", check.system == CheckSystem.Windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos");
+    set(check, "os-family", check.system == CheckSystem.Windows ? "windows" : "posix");
+    set(check, "os-cpu", check.arm64 ? "{os}_arm64" : "{os}_x64");
+    runtime_libraries(check);
+    compiler_libraries(check);
+    compiler_checks(check);
+    language_runtimes(check);
+    language_files(check);
+    unit(check, "core/driver", "compiler/units/driver_{os-cpu}.tower");
+    program(check, "compiler/tower", "core/driver core/compiler core/interpreter core/memory core/threads");
+}
+
+// What Tower's own runtime and the operating system give to a program.
+fn runtime_libraries(check: Check*): void {
+    set(check, "allocator", "compiler_runtime_allocate tower_allocate compiler_runtime_reallocate tower_reallocate");
+    set(check, "allocator", "{allocator} compiler_runtime_deallocate tower_deallocate");
+    bound_unit(check, "core/allocate", "compiler/units/allocate.tower", "{allocator} --exports bound");
+    bound_unit(check, "core/trap", "compiler/units/trap_{os-family}.tower", "compiler_runtime_trap tower_trap");
+    unit(check, "core/host", "compiler/units/host_{os}_driver.tower");
+    set(check, "printing", "guest_runtime_float_print tower_strict_float_print guest_runtime_float_binary tower_strict_float_binary");
+    set(check, "printing", "{printing} guest_runtime_float_convert tower_strict_float_convert");
+    set(check, "printing", "{printing} guest_runtime_float_from_integer tower_strict_float_from_integer");
+    set(check, "printing", "{printing} guest_runtime_float_to_integer tower_strict_float_to_integer");
+    set(check, "printing", "{printing} --declare guest_runtime_output tower_print guest_runtime_print tower_print");
+    runtime_unit(check, "core/print", "compiler/units/runtime_{os-family}_library.tower", "{printing} --exports bound");
+    archive(check, "core/memory", "core/allocate core/trap core/print core/host");
+
+    set(check, "all-memory", "guest_runtime_allocate tower_allocate guest_runtime_reallocate tower_reallocate");
+    set(check, "all-memory", "{all-memory} guest_runtime_deallocate tower_deallocate guest_runtime_trap tower_trap");
+    if check.system == CheckSystem.Windows {
+        set(check, "all-memory", "{all-memory} guest_runtime_copy memcpy guest_runtime_move memmove guest_runtime_fill memset");
+    }
+    runtime_unit(check, "core/runtime", "compiler/units/runtime_{os-family}_library.tower", "{all-memory} {printing} --exports private");
+
+    unit(check, "core/work", "compiler/units/work_{os}.tower");
+    archive(check, "core/threads", check.system == CheckSystem.Windows ? "core/work" : "core/work find:work_thread_entry");
+    set(check, "clock-source", check.system == CheckSystem.MacOS ? "portable" : "{os}");
+    unit(check, "core/clock", "host/clock_{clock-source}.tower");
+    // An allocator that counts and can refuse. It serves one thread, so a program with it
+    // needs core/work-serial too, which has the functions of core/threads without threads.
+    // Both have to stand before the libraries in the list.
+    bound_unit(check, "core/allocate-counted", "host/memory_instrumented.tower", "{allocator} --state compiler-tests");
+    unit(check, "core/work-serial", "compiler/units/work_serial.tower");
+}
+
+fn compiler_libraries(check: Check*): void {
+    unit(check, "core/utf8", "compiler/utf8.tower");
+    unit(check, "core/bytes", "library/bytes.tower");
+    unit(check, "core/entity-store", "compiler/units/entities.tower");
+    unit(check, "core/entity-lifecycle", "host/entity_lifecycle.tower");
+    unit(check, "core/legacy", "host/legacy.tower");
+    bound_unit(check, "core/legacy-storage", "host/legacy_storage.tower", "--state compiler-host");
+    unit(check, "core/parser", "compiler/units/parser.tower");
+    unit(check, "core/parser-format", "compiler/parser_presentation.tower");
+    unit(check, "core/parser-integration", "compiler/parser_integration.tower");
+    unit(check, "core/template-build", "compiler/units/template_build.tower");
+    unit(check, "core/syntax-baseline", "host/syntax_baseline.tower");
+    unit(check, "core/graph-components", "library/graph_components.tower");
+    unit(check, "core/semantics", "compiler/units/semantics.tower");
+    unit(check, "core/frontend-units", "compiler/frontend_units.tower");
+    unit(check, "core/interpreter", "compiler/units/interpreter.tower");
+    unit(check, "core/evaluation", "compiler/units/evaluation.tower");
+    set(check, "frontend", "core/parser-format core/parser-integration core/template-build core/syntax-baseline core/graph-components");
+    set(check, "frontend", "{frontend} core/semantics core/frontend-units core/entity-store core/entity-lifecycle core/legacy");
+    set(check, "frontend", "{frontend} core/utf8 core/bytes");
+    archive(check, "core/frontend", "core/parser core/legacy-storage {frontend}");
+
+    // LLVM's lists of targets become a module. It has to lie beside the one that imports it.
+    unit(check, "core/foreign", "compiler/units/foreign.tower");
+    program(check, "core/foreign", "core/foreign core/runtime");
+    step(check, {name: "core/registry targets", makes: "core/registry/tower_backend_native_targets.tower",
+        run: "{build}/core/foreign{exe} --llvm-targets {llvm}/include/llvm/Config {build}/core/registry/tower_backend_native_targets.tower",
+        ..default});
+    registry_unit(check, "backend-native", "compiler/units/backend_{os}_registry.tower");
+    bound_unit(check, "core/backend-once", "backend/target_once_state.tower", "--state backend-registry");
+    unit(check, "core/shader-emission", "backend/shader_emission.tower");
+    unit(check, "core/link-wasm", "backend/linker_tower_wasm.tower");
+    unit(check, "core/link-macho", "backend/linker_tower_macho.tower");
+    unit(check, "core/link-native", "backend/linker_tower_native.tower");
+    unit(check, "core/link-hosted-elf", "backend/linker_tower_hosted_elf.tower");
+    set(check, "backend", "core/backend-once core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf llvm");
+    // LLVM's threads start at functions that are looked up by name.
+    set(check, "backend", check.system == CheckSystem.Windows ? "{backend} find:backend_windows_entry"
+        : check.system == CheckSystem.Linux ? "{backend} find:backend_thread_entry find:backend_register_targets"
+        : "{backend} find:backend_thread_entry find:backend_targets_once_entry");
+    archive(check, "core/backend", "core/backend-native {backend}");
+    archive(check, "core/compiler", "core/frontend core/backend");
+}
+fn registry_unit(check: Check*, name: u8*, source: u8*): void {
+    set(check, "registry", name);
+    set(check, "registry-source", source);
+    // The copy waits for the list, because the unit itself does not say that it imports it.
+    step(check, {name: "core/{registry} source", makes: "core/registry/{registry}.tower",
+        run: "{check} do copy {scaffolding}/{registry-source} {build}/core/registry/{registry}.tower",
+        reads: "{build}/core/registry/tower_backend_native_targets.tower", ..default});
+    unit(check, "core/{registry}", "{build}/core/registry/{registry}.tower");
+}
+
+fn compiler_checks(check: Check*): void {
+    unit(check, "core/parser-checks", "compiler/units/parser_modules_work_checks.tower");
+    unit(check, "core/frontend-world-checks", "tests/frontend_world.tower");
+    unit(check, "core/syntax-oracle", "tests/syntax_emission_oracle.tower");
+    unit(check, "core/syntax-emission-checks", "tests/syntax_emission.tower");
+    unit(check, "core/query-checks", "tests/evaluation_query_checks.tower");
+    unit(check, "core/shared-checks", "compiler/units/shared_checks.tower");
+    unit(check, "core/host-checks", "compiler/units/host_{os}_checks.tower");
+    bound_unit(check, "core/legacy-storage-checks", "host/legacy_storage.tower", "--state compiler-host-debug");
+    set(check, "checks", "core/parser-checks core/frontend-world-checks core/syntax-oracle core/syntax-emission-checks");
+    set(check, "checks", "{checks} core/query-checks core/shared-checks core/host-checks core/legacy-storage-checks");
+    archive(check, "core/frontend-checks", "{checks} {frontend}");
+    unit(check, "core/interpreter-checks", "compiler/units/interpreter_checks.tower");
+    unit(check, "core/evaluation-checks", "compiler/units/evaluation_checks.tower");
+    registry_unit(check, "backend-native-checks", "tests/backend_registry_{os}.tower");
+    archive(check, "core/backend-checks", "core/backend-native-checks {backend}");
+    archive(check, "core/compiler-checks", "core/frontend-checks core/backend-checks");
+}
+
+// The runtimes that the compiler links into the programs of each target.
+fn language_runtimes(check: Check*): void {
+    var resources = guest_resources();
+    foreach (var &resource in &resources.entries) {
+        set(check, "runtime", resource.file);
+        set(check, "runtime-target", resource.target);
+        set(check, "runtime-source", resource.source);
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("{first} {scaffolding}/{runtime-source} --jobs 1 --target {runtime-target} --library --emit llvm");
+        line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+        line.text(" -o {build}/core/{runtime} --depfile {build}/core/{runtime}.d");
+        step(check, {name: "core/{runtime}", run: line_text(&line), makes: "core/{runtime}", depfile: "{build}/core/{runtime}.d", ..default});
+        var words: vector(u8*) = default; defer vector_dispose(&words);
+        if !guest_resource_command(resource, "{build}/core/runtime-bind{exe}", "{build}/compiler/share/tower/{runtime}", &words) { no_memory(); }
+        words.data[1] = "{build}/core/{runtime}";
+        line.clear();
+        foreach (var word in &words) { if word != null { line.text(word).text(" "); } }
+        step(check, {name: "compiler/{runtime}", run: line_text(&line), makes: "compiler/share/tower/{runtime}", ..default});
+    }
+}
+
+// The modules of the language and its library, and what they need besides.
+fn language_files(check: Check*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    var reads: TextBuilder = default; defer reads.dispose();
+    line.text("{check} do copy-files {scaffolding} {build}/compiler/share/tower");
+    var modules = builtin_module_sources();
+    foreach (var name in &modules.paths) { line.text(" ").text(name); reads.text(" {scaffolding}/").text(name); }
+    var assets = builtin_library_assets();
+    foreach (var name in &assets.paths) { line.text(" ").text(name); reads.text(" {scaffolding}/").text(name); }
+    step(check, {name: "compiler/share", run: line_text(&line), reads: line_text(&reads), makes: "compiler/share/tower/library", ..default});
+}

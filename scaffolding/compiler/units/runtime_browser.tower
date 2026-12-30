@@ -1,0 +1,5 @@
+import tower;
+// The browser supplies print and trap and calls tower_main directly.
+import host.guest_runtime;
+import host.guest_bytes;
+import host.guest_wasm_runtime;

@@ -130,14 +130,12 @@ fn copy_member(root: u8*, destination: u8*, name: u8*): bool {
 }
 
 fn install_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bool {
-    var source: ByteBuffer = default; defer bytes_dispose(&source);
     var output: ByteBuffer = default; defer bytes_dispose(&output);
     var command: vector(u8*) = default; defer vector_dispose(&command);
-    if !guest_resource_source(resource, &source) || !driver_write_file("guest_resource.tower", source.data, source.length)
-        || !join(&output, directory, resource.file) { return false; }
+    if !join(&output, directory, resource.file) { return false; }
     var target = *b;
     target.target = resource.target;
-    if compile_path(&target, "./guest_resource.tower", "guest-unbound.ll", "llvm", false) != 0 { return false; }
+    if compile(&target, resource.source, "guest-unbound.ll", "llvm", false) != 0 { return false; }
     var end: u8*[1] = {null};
     return guest_resource_command(resource, "./runtime_bind.exe", output.data, &command) && run(command.data, &end[0]);
 }

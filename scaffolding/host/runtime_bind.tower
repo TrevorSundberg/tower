@@ -126,6 +126,22 @@ fn runtime_import_frame(module: void*): bool {
     return true;
 }
 
+extern fn LLVMGetValueName2(value: void*, length: usize*): u8*;
+extern fn LLVMSetLinkage(global: void*, linkage: u32): void;
+
+// Hides every function that has no runtime name, so that two runtime objects in one program
+// may both contain a helper.
+fn runtime_hide_unbound(module: void*, words: u8**, count: i32): void {
+    var internal: u32 = 8;
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        if LLVMIsDeclaration(function) != 0 { continue; }
+        var length: usize = 0; var name = LLVMGetValueName2(function, &length);
+        var bound = false;
+        for (var at: i32 = 0; at < count; at++) { bound ||= strcmp(words[at], name) == 0; }
+        if !bound { LLVMSetLinkage(function, internal); }
+    }
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     var invalid = argc < 5;
     if invalid {
@@ -187,7 +203,10 @@ export fn main(argc: i32, argv: u8**): i32 {
             continue;
         }
         if strcmp(argv[i], "--exports") == 0 {
-            ok = strcmp(argv[next], "private") == 0;
+            // Both keep a WebAssembly module from exporting them. "bound" has to stand last.
+            var bound = strcmp(argv[next], "bound") == 0;
+            ok = bound || strcmp(argv[next], "private") == 0;
+            if bound { runtime_hide_unbound(module, argv + 3, i - 3); }
             var function = LLVMGetFirstFunction(module);
             loop {
                 var done = function == null;

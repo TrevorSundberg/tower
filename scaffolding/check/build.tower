@@ -90,11 +90,11 @@ fn binder(check: Check*): void {
 fn archive(check: Check*, name: u8*, parts: u8*): void {
     set(check, "archive", name);
     var step_name = filled(check, name, "{archive}.a");
-    add_part(check, {name: name, parts: parts, ..default});
     var line: TextBuilder = default; defer line.dispose();
     line.text(span_contains(value_of(check, "triple"), "windows") ? "{llvm}/bin/lld-link{exe} /lib /nologo /out:{build}/{archive}.a"
         : "{llvm}/bin/llvm-ar{exe} rcs {build}/{archive}.a");
     var found = library_units(check, step_name, parts, &line);
+    add_part(check, {name: name, parts: parts, empty: !found, ..default});
     if found { step(check, {name: step_name, run: line_text(&line), makes: "{archive}.a", ..default}); }
 }
 // Adds the files of the modules in a list to the command. False if there is none.
@@ -137,7 +137,7 @@ fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*)
             line.text("{first} --jobs 1 --link-executable");
             linked_files(linked, &line);
             foreach (var name in &linked.finds) { line.text(" -Wl,--export-dynamic-symbol=").text(name); }
-            if linked.llvm { line.text(" {llvm}/lib/libLLVM.so"); }
+            if linked.llvm { line.text(" {llvm}/lib/libLLVM.so -Wl,-rpath,{llvm}/lib"); }
             line.text(" -lm -ldl -lpthread -o {build}/{program-file}");
         }
         _ => {
@@ -181,7 +181,22 @@ fn link_part(check: Check*, step: u8*, word: u8*, linked: LinkedParts*): void {
 }
 fn linked_files(linked: LinkedParts*, line: TextBuilder*): void {
     foreach (var &part in &linked.parts) {
-        line.text(" {build}/").text(part.name).text(part.parts == null ? ".o" : ".a");
+        if !part.empty { line.text(" {build}/").text(part.name).text(part_ending(part)); }
+    }
+}
+fn part_ending(part: BuildPart*): u8* { return part.parts == null ? ".o" : ".a"; }
+
+// Every module that a list of parts leads to, also inside of its libraries, each one once.
+fn listed_modules(check: Check*, step: u8*, parts: u8*, out: vector(BuildPart)*): void {
+    var words: vector(u8*) = default; defer vector_dispose(&words);
+    list_words(check, step, parts, &words);
+    foreach (var word in &words) {
+        var part = names_a_part(word) ? part_of(check, step, word) : null;
+        if part == null { continue; }
+        if part.source == null { listed_modules(check, step, part.parts, out); continue; }
+        var known = false;
+        foreach (var &other in out) { known ||= span_equal(other.name, part.name); }
+        if !known && !vector_push(out, *part) { no_memory(); }
     }
 }
 

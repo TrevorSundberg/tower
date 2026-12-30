@@ -1,0 +1,4 @@
+import tower;
+// The compiler's allocator as an object of its own, for programs that take nothing else from it.
+import host.memory_runtime;
+import host.memory;

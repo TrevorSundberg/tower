@@ -2,7 +2,6 @@ import tower;
 import linux_build_commands;
 import tool_files_posix;
 import guest_resource_plan;
-import .host.driver_files;
 import .library.bytes;
 import .library.bytes_types;
 import .library.vector;
@@ -11,11 +10,10 @@ fn build_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bo
     var source: ByteBuffer = default; defer bytes_dispose(&source);
     var output: ByteBuffer = default; defer bytes_dispose(&output);
     var command: vector(u8*) = default; defer vector_dispose(&command);
-    if !guest_resource_source(resource, &source) || !driver_write_file("guest_resource.tower", source.data, source.length)
-        || !tool_join(&output, directory, resource.file) { return false; }
+    if !tool_join(&source, b.src, resource.source) || !tool_join(&output, directory, resource.file) { return false; }
     var target = *b;
     target.target = resource.target;
-    if compile_path(&target, "./guest_resource.tower", "guest-unbound.ll", "llvm", false, null) != 0 { return false; }
+    if compile_path(&target, source.data, "guest-unbound.ll", "llvm", false, null) != 0 { return false; }
     var end: u8*[1] = {null};
     return guest_resource_command(resource, "./runtime_bind", output.data, &command) && run(command.data, &end[0]);
 }

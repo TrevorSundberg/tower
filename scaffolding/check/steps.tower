@@ -71,6 +71,7 @@ struct PlannedStep {
 struct BuildPart {
     name: u8*;
     parts: u8*;     // a library: the list of what is in it. Null for a module
+    empty: bool;    // a library that only names others, so it has no file
     source: u8*;    // a module: its whole path
     names: u8*;     // the words after the two files of host/runtime_bind.tower, or null
     main: bool;     // its statements outside of functions run when the program starts

@@ -1,46 +1,26 @@
 import tower;
 import .library.vector;
-import .library.bytes;
-import .library.bytes_types;
-
-extern fn strlen(text: u8*): usize;
 
 // Guest runtime resources have their own target ABI, independent of the builder's host.
-// The Linux and Windows compiler builders share this plan; each one compiles
-// the source and runs the binder command with its own process services.
+// The Linux and Windows compiler builders and scaffolding/check share this plan. Each one
+// compiles the source and runs the binder command in its own way.
 enum GuestAbi: u8 { Posix, Windows, LinuxX64, LinuxArm64, Wasm, Wasi }
-struct GuestResource { file: u8*; target: u8*; abi: GuestAbi; }
+struct GuestResource { file: u8*; target: u8*; abi: GuestAbi; source: u8*; } // source: a path below scaffolding
 struct GuestResources { entries: GuestResource[10]; }
 
 fn guest_resources(): GuestResources {
     return {{
-        {"runtime-wasm32.ll", "wasm32-unknown-unknown", GuestAbi.Wasm},
-        {"runtime-wasip1.ll", "wasm32-unknown-wasi", GuestAbi.Wasi},
-        {"runtime-linux-x64.ll", "x86_64-unknown-linux-gnu", GuestAbi.LinuxX64},
-        {"runtime-linux-arm64.ll", "aarch64-unknown-linux-gnu", GuestAbi.LinuxArm64},
-        {"runtime-host-linux-x64.ll", "x86_64-unknown-linux-gnu", GuestAbi.Posix},
-        {"runtime-host-linux-arm64.ll", "aarch64-unknown-linux-gnu", GuestAbi.Posix},
-        {"runtime-windows-x64.ll", "x86_64-pc-windows-msvc", GuestAbi.Windows},
-        {"runtime-windows-arm64.ll", "aarch64-pc-windows-msvc", GuestAbi.Windows},
-        {"runtime-macos-x64.ll", "x86_64-apple-macos11", GuestAbi.Posix},
-        {"runtime-macos-arm64.ll", "arm64-apple-macos11", GuestAbi.Posix}
+        {"runtime-wasm32.ll", "wasm32-unknown-unknown", GuestAbi.Wasm, "compiler/units/runtime_browser.tower"},
+        {"runtime-wasip1.ll", "wasm32-unknown-wasi", GuestAbi.Wasi, "compiler/units/runtime_wasi.tower"},
+        {"runtime-linux-x64.ll", "x86_64-unknown-linux-gnu", GuestAbi.LinuxX64, "compiler/units/runtime_linux_x64.tower"},
+        {"runtime-linux-arm64.ll", "aarch64-unknown-linux-gnu", GuestAbi.LinuxArm64, "compiler/units/runtime_linux_arm64.tower"},
+        {"runtime-host-linux-x64.ll", "x86_64-unknown-linux-gnu", GuestAbi.Posix, "compiler/units/runtime_posix.tower"},
+        {"runtime-host-linux-arm64.ll", "aarch64-unknown-linux-gnu", GuestAbi.Posix, "compiler/units/runtime_posix.tower"},
+        {"runtime-windows-x64.ll", "x86_64-pc-windows-msvc", GuestAbi.Windows, "compiler/units/runtime_windows.tower"},
+        {"runtime-windows-arm64.ll", "aarch64-pc-windows-msvc", GuestAbi.Windows, "compiler/units/runtime_windows.tower"},
+        {"runtime-macos-x64.ll", "x86_64-apple-macos11", GuestAbi.Posix, "compiler/units/runtime_posix.tower"},
+        {"runtime-macos-arm64.ll", "arm64-apple-macos11", GuestAbi.Posix, "compiler/units/runtime_posix.tower"}
     }};
-}
-
-// The Tower source of one guest runtime; the builder compiles it to guest-unbound.ll.
-fn guest_resource_source(resource: GuestResource*, source: ByteBuffer*): bool {
-    var imports = "import tower;\nimport host.guest_runtime;\n";
-    var platform = "import host.guest_libc;\nimport host.guest_posix;\n";
-    if resource.abi == GuestAbi.Windows { platform = "import host.guest_windows;\nimport host.guest_bytes;\n"; }
-    if resource.abi == GuestAbi.LinuxX64 { platform = "import host.guest_linux;\nimport host.guest_linux_x64;\nimport host.guest_bytes;\n"; }
-    if resource.abi == GuestAbi.LinuxArm64 { platform = "import host.guest_linux;\nimport host.guest_linux_arm64;\nimport host.guest_bytes;\n"; }
-    var browser = resource.abi == GuestAbi.Wasm;
-    if browser || resource.abi == GuestAbi.Wasi { platform = "import host.guest_bytes;\nimport host.guest_wasm_runtime;\n"; }
-    // The browser supplies print and trap and calls tower_main directly.
-    var entry = browser ? "" : "import host.guest_output;\nimport host.guest_entry;\n";
-    if resource.abi == GuestAbi.Wasi { entry = "import host.guest_wasi;\nimport host.guest_output;\nimport host.guest_entry;\n"; }
-    return bytes_append(source, imports, strlen(imports)) && bytes_append(source, platform, strlen(platform))
-        && bytes_append(source, entry, strlen(entry));
 }
 
 // Appends words up to the first null, which ends an optional tail.
