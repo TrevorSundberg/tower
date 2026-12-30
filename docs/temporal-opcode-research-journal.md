@@ -290753,3 +290753,70 @@ from #1408 for the interrupted lane. Dispatch measurements exclude
 contention and do not establish total Jenkins time. The first local
 gate on e23d96761 passed 300 CTests and 126 fixtures before eda90479e
 superseded it. The President incident 472f4070 records the fresh gate.
+
+## 2026-12-30 · Avoid building unused Intgine projectile bounds
+
+On 996afd924 the generated two-player correction added 1,873,018
+scalar or load visits with no prior candidate for fire toward an opponent
+and 1,516,904 for fire away. The optimized labels for
+update_world_swept_points account for 768,031 and 428,257 of these.
+The difference in this function explains 339,774 of the 356,114 net
+additional visits. Those are counts of visits, not shares of elapsed time.
+
+Only the static circle and rectangle groups consume the union of mobile
+circle and projectile bounds. Read those two counts once from the frozen
+group views. With neither group present, skip expanding the union for each
+point. Keep capturing endpoints and publishing hits in the original ECS
+order. Neither the simulation nor the replay policy needs a special case
+for rewinds.
+
+Linux x64 with Clang and LLVM 19, deterministic math, retained native
+library, instrumented interval guest lowered at O1. The rebuilt control
+plugin matched the prior binary. I used the same client in each arm and
+the standalone managed reference at
+5dee413fc366e7fd30d2958c08d57198a05d19e8
+under Unity 6000.3.10f1 Mono outside the Editor. After a shot starting at
+46, cancellation and the next tick, edit the same retained history from
+tick 47, 112, 113, 114, 125, 220 or 235 through tick 236, then advance
+one tick. Compare observations after the initial shot, the cancellation
+and advance, the new input and the next advance. Both directions of aim,
+direct and scheduled dispatch and one, two and four requested workers
+gave 84 matching sessions, six output streams each. These observations
+do not prove every intermediate tick, actual worker overlap or game parity.
+
+All 126 native Intgine checks matched and 7,098 generated paths produced
+identical observations. The existing static_sweep_bounds_check rejected
+separate omissions of static circles, static rectangles and both together.
+Removing both is safe only when the two views are empty.
+
+For timing I pinned direct dispatch with one requested worker to CPUs
+0, 2, 4 and 6. Four launches per build with four consecutive windows,
+the first for warmup, then repeat with the case and process orders reversed.
+Discard a process on load interference, verify its outputs anyway and
+repeat that position. One incomplete eight-process block was repeated
+in full. Median ms including the first following tick, across twelve
+warm windows per cell, on the third input edit
+
+| Age and aim | Control | Bounds guard | Reverse control | Reverse guard |
+|---|---:|---:|---:|---:|
+| 190 toward | 298.299 | 294.863 | 297.848 | 292.339 |
+| 190 away | 264.896 | 258.556 | 265.394 | 258.240 |
+| 18 toward | 16.511 | 16.580 | 16.494 | 16.595 |
+| 17 toward | 15.350 | 15.300 | 15.504 | 15.241 |
+| 2 toward | 2.251 | 2.232 | 2.236 | 2.223 |
+
+The 190-tick edits save 89,828 and 90,508 executions. Both directions
+improved in all eight process pairs each. At 18 ticks the two medians
+are slightly worse with four wins and four losses. An extra series
+alternating which build ran first gave four wins at 18 ticks, from
+16.693 to 16.434 ms median, with a maximum of 17.034 ms on the guard.
+This leaves almost no frame budget. No meaningful win on cancellation either. The guard
+adds nine visits per tick on that empty path. An experimental immediate
+return with no points or static shapes cut those visits but lost the
+consistent long-edit improvement. I left it out.
+
+On cancellation the scalar and load loop kept 522,735 results but only
+57,125 were in contiguous runs of eight or more. No run reached 32.
+Three changes to sparse indexing produced no consistent benefit.
+Long corrections are still over budget. Further work should measure
+which checks on changed or reused instructions dominate wall time.

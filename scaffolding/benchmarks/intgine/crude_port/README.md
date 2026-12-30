@@ -1218,8 +1218,7 @@ llvm-objcopy-19 --keep-global-symbol=main "$out/record.o" "$out/main.o"
 opt-19 -internalize-public-api-list=runtime_format_value,tower_allocate,tower_reallocate,tower_deallocate,tower_trap \
   -passes='internalize,globaldce' "$kit/runtime-host-linux-x64.ll" -o "$out/runtime.bc"
 llc-19 -relocation-model=pic -filetype=obj "$out/runtime.bc" -o "$out/runtime.o"
-clang-19 -Wl,--export-dynamic "$out/main.o" "$out/runtime.o" -Wl,--start-group \
-  "$kit/script-native-linux-x64.a" "$kit/script-linux-x64.a" -Wl,--end-group \
+clang-19 -Wl,--export-dynamic "$out/main.o" "$out/runtime.o" "$kit/dynamic-linux-x64.a" \
   -lLLVM-19 -ldl -lm -lpthread -o "$out/instrument-recovery"
 "$out/instrument-recovery" "$out/intgine-recovery.bc" "$out/guest.bc"
 opt-19 -passes=verify -disable-output "$out/guest.bc"
@@ -1472,8 +1471,7 @@ the instrumentation tool build.
 "$tc" scaffolding/tests/native_opcodes/serial_codegen.tower --library --emit object \
   --target x86_64-pc-linux-gnu -o "$out/limits.o"
 llvm-objcopy-19 --keep-global-symbol=main "$out/limits.o" "$out/check-main.o"
-clang-19 -Wl,--export-dynamic "$out/check-main.o" "$out/runtime.o" -Wl,--start-group \
-  "$kit/script-native-linux-x64.a" "$kit/script-linux-x64.a" -Wl,--end-group \
+clang-19 -Wl,--export-dynamic "$out/check-main.o" "$out/runtime.o" "$kit/dynamic-linux-x64.a" \
   -lLLVM-19 -ldl -lm -lpthread -o "$out/check-serial-codegen"
 "$out/check-serial-codegen"
 ```

@@ -357,6 +357,8 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
     if !entity_pin_query(&world.pin, kind.row.entity, 0, n, &rows) || !vector_reserve(&world.points, n) { return false; }
     world.points.length = 0;
     var paths = world.groups[0].bounds;
+    // Only the static circle and rectangle views use the combined path bounds.
+    var static_shapes = world.views[1].count != 0 || world.views[3].count != 0;
     var ids: lookup.ViewColumn = default;
     var poses: lookup.ViewColumn = default;
     for (var i: usize = 0; i < rows.length; ++i) {
@@ -369,7 +371,7 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         if !entities.enabled[id.index] { continue; }
         var end = validated_sweep_pose(transforms, entities, node, identity, key, id, &poses).position;
         if row.value.has_previous == 0 { capture_sweep(&row.value, end); }
-        include_collision_bounds(&paths, collision_path_bounds(row.value.previous, end));
+        if static_shapes { include_collision_bounds(&paths, collision_path_bounds(row.value.previous, end)); }
         world.points.data[world.points.length] = {owner: id, point: &row.value, end: end};
         ++world.points.length;
     }
