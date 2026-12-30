@@ -84,7 +84,7 @@ fn windows_status(source: WindowsAttributes*): FileStatus {
     var written = (convert(u64, source.written_high) << 32) | convert(u64, source.written_low);
     return {size: (convert(u64, source.size_high) << 32) | convert(u64, source.size_low),
         modified: (convert(i64, written) - WindowsEpochUnits) * 100,
-        directory: (source.attributes & WindowsDirectoryAttribute) != 0};
+        directory: (source.attributes & WindowsDirectoryAttribute) != 0, ..default};
 }
 
 export fn file_status(path: u8*, status: FileStatus*): u32 {
@@ -253,6 +253,9 @@ export fn directory_scan(path: u8*, context: void*, visit: function(void, void*,
         if !dots {
             if WideCharToMultiByte(WindowsUtf8, 0, &found.name[0], -1, &text[0], 1024, null, null) == 0 { return FileError.Io; }
             var status = windows_status(&found.basic);
+            // A symbolic link or a junction. Files in a cloud folder have other marks here.
+            status.link = status.directory && (found.basic.attributes & 1024) != 0
+                && (found.reserved[0] == 2684354572 || found.reserved[0] == 2684354563);
             visit(context, &text[0], &status);
         }
         if FindNextFileW(search, &found) == 0 { return GetLastError() == 18 ? convert(u32, FileError.None) : windows_error(); }

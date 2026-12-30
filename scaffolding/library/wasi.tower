@@ -177,7 +177,7 @@ fn wasi_path(path: u8*, out: WasiPath*): u32 {
 }
 
 fn wasi_status(native: abi.Stat*): FileStatus {
-    return {directory: native.kind == abi.Directory, size: native.size, modified: bits(i64, native.modified)};
+    return {directory: native.kind == abi.Directory, size: native.size, modified: bits(i64, native.modified), ..default};
 }
 export fn file_status(path: u8*, status: FileStatus*): u32 {
     var name: WasiPath = default; defer bytes_dispose(&name.storage);
@@ -343,6 +343,7 @@ export fn directory_scan(path: u8*, context: void*, visit: function(void, void*,
             if code == abi.Missing { continue; } // removed since the directory read
             if code != 0 { return wasi_error(code); }
             var status = wasi_status(&native);
+            status.link = status.directory && entry.kind == abi.SymbolicLink;
             visit(context, name.data, &status);
         }
         if used < entries.capacity {

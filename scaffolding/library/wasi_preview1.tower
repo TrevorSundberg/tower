@@ -19,6 +19,7 @@ var Interrupted: u32 = 27;
 var Invalid: u32 = 28;
 var Missing: u32 = 44;
 var Directory: u8 = 3;
+var SymbolicLink: u8 = 7;
 var PreopenedDirectory: u8 = 0;
 var FollowSymlinks: u32 = 1;
 var Create: u32 = 1;

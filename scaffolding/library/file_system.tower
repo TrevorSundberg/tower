@@ -21,7 +21,14 @@ enum FileError: u32 {
     Unavailable,   // this target or program has no such storage
     Unfinished     // a request that is still running
 }
-struct FileStatus { size: u64; modified: i64; directory: bool; } // modified: Unix nanoseconds
+struct FileStatus {
+    size: u64;
+    modified: i64;               // Unix nanoseconds
+    directory: bool;
+    link: bool;                  // only from directory_scan: a link to a directory, which can
+                                 // lead back up
+    executable: bool;            // see file_set_executable
+}
 
 extern fn file_status(path: u8*, status: FileStatus*): u32;
 // Random access for large files. Close every opened file. A read past the end

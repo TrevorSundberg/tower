@@ -64,7 +64,7 @@ fn file_error_text(error: u32): u8* {
 }
 
 // Names are relative to the listed directory, use '/', and are sorted by byte.
-struct FileEntry { name: usize; size: u64; modified: i64; directory: bool; }
+struct FileEntry { name: usize; size: u64; modified: i64; directory: bool; link: bool; executable: bool; }
 struct FileList { names: ByteBuffer; entries: FileEntry*; count: usize; capacity: usize; failed: bool; prefix: usize; }
 
 fn file_list_name(list: FileList*, index: usize): u8* { return list.names.data + list.entries[index].name; }
@@ -90,7 +90,8 @@ fn file_list_add(context: void*, name: u8*, status: FileStatus*): void {
         if !bytes_append(&list.names, parent, strlen(parent)) || !bytes_append(&list.names, "/", 1) { list.failed = true; return; }
     }
     if !bytes_append(&list.names, name, strlen(name) + 1) { list.failed = true; return; }
-    list.entries[list.count] = {name: at, size: status.size, modified: status.modified, directory: status.directory};
+    list.entries[list.count] = {name: at, size: status.size, modified: status.modified,
+        directory: status.directory, link: status.link, executable: status.executable};
     list.count++;
 }
 
@@ -116,7 +117,8 @@ fn file_list_sort(list: FileList*): void {
     }
 }
 
-// Lists files and directories. Dispose the list afterwards, also on an error.
+// Lists files and directories. A link to a directory is listed but not entered, because it
+// can lead back up. Dispose the list afterwards, also on an error.
 fn directory_list(path: u8*, recursive: bool, list: FileList*): u32 {
     list.count = 0;
     list.names.length = 0;
@@ -127,7 +129,7 @@ fn directory_list(path: u8*, recursive: bool, list: FileList*): u32 {
     defer bytes_dispose(&full);
     // Entries found on the way join the end of the list and are visited in turn.
     for (var i: usize = 0; recursive && i < list.count && !list.failed; i++) {
-        if !list.entries[i].directory { continue; }
+        if !list.entries[i].directory || list.entries[i].link { continue; }
         if !path_join(&full, path, file_list_name(list, i)) { return FileError.NoMemory; }
         list.prefix = i;
         try directory_scan(full.data, bits(void*, list), file_list_add);
@@ -137,7 +139,8 @@ fn directory_list(path: u8*, recursive: bool, list: FileList*): u32 {
     return FileError.None;
 }
 
-// Copies a tree. Existing files stay as they are unless overwrite is set.
+// Copies a tree and keeps what can be run. Existing files stay as they are unless overwrite
+// is set. A link to a directory in it is an error, not a gap in the copy.
 fn directory_copy(source: u8*, destination: u8*, overwrite: bool): u32 {
     var list: FileList = default;
     var from: ByteBuffer = default; var to: ByteBuffer = default; var data: ByteBuffer = default;
@@ -146,11 +149,13 @@ fn directory_copy(source: u8*, destination: u8*, overwrite: bool): u32 {
     try directory_create(destination);
     for (var i: usize = 0 .. list.count) {
         var name = file_list_name(&list, i);
+        if list.entries[i].link { return FileError.Unavailable; }
         if !path_join(&from, source, name) || !path_join(&to, destination, name) { return FileError.NoMemory; }
         if list.entries[i].directory { try directory_create(to.data); continue; }
         if !overwrite && file_exists(to.data) { continue; }
         try file_read_all(from.data, maxof(usize) - 1, &data);
         try file_write_atomic(to.data, data.data, data.length);
+        if list.entries[i].executable { try file_set_executable(to.data); }
     }
     return FileError.None;
 }

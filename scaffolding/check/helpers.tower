@@ -46,13 +46,15 @@ fn make_folder_of(path: u8*): void {
 
 fn copy_path(from: u8*, to: u8*): u8* {
     make_folder_of(to);
-    var error: u32;
-    if directory_exists(from) { error = directory_copy(from, to, true); }
+    var status: FileStatus = default;
+    var error = file_status(from, &status);
+    if error == 0 && status.directory { error = directory_copy(from, to, true); }
     else {
         var data: ByteBuffer = default; defer bytes_dispose(&data);
-        error = file_read_all(from, maxof(usize) - 1, &data);
+        if error == 0 { error = file_read_all(from, maxof(usize) - 1, &data); }
         if error != 0 { return problem_with("Cannot read", from, file_error_text(error)); }
         error = file_write_atomic(to, data.data, data.length);
+        if error == 0 && status.executable { error = file_set_executable(to); }
     }
     return error == 0 ? null : problem_with("Cannot write", to, file_error_text(error));
 }
@@ -77,6 +79,7 @@ fn same_paths(left: u8*, right: u8*): u8* {
         var order = name == null ? 1 : its == null ? -1 : strcmp(name, its);
         if order != 0 { return problem_with("Only one side has", order < 0 ? name : its, order < 0 ? left : right); }
         if first.entries[i].directory != second.entries[i].directory { return problem_with("Only one is a folder:", name, left); }
+        if first.entries[i].link || second.entries[i].link { return problem_with("Does not look into a linked folder:", name, left); }
         if first.entries[i].directory { continue; }
         if !path_join(&one, left, name) || !path_join(&other, right, name) { no_memory(); }
         var problem = same_files(one.data, other.data);

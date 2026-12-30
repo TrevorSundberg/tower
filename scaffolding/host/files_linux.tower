@@ -50,6 +50,7 @@ var PosixTruncate: i32 = 577;       // O_WRONLY | O_CREAT | O_TRUNC
 var PosixKindMask: u32 = 61440;
 var PosixDirectoryKind: u32 = 16384;
 var PosixReadBits: u32 = 292;       // for the owner, the group and everyone else
+var PosixRunBits: u32 = 73;
 var PosixLock: i32 = 2;
 var PosixLockAtOnce: i32 = 4;
 var PosixUnlock: i32 = 8;
@@ -119,7 +120,7 @@ fn posix_path(path: u8*, out: u8*, existing: bool): bool {
 
 fn posix_file_status(source: PosixStatus*): FileStatus {
     return {size: convert(u64, source.size), modified: source.modified.seconds * 1000000000 + source.modified.nanos,
-        directory: (source.mode & PosixKindMask) == PosixDirectoryKind};
+        directory: (source.mode & PosixKindMask) == PosixDirectoryKind, link: false, executable: (source.mode & PosixRunBits) != 0};
 }
 
 export fn file_status(path: u8*, status: FileStatus*): u32 {
@@ -301,6 +302,9 @@ export fn directory_scan(path: u8*, context: void*, visit: function(void, void*,
         var native: PosixStatus = default;
         if stat(&name[0], &native) != 0 { continue; }
         var status = posix_file_status(&native);
+        // DT_LNK. Some file systems say only DT_UNKNOWN, then a readable target tells.
+        var target: u8;
+        status.link = status.directory && (entry.kind == 10 || (entry.kind == 0 && readlink(&name[0], &target, 1) >= 0));
         visit(context, text, &status);
     }
 }
