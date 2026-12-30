@@ -293996,3 +293996,40 @@ bundle using pairs was 247,911 bytes. This is a choice for each application,
 so the defaults stay unchanged. The tracked hooks exercise distribution
 and platform behavior on this exact tree. Downstream testing of the
 published release remains separate.
+
+### December 30 · Preserve native splice diagnostics on assertion failures
+
+[Jenkins #1446](https://kinmenkill.com/agents/jenkins/job/tower/1446/console)
+on 4511c3517 stopped at line 4134 in the first native recursive_slots
+group. Its covering-write assertion combined a cancellation count with
+the result of report. A short count bypassed the report. A slow edit
+or excess peak printed measurements through libc, then trapped through
+the Linux runtime, which exits without flushing the pipe. The original
+log cannot distinguish these causes. The executor ran for 1100.326 s
+after a 714.217 s node wait. Playwright took 874 s and Node 855 s in
+overlapping phases. The failure preceded archiving.
+
+Report the group before checking either outcome. Give cancellation its
+own error. Flush native serial diagnostics on assertion failure before
+trapping. This leaves successful measurements, the Wasm binding, the
+wall clock, the memory test and the edit limit unchanged.
+
+For the Linux regression compile tests/splice_diagnostics.tower with
+the native Tower compiler and --jobs 1 --library --emit object. Link
+that object with clang-19 -Wl,--wrap=main,--wrap=clock_gettime and the
+native serial.o, recursive_slots.o, recursive_slots.fresh.o and runtime.o
+from the differential build. Run the resulting executable. Only this
+copy uses a controlled clock. With a 1000000 ns fresh recording it
+accepts a 2000000 ns first repair and requires a 2000001 ns repair to
+report revision 2, seven edits, two cancellations and one slow edit
+before exiting 1. The old guest emitted only the assertion message.
+The new guest passed the regression. Suppressing both cancellations in
+a separate control reported zero cancellations and the distinct error.
+
+The unmodified 26-guest timing phase passed locally with the same host,
+compiler and fixture sources as #1446. The first revised native run
+missed a different edit at revision 30 with 642290 ns versus 51309 ns
+fresh. In 192 subsequent alternating pairs all covering-write checks
+passed. Two original runs missed later three-byte edits and all 192
+revised runs passed. These results do not establish a timing improvement.
+No test was removed. President incident 889f7710 records qualification.

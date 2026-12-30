@@ -3,7 +3,15 @@ import ..host.native_opcode_serial;
 import ..library.bytes;
 import oracle;
 
-fn require(ok: bool, reason: u8*): void { if !ok { trap(reason,1); } }
+extern fn fflush(stream: void*): i32;
+
+fn require(ok: bool, reason: u8*): void {
+    if ok { return; }
+    // The Linux trap exits without draining libc. Keep the report ahead
+    // of the error even when Jenkins captures stdout through a pipe.
+    if sizeof(usize) == sizeof(u64) { fflush(null); }
+    trap(reason,1);
+}
 
 fn compare(s: Serial*): void {
     var offset: usize[2] = default;

@@ -516,7 +516,9 @@ fn check_covered_writes(): void {
         if offset == last { require(s.shared_through == sibling_return(r,2),"Lost the complete writer interval"); }
         if offset == 1 { require(s.shared_through == first,"Wrong partial writer interval"); }
     }
-    require(totals.cancelled == 2 && report(s,&totals) == 0,"Covering writes exceeded the edit budget");
+    var status = report(s,&totals);
+    require(totals.cancelled == 2,"Expected two cancelled covering writes");
+    require(status == 0,"Covering writes exceeded the edit budget");
 }
 
 // Cross the alignment boundary in each direction. When the allocation

@@ -1,0 +1,75 @@
+import tower;
+
+// Linux x64 regression. Link this object only into a separate copy of
+// recursive_slots with --wrap=main and --wrap=clock_gettime. The normal
+// release guest always measures the real clock.
+extern fn __real_main(argc: i32, argv: u8**): i32;
+extern fn fork(): i32;
+extern fn pipe(fds: i32*): i32;
+extern fn dup2(fd: i32, target: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn waitpid(pid: i32, status: i32*, flags: i32): i32;
+extern fn read(fd: i32, bytes: u8*, size: usize): i64;
+extern fn strstr(text: u8*, pattern: u8*): u8*;
+extern fn puts(text: u8*): i32;
+
+struct Stamp { seconds: i64; nanos: i64; }
+var samples: i64;
+var extra: i64;
+
+// The first pair times the empty recording. The next pair times the
+// nine-byte insertion. Make every other interval exactly one millisecond.
+export fn __wrap_clock_gettime(id: i32, stamp: Stamp*): i32 {
+    if id != 1 { return -1; }
+    ++samples;
+    var ns = samples*1000000;
+    if samples >= 4 { ns += extra; }
+    stamp.seconds = ns/1000000000;
+    stamp.nanos = ns%1000000000;
+    return 0;
+}
+
+export fn __wrap_main(): i32 {
+    for (var over = 0; over <= 1; ++over) {
+        var ends: i32[2];
+        if pipe(&ends[0]) != 0 { return 2; }
+        var pid = fork();
+        if pid == 0 {
+            close(ends[0]);
+            if dup2(ends[1],1) != 1 || dup2(ends[1],2) != 2 { return 2; }
+            close(ends[1]);
+            extra = 1000000+over;
+            var args: u8*[3] = {"recursive_slots","recursive_slots",null};
+            return __real_main(2,&args[0]);
+        }
+        close(ends[1]);
+        if pid < 0 { close(ends[0]); return 2; }
+        var bytes: u8[16384];
+        var n: usize = 0;
+        while n < sizeof(bytes)-1 {
+            var count = read(ends[0],&bytes[n],sizeof(bytes)-1-n);
+            if count < 0 { n = sizeof(bytes)-1; break; }
+            if count == 0 { break; }
+            n += convert(usize,count);
+        }
+        close(ends[0]);
+        var status = 0;
+        if waitpid(pid,&status,0) != pid || n == sizeof(bytes)-1 { return 2; }
+        bytes[n] = 0;
+        var text = &bytes[0];
+        var group = strstr(text,"accepted=7 cancelled=2 noops=0 reads_executed=7 ");
+        var slow = strstr(text,"slow_revision=2 ");
+        var reason = strstr(text,"Covering writes exceeded the edit budget");
+        if over == 0 {
+            if status == 0 && group != null && reason == null && slow == null &&
+                strstr(group,"slow=0 excess_peak=0 worst_repair_ns=2000000 ") != null { continue; }
+        } else if status == 256 && slow != null && group != null && reason != null &&
+            strstr(slow,"repair_ns=2000001 fresh_ns=1000000 input_bytes=9\n") != null &&
+            strstr(group,"slow=1 excess_peak=0 worst_repair_ns=2000001 ") != null &&
+            bits(usize,slow) < bits(usize,group) && bits(usize,group) < bits(usize,reason) { continue; }
+        puts(text);
+        return 1;
+    }
+    puts("Native covering writes passed at the limit and reported the one-nanosecond miss before exit");
+    return 0;
+}
