@@ -24,6 +24,67 @@ fn no_contact(context: i32*, owner: CrudeEntityHandle, point: SweptPointShape*, 
     return 0;
 }
 
+fn set_origin(axis: i32*, owner: CrudeEntityHandle, point: SweptPointShape*, filter: ShapeFilter*): i32 {
+    if *axis < 0 { trap("sweep policy ran twice", 1); }
+    point.previous = *axis == 0 ? position(-3, 0) : position(0, -3);
+    *axis = -1;
+    *filter = {layer: 1, contacts: 2, ..default};
+    return 0;
+}
+
+fn check_policy_origin(scene: CircleScene*, kinds: PointColliderKinds, swept: SwitchableKind(SweptPointShape), world: SweepWorld*): void {
+    retire_simulation_entities(&scene.sim);
+    var entities = &scene.sim.entities;
+    var transforms = &scene.sim.world.transforms;
+    var wall = add_member(scene, default);
+    var unit = fixed_q32_from_int(1);
+    *add_switchable(wall.node, kinds.circles.obstacle, default, true) = {radius: unit, layer: 2, collides: 1};
+    add_switchable(wall.node, kinds.static_rectangles, {half_width: unit, half_height: unit, layer: 2, collides: 1, ..default}, false);
+    var shot = add_member(scene, default);
+    var point = add_switchable(shot.node, swept, default, true);
+    for (var box: usize = 0; box < 2; ++box) {
+        set_component_enabled(wall.node, kinds.circles.obstacle, box == 0);
+        set_component_enabled(wall.node, kinds.static_rectangles, box == 1);
+        var shape = box == 0 ? ShapeKind.StaticCircle : ShapeKind.StaticRectangle;
+        for (var y: i32 = 0; y < 2; ++y) {
+            var x = 1 - y;
+            var impact = position(-x, -y);
+            // The original +3 to +5 segment misses the entire group. Moving
+            // its start to -3 must match the direct cast, hitting at -1.
+            for (var start: i32 = -3; start <= 3; start += 6) {
+                var axis = y;
+                *point = {previous: position(start*x, start*y), has_previous: 1, ignored_entity: -1, ..default};
+                crude_transform_store_set_local(transforms, shot.id, {position: position(5*x, 5*y), ..default});
+                var totals: SweepTotals;
+                if !open_sweep_world(i32, world, kinds, entities, transforms, &axis, null) ||
+                    !update_world_swept_points(i32, i32, world, swept, kinds.circles.identity, entities, transforms,
+                        &axis, set_origin, null, &totals) || axis != -1 || totals.points != 1 ||
+                    totals.static_circles != 1 - box || totals.static_rectangles != box ||
+                    totals.pairs != 1 || totals.narrow_tests != 1 || totals.hits != 1 ||
+                    point.hit.count != 1 || point.hit.contact.shape != shape || point.hit.contact.other != convert(i16, wall.id.index) ||
+                    point.previous.x.raw != impact.x.raw || point.previous.y.raw != impact.y.raw {
+                    trap("static sweep missed the policy origin", 1);
+                }
+                close_sweep_world(world);
+            }
+        }
+    }
+    // Only the combined bounds of the mobile circle and redirected
+    // segment reach the wall. Count the static query even on a miss.
+    var body = add_member(scene, {position: position(10, 5), ..default});
+    add_switchable(body.node, kinds.circles.mobile, {radius: unit, ..default}, true);
+    crude_transform_store_set_local(transforms, wall.id, {position: position(10, 0), ..default});
+    crude_transform_store_set_local(transforms, shot.id, {position: position(0, 5), ..default});
+    *point = {previous: position(0, 3), has_previous: 1, ignored_entity: -1, ..default};
+    var axis: i32 = 1;
+    var totals: SweepTotals;
+    if !open_sweep_world(i32, world, kinds, entities, transforms, &axis, null) ||
+        !update_world_swept_points(i32, i32, world, swept, kinds.circles.identity, entities, transforms,
+            &axis, set_origin, null, &totals) || axis != -1 || totals.static_rectangles != 1 ||
+        totals.hits != 0 || point.hit.count != 0 { trap("redirect lost combined static bounds", 1); }
+    close_sweep_world(world);
+}
+
 struct SweepChange {
     entities: CrudeEntityStore*; circle: Member; parent: Member; calls: i32;
     transforms: CrudeTransformStore*; alternate: SwitchableKind(CrudeTransform);
@@ -213,6 +274,7 @@ fn check_bounds(): void {
             }
         }
     }
+    check_policy_origin(&scene, kinds, swept, &world);
     check_bound_rows(&scene, kinds, swept, &world);
     dispose_sweep_world(&world);
     release_switchable(&swept); release_switchable(&kinds.static_rectangles); release_switchable(&kinds.rectangles);

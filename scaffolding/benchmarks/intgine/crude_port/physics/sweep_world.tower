@@ -382,13 +382,17 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
     var receivers: i32[countof(world.views)];
     var y_ordered: bool[countof(world.views)] = default;
     var active: usize = 0;
+    var culled_static = false;
     var leftmost: i64 = 9223372036854775807;
     for (var i: usize = 0; i < countof(groups); ++i) {
         var group = &world.views[i];
         if group.count == 0 { continue; }
         var shape = convert(ShapeKind, group.kind);
         if (shape == ShapeKind.StaticCircle || shape == ShapeKind.StaticRectangle) &&
-            !collision_group_overlaps(paths, world.groups[i].bounds) { continue; }
+            !collision_group_overlaps(paths, world.groups[i].bounds) {
+            culled_static = true;
+            continue;
+        }
         if shape == ShapeKind.StaticCircle { totals.static_circles = convert(usize, group.count); }
         if shape == ShapeKind.StaticRectangle { totals.static_rectangles = convert(usize, group.count); }
         if world.points.length == 0 { continue; }
@@ -404,27 +408,41 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         y_ordered[active] = world.points.length >= 16 && group.count >= 24 && sweep_y_ordered(group);
         ++active;
     }
+    // Diagnostics include the entire batch. Keep the original bounds
+    // fixed for dispatch so a second redirect cannot reuse a culled list.
+    var queried = paths;
     for (var i: usize = 0; i < world.points.length; ++i) {
         var input = &world.points.data[i];
         input.point.hit = default;
         var filter: ShapeFilter = default;
         var eligibility = policy(context, input.owner, input.point, &filter);
-        // Read the start after policy and keep touching endpoints eligible.
-        if input.end.x.raw < leftmost && input.point.previous.x.raw < leftmost {
+        // Policy can move the start outside the bounds used to omit static
+        // groups. The compact list and its left edge then apply only to other casts.
+        var start = input.point.previous;
+        var expanded = culled_static && (start.x.raw < paths.min_x || start.x.raw > paths.max_x ||
+            start.y.raw < paths.min_y || start.y.raw > paths.max_y);
+        if !expanded && input.end.x.raw < leftmost && start.x.raw < leftmost {
             var miss: SweepSelection = {group: -1, end: input.end, ..default};
             publish_swept_contact(entities, transforms, input.owner, input.point, &miss, default);
             continue;
         }
-        var segment: SweepSegment = {start: input.point.previous, end: input.end,
+        var segment: SweepSegment = {start: start, end: input.end,
             entity: convert(i32, input.owner.index), ignored_entity: convert(i32, input.point.ignored_entity),
             layer: filter.layer, collides: filter.collides | filter.contacts, contacts: filter.contacts};
-        var hit = select_swept_contact_ordered(&segment, &groups[0], convert(i32, active), &eligibility, reject, &y_ordered[0]);
+        var hit: SweepSelection;
+        if expanded {
+            include_collision_bounds(&queried, collision_path_bounds(start, input.end));
+            if collision_group_overlaps(queried, world.groups[1].bounds) { totals.static_circles = convert(usize, world.views[1].count); }
+            if collision_group_overlaps(queried, world.groups[3].bounds) { totals.static_rectangles = convert(usize, world.views[3].count); }
+            // The full frozen views already use receiver indices in gather order.
+            hit = select_swept_contact(&segment, &world.views[0], convert(i32, countof(world.views)), &eligibility, reject);
+        } else {
+            hit = select_swept_contact_ordered(&segment, &groups[0], convert(i32, active), &eligibility, reject, &y_ordered[0]);
+            if hit.group >= 0 { hit.group = receivers[hit.group]; }
+        }
         totals.pairs += convert(usize, hit.pairs);
         totals.narrow_tests += convert(usize, hit.narrow_tests);
-        if hit.group >= 0 {
-            hit.group = receivers[hit.group];
-            ++totals.hits;
-        }
+        if hit.group >= 0 { ++totals.hits; }
         publish_swept_contact(entities, transforms, input.owner, input.point, &hit, swept_receiver(world, &hit));
     }
     world.points.length = 0;

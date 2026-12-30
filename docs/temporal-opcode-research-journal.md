@@ -292528,3 +292528,72 @@ and a verified GPU implementation remain future work.
   worker evidence directory. The ordinary run exits 1. Keep the
   generated stretch-width fixture and grid tracks in the next
   comparison, since their sizing contexts differ.
+
+## 2026-12-30 — Recheck static collision groups after a swept point policy changes its origin
+
+The batch freezes endpoints and culls entire static groups using the
+initial paths and mobile circle bounds. A standalone policy can then
+move the origin. For a unit obstacle at zero, +3 to +5 misses but a
+policy changing +3 to -3 must hit at -1. The old batch skipped the
+obstacle entirely. This was a standalone callback case. The ordinary
+gameplay policy in the generated match leaves that point unchanged.
+
+Keep the compact receiver list and its original bounds for normal casts.
+Only when a static group was excluded and the new origin escapes the
+bounds, query the full frozen views in gather order. These indices
+already refer to the original receivers. Call policy once and publish
+once as before. Keep a separate union for the static query counts used
+by the discrete pass. It can grow with each redirect. An initially wide
+path that shrinks can still admit extra candidates.
+
+The static_sweep_bounds_check fixture failed before the fix. It checks
+both axes and both static shapes, the exact impact, receiver, query and
+contact counts. A second regression caught updating counts from just
+the redirected segment. Only its union with a mobile circle spans the
+wall in that case. The shot must miss while the query still counts.
+Existing trace checksums are unchanged. The check-intgine target from
+playground/scripts/check-language-ci.sh passed all 126 native programs.
+A separate matrix of eight casts per scene included repeated redirects,
+ties, stale contacts, ordinary casts between redirects and both
+diagnostic modes. All 64 redirected rows differed from the corresponding
+direct rows before the fix and matched afterward. Direct rows were
+unchanged.
+
+I also tried learning an empty horizontal interval after an ordinary
+miss against two colliders. Excluded it despite identical results on
+216,320 generated casts and detection of eight deliberately broken
+variants. In two balanced series of four launch pairs per case the trial
+won only 19 of 56 pairs. At age 190 it improved fire toward an opponent
+from 285.865 to 274.637 ms but slowed fire away from 255.193 to 258.572 ms.
+At age 18 it raised the number of missed 60 Hz intervals from 1 to 4
+of 24. These are the third input correction and one resumed tick with
+editable history, timed together on the same Linux x64 i7-12700KF,
+one requested worker, three warm windows after one excluded window per
+process. C# supplied the expected results in this experiment.
+
+I used the standalone project.tower driver with INTGINE_EMIT_BITCODE=1,
+the README instrument-recovery --serial command, LLVM 19 verification
+and O1 code generation. The retained native library linked into the
+managed test client with Unity 6000.3.10f1 Mono outside the Editor.
+The generated C# reference was pinned to
+5dee413fc366e7fd30d2958c08d57198a05d19e8. For 20 scenarios the final
+build matched all six output streams at one, two and four requested
+workers with direct and scheduled dispatch, 120 sessions in total.
+Checks include the initial shot, cancellation, the third correction
+and subsequent tick. No snapshots or fresh replay were used for Tower
+repair. Fresh runs served only as test oracles.
+
+In a separate interleaved comparison of the correction fix against
+the original control, 24 warm measurements per case and arm gave
+288.774 to 290.893 ms at 190 ticks toward the opponent and 255.605
+to 254.243 ms away. At 124 ticks toward, 168.873 rose to 171.545 ms.
+Both arms exceeded the 60 Hz interval 97 times and the 45 Hz interval
+72 times in 168 selected windows. Each missed 60 Hz once at age 18.
+The fix addresses missed contacts. The cost of long repairs, including
+the small slowdown in the toward cases, remains open. The simulation
+timings exclude observation readback, rendering and Unity Editor work.
+
+The timing and private parity results above used the recorder at
+e5128100097e56fee03f54c7126374533e6e5673. A subsequent change in
+1932d82e7 altered the temporary binding and heap extent storage.
+These measurements do not quantify that change.
