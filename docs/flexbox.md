@@ -1611,6 +1611,20 @@ in the owner suite. `open` has no credited equivalent.
   mode as well as the value. Each policy covers 1,280 layouts, 7,680
   node observations, 1,024 measurements and 8,192 visits. Altering
   only the first recorded width mode must fail every history.
+- [x] Compare [2,048 scrolling and visible column histories](../scaffolding/tests/flexbox/viewport.tower).
+  Vary the ancestor chain, basis, growth, shrinkage, percentage height,
+  scale, sibling, overflow and errata. Retain the tree across a clean
+  repeat, two edits, a smaller window, RTL and restoration. Each
+  arithmetic mode covers 16,384 layouts, 165,120 node observations
+  and 164,840 ordered visits. Seed 1033 fits a 93-point body into a
+  71-point scrolling column. Seed 9 leaves it at 93 without the
+  stretch-basis erratum. Corrupting one copied height and changing one
+  recorded visit must each fail independently.
+- [x] Check the [maximum of a scrolling column](../scaffolding/library/flexbox/sizing_test.tower)
+  with the stretch-basis erratum. In a 100-point parent with a 120%
+  maximum on the column, content heights of 180, 120, 119, 120 and
+  180 yield column heights of 120, 100, 100, 100 and 120. Only
+  content strictly taller than the maximum selects that limit.
 - [x] Check an [inner width below zero](../scaffolding/library/flexbox/sizing_test.tower)
   when a row's 25% maximum is smaller than its 14 points of padding.
   At owner widths 48 and 55 the parent reports overflow. At 56 and
@@ -1623,6 +1637,33 @@ in the owner suite. `open` has no credited equivalent.
   box reports overflow. At 3 points both do. When both bounds
   fall one point below the frame, a child with a margin of −3
   receives a 2-point offer.
+- [x] Resolve the height of a scrolling column inside an automatic
+  column. In a 160 by 100 window, give the scrolling pane 75% height
+  and its child 180 points. Enable only the stretch-basis erratum.
+  The wrapper takes 100 and the pane 75. At window height 64 they
+  take 64 and 48. Only the restored window reports root overflow.
+- [x] Wrap a scrolling column with a 120% maximum in a 100-point
+  parent. Children of height 60, 50 and 20 form lines of 60 and 70.
+  With two children of height 60 and 50, point bases of 43 fit
+  together in 86. Percentage bases of 45% retain the natural
+  heights during the intrinsic measurement and wrap in 100.
+- [x] Check the interaction between overflow and percentage bases.
+  With the stretch-basis erratum and 50% bases, two children in an
+  automatic scrolling pane keep their measured heights of 60 and
+  40. Enabling percentage resolution against an indefinite height
+  gives each 50 of the available 100. Check the signed height left
+  by a 75% maximum when the frame alone needs 20. The wrapper
+  reports overflow even when the final pane fits its contents.
+- [x] Refit a scrolling column inside an automatic row below a
+  60-point header. Editing the growing body from 20 to 9 reduces
+  the panel height from 80 to 69. The row stays at the height of
+  its body, including after a clean repeat.
+- [ ] Finish the remaining scroll limits, measurements and visits.
+  With only the stretch-basis erratum, 326 of 8,192 histories
+  differ in node state and 537 differ in measurements or visits.
+  There are 626 failures in their union, including visible controls.
+  In a column aligned to start, check the width constraint that
+  reaches a measured leaf through a scrolling pane.
 - [ ] Check shrinking and wrapping rows with signed margins.
   A sweep of 27,648 column layouts matched 18,483 in full.
   The remaining 9,165 differ in at least one observed field,
@@ -2195,7 +2236,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 231 library tests, the 199 checks in the
+Run the 241 library tests, the 199 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 52 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
@@ -2203,12 +2244,12 @@ six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 55 lifecycle tests, 28 distribution tests, 65 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 492 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 502 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
 [layout](../scaffolding/tests/flexbox/layout_suite.tower) 120 tests,
 [tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
-[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 181 and
+[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 191 and
 [style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 90.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -2700,6 +2741,18 @@ FLEXBOX_FUSED_SIZES=0 "$out/scroll_offer" 1 || exit 1
 rc=0
 FLEXBOX_FUSED_SIZES=0 "$out/scroll_offer" --wrong > "$out/scroll-control.log" || rc=$?
 test "$rc" = 1 && grep -q 'failures=256$' "$out/scroll-control.log" || exit 1
+"$tc" "$src/viewport.tower" --library --emit object --jobs 4 -o "$out/viewport.o" || exit 1
+clang++-19 -fuse-ld=/usr/bin/ld.lld-19 "$out"/{viewport,host}.o \
+  -Wl,--wrap="$event" "$out/release/libyogacore.a" -o "$out/viewport" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/viewport" || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/viewport" 1033 || exit 1
+FLEXBOX_FUSED_SIZES=0 "$out/viewport" 9 || exit 1
+rc=0
+FLEXBOX_FUSED_SIZES=0 "$out/viewport" --wrong > "$out/viewport-height.log" || rc=$?
+test "$rc" = 1 && grep -q '^ROW viewport 9 1 0 flags-heights 0 0$' "$out/viewport-height.log" || exit 1
+rc=0
+FLEXBOX_FUSED_SIZES=0 "$out/viewport" --wrong-event > "$out/viewport-visit.log" || rc=$?
+test "$rc" = 1 && grep -q 'order=1 stats=1 payload=0$' "$out/viewport-visit.log" || exit 1
 FLEXBOX_FUSED_SIZES=0 "$out/grid_overflow" 6145 || exit 1
 FLEXBOX_FUSED_SIZES=0 "$out/peer_wrap" 1043 || exit 1
 rc=0

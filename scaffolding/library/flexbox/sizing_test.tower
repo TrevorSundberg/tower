@@ -6,6 +6,7 @@ import sizing;
 import .flexbox;
 import config;
 import children;
+import events;
 
 fn flex_exact(value: f32): FlexConstraint { return { value: value, mode: FlexMode.Exactly }; }
 fn flex_limit(value: f32): FlexConstraint { return { value: value, mode: FlexMode.AtMost }; }
@@ -2659,4 +2660,256 @@ test() {
     assert(log.calls == 6 && log.x.mode == FlexMode.Undefined);
     assert(log.y.mode == FlexMode.Exactly && log.y.value == 13.625);
     assert(nodes[2].layout.raw.height == 15.125 && nodes[1].layout.raw.height == 23.625);
+}
+
+fn column_viewport(t: LabelTrial*, errata: u32, overflow: FlexOverflow): FlexStyle* {
+    label_begin(t, FlexUndefined, FlexUndefined);
+    t.tree.errata = errata;
+    var panel = label_box(t, 1);
+    panel.overflow = overflow;
+    label_box(t, 2).height = flex_points(93);
+    return panel;
+}
+
+fn check_column_viewport(t: LabelTrial*, available: f32, height: f32, body: f32): void {
+    flex_layout(&t.tree, 1, 121, available, FlexDirection.Ltr);
+    assert(t.nodes[1].layout.raw.height == height, "scrolling column height");
+    label_rect(t, 2, 0, 0, 121, height);
+    label_rect(t, 3, 0, 0, 121, body);
+    assert(t.nodes[0].layout.overflow == (body > available));
+    assert(t.nodes[1].layout.overflow == (body > height) && !t.nodes[2].layout.overflow);
+}
+
+// The scrolling column keeps the viewport ceiling while its body
+// measures at full height. A clean repeat reuses the entire subtree.
+test() {
+    var t: LabelTrial = default;
+    column_viewport(&t, FlexStretchBasis, FlexOverflow.Scroll);
+    check_column_viewport(&t, 71, 71, 93);
+    t.nodes[1].new_layout = false;
+    t.nodes[2].new_layout = false;
+    check_column_viewport(&t, 71, 71, 93);
+    assert(!t.nodes[1].new_layout && !t.nodes[2].new_layout);
+
+    flex_set_dimension(&t.tree, 3, FlexDimension.Height, flex_points(19));
+    check_column_viewport(&t, 71, 19, 19);
+    check_column_viewport(&t, 46, 19, 19);
+    flex_set_dimension(&t.tree, 3, FlexDimension.Height, flex_points(93));
+    check_column_viewport(&t, 46, 46, 93);
+    check_column_viewport(&t, 71, 71, 93);
+}
+
+// Visible overflow or a policy without stretch basis leaves the
+// column at its content height. Only the root reports overflow.
+test() {
+    var policies: u32[3] = {0, FlexDefaultErrata, FlexStretchBasis};
+    foreach (var policy in &policies) {
+        var t: LabelTrial = default;
+        var mode = policy == FlexStretchBasis ? FlexOverflow.Visible : FlexOverflow.Scroll;
+        column_viewport(&t, policy, mode);
+        check_column_viewport(&t, 71, 93, 93);
+    }
+}
+
+fn first_viewport_visit(context: usize, event: FlexEvent): void {
+    if event.kind != FlexEventKind.Visit { return; }
+    var first = bits(FlexEvent*, context);
+    if first.id == 0 { *first = event; }
+}
+
+// The only flexible column skips the basis query. Its exact stretch
+// measurement still precedes the body's measurement and layout.
+test() {
+    var t: LabelTrial = default;
+    var panel = column_viewport(&t, 0, FlexOverflow.Scroll);
+    panel.grow = 1;
+    panel.shrink = 1;
+    var first: FlexEvent = default;
+    var listener: FlexListener = default;
+    var stream = flex_events(&listener, 1);
+    assert(flex_listen(&stream, bits(usize, &first), first_viewport_visit));
+    t.tree.events = &stream;
+    flex_layout(&t.tree, 1, 121, 71, FlexDirection.Ltr);
+    assert(first.id == 2 && first.visit == FlexVisit.Measure, "first stretch measurement");
+    assert(stream.current.measures == 2 && stream.current.layouts == 3);
+    assert(t.nodes[1].layout.raw.height == 71 && t.nodes[2].layout.raw.height == 93);
+    assert(!t.nodes[0].layout.overflow && t.nodes[1].layout.overflow);
+}
+
+// The scroll maximum exceeds the root height. Only a body strictly
+// taller than that maximum takes the column past the root's offer.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 160, 100);
+    t.tree.errata = FlexStretchBasis;
+    var panel = label_box(&t, 1);
+    panel.overflow = FlexOverflow.Scroll;
+    panel.max_height = flex_percent(120);
+    label_box(&t, 2);
+    var heights: f32[5] = {180, 120, 119, 120, 180};
+    foreach (var body in &heights) {
+        flex_set_dimension(&t.tree, 3, FlexDimension.Height, flex_points(body));
+        label_run(&t);
+        var height: f32 = body > 120 ? 120 : 100;
+        assert(t.nodes[1].layout.raw.height == height, "scrolling column maximum");
+        label_rect(&t, 2, 0, 0, 160, height);
+        label_rect(&t, 3, 0, 0, 160, body);
+        assert(t.nodes[0].layout.overflow && t.nodes[1].layout.overflow && !t.nodes[2].layout.overflow);
+    }
+}
+
+// A wrapped viewport breaks the line at its available height.
+// The larger percentage maximum cannot move the second child back.
+test() {
+    check_viewport_wrap(0);
+    check_viewport_wrap(FlexStretchBasis);
+}
+
+fn check_viewport_wrap(errata: u32): void {
+    var t: LabelTrial = default;
+    label_begin(&t, 160, 100);
+    t.tree.errata = errata;
+    var panel = label_box(&t, 1);
+    panel.overflow = FlexOverflow.Scroll;
+    panel.wrap = FlexWrap.Wrap;
+    panel.max_height = flex_percent(120);
+    var heights: f32[3] = {60, 50, 20};
+    foreach (var height in &heights) {
+        var child = label_box(&t, 2);
+        child.width = flex_points(12);
+        child.height = flex_points(height);
+    }
+    label_run(&t);
+    label_rect(&t, 2, 0, 0, 160, 100);
+    label_rect(&t, 3, 0, 0, 12, 60);
+    label_rect(&t, 4, 12, 0, 12, 50);
+    label_rect(&t, 5, 12, 50, 12, 20);
+    assert(!t.nodes[0].layout.overflow && !t.nodes[1].layout.overflow);
+}
+
+// The auto wrapper measures against the whole window. Its child
+// resolves the percentage once the wrapper has a definite height.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    t.tree.errata = FlexStretchBasis;
+    label_box(&t, 1);
+    var panel = label_box(&t, 2);
+    panel.overflow = FlexOverflow.Scroll;
+    panel.height = flex_percent(75);
+    label_box(&t, 3).height = flex_points(180);
+    var windows: f32[3] = {100, 64, 100};
+    for (var i: usize = 0; i < countof(windows); i++) {
+        var height = windows[i];
+        flex_layout(&t.tree, 1, 160, height, FlexDirection.Ltr);
+        label_rect(&t, 2, 0, 0, 160, height);
+        label_rect(&t, 3, 0, 0, 160, height * 0.75);
+        label_rect(&t, 4, 0, 0, 160, 180);
+        // Restoring the larger window reuses a measurement carrying
+        // overflow from the inner panel. Only then does it reach the root.
+        assert(t.nodes[0].layout.overflow == (i == 2) && t.nodes[1].layout.overflow);
+        assert(t.nodes[2].layout.overflow && !t.nodes[3].layout.overflow);
+    }
+}
+
+// Point bases share one 86-point column. Percentage bases see an
+// indefinite height during measurement and retain the bodies' sizes.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var t: LabelTrial = default;
+        label_begin(&t, 160, 100);
+        t.tree.errata = FlexStretchBasis;
+        var panel = label_box(&t, 1);
+        panel.overflow = FlexOverflow.Scroll;
+        panel.wrap = FlexWrap.Wrap;
+        panel.max_height = flex_percent(120);
+        for (var j = 0; j < 2; j++) {
+            var child = label_box(&t, 2);
+            child.width = flex_points(12);
+            child.height = flex_points(j == 0 ? 60 : 50);
+            child.basis = i == 0 ? flex_points(43) : flex_percent(45);
+        }
+        label_run(&t);
+        if i == 0 {
+            label_rect(&t, 2, 0, 0, 160, 86);
+            label_rect(&t, 3, 0, 0, 12, 43);
+            label_rect(&t, 4, 0, 43, 12, 43);
+        } else {
+            label_rect(&t, 2, 0, 0, 160, 100);
+            label_rect(&t, 3, 0, 0, 12, 60);
+            label_rect(&t, 4, 12, 0, 12, 50);
+        }
+        assert(!t.nodes[0].layout.overflow && !t.nodes[1].layout.overflow);
+    }
+}
+
+// Unbounded content measurement does not erase a height that the
+// parent supplies for percentage bases. The two errata are independent.
+test() {
+    var policies: u32[2] = {FlexStretchBasis, FlexStretchBasis | FlexIndefinitePercentHeight};
+    foreach (var policy in &policies) {
+        var t: LabelTrial = default;
+        label_begin(&t, FlexUndefined, FlexUndefined);
+        t.tree.errata = policy;
+        label_box(&t, 1).overflow = FlexOverflow.Scroll;
+        for (var i = 0; i < 2; i++) {
+            var child = label_box(&t, 2);
+            child.height = flex_points(i == 0 ? 60 : 40);
+            child.basis = flex_percent(50);
+        }
+        flex_layout(&t.tree, 1, 160, 100, FlexDirection.Ltr);
+        var first: f32 = policy == FlexStretchBasis ? 60 : 50;
+        label_rect(&t, 2, 0, 0, 160, 100);
+        label_rect(&t, 3, 0, 0, 160, first);
+        label_rect(&t, 4, 0, first, 160, 100 - first);
+        assert(!t.nodes[0].layout.overflow && !t.nodes[1].layout.overflow);
+    }
+}
+
+// The pane fills its own padding. Its maximum leaves negative
+// space during measurement, visible to the automatic wrapper.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined);
+    t.tree.errata = FlexStretchBasis;
+    label_box(&t, 1);
+    var panel = label_box(&t, 2);
+    panel.overflow = FlexOverflow.Scroll;
+    panel.max_height = flex_percent(75);
+    flex_set(&panel.padding, FlexEdge.Vertical, flex_points(10));
+    label_box(&t, 3).height = flex_percent(150);
+    flex_layout(&t.tree, 1, 160, 100, FlexDirection.Ltr);
+    label_rect(&t, 2, 0, 0, 160, 20);
+    label_rect(&t, 3, 0, 0, 160, 20);
+    label_rect(&t, 4, 0, 10, 160, 0);
+    assert(!t.nodes[0].layout.overflow && t.nodes[1].layout.overflow);
+    assert(!t.nodes[2].layout.overflow && !t.nodes[3].layout.overflow);
+}
+
+// Refitting at the allocated width keeps the heading's height
+// out of the scrolling column, even when its last child can grow.
+test() {
+    var policies: u32[2] = {FlexStretchBasis, 0x7fffffff};
+    foreach (var policy in &policies) {
+        var t: LabelTrial = default;
+        label_begin(&t, FlexUndefined, FlexUndefined);
+        t.tree.errata = policy;
+        label_box(&t, 1);
+        label_box(&t, 2).height = flex_points(60);
+        label_box(&t, 2).axis = FlexAxis.Row;
+        label_box(&t, 4).overflow = FlexOverflow.Scroll;
+        var body = label_box(&t, 5);
+        body.height = flex_points(20);
+        body.grow = 1;
+        body.grow_set = true;
+        for (var step = 0; step < 3; step++) {
+            if step == 2 { flex_set_dimension(&t.tree, 6, FlexDimension.Height, flex_points(9)); }
+            flex_layout(&t.tree, 1, 100, FlexUndefined, FlexDirection.Ltr);
+            var height: f32 = step == 2 ? 9 : 20;
+            assert(t.nodes[0].layout.raw.height == 60 + height);
+            assert(t.nodes[1].layout.raw.height == 60 + height && !t.nodes[1].layout.overflow);
+            assert(t.nodes[3].layout.position.top == 60);
+            for (var i = 3; i < 6; i++) { assert(t.nodes[i].layout.raw.height == height); }
+        }
+    }
 }

@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MIT
+// Retain a column through clean reuse, body edits, resizing and an RTL round trip.
+// Seed 1033 is a 93-point body in a 71-point scrolling column. Seed 9 clears
+// the errata on the same three nodes. Link the event wrapper in visit_trace.
+import tower;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+import oracle;
+import visit_trace;
+
+struct ViewportTotals {
+    layouts: usize; nodes: usize; visits: usize;
+    failed: usize; state: usize; stream: usize;
+    overflow: usize; heights: usize;
+    events: VisitFailures;
+}
+
+fn viewport_body(tree: FlexTree*, key: usize): usize {
+    tree.errata = (key & 1024) == 0 ? 0 : 0x7fffffff;
+    tree.scale = (key & 128) == 0 ? 1 : 1.25;
+    var parent = flex_add(tree, 0);
+    if (key & 64) != 0 {
+        flex_edit(tree, flex_add(tree, parent)).height = flex_points(11);
+    }
+
+    // Each wrapper chain occurs once. Plain chains have length 0 through 3.
+    // Each other style repeats once or twice, with an optional plain tail.
+    var kind = key & 3;
+    var depth: usize = (key & 32) != 0 ? 2 : kind == 0 ? 0 : 1;
+    for (var i: usize = 0; i < depth; i++) {
+        parent = flex_add(tree, parent);
+        if kind == 0 { continue; }
+        var panel = flex_edit(tree, parent);
+        if kind == 1 { panel.flex = 1; }
+        else {
+            panel.grow = 1;
+            panel.grow_set = true;
+            if kind == 2 { panel.basis = flex_points(0); }
+        }
+    }
+    if (key & 4) != 0 { parent = flex_add(tree, parent); }
+    var viewport = flex_add(tree, parent);
+    var box = flex_edit(tree, viewport);
+    if (key & 8) != 0 { box.overflow = FlexOverflow.Scroll; }
+    if (key & 16) != 0 {
+        box.grow = 1; box.grow_set = true;
+        box.shrink = 1; box.shrink_set = true;
+    }
+    if (key & 256) != 0 { box.height = flex_percent(100); }
+    if (key & 512) != 0 { flex_set(&box.padding, FlexEdge.Vertical, flex_points(3)); }
+    var body = flex_add(tree, viewport);
+    flex_edit(tree, body).height = flex_points(93);
+    return body;
+}
+
+fn viewport_history(t: ViewportTotals*, seed: usize, detail: bool, wrong: bool, corrupt: bool): void {
+    var nodes: FlexNode[7];
+    var refs: ReferenceNode*[countof(nodes) + 1];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var body = viewport_body(&tree, seed - 1);
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+
+    // Keep state and event differences separate, even when both fail on the same pass.
+    var state: Comparison = { name: "viewport", seed: seed, pass: 1, verbose: detail, ..default };
+    var stream: Comparison = { name: "stream", seed: seed, verbose: detail, ..default };
+    var local: Observed = default;
+    var native: Observed = default;
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &local), capture) { trap("Listener rejected", 0); }
+    tree.events = &events;
+    defer { tree.events = null; }
+    var hook: VisitHook = { log: &native, ..default };
+    YGConfigSetContext(config, &hook);
+    defer YGConfigSetContext(config, null);
+
+    var flags: u32 = 0;
+    var heights: u32 = 0;
+    var windows: f32[8] = {71, 71, 71, 46, 46, 71, 71, 71};
+    for (var step: usize = 0; step < countof(windows); step++) {
+        if step == 2 || step == 4 {
+            var height: f32 = step == 2 ? 19 : 93;
+            flex_set_dimension(&tree, body, FlexDimension.Height, flex_points(height));
+            YGNodeStyleSetHeight(refs[body], height);
+        }
+        if step != 0 { compare_nodes(&tree, &refs[0], &state, false); }
+        local = default;
+        native = { refs: &refs[0], nodes: tree.count, ..default };
+        var window: FlexSize = { width: 121, height: windows[step] };
+        var direction = step == 6 ? FlexDirection.Rtl : FlexDirection.Ltr;
+        stream.pass = state.pass;
+        compare_tree(&tree, &refs[0], &state, window, direction);
+        if local.count == 0 || native.count == 0 { trap("Missing layout visits", 0); }
+        // Alter only copied observations. The trees and their caches stay intact.
+        if corrupt && step == 0 {
+            local.visits[0] += 10;
+            local.summary.max_cache++;
+        }
+        inspect_events(&stream, &local, &native, &t.events, detail);
+        t.layouts++;
+        t.visits += native.count;
+        for (var id: usize = 1; id <= tree.count; id++) {
+            var box = &nodes[id - 1].layout;
+            var want = YGNodeLayoutGetRawHeight(refs[id]);
+            if box.overflow != YGNodeLayoutGetHadOverflow(refs[id]) { flags++; }
+            if bits(u32, box.raw.height) != bits(u32, want) { heights++; }
+            if detail {
+                printf("SIZE %s seed=%zu step=%zu node=%zu %s got=%08x ref=%08x\n",
+                    state.name, seed, step, id, "raw-height", bits(u32, box.raw.height), bits(u32, want));
+            }
+            if wrong && step == 1 && id == 1 {
+                state.node = id;
+                compare_number(&state, "copied-height", box.raw.height + 1, want);
+            }
+        }
+    }
+    t.nodes += state.visits;
+    if flags != 0 { t.overflow++; }
+    if heights != 0 { t.heights++; }
+    var changed = state.errors != 0 || flags != 0 || heights != 0;
+    if changed { t.state++; }
+    if stream.errors != 0 { t.stream++; }
+    if changed || stream.errors != 0 { t.failed++; }
+    printf("ROW %s %zu %zu %zu %s %u %u\n", state.name, seed, state.errors, stream.errors,
+        "flags-heights", flags, heights);
+}
+
+fn viewport_usage(): i32 {
+    puts("Usage: viewport [1..2048 | --wrong | --wrong-event]");
+    return 2;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var corrupt = argc == 2 && strcmp(argv[1], "--wrong-event") == 0;
+    var first: usize = 1;
+    var last: usize = 2048;
+    if wrong || corrupt { first = 9; }
+    else if argc == 2 {
+        first = 0;
+        for (var p = argv[1]; *p != 0; p++) {
+            if *p < b'0' || *p > b'9' { return viewport_usage(); }
+            first = first * 10 + convert(usize, *p - b'0');
+            if first > last { return viewport_usage(); }
+        }
+    }
+    if argc > 2 || first == 0 { return viewport_usage(); }
+    if argc == 2 { last = first; }
+    var t: ViewportTotals = default;
+    for (var seed = first; seed <= last; seed++) {
+        viewport_history(&t, seed, first == last, wrong, corrupt);
+    }
+    printf("%s histories=%zu layouts=%zu observations=%zu %s state=%u stream=%u\n", "viewport",
+        last - first + 1, t.layouts, t.nodes, "failed", convert(u32, t.state), convert(u32, t.stream));
+    printf("%s visits=%zu overflow=%zu heights=%zu %s failures=%u\n", "viewport",
+        t.visits, t.overflow, t.heights, "comparison", convert(u32, t.failed), 0);
+    printf("%s order=%zu stats=%zu payload=%zu\n", "event failures",
+        t.events.order, t.events.stats, t.events.payload, "", 0, 0);
+    return t.failed == 0 ? 0 : 1;
+}

@@ -292006,3 +292006,202 @@ inputs for unnecessary rebuilding, passed the new list, and rejected
 also excluding native_opcode_extension.tower. Keep every registration,
 target and time limit. If a package imports one of these standalone
 inputs in future, restore its path to the digest with that change.
+
+## 2026-12-30 · Flexbox height and stretch queries in scrolling columns
+
+The scrolling-row work reached main as `e5128100097e56fee03f54c7126374533e6e5673`.
+On `1337265d` the first run timed out at 97 of 127 platform checks.
+The second qualified tree `55c3e80a264e4c48a5bc4ecf4a450a77f389719d`
+in 12m 01.84s. Hosted Jenkins #1420 passed in 17m 45.113s, including
+233 browser tests, 44 language checks and all eight Flexbox groups.
+The archive request returned HTTP 404 and the live receipt identified
+`d9eec2ad`. I could verify the commit and build, but could not confirm
+site deployment. See `scroll-742b685e/verification.md` in the worker's
+`/home/agent/projects/flexbox-evidence/swarm` directory.
+
+### Separate the scrolling viewport from its contents
+
+The three-node reduction in `scroll-742b685e/viewport/results.md`
+has a 121 by 71 window and a scrolling column with a 93-point body.
+Yoga with the stretch-basis erratum measures the body at 93, limits
+the column to 71 and reports overflow on the column and its parent.
+The previous implementation discarded the column's own finite
+height when releasing the constraint on its contents. It could
+also omit the exact stretch measurement after a skipped basis query.
+I checked the measurement, line budget and final dimension rules in
+`yoga/algorithm/FlexBasis.h` and `CalculateLayout.cpp` at Yoga
+`d2023f775376c1e8bf7895983a0f2d34052d22c1`.
+
+The new code bounds the column's own offer, retains a finite line
+budget after collecting the children and applies the viewport limit
+to the measured height. A zero maximum or exhausted margin can
+make both axes fixed before a descendant visit. A percentage minimum
+can enlarge the space for final layout. A stretched column also gets
+the exact measurement when a percentage, flexible basis or scrolling
+box bypasses the earlier query. The implementation uses the existing
+tree and measurement slots. It adds no stored fields or allocations.
+The mutable traversal uses ordinary Tower. Narrowing the read-only
+style queries to borrowed views remains possible independently.
+
+A first attempt capped every tall body at the incoming height. That
+introduced 254 newly failing public histories and 51 newly failing
+visit histories in 8,192 trials with only the stretch-basis bit.
+A 180-point body in a 100-point window with a 120% maximum takes
+120 points. A 120-point body takes 100. The strict comparison uses
+the line before distribution and excludes the column's own frame.
+I retained the 180, 120, 119, 120, 180 sequence as a unit test.
+Other tests check clean reuse, resizing, a short body, visible
+overflow, policy controls and the first measurement. Restricting the
+scroll query to this one erratum also lost 192 visit histories in a
+separate 4,096-case comparison with the bit clear.
+
+### Wrapping and retained percentages
+
+An intermediate fix still introduced 88 new overflow failures among
+720 histories with fixed child heights. The incoming height has to
+constrain line breaks before a maximum can replace it. In a wrapped
+100-point viewport, 60, 50 and 20 now occupy lines of 60 and 70.
+Moving the height limit before collecting the items instead broke
+432 of 720 percentage-height histories. I kept collection separate
+from line breaking and passed the existence of a finite viewport
+into basis collection. A 43-point basis can take effect immediately.
+A 45% basis with no definite owner measures the contents and keeps
+that basis for the following layout. This fixed the line breaks
+for the point bases and all 720 percentage basis comparisons.
+
+An automatic wrapper with a 75% scroll child had applied the
+percentage to the provisional offer and again to the resulting
+height. Using the actual inner height as the reference cleared 384
+nested cases. My initial test expected the same root overflow when
+restoring a window from 64 to 100 as on the first layout. That
+assertion failed under interpretation and native tests in
+`finalUnits.sh`. A direct three-layout replay with `bash retained.sh`
+showed the same false, false, true sequence in both engines. The
+corrected test checks every flag and the boxes on all three layouts.
+
+### Definite owners and cross-axis measurements
+
+A wider basis sweep caught a regression the first set missed. When
+the parent supplied a height for percentages, two 50% bases kept
+their measured 60 and 40 instead of taking 50 each. I resolved them
+against the inner height when available. With no finite offer the
+default path also retains measured point bases. Both fixes matter for
+wrapping and the order of later measurements. Without stretch basis,
+a wrapped line longer than a finite viewport still promotes the offer
+to an exact height. The maximum comparison during a preview now keeps
+the signed space left after subtracting the frame. With 20 points of
+padding and an inner limit of minus five, the wrapper must report
+overflow even though the final pane fits.
+
+Another 2,048 retained histories put scrolling columns in rows.
+In 168 previously matching states a growing body could expand to 80
+instead of 20 below a 60-point header. Suppressing the height budget
+in the width query missed the second measurement
+at the allocated row width. Fitting all scrolling columns there
+also changed heights with the erratum disabled. Restricting the new
+fit to columns using stretch basis preserved the previously matching
+histories. In case 387 the first frame still has 21 visits against
+Yoga's 22. The full history agrees in state and differs in 52 event
+comparisons.
+
+### Linux validation
+
+The scripts and receipts below live in `columns-e5128100` under the
+same evidence directory. Two initial compiler commands missed the
+bootstrap path and the backend setup. I switched to
+`playground/scripts/build-native.sh` with Clang 19, Ninja and
+`TOWER_BUILD_JOBS=10` in `compiler3.sh` on `310f7386`.
+After the fast-forward to `1932d82e`, `bash compiler4.sh` rebuilt
+the native compiler, then `bash fitFreeze.sh` checked 252 source
+files. The compiler SHA-256 was
+`c3fff76681d535016db552f5f4512fbc683bc5fd24c1ca302edc400918c0b2c2`.
+All comparison drivers and generators are Tower. The C++ archive
+supplies the reference. Each configuration below uses separate or
+fused arithmetic on x64 or QEMU Arm64 unless otherwise specified.
+
+* `bash baseOrig.sh` reran the pinned originals. C++ passed 1,685
+  tests, assertions five, JNI five, JUnit 1,214, ordinary Jest 1,131
+  and generator tests three. Four additional Jest benchmarks ran.
+  Three generated registrations retain their upstream skips.
+* `bash fitViewport.sh` passed 2,048 distinct histories, 16,384
+  layouts, 165,120 node observations and 164,840 ordered visits.
+  The earlier 4,096 inputs included duplicates. On the retained
+  histories `e5128100` differed in 216 state histories and 1,056
+  event histories, with 1,056 in their union. The changed height
+  and altered visit controls each failed independently.
+  `bash fitExample.sh` checked the commands in the parity checklist.
+* A separate retained-basis check in `units/guardFit` alternates
+  automatic and definite pane heights. Keeping the same trees
+  across 648 histories gave 10,368 layouts, 96,768 before and
+  after observations, 2,592 dirty edits and 1,944 clean repeats
+  in each x64 mode. All matched. A one-sided change from 43 to
+  17 points was detected on three layout frames.
+* `bash fitUnits.sh` compared the 502 declaration locations across
+  interpretation and native runs with one and four jobs. The CI
+  groups contain 120, 101, 191 and 90 tests, including ten new
+  sizing regressions. The smoke outputs also matched.
+* `bash fitFull.sh` compared all 3,370 enabled generated layouts
+  and the 5,292 numeric inputs. Eight additional families exercised
+  1,048,576 histories and 140,960,494 node observations per x64 mode.
+  The overlapping Arm64 sample covered 32,768 histories and
+  4,401,290 observations per mode.
+* `bash fitVisit.sh` and `bash fitScroll.sh` checked the previous
+  71,680 grid histories and 256 nested measurement histories.
+  `bash fitExtra.sh` ran 14 further x64 comparisons.
+* `bash fitNames.sh` matched 4,069 registrations by name, including
+  673 companion mappings, three skips and 23 workloads. The
+  inventory includes platform-specific entries. The comparisons still rely on
+  grouped equivalents and some host checks read Tower fields directly.
+  `bash fitLedgerStable.sh` matched 465 selected outputs including
+  controls and empty streams. They count files separately from tests.
+
+### Open comparisons
+
+* `limits/guards` repeats the four sweeps in `limits/xx` against
+  `e5128100` library and live Yoga. With only the stretch-basis bit,
+  626 of 8,192 histories still differ in state or trace, down from
+  5,766. Of those, 326 have state differences, 537 have measurement
+  or visit differences and 237 have both. A second set of 8,192 cases focused on
+  boundaries fell from 5,495 to 408 failing histories. Both checks preserved
+  every previously matching history. Some already differing
+  traces have more differing indices after the added measurement.
+  A third 8,192-row suite with nested percentages went from 7,680
+  failures to zero under the same bit and also passed with no errata
+  and all errata. In the fourth 8,192-case sweep on flex bases,
+  768 visible controls still differ with only stretch basis.
+  With both stretch basis and percentage resolution against
+  indefinite heights the same sweep went from 6,090 failures
+  to zero. These suites overlap. Check visible controls and
+  measured leaves under start alignment next.
+* Seven sets of 720 wrapped and single-line inputs with only
+  stretch-basis enabled now match in both x64 modes. With no errata,
+  all seven sets also pass, including the 208 former failures
+  under automatic bases. The combination with percentage resolution
+  against indefinite heights still differs in 648 of the 720
+  percentage-height cases. The `fitWide.sh` sweep still differs
+  on 9,165 of 27,648 histories.
+* In the mixed row and column panel, 1,341 of 2,048 histories
+  still differ in state and 1,960 in visits. Against `e5128100`
+  the total state count fell by 148. In cases with existing
+  differences there were also 44 additional overflow observations
+  and 24 height observations that no longer match. Start with
+  seeds 1962 and 1927. Check flags and heights separately.
+* A static comparison of 228 public C functions against the
+  comparison sources in `units/api/review.md` found 14 missing
+  direct comparisons. Exercise `YGNodeGetParent`,
+  `YGFloatIsUndefined` and the 12 keyword setters for minimum
+  and maximum width and height.
+* The dashboard and gallery recordings match. The ordinary profile,
+  rendering, feed and chat captures remain open. Follow the first
+  shorthand basis difference in the reduced profile. Temporal replay
+  versus full recomputation still needs validation after correctness.
+  Vulkan identified an RTX 3060. No Flexbox compute kernel or GPU
+  parity claim is part of this change.
+
+A final fetch brought main to `d00fe2cf` with a compiler storage
+change and no modified Flexbox inputs. I fast-forwarded before
+appending this entry and checked all 252 source hashes again.
+The comparison results above use the named compiler on `1932d82e`.
+The tracked precommit recipe builds the staged tree from its own
+base. See `fit/verified.sha256` for the 78 comparison receipts,
+lists, scripts and logs.
