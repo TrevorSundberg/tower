@@ -30,22 +30,22 @@ fn find_wine(path: ByteBuffer*): bool {
 }
 
 // Use the same short COFF import objects as the Windows target pack.
-// Only this fixture needs the additional thread and ECS allocation symbols.
-fn library_file(path: ByteBuffer*, out: u8*, name: u8*, symbols: u8*): bool {
+// Link the worker with the dynamic package definitions so new worker imports
+// cannot pass the fixture while missing from the Windows reload package.
+fn library_file(path: ByteBuffer*, out: u8*, name: u8*, definition: u8*): bool {
     var source: ByteBuffer = default; var archive: ByteBuffer = default;
     var imports: TargetImports = default;
     defer { target_imports_close(&imports); bytes_dispose(&source); bytes_dispose(&archive); }
-    if tool_join(path, out, name) && bytes_append(&source, symbols, strlen(symbols))
+    if tool_join(path, out, name) && driver_read_file(definition, &source)
         && target_imports_read(&source, &imports) && target_imports_archive(&imports, &archive)
         && driver_write_file(path.data, archive.data, archive.length) { return true; }
-    commands.message("Cannot write Windows import library "); commands.message(name); commands.message("\n");
+    commands.message("Cannot build Windows imports from "); commands.message(definition); commands.message("\n");
     return false;
 }
 
 fn libraries(out: u8*, threads: ByteBuffer*, memory: ByteBuffer*): bool {
-    var kernel = "LIBRARY KERNEL32.dll\nEXPORTS\nAcquireSRWLockExclusive\nCloseHandle\nCloseThreadpoolWork\nCreateThread\nCreateThreadpoolWork\nGetActiveProcessorCount\nGetActiveProcessorGroupCount\nGetCurrentProcess\nGetProcessAffinityMask\nGetModuleHandleW\nGetProcAddress\nInitializeConditionVariable\nInitializeSRWLock\nReleaseSRWLockExclusive\nSleepConditionVariableSRW\nSubmitThreadpoolWork\nWaitForSingleObject\nWaitForThreadpoolWorkCallbacks\nWakeConditionVariable\n";
-    var crt = "LIBRARY ucrtbase.dll\nEXPORTS\nabort\nfree\nmalloc\nmemmove\nmemset\nrealloc\n";
-    return library_file(threads, out, "threads.lib", kernel) && library_file(memory, out, "memory.lib", crt);
+    return library_file(threads, out, "threads.lib", "scaffolding/targets/dynamic_windows_kernel32.def")
+        && library_file(memory, out, "memory.lib", "scaffolding/targets/dynamic_windows_ucrtbase.def");
 }
 
 fn run(wine: u8*, program: u8*, input: u8*, output: u8*): bool {

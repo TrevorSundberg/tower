@@ -291158,3 +291158,45 @@ draft used three. Five empty responses stopped after 30 seconds of
 waiting. A conflicting header and a failed request each stopped on the
 first request. An empty result followed by a conflict stopped on the
 second. The test process made no network calls.
+
+## Windows worker imports shared by Intgine and dynamic reload, 30 December 2026 UTC
+
+The constrained wait in d9ab89b7f3 added two affinity queries. I updated
+the standalone fixture but missed the KERNEL32 import library used for
+Windows x64 dynamic reload. CMake builds that library from
+`scaffolding/targets/dynamic_windows_kernel32.def` and puts the same worker
+host in the dynamic service. The standalone fixture used a separate
+list, so a successful worker check could conceal missing runtime symbols.
+
+On 2373e8d6c8, compile `scaffolding/tests/work_pool_windows.tower` with
+`towerc --target x86_64-pc-windows-msvc --cc clang-19 --cpu generic
+--jobs 1 --emit object`. Use `llvm-dlltool-19 -m i386:x86-64` on the
+tracked kernel32, dynamic_windows_kernel32 and dynamic_windows_ucrtbase
+definitions. Link the object, compiled runtime-windows-x64.ll and these
+three archives with lld-link-19, /nodefaultlib, /entry:mainCRTStartup,
+/export:work_windows_entry and /subsystem:console. The old definitions
+leave GetActiveProcessorGroupCount and GetProcessAffinityMask unresolved
+in work_thread_open. With both imports present the same objects link
+and the pool, graph and drain checks pass on masks 1, 3, 5, F and FFFFFF
+on PID (Windows x64, Core Ultra 9 285K).
+
+Read the two dynamic definitions in the existing Intgine standalone
+check. Keep the target-pack reader and short COFF archive writer. The
+normal kernel32 imports still come from Tower. From the root run
+`TOWERC=/absolute/path/to/towerc bash scaffolding/benchmarks/intgine/standalone/check.sh
+/fresh/output --platforms`. This exercises the worker link even without
+Wine. Keeping the old definition as the only change under this new
+reader failed the ordinary Tower link on GetActiveProcessorGroupCount.
+The corrected workers.exe imports both functions. The seven standard
+128-tick worker inputs at 1 through 65,535 bodies matched every frozen
+serial digest on all five masks. No compiler invocation or platform was
+added to CI. Full Windows LLVM reload remains a separate check.
+
+PID evidence under `burst-fixed-dispatch-20261230-0716/imports` includes
+both linkers, inputs and 35 native scene checks. The simultaneous
+Windows scheduling experiment stays out of this change. A private
+event after a mandatory claim improved all 32 large fixed medians and
+tails on mask 3 against the unchanged pool across the two Editor orders.
+Reusing those workers for subsequent dynamic batches lost 79/80 native
+medians and all 80 p95s. Keep the existing wait while testing how to
+limit the lifetime of private notifications to mandatory work.
