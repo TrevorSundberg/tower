@@ -22,6 +22,9 @@ extern fn rename(from: u8*, to: u8*): i32;
 extern fn unlink(path: u8*): i32;
 extern fn rmdir(path: u8*): i32;
 extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn link(from: u8*, to: u8*): i32;
+extern fn chmod(path: u8*, mode: u32): i32;
+extern fn flock(fd: i32, operation: i32): i32;
 extern fn opendir(path: u8*): void*;
 extern fn closedir(directory: void*): i32;
 
@@ -126,6 +129,42 @@ export fn directory_make(path: u8*): u32 {
     try portable_path(path, &name);
     if mkdir(name.data, 493) == 0 { return FileError.None; }
     return portable_exists(name.data) ? FileError.Exists : FileError.NotFound;
+}
+export fn file_link(existing: u8*, path: u8*): u32 {
+    var source: ByteBuffer = default; var target: ByteBuffer = default;
+    defer { bytes_dispose(&source); bytes_dispose(&target); }
+    try portable_path(existing, &source);
+    try portable_path(path, &target);
+    if link(source.data, target.data) == 0 { return FileError.None; }
+    if portable_exists(target.data) { return FileError.Exists; }
+    return portable_exists(source.data) ? FileError.Unavailable : FileError.NotFound;
+}
+export fn file_set_executable(path: u8*): u32 {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    try portable_path(path, &name);
+    return chmod(name.data, 493) == 0 ? FileError.None : portable_error(name.data);
+}
+// Linux and macOS number the operations alike: lock 2, at once 4, unlock 8.
+export fn file_lock(path: u8*, wait: bool, lock: void**): u32 {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    try portable_path(path, &name);
+    var stream = fopen(name.data, "abe"); // created if missing, and not given to other programs
+    if stream == null { return portable_error(name.data); }
+    // A signal can interrupt the wait.
+    for (var attempt = 0; flock(fileno(stream), wait ? 2 : 6) != 0; attempt++) {
+        if wait && attempt < 1000 { continue; }
+        fclose(stream);
+        return wait ? FileError.Io : FileError.Denied;
+    }
+    *lock = stream;
+    return FileError.None;
+}
+export fn file_unlock(lock: void*): void {
+    if lock == null { return; }
+    flock(fileno(lock), 8);
+    fclose(lock);
 }
 export fn disk_space(path: u8*, free_bytes: u64*): u32 { return FileError.Unavailable; }
 export fn directory_scan(path: u8*, context: void*, visit: function(void, void*, u8*, FileStatus*)): u32 { return FileError.Unavailable; }

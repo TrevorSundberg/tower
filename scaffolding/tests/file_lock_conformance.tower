@@ -1,0 +1,61 @@
+import tower;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.program;
+import library.threads;
+
+// A program that ends while it holds a lock gives it back, however it ends, and the programs
+// that it started do not keep it. The children are this program itself, whose path is the
+// first argument. Run it in an empty folder of its own.
+
+fn pause(): void { thread_sleep_until(clock_now() + 10000000); }
+// Waits at most 20 seconds.
+fn appears(path: u8*): bool {
+    for (var i = 0 .. 2000) { if file_exists(path) { return true; } pause(); }
+    return false;
+}
+fn lock_child(name: u8*, word: u8*): i32 {
+    if word == "outlive" { return file_write_atomic("alive", "x", 1) == 0 && appears("stop") ? 0 : 1; }
+    var lock: void* = null;
+    if file_lock("lock", true, &lock) != 0 { return 2; }
+    if word == "start" {
+        var words: u8*[4] = {name, "outlive", name, null};
+        var process: ChildProcess = default;
+        return process_start(&process, &words[0], null) && appears("alive") ? 5 : 3;
+    }
+    if file_write_atomic("held", "x", 1) != 0 { return 4; }
+    appears("stop");
+    return 6;
+}
+fn lock_checks(name: u8*): i32 {
+    var process: ChildProcess = default;
+    var words: u8*[4] = {name, "hold", name, null};
+    var lock: void* = null;
+    assert(process_start(&process, &words[0], null) && appears("held"), "another program takes the lock");
+    assert(file_lock("lock", false, &lock) == convert(u32, FileError.Denied) && lock == null, "nobody else gets it");
+    process_stop(&process);
+    assert(process_wait(&process) && process.status == 137, "the other program is killed");
+    assert(file_lock("lock", true, &lock) == 0, "its lock is free again");
+    file_unlock(lock);
+
+    words[1] = "start";
+    assert(process_start(&process, &words[0], null) && process_wait(&process) && process.status == 5, "a program ends with a lock and leaves another program behind");
+    var began = clock_now();
+    assert(file_lock("lock", true, &lock) == 0 && clock_now() - began < 5000000000, "that one does not keep the lock");
+    file_unlock(lock);
+    assert(file_write_atomic("stop", "x", 1) == 0, "ends the program that was left behind");
+    program_print("PASS file locks");
+    return 0;
+}
+fn lock_main(): i32 {
+    var name: ByteBuffer = default; var self: ByteBuffer = default;
+    defer { bytes_dispose(&name); bytes_dispose(&self); }
+    if !program_argument(0, &name) { program_print("Give the path of this program"); return 9; }
+    return program_argument(1, &self) ? lock_child(self.data, name.data) : lock_checks(name.data);
+}
+program_exit(lock_main());

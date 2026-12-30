@@ -94,7 +94,9 @@ builds in seconds and needs no other library, on Windows not even the Windows SD
 
 - `file_system`: read, write, list, copy and replace a file in one step. Errors are one
   `FileError` list for every platform. The rules, such as repeating a rename while a
-  virus scanner holds the file, are shared Tower code.
+  virus scanner holds the file, are shared Tower code. `file_link` gives a file a second
+  name without a copy, and `file_lock` lets one program at a time do something, also when
+  the program that holds the lock is killed.
 - `file_tree`: paths and sorted recursive listings.
 - `file_requests`: the same work without waiting. A page has only this one, for the
   files it is served and for the browser's storage.

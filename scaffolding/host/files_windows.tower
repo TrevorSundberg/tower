@@ -20,6 +20,9 @@ extern fn DeleteFileW(name: u16*): i32;
 extern fn RemoveDirectoryW(name: u16*): i32;
 extern fn SetFileAttributesW(name: u16*, attributes: u32): i32;
 extern fn CreateDirectoryW(name: u16*, security: void*): i32;
+extern fn CreateHardLinkW(name: u16*, existing: u16*, security: void*): i32;
+extern fn LockFileEx(file: void*, flags: u32, reserved: u32, low: u32, high: u32, position: WindowsPosition*): i32;
+extern fn UnlockFileEx(file: void*, reserved: u32, low: u32, high: u32, position: WindowsPosition*): i32;
 extern fn GetDiskFreeSpaceExW(name: u16*, available: u64*, total: u64*, unused: u64*): i32;
 extern fn FindFirstFileW(pattern: u16*, found: WindowsFound*): void*;
 extern fn FindNextFileW(search: void*, found: WindowsFound*): i32;
@@ -189,6 +192,41 @@ export fn directory_make(path: u8*): u32 {
     var name: u16[4096];
     if !windows_path(path, &name[0]) { return FileError.BadPath; }
     return CreateDirectoryW(&name[0], null) != 0 ? convert(u32, FileError.None) : windows_error();
+}
+
+export fn file_link(existing: u8*, path: u8*): u32 {
+    var source: u16[4096]; var target: u16[4096];
+    if !windows_path(existing, &source[0]) || !windows_path(path, &target[0]) { return FileError.BadPath; }
+    if CreateHardLinkW(&target[0], &source[0], null) != 0 { return FileError.None; }
+    match GetLastError() {
+        1 | 17 | 50 | 1142 => { return FileError.Unavailable; } // no such call, other disk, not supported, too many names
+        _ => { return windows_error(); }
+    }
+}
+export fn file_set_executable(path: u8*): u32 {
+    var status: FileStatus = default;
+    return file_status(path, &status);
+}
+export fn file_lock(path: u8*, wait: bool, lock: void**): u32 {
+    var name: u16[4096];
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    var handle = CreateFileW(&name[0], 2147483648, WindowsShareAll, null, 4, 0, null); // read, open or create
+    if bits(usize, handle) == WindowsInvalidHandle { return windows_error(); }
+    var position: WindowsPosition = default;
+    if LockFileEx(handle, wait ? 2 : 3, 0, 1, 0, &position) == 0 { // exclusive, and at once
+        var error = windows_error();
+        CloseHandle(handle);
+        return error;
+    }
+    *lock = handle;
+    return FileError.None;
+}
+export fn file_unlock(lock: void*): void {
+    if lock == null { return; }
+    // Closing alone gives the lock back too, but at a time that the system chooses.
+    var position: WindowsPosition = default;
+    UnlockFileEx(lock, 0, 1, 0, &position);
+    CloseHandle(lock);
 }
 
 export fn disk_space(path: u8*, free_bytes: u64*): u32 {

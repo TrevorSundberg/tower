@@ -27,6 +27,9 @@ extern fn rename(from: u8*, to: u8*): i32;
 extern fn unlink(path: u8*): i32;
 extern fn rmdir(path: u8*): i32;
 extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn link(from: u8*, to: u8*): i32;
+extern fn chmod(path: u8*, mode: u32): i32;
+extern fn flock(fd: i32, operation: i32): i32;
 extern fn statvfs(path: u8*, status: PosixDisk*): i32;
 extern fn opendir(path: u8*): void*;
 extern fn readdir(directory: void*): PosixEntry*;
@@ -36,14 +39,20 @@ extern fn __errno_location(): i32*;
 var PosixCurrentDirectory: i32 = -100;
 var PosixNotFound: i32 = 2;
 var PosixInterrupted: i32 = 4;
+var PosixWouldWait: i32 = 11;
 var PosixDenied: i32 = 13;
 var PosixExists: i32 = 17;
 var PosixNotDirectory: i32 = 20;
 var PosixCloseOnExec: i32 = 524288;
+var PosixCreate: i32 = 64;          // O_RDONLY | O_CREAT
 var PosixCreateNew: i32 = 193;      // O_WRONLY | O_CREAT | O_EXCL
 var PosixTruncate: i32 = 577;       // O_WRONLY | O_CREAT | O_TRUNC
 var PosixKindMask: u32 = 61440;
 var PosixDirectoryKind: u32 = 16384;
+var PosixReadBits: u32 = 292;       // for the owner, the group and everyone else
+var PosixLock: i32 = 2;
+var PosixLockAtOnce: i32 = 4;
+var PosixUnlock: i32 = 8;
 var PathLimit: usize = 4096;
 
 fn posix_error(): u32 {
@@ -223,6 +232,43 @@ export fn directory_make(path: u8*): u32 {
     var name: u8[4096];
     if !posix_path(path, &name[0], true) { return FileError.BadPath; }
     return mkdir(&name[0], 493) == 0 ? convert(u32, FileError.None) : posix_error();
+}
+
+export fn file_link(existing: u8*, path: u8*): u32 {
+    var source: u8[4096]; var target: u8[4096];
+    if !posix_path(existing, &source[0], true) || !posix_path(path, &target[0], true) { return FileError.BadPath; }
+    if link(&source[0], &target[0]) == 0 { return FileError.None; }
+    match *__errno_location() {
+        1 | 18 | 31 | 38 | 95 => { return FileError.Unavailable; } // not permitted, other disk, too many names, no such call, not supported
+        _ => { return posix_error(); }
+    }
+}
+export fn file_set_executable(path: u8*): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    var native: PosixStatus = default;
+    if stat(&name[0], &native) != 0 || chmod(&name[0], (native.mode & 4095) | ((native.mode & PosixReadBits) >> 2)) != 0 { return posix_error(); }
+    return FileError.None;
+}
+// The programs that this one starts do not inherit the lock.
+export fn file_lock(path: u8*, wait: bool, lock: void**): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    var fd = openat(PosixCurrentDirectory, &name[0], PosixCreate | PosixCloseOnExec, 420);
+    if fd < 0 { return posix_error(); }
+    while flock(fd, wait ? PosixLock : PosixLock | PosixLockAtOnce) != 0 {
+        var code = *__errno_location();
+        if code == PosixInterrupted { continue; }
+        close(fd);
+        return code == PosixWouldWait ? FileError.Denied : FileError.Io;
+    }
+    *lock = bits(void*, convert(usize, fd) + 1);
+    return FileError.None;
+}
+export fn file_unlock(lock: void*): void {
+    if lock == null { return; }
+    flock(posix_descriptor(lock), PosixUnlock);
+    close(posix_descriptor(lock));
 }
 
 // struct statvfs of glibc on x86_64.

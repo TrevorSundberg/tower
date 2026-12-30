@@ -4,6 +4,8 @@ import library.testing;
 import library.bytes;
 import library.bytes_types;
 import library.program;
+import library.clock;
+import library.threads;
 import library.file_system;
 import library.file_tree;
 import library.file_tree_cases;
@@ -18,6 +20,8 @@ fn files_conformance(): i32 {
     file_tree_cases(base.data);
     write_cases(base.data);
     prefix_case(base.data);
+    link_cases(base.data);
+    lock_cases(base.data);
     var free_bytes: u64 = 0;
     assert(disk_space(base.data, &free_bytes) == 0 && free_bytes > 0 && free_bytes < 1152921504606846976, "says how much room the disk has");
     assert(path_join(&base, base.data, "no such folder") && disk_space(base.data, &free_bytes) == convert(u32, FileError.NotFound), "but not for a folder that is not there");
@@ -38,6 +42,61 @@ fn prefix_case(base: u8*): void {
     path_join(&path, root.data, "a/b");
     assert(directory_exists(path.data), "in the right place");
     remove_test_tree(root.data);
+}
+fn link_cases(base: u8*): void {
+    var root: ByteBuffer = default; var path: ByteBuffer = default; var other: ByteBuffer = default; var data: ByteBuffer = default;
+    defer { bytes_dispose(&root); bytes_dispose(&path); bytes_dispose(&other); bytes_dispose(&data); }
+    path_join(&root, base, "file names");
+    remove_test_tree(root.data);
+    path_join(&path, root.data, "first");
+    path_join(&other, root.data, "second é");
+    assert(directory_create(root.data) == 0 && file_write_atomic(path.data, "one", 3) == 0, "writes a file");
+    assert(file_set_executable(path.data) == 0 && file_read_all(path.data, 100, &data) == 0 && same_text(&data, "one"), "lets others run it");
+    assert(file_set_executable(other.data) == convert(u32, FileError.NotFound), "but not a missing file");
+    assert(file_link(other.data, path.data) != 0 && file_read_all(path.data, 100, &data) == 0 && same_text(&data, "one"), "a missing file gets no second name");
+    var linked = file_link(path.data, other.data);
+    if linked == convert(u32, FileError.Unavailable) {
+        puts("this disk has no second names for a file");
+        assert(!file_exists(other.data), "and says so without leaving something");
+    } else {
+        assert(linked == 0 && file_read_all(other.data, 100, &data) == 0 && same_text(&data, "one"), "gives a file a second name");
+        var writer: void* = null;
+        assert(file_open_write(path.data, &writer) == 0 && file_write_at(writer, 0, "two", 3) == 0 && file_finish(writer) == 0
+            && file_read_all(other.data, 100, &data) == 0 && same_text(&data, "two"), "both name the same bytes");
+        assert(file_link(path.data, other.data) == convert(u32, FileError.Exists), "never takes the name of another file");
+        assert(file_remove(path.data) == 0 && file_read_all(other.data, 100, &data) == 0 && same_text(&data, "two"), "stays until the last name is gone");
+    }
+    remove_test_tree(root.data);
+}
+struct LockWaiter { path: u8*; result: u32; }
+fn wait_for_lock(argument: void*): void {
+    var waiter = bits(LockWaiter*, argument);
+    var lock: void* = null;
+    waiter.result = file_lock(waiter.path, true, &lock);
+    file_unlock(lock);
+}
+fn lock_cases(base: u8*): void {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    path_join(&path, base, "file lock");
+    var lock: void* = null; var second: void* = null;
+    assert(file_lock(path.data, false, &lock) == 0 && lock != null, "takes a free lock");
+    assert(file_lock(path.data, false, &second) == convert(u32, FileError.Denied) && second == null, "only one can hold it");
+    var waiter: LockWaiter = {path: path.data, result: FileError.Unfinished};
+    var thread = thread_open(wait_for_lock, &waiter, ThreadPriority.Normal);
+    if thread != null {
+        thread_sleep_until(clock_now() + 100000000);
+        assert(!thread_done(thread), "someone else waits for it");
+    }
+    file_unlock(lock);
+    if thread != null {
+        thread_join(thread);
+        assert(waiter.result == 0, "until it is free");
+    }
+    assert(file_lock(path.data, true, &lock) == 0, "takes it again");
+    file_unlock(lock);
+    file_unlock(null);
+    file_remove(path.data);
 }
 fn write_cases(base: u8*): void {
     var root: ByteBuffer = default; var path: ByteBuffer = default; var data: ByteBuffer = default; var left: ByteBuffer = default;

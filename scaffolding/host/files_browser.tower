@@ -19,6 +19,10 @@ export fn directory_scan(path: u8*, context: void*, visit: function(void, void*,
 export fn file_write_new(path: u8*, data: u8*, length: usize): u32 { return FileError.Unavailable; }
 export fn file_replace(from: u8*, to: u8*): u32 { return FileError.Unavailable; }
 export fn directory_make(path: u8*): u32 { return FileError.Unavailable; }
+export fn file_link(existing: u8*, path: u8*): u32 { return FileError.Unavailable; }
+export fn file_set_executable(path: u8*): u32 { return FileError.Unavailable; }
+export fn file_lock(path: u8*, wait: bool, lock: void**): u32 { return FileError.Unavailable; }
+export fn file_unlock(lock: void*): void {}
 export fn disk_space(path: u8*, free_bytes: u64*): u32 { return FileError.Unavailable; }
 
 // Names for file_requests.tower: the page's folder, and a database.

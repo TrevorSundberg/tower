@@ -356,6 +356,13 @@ export fn directory_scan(path: u8*, context: void*, visit: function(void, void*,
 }
 
 // Preview 1 exposes neither disk capacity nor system locations.
+export fn file_link(existing: u8*, path: u8*): u32 { return FileError.Unavailable; }
+export fn file_set_executable(path: u8*): u32 {
+    var status: FileStatus = default;
+    return file_status(path, &status);
+}
+export fn file_lock(path: u8*, wait: bool, lock: void**): u32 { return FileError.Unavailable; }
+export fn file_unlock(lock: void*): void {}
 export fn disk_space(path: u8*, free_bytes: u64*): u32 { return FileError.Unavailable; }
 export fn executable_directory(out: ByteBuffer*): bool { return false; }
 export fn documents_directory(out: ByteBuffer*): bool { return false; }

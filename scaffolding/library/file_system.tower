@@ -46,6 +46,17 @@ extern fn file_finish(file: void*): u32;
 extern fn file_remove(path: u8*): u32;
 // Removes one empty directory. A missing directory is not an error.
 extern fn directory_remove(path: u8*): u32;
+// A second name for an existing file. Both name the same bytes, and the file is there until
+// the last name is removed. A path that exists already is an error. Unavailable means that
+// this disk has no second names, or none across these two folders: copy the file then.
+extern fn file_link(existing: u8*, path: u8*): u32;
+// Lets everyone who may read a file run it. Windows and WASI ask for no such permission.
+extern fn file_set_executable(path: u8*): u32;
+// One program or thread at a time holds the lock of a path, which is an empty file that
+// stays. The system takes the lock back when the program that holds it ends in any way.
+// If someone else has it, this waits, or returns Denied at once if wait is false.
+extern fn file_lock(path: u8*, wait: bool, lock: void**): u32;
+extern fn file_unlock(lock: void*): void;
 // Calls visit(context, name, status) for each entry except "." and "..", in no
 // particular order.
 extern fn directory_scan(path: u8*, context: void*, visit: function(void, void*, u8*, FileStatus*)): u32;
