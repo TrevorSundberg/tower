@@ -2,3 +2,5 @@
 import ..library.flexbox.sizing_test;
 import ..library.flexbox.minimum_test;
 import distribution_test;
+import ..library.flexbox.baseline_test;
+import ..library.flexbox.values_test;

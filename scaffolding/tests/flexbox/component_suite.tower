@@ -1,4 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Share one component tree implementation across lifecycle and event checks.
+// Keep tree ownership and model mutations in one compilation.
 import children_test;
-import events_test;
+import model_test;

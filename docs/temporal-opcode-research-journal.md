@@ -289472,3 +289472,37 @@ contents and both independent object sets. Naming the receipt in a
 portable depfile blocked just the portable objects. A binary Ninja
 dependency blocked just the threaded objects. See the nine checks in
 `extension-input/trial.log`. No test was removed.
+
+## 2026-12-30 · Balance the Flexbox checks after the JVM callback additions
+
+Jenkins Tower 1400 at 8c31faee00 and 1401 at 9182d4eeb5 timed out
+the one-worker components test at 60.10 and 60.05 s. Four workers
+finished in 58.83 and 59.61 s. The other six invocations in the same
+groups took at most 47.74 s.
+
+Compile event callbacks with the other listener and JVM checks.
+Compile model mutations with the tree lifecycle tests and move
+baseline and value tests to the sizing group. The four roots retain
+the same set of explicit imports and 60 s deadlines. No test,
+assertion, worker count or platform changed.
+
+On PID, run the native commands in cmake/TowerLanguageTests.cmake.in
+under /usr/bin/time -v and taskset -c 18-21 on the same 9182d4ee
+inputs before and after changing imports. Use the native compiler
+from the b0d09992 release check. These are single local observations
+in seconds, including compilation. Layout was measured once.
+
+| Group | One worker before / after | Four workers before / after |
+|---|---:|---:|
+| Components | 7.57 / 6.60 | 6.75 / 6.15 |
+| Sizing | 5.64 / 6.15 | 5.00 / 5.58 |
+| Style | 6.36 / 6.35 | 6.04 / 5.95 |
+| Layout | 6.66 unchanged | 6.09 unchanged |
+
+Compare sorted file and line reports from both groups of four roots
+against all five standalone entries in docs/flexbox.md. All 481
+distinct locations matched with each native worker count and the
+standalone interpreter. Intentionally retaining the old components
+count rejected the new 101-test result. PID evidence is in
+burst-transform-shared-buffers-20261230-022700/suites. Check the
+next hosted timings separately because executor contention varies.

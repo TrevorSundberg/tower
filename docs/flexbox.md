@@ -2105,9 +2105,9 @@ compiler's semantic memory budget. CI runs the same 481 declarations with one an
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
 [layout](../scaffolding/tests/flexbox/layout_suite.tower) 113 tests,
-[components](../scaffolding/tests/flexbox/component_suite.tower) 120,
-[sizing and distribution](../scaffolding/tests/flexbox/sizing_suite.tower) 159 and
-[style and configuration](../scaffolding/tests/flexbox/style_suite.tower) 89.
+[tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
+[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 177 and
+[style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 90.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
 combined file and line list against all five local entries.
