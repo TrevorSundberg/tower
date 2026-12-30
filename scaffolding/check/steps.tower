@@ -25,8 +25,8 @@ import library.vector;
 // The compilers {first} and {tower} count with everything in their folder.
 //
 // Exit status 0 alone does not show that a test ran. A step that makes no file therefore
-// has to say what it prints (shows or prints), or how it fails (status or fails). If it
-// really prints nothing when it passes, say silent: true.
+// has to say what it prints (shows, prints or prints_file), or how it fails (status or
+// fails). If it really prints nothing when it passes, say silent: true.
 
 struct Step {
     name: u8*;      // unique: "area/what"
@@ -39,8 +39,9 @@ struct Step {
     with: u8*;      // environment, "NAME=value NAME='two words'". "NAME" alone removes it
     input: u8*;     // text for its standard input. Null is an empty input
     shows: u8*;     // texts that its output must contain, one per line, in any order
-    prints: u8*;    // the complete output that it must have. CRLF counts as LF, and the last
-                    // line end may be left out here
+    prints: u8*;    // the complete standard output that it must have. CRLF counts as LF, and
+                    // the last line end may be left out here. Its error output may be anything
+    prints_file: u8*; // or a file with that output. It counts as read
     status: i32;    // the exit status that it must have
     fails: bool;    // must end with a status of 1 to 126, so by itself and not by a crash
     silent: bool;   // prints nothing when it passes. If it does print something, it failed
@@ -188,6 +189,7 @@ fn step(check: Check*, row: Step): void {
     planned.row.input = filled(check, name, row.input);
     planned.row.shows = filled(check, name, row.shows);
     planned.row.prints = filled(check, name, row.prints);
+    planned.row.prints_file = filled(check, name, row.prints_file);
     planned.row.alone = filled(check, name, row.alone);
     planned.row.machine = filled(check, name, row.machine);
     var build = value_of(check, "build");
@@ -199,7 +201,8 @@ fn step(check: Check*, row: Step): void {
     filled_words(check, name, row.makes, prefix.data, &planned.makes);
     filled_words(check, name, row.with, "", &planned.environment);
     if planned.words.length == 0 { check_fault(check, name, "it has no command", null); return; }
-    var proves = row.makes != null || row.shows != null || row.prints != null || row.status != 0 || row.fails;
+    var prints = row.prints != null || row.prints_file != null;
+    var proves = row.makes != null || row.shows != null || prints || row.status != 0 || row.fails;
     if proves == row.silent {
         check_fault(check, name, proves ? "it is silent and has another result as well"
             : "nothing shows that it ran. Use makes, shows, prints, status or fails, or say silent: true", null);
@@ -226,7 +229,8 @@ fn same_step(left: PlannedStep*, right: PlannedStep*): bool {
     return same_words(&left.words, &right.words) && same_words(&left.reads, &right.reads)
         && same_words(&left.makes, &right.makes) && same_words(&left.environment, &right.environment)
         && same_text(a.depfile, b.depfile) && same_text(a.folder, b.folder) && same_text(a.input, b.input)
-        && same_text(a.shows, b.shows) && same_text(a.prints, b.prints) && same_text(a.alone, b.alone)
+        && same_text(a.shows, b.shows) && same_text(a.prints, b.prints) && same_text(a.prints_file, b.prints_file)
+        && same_text(a.alone, b.alone)
         && same_text(a.machine, b.machine) && a.status == b.status && a.fails == b.fails && a.silent == b.silent
         && a.limit == b.limit;
 }
