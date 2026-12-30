@@ -1,5 +1,6 @@
 import tower;
 import ..host.native_opcode_serial;
+import {InterpreterStackBytes} from ..compiler.interpreter_types;
 import {NativeOpcode,NativeOpcodeOperands,native_source_at} from ..backend.native_opcode_types;
 import ..library.bytes;
 import ..library.bytes_types;
@@ -509,6 +510,68 @@ fn check_covered_writes(): void {
     require(totals.cancelled == 2 && report(s,&totals) == 0,"Covering writes exceeded the edit budget");
 }
 
+// Cross the alignment boundary in each direction. When the allocation
+// precedes both calls, also change and restore the second sibling's byte.
+fn check_extent_slots(between: bool): i32 {
+    var s = tw_native_open();
+    require(s != null,"Cannot open extent guest");
+    defer tw_native_close(s);
+    index_calls(s,SparseVisitGrowth);
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    var totals: Totals = default;
+    var seed: u8[9] = {16,120,121,68,between ? *"A" : *"E",0,0,0,0};
+    require(bytes_append(&input,&seed[0],sizeof(seed)),"Cannot seed extent guest");
+    record(s,&input,&totals);
+    require(s.isolated,"Expected isolated recursive_slots");
+    var offsets: usize[4] = {0,1,1,0};
+    var edits: usize = between ? 2 : countof(offsets);
+    for (var i: usize = 0; i <= edits; ++i) {
+        if i != 0 {
+            var at: usize = between ? 0 : offsets[i-1];
+            input.data[at] ^= 1;
+            edit(s,&input,&totals,at,input.length-at-1,1,i == edits);
+        }
+        var t = &s.old;
+        var first = sibling_return(&t.ranges,1);
+        var second = sibling_return(&t.ranges,2);
+        var heap = t.heap.data;
+        var extent: usize = input.data[0] == seed[0] ? 336 : 352;
+        require(t.heap.length == 6 && convert(usize,heap[0].claimed) == extent &&
+            heap[0].row <= t.ranges.boundary && heap[2].row > second &&
+            heap[2].birth == heap[1].row && heap[4].birth == heap[3].row &&
+            heap[5].birth == heap[0].row,"Wrong allocation lifetimes around the siblings");
+        var address = convert(u64,InterpreterStackBytes+extent);
+        var tail = heap[1].row;
+        require(saved_word(t,tail) == address && saved_word(t,heap[3].row) == address,
+            "Lost the displaced or recycled address");
+        var call = read_visit(t,second).inputs[1];
+        require(before_heap_use(&t.ranges,t.ranges.boundary) == first,"Wrong limit on heap-free calls");
+        if between {
+            var writes = &t.ranges.writes;
+            var after = after_writer(writes,0,first);
+            while after < stored_writers(writes) && writer_at(writes,after).birth != tail { ++after; }
+            require(first < tail && tail < call && after < stored_writers(writes) &&
+                writer_at(writes,after).id > second,"Expected first store after both calls");
+        } else {
+            var readers = &t.ranges.heap_readers;
+            require(tail <= t.ranges.boundary && tail < readers.length && first < call &&
+                readers.data[tail] > call && readers.data[tail] < second &&
+                saved_word(t,readers.data[tail]) == convert(u64,input.data[1]),
+                "Missing heap read inside the second sibling");
+        }
+        if i == 0 { continue; }
+        // The allocator must run. The second independent call can be
+        // rejoined separately once the new request has executed.
+        if between { require(t.heap_dispatches >= 2,"Skipped the displaced allocation"); }
+        require(s.shared_through == first &&
+            (s.rejoined == 0 || (between && s.rejoined == call_operations(t,second))) &&
+            s.skipped == call_operations(t,first)+s.rejoined && s.skipped+t.stats.inspected == t.stats.occurrences,
+            "Shared the changed allocation or heap reader");
+    }
+    return report(s,&totals);
+}
+
 fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
     if slots {
         check_covered_writes();
@@ -601,7 +664,10 @@ fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
     }
     recursive_trap(s,&input,&totals);
     require(s.old.arguments.length == 0,"Narrow call retained extra arguments");
-    return report(s,&totals);
+    var status = report(s,&totals);
+    if slots && status == 0 { status = check_extent_slots(false); }
+    if slots && status == 0 { return check_extent_slots(true); }
+    return status;
 }
 
 // The first stdout byte comes from a store in the selected function.

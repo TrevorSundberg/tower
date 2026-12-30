@@ -163,6 +163,23 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
             require(a.row == b.row && a.birth == b.birth && a.released == b.released && a.claimed == b.claimed &&
                 a.copied == b.copied && saved_word(t,a.row) == saved_word(cold,b.row),"Different guest allocation");
         }
+        if t.ranges.enabled && cold.ranges.enabled {
+            require(t.ranges.last_heap == cold.ranges.last_heap,"Stale heap access after repair");
+            // Shifts can change which returns fall on block boundaries.
+            // Compare the logical occurrences at every common cut.
+            var previous: u32 = 0;
+            var at: usize = 0;
+            var cuts = &cold.ranges.returns;
+            foreach (var &cut in &t.ranges.returns) {
+                require(previous <= cut.last_heap && cut.last_heap <= cut.last,"Unordered heap access");
+                previous = cut.last_heap;
+                while at < cuts.length && cuts.data[at].last < cut.last { ++at; }
+                if at < cuts.length && cuts.data[at].last == cut.last {
+                    require(cut.last_heap == cuts.data[at].last_heap && cut.nested == cuts.data[at].nested,
+                        "Changed heap access at a retained return");
+                }
+            }
+        }
     }
     require(t.stats.occurrences == cold.stats.occurrences && visit_count(t) == visit_count(cold),
         "Changed live occurrence count");

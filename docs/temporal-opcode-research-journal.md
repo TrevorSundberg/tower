@@ -291005,3 +291005,103 @@ Tree `2788e8857d73` on `eda90479` timed out at 15:00.68 at
 Intgine check 119 of 127 after all 233 current browser cases, all eight
 Flexbox groups and the sanitizer checks passed. I fetched `70063096`
 with its scheduling change and checked the same 250 inputs again.
+
+### December 30 · Reuse calls before the first affected heap access
+
+An edit can change a request's rounded size without changing its
+address. A later allocation can then move. Requiring every prefix claim
+to match discarded an otherwise reusable interval even when that
+interval performed no allocation and accessed no heap byte.
+
+The isolated serial host records the most recent heap operation at
+each indexed return. Include allocator requests and reads without
+writers. Translate that occurrence with the other links on a shift,
+using the draft's last access for a mark inherited from its prefix.
+The guest operation count in the index fits the same 32 bits as the
+return ID, since each counted operation owns a row. The return record
+stays 72 bytes on x64 and grows from 40 to 44 bytes on Wasm32.
+
+For a changed claim with no release or copy, binary search the ordered
+returns for the last one before any heap access. Cap sharing and later
+rejoins there. All argument, input, control, memory and writer checks
+still apply. Without an eligible return, continue ordinary validation
+at the current operation. Keep both allocator cursors from the edited
+prefix when the borrowed interval has no allocation events. This
+index can miss later reusable calls. It grants no permission to skip
+an allocation, restore a machine image or reject an edit.
+
+On Linux x64 with LLVM 19, Node 24.22.3 and WASI SDK 34, built
+`serial_receipt.tower` with one job for native and Wasm. Linked the
+ordinary and recorded copies of `recursive_slots` built by the
+configured driver with `--isolated-heap`. Both targets passed the
+following regressions with the previous indexed-call cases intact.
+
+- Grow a 336-byte request by one byte, moving the following allocation.
+  Edit its displaced byte and undo both changes. A second case puts
+  the allocation itself between two calls with unchanged arguments.
+  Check first use, release and reuse of the numeric address. Six edits
+  and two cancelled previews per target. Zero wrong results, refusals,
+  fallbacks or history failures. No edit in these two groups executed
+  90% of a fresh run. Compare the last heap access against a fresh
+  recording at common return IDs, including shifts and undo. Disabling
+  the new eligibility condition made the sharing assertion fail on
+  both targets.
+- In `serial_preview`, move an equal-byte store across the two lanes
+  of a word. The next edit to the newly exposed byte must reach the
+  load. Forcing the earlier writer made the assertion fail on both
+  targets. The first extent draft changed control on a pre-existing
+  four-to-five-byte insertion and broke its shifted-call assertion.
+  Moving the new fixture to a nine-byte input preserved that test.
+
+A separate isolated guest ran a recursive call with 262,144 arithmetic
+iterations between the request and the later read. The retained
+frontend driver used `--check` with independent recordings and ordinary
+executions. Three alternating pairs on CPU 25 with identical x64 guest
+objects compared the serial host at afd4282ad to this change. The first
+PIE comparison produced different cross-executable digests despite
+matching each fresh recording. Relinking both at the same guest global
+addresses and checking the symbols removed that difference.
+
+| Median wall time | Previous host | Changed host |
+| --- | ---: | ---: |
+| Initial recording | 212.17 ms | 204.72 ms |
+| Move the next allocation | 224.37 ms | 22.30 ms |
+| Undo | 223.09 ms | 21.40 ms |
+| Whole check with oracles | 2.27 s | 1.86 s |
+
+Repair executed the same 44 operations on the move and 49 on undo,
+inspecting 109 instead of 2,621,558. A repeat executed and inspected
+zero. Live bytes after the move went from 43,514,528 to 43,498,232,
+against 43,515,108 fresh. Median process CPU time was 2.26 and 1.85 s.
+Maximum peak RSS was 97,400 and 96,760 KiB. All five revisions matched
+ordinary output and fresh histories. A separate address check matched
+both before and after free, including the change from 4,194,643 to
+4,194,691. Ordinary execution took under 1 ms in the move sample.
+Recorder work fell, and repair still took longer than
+ordinary execution. One serial guest was active throughout each sample.
+
+The real compiler has an earlier obstacle. A 334 to 335 byte source
+edit kept the claim at 336. At 336 bytes plus the terminator, it grew
+to 352. A private probe stopped at the first missed call. In the
+separate Stronghold loan transition 0009 to 0003, there were 317 heap
+events before the first indexed return and 58,901 in the call. This
+new bound cannot skip that interval. The established six-edit run on
+afd4282ad reported zero wrong results, refusals, fallbacks or history
+failures, but that transition inspected the entire recording. Only
+four new proposals were in that retained run. The separate 321 ordinary
+and 321 Stronghold fresh Fast checks do not establish retained coverage.
+
+The existing broad writer insertion still missed the Wasm limit in one
+of 24 separate cold launches of the focused binaries. It executed
+8,250 of 8,255 operations and took 6,914,361 ns against 2,923,900 ns
+fresh. Earlier test builds also missed this deadline. Tracing a slow
+launch separately caught V8 tier-up waits, with substantial tracing
+overhead. Attribution remains open. Keep the cold edit and the original
+per-edit limit. Further work should measure compiled dispatch and the
+first touched heap operation inside a call. The isolated optimization
+does not apply to a borrowed simulation world.
+
+Local inputs, commands and raw checks are in
+`build/temporal-join-memory/evidence/commands.md`, `first-return`
+(`packed-layout`, `regress5`, `negative`, `candidate`),
+`transfer-review`, `corpus-review` and `qualification2`.

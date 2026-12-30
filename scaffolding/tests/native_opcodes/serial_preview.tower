@@ -1640,6 +1640,51 @@ fn check_field_store(indexed: bool): void {
         s.draft.uses.data[0].writer == 4,"Store kept the old address");
 }
 
+// Moving the store swaps both writers without changing the word. Only
+// the next edit, to the newly exposed loan byte, should rerun the load.
+fn check_moved_writer(): void {
+    var steps: CompiledEntryStep[6] = default;
+    steps[1] = {tag:convert(u32,NativeOpcode.Store)+1,width:8,inputs:{3,4,0},..default};
+    steps[2] = {tag:convert(u32,NativeOpcode.Load)+1,width:16,inputs:{5,0,0},..default};
+    var cells: u8[2] = {42,42};
+    var base = bits(usize,&cells[0]);
+    var word = (convert(u64,42)<<8) | 42;
+    var s: Serial = {sites:countof(steps),steps:&steps[0],limit:5,..default};
+    var lane = &s.coordinator;
+    s.lane = lane;
+    lane.owner = &s;
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    for (var revision: u32 = 0; revision < 3; ++revision) {
+        defer release_work(&s);
+        require(open_lane(&s,lane) && validate_order(&s),"No moving writer lane");
+        claim(&s,base,sizeof(cells),Area.Loan,0);
+        var changed = revision == 2;
+        if changed {
+            var edit: Edit = {base,42,43};
+            var incoming: LoanEdits = {data:&edit,length:1,..default};
+            defer release_private(incoming.runs.data);
+            require(seed_edits(&s,&incoming),"Missing vacated byte edit");
+        }
+        var target: usize = revision == 0 ? 0 : 1;
+        append(&s,{site:3,value:42,..default},site_binding(lane,3));
+        append(&s,{site:4,value:convert(u64,base+target),..default},site_binding(lane,4));
+        append(&s,{site:5,value:convert(u64,base),..default},site_binding(lane,5));
+        var t = &s.draft;
+        require(visit(&s,NativeOpcode.Store,42) == 42 && t.stats.executed == (changed ? 0 : 1),
+            "Wrong moving store dispatch");
+        require(visit(&s,NativeOpcode.Load,revision == 0 ? word : 0) == (changed ? word+1 : word) && s.problem == null &&
+            t.stats.occurrences == 2 && t.stats.executed == (revision == 0 ? 2 : 1) &&
+            t.uses.length == 2 && t.uses.data[0].reader == 5 && t.uses.data[1].reader == 5 &&
+            t.uses.data[target].writer == 4 && t.uses.data[1-target].writer == 0,
+            "Moving a store lost a byte producer or dispatched the wrong load");
+        dispose(&s.old);
+        s.old = s.draft;
+        s.draft = default;
+        ++s.accepted;
+    }
+}
+
 // A read supplies the corrected index as well as the bytes it selects.
 // An unchanged index can preview the old range. A move must revalidate.
 fn check_indexed_preview(): void {
@@ -2430,6 +2475,7 @@ fn check_serial_preview(): i32 {
     check_indexed_preview();
     check_field_store(false);
     check_field_store(true);
+    check_moved_writer();
     check_branch_operand();
     check_loan_tests();
     check_loan_routes();

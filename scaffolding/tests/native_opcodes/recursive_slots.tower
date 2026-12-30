@@ -182,6 +182,29 @@ if count == 3 {
     platform_write(1,bytes,3);
     platform_write(2,&input[8],convert(usize,count)-8);
     free(word);
+} else if count == 9 {
+    // Grow the first request from 336 to 337 bytes. E reads the displaced
+    // byte in the second call. A only allocates between the two returns.
+    var between = input[4] == *"A";
+    var head = realloc(u8,null,320+convert(usize,input[0]));
+    var tail: u8* = null;
+    if !between { tail = alloc(u8,16); }
+    head[0] = input[3];
+    if !between { tail[3] = input[1]; }
+    var depth = input[3]&3;
+    input[5] = accumulate(depth,&input[3],&input[6]);
+    if between { tail = alloc(u8,16); }
+    input[7] = accumulate(depth,between ? &input[1] : tail+3,&input[8]);
+    if between { tail[3] = input[1]; }
+    platform_write(1,&input[5],4);
+    platform_write(2,tail+3,1);
+    free(tail);
+    var again = alloc(u8,16);
+    again[3] = input[2];
+    platform_write(2,again+3,1);
+    platform_write(2,head,1);
+    free(again);
+    free(head);
 } else if count >= 6 {
     var sum: u8 = 0;
     for (var i: usize = 0; i < convert(usize,count); ++i) {

@@ -390,8 +390,10 @@ fn stored_writers(w: WriterList*): usize { return w.pages.length*UseRows+w.tail.
 struct RangeLink { from: u32; to: u32; }
 struct ReturnRange {
     last: u32;
+    last_heap: u32;
     nested: bool;
-    occurrences: usize;
+    // Each counted operation has a row, so this is bounded by last.
+    occurrences: u32;
     edges: usize;
     arguments: usize;
     aggregates: usize;
@@ -415,6 +417,8 @@ struct RangeIndex {
     crossing: vector(RangeLink);
     returns: vector(ReturnRange);
     outer: vector(u32);
+    // Last allocation operation or access, including reads without a writer.
+    last_heap: u32;
     enabled: bool;
 }
 
@@ -1158,6 +1162,7 @@ fn note_overwrite(w: WriterList*, addr: usize, n: usize, birth: u32): void {
 // Range summaries are independent of the load's compiled width.
 fn remember_transfer(s: Serial*, area: Span*, addr: usize, n: usize, writer: u32): void {
     var ranges = &s.draft.ranges;
+    if area.kind == Area.Fresh { ranges.last_heap = convert(u32,draft_count(&s.draft)+1); }
     if writer == 0 && area.kind == Area.Fresh && area.generation <= s.draft.visits.length {
         remember_heap_reader(ranges,convert(usize,area.generation),convert(u32,draft_count(&s.draft)+1));
     }
@@ -1570,6 +1575,7 @@ fn compare_heap(s: Serial*, before: HeapEffect*, old: usize, addr: usize, event:
 }
 
 fn isolated_heap(s: Serial*, kind: NativeOpcode, args: u64*, id: u32, prior: u32, reuse: bool*): u64 {
+    s.draft.ranges.last_heap = id;
     var previous_heap = &s.old.heap;
     var empty: HeapEffect = default;
     while s.previous_heap < previous_heap.length && previous_heap.data[s.previous_heap].row < prior {
@@ -3848,7 +3854,7 @@ fn visit_general(s: Serial*, kind: NativeOpcode, observed: u64, b: Binding*): u6
             // before it. Bound the density of cuts inside large callers.
             var stride = nested ? s.call_block_rows : SparseVisitGrowth;
             if (r.length == 0 || (!nested && r.data[r.length-1].nested) || id-r.data[r.length-1].last >= stride) &&
-                !vector_push(r,init(ReturnRange){id,nested,t.stats.occurrences,t.stats.edges,t.arguments.length,
+                !vector_push(r,init(ReturnRange){id,t.ranges.last_heap,nested,convert(u32,t.stats.occurrences),t.stats.edges,t.arguments.length,
                     t.aggregates.length,t.transfers.length,t.tails.length,stored_uses(t),complete_columns(t)}) {
                 t.ranges.enabled = false;
             }
@@ -5444,10 +5450,11 @@ fn align_prefix(s: Serial*, m: CallShift*): bool {
         moved_id(m,read_visit(old,old.ranges.call).control) == s.lane.control;
 }
 
-fn shifted_end(m: CallShift*, prev: ReturnRange*): ReturnRange {
+fn shifted_end(m: CallShift*, prev: ReturnRange*, prefix_heap: u32): ReturnRange {
     var r = *prev;
     r.last = moved_id(m,r.last);
-    r.occurrences = r.occurrences-convert(usize,m.before)+convert(usize,m.after);
+    r.last_heap = r.last_heap <= m.before ? prefix_heap : moved_id(m,r.last_heap);
+    r.occurrences = r.occurrences-m.before+m.after;
     r.edges += m.edges;
     r.transfers += m.transfers;
     r.uses += m.uses;
@@ -5598,7 +5605,7 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
     var t = &s.draft;
     var old = &s.old;
     var r = &t.ranges;
-    var end = shifted_end(m,range);
+    var end = shifted_end(m,range,r.last_heap);
     var rows = old.visits.length-m.before+m.after;
     if (rows > t.visits.capacity && !resize_history(&t.visits,rows)) ||
         !vector_reserve(&t.arguments,range.arguments) ||
@@ -5662,7 +5669,7 @@ fn move_visits(s: Serial*, m: CallShift*, range: ReturnRange*): bool {
             }
         }
         lo = prev.last;
-        var actual = shifted_end(m,prev);
+        var actual = shifted_end(m,prev,r.last_heap);
         actual.complete_columns = complete_columns(t);
         actual.tails = t.tails.length;
         if !vector_push(&r.returns,actual) { return false; }
@@ -5922,6 +5929,9 @@ fn generation_bit(birth: u32): u8 {
 fn retain_allocations(s: Serial*, m: CallShift*, last: u32, marks: u8*): bool {
     var old = &s.old;
     var first = s.draft.heap.length;
+    // A heap-independent interval leaves both allocator cursors where
+    // the prefix put them. The old and new high-water marks may differ.
+    if first == old.heap.length || old.heap.data[first].row > last { return true; }
     var end = first;
     while end < old.heap.length && old.heap.data[end].row <= last {
         var birth = old.heap.data[end++].birth;
@@ -6139,8 +6149,8 @@ fn reuse_range(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
     var old = &s.old;
     var r = &t.ranges;
     var last = range.last;
-    var end = shifted_end(m,range);
-    var count = end.occurrences-t.stats.occurrences;
+    var end = shifted_end(m,range,r.last_heap);
+    var count = convert(usize,end.occurrences)-t.stats.occurrences;
     s.skipped += count;
     if s.shared_through == 0 { s.shared_through = end.last; }
     else { s.rejoined += count; }
@@ -6156,12 +6166,14 @@ fn reuse_range(s: Serial*, range: ReturnRange*, m: CallShift*): bool {
         for (var i = r.returns.length; i < old.ranges.returns.length; ++i) {
             var prev = old.ranges.returns.data[i];
             if prev.last > last { break; }
+            if prev.last_heap <= m.before { prev.last_heap = r.last_heap; }
             prev.complete_columns = prev.last < boundary ? partial : columns-(range.complete_columns-prev.complete_columns);
             if !vector_push(&r.returns,prev) { return false; }
         }
     }
+    r.last_heap = end.last_heap;
     if !retain_bindings(s,range,m) || !retain_effects(s,m,last) { return false; }
-    t.stats.occurrences = end.occurrences;
+    t.stats.occurrences = convert(usize,end.occurrences);
     t.stats.edges = end.edges;
     t.stats.reads = 1;
     s.previous_read = 1;
@@ -6305,6 +6317,18 @@ fn before_reader(through: u32, reader: u32): u32 {
     return reader != 0 && reader <= through ? reader-1 : through;
 }
 
+// The last heap use at successive returns is monotone. Find the last
+// complete interval that cannot observe a changed allocator or heap byte.
+fn before_heap_use(r: RangeIndex*, first: u32): u32 {
+    var lo: usize = 0;
+    var hi = r.returns.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if r.returns.data[mid].last_heap <= first { lo = mid+1; } else { hi = mid; }
+    }
+    return lo == 0 ? 0 : r.returns.data[lo-1].last;
+}
+
 // Prefix values already reflect ordinary execution. Accept different
 // values only when no call in the shared interval consumes them.
 fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: CallChanges*): bool {
@@ -6360,12 +6384,18 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
             if a.reader != b.reader || a.writer != b.writer { return false; }
         }
     }
+    var heap_changed = false;
     for (var i: usize = 0; i < t.heap.length; ++i) {
         var a = &t.heap.data[i];
         var b = &old.heap.data[i];
         if b.row > first || a.row != moved_id(m,b.row) || a.birth != moved_id(m,b.birth) ||
-            a.released != b.released || a.claimed != b.claimed ||
-            saved_word(t,a.row) != saved_word(old,b.row) { return false; }
+            a.released != b.released { return false; }
+        if a.claimed != b.claimed || saved_word(t,a.row) != saved_word(old,b.row) {
+            // Preserve copy widths and offsets on moves. The prefix keeps
+            // its actual addresses, even when their result bits differ.
+            if a.released != 0 { return false; }
+            heap_changed = true;
+        }
         if a.released != 0 {
             var av = read_visit(t,a.row);
             var bv = read_visit(old,b.row);
@@ -6380,6 +6410,11 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
         } else if a.copied != b.copied { return false; }
     }
     if t.heap.length < old.heap.length && old.heap.data[t.heap.length].row <= first { return false; }
+    if heap_changed {
+        var bound = before_heap_use(&old.ranges,first);
+        if bound <= first { return false; }
+        if bound < m.through { m.through = bound; }
+    }
     for (var i: usize = 0; i < t.arguments.length; ++i) {
         if t.arguments.data[i] != moved_id(m,old.arguments.data[i]) { return false; }
     }
