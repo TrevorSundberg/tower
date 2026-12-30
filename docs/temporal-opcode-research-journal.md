@@ -290666,3 +290666,45 @@ With the probes removed, bash playground/scripts/check-release-browser.sh
 passed all seven desktop and mobile cases in 37.0 s. The complete recipe,
 timings and artifact checks are recorded separately in the President
 incident directory incident-ceaf363d-tower1409.
+
+## 30 December 2026 · Give language checks the freed native slot
+
+The early parallel release can finish native artifacts while the
+shorter IDE tests are already waiting for a slot. On Jenkins 1410
+(1796828c19) the IDE tests took that slot at 471 seconds after WASI
+setup. The language checks started at 658 seconds, precisely when
+those 187 seconds of IDE tests finished. All 300 CTests and 233
+Playwright cases passed. The pipeline timed out with no language
+completion marker or verified archive. The Windows and Apple handoffs
+also finished close to the deadline. Jenkins 1411 at d9ab89b7f3 took
+the IDE slot immediately after the native artifacts again, at 458
+seconds. On the local d9ab89b7f3 gate the IDE tests occupied seconds
+207 through 261 and language checks then ran through second 523.
+
+Let Make consider platforms before ide-tests. Keep native-check as
+the platform prerequisite since the two use the native CMake tree.
+Only on the early parallel path, delay IDE tests until the core join,
+as for the device checks. The IDE image is already frozen. This can
+trade some IDE overlap for earlier language work, and goal order
+cannot guarantee a time saving. Keep the Node, browser and WASI
+dependencies, worker and memory limits, timeouts, test selection,
+platforms and final archive checks unchanged. The independent Intgine
+project checks at ddcb71c079 remain in place.
+
+Use the tracked full pre-commit and pre-push checks on Linux x64
+with the release toolchain and compare the starting and ending phase
+markers in bash internal.sh, including the final deployment step.
+Keep queue wait separate. Local warm inputs and the hosted cache
+state differ. No tests were removed. See PID release checkpoints in
+burst-release-order-20261230-0607 and the earlier timing records in
+burst-transform-shared-buffers-20261230-022700.
+
+Local qualification on ae9b8840dd9b against ddcb71c079 moved language
+checks to 226–519 seconds and IDE tests to 412–463. All 300 CTests
+and 233 Playwright cases passed. The separate final compiler splice
+gate failed at revision 25. A broad repair took 1,128,518 ns against
+278,161 ns fresh. No incorrect history or excess peak was reported.
+The run ended after 519 seconds without deployment verification and
+remained uncommitted. Main advanced to e23d96761e. Keep its initial C
+example, cancellation coverage, extra diagnostic and journal entries.
+Rerun the entire release gate with the original splice limit intact.

@@ -363,7 +363,7 @@ if (( budget >= 12 )); then
     node_deps='site-inputs compiler-project script-image threaded'
     # Start both serial opcode targets in the first slot after browser and handoffs.
     # The shorter bootstrap comparison can take the later slot.
-    release_goals=(reactors browser native-language handoffs core opcode-targets node-exports ide-tests platforms linkers wasi comparison)
+    release_goals=(reactors browser native-language handoffs core opcode-targets node-exports platforms ide-tests linkers wasi comparison)
     browser_dep=
     # The Node compiler matrices and Chromium first-edit tests together
     # exceeded 20 GiB before counting the native lanes and the host.
@@ -427,8 +427,9 @@ ide:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" ide "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_ide
 # Node can start with its own packaging fixture while the site builds.
 # Give it the slot previously held by the shorter IDE tests. The IDE
-# tests still use the frozen image and can overlap browser verification.
-ide-tests: reactors | $(if $(strip $(site_deps)),site)
+# tests use the frozen image. Wait for the core join so they cannot take
+# the native slot before the longer language checks become eligible.
+ide-tests: reactors | $(if $(strip $(site_deps)),site core)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" ide-tests "$$LINENO" "$$BASH_COMMAND"' ERR; check_ide
 reactors: ide packages
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" reactors "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_TOOLS_BUILD="$${TOWER_TOOLS_BUILD:-$$HOME/.cache/tower/tools}-reactors" TOWER_BUILD_JOBS=3 prepare_reactors
