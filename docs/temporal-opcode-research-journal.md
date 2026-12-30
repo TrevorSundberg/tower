@@ -291924,3 +291924,44 @@ hashes. The full retry passed the Flexbox component tests at 13.07 and
 11.80 s for one and four compiler workers. Jenkins 1421 for the upstream
 parent had timed out on the one-worker case. Stopped the retry at 293.6 s
 to integrate `1932d82e7` and recheck the native opcode updates.
+
+## Score individual Unity spring launches, 30 December 2026 UTC
+
+The compact historical spring receipt cannot preserve the raw five-arm
+rotation, per-sample managed bytes and CPU counters together. On PID an
+older external reader also counted a zero-tick sample as a win against
+a positive value. In one singleton serial comparison that gave 22 wins
+despite a zero median. The new [raw CSV reader](../scaffolding/benchmarks/intgine/physics/controls/read_spring_launch.tower)
+reported 9 faster and 13 unresolved samples, with the median unresolved.
+It validates the full stream before reporting. CPU and managed bytes are
+sums for the launch cell. A zero Burst statistic is also unresolved.
+
+Used the [physics commands](../scaffolding/benchmarks/intgine/physics/README.md#score-a-fresh-unity-launch)
+with the x64 Linux release compiler (SHA-256
+`560b812efece1477eeac7d957e0ae91401d92cf28988619f1b222bb31e20d053`)
+and repeated with `--no-optimize`. Input on PID came from 96 successful
+Windows Editor launches of the ordinary protocol, with the extended
+diagnostic message and the optional small-batch mode off. All 1,728
+median and p95 pairs agree with the previous reader. Of 38,016 paired
+samples 5,226 had at least one zero timer reading. Both builds agreed on
+LF and CRLF, reversed values with tied distributions, managed allocations
+and zero medians. Each rejected 29 corrupted streams with an error and
+no scores, including the last record missing, malformed order, impossible
+peak memory and counter overflow. PID records are in
+`burst-ready-20261230-0913/score-final`. On one warmed WSL CPU, two runs
+of 250 fresh readers on the same 770 rows took 0.12 s each in release,
+0.12 and 0.13 s with the prior reader, 0.21 s each unoptimized. Release
+used 0.12 CPU s each and peak RSS was 3,264 KiB including the launcher.
+The reader holds fixed arrays for one launch and exits after flushing.
+
+The benchmark itself is unchanged. On the Core Ultra 9 285K, Unity
+6000.3.10f1, Burst 1.8.25 with safety forced and Entities 1.4.3, matched
+two-CPU launches with generic and Skylake DLLs still showed 14.90 µs
+for 16 fixed bodies on the existing worker. A private event and a final
+completion wait lowered that to 10.625 µs against 2.75 µs for scheduled
+Burst in the same trial Editors. The trial lost 13 of 16 dynamic
+4,097-body medians to the unchanged pool over both launch orders.
+Skipping nonfinal gate acquisitions also slowed all eight native
+16/17-body p95 groups against that trial. Keep both policies experimental.
+The next comparison needs to isolate scheduler delay on the combined
+build while preserving all mandatory starts and completions.

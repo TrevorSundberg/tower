@@ -66,6 +66,47 @@ The original callback rows for [launch A](evidence/intervals-A.csv) and [launch 
 
 The checked-in interval CSVs use LF line endings. The byte-exact Windows CSVs, including CRLF, are preserved in the archived worker receipt.
 
+## Score a fresh Unity launch
+
+After a successful `SpringPoolCheck.Run`, check the oracle, Editor exit and
+package locks as above. Keep the original DLL hashes and affinity mask with
+each launch. The [launch reader](controls/read_spring_launch.tower) processes
+one raw `samples.csv` at a time. Use the current Tower release compiler as
+`tc` on Linux x64. Keep the two launches separate.
+
+```sh
+set -eu
+kit=scaffolding/benchmarks/intgine/physics
+out=$(mktemp -d)
+"$tc" "$kit/controls/read_spring_launch.tower" --jobs 1 --cc clang-19 \
+    --target x86_64-pc-linux-gnu --emit exe \
+    --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
+    -o "$out/score"
+for launch in /mnt/c/spring-a /mnt/c/spring-b; do
+    "$out/score" < "$launch/samples.csv" > "$launch/comparisons.csv"
+    test "$(wc -l < "$launch/comparisons.csv")" -eq 19
+done
+```
+
+The reader checks the header, all 770 records, arm rotation, 10 MHz clock,
+batch lengths and working sets before writing any scores. It checks the
+empty scene but leaves it out of the 18 comparisons because Burst skips
+that job. Serial Tower (0) pairs with synchronous Burst (2). Dynamic (1)
+and fixed (4) each pair with scheduled Burst (3). The final four columns
+sum CPU time in 100 ns units and managed bytes over 22 samples per arm.
+Process CPU includes other Editor threads. Managed bytes cover the
+calling thread. Use `intervals.csv` separately for worker overlap.
+
+For µs per dispatch, divide the doubled median by `20 * calls` and
+the p95 by `10 * calls`. A large sample times a batch. Its p95 describes
+variation between batch averages. A zero on either side means the clock
+could not resolve that comparison. The median and p95 labels compare
+the two distributions from Tower's perspective. The four sample counts
+compare matching rounds and sample indices before sorting. They sum to 22.
+Count scheduled Burst only once when summing CPU across arms. The older
+[packet reader](controls/read_samples.tower) produces the compact
+`wall-samples.csv` from archived binary packets.
+
 ## Ordered contacts at fixed body counts
 
 The density fixture keeps the body count fixed at 17, 65 or 257. For each count, three scenes share an X cell and emit all pairs, pairs within groups of four, or zero pairs. A fourth scene spreads X and preserves the third scene's Y coordinates. A deterministic permutation distributes neighbors across input IDs. At 257 bodies the scenes emit 32,896, 384, zero and zero pairs. The spread scene wraps the 256-entry bucket index once. [Generator](contact_density.tower) · [Ordered-ID check](check_density.tower)
