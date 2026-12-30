@@ -30,6 +30,12 @@ fn graph(): Node* {
 fn roots(): Roots {
     return { spare: default, active: *graph() };
 }
+fn Node_cell(node: Node*): i32* { return &node.value; }
+fn Node_copy_cell(node: Node): i32* {
+    var result = alloc(i32, 1);
+    *result = node.value;
+    return result;
+}
 fn forest(): Forest {
     var result: Forest = default;
     result.roots[1] = *graph();
@@ -117,6 +123,13 @@ var before = comptime(pair.active.left.value);
 pair.active.left.value += 4;
 var cell = &pair.active.right[0];
 if before != 31 || cell.value != 35 || pair.spare.left != null || pair.active.value != 2 { failures++; }
+// A method on a copy returns independent storage. The other two calls
+// reach the same relocated node by pointer and by implicit address.
+var detached = &pair.active.copy_cell()[0];
+*detached += 40;
+if *detached != 42 || pair.active.value != 2 || pair.active.left.cell() != &cell.value
+    || pair.active.right[0].cell() != &cell.value { failures++; }
+free(detached);
 // The first index selects a field inside the captured value. The second
 // runs once at the store, after crossing the pointer into the allocation.
 var trees = comptime(forest());

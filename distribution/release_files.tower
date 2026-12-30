@@ -1,0 +1,73 @@
+import tower;
+import library.inferred_arrays;
+import "../scaffolding/tools/tool_process_linux.tower";
+
+extern fn exit(code: i32): void;
+extern fn puts(text: u8*): i32;
+extern fn mkdir(path: u8*, mode: i32): i32;
+extern fn chdir(path: u8*): i32;
+extern fn getcwd(path: u8*, length: usize): u8*;
+extern fn open(path: u8*, flags: i32, mode: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn read(fd: i32, buffer: u8*, length: usize): i64;
+extern fn strlen(text: u8*): usize;
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+extern fn lseek(fd: i32, offset: i64, origin: i32): i64;
+
+fn check(ok: bool, subject: u8*): void {
+    if !ok {
+        puts("Failed to prepare Tower distribution");
+        puts(subject);
+        exit(1);
+    }
+}
+
+fn command(args: u8**): void {
+    check(tool_process_status(tool_process(args[0], args)) == 0, args[0]);
+}
+
+fn capture(args: u8**, path: u8*, mode: i32): void {
+    var fd = open(path, 577, mode);
+    check(fd >= 0, path);
+    var status = tool_process_status(tool_process_output(args[0], args, fd));
+    check(close(fd) == 0 && status == 0, args[0]);
+}
+
+fn write_text(fd: i32, text: u8*): void {
+    var n = strlen(text);
+    check(write(fd, text, n) == convert(i64, n), text);
+}
+
+fn read_text(path: u8*): u8* {
+    var fd = open(path, 0, 0);
+    check(fd >= 0, path);
+    var n = lseek(fd, 0, 2);
+    check(n >= 0 && n <= 16777216 && lseek(fd, 0, 0) == 0, path);
+    var size = convert(usize, n);
+    var text = alloc(u8, size + 1);
+    check(text != null && read(fd, text, size) == n && close(fd) == 0, path);
+    text[size] = 0;
+    check(strlen(text) == size, path);
+    return text;
+}
+
+fn copy_member(source: u8*, target: u8*): void {
+    var args: u8*[_] = {"/bin/cp", "-R", source, target, null};
+    command(&args[0]);
+}
+
+fn concat(a: u8*, b: u8*): u8* {
+    var n = strlen(a);
+    var m = strlen(b);
+    var out = alloc(u8, n + m + 1);
+    check(out != null, "out of memory");
+    for (var i = 0..n) { out[i] = a[i]; }
+    for (var i: usize = 0; i <= m; i++) { out[n + i] = b[i]; }
+    return out;
+}
+
+fn join(a: u8*, b: u8*): u8* {
+    var dir = concat(a, "/");
+    defer free(dir);
+    return concat(dir, b);
+}

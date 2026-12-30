@@ -13,17 +13,21 @@
     $null = New-Item -ItemType Directory -Path $tmp -Force
     try {
         $commit = ''
-        if ($Version -cmatch '^[0-9a-f]{40}$') {
+        $tagPattern = 'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)'
+        if ($Version -cmatch '^[0-9a-f]{40}\z') {
             $commit = $Version
-            $Version = (Invoke-RestMethod "https://raw.githubusercontent.com/$repo/$commit/distribution/VERSION").Trim()
+            $index = Invoke-RestMethod "$releases/latest/download/releases.txt"
+            $rows = @($index -split '\r?\n' | Where-Object { $_ -cmatch "^$tagPattern $commit\z" })
+            if ($rows.Count -ne 1) { throw "No unique release for commit $commit" }
+            $Version = $rows[0].Split(' ')[0]
         }
         if ($Version -ceq 'latest') {
             $url = "$releases/latest/download"
-        } elseif ($Version -cmatch '^v0\.\d+\.\d+$') {
+        } elseif ($Version -cmatch "^$tagPattern\z") {
             $url = "$releases/download/$Version"
-        } else { throw 'Expected latest, v0.x.y or a full released commit' }
+        } else { throw 'Expected latest, vX.Y.Z or a full released commit' }
         $info = (Invoke-RestMethod "$url/release.txt").Trim()
-        if ($info -cnotmatch '^(v0\.\d+\.\d+) ([0-9a-f]{40})$') { throw 'Invalid release metadata' }
+        if ($info -cnotmatch "^($tagPattern) ([0-9a-f]{40})\z") { throw 'Invalid release metadata' }
         $tag, $revision = $Matches[1], $Matches[2]
         if ($Version -cne 'latest' -and $Version -cne $tag) { throw 'Release tag mismatch' }
         if ($commit -and $commit -cne $revision) { throw "Commit $commit has no published release" }
@@ -55,7 +59,7 @@
         $launcher = Join-Path $destination 'tower.cmd'
         & $launcher --version
         if ($LASTEXITCODE -ne 0) { throw 'Tower failed to start' }
-        $pattern = '^' + [regex]::Escape($root) + '\\v0\.\d+\.\d+$'
+        $pattern = '^' + [regex]::Escape($root) + '\\' + $tagPattern + '\z'
         $userPath = [Environment]::GetEnvironmentVariable('Path','User')
         $keep = @($userPath -split ';' | Where-Object { $_ -and $_ -notmatch $pattern })
         [Environment]::SetEnvironmentVariable('Path', (@($destination) + $keep -join ';'), 'User')

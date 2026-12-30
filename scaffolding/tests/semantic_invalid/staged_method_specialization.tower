@@ -1,0 +1,15 @@
+import tower;
+
+struct Box { value: i32; }
+fn Box_read(box: Box): i32 { return box.value; }
+fn Box_set(box: Box*, value: i32): void { box.value = value; }
+
+var box = comptime(init(Box) {value: 2});
+var table: u8[comptime(box.value)];
+fn update(T: type, value: T): void {
+    var n = 2;
+    if box.read() != comptime(n) { return; }
+    box.set(value);
+}
+update(42);
+print(countof(table));

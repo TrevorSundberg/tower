@@ -1,73 +1,123 @@
 # Publishing Tower
 
-See [Installing Tower](../docs/install.md) for the user commands. The public
-`tower` launcher runs a Tower command-line driver with a private copy of Node.
-The WebAssembly compiler, target files and built-in modules come from the
-same verified site as the playground. The development compiler remains
-`towerc`. No part of the installed CLI fetches code at compile time.
+See [Installing Tower](../docs/install.md) for the user commands. Each new
+main revision that passes the Jenkins Tower release job gets a GitHub
+release. The public command is `tower`. The development compiler is `towerc`.
 
-## Choose a version
+## Choose the release line
 
-Use `v0.MINOR.PATCH` in [VERSION](VERSION). Start with `v0.1.0`. Increment
-PATCH for compatible fixes. Increment MINOR and reset PATCH to zero for new
-features or breaking changes. Document breaking changes and migrations in the
-release notes. Reserve v1 for the owner's explicit stability decision.
+[VERSION](VERSION) contains one line, `vMAJOR.MINOR.0`. Leave it alone for
+an ordinary patch. For a minor or major change, edit it **in the commit
+that introduces the change**. Describe any migration in the same commit.
+Reserve v1 for the owner's explicit stability decision.
 
-Choose a fresh version before qualifying the release commit on main.
-One version identifies one published commit. Never move a tag or replace
-a published archive. Both installers resolve a commit via its VERSION file
-and check that the release records exactly that commit in `release.txt`.
-Other main commits may have the same VERSION file and have no release.
+| Last published | VERSION in the successful revision | Next release |
+| --- | --- | --- |
+| v0.2.9 | v0.2.0 | v0.2.10 |
+| v0.2.9 | v0.3.0 | v0.3.0 |
+| v0.3.0 | v0.3.0 | v0.3.1 |
+| v0.3.7 | v1.0.0, future example only | v1.0.0 |
 
-## Verify the compiler
+The publisher reads the line from the exact Jenkins revision. It accepts
+only the current line, the next minor, or the next major with minor zero.
+It rejects malformed, skipped and older lines. Failed and aborted builds
+use no version. A second successful run of a released commit verifies
+its release and keeps its tag. Publication never writes a commit to main.
 
-Use the [complete Tower gates](../AGENTS.md#tower-jenkins-recipe). After
-site packaging, `internal.sh` builds [package.tower](package.tower), builds
-[driver.tower](driver.tower) as Wasm and runs it on the [example](example).
-The [diagnostic check](checks) compiles an invalid import to the same output
-path and requires exit code 1 and the source position of `missing`. The
-original Linux executable must still print `42`. The Node bindings supply
-the command line, local files and subprocesses. The driver selects the
-target, validates options and names the output.
+The latest release's `releases.txt` records one tag and full commit per
+line, oldest first. The first automatic release seeds it from the
+`release.txt` files of v0.1.0 and v0.2.0. Each new release appends one row.
+Both installers pin the selected release, verify its individual
+`release.txt` and archive checksum, and check the embedded compiler version.
 
-Wait for Jenkins to pass on the exact pushed commit. Check its archived
-`site.tar.gz` against the Jenkins checksum, then verify the extracted
-deployment manifest and compare the files to the qualified local package.
-Use the extracted directory as `SITE` below.
+## What Jenkins checks
 
-## Build the downloads
+Run the complete [Tower recipe](../AGENTS.md). Its CLI stage builds
+[package.tower](package.tower) and runs the [version tests](version.tower).
+It compiles [driver.tower](driver.tower) as Wasm and runs the [example](example).
+An [invalid import](checks) must fail at the expected location and leave
+the original executable able to print `42`. This local smoke test uses the
+line label. Only published archives carry the allocated patch number.
 
-From that checkout on Linux x64, set `NATIVE` to the native build directory,
-`WASI_SDK_PATH` to the SDK from the recipe, `NODE_ARCHIVES` to a directory
-with the five archives in [node.sha256](node.sha256) from the
-[Node distribution](https://nodejs.org/dist/v22.23.5/), and `OUT` to a new
-directory. Use absolute paths. Install tar, xz, gzip, zip and unzip. The
-packager verifies the runtime archives before extraction, includes the
-Node license and compiler notices, and creates the checksums.
+## Run the post-build publisher
+
+Jenkins archives `site.tar.gz` and `site.sha256`. A single trusted Linux x64
+publisher polls that job once a minute outside the build executors. The
+publisher needs read access to the Tower job and Git repository, and
+GitHub release access. Keep that access on the publishing host.
+
+Use a private persistent directory `STATE` with a `bin` and a `node`
+subdirectory. Run the following from a qualified checkout using the
+release build's `NATIVE` directory. Prepare the Node 22.23.5 archives listed
+in [node.sha256](node.sha256) from [Node](https://nodejs.org/dist/v22.23.5/).
+Keep that cache available between polls.
 
 ```sh
-work=$(mktemp -d)
-"$NATIVE/towerc" distribution/package.tower --library --emit object -o "$work/package.o"
-"$NATIVE/towerc" --link-executable "$work/package.o" "$NATIVE/guest-host-library.o" -o "$work/package"
-"$work/package" "$NATIVE/towerc" "$WASI_SDK_PATH/bin/wasm-ld" "$SITE" "$OUT" "$(git rev-parse HEAD)" "$NODE_ARCHIVES"
-(cd "$OUT" && sha256sum --check --strict SHA256SUMS)
+mkdir -p "$STATE/bin" "$STATE/node"
+(cd "$STATE/node" && sha256sum --check --strict "$OLDPWD/distribution/node.sha256")
+cp -RL "$NATIVE/towerc" "$NATIVE/share" "$STATE/bin/"
+cp distribution/install.sh distribution/install.ps1 "$STATE/bin/"
+"$NATIVE/towerc" distribution/package.tower --library --emit object -o "$STATE/bin/package.o"
+"$NATIVE/towerc" --link-executable "$STATE/bin/package.o" "$NATIVE/guest-host-library.o" -o "$STATE/bin/package"
+"$STATE/bin/package" --test
 ```
 
-Test the extracted packages and installers in disposable profiles. Check
-latest, tag and commit selection, invalid pins, checksum failure, paths with
-spaces, diagnostics, `tower hello.tower` and `tower --run hello.tower`.
-Record the host used for each check, including emulation.
+Provide Git, gh, jq, kinmen-team, Node 22.23.5, tar, gzip, xz, zip, unzip
+and GNU file utilities. The compiler, SDK and runtime inputs must match
+the qualified release toolchain. Rebuild the trusted binary after changes
+to the publisher. Keep only one active publisher per repository.
 
-## Publish
+Initialize `STATE/cursor` once to the **last consumed** Jenkins build number
+followed by a newline. Preserve it on upgrades. Set `REPO` and `WASI_SDK_PATH`
+to absolute paths. Schedule this command under the signed-in release user.
 
-Push an annotated tag for the verified commit with the repository hooks
-enabled. Create a GitHub draft release for that existing tag. Upload just
-`SHA256SUMS` and the eight files it lists (five archives, both installers and
-`release.txt`). Check every remote asset digest and the tag target before
-publishing the draft as latest. Confirm the public installer URLs and test
-an install from the public release in an empty profile.
+```sh
+cd "$STATE" && bin/package --poll "$REPO" "$WASI_SDK_PATH/bin/wasm-ld"
+```
 
-The site package also carries `install.sh` and `install.ps1` at its root.
-Check both against the release digests at `https://tower-lang.org/` after
-deployment before advertising the shorter URLs. The GitHub download links
-work independently of site deployment.
+Each poll locks the directory, checks the next job in order and waits for
+a terminal result. Success requires a single revision on main, both
+artifacts, a matching archive digest, the deployment manifest and the
+matching installer sources. The compiler Wasm, built-ins, targets and
+notices come from the verified site. The driver and bindings come from
+the matching Git tree. For jobs already in flight at migration, the
+publisher supplies the index-aware installers from its qualified copy.
+
+For a user crontab, define the three absolute paths above and set
+`PATH` to include the tools. The outer lock lets a minute pass quietly
+while a longer upload is still running.
+
+```cron
+* * * * * cd "$STATE" && flock -n -E 0 schedule.lock timeout 15m bin/package --poll "$REPO" "$WASI_SDK_PATH/bin/wasm-ld" >>publisher.log 2>&1
+```
+
+The publisher tests the CLI, verifies the pinned runtimes, builds five
+archives and verifies `SHA256SUMS`. It creates a draft targeting the
+verified commit, uploads missing files and compares all ten GitHub
+asset digests with local checksums. It checks the draft and the previous
+latest release again before publication. The tag target, latest version
+and assets are verified after publication. A per-build receipt stays in
+`STATE/NUMBER`.
+
+## Diagnose and recover
+
+A failed poll leaves the cursor in place. Inspect the log and
+`STATE/working` before the next attempt. Keep its `prepared` marker and
+downloads together so retries can verify and resume the exact upload.
+Never move a tag or replace public assets. A conflicting draft, mismatched
+asset, missing job or expired archive requires investigation. The next
+attempt can finish a matching draft or verify an already published commit.
+
+Use a separate scratch directory with the same `bin` and `node` inputs for
+a read-only rehearsal. Replace `NUMBER` with a retained build number.
+
+```sh
+bin/package --prepare "$REPO" "$WASI_SDK_PATH/bin/wasm-ld" NUMBER
+```
+
+For a new revision the rehearsed downloads are in `working/out`. Test
+latest, tag and commit installs in disposable profiles. Check the
+archive checksum failure case and both `tower hello.tower` and
+`tower --run hello.tower`. To verify an existing release, run
+`"$STATE/bin/package" --verify COMMIT` from an empty directory, using the
+full lowercase commit ID. Neither command publishes a release.

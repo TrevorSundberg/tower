@@ -6,6 +6,7 @@ import semantic_program_types;
 import .library.work_budget_types;
 import semantic_evaluation_types;
 import semantic_evaluation_aggregates;
+import generic_registry_types as registry;
 import semantic_integer_literal;
 import semantic_check_builtins;
 import semantic_known_types;
@@ -30,6 +31,7 @@ import .library.vector;
 import .library.work_graph;
 
 extern fn entity_stage_lease_result(stage: void*, node: void*): WorkBudgetError;
+extern fn entity_component_owner(component: void*): void*;
 
 struct SemanticCapture {
     subject: void*;
@@ -43,7 +45,7 @@ struct SemanticCapture {
     begin: usize;
     end: usize;
     lowering: WorkTicket;
-    pending_indices: bool;
+    pending_uses: bool;
 }
 
 extern fn entity_query_count(kind: void*): usize;
@@ -333,45 +335,88 @@ fn sem_capture_relocated_path(c: SemanticContext*, evaluation: SemanticEvaluatio
     }
 }
 
-fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, evaluation: SemanticEvaluation*, pending: bool*): void {
+// Method resolution attaches an address of the original receiver to the
+// call. Lowering can also pass a copy by pointer, so inspecting the final
+// parameter type alone would incorrectly reject value receivers.
+fn sem_receiver_address(call: void*): bool {
+    var receiver = sem_surface_unwrap(sem_member(sem_member(call, "name"), "base"));
+    if receiver == null { return false; }
+    for (var i = 0 .. sem_child_count(call)) {
+        var operand = sem_get(sem_child(call, i));
+        if operand != null && operand.kind == KAddress && operand.value == receiver { return true; }
+    }
+    return false;
+}
+
+// An array length can request a capture before a generic body is copied.
+// Only the copies get checked. Index their implicit addresses once, on
+// demand, by the original parser entity recorded by the generic registry.
+fn sem_capture_receiver(c: SemanticContext*, call: void*, copies: SemanticTable**): bool {
+    if sem_receiver_address(call) { return true; }
+    if sem_get(call) != null || c.generics == null { return false; }
+    if *copies == null {
+        *copies = sem_table(c);
+        if *copies == null { return false; }
+        var context = bits(registry.GenericContext*, c.generics);
+        var origins = bits(void*, context.origin_type);
+        for (var i = 0 .. entity_query_count(origins)) {
+            var node = entity_component_owner(entity_query_at(origins, i));
+            if sem_is(node, "CoreCall") && sem_receiver_address(node) {
+                if sem_state(c, *copies, generic_definition(c.generics, node)) == null { return false; }
+            }
+        }
+    }
+    return sem_find(*copies, null, call) != null;
+}
+
+fn sem_check_capture_writes(c: SemanticContext*, proof: SemanticSourceBinding*, evaluation: SemanticEvaluation*,
+    pending: bool*, copies: SemanticTable**): void {
     var site = proof.site;
     var address = proof.address;
     var initial_null = false;
-    if !evaluation.aggregate {
-        if !sem_capture_relocated_pointer(c, evaluation.literal) {
-            sem_capture_mutation(c, proof.projected.site, proof.projected.address);
-            return;
-        }
-    } else {
-        var use = proof.projected;
-        while use != null {
-            var cursor: usize = 0;
-            if site == null || sem_offset(c, use.site) < sem_offset(c, site) {
-                var target = sem_capture_relocated_path(c, evaluation, use.path, EvaluationRootProjection, &cursor, pending);
-                if !sem_ok(c) || pending != null && *pending { return; }
-                if target != CaptureTarget.Storage {
-                    site = use.site;
-                    address = use.address;
-                    initial_null = target == CaptureTarget.InitialNull;
-                }
+    var use = proof.projected;
+    // All projections through a relocated pointer leave its own slot fixed.
+    if !evaluation.aggregate && sem_capture_relocated_pointer(c, evaluation.literal) { use = null; }
+    while use != null {
+        if site == null || sem_offset(c, use.site) < sem_offset(c, site) {
+            if sem_is(use.path.last, "CoreCall") {
+                // The receiver type may itself depend on this capture.
+                if pending != null { *pending = true; return; }
+                var by_address = sem_capture_receiver(c, use.path.last, copies);
+                if !sem_ok(c) { return; }
+                if !by_address { use = use.next; continue; }
             }
-            use = use.next;
+            var target = CaptureTarget.Unproven;
+            if evaluation.aggregate {
+                var cursor: usize = 0;
+                target = sem_capture_relocated_path(c, evaluation, use.path, EvaluationRootProjection, &cursor, pending);
+                if !sem_ok(c) || pending != null && *pending { return; }
+            }
+            if target != CaptureTarget.Storage {
+                site = use.site;
+                address = use.address;
+                initial_null = target == CaptureTarget.InitialNull;
+            }
         }
+        use = use.next;
     }
     if initial_null {
         var action = address ? "Taking this address" : "This write";
         sem_fail(c, site, sem_cat(c, action, " prevents compile-time capture. Before initialization a module index is 0 and selects a null pointer here. Provide storage at index 0."));
+    } else if site != null && sem_is(site, "CoreCall") {
+        sem_fail(c, site, "This method takes the receiver's address, preventing compile-time capture");
     } else if site != null { sem_capture_mutation(c, site, address); }
 }
 
 // Only the immutable initializer is available to stage evaluation. Check
 // every deferred path before publishing any run-time storage or known values.
-fn sem_check_capture_indices(c: SemanticContext*): void {
+fn sem_check_capture_uses(c: SemanticContext*): void {
     if !sem_ok(c) || c.capture_inputs == null { return; }
+    var copies: SemanticTable* = null;
     for (var i = 0 .. entity_query_count(c.capture_inputs)) {
         var result = bits(SemanticCapture*, entity_component_data(entity_query_at(c.capture_inputs, i)));
-        if result.pending_indices {
-            sem_check_capture_writes(c, result.proof, result.evaluation, null);
+        if result.pending_uses {
+            sem_check_capture_writes(c, result.proof, result.evaluation, null, &copies);
             if !sem_ok(c) { return; }
         }
     }
@@ -516,7 +561,7 @@ export fn sem_capture_pump(c: SemanticContext*): SemanticPumpResult {
         }
     }
     if sem_ok(c) && projected {
-        sem_check_capture_writes(c, result.proof, result.evaluation, &result.pending_indices);
+        sem_check_capture_writes(c, result.proof, result.evaluation, &result.pending_uses, null);
     }
     var input: IMValueInput* = null;
     if sem_ok(c) {

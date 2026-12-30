@@ -289506,3 +289506,131 @@ standalone interpreter. Intentionally retaining the old components
 count rejected the new 101-test result. PID evidence is in
 burst-transform-shared-buffers-20261230-022700/suites. Check the
 next hosted timings separately because executor contention varies.
+
+### 2026-12-30 · Which method receivers expose a captured binding?
+
+On 86261beca, a box contained 27 when captured. `box.slot()` took
+the box's address implicitly and let the caller change it to 42.
+The equivalent `Box_slot(&box)` was rejected. Conversely, taking
+`&box.copy()[0]` was rejected even though the method took a copy and
+returned a new allocation. Both Graph and Fast reproduced the two
+discrepancies with one and four workers.
+
+The [source scan](../scaffolding/compiler/semantic_source_bindings.tower)
+now records a possible receiver at a method call, including calls
+that appear alone. It keeps the projections leading into the receiver
+and discards those applied to the return value. A direct address on
+an argument keeps its own source site. The
+[capture check](../scaffolding/compiler/semantic_capture_work.tower)
+waits for resolution, which attaches an address of the receiver
+to the call only when the method takes one. A pointer to an aggregate
+copy created during lowering has a different identity. The existing
+relocation test still distinguishes an inline field from a node reached
+through a pointer.
+
+The first prototype missed a generic body when an array length
+requested a capture before specialization. A later proof request for
+a local in that body could also reject a by-value call as a new
+mutation. At the final check, a pending template use can now find its
+checked copies by the generic registry's original parser entity. The
+index is built on demand for that compilation. A specialized local
+proof skips an already recorded receiver only when both the binding
+and the original call match. Unrelated mutations retain the existing
+invalidation check. This rule treats taking an address as an escape
+even if the callee only reads the receiver. It infers no callee effects.
+
+The [example and limits](tower-language-plan.md#captured-bindings-and-method-receivers)
+use existing Tower syntax. The [direct example](../scaffolding/tests/semantic_invalid/staged_method_escape.tower)
+and [generic example](../scaffolding/tests/semantic_invalid/staged_method_specialization.tower)
+were accepted by the original compiler. The new diagnostic identifies
+the implicit address at 8:13 and 12:5 respectively. The pre-existing
+explicit address test still reports 15:13. The
+[storage fixture](../scaffolding/tests/comptime_storage_stages.tower)
+also checks independent and shared cells after relocation. No parser,
+formatter, editor grammar, binary layout or code generator changed.
+
+With the Linux x64 bootstrap and a Release build using LLVM 19,
+all eight focused owner and direct CTests for module loop queries
+and staged aggregates passed with one and four workers. They cover
+both pointer widths. The core-static execution checks passed.
+Both interpreters agreed at both worker counts on 46 receiver
+programs, and the earlier 19 call programs kept their outputs,
+diagnostics and status. Thirteen positive cases, including the
+documentation example, passed Graph, Fast, Linux x64, WASI,
+Foundation replay and a second formatting pass. An intermediate
+build rejected a local named `implicit`, a reserved word. The
+final version names it `by_address`. An early comparison accidentally
+repeated the receiver inputs. The corrected invocation checked all
+76 runs against the recorded call results.
+
+I timed the whole `towerc INPUT --jobs 1 --emit foundation` process
+on CPU 4 with both drivers at the same path. The control was the
+unchanged staged storage fixture from 86261beca. The second program
+captured a box for an array length and called a by-value method
+inside a generic function. After one warmup pair, the median of
+12 alternating pairs went from 284 to 286 ms on the control and
+274 to 277 ms on the generic program. Both compilers emitted
+identical Foundation on each input. These samples include startup
+and do not isolate the checker. The experiments and complete
+commands are in `tower-language-audit/roadmap-20261230-method-receivers`
+beside the checkout.
+
+### December 30 · Select the Tower release from the successful revision
+
+The owner asked for one GitHub release per new successful Jenkins main
+revision. Keep the public command `tower`, both installers, commit pins and
+the v0 release line. The owner reserves the first major bump.
+
+The old scripts read `distribution/VERSION` from a commit. That works for
+a different file per release. Two successive patches on the same line
+would both resolve to the same tag. Jenkins also retries builds and skips
+busy revisions, so its sequence number cannot tell us the next patch.
+
+* [Version selection](../distribution/version.tower) checks a canonical
+  `vMAJOR.MINOR.0` line against the last published tag. An unchanged line
+  advances the patch by one. Advancing one minor or one major starts the
+  new line at patch zero. Reject rollbacks, skipped lines and hand-edited
+  patches. Examples of major changes run only in tests. The checked-in
+  line remains v0.2.0.
+* [Packaging](../distribution/package.tower) runs the version and history
+  tests even for the Jenkins smoke build. Real downloads embed the
+  allocated tag and the full Jenkins SHA, include both release records
+  and fix ZIP member timestamps for the Windows package.
+* [The publisher](../distribution/publish.tower) consumes the completed
+  jobs in order on a trusted host. Keep GitHub access outside build
+  executors. Compare the archive digest, site files and Git revision.
+  Lock the state, save the checked packages during a partial publication,
+  verify all draft asset digests and check the tag and latest release on
+  GitHub. On replay of a published commit verify the old release.
+  [Operator instructions](../distribution/README.md) cover setup,
+  rehearsal and recovery.
+* [Shell](../distribution/install.sh) and
+  [PowerShell](../distribution/install.ps1) resolve commit pins from the
+  latest release index. The exact tag's metadata, archive checksum and
+  version inside the downloaded compiler must agree.
+
+On Linux x64, build with the native compiler and guest host object as in
+the operator instructions. Run `bin/package --test` and run
+`bin/package --verify` with each full released commit in a scratch
+directory. Both v0.1.0 and v0.2.0 matched their published commits and
+asset digests. A read-only rehearsal against Jenkins 1399 at
+`b0d0999299426e824d4ef48cc59bcaaaa6ce8dd6` verified the site archive
+`9f4acdf44964dd6a7ea5a6e1ed8b5962d9633f9b27932f20a173c1b36121a6ca`,
+all 433 assets, all five runtime digests and the five compiler packages.
+This older build served as a test fixture only.
+
+With a local download mirror, both installers selected that rehearsal by
+latest, exact tag and commit. The Linux compiler ran the two-file program
+and its saved executable, both printing 42. PowerShell ran on Linux with
+the CMD launcher under Wine in Windows 10 mode using file handles. A
+malformed tag, unpublished commit, duplicate mapping, wrong release record
+and bad checksum each failed on both paths. No native Windows or macOS
+execution is implied.
+
+Jenkins 1400 and 1401 reached 60.10 s and 60.05 s on
+`tower-selected-flexbox-components-jobs-1` during concurrent platform,
+compiler and browser work. Both failed builds advance the queue without
+allocating a version. Build 1402 also timed out on the same component
+registration. Upstream 9898342bd redistributed those tests across suites
+and kept all 481 cases at both worker counts. Use the upstream grouping
+with its existing deadlines. No additional scheduling change is included.

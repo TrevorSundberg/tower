@@ -1,0 +1,138 @@
+// VERSION selects a release line. The published index, not a build number
+// or a commit count, supplies the last successful patch.
+import tower;
+
+struct ReleaseVersion { major: i32; minor: i32; patch: i32; }
+
+fn equal_text(a: u8*, b: u8*): bool {
+    while *a != 0 && *a == *b { a++; b++; }
+    return *a == *b;
+}
+
+fn version_field(cursor: u8**, delimiter: u8, field: i32*): bool {
+    var p = *cursor;
+    if *p < b'0' || *p > b'9' { return false; }
+    if *p == b'0' && p[1] != delimiter { return false; }
+    var number = 0;
+    while *p >= b'0' && *p <= b'9' {
+        if number >= 100000000 { return false; }
+        number = number * 10 + convert(i32, *p - b'0');
+        p++;
+    }
+    if *p != delimiter { return false; }
+    *field = number;
+    *cursor = &p[1];
+    return true;
+}
+
+fn parse_tag(tag: u8*, value: ReleaseVersion*): bool {
+    if *tag != b'v' { return false; }
+    var cursor = &tag[1];
+    return version_field(&cursor, b'.', &value.major)
+        && version_field(&cursor, b'.', &value.minor)
+        && version_field(&cursor, 0, &value.patch);
+}
+
+fn decimal(out: u8*, number: i32): u8* {
+    if number >= 10 { out = decimal(out, number / 10); }
+    *out = b'0' + convert(u8, number % 10);
+    out[1] = 0;
+    return &out[1];
+}
+
+fn render_tag(value: ReleaseVersion, out: u8*): void {
+    *out = b'v';
+    out = decimal(&out[1], value.major);
+    *out = b'.';
+    out = decimal(&out[1], value.minor);
+    *out = b'.';
+    decimal(&out[1], value.patch);
+}
+
+// A stale build, typo or nonzero patch in VERSION must never reselect an
+// old tag. Only a deliberate change to the next line can reset the patch.
+fn next_tag(latest: u8*, line: u8*, out: u8*): bool {
+    var before: ReleaseVersion;
+    var after: ReleaseVersion;
+    if !parse_tag(latest, &before) || !parse_tag(line, &after) || after.patch != 0 { return false; }
+    if before.major == after.major && before.minor == after.minor {
+        if before.patch == 999999999 { return false; }
+        after.patch = before.patch + 1;
+    } else if before.major == after.major {
+        if after.minor != before.minor + 1 { return false; }
+    } else if after.major != before.major + 1 || after.minor != 0 { return false; }
+    render_tag(after, out);
+    return true;
+}
+
+fn is_revision(text: u8*): bool {
+    for (var i = 0..40) {
+        var c = text[i];
+        if (c < b'0' || c > b'9') && (c < b'a' || c > b'f') { return false; }
+    }
+    return text[40] == 0;
+}
+
+// Sorted oldest first. A retry of any previously published commit is a
+// no-op, even after the release line has advanced.
+struct History { latest: u8[32]; matched: u8[32]; found: bool; }
+
+fn read_history(text: u8*, revision: u8*, result: History*): bool {
+    *result = default;
+    while *text != 0 {
+        var tag: u8[32] = default;
+        var n = 0;
+        while *text != b' ' {
+            if *text == 0 || n >= 31 { return false; }
+            tag[n++] = *text;
+            text++;
+        }
+        text++;
+        var version: ReleaseVersion;
+        if !parse_tag(&tag[0], &version) { return false; }
+        if result.latest[0] != 0 {
+            var line: u8[32];
+            var successor: u8[32];
+            version.patch = 0;
+            render_tag(version, &line[0]);
+            if !next_tag(&result.latest[0], &line[0], &successor[0]) || !equal_text(&tag[0], &successor[0]) { return false; }
+        }
+        var sha: u8[41] = default;
+        for (var i = 0..40) {
+            if *text == 0 { return false; }
+            sha[i] = *text;
+            text++;
+        }
+        if !is_revision(&sha[0]) || *text != 10 { return false; }
+        if equal_text(&sha[0], revision) {
+            if result.found { return false; }
+            result.found = true;
+            result.matched = tag;
+        }
+        result.latest = tag;
+        text++;
+    }
+    return result.latest[0] != 0;
+}
+
+fn version_tests(): bool {
+    var tag: u8[32];
+    var out = &tag[0];
+    var history: History;
+    var rows = "v0.1.0 0000000000000000000000000000000000000000\nv0.2.0 1111111111111111111111111111111111111111\nv0.2.1 2222222222222222222222222222222222222222\n";
+    if !read_history(rows, "1111111111111111111111111111111111111111", &history)
+        || !history.found || !equal_text(&history.matched[0], "v0.2.0") || !equal_text(&history.latest[0], "v0.2.1")
+        || !read_history(rows, "3333333333333333333333333333333333333333", &history)
+        || history.found || read_history("v0.2.0 invalid\n", "", &history)
+        || read_history("v0.2.0 0000000000000000000000000000000000000000\nv0.2.2 1111111111111111111111111111111111111111\n", "", &history) { return false; }
+    return next_tag("v0.2.0", "v0.2.0", out) && equal_text(out, "v0.2.1")
+        && next_tag("v0.2.9", "v0.2.0", out) && equal_text(out, "v0.2.10")
+        && next_tag("v0.2.37", "v0.3.0", out) && equal_text(out, "v0.3.0")
+        && next_tag("v0.3.9", "v1.0.0", out) && equal_text(out, "v1.0.0")
+        && next_tag("v1.0.0", "v1.0.0", out) && equal_text(out, "v1.0.1")
+        && !next_tag("v0.3.1", "v0.2.0", out) && !next_tag("v0.3.1", "v0.5.0", out)
+        && !next_tag("v0.3.1", "v1.1.0", out) && !next_tag("v0.3.1", "v2.0.0", out)
+        && !next_tag("v0.3.1", "v0.3.2", out) && !next_tag("v0.3.1", "v0.03.0", out)
+        && !next_tag("v0.3.1", "v0.3.0-rc", out) && !next_tag("v0.3.1", "v0..0", out)
+        && !next_tag("v0.3.999999999", "v0.3.0", out);
+}

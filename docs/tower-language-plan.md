@@ -988,15 +988,41 @@ storage. Writes, `free`, `realloc` and out-of-range access in a copy are
 diagnosed at the operation. Optional known-value inference never copies,
 because run-time code can change the storage first.
 
+#### Captured bindings and method receivers
+
 A capture requires a fixed binding. A [write through a staged pointer](tower.md#writes-through-a-staged-pointer)
 can change the relocated object while the pointer stays fixed. A store
 through a pointer returned by a call follows the same rule. For example,
 `forward(data)[1] = 42` preserves the binding of `data` when `forward`
 returns its pointer argument. The checker still tracks explicit addresses
 and writes inside the arguments and index. In `&slot(&original)[0]`, the
-inner `&original` exposes the captured variable. A method can also take
-the address of its receiver implicitly, so the source check keeps that
-receiver as a possible destination.
+inner `&original` exposes the captured variable.
+
+The same rule applies to methods. In the
+[staged reads fixture](../scaffolding/tests/comptime_storage_stages.tower),
+`Node_copy_cell` receives a copy and allocates a new cell. Changing the
+cell leaves the captured record fixed.
+
+```tower
+var pair = comptime(roots());
+var before = comptime(pair.active.value);
+var detached = &pair.active.copy_cell()[0];
+*detached += 40;
+print(before);            // 2
+print(pair.active.value); // 2
+print(*detached);         // 42
+free(detached);
+```
+
+A method taking a pointer to an inline receiver exposes that receiver
+even if the caller just saves the result. For example,
+[`box.slot()`](../scaffolding/tests/semantic_invalid/staged_method_escape.tower)
+passes `&box` to `Box_slot`. The checker reports the call that takes
+the implicit address. An existing pointer such as `pair.active.left`
+can still be passed to `Node_cell`, and `pair.active.right[0].cell()`
+can take the address of a node in relocated storage. The check also
+applies when an [array length requires a binding before a generic
+function is instantiated](../scaffolding/tests/semantic_invalid/staged_method_specialization.tower).
 
 Generated objects precede every generated store and pointer declaration, so
 a body's stage can address storage of a module stage declared after it. The

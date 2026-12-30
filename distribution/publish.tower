@@ -1,0 +1,434 @@
+// Trusted post-build host only. Jenkins never receives GitHub credentials.
+// The publisher works in a private state directory under an exclusive lock.
+// No subprocess here evaluates shell text.
+import tower;
+import library.inferred_arrays;
+import "version.tower";
+import "release_files.tower";
+import "../scaffolding/tools/tool_process_linux.tower";
+
+extern fn rename(source: u8*, destination: u8*): i32;
+
+fn line_text(path: u8*): u8* {
+    var text = read_text(path);
+    var n = strlen(text);
+    check(n > 1 && text[n - 1] == 10, path);
+    text[n - 1] = 0;
+    for (var i = 0..n - 1) { check(text[i] != 10, path); }
+    return text;
+}
+
+fn number_text(n: i32): u8* {
+    var value = alloc(u8, 16);
+    check(value != null && n >= 0, "invalid build number");
+    decimal(value, n);
+    return value;
+}
+
+fn build_number(value: u8*): i32 {
+    var n: i32 = 0;
+    check(version_field(&value, 0, &n) && n > 0, "expected a Jenkins build number");
+    return n;
+}
+
+fn store_text(path: u8*, text: u8*): void {
+    var fd = open(path, 577, 420);
+    check(fd >= 0, path);
+    write_text(fd, text);
+    check(close(fd) == 0, path);
+}
+
+fn remove_tree(path: u8*): void {
+    var clean: u8*[_] = {"/bin/rm", "-rf", "--", path, null};
+    command(&clean[0]);
+}
+
+fn jenkins(path: u8*, file: u8*, artifact: bool): void {
+    var args: u8*[_] = {"/usr/bin/env", "kinmen-team", artifact ? "jenkins-admin" : "jenkins", path, null};
+    capture(&args[0], file, 384);
+}
+
+fn query(file: u8*, filter: u8*, output: u8*): void {
+    var args: u8*[_] = {"/usr/bin/jq", "-er", filter, file, null};
+    capture(&args[0], output, 384);
+}
+
+fn job_revision(job: u8*): u8* {
+    var path = concat(job, "/api/json?tree=number,result,building,duration,timestamp,actions[parameters[name,value]],artifacts[fileName]");
+    defer free(path);
+    jenkins(path, "job.json", false);
+    query("job.json", ".number", "build");
+    var number = line_text("build");
+    defer free(number);
+    var actual = concat("/job/tower/", number);
+    defer free(actual);
+    check(equal_text(actual, job), "wrong Jenkins build");
+    query("job.json", "if .building or .result == null then \"wait\" elif .result != \"SUCCESS\" then \"skip\" elif ([.artifacts[].fileName] | sort) != [\"site.sha256\",\"site.tar.gz\"] then error(\"missing Jenkins archive\") else [.actions[].parameters[]? | select(.name==\"REVISION\") | .value] | if length==1 then .[0] else error(\"ambiguous revision\") end end", "decision");
+    var sha = line_text("decision");
+    check(is_revision(sha) || equal_text(sha, "wait") || equal_text(sha, "skip"), "Jenkins revision");
+    return sha;
+}
+
+fn verify_site(job: u8*): void {
+    var digest = concat(job, "/artifact/site.sha256");
+    defer free(digest);
+    var archive = concat(job, "/artifact/site.tar.gz");
+    defer free(archive);
+    jenkins(digest, "site.sha256", true);
+    var format: u8*[_] = {"/bin/grep", "-Ex", "[a-f0-9]{64}  site.tar.gz", "site.sha256", null};
+    var row = line_text("site.sha256");
+    defer free(row);
+    command(&format[0]);
+    jenkins(archive, "site.tar.gz", true);
+    var verify: u8*[_] = {"/usr/bin/sha256sum", "--check", "--strict", "site.sha256", null};
+    command(&verify[0]);
+    check(mkdir("site", 493) == 0, "site");
+    var unpack: u8*[_] = {"/bin/tar", "-xzf", "site.tar.gz", "--no-same-owner", "-C", "site", null};
+    command(&unpack[0]);
+    check(chdir("site") == 0, "site");
+    var links: u8*[_] = {"/usr/bin/find", ".", "!", "-type", "f", "!", "-type", "d", "-print", "-quit", null};
+    capture(&links[0], "../unexpected", 384);
+    var other = read_text("../unexpected");
+    defer free(other);
+    check(*other == 0, "non-regular site asset");
+    var list: u8*[_] = {"/usr/bin/find", ".", "-type", "f", "!", "-path", "./deployment-manifest.json", "-printf", "%P\\n", null};
+    capture(&list[0], "../site-files", 384);
+    var order: u8*[_] = {"/usr/bin/env", "LC_ALL=C", "sort", "../site-files", null};
+    capture(&order[0], "../sorted-files", 384);
+    query("deployment-manifest.json", ".assets | keys[]", "../expected-files");
+    var compare: u8*[_] = {"/usr/bin/cmp", "../expected-files", "../sorted-files", null};
+    command(&compare[0]);
+    query("deployment-manifest.json", ".assets | to_entries[] | if (.key | startswith(\"/\") or contains(\"..\") or contains(\"\\n\")) or (.value | test(\"^[0-9a-f]{64}$\") | not) then error(\"invalid file\") else .value+\"  \"+.key end", "../manifest.sha256");
+    verify[3] = "../manifest.sha256";
+    capture(&verify[0], "../asset-checks", 384);
+    check(chdir("..") == 0, "job");
+}
+
+fn source_files(repo: u8*, revision: u8*, root: u8*): void {
+    var fetch: u8*[_] = {"/usr/bin/git", "-C", repo, "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "origin", "main", null};
+    command(&fetch[0]);
+    var ancestor: u8*[_] = {"/usr/bin/git", "-C", repo, "merge-base", "--is-ancestor", revision, "origin/main", null};
+    command(&ancestor[0]);
+    var file = join(root, "source.tar");
+    defer free(file);
+    var archive: u8*[_] = {"/usr/bin/git", "-C", repo, "archive", "--format=tar", "-o", file, revision, "distribution", "playground/src", null};
+    command(&archive[0]);
+    var unpack: u8*[_] = {"/bin/tar", "-xf", "source.tar", null};
+    command(&unpack[0]);
+    // Establish the source-to-site match before adding the release metadata.
+    var check_script: u8*[_] = {"/usr/bin/cmp", "distribution/install.sh", "site/install.sh", null};
+    command(&check_script[0]);
+    check_script[1] = "distribution/install.ps1";
+    check_script[2] = "site/install.ps1";
+    command(&check_script[0]);
+    // A build already in flight at rollout still has the old installers
+    // which look up a commit by VERSION. Use the qualified index-aware
+    // bootstrap for those two assets only.
+    if access("distribution/version.tower", 0) != 0 {
+        copy_member("../bin/install.sh", "distribution/install.sh");
+        copy_member("../bin/install.ps1", "distribution/install.ps1");
+    }
+}
+
+extern fn access(path: u8*, mode: i32): i32;
+
+fn github(path: u8*, filter: u8*, file: u8*): void {
+    var args: u8*[_] = {"/usr/bin/env", "gh", "api", path, "--jq", filter, null};
+    capture(&args[0], file, 384);
+}
+
+fn latest_release(): u8* {
+    github("repos/TrevorSundberg/tower/releases/latest", ".tag_name", "latest");
+    var tag = line_text("latest");
+    var version: ReleaseVersion;
+    check(parse_tag(tag, &version), "latest GitHub release is not a Tower version");
+    return tag;
+}
+
+fn download(tag: u8*, asset: u8*, out: u8*): void {
+    var args: u8*[_] = {"/usr/bin/env", "gh", "release", "download", tag, "-R", "TrevorSundberg/tower", "-p", asset, "-O", out, "--clobber", null};
+    command(&args[0]);
+}
+
+fn published_history(latest: u8*, revision: u8*): bool {
+    if equal_text(latest, "v0.2.0") {
+        // These are the only two releases that predate releases.txt.
+        download("v0.1.0", "release.txt", "first");
+        download("v0.2.0", "release.txt", "second");
+        var combine: u8*[_] = {"/bin/cat", "first", "second", null};
+        capture(&combine[0], "previous", 420);
+    } else {
+        download(latest, "releases.txt", "previous");
+    }
+    var history: History;
+    var text = read_text("previous");
+    defer free(text);
+    check(read_history(text, revision, &history) && equal_text(&history.latest[0], latest), "release index does not match latest");
+    if history.found {
+        var tag = &history.matched[0];
+        var ref = concat("repos/TrevorSundberg/tower/commits/", tag);
+        defer free(ref);
+        github(ref, ".sha", "published-sha");
+        var sha = line_text("published-sha");
+        defer free(sha);
+        check(equal_text(sha, revision), "indexed commit does not match its tag");
+        download(tag, "release.txt", "published-release");
+        var record = read_text("published-release");
+        defer free(record);
+        var existing: History;
+        check(read_history(record, revision, &existing) && existing.found && equal_text(&existing.latest[0], tag), "invalid existing release");
+        var api = concat("repos/TrevorSundberg/tower/releases/tags/", tag);
+        defer free(api);
+        download(tag, "SHA256SUMS", "SHA256SUMS");
+        verify_assets(api);
+        puts(tag);
+    }
+    return history.found;
+}
+
+fn verify_tag(repo: u8*, tag: u8*, revision: u8*): void {
+    var ref = concat("refs/tags/", tag);
+    defer free(ref);
+    var args: u8*[_] = {"/usr/bin/git", "-C", repo, "ls-remote", "--refs", "origin", ref, null};
+    capture(&args[0], "tag-ref", 384);
+    var text = read_text("tag-ref");
+    defer free(text);
+    if revision == null {
+        check(text[0] == 0, "refusing to reuse an existing tag");
+    } else {
+        var prefix = concat(revision, "\t");
+        defer free(prefix);
+        var wanted = concat(prefix, ref);
+        defer free(wanted);
+        var actual = line_text("tag-ref");
+        defer free(actual);
+        check(equal_text(actual, wanted), "published tag revision mismatch");
+    }
+}
+
+fn draft_id(tag: u8*, revision: u8*): u8* {
+    var before = concat(".[] | select(.tag_name==\"", tag);
+    defer free(before);
+    var match_tag = concat(before, "\") | if .draft and .target_commitish==\"");
+    defer free(match_tag);
+    var match_sha = concat(match_tag, revision);
+    defer free(match_sha);
+    var filter = concat(match_sha, "\" and (.body|startswith(\"Tower compiler from Jenkins build \")) then .id else error(\"release conflict\") end");
+    defer free(filter);
+    github("repos/TrevorSundberg/tower/releases?per_page=100", filter, "draft");
+    var result = read_text("draft");
+    if *result == 0 { return result; }
+    free(result);
+    result = line_text("draft");
+    for (var i = 0..strlen(result)) { check(result[i] >= b'0' && result[i] <= b'9', "invalid release id"); }
+    return result;
+}
+
+fn verify_assets(api: u8*): void {
+    github(api, ".assets[] | select(.state==\"uploaded\" and (.digest|startswith(\"sha256:\"))) | .digest[7:]+\"  \"+.name", "remote.sha256");
+    var sums: u8*[_] = {"/usr/bin/sha256sum", "SHA256SUMS", null};
+    capture(&sums[0], "index.sha256", 420);
+    var order: u8*[_] = {"/usr/bin/sort", "index.sha256", "SHA256SUMS", null};
+    capture(&order[0], "wanted.sha256", 420);
+    order[1] = "remote.sha256";
+    order[2] = null;
+    capture(&order[0], "received.sha256", 420);
+    var compare: u8*[_] = {"/usr/bin/cmp", "wanted.sha256", "received.sha256", null};
+    command(&compare[0]);
+}
+
+fn publish(repo: u8*, build: u8*, revision: u8*, latest: u8*, tag: u8*): void {
+    var project = "TrevorSundberg/tower";
+    var current = latest_release();
+    defer free(current);
+    check(equal_text(current, latest), "latest changed while packaging");
+    verify_tag(repo, tag, null);
+    var id = draft_id(tag, revision);
+    if *id == 0 {
+        free(id);
+        var title = concat("Tower ", tag);
+        defer free(title);
+        var fd = open("notes.md", 577, 420);
+        check(fd >= 0, "notes");
+        write_text(fd, "Tower compiler from Jenkins build ");
+        write_text(fd, build);
+        write_text(fd, " at `");
+        write_text(fd, revision);
+        write_text(fd, "`.\n\n[Install Tower](https://github.com/TrevorSundberg/tower/blob/main/docs/install.md) · [Changes since ");
+        write_text(fd, latest);
+        write_text(fd, "](https://github.com/TrevorSundberg/tower/compare/");
+        write_text(fd, latest);
+        write_text(fd, "...");
+        write_text(fd, tag);
+        write_text(fd, ")\n\nDownload the archive for your platform or use the installers below. SHA256SUMS covers all nine files.\n");
+        check(close(fd) == 0, "notes");
+        var create: u8*[_] = {"/usr/bin/env", "gh", "release", "create", tag, "-R", project, "--draft", "--target", revision, "--title", title, "--notes-file", "notes.md", null};
+        command(&create[0]);
+        id = draft_id(tag, revision);
+    }
+    defer free(id);
+    check(*id != 0, "missing draft");
+    var api = concat("repos/TrevorSundberg/tower/releases/", id);
+    defer free(api);
+    // On retry only add missing assets. Never replace an uploaded file.
+    github(api, ".assets[].name", "uploaded");
+    var names: u8*[_] = {"tower-linux-x64.tar.gz", "tower-linux-arm64.tar.gz", "tower-macos-x64.tar.gz", "tower-macos-arm64.tar.gz",
+        "tower-windows-x64.zip", "install.sh", "install.ps1", "release.txt", "releases.txt", "SHA256SUMS"};
+    var upload: u8*[18] = default;
+    upload[0] = "/usr/bin/env"; upload[1] = "gh"; upload[2] = "release"; upload[3] = "upload";
+    upload[4] = tag; upload[5] = "-R"; upload[6] = project;
+    var count = 7;
+    foreach (var name in &names) {
+        var exists: u8*[_] = {"/bin/grep", "-Fxq", name, "uploaded", null};
+        var status = tool_process_status(tool_process(exists[0], &exists[0]));
+        check(status == 0 || status == 1, "draft contents");
+        if status == 1 { upload[count++] = name; }
+    }
+    if count > 7 { command(&upload[0]); }
+    verify_assets(api);
+    var checked = draft_id(tag, revision);
+    defer free(checked);
+    check(equal_text(checked, id), "draft changed during upload");
+    var prior = latest_release();
+    defer free(prior);
+    check(equal_text(prior, latest), "latest changed during upload");
+    verify_tag(repo, tag, null);
+    var promote: u8*[_] = {"/usr/bin/env", "gh", "api", api, "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true", "--silent", null};
+    command(&promote[0]);
+    verify_tag(repo, tag, revision);
+    verify_assets(api);
+    var now = latest_release();
+    defer free(now);
+    check(equal_text(now, tag), "published release is not latest");
+    puts(tag);
+}
+
+fn build_archives(home: u8*, repo: u8*, linker: u8*, job: u8*, revision: u8*): void {
+    var root = join(home, "working");
+    defer free(root);
+    verify_site(job);
+    source_files(repo, revision, root);
+    var packager = join(home, "bin/package");
+    defer free(packager);
+    var compiler = join(home, "bin/towerc");
+    defer free(compiler);
+    var node = join(home, "node");
+    defer free(node);
+    var site = join(root, "site");
+    defer free(site);
+    var output = join(root, "out");
+    defer free(output);
+    var run: u8*[_] = {"/usr/bin/env", "-i", "PATH=/opt/node-v22.23.5-linux-x64/bin:/usr/local/bin:/usr/bin:/bin", "HOME=/nonexistent",
+        packager, compiler, linker, site, output, revision, node, "previous", null};
+    command(&run[0]);
+}
+
+fn prepare_release(home: u8*, repo: u8*, linker: u8*, job: u8*, build: u8*, revision: u8*, live: bool): void {
+    var latest = latest_release();
+    defer free(latest);
+    if published_history(latest, revision) {
+        puts("This commit has already been published");
+        return;
+    }
+    if access("prepared", 0) != 0 {
+        build_archives(home, repo, linker, job, revision);
+        if live {
+            var mark = concat(build, "\n");
+            defer free(mark);
+            store_text("prepared.new", mark);
+            check(rename("prepared.new", "prepared") == 0, "prepared build number");
+        }
+    }
+    check(chdir("out") == 0, "out");
+    var verify: u8*[_] = {"/usr/bin/sha256sum", "--check", "--strict", "SHA256SUMS", null};
+    command(&verify[0]);
+    var text = read_text("releases.txt");
+    defer free(text);
+    var history: History;
+    var before = read_text("../previous");
+    defer free(before);
+    var record = read_text("release.txt");
+    defer free(record);
+    var combined = concat(before, record);
+    defer free(combined);
+    check(equal_text(combined, text) && read_history(text, revision, &history) && history.found
+        && equal_text(&history.latest[0], &history.matched[0]), "new release index");
+    var tag = &history.latest[0];
+    puts(tag);
+    if live {
+        publish(repo, build, revision, latest, tag);
+        var receipt = join(home, build);
+        defer free(receipt);
+        var directory: u8*[_] = {"/bin/mkdir", "-p", receipt, null};
+        command(&directory[0]);
+        var save: u8*[_] = {"/bin/cp", "release.txt", "SHA256SUMS", "remote.sha256", "../site.sha256", "../decision", receipt, null};
+        command(&save[0]);
+    }
+}
+
+extern fn flock(fd: i32, operation: i32): i32;
+
+// One invocation consumes at most one completed build. Keep the cursor
+// unchanged on every error, including a lost response during publication.
+fn poll(argv: u8**, live: bool): i32 {
+    var lock = open("publisher.lock", 65, 384);
+    check(lock >= 0 && flock(lock, 6) == 0, "another publisher holds the lock");
+    var home: u8[4096];
+    check(getcwd(&home[0], countof(home)) != null, "publisher directory");
+    var repo = argv[2];
+    var linker = argv[3];
+    check(repo[0] == b'/' && linker[0] == b'/', "use absolute repo and linker paths");
+    var n: i32;
+    if live {
+        var last = line_text("cursor");
+        defer free(last);
+        n = build_number(last) + 1;
+        jenkins("/job/tower/api/json?tree=lastBuild[number]", "head.json", false);
+        query("head.json", ".lastBuild.number", "head");
+        var head = line_text("head");
+        defer free(head);
+        if n > build_number(head) { return 0; }
+    } else {
+        n = build_number(argv[4]);
+    }
+    var build = number_text(n);
+    defer free(build);
+    var job = concat("/job/tower/", build);
+    defer free(job);
+    var resume = false;
+    if access("working", 0) == 0 {
+        check(access("working/.tower-publisher", 0) == 0, "unrelated working directory");
+        if access("working/prepared", 0) == 0 {
+            check(live, "use a separate state directory for rehearsals");
+            var prior = line_text("working/prepared");
+            defer free(prior);
+            var previous = build_number(prior);
+            check(previous == n || previous == n - 1, "release cursor disagrees with prepared build");
+            resume = previous == n;
+        }
+        if !resume { remove_tree("working"); }
+    }
+    if !resume {
+        check(mkdir("working", 448) == 0, "working");
+        store_text("working/.tower-publisher", "Tower release publisher\n");
+    }
+    check(chdir("working") == 0, "working");
+    var decision = resume ? line_text("decision") : job_revision(job);
+    defer free(decision);
+    if resume { check(is_revision(decision), "invalid prepared revision"); }
+    if equal_text(decision, "wait") { return 0; }
+    puts(job);
+    puts(decision);
+    if is_revision(decision) {
+        prepare_release(&home[0], repo, linker, job, build, decision, live);
+    }
+    if live {
+        check(chdir(&home[0]) == 0, "publisher directory");
+        var row = concat(build, "\n");
+        defer free(row);
+        store_text("cursor.new", row);
+        check(rename("cursor.new", "cursor") == 0, "release cursor");
+        remove_tree("working");
+    }
+    return 0;
+}

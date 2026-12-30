@@ -17,7 +17,7 @@ install_tower() (
         Darwin:arm64) platform=macos-arm64 ;;
         *) die "Unsupported host. Use https://tower-lang.org/playground/" ;;
     esac
-    [ "$#" -le 1 ] || die "Expected latest, v0.x.y or a released commit"
+    [ "$#" -le 1 ] || die "Expected latest, vX.Y.Z or a released commit"
     repo=TrevorSundberg/tower
     releases="https://github.com/$repo/releases"
     home="$HOME/.tower"
@@ -26,21 +26,26 @@ install_tower() (
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
     version=${1-latest}
+    tag_pattern='v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+    case "$version" in *[!v0-9a-f.]*)
+        [ "$version" = latest ] || die "Expected latest, vX.Y.Z or a full released commit" ;;
+    esac
     commit=
     if printf '%s\n' "$version" | grep -Eq '^[0-9a-f]{40}$'; then
         commit=$version
-        fetch "https://raw.githubusercontent.com/$repo/$commit/distribution/VERSION" "$tmp/tag" ||
-            die "No release for commit $commit"
-        version=$(cat "$tmp/tag")
+        fetch "$releases/latest/download/releases.txt" "$tmp/index" || die "Could not read the release index"
+        version=$(awk -v sha="$commit" 'NF == 2 && $2 == sha { tag=$1; n++ } END { if (n == 1) print tag }' "$tmp/index")
+        printf '%s\n' "$version" | grep -Eq "^$tag_pattern\$" || die "No unique release for commit $commit"
     fi
     if [ "$version" = latest ]; then
         url=$releases/latest/download
     else
-        printf '%s\n' "$version" | grep -Eq '^v0\.[0-9]+\.[0-9]+$' || die "Expected latest, v0.x.y or a full released commit"
+        printf '%s\n' "$version" | grep -Eq "^$tag_pattern\$" || die "Expected latest, vX.Y.Z or a full released commit"
         url=$releases/download/$version
     fi
     fetch "$url/release.txt" "$tmp/release" || die "No published release for $version"
-    grep -Eq '^v0\.[0-9]+\.[0-9]+ [0-9a-f]{40}$' "$tmp/release" || die "Invalid release metadata"
+    [ "$(wc -l <"$tmp/release")" -eq 1 ] &&
+        grep -Eq "^$tag_pattern [0-9a-f]{40}\$" "$tmp/release" || die "Invalid release metadata"
     read -r tag revision <"$tmp/release"
     [ "$version" = latest ] || [ "$version" = "$tag" ] || die "Release tag mismatch"
     [ -z "$commit" ] || [ "$commit" = "$revision" ] || die "Commit $commit has no published release"
@@ -67,7 +72,7 @@ install_tower() (
         mv "$tmp/tower" "$destination"
     fi
     if [ -L "$home/bin" ]; then
-        case "$(readlink "$home/bin")" in versions/v0.*) ;; *) die "Existing link at $home/bin" ;; esac
+        readlink "$home/bin" | grep -Eq "^versions/$tag_pattern\$" || die "Existing link at $home/bin"
     elif [ -e "$home/bin" ]; then
         die "Existing directory at $home/bin"
     fi

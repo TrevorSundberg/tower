@@ -8,10 +8,12 @@ You don't need administrator access, a separate compiler or a system Node instal
 
 ## Choose a release
 
-The installer defaults to the latest release. Pass a tag to pin a version.
+The installer defaults to the latest release. Each new revision that passes
+the Tower release job gets its own version. Pass a tag to pin a version.
 To pin a commit, replace `v0.2.0` in either command with the full 40-character
-lowercase commit ID from the release's `release.txt`. Only published commits
-have packages. An unpublished ID fails without switching to a different build.
+lowercase commit ID from the [release list](https://github.com/TrevorSundberg/tower/releases/latest/download/releases.txt).
+The installer checks the chosen tag and commit against that release's
+`release.txt`. An unpublished ID leaves your current installation in place.
 
 **macOS or Linux**
 

@@ -3,47 +3,9 @@
 import tower;
 import library.inferred_arrays;
 import "../scaffolding/tools/tool_process_linux.tower";
-
-extern fn exit(code: i32): void;
-extern fn puts(text: u8*): i32;
-extern fn mkdir(path: u8*, mode: i32): i32;
-extern fn chdir(path: u8*): i32;
-extern fn getcwd(path: u8*, length: usize): u8*;
-extern fn open(path: u8*, flags: i32, mode: i32): i32;
-extern fn close(fd: i32): i32;
-extern fn read(fd: i32, buffer: u8*, length: usize): i64;
-extern fn strlen(text: u8*): usize;
-extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
-
-fn check(ok: bool, subject: u8*): void {
-    if !ok {
-        puts("Failed to prepare Tower distribution");
-        puts(subject);
-        exit(1);
-    }
-}
-
-fn command(args: u8**): void {
-    check(tool_process_status(tool_process(args[0], args)) == 0, args[0]);
-}
-
-fn capture(args: u8**, path: u8*, mode: i32): void {
-    var fd = open(path, 577, mode);
-    check(fd >= 0, path);
-    var status = tool_process_status(tool_process_output(args[0], args, fd));
-    check(close(fd) == 0 && status == 0, args[0]);
-}
-
-fn write_text(fd: i32, text: u8*): void {
-    var n = strlen(text);
-    check(write(fd, text, n) == convert(i64, n), text);
-}
-
-fn copy_member(source: u8*, target: u8*): void {
-    var args: u8*[_] = {"/bin/cp", "-R", source, target, null};
-    command(&args[0]);
-}
-
+import "version.tower";
+import "publish.tower";
+import "release_files.tower";
 fn expect_text(path: u8*, wanted: u8*): void {
     var fd = open(path, 0, 0);
     check(fd >= 0, path);
@@ -79,7 +41,9 @@ fn package(host: u8*, archive: u8*, node: u8*, license: u8*, windows: bool): voi
         unzip[3] = license;
         capture(&unzip[0], "tower/lib/LICENSE.node", 420);
         copy_member("tower.cmd", "tower/tower.cmd");
-        var zip: u8*[_] = {"/usr/bin/zip", "-Xqr", host, "tower", null};
+        var stamp: u8*[_] = {"/usr/bin/find", "tower", "-exec", "/usr/bin/touch", "-h", "-d", "@315532800", "{}", "+", null};
+        command(&stamp[0]);
+        var zip: u8*[_] = {"/usr/bin/env", "TZ=UTC", "zip", "-Xqr", host, "tower", null};
         command(&zip[0]);
     } else {
         var unpack: u8*[_] = {"/bin/tar", "-xOf", archive, node, null};
@@ -118,28 +82,25 @@ fn release(inputs: u8*, manifest: u8*): void {
         }
         package(names[i], archive, runtime, license, windows);
     }
-    var sums: u8*[_] = {"/usr/bin/sha256sum", names[0], names[1], names[2], names[3], names[4], "install.sh", "install.ps1", "release.txt", null};
+    var sums: u8*[_] = {"/usr/bin/sha256sum", names[0], names[1], names[2], names[3], names[4], "install.sh", "install.ps1", "release.txt", "releases.txt", null};
     capture(&sums[0], "SHA256SUMS", 420);
 }
 
-fn concat(a: u8*, b: u8*): u8* {
-    var n = strlen(a);
-    var m = strlen(b);
-    var out = alloc(u8, n + m + 1);
-    check(out != null, "out of memory");
-    for (var i = 0..n) { out[i] = a[i]; }
-    for (var i: usize = 0; i <= m; i++) { out[n + i] = b[i]; }
-    return out;
-}
-
-fn join(a: u8*, b: u8*): u8* {
-    var dir = concat(a, "/");
-    defer free(dir);
-    return concat(dir, b);
-}
-
 export fn main(argc: i32, argv: u8**): i32 {
-    check(argc == 6 || argc == 7, "package COMPILER WASM_LD SITE OUTPUT REVISION [NODE_ARCHIVES]");
+    check(version_tests(), "release version tests");
+    if argc == 4 && equal_text(argv[1], "--poll") { return poll(argv, true); }
+    if argc == 5 && equal_text(argv[1], "--prepare") { return poll(argv, false); }
+    if argc == 3 && equal_text(argv[1], "--verify") {
+        var latest = latest_release();
+        defer free(latest);
+        check(is_revision(argv[2]) && published_history(latest, argv[2]), "unpublished revision");
+        return 0;
+    }
+    if argc == 2 && equal_text(argv[1], "--test") {
+        puts("Passed release line, patch, history and retry checks");
+        return 0;
+    }
+    check(argc == 6 || argc == 8, "package COMPILER WASM_LD SITE OUTPUT REVISION [NODE_ARCHIVES PREVIOUS_INDEX]");
     var compiler = argv[1];
     var linker = argv[2];
     var site = argv[3];
@@ -157,6 +118,17 @@ export fn main(argc: i32, argv: u8**): i32 {
     var n = read(fd, &version[0], countof(version));
     check(close(fd) == 0 && n > 5 && n < 64 && version[n - 1] == 10, "VERSION");
     version[n - 1] = 0;
+    var line: ReleaseVersion;
+    check(strlen(&version[0]) == convert(usize, n - 1) && parse_tag(&version[0], &line) && line.patch == 0,
+        "distribution/VERSION must contain vMAJOR.MINOR.0");
+    var rows: u8* = null;
+    if argc == 8 {
+        rows = read_text(argv[7]);
+        var history: History;
+        check(is_revision(revision) && read_history(rows, revision, &history), "invalid release history or revision");
+        check(!history.found, "already released this commit");
+        check(next_tag(&history.latest[0], &version[0], &version[0]), "VERSION must keep the line or advance one minor or major");
+    }
     check(chdir(out) == 0 && mkdir("tower", 493) == 0 && mkdir("tower/lib", 493) == 0, out);
     var bind: u8*[_] = {linker, "--no-entry", "--allow-undefined", "--export=driver_entry", "--strip-all", "-o", "tower/lib/driver.wasm", "driver.o", null};
     command(&bind[0]);
@@ -175,7 +147,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     command(&hosts[0]);
     copy_member("distribution/example", out);
     copy_member("distribution/checks", out);
-    if argc == 7 {
+    if argc == 8 {
         var launcher = join(out, "launcher");
         defer free(launcher);
         copy_member("distribution/tower", launcher);
@@ -190,11 +162,17 @@ export fn main(argc: i32, argv: u8**): i32 {
     write_text(fd, revision); write_text(fd, ")\n");
     check(close(fd) == 0, "version.txt");
     smoke();
-    if argc == 7 {
+    if argc == 8 {
         fd = open("release.txt", 577, 420);
         check(fd >= 0, "release.txt");
         write_text(fd, &version[0]); write_text(fd, " "); write_text(fd, revision); write_text(fd, "\n");
         check(close(fd) == 0, "release.txt");
+        fd = open("releases.txt", 577, 420);
+        check(fd >= 0, "releases.txt");
+        write_text(fd, rows);
+        free(rows);
+        write_text(fd, &version[0]); write_text(fd, " "); write_text(fd, revision); write_text(fd, "\n");
+        check(close(fd) == 0, "releases.txt");
         var manifest = join(&root[0], "distribution/node.sha256");
         defer free(manifest);
         release(argv[6], manifest);
