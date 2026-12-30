@@ -1,0 +1,50 @@
+// Synthetic stdout for one launch of controls/spring_cadence.tower.
+import tower;
+import library.decimal_text;
+import .fixture;
+
+fn block(bodies: u64, us: u64, pass: u64, traced: bool): void {
+    var mask: u64 = (convert(u64,1) << 63) | 3;
+    var hz: u64 = 1000001;
+    var gap = (us*hz+999999)/1000000;
+    for (var s: u64 = 0; s < 127; ++s) {
+        var row: u64[15] = {mask,hz,0,bodies,us,pass,traced ? 1 : 0,s,gap,126-s,0,0,0,0,0};
+        if traced {
+            if s == 0 {
+                // The entire dispatch fits within one clock tick.
+                row[9] = 0;
+                row[14] = bodies == 3 ? 3 : 4;
+            } else if s <= 60 {
+                row[9] = 20; row[10] = 11; row[11] = 11; row[12] = 16; row[14] = 1;
+            } else if s < 120 {
+                // Sample 119 ties the last seven on time but has a long drain.
+                row[9] = s == 119 ? 40 : 24;
+                row[10] = 1; row[11] = 6; row[12] = 8; row[13] = 1;
+            } else {
+                row[9] = 40; row[10] = 2; row[11] = 24; row[12] = 27;
+            }
+        }
+        var text: u8[315];
+        var pos: usize = 0;
+        for (var i: usize = 0; i < countof(row); ++i) {
+            pos += decimal_unsigned(&text[pos],row[i]);
+            text[pos] = i+1 == countof(row) ? 10 : 44;
+            ++pos;
+        }
+        send(&text[0],pos);
+    }
+}
+
+var header: u8* = "mask,hz,constrained,bodies,requested_us,pass,traced,sample,gap_ticks,dispatch_ticks,caller_entry_ticks,last_entry_ticks,last_finish_ticks,overlap_ticks,zero_spans\n";
+var length: usize = 0;
+while header[length] != 0 { ++length; }
+send(header,length);
+var sizes: u64[4] = {3,17,65,129};
+var gaps: u64[4] = {0,35,150,300};
+for (var pass: u64 = 0; pass < 2; ++pass) {
+    for (var i: usize = 0; i < 16; ++i) {
+        var cell = pass == 0 ? i : 15-i;
+        block(sizes[cell%4],gaps[cell/4],pass,pass == 1);
+        block(sizes[cell%4],gaps[cell/4],pass,pass == 0);
+    }
+}

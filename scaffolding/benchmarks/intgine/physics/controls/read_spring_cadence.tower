@@ -1,0 +1,137 @@
+// Read one complete controls/spring_cadence.tower launch. Keep the
+// uninstrumented timing ranks separate from callback observations.
+import tower;
+import library.decimal_text;
+import .fixture;
+import spring_launch_data;
+
+// The Windows affinity mask can have bit 63 set. The clock and its
+// differences come from signed counters and use the ordinary CSV parser.
+fn read_mask(input: Input*): u64 {
+    var ch = next_byte(input);
+    var mask: u64 = 0;
+    while ch >= 48 && ch <= 57 {
+        var digit = convert(u64,ch-48);
+        if mask > (~convert(u64,0) - digit) / 10 { trap("Spring affinity mask overflow",1); }
+        mask = mask*10 + digit;
+        ch = next_byte(input);
+    }
+    if ch != 44 || mask == 0 { trap("Missing spring affinity mask",1); }
+    return mask;
+}
+
+struct Launch { mask: u64; hz: i64; constrained: i64; }
+struct Call { ticks: i64; caller: i64; last: i64; finish: i64; }
+struct Block { values: u64[18]; }
+struct Counts { later: u64; entry_gap: u64; drain: u64; }
+
+fn count_call(counts: Counts*, row: Call*): void {
+    // Last entry includes the caller. A tie cannot identify the last worker.
+    if row.last > row.caller { ++counts.later; }
+    if row.last-row.caller > row.ticks/2 { ++counts.entry_gap; }
+    if row.ticks-row.finish > row.ticks/2 { ++counts.drain; }
+}
+
+fn read_block(input: Input*, launch: Launch*, block: i64, result: Block*): void {
+    var counts: i64[4] = {3,17,65,129};
+    var gaps: i64[4] = {0,35,150,300};
+    var pass = block/32;
+    var cell = pass == 0 ? block/2 : 31-block/2;
+    var bodies = counts[cell%4];
+    var delay = gaps[cell/4];
+    var trace: i64 = block%2 == pass ? 0 : 1;
+    var lanes = bodies < 4 ? bodies : 4;
+    var calls: Call[127];
+    var overlaps: u64 = 0;
+    var unresolved: u64 = 0;
+    for (var i: i64 = 0; i < 127; ++i) {
+        var mask = read_mask(input);
+        var hz = number(input,false);
+        var constrained = number(input,false);
+        if block == 0 && i == 0 {
+            var rest = mask & (mask-1);
+            if hz == 0 || constrained > 1 ||
+                (constrained == 1 && rest != 0 && (rest & (rest-1)) != 0) {
+                trap("Invalid spring frequency or wait policy",1);
+            }
+            *launch = {mask: mask, hz: hz, constrained: constrained};
+        }
+        if mask != launch.mask || hz != launch.hz || constrained != launch.constrained {
+            trap("Changed spring cadence launch",1);
+        }
+        if number(input,false) != bodies || number(input,false) != delay ||
+            number(input,false) != pass || number(input,false) != trace || number(input,false) != i {
+            trap("Wrong spring cadence cell or sample order",1);
+        }
+        var pause = (hz/1000000)*delay + ((hz%1000000)*delay+999999)/1000000;
+        if number(input,false) < pause { trap("Short spring cadence gap",1); }
+        var row: Call;
+        row.ticks = number(input,false);
+        row.caller = number(input,false);
+        row.last = number(input,false);
+        row.finish = number(input,false);
+        var overlap = number(input,false);
+        var zero = number(input,true);
+        if row.caller > row.last || row.last > row.finish || row.finish > row.ticks ||
+            overlap > row.finish || zero > lanes || (overlap > 0 && lanes-zero < 2) ||
+            (zero == lanes && row.finish != row.last) {
+            trap("Invalid spring callback timing",1);
+        }
+        // A callback starting at the last tick cannot have positive duration.
+        if trace != 0 && ((row.finish == 0 && zero != lanes) ||
+            (row.finish == row.last && zero == 0)) {
+            trap("Missing zero-duration spring callbacks",1);
+        }
+        if trace == 0 && (row.finish != 0 || zero != 0) { trap("Unexpected spring trace",1); }
+        if overlap > 0 { ++overlaps; }
+        if zero > 0 { ++unresolved; }
+        // Keep each call intact. Equal durations retain their input order.
+        var j = i;
+        while j > 0 && calls[j-1].ticks > row.ticks {
+            calls[j] = calls[j-1];
+            --j;
+        }
+        calls[j] = row;
+    }
+
+    var all: Counts = default;
+    var slow: Counts = default;
+    var zero_calls: u64 = 0;
+    for (var i: usize = 0; i < countof(calls); ++i) {
+        if calls[i].ticks == 0 { ++zero_calls; }
+        if trace == 0 { continue; }
+        count_call(&all,&calls[i]);
+        if i >= 120 { count_call(&slow,&calls[i]); }
+    }
+    result.values = {launch.mask, convert(u64,launch.hz), convert(u64,launch.constrained),
+        convert(u64,bodies), convert(u64,delay), convert(u64,pass), convert(u64,trace),
+        convert(u64,calls[63].ticks), convert(u64,calls[120].ticks), zero_calls,
+        all.later, all.entry_gap, all.drain, slow.later, slow.entry_gap, slow.drain,
+        overlaps, unresolved};
+}
+
+var input: Input = default;
+var header: u8* = "mask,hz,constrained,bodies,requested_us,pass,traced,sample,gap_ticks,dispatch_ticks,caller_entry_ticks,last_entry_ticks,last_finish_ticks,overlap_ticks,zero_spans";
+for (var i: usize = 0; header[i] != 0; ++i) {
+    if next_byte(&input) != convert(i32,header[i]) { trap("Wrong spring cadence header",1); }
+}
+end_row(&input,next_byte(&input));
+var launch: Launch = default;
+var results: Block[64] = default;
+for (var i: i64 = 0; i < 64; ++i) { read_block(&input,&launch,i,&results[i]); }
+if next_byte(&input) != -1 { trap("Trailing spring cadence data",1); }
+
+var columns: u8* = "mask,hz,constrained,bodies,requested_us,pass,traced,median_ticks,p95_ticks,zero_calls,later_peer,entry_gap_majority,drain_majority,slow_later_peer,slow_entry_gap_majority,slow_drain_majority,overlap_calls,zero_span_calls\n";
+var length: usize = 0;
+while columns[length] != 0 { ++length; }
+send(columns,length);
+for (var i: usize = 0; i < countof(results); ++i) {
+    var text: u8[378]; // 18 unsigned fields with delimiters.
+    var n: usize = 0;
+    for (var j: usize = 0; j < countof(results[i].values); ++j) {
+        n += decimal_unsigned(&text[n],results[i].values[j]);
+        text[n] = j+1 == countof(results[i].values) ? 10 : 44;
+        ++n;
+    }
+    send(&text[0],n);
+}

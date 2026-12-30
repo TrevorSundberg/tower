@@ -513,3 +513,47 @@ counts the union of intervals with at least two active callbacks.
 `zero_spans` counts intervals too short to resolve. A zero overlap
 does not prove serial execution. This probe cannot identify OS scheduling
 events or compare performance against Unity on its own.
+
+### Check one cadence CSV
+
+Use the [cadence reader](controls/read_spring_cadence.tower) for one
+complete probe launch including header and final newline. It verifies
+consistent affinity, clock and wait flag, sweep order, gaps and callback
+bounds before emitting ranks. The launcher must still establish the
+expected affinity, executable identity and successful exit.
+
+From the checkout root on Linux x64, set `tc` to the release compiler.
+The [fixture](controls/spring_cadence_fixture.tower) exercises a mask
+with bit 63 set, fractional ticks per µs, zero-duration calls, descending
+ordinary samples and a tie across the slow-call boundary.
+
+```sh
+set -eu
+unset INTGINE_SPRING_PANEL
+controls=scaffolding/benchmarks/intgine/physics/controls
+out=$(mktemp -d)
+for name in read_spring_cadence spring_cadence_fixture; do
+    "$tc" "$controls/$name.tower" --jobs 2 --cc clang-19 \
+        --target x86_64-pc-linux-gnu --emit exe --optimize speed \
+        --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
+        -o "$out/$name"
+done
+"$out/spring_cadence_fixture" > "$out/fixture.csv"
+"$out/read_spring_cadence" < "$out/fixture.csv" > "$out/known.csv"
+test "$(wc -l < "$out/known.csv")" -eq 65
+test "$(grep -c ',0,63,120,1,0,0,0,0,0,0,0,0$' "$out/known.csv")" -eq 32
+test "$(grep -c ',1,24,40,1,66,7,59,7,7,0,59,61$' "$out/known.csv")" -eq 32
+```
+
+Run `"$out/read_spring_cadence" < available.csv > ranks.csv` on a real
+launch. Each of 64 rows retains its pass and trace mode. Treat a zero
+rank as unresolved. `zero_calls` counts zero dispatch times. Use only
+ordinary rows to judge speed. Their callback counts are placeholders.
+
+Traced rows count calls with a peer strictly later than the caller,
+calls where the time between caller and last entry exceeds half the
+dispatch, and calls where more than half elapsed after the last finish.
+The three `slow_` columns repeat these counts for ranks 121 through 127
+within that block. Equal times retain sample order. The last two columns
+count calls with positive overlap and calls with at least one zero span.
+A late entry alone cannot distinguish a delayed wake from delayed scheduling.
