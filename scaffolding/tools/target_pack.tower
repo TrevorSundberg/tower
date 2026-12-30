@@ -19,7 +19,7 @@ extern fn strcmp(left: u8*, right: u8*): i32;
 var TargetPackFileBytes: usize = 67108864;
 var TargetPackDefinitionBytes: usize = 65536;
 struct TargetPack {
-    resources: u8*; descriptions: u8*; clang: u8*; towerc: u8*; output: u8*;
+    resources: u8*; descriptions: u8*; clang: u8*; compiler: u8*; output: u8*;
     stage: ByteBuffer; products: vector(ByteBuffer); failure_status: i32;
 }
 
@@ -39,7 +39,7 @@ fn target_pack_write(pack: TargetPack*, name: u8*, data: ByteBuffer*): bool {
 }
 
 // Native packaging consumes the exact bound runtime IR already distributed
-// beside towerc. Preserve TowerGuestRuntime's code generation flags; disable
+// beside tower. Preserve TowerGuestRuntime's code generation flags; disable
 // Windows incremental-link timestamps for reproducible distributed objects.
 fn target_pack_runtime(pack: TargetPack*, triple: u8*, profile: u8*, suffix: u8*): bool {
     var resource: ByteBuffer = default; var input: ByteBuffer = default; var name: ByteBuffer = default;
@@ -81,9 +81,9 @@ fn target_pack_unit(pack: TargetPack*, triple: u8*, module_path: u8*, output: u8
     defer bytes_dispose(&source); defer bytes_dispose(&bedrock); defer bytes_dispose(&foundation);
     if !tool_join(&source, pack.descriptions, module_path) || !tool_join(&bedrock, pack.descriptions, "../bedrock.tower")
         || !tool_join(&foundation, pack.descriptions, "../foundation.tower") { return false; }
-    var args: u8*[16] = {pack.towerc, source.data, "--library", "--emit", "object", "--jobs", "1", "--target", triple,
+    var args: u8*[16] = {pack.compiler, source.data, "--library", "--emit", "object", "--jobs", "1", "--target", triple,
         "--bedrock", bedrock.data, "--foundation", foundation.data, "-o", output, null};
-    var status = tool_process_status(tool_process(pack.towerc, &args[0]));
+    var status = tool_process_status(tool_process(pack.compiler, &args[0]));
     if status != 0 { pack.failure_status = status; return false; }
     return tool_file_kind(output, true) == ToolFileKind.Regular;
 }

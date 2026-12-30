@@ -41,10 +41,10 @@ The optional JavaScript fragments run once per startup in the same
 function scope. Supply each option at most once. Use UTF-8 for all inputs.
 The installed `tower` command uses its bundled SDK and runs offline.
 If you omit `-o` it writes the source basename with the `.html`, `.js` or
-`.mjs` suffix in the current directory. The development compiler
-`towerc` accepts the same options with an explicit output. Add
-`--depfile hello.d` to the `towerc` command to record the shell, hooks and
-SDK scripts as build inputs. Both commands insert the fragments verbatim.
+`.mjs` suffix in the current directory. The native build
+accepts the same options with an explicit output. Add
+`--depfile hello.d` to that build to record the shell, hooks and
+SDK scripts as build inputs. Both builds insert the fragments verbatim.
 
 1. `--pre-js` runs before instantiation. Set properties on `host`, supply
    extra Wasm imports via `options.imports`, or set `options.print` for
@@ -104,9 +104,9 @@ A program that imports `library.program` and the generic modules beside it (wind
 sound, files, GPU) also builds as a web page, from the same source:
 
 ```sh
-towerc PROGRAM.tower --target wasm32-unknown-unknown --webidl \
+tower PROGRAM.tower --target wasm32-unknown-unknown --webidl \
   --foundation scaffolding/foundation.tower --providers scaffolding/host/targets.tower -o NAME.wasm
-towerc scaffolding/tools/program_page.tower --interpret \
+tower scaffolding/tools/program_page.tower --interpret \
   --foundation scaffolding/foundation.tower > NAME.html
 ```
 
@@ -188,7 +188,7 @@ programs into `build/pages`. The release suite then opens them in
 `playground/tests/browser/program-pages.spec.mjs`:
 
 ```sh
-export TOWERC="$PWD/bootstrap/linux-x64/towerc"
+export TOWERC="$PWD/bootstrap/linux-x64/tower"
 mkdir -p build
 "$TOWERC" scaffolding/tests/pages/build_pages.tower --foundation scaffolding/foundation.tower \
   --providers scaffolding/host/targets.tower -o build/build-pages

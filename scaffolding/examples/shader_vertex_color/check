@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 src=$(cd "$(dirname "$0")/../.." && pwd)
-tc=$(realpath "${TOWERC:-$src/../build/native/towerc}")
+tc=$(realpath "${TOWERC:-$src/../build/native/tower}")
 export PATH="$("${LLVM_CONFIG:-llvm-config-19}" --bindir):$PATH"
 out=${1:?usage: check OUTPUT_DIRECTORY [--smooth|--perspective|--scaled|--factors|--offsets]}
 if [[ $# -gt 2 || ($# -eq 2 && $2 != --smooth && $2 != --perspective && $2 != --scaled && $2 != --factors && $2 != --offsets) ]]; then

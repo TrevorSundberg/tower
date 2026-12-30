@@ -9,13 +9,13 @@ fi
 target=$1
 fixture=$(cd "$(dirname "$0")" && pwd)
 root=$(git -C "$fixture" rev-parse --show-toplevel)
-compiler="$root/bootstrap/linux-x64/towerc"
+compiler="$root/bootstrap/linux-x64/tower"
 mkdir -- "$2"
 cd -- "$2"
 python3 "$fixture/make-timing.py" "$fixture" .
 {
     git -C "$root" rev-parse HEAD
-    printf 'target=%s\ntowerc SHA-256 ' "$target"
+    printf 'target=%s\ntower SHA-256 ' "$target"
     sha256sum < "$compiler"
     clang-19 --version
     opt-19 --version

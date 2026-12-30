@@ -113,6 +113,11 @@ fn backend_link_generated(link: BackendLink*, name: u8*, data: u8*, length: usiz
 }
 
 export fn backend_link_plan(link: BackendLink*, triple: u8*, functions: void**, count: usize, object: u8*, object_size: usize, runtime: u8*, runtime_size: usize): bool {
+    return backend_link_plan_with_memory(link, triple, functions, count, object, object_size, runtime, runtime_size, null);
+}
+
+fn backend_link_plan_with_memory(link: BackendLink*, triple: u8*, functions: void**, count: usize, object: u8*, object_size: usize,
+    runtime: u8*, runtime_size: usize, wasm_memory_bytes: u8*): bool {
     backend_link_reset_plan(link);
     var wasm = backend_prefix(triple, "wasm");
     var windows = backend_contains(triple, "windows");
@@ -147,7 +152,7 @@ export fn backend_link_plan(link: BackendLink*, triple: u8*, functions: void**, 
         backend_link_argument(link, "", "-z");
         backend_link_argument(link, "", "stack-size=4194304");
         backend_link_argument(link, "", "--initial-memory=8388608");
-        backend_link_argument(link, "", "--max-memory=268435456");
+        backend_link_argument(link, "--max-memory=", wasm_memory_bytes ?? "268435456");
         backend_link_argument(link, "", "tower-input.o");
         backend_link_argument(link, "", "tower-runtime.o");
     } else {

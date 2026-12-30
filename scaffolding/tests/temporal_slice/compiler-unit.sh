@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Rebuild a private compiler with a changed UTF-8 unit. Never replace towerc.
+# Rebuild a private compiler with a changed UTF-8 unit. Never replace tower.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 p=$(realpath "${1:?private build}")
 n=$(realpath "${2:?native Linux x64 build}")
 d=$(realpath -ms "${3:?new result directory}")
-tc="$n/towerc"
+tc="$n/tower"
 mkdir "$d"
 cd "$d"
 ln -s "$n/share" share
@@ -38,7 +38,7 @@ cmp edited.foundation.o accepted.o
 grep "^recordings=1 .* histories=2 unresolved=0 " replay.log
 link_compiler() (
     cd "$n"
-    "$root/bootstrap/linux-x64/towerc" --jobs 1 --link-executable \
+    "$root/bootstrap/linux-x64/tower" --jobs 1 --link-executable \
         -Wl,--export-dynamic-symbol=work_thread_entry -Wl,--export-dynamic-symbol=backend_register_targets \
         -Wl,--export-dynamic-symbol=backend_thread_entry tower-driver.o tower-shader-emission.o \
         tower-compiler-{parser-nodes,parser-format,parser-integration,template-build,syntax-host}.o \

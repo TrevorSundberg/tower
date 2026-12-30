@@ -21,11 +21,11 @@ For example, `old_test.tower/parser.v2.tower` has the adjacent companion
 `old_test.tower/parser.v2_test.tower`.
 
 ```sh
-towerc --list-test-files main.tower
-towerc --list-test-files main.tower --test-suffix _spec.tower
-towerc --list-test-files old_test.tower/parser.v2_spec.tower --test-suffix _spec.tower
-towerc --test main.tower --jobs 4
-towerc --test main_spec.tower --test-suffix _spec.tower
+tower --list-test-files main.tower
+tower --list-test-files main.tower --test-suffix _spec.tower
+tower --list-test-files old_test.tower/parser.v2_spec.tower --test-suffix _spec.tower
+tower --test main.tower --jobs 4
+tower --test main_spec.tower --test-suffix _spec.tower
 ```
 
 An owner entry discovers companions through its imports. An explicit companion
@@ -108,7 +108,7 @@ eight cover the work graph. With `B` set to the absolute build directory, run
 the installed compiler from `scaffolding/`.
 
 ```sh
-../bootstrap/linux-x64/towerc --test compiler/syntax_session_format.tower \
+../bootstrap/linux-x64/tower --test compiler/syntax_session_format.tower \
   --test-details --jobs 1 \
   --test-native-runtime "$B/guest-native-test.o" --link "$B/format-test-host.o" \
   --link "$B/libtower-format-test-services.so" --link "-Wl,-rpath,$B"
@@ -199,8 +199,8 @@ test selection. From the repository root, either command executes the same Tower
 assertion against the actual loop output and its adjacent four-byte oracle.
 
 ```sh
-bootstrap/linux-x64/towerc --test scaffolding/tests/semantic_statements_cfg_inputs/exchange.tower --test-details
-bootstrap/linux-x64/towerc --test scaffolding/tests/semantic_statements_cfg_inputs/exchange_test.tower --test-details
+bootstrap/linux-x64/tower --test scaffolding/tests/semantic_statements_cfg_inputs/exchange.tower --test-details
+bootstrap/linux-x64/tower --test scaffolding/tests/semantic_statements_cfg_inputs/exchange_test.tower --test-details
 ```
 
 The optional language kit also registers both entries at one and four jobs.
@@ -219,10 +219,10 @@ reports the owner, oracle, byte lengths and zero-based first divergent offset.
 Compiler and guest failures retain their original diagnostic and exit status.
 
 ```sh
-towerc --test path/to/owner.tower --test-oracle expected.stdout
+tower --test path/to/owner.tower --test-oracle expected.stdout
 mkdir -p .tower-test-state
-towerc --test path/to/owner.tower --test-affected .tower-test-state --test-details
-towerc --test path/to/owner.tower --test-affected .tower-test-state --test-oracle expected.stdout
+tower --test path/to/owner.tower --test-affected .tower-test-state --test-details
+tower --test path/to/owner.tower --test-affected .tower-test-state --test-oracle expected.stdout
 ```
 
 Without a state directory, every invocation runs all selected tests. With a
@@ -252,7 +252,7 @@ configured with `TOWER_DRIVER_TESTS=ON`.
 
 ## Forward references
 
-Run `towerc --test scaffolding/tests/forward.tower --test-details` for owner
+Run `tower --test scaffolding/tests/forward.tower --test-details` for owner
 discovery, or select `scaffolding/tests/forward_test.tower` directly. The
 companion checks an earlier function's access to a later record and binding,
 local shadowing, and the values observed before and after a later write.
@@ -716,7 +716,7 @@ a library object, link `guest-host-library.o`, then run it by absolute path.
 The argument helper avoids the published bootstrap's duplicate-literal issue
 when string literals are passed directly to inferred generic calls.
 
-`build/native/towerc --test scaffolding/library/sha256.tower --test-details`
+`build/native/tower --test scaffolding/library/sha256.tower --test-details`
 discovers the adjacent SHA-256 suite. To select it explicitly, pass
 `scaffolding/library/sha256_test.tower` to the same command. It checks four
 standard vectors at every split, a million streamed `a` bytes, rejected
@@ -865,7 +865,7 @@ Run the following from the repository root.
 ```sh
 cd scaffolding
 TOWER_FORMAT_FILE_LIST="$native_build/tower_format_files.txt" \
-  ../bootstrap/linux-x64/towerc --test tests/format_repository_test.tower --jobs 1 --test-details \
+  ../bootstrap/linux-x64/tower --test tests/format_repository_test.tower --jobs 1 --test-details \
   --test-native-runtime "$parser_build/guest-native-test.o" \
   --link "$parser_build/libtower-reader-test-services.so" --link "-Wl,-rpath,$parser_build"
 ```
@@ -926,7 +926,7 @@ This does not introduce general first-class function pointers.
 The grammar-attribute cases also run as six independent declarations in
 `tests/syntax_live_attributes_test.tower`. On Linux GNU, use the native test
 runtime and the actual parser-only build's service objects. Build
-`tower-parser-tests` in the parser-only build and `towerc` and
+`tower-parser-tests` in the parser-only build and `tower` and
 `tower-guest-native-test` in the native build. Set `parser` and `native` to
 those absolute build directories. From `scaffolding/`, run in Bash:
 
@@ -942,7 +942,7 @@ for unit in tower-compiler-parser-nodes tower-frontend-world-tests \
   links+=(--link "$parser/$unit.o")
 done
 for jobs in 1 4; do
-  "$native/towerc" --test tests/syntax_live_attributes.tower --jobs "$jobs" --test-details \
+  "$native/tower" --test tests/syntax_live_attributes.tower --jobs "$jobs" --test-details \
     --test-native-runtime "$native/guest-native-test.o" "${links[@]}" || exit 1
 done
 ```
@@ -982,7 +982,7 @@ the Foundation/type prelude there. Direct executable invocations need that same
 working directory as well as the resource-root argument.
 
 The isolated `cmake/TowerDriver.cmake` fragment adds CLI checks with
-`-DTOWER_DRIVER_TESTS=ON` to a native compiler configuration. Build `towerc` and
+`-DTOWER_DRIVER_TESTS=ON` to a native compiler configuration. Build `tower` and
 `tower-driver-tests`, then run `ctest --test-dir <build> -R tower-driver
 --output-on-failure`. The runner and fixtures are Tower; it launches the real CLI
 and checks output/error bytes, flags, both interpreters, dependency/IR outputs,
@@ -1016,7 +1016,7 @@ are checked by launching a real compiler, never by that stub.
 
 The parser command also runs `host_runtime.tower`: CLI ordering, borrowed argument
 lifetimes, link-array cleanup, allocation overflow, zero-size release and injected
-allocation failures are tested in Tower. `towerc-stage1` and `towerc` use the
+allocation failures are tested in Tower. `tower` uses the
 Tower host implementations. The obsolete native driver seed has been removed;
 the current compiler still contains other native compiler adapters.
 
@@ -1064,13 +1064,13 @@ Alternatively, use CMake directly with a verified Tower compiler and the platfor
 linker toolchain:
 
 ```text
-cmake -S . -B build/parser-cmake -DTOWER_PARSER_ONLY=ON -DTOWER_BOOTSTRAP_COMPILER=/path/to/towerc
+cmake -S . -B build/parser-cmake -DTOWER_PARSER_ONLY=ON -DTOWER_BOOTSTRAP_COMPILER=/path/to/tower
 cmake --build build/parser-cmake --config Release
 ctest --test-dir build/parser-cmake -C Release --output-on-failure
 ```
 
 For a native Windows build, run these commands in the Visual Studio Developer
-Command Prompt, supply a compatible Windows `towerc.exe`, and select `-G Ninja
+Command Prompt, supply a compatible Windows `tower.exe`, and select `-G Ninja
 -DCMAKE_CXX_COMPILER=cl -DTOWER_UTILITIES_TARGET=x86_64-pc-windows-msvc` at configure
 time. A native Windows bootstrap is optional; the checked-in Linux bootstrap is
 the canonical build path.
@@ -1344,7 +1344,7 @@ Use the public Linux bootstrap with the installed Windows SDK import libraries:
 # OUT is an existing output directory; SDK contains SDK x64 kernel32.lib/ucrt.lib.
 target=x86_64-pc-windows-msvc
 for name in gate pool; do
-  bootstrap/linux-x64/towerc scaffolding/tests/work_${name}_windows.tower \
+  bootstrap/linux-x64/tower scaffolding/tests/work_${name}_windows.tower \
     --jobs 4 --target "$target" --emit object \
     --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
     --depfile "$OUT/$name.d" -o "$OUT/$name.obj"
@@ -1816,7 +1816,7 @@ existing world/budget teardown checks; retained results are not a leak count.
 `decltype`, type-producing calls, generics, staged calls and an untaken cyclic
 branch. `artifacts` writes each generated source, complete canonical Foundation
 and object after the timed join into an existing directory. Link one saved object
-with `frontend_units_profile_result.tower` through `towerc --link` to check native
+with `frontend_units_profile_result.tower` through `tower --link` to check native
 answers42/42 independently of the interpreter. Units deliberately export the
 same names, so link them separately. The `dependency-scaling` selector compares
 the existing four-unit success/cycle cases against serial at4/8/12 workers within
@@ -2368,7 +2368,7 @@ ctest --test-dir "$PREFIX/scc-suite" -V
 TOWER_SCC_TEST_SUFFIX=_wrong.tower ctest --test-dir "$PREFIX/scc-suite" -R '^tower-selected-graph-components-jobs-1$' -V
 ```
 
-The registrations use `towerc --test`. With the default
+The registrations use `tower --test`. With the default
 file rule the graph suite executes 8 fixed and 234 seeded cases, reports both declaration
 locations and checks zero live buffers in the linked allocator. The kit requires
 the driver's final stderr line to report exactly seven tests for the SCC owner
@@ -2404,7 +2404,7 @@ under `share/tower/host`. The linked program uses the kit's guest test runtime
 and production `libtower-compiler-memory.a`. The original assertion map is in
 `docs/evidence/work_resume_check_map.tsv`.
 
-Run `towerc --test scaffolding/library/work_budget.tower --test-details` to
+Run `tower --test scaffolding/library/work_budget.tower --test-details` to
 select the five reservation groups. Selecting `work_budget_test.tower` directly
 runs the same groups. Both commands emit empty guest stdout. The native
 `tower-work-budget-tests` fixture calls the same scenarios and prints `0`.
@@ -2653,7 +2653,7 @@ equality and re-execution at32/64 bits, plus the existing computed-type program.
 returns a normal nonzero result on failure. See the
 [native repair receipt](../../docs/compiler_integer_arguments_b90b6f4e.md).
 
-Module loop-header producer regression: `towerc tests/module_loop_queries.tower
+Module loop-header producer regression: `tower tests/module_loop_queries.tower
 --interpret` prints0; CTest registers `tower-module_loop_queries-1` and `-4`.
 It covers alias/layout/decltype/comptime readiness, contextual bool, lexical
 header bindings and observed condition/update/continue order. The existing

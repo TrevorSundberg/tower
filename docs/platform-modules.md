@@ -23,13 +23,13 @@ program_run(&program);
 ```
 
 ```sh
-towerc example.tower --providers scaffolding/host/targets.tower -o example
+tower example.tower --providers scaffolding/host/targets.tower -o example
 ```
 
 `library/program.tower` is the only module that imports `selected_provider`, and
 [targets.tower](../scaffolding/host/targets.tower) binds that name to
 `host/target_NAME.tower` for the target. Import a contract from `library`, never a
-file from `host`. `towerc --test` takes no provider catalog, so code that calls a
+file from `host`. `tower --test` takes no provider catalog, so code that calls a
 backend is checked by a program instead of a `test()` block.
 
 The interfaces have to fit a page. A program gives a frame callback and never holds
@@ -51,7 +51,7 @@ sound, and there may be no threads.
 The portable CLI builds the following example with
 `tower tool.tower --process -o tool`. On Linux it uses the target system's
 `Scrt1.o` and `libc.so.6`. The macOS provider uses `posix_spawnp`.
-When using `towerc` on Linux x64 or Windows, also import `library.program`
+When using `tower` on Linux x64 or Windows, also import `library.program`
 and build with the host providers described above.
 Give the executable and each argument as separate UTF-8 strings. The last pointer
 must be null. Windows passes the strings to CreateProcessW with Microsoft CRT

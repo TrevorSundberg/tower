@@ -147,7 +147,6 @@ fn driver_prepare_browser(options: DriverOptions*): bool {
             return false;
         }
     }
-    if options.output[0] == 0 { options.output = html ? "tower.html" : driver_same(options.emit, "js") ? "tower.js" : "tower.mjs"; }
     options.browser_kind = options.emit;
     options.emit = "exe";
     options.target = "wasm32-unknown-unknown";
@@ -231,7 +230,29 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         driver_message(1, help, "", false);
         return 2;
     }
+    // Keep the path opaque while parsing. Validate its contents when preparing the command.
+    if options.output_explicit && options.output[0] == 0 {
+        driver_error("Missing argument for ", "-o");
+        return 1;
+    }
+    if options.run {
+        if options.output[0] != 0 || options.target_explicit {
+            driver_error("--run uses the host target and a temporary output. Remove --target and -o", "");
+            return 1;
+        }
+        var length = strlen(options.source);
+        if length <= 6 || !driver_same(options.source + length - 6, ".tower") || options.library || options.interpret || options.link_executable
+            || options.test_mode != DriverTestMode.None || options.check_format || options.execution_profile != null
+            || options.depfile[0] != 0 || !driver_same(options.emit, "exe") {
+            driver_error("--run requires an executable .tower source without test, interpreter or depfile options", "");
+            return 1;
+        }
+    }
     if !driver_prepare_browser(options) { return 1; }
+    if options.library && driver_same(options.emit, "exe") {
+        driver_error("--library has no program entry point. Use --emit object, llvm, llvm-optimized or wasm-module.", "");
+        return 1;
+    }
     // Use the established executable link and depfile path. Code generation
     // still sees a library, so there is no top-level program to run.
     if driver_same(options.emit, "wasm-module") {
@@ -353,6 +374,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         || (options.one_module && (options.entry != null || !driver_same(options.emit, "wgsl-module")))) {
         driver_error("--emit wgsl-module and --emit glsl-module take one Tower source and -o, and optionally --entry, or --one-module with wgsl-module", "");
         return 1;
+    }
+    if module_shader && driver_mixed_tower_suffix(options.output) {
+        driver_error("Use lowercase .tower for shader source output or .json for a manifest: ", options.output); return 1;
     }
     if options.one_module && !module_shader { driver_error("--one-module requires --emit wgsl-module", ""); return 1; }
     var webgpu = driver_same(options.target, "webgpu-spirv");

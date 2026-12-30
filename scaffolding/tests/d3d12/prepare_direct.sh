@@ -3,7 +3,7 @@
 set -euo pipefail
 out=$(realpath "${1:?prepared indirect directory}")
 src=scaffolding/tests/d3d12
-cc=bootstrap/linux-x64/towerc
+cc=bootstrap/linux-x64/tower
 flags=(--jobs 1 --foundation scaffolding/foundation.tower)
 win=(--target x86_64-pc-windows-msvc)
 "$cc" "$src/direct_bases.tower" "${flags[@]}" "${win[@]}" --library -o "$out/direct_provider.obj"
@@ -26,7 +26,7 @@ done
 "$out/oracles/reference" three_instances > "$out/oracles/three_instances.bin"
 
 # The development driver owns the new shader signature. Compile the actual Tower source.
-driver=${TOWER_SHADER_COMPILER:-build/native_host/towerc}
+driver=${TOWER_SHADER_COMPILER:-build/native_host/tower}
 "$driver" scaffolding/examples/shader_indirect/shaders/instance_vertex.tower "${flags[@]}" \
     --target vulkan1.1 --shader-stage vertex --entry vertex -o "$out/instance_vertex.spv"
 spirv-val --target-env vulkan1.1 "$out/instance_vertex.spv"

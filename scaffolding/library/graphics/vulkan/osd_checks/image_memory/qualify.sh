@@ -17,7 +17,7 @@ unset PROVIDER_OBJ PROVIDER_DLL PROVIDER_LIB
 export PROVIDER_HEADER=$v/image_memory.h CHECK_RELEASE_SOURCE=1
 (cd "$root/bootstrap/linux-x64" && sha256sum --quiet --check SHA256SUMS)
 cd "$out/standalone"
-"$root/bootstrap/linux-x64/towerc" --foundation "$root/scaffolding/foundation.tower" --library --jobs 1 \
+"$root/bootstrap/linux-x64/tower" --foundation "$root/scaffolding/foundation.tower" --library --jobs 1 \
     "$v/image_memory.tower" --target x86_64-w64-windows-gnu -o image_memory.obj
 echo '288c5360fd28fe3701ec32ca9b163f6bbab88618901a104531070478c55c6aed  image_memory.obj' | sha256sum --check
 echo "aa3a711505a5c81f33e58fa8f0c0ec837802deaf7630e58fb758db33cbff6ce0  $PROVIDER_HEADER" | sha256sum --check

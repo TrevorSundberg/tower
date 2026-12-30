@@ -18,7 +18,7 @@ scaffolding/examples/vulkan_generated_draw/build build/generated-draw
 build/generated-draw/run
 ```
 
-The build uses `build/native/towerc` and its adjacent
+The build uses `build/native/tower` and its adjacent
 `share/tower/runtime-host-linux-x64.ll`. It compiles the compute, vertex and
 fragment shaders for `vulkan1.1`, validates each module, and links the window
 and CPU checks. For a separately built native compiler, set `TOWERC` to its
@@ -54,8 +54,8 @@ To repeat the shader steps directly from the checkout, run the following.
 
 ```sh
 s=scaffolding/examples/shader_indirect/shaders
-build/native/towerc "$s/flat_vertex.tower" --target vulkan1.1 --shader-stage vertex --entry vertex -o build/flat/flat_vertex.spv
-build/native/towerc "$s/flat_fragment.tower" --target vulkan1.1 --shader-stage fragment --entry pixel -o build/flat/flat_fragment.spv
+build/native/tower "$s/flat_vertex.tower" --target vulkan1.1 --shader-stage vertex --entry vertex -o build/flat/flat_vertex.spv
+build/native/tower "$s/flat_fragment.tower" --target vulkan1.1 --shader-stage fragment --entry pixel -o build/flat/flat_fragment.spv
 for mod in build/flat/flat_{vertex,fragment}.spv; do
     spirv-val --target-env vulkan1.1 "$mod" && spirv-dis "$mod" || exit 1
 done

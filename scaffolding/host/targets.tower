@@ -1,6 +1,6 @@
 import library.provider_constraint;
 
-// The backends for each build target. towerc --providers reads this file, binds
+// The backends for each build target. tower --providers reads this file, binds
 // selected_provider to the marker's module, and library.program imports that.
 
 [provider_for(ProviderLinuxX64Gnu)]

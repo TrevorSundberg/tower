@@ -46,6 +46,7 @@ fn llvm_driver_embed(environment: void*, argument: u8*): bool {
 // data out of diagnostics, including the duplicate-identifier case.
 fn llvm_driver_option_error(options: DriverOptions*): u8* {
     match convert(DriverOptionError, options.error) {
+        DriverOptionError.WasmMemoryBytes => { return "--wasm-memory-bytes needs a multiple of 65536 up to 4294967296"; }
         DriverOptionError.EmbedText => { return "--embed-text requires a unique identifier as NAME=path"; }
         DriverOptionError.Define => { return "Expected --define NAME=value or module.path.NAME=value"; }
         DriverOptionError.Sanitizer => { return "Expected --sanitize address, memory or thread"; }
@@ -65,8 +66,12 @@ fn llvm_driver_options(o: DriverOptions*): u8* {
     if driver_equal(o.emit, "executable") { o.emit = "exe"; }
     var wgsl = driver_equal(o.emit, "wgsl-module");
     var shader = wgsl || driver_equal(o.emit, "glsl-module");
+    if shader && driver_mixed_tower_suffix(o.output) { return "Use lowercase .tower for shader source output or .json for a manifest"; }
     var ir = driver_equal(o.emit, "llvm") || driver_equal(o.emit, "llvm-optimized");
     var exe = driver_equal(o.emit, "exe");
+    if o.wasm_memory_bytes != null && !span_starts_with(o.target, "wasm32") {
+        return "--wasm-memory-bytes requires a wasm32 target";
+    }
     if !shader && !ir && !exe && !driver_equal(o.emit, "object") { return "Unsupported portable compiler output"; }
     if o.one_module && (!wgsl || o.entry != null) { return "--one-module requires wgsl-module without --entry"; }
     if o.entry != null && !shader { return "--entry requires a module shader"; }

@@ -7,9 +7,9 @@ source and output paths.
 ```sh
 bash playground/scripts/build_linux_x64.sh build/script-sdk
 mkdir -p "build/Fare meter" build/static-meter
-build/script-sdk/towerc scaffolding/examples/script_meter/main.tower \
+build/script-sdk/tower scaffolding/examples/script_meter/main.tower \
   --jobs 1 -o "build/Fare meter/meter" --depfile build/meter.d
-build/script-sdk/towerc scaffolding/examples/script_meter/static_control.tower \
+build/script-sdk/tower scaffolding/examples/script_meter/static_control.tower \
   --jobs 1 -o build/static-meter/meter
 meter="$PWD/build/Fare meter/meter"
 (cd / && "$meter")

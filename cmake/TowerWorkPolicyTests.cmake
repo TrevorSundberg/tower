@@ -363,7 +363,7 @@ function(tower_lr_work_policy_test)
       endforeach()
     endif()
     add_custom_target(tower-semantic-staging-smoke
-      DEPENDS towerc tower-lr-work-tests ${staging_targets})
+      DEPENDS tower tower-lr-work-tests ${staging_targets})
 
     foreach(suite IN ITEMS source_proof executable)
       string(REPLACE "_" "-" name "semantic-${suite}-admission")

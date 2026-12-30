@@ -147,9 +147,5 @@ fn driver_linux_execute(executable: u8*, argv: u8**, output: i32): i32 {
         }
         return 1;
     }
-    var signal_mask: i32 = 127;
-    var exit_shift: i32 = 8;
-    var signal_base: i32 = 128;
-    var signal = status & signal_mask;
-    return signal == 0 ? status >> exit_shift : signal_base + signal;
+    return driver_posix_status(status);
 }

@@ -29,7 +29,8 @@ fn driver_embed_text(modules: void*, options: DriverOptions*, argument: u8*): bo
     }
     var outputs: u8*[4] = {options.output, options.depfile, options.raw, options.optimized};
     foreach (var output in &outputs) {
-        if output[0] != 0 && !driver_output_safe(path.data, output) { return false; }
+        if output[0] != 0 && (!driver_output_safe(path.data, output)
+            || (driver_platform_regular(output) && !driver_cli_input_safe(path.data, output))) { return false; }
     }
     var input: vector(u8) = default;
     defer input.dispose();

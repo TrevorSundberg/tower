@@ -3,7 +3,7 @@
 # independent ordinary compiler result, including edits that miss all paths.
 set -euo pipefail
 p=$(realpath "${1:?private build}")
-tc=$(realpath "${2:?ordinary towerc}")
+tc=$(realpath "${2:?ordinary tower}")
 out=$(realpath -ms "${3:?new output directory}")
 mkdir "$out" "$out/src" "$out/paths"
 export tc LC_ALL=C

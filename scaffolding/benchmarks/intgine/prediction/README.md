@@ -21,8 +21,8 @@ cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DLLVM_DIR="$(llvm-config-19 --cmakedir)" \
   -DTOWER_NATIVE=ON -DTOWER_EXECUTION_TESTS=ON \
   -DCMAKE_PROJECT_scaffolding_INCLUDE="$PWD/cmake/TowerBackend.cmake" \
-  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc"
-cmake --build "$build" --target towerc tower-execution-tests
+  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/tower"
+cmake --build "$build" --target tower tower-execution-tests
 bash scaffolding/benchmarks/intgine/prediction/check.sh "$build" "$out" stable
 bash scaffolding/benchmarks/intgine/prediction/check.sh "$build" "$new_out" all
 ```
@@ -58,7 +58,7 @@ installed. Use a dedicated output directory. Each invocation rebuilds
 the selected guests and replaces their outputs.
 
 ```sh
-export TOWERC="$PWD/bootstrap/linux-x64/towerc"
+export TOWERC="$PWD/bootstrap/linux-x64/tower"
 export TOWER_PROJECT_DIR="$PWD/scaffolding/benchmarks/intgine/prediction"
 out=$(mktemp -d)
 "$TOWERC" "$TOWER_PROJECT_DIR/project.tower" --cc clang-19 -o "$out/project"

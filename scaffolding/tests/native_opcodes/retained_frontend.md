@@ -92,7 +92,7 @@ edges, relocating history blocks and reinstalling producers still take
 host time. They do not dispatch guest operations.
 
 This is a manual Linux x64 experiment through Foundation. Code generation
-and linking are still separate stages. The standard `towerc` command does
+and linking are still separate stages. The standard `tower` command does
 not yet retain its frontend. The guest accepts packets shorter than 65,536
 bytes and only the supplied module names. A disk access traps. The
 single-worker alias fixture uses about 5 GB of live history with
@@ -119,8 +119,8 @@ root=$PWD
 n=${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}
 runtime=$root/build/native-opcodes/x86_64-pc-linux-gnu/runtime.o
 t=$root/scaffolding/tests/native_opcodes
-seed=$root/bootstrap/linux-x64/towerc
-tc=$n/towerc
+seed=$root/bootstrap/linux-x64/tower
+tc=$n/tower
 a=x86_64-pc-linux-gnu
 d=$(mktemp -d)
 echo "$d"
@@ -204,7 +204,7 @@ test -s shrink.tower && test ! -s shrink.err
 ```
 
 For the independent check, copy each input pair as `dep.tower` and
-`main.tower` into its own directory. Run `towerc main.tower --profile stronghold`
+`main.tower` into its own directory. Run `tower main.tower --profile stronghold`
 with each of `--interpret`, `--interpret-fast` and `--emit foundation -o clean.tower`
 at one and four jobs. Match both valid Foundation files byte for byte.
 The shorter program prints 132. The conflict must fail at line 15,

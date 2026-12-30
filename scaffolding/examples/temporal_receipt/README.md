@@ -38,7 +38,7 @@ Open `http://localhost:8000/`. Type or paste two digits in **Trip input**. Each 
 With the Linux x64 bootstrap, build the standard-input example from the repository root. The program supplies a C entry point for its command-line options. Give the runtime's default entry point local linkage when using the bootstrap's combined host runtime object.
 
 ```sh
-c=bootstrap/linux-x64/towerc
+c=bootstrap/linux-x64/tower
 example=scaffolding/examples/temporal_receipt
 work=$(mktemp -d)
 "$c" "$example/main.tower" --emit object -o "$work/fare.o"
@@ -88,7 +88,7 @@ In a native test build with execution tests enabled, run the following from the 
 
 ```sh
 ctest --test-dir "$TOWER_NATIVE_BUILD" -R '^tower-temporal-native-code-edit-receipts$' --output-on-failure -V
-bash "$REPO/scaffolding/examples/temporal_receipt/run_native_code_edits.sh" "$TOWER_NATIVE_BUILD/towerc" clang-19
+bash "$REPO/scaffolding/examples/temporal_receipt/run_native_code_edits.sh" "$TOWER_NATIVE_BUILD/tower" clang-19
 ```
 
 This example preloads its code revisions. Source discovery, compiling an edited dependency on demand and replacing the revision through a language-level dynamic import need a loader. The revision input here isolates what the history does once the loader has supplied executable code.

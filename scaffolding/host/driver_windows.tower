@@ -48,6 +48,8 @@ extern fn QueryPerformanceFrequency(value: i64*): i32;
 extern fn GetTempPathA(capacity: u32, output: u8*): u32;
 
 extern fn GetTempFileNameA(directory: u8*, prefix: u8*, unique: u32, output: u8*): u32;
+extern fn CreateDirectoryA(path: u8*, security: void*): i32;
+extern fn RemoveDirectoryA(path: u8*): i32;
 
 extern fn DeleteFileA(path: u8*): i32;
 
@@ -157,6 +159,14 @@ export fn driver_platform_temporary(out: ByteBuffer*): bool {
         driver_error("Cannot create temporary file", "");
     }
     return ok;
+}
+
+export fn driver_platform_run_directory(out: ByteBuffer*): bool {
+    return driver_platform_temporary(out) && DeleteFileA(out.data) != 0 && CreateDirectoryA(out.data, null) != 0;
+}
+
+export fn driver_platform_remove_directory(path: u8*): void {
+    RemoveDirectoryA(path);
 }
 
 export fn driver_platform_run(argv: u8**): i32 {

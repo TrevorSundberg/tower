@@ -8,7 +8,7 @@ p=$(realpath "${1:?private build}")
 n=$(realpath "${2:?native build}")
 d=$(realpath -ms "${3:?new comparison directory}")
 mkdir "$d"
-"$n/towerc" "$t/word_guest.tower" --jobs 1 --library --emit llvm -o "$d/word.ll"
+"$n/tower" "$t/word_guest.tower" --jobs 1 --library --emit llvm -o "$d/word.ll"
 opt -passes='default<O1>,function(scalarizer)' -vectorize-loops=false -vectorize-slp=false "$d/word.ll" -o "$d/word.bc"
 "$p/transform" "$d/word.bc" "$d/guest.bc"
 opt -passes=verify "$d/guest.bc" -disable-output

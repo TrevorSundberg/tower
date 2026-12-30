@@ -123,7 +123,7 @@ screenshot is a separate observation. [GPU commands and CPU oracle](../vulkan_ge
 
 The app includes the Finder shaders `triangle.tower`, `color.tower` and
 `color_regions_push.tower` beside their binaries in `Contents/Resources`. Make a working copy outside the
-sealed app. Set `TOWERC` to the absolute path of `build/native/towerc` built below on
+sealed app. Set `TOWERC` to the absolute path of `build/native/tower` built below on
 x86-64 Linux. Compile and validate the edits, then copy the vertex and selected
 fragment to the Mac.
 
@@ -444,7 +444,7 @@ These commands reproduce the Tower object from the repository root on Linux x64.
 
 ```bash
 (cd bootstrap/linux-x64 && sha256sum -c --quiet SHA256SUMS)
-bootstrap/linux-x64/towerc scaffolding/examples/macos_window/transition_observer.tower \
+bootstrap/linux-x64/tower scaffolding/examples/macos_window/transition_observer.tower \
   --foundation scaffolding/foundation.tower --library --emit object \
   --target arm64-apple-macos11 --jobs 1 -o /tmp/macos_transition_arm64.o
 cmp /tmp/macos_transition_arm64.o docs/evidence/macos_transition_arm64.o
@@ -568,7 +568,7 @@ To reproduce the observer object on the checked Linux x64 bootstrap:
 
 ```bash
 (cd bootstrap/linux-x64 && sha256sum --quiet -c SHA256SUMS)
-bootstrap/linux-x64/towerc scaffolding/examples/macos_window/exclusive_observer.tower \
+bootstrap/linux-x64/tower scaffolding/examples/macos_window/exclusive_observer.tower \
   --foundation scaffolding/foundation.tower --library --emit object \
   --target arm64-apple-macos11 --jobs 1 -o /tmp/macos-exclusive.o
 cmp /tmp/macos-exclusive.o docs/evidence/macos_exclusive_arm64.o

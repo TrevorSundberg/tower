@@ -664,7 +664,7 @@ fn simd_emit(b: Backend*, n: FoundationNode*, function: void*, lowering: SimdReq
         else if op == SimdOperation.Multiply { result = shape.float ? LLVMBuildFMul(b.builder, x, y, "") : LLVMBuildMul(b.builder, x, y, ""); }
         else if op == SimdOperation.Divide { result = LLVMBuildFDiv(b.builder, x, y, ""); }
         else if op == SimdOperation.AddSaturate { result = simd_call1(b, shape.signed ? "llvm.sadd.sat" : "llvm.uadd.sat", shape.vector, &args[0], 2); }
-        // Generic, as LLVM 23 needs; towerc's own object output swaps in llvm.wasm.sub.sat.* (simd_select_saturation).
+        // Generic, as LLVM 23 needs; tower's own object output swaps in llvm.wasm.sub.sat.* (simd_select_saturation).
         else if op == SimdOperation.SubtractSaturate { result = simd_call1(b, shape.signed ? "llvm.ssub.sat" : "llvm.usub.sat", shape.vector, &args[0], 2); }
         else if op == SimdOperation.Minimum || op == SimdOperation.Maximum {
             var minimum = op == SimdOperation.Minimum;
@@ -1309,7 +1309,7 @@ fn simd_float_values(b: Backend*): bool {
 // and i16x8.sub_sat_s/u only from llvm.wasm.sub.sat.*, which LLVM 23 removed
 // in favour of the generic llvm.ssub.sat/usub.sat (LLVM 19 expands those into
 // several instructions). The lowering emits the generic form, so optimized IR
-// that another LLVM finishes stays valid, and towerc's own object code takes
+// that another LLVM finishes stays valid, and tower's own object code takes
 // the wasm form just before emission.
 
 fn simd_select_saturation(b: Backend*): void {

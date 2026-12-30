@@ -18,7 +18,7 @@ for mode in baseline fixed static; do
         fixed) (cd "$scratch" && git apply "$kit/typed.patch") ;;
         static) (cd "$p" && git apply "$kit/static.patch") ;;
     esac
-    bash "$kit/build-library.sh" "$out/$mode"
+    TOWERC="$scratch/bootstrap/linux-x64/towerc" bash "$kit/build-library.sh" "$out/$mode"
 done
 for entry in generate oracle; do
     "$scratch/bootstrap/linux-x64/towerc" "$p/$entry.tower" --jobs 1 --target x86_64-pc-linux-gnu --cc clang-19 \

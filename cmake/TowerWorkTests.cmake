@@ -267,17 +267,17 @@ if(TOWER_WORK_TESTS AND TOWER_BROWSER_THREADS)
   target_link_options(tower-work-tests PRIVATE --tower-reactor=work-tests
     "-Wl,--allow-undefined-file=${CMAKE_CURRENT_SOURCE_DIR}/cmake/WorkImports.txt")
 endif()
-if(TARGET towerc)
+if(TARGET tower)
   function(tower_companion_test name fixture workers)
     add_test(NAME ${name}-${workers}
-      COMMAND $<TARGET_FILE:towerc> "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/${fixture}"
+      COMMAND $<TARGET_FILE:tower> "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/${fixture}"
         --test --test-details --jobs ${workers}
         --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
         --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower" ${ARGN})
     set_tests_properties(${name}-${workers} PROPERTIES FAIL_REGULAR_EXPRESSION "0 tests selected")
   endfunction()
   add_test(NAME tower-semantic-iteration-companions
-    COMMAND $<TARGET_FILE:towerc> --test
+    COMMAND $<TARGET_FILE:tower> --test
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/semantic_iteration.tower"
       --test-details --jobs 4
       --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
@@ -290,7 +290,7 @@ if(TARGET towerc)
   foreach(workers IN ITEMS 1 4)
     foreach(example IN ITEMS successor capacity)
       add_test(NAME tower-checked-${example}-${workers}
-        COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"
+        COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:tower>"
           "-DTOWER_INPUT=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/checked_${example}.tower"
           "-DTOWER_EXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/checked_${example}.expected"
           "-DTOWER_WORKERS=${workers}" "-DTOWER_RESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
@@ -303,7 +303,7 @@ if(TARGET towerc)
       tower_companion_test(tower-${fixture}-direct tests/${fixture}_test.tower ${workers})
     endforeach()
     add_test(NAME tower-parser-precedence-${workers}
-      COMMAND $<TARGET_FILE:towerc> --test
+      COMMAND $<TARGET_FILE:tower> --test
         "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/lr_runtime.tower"
         --test-details --jobs ${workers})
     set_tests_properties(tower-parser-precedence-${workers} PROPERTIES
@@ -318,26 +318,26 @@ if(TARGET towerc)
       endif()
       set(input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/library/${fixture}.tower")
       add_test(NAME tower-work-resume-${entry}-${workers}
-        COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"
+        COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:tower>"
           "-DTOWER_INPUT=${input}" "-DTOWER_WORKERS=${workers}" "-DTOWER_RESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
           "-DTOWER_TEST_SUFFIX=_test.tower" "-DTOWER_FINAL_LINE=${count} tests passed for ${input}"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/TowerTestOutput.cmake")
     endforeach()
 
     add_test(NAME tower-counted-loops-${workers}
-      COMMAND $<TARGET_FILE:towerc> --test
+      COMMAND $<TARGET_FILE:tower> --test
         "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/semantic_control_test.tower"
         --test-details --jobs ${workers})
     set_tests_properties(tower-counted-loops-${workers} PROPERTIES
       FAIL_REGULAR_EXPRESSION "0 tests selected")
     add_test(NAME tower-utf8-companion-${workers}
-      COMMAND $<TARGET_FILE:towerc> --test --test-details --jobs ${workers}
+      COMMAND $<TARGET_FILE:tower> --test --test-details --jobs ${workers}
         "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/utf8.tower")
     set_tests_properties(tower-utf8-companion-${workers} PROPERTIES
       FAIL_REGULAR_EXPRESSION "0 tests selected")
     set(location_owner "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/syntax_source_cases/snapshot.tower")
     add_test(NAME tower-source-location-${workers}
-      COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"
+      COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:tower>"
         "-DTOWER_INPUT=${location_owner}" "-DTOWER_WORKERS=${workers}" "-DTOWER_RESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
         "-DTOWER_TEST_SUFFIX=_test.tower" "-DTOWER_FINAL_LINE=1 test passed for ${location_owner}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/TowerTestOutput.cmake")
@@ -352,7 +352,7 @@ if(TARGET towerc)
     tower_companion_test(tower-template-specializations compiler/generics_test.tower ${workers})
     tower_companion_test(tower-forward-bindings tests/forward.tower ${workers})
     add_test(NAME tower-semantic-defer-companion-${workers}
-      COMMAND $<TARGET_FILE:towerc> --test --test-details --jobs ${workers}
+      COMMAND $<TARGET_FILE:tower> --test --test-details --jobs ${workers}
         "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/semantic_defer.tower"
         --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
         --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
@@ -369,7 +369,7 @@ if(TARGET towerc)
     tower_companion_test(tower-vector-storage library/vector.tower ${workers} --test-suffix _growth_test.tower)
     set(aggregate_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/semantic_aggregates_test.tower")
     add_test(NAME tower-named_initialization_test-${workers}
-      COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"
+      COMMAND "${CMAKE_COMMAND}" "-DTOWER_COMPILER=$<TARGET_FILE:tower>"
         "-DTOWER_INPUT=${aggregate_suite}" "-DTOWER_WORKERS=${workers}"
         "-DTOWER_RESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
         "-DTOWER_TEST_SUFFIX=_spec.tower" "-DTOWER_FINAL_LINE=6 tests passed for ${aggregate_suite}"
@@ -384,7 +384,7 @@ if(TARGET towerc)
       endif()
       add_test(NAME tower-${name}-${workers}
         COMMAND "${CMAKE_COMMAND}"
-          "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"
+          "-DTOWER_COMPILER=$<TARGET_FILE:tower>"
           "-DTOWER_INPUT=${input}.tower"
           "-DTOWER_WORKERS=${workers}"
           "-DTOWER_RESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"

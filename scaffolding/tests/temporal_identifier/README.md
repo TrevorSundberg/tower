@@ -29,7 +29,7 @@ export PATH="$(llvm-config-19 --bindir):$PATH"
 b=build/identifier
 t=scaffolding/tests/temporal_identifier
 o=$(mktemp -d)
-bootstrap/linux-x64/towerc "$t/checks.tower" --foundation scaffolding/foundation.tower \
+bootstrap/linux-x64/tower "$t/checks.tower" --foundation scaffolding/foundation.tower \
   --jobs 1 --emit object -o "$o/checks.o"
 llvm-objcopy --keep-global-symbol=main --keep-global-symbol=identifier_semantic_decode \
   --keep-global-symbol=identifier_world_open --keep-global-symbol=identifier_world_close \
@@ -39,7 +39,7 @@ llvm-objcopy --redefine-sym main=identifier_driver \
   --redefine-sym compiler_world_dispose=identifier_world_close "$b/tower-driver.o" "$o/driver.o"
 llvm-objcopy --redefine-sym syntax_identifier_decode_in_place=identifier_semantic_decode \
   "$b/tower-compiler-semantics.o" "$o/semantics.o"
-read -ra inputs <<< "$(sed -n 's/^build towerc: [^ ]* \(.*\) | .*/\1/p' "$b/build.ninja")"
+read -ra inputs <<< "$(sed -n 's/^build tower: [^ ]* \(.*\) | .*/\1/p' "$b/build.ninja")"
 objects=("$o/entry.o")
 for file in "${inputs[@]}"; do
   case "$file" in

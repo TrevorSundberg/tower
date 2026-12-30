@@ -2,7 +2,7 @@
 recipe := $(abspath $(lastword $(MAKEFILE_LIST)))
 here := $(dir $(recipe))
 src := $(abspath $(here)../../..)
-TOWERC ?= $(src)/../build/linux_x64/towerc
+TOWERC ?= $(src)/../build/linux_x64/tower
 SPIRV_SDK ?= /usr
 TARGET ?= arm64-apple-macos11
 ifneq ($(TARGET),arm64-apple-macos11)
@@ -14,7 +14,7 @@ catalog := --providers $(src)/library/graphics/providers/catalog.tower
 runtime := $(dir $(TOWERC))share/tower/runtime-macos-arm64.ll
 sources := $(src)
 kit := $(sources)/../bootstrap/linux-x64
-tc := $(kit)/towerc
+tc := $(kit)/tower
 include $(src)/examples/native_metal/translate.mk
 .DEFAULT_GOAL := prepare
 # The unmodified translator recipe verifies its SPIRV-Cross library.

@@ -78,7 +78,7 @@ out=$root/build/pong-output
 bash playground/scripts/build_linux_x64.sh "$kit"
 mkdir -p "$out"
 make -C "$out" -f "$root/scaffolding/examples/pong/Makefile" \
-  TOWERC="$kit/towerc" CC=clang SDK="${VULKAN_SDK:-/usr}" \
+  TOWERC="$kit/tower" CC=clang SDK="${VULKAN_SDK:-/usr}" \
   SYSROOT="${TOWER_SYSROOT:-/}" all test
 cd "$out"
 for sample in start replay limited empty; do
@@ -147,7 +147,7 @@ root=$PWD
 out=$root/build/pong-input
 mkdir -p "$out"
 make -C "$out" -f "$root/scaffolding/examples/pong/input.mk" \
-  TOWERC="$root/build/pong-compiler/towerc" check gpu
+  TOWERC="$root/build/pong-compiler/tower" check gpu
 cp "$root/playground/dist/tower-llvm.wasm.gz" "$out/"
 python3 -m http.server 8080 --bind 127.0.0.1 --directory "$out"
 ```

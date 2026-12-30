@@ -29,7 +29,7 @@ Run in Bash from the repository root with LLVM 19, glibc development files, liba
 set -euo pipefail
 sdk=${TOWER_SDK_ROOT:-/}
 lib=${sdk%/}/usr/lib/x86_64-linux-gnu
-tc=$PWD/bootstrap/linux-x64/towerc
+tc=$PWD/bootstrap/linux-x64/tower
 out=$PWD/build/native_window
 mkdir -p "$out"
 (cd bootstrap/linux-x64 && sha256sum -c --quiet SHA256SUMS)
@@ -104,7 +104,7 @@ At scale 2 a 1600×1000 compositor output can give an 800×500 logical desktop a
 Run the shared policy tests from the repository root.
 
 ```bash
-bootstrap/linux-x64/towerc --test scaffolding/library/graphics/display_mode.tower --jobs 1
+bootstrap/linux-x64/tower --test scaffolding/library/graphics/display_mode.tower --jobs 1
 ```
 
 Using the build function above, run the following on an X11 desktop with a window manager. The test exercises an alternate resolution when supported, so the display must offer one for that case.

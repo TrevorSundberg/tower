@@ -27,7 +27,7 @@ out="$PWD/build/grading"
 fixture="$PWD/scaffolding/examples/shader_package/grading"
 mkdir -p "$out/site"
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc"
+export TOWERC="$out/compiler/tower"
 bash "$fixture/build.sh" "$out/site"
 make -C "$out/site" -f "$fixture/Makefile" TOWERC="$TOWERC" SDK="$SDK" CC="$CC" SYSROOT="${TOWER_SYSROOT:-/}"
 

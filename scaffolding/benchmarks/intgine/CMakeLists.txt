@@ -14,7 +14,7 @@ foreach(input IN ITEMS sources flags)
 endforeach()
 
 # A newly added module can shadow a path recorded by an earlier depfile.
-# Contents of resolved imports and link inputs are tracked by towerc itself.
+# Contents of resolved imports and link inputs are tracked by tower itself.
 file(GLOB_RECURSE module_paths CONFIGURE_DEPENDS RELATIVE "${repo}" "${repo}/scaffolding/*.tower")
 file(GLOB_RECURSE installed_paths CONFIGURE_DEPENDS RELATIVE "${driver_dir}" "${driver_dir}/share/tower/*.tower")
 set(inventory "${CMAKE_CURRENT_BINARY_DIR}/module-paths")

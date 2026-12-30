@@ -34,13 +34,16 @@ fn smoke_build(): void {
     check_build_text("data.ll", "wasm32-unknown-unknown");
     check_build_text("data.ll", ", 40");
     check_build_text("data.ll", "no-builtins");
-    compile[8] = "wasip1";
+    // The explicit emit wins in either order, including a full target triple.
+    compile[6] = "--emit"; compile[7] = "llvm-optimized"; compile[8] = "--library";
+    compile[13] = "--target"; compile[14] = "wasm32-wasip1";
     compile[17] = null;
     command(&compile[0]);
     check_build_text("data.ll", "wasm32-wasip1");
     check_build_text("data.ll", ", 39");
 
-    compile[8] = "linux";
+    compile[6] = "--library"; compile[7] = "--target"; compile[8] = "linux";
+    compile[13] = "--emit";
     compile[14] = "llvm";
     compile[17] = "--array-bounds";
     compile[18] = "checked";
@@ -80,5 +83,12 @@ fn smoke_build(): void {
     check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "reject combined GLSL module");
     check_build_text("diagnostic", "--one-module requires wgsl-module");
     check_build_text("vertex.tower", "#version 300 es");
+    shader[7] = "generated.ToWeR"; shader[8] = null;
+    fd = open("diagnostic", 577, 420);
+    check(fd >= 0, "diagnostic");
+    result = tool_process_streams(shader[0], &shader[0], -1, fd);
+    check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "reject ambiguous shader output");
+    check_build_text("diagnostic", "Use lowercase .tower");
+    check(access("generated.ToWeR", 0) != 0, "invalid shader output created a file");
     puts("Tower release CLI compiled libraries, Wasm and WASI IR, native objects and shader modules");
 }

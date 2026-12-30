@@ -7,7 +7,7 @@ libc for the fixture and exports the history hooks for the loaded guests.
 
 ```bash
 set -euo pipefail
-c=$(realpath build/native/towerc)
+c=$(realpath build/native/tower)
 resources=$(dirname "$c")/share/tower
 tests=$PWD/scaffolding/tests/temporal_live_edits
 profile=$PWD/scaffolding/tests/temporal_frame/execution.profile
@@ -101,7 +101,7 @@ Run these commands from the repository root. The project writes into its
 working directory and replaces files with the same names.
 
 ```bash
-export TOWERC="$PWD/bootstrap/linux-x64/towerc"
+export TOWERC="$PWD/bootstrap/linux-x64/tower"
 out=$(mktemp -d)
 "$TOWERC" scaffolding/tests/temporal_live_edits/project.tower -o "$out/live-edit-project"
 (cd "$out" && CC=clang-19 ./live-edit-project)
@@ -113,13 +113,13 @@ For each revision in [program_inputs.tower](program_inputs.tower), the project
 writes the guest source, both raw IR files, both objects and a shared library
 containing both entry points. Each invocation rebuilds all 13 revisions.
 The project uses `TOWERC` and `CC` for the compiler and linker driver, with
-`towerc` and `clang` as defaults.
+`tower` and `clang` as defaults.
 
 On Linux x86-64, configure the native build with `-DTOWER_EXECUTION_TESTS=ON`.
 Build the driver and the temporal entry fixture, then run the three program checks.
 
 ```bash
-cmake --build build/native --target towerc tower-temporal-execution-tests
+cmake --build build/native --target tower tower-temporal-execution-tests
 ctest --test-dir build/native -V --no-tests=error -R '^tower-temporal-entry-(graph|fast|native)-program$'
 ```
 

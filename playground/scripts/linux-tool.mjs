@@ -10,5 +10,5 @@ export const tool = (command, args, options) => windows
 
 export function bootstrapCompiler() {
   return toolPath(process.env.TOWER_BOOTSTRAP_COMPILER
-    || fileURLToPath(new URL('../../bootstrap/linux-x64/towerc', import.meta.url)));
+    || fileURLToPath(new URL('../../bootstrap/linux-x64/tower', import.meta.url)));
 }

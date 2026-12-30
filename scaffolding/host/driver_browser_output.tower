@@ -70,28 +70,6 @@ fn driver_browser_input(inputs: DriverArguments*, root: u8*, file: u8*, data: By
     return true;
 }
 
-// An absent Windows output has no file ID yet. Compare its absolute
-// spelling (GetFullPathName removes dot segments and unifies separators)
-// before any of the sibling outputs can be created under a case alias.
-fn driver_browser_output_pair(left: u8*, right: u8*, kind: DriverFileKind): bool {
-    if !driver_output_safe(left, right) { return false; }
-    if kind == DriverFileKind.Regular {
-        return !driver_platform_regular(right) || driver_platform_spirv_distinct(left, right);
-    }
-    if !driver_platform_separator(b'\\') { return true; }
-    var a: ByteBuffer = default; defer bytes_dispose(&a);
-    var b: ByteBuffer = default; defer bytes_dispose(&b);
-    if !driver_platform_absolute(left, &a) || !driver_platform_absolute(right, &b) { return false; }
-    if a.length != b.length { return true; }
-    for (var i = 0 .. a.length) {
-        var x = a.data[i]; var y = b.data[i];
-        if x >= b'A' && x <= b'Z' { x += b'a' - b'A'; }
-        if y >= b'A' && y <= b'Z' { y += b'a' - b'A'; }
-        if x != y { return true; }
-    }
-    return false;
-}
-
 fn driver_browser_paths(request: DriverRequest*, inputs: DriverArguments*): bool {
     var options = request.options;
     var outputs: u8*[4] = {options.output, options.depfile, options.raw, options.optimized};
@@ -105,7 +83,7 @@ fn driver_browser_paths(request: DriverRequest*, inputs: DriverArguments*): bool
         if kind == DriverFileKind.Unavailable { driver_error("Cannot write browser output ", path); return false; }
         for (var j = 0 .. i) {
             var prior = outputs[j];
-            if prior[0] != 0 && !driver_browser_output_pair(path, prior, kind) {
+            if prior[0] != 0 && !driver_output_pair(path, prior) {
                 driver_error("Browser outputs overlap: ", path); return false;
             }
         }

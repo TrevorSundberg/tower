@@ -3,7 +3,7 @@
 # sequence identical between the fixed and refusal-driven strategies.
 set -euo pipefail
 p=$(realpath "${1:?private build}")
-tc=$(realpath "${2:?ordinary towerc}")
+tc=$(realpath "${2:?ordinary tower}")
 d=$(realpath "${3:?decimal corpus from operands.sh}")
 out=$(realpath -ms "${4:?new output directory}")
 mkdir "$out" "$out/learn"

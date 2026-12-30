@@ -20,7 +20,7 @@ output directory. The [entry](project.tower) selects the Linux x64 target
 and deterministic numeric profile used for byte comparisons.
 
 ```sh
-export TOWERC="$PWD/bootstrap/linux-x64/towerc" CC=clang-19
+export TOWERC="$PWD/bootstrap/linux-x64/tower" CC=clang-19
 out=$(mktemp -d)
 "$TOWERC" scaffolding/benchmarks/intgine/project.tower --cc "$CC" -o "$out/project"
 TOWER_BUILD_JOBS=8 TOWER_PROJECT_OUTPUT="$out" "$out/project"
@@ -55,7 +55,7 @@ start at the repository root with the native build and the locked
 Playground packages installed. Use a fresh working directory.
 
 ```sh
-export TOWERC="$TOWER_NATIVE_BUILD/towerc" CC=clang-19 TOWER_BUILD_JOBS=4
+export TOWERC="$TOWER_NATIVE_BUILD/tower" CC=clang-19 TOWER_BUILD_JOBS=4
 work=$(mktemp -d)
 src="$PWD/scaffolding/benchmarks/intgine/prediction"
 mkdir "$work/stage"

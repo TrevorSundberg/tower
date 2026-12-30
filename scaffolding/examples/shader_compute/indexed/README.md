@@ -34,7 +34,7 @@ SPIRV-Tools. From the checkout root with Bash, select an SDK containing
 set -eu
 root=$PWD
 bash playground/scripts/build_linux_x64.sh build/indexed-compiler
-TC="$root/build/indexed-compiler/towerc"
+TC="$root/build/indexed-compiler/tower"
 SDK=${SDK:-/usr}
 S="$root/scaffolding"
 ex="$S/examples/shader_compute/indexed"
@@ -218,7 +218,7 @@ and start at the `ex=` line after setting `root` to your checkout.
 set -eu
 root=$PWD
 bash playground/scripts/build_linux_x64.sh build/static-symbol-compiler
-tc="$root/build/static-symbol-compiler/towerc"
+tc="$root/build/static-symbol-compiler/tower"
 ex="$root/scaffolding/examples/shader_compute/indexed"
 cd "$(mktemp -d)"
 make -f "$ex/static/Makefile" -j2 TOWERC="$tc" SDK="${SDK:-/usr}" SYSROOT="${SYSROOT:-/}" CC=clang
@@ -302,7 +302,7 @@ through the selected browser provider.
 ```bash
 root=$PWD
 ex=$root/scaffolding/examples/shader_compute/indexed
-tc=$root/build/linux_x64/towerc
+tc=$root/build/linux_x64/tower
 playground/scripts/build_linux_x64.sh
 out=$root/build/browser-indexed
 mkdir -p "$out"/{main,alternate}

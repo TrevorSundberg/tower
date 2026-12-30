@@ -194,7 +194,7 @@ export fn host_runtime_tests(): i32 {
     var buffers = tower_test_buffer_count();
     var options: DriverOptions;
     var argv: u8*[40];
-    argv[0] = "towerc";
+    argv[0] = "tower";
     var args = &argv[0];
     var ok = driver_parse(&options, 1, args, "host-target");
     if !ok {
@@ -368,7 +368,7 @@ export fn host_runtime_tests(): i32 {
     if !ok {
         return 58;
     }
-    if driver_equal(options.emit, "object") == false {
+    if !options.library || !driver_equal(options.emit, "exe") {
         return 59;
     }
     driver_dispose(&options);

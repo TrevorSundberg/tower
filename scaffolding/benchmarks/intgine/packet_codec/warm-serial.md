@@ -83,7 +83,7 @@ Use the Linux commands from the same physical host. Run Unity and Tower
 sequentially after checking host activity.
 
 ```sh
-bootstrap/linux-x64/towerc codec-timing/check.tower \
+bootstrap/linux-x64/tower codec-timing/check.tower \
     --target x86_64-pc-linux-gnu --cc clang-19 --emit exe \
     --optimized-ir codec-timing/optimized.ll -o codec-timing/check
 /usr/bin/time -v -o codec-timing/tower-process.txt \

@@ -15,7 +15,7 @@ selected compiler's distribution. With LLVM 19, LLD and QEMU user-mode
 installed, run the following from the repository root.
 
 ```sh
-export TOWERC="$PWD/bootstrap/linux-x64/towerc"
+export TOWERC="$PWD/bootstrap/linux-x64/tower"
 export TOWER_PROJECT_DIR="$PWD/scaffolding/examples/compiled_object"
 out=$(mktemp -d)
 (cd "$out" && "$TOWERC" "$TOWER_PROJECT_DIR/project.tower" --cc clang-19 --depfile project-build.d -o project-build)
@@ -47,7 +47,7 @@ object before checking the library source. The selector and the backend
 borrow the checked declaration from the same live compilation.
 
 ```sh
-towerc select.tower --target x86_64-pc-linux-gnu --emit object \
+tower select.tower --target x86_64-pc-linux-gnu --emit object \
   --object-target aarch64-unknown-linux-gnu --symbol selected \
   --depfile transformed.o.d -o transformed.o
 ```

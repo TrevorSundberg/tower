@@ -111,7 +111,7 @@ annotated `structured.tower` from the worker receipt.
 set -eu
 out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TC="$out/compiler/towerc" SDK=${VULKAN_SDK:-/usr}
+export TC="$out/compiler/tower" SDK=${VULKAN_SDK:-/usr}
 bash scaffolding/examples/shader_compute/storage_pair/check.sh --packages "$out/packages"
 ```
 

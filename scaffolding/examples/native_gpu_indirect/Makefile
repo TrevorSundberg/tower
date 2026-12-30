@@ -2,8 +2,8 @@
 example := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 sources := $(abspath $(example)/../..)
 repo := $(abspath $(sources)/..)
-TOWERC ?= $(repo)/bootstrap/linux-x64/towerc
-SHADER_TOWERC ?= $(repo)/build/native/towerc
+TOWERC ?= $(repo)/bootstrap/linux-x64/tower
+SHADER_TOWERC ?= $(repo)/build/native/tower
 libdir ?= /usr/lib/x86_64-linux-gnu
 SDL3_LIBRARY ?= $(libdir)/libSDL3.so.0
 VULKAN_LOADER ?= $(libdir)/libvulkan.so.1

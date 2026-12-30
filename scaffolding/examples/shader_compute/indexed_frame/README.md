@@ -123,7 +123,7 @@ set -euo pipefail
 out=$(mktemp -d)
 d=$PWD/scaffolding/examples/shader_compute/indexed_frame
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TC="$out/compiler/towerc" SDK=${VULKAN_SDK:-/usr}
+export TC="$out/compiler/tower" SDK=${VULKAN_SDK:-/usr}
 npm install --prefix "$out/dawn" webgpu@0.6.2
 export DAWN_MODULE="$out/dawn/node_modules/webgpu/index.js"
 bash "$d/check.sh" "$out/replay"

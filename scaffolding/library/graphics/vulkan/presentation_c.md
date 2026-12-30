@@ -22,7 +22,7 @@ On Linux x64 these entries can be linked separately from the surface-owning pres
 
 ```bash
 v=scaffolding/library/graphics/vulkan
-tc=bootstrap/linux-x64/towerc
+tc=bootstrap/linux-x64/tower
 "$tc" "$v/borrowed_present.tower" --foundation scaffolding/foundation.tower --library --jobs 1 --target x86_64-linux-gnu --depfile borrowed_present.d -o borrowed_present.o
 ld -shared -z defs -soname libtower_borrowed_present.so borrowed_present.o -l:libvulkan.so.1 -o libtower_borrowed_present.so
 "$tc" "$v/borrowed_present_checks.tower" --foundation scaffolding/foundation.tower --library --jobs 1 --target x86_64-linux-gnu -o checks.o

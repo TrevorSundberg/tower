@@ -72,7 +72,7 @@ Compile the [same caller](../../tests/gpu_recording/commands.tower) for each
 provider. From the repository root:
 
 ```sh
-bootstrap/linux-x64/towerc scaffolding/tests/gpu_recording/vulkan.tower \
+bootstrap/linux-x64/tower scaffolding/tests/gpu_recording/vulkan.tower \
   --library --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
   --target x86_64-unknown-linux-gnu --emit llvm-optimized -o /tmp/vulkan-commands.ll
 ```
@@ -310,7 +310,7 @@ Its build entry imports `selected_provider` to bring the winning provider
 into the same compilation unit. The recording fixture uses this entry.
 
 ```sh
-towerc scaffolding/tests/gpu_recording/selected.tower --library \
+tower scaffolding/tests/gpu_recording/selected.tower --library \
   --foundation scaffolding/foundation.tower --target x86_64-pc-linux-gnu \
   --providers scaffolding/library/graphics/providers/catalog.tower --api vulkan \
   --emit llvm-optimized -o vulkan.ll

@@ -78,7 +78,7 @@ Use the Linux x86-64 bootstrap build, LLVM 19, SPIRV-Tools and the Vulkan SDK. F
 set -euo pipefail
 out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc" TOWER_SHADER_RESOURCES="$out/compiler/share/tower"
+export TOWERC="$out/compiler/tower" TOWER_SHADER_RESOURCES="$out/compiler/share/tower"
 export SDK="${VULKAN_SDK:-/usr}"
 halo=scaffolding/examples/shader_compute/temporal_halo
 bash "$halo/scene_planes/check.sh" "$out/check"
@@ -192,7 +192,7 @@ set -euo pipefail
 out=$(mktemp -d)
 p=$PWD/scaffolding/examples/shader_compute/temporal_halo/scene_planes
 bash playground/scripts/build_linux_x64.sh "$out/kit"
-export TOWERC="$out/kit/towerc"
+export TOWERC="$out/kit/tower"
 mkdir "$out/app"
 make -C "$out/app" -f "$p/Makefile" sources="$out/kit/share/tower" scene.wasm
 bash "$p/check_guest.sh" "$out/check"
@@ -283,7 +283,7 @@ Make recipe still builds the WebGPU guest.
 set -euo pipefail
 out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc" SDK="${VULKAN_SDK:-/usr}"
+export TOWERC="$out/compiler/tower" SDK="${VULKAN_SDK:-/usr}"
 # Set VULKAN_LOADER to the absolute libvulkan.so.1 if outside $SDK/lib.
 p=$PWD/scaffolding/examples/shader_compute/temporal_halo/scene_planes
 mkdir "$out/app"

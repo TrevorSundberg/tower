@@ -138,7 +138,7 @@ check_nan_conversions(false);
 print(42);
 ```
 
-Build with `towerc entry.tower --target TARGET -o OUTPUT`, then add
+Build with `tower entry.tower --target TARGET -o OUTPUT`, then add
 `--numeric-semantics native`. For `--numeric-semantics deterministic`,
 change the argument to `true` to require canonical NaNs. Use
 `--sysroot /usr/aarch64-linux-gnu` for ARM64. The [execution commands](#example-execution-by-target)
@@ -251,8 +251,8 @@ Ubuntu 24.04 image, so Windows and Linux emit the same bytes.
 ```bat
 powershell -NoProfile -ExecutionPolicy Bypass -File playground\scripts\install_windows_llvm.ps1 "%LOCALAPPDATA%\Tower\llvm-19.1.1"
 set "PATH=%LOCALAPPDATA%\Tower\llvm-19.1.1\bin;%PATH%"
-bootstrap\windows-x64\towerc.exe scaffolding\tests\distribution_program.tower --interpret
-bootstrap\windows-x64\towerc.exe scaffolding\tests\distribution_program.tower -o example.exe
+bootstrap\windows-x64\tower.exe scaffolding\tests\distribution_program.tower --interpret
+bootstrap\windows-x64\tower.exe scaffolding\tests\distribution_program.tower -o example.exe
 example.exe
 ```
 
@@ -302,7 +302,7 @@ The older installer can run the sample program but its compiler fails at the
 first command that reads the checkout's grammar.
 
 ```sh
-compiler="$HOME/.local/Tower Dev 6c0d137c/linux-x64/towerc"
+compiler="$HOME/.local/Tower Dev 6c0d137c/linux-x64/tower"
 out=$(mktemp -d)
 export PATH="/usr/lib/llvm-19/bin:$PATH"
 export TOWER_BUILD_JOBS=8 TOWER_LLVM_ROOT=/usr/lib/llvm-19 TOWER_SYSROOT=/
@@ -310,7 +310,7 @@ export TOWER_BUILD_JOBS=8 TOWER_LLVM_ROOT=/usr/lib/llvm-19 TOWER_SYSROOT=/
   --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
   --library --target x86_64-pc-linux-gnu -o "$out/runtime-bind.o"
 TOWER_BOOTSTRAP_COMPILER="$compiler" bash playground/scripts/build_linux_x64.sh "$out/first"
-TOWER_BOOTSTRAP_COMPILER="$out/first/towerc" bash playground/scripts/build_linux_x64.sh "$out/second"
+TOWER_BOOTSTRAP_COMPILER="$out/first/tower" bash playground/scripts/build_linux_x64.sh "$out/second"
 diff -qr "$out/first" "$out/second"
 ```
 
@@ -354,11 +354,11 @@ On Debian 12 amd64, install Clang 19, the LLVM 19 development packages, libc6-de
 bash playground/scripts/build-native.sh
 tools=$(bash playground/scripts/build-bootstrap.sh --tools package_bootstrap)
 package="$PWD/build/offline-debian12"
-"$tools/package_bootstrap" --offline-debian12 "$PWD/build/native/towerc" \
-  "$PWD/bootstrap/linux-x64/towerc" "$PWD" "$package" 'bash playground/scripts/build-native.sh'
+"$tools/package_bootstrap" --offline-debian12 "$PWD/build/native/tower" \
+  "$PWD/bootstrap/linux-x64/tower" "$PWD" "$package" 'bash playground/scripts/build-native.sh'
 (cd "$package/linux-x64" && sha256sum --check --quiet SHA256SUMS)
 tools=$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)
-"$tools/verify_compiler" "$package/linux-x64/towerc" "$PWD/scaffolding/tests" \
+"$tools/verify_compiler" "$package/linux-x64/tower" "$PWD/scaffolding/tests" \
   "$PWD/build/offline-debian12-check" offline_debian12
 ```
 
@@ -368,14 +368,14 @@ On December 11, two builds using the native compiler from `9b30164a7` produced t
 
 The driver loads a packaged host SDK from `share/tower/host-sysroot` when the requested triple equals the compiler's GNU/Linux host triple. An explicit `--sysroot` takes precedence. The development package omits this directory and uses the system SDK.
 
-For the Debian 12 test package, build the native compiler with `bash playground/scripts/build-native.sh` and copy `build/native/towerc` and its adjacent `share` directory to a fresh prefix. Install Debian Clang 19.1.7 in `tools/clang`. Place `Scrt1.o` and `libc.so.6` from the matching Debian amd64 SDK under `share/tower/host-sysroot/usr/lib/x86_64-linux-gnu/`. These two files cover ordinary source-to-executable linking. Direct object linking also uses `crti.o` and `crtn.o`.
+For the Debian 12 test package, build the native compiler with `bash playground/scripts/build-native.sh` and copy `build/native/tower` and its adjacent `share` directory to a fresh prefix. Install Debian Clang 19.1.7 in `tools/clang`. Place `Scrt1.o` and `libc.so.6` from the matching Debian amd64 SDK under `share/tower/host-sysroot/usr/lib/x86_64-linux-gnu/`. These two files cover ordinary source-to-executable linking. Direct object linking also uses `crti.o` and `crtn.o`.
 
-Collect the resolved non-glibc dependencies from `ldd` on the compiler and Clang into the package's `lib` directory, naming each file by its SONAME. With the package as the working directory, set its loader paths using `patchelf --force-rpath --set-rpath '$ORIGIN/lib' towerc` and `patchelf --force-rpath --set-rpath '$ORIGIN/../lib' tools/clang`. For the original candidate, include its `tools` directory in PATH. The updated native Linux driver discovers `tools/clang` relative to the running compiler. An explicit `--cc` selects the named tool. The tested runtime baseline provided the amd64 glibc 2.36 loader, libc, libdl and libm.
+Collect the resolved non-glibc dependencies from `ldd` on the compiler and Clang into the package's `lib` directory, naming each file by its SONAME. With the package as the working directory, set its loader paths using `patchelf --force-rpath --set-rpath '$ORIGIN/lib' tower` and `patchelf --force-rpath --set-rpath '$ORIGIN/../lib' tools/clang`. For the original candidate, include its `tools` directory in PATH. The updated native Linux driver discovers `tools/clang` relative to the running compiler. An explicit `--cc` selects the named tool. The tested runtime baseline provided the amd64 glibc 2.36 loader, libc, libdl and libm.
 
 Move the package to a path containing spaces in a fresh guest. The guest needs procfs for executable discovery, a writable temporary directory, and GNU env and timeout for the verifier. Run the Linux verifier with the tracked distribution fixtures as an ordinary user:
 
 ```sh
-verify_compiler '/opt/Tower Candidate/towerc' /fixtures /work/strict
+verify_compiler '/opt/Tower Candidate/tower' /fixtures /work/strict
 ```
 
 The December 10 run booted Debian kernel `6.1.0-58-cloud-amd64` with QEMU 7.2.22, TCG, and `-nic none`. The verifier passed all 21 checks, including separate and foreign library execution. Three object emissions matched SHA-256 `85b8b24fce30f9b54adb0fe5ccdc92a9299b82d298cc499bf65bee00d8ebba3d`. The project journal records the controls and package identity. This candidate covers ordinary Linux x64 programs. The public installer still supplies the development package.

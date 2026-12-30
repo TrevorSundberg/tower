@@ -20,7 +20,7 @@ tar -xzf "$ref" -C "$stage/reference"
 (cd "$stage/reference" && sha256sum --quiet -c SHA256SUMS)
 cd "$stage"
 mkdir -p kit/{fixtures,licenses,share/tower/library/graphics}
-cp build/towerc.exe kit/
+cp build/tower.exe kit/
 cp build/check.exe "$recipe/check.cmd" reference/qualified/source/location_{vertex,fragment}.tower kit/fixtures/
 cp "$root/scaffolding/examples/shader_indirect/shaders/fire_vertex.tower" kit/fixtures/
 cp "$root"/scaffolding/examples/shader_compute/{allocation/allocate,storage_pair/record}.tower kit/fixtures/

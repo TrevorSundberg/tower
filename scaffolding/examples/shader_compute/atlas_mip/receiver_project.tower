@@ -54,7 +54,7 @@ fn build_receiver(): i32 {
     if !tool_join(&foundation, resources ?? source.data,
         resources != null ? "foundation.tower" : "../../../foundation.tower") { return 1; }
 
-    var build: ReceiverBuild = {compiler: getenv_or("TOWERC", "towerc"), source: source.data,
+    var build: ReceiverBuild = {compiler: getenv_or("TOWERC", "tower"), source: source.data,
         foundation: resources != null || access(foundation.data, 0) == 0 ? foundation.data : null,
         clang: clang.data, sysroot: getenv_or("TOWER_SYSROOT", "/"), loader: loader};
     if mkdir(destination, 511) != 0 { perror(destination); return 1; }

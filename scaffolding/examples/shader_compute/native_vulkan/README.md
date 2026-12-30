@@ -36,7 +36,7 @@ make -C "$out" -f "$rules" check
 
 The application command run by Make is equivalent to the following, from
 the output directory after building the recording host object. Here
-`src` is the absolute scaffolding directory and `tc` is the built towerc.
+`src` is the absolute scaffolding directory and `tc` is the built `tower`.
 
 ```sh
 "$tc" "$src/examples/shader_compute/native_vulkan/main.tower" --jobs 1 \

@@ -37,7 +37,7 @@ function(tower_driver_guest_selections)
       set(work "${CMAKE_CURRENT_BINARY_DIR}/${name}")
       file(MAKE_DIRECTORY "${work}/tmp")
       set_tests_properties("${name}" PROPERTIES WORKING_DIRECTORY "${work}"
-        ENVIRONMENT "TMPDIR=${work}/tmp;TOWER_FORMAT_COMPILER=$<TARGET_FILE:towerc>;TOWER_FORMAT_LIBRARY=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
+        ENVIRONMENT "TMPDIR=${work}/tmp;TOWER_FORMAT_COMPILER=$<TARGET_FILE:tower>;TOWER_FORMAT_LIBRARY=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
     endforeach()
   endforeach()
   if(TOWER_C_OUTPUT_TESTS)
@@ -55,7 +55,7 @@ function(tower_driver_guest_selections)
         "${TOWER_BOOTSTRAP_COMPILER}" --test "${entry}" --jobs "${TOWER_COMPILER_JOBS}" --test-details ${guest_args})
       set_tests_properties("${name}" PROPERTIES TIMEOUT 1200 WORKING_DIRECTORY "${work}")
       set_property(TEST "${name}" PROPERTY ENVIRONMENT "TMPDIR=${work}/tmp"
-        "TOWER_C_COMPILER=$<TARGET_FILE:towerc>" "TOWER_C_LIBRARY=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+        "TOWER_C_COMPILER=$<TARGET_FILE:tower>" "TOWER_C_LIBRARY=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
         "TOWER_C_CLANG=${TOWER_C_CLANG}" "TOWER_C_GCC=${TOWER_C_GCC}"
         "TOWER_C_CLANGXX=${TOWER_C_CLANGXX}" "TOWER_C_GXX=${TOWER_C_GXX}")
     endforeach()
@@ -64,7 +64,7 @@ function(tower_driver_guest_selections)
 endfunction()
 
 function(tower_driver_integrate)
-  if(NOT TARGET towerc)
+  if(NOT TARGET tower)
     return()
   endif()
   get_property(triple GLOBAL PROPERTY TOWER_COMPILER_TRIPLE)
@@ -109,7 +109,7 @@ function(tower_driver_integrate)
   cmake_language(DEFER CALL tower_execution_tests)
   tower_runtime_object(tower-driver "${input}" "${triple}")
   tower_runtime_object(tower-shader-emission "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/backend/shader_emission.tower" "${triple}")
-  target_sources(towerc PRIVATE "${tower-driver_OBJECT}" "${tower-shader-emission_OBJECT}")
+  target_sources(tower PRIVATE "${tower-driver_OBJECT}" "${tower-shader-emission_OBJECT}")
   # import dynamic: the runtime archive a program links for its dynamic imports.
   # A Linux arm64, Windows x64 or macOS arm64 cross build produces only this
   # archive for its target. Each platform links reloaded code with Tower's
@@ -186,7 +186,7 @@ function(tower_driver_integrate)
     if(TARGET tower-dynamic-platform-files)
       add_dependencies(tower-dynamic-service tower-dynamic-platform-files)
     endif()
-    add_dependencies(towerc tower-dynamic-service)
+    add_dependencies(tower tower-dynamic-service)
   endif()
   if(NOT CMAKE_CROSSCOMPILING AND triple MATCHES "^x86_64-.*linux.*gnu" AND TARGET tower-backend-native)
     # The serial disk client has its own process entry and reuses the driver
@@ -197,7 +197,7 @@ function(tower_driver_integrate)
     tower_runtime_object(retained-unit-driver "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_units/driver.tower" "${triple}")
     add_executable(tower-retained-units EXCLUDE_FROM_ALL "${retained-unit-driver_OBJECT}" "${retained-unit-platform_OBJECT}")
     set_target_properties(tower-retained-units PROPERTIES LINKER_LANGUAGE CXX)
-    get_target_property(client_libraries towerc LINK_LIBRARIES)
+    get_target_property(client_libraries tower LINK_LIBRARIES)
     target_link_libraries(tower-retained-units PRIVATE ${client_libraries})
     # import dynamic: the package publication checks run in their own client,
     # which reuses the driver's platform services. The client supplies both
@@ -221,8 +221,8 @@ function(tower_driver_integrate)
     if(TOWER_DRIVER_TESTS OR TOWER_EXECUTION_TESTS)
       set(macos_dir "${CMAKE_CURRENT_BINARY_DIR}/dynamic_macos")
       file(MAKE_DIRECTORY "${macos_dir}")
-      add_test(NAME tower-dynamic-macos-link-build COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target tower-dynamic-macos-link towerc)
-      add_test(NAME tower-dynamic-macos-module COMMAND "$<TARGET_FILE:towerc>"
+      add_test(NAME tower-dynamic-macos-link-build COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target tower-dynamic-macos-link tower)
+      add_test(NAME tower-dynamic-macos-module COMMAND "$<TARGET_FILE:tower>"
         "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/dynamic_macos_module.tower" --library --target arm64-apple-macos11 -o "${macos_dir}/module.o")
       set_tests_properties(tower-dynamic-macos-link-build tower-dynamic-macos-module PROPERTIES FIXTURES_SETUP dynamic-macos)
       add_test(NAME tower-dynamic-macos-link COMMAND "$<TARGET_FILE:tower-dynamic-macos-link>" "${macos_dir}/module.o" "${macos_dir}/module.dylib" dynamic_macos_score)
@@ -237,19 +237,19 @@ function(tower_driver_integrate)
         set_tests_properties(tower-dynamic-macos-objdump PROPERTIES LABELS "native;focused;dynamic")
       endif()
       set_tests_properties(tower-dynamic-macos-link-build tower-dynamic-macos-module tower-dynamic-macos-link PROPERTIES LABELS "native;focused;dynamic")
-      add_test(NAME tower-dynamic-package-build COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target tower-dynamic-package-checks towerc)
+      add_test(NAME tower-dynamic-package-build COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target tower-dynamic-package-checks tower)
       set_tests_properties(tower-dynamic-package-build PROPERTIES FIXTURES_SETUP dynamic-package)
       add_test(NAME tower-dynamic-package-rollback COMMAND "$<TARGET_FILE:tower-dynamic-package-checks>" --package
-        "$<TARGET_FILE:towerc>" "${CMAKE_C_COMPILER}" "${CMAKE_SYSROOT}")
+        "$<TARGET_FILE:tower>" "${CMAKE_C_COMPILER}" "${CMAKE_SYSROOT}")
       set_tests_properties(tower-dynamic-package-rollback PROPERTIES FIXTURES_REQUIRED dynamic-package)
       # The editable example host scores each input line with its dynamic
       # modules; the static host imports the same modules as its control.
       set(example_root "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/script_import")
       set(example_install "${CMAKE_CURRENT_BINARY_DIR}/dynamic_example")
       file(MAKE_DIRECTORY "${example_install}")
-      add_test(NAME tower-dynamic-example-build COMMAND "$<TARGET_FILE:towerc>" "${example_root}/host.tower"
+      add_test(NAME tower-dynamic-example-build COMMAND "$<TARGET_FILE:tower>" "${example_root}/host.tower"
         --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${example_install}/host")
-      add_test(NAME tower-dynamic-example-static-build COMMAND "$<TARGET_FILE:towerc>" "${example_root}/static_host.tower"
+      add_test(NAME tower-dynamic-example-static-build COMMAND "$<TARGET_FILE:tower>" "${example_root}/static_host.tower"
         --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${example_install}/static_host")
       set_tests_properties(tower-dynamic-example-build tower-dynamic-example-static-build PROPERTIES FIXTURES_SETUP dynamic-example)
       add_test(NAME tower-dynamic-example COMMAND sh -c "printf 'P0\\nQ0\\n' | ./host")
@@ -264,10 +264,10 @@ function(tower_driver_integrate)
       # rules.tower and checks the program's output and reports in each tier.
       set(dynamic_install "${CMAKE_CURRENT_BINARY_DIR}/dynamic_reload")
       file(MAKE_DIRECTORY "${dynamic_install}")
-      add_test(NAME tower-dynamic-reload-build COMMAND "$<TARGET_FILE:towerc>"
+      add_test(NAME tower-dynamic-reload-build COMMAND "$<TARGET_FILE:tower>"
         "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/dynamic_reload/main.tower"
         --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${dynamic_install}/dynamic_reload")
-      add_test(NAME tower-dynamic-reload-driver-build COMMAND "$<TARGET_FILE:towerc>"
+      add_test(NAME tower-dynamic-reload-driver-build COMMAND "$<TARGET_FILE:tower>"
         "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/dynamic_reload_driver.tower"
         --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${dynamic_install}/driver")
       set_tests_properties(tower-dynamic-reload-build tower-dynamic-reload-driver-build PROPERTIES FIXTURES_SETUP dynamic-reload)
@@ -294,7 +294,7 @@ function(tower_driver_integrate)
         configure_file("${TOWER_DYNAMIC_ARM64_ARCHIVE}" "${CMAKE_CURRENT_BINARY_DIR}/share/tower/dynamic-linux-arm64.a" COPYONLY)
         set(arm64_install "${CMAKE_CURRENT_BINARY_DIR}/dynamic_reload_arm64")
         file(MAKE_DIRECTORY "${arm64_install}")
-        add_test(NAME tower-dynamic-reload-arm64-build COMMAND "$<TARGET_FILE:towerc>"
+        add_test(NAME tower-dynamic-reload-arm64-build COMMAND "$<TARGET_FILE:tower>"
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/dynamic_reload/main.tower" --target aarch64-unknown-linux-gnu
           --cc "${CMAKE_C_COMPILER}" --sysroot "${TOWER_DYNAMIC_ARM64_SYSROOT}" -o "${arm64_install}/dynamic_reload")
         set_tests_properties(tower-dynamic-reload-arm64-build PROPERTIES FIXTURES_SETUP dynamic-reload-arm64)
@@ -322,7 +322,7 @@ function(tower_driver_integrate)
         set(windows_install "${CMAKE_CURRENT_BINARY_DIR}/dynamic_reload_windows")
         set(windows_prefix "WINEPREFIX=${CMAKE_CURRENT_BINARY_DIR}/wine-prefix" "WINEDEBUG=-all")
         file(MAKE_DIRECTORY "${windows_install}")
-        add_test(NAME tower-dynamic-reload-windows-build COMMAND "$<TARGET_FILE:towerc>"
+        add_test(NAME tower-dynamic-reload-windows-build COMMAND "$<TARGET_FILE:tower>"
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/dynamic_reload/main.tower" --target x86_64-pc-windows-msvc
           --cc "${CMAKE_C_COMPILER}" -o "${windows_install}/dynamic_reload.exe")
         # Wine creates its prefix on first use; do that before any timed run.
@@ -355,7 +355,7 @@ function(tower_driver_integrate)
       file(MAKE_DIRECTORY "${work}")
       # The entry also runs end to end without CTest. Keep individual test
       # names and prerequisites for filtered and parallel runs.
-      add_test(NAME tower-temporal-scalar-project COMMAND towerc "${fixture}/project.tower"
+      add_test(NAME tower-temporal-scalar-project COMMAND tower "${fixture}/project.tower"
         --jobs 1 -o "${work}/scalar-project")
       set_tests_properties(tower-temporal-scalar-project PROPERTIES FIXTURES_SETUP scalar_project)
       set(scalar_tests tower-temporal-scalar-project)
@@ -363,7 +363,7 @@ function(tower_driver_integrate)
           tracked-object tracked-link tracked)
         set(test "tower-temporal-scalar-${step}")
         add_test(NAME ${test} COMMAND "${CMAKE_COMMAND}" -E env
-          "TOWERC=$<TARGET_FILE:towerc>" "CC=${CMAKE_C_COMPILER}" "TOWER_SCALAR_SOURCE=${fixture}"
+          "TOWERC=$<TARGET_FILE:tower>" "CC=${CMAKE_C_COMPILER}" "TOWER_SCALAR_SOURCE=${fixture}"
           "TOWER_SCALAR_STEP=${step}" "${work}/scalar-project")
         set_tests_properties(${test} PROPERTIES WORKING_DIRECTORY "${work}"
           FIXTURES_REQUIRED scalar_project FIXTURES_SETUP "scalar_${step}")
@@ -398,10 +398,10 @@ function(tower_driver_integrate)
           set_tests_properties(tower-temporal-frame-source-sites PROPERTIES FIXTURES_REQUIRED ${test}-object)
           list(APPEND scalar_tests tower-temporal-frame-source-sites)
         endif()
-        add_test(NAME ${test}-object COMMAND towerc "${frame_fixture}/${guest}.tower"
+        add_test(NAME ${test}-object COMMAND tower "${frame_fixture}/${guest}.tower"
           --library --jobs 1 --execution-profile "${frame_fixture}/execution.profile" ${site_outputs} -o "${work}/${frame}.o")
         set_tests_properties(${test}-object PROPERTIES FIXTURES_SETUP ${test}-object)
-        add_test(NAME ${test}-link COMMAND towerc "${frame_fixture}/${caller}.tower" --jobs 1
+        add_test(NAME ${test}-link COMMAND tower "${frame_fixture}/${caller}.tower" --jobs 1
           --cc "${CMAKE_C_COMPILER}" --link "${work}/${frame}.o" -o "${work}/${frame}-caller")
         set_tests_properties(${test}-link PROPERTIES FIXTURES_REQUIRED ${test}-object FIXTURES_SETUP ${test}-link)
         add_test(NAME ${test}-replay COMMAND "${work}/${frame}-caller")
@@ -419,12 +419,12 @@ function(tower_driver_integrate)
           if(mode STREQUAL "framed")
             set(profile_args --execution-profile "${frame_fixture}/execution.profile")
           endif()
-          add_test(NAME ${test}-${mode} COMMAND towerc "${file_fixture}/guest.tower" --library
+          add_test(NAME ${test}-${mode} COMMAND tower "${file_fixture}/guest.tower" --library
             --jobs 1 ${profile_args} -o "${file_work}/${mode}.o")
           set_tests_properties(${test}-${mode} PROPERTIES FIXTURES_SETUP ${test}-${mode})
           list(APPEND scalar_tests ${test}-${mode})
         endforeach()
-        add_test(NAME ${test}-link COMMAND towerc "${file_fixture}/checks.tower"
+        add_test(NAME ${test}-link COMMAND tower "${file_fixture}/checks.tower"
           --jobs 1 --cc "${CMAKE_C_COMPILER}" --link "${file_work}/ordinary.o"
           --link "${file_work}/framed.o" -o "${file_work}/checks")
         set_tests_properties(${test}-link PROPERTIES
@@ -442,19 +442,19 @@ function(tower_driver_integrate)
         endif()
         list(APPEND scalar_tests ${test}-link ${test}-repair)
       endforeach()
-      add_test(NAME tower-temporal-body-snapshot-escape COMMAND towerc
+      add_test(NAME tower-temporal-body-snapshot-escape COMMAND tower
         "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_body_snapshot/escape.tower" --jobs 1
         --library --execution-profile "${frame_fixture}/execution.profile" -o "${work}/escape.o")
       set_tests_properties(tower-temporal-body-snapshot-escape PROPERTIES WILL_FAIL TRUE)
       list(APPEND scalar_tests tower-temporal-body-snapshot-escape)
-      add_test(NAME tower-temporal-editor-loan-overlap COMMAND towerc
+      add_test(NAME tower-temporal-editor-loan-overlap COMMAND tower
         "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_editor_loan/overlap.tower" --jobs 1
         --library --execution-profile "${frame_fixture}/execution.profile" -o "${work}/overlap.o")
       set_tests_properties(tower-temporal-editor-loan-overlap PROPERTIES WILL_FAIL TRUE)
       list(APPEND scalar_tests tower-temporal-editor-loan-overlap)
       add_test(NAME tower-native-opcode-repair COMMAND "${CMAKE_COMMAND}" -E env
         "PATH=${LLVM_TOOLS_BINARY_DIR}:$ENV{PATH}" bash "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/native_opcodes/run.sh"
-        "$<TARGET_FILE:towerc>" "${CMAKE_CURRENT_BINARY_DIR}/native-opcode-check")
+        "$<TARGET_FILE:tower>" "${CMAKE_CURRENT_BINARY_DIR}/native-opcode-check")
       list(APPEND scalar_tests tower-native-opcode-repair)
       set_tests_properties(${scalar_tests}
         PROPERTIES TIMEOUT 90 LABELS "native;focused;temporal")
@@ -486,7 +486,7 @@ function(tower_driver_integrate)
     add_executable(tower-driver-tests "${guest_runtime}" ${test_objects}
       "${CMAKE_CURRENT_BINARY_DIR}/tower-compiler-bytes.o")
     set_target_properties(tower-driver-tests PROPERTIES LINKER_LANGUAGE C)
-    add_dependencies(tower-driver-tests towerc)
+    add_dependencies(tower-driver-tests tower)
     if(TARGET tower-temporal-source-sites)
       add_dependencies(tower-driver-tests tower-temporal-source-sites)
     endif()
@@ -497,34 +497,34 @@ function(tower_driver_integrate)
       add_dependencies(tower-driver-tests tower-runtime-abi-tests)
       set(runtime_test "$<TARGET_FILE:tower-runtime-abi-tests>")
     endif()
-    add_test(NAME tower-driver COMMAND tower-driver-tests "$<TARGET_FILE:towerc>" "${runtime_bind}" ${runtime_test})
+    add_test(NAME tower-driver COMMAND tower-driver-tests "$<TARGET_FILE:tower>" "${runtime_bind}" ${runtime_test})
     set_tests_properties(tower-driver PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-driver-checks")
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-async-checks")
-    add_test(NAME tower-driver-async COMMAND tower-driver-tests --async "$<TARGET_FILE:towerc>")
+    add_test(NAME tower-driver-async COMMAND tower-driver-tests --async "$<TARGET_FILE:tower>")
     set_tests_properties(tower-driver-async PROPERTIES LABELS "native;focused" WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-async-checks")
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-stronghold-checks")
-    add_test(NAME tower-driver-stronghold COMMAND tower-driver-tests --stronghold-profile "$<TARGET_FILE:towerc>")
+    add_test(NAME tower-driver-stronghold COMMAND tower-driver-tests --stronghold-profile "$<TARGET_FILE:tower>")
     set_tests_properties(tower-driver-stronghold PROPERTIES LABELS "native;focused" WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-stronghold-checks")
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-stronghold-references")
-    add_test(NAME tower-driver-stronghold-references COMMAND tower-driver-tests --stronghold-references "$<TARGET_FILE:towerc>")
+    add_test(NAME tower-driver-stronghold-references COMMAND tower-driver-tests --stronghold-references "$<TARGET_FILE:tower>")
     set_tests_properties(tower-driver-stronghold-references PROPERTIES LABELS "native;focused" WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-stronghold-references")
     if(NOT CMAKE_CROSSCOMPILING AND triple MATCHES "^x86_64-((pc|unknown)-)?linux-gnu$")
       file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-stronghold-units")
-      add_test(NAME tower-driver-stronghold-units COMMAND tower-driver-tests --stronghold-units "$<TARGET_FILE:towerc>")
+      add_test(NAME tower-driver-stronghold-units COMMAND tower-driver-tests --stronghold-units "$<TARGET_FILE:tower>")
       set_tests_properties(tower-driver-stronghold-units PROPERTIES LABELS "native;focused" WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-stronghold-units")
     endif()
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-affected-checks")
-    add_test(NAME tower-driver-affected COMMAND tower-driver-tests --affected-tests "$<TARGET_FILE:towerc>")
+    add_test(NAME tower-driver-affected COMMAND tower-driver-tests --affected-tests "$<TARGET_FILE:tower>")
     set_tests_properties(tower-driver-affected PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-affected-checks")
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-library-storage-checks")
-    add_test(NAME tower-driver-library-storage COMMAND tower-driver-tests --library-storage "$<TARGET_FILE:towerc>")
+    add_test(NAME tower-driver-library-storage COMMAND tower-driver-tests --library-storage "$<TARGET_FILE:tower>")
     set_tests_properties(tower-driver-library-storage PROPERTIES LABELS "native;focused"
       WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-library-storage-checks")
     # library.simd128 kernels for wasm with simd128 (scaffolding/tests/simd_kernels.tower): no operation survives
     # as a call, constant shuffles are wasm's shuffle as in clang, saturating subtraction has LLVM 23's generic form,
     # a 64-bit lane load survives a record copy, and an interleave with zero is an extension.
     set(simd_ir "${CMAKE_CURRENT_BINARY_DIR}/simd-kernels.ll")
-    add_test(NAME tower-driver-simd-kernels-ir COMMAND towerc "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/simd_kernels.tower"
+    add_test(NAME tower-driver-simd-kernels-ir COMMAND tower "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/simd_kernels.tower"
       --library --jobs 1 --target wasm32-unknown-unknown --target-features +simd128 --emit llvm-optimized -o "${simd_ir}")
     set_tests_properties(tower-driver-simd-kernels-ir PROPERTIES FIXTURES_SETUP simd_kernels LABELS "native;focused")
     add_test(NAME tower-driver-simd-kernels-inlined COMMAND "${CMAKE_COMMAND}" -E cat "${simd_ir}")
@@ -546,20 +546,20 @@ function(tower_driver_integrate)
       get_property(test_runtime GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
       add_dependencies(tower-driver-tests tower-guest-native-test)
       file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-native-test-checks")
-      add_test(NAME tower-driver-native-test-link COMMAND tower-driver-tests --native-test-link "$<TARGET_FILE:towerc>" "${test_runtime}")
+      add_test(NAME tower-driver-native-test-link COMMAND tower-driver-tests --native-test-link "$<TARGET_FILE:tower>" "${test_runtime}")
       set_tests_properties(tower-driver-native-test-link PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-native-test-checks")
       if(TARGET tower-selected-test-count AND NOT CMAKE_CROSSCOMPILING AND triple MATCHES "^x86_64-((pc|unknown)-)?linux-gnu$")
         add_dependencies(tower-driver-tests tower-selected-test-count)
         set(options_owner "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/driver_options.tower")
         add_test(NAME tower-driver-float-options COMMAND tower-selected-test-count "1 test passed for ${options_owner}"
-          "$<TARGET_FILE:towerc>" --test "${options_owner}" --test-suffix _native_test.tower --test-details --jobs 1
+          "$<TARGET_FILE:tower>" --test "${options_owner}" --test-suffix _native_test.tower --test-details --jobs 1
           --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
         set_tests_properties(tower-driver-float-options PROPERTIES LABELS "native;focused")
         function(tower_driver_float_tests name suite count)
           set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${suite}_test.tower")
           foreach(mode IN LISTS ARGN)
             add_test(NAME tower-driver-${name}-${mode} COMMAND tower-selected-test-count "${count} tests passed for ${entry}"
-              "$<TARGET_FILE:towerc>" --test "${entry}" --jobs 1 --test-details
+              "$<TARGET_FILE:tower>" --test "${entry}" --jobs 1 --test-details
               --numeric-semantics "${mode}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
               --test-native-runtime "${test_runtime}")
             set_tests_properties(tower-driver-${name}-${mode} PROPERTIES TIMEOUT 60 LABELS "native;focused")
@@ -570,19 +570,19 @@ function(tower_driver_integrate)
         tower_driver_float_tests(float-width float_width_conversion 3 deterministic)
         set(native_values "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_width_conversion_native_test.tower")
         add_test(NAME tower-driver-native-values-native COMMAND tower-selected-test-count "3 tests passed for ${native_values}"
-          "$<TARGET_FILE:towerc>" --test "${native_values}" --test-suffix _native_test.tower --jobs 1 --test-details
+          "$<TARGET_FILE:tower>" --test "${native_values}" --test-suffix _native_test.tower --jobs 1 --test-details
           --test-native-runtime "${test_runtime}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
         set_tests_properties(tower-driver-native-values-native PROPERTIES LABELS "native;focused")
         set(environment_test "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/f32_lowering_native_test.tower")
         add_test(NAME tower-driver-float-environment COMMAND tower-selected-test-count "1 test passed for ${environment_test}"
-          "$<TARGET_FILE:towerc>" --test "${environment_test}" --test-suffix _native_test.tower
+          "$<TARGET_FILE:tower>" --test "${environment_test}" --test-suffix _native_test.tower
           --numeric-semantics deterministic --jobs 1 --test-details --test-native-runtime "${test_runtime}" --link -lm)
         set_tests_properties(tower-driver-float-environment PROPERTIES LABELS "native;focused")
         # A reference helper produces the same answers. Check the ordinary object too.
         foreach(target IN ITEMS "${triple}" wasm32-unknown-unknown x86_64-pc-windows-msvc x86_64-w64-windows-gnu)
           set(comparison_object "${CMAKE_CURRENT_BINARY_DIR}/scalar-comparisons-${target}.o")
           set(check "tower-driver-scalar-comparisons-${target}")
-          add_test(NAME "${check}-object" COMMAND towerc
+          add_test(NAME "${check}-object" COMMAND tower
             "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/scalar_comparisons.tower"
             --library --target "${target}" --jobs 1 -o "${comparison_object}")
           set_tests_properties("${check}-object" PROPERTIES FIXTURES_SETUP "${check}" LABELS "native;focused")
@@ -593,7 +593,7 @@ function(tower_driver_integrate)
         foreach(semantics IN ITEMS native deterministic)
           set(check "tower-driver-selected-product-${semantics}")
           set(selected_object "${CMAKE_CURRENT_BINARY_DIR}/${check}.o")
-          add_test(NAME "${check}-object" COMMAND towerc
+          add_test(NAME "${check}-object" COMMAND tower
             "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/selected_scalar_product.tower"
             --target "${triple}" --emit object --symbol selected_product --object-target "${triple}"
             --numeric-semantics "${semantics}" --jobs 1 -o "${selected_object}")
@@ -611,9 +611,9 @@ function(tower_driver_integrate)
         endforeach()
         set(shift_test "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/dynamic_shift_words_test.tower")
         add_test(NAME tower-driver-dynamic-shift-values COMMAND tower-selected-test-count "1 test passed for ${shift_test}"
-          "$<TARGET_FILE:towerc>" --test "${shift_test}" --jobs 1 --test-details --test-native-runtime "${test_runtime}")
+          "$<TARGET_FILE:tower>" --test "${shift_test}" --jobs 1 --test-details --test-native-runtime "${test_runtime}")
         set(shift_ir "${CMAKE_CURRENT_BINARY_DIR}/dynamic-shift-words.ll")
-        add_test(NAME tower-driver-dynamic-shift-ir COMMAND towerc
+        add_test(NAME tower-driver-dynamic-shift-ir COMMAND tower
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/dynamic_shift_words.tower" --library --jobs 1 --emit llvm-optimized -o "${shift_ir}")
         set_tests_properties(tower-driver-dynamic-shift-ir PROPERTIES FIXTURES_SETUP dynamic_shift LABELS "native;focused")
         add_test(NAME tower-driver-dynamic-shift-shape COMMAND "${CMAKE_COMMAND}" -E cat "${shift_ir}")
@@ -622,10 +622,10 @@ function(tower_driver_integrate)
         # A signed shift by a constant is one arithmetic shift, not a biased unsigned division.
         set(signed_shift_test "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/signed_shift_constants_test.tower")
         add_test(NAME tower-driver-signed-shift-values COMMAND tower-selected-test-count "1 test passed for ${signed_shift_test}"
-          "$<TARGET_FILE:towerc>" --test "${signed_shift_test}" --jobs 1 --test-details --test-native-runtime "${test_runtime}")
+          "$<TARGET_FILE:tower>" --test "${signed_shift_test}" --jobs 1 --test-details --test-native-runtime "${test_runtime}")
         set_tests_properties(tower-driver-signed-shift-values PROPERTIES LABELS "native;focused")
         set(signed_shift_ir "${CMAKE_CURRENT_BINARY_DIR}/signed-shift-constants.ll")
-        add_test(NAME tower-driver-signed-shift-ir COMMAND towerc
+        add_test(NAME tower-driver-signed-shift-ir COMMAND tower
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/signed_shift_constants.tower" --library --target wasm32-unknown-unknown --jobs 1 --emit llvm-optimized -o "${signed_shift_ir}")
         set_tests_properties(tower-driver-signed-shift-ir PROPERTIES FIXTURES_SETUP signed_shift LABELS "native;focused")
         add_test(NAME tower-driver-signed-shift-shape COMMAND "${CMAKE_COMMAND}" -E cat "${signed_shift_ir}")
@@ -633,7 +633,7 @@ function(tower_driver_integrate)
           PASS_REGULAR_EXPRESSION "ashr i32 %[^,]+, 1\n" FAIL_REGULAR_EXPRESSION "udiv|lshr|xor i")
         # Under --address-semantics object, wasm without simd128 copies 9 to 16 constant bytes with two words at folded offsets.
         set(small_copies_ir "${CMAKE_CURRENT_BINARY_DIR}/small-copies.ll")
-        add_test(NAME tower-driver-small-copies-ir COMMAND towerc
+        add_test(NAME tower-driver-small-copies-ir COMMAND tower
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/small_copies.tower" --library --target wasm32-unknown-unknown --address-semantics object --jobs 1 --emit llvm-optimized -o "${small_copies_ir}")
         set_tests_properties(tower-driver-small-copies-ir PROPERTIES FIXTURES_SETUP small_copies LABELS "native;focused")
         add_test(NAME tower-driver-small-copies-shape COMMAND "${CMAKE_COMMAND}" -E cat "${small_copies_ir}")
@@ -641,7 +641,7 @@ function(tower_driver_integrate)
           PASS_REGULAR_EXPRESSION "getelementptr inbounds i8, ptr %[^,]+, i32 8\n" FAIL_REGULAR_EXPRESSION "llvm[.]mem(move|cpy)")
         # A width hint would let LLVM reassociate the float sum; the scaling loop keeps it.
         set(reduction_ir "${CMAKE_CURRENT_BINARY_DIR}/float-reduction-order.ll")
-        add_test(NAME tower-driver-float-reduction-ir COMMAND towerc
+        add_test(NAME tower-driver-float-reduction-ir COMMAND tower
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_reduction_order.tower" --library --target "${triple}" --jobs 1 --emit llvm-optimized -o "${reduction_ir}")
         set_tests_properties(tower-driver-float-reduction-ir PROPERTIES FIXTURES_SETUP float_reduction LABELS "native;focused")
         add_test(NAME tower-driver-float-reduction-shape COMMAND "${CMAKE_COMMAND}" -E cat "${reduction_ir}")
@@ -649,7 +649,7 @@ function(tower_driver_integrate)
           PASS_REGULAR_EXPRESSION "fmul <8 x float>" FAIL_REGULAR_EXPRESSION "vector[.]reduce[.]fadd|fadd <")
         # External C callers can link the four hardware conversions without a Tower runtime.
         set(width_object "${CMAKE_CURRENT_BINARY_DIR}/tower-float-width.o")
-        add_test(NAME tower-driver-float-width-object COMMAND towerc
+        add_test(NAME tower-driver-float-width-object COMMAND tower
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_width_conversion.tower"
           --library --target "${triple}" --jobs 1 -o "${width_object}")
         set_tests_properties(tower-driver-float-width-object PROPERTIES FIXTURES_SETUP float_width_object LABELS "native;focused")
@@ -657,7 +657,7 @@ function(tower_driver_integrate)
           -shared -Wl,-z,defs "${width_object}" -o "${CMAKE_CURRENT_BINARY_DIR}/libtower-float-width.so")
         set_tests_properties(tower-driver-float-width-external-link PROPERTIES FIXTURES_REQUIRED float_width_object LABELS "native;focused")
         set(wasm_width_object "${CMAKE_CURRENT_BINARY_DIR}/tower-wasm-float-width.o")
-        add_test(NAME tower-driver-wasm-float-width-object COMMAND towerc
+        add_test(NAME tower-driver-wasm-float-width-object COMMAND tower
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_width_conversion.tower"
           --library --target wasm32-unknown-unknown --jobs 1 -o "${wasm_width_object}")
         set_tests_properties(tower-driver-wasm-float-width-object PROPERTIES FIXTURES_SETUP wasm_width LABELS "native;focused")
@@ -667,31 +667,31 @@ function(tower_driver_integrate)
       endif()
     endif()
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-codegen-policy-checks")
-    add_test(NAME tower-driver-codegen-policies COMMAND tower-driver-tests --codegen-policies "$<TARGET_FILE:towerc>")
+    add_test(NAME tower-driver-codegen-policies COMMAND tower-driver-tests --codegen-policies "$<TARGET_FILE:tower>")
     set_tests_properties(tower-driver-codegen-policies PROPERTIES LABELS "native;focused"
       WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-codegen-policy-checks")
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-module-path-checks")
     add_test(NAME tower-driver-module-paths COMMAND tower-driver-tests --module-paths
-      "$<TARGET_FILE:towerc>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
+      "$<TARGET_FILE:tower>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
     set_tests_properties(tower-driver-module-paths PROPERTIES
       WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-module-path-checks")
     set(format_work "${CMAKE_CURRENT_BINARY_DIR}/tower-format-driver-checks")
     file(MAKE_DIRECTORY "${format_work}/tmp")
     add_test(NAME tower-driver-formatting COMMAND tower-driver-tests --formatting
-      "$<TARGET_FILE:towerc>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
+      "$<TARGET_FILE:tower>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
     set_tests_properties(tower-driver-formatting PROPERTIES
       WORKING_DIRECTORY "${format_work}" ENVIRONMENT "TMPDIR=${format_work}/tmp")
     if(platform STREQUAL "posix")
       file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-work-view-checks")
       add_test(NAME tower-work-view-invalid-dispose COMMAND tower-driver-tests --work-view-invalid-dispose
-        "$<TARGET_FILE:towerc>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/work_view_invalid_dispose.tower")
+        "$<TARGET_FILE:tower>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/work_view_invalid_dispose.tower")
       set_tests_properties(tower-work-view-invalid-dispose PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-work-view-checks")
     endif()
     foreach(check IN ITEMS native package)
       file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-${check}-differential-checks")
       add_test(NAME tower-driver-${check}-differential COMMAND tower-driver-tests --${check}-differential
-        "$<TARGET_FILE:towerc>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
+        "$<TARGET_FILE:tower>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
       set_tests_properties(tower-driver-${check}-differential PROPERTIES TIMEOUT 1200
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-${check}-differential-checks")
     endforeach()
@@ -703,7 +703,7 @@ function(tower_driver_integrate)
       foreach(check IN ITEMS backend profiles)
         file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-c-${check}-checks")
         add_test(NAME tower-driver-c-${check} COMMAND tower-driver-tests --c-${check}
-          "$<TARGET_FILE:towerc>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+          "$<TARGET_FILE:tower>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
           "${TOWER_C_CLANG}" "${TOWER_C_GCC}" "${TOWER_C_CLANGXX}" "${TOWER_C_GXX}")
         set_tests_properties(tower-driver-c-${check} PROPERTIES TIMEOUT 1200
           WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-c-${check}-checks")

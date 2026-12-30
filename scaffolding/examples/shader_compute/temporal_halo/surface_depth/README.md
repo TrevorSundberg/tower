@@ -35,7 +35,7 @@ Use Debian Linux x86-64, LLVM 19, SPIRV-Tools, and the Vulkan loader. Install th
 set -euo pipefail
 out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc" SDK="${VULKAN_SDK:-/usr}"
+export TOWERC="$out/compiler/tower" SDK="${VULKAN_SDK:-/usr}"
 h=$PWD/scaffolding/examples/shader_compute/temporal_halo
 bash "$h/build.sh" "$out/modules" "$h/surface_depth/select.tower"
 bash "$h/surface_depth/check.sh" "$out/refusals"

@@ -4,6 +4,7 @@ import driver_types;
 import driver_api;
 import driver_support;
 import driver_platform;
+import driver_paths;
 import driver_shader_package;
 import driver_symbol;
 import driver_spirv;
@@ -123,7 +124,7 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     }
     var options = request.options;
     if request.provider_path.data == null { return "Shader artifact requires a selected provider"; }
-    var provider = request.provider_path.data + shader_basename(request.provider_path.data);
+    var provider = request.provider_path.data + driver_basename(request.provider_path.data);
     var browser = options.webidl && driver_same(options.target, "wasm32-unknown-unknown") && driver_same(provider, "webgpu_browser.tower");
     if !browser && !(backend_x64_gnu_target(options.target) && driver_same(provider, "vulkan.tower")) {
         return "Shader artifact requires the Linux x64 Vulkan or wasm32 WebIDL WebGPU provider";

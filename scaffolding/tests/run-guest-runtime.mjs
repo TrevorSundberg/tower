@@ -1,5 +1,5 @@
 // Transport only: functional checks live in guest_runtime.tower.
-// Usage: node scaffolding/tests/run-guest-runtime.mjs /path/to/towerc
+// Usage: node scaffolding/tests/run-guest-runtime.mjs /path/to/tower
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';

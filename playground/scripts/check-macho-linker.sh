@@ -23,7 +23,7 @@ for tool in "$cc" "$bin/clang++" "$bin/llvm-ar" "$bin/ld64.lld" "$bin/llvm-reado
   "$tool" --version
 done
 git rev-parse HEAD > "$images/source-revision"
-sha256sum bootstrap/linux-x64/{towerc,SHA256SUMS} scaffolding/tests/{macho,pe}_link_{program,library}.tower \
+sha256sum bootstrap/linux-x64/{tower,SHA256SUMS} scaffolding/tests/{macho,pe}_link_{program,library}.tower \
   scaffolding/tests/macho_link_{driver,checks}.tower scaffolding/targets/libSystem.tbd > "$out/inputs.sha256"
 set -x
 case $("$cc" -print-target-triple) in
@@ -106,8 +106,8 @@ if [[ ${2:-} != --use-built-cli ]]; then
   export TOWER_NATIVE_BUILD="${TOWER_NATIVE_BUILD:-$out/native}"
   TOWER_BUILD_JOBS="${TOWER_BUILD_JOBS:-3}" bash playground/scripts/build-native.sh
 fi
-cli=$repo/build/native/towerc
-sha256sum build/native/towerc >> "$out/inputs.sha256"
+cli=$repo/build/native/tower
+sha256sum build/native/tower >> "$out/inputs.sha256"
 dest=$images/cli-executables
 mkdir "$dest"
 for mode in raw optimized; do

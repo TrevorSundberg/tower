@@ -36,7 +36,7 @@ Build on Linux x86-64 from the repository root with the pinned bootstrap and LLV
 set -eu
 out=$(mktemp -d)
 export PATH="/usr/lib/llvm-19/bin:$PATH"
-bootstrap/linux-x64/towerc scaffolding/library/intgine/navigation_abi.tower \
+bootstrap/linux-x64/tower scaffolding/library/intgine/navigation_abi.tower \
   --library --emit llvm-optimized --target x86_64-unknown-linux-gnu --cc clang-19 --jobs 1 -o "$out/navigation.ll"
 llvm-link "$out/navigation.ll" bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o "$out/linked.bc"
 opt -passes='internalize,globaldce,default<O2>' \

@@ -61,7 +61,6 @@ struct DriverCompilation {
     execution: ExecutionSession;
     backend: void*;
     generated: ByteBuffer;
-    output: ByteBuffer;
     text: u8*;
     length: usize;
     width: u32;
@@ -160,6 +159,10 @@ fn driver_compile_normalize(state: DriverCompilation*, interpret: bool): bool {
     || !backend_optimize_interpreter(state.backend, state.request.options.optimize) {
         return driver_backend_failed(state);
     }
+    // Normalization may write IR before the text emitter visits dependencies.
+    var options = state.request.options;
+    if !driver_module_inputs_safe(state.request.modules, options.raw)
+        || !driver_module_inputs_safe(state.request.modules, options.optimized) { return false; }
     if !driver_compile_ir(state) {
         return false;
     }
@@ -234,23 +237,6 @@ fn driver_compile_text_output(state: DriverCompilation*): i32 {
     var options = state.request.options;
     var emit = options.emit;
     var output = options.output;
-    if output[0] == 0 {
-        var suffix = ".disassembled.tower";
-        if driver_same(emit, "bytecode") {
-            suffix = ".towerbc";
-        }
-        if driver_same(emit, "c") {
-            suffix = ".c";
-        }
-        if driver_same(emit, "brightscript") {
-            suffix = ".brs";
-        }
-        if !bytes_append(&state.output, options.source, driver_extension(options.source))
-        || !driver_text(&state.output, suffix) || !host_text_terminate(&state.output) {
-            return 1;
-        }
-        output = state.output.data;
-    }
     if !driver_output_safe(options.source, output) || !driver_depfile(state.request, state.request.modules, output, DriverDepfileRule.Source) {
         return 1;
     }
@@ -807,8 +793,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
         if !driver_compile_program(state) {
             return 1;
         }
-        var textual = driver_same(options.emit, "foundation") || driver_same(options.emit, "script-foundation") || driver_same(options.emit, "bytecode")
-        || driver_same(options.emit, "c") || driver_same(options.emit, "brightscript");
+        var textual = driver_text_suffix(options.emit) != null;
         if normalize && !driver_compile_normalize(state, options.interpret && !textual) {
             return 1;
         }
@@ -817,8 +802,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
         }
         if options.providers != null && !driver_provider_loaded(state.request) { return 1; }
     }
-    if driver_same(options.emit, "foundation") || driver_same(options.emit, "script-foundation") || driver_same(options.emit, "bytecode")
-    || driver_same(options.emit, "c") || driver_same(options.emit, "brightscript") {
+    if driver_text_suffix(options.emit) != null {
         return driver_compile_text_output(state);
     }
     return driver_compile_interpret(state);
@@ -865,6 +849,14 @@ export fn driver_compile(options: DriverOptions*, resources: u8*, timing: Driver
         backend_close(state.backend);
     }
     bytes_dispose(&state.generated);
-    bytes_dispose(&state.output);
     return result;
+}
+
+// Resolve this name before normalization, which can already write IR.
+fn driver_text_suffix(emit: u8*): u8* {
+    if driver_same(emit, "bytecode") { return ".towerbc"; }
+    if driver_same(emit, "c") { return ".c"; }
+    if driver_same(emit, "brightscript") { return ".brs"; }
+    if driver_same(emit, "foundation") || driver_same(emit, "script-foundation") { return ".disassembled.tower"; }
+    return null;
 }

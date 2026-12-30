@@ -16,7 +16,7 @@ function(tower_driver_file_suite suite unit count guest capture exports)
         configure_file("${TOWER_DRIVER_BROWSER_EXPORTS}/${file}" "${work}/${file}" COPYONLY)
       endforeach()
       set_tests_properties("${name}" PROPERTIES WORKING_DIRECTORY "${work}" TIMEOUT 180
-        ENVIRONMENT "TMPDIR=${work}/tmp;TOWER_DRIVER_COMPILER=$<TARGET_FILE:towerc>;TOWER_DRIVER_SOURCES=${root};TOWER_FORMAT_COMPILER=$<TARGET_FILE:towerc>;TOWER_FORMAT_LIBRARY=${root};${ARGN}")
+        ENVIRONMENT "TMPDIR=${work}/tmp;TOWER_DRIVER_COMPILER=$<TARGET_FILE:tower>;TOWER_DRIVER_SOURCES=${root};TOWER_FORMAT_COMPILER=$<TARGET_FILE:tower>;TOWER_FORMAT_LIBRARY=${root};${ARGN}")
     endforeach()
   endforeach()
 endfunction()

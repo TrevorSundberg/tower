@@ -31,7 +31,7 @@ can change the compiler metadata and digest. The evidence archive for
 set -euo pipefail
 src=$PWD
 d=$src/scaffolding/tests/temporal_foreign
-tc=$src/bootstrap/linux-x64/towerc
+tc=$src/bootstrap/linux-x64/tower
 p=$(mktemp -d)
 export PATH=/usr/lib/llvm-19/bin:$PATH
 cp third_party/llvm-project/llvm/lib/Support/ConvertUTF.cpp "$p"

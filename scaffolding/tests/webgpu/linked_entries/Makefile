@@ -1,7 +1,7 @@
 rules := $(abspath $(lastword $(MAKEFILE_LIST)))
 example := $(dir $(rules))
 sources := $(abspath $(example)../../..)
-TOWERC ?= $(abspath $(sources)/../build/native/towerc)
+TOWERC ?= $(abspath $(sources)/../build/native/tower)
 JOBS ?= 1
 webidl_guest := linked_entries.wasm
 

@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 p=$(realpath -ms "${1:?new private directory}")
-n=$(realpath "${2:?native build containing towerc}")
-tc=$n/towerc
+n=$(realpath "${2:?native build containing tower}")
+tc=$n/tower
 t=scaffolding/tests/temporal_slice
 export PATH="${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin:$PATH"
 mkdir "$p"
@@ -14,7 +14,7 @@ pin=bootstrap/linux-x64
 flags=(--library --jobs 1 --foundation scaffolding/foundation.tower --emit llvm)
 units=()
 for name in parser semantics; do
-    "$pin/towerc" "scaffolding/compiler/units/$name.tower" "${flags[@]}" -o "$p/$name.ll"
+    "$pin/tower" "scaffolding/compiler/units/$name.tower" "${flags[@]}" -o "$p/$name.ll"
     units+=("$p/$name.ll")
 done
 for unit in compiler/units/{driver_linux_x64,entities} compiler/utf8 library/bytes \
@@ -38,7 +38,7 @@ llc -filetype=obj -relocation-model=pic "$p/tool.bc" -o "$p/tool.o"
 clang -fuse-ld=lld "$p/tool.o" "${support[@]}" -lLLVM-19 -o "$p/transform"
 # Include Tower native lowering in the same history as the driver. Keep
 # unit-opt.bc separate for ordinary.sh, which links the original native object.
-"$pin/towerc" "$n/tower_backend_native.tower" "${flags[@]}" --target x86_64-pc-linux-gnu \
+"$pin/tower" "$n/tower_backend_native.tower" "${flags[@]}" --target x86_64-pc-linux-gnu \
     --bedrock scaffolding/bedrock.tower -o "$p/backend.ll"
 opt -passes='default<O1>,function(scalarizer)' -vectorize-loops=false -vectorize-slp=false "$p/backend.ll" -o "$p/backend.bc"
 llvm-link "$p/unit-opt.bc" "$p/backend.bc" -o "$p/compiler.bc"

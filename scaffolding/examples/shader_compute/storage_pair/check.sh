@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Qualify the two storage descriptors against the published Draw body and oracle.
 set -euo pipefail
-: "${TC:?set TC to the absolute path to towerc}" "${SDK:?set SDK to the SPIRV-Tools prefix}"
+: "${TC:?set TC to the absolute path to tower}" "${SDK:?set SDK to the SPIRV-Tools prefix}"
 d=$(cd "$(dirname "$0")" && pwd)
 s=$(realpath "$d/../../..")
 # The offline form takes an optional, already annotated and checksummed source.

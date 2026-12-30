@@ -8,7 +8,7 @@ if ! [[ $jobs =~ ^[1-9][0-9]{0,8}$ ]]; then
   echo 'TOWER_BUILD_JOBS must be a positive integer' >&2
   exit 2
 fi
-cli=build/native/towerc
+cli=build/native/tower
 export TOWER_TEST_WASM="$repo/build/browser-wasi/tower.wasm"
 if (( $# == 0 )); then
   bash playground/scripts/build-native.sh

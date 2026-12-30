@@ -83,7 +83,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         var start = now();
         var self = measure(0); var children = measure(-1);
         assert(session.revision != ~convert(u64, 0)); session.revision++;
-        withdraw_file("package/towerc");
+        withdraw_file("package/tower");
         var service_failed = false;
         if ordinary { ok = compile_path(&b, source, object, "object", false, depfile.data) == 0; }
         else { if fresh {
@@ -118,7 +118,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         // backups in place. Only a complete link retires them.
         foreach (var &archive in &archives) { withdraw_file(ok ? archive.saved : archive.path); }
         visible = ok;
-        if !ok { withdraw_file(object); withdraw_file(depfile.data); withdraw_file("package/towerc"); }
+        if !ok { withdraw_file(object); withdraw_file(depfile.data); withdraw_file("package/tower"); }
         if service_failed { return 2; }
         var end_self = measure(0); var end_children = measure(-1);
         printf("cpu_us=%zu self_hwm_kib=%zu children_hwm_kib=%zu\n",

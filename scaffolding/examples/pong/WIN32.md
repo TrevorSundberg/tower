@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force build/win32_pong | Out-Null
 wsl -- sh -c 'cd bootstrap/linux-x64 && sha256sum -c --quiet SHA256SUMS'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-wsl -- sh -c 'bootstrap/linux-x64/towerc --test scaffolding/examples/pong/game_test.tower --test-details'
+wsl -- sh -c 'bootstrap/linux-x64/tower --test scaffolding/examples/pong/game_test.tower --test-details'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $llvm = 'C:/Program Files/LLVM/bin'
 $sdk = 'C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0'
@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & "$llvm/llvm-objcopy.exe" --redefine-sym mainCRTStartup=tower_guest_start build/win32_pong/runtime.obj
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 foreach ($entry in 'main', 'checks') {
-    wsl -- bootstrap/linux-x64/towerc "scaffolding/examples/pong/win32_$entry.tower" --emit object --target x86_64-pc-windows-msvc -o "build/win32_pong/$entry.obj"
+    wsl -- bootstrap/linux-x64/tower "scaffolding/examples/pong/win32_$entry.tower" --emit object --target x86_64-pc-windows-msvc -o "build/win32_pong/$entry.obj"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & "$llvm/lld-link.exe" /timestamp:0 /subsystem:console /entry:mainCRTStartup "/out:build/win32_pong/$entry.exe" "/libpath:$sdk/um/x64" "/libpath:$sdk/ucrt/x64" "/libpath:$vc" "build/win32_pong/$entry.obj" build/win32_pong/runtime.obj libcmt.lib libucrt.lib libvcruntime.lib legacy_stdio_definitions.lib kernel32.lib user32.lib gdi32.lib dwmapi.lib
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

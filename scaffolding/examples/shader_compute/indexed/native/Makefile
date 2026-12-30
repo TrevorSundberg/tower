@@ -2,7 +2,7 @@ rules := $(abspath $(lastword $(MAKEFILE_LIST)))
 example := $(dir $(rules))
 site := $(abspath $(example)../../webgpu)
 host := $(example)host.tower
-TOWERC ?= $(abspath $(example)../../../../../build/linux_x64/towerc)
+TOWERC ?= $(abspath $(example)../../../../../build/linux_x64/tower)
 SDK ?= /usr
 # All required transformations are defined here or in native.mk.
 .SUFFIXES:

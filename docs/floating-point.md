@@ -142,7 +142,7 @@ Extract the archive, enter `tower-linux-x64` and run `sha256sum -c SHA256SUMS`.
 Use the operations probe to inspect both float widths.
 
 ```sh
-./towerc examples/operations.tower --library --target wasm32-unknown-unknown --optimized-ir operations.ll -o operations.o
+./tower examples/operations.tower --library --target wasm32-unknown-unknown --optimized-ir operations.ll -o operations.o
 ```
 
 Use `--target x86_64-unknown-linux-gnu` for native output. The driver requires
@@ -195,7 +195,7 @@ on x86-64 Linux GNU for six `f32` comparisons (`==`, `!=`, `<`, `<=`, `>`,
 `>=`), unsigned `u32` to `f32` conversion, and numeric conversions between
 `f32` and `f64`.
 For example, compile a library and inspect its optimized IR with
-`towerc probe.tower --library --target x86_64-linux-gnu --float-lowering hardware --emit llvm-optimized -o probe.ll`.
+`tower probe.tower --library --target x86_64-linux-gnu --float-lowering hardware --emit llvm-optimized -o probe.ll`.
 Dynamic operands produce LLVM `fcmp` for comparisons, `uitofp` for unsigned
 conversion, and `fptrunc` or `fpext` for a change in floating width. A NaN
 converts to the positive quiet NaN in the destination width, including for
@@ -263,7 +263,7 @@ export fn typed_quality(w: u32, h: u32): u32 {
 ```
 
 Save this as `probe.tower` and run
-`bootstrap/linux-x64/towerc probe.tower --library --emit llvm-optimized -o probe.ll`.
+`bootstrap/linux-x64/tower probe.tower --library --emit llvm-optimized -o probe.ll`.
 In `explicit_quality`, the conditional selects binary64 bits for 1.0 or
 0.0, then calls `tower_strict_float_convert` with widths 64 and 32.
 Linking that export requires the helper. In `typed_quality`, the declared
@@ -325,7 +325,7 @@ bootstrap="$TOWER/bootstrap/linux-x64"
 sysroot=${sysroot:-/usr/x86_64-w64-mingw32}
 gccdir=${gccdir:-/usr/lib/gcc/x86_64-w64-mingw32/12-posix}
 
-"$bootstrap/towerc" osd_less.tower --library --jobs 1 \
+"$bootstrap/tower" osd_less.tower --library --jobs 1 \
     --target x86_64-pc-windows-msvc --emit object -o osd_less.obj
 opt -S '-passes=internalize,globaldce,default<O2>' \
     -internalize-public-api-list=tower_strict_float_binary \

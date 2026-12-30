@@ -1,5 +1,5 @@
 sources := $(abspath $(site)/../../..)
-TOWERC ?= $(sources)/../bootstrap/linux-x64/towerc
+TOWERC ?= $(sources)/../bootstrap/linux-x64/tower
 CC := clang
 VULKAN_LOADER ?= /usr/lib/x86_64-linux-gnu/libvulkan.so.1
 ATOMIC_LIBRARY ?= /usr/lib/x86_64-linux-gnu/libatomic.so.1

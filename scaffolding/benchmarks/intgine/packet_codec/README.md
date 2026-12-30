@@ -19,7 +19,7 @@ Tower repository root. The default executable path enables optimization.
 set -eu
 case_dir=scaffolding/benchmarks/intgine/packet_codec
 out=$(mktemp -d)
-compiler=bootstrap/linux-x64/towerc
+compiler=bootstrap/linux-x64/tower
 "$compiler" "$case_dir/check.tower" --target x86_64-pc-linux-gnu --cc clang-19 \
     --emit exe --raw-ir "$out/raw.ll" --optimized-ir "$out/optimized.ll" -o "$out/check"
 "$out/check" > "$out/tower.txt"

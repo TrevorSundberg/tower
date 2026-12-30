@@ -29,7 +29,7 @@ if (( $# == 6 )); then
     runtime_dir=$kit/bin/share/tower
     export PATH="$kit/bin:$PATH"
 else
-    tc=$(realpath -m "${TOWERC:-$root/build/native/towerc}")
+    tc=$(realpath -m "${TOWERC:-$root/build/native/tower}")
     driver=$tc
     runtime_dir=$(dirname "$tc")/share/tower
 fi

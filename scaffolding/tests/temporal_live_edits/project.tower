@@ -38,7 +38,7 @@ fn build_revision(edit: ProgramEdit*, tool: u8*, cc: u8*): bool {
     return commands.run(&args[0], &end[0]);
 }
 
-var tool = getenv("TOWERC") ?? "towerc";
+var tool = getenv("TOWERC") ?? "tower";
 var cc = getenv("CC") ?? "clang";
 var edits: ProgramEdits;
 program_revisions(&edits);

@@ -1,0 +1,13 @@
+import tower;
+
+// A worker wakes the build tool when an output is ready.
+extern fn CreateEventA(security: void*, manual: i32, initial: i32, name: u8*): void*;
+extern fn SetEvent(event: void*): i32;
+extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
+extern fn CloseHandle(handle: void*): i32;
+
+var signal = CreateEventA(null, 0, 0, null);
+if signal == null { trap("Could not create the event", 1); }
+var ready = SetEvent(signal) != 0 && WaitForSingleObject(signal, 0) == 0;
+if CloseHandle(signal) == 0 || !ready { trap("Could not signal or close the event", 1); }
+print(42);

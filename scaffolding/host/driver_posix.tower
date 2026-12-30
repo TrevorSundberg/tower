@@ -23,6 +23,8 @@ extern fn close(fd: i32): i32;
 extern fn access(path: u8*, mode: i32): i32;
 
 extern fn mkstemp(path: u8*): i32;
+extern fn mkdtemp(path: u8*): u8*;
+extern fn rmdir(path: u8*): i32;
 
 extern fn unlink(path: u8*): i32;
 
@@ -82,7 +84,7 @@ export fn driver_platform_remove(path: u8*): void {
     unlink(path);
 }
 
-export fn driver_platform_temporary(out: ByteBuffer*): bool {
+fn driver_temporary_template(out: ByteBuffer*): bool {
     var directory = getenv("TMPDIR");
     var missing_directory = directory == null;
     if missing_directory {
@@ -110,7 +112,19 @@ export fn driver_platform_temporary(out: ByteBuffer*): bool {
         out.length = 0;
         return false;
     }
-    return driver_posix_create_temporary(out);
+    return true;
+}
+
+export fn driver_platform_temporary(out: ByteBuffer*): bool {
+    return driver_temporary_template(out) && driver_posix_create_temporary(out);
+}
+
+export fn driver_platform_run_directory(out: ByteBuffer*): bool {
+    return driver_temporary_template(out) && mkdtemp(out.data) != null;
+}
+
+export fn driver_platform_remove_directory(path: u8*): void {
+    rmdir(path);
 }
 
 extern fn driver_platform_absolute(path: u8*, out: ByteBuffer*): bool;
@@ -137,6 +151,16 @@ fn driver_posix_create_temporary(out: ByteBuffer*): bool {
 
 fn driver_find_tool(out: ByteBuffer*, name: u8*): bool {
     return tool_path.find_executable(out, name);
+}
+
+// Keep a guest's exit status for --run. Ordinary build tools still return
+// a single success or failure result through driver_platform_run.
+fn driver_posix_status(status: i32): i32 {
+    var signal_mask: i32 = 127;
+    var exit_shift: i32 = 8;
+    var signal_base: i32 = 128;
+    var signal = status & signal_mask;
+    return signal == 0 ? (status >> exit_shift) & 255 : signal_base + signal;
 }
 
 export fn driver_platform_run(argv: u8**): i32 {

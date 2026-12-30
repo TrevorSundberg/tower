@@ -28,7 +28,7 @@ After a default public-bootstrap native build with `TOWER_BACKEND_TESTS=ON`, run
 inside the documented Linux x64 environment (set `native` to that build cache):
 
 ```sh
-compiler="$PWD/bootstrap/linux-x64/towerc"
+compiler="$PWD/bootstrap/linux-x64/tower"
 native="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}"
 checks="$PWD/build/foreign_tool_checks"
 mkdir -p "$checks"

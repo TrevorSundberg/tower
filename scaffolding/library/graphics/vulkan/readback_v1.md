@@ -106,7 +106,7 @@ exposed under that configuration.
 
 ```bash
 set -euo pipefail
-compiler=bootstrap/linux-x64/towerc
+compiler=bootstrap/linux-x64/tower
 runtime=bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll
 src=scaffolding/library/graphics/vulkan/readback_fixture.tower
 sdk=${TOWER_SDK_ROOT:-/}

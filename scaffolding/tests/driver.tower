@@ -290,8 +290,8 @@ fn driver_test_relocate_compiler(compiler: u8*): void {
     var bytes: ByteBuffer = default; defer bytes_dispose(&bytes);
     var root: ByteBuffer = default; defer bytes_dispose(&root);
     driver_check(driver_read_file(compiler, &bytes)
-        && driver_write_file("driver relocated/towerc", bytes.data, bytes.length)
-        && driver_test_make_executable("driver relocated/towerc"), "relocate compiler");
+        && driver_write_file("driver relocated/tower", bytes.data, bytes.length)
+        && driver_test_make_executable("driver relocated/tower"), "relocate compiler");
     driver_check(driver_resource_root(&root, compiler), "relocation resource root");
     var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
     driver_argument(&args, "", "cp");
@@ -374,6 +374,10 @@ fn driver_test_library_storage(compiler: u8*): void {
     driver_units_fixture("driver tables client.tower", program.data);
     driver_check(driver_test_compile(compiler, "driver_tables.tower", "object", "driver tables.o", "--library", null) == 0,
         "library module tables start from static bytes");
+    driver_check(driver_test_compile(compiler, "driver tables program.tower", "bytecode", "driver tables.towerbc",
+        "--raw-ir", "driver_tables.tower") == 1, "early IR output preserves the imported module");
+    driver_test_read("driver stderr.txt", "different from the input", false);
+    driver_test_read("driver stderr.txt", "driver_tables.tower", false);
     var interpreted: DriverArguments = default;
     driver_arguments_init(&interpreted);
     defer driver_arguments_dispose(&interpreted);
@@ -549,6 +553,10 @@ fn driver_test_errors(compiler: u8*, source: u8*): void {
     ok = result == 0;
     driver_check(ok, "help exits before later invalid argument");
     driver_test_read("driver stdout.txt", "--target", false);
+    driver_test_read("driver stdout.txt", "tower --run source.tower", false);
+    driver_check(driver_test_compile(compiler, "driver fixture with spaces.tower", "wgsl-module", "result.ToWeR", "", null) == 1,
+        "mixed-case shader suffix rejected before manifest generation");
+    driver_test_read("driver stderr.txt", "lowercase .tower", false);
     driver_arguments_dispose(&args);
     driver_arguments_init(&args);
     driver_argument(&args, "", compiler);
@@ -561,7 +569,51 @@ fn driver_test_errors(compiler: u8*, source: u8*): void {
     driver_arguments_dispose(&args);
 }
 
+fn driver_test_cli_program(compiler: u8*): void {
+    driver_test_directory("driver cli");
+    var source = "driver cli/short name.tower";
+    var output = driver_platform_separator(b'\\') ? "./short name.exe" : "./short name";
+    var program = "import tower;\nextern fn exit(status: i32): void;\nprint(42);\nexit(27);\n";
+    driver_check(driver_write_file(source, program, strlen(program)), "CLI guest with exit status");
+    driver_check(driver_write_file(output, "keep", 4), "existing executable name");
+    var args: DriverArguments;
+    driver_arguments_init(&args);
+    driver_argument(&args, "", compiler);
+    driver_argument(&args, "", source);
+    driver_argument(&args, "", "--run");
+    driver_check(driver_test_capture_status(&args) == 27, "temporary executable exit status");
+    driver_test_read("driver stdout.txt", "42\n", true);
+    driver_test_read(output, "keep", true);
+    driver_argument(&args, "", "-o");
+    driver_argument(&args, "", output);
+    driver_check(driver_test_capture_status(&args) == 1, "--run rejects -o");
+    driver_test_read("driver stderr.txt", "--run uses the host target", false);
+    driver_test_read(output, "keep", true);
+    driver_arguments_dispose(&args);
+
+    driver_platform_remove(output);
+    driver_arguments_init(&args);
+    driver_argument(&args, "", compiler);
+    driver_argument(&args, "", source);
+    driver_check(driver_test_capture_status(&args) == 0, "CLI default output");
+    driver_argument(&args, "", "--target");
+    driver_argument(&args, "", "x86_64-unknown-linux-gnu");
+    driver_argument(&args, "", "--run");
+    driver_check(driver_test_capture_status(&args) == 1, "--run rejects explicit target");
+    driver_test_read("driver stderr.txt", "--run uses the host target", false);
+    driver_arguments_dispose(&args);
+    driver_arguments_init(&args);
+    driver_argument(&args, "", output);
+    driver_check(driver_test_capture_status(&args) == 27, "source basename in current directory");
+    driver_test_read("driver stdout.txt", "42\n", true);
+    driver_arguments_dispose(&args);
+    driver_platform_remove(output);
+    driver_platform_remove(source);
+    driver_test_remove_directory("driver cli");
+}
+
 fn driver_test_cli(compiler: u8*): void {
+    driver_test_cli_program(compiler);
     var source = "driver fixture with spaces.tower";
     var program = "import tower;\nprint(42);\n";
     driver_check(driver_write_file(source, program, strlen(program)), "source fixture");
@@ -589,6 +641,12 @@ fn driver_test_cli(compiler: u8*): void {
     driver_test_read("driver deps.d", "driver\\ fixture\\ with\\ spaces.tower", false);
     driver_test_read("driver stderr.txt", "Tower timings (ms): {", false);
     driver_test_same_file("driver raw.ll", "driver duplicate.ll");
+    var shared = "driver shared.o";
+    driver_check(driver_write_file(shared, "keep", 4), "shared output sentinel");
+    driver_check(driver_test_compile(compiler, source, "object", shared, "--depfile", "./driver shared.o") == 1,
+        "an object and depfile need distinct paths");
+    driver_test_read("driver stderr.txt", "Compiler outputs overlap", false);
+    driver_test_read(shared, "keep", true);
 
     driver_arguments_init(&args);
     driver_argument(&args, "", compiler);

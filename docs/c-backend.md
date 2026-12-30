@@ -29,8 +29,8 @@ farther down. Download the C file to search its full contents. Comment preservat
 is a separate setting from optimization and must remain enabled in either mode.
 
 ```sh
-towerc program.tower --emit c --no-optimize -o program.c
-towerc program.tower --emit c --strip-comments -o optimized.c
+tower program.tower --emit c --no-optimize -o program.c
+tower program.tower --emit c --strip-comments -o optimized.c
 clang -std=c89 -pedantic -Wall -Wextra -Werror -O2 program.c -o program
 g++ -x c++ -std=c++98 -pedantic -Wall -Wextra -Werror -O2 program.c -o program
 cl /TC /W4 /WX /O2 program.c

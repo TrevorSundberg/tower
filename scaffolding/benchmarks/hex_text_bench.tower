@@ -3,7 +3,7 @@ import .library.hex_text;
 
 // Microbenchmark for library/hex_text.tower against the loop shapes it
 // replaced. Build and run as an ordinary executable:
-//   towerc scaffolding/benchmarks/hex_text_bench.tower --cc clang -o hex_bench
+//   tower scaffolding/benchmarks/hex_text_bench.tower --cc clang -o hex_bench
 //   HEX_FORMATTER=library HEX_WORKLOAD=u64 HEX_ITERATIONS=20000000 ./hex_bench
 // HEX_FORMATTER selects divide (division by 16 per digit), power (quotient by
 // a recomputed power of two per digit), shift or library for fixed-width

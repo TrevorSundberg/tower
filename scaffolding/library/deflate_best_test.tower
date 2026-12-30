@@ -10,7 +10,7 @@ import inflate;
 
 // deflate_best and gzip_best: what inflate reads back, no larger than deflate_compress's, the same every time and in
 // every engine, from the output's own storage too. formats_suite imports this file; alone, it runs with
-// `towerc --test library/deflate.tower --test-suffix _best_test.tower` (deflate's default companion name would bring
+// `tower --test library/deflate.tower --test-suffix _best_test.tower` (deflate's default companion name would bring
 // these slow tests, and inflate's, into every owner that imports deflate).
 
 fn deflate_test_length(text: u8*): usize {

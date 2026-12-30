@@ -2,7 +2,7 @@
 # Edit only the imported file. Compile each complete project independently.
 set -euo pipefail
 p=$(realpath "${1:?private build}")
-tc=$(realpath "${2:?ordinary towerc}")
+tc=$(realpath "${2:?ordinary tower}")
 src=$(realpath "${3:?composition.sh corpus}")
 d=$(realpath -ms "${4:?new output directory}")
 mkdir "$d"

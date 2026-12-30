@@ -2,7 +2,7 @@
 # Foreign compiler invocations and timing. All edited sources and assertions are Tower-owned.
 set -euo pipefail
 p=$(realpath "${1:?private build}")
-tc=$(realpath "${2:?ordinary towerc}")
+tc=$(realpath "${2:?ordinary tower}")
 d=$(realpath -ms "${3:?new output directory}")
 mkdir "$d"
 export tc BATCH_SLICE=1

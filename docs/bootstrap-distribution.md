@@ -3,7 +3,9 @@
 For the end-user `tower` command, see [Installing Tower](install.md).
 The [release packages](../distribution/README.md) bundle the cross compiler,
 its host and target files. The development bootstrap below builds the compiler
-from source and retains the internal `towerc` command.
+from source. Both builds use the command `tower`. Run `tower --version`
+to check which build your shell found. Use the native build for compiler
+development, interpreter tests, and programs with `import dynamic`.
 
 All project-owned compiler/runtime implementation and functional fixtures are
 Tower. The last 469 C/C++ lines were retired in c53a077; there is no owned native
@@ -89,7 +91,7 @@ existing worker implementation; compiler services do not depend on this transpor
 CLI resources now accompany each built compiler:
 
 ```text
-towerc                 # towerc.exe on Windows
+tower                 # tower.exe on Windows
 share/tower/bedrock.tower
 share/tower/foundation.tower
 share/tower/runtime-*.ll  # generated target artifacts; development CLI uses Clang
@@ -99,7 +101,7 @@ The native platform service locates the actual running executable, and Tower
 constructs the adjacent resource path independently of the current directory,
 including paths with spaces. Explicit `--bedrock` and `--foundation` still
 override defaults. CMake stages resources for all bootstrap generations;
-`build-native.sh` copies them beside `build/native/towerc`. Copy the directory,
+`build-native.sh` copies them beside `build/native/tower`. Copy the directory,
 not just its executable. No development-checkout path is compiled into the
 driver's resource policy. Debug/source metadata elsewhere is a separate concern.
 
@@ -140,7 +142,7 @@ Keep explicit prerequisites for generated inputs that must exist before compilat
 
 ### Install the Linux x64 development compiler as a normal user
 
-The [current installer](../README.md#install) pins package
+The [current installer](install.md#development-compiler-for-grammar-diagnostics) pins package
 `6c0d137c7e6c049eac7fb976238f0d7f9306daa8`. Its compiler understands
 `expected_before` in the checkout's grammar. See the
 [Linux successor check](platform-target-matrix.md#linux-x64-installer-and-successor)
@@ -168,7 +170,7 @@ The compiler built from `841e48e5e4ec1ff6ebf47d52a07efc0cf9a34415` is available 
 `841e48e5-linux-x64.tar.gz`. The archive includes the producer's development
 manifest, checksum list and 61 payloads. The installer pins package commit
 `fb0f85deaeac4123c2f3d191312d30837c33766a`. The archive digest and the
-installer's immutable Git blob appear with the commands. [Linux install instructions](../README.md#install-the-linux-x64-development-compiler)
+installer's immutable Git blob appear with the commands. [Linux install instructions](https://github.com/TrevorSundberg/tower/blob/310f73860de1ef0bf28b6c8e372050697cfbcd93/docs/install.md#development-compiler-built-from-841e48e5)
 
 ### Historical installer for `41de9006`
 
@@ -179,7 +181,7 @@ The versioned archive `41de9006-linux-x64.tar.gz` contains those files,
 the checksum list and the build manifest. Its SHA-256 is
 `6dd19c7f17e029d758e41c4732235a36fdf424726eaf895a09e80db45853ab27`.
 The README gives both install methods and a sample to run after moving the
-prefix. [Linux install instructions](../README.md#install-the-linux-x64-development-compiler)
+prefix. [Linux install instructions](https://github.com/TrevorSundberg/tower/blob/310f73860de1ef0bf28b6c8e372050697cfbcd93/docs/install.md#development-compiler-built-from-41de9006)
 
 ### Historical installer for `8bc867b6`
 
@@ -188,12 +190,12 @@ The installer for the compiler built from `8bc867b6` pins package
 and authenticates `linux-x64/SHA256SUMS` before downloading the 60 named payloads.
 The archive also contains `development.json`, which records build provenance.
 The README gives the archive checksum, extraction steps and immutable
-installer command. [Linux install instructions](../README.md#install-the-linux-x64-development-compiler)
+installer command. [Linux install instructions](https://github.com/TrevorSundberg/tower/blob/310f73860de1ef0bf28b6c8e372050697cfbcd93/docs/install.md#test-compiler-built-from-8bc867b6)
 
 ### Historical installer for `0823b028`
 
 For the Linux x64 development compiler built from `0823b028`, follow the
-[one-command installer and first program](../README.md#install-the-linux-x64-development-compiler).
+[one-command installer and first program](https://github.com/TrevorSundberg/tower/blob/310f73860de1ef0bf28b6c8e372050697cfbcd93/docs/install.md#previously-published-compiler).
 The installer at `7be83baa` verifies the checksum list from package `b9342ba1`
 and checks all 57 payloads. Its versioned prefix, `$HOME/.local/Tower Dev 0823b028`,
 keeps earlier installations available. The delivery receipt records fresh, repeat
@@ -218,17 +220,19 @@ git -C "$repo" archive "$rev" bootstrap/linux-x64 bootstrap/development.json |
 mv "$prefix/bootstrap" "$prefix/Tower dev"
 pkg="$prefix/Tower dev/linux-x64"
 (cd "$pkg" && sha256sum --check SHA256SUMS)
-test -x "$pkg/towerc"
+# This archived compiler still uses its original name in the checksum list.
+mv "$pkg/towerc" "$pkg/tower"
+test -x "$pkg/tower"
 export PATH="$pkg:/usr/lib/llvm-19/bin:$PATH"
 mkdir "$prefix/example"
 cd "$prefix/example"
 git -C "$repo" show "$rev:scaffolding/tests/distribution_program.tower" > example.tower
-test "$(command -v towerc)" = "$pkg/towerc"
-towerc --version
+test "$(command -v tower)" = "$pkg/tower"
+tower --version
 printf '42\n' > expected
-towerc example.tower --interpret > interpreted
+tower example.tower --interpret > interpreted
 cmp expected interpreted
-towerc example.tower -o example
+tower example.tower -o example
 ./example > native
 cmp expected native
 ```
@@ -315,7 +319,7 @@ symbol variants for `opendir` and `readdir`.
 
 1. **Produce.** Freeze source, submodules, build image, SDK and flags. For
    Linux x64 run `./build.sh bash playground/scripts/build-native.sh` with an
-   empty private cache and the default pin. Package `build/native/towerc` and
+   empty private cache and the default pin. Package `build/native/tower` and
    its adjacent `share` through the [existing packager](../bootstrap/README.md).
    To reproduce the public pin's runtime IR bytes, mount each fresh native
    cache at `/native` and set `TOWER_NATIVE_BUILD=/native` inside the build
@@ -335,7 +339,7 @@ symbol variants for `opendir` and `readdir`.
    directory. Verify every member and the complete inventory after extraction.
    Move it to a path with spaces. Use a user prefix on Unix or a versioned
    directory below `%LOCALAPPDATA%\Tower` on Windows. Put the directory
-   containing `towerc` or `towerc.exe` on the user's path.
+   containing `tower` or `tower.exe` on the user's path.
 3. **Accept on host.** Start a fresh process outside the checkout on a clean,
    offline OS image with only the declared system baseline. Record the actual
    resolved executable, tools and loaded libraries. Run help/version, the
@@ -354,10 +358,10 @@ Run from the repository root:
 ```sh
 ./build.sh bash playground/scripts/build-native.sh
 ./build.sh bash playground/scripts/build-bootstrap.sh --tools verify_compiler
-./build.sh /tmp/tower-home/.cache/tower/tools/bin/verify_compiler --development-package "$PWD/build/native/towerc" "$PWD/scaffolding/tests" "$PWD/build/distribution"
+./build.sh /tmp/tower-home/.cache/tower/tools/bin/verify_compiler --development-package "$PWD/build/native/tower" "$PWD/scaffolding/tests" "$PWD/build/distribution"
 ./build.sh bash playground/scripts/build-bootstrap.sh --tools check_core
-./build.sh /tmp/tower-home/.cache/tower/tools/bin/check_core native "$PWD" /tmp/tower-home/.cache/tower/core "$PWD/bootstrap/linux-x64/towerc"
-./build.sh /tmp/tower-home/.cache/tower/tools/bin/check_core wasi "$PWD" /tmp/tower-home/.cache/tower/host-wasi-tests "$PWD/bootstrap/linux-x64/towerc" /tmp/tower-home/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux
+./build.sh /tmp/tower-home/.cache/tower/tools/bin/check_core native "$PWD" /tmp/tower-home/.cache/tower/core "$PWD/bootstrap/linux-x64/tower"
+./build.sh /tmp/tower-home/.cache/tower/tools/bin/check_core wasi "$PWD" /tmp/tower-home/.cache/tower/host-wasi-tests "$PWD/bootstrap/linux-x64/tower" /tmp/tower-home/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux
 ```
 
 `check_core` is the Tower-owned configure/build/test entry point for the existing
@@ -399,7 +403,7 @@ Run a future candidate through the strict verifier directly:
 
 ```sh
 tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)"
-"$tools/verify_compiler" /relocated/package/towerc scaffolding/tests \
+"$tools/verify_compiler" /relocated/package/tower scaffolding/tests \
   build/distribution/new_candidate_verification
 ```
 
@@ -534,7 +538,7 @@ existing listing. A separate inventory script/report format is unnecessary:
 
 ```sh
 git ls-files -- '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' '*.inc' ':(exclude)third_party/**'
-ninja -C /path/to/native-build -t inputs towerc
+ninja -C /path/to/native-build -t inputs tower
 ```
 
 The Git query excludes third-party sources; the Ninja listing includes all

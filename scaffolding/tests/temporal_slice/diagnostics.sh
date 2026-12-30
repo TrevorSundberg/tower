@@ -17,7 +17,7 @@ export SLICE_PROBE_GROUPS=1 SLICE_COMMUTE=1 SLICE_LIVE_ARMS=1
 cp "$t/diagnostic_guest.tower" initial.tower
 sed 's/diagnostic 55296/diagnostic 20017/' initial.tower > changed.tower
 for file in initial changed; do
-    "$n/towerc" "$file.tower" --jobs 1 --emit foundation -o "$file.cold"
+    "$n/tower" "$file.tower" --jobs 1 --emit foundation -o "$file.cold"
 done
 unset SLICE_NULL_EXITS
 rc=0
@@ -30,18 +30,18 @@ BATCH_SLICE=1 SLICE_REQUIRE_VISIT=1 "$p/session" initial.tower repaired.foundati
     {initial,changed,changed,initial}.{tower,cold} > replay.log
 grep -F 'proposals=7 accepted=6 cancelled=1 refused=0 noops=4 changed=3' replay.log
 cmp initial.cold repaired.foundation
-bash "$t/sweep.sh" "$p" "$n/towerc" sweep decimal 2048 initial.tower 55296 20000
+bash "$t/sweep.sh" "$p" "$n/tower" sweep decimal 2048 initial.tower 55296 20000
 cmp sweep/out/0000018.tower changed.tower
 cmp sweep/out/0000018.repaired changed.cold
 
 # Optional paired worker from ordinary.sh. Measure only the supported subset,
 # including proposals that were cancelled during the coverage sweep.
 if [[ $# -lt 4 ]]; then exit 0; fi
-export SLICE_WORKER="$worker" SLICE_NATIVE="$n/towerc" SLICE_PROGRAM_OBJECT=1
+export SLICE_WORKER="$worker" SLICE_NATIVE="$n/tower" SLICE_PROGRAM_OBJECT=1
 export SLICE_PATHS=1 SLICE_TRAIN=1 SLICE_ONLINE=1 SLICE_LEARN_DIR="$d"
 export SLICE_SPLICE=1 SLICE_FILTER=1 SLICE_RECENT_LENGTH=1
 set -- sweep/out/*.tower
-export tc="$n/towerc"
+export tc="$n/tower"
 printf '%s\0' initial.tower "$@" | xargs -0 -P "${TOWER_BUILD_JOBS:-4}" -n1 bash -ec '
     "$tc" "$1" --jobs 1 --emit object -o "${1%.tower}.cold.o"
 ' --

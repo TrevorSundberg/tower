@@ -74,7 +74,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         return fail(spvc_context_get_last_error_string(ctx));
     }
     if count != 1 || entries.stage != stage || strcmp(entries.name, "main") != 0 {
-        return fail("Expected one towerc entry named main at the requested stage");
+        return fail("Expected one tower entry named main at the requested stage");
     }
     // MSL reserves main. Single-stage libraries expose it to Metal by host name.
     var public_main = strcmp(argv[3], "main") == 0;

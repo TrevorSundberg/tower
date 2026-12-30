@@ -4,7 +4,7 @@ import library.vector_lanes;
 
 // Module shaders: shader modules written as ordinary Tower code, whose resources
 // are module variables. A module declares entry points and resources with the
-// attributes below; `towerc --emit wgsl-module` (or `glsl-module`) translates
+// attributes below; `tower --emit wgsl-module` (or `glsl-module`) translates
 // every entry and the functions, types and module variables it reaches into WGSL
 // or GLSL ES 3.00. The same functions also run on the CPU, where the intrinsics
 // below follow the WGSL definitions, so helpers can be tested against their

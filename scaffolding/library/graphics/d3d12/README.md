@@ -88,15 +88,15 @@ Windows tooling workflow.
 ```sh
 set -eu
 mkdir -p build/d3d12
-bootstrap/linux-x64/towerc scaffolding/tests/d3d12/clear.tower --emit object \
+bootstrap/linux-x64/tower scaffolding/tests/d3d12/clear.tower --emit object \
   --target x86_64-pc-windows-msvc --foundation scaffolding/foundation.tower \
   --jobs 1 --optimized-ir build/d3d12/clear.ll -o build/d3d12/clear.obj
 clang-19 --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin \
   -mllvm -disable-loop-idiom-all -c bootstrap/linux-x64/share/tower/runtime-windows-x64.ll \
   -o build/d3d12/runtime.obj
-bootstrap/linux-x64/towerc --test scaffolding/tests/gpu_recording/d3d12_test.tower \
+bootstrap/linux-x64/tower --test scaffolding/tests/gpu_recording/d3d12_test.tower \
   --jobs 1 --foundation scaffolding/foundation.tower
-bootstrap/linux-x64/towerc --test scaffolding/tests/d3d12/submission_checks_test.tower \
+bootstrap/linux-x64/tower --test scaffolding/tests/d3d12/submission_checks_test.tower \
   --jobs 1 --foundation scaffolding/foundation.tower
 ```
 
@@ -216,7 +216,7 @@ pages. Every recorded direct draw gets a distinct slot. The queue fence
 precedes page retirement. An indirect draw still copies its GPU-produced bases
 from the command buffer.
 
-After preparing the indirect cases, run `bash scaffolding/tests/d3d12/prepare_direct.sh build/msvc_cases`. It uses the development driver at `build/native_host/towerc` to compile the instance-aware vertex stage. Set `TOWER_SHADER_COMPILER` to use a driver built from the same source at another path.
+After preparing the indirect cases, run `bash scaffolding/tests/d3d12/prepare_direct.sh build/msvc_cases`. It uses the development driver at `build/native_host/tower` to compile the instance-aware vertex stage. Set `TOWER_SHADER_COMPILER` to use a driver built from the same source at another path.
 The Windows tooling workflow runs `check_direct.ps1` after compiling the
 Tower-derived shaders. In both saved and generated layouts it interleaves four
 indirect draws with 516 direct draws, crosses two page boundaries, and compares
@@ -243,7 +243,7 @@ Build the driver from this revision and run from the checkout root.
 ```sh
 bash playground/scripts/build_linux_x64.sh build/instance-driver
 s=scaffolding/examples/shader_indirect/shaders
-build/instance-driver/towerc "$s/instance_vertex.tower" --target vulkan1.1 \
+build/instance-driver/tower "$s/instance_vertex.tower" --target vulkan1.1 \
     --shader-stage vertex --entry vertex -o instance.spv
 spirv-val --target-env vulkan1.1 instance.spv
 spirv-cross instance.spv --hlsl --shader-model 50 --flip-vert-y \
@@ -348,8 +348,8 @@ tooling inputs using the checked-in bootstrap and LLVM 19.
 out=build/msvc_cases/dxil
 mkdir -p "$out"
 flags=(--target x86_64-pc-windows-msvc --jobs 1 --foundation scaffolding/foundation.tower --emit object)
-bootstrap/linux-x64/towerc scaffolding/tests/d3d12/count_dispatch.tower "${flags[@]}" --depfile "$out/count_dispatch.obj.d" -o "$out/count_dispatch.obj"
-bootstrap/linux-x64/towerc scaffolding/tests/d3d12/count_sample.tower "${flags[@]}" --library --depfile "$out/count_sample.obj.d" -o "$out/count_sample.obj"
+bootstrap/linux-x64/tower scaffolding/tests/d3d12/count_dispatch.tower "${flags[@]}" --depfile "$out/count_dispatch.obj.d" -o "$out/count_dispatch.obj"
+bootstrap/linux-x64/tower scaffolding/tests/d3d12/count_sample.tower "${flags[@]}" --library --depfile "$out/count_sample.obj.d" -o "$out/count_sample.obj"
 ```
 
 On the Windows job, run the following in its x64 SDK developer shell
@@ -405,7 +405,7 @@ From the repository root with the Linux development compiler, jq and the
 the inputs alongside the workflow's Windows runtime object.
 
 ```sh
-TOWER_SHADER_COMPILER=build/native_host/towerc bash scaffolding/tests/d3d12/prepare_words.sh \
+TOWER_SHADER_COMPILER=build/native_host/tower bash scaffolding/tests/d3d12/prepare_words.sh \
     build/msvc_cases/words "$SHADER_SDK"
 ```
 

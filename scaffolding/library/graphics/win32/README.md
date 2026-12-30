@@ -55,9 +55,9 @@ $ErrorActionPreference='Stop'
 New-Item -ItemType Directory -Force build/win32_frame | Out-Null
 wsl -- sh -c 'cd bootstrap/linux-x64 && sha256sum -c --quiet SHA256SUMS'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-wsl -- sh -c 'bootstrap/linux-x64/towerc scaffolding/library/graphics/win32/frame_loop.tower --library --emit object --target x86_64-pc-windows-msvc -o build/win32_frame/loop.obj'
+wsl -- sh -c 'bootstrap/linux-x64/tower scaffolding/library/graphics/win32/frame_loop.tower --library --emit object --target x86_64-pc-windows-msvc -o build/win32_frame/loop.obj'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-wsl -- sh -c 'bootstrap/linux-x64/towerc scaffolding/library/graphics/win32/frame_loop_checks.tower --emit object --target x86_64-pc-windows-msvc -o build/win32_frame/check.obj'
+wsl -- sh -c 'bootstrap/linux-x64/tower scaffolding/library/graphics/win32/frame_loop_checks.tower --emit object --target x86_64-pc-windows-msvc -o build/win32_frame/check.obj'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $llvm='C:/Program Files/LLVM/bin'
 $sdk='C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0'

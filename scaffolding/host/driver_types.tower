@@ -10,6 +10,23 @@ enum DriverOptionError: u32 { None = 0, MissingValue = 1, Unexpected = 2, Alloca
 // semantic component and foreign LLVM heap limits remain separate policies.
 var DriverUnitRetainedByteLimit: usize = 268435456;
 
+// Shader module output uses the exact .tower suffix to select Tower source.
+// Reject a case variant before it can silently produce JSON on a case-folding host.
+fn driver_mixed_tower_suffix(path: u8*): bool {
+    var end: usize = 0;
+    while path[end] != 0 { end++; }
+    if end < 6 || path[end - 6] != b'.' { return false; }
+    var suffix = "tower";
+    var mixed = false;
+    for (var i: usize = 0 .. 5) {
+        var c = path[end - 5 + i];
+        if c == suffix[i] { continue; }
+        if c != suffix[i] - 32 { return false; }
+        mixed = true;
+    }
+    return mixed;
+}
+
 fn driver_identifier_byte(c: u8, first: bool): bool {
     return c >= b'a' && c <= b'z' || c >= b'A' && c <= b'Z' || c == b'_'
         || !first && c >= b'0' && c <= b'9';
@@ -110,4 +127,7 @@ struct DriverOptions {
     checked_indexing: bool; // --array-bounds checked: a fixed-array index outside its array traps.
     no_slp_vectorization: bool; // --slp-vectorization off: LLVM's SLP vectorizer does not run.
     target_features: u8*; // LLVM feature list such as "+simd128"; empty keeps the target defaults.
+    run: bool;
+    target_explicit: bool;
+    output_explicit: bool;
 }

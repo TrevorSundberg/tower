@@ -111,7 +111,7 @@ fn scene_cases(args: u8**, prefix: u8*, latency: bool): bool {
 }
 
 fn build_guest(source: u8*, program: u8*, target: u8*, sdk: u8*): bool {
-    var build: u8*[14] = {"/usr/bin/env", getenv("TOWERC") ?? "towerc", source, "--target", target,
+    var build: u8*[14] = {"/usr/bin/env", getenv("TOWERC") ?? "tower", source, "--target", target,
         "--cc", getenv("CC") ?? "clang-19", "--emit", "exe", "-o", program, null, null, null};
     if sdk != null && *sdk != 0 { build[11] = "--sysroot"; build[12] = sdk; }
     var end: u8*[1] = {null};

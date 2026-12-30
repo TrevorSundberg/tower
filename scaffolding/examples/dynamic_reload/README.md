@@ -8,7 +8,7 @@ compiler for this example. The portable download cannot reload modules.
 
 ```sh
 mkdir -p build/dynamic_reload
-towerc scaffolding/examples/dynamic_reload/main.tower -o build/dynamic_reload/dynamic_reload
+tower scaffolding/examples/dynamic_reload/main.tower -o build/dynamic_reload/dynamic_reload
 build/dynamic_reload/dynamic_reload
 ```
 

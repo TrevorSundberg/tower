@@ -15,7 +15,7 @@ set -euo pipefail
 out=$(mktemp -d)
 p=scaffolding/examples/mandelbrot
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-tc="$out/compiler/towerc"
+tc="$out/compiler/tower"
 common=(--foundation scaffolding/foundation.tower --jobs 1)
 gpu=(--providers scaffolding/library/graphics/providers/catalog.tower)
 host=(--target x86_64-pc-linux-gnu --cc "$TOWER_LLVM_ROOT/bin/clang" --sysroot "$TOWER_SYSROOT")

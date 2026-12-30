@@ -25,9 +25,9 @@ From the checkout root, use the rebuilt driver and the history runtime in
 
 ```sh
 g=scaffolding/tests/temporal_frame
-towerc "$g/guest.tower" --library --execution-profile "$g/execution.profile" \
+tower "$g/guest.tower" --library --execution-profile "$g/execution.profile" \
   --raw-ir guest.ll --depfile guest.d -o guest.o
-towerc "$g/caller.tower" --link guest.o --depfile caller.d -o caller
+tower "$g/caller.tower" --link guest.o --depfile caller.d -o caller
 ./caller
 ```
 

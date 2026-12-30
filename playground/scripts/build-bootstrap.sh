@@ -12,7 +12,7 @@ if [ -n "${TOWER_BOOTSTRAP_COMPILER:-}" ]; then
   bootstrap="$TOWER_BOOTSTRAP_COMPILER"
 else
   (cd "$repo/bootstrap/linux-x64" && sha256sum --check --quiet SHA256SUMS >&2)
-  bootstrap="$repo/bootstrap/linux-x64/towerc"
+  bootstrap="$repo/bootstrap/linux-x64/tower"
   test -x "$bootstrap"
 fi
 if [ "${1:-}" = --tools ]; then

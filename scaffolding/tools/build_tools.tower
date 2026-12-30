@@ -60,7 +60,7 @@ fn build_tool_outputs_safe(inputs: vector(u8*)*, outputs: vector(u8*)*): bool {
 
 // Explicit inputs: verified compiler/linker, source checkout, output root
 // and compatible guest host object. The explicit compiler budget is validated by
-// towerc's existing --jobs parser; the outer build owns process parallelism.
+// tower's existing --jobs parser; the outer build owns process parallelism.
 // Rebuild on every invocation; compiler depfiles
 // expose the real import closure for a later content-addressed build scheduler.
 fn build_tool(compiler: u8*, root: u8*, output: u8*, runtime: u8*, jobs: u8*, name: u8*): i32 {

@@ -28,7 +28,7 @@ directory. Run from the repository root in Bash with that Lean on your path.
 ```bash
 LEAN_BIN="$(lean --print-prefix)/bin" &&
 cmake -S . -B build/proofs -G Ninja -DTOWER_PARSER_ONLY=ON \
-  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc" \
+  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/tower" \
   -DTOWER_RUNTIME_HOST_CC="$(command -v clang-19)" \
   -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTOWER_LEAN_KERNEL=ON \
@@ -148,7 +148,7 @@ build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/owner_pro
 ```
 
 **Try opening another shelf.** Run each file with
-`towerc FILE --profile stronghold --interpret`. Change `open_shelves`
+`tower FILE --profile stronghold --interpret`. Change `open_shelves`
 from 3 to 4 in both files and run them again. In the first example,
 the second answer changes from 7 to 23 because the helper can now
 read shelf 3. In [owner_probe](stronghold_access/owner_probe.tower),
@@ -296,7 +296,7 @@ the Playground. Use the native driver for proof replay.
 
 ```sh
 cmake -S . -B build/proofs -G Ninja -DTOWER_PARSER_ONLY=ON \
-  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc" \
+  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/tower" \
   -DTOWER_RUNTIME_HOST_CC="$(command -v clang-19)" \
   -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo &&
@@ -383,7 +383,7 @@ Run the example using a current compiler, then replay its proof using
 the proof build described [below](#stronghold-heap-identity-replay).
 
 ```sh
-towerc scaffolding/examples/stronghold_local_address.tower --profile stronghold --interpret
+tower scaffolding/examples/stronghold_local_address.tower --profile stronghold --interpret
 ctest --test-dir build/proofs --no-tests=error --output-on-failure \
   -R '^tower-proof-lean-export-stronghold_local_address$'
 leanchecker --from-export build/proofs/export_stronghold_local_address.ndjson
@@ -430,7 +430,7 @@ root, keep this replay separate from the earlier proof directory.
 B="$PWD/build/proofs"
 R="$PWD/scaffolding"
 work=$(mktemp -d)
-towerc "$R/examples/stronghold_local_address.tower" --profile stronghold \
+tower "$R/examples/stronghold_local_address.tower" --profile stronghold \
   --emit foundation -o "$work/counter.foundation" &&
 "$B/tower-proof-check" "$R" --all-roots "$work/counter.foundation" count-pair \
   > "$work/export_stronghold_local_address.lean" &&
@@ -679,7 +679,7 @@ B="$PWD/build/proofs"
 for name in imported repeated
 do
   source="$R/examples/proofs/stronghold_access/$name.tower"
-  towerc "$source" --profile stronghold --interpret
+  tower "$source" --profile stronghold --interpret
   case "$name" in
     imported) mode=team; roots=NestedAccess.teamRuns ;;
     repeated) mode=repeated; roots="OrderedAccess.routesComplete OrderedAccess.inOrder OrderedAccess.rejectsOtherOrders" ;;
@@ -711,7 +711,7 @@ set -eu
 R="$PWD/scaffolding"
 B="$PWD/build/proofs"
 source="$R/examples/proofs/stronghold_access/scoped_calls.tower"
-towerc "$source" --profile stronghold --interpret
+tower "$source" --profile stronghold --interpret
 "$B/tower-proof-check" "$R" --all-roots "$source" call-chain total_after_two_calls > "$B/Calls.lean"
 (
   cd "$B"
@@ -1676,7 +1676,7 @@ through 9. Each call saves its own value of `n` while it waits for
 the next call to return. Try running this from the repository root.
 
 ```sh
-towerc --profile stronghold --interpret scaffolding/examples/proofs/stronghold_recursive.tower
+tower --profile stronghold --interpret scaffolding/examples/proofs/stronghold_recursive.tower
 ```
 
 The program prints `45`. In a build configured for Lean replay, run
@@ -1975,7 +1975,7 @@ From the repository root, run the proof checker on your edit.
 
 ```sh
 file=scaffolding/examples/proofs/stronghold_access/tally.tower
-towerc --profile stronghold --interpret "$file"
+tower --profile stronghold --interpret "$file"
 build/proofs/tower-proof-check "$PWD/scaffolding" --all-roots "$PWD/$file" > build/proofs/Tally.lean
 lean build/proofs/Tally.lean
 ```
@@ -2021,7 +2021,7 @@ different variables, then reads them again in the caller. It prints
 ordinary Tower. Use the native compiler to check your edits.
 
 ```sh
-towerc --profile stronghold --interpret scaffolding/examples/stronghold_borrow.tower
+tower --profile stronghold --interpret scaffolding/examples/stronghold_borrow.tower
 ```
 
 Try adding `*value = 0;` before the return. Stronghold rejects the
@@ -2052,7 +2052,7 @@ until it returns. The next call to `score(copy)` reads 11. Finally
 Change the assignment to `*points = 10;` to get 40.
 
 ```sh
-towerc --profile stronghold --interpret scaffolding/examples/stronghold_reset.tower
+tower --profile stronghold --interpret scaffolding/examples/stronghold_reset.tower
 ```
 
 Try replacing the assignment with `*points = *points + 1;`. Now the
@@ -2069,7 +2069,7 @@ fn increment(points: i32*): void { *points = *points + 1; }
 ```
 
 ```sh
-towerc --profile stronghold --interpret scaffolding/examples/stronghold_increment.tower
+tower --profile stronghold --interpret scaffolding/examples/stronghold_increment.tower
 ```
 
 The first read gives 20. Two increments bring that score to 22.
@@ -2096,7 +2096,7 @@ fn copy_score(destination: i32*, source: i32*): void {
 ```
 
 ```sh
-towerc --profile stronghold --interpret scaffolding/examples/stronghold_copy.tower
+tower --profile stronghold --interpret scaffolding/examples/stronghold_copy.tower
 ```
 
 The first call copies 21 into `other`. The caller then changes `n` to 18
@@ -2121,7 +2121,7 @@ fn add_scores(first: i32*, second: i32*): i32 {
 ```
 
 ```sh
-towerc --profile stronghold --interpret scaffolding/examples/stronghold_shared.tower
+tower --profile stronghold --interpret scaffolding/examples/stronghold_shared.tower
 ```
 
 With `total(21)`, the first call gives 42. Both borrows end at the
@@ -2179,7 +2179,7 @@ Both names refer to the same local. The copy needs exclusive access
 to its destination, so give it a separate variable again.
 
 ```sh
-towerc --profile stronghold --interpret scaffolding/examples/stronghold_round.tower
+tower --profile stronghold --interpret scaffolding/examples/stronghold_round.tower
 ctest --test-dir build/proofs -R '^tower-proof-(round|lean-export-stronghold_round)$' --no-tests=error --output-on-failure
 ```
 
@@ -2609,7 +2609,7 @@ Stronghold infers the target from the declarations. To point at a
 different variable, declare a new name. A saved address may also be
 [lent to a private reader or setter](#lend-a-local-to-a-function).
 
-Run `towerc --profile stronghold --interpret stronghold_aliases.tower`
+Run `tower --profile stronghold --interpret stronghold_aliases.tower`
 from the examples directory. The `tower-proof-aliases` test changes the
 source of a copy while keeping the numerical result fixed. With the
 Lean audit enabled, `tower-proof-lean-export-stronghold_aliases` checks
@@ -2650,8 +2650,8 @@ After the branch, a final copy uses the original pointers and the new
 contents. Run the two callers from the repository root.
 
 ```sh
-towerc --profile stronghold --interpret scaffolding/examples/proofs/stronghold_access/choose_high.tower
-towerc --profile stronghold --interpret scaffolding/examples/proofs/stronghold_access/choose_low.tower
+tower --profile stronghold --interpret scaffolding/examples/proofs/stronghold_access/choose_high.tower
+tower --profile stronghold --interpret scaffolding/examples/proofs/stronghold_access/choose_low.tower
 ```
 
 [Starting at 21](stronghold_access/choose_high.tower) prints 21.
@@ -2705,7 +2705,7 @@ program locally, run the following from the repository root with
 `BUILD` set to your native build directory.
 
 ```sh
-"$BUILD/towerc" scaffolding/examples/proofs/stronghold_access/owned.tower --profile stronghold --interpret
+"$BUILD/tower" scaffolding/examples/proofs/stronghold_access/owned.tower --profile stronghold --interpret
 ```
 
 The array holds five scores. A failed allocation skips the block.
@@ -2768,7 +2768,7 @@ use the following from the repository root.
 
 ```sh
 proofs=scaffolding/examples/proofs
-"$BUILD/towerc" "$proofs/stronghold_access/forward.tower" --profile stronghold --interpret
+"$BUILD/tower" "$proofs/stronghold_access/forward.tower" --profile stronghold --interpret
 ```
 
 Each call starts with 7 and 42. On successful allocation the seven
@@ -3213,7 +3213,7 @@ value alone. If allocation fails, that run returns 0.
 If you have not prepared the shared rules, run the
 [sensor setup](#prove-a-sensor-reading-through-a-saved-index) first.
 The interpreter needs a separate native build. Run
-`bash playground/scripts/build-native.sh` if you need `build/native/towerc`.
+`bash playground/scripts/build-native.sh` if you need `build/native/tower`.
 
 From the repository root, make a working copy in the same Bash shell.
 
@@ -3234,7 +3234,7 @@ with `"$trial/inventory.tower"` and the export name `inventory`.
 (
   set -eu
   program="$trial/inventory.tower"
-  build/native/towerc "$program" --profile stronghold --interpret
+  build/native/tower "$program" --profile stronghold --interpret
   build/proofs/tower-proof-check "$PWD/scaffolding" --export-entry "$program" inventory > "$trial/Inventory.lean"
   export LEAN_PATH="$PWD/build/proofs"
   cd "$trial"
@@ -3448,7 +3448,7 @@ non-null branch.
 Run the profile and the separate proof check from the repository root.
 
 ```sh
-build/native/towerc scaffolding/examples/proofs/stronghold_access/restock.tower \
+build/native/tower scaffolding/examples/proofs/stronghold_access/restock.tower \
   --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-array-entry \
   scaffolding/examples/proofs/stronghold_access/restock.tower > Restock.lean &&
@@ -3496,7 +3496,7 @@ A skipped copy does not write anything.
 Run the profile and replay the proof separately from the repository root.
 
 ```sh
-build/native/towerc scaffolding/examples/proofs/stronghold_access/saved_price.tower \
+build/native/tower scaffolding/examples/proofs/stronghold_access/saved_price.tower \
   --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-saved-element \
   scaffolding/examples/proofs/stronghold_access/saved_price.tower > Saved.lean &&
@@ -3527,7 +3527,7 @@ read too. A copy skipped by the guard touches neither element.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/last_use.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-last-use "$program" > LastUse.lean &&
   lean LastUse.lean
 ```
@@ -3558,7 +3558,7 @@ the old price before changing it.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/fresh_price.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Bindings.lean &&
   lean Bindings.lean
 ```
@@ -3617,7 +3617,7 @@ or take its address again afterward.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/set_price.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > ElementCall.lean &&
   lean ElementCall.lean
 ```
@@ -3745,7 +3745,7 @@ see the diagnostic for overlapping source and destination.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/copy_price.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Store.lean &&
   lean Store.lean
 ```
@@ -3764,7 +3764,7 @@ and 81. Build a current compiler and try it with Stronghold.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/copy_reference.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 ```
 
 ```tower
@@ -3832,7 +3832,7 @@ compiler, run the profile and then inspect the separate proof.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/restore_price.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Restore.lean &&
   lean Restore.lean
 ```
@@ -3877,7 +3877,7 @@ the profile check and separate proof use a rebuilt compiler.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/choose_price.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Choice.lean &&
   lean Choice.lean
 ```
@@ -4701,7 +4701,7 @@ afterward.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/read_price.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > ReadPrice.lean &&
   lean ReadPrice.lean
 ```
@@ -4731,7 +4731,7 @@ fresh reference afterward.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/read_saved.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > SavedRead.lean &&
   lean SavedRead.lean
 ```
@@ -4865,7 +4865,7 @@ or save the number before taking the destination address.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/sale_label.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Label.lean &&
   lean Label.lean
 ```
@@ -4911,7 +4911,7 @@ does not release any pending reference.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/trial_price.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Trial.lean &&
   lean Trial.lean
 ```
@@ -4948,7 +4948,7 @@ or copy the value into a number first.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/branch_call.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Offer.lean &&
   lean Offer.lean
 ```
@@ -5005,7 +5005,7 @@ the first limit to 20 to skip the copy and see 16, 16, 16, 16, 31.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/price_changes.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > Prices.lean &&
   lean Prices.lean
 ```
@@ -5076,7 +5076,7 @@ Foundation array model and its executable checker.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/shared_price.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" --shared-example > Shared.lean &&
   lean Shared.lean
 ```
@@ -5101,7 +5101,7 @@ be safe and still change what gets printed.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/checkout_price.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" --checkout-example > Checkout.lean &&
   lean Checkout.lean
 ```
@@ -5126,7 +5126,7 @@ the assignment instead of using the old label.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/last_reader.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > LastReader.lean &&
   lean LastReader.lean
 ```
@@ -5186,7 +5186,7 @@ source of the copy to the next read.
 
 ```sh
 program=scaffolding/examples/proofs/stronghold_access/local_price.tower
-build/native/towerc "$program" --profile stronghold --interpret
+build/native/tower "$program" --profile stronghold --interpret
 build/proofs/tower-proof-check scaffolding --record-bindings "$program" > LocalPrice.lean &&
   lean LocalPrice.lean
 ```

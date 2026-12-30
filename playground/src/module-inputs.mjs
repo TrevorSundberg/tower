@@ -52,7 +52,7 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
     accepted = reusable ? next : undefined;
     applied = true;
   }
-  // Like towerc's --providers binding, these paths belong to this host
+  // Like tower's --providers binding, these paths belong to this host
   // instance. They are never restored from an editable project or ZIP.
   for (const [name, path] of Object.entries(aliases)) {
     text(name, key => text(path, target => exports.frontend_modules_builtin(environment, key, target)));

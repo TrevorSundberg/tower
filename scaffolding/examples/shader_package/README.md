@@ -13,7 +13,7 @@ host compiler once. Keep its adjacent resources with it.
 
 ```sh
 bash playground/scripts/build_linux_x64.sh build/shader-compiler
-TC="$PWD/build/shader-compiler/towerc"
+TC="$PWD/build/shader-compiler/tower"
 STAGE=scaffolding/examples/shader_indirect/shaders/count.tower
 CATALOG=scaffolding/library/graphics/providers/catalog.tower
 mkdir -p build/stages/{wasm32-unknown-unknown/webgpu_browser,x86_64-pc-linux-gnu/vulkan}
@@ -169,7 +169,7 @@ entry `main`. The inputs live in [shader_vertex_color](../shader_vertex_color).
 The Vulkan and browser projects use these same Tower files.
 
 ```bash
-TC="$PWD/build/shader-compiler/towerc"
+TC="$PWD/build/shader-compiler/tower"
 PROJECT=scaffolding/examples/shader_package
 PREFIX="$PWD/build/perspective-install"
 for scene in perspective three_quarter; do
@@ -253,7 +253,7 @@ previous pipeline remains available. Use one slot per device and call
 Build the [qualification guest](resident_browser.tower) from the repository root.
 
 ```sh
-bootstrap/linux-x64/towerc scaffolding/examples/shader_package/resident_browser.tower \
+bootstrap/linux-x64/tower scaffolding/examples/shader_package/resident_browser.tower \
   --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
   --jobs 1 -o /tmp/resident.wasm
 ```
@@ -296,7 +296,7 @@ installation prefix and `SYSROOT` to the Linux linker sysroot.
 sample="$PWD/scaffolding/examples/shader_package"
 out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-tc="$out/compiler/towerc"
+tc="$out/compiler/tower"
 make -C "$out" -f "$sample/color/Makefile" TOWERC="$tc" CC=clang \
   SYSROOT="${SYSROOT:-/}" SDK="${SDK:-/usr}" all wgsl vulkan
 "${SDK:-/usr}/bin/spirv-val" --target-env vulkan1.1 "$out/vertex.spv"
@@ -346,7 +346,7 @@ RGBA8 at attachment zero. The device entries are `vs` and `fs` on WebGPU and
 `main` on Vulkan.
 
 ```bash
-TC="$PWD/build/shader-compiler/towerc"
+TC="$PWD/build/shader-compiler/tower"
 PROJECT=scaffolding/examples/shader_package
 PREFIX="$PWD/build/flat-install"
 for row in 'x86_64-pc-linux-gnu vulkan' 'wasm32-unknown-unknown webgpu_browser'; do
@@ -414,7 +414,7 @@ SDK path and `VK_DRIVER_FILES` to the intended ICD manifest.
 ```sh
 unset TOWER_BOOTSTRAP_COMPILER
 bash playground/scripts/build_linux_x64.sh build/color-compiler
-TOWERC="$PWD/build/color-compiler/towerc"
+TOWERC="$PWD/build/color-compiler/tower"
 rules="$PWD/scaffolding/examples/shader_package/color/Makefile"
 mkdir -p build/color-native
 make -C build/color-native -j1 -f "$rules" TOWERC="$TOWERC" SDK="$SDK" \
@@ -616,7 +616,7 @@ bash playground/scripts/build_linux_x64.sh build/caller-driver
 site="$PWD/build/caller-recording/site"
 mkdir -p "$site"/{playground/src,scaffolding/tests/webgpu}
 make -C "$site" -f "$PWD/scaffolding/tests/webgpu/Makefile" \
-  TOWERC="$PWD/build/caller-driver/towerc" CC="${CC:-clang-19}" \
+  TOWERC="$PWD/build/caller-driver/tower" CC="${CC:-clang-19}" \
   SYSROOT="${TOWER_SYSROOT:-/}" SDK="${SDK:-/usr}" all
 spirv-val --target-env vulkan1.1 "$site/vertex.spv"
 spirv-dis "$site/vertex.spv" -o "$site/vertex.spvasm"
@@ -746,7 +746,7 @@ bootstrap and LLVM tools on PATH.
 
 ```sh
 mkdir -p build/post_commands/site/{playground/src,scaffolding/tests/webgpu}
-bootstrap/linux-x64/towerc scaffolding/tests/webgpu/post_commands.tower --jobs 1 \
+bootstrap/linux-x64/tower scaffolding/tests/webgpu/post_commands.tower --jobs 1 \
   --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
   -o build/post_commands/site/post.wasm
 cp playground/src/{graphics-imports,host-bytes}.mjs build/post_commands/site/playground/src/

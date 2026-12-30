@@ -10,7 +10,7 @@ Run from Tower's root with an empty output directory in `out`.
 export TOWER_ROOT="$PWD"
 s="$PWD/scaffolding"
 g="$s/benchmarks/intgine/mesh_indices"
-tc=("$PWD/bootstrap/linux-x64/towerc" --jobs 1 --cc clang-19 --bedrock "$s/bedrock.tower" --foundation "$s/foundation.tower")
+tc=("$PWD/bootstrap/linux-x64/tower" --jobs 1 --cc clang-19 --bedrock "$s/bedrock.tower" --foundation "$s/foundation.tower")
 "${tc[@]}" --target x86_64-pc-linux-gnu --library "$g/rebase.tower" --emit object --raw-ir "$out/raw.ll" --optimized-ir "$out/opt.ll" -o "$out/kernel.o"
 "${tc[@]}" --target x86_64-pc-linux-gnu "$g/check.tower" --emit object -o "$out/check.o"
 clang-19 -O2 -c "$PWD/bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll" -o "$out/runtime.o"

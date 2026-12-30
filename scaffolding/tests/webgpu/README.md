@@ -6,7 +6,7 @@ to a WebGPU-capable Chromium executable on the GPU host.
 
 ```sh
 out=$(mktemp -d)
-tc=bootstrap/linux-x64/towerc
+tc=bootstrap/linux-x64/tower
 for pair in mixed_group:mixed mixed_color_reference:reference; do
   "$tc" "scaffolding/tests/webgpu/${pair%:*}.tower" --jobs 1 \
     --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
@@ -65,7 +65,7 @@ a Vulkan loader and the Khronos validation layer installed.
 ```sh
 out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc" SDK=/usr SYSROOT=/ CC=clang-19
+export TOWERC="$out/compiler/tower" SDK=/usr SYSROOT=/ CC=clang-19
 rules="$PWD/scaffolding/tests/webgpu/Makefile"
 mkdir "$out/stock"
 make -C "$out/stock" -f "$rules" check-pair caller.wasm

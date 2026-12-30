@@ -9,7 +9,7 @@ repo=$PWD
 revision=$(git rev-parse --verify HEAD)
 native=${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}
 bin=$("${LLVM_CONFIG:-llvm-config-19}" --bindir)
-export PATH="$bin:$PATH" TOWER_SHADER_COMPILER="$native/towerc"
+export PATH="$bin:$PATH" TOWER_SHADER_COMPILER="$native/tower"
 out=$stage/cases
 mkdir "$out"
 jobs=${TOWER_BUILD_JOBS:-4}
@@ -21,7 +21,7 @@ prepare_graphics() (
     options=${inherited%% -- *}
     export MAKEFLAGS="${options} -j1${inherited#"$options"}"
     flags=(--jobs 1 --foundation scaffolding/foundation.tower --bedrock scaffolding/bedrock.tower --target x86_64-pc-windows-msvc)
-    tc=bootstrap/linux-x64/towerc
+    tc=bootstrap/linux-x64/tower
     "$tc" scaffolding/tests/driver_windows_unit.tower "${flags[@]}" --library -o "$out/driver.obj"
     "$tc" scaffolding/tests/driver_standalone.tower "${flags[@]}" --library -o "$out/standalone.obj"
     "$tc" scaffolding/library/bytes.tower "${flags[@]}" --library -o "$out/bytes.obj"

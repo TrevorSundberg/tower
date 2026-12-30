@@ -51,8 +51,8 @@ scratch=$(mktemp -d "$(dirname "$artifacts")/.hosted-elf.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 native=${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}
-bootstrap="$repo/bootstrap/linux-x64/towerc"
-driver="$repo/build/native/towerc"
+bootstrap="$repo/bootstrap/linux-x64/tower"
+driver="$repo/build/native/tower"
 clang="$("${LLVM_CONFIG:-llvm-config-19}" --bindir)/clang"
 for helper in driver arrays; do
   "$bootstrap" "$repo/scaffolding/tests/elf_hosted_$helper.tower" --library -o "$helper.o"

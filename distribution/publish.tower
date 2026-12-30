@@ -380,7 +380,7 @@ fn build_archives(home: u8*, repo: u8*, linker: u8*, job: u8*, revision: u8*, bu
     source_files(repo, revision, root);
     var packager = join(home, "bin/package");
     defer free(packager);
-    var compiler = join(home, "bin/towerc");
+    var compiler = join(home, "bin/tower");
     defer free(compiler);
     var node = join(home, "node");
     defer free(node);

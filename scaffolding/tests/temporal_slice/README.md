@@ -26,7 +26,7 @@ rebuild still counts as a fallback.
 
 ## Run locally
 
-Use a Release native build with `towerc`, the sibling objects and its `share` directory. Each output directory must be new. LLVM 19 tools, clang, lld and GNU time are required.
+Use a Release native build with `tower`, the sibling objects and its `share` directory. Each output directory must be new. LLVM 19 tools, clang, lld and GNU time are required.
 
 ```bash
 t=scaffolding/tests/temporal_slice
@@ -41,10 +41,10 @@ bash "$t/searches.sh" "$p" "$n" "$p/searches"
 bash "$t/window.sh" "$p" "$n" "$p/window"
 bash "$t/schedules.sh" "$p" "$n" "$p/schedules"
 bash "$t/probes.sh" "$p" "$n" "$p/probes"
-bash "$t/run.sh" "$p" "$n/towerc" "$p/comments" text-small text-large
-bash "$t/sweep.sh" "$p" "$n/towerc" "$p/numeric" small 64000
-bash "$t/sweep.sh" "$p" "$n/towerc" "$p/functions" distinct 100000
-bash "$t/operands.sh" "$p" "$n/towerc" "$p/operands"
+bash "$t/run.sh" "$p" "$n/tower" "$p/comments" text-small text-large
+bash "$t/sweep.sh" "$p" "$n/tower" "$p/numeric" small 64000
+bash "$t/sweep.sh" "$p" "$n/tower" "$p/functions" distinct 100000
+bash "$t/operands.sh" "$p" "$n/tower" "$p/operands"
 ```
 
 `run.sh` generates 321 files per workload, obtains fresh compiler outputs for all of them, then checks edits, repeats, cancellations and undo. It exits nonzero on **any** refusal. Use `number-small` or `number-large` to reproduce known refusals. `SINGLE_STEP=1` disables direct traversal between ready operations. `TRACE_SLICE=1` prints the operation sequence.
@@ -290,7 +290,7 @@ the build instructions above.
 SLICE_PAGE_FILTER=1 SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_COMMUTE=1 \
 SLICE_PROBES=1 SLICE_RESTART=1 SLICE_SKIP_PREFIX=1 SLICE_EARLY_EXIT=1 \
 SLICE_PREFIXES=1 SLICE_GROUPS=1 SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 \
-SLICE_NULL_EXITS=1 bash "$t/sweep.sh" "$p" "$n/towerc" "$p/bounds" \
+SLICE_NULL_EXITS=1 bash "$t/sweep.sh" "$p" "$n/tower" "$p/bounds" \
     decimal 600 scaffolding/compiler/utf8.tower 55296 55400
 ```
 
@@ -374,7 +374,7 @@ a fresh directory after building the session and setting t, n and p as
 above. The subshell uses the existing Linux guest link and corpus setup.
 
 ```bash
-"$n/towerc" "$t/check_binary.tower" --library --jobs 1 --emit object -o "$p/check_binary.o"
+"$n/tower" "$t/check_binary.tower" --library --jobs 1 --emit object -o "$p/check_binary.o"
 clang -fuse-ld=lld "$p/check_binary.o" "$n/"{runtime-allocate,runtime-trap}.o "$p/memory.o" -o "$p/check_binary"
 guest=signed_guest corpus=words bash -c '
     source "$(dirname "$0")/record_guest.sh"
@@ -387,9 +387,9 @@ Set `SLICE_LLVM=/path/to/chains.ll` for the generated module or `SLICE_AUDIT=1` 
 Enable `SLICE_GROUPS=1` to compile two through sixteen independent operations on one changed word together. Eligible operations include integer comparisons, conversions, add, subtract, multiply and bitwise logic. A binary operation needs a constant second input on either side. When an eligible producer fits in the sixteen slots and is free of other helpers, the group starts there and exits early on an unchanged result. Otherwise it starts at the earliest consumer. Both cases keep results available for intervening joins. Each result has its own subscribers and convergence check. The report counts grouped calls and operations separately. Single-step and verbose modes disable grouping. The `--check-memory` test exercises six operations with and without a leading load, a join, both operand orders, signed and unsigned comparisons, wrapping arithmetic, cancellation and repeats over 4,096 proposals per mode.
 
 ```bash
-SLICE_GROUPS=1 bash "$t/operands.sh" "$p" "$n/towerc" "$p/grouped"
+SLICE_GROUPS=1 bash "$t/operands.sh" "$p" "$n/tower" "$p/grouped"
 SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_AUDIT=1 SLICE_GROUPS=1 \
-    bash "$t/sweep.sh" "$p" "$n/towerc" "$p/grouped-functions" distinct 100000
+    bash "$t/sweep.sh" "$p" "$n/tower" "$p/grouped-functions" distinct 100000
 ```
 
 The fixtures test repeatable workloads under the serial Linux ABI. A sweep is a comparison of the supported portion of the edit space. Measure the refusal rate before interpreting latency. For example, in the initial distinct-literal run only 191 of 100000 proposals reached an output, including 19 cancelled candidates.
@@ -417,16 +417,16 @@ Foundation remains the default. For a second compiler output, run the same gener
 ```bash
 SLICE_EMIT=c SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_PROBES=1 \
     SLICE_GROUPS=1 SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 \
-    bash "$t/sweep.sh" "$p" "$n/towerc" "$p/c-functions" distinct 100000
+    bash "$t/sweep.sh" "$p" "$n/tower" "$p/c-functions" distinct 100000
 ```
 
-For every successful candidate, including cancellations, the harness compares the full repaired C file to a fresh `towerc --jobs 1 --emit c --no-optimize` result. It compiles the repaired C with Clang and compares the program's stdout with a fresh Tower interpreter run. These verification processes run outside the replay timer. The test programs are generated locally and take no input.
+For every successful candidate, including cancellations, the harness compares the full repaired C file to a fresh `tower --jobs 1 --emit c --no-optimize` result. It compiles the repaired C with Clang and compares the program's stdout with a fresh Tower interpreter run. These verification processes run outside the replay timer. The test programs are generated locally and take no input.
 
 Optimized C and bytecode currently round-trip through an external LLVM backend. Producer IDs do not follow that replacement graph. A changed constant in the source can leave stale output through this path. The session selects `--no-optimize` for C and rejects unsupported emit modes. Keep the fresh-output and execution checks when extending the boundary.
 
 ## Moving the first unequal byte
 
-Run `bash "$t/prefixes.sh" "$p" "$n/towerc" "$p/prefixes"` to compare the original branch guard with `SLICE_PREFIXES=1`. The test edits two functions independently, then together, including cancellation and undo. Both combined inputs require comparing additional bytes before leaving the loop.
+Run `bash "$t/prefixes.sh" "$p" "$n/tower" "$p/prefixes"` to compare the original branch guard with `SLICE_PREFIXES=1`. The test edits two functions independently, then together, including cancellation and undo. Both combined inputs require comparing additional bytes before leaving the loop.
 
 The transform recognizes a pair of adjacent byte loads followed by an equality test and a zero-terminated comparison loop. The mismatch edges must share an exit with no phi, and the loop index, byte values and tests must have no escaping uses. When the initial comparison failed, the recorder can retain up to four byte pairs in one eight-operand guard. It needs consecutive source producers within a tracked allocation on each side. It registers the extra reads with the memory tracker and never dereferences additional guest addresses. Repair stops at the first different byte. Equal zero bytes or exhaustion of the retained pairs require a new recording. A comparison that originally matched keeps its ordinary guard.
 
@@ -435,7 +435,7 @@ The transform recognizes a pair of adjacent byte loads followed by an equality t
 After the 100,000-proposal distinct sweep above, run
 
 ```bash
-bash "$t/composition.sh" "$p" "$n/towerc" "$p/c-functions" "$p/combinations"
+bash "$t/composition.sh" "$p" "$n/tower" "$p/c-functions" "$p/combinations"
 ```
 
 The Tower generator takes the single-function changes that survived the sweep and samples them without replacement by function within each revision. It writes 128 unique programs for each of 2, 3, 4, 6, 8, 12, 16 and 24 changed functions relative to the original. The number of changes between consecutive revisions can differ. All 1,024 programs are fixed before recording starts. Each must match a fresh full C emission. A refusal fails the test. Including the original, cancellations, repeats and undo, the session checks 1,359 proposals. This measures composition of supported changes. Use the sweep refusal counts separately to assess coverage of arbitrary literals.
@@ -458,7 +458,7 @@ The wide comparison excludes all sixteen recording inputs from every run. The te
 
 ## Recording on refusal
 
-Run `bash "$t/held-out.sh" "$p" "$n/towerc" "$p/operands/decimal" "$p/held-out"` after the operand corpus. An optional fifth argument supplies a previously generated directory of 2,048 held-out sources and matching fresh Foundation outputs. The test compares recording the first sixteen inputs with recording on refusal. Both use the same held-out sequence. The generator checks eight-digit decimal changes to one assignment. These are separate sources from the first 321 decimal examples.
+Run `bash "$t/held-out.sh" "$p" "$n/tower" "$p/operands/decimal" "$p/held-out"` after the operand corpus. An optional fifth argument supplies a previously generated directory of 2,048 held-out sources and matching fresh Foundation outputs. The test compares recording the first sixteen inputs with recording on refusal. Both use the same held-out sequence. The generator checks eight-digit decimal changes to one assignment. These are separate sources from the first 321 decimal examples.
 
 With `SLICE_TRAIN=M`, `SLICE_PATHS=N` and `SLICE_LEARN_DIR` pointing to a fresh directory, the first M argument pairs are source and fresh reference files. Supply at least N such pairs. The first source is recorded. For each subsequent source the runtime tries the existing traces without publishing. A refusal across all traces triggers another recording. A reference mismatch fails the run. Selection stops when N recordings exist or the prefix is exhausted. Guest outputs go to the specified directory. No selection input contributes to the reported evaluation totals, including unused samples after the cap is reached.
 
@@ -529,7 +529,7 @@ includes guest input and output file operations and excludes reference
 validation. Warm repair timing uses in-memory inputs and outputs. Compare
 these as two workload measurements with different I/O costs.
 
-Set `SLICE_ORDINARY="$n/towerc"` when running `online.sh` to include
+Set `SLICE_ORDINARY="$n/tower"` when running `online.sh` to include
 function bodies, calls and multiple print statements. That sequence
 changes source and result lengths and returns to the initial assignment.
 The last ten proposals must find existing histories.
@@ -792,7 +792,7 @@ failed nonzero resize leaves the previous allocation intact.
 
 ### Editing an imported source
 
-Run `bash "$t/imports.sh" "$p" "$n/towerc" "$p/combinations" "$p/imports"`
+Run `bash "$t/imports.sh" "$p" "$n/tower" "$p/combinations" "$p/imports"`
 with the third argument pointing to the 1025 files from composition.sh.
 The generator splits the functions and callers into dep.tower and
 main.tower. Each directory is compiled separately for comparison.
@@ -810,7 +810,7 @@ and compiler settings fixed. To change them, record again.
 For variable lengths run
 
 ```bash
-bash "$t/imports.sh" "$p" "$n/towerc" "$p/combinations" "$p/revisions" revisions
+bash "$t/imports.sh" "$p" "$n/tower" "$p/combinations" "$p/revisions" revisions
 ```
 
 The generator alternates the original body, an extra arithmetic statement
@@ -828,7 +828,7 @@ a previous history, but an unseen length needs a new recording.
 Run the three-file comparison and open the resulting source.html.
 
 ```bash
-bash "$t/imports.sh" "$p" "$n/towerc" "$p/combinations" "$p/modules" modules
+bash "$t/imports.sh" "$p" "$n/tower" "$p/combinations" "$p/modules" modules
 ```
 
 Set `SLICE_ENTRY` to the fixed main program and `SLICE_MODULES` to a
@@ -860,7 +860,7 @@ mkdir -p "$p/alias"/{0000..0281}
 "$p/generate" "$p/alias" aliases operand
 cd "$p/alias"
 for i in 0000 0001 0281; do
-    "$n/towerc" "$i/main.tower" --jobs 1 --emit foundation -o "$i/main.foundation"
+    "$n/tower" "$i/main.tower" --jobs 1 --emit foundation -o "$i/main.foundation"
 done
 export SLICE_PAGE_FILTER=1 SLICE_EARLY_EXIT=1 SLICE_SKIP_PREFIX=1 SLICE_RESTART=1
 export SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_PROBES=1 SLICE_PREFIXES=1 SLICE_GROUPS=1
@@ -900,7 +900,7 @@ build. Supply new output directories. The first command consumes the
 three-file projects from the modules run above.
 
 ```bash
-bash "$t/native.sh" "$p" "$n/towerc" "$p/modules" "$p/native-check"
+bash "$t/native.sh" "$p" "$n/tower" "$p/modules" "$p/native-check"
 bash "$t/compiler-unit.sh" "$p" "$n" "$p/compiler-check"
 ```
 
@@ -976,7 +976,7 @@ for the dynamic array of nested records and its HTML report.
 On Linux x64 use the same private build and ordinary compiler as above.
 
 ```bash
-bash "$t/objects.sh" "$p" "$n/towerc" "$p/objects"
+bash "$t/objects.sh" "$p" "$n/tower" "$p/objects"
 bash "$t/compiler-unit.sh" "$p" "$n" "$p/unit-object" object
 ```
 
@@ -1062,7 +1062,7 @@ and native build `n`. Set `t=scaffolding/tests/temporal_slice` at the
 repository root. Use the memory object from the signed guest test.
 
 ```sh
-"$n/towerc" "$t/check_messages.tower" --library --jobs 1 --emit object -o "$p/check_messages.o"
+"$n/tower" "$t/check_messages.tower" --library --jobs 1 --emit object -o "$p/check_messages.o"
 clang -fuse-ld=lld "$p/check_messages.o" "$n/"{runtime-allocate,runtime-trap}.o "$p/memory.o" -o "$p/check_messages"
 (
     export SLICE_PAGE_FILTER=1 SLICE_EARLY_EXIT=1 SLICE_SKIP_PREFIX=1 SLICE_RESTART=1
@@ -1070,9 +1070,9 @@ clang -fuse-ld=lld "$p/check_messages.o" "$n/"{runtime-allocate,runtime-trap}.o 
     export SLICE_BATCH_WRITES=1 SLICE_AUDIT=1 SLICE_SEARCH=1 SLICE_ARRAY_READS=1
     export SLICE_PROBE_GROUPS=1 SLICE_COMMUTE=1 SLICE_LIVE_ARMS=1 SLICE_NULL_EXITS=1
     export SLICE_EXTEND=1 SLICE_WALK=1 SLICE_REFUSALS=1 SLICE_REPORTS=1,6,18,19,66,154
-    bash "$t/sweep.sh" "$p" "$n/towerc" "$p/messages" decimal 2048 "$t/message_guest.tower" 55296 20000
+    bash "$t/sweep.sh" "$p" "$n/tower" "$p/messages" decimal 2048 "$t/message_guest.tower" 55296 20000
 )
-(cd "$p/messages/out" && "$p/check_messages" "$n/towerc" ../session.log 4)
+(cd "$p/messages/out" && "$p/check_messages" "$n/tower" ../session.log 4)
 ```
 
 The sweep checks the initial compile and saves a fresh Foundation reference
@@ -1179,7 +1179,7 @@ The base and the ordinary references are created before recording.
   mkdir "$d"
   "$p/generate" "$d" mixed functions
   for file in "$d"/*.tower; do
-    "$n/towerc" "$file" --jobs 1 --emit foundation -o "${file%.tower}.cold"
+    "$n/tower" "$file" --jobs 1 --emit foundation -o "${file%.tower}.cold"
   done
   export SLICE_PAGE_FILTER=1 SLICE_EARLY_EXIT=1 SLICE_SKIP_PREFIX=1 SLICE_RESTART=1
   export SLICE_INDEXED=1 SLICE_SCANS=1 SLICE_PROBES=1 SLICE_PREFIXES=1 SLICE_GROUPS=1
@@ -1734,7 +1734,7 @@ Use the same environment as the mixed example including
 `SLICE_MODULES` and `SLICE_ENTRY` unset outside the alias run.
 
 ```bash
-"$n/towerc" "$t/check_workloads.tower" --library --jobs 1 --emit object -o "$p/check_workloads.o"
+"$n/tower" "$t/check_workloads.tower" --library --jobs 1 --emit object -o "$p/check_workloads.o"
 clang -fuse-ld=lld "$p/check_workloads.o" "$n/"{runtime-allocate,runtime-trap}.o "$p/memory.o" -o "$p/check_workloads"
 export SLICE_BRANCHES=1 SLICE_CONTACTS=1 SLICE_ROUTES=1 SLICE_SEAL=1 SLICE_RETURNS=1
 export SLICE_EARLY_HOLES=1 SLICE_RETURN_PREFIXES=1 SLICE_VISIT_PAIRS=1
@@ -1750,7 +1750,7 @@ export SLICE_READERS=1 SLICE_FIXED_PROBES=1 SLICE_FIXED_EXTEND=1
         "$d/"{0001..0320}.{tower,cold} > "$d/check.log" || status=$?
     test "$status" = 3 || test "$status" = 0
     cmp "$d/0000.cold" "$d/initial.foundation"
-    "$p/check_workloads" mixed "$d/check.log" "$n/towerc" "$d" "$SLICE_CANDIDATES" 4
+    "$p/check_workloads" mixed "$d/check.log" "$n/tower" "$d" "$SLICE_CANDIDATES" 4
 )
 (
     set -eu
@@ -1764,7 +1764,7 @@ export SLICE_READERS=1 SLICE_FIXED_PROBES=1 SLICE_FIXED_EXTEND=1
     "$p/session" "$PWD/0000" initial.foundation "${pairs[@]}" >check.log || status=$?
     test "$status" = 3 || test "$status" = 0
     cmp 0000/main.foundation initial.foundation
-    "$p/check_workloads" aliases check.log "$n/towerc" "$PWD" "$SLICE_CANDIDATES" 4
+    "$p/check_workloads" aliases check.log "$n/tower" "$PWD" "$SLICE_CANDIDATES" 4
 )
 ```
 
@@ -1983,7 +1983,7 @@ bash "$t/ordinary.sh" "$p" "$n" "$d" "$d/worker" worker
 cd "$d"
 for file in {0000..0320}.tower; do
     stem=${file%.tower}
-    "$n/towerc" "$file" --jobs 1 --emit exe -o "$stem.cold.exe"
+    "$n/tower" "$file" --jobs 1 --emit exe -o "$stem.cold.exe"
     "./$stem.cold.exe" | cmp - "$stem.cold.stdout"
 done
 ```
@@ -2004,7 +2004,7 @@ export SLICE_BRANCHES=1 SLICE_CONTACTS=1 SLICE_ROUTES=1 SLICE_SEAL=1 SLICE_RETUR
 export SLICE_EARLY_HOLES=1 SLICE_RETURN_PREFIXES=1 SLICE_VISIT_PAIRS=1 SLICE_FIRST_FIXED=1
 export SLICE_FIXED_READS=1 SLICE_MOVED_STARTS=1 SLICE_SHIFTED_EXITS=1 SLICE_CONTACT_EXITS=1
 unset BATCH_SLICE SLICE_COVERAGE SLICE_ENTRY SLICE_MODULES SLICE_RECYCLE SLICE_LIBRARY SLICE_PROGRAM_OBJECT
-export SLICE_NATIVE="$n/towerc" SLICE_EXECUTE=1 SLICE_WORKER="$d/worker/guest.so"
+export SLICE_NATIVE="$n/tower" SLICE_EXECUTE=1 SLICE_WORKER="$d/worker/guest.so"
 export SLICE_PATHS=1 SLICE_TRAIN=1 SLICE_ONLINE=1 SLICE_SPLICE=1 SLICE_LEARN_DIR="$d"
 /usr/bin/time -v -o run.time "$p/session" {0000..0320}.{tower,cold} > run.log
 "$p/check_workloads" linked run.log

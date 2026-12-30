@@ -4,9 +4,9 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File playground\scripts\install_windows_llvm.ps1 NEW_DIRECTORY [-Cache DIRECTORY]
 #
-# The result has bin\ (LLVM-C.dll for towerc.exe, clang.exe for native Windows
+# The result has bin\ (LLVM-C.dll for tower.exe, clang.exe for native Windows
 # programs, lld-link.exe and wasm-ld.exe, and their DLLs), lib\LLVM-C.lib and
-# include\llvm\Config. Put bin on PATH or beside towerc.exe; pass the directory
+# include\llvm\Config. Put bin on PATH or beside tower.exe; pass the directory
 # as TOWER_LLVM_ROOT to build_windows_x64.ps1. -Cache keeps verified archives.
 param(
     [Parameter(Mandatory = $true, Position = 0)][string]$Destination,

@@ -51,7 +51,7 @@ loader=${VULKAN_SO:-$lib/libvulkan.so.1}
 "$v/build_graphics_so.sh" "$app/lib" "$loader"
 cp "$v"/osd_checks/tower_client/{clear_app,image_owner}.tower "$app/"
 cd "$app"
-tc=$root/bootstrap/linux-x64/towerc
+tc=$root/bootstrap/linux-x64/tower
 flags=(--target x86_64-linux-gnu --jobs 1 --foundation "$root/scaffolding/foundation.tower")
 "$tc" clear_app.tower "${flags[@]}" --emit exe --sysroot "$sdk" \
     --link "$app/lib/libtower_graphics.so" --link "$loader" --link "$lib/libatomic.so.1" \
@@ -82,7 +82,7 @@ cp "$v"/osd_checks/tower_client/{sampled_image,image_smoke}.tower .
 LD_LIBRARY_PATH="$app/lib:$(dirname "$loader"):$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./image_smoke
 ```
 
-`towerc` runs on each invocation. A build tool such as Ninja can consume
+`tower` runs on each invocation. A build tool such as Ninja can consume
 `clear.d` on the executable rule. It lists the source closure, the three
 explicit library paths and the selected `runtime-host-linux-x64.ll`.
 An object-only depfile lists the source closure. For the split build,
@@ -116,7 +116,7 @@ Use the LLVM 19, x64 MinGW and Vulkan import-library paths from the
 [counted Win64 build](osd_checks/tower_client/counted_win64/README.md).
 The clear target builds the sixteen-export DLL, verifies the DLL and
 import library, and feeds the existing `clear_app.tower` directly to
-`towerc --emit exe`. It requires no shader tools or shader files.
+`tower --emit exe`. It requires no shader tools or shader files.
 
 ```bash
 set -euo pipefail
@@ -206,7 +206,7 @@ app=$(mktemp -d "$(dirname "$root")/image_app.XXXXXXXX")
 example=$v/osd_checks/tower_client
 cp "$example"/{sampled_image,image_owner,image_smoke}.tower "$app/"
 cd "$app"
-compile=("$root/bootstrap/linux-x64/towerc" --library --jobs 1
+compile=("$root/bootstrap/linux-x64/tower" --library --jobs 1
          --foundation "$root/scaffolding/foundation.tower")
 for module in sampled_image image_smoke; do
     "${compile[@]}" "$module.tower" --target x86_64-linux-gnu \

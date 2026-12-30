@@ -3,7 +3,7 @@ recipe := $(abspath $(lastword $(MAKEFILE_LIST)))
 example := $(dir $(recipe))
 sources := $(abspath $(example)/../..)
 kit := $(sources)/../bootstrap/linux-x64
-tc := $(kit)/towerc
+tc := $(kit)/tower
 include $(example)translate.mk
 indirect := $(sources)/examples/shader_indirect/shaders
 color := $(sources)/examples/shader_vertex_color

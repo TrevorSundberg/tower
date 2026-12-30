@@ -20,7 +20,7 @@ controller in a scratch directory.
 ```sh
 set -eu
 env -u TOWER_BOOTSTRAP_COMPILER bash playground/scripts/build-native.sh
-c=build/native/towerc
+c=build/native/tower
 g=scaffolding/tests/temporal_selected_byte
 b=$(mktemp -d)
 "$c" "$g/guest.tower" --jobs 1 --library -o "$b/ordinary.o"

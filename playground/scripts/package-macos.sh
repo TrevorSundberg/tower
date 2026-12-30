@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Linux producers for the existing macos_metal and macos_window native jobs.
 build_handoff_tool() {
-    "$1/bootstrap/linux-x64/towerc" "$1/$2.tower" --jobs 1 --library --emit object -o "$3.o"
+    "$1/bootstrap/linux-x64/tower" "$1/$2.tower" --jobs 1 --library --emit object -o "$3.o"
     clang-19 "$3.o" -o "$3"
 }
 
@@ -88,7 +88,7 @@ if [[ $mode == metal ]]; then
     provenance=$app/bootstrap/development.json
     compiler_base=$(jq -er '.source_base_revision' "$provenance")
     compiler_hash=$(jq -er '.sha256' "$provenance")
-    printf '%s  %s\n' "$compiler_hash" "$app/bootstrap/linux-x64/towerc" | sha256sum -c -
+    printf '%s  %s\n' "$compiler_hash" "$app/bootstrap/$(jq -er '.executable' "$provenance")" | sha256sum -c -
     payload=$app/build/metal-package
     pkg=libspirv-cross-c-shared0_2021.01.15+1.3.239.0-1_amd64.deb
     pinned_deb "https://deb.debian.org/debian/pool/main/s/spirv-cross/$pkg" \
@@ -152,6 +152,7 @@ else
         printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
         tar -xzf "$archive" -C "$kit"
         (cd "$kit" && sha256sum -c --quiet SHA256SUMS)
+        # The verified bound-vertex archive retains its original executable name.
         export TOWERC=$kit/towerc
         export TOWER_WINDOW_MODULE_ROOT=$stage/modules
         pair_modules "$app" "$kit/share/tower" "$TOWER_WINDOW_MODULE_ROOT"
@@ -180,6 +181,7 @@ else
             fi
             compiler_root=$stage/tools
         fi
+        # Both prepared and fresh builds use the output name from tool_revision.
         export TOWERC=$compiler_root/build/native/towerc
         export TOWER_WINDOW_MODULE_ROOT=$stage/modules
         pair_modules "$source" "$compiler_root/build/native/share/tower" "$TOWER_WINDOW_MODULE_ROOT"

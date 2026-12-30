@@ -101,7 +101,7 @@ shaders=scaffolding/examples
 git show "FETCH_HEAD:$shaders/shader_vertex_color/vertex.tower" > "$out/vertex.tower"
 git show "FETCH_HEAD:$shaders/shader_indirect/shaders/flat_fragment.tower" > "$out/fragment.tower"
 sample=$repo/$shaders/shader_vertex_color/webgpu
-tc=$packet/build/native/towerc
+tc=$packet/build/native/tower
 echo "dc2335809c49ed3be5ed802c8966bdf8b7dc1145db824003c2b411492ad3a60a  $tc" | sha256sum -c -
 echo "ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c  $naga" | sha256sum -c -
 tar xzf "$naga" -C "$out"
@@ -214,7 +214,7 @@ tar xzf "$naga" -C "$out"
 export TOWER_NATIVE_BUILD=$out/native
 bash playground/scripts/build-native.sh
 npm ci --prefix playground
-tc=$repo/build/native/towerc
+tc=$repo/build/native/tower
 cd "$out"
 for jobs in 1 4; do
   for stage in vertex fragment; do
@@ -317,7 +317,7 @@ naga=$(realpath "$NAGA_TGZ")
 mkdir -p "$out/site"
 if [[ -z ${TOWERC:-} ]]; then
   bash playground/scripts/build_linux_x64.sh "$out/driver"
-  TOWERC=$out/driver/towerc
+  TOWERC=$out/driver/tower
 fi
 npm ci --prefix playground
 tc=$TOWERC

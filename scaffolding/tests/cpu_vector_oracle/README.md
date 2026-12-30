@@ -65,7 +65,7 @@ lane, or lane outside the receiving width. A generic unknown-field or
 non-scalar diagnostic from the old compiler supplies no successor evidence.
 
 For a qualified native CLI, replay each source with
-`towerc --foundation scaffolding/foundation.tower scaffolding/tests/cpu_vector_oracle/control.tower --interpret --jobs 1`
+`tower --foundation scaffolding/foundation.tower scaffolding/tests/cpu_vector_oracle/control.tower --interpret --jobs 1`
 and substitute each probe filename. The existing native CLI's compiled path
 can also be used on targets where its linker and runtime are supplied.
 

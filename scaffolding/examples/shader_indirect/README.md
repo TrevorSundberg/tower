@@ -94,7 +94,7 @@ translation run offline. The page only fetches local generated WGSL and data.
 
 ```sh
 bash playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1 -DCMAKE_SKIP_RPATH=ON
-export TOWERC="$PWD/build/native/towerc"
+export TOWERC="$PWD/build/native/tower"
 cd scaffolding/examples/shader_indirect
 export NAGA=/absolute/path/to/package/bin/naga.mjs
 bash rebuild /tmp/tower-indirect-check
@@ -162,9 +162,9 @@ The Vulkan 1.1 driver invokes SPIRV-Tools. Both device entries are `main`.
 ```sh
 bash playground/scripts/build_linux_x64.sh build/location_driver
 s=scaffolding/examples/shader_indirect/shaders
-build/location_driver/towerc "$s/location_vertex.tower" --target vulkan1.1 \
+build/location_driver/tower "$s/location_vertex.tower" --target vulkan1.1 \
     --shader-stage vertex --entry vertex -o location_vertex.spv
-build/location_driver/towerc "$s/location_fragment.tower" --target vulkan1.1 \
+build/location_driver/tower "$s/location_fragment.tower" --target vulkan1.1 \
     --shader-stage fragment --entry pixel -o location_fragment.spv
 spirv-dis location_vertex.spv
 spirv-dis location_fragment.spv

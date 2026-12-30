@@ -12,7 +12,7 @@ make -C "$out.shaders" -f "$PWD/scaffolding/examples/native_metal/shaders.mk" -f
 depfile="$out.shaders/package_depfile"
 cp "$out.shaders/draw.metal" "$out/draw.metal"
 git rev-parse HEAD > "$out/revision"
-sha256sum "$kit/towerc" "$kit/share/tower/runtime-macos-arm64.ll" "$testdir/draw.metal" \
+sha256sum "$kit/tower" "$kit/share/tower/runtime-macos-arm64.ll" "$testdir/draw.metal" \
     "$guest" scaffolding/examples/shader_indirect/shaders/*.tower scaffolding/examples/shader_vertex_color/{vertex,smooth_vertex,smooth_fragment,literal_factors}.tower \
     scaffolding/examples/native_metal/{shaders.mk,translate.mk,translate.tower} > "$out/inputs.sha256"
 triple=arm64-apple-macos11
@@ -20,7 +20,7 @@ triple=arm64-apple-macos11
 # All compiler processes here start in the application checkout.
 root=/proc/self/cwd
 flags=(--bedrock "$root/scaffolding/bedrock.tower" --foundation "$root/scaffolding/foundation.tower" --target "$triple" --jobs 1)
-"$kit/towerc" "$root/$testdir/native.tower" "${flags[@]}" --library --emit object --optimized-ir "$out/fixture.ll" \
+"$kit/tower" "$root/$testdir/native.tower" "${flags[@]}" --library --emit object --optimized-ir "$out/fixture.ll" \
     --depfile "$out/fixture.d" -o "$out/fixture.o"
 llvm-objdump --macho --disassemble --no-show-raw-insn "$out/fixture.o" > "$out/fixture.dis"
 for call in gpu_draw gpu_draw_indirect gpu_dispatch; do
@@ -36,11 +36,11 @@ done
 # flat_color switch in the uniform control, using the same provider and asset.
 [[ $(grep -cFx 'var flat_color = true;' "$guest") == 1 ]] || { echo 'Expected one flat_color switch in the indirect example' >&2; exit 1; }
 sed 's/^var flat_color = true;$/var flat_color = false;/' "$guest" > "$out/uniform.tower"
-"$kit/towerc" "$testdir/indirect_capture.tower" "${flags[@]}" --library --emit llvm-optimized -o "$out/capture.ll"
+"$kit/tower" "$testdir/indirect_capture.tower" "${flags[@]}" --library --emit llvm-optimized -o "$out/capture.ll"
 for scene in flat uniform; do
     source_file=$guest
     if [[ $scene == uniform ]]; then source_file=$out/uniform.tower; fi
-    "$kit/towerc" "$source_file" "${flags[@]}" --emit llvm-optimized -o "$out/$scene.guest.ll"
+    "$kit/tower" "$source_file" "${flags[@]}" --emit llvm-optimized -o "$out/$scene.guest.ll"
     llvm-link "$out/$scene.guest.ll" "$out/capture.ll" -o "$out/$scene.linked.bc"
     opt -verify-each -passes='default<O2>' "$out/$scene.linked.bc" -o "$out/$scene.bc"
     llc -mtriple="$triple" -relocation-model=pic -filetype=obj "$out/$scene.bc" -o "$out/$scene.o"

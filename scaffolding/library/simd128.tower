@@ -38,7 +38,7 @@ fn simd_halves(lo: u64, hi: u64): v128 {
 }
 
 // A compile-time constant: true when this compilation lowers library.simd128
-// to vector instructions (towerc for x86-64 or AArch64, or for wasm32 with
+// to vector instructions (tower for x86-64 or AArch64, or for wasm32 with
 // --target-features +simd128), false for wasm32 without simd128, in the
 // interpreters and in hosts that do not compile for a target. Usable in
 // `comptime if` and module initializers, as in

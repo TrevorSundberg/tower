@@ -3,6 +3,7 @@ import driver_types;
 import driver_prepare;
 import driver_timing;
 import driver_platform;
+import driver_paths;
 import driver_support;
 import driver_request;
 import driver_compile;
@@ -18,7 +19,76 @@ extern fn driver_dispose(options: DriverOptions*): void;
 
 extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
 extern fn driver_install_directory(out: ByteBuffer*, executable: u8*): bool;
-extern fn driver_platform_regular(path: u8*): bool;
+extern fn driver_platform_run_status(argv: u8**): i32;
+extern fn driver_platform_run_directory(out: ByteBuffer*): bool;
+extern fn driver_platform_remove_directory(path: u8*): void;
+extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
+
+// Keep diagnostic paths intact and write beside the caller, even when the
+// input lives in another directory. Non-program emit modes keep their defaults.
+fn driver_program_output(options: DriverOptions*, name: ByteBuffer*): bool {
+    var path = options.source;
+    var start: usize = 0;
+    var end: usize = 0;
+    while path[end] != 0 {
+        if driver_platform_separator(path[end]) { start = end + 1; }
+        ++end;
+    }
+    var kind = options.browser_kind;
+    // In particular, a .towerbc argument executes bytecode with no output.
+    if end - start < 6 || !driver_same(path + end - 6, ".tower") {
+        if kind != null {
+            options.output = driver_same(kind, "html") ? "tower.html" : driver_same(kind, "js") ? "tower.js" : "tower.mjs";
+        }
+        return true;
+    }
+    end -= 6;
+    if start == end || !bytes_append(name, path + start, end - start) { return false; }
+    var suffix = strstr(options.target, "windows") != null ? ".exe" : strstr(options.target, "wasm") == options.target ? ".wasm" : "";
+    if kind != null {
+        suffix = driver_same(kind, "html") ? ".html" : driver_same(kind, "js") ? ".js" : ".mjs";
+    }
+    if !driver_text(name, suffix) || !host_text_terminate(name)
+        || driver_same(name.data, ".") || driver_same(name.data, "..") { return false; }
+    options.output = name.data;
+    return true;
+}
+
+fn driver_cli_output_safe(options: DriverOptions*, compiler: u8*, output: u8*, program: bool): bool {
+    var kind = driver_platform_file_kind(output);
+    if kind == DriverFileKind.Missing { return true; }
+    if kind == DriverFileKind.Unavailable {
+        if !program { return true; }
+        driver_error("Choose an executable output file with -o. Cannot write to ", output);
+        return false;
+    }
+    if !driver_platform_spirv_distinct(compiler, output) {
+        driver_error("Rename the source or choose a path with -o that does not overwrite the Tower compiler: ", output);
+        return false;
+    }
+    if program {
+        var end = strlen(output);
+        if end >= 6 && (driver_same(output + end - 6, ".tower") || driver_mixed_tower_suffix(output)) {
+            driver_error("Choose an output path different from the input. Refusing to replace a Tower source file: ", output);
+            return false;
+        }
+    }
+    if !driver_cli_input_safe(options.source, output) || !driver_cli_input_safe(options.shell_file, output)
+        || !driver_cli_input_safe(options.pre_js, output) || !driver_cli_input_safe(options.post_js, output)
+        || !driver_cli_input_safe(options.bedrock, output) || !driver_cli_input_safe(options.foundation, output)
+        || !driver_cli_input_safe(options.test_runtime, output) || !driver_cli_input_safe(options.execution_profile, output) { return false; }
+    for (var i = 0 .. options.link_count) {
+        if !driver_cli_input_safe(options.links[i], output) { return false; }
+    }
+    for (var i = 0 .. options.unit_count) {
+        if !driver_cli_input_safe(options.units[i], output) { return false; }
+    }
+    for (var i = 0 .. options.embedded_text_count) {
+        var text = options.embedded_texts[i];
+        if !driver_cli_input_safe(text + driver_embedded_name_length(text) + 1, output) { return false; }
+    }
+    return true;
+}
 
 // One invocation owns argv-derived options and all host buffers until compilation
 // returns. No process-global request state is introduced by the entry point.
@@ -32,6 +102,68 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
     located &&= driver_resource_root(&resources, executable.data);
     defer bytes_dispose(&resources);
     defer bytes_dispose(&executable);
+    var directory: ByteBuffer = default;
+    var name: ByteBuffer = default;
+    var temporary = false;
+    var caller_output = options.output;
+    defer {
+        if temporary {
+            if options.output != caller_output { driver_platform_remove(options.output); }
+            driver_platform_remove_directory(directory.data);
+        }
+        options.output = caller_output;
+        bytes_dispose(&name);
+        bytes_dispose(&directory);
+    }
+    var output = options.output;
+    if options.run {
+        temporary = driver_platform_run_directory(&directory);
+        var suffix = strstr(host_target, "windows") != null ? "/program.exe" : "/program";
+        if !temporary || !driver_text(&name, directory.data) || !driver_text(&name, suffix) || !host_text_terminate(&name) {
+            driver_error("Cannot create temporary program for --run", "");
+            return 1;
+        }
+        options.output = name.data;
+    } else {
+        var program = driver_same(options.emit, "exe") && !options.interpret && !options.library && options.test_mode == DriverTestMode.None;
+        if program && options.output[0] == 0 && !driver_program_output(options, &name) {
+            driver_error("Cannot infer an executable name. Choose an output file with -o for ", options.source);
+            return 1;
+        }
+        output = options.output;
+        var text_suffix = driver_text_suffix(options.emit);
+        if output[0] == 0 && text_suffix != null {
+            if !bytes_append(&name, options.source, driver_extension(options.source))
+                || !driver_text(&name, text_suffix) || !host_text_terminate(&name) { return 1; }
+            options.output = name.data;
+            output = name.data;
+        }
+        if output[0] == 0 && !options.interpret && driver_same(options.emit, "exe") && options.test_mode == DriverTestMode.None
+            && !driver_same(options.source + driver_extension(options.source), ".towerbc") {
+            output = driver_output_name(options.emit, strstr(options.target, "wasm") == options.target, strstr(options.target, "windows") != null);
+        }
+        if output[0] == 0 && !options.interpret && (driver_same(options.emit, "object")
+            || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized")) {
+            output = driver_output_name(options.emit, false, false);
+        }
+        if output[0] == 0 && driver_same(options.emit, "source") && !options.check_format { output = "formatted.tower"; }
+        if located && output[0] != 0 && !driver_cli_output_safe(options, executable.data, output, program) { return 1; }
+    }
+    if located {
+        var paths: u8*[4] = {output, options.raw, options.optimized, options.depfile};
+        for (var i: usize = 1 .. countof(paths)) {
+            var path = paths[i];
+            if path[0] == 0 { continue; }
+            if !driver_cli_output_safe(options, executable.data, path, false) { return 1; }
+            // Browser products also check the selected runtime and HTML inputs together.
+            if options.browser_kind != null { continue; }
+            for (var k: usize = 0 .. i) {
+                if paths[k][0] != 0 && !driver_output_pair(path, paths[k]) {
+                    driver_error("Compiler outputs overlap: ", path); return 1;
+                }
+            }
+        }
+    }
     var sdk: ByteBuffer = default;
     defer bytes_dispose(&sdk);
     var caller_sysroot = options.sysroot;
@@ -67,6 +199,10 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
         driver_request_close(&request);
     } else {
         driver_error("Cannot locate compiler resources", "");
+    }
+    if result == 0 && options.run {
+        var args: u8*[2] = {name.data, null};
+        return driver_platform_run_status(&args[0]);
     }
     return result;
 }

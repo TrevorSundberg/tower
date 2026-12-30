@@ -429,7 +429,7 @@ because ARMv7 NEON can flush subnormal numbers to zero.
 The native CLI accepts independent library units alongside its entry source:
 
 ```sh
-towerc main.tower --unit math.tower --unit data.tower --jobs 4 -o app --depfile app.d
+tower main.tower --unit math.tower --unit data.tower --jobs 4 -o app --depfile app.d
 ```
 
 Each `--unit` is a separate compilation boundary, connected by ordinary exported

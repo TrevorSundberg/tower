@@ -3,7 +3,7 @@ import library.bytes_types;
 
 // The contract between a program and the backend that runs it. Programs import
 // library.program instead. Library modules import this one, because tests of a module that
-// imports library.program need a catalog, which towerc --test does not accept.
+// imports library.program need a catalog, which tower --test does not accept.
 
 struct ProgramFrame {
     index: u64;                    // 0 for the first frame

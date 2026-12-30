@@ -1,7 +1,7 @@
 // Node supplies argv, file I/O and process creation. The driver is Tower Wasm.
 // Compilation uses the editor's exact Wasm compiler, resources and linkers.
 import {spawnSync} from 'node:child_process';
-import {readFileSync, realpathSync, statSync, mkdtempSync, writeFileSync, renameSync, rmSync} from 'node:fs';
+import {readFileSync, readdirSync, realpathSync, statSync, mkdtempSync, writeFileSync, renameSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {gunzipSync} from 'node:zlib';
@@ -9,7 +9,26 @@ import {loadLLVM} from './llvm-host.mjs';
 import {TowerWASI} from './wasi-host.mjs';
 import {targets, targetInputs, processInputs} from './targets.mjs';
 
-const asset = name => readFileSync(new URL(name, import.meta.url));
+// One invocation per process. Keep the paths the compiler actually reads,
+// including the runtime and import libraries selected by targetInputs.
+const compilerInputs = new Set();
+function asset(name) {
+  const file = new URL(name, import.meta.url);
+  compilerInputs.add(file);
+  return readFileSync(file);
+}
+function overlaps(file, destination) {
+  const info = statSync(file, {bigint:true, throwIfNoEntry:false});
+  return info && info.dev === destination.dev && info.ino === destination.ino;
+}
+function protectCompiler(destination) {
+  const launcher = new URL(process.platform === 'win32' ? '../tower.cmd' : '../tower', import.meta.url);
+  // JS imports are loaded by Node itself, outside the asset reader.
+  const scripts = readdirSync(import.meta.dirname).filter(name => name.endsWith('.mjs'));
+  for (const file of [launcher, process.execPath, ...compilerInputs, ...scripts.map(name => join(import.meta.dirname, name))]) {
+    if (overlaps(file, destination)) throw new Error('Refusing to replace the Tower compiler');
+  }
+}
 const decoder = new TextDecoder('utf-8', {fatal:true});
 async function argumentsFromTower(args) {
   let invocation, project, processes = false;
@@ -62,6 +81,7 @@ class Project extends TowerWASI {
   constructor(root) {
     super({log:console.error});
     this.root = realpathSync(root);
+    this.imports = new Set();
   }
   path(...args) {
     const path = super.path(...args);
@@ -74,6 +94,7 @@ class Project extends TowerWASI {
       if (!stat.isFile()) return path;
       if (stat.size > 64 * 1024 * 1024) throw new Error(path + ' exceeds the 64 MiB module limit');
       this.files.set(path, {...this.node(4), data:readFileSync(file)});
+      this.imports.add(file);
     } catch (error) {
       if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
     }
@@ -99,8 +120,7 @@ async function browserOutput(options, result, destination) {
   }
   function file(path) {
     if (!path) return [0, 0];
-    const source = statSync(path, {bigint:true});
-    if (destination && source.dev === destination.dev && source.ino === destination.ino)
+    if (destination && overlaps(path, destination))
       throw new Error('Browser output overlaps input: ' + path);
     const data = readFileSync(path);
     if (data.includes(0)) throw new Error('NUL in browser input: ' + path);
@@ -120,7 +140,11 @@ async function browserOutput(options, result, destination) {
 
 function systemInput(paths) {
   for (const path of paths) {
-    try { return readFileSync(path); }
+    try {
+      const bytes = readFileSync(path);
+      compilerInputs.add(path);
+      return bytes;
+    }
     catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; }
   }
   throw new Error('Missing system linker input. Tried ' + paths.join(', '));
@@ -128,7 +152,7 @@ function systemInput(paths) {
 
 // Each compilation unit owns a separate module environment and LLVM state.
 // The read boundary defaults to the entry directory, even for --unit.
-async function translate(module, builtins, {source, output, target, project, flags, emit}, inputs) {
+async function translate(module, builtins, {source, output, target, project, flags, emit}, inputs, destination) {
   const root = realpathSync(project ?? dirname(resolve(source)));
   const entry = project ? relative(root, realpathSync(source)).split(sep).join('/') : basename(source);
   if (!entry || entry === '..' || entry.startsWith('../') || isAbsolute(entry))
@@ -138,13 +162,16 @@ async function translate(module, builtins, {source, output, target, project, fla
   const compiler = await loadLLVM(module, console.error,
     builtins.foundation, builtins.foundation, builtins.bedrock, {tower:builtins.tower, builtins, wasi});
   compiler.configureModules({entry});
-  const driverArgs = emit || flags.length ?
-    [source, '--target', target.triple, '-o', output, ...flags, '--emit', emit ?? 'executable'] : undefined;
+  // Send every compilation through the common Tower parser. Keep the file
+  // after all generated options so a leading dash always stays literal.
+  const driverArgs = ['--target', target.triple, '-o', output, ...flags, '--emit', emit ?? 'executable', '--', source];
   const result = compiler.compile(text, {target:target.triple, emit:'executable', inputs, driverArgs, inspect:false, diagnosticLocation:true});
   if (result.status === 'error') {
     const file = result.errorFile || entry;
     throw new Error(join(project ?? dirname(source), file) + ':' + (result.errorLine || 1) + ':' + (result.errorColumn || 1) + ': ' + result.error);
   }
+  if (destination && [...wasi.imports].some(file => overlaps(file, destination)))
+    throw new Error('Refusing to replace a Tower source file');
   const [dynamic] = compiler.scriptRoots();
   if (dynamic) {
     throw new Error('The portable compiler cannot reload ' + join(project ?? dirname(source), dynamic) + '. Use the Playground or the native compiler for import dynamic.');
@@ -156,9 +183,7 @@ async function compile(options) {
   const {source, output, target, run, browser, flags, resources, links, processes, emit} = options;
   const destination = run ? undefined : statSync(output, {bigint:true, throwIfNoEntry:false});
   function distinct(path) {
-    if (!destination) return;
-    const file = statSync(path, {bigint:true});
-    if (destination.dev === file.dev && destination.ino === file.ino)
+    if (destination && overlaps(path, destination))
       throw new Error('Output overlaps input: ' + path);
   }
   distinct(source);
@@ -182,11 +207,12 @@ async function compile(options) {
     distinct(path);
     const name = 'input-' + i + (unit ? '.o' : '-' + basename(path).replace(/[^a-zA-Z0-9_.-]/g, '_'));
     inputs[name] = unit ? (await translate(module, builtins, {...options, source:path, emit:'object',
-      flags:[...flags, '--library']}, {})).object : readFileSync(path);
+      flags:[...flags, '--library']}, {}, destination)).object : readFileSync(path);
   }
-  const result = await translate(module, builtins, options, inputs);
+  const result = await translate(module, builtins, options, inputs, destination);
   const bytes = browser ? await browserOutput(browser, result, destination)
     : result.binary ?? result.wasm ?? result.object;
+  if (destination) protectCompiler(destination);
   const folder = mkdtempSync(join(run ? tmpdir() : dirname(resolve(output)), '.tower-'));
   try {
     const executable = join(folder, basename(output));

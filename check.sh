@@ -53,7 +53,7 @@ windows_embedded_text() (
   printf '%s\n' 'tower-payload' > assets/worker.js || return
   printf '%s\n' 'import tower;' 'import embedded.worker as worker;' \
     'export fn read_text(): u8* { return worker.data(); }' > embed.tower || return
-  local file compile=(compiler/towerc.exe embed.tower --jobs 1 --library --target wasm32-unknown-unknown
+  local file compile=(compiler/tower.exe embed.tower --jobs 1 --library --target wasm32-unknown-unknown
     --foundation "$repo/scaffolding/foundation.tower" --emit llvm --depfile embed.d -o embed.ll --embed-text)
   # Keep Git Bash from rewriting the paths under test.
   export MSYS2_ARG_CONV_EXCL='worker='
@@ -67,10 +67,10 @@ windows_embedded_text() (
   fi
   grep -Fq -- '--embed-text path case must match the filesystem' embed.err
 )
-towerc() {
+compile_windows_fixture() {
   local source=$1
   shift
-  "$repo/build/check/compiler/towerc.exe" "$repo/scaffolding/$source.tower" --jobs 2 \
+  "$repo/build/check/compiler/tower.exe" "$repo/scaffolding/$source.tower" --jobs 2 \
     --foundation "$repo/scaffolding/foundation.tower" "$@"
 }
 providers=(--providers "$repo/scaffolding/host/targets.tower")
@@ -87,7 +87,7 @@ build_programs() {
   links+=(--link "$(cygpath -m "$sdk/../../ucrt/x64/ucrt.lib")")
   mkdir -p build/check/programs
   for name in "${programs[@]/%/_conformance}" windows_messages; do
-    towerc "tests/$name" --cc "$(cygpath -m "$TOWER_LLVM_ROOT/bin/clang.exe")" "${links[@]}" \
+    compile_windows_fixture "tests/$name" --cc "$(cygpath -m "$TOWER_LLVM_ROOT/bin/clang.exe")" "${links[@]}" \
       "${providers[@]}" -o "build/check/programs/$name.exe" &
   done
   finish
@@ -123,7 +123,7 @@ windows_drawing() (
         check_*) source=tests/gpu_draw_shaders ;;
         sprite_*) source=library/graphics/sprite_shader ;;
       esac
-      towerc "$source" --target vulkan1.1 --entry "$entry" -o "$out/$entry.spv" || return
+      compile_windows_fixture "$source" --target vulkan1.1 --entry "$entry" -o "$out/$entry.spv" || return
     fi
   done
   cd build/check/programs || return
@@ -135,18 +135,18 @@ build_pages() {
   rm -rf build/pages
   mkdir -p build/pages
   for name in tests/{window,audio,requests,closing,gpu_device}_conformance tools/window_report tools/screen_picture; do
-    towerc "$name" --no-optimize --target wasm32-unknown-unknown --webidl "${providers[@]}" \
+    compile_windows_fixture "$name" --no-optimize --target wasm32-unknown-unknown --webidl "${providers[@]}" \
       -o "build/pages/${name#*/}.wasm" &
   done
   finish || return
-  towerc tools/program_page --interpret > build/pages/page.html &&
+  compile_windows_fixture tools/program_page --interpret > build/pages/page.html &&
     cp -R 'build/check/programs/request content' build/pages/
 }
 js_bridge() {
   local name tests=scaffolding/tests/js_bridge out=build/check/js_bridge
   mkdir -p "$out"
   for name in bridge_checks fiber_checks await_checks mixed_checks; do
-    towerc "tests/js_bridge/$name" --target wasm32-unknown-unknown -o "$out/$name.wasm" || return
+    compile_windows_fixture "tests/js_bridge/$name" --target wasm32-unknown-unknown -o "$out/$name.wasm" || return
   done
   node "$tests/run.mjs" "$out/bridge_checks.wasm" && node "$tests/run.cjs" "$out/bridge_checks.wasm" &&
     node "$tests/await_run.mjs" "$out/await_checks.wasm" "$out/mixed_checks.wasm" &&

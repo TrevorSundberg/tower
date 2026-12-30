@@ -2,7 +2,9 @@
 
 See [Installing Tower](../docs/install.md) for the user commands. Each
 successful main build of the Jenkins Tower job gets a GitHub release.
-The public command is `tower`. The development compiler is `towerc`.
+Both the portable release and the native development compiler use `tower`.
+For packaging, use the native compiler by its full path. The portable
+launcher on PATH cannot build or link the publisher.
 
 ## Choose the release line
 
@@ -75,7 +77,8 @@ An [invalid import](checks) must fail at the expected location. A
 or the native development compiler. Both failures must leave the original
 executable able to print `42`. During qualification the same CLI runs
 [scalar rounding](checks/rounding.tower) on Linux x64 and links it for
-Windows x64 using the checkout's math sources. The local smoke test uses the line label.
+Windows x64 using the checkout's math sources. It also links a [Windows event](checks/windows.tower)
+that creates, signals, waits on and closes a handle. The local smoke test uses the line label.
 Only published archives carry the allocated patch number.
 
 ## Run the post-build publisher
@@ -94,10 +97,10 @@ Keep that cache available between polls.
 ```sh
 mkdir -p "$STATE/bin" "$STATE/node"
 (cd "$STATE/node" && sha256sum --check --strict "$OLDPWD/distribution/node.sha256")
-cp -RL "$NATIVE/towerc" "$NATIVE/share" "$STATE/bin/"
+cp -RL "$NATIVE/tower" "$NATIVE/share" "$STATE/bin/"
 cp distribution/install.sh distribution/install.ps1 "$STATE/bin/"
-"$NATIVE/towerc" distribution/package.tower --library --emit object -o "$STATE/bin/package.o"
-"$NATIVE/towerc" --link-executable "$STATE/bin/package.o" "$NATIVE/guest-host-library.o" -o "$STATE/bin/package"
+"$NATIVE/tower" distribution/package.tower --library --emit object -o "$STATE/bin/package.o"
+"$NATIVE/tower" --link-executable "$STATE/bin/package.o" "$NATIVE/guest-host-library.o" -o "$STATE/bin/package"
 "$STATE/bin/package" --test
 ```
 
@@ -105,6 +108,11 @@ Provide Git, gh, jq, kinmen-team, Node 22.23.5, tar, gzip, xz, zip, unzip
 and GNU file utilities. The compiler, SDK and runtime inputs must match
 the qualified release toolchain. Rebuild the trusted binary after changes
 to the publisher. Keep only one active publisher per repository.
+
+For an upgrade, let the active poll finish and pause scheduling. Prepare a
+fresh `bin` directory with the matching native compiler, resources, installers
+and rebuilt `package`. Run `./package --test` there before replacing `STATE/bin`
+and resuming polls. Preserve `node`, `cursor`, `working` and all build receipts.
 
 Initialize `STATE/cursor` once to the **last consumed** Jenkins build number
 followed by a newline. Preserve it on upgrades. Set `REPO` and `WASI_SDK_PATH`

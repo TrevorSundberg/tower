@@ -9,9 +9,9 @@ import .host.page_bindings;
 //     import library.program_page;
 //     emit_page({title: "Harbor", icon: "harbor.ico", loading: "Loading"});
 //
-//     towerc PROGRAM --target wasm32-unknown-unknown --webidl
+//     tower PROGRAM --target wasm32-unknown-unknown --webidl
 //         --providers scaffolding/host/targets.tower -o NAME.wasm
-//     towerc PAGE --interpret > NAME.html
+//     tower PAGE --interpret > NAME.html
 //
 // NAME.html loads NAME.wasm from its own folder, and index.html, which a server shows for
 // the folder, loads index.wasm. All addresses are relative, and no header is needed, so any

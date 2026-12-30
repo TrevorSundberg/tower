@@ -66,6 +66,9 @@ fn format_imports_and_unchecked_names(fixture: FormatFixture): void {
     driver_test_read("formatted.tower", "import `dynamic`.tools as tools;", false);
     driver_test_read("formatted.tower", "import dynamic rules as live;", false);
     driver_test_read("formatted.tower", "var dynamic =", false);
+    assert(driver_format_command(fixture.compiler, fixture.source, "format helper.tower", false) == 1, "formatter preserves imports");
+    driver_test_read("driver stderr.txt", "different from the input", false);
+    format_expect_bytes("format helper.tower", helper, strlen(helper));
     var unchecked = "import tower;print(undefined_name);";
     assert(driver_write_file(fixture.source, unchecked, strlen(unchecked)), "syntactic formatting fixture");
     assert(driver_format_command(fixture.compiler, fixture.source, null, false) == 0, "formatter does not require semantic compilation");

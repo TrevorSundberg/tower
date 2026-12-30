@@ -37,6 +37,6 @@ The D3D12 indirect matrix includes the `timed` case. The Windows runner compares
 
 ## Range rules
 
-`bootstrap/linux-x64/towerc --test scaffolding/library/graphics/timestamp_range_test.tower --jobs 1 --test-details --foundation scaffolding/foundation.tower`
+`bootstrap/linux-x64/tower --test scaffolding/library/graphics/timestamp_range_test.tower --jobs 1 --test-details --foundation scaffolding/foundation.tower`
 checks the boundary, resolve-range and ordering rules shared by the explicit
 providers.

@@ -17,18 +17,18 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 oracle=$(host_path "$out/build/bin/Prediction/release/Prediction.dll")
 
 git rev-parse HEAD > "$out/revision"
-sha256sum "$fixture"/*.tower "$fixture"/Program.cs "$build/towerc" "$build/tower-execution-tests" > "$out/sources.sha256"
+sha256sum "$fixture"/*.tower "$fixture"/Program.cs "$build/tower" "$build/tower-execution-tests" > "$out/sources.sha256"
 lscpu > "$out/hardware.log"
 cat /proc/loadavg > "$out/load-before"
 mode=${3:-all}
 case "$mode" in all|stable) ;; *) exit 2 ;; esac
-"$build/towerc" "$fixture/project.tower" --target x86_64-pc-linux-gnu \
+"$build/tower" "$fixture/project.tower" --target x86_64-pc-linux-gnu \
     --cc "${CLANG:-clang-19}" --emit exe -o "$out/project" > "$out/project.build.log" 2>&1
 status=0
 (
     export TOWER_PROJECT_DIR="$PWD/$fixture"
     cd "$out" || exit 1
-    TOWERC="$build/towerc" CC="${CLANG:-clang-19}" TOWER_PROJECT_TARGET="$mode" \
+    TOWERC="$build/tower" CC="${CLANG:-clang-19}" TOWER_PROJECT_TARGET="$mode" \
         DOTNET="$dotnet" TOWER_PREDICTION_ORACLE="$oracle" \
         TOWER_PREDICTION_RUNNER="$build/tower-execution-tests" ./project
 ) > "$out/effects.build.log" 2>&1 || status=$?

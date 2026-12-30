@@ -5,6 +5,7 @@ EXPORTS
   CloseHandle
   CloseThreadpoolWork
   CompareStringOrdinal
+  CreateDirectoryA
   CreateEventA
   CreateFileA
   CreateFileMappingW
@@ -44,6 +45,7 @@ EXPORTS
   ReadDirectoryChangesW
   ReadFile
   ReleaseSRWLockExclusive
+  RemoveDirectoryA
   ResetEvent
   Sleep
   SleepConditionVariableSRW

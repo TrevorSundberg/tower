@@ -69,11 +69,11 @@ if [[ $mode == native || $mode == native-inputs || $mode == native-artifacts ]];
   ctest --parallel "$temporal_jobs" --test-dir "$native" -R '^tower-(temporal-(opcodes|heap-(opcodes|retirement|fast(-retirement)?|checkpoint(-retirement)?))|compiler-source-opcodes)$' --no-tests=error --output-on-failure
   if [[ -n ${TOWER_RELEASE_CHECK_DIR:-} ]]; then
     executable="$TOWER_RELEASE_CHECK_DIR/verify_release"
-    "$executable" --native-packages "$repo" "$repo/build/native/towerc" "$repo/build/distribution"
+    "$executable" --native-packages "$repo" "$repo/build/native/tower" "$repo/build/distribution"
   else
     tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)"
     executable="$tools/verify_compiler"
-    "$executable" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
+    "$executable" --development-package "$repo/build/native/tower" "$repo/scaffolding/tests" "$repo/build/distribution"
   fi
   if [[ $mode == native ]]; then check_native_language; fi
   finish_lane 0

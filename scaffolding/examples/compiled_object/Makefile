@@ -1,7 +1,7 @@
 # Invoke from a private output directory with make -f /path/to/this/Makefile.
 here := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 src := $(abspath $(here)../..)
-TOWERC ?= $(src)/../build/linux_x64/towerc
+TOWERC ?= $(src)/../build/linux_x64/tower
 LLVM_BIN ?= /usr/lib/llvm-19/bin
 export TOWER_PROJECT_DIR := $(here)
 export TOWERC

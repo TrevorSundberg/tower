@@ -105,11 +105,11 @@ The current native build recipe is documented in
 [Tower backend integration](../scaffolding/backend/README.md).
 
 ```sh
-towerc program.tower --interpret
-towerc program.tower --interpret-fast
-towerc program.tower --target wasm32-unknown-unknown --emit bytecode -o program.towerbc
-towerc program.towerbc --interpret-fast
-towerc program.towerbc --emit foundation -o reconstructed.tower
+tower program.tower --interpret
+tower program.tower --interpret-fast
+tower program.tower --target wasm32-unknown-unknown --emit bytecode -o program.towerbc
+tower program.towerbc --interpret-fast
+tower program.towerbc --emit foundation -o reconstructed.tower
 ```
 
 When the native CLI reports a run-time error at `program.towerbc:line:column`,
@@ -435,7 +435,7 @@ builds reuse `~/.cache/tower-docker` (override with `TOWER_DOCKER_CACHE`). It do
 not need an interactive terminal or delete previous compiler builds. Artifacts
 are in `build/` and the complete deployable website is in `playground/dist/`.
 The native compiler currently depends on the container's LLVM libraries; run it
-in that environment with `./build.sh build/native/towerc
+in that environment with `./build.sh build/native/tower
 scaffolding/examples/memory.tower --interpret`. Arguments to `build.sh` select a
 command inside the same container instead of running the full pipeline.
 Windows executables are linked on Linux; running them requires WSL interop or
@@ -716,7 +716,7 @@ Build the native-target browser module/support packs under Linux or WSL:
 TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
 bash playground/scripts/build-native.sh
 tools="$(bash playground/scripts/build-bootstrap.sh --tools package_targets)"
-"$tools/package_targets" "$PWD/build/native/share/tower" "$PWD/scaffolding/targets" "$(llvm-config-19 --bindir)/clang" "$PWD/build/targets" "$PWD/build/native/towerc"
+"$tools/package_targets" "$PWD/build/native/share/tower" "$PWD/scaffolding/targets" "$(llvm-config-19 --bindir)/clang" "$PWD/build/targets" "$PWD/build/native/tower"
 npm run build --prefix playground
 ```
 
@@ -725,11 +725,11 @@ Build the standalone native compiler with an installed LLVM development package
 
 ```sh
 bash playground/scripts/build-native.sh
-build/native/towerc scaffolding/examples/memory.tower -o build/memory
-build/native/towerc scaffolding/tests/linking.tower --link build/linking/native-fixture.a -o build/linked
-build/native/towerc scaffolding/library/storage.tower --library -o build/storage.o
-build/native/towerc scaffolding/library/bytes.tower --library -o build/bytes.o
-build/native/towerc source.tower --target wasm32-unknown-unknown --link library.a -o build/program.wasm
+build/native/tower scaffolding/examples/memory.tower -o build/memory
+build/native/tower scaffolding/tests/linking.tower --link build/linking/native-fixture.a -o build/linked
+build/native/tower scaffolding/library/storage.tower --library -o build/storage.o
+build/native/tower scaffolding/library/bytes.tower --library -o build/bytes.o
+build/native/tower source.tower --target wasm32-unknown-unknown --link library.a -o build/program.wasm
 ```
 
 This invocation gives the native compiler's semantics object four workers.
@@ -752,9 +752,9 @@ and `--sysroot` control emission/tool selection. `--interpret` uses the portable
 interpreter. The native driver locates Bedrock, Foundation and generated runtime target artifacts
 in the adjacent `share/tower` resource directory. Move that complete resource tree
 with the executable; the development package still requires external LLVM/Clang.
-The browser includes already-built runtime packs; the native driver compiles its
-runtime with Clang and invokes the selected linker/compiler driver. Windows linking
-can use the small `build/targets/kernel32.lib` import library without a full SDK.
+The browser includes prebuilt runtime packs. The native driver compiles its
+runtime with Clang. For Windows cross builds, use `--link build/targets/kernel32.lib`
+to supply the same Windows imports as the browser and installed CLI.
 General native libraries can require a matching SDK/sysroot and additional inputs.
 
 `loadLLVM(...).compile(source, {target, inputs, emit, library})` exposes the same
@@ -800,13 +800,13 @@ llvm_bin="$(llvm-config-19 --bindir)"
 llvm_lib="$(llvm-config-19 --libdir)"
 sdk="${WASI_SDK_PATH:-$HOME/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux}"
 bash playground/scripts/build-wasm.sh
-(cd build/linking && "$native/tower-driver-tests" --linking "$native/towerc" "$repo/scaffolding" \
+(cd build/linking && "$native/tower-driver-tests" --linking "$native/tower" "$repo/scaffolding" \
   "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$sdk/bin/wasm-ld" "$repo/build/linking/wasm-fixture.a" "$llvm_lib/libLLVM.so")
 tools="$(bash playground/scripts/build-bootstrap.sh --tools package_targets)"
-"$tools/package_targets" "$repo/build/native/share/tower" "$repo/scaffolding/targets" "$llvm_bin/clang" "$repo/build/targets" "$repo/build/native/towerc"
+"$tools/package_targets" "$repo/build/native/share/tower" "$repo/scaffolding/targets" "$llvm_bin/clang" "$repo/build/targets" "$repo/build/native/tower"
 mkdir -p build/target-checks
-(cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/towerc" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
-(cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \
+(cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/tower" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
+(cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/tower" "$repo/scaffolding" \
   "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "$repo/build/targets/kernel32.lib")
 node --test playground/tests/raw-memory.test.mjs
 node --test playground/tests/cross-compilation.test.mjs
@@ -899,7 +899,7 @@ builds accept the same cache option. Bootstrap
 commands pass `--bedrock file --foundation file` explicitly so an external compiler
 uses this checkout's grammar modules. These driver options are also available
 for normal builds; they are host loading controls, not language imports. The native
-build produces `build/native/towerc`.
+build produces `build/native/tower`.
 Move the adjacent `build/native/share/tower` resource directory with the
 executable. Grammar/runtime lookup is relative to the running compiler, with
 explicit grammar flags still supported. `--version` identifies the current
@@ -915,7 +915,7 @@ bash playground/scripts/build-native.sh
 bootstrap="$(bash playground/scripts/build-bootstrap.sh)"
 tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_bootstrap_symbols)"
 native="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}"
-"$tools/verify_bootstrap_symbols" --compare "$bootstrap" "$native/towerc" "$PWD/scaffolding" "$native" "$(llvm-config-19 --bindir)/llvm-nm" "$PWD/build/bootstrap-check"
+"$tools/verify_bootstrap_symbols" --compare "$bootstrap" "$native/tower" "$PWD/scaffolding" "$native" "$(llvm-config-19 --bindir)/llvm-nm" "$PWD/build/bootstrap-check"
 tools="$(bash playground/scripts/build-bootstrap.sh --tools check_core)"
 "$tools/check_core" native "$PWD" "${TOWER_CORE_TEST_BUILD:-$HOME/.cache/tower/core}" "$bootstrap"
 node --test playground/tests/compiler-utf8.test.mjs
@@ -1213,7 +1213,7 @@ avoid an implicit tool build. The Tower IDE export gate remains `test:ide`.
 
 The counted-loop checks run their Tower assertions with the selected reactor's
 test entry. When comparing an older reactor that predates this entry, the same
-assertions run through native `towerc --test`. Set `TOWER_NATIVE_BUILD` to the
+assertions run through native `tower --test`. Set `TOWER_NATIVE_BUILD` to the
 compiler's build directory to select it explicitly. Otherwise the check looks
 in `$HOME/.cache/tower/native` and then the repository's `build/native`.
 
@@ -1515,8 +1515,8 @@ optimization level of the compiler's own Wasm binary.
 Use the native Tower driver for a selected file:
 
 ```sh
-build/native/towerc input.tower --emit source -o formatted.tower
-build/native/towerc formatted.tower --check-format
+build/native/tower input.tower --emit source -o formatted.tower
+build/native/tower formatted.tower --check-format
 ```
 
 `--emit source` preserves surface syntax and comments without type-checking or
@@ -1588,7 +1588,7 @@ an imported file changes.
 The project packager imports
 [`compiler_project_test_sources.tower`](../scaffolding/tools/compiler_project_test_sources.tower).
 When a companion gains an import under `scaffolding/tests/`, run
-`towerc --list-test-files COMPANION -o selected.txt --depfile selected.d` and
+`tower --list-test-files COMPANION -o selected.txt --depfile selected.d` and
 add the required paths from the depfile to `companions`, relative to
 `scaffolding/`. Update the array length as well. Declare formatter inputs
 once in [`ide_format_inputs.tower`](../scaffolding/host/ide_format_inputs.tower)

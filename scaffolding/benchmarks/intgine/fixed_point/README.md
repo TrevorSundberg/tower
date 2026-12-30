@@ -15,7 +15,7 @@ set -eu
 export TOWER_ROOT="$PWD"
 s="$PWD/scaffolding"
 d="$s/benchmarks/intgine/fixed_point"
-tc=("$PWD/bootstrap/linux-x64/towerc" --jobs 1 --target x86_64-pc-linux-gnu --cc clang-19 --bedrock "$s/bedrock.tower" --foundation "$s/foundation.tower")
+tc=("$PWD/bootstrap/linux-x64/tower" --jobs 1 --target x86_64-pc-linux-gnu --cc clang-19 --bedrock "$s/bedrock.tower" --foundation "$s/foundation.tower")
 "${tc[@]}" --library "$d/columns.tower" --emit object --raw-ir "$out/raw.ll" --optimized-ir "$out/opt.ll" -o "$out/columns.o"
 clang-19 -O2 -c "$PWD/bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll" -o "$out/runtime.o"
 for name in check check_vector column_abi divide_by_zero; do

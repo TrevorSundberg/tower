@@ -23,7 +23,7 @@ kit="$src/benchmarks/boids"
 out=$(mktemp -d)
 cd "$out"
 options=(--jobs 1 --cc clang-19 --bedrock "$src/bedrock.tower" --foundation "$src/foundation.tower")
-"$TOWER_NATIVE_BUILD/towerc" "$kit/verify_boids.tower" "${options[@]}" \
+"$TOWER_NATIVE_BUILD/tower" "$kit/verify_boids.tower" "${options[@]}" \
   --emit exe --link /lib/x86_64-linux-gnu/libm.so.6 -o verify
 ./verify > results.csv
 diff -u "$kit/expected.csv" results.csv
@@ -43,7 +43,7 @@ timed. Use the ARM64 output for assembly inspection.
 
 ```sh
 for arch in x86_64 aarch64; do
-  "$TOWER_NATIVE_BUILD/towerc" "$kit/driver.tower" "${options[@]}" \
+  "$TOWER_NATIVE_BUILD/tower" "$kit/driver.tower" "${options[@]}" \
     --target "$arch-pc-windows-msvc" --emit object --raw-ir "$arch.raw.ll" \
     --optimized-ir "$arch.ll" -o "$arch.obj"
   opt-19 -passes=verify -disable-output "$arch.ll"
@@ -76,7 +76,7 @@ The first input line for the reader is the number of Editor runs. Each
 samples.csv includes its own header.
 
 ```sh
-"$TOWER_NATIVE_BUILD/towerc" "$kit/read_boids.tower" "${options[@]}" --emit exe -o reader
+"$TOWER_NATIVE_BUILD/tower" "$kit/read_boids.tower" "${options[@]}" --emit exe -o reader
 { echo 8; cat run-{0..7}/samples.csv; } | ./reader > score.csv
 diff -u "$kit/expected.csv" <(cut -d, -f1-3,13 score.csv)
 ```
@@ -98,9 +98,9 @@ output word and both guards. The expected line is
 `tests=17139 rows=809298 errors=0`.
 
 ```sh
-"$TOWER_NATIVE_BUILD/towerc" "$kit/verify_column_copy.tower" "${options[@]}" \
+"$TOWER_NATIVE_BUILD/tower" "$kit/verify_column_copy.tower" "${options[@]}" \
   --no-optimize --emit object -o verify.o
-"$TOWER_NATIVE_BUILD/towerc" "$kit/column_copy.tower" "${options[@]}" \
+"$TOWER_NATIVE_BUILD/tower" "$kit/column_copy.tower" "${options[@]}" \
   --library --emit object --raw-ir raw.ll --optimized-ir opt.ll -o generic.o
 opt-19 -passes=verify -disable-output opt.ll
 llc-19 -O2 -relocation-model=pic -mcpu=skylake -mattr=+prefer-no-gather \

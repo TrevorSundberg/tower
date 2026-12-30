@@ -40,7 +40,7 @@ D=$S/examples/shader_compute/dispatch_header
 SDK=${VULKAN_SDK:-/usr}
 if test -z "${TC:-}"; then
   bash playground/scripts/build_linux_x64.sh build/header-compiler
-  TC=$root/build/header-compiler/towerc
+  TC=$root/build/header-compiler/tower
 fi
 work=$(mktemp -d)
 cd "$work"

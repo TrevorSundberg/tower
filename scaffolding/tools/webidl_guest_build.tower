@@ -92,7 +92,7 @@ fn build_guest(project: WebidlGuest, relocated: u8*): i32 {
     var use_wrapper = project.companion != null && strcmp(source.data, owner.data) != 0;
     if !paths.tool_join(&input, source.data, use_wrapper ? project.relocated_guest : project.entry) { return 1; }
     var companion: ByteBuffer = default; defer bytes_dispose(&companion);
-    var compiler = getenv("TOWERC") ?? "towerc";
+    var compiler = getenv("TOWERC") ?? "tower";
     var note: ByteBuffer = default; defer bytes_dispose(&note);
     if !paths.tool_join(&foundation, root, "foundation.tower")
         || !paths.tool_join(&providers, root, "library/graphics/providers/catalog.tower")

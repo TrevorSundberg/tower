@@ -15,7 +15,7 @@ output=$(realpath -ms -- "${1:-$root/build/linux_x64}")
 if [[ -e $output || -L $output ]]; then echo "Output already exists: $output" >&2; exit 1; fi
 pin=$root/bootstrap/linux-x64
 (cd "$pin" && sha256sum --check --quiet SHA256SUMS)
-TC=$(realpath -e -- "${TOWER_BOOTSTRAP_COMPILER:-$pin/towerc}")
+TC=$(realpath -e -- "${TOWER_BOOTSTRAP_COMPILER:-$pin/tower}")
 export SRC=$root/scaffolding
 llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
 SDK=$(realpath -e -- "${TOWER_SYSROOT:-/}")

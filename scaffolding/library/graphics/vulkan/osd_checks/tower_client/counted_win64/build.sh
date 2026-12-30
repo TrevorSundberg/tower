@@ -33,7 +33,7 @@ fi
 # lives in crt2.o. The Tower executable runtime owns startup in this link.
 printf 'LIBRARY msvcrt.dll\nEXPORTS\n atexit\n' >atexit.def
 llvm-dlltool -m i386:x86-64 -d atexit.def -l atexit.lib
-LINK=/timestamp:0 "$root/bootstrap/linux-x64/towerc" "$entry" \
+LINK=/timestamp:0 "$root/bootstrap/linux-x64/tower" "$entry" \
     --foundation "$root/scaffolding/foundation.tower" --jobs 1 --emit exe --target x86_64-w64-windows-gnu \
     --sysroot "$MINGW_SYSROOT" --linker lld-link --link "$out/release/tower_graphics.lib" \
     --link "$VULKAN_IMPORT_LIB" --link "$out/atexit.lib" --link "$MINGW_SYSROOT/lib/libmsvcrt.a" \
@@ -43,7 +43,7 @@ llvm-readobj --coff-imports "$name.exe"
 if [[ $name == clear ]]; then exit 0; fi
 
 # Conventional CRT startup calls the same SDK fixture with the process argv.
-"$root/bootstrap/linux-x64/towerc" "$here/sdk_fixture.tower" --library --jobs 1 --emit object \
+"$root/bootstrap/linux-x64/tower" "$here/sdk_fixture.tower" --library --jobs 1 --emit object \
     --target x86_64-w64-windows-gnu --foundation "$root/scaffolding/foundation.tower" \
     --depfile caller.d -o caller.obj
 api=tower_allocate,tower_deallocate,tower_strict_float_binary,tower_strict_float_from_integer,tower_trap

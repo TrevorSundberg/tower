@@ -2,7 +2,7 @@
 # Stress proposals in memory. Compile every non-refused candidate in a separate ordinary process.
 set -euo pipefail
 p=$(realpath "${1:?private build}")
-tc=$(realpath "${2:?ordinary towerc}")
+tc=$(realpath "${2:?ordinary tower}")
 d=$(realpath -ms "${3:?new sample directory}")
 size=${4:?small, distinct, large or decimal}
 count=${5:?number of proposals}

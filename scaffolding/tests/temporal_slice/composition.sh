@@ -2,7 +2,7 @@
 # Generate all combinations before running the guest. A refusal fails the run.
 set -euo pipefail
 p=$(realpath "${1:?private build}")
-tc=$(realpath "${2:?ordinary towerc}")
+tc=$(realpath "${2:?ordinary tower}")
 sweep=$(realpath "${3:?distinct numeric sweep directory}")
 d=$(realpath -ms "${4:?new sample directory}")
 export LC_ALL=C tc

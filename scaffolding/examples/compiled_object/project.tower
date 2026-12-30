@@ -182,7 +182,7 @@ fn build(): bool {
     var decimal: ByteBuffer = default; defer bytes_dispose(&decimal);
     if !paths.tool_join(&foundation, source, "../../foundation.tower")
         || !host_json_unsigned(&decimal, comptime(property_value(u64, Workers))) || !host_text_terminate(&decimal) { return false; }
-    var project: Project = {source: source, compiler: getenv("TOWERC") ?? "towerc", foundation: foundation.data,
+    var project: Project = {source: source, compiler: getenv("TOWERC") ?? "tower", foundation: foundation.data,
         llvm_bin: getenv("LLVM_BIN") ?? "/usr/lib/llvm-19/bin",
         host_target: getenv("APP_TARGET") ?? "x86_64-pc-linux-gnu", object_target: getenv("OBJECT_TARGET") ?? "aarch64-unknown-linux-gnu",
         workers: getenv("JOBS") ?? decimal.data};

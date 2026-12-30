@@ -152,7 +152,7 @@ extern fn LLVMParseCommandLineOptions(argc: i32, argv: u8**, overview: u8*): voi
 // process serves one such request, as the command line does.
 export fn backend_disable_slp_vectorization(b: Backend*): bool {
     if !backend_policy_open(b) { return false; }
-    var options: u8*[2] = {"towerc", "-vectorize-slp=false"};
+    var options: u8*[2] = {"tower", "-vectorize-slp=false"};
     LLVMParseCommandLineOptions(2, &options[0], null);
     return true;
 }

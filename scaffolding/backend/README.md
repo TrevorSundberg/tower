@@ -534,10 +534,10 @@ separate build directory with a validated complete Tower bootstrap:
 ```sh
 cmake -S . -B build/backend-native -G Ninja -DTOWER_NATIVE=ON \
   -DLLVM_DIR="$(llvm-config-19 --cmakedir)" -DCMAKE_BUILD_TYPE=Release \
-  -DTOWER_BOOTSTRAP_COMPILER=/absolute/path/to/validated/towerc \
+  -DTOWER_BOOTSTRAP_COMPILER=/absolute/path/to/validated/tower \
   -DCMAKE_PROJECT_scaffolding_INCLUDE="$PWD/cmake/TowerBackend.cmake" \
   -DTOWER_BACKEND_TESTS=ON
-cmake --build build/backend-native --target towerc tower-backend-tests
+cmake --build build/backend-native --target tower tower-backend-tests
 build/backend-native/tower-backend-tests
 ```
 

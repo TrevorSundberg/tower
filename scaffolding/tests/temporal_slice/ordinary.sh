@@ -16,7 +16,7 @@ if [[ ${5:-} == worker ]]; then
     link=(-shared -Wl,-Bsymbolic,-z,defs)
     product="$out/guest.so"
 else
-    "$n/towerc" "$(dirname "$0")/ordinary.tower" --jobs 1 --emit llvm -o "$out/runtime.ir"
+    "$n/tower" "$(dirname "$0")/ordinary.tower" --jobs 1 --emit llvm -o "$out/runtime.ir"
     opt -passes='internalize,globaldce,default<O2>' -internalize-public-api-list=main "$out/runtime.ir" -o "$out/runtime.bc"
     llc -filetype=obj -relocation-model=pic "$out/runtime.bc" -o "$out/runtime.o"
     link=("$out/runtime.o")

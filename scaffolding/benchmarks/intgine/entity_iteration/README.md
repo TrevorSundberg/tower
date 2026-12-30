@@ -446,7 +446,7 @@ from Unity. From the repository root on Linux x64 with Clang 19, run
 ```sh
 bench=scaffolding/benchmarks/intgine/entity_iteration
 mkdir -p build
-bootstrap/linux-x64/towerc "$bench/boundary_checksums.tower" --emit exe --cc clang-19 --jobs 1 --target x86_64-unknown-linux-gnu --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower -o build/boundary_checksums
+bootstrap/linux-x64/tower "$bench/boundary_checksums.tower" --emit exe --cc clang-19 --jobs 1 --target x86_64-unknown-linux-gnu --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower -o build/boundary_checksums
 build/boundary_checksums > build/boundary_results.txt
 tail -n +2 "$bench/measurements/boundary-cases.csv" | cut -d, -f2 | diff -u - build/boundary_results.txt
 ```

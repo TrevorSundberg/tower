@@ -82,7 +82,7 @@ w=$(mktemp -d)
 export TOWER_EDIT_DRIVER="$b/tower-retained-units"
 export TOWER_EDIT_RESOURCES="$b/share/tower"
 export TOWER_EDIT_RUNTIME="$w/runtime.o"
-"$b/towerc" scaffolding/tests/temporal_units/live_edits.tower --jobs 1 --emit object -o "$w/test.o"
+"$b/tower" scaffolding/tests/temporal_units/live_edits.tower --jobs 1 --emit object -o "$w/test.o"
 clang -c "$TOWER_EDIT_RESOURCES/runtime-host-linux-x64.ll" -o "$w/host.o"
 clang "$w/test.o" "$w/host.o" -o "$w/test"
 clang -O2 -c "$TOWER_EDIT_RESOURCES/runtime-linux-x64.ll" -o "$TOWER_EDIT_RUNTIME"
@@ -360,7 +360,7 @@ Before entering the fresh working directory, compile the control object.
 
 ```sh
 export TOWER_EDIT_TRAP_CONTROL="$w/conversion_trap_control.o"
-"$b/towerc" scaffolding/tests/temporal_units/conversion_trap_control.tower \
+"$b/tower" scaffolding/tests/temporal_units/conversion_trap_control.tower \
     --jobs 1 --library --emit object -o "$TOWER_EDIT_TRAP_CONTROL"
 ```
 
@@ -394,7 +394,7 @@ Wait for `ready`. Save an input private to this unit, send one byte `b`
 on stdin, and read stdout through the flushed `reply=` line. The caller
 keeps every input frozen and readers paused from the byte to the reply.
 The session owns the output directory. On `ok=1` the selected object and
-depfile, `host.a`, `package/towerc` and both installed script archives
+depfile, `host.a`, `package/tower` and both installed script archives
 belong to the same save. A rejected source gives `ok=0 links=0`. Rejection
 and a failed link withdraw all six paths, including the archives installed
 during setup on a rejected first save. The previous complete archives stay
@@ -468,7 +468,7 @@ the fixture's entry and discard the unused runtime startup code.
 ```sh
 w=$(mktemp -d)
 pin="$PWD/bootstrap/linux-x64"
-"$pin/towerc" scaffolding/tests/temporal_units/shadow_edits.tower \
+"$pin/tower" scaffolding/tests/temporal_units/shadow_edits.tower \
   --foundation "$PWD/scaffolding/foundation.tower" --jobs 1 --library -o "$w/edits.o"
 clang-19 -O2 -ffunction-sections -fdata-sections -c \
   "$pin/share/tower/runtime-host-linux-x64.ll" -o "$w/host.o"
@@ -508,7 +508,7 @@ when automating this protocol.
 | Undo the position edit | Original offset |
 
 ```sh
-"$TOWER_NATIVE_BUILD/towerc" "$PWD/guest.tower" --jobs 1 \
+"$TOWER_NATIVE_BUILD/tower" "$PWD/guest.tower" --jobs 1 \
   --link "$PWD/unit.o" -o "$PWD/guest"
 ./guest
 ```

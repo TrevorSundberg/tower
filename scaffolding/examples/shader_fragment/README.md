@@ -1,14 +1,14 @@
-# Compile the window shaders with towerc
+# Compile the window shaders with tower
 
 Build the development driver with the pinned bootstrap on Linux x64 using
-`bash playground/scripts/build-native.sh`. Keep `towerc` beside its
+`bash playground/scripts/build-native.sh`. Keep `tower` beside its
 `share/tower` resource tree. The host needs LLVM 19 and the SPIRV-Tools
 executables `spirv-as` and `spirv-val` on PATH.
 
 From this directory, run the ordinary driver on either editable source.
 
 ```sh
-TC=../../../build/native/towerc
+TC=../../../build/native/tower
 "$TC" triangle.tower --target vulkan1.1 --shader-stage vertex --entry vertex -o triangle.spv
 "$TC" color.tower --target vulkan1.1 --shader-stage fragment --entry pixel -o color.spv
 ```
@@ -107,7 +107,7 @@ built compiler for the kit's ordinary source-to-window rebuild.
 
 ```sh
 bash playground/scripts/build-native.sh
-export TOWERC="$PWD/build/native/towerc"
+export TOWERC="$PWD/build/native/tower"
 export PATH="$KIT/bin:$PATH"
 EX="$PWD/scaffolding/examples/shader_fragment"
 cp "$EX/color_xy.tower" "$KIT/color.tower"
@@ -145,7 +145,7 @@ Use the same Linux kit, driver and CPU oracle as above. From the repository
 root, the following commands rebuild the full triangle and the editable shader.
 
 ```sh
-export TOWERC="$PWD/build/native/towerc" PATH="$KIT/bin:$PATH"
+export TOWERC="$PWD/build/native/tower" PATH="$KIT/bin:$PATH"
 EX="$PWD/scaffolding/examples/shader_fragment"
 cp "$EX/color_diagonal.tower" "$KIT/color.tower"
 "$KIT/rebuild_shader" vertex

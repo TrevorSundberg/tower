@@ -87,7 +87,7 @@ fn run_project(p: ScalarProject*): bool {
 }
 
 var project: ScalarProject = {
-    compiler: getenv("TOWERC") ?? "towerc", source: getenv("TOWER_SCALAR_SOURCE") ?? ".",
+    compiler: getenv("TOWERC") ?? "tower", source: getenv("TOWER_SCALAR_SOURCE") ?? ".",
     cc: getenv("CC") ?? "clang", selected: getenv("TOWER_SCALAR_STEP"), ..default
 };
 if !run_project(&project) {

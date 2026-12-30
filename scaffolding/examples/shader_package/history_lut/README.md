@@ -42,7 +42,7 @@ mkdir -p "$out/site"
 (cd "$PR79" && sha256sum --quiet -c SHA256SUMS)
 (cd "$PR81" && sha256sum --quiet -c SHA256SUMS)
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc"
+export TOWERC="$out/compiler/tower"
 bash "$f/build.sh" "$out/site"
 bash "$f/check_products.sh" "$out/site"
 make -C "$out/site" -f "$f/Makefile" CC="$CC" SDK="$SDK" SYSROOT="${TOWER_SYSROOT:-/}"
@@ -100,7 +100,7 @@ mkdir -p "$out/site"
 (cd "$PR100" && sha256sum --quiet -c SHA256SUMS)
 (cd "$PR81" && sha256sum --quiet -c SHA256SUMS)
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc" CONTROL_TOWERC="$PR100/compiler/towerc"
+export TOWERC="$out/compiler/tower" CONTROL_TOWERC="$PR100/compiler/towerc"
 cd "$out/site"
 cp "$PR100/site"/{vertex,present,edit,restored,grade,edited}.spv{,.manifest} .
 cp "$PR100/site"/{vertex.wgsl,vertex.wgsl.manifest,lut.bin,even.bin,odd.bin,reference.wasm,index.html} .
@@ -189,7 +189,7 @@ set -euo pipefail
 f=$PWD/scaffolding/examples/shader_package/history_lut
 out=$PWD/build/raw_history
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC=$out/compiler/towerc
+export TOWERC=$out/compiler/tower
 bash "$f/camera_probes.sh" "$out/matrix"
 bash "$f/camera_site.sh" "$PR119" "$out/matrix" "$out/site"
 cd "$out/site"
@@ -250,7 +250,7 @@ set -euo pipefail
 f=$PWD/scaffolding/examples/shader_package/history_lut
 out=$PWD/build/presentation_hud
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC=$out/compiler/towerc
+export TOWERC=$out/compiler/tower
 bash "$f/camera_probes.sh" "$out/matrix"
 bash "$f/hud_products.sh" "$out/products"
 mkdir -p "$out/prior" "$out/site"

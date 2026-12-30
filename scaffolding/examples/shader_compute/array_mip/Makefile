@@ -1,7 +1,7 @@
 rules := $(abspath $(lastword $(MAKEFILE_LIST)))
 example := $(dir $(rules))
 sources := $(abspath $(example)../../..)
-TOWERC ?= $(abspath $(sources)/../build/linux_x64/towerc)
+TOWERC ?= $(abspath $(sources)/../build/linux_x64/tower)
 SDK ?= /usr
 TARGET ?= x86_64-pc-linux-gnu
 JOBS ?= 1

@@ -91,7 +91,7 @@ fn output_paths(files: vector(u8*)*, directory: u8*, outputs: vector(u8*)*): boo
 // A direct invocation owns its compiler children. Stop launching on failure
 // and drain every outstanding compiler before returning or running a test.
 fn build(files: vector(u8*)*, outputs: vector(u8*)*, flags: vector(u8*)*, jobs: usize): bool {
-    var compiler = getenv("TOWERC") ?? "towerc";
+    var compiler = getenv("TOWERC") ?? "tower";
     var args: vector(u8*) = default;
     defer vector_dispose(&args);
     if !tool_process_argument(&args, compiler) || !tool_process_argument(&args, null) { return false; }

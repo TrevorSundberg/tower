@@ -2,8 +2,8 @@
 
 Entries for `library.graphics.shader`. Each compiles to both targets:
 
-    towerc sprite.tower --target vulkan1.1 --entry sprite_vertex -o sprite_vertex.spv
-    towerc sprite.tower --target webgpu-wgsl --entry sprite_vertex -o sprite_vertex.wgsl
+    tower sprite.tower --target vulkan1.1 --entry sprite_vertex -o sprite_vertex.spv
+    tower sprite.tower --target webgpu-wgsl --entry sprite_vertex -o sprite_vertex.wgsl
 
 The `_host.tower` programs run the same functions on the CPU through
 `library.graphics.shader_host`. They write the inputs and expected results as raw

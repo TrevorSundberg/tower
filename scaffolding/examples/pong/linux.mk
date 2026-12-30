@@ -1,7 +1,7 @@
 rules := $(abspath $(lastword $(MAKEFILE_LIST)))
 pong_dir := $(dir $(rules))
 repo := $(abspath $(pong_dir)../../..)
-TOWERC ?= $(repo)/bootstrap/linux-x64/towerc
+TOWERC ?= $(repo)/bootstrap/linux-x64/tower
 LIBDIR ?= /usr/lib/x86_64-linux-gnu
 xlibs := $(addprefix $(LIBDIR)/,libX11.so.6 libX11-xcb.so.1 libxcb.so.1 libxcb-present.so.0)
 entries := $(abspath linux_main linux_checks)

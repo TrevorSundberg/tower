@@ -1,7 +1,7 @@
 # Linux preparation. Invoke in a separate output directory.
 recipe := $(abspath $(lastword $(MAKEFILE_LIST)))
 sources := $(abspath $(dir $(recipe))/../..)
-tc := $(sources)/../bootstrap/linux-x64/towerc
+tc := $(sources)/../bootstrap/linux-x64/tower
 app := $(sources)/examples/playground_vertex_color/main.tower
 color := $(sources)/examples/shader_vertex_color
 flags := --jobs 1 --foundation $(sources)/foundation.tower

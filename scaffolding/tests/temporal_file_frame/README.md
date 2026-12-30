@@ -7,7 +7,7 @@ for the file that the fixture overwrites, run
 ```sh
 set -eu
 export PATH="$(llvm-config-19 --bindir):$PATH"
-c=build/native/towerc
+c=build/native/tower
 g=scaffolding/tests/temporal_file_frame
 b=$(mktemp -d)
 "$c" "$g/guest.tower" --library --jobs 1 -o "$b/ordinary.o"

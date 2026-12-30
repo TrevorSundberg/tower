@@ -93,7 +93,7 @@ prerequisites, Playwright installed in `playground/node_modules`, and
 set -euo pipefail
 out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/kit"
-export TOWERC="$out/kit/towerc"
+export TOWERC="$out/kit/tower"
 bash scaffolding/examples/shader_compute/scene_mip/check.sh "$out/check"
 ```
 
@@ -164,7 +164,7 @@ set -euo pipefail
 app=$PWD/scaffolding/examples/shader_compute/scene_mip
 out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/kit"
-export TOWERC="$out/kit/towerc"
+export TOWERC="$out/kit/tower"
 export SDK=${SDK:-/usr}
 export VULKAN_LOADER=${VULKAN_LOADER:-/usr/lib/x86_64-linux-gnu/libvulkan.so.1}
 make -C "$out" -f "$app/Makefile" install-vulkan DESTDIR="$out/install"
@@ -220,7 +220,7 @@ set -euo pipefail
 app=$PWD/scaffolding/examples/shader_compute/scene_mip
 out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/kit"
-export TOWERC="$out/kit/towerc"
+export TOWERC="$out/kit/tower"
 bash "$app/check.sh" "$out/web"
 bash "$app/check_vulkan.sh" "$out/vk"
 bash "$app/check_extent.sh" "$out/extent" "$out/web" "$out/vk"

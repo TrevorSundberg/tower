@@ -3,7 +3,7 @@ import .library.decimal_text;
 
 // Microbenchmark for library/decimal_text.tower against the three digit-loop
 // shapes it replaced. Build and run as an ordinary executable:
-//   towerc scaffolding/benchmarks/decimal_text_bench.tower --cc clang -o decimal_bench
+//   tower scaffolding/benchmarks/decimal_text_bench.tower --cc clang -o decimal_bench
 //   DECIMAL_FORMATTER=library DECIMAL_WORKLOAD=u64 DECIMAL_ITERATIONS=20000000 ./decimal_bench
 // DECIMAL_FORMATTER selects reverse, backfill, divisor or library.
 // DECIMAL_WORKLOAD selects small (0 to 9999), u32 or u64 values.

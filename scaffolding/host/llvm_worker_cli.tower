@@ -78,5 +78,5 @@ export fn llvm_worker_driver_request(text: u8*, length: usize, environment: void
     var flags: u32 = options.optimize ? 0 : BackendSourceUnoptimized;
     if options.library { flags |= 2; }
     if ir || backend_equal(options.emit, "object") { flags |= BackendSourceObject; }
-    return backend_session_compile_as(session, program.root, program.functions.data, program.functions.length, width, flags, options.emit);
+    return backend_session_compile_as(session, program.root, program.functions.data, program.functions.length, width, flags, options.emit, options.wasm_memory_bytes);
 }

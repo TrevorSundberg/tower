@@ -72,6 +72,7 @@ tower hello.tower
 
 Run `./hello` on macOS or Linux, or `.\hello.exe` on Windows. It prints `42`.
 To compile and run in one step, use `tower --run hello.tower`.
+Run `tower --version` to see which release or source build you are using.
 
 [Install a specific version or commit](docs/install.md) ·
 [Build from source](docs/install.md#build-from-source) ·

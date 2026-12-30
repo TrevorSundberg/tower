@@ -1,6 +1,6 @@
 import tower;
 
-// What `towerc --emit wgsl-module` or `--emit glsl-module` generates for each shader entry
+// What `tower --emit wgsl-module` or `--emit glsl-module` generates for each shader entry
 // when the output is a Tower module (-o NAME.tower): the module text and what a
 // host needs to create its pipeline. The generated module has
 //   fn shader_module_count(): usize

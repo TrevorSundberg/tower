@@ -3,8 +3,8 @@
 set -euo pipefail
 out=$(realpath -m "${1:?usage: prepare_words.sh OUTPUT SHADER_SDK}")
 sdk=$(realpath "${2:?missing shader SDK}")
-driver=${TOWER_SHADER_COMPILER:-build/native_host/towerc}
-tc=bootstrap/linux-x64/towerc
+driver=${TOWER_SHADER_COMPILER:-build/native_host/tower}
+tc=bootstrap/linux-x64/tower
 site=scaffolding/examples/shader_compute
 flags=(--jobs 1 --target x86_64-pc-windows-msvc --foundation scaffolding/foundation.tower)
 

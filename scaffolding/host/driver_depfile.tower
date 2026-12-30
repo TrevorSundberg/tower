@@ -5,8 +5,32 @@ import driver_request;
 import driver_types;
 import driver_link;
 import driver_support;
+import driver_platform;
 
 enum DriverDepfileRule: u8 { Source, Executable, AdditionalUnit }
+
+extern fn frontend_modules_used_count(modules: void*): usize;
+extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
+
+// A bare command is resolved by the host or selects a built-in linker.
+// Only a tool path names a file in the caller's filesystem directly.
+fn driver_tool_input_safe(tool: u8*, output: u8*): bool {
+    for (var i: usize = 0; tool[i] != 0; ++i) {
+        if driver_platform_separator(tool[i]) { return driver_cli_input_safe(tool, output); }
+    }
+    return true;
+}
+
+// Use the same resolved filenames as the depfile, including imported modules
+// outside the entry directory. Check their identities even without a depfile.
+fn driver_module_inputs_safe(modules: void*, output: u8*): bool {
+    if output[0] == 0 || !driver_platform_regular(output) { return true; }
+    var count = frontend_modules_used_count(modules);
+    for (var i: usize = 0 .. count) {
+        if !driver_cli_input_safe(frontend_modules_used_name(modules, i), output) { return false; }
+    }
+    return true;
+}
 
 // Only the entry unit records the executable's persistent linker inputs.
 fn driver_depfile(request: DriverRequest*, modules: void*, output: u8*, rule: DriverDepfileRule): bool {
@@ -27,7 +51,15 @@ fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, ru
             if !driver_output_safe(argument + driver_embedded_name_length(argument) + 1, output) { return false; }
         }
     }
-    if path[0] == 0 { return true; }
+    var destinations: u8*[4] = {output, options.depfile, options.raw, options.optimized};
+    var existing = false;
+    for (var i: usize = 0 .. countof(destinations)) {
+        var file = destinations[i];
+        if file[0] == 0 || !driver_platform_regular(file) { destinations[i] = null; continue; }
+        if options.unit_count == 0 && !driver_module_inputs_safe(modules, file) { return false; }
+        existing = true;
+    }
+    if !existing && path[0] == 0 { return true; }
     var inputs: DriverArguments = default;
     driver_arguments_init(&inputs);
     defer driver_arguments_dispose(&inputs);
@@ -39,6 +71,18 @@ fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, ru
         if !driver_linux_system_inputs(&inputs, options.target, options.sysroot, options.linker) { return false; }
         driver_runtime_argument(&inputs, request.root, options.target);
     }
+    if existing {
+        if !inputs.ok { driver_error("Cannot collect output dependencies for ", output); return false; }
+        foreach (var file in &destinations) {
+            if file == null { continue; }
+            foreach (var input in &inputs.values) {
+                if !driver_cli_input_safe(input, file) { return false; }
+            }
+            if rule == DriverDepfileRule.Executable && (!driver_tool_input_safe(options.cc, file)
+                || !driver_tool_input_safe(options.linker, file)) { return false; }
+        }
+    }
+    if path[0] == 0 { return true; }
     if inputs.ok && frontend_modules_depfile_inputs(modules, output, path, rule == DriverDepfileRule.AdditionalUnit,
         inputs.values.data, inputs.values.length) {
         return true;

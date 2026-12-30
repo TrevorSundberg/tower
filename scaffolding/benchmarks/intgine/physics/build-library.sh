@@ -7,7 +7,7 @@ out=${1:?pass an output directory}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 cd "$out"
-tc=("$root/bootstrap/linux-x64/towerc" --library --jobs 1 --target x86_64-pc-windows-msvc --cc clang-19 --bedrock "$src/bedrock.tower" --foundation "$src/foundation.tower")
+tc=("${TOWERC:-$root/bootstrap/linux-x64/tower}" --library --jobs 1 --target x86_64-pc-windows-msvc --cc clang-19 --bedrock "$src/bedrock.tower" --foundation "$src/foundation.tower")
 "${tc[@]}" "$src/benchmarks/intgine/physics/spring_library.tower" --emit object --raw-ir library.raw.ll --optimized-ir library.opt.ll -o library.obj
 opt-19 -passes='internalize,globaldce' -internalize-public-api-list=tower_allocate,tower_deallocate,tower_trap,platform_write \
     "$root/bootstrap/linux-x64/share/tower/runtime-windows-x64.ll" -S -o runtime.ll

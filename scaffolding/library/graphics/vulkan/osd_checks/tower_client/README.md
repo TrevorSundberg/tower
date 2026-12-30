@@ -34,7 +34,7 @@ root=$PWD
 app=$(mktemp -d)
 cp scaffolding/library/graphics/vulkan/osd_checks/tower_client/{sampled_image,image_owner}.tower "$app/"
 cd "$app"
-compiler=("$root/bootstrap/linux-x64/towerc" --library --jobs 1 --foundation "$root/scaffolding/foundation.tower")
+compiler=("$root/bootstrap/linux-x64/tower" --library --jobs 1 --foundation "$root/scaffolding/foundation.tower")
 "${compiler[@]}" sampled_image.tower --target x86_64-linux-gnu --depfile elf.d -o sampled_image.o
 "${compiler[@]}" sampled_image.tower --target x86_64-w64-windows-gnu --depfile coff.d -o sampled_image.obj
 sha256sum sampled_image.o sampled_image.obj
@@ -132,7 +132,7 @@ import frame_client;
 import frame_owner;
 export fn app_entry(): i32 { return 0; }
 TOWER
-compile=("$root/bootstrap/linux-x64/towerc" --library --jobs 1 --foundation "$root/scaffolding/foundation.tower")
+compile=("$root/bootstrap/linux-x64/tower" --library --jobs 1 --foundation "$root/scaffolding/foundation.tower")
 "${compile[@]}" application.tower --target x86_64-linux-gnu --depfile elf.d -o application.o
 "${compile[@]}" application.tower --target x86_64-w64-windows-gnu --depfile coff.d -o application.obj
 "$v/build_graphics_dll.sh" "$work/release"
@@ -257,7 +257,7 @@ work=$(mktemp -d)
 cp "$root/scaffolding/library/graphics/vulkan/osd_checks/tower_client/upload_client.tower" "$work/"
 cd "$work"
 for target in x86_64-linux-gnu x86_64-w64-windows-gnu; do
-    "$root/bootstrap/linux-x64/towerc" --library --jobs 1 --foundation "$root/scaffolding/foundation.tower" \
+    "$root/bootstrap/linux-x64/tower" --library --jobs 1 --foundation "$root/scaffolding/foundation.tower" \
         --target "$target" upload_client.tower --depfile "$target.d" -o "$target.o"
     llvm-nm -u "$target.o"
 done
@@ -352,7 +352,7 @@ import sampled_image;
 import frame_client;
 export fn app_entry(): i32 { return 0; }
 TOWER
-tc=("$root/bootstrap/linux-x64/towerc" --library --jobs 1 --foundation "$root/scaffolding/foundation.tower")
+tc=("$root/bootstrap/linux-x64/tower" --library --jobs 1 --foundation "$root/scaffolding/foundation.tower")
 "${tc[@]}" application.tower --target x86_64-linux-gnu --depfile elf.d -o client.o
 "${tc[@]}" application.tower --target x86_64-w64-windows-gnu --depfile coff.d -o client.obj
 loader=${VULKAN_SO:-/usr/lib/x86_64-linux-gnu/libvulkan.so.1}

@@ -21,7 +21,7 @@ export PATH="$LEAN_BIN:$PATH"
 cmake -S . -B build/lean -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 \
   -DTOWER_PARSER_ONLY=ON -DTOWER_LEAN_KERNEL=ON \
-  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc" \
+  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/tower" \
   -DTOWER_RUNTIME_HOST_CC="$(command -v clang-19)" \
   -DTOWER_LEAN_EXECUTABLE="$LEAN_BIN/lean"
 cmake --build build/lean --target tower-check-lean tower-lean-reader \

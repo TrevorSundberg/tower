@@ -118,13 +118,13 @@ From the repository root, with the Linux build and Vulkan environment above:
 
 ```sh
 ./playground/scripts/build_linux_x64.sh build/smooth-compiler
-TOWERC="$PWD/build/smooth-compiler/towerc" \
+TOWERC="$PWD/build/smooth-compiler/tower" \
   scaffolding/examples/shader_vertex_color/check build/smooth-check --smooth
 sha256sum build/smooth-check/{smooth_vertex.spv,smooth_fragment.spv,smooth.rgba,capture.rgba}
 ```
 
 To use the tested Linux x86-64 compiler, extract the development package
-and point `TOWERC` at its `towerc` executable. Keep `share/tower` beside
+and point `TOWERC` at its `tower` executable. Keep `share/tower` beside
 the executable and use the LLVM 19 and Vulkan tools listed above. The
 archive SHA-256 is `0e8073097e1736c36c250d783c8c88f4ac6d5b0528638ba905d6d2320821fdf5`.
 [Download the compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/f623ce4d-linux-x64.tar.gz)
@@ -180,7 +180,7 @@ With the verified Linux compiler and Vulkan environment above, run the flat,
 constant-w and unequal-w cases on the same physical device:
 
 ```sh
-TOWERC="$PWD/build/smooth-compiler/towerc" \
+TOWERC="$PWD/build/smooth-compiler/tower" \
   scaffolding/examples/shader_vertex_color/check build/perspective-check --perspective
 ```
 
@@ -224,7 +224,7 @@ validation warnings or errors. [Qualification journal](../../../docs/temporal-op
 The Linux x86-64 development driver from `bb8ff1d4` requires LLVM 19 and
 SPIRV-Tools. The archive includes the matching runtime resources. Extract it,
 run `sha256sum -c SHA256SUMS` there, and set `TOWERC` to the extracted
-`towerc` when running the sample check.
+`tower` when running the sample check.
 [Download the checked Linux compiler](../../../distributions/bb8ff1d4-linux-x64.tar.gz?raw=1)
 
 The example keeps the unequal-w vertex shader, vertex streams and second
@@ -261,14 +261,14 @@ CPU and staged arithmetic follow Tower's [strict binary32 contract](../../../doc
 bash playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1
 s=scaffolding/examples/shader_vertex_color
 out=build/scaled-check
-TOWERC="$PWD/build/native/towerc" "$s/check" "$out" --scaled
+TOWERC="$PWD/build/native/tower" "$s/check" "$out" --scaled
 for jobs in 1 4; do
   for target in vulkan1.1 webgpu-spirv; do
     for kind in smooth scaled; do
       entry=pixel
       if [[ $kind == scaled ]]; then entry=attenuate; fi
       file="$out/$target-$kind-$jobs.spv"
-      build/native/towerc "$s/${kind}_fragment.tower" --jobs "$jobs" \
+      build/native/tower "$s/${kind}_fragment.tower" --jobs "$jobs" \
         --target "$target" --shader-stage fragment --entry "$entry" -o "$file"
       spirv-val --target-env vulkan1.1 "$file"
       cmp "$file" "$out/${kind}_fragment.spv"
@@ -336,7 +336,7 @@ Khronos validation layer.
 
 ```sh
 bash playground/scripts/build_linux_x64.sh build/offset-driver
-TOWERC="$PWD/build/offset-driver/towerc" scaffolding/examples/shader_vertex_color/check build/offset-check --offsets
+TOWERC="$PWD/build/offset-driver/tower" scaffolding/examples/shader_vertex_color/check build/offset-check --offsets
 ```
 
 The check validates and disassembles each emitted module. In `offset.rgba`,

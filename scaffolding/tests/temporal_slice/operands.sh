@@ -2,7 +2,7 @@
 # Host boundary for source generation, fresh compiler invocations and timing.
 set -euo pipefail
 p=$(realpath "${1:?private build}")
-tc=$(realpath "${2:?ordinary towerc}")
+tc=$(realpath "${2:?ordinary tower}")
 d=$(realpath -ms "${3:?new comparison directory}")
 mkdir "$d"
 export tc LC_ALL=C SLICE_AUDIT=1

@@ -1,7 +1,7 @@
 rules := $(abspath $(lastword $(MAKEFILE_LIST)))
 example := $(dir $(rules))
 sources := $(abspath $(dir $(rules))../../../..)
-TOWERC ?= $(abspath $(sources)/../build/linux_x64/towerc)
+TOWERC ?= $(abspath $(sources)/../build/linux_x64/tower)
 JOBS ?= 1
 webidl_guest := scene.wasm
 include $(dir $(rules))../../webidl_guest.mk

@@ -6,8 +6,8 @@ Use a compiler built from this checkout. From the repository root,
 with `BUILD` set to your native build directory, run
 
 ```sh
-"$BUILD/towerc" scaffolding/examples/stronghold_counter.tower --profile stronghold --interpret
-"$BUILD/towerc" scaffolding/examples/stronghold_counter.tower --profile stronghold --interpret-fast
+"$BUILD/tower" scaffolding/examples/stronghold_counter.tower --profile stronghold --interpret
+"$BUILD/tower" scaffolding/examples/stronghold_counter.tower --profile stronghold --interpret-fast
 ```
 
 The [counter](../examples/stronghold_counter.tower) prints 42. Remove
@@ -162,7 +162,7 @@ On Linux x64, build the [caller](../examples/stronghold_units/main.tower)
 and [definition](../examples/stronghold_units/numbers.tower) together.
 
 ```sh
-"$BUILD/towerc" scaffolding/examples/stronghold_units/main.tower \
+"$BUILD/tower" scaffolding/examples/stronghold_units/main.tower \
   --profile stronghold --unit scaffolding/examples/stronghold_units/numbers.tower \
   -o "$BUILD/stronghold_numbers"
 "$BUILD/stronghold_numbers"
@@ -222,7 +222,7 @@ compiler reads the current grammar and the recorded solver answer.
 cd scaffolding
 for example in sum_contract sort_contract row_access
 do
-  ../bootstrap/linux-x64/towerc "examples/$example.tower" --jobs 1 \
+  ../bootstrap/linux-x64/tower "examples/$example.tower" --jobs 1 \
     --bedrock "$PWD/bedrock.tower" --foundation "$PWD/foundation.tower" --interpret
 done
 ```
@@ -318,7 +318,7 @@ Only the optional recorder links Z3. To audit the record, use Z3
 ```sh
 cd scaffolding
 out=$(mktemp -d)
-../bootstrap/linux-x64/towerc tools/record_contract.tower --jobs 1 \
+../bootstrap/linux-x64/tower tools/record_contract.tower --jobs 1 \
   --bedrock "$PWD/bedrock.tower" --foundation "$PWD/foundation.tower" \
   --library --emit object -o "$out/record.o"
 clang-19 "$out/record.o" -lz3 -o "$out/record"

@@ -30,7 +30,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     var invalid = strcmp(argv[1], "invalid") == 0;
     if !invalid && strcmp(argv[1], "valid") != 0 { return 2; }
-    var products: u8*[5] = {"tower-compiler-host.o", "tower-compiler-host.o.d", "host.a", "package/towerc",
+    var products: u8*[5] = {"tower-compiler-host.o", "tower-compiler-host.o.d", "host.a", "package/tower",
         "package/share/tower/dynamic-linux-x64.a"};
     foreach (var name in &products) {
         if invalid {

@@ -6,9 +6,9 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 out=$(realpath -m "${1:-$repo/build/gpu_indexed}")
 shift $(( $# > 0 ? 1 : 0 ))
-tc=${TOWERC:-$repo/bootstrap/linux-x64/towerc}
+tc=${TOWERC:-$repo/bootstrap/linux-x64/tower}
 # The native development compiler emits the flat fragment stage from its Tower source.
-shader_tc=${SHADER_TOWERC:-$repo/build/native/towerc}
+shader_tc=${SHADER_TOWERC:-$repo/build/native/tower}
 libdir=${VULKAN_LIBDIR:-/usr/lib/x86_64-linux-gnu}
 mkdir -p "$out"
 common=(--foundation "$repo/scaffolding/foundation.tower" --jobs "${JOBS:-4}" --target x86_64-pc-linux-gnu)

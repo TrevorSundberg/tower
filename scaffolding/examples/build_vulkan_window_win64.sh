@@ -15,7 +15,7 @@ cd "$1"
 # Tower owns mainCRTStartup. MinGW's __main needs the CRT atexit import.
 printf 'LIBRARY msvcrt.dll\nEXPORTS\n atexit\n' > atexit.def
 llvm-dlltool -m i386:x86-64 -d atexit.def -l atexit.lib
-win_compiler=$root/bootstrap/linux-x64/towerc
+win_compiler=$root/bootstrap/linux-x64/tower
 draw=$here/vulkan_generated_draw
 if [[ ${2:-} == --generated-draw ]]; then
     source "$draw/build_env"

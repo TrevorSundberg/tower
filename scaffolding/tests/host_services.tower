@@ -75,7 +75,7 @@ fn host_file_tests(): i32 {
 export fn host_services_tests(): i32 {
     var out: ByteBuffer;
     fill(&out, 0, sizeof(ByteBuffer));
-    var ok = driver_resource_root(&out, "/opt/Tower compiler/towerc");
+    var ok = driver_resource_root(&out, "/opt/Tower compiler/tower");
     if !ok {
         return 501;
     }
@@ -83,7 +83,7 @@ export fn host_services_tests(): i32 {
     if !ok {
         return 502;
     }
-    ok = driver_resource_root(&out, "C:\\Tower compiler\\towerc.exe");
+    ok = driver_resource_root(&out, "C:\\Tower compiler\\tower.exe");
     if !ok {
         return 503;
     }
@@ -91,7 +91,7 @@ export fn host_services_tests(): i32 {
     if !ok {
         return 504;
     }
-    ok = driver_resource_root(&out, "towerc");
+    ok = driver_resource_root(&out, "tower");
     if ok {
         return 505;
     }
@@ -126,7 +126,7 @@ export fn host_services_tests(): i32 {
         return 511;
     }
     var args: u8*[3];
-    args[0] = "towerc";
+    args[0] = "tower";
     args[1] = "--version";
     args[2] = "--invalid";
     var options: DriverOptions;

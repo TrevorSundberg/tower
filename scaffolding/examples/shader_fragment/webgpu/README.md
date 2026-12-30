@@ -32,7 +32,7 @@ The canvas uses the adapter's preferred format and opaque sRGB presentation.
 Use the Linux development driver from this source bundle, with spirv-as and
 spirv-val on PATH. Build it from the repository root with
 `bash playground/scripts/build-native.sh`. From this directory, set TC to
-the absolute path of the resulting build/native/towerc. Set NAGA_TGZ to the
+the absolute path of the resulting build/native/tower. Set NAGA_TGZ to the
 naga-wasi-cli 0.1.0 npm tarball supplied in the evidence. Use Node 20+.
 
 ```sh

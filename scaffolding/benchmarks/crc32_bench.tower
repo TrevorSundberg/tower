@@ -4,7 +4,7 @@ import .library.crc32;
 // Microbenchmark for library/crc32.tower against the bit-serial loop it
 // replaced. Build and run as an
 // ordinary executable:
-//   towerc scaffolding/benchmarks/crc32_bench.tower --cc clang -o crc32_bench
+//   tower scaffolding/benchmarks/crc32_bench.tower --cc clang -o crc32_bench
 //   CRC_VARIANT=library CRC_WORKLOAD=large CRC_ITERATIONS=128 ./crc32_bench
 // CRC_VARIANT selects bits or library. CRC_WORKLOAD selects one (1 byte), small
 // (64 bytes), medium (4 KiB) or large (1 MiB) buffers. Every variant must

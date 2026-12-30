@@ -12,7 +12,7 @@ Run the public functional regression from the Tower checkout using an empty outp
 export TOWER_ROOT="$(git rev-parse --show-toplevel)"
 sc="$TOWER_ROOT/scaffolding"
 src="$sc/benchmarks/intgine/indexed_updates"
-tc=("$TOWER_ROOT/bootstrap/linux-x64/towerc" --target x86_64-pc-linux-gnu --jobs 1
+tc=("$TOWER_ROOT/bootstrap/linux-x64/tower" --target x86_64-pc-linux-gnu --jobs 1
     --cc clang-19 --bedrock "$sc/bedrock.tower" --foundation "$sc/foundation.tower")
 "${tc[@]}" --library "$src/histogram.tower" --emit object --optimized-ir "$out/indexed.ll" -o "$out/indexed.o"
 "${tc[@]}" "$src/check.tower" --emit object -o "$out/check.o"

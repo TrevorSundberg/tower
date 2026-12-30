@@ -6,7 +6,7 @@ t=$(realpath "$(dirname "$0")")
 p=$(realpath "${1:?private build}")
 n=$(realpath "${2:?native build}")
 d=$(realpath -ms "${3:?new output directory}")
-export tc=$n/towerc
+export tc=$n/tower
 mkdir "$d"
 cd "$d"
 unset SLICE_NATIVE SLICE_EMIT SLICE_WORKER SLICE_TRAIN SLICE_PATHS SLICE_ONLINE

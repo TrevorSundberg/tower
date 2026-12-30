@@ -7,8 +7,18 @@ import .library.bytes_interface;
 
 extern fn driver_platform_absolute(path: u8*, out: ByteBuffer*): bool;
 
+extern fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool;
 extern fn driver_platform_regular(path: u8*): bool;
 extern fn driver_platform_make_executable(path: u8*): bool;
+
+// Lexical checks run in the individual emitters. Check file identity here too,
+// before a primary output or an IR side file can truncate an input via an alias.
+fn driver_cli_input_safe(input: u8*, output: u8*): bool {
+    if input == null || input[0] == 0 || !driver_platform_regular(input) { return true; }
+    if driver_platform_spirv_distinct(input, output) { return true; }
+    driver_error("Choose an output path different from the input: ", input);
+    return false;
+}
 
 fn driver_extension(path: u8*): usize {
     var begin: usize = 0;
@@ -80,7 +90,7 @@ fn driver_path_normalize(path: u8*, out: ByteBuffer*): bool {
     return ok && host_text_terminate(out);
 }
 
-fn driver_output_safe(source: u8*, output: u8*): bool {
+fn driver_paths_differ(source: u8*, output: u8*, input: bool): bool {
     var input_path: ByteBuffer;
     var output_path: ByteBuffer;
     var input_normal: ByteBuffer;
@@ -92,7 +102,7 @@ fn driver_output_safe(source: u8*, output: u8*): bool {
     var ok = driver_platform_absolute(source, &input_path) && driver_platform_absolute(output, &output_path);
     ok &&= driver_path_normalize(input_path.data, &input_normal) && driver_path_normalize(output_path.data, &output_normal);
     if ok && driver_same(input_normal.data, output_normal.data) {
-        driver_error("Choose an output path different from the input", "");
+        if input { driver_error("Choose an output path different from the input", ""); }
         ok = false;
     } else {
         if !ok {
@@ -104,4 +114,48 @@ fn driver_output_safe(source: u8*, output: u8*): bool {
     bytes_dispose(&input_normal);
     bytes_dispose(&output_normal);
     return ok;
+}
+
+fn driver_output_safe(source: u8*, output: u8*): bool {
+    return driver_paths_differ(source, output, true);
+}
+
+fn driver_basename(path: u8*): usize {
+    var start: usize = 0;
+    for (var i: usize = 0; path[i] != 0; i++) {
+        if driver_platform_separator(path[i]) { start = i + 1; }
+    }
+    return start;
+}
+
+// Outputs can name the same file before either writer has opened it.
+fn driver_output_pair(left: u8*, right: u8*): bool {
+    if !driver_paths_differ(left, right, false) { return false; }
+    if driver_platform_regular(left) {
+        return !driver_platform_regular(right) || driver_platform_spirv_distinct(left, right);
+    }
+    if !driver_platform_separator(b'\\') {
+        // Even absent sibling outputs may refer to the same path via two directory aliases.
+        var a = driver_basename(left); var b = driver_basename(right);
+        if !driver_same(left + a, right + b) { return true; }
+        var first: ByteBuffer = default; var second: ByteBuffer = default;
+        defer bytes_dispose(&first); defer bytes_dispose(&second);
+        return bytes_append(&first, left, a) && driver_text(&first, ".") && host_text_terminate(&first)
+            && bytes_append(&second, right, b) && driver_text(&second, ".") && host_text_terminate(&second)
+            && driver_platform_spirv_distinct(first.data, second.data);
+    }
+    // An absent Windows output has no file ID yet. Compare its absolute
+    // spelling (GetFullPathName removes dot segments and unifies separators)
+    // before any of the sibling outputs can be created under a case alias.
+    var a: ByteBuffer = default; defer bytes_dispose(&a);
+    var b: ByteBuffer = default; defer bytes_dispose(&b);
+    if !driver_platform_absolute(left, &a) || !driver_platform_absolute(right, &b) { return false; }
+    if a.length != b.length { return true; }
+    for (var i = 0 .. a.length) {
+        var x = a.data[i]; var y = b.data[i];
+        if x >= b'A' && x <= b'Z' { x += b'a' - b'A'; }
+        if y >= b'A' && y <= b'Z' { y += b'a' - b'A'; }
+        if x != y { return true; }
+    }
+    return false;
 }

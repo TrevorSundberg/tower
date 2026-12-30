@@ -5,9 +5,9 @@ import selected_provider;
 
 // Program start, the frame loop and exit. Every program that uses window, clock,
 // thread, file or audio modules imports this. Build it with
-//     towerc ... --providers scaffolding/host/targets.tower
+//     tower ... --providers scaffolding/host/targets.tower
 // which selects the backends for the target. Only this module may import
-// selected_provider, because towerc --test does not accept a catalog.
+// selected_provider, because tower --test does not accept a catalog.
 //
 // A program has no exported main. Its root source ends with one of
 //     program_run(&program);         a program with frames. program is a global.

@@ -136,13 +136,13 @@ check_bootstrap() {
     echo 'Release verifier failed its same-build checksum before bootstrap comparison' >&2
     exit 1
   }
-  "$core_state/verify_release" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$1"
+  "$core_state/verify_release" --compare "$bootstrap" "$native/tower" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$1"
   release_phase_boundary
 }
 # Site preparation and native platform packaging write to independent build directories.
 check_linkers() {
   local native_sha reactor_sha
-  native_sha=$(sha256sum "$native/towerc")
+  native_sha=$(sha256sum "$native/tower")
   IFS= read -r reactor_sha < "$core_state/ide.sha256"
   release_phase_boundary 'linker handoffs'
   bash playground/scripts/check-linux-linkers.sh --accepted "${native_sha%% *}" "$reactor_sha" "$core_state/ide.wasm"
@@ -166,6 +166,9 @@ prepare_ide() {
 install_playground_packages() {
   release_phase_boundary 'locked Playground packages'
   npm ci --prefer-offline --prefix playground
+  # Hook fixtures have private Git repositories and need no compiler build.
+  release_phase_boundary 'commit hook checks'
+  python3 tests/test-precommit-gate.py
   release_phase_boundary
 }
 check_ide() {
@@ -199,7 +202,7 @@ prepare_site_inputs() {
   fi
   release_phase_boundary 'site target packs'
   tools="$(bash playground/scripts/build-bootstrap.sh --tools package_targets)"
-  "$tools/package_targets" "$repo/build/native/share/tower" "$repo/scaffolding/targets" "$llvm_bin/clang" "$repo/build/targets" "$repo/build/native/towerc"
+  "$tools/package_targets" "$repo/build/native/share/tower" "$repo/scaffolding/targets" "$llvm_bin/clang" "$repo/build/targets" "$repo/build/native/tower"
   release_phase_boundary 'browser installation'
   (cd playground && npx playwright install chromium)
   # The site build and the isolated packaging test run the same host program on
@@ -210,8 +213,6 @@ prepare_site_inputs() {
     packager="$tools/package_playground_assets"
   fi
   printf '%s\n' "$packager" > "$core_state/asset-packager"
-  release_phase_boundary 'commit hook checks'
-  python3 tests/test-precommit-gate.py
   release_phase_boundary
 }
 package_site() {
@@ -219,25 +220,25 @@ package_site() {
   IFS= read -r packager < "$core_state/asset-packager"
   release_phase_boundary 'site packaging'
   # The installed CLI packages browser output offline with the same SDK
-  # writer and runtime as towerc. Ship it with its matching target pack.
-  "$native/towerc" distribution/browser.tower --foundation "$repo/scaffolding/foundation.tower" \
+  # writer and runtime as tower. Ship it with its matching target pack.
+  "$native/tower" distribution/browser.tower --foundation "$repo/scaffolding/foundation.tower" \
     --target wasm32-unknown-unknown --jobs 1 --no-tower-imports --cc "$llvm_bin/clang" \
     --embed-text bridge=scaffolding/library/js/bridge.mjs --embed-text awaits=scaffolding/library/js/await.mjs \
     -o "$repo/build/targets/browser.wasm"
   TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
   release_phase_boundary 'Tower release CLI'
-  "$native/towerc" distribution/package.tower --library --emit object -o "$core_state/package.o"
-  "$native/towerc" --link-executable "$core_state/package.o" "$native/guest-host-library.o" -o "$core_state/tower-package"
-  "$core_state/tower-package" "$native/towerc" "$sdk/bin/wasm-ld" "$repo/playground/dist" "$core_state/cli" "$(git rev-parse HEAD)"
+  "$native/tower" distribution/package.tower --library --emit object -o "$core_state/package.o"
+  "$native/tower" --link-executable "$core_state/package.o" "$native/guest-host-library.o" -o "$core_state/tower-package"
+  "$core_state/tower-package" "$native/tower" "$sdk/bin/wasm-ld" "$repo/playground/dist" "$core_state/cli" "$(git rev-parse HEAD)"
   release_phase_boundary
 }
 # Tower programs built as web pages, for program-pages.spec.mjs in the browser suite.
 build_program_pages() {
   release_phase_boundary 'program pages'
   mkdir -p build
-  "$native/towerc" scaffolding/tests/pages/build_pages.tower --foundation scaffolding/foundation.tower \
+  "$native/tower" scaffolding/tests/pages/build_pages.tower --foundation scaffolding/foundation.tower \
     --providers scaffolding/host/targets.tower -o build/build-pages
-  TOWERC="$native/towerc" build/build-pages
+  TOWERC="$native/tower" build/build-pages
   release_phase_boundary
 }
 check_browser_release() {
@@ -255,13 +256,13 @@ check_deployment() {
 check_devices() (
   release_phase_boundary 'linked WebGPU entries'
   mkdir -p build/webgpu-entries build/js-bridge
-  make -C build/webgpu-entries -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/towerc" check
+  make -C build/webgpu-entries -f "$repo/scaffolding/tests/webgpu/linked_entries/Makefile" TOWERC="$native/tower" check
   release_phase_boundary 'JavaScript bridge'
-  make -C build/js-bridge -f "$repo/scaffolding/tests/js_bridge/Makefile" TOWERC="$native/towerc" check
+  make -C build/js-bridge -f "$repo/scaffolding/tests/js_bridge/Makefile" TOWERC="$native/tower" check
   release_phase_boundary 'atlas receiver on SwiftShader'
   atlas="$repo/scaffolding/examples/shader_compute/atlas_mip"
   chromium=$(cd "$repo/playground" && node -p 'require("node:path").dirname(require("playwright").chromium.executablePath())')
-  export TOWERC="$native/towerc" SDK=/usr TOWER_LLVM_ROOT="$(dirname "$llvm_bin")"
+  export TOWERC="$native/tower" SDK=/usr TOWER_LLVM_ROOT="$(dirname "$llvm_bin")"
   export VULKAN_LOADER="$chromium/libvulkan.so.1" VK_DRIVER_FILES="$chromium/vk_swiftshader_icd.json"
   export VK_ICD_FILENAMES="$VK_DRIVER_FILES" LD_LIBRARY_PATH="$chromium${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   unset TOWER_SHADER_RESOURCES ATLAS_EDIT
@@ -277,12 +278,12 @@ check_devices() (
       check_*) source=tests/gpu_draw_shaders ;;
       sprite_*) source=library/graphics/sprite_shader ;;
     esac
-    "$native/towerc" "$repo/scaffolding/$source.tower" --foundation "$repo/scaffolding/foundation.tower" \
+    "$native/tower" "$repo/scaffolding/$source.tower" --foundation "$repo/scaffolding/foundation.tower" \
       --target vulkan1.1 --entry "$entry" -o "$work/shaders/$entry.spv"
     spirv-val --target-env vulkan1.1 "$work/shaders/$entry.spv"
   done
   for program in gpu_draw_conformance sprite_conformance; do
-    "$native/towerc" "$repo/scaffolding/tests/$program.tower" --jobs 2 --foundation "$repo/scaffolding/foundation.tower" \
+    "$native/tower" "$repo/scaffolding/tests/$program.tower" --jobs 2 --foundation "$repo/scaffolding/foundation.tower" \
       --providers "$repo/scaffolding/host/targets.tower" --cc "$llvm_bin/clang" -o "$work/$program"
     (cd "$work" && timeout 120 "./$program" 2>&1 | tee "$program.log")
     grep -Fxq 'CPU (software)' "$work/$program.log"
@@ -304,11 +305,11 @@ check_wasi() {
 check_opcode_targets() {
   local target configured="$core_state/opcode-fixture-project"
   release_phase_boundary 'temporal opcode fixture compiler'
-  PATH="$llvm_bin:$PATH" "$native/towerc" scaffolding/tests/native_opcodes/configured/project.tower --target x86_64-pc-linux-gnu --cc clang -o "$configured"
+  PATH="$llvm_bin:$PATH" "$native/tower" scaffolding/tests/native_opcodes/configured/project.tower --target x86_64-pc-linux-gnu --cc clang -o "$configured"
   for target in x86_64-pc-linux-gnu wasm32-unknown-unknown; do
     release_phase_boundary "temporal opcode differential tests for $target"
     TOWER_BUILD_JOBS="$target_compile_jobs" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
-      bash scaffolding/tests/native_opcodes/run.sh "$native/towerc" "$repo/build/native-opcodes/$target" "$target" "$configured" --time-after-join
+      bash scaffolding/tests/native_opcodes/run.sh "$native/tower" "$repo/build/native-opcodes/$target" "$target" "$configured" --time-after-join
   done
   release_phase_boundary
 }
@@ -343,17 +344,28 @@ check_package_handoffs() {
   bash playground/scripts/check-platform-handoffs.sh
   release_phase_boundary
 }
+check_native_link() {
+  release_phase_boundary 'native link checks'
+  (cd build/linking && "$native/tower-driver-tests" --linking "$native/tower" "$repo/scaffolding" \
+    "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$sdk/bin/wasm-ld" "$repo/build/linking/wasm-fixture.a" "$llvm_lib/libLLVM.so")
+  release_phase_boundary
+}
+check_target_links() {
+  release_phase_boundary 'target link checks'
+  mkdir -p build/target-checks
+  (cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/tower" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
+  (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/tower" "$repo/scaffolding" \
+    "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "${TOWER_KERNEL32:-$repo/build/targets/kernel32.lib}")
+  release_phase_boundary
+}
 check_node_exports() {
   local packager
   IFS= read -r packager < "$core_state/asset-packager"
   [[ -x "$packager" ]]
-  release_phase_boundary 'native and target link checks'
-  (cd build/linking && "$native/tower-driver-tests" --linking "$native/towerc" "$repo/scaffolding" \
-    "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$sdk/bin/wasm-ld" "$repo/build/linking/wasm-fixture.a" "$llvm_lib/libLLVM.so")
-  mkdir -p build/target-checks
-  (cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/towerc" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
-  (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \
-    "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "${TOWER_KERNEL32:-$repo/build/targets/kernel32.lib}")
+  if [[ ${browser_dep:-} != node-exports ]]; then
+    check_native_link
+    check_target_links
+  fi
   release_phase_boundary 'Node tests'
   if [[ -n ${verification_cpus:-} ]]; then
     TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 nice -n 1 taskset -c "$verification_cpus" npm run test:node --prefix playground
@@ -419,7 +431,7 @@ if (( budget >= 12 )); then
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
   release_goals+=(devices)
   export -f run_core_lane check_devices check_hosted_elf check_deployment
-  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi build_program_pages check_browser_release check_platforms check_opcode_targets check_package_handoffs check_node_exports release_phase_boundary release_failure
+  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi build_program_pages check_browser_release check_platforms check_opcode_targets check_package_handoffs check_native_link check_target_links check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -498,7 +510,7 @@ opcode-targets: $(if $(strip $(site_deps)),site)
 # Independent fixture builds can use more of the executor after native-check joins.
 platforms: $(core_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget >= 14 ? 4 : 2)) check_platforms
-# Windows consumes towerc, runtime_bind and the differential driver from the
+# Windows consumes tower, runtime_bind and the differential driver from the
 # native build. Apple uses private source checkouts and neither reads the site.
 handoffs: site
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" handoffs "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=2 check_package_handoffs
@@ -513,6 +525,19 @@ browser: site program-pages $(browser_dep)
 .PHONY: deployment
 deployment: browser
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" deployment "$$LINENO" "$$BASH_COMMAND"' ERR; check_deployment
+# On small hosts Chromium waits for Node. Prepare the Wasm link fixture
+# while installing the site inputs. The Windows checks reuse its capture
+# directory and need the target packs, but Node does not consume them.
+ifeq ($(browser_dep),node-exports)
+.PHONY: node-link-fixture target-link-checks
+node-link-fixture: native-inputs | compiler-project script-image
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node-link-fixture "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_native_link
+node-exports: node-link-fixture
+program-pages: | site
+target-link-checks: site-inputs node-link-fixture
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" target-link-checks "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_target_links
+handoffs: | target-link-checks
+endif
 node-exports: $(node_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports
 # When Chromium waits for Node, let the two short verification jobs

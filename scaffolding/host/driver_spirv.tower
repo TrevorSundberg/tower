@@ -15,7 +15,6 @@ import driver_platform;
 extern fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool;
 extern fn driver_platform_run_with_input(argv: u8**, inputs: DriverArguments*): i32;
 extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
-extern fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool;
 extern fn frontend_modules_used_count(modules: void*): usize;
 extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
 extern fn frontend_modules_depfile_inputs(modules: void*, output: u8*, path: u8*, append: bool, inputs: u8**, count: usize): bool;

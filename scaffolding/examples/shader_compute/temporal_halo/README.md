@@ -21,7 +21,7 @@ plane_store(destination, x, y, &picked);
 Run each command separately. Set `SDK` to the root containing `bin/spirv-as` and `bin/spirv-val`.
 
 ```bash
-tc="$PWD/bootstrap/linux-x64/towerc"
+tc="$PWD/bootstrap/linux-x64/tower"
 src="$PWD/scaffolding"
 args=(--foundation "$src/foundation.tower" --providers "$src/library/graphics/providers/catalog.tower"
       --jobs 1 --emit shader --shader-stage compute --symbol selected --shader-asset neighborhood --workgroup-size 8x8x1)
@@ -158,7 +158,7 @@ out=$(mktemp -d)
 S=$PWD/scaffolding
 f=$S/examples/shader_compute/temporal_halo
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc"
+export TOWERC="$out/compiler/tower"
 bash "$f/check.sh" "$out/site"
 for name in oracle draw_packet vulkan; do
     opts=()
@@ -199,7 +199,7 @@ and resource tree can also run the [paired-storage package check](../storage_pai
 set -eu
 out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc" SDK=${VULKAN_SDK:-/usr}
+export TOWERC="$out/compiler/tower" SDK=${VULKAN_SDK:-/usr}
 export TOWER_SHADER_RESOURCES="$out/compiler/share/tower"
 bash scaffolding/examples/shader_compute/temporal_halo/check.sh "$out/halo"
 ```

@@ -22,7 +22,7 @@ case "$fixture" in
         ;;
     *) exit 2 ;;
 esac
-compiler=bootstrap/linux-x64/towerc
+compiler=bootstrap/linux-x64/tower
 {
     git rev-parse HEAD
     "$compiler" --version

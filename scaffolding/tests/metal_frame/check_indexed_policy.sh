@@ -5,7 +5,7 @@ root=$(realpath "${1:?usage: check_indexed_policy.sh prepared-indexed-directory 
 library=$(realpath "${2:?missing SDK metallib}")
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-tc=bootstrap/linux-x64/towerc
+tc=bootstrap/linux-x64/tower
 sysroot=${SYSROOT:-/}
 lib=$sysroot/usr/lib/x86_64-linux-gnu
 (cd "$root" && sha256sum --quiet -c SHA256SUMS)

@@ -55,7 +55,7 @@ fill), which `wasm_sse2.h`-style headers leave to constants in range.
 ## Choosing vector or plain code
 
 `simd128_enabled()` is a compile-time constant: true when this compilation lowers library.simd128
-to vector instructions (towerc for x86-64 or AArch64, or for wasm32 with
+to vector instructions (tower for x86-64 or AArch64, or for wasm32 with
 `--target-features +simd128`), false for wasm32 without simd128, under `--interpret`, for
 temporal profiles and in hosts that do not compile for a target. It works in `comptime if`, in
 module initializers and in array lengths, so one source can choose layouts and tables per flavor:
@@ -95,7 +95,7 @@ SROA, so a 64-bit lane load (`v128.load64_lane`) survives being copied. Without 
 (wasm without simd128), a vector whose uses all read float lanes is kept as floats.
 
 The optimized IR (`--emit llvm-optimized`) uses only intrinsics that LLVM 23 also has: saturating
-subtraction is the generic `llvm.usub.sat`/`llvm.ssub.sat`, which towerc's own object output
+subtraction is the generic `llvm.usub.sat`/`llvm.ssub.sat`, which tower's own object output
 (LLVM 19) turns into `llvm.wasm.sub.sat.*` just before emission.
 
 `--target-features` takes LLVM's comma-separated list, such as

@@ -11,7 +11,7 @@ import foundation_types;
 import .library.float_text;
 import .library.vector;
 
-// Build-time values for module variables, as `towerc --define NAME=value`.
+// Build-time values for module variables, as `tower --define NAME=value`.
 // NAME is a fixed bool, integer or floating-point variable of any module of
 // the program. A dotted path in front of it selects one of several modules.
 // The value takes the place of the declaration's initializer, so every reader

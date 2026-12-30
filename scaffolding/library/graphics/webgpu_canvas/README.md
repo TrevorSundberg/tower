@@ -75,7 +75,7 @@ set -eu
 d=scaffolding/library/graphics/webgpu_canvas
 mkdir -p build
 for entry in harbor display_checks; do
-  bootstrap/linux-x64/towerc "$d/$entry.tower" --jobs 1 \
+  bootstrap/linux-x64/tower "$d/$entry.tower" --jobs 1 \
     --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
     --cc clang-19 --target wasm32-unknown-unknown --depfile "build/$entry.d" -o "build/$entry.wasm"
 done

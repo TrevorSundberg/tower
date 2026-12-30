@@ -9,7 +9,7 @@ t=scaffolding/tests/compiler_source_repair
 b=$PWD/build/source_repair
 bash "$t/build.sh" --clean "$b"
 mkdir "$b/results"
-bash "$t/run.sh" "$b/distribution/towerc" "$b/link" "$b/results"
+bash "$t/run.sh" "$b/distribution/tower" "$b/link" "$b/results"
 "$b/link/checks" minimal "$b/results/1-object/trace"
 ```
 
@@ -125,7 +125,7 @@ library object. From the clean link directory described above, run
 
 ```bash
 mkdir "$b/object-results"
-bash scaffolding/tests/compiler_source_repair/object.sh "$b/distribution/towerc" "$b/link" "$b/object-results"
+bash scaffolding/tests/compiler_source_repair/object.sh "$b/distribution/tower" "$b/link" "$b/object-results"
 ```
 
 With `TRACE_IR_CALLER` set, the private link reports actual LLVM call
@@ -151,7 +151,7 @@ copy of that tree. Build the client against the compiler sources under test.
 ```bash
 mkdir "$b/enum-results"
 TRACE_ENUM=1 bash scaffolding/tests/compiler_source_repair/enums.sh \
-    "$b/distribution/towerc" "$b/link" "$b/enum-results"
+    "$b/distribution/tower" "$b/link" "$b/enum-results"
 ```
 
 The semantic worker supplies the raw field token at its source position and

@@ -133,7 +133,7 @@ keeps a failed export from truncating the tracked copy.
 
 ```sh
 mkdir -p build
-bootstrap/linux-x64/towerc scaffolding/tools/list_builtin_modules.tower -o build/list-builtin-modules
+bootstrap/linux-x64/tower scaffolding/tools/list_builtin_modules.tower -o build/list-builtin-modules
 build/list-builtin-modules > build/builtin_modules.txt && cp build/builtin_modules.txt scaffolding/builtin_modules.txt
 ```
 
@@ -154,7 +154,7 @@ the browser reactors.
 
 ```sh
 mkdir -p build
-bootstrap/linux-x64/towerc scaffolding/tests/compiler_project_sources.tower -o build/check-project-sources
+bootstrap/linux-x64/tower scaffolding/tests/compiler_project_sources.tower -o build/check-project-sources
 build/check-project-sources
 ```
 
@@ -173,8 +173,8 @@ Eight WebIDL projects now select their guest and compiler options in executable 
 
 ```sh
 mkdir -p build/webidl
-bootstrap/linux-x64/towerc scaffolding/tests/webgpu/linked_entries/webidl_project.tower -o build/webidl/project
-TOWERC="$PWD/bootstrap/linux-x64/towerc" TOWER_WEBIDL_OUTPUT=build/webidl/check.wasm build/webidl/project
+bootstrap/linux-x64/tower scaffolding/tests/webgpu/linked_entries/webidl_project.tower -o build/webidl/project
+TOWERC="$PWD/bootstrap/linux-x64/tower" TOWER_WEBIDL_OUTPUT=build/webidl/check.wasm build/webidl/project
 node scaffolding/tests/webgpu/linked_entries/run.mjs build/webidl/check.wasm
 ```
 
@@ -243,7 +243,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 
 | File | Choices and definition sites |
 | --- | --- |
-| [CMakeLists.txt](../CMakeLists.txt) | Settings `CMAKE_CXX_LINK_EXECUTABLE`, `CMAKE_C_LINK_EXECUTABLE`, `CMAKE_LINK_DEPENDS_USE_LINKER`, `CMAKE_SYSTEM_NAME`, `LLVM_BUILD_LLVM_DYLIB`, `LLVM_BUILD_TOOLS`, `LLVM_DEFAULT_TARGET_TRIPLE`, `LLVM_ENABLE_BACKTRACES`, `LLVM_ENABLE_EH`, `LLVM_ENABLE_LIBEDIT`, `LLVM_ENABLE_LIBXML2`, `LLVM_ENABLE_PIC`, `LLVM_ENABLE_PROJECTS`, `LLVM_ENABLE_TERMINFO`, `LLVM_ENABLE_THREADS`, `LLVM_ENABLE_ZLIB`, `LLVM_ENABLE_ZSTD`, `LLVM_HOST_TRIPLE`, `LLVM_INCLUDE_BENCHMARKS`, `LLVM_INCLUDE_EXAMPLES`, `LLVM_INCLUDE_TESTS`, `LLVM_INCLUDE_TOOLS`, `LLVM_INCLUDE_UTILS`, `LLVM_TARGETS_TO_BUILD`, `TOWER_BROWSER`, `TOWER_BROWSER_CROSS`, `TOWER_BROWSER_LLVM`, `TOWER_BROWSER_THREADS`, `TOWER_COMPILER_JOBS`, `TOWER_LLVM_SOURCE_DIR`, `TOWER_NATIVE`, `TOWER_PARSER_ONLY`, `TOWER_SANITIZER`, `TOWER_SEMANTICS_JOBS`, `TOWER_TOOL`, `TOWER_TOOLS_ONLY`. Targets `tower-builtin-catalog`, `${name}`, `${target}`, `tower-browser`, `tower-parser-tests`, `tower-script-runtime`, `tower-tools`, `towerc`. Arguments `--emit`, `--foundation`, `--jobs`, `--library`, `--link`, `--target` |
+| [CMakeLists.txt](../CMakeLists.txt) | Settings `CMAKE_CXX_LINK_EXECUTABLE`, `CMAKE_C_LINK_EXECUTABLE`, `CMAKE_LINK_DEPENDS_USE_LINKER`, `CMAKE_SYSTEM_NAME`, `LLVM_BUILD_LLVM_DYLIB`, `LLVM_BUILD_TOOLS`, `LLVM_DEFAULT_TARGET_TRIPLE`, `LLVM_ENABLE_BACKTRACES`, `LLVM_ENABLE_EH`, `LLVM_ENABLE_LIBEDIT`, `LLVM_ENABLE_LIBXML2`, `LLVM_ENABLE_PIC`, `LLVM_ENABLE_PROJECTS`, `LLVM_ENABLE_TERMINFO`, `LLVM_ENABLE_THREADS`, `LLVM_ENABLE_ZLIB`, `LLVM_ENABLE_ZSTD`, `LLVM_HOST_TRIPLE`, `LLVM_INCLUDE_BENCHMARKS`, `LLVM_INCLUDE_EXAMPLES`, `LLVM_INCLUDE_TESTS`, `LLVM_INCLUDE_TOOLS`, `LLVM_INCLUDE_UTILS`, `LLVM_TARGETS_TO_BUILD`, `TOWER_BROWSER`, `TOWER_BROWSER_CROSS`, `TOWER_BROWSER_LLVM`, `TOWER_BROWSER_THREADS`, `TOWER_COMPILER_JOBS`, `TOWER_LLVM_SOURCE_DIR`, `TOWER_NATIVE`, `TOWER_PARSER_ONLY`, `TOWER_SANITIZER`, `TOWER_SEMANTICS_JOBS`, `TOWER_TOOL`, `TOWER_TOOLS_ONLY`. Targets `tower-builtin-catalog`, `${name}`, `${target}`, `tower-browser`, `tower-parser-tests`, `tower-script-runtime`, `tower-tools`, `tower`. Arguments `--emit`, `--foundation`, `--jobs`, `--library`, `--link`, `--target` |
 | [cmake/IdeImports.txt](../cmake/IdeImports.txt) | IDE foreign import names exported by the host. |
 | [cmake/TowerAllocatorTests.cmake](../cmake/TowerAllocatorTests.cmake) | Settings `TOWER_ALLOCATOR_TESTS`, `TOWER_ALLOCATOR_WASI_SDK`. Targets `runtime-abi-tests`, `tower-${suite}-benchmark-declaration`, `tower-allocator-${unit}`, `tower-allocator-tests`, `tower-runtime-abi-tests`. Arguments `--foundation`, `--jobs`, `--link` |
 | [cmake/TowerBackend.cmake](../cmake/TowerBackend.cmake) | Targets `tower-backend-${flavor}`, `tower-backend-cli-linker`, `tower-backend-hosted-elf`, `tower-backend-linker`, `tower-backend-macho`, `tower-backend-test-main`, `tower-backend-tests`, `tower-backend-wasi-common`. Arguments `--foundation`, `--jobs`, `--library`, `--target` |
@@ -398,7 +398,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [scaffolding/examples/pong/linux.mk](../scaffolding/examples/pong/linux.mk) | Settings `LIBDIR`, `TOWERC`, `entries`, `pong_dir`, `repo`, `rules`, `xlibs`. Targets `$(abspath linux_checks)`, `$(entries)`, `all`, `check`. Arguments `--jobs`, `--link` |
 | [scaffolding/examples/requested_frames/Makefile](../scaffolding/examples/requested_frames/Makefile) | Settings `CLANG`, `LIBDIR`, `TOWERC`, `WASM_LD`, `bootstrap`, `clock_exports`, `example`, `native_libs`, `native_runtime`, `repo`, `resources`, `rules`, `wasm_runtime`. Targets `all`, `browser.o`, `check`, `index.html`, `linux`, `linux_checks`, `native`, `page.mjs`, `requested.wasm`, `runtime.o`, `web`. Arguments `--emit`, `--jobs`, `--link`, `--target` |
 | [scaffolding/examples/shader_compiler_windows/check.cmd](../scaffolding/examples/shader_compiler_windows/check.cmd) | Arguments `--entry`, `--jobs`, `--shader-stage`, `--target` |
-| [scaffolding/examples/shader_compiler_windows/compiler.mk](../scaffolding/examples/shader_compiler_windows/compiler.mk) | Settings `check_objects`, `checker`, `clang`, `coff`, `flags`, `llvm`, `mingw`, `mingw_lib`, `mingw_root`, `objects`, `pin`, `recipe`, `runtime`, `src`, `units`. Targets `$(objects) $(checker).obj`, `all`, `check.exe`, `host/legacy_storage.bound.ll`, `host/memory_runtime.bound.ll`, `host/memory_trap.bound.ll`, `runtime_bind`, `runtime_bind.o`, `towerc.exe`, `towerc.exe check.exe`. Arguments `--emit`, `--foundation`, `--jobs`, `--library`, `--sysroot`, `--target` |
+| [scaffolding/examples/shader_compiler_windows/compiler.mk](../scaffolding/examples/shader_compiler_windows/compiler.mk) | Settings `check_objects`, `checker`, `clang`, `coff`, `flags`, `llvm`, `mingw`, `mingw_lib`, `mingw_root`, `objects`, `pin`, `recipe`, `runtime`, `src`, `units`. Targets `$(objects) $(checker).obj`, `all`, `check.exe`, `host/legacy_storage.bound.ll`, `host/memory_runtime.bound.ll`, `host/memory_trap.bound.ll`, `runtime_bind`, `runtime_bind.o`, `tower.exe`, `tower.exe check.exe`. Arguments `--emit`, `--foundation`, `--jobs`, `--library`, `--sysroot`, `--target` |
 | [scaffolding/examples/shader_compiler_windows/fire_depfile.mk](../scaffolding/examples/shader_compiler_windows/fire_depfile.mk) | Targets `fire\ output.spv`. Arguments `--entry`, `--jobs`, `--shader-stage`, `--target` |
 | [scaffolding/examples/shader_compiler_windows/package.sh](../scaffolding/examples/shader_compiler_windows/package.sh) | Settings `DEBIAN_DOC_DIR`, `TOWER_BUILD_JOBS` |
 | [scaffolding/examples/shader_compute/allocation/Makefile](../scaffolding/examples/shader_compute/allocation/Makefile) | Settings `ATOMIC_LIBRARY`, `CC`, `JOBS`, `SDK`, `TOWERC`, `VULKAN_LOADER`, `common`, `example`, `rules`, `runtime`, `sources`, `webidl_guest`. Targets `all`, `allocation`, `allocation.o`, `runtime.o`. Arguments `--api`, `--emit`, `--foundation`, `--jobs`, `--library`, `--providers`, `--target` |
@@ -593,7 +593,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | Direct WebIDL guests for [Pong](../scaffolding/examples/pong/webidl_project.tower), [allocation](../scaffolding/examples/shader_compute/allocation/webidl_project.tower), [array mip](../scaffolding/examples/shader_compute/array_mip/webidl_project.tower), [indexed frame](../scaffolding/examples/shader_compute/indexed_frame/webidl_project.tower), [scene mip](../scaffolding/examples/shader_compute/scene_mip/webidl_project.tower), [storage pair](../scaffolding/examples/shader_compute/storage_pair/webidl_project.tower) and [scene planes](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/webidl_project.tower) | Each executable Tower entry selects its guest and default output. The shared Tower function selects the target, provider catalog and compiler flags. The provider audit queries the executable. Array mip imports its browser and installed-level recorder together. |
 | [Linked WebGPU check](../scaffolding/tests/webgpu/linked_entries/webidl_project.tower) | The executable Tower project selects `check.tower`. The Make check invokes its linked entry points through Node. The [entry selection test](../scaffolding/tests/webgpu/linked_entries/selection_check.tower) switches from a forwarding project to its imported guest and compares the result with the clean Wasm. |
 | [macOS window bundle](../scaffolding/examples/macos_window/Info.plist) and [component notice](../scaffolding/examples/macos_window/COMPONENTS.txt) | The bundle selects its executable, identifier, display name, version, minimum OS and application class. Packaging copies the component notice with the native dependencies. |
-| [Kernel32 imports](../scaffolding/targets/kernel32.def), [D3D12 stack probe](../scaffolding/examples/shader_package/d3d12/kernelbase.def) and [Windows shader worker](../scaffolding/examples/shader_compiler_windows/worker.def) | The Windows linker consumes these export names when constructing an import library or exporting the worker entry. |
+| [Kernel32 imports](../scaffolding/targets/kernel32_exports.def), [D3D12 stack probe](../scaffolding/examples/shader_package/d3d12/kernelbase.def) and [Windows shader worker](../scaffolding/examples/shader_compiler_windows/worker.def) | The Windows linker consumes these export names when constructing an import library or exporting the worker entry. |
 | [macOS target](../scaffolding/targets/libSystem.tbd) and Metal test stubs for [Foundation](../scaffolding/tests/metal_frame/static_words/Foundation.tbd), [Metal](../scaffolding/tests/metal_frame/static_words/Metal.tbd), [System](../scaffolding/tests/metal_frame/static_words/System.tbd) and [Objective-C](../scaffolding/tests/metal_frame/static_words/objc.tbd) | Each stub defines supported target architectures, a dynamic library install name and the symbols the cross-linker may resolve. |
 | [Vulkan recorder](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/recording_symbols.txt) | Supplies the symbol renames for linking the recording implementation in the Tower client check. |
 | [Staged rejection list](../scaffolding/tests/semantic_invalid/staged_rejections.fixtures) and [LLVM scalar idioms](../scaffolding/tests/llvm-scalar-idioms.json) | The staged rejection harness loads each listed source and expected diagnostic into its module environment. The native, browser and Roku checks consume the scalar cases and their expected results or instructions. |

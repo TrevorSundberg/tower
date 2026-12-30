@@ -2,7 +2,7 @@
 set -euo pipefail
 tile=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$tile/../../.." && pwd)
-tc=$src/../bootstrap/linux-x64/towerc
+tc=$src/../bootstrap/linux-x64/tower
 out=$(mktemp -d "${1:-${TMPDIR:-/tmp}}/cpu-tile.XXXXXXXX")
 echo "CPU tile evidence in $out"
 (cd "$(dirname "$tc")" && sha256sum --strict --quiet -c SHA256SUMS)

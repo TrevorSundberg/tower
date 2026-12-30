@@ -6,7 +6,7 @@ set -euo pipefail
 : "${VULKAN_IMPORT_LIB:?absolute x64 vulkan-1.dll import library}"
 v=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$v/../../../.." && pwd)
-compiler=$root/bootstrap/linux-x64/towerc
+compiler=$root/bootstrap/linux-x64/tower
 runtime=$root/bootstrap/linux-x64/share/tower/runtime-windows-x64.ll
 mkdir -- "$1"
 cd "$1"

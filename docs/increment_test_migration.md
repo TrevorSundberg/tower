@@ -9,8 +9,8 @@ Foundation replay. [Browser test](../playground/tests/increment.test.mjs)
 ```sh
 node --test --test-concurrency=1 playground/tests/increment.test.mjs
 for jobs in 1 4; do
-  bootstrap/linux-x64/towerc --test scaffolding/examples/increment.tower --test-details --jobs "$jobs"
-  bootstrap/linux-x64/towerc --test scaffolding/compiler/semantic_expression_lowering.tower --test-details --jobs "$jobs"
+  bootstrap/linux-x64/tower --test scaffolding/examples/increment.tower --test-details --jobs "$jobs"
+  bootstrap/linux-x64/tower --test scaffolding/compiler/semantic_expression_lowering.tower --test-details --jobs "$jobs"
 done
 ```
 
@@ -63,6 +63,6 @@ positive selectors each execute the six host assertions in the second table.
 The browser observes compilation failure and resumability through
 `compileFiles`/`compile` and `execute`. Stepping reaches `tw_exec_step`
 and the real interpreter session. Both companion paths also support direct
-selection with `towerc --test`.
+selection with `tower --test`.
 [Browser transport](../playground/src/tower-host.mjs) ·
 [Session step](../scaffolding/compiler/execution_session.tower)

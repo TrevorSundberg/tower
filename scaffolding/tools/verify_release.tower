@@ -39,8 +39,8 @@ fn release_offline_debian12(repository: u8*, native: u8*, directory: u8*): i32 {
     if !tool_join(&reports, directory, "offline.XXXXXX") || !tool_output_parents(reports.data) || mkdtemp(reports.data) == null { return 1; }
     puts("Debian offline package and verification logs:"); puts(reports.data);
     if !release_debian_patchelf(reports.data, &tool) || !tool_join(&package, reports.data, "Tower Package")
-        || !tool_join(&predecessor, repository, "bootstrap/linux-x64/towerc") || !tool_join(&fixtures, repository, "scaffolding/tests")
-        || !tool_join(&compiler, package.data, "linux-x64/towerc") || !tool_join(&strict, reports.data, "strict") { return 1; }
+        || !tool_join(&predecessor, repository, "bootstrap/linux-x64/tower") || !tool_join(&fixtures, repository, "scaffolding/tests")
+        || !tool_join(&compiler, package.data, "linux-x64/tower") || !tool_join(&strict, reports.data, "strict") { return 1; }
     var input: BootstrapInputs = {compiler: native, predecessor: predecessor.data, repository: repository, output: package.data,
         command: "bash playground/scripts/build-native.sh", git: "/usr/bin/git", ldd: "/usr/bin/ldd"};
     if !bootstrap_package_debian12(&input, tool.data) { return 1; }

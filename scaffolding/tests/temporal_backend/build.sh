@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$(llvm-config-19 --bindir):$PATH"
 mkdir -p "$out"
 cd "$here"
-tc="$native/towerc"
+tc="$native/tower"
 llvm_lib="$(llvm-config-19 --libdir)/libLLVM.so.1"
 cpp=(-std=c++17 -DNDEBUG -O2 "-I$(llvm-config-19 --includedir)")
 clang++ "${cpp[@]}" -DCONSTRUCTOR_ONLY -emit-llvm -c apint_abi.cpp -o "$out/unit.bc"

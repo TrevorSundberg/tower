@@ -189,7 +189,7 @@ if ray.hits_box(box3_around(center, half), &distance) { light = saturate(normal.
 | `graphics.mesh_shapes` | plane, box, sphere, cylinder, cone and torus as triangles in memory of the caller | no |
 
 `graphics.color` converts between linear values and sRGB. Lengths need a square root,
-so `towerc --test` without a native runtime cannot run most of these tests.
+so `tower --test` without a native runtime cannot run most of these tests.
 
 ## Containers and jobs
 
@@ -209,5 +209,5 @@ The tests of these modules run in five programs, `formats_suite`, `values_suite`
 that the code they share compiles once. A single module can still be tested alone:
 
 ```sh
-towerc --test scaffolding/library/png_test.tower
+tower --test scaffolding/library/png_test.tower
 ```

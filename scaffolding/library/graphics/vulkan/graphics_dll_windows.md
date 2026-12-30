@@ -356,7 +356,7 @@ From the repository root on a Linux x86-64 host with Vulkan headers:
 v=scaffolding/library/graphics/vulkan
 mkdir -p out
 (cd bootstrap/linux-x64 && sha256sum -c --quiet SHA256SUMS)
-bootstrap/linux-x64/towerc "$v/indexed_draw_c.tower" --library --jobs 1 \
+bootstrap/linux-x64/tower "$v/indexed_draw_c.tower" --library --jobs 1 \
   --foundation "$PWD/scaffolding/foundation.tower" -o out/indexed_draw_c.o
 cc -std=c11 -O2 -Wall -Wextra -Werror -I"$v" "$v/indexed_draw_c_checks.c" \
   out/indexed_draw_c.o -o out/indexed_draw_c_checks

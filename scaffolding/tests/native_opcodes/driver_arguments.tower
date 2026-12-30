@@ -18,7 +18,7 @@ fn run(): void {
     if read < 0 { return; }
     var n = convert(usize,read);
     input[n] = 0;
-    args[0] = "towerc";
+    args[0] = "tower";
     var count: usize = 1;
     for (var i: usize = 0; i < n; i++) {
         if i == 0 || input[i-1] == 0 {

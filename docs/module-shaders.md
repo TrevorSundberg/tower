@@ -1,14 +1,14 @@
 # Module shaders
 
 Module shaders are shader programs written as ordinary Tower modules whose resources are module
-variables. `towerc` translates their entries, and the functions, types and module variables that each
+variables. `tower` translates their entries, and the functions, types and module variables that each
 entry reaches, into WGSL for WebGPU or GLSL ES 3.00 for WebGL2:
 
 ```sh
-towerc shaders.tower --emit wgsl-module -o shaders.json                # manifest of every entry
-towerc shaders.tower --emit wgsl-module -o generated.tower             # the same as a Tower module
-towerc shaders.tower --emit wgsl-module --one-module -o generated.tower    # one WGSL module, all entries
-towerc shaders.tower --emit glsl-module --entry color -o color.glsl    # the text of one entry
+tower shaders.tower --emit wgsl-module -o shaders.json                # manifest of every entry
+tower shaders.tower --emit wgsl-module -o generated.tower             # the same as a Tower module
+tower shaders.tower --emit wgsl-module --one-module -o generated.tower    # one WGSL module, all entries
+tower shaders.tower --emit glsl-module --entry color -o color.glsl    # the text of one entry
 ```
 
 The same functions also run on the CPU. `library.graphics.shader_modules` defines its intrinsics as

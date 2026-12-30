@@ -6,7 +6,7 @@ if [[ ${1:-} == --clean ]]; then
     root=$(realpath -ms "${2:?new build directory}")
     mkdir "$root" "$root/units" "$root/link"
     export SRC=$repo/scaffolding PIN=$repo/bootstrap/linux-x64
-    export TC=$PIN/towerc SDK=${TOWER_SYSROOT:-/} OUTPUT=$root/distribution
+    export TC=$PIN/tower SDK=${TOWER_SYSROOT:-/} OUTPUT=$root/distribution
     llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
     export CLANG=$llvm/bin/clang ARCHIVER=$llvm/bin/llvm-ar LLVM_CONFIG_DIR=$llvm/include/llvm/Config
     export LLVM_LIBRARY=$llvm/lib/libLLVM.so.19.1 LLVM_RUNPATH=-Wl,-rpath,$llvm/lib
@@ -27,7 +27,7 @@ llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
 export PATH="$llvm/bin:$PATH"
 sysroot=${TOWER_SYSROOT:-/}
 cd "$repo"
-pin=bootstrap/linux-x64/towerc
+pin=bootstrap/linux-x64/tower
 t=scaffolding/tests/compiler_source_repair
 flags=(--jobs 1 --foundation scaffolding/foundation.tower)
 # Select the complete exported Tower function, before LLVM optimization.

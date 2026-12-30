@@ -2285,11 +2285,11 @@ b="$out/native"
 cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PROJECT_scaffolding_INCLUDE="$PWD/cmake/TowerBackend.cmake" \
   -DTOWER_NATIVE=ON -DTOWER_DRIVER_TESTS=ON -DTOWER_EXECUTION_TESTS=ON -DTOWER_FORMAT_TESTS=ON \
-  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/towerc" -DCMAKE_C_COMPILER=/usr/lib/llvm-19/bin/clang \
+  -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/tower" -DCMAKE_C_COMPILER=/usr/lib/llvm-19/bin/clang \
   -DCMAKE_CXX_COMPILER=/usr/lib/llvm-19/bin/clang++ -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
 cmake --build "$b" --target tower-language-tests --parallel 7
 ctest --test-dir "$b" --no-tests=error --output-on-failure -R '^tower-selected-flexbox-(layout|components|sizing|style)-jobs-(1|4)$'
-tc="$b/towerc"
+tc="$b/tower"
 src=scaffolding/tests/flexbox
 for unit in scaffolding/library/flexbox.tower "$src"/{observer_suite,grid_test,grid_witness_test,lane_test}.tower; do
   flags=()

@@ -33,7 +33,7 @@ selected bodies. Start and step that same session through the ordinary interpret
 An adjacent `owner_test.tower` can import `owner` and declare its own helpers.
 Test selection follows the supplied entry's import closure.
 
-The native command `towerc --test module.tower` also discovers adjacent test
+The native command `tower --test module.tower` also discovers adjacent test
 modules using the request's filename rule. Selecting a companion directly runs
 only that file's tests. Its helpers, imports and module-level initializers follow
 ordinary module rules. Executable top-level statements in a selected companion
@@ -43,7 +43,7 @@ test. A block can declare lexical locals. A companion containing only helpers
 or declarations adds zero tests. The configured alternate suffix follows the
 same rules. `--test-details` locates an implicit test at its first statement.
 
-From a native source build, run `build/native/towerc --test module.tower
+From a native source build, run `build/native/tower --test module.tower
 --test-details` to see each passing block's file, line and column. Guest output
 goes to stdout and the test report goes to stderr. To pair `module.tower` with
 `module_spec.tower`, add `--test-suffix _spec.tower`. This changes discovery
@@ -719,7 +719,7 @@ including when another argument modifies the original variable.
 Ordinary Tower code can be a shader whose resources are module variables.
 `library.graphics.shader_modules` declares entries and resources with attributes
 such as `[compute(64, 1, 1)]`, `[storage(0, 1)]` and `[override]`, and
-`towerc shaders.tower --emit wgsl-module` (or `--emit glsl-module`) writes WGSL
+`tower shaders.tower --emit wgsl-module` (or `--emit glsl-module`) writes WGSL
 or GLSL ES 3.00 for every entry, with a manifest of its bindings and pipeline
 constants or a generated Tower module. The same functions run on the CPU, where
 the shader intrinsics follow the WGSL definitions. This interim path stands
@@ -1742,7 +1742,7 @@ Here `&digits[2]` forms the end pointer. Reading or assigning `digits[2]`
 during evaluation reports `Compile-time array index is out of bounds`.
 Raw pointers carry no array length.
 
-Run-time indexing is unchecked by default. `towerc --array-bounds checked`
+Run-time indexing is unchecked by default. `tower --array-bounds checked`
 applies the same rule to run-time fixed-array indexing, in LLVM, object and
 executable output and with `--interpret`: an index past the last element,
 or a negative one, traps with `Array index is out of bounds`, and an
@@ -1830,7 +1830,7 @@ export fn twice(value: i32): i32 { return value * 2; }
 ```
 
 ```sh
-towerc api.tower --target wasm32-unknown-unknown --emit wasm-module \
+tower api.tower --target wasm32-unknown-unknown --emit wasm-module \
     --no-tower-imports --export twice --wasm-stack-bytes 65536 -o api.wasm
 ```
 
@@ -3192,7 +3192,7 @@ Static data has its own limits outside the language layer: workers reported
 
 Checking one program has cumulative limits as well. There are two sets of them:
 
-| Limit | Editors and pages | `towerc` |
+| Limit | Editors and pages | `tower` |
 | --- | --- | --- |
 | Template instances | 512 (`GenericInstanceLimit`) | 8,192 (`GenericLargeInstanceLimit`) |
 | Nodes copied into them | 65,536 (`GenericNodeLimit`) | 1,048,576 (`GenericLargeNodeLimit`) |
@@ -3205,7 +3205,7 @@ bounds: a small program takes no more memory with the large set.
 An application of about 32,000 lines, with containers for many element types and
 readers and writers for its data formats, needs more than 512 instances. An editor
 refuses such a program with "Program limit of 512 template instances reached",
-although `towerc` compiles it.
+although `tower` compiles it.
 
 ## Compiler work graph
 

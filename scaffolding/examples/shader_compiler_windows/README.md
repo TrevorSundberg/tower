@@ -6,8 +6,8 @@ your edited Tower sources to build your project.
 
 ```bat
 set "KIT=C:\Tools\Tower shader compiler"
-"%KIT%\towerc.exe" "%KIT%\fixtures\location_vertex.tower" --target vulkan1.1 --shader-stage vertex --entry vertex -o "vertex.spv"
-"%KIT%\towerc.exe" "%KIT%\fixtures\location_fragment.tower" --target vulkan1.1 --shader-stage fragment --entry pixel -o "fragment.spv"
+"%KIT%\tower.exe" "%KIT%\fixtures\location_vertex.tower" --target vulkan1.1 --shader-stage vertex --entry vertex -o "vertex.spv"
+"%KIT%\tower.exe" "%KIT%\fixtures\location_fragment.tower" --target vulkan1.1 --shader-stage fragment --entry pixel -o "fragment.spv"
 "%KIT%\spirv-val.exe" --target-env vulkan1.1 vertex.spv
 "%KIT%\spirv-val.exe" --target-env vulkan1.1 fragment.spv
 ```
@@ -42,7 +42,7 @@ call "%KIT%\fixtures\check.cmd" "%KIT%" "shader check results"
 In the fractional kit, compile the stock fire-atlas vertex directly with
 
 ```bat
-"%KIT%\towerc.exe" "%KIT%\fixtures\fire_vertex.tower" --target vulkan1.1 --shader-stage vertex --entry fire_vertex -o "fire.spv"
+"%KIT%\tower.exe" "%KIT%\fixtures\fire_vertex.tower" --target vulkan1.1 --shader-stage vertex --entry fire_vertex -o "fire.spv"
 ```
 
 The batch check also validates this module and replaces it at the same path
@@ -65,8 +65,8 @@ use for your own source. Set `$kit` to an absolute extraction path.
 $kit = 'C:\Tools\Tower shader compiler'
 $flags = '--target','vulkan1.1','--shader-stage','compute','--workgroup-size','1x1x1','--indexed-storage','0:1','--jobs','1'
 function Build-Compute($name, $entry) {
-    & "$kit\towerc.exe" "$name.tower" @flags --entry $entry --depfile "$name.d" -o "$name.spv"
-    if ($LASTEXITCODE -ne 0) { throw "towerc failed for $name" }
+    & "$kit\tower.exe" "$name.tower" @flags --entry $entry --depfile "$name.d" -o "$name.spv"
+    if ($LASTEXITCODE -ne 0) { throw "tower failed for $name" }
     & "$kit\spirv-val.exe" --target-env vulkan1.1 "$name.spv"
     if ($LASTEXITCODE -ne 0) { throw "Validation failed for $name" }
     (Get-FileHash "$name.spv" -Algorithm SHA256).Hash

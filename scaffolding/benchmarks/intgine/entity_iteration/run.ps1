@@ -25,7 +25,7 @@ Push-Location $root
 try {
     $out = (Invoke-Checked wsl.exe @('--exec', 'wslpath', '-a', $run.Replace('\', '/'))).Trim()
     $kit = (Invoke-Checked wsl.exe @('--exec', 'wslpath', '-a', $Sdk.Replace('\', '/'))).Trim()
-    $common = @('--exec', 'bootstrap/linux-x64/towerc', $source, '--jobs', '4', '--target', $target,
+    $common = @('--exec', 'bootstrap/linux-x64/tower', $source, '--jobs', '4', '--target', $target,
         '--cc', 'clang-19', '--bedrock', 'scaffolding/bedrock.tower', '--foundation', 'scaffolding/foundation.tower')
     Invoke-Checked wsl.exe ($common + @('--emit', 'exe', '--raw-ir', "$out/tower.raw.ll",
         '--optimized-ir', "$out/tower.opt.ll", '-o', "$out/tower.exe",
@@ -34,7 +34,7 @@ try {
     Invoke-Checked wsl.exe ($common + @('--emit', 'object', '-o', "$out/tower.obj"))
     Invoke-Checked "$Llvm/llvm-objdump.exe" @('-d', "$run/tower.obj") | Set-Content "$run/tower.x64.asm"
     Invoke-Checked wsl.exe @('--exec', 'git', 'rev-parse', 'HEAD') | Set-Content "$run/revision.txt"
-    Invoke-Checked wsl.exe @('--exec', 'bootstrap/linux-x64/towerc', '--version') | Set-Content "$run/tower-version.txt"
+    Invoke-Checked wsl.exe @('--exec', 'bootstrap/linux-x64/tower', '--version') | Set-Content "$run/tower-version.txt"
     Invoke-Checked wsl.exe @('--exec', 'clang-19', '--version') | Set-Content "$run/clang-version.txt"
 } finally {
     Pop-Location

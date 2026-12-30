@@ -292887,3 +292887,83 @@ Windows build using the candidate ran 441 Node tests, 322 browser cases,
 25 bundler cases and reproduced 996 C reference outputs. Linux passed 24
 sanitizer cases using unoptimized IR for the host Clang instrumenter.
 Both Darwin architectures linked. They still need testing on macOS.
+
+## 2026-12-30 — Use one compiler command
+
+The release launcher already accepted `tower hello.tower`. A source build
+still produced `towerc` and wrote `tower.out`. Use `tower` for both hosts,
+including the Windows executable, the two bootstrap paths, CMake targets,
+publisher, examples, test and package commands. Keep the pinned seed
+contents byte for byte, including their original embedded usage strings.
+The hook permits the two exact moves and retains its size and executable
+checks. Existing archive readers still need the names stored in those
+specific historical inputs. No compatibility executable is installed.
+
+With a source build on PATH, `tower dir/hello.tower` writes `./hello` on
+Linux, and `tower --run dir/hello.tower` runs temporary output. Both printed
+42 using the README source. A guest with spaces in its filename returned 27
+through the run option and left an empty temporary directory. The focused
+tower-driver and tower-driver-float-options checks passed. Cross builds
+wrote hello.exe, hello.wasm and hello.html for their respective targets.
+The portable filesystem host also checks existing output against its
+launcher, host script and runtime. Use a persistent native executable
+for dynamic reload since it needs adjacent files.
+
+Full verification uses both Git hooks and the complete internal.sh pipeline.
+Run the existing hook regression checks after package installation alongside
+the editor build. Keep all platforms, browser assertions and time limits.
+
+Keep output filenames opaque during argument parsing. Reading even the
+first byte there made incremental filename edits redo unrelated work.
+Reject an explicitly empty output during command preparation. Native
+and Wasm both passed the 24 argument edits with the eight-operation
+limit unchanged.
+
+Build the portable kernel32.lib from the native Windows export list.
+The installed command and Playground share this target pack. A release
+check links an event through CreateEventA, SetEvent, WaitForSingleObject
+and CloseHandle. With the old nine-symbol library, the installed command
+failed to resolve CreateEventA and a separate CloseHandle call. With the
+shared archive, the executable printed 42 under Wine.
+
+Keep explicit --emit independent of --library order. Only an omitted
+product defaults to an object. Both LLVM orders produced identical IR
+accepted by llvm-as. A Wasm library with --wasm-memory-bytes 4294967296
+linked with a maximum of 65536 pages and returned 42. Parse the limit as
+u64 even on a 32-bit host. Reject another page and a 4 GiB stack.
+
+A file selected through an import, unit, link argument, runtime or compiler
+alias must survive a failed build. Compare file identities before publishing
+outputs. Check later units before the first depfile write, and raw IR before
+bytecode normalization writes it. Symlinks and hard links in disposable
+projects reproduced both overwrites. The guards kept the original hashes.
+The portable smoke test exercises a symlinked import, a compiler hard link,
+a selected Windows import library and a literal filename after --.
+
+On low-memory hosts build the native Wasm link fixture alongside the site
+inputs. Node waits for both and for the threaded reactor. The Windows link
+check waits for the shared capture directory and target packs. Chromium
+still follows Node, program pages and site packaging. Keep all checks and
+the existing lane limits.
+
+Reconciled 7588d1f6a for the installed compiler. Keep the public launcher,
+private Node host and recursive targets/sdk copy. Send all translations,
+including each --unit, to driver_parse_arguments in the shared reactor.
+Place generated options before -- and the literal source after it.
+The portable filesystem adapter checks the loaded modules in every unit
+and the selected target and system files before replacing an output.
+
+Use the existing Wasm linker for --wasm-memory-bytes on both paths.
+The default plan remains 256 MiB. Avoid a u64 to usize conversion in
+the freestanding host, which introduced a tower_trap import on wasm32.
+The previous and new compilers produced identical host objects with
+the size parser specialized to the limit's type. Tests check both the
+default plan and the 4 GiB maximum. Scalar and SIMD library IR linked
+with WASI SDK 34 at that bound and returned 42 to a separate caller.
+
+Source formatting previously overwrote an import by either its symlink
+or its resolved name. An object and depfile at the same normalized path
+also reported success with one file lost. Check the formatter session's
+read set and reject colliding products before writing IR or another file.
+The same fixtures now preserve the original bytes. The native backend
+API suite and four focused driver suites passed on Linux x64.

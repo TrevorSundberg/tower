@@ -207,14 +207,14 @@ bounded parser-table cache. These caches belong to that environment/world and ar
 not cross-unit semantic caches. Source inputs and dependency paths are available
 independently of CLI or browser transport.
 
-`towerc entry.tower --depfile output.o.d --library -o output.o` writes the
+`tower entry.tower --depfile output.o.d --library -o output.o` writes the
 transitive source dependencies. Build fragments generate small import manifests
 and consume these depfiles rather than concatenating source or scraping native
 enum declarations. `--bedrock` and `--foundation` still select builtin overrides.
 
 ## Values from the command line
 
-`towerc --define NAME=value` replaces the initializer of a module variable
+`tower --define NAME=value` replaces the initializer of a module variable
 for one compilation, so a debug and a release build can share their source:
 
 ```tower
@@ -229,7 +229,7 @@ fn release_block(p: void*): void {
 ```
 
 ```text
-towerc app.tower --define CheckHeap=true --define CacheRows=0x40 -o app
+tower app.tower --define CheckHeap=true --define CacheRows=0x40 -o app
 ```
 
 The variable can be in any module of the program. When several modules
@@ -264,7 +264,7 @@ print(notice.data());
 ```
 
 ```sh
-towerc app.tower --embed-text notice=assets/notice.txt --interpret
+tower app.tower --embed-text notice=assets/notice.txt --interpret
 ```
 
 `data()` returns a `u8*` to the same read-only, NUL-terminated storage
@@ -304,7 +304,7 @@ is a qualified type application and `types.Mode.Ready` names an enum member.
 Aliases do not change the imported grammar: grammar composition remains local
 and incremental through the existing declaration machinery.
 
-Own declarations take precedence over open imports. `towerc` warns when a
+Own declarations take precedence over open imports. `tower` warns when a
 declaration hides a function, type or variable of a direct open import this
 way, because code that meant the imported one then silently uses another:
 
@@ -381,7 +381,7 @@ Native filesystem import checks run in the existing Tower driver test runner.
 Configure the native build with `-DTOWER_DRIVER_TESTS=ON`, build
 `tower-driver-tests`, then run `ctest --test-dir <native-build> -R
 '^tower-driver-module-paths$' --output-on-failure`. The equivalent direct command
-is `tower-driver-tests --module-paths /absolute/path/to/towerc
+is `tower-driver-tests --module-paths /absolute/path/to/tower
 /absolute/path/to/scaffolding`. It uses the explicitly supplied grammar files
 and fresh temporary directories, covering relative imports, exact case and
 extensions, quoted filenames, library fallback, and lexical symlink identity.
@@ -430,6 +430,10 @@ Use the [Playground](https://tower-lang.org/playground/) or the native
 development compiler built on Linux x64. The portable `tower` download
 cannot package a reload runtime. It reports a diagnostic for a dynamic
 import. Use an ordinary import if the program can keep its initial code.
+For live reload, compile with the native build using `tower app.tower` or
+`tower app.tower -o output/app`. Run that executable directly. The reload
+runtime needs its installed files after the compiler exits, so `--run`
+requires a program without dynamic imports.
 
 In debug and release builds, the native compiler installs the module and
 its dependencies beside the executable, with language and library sources

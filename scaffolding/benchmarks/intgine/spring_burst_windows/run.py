@@ -217,9 +217,9 @@ def run_trial(editor, out, trial, hashes, bounded):
         "$ErrorActionPreference = 'Stop'; "
         "$editors = Get-Process Unity -ErrorAction SilentlyContinue; "
         "if ($editors) { $editors | Wait-Process -Timeout 30 }; "
-        "if (Get-Process Unity,towerc -ErrorAction SilentlyContinue) { throw 'Existing Unity or towerc process' }; "
+        "if (Get-Process Unity,tower,towerc -ErrorAction SilentlyContinue) { throw 'Existing Unity or Tower compiler process' }; "
         r"(Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 5).CounterSamples.CookedValue; "
-        "if (Get-Process Unity,towerc -ErrorAction SilentlyContinue) { throw 'Benchmark executor became busy' }"
+        "if (Get-Process Unity,tower,towerc -ErrorAction SilentlyContinue) { throw 'Benchmark executor became busy' }"
     )
     with (evidence / f"idle-{trial}.txt").open("wb") as idle:
         run("powershell", "-NoProfile", "-Command", script, stdout=idle)

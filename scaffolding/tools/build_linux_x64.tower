@@ -163,7 +163,7 @@ fn build(edit_status: i32*): bool {
     if !tool_process_argument(&archive, null) || !run(&ar[0], archive.data) { return false; }
     var flags: u8*[10] = {"host.a", b.llvm, "-ldl", getenv("LLVM_RUNPATH"),
         "-Wl,--export-dynamic-symbol=work_thread_entry", "-Wl,--export-dynamic-symbol=backend_register_targets",
-        "-Wl,--export-dynamic-symbol=backend_thread_entry", "-o", "package/towerc", null};
+        "-Wl,--export-dynamic-symbol=backend_thread_entry", "-o", "package/tower", null};
     if !arguments(&objects, &flags[0]) || !tool_process_argument(&objects, null) { return false; }
     var mode = getenv("LINUX_EDIT_MODE");
     var service_ar: u8*[4] = {getenv("ARCHIVER"), "rcs", "package/share/tower/dynamic-linux-x64.a", null};
@@ -194,7 +194,7 @@ fn build(edit_status: i32*): bool {
 }
 
 fn publish(): bool {
-    var check: u8*[3] = {"./package/towerc", "--version", null};
+    var check: u8*[3] = {"./package/tower", "--version", null};
     var end: u8*[1] = {null};
     if !run(&check[0], &end[0]) { return false; }
     if tool_publish_directory("package", getenv("OUTPUT")) { return true; }

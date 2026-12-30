@@ -5,7 +5,7 @@ out=$(realpath -m "${1:?usage: prepare_indexed.sh OUTPUT TRANSLATOR}")
 translate=$(realpath "${2:?missing compiled Tower SPIRV-Cross translator}")
 src=scaffolding/examples/shader_compute/indexed
 tests=scaffolding/tests/metal_frame
-tc=bootstrap/linux-x64/towerc
+tc=bootstrap/linux-x64/tower
 sdk=${SPIRV_SDK:-/usr}
 mkdir -p "$out"
 stage=$(mktemp -d "$out/compiler.XXXXXX")

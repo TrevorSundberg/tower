@@ -44,7 +44,7 @@ if [[ -n $release ]]; then
     fi
 fi
 (cd "$root/bootstrap/linux-x64" && sha256sum --check --quiet SHA256SUMS)
-"$root/bootstrap/linux-x64/towerc" "$here/${suite}_cases.tower" --library --jobs 1 \
+"$root/bootstrap/linux-x64/tower" "$here/${suite}_cases.tower" --library --jobs 1 \
     --target x86_64-w64-windows-gnu --foundation "$root/scaffolding/foundation.tower" -o cases.obj
 
 target=(clang --target=x86_64-w64-windows-gnu --sysroot="$MINGW_SYSROOT")

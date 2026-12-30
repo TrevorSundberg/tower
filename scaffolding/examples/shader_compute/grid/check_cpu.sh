@@ -3,7 +3,7 @@
 set -euo pipefail
 grid=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$grid/../../.." && pwd)
-tc=$src/../bootstrap/linux-x64/towerc
+tc=$src/../bootstrap/linux-x64/tower
 out=$(mktemp -d "${1:-${TMPDIR:-/tmp}}/cpu-word-grid.XXXXXXXX")
 echo "CPU word-grid evidence in $out"
 (cd "$src/../bootstrap/linux-x64" && sha256sum --strict -c --quiet SHA256SUMS)

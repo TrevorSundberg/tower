@@ -107,7 +107,7 @@ and holds the mappings through worker completion; input files must not be change
 or truncated during the request. Windows/macOS use their native mapping APIs too.
 No large shared library is copied merely to inspect its exports.
 
-`towerc --link-executable first.o --link other.o --link /path/library.so -o output`
+`tower --link-executable first.o --link other.o --link /path/library.so -o output`
 links existing Linux GNU objects directly, without compiling a source or adding a
 Tower runtime. Supply the needed runtime object explicitly. It accepts `--target`,
 `--sysroot`, `--jobs` and additional positional object/library paths. It supplies

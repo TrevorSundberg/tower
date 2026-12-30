@@ -389,7 +389,7 @@ host and Chromium:
 
 ```sh
 mkdir -p build/js-bridge
-make -C build/js-bridge -f "$PWD/scaffolding/tests/js_bridge/Makefile" TOWERC="$PWD/build/native/towerc" check
+make -C build/js-bridge -f "$PWD/scaffolding/tests/js_bridge/Makefile" TOWERC="$PWD/build/native/tower" check
 ```
 
 `BROWSERS="chromium firefox webkit"` selects more Playwright browsers

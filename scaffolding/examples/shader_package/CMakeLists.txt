@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(tower_shader_package NONE)
 get_filename_component(sources "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-set(TOWERC "${sources}/../build/native/towerc" CACHE FILEPATH "Linux host Tower compiler")
+set(TOWERC "${sources}/../build/native/tower" CACHE FILEPATH "Linux host Tower compiler")
 set(APP_TARGET "wasm32-unknown-unknown" CACHE STRING "Application triple")
 set(PROVIDER "webgpu_browser" CACHE STRING "Selected graphics provider")
 set(SHADER_TOOLS "/usr" CACHE PATH "Shader SDK with bin/spirv-as and bin/spirv-val")
@@ -24,7 +24,7 @@ set(VULKAN_LOADER "-l:libvulkan.so.1" CACHE STRING "Native Vulkan loader link in
 set(APP_SYSROOT "/" CACHE PATH "Linux application link sysroot")
 set(catalog "${sources}/library/graphics/providers/catalog.tower")
 
-# The catalog in towerc checks eligibility. Distinct package directories let
+# The catalog in tower checks eligibility. Distinct package directories let
 # two APIs for the same application triple coexist in an install prefix.
 set(package "${APP_TARGET}/${PROVIDER}")
 set(SCENE "count" CACHE STRING "count, flat, perspective or three_quarter")

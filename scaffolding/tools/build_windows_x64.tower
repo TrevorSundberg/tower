@@ -228,11 +228,11 @@ fn build(): bool {
     var exports: u8*[3] = {"/export:work_windows_entry", "/export:backend_windows_entry", null};
     var objects: vector(u8*) = default; defer vector_dispose(&objects);
     foreach (var &unit in &units) { if !vector_push(&objects, unit.object) { return false; } }
-    return vector_push(&objects, null) && link(&b, "/out:package/towerc.exe", &exports[0], objects.data);
+    return vector_push(&objects, null) && link(&b, "/out:package/tower.exe", &exports[0], objects.data);
 }
 
 fn publish(): bool {
-    var check: u8*[3] = {"./package/towerc.exe", "--version", null};
+    var check: u8*[3] = {"./package/tower.exe", "--version", null};
     var end: u8*[1] = {null};
     var output = getenv("OUTPUT");
     if output == null { message("Set OUTPUT to the new package directory\n"); return false; }

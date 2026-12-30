@@ -236,7 +236,7 @@ Win64 target libraries from the [window build](../scaffolding/examples/build_vul
 
 ```bash
 (cd bootstrap/linux-x64 && sha256sum --quiet -c SHA256SUMS)
-LINK=/timestamp:0 bootstrap/linux-x64/towerc \
+LINK=/timestamp:0 bootstrap/linux-x64/tower \
   scaffolding/examples/vulkan_generated_draw/window_probe.tower \
   --foundation scaffolding/foundation.tower --target x86_64-w64-windows-gnu \
   --emit exe --linker lld-link --sysroot "$MINGW_SYSROOT" --jobs 1 \

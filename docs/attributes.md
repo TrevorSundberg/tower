@@ -278,14 +278,14 @@ import library.optimization;
 }
 ```
 
-`towerc --optimize size` gives every defined function of the object
+`tower --optimize size` gives every defined function of the object
 `minsize` and `optsize`, as a clang `#pragma clang attribute` for
 `minsize` does for a file. A function marked `OptimizeSpeed` keeps the
 speed pipeline and one marked `OptimizeSize` keeps `optsize` only. The
 pass pipeline stays `default<O2>`. The default `--optimize speed` adds no
 attribute.
 
-`towerc --small-aggregates registers` passes small aggregates between
+`tower --small-aggregates registers` passes small aggregates between
 internal functions as values. After optimization, a function that returns
 an aggregate of 1, 2, 4 or 8 bytes through its result slot returns an
 integer instead, and each caller stores that integer into its slot right
@@ -299,7 +299,7 @@ stack frame in its callers. Exported and foreign functions keep the C
 ABI, and functions used as values keep their signatures. The default
 `memory` keeps the existing output.
 
-`towerc --slp-vectorization off` compiles without LLVM's SLP vectorizer,
+`tower --slp-vectorization off` compiles without LLVM's SLP vectorizer,
 which merges adjacent scalar operations and stores into vector ones. In
 LLVM 19 it can give different code for the same program on different
 hosts: it sorts the stores of a block with a comparator that is not a
@@ -331,7 +331,7 @@ IR with the matching Clang option. For example, to produce an object
 with AddressSanitizer checks on a supported native target, run
 
 ```sh
-towerc module.tower --library --emit llvm-optimized --sanitize address -o module.ll
+tower module.tower --library --emit llvm-optimized --sanitize address -o module.ll
 clang -O1 -fsanitize=address -c module.ll -o module.o
 ```
 

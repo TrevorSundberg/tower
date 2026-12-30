@@ -5,7 +5,8 @@ out=$(realpath -m "${1:?usage: check_guest.sh NEW_OUTPUT_DIR}")
 here=$(cd "$(dirname "$0")" && pwd)
 halo=$(dirname "$here")
 root=$(realpath "$here/../../../../..")
-kit=$(dirname "$(realpath -e "${TOWERC:?path to clean Linux compiler}")")
+compiler=$(realpath -e "${TOWERC:?path to clean Linux compiler}")
+kit=$(dirname "$compiler")
 res=$kit/share/tower
 mkdir "$out"
 src=$out/source/scene_planes
@@ -19,8 +20,8 @@ tar -xzf "$pin" -C "$out/pin" ./SHA256SUMS ./products/{ordinary,swap}/{initial,e
 (cd "$out/pin" && grep -E '  \./products/(ordinary|swap)/(initial|expected)\.bin$' SHA256SUMS > packets.sha256 &&
     test "$(wc -l < packets.sha256)" = 4 && sha256sum --strict -c packets.sha256)
 native=(--target x86_64-pc-linux-gnu --jobs 1)
-"$kit/towerc" "$here/packet.tower" --library "${native[@]}" --foundation "$res/foundation.tower" -o "$out/oracle.o"
-"$kit/towerc" --link-executable "$out/oracle.o" "${native[@]}" --sysroot "${TOWER_SYSROOT:-/}" -o "$out/oracle"
+"$compiler" "$here/packet.tower" --library "${native[@]}" --foundation "$res/foundation.tower" -o "$out/oracle.o"
+"$compiler" --link-executable "$out/oracle.o" "${native[@]}" --sysroot "${TOWER_SYSROOT:-/}" -o "$out/oracle"
 for variant in ordinary swap; do
     mkdir -p "$out/cases/$variant"
     for mode in initial expected; do
@@ -30,13 +31,13 @@ for variant in ordinary swap; do
     done
 done
 cmp "$out/cases/"{ordinary,swap}/initial.bin
-app=(make -C "$out/build" -f "$here/Makefile" "example=$src/" "sources=$res" "TOWERC=$kit/towerc" JOBS=1)
+app=(make -C "$out/build" -f "$here/Makefile" "example=$src/" "sources=$res" "TOWERC=$compiler" JOBS=1)
 check() {
     local phase=$1 slot=$2
     "${app[@]}" --trace scene.wasm
     "${app[@]}" -q scene.wasm
     grep -Fq "$src/neighborhood.tower" "$out/build/scene.wasm.d"
-    "$kit/towerc" "$src/select.tower" --foundation "$res/foundation.tower" --providers "$res/library/graphics/providers/catalog.tower" \
+    "$compiler" "$src/select.tower" --foundation "$res/foundation.tower" --providers "$res/library/graphics/providers/catalog.tower" \
         --jobs 1 --target wasm32-unknown-unknown --webidl --emit shader --shader-stage compute --symbol selected \
         --shader-asset neighborhood --workgroup-size 8x8x1 -o "$out/$phase.wgsl"
     node "$here/check_browser.mjs" "$out/build/scene.wasm" "$out/cases" "$out/$phase.wgsl" "$out/$phase" "$slot"

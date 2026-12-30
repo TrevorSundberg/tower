@@ -911,5 +911,5 @@ avoided the rename and undo emissions. On the large fixture the owned inputs
 and revision records took 33,886 bytes at first publication, down from
 1,750,716. Five-run wall-time ranges overlapped for all four size and lane
 settings. The next test measures whether this boundary saves time on the
-interpreter unit when rebuilding and linking `towerc` itself.
+interpreter unit when rebuilding and linking `tower` itself.
 [Immutable-module measurements](temporal-opcode-research-journal.md#receiver-check-of-immutable-module-publication)

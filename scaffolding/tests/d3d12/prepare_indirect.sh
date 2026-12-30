@@ -5,7 +5,7 @@ out=$(realpath -m "${1:?output directory}")
 mkdir -p "$out/oracles" "$out/guests"
 app=scaffolding/examples/playground_indirect/main.tower
 shaders=scaffolding/examples/shader_indirect/shaders
-cc=bootstrap/linux-x64/towerc
+cc=bootstrap/linux-x64/tower
 flags=(--jobs 1 --foundation scaffolding/foundation.tower --target x86_64-pc-windows-msvc)
 
 "$cc" --test scaffolding/tests/d3d12/sample_assets_test.tower --jobs 1 --foundation scaffolding/foundation.tower

@@ -1,7 +1,7 @@
 # Run in a build directory on Linux with Debian LLVM 19 and x64 MinGW-w64.
 recipe := $(abspath $(lastword $(MAKEFILE_LIST)))
 src := $(abspath $(dir $(recipe))/../..)
-pin := $(src)/../bootstrap/linux-x64/towerc
+pin := $(src)/../bootstrap/linux-x64/tower
 flags := --library --jobs 1 --target x86_64-pc-windows-msvc --foundation $(src)/foundation.tower --bedrock $(src)/bedrock.tower
 mingw := x86_64-w64-mingw32-gcc-posix
 mingw_lib := $(dir $(shell $(mingw) -print-libgcc-file-name))
@@ -16,7 +16,7 @@ runtime := host/legacy_storage host/memory_runtime host/memory_trap
 objects := $(addsuffix .obj,$(units)) $(addsuffix .bound.obj,$(runtime))
 .DELETE_ON_ERROR:
 .PHONY: all
-all: towerc.exe check.exe
+all: tower.exe check.exe
 
 checker := examples/shader_compiler_windows/check
 $(addsuffix .ll,$(units) $(runtime) $(checker)): %.ll: $(src)/%.tower $(recipe) $(pin)
@@ -39,16 +39,16 @@ $(addsuffix .bound.ll,$(runtime)): %.bound.ll: %.ll runtime_bind
 	./runtime_bind "$<" "$@" $(bindings)
 
 # The Windows work pool resolves this callback in the executable by name.
-towerc.exe: link_objects := $(objects)
-towerc.exe: $(objects) $(dir $(recipe))worker.def
+tower.exe: link_objects := $(objects)
+tower.exe: $(objects) $(dir $(recipe))worker.def
 check_objects := $(checker).obj compiler/utf8.obj library/bytes.obj host/memory_runtime.bound.obj compiler/units/host_windows_driver.obj host/memory_trap.bound.obj host/memory_output_windows.obj
 check.exe: link_objects := $(check_objects)
 check.exe: $(check_objects)
-towerc.exe check.exe: $(recipe)
+tower.exe check.exe: $(recipe)
 	$(coff) -fuse-ld=lld --sysroot="$(mingw_root)" -L"$(mingw_lib)" \
 	  -Wl,--verbose,--gc-sections,--no-insert-timestamp,-Map,$@.map -o "$@" $(link_objects) $(filter %.def,$^) > "$@.link" 2>&1 || { cat "$@.link" >&2; exit 1; }
 	@awk '/^ld.lld: Reading / && /\.(obj|o|a|def)$$/ { sub(/^ld.lld: Reading /, ""); gsub(/ /, "\\ "); print "$@: " $$0; inputs++ } END { if (!inputs) exit 1 }' "$@.link" > "$@.d"
 	@printf '%s: %s\n' '$@' '$(filter %.def,$^)' >> "$@.d"
 
 .SECONDARY:
--include $(addsuffix .ll.d,$(units) $(runtime) $(checker)) runtime_bind.o.d towerc.exe.d check.exe.d
+-include $(addsuffix .ll.d,$(units) $(runtime) $(checker)) runtime_bind.o.d tower.exe.d check.exe.d

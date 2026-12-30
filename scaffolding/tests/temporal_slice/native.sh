@@ -2,7 +2,7 @@
 # Compile the repaired Foundation bytes with the ordinary optimized backend.
 set -euo pipefail
 p=$(realpath "${1:?private build}")
-export tc=$(realpath "${2:?ordinary towerc}")
+export tc=$(realpath "${2:?ordinary tower}")
 export src=$(realpath "${3:?three-file projects from imports.sh modules}")
 d=$(realpath -ms "${4:?new native output directory}")
 mkdir "$d"

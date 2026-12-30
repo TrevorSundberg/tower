@@ -18,7 +18,7 @@ lib=$sdk/usr/lib/x86_64-linux-gnu
 export PATH="$sdk/usr/lib/llvm-19/bin:$sdk/usr/bin:$PATH" LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 unset VK_DRIVER_FILES VK_ADD_DRIVER_FILES VK_INSTANCE_LAYERS VK_LOADER_LAYERS_ENABLE VK_LOADER_LAYERS_DISABLE
 unset VK_LAYER_ENABLES VK_LAYER_DISABLES VK_LAYER_SETTINGS_PATH TOWER_PROBE_EXTERNAL TOWER_DISABLE_VALIDATION_FIXTURE
-"$root/bootstrap/linux-x64/towerc" "$here/validation_probe.tower" --jobs 1 \
+"$root/bootstrap/linux-x64/tower" "$here/validation_probe.tower" --jobs 1 \
     --foundation "$root/scaffolding/foundation.tower" --target x86_64-unknown-linux-gnu \
     --emit exe --sysroot "$sdk" --link "$lib/libvulkan.so.1" --link "$lib/libatomic.so.1" \
     --depfile "$out/probe.d" -o "$out/probe"

@@ -20,7 +20,7 @@ out="$PWD/build/history-check"
 mkdir -p "$out"
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
 make -C "$out" -f "$PWD/scaffolding/examples/shader_package/history/Makefile" \
-  TOWERC="$out/compiler/towerc" CC=clang SDK="${SDK:-/usr}" SYSROOT="${SYSROOT:-/}" \
+  TOWERC="$out/compiler/tower" CC=clang SDK="${SDK:-/usr}" SYSROOT="${SYSROOT:-/}" \
   LOADER="${LOADER:-/usr/lib/x86_64-linux-gnu/libvulkan.so.1}" check browser
 ```
 

@@ -151,7 +151,7 @@ fn link_memory(context: DriverLinking*): void {
     defer { if project_clang { driver_platform_remove(bundled_clang); } }
     var memory = driver_target_output(DriverTargetCase.Memory);
     var compiler = context.compiler;
-    compiler.compiler = "./driver relocated/towerc";
+    compiler.compiler = "./driver relocated/tower";
     var path: ByteBuffer = default; defer bytes_dispose(&path);
     driver_check(driver_text(&path, compiler.grammar) && driver_text(&path, "/examples/memory.tower")
         && host_text_terminate(&path), "memory example path");

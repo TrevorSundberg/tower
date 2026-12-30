@@ -40,7 +40,7 @@ the ABI contract. Give each run a new output directory under an existing
 parent. Existing output directories are rejected.
 
 ```sh
-export TOWERC="$PWD/bootstrap/linux-x64/towerc"
+export TOWERC="$PWD/bootstrap/linux-x64/tower"
 work=$(mktemp -d)
 "$TOWERC" scaffolding/benchmarks/intgine/standalone/project.tower --cc clang-19 -o "$work/project"
 TOWER_PROJECT_OUTPUT="$work/native" "$work/project"

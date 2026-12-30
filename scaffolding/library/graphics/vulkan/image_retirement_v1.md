@@ -40,7 +40,7 @@ From the Tower checkout, with a Linux x64 C compiler and Vulkan SDK headers:
 ```bash
 set -eu
 v=scaffolding/library/graphics/vulkan
-tower=(bootstrap/linux-x64/towerc --foundation scaffolding/foundation.tower --library --jobs 1)
+tower=(bootstrap/linux-x64/tower --foundation scaffolding/foundation.tower --library --jobs 1)
 "${tower[@]}" "$v/image_retirement.tower" -o retired.o
 "${tower[@]}" "$v/osd_checks/retired_image_cases.tower" -o cases.o
 cc -std=c11 -Wall -Werror -c "$v/osd_checks/retired_image_client.c" -o client.o

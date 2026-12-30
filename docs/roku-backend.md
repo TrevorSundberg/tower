@@ -9,8 +9,8 @@ each target's own pointer layout. The browser does not execute Roku applications
 The production CLI supports:
 
 ```sh
-towerc program.tower --target roku -o program.brs
-towerc program.tower --emit brightscript --no-optimize -o program-o0.brs
+tower program.tower --target roku -o program.brs
+tower program.tower --emit brightscript --no-optimize -o program-o0.brs
 tools="$(bash playground/scripts/build-bootstrap.sh --tools)"
 "$tools/package_roku" program.brs program-roku.zip
 ```

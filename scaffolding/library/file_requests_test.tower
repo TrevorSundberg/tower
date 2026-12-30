@@ -29,7 +29,7 @@ export fn file_host_step(host: FileHost*): void {}
 export fn file_host_cancel(host: FileHost*, transfer: FileTransfer*): void { scripted.cancels++; }
 export fn file_host_finished(transfer: FileTransfer*): bool { return transfer.finished != 0; }
 
-// towerc --test has no C library.
+// tower --test has no C library.
 export fn strlen(text: u8*): usize { var i: usize = 0; while text[i] != 0 { i++; } return i; }
 
 // Finishes the oldest transfer that the host holds.

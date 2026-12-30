@@ -1,7 +1,7 @@
 # Compiles every entry of the shader fixtures for both portable targets. Each entry
 # of refusals.tower must stop with its own message. spirv-val also reads the
 # modules where it is installed.
-if(NOT TARGET towerc)
+if(NOT TARGET tower)
   return()
 endif()
 set(shader_cases "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/shader_entries")
@@ -10,7 +10,7 @@ file(MAKE_DIRECTORY "${shader_output}")
 find_program(TOWER_SPIRV_VAL NAMES spirv-val)
 function(tower_shader_entry_test name source entry target output)
   get_filename_component(path "${source}.tower" ABSOLUTE BASE_DIR "${shader_cases}")
-  add_test(NAME "${name}" COMMAND $<TARGET_FILE:towerc> "${path}"
+  add_test(NAME "${name}" COMMAND $<TARGET_FILE:tower> "${path}"
     --target "${target}" --entry "${entry}" -o "${shader_output}/${output}"
     --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
     --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")

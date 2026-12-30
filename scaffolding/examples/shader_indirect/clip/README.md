@@ -39,7 +39,7 @@ support archives and predecessor compiler come from Tower Pages
 ```bash
 bash playground/scripts/build_linux_x64.sh build/clip-linux
 npm ci --prefix playground
-TOWERC="$PWD/build/clip-linux/towerc" SDK=/path/to/vulkan-sdk \
+TOWERC="$PWD/build/clip-linux/tower" SDK=/path/to/vulkan-sdk \
 REACTORS=/path/to/unpacked/reactors OUT=/path/to/fresh/output \
 CHROMIUM=/path/to/chrome-headless-shell \
 scaffolding/examples/shader_indirect/clip/check

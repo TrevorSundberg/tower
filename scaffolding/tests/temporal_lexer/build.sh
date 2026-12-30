@@ -7,7 +7,7 @@ b=$(realpath "${1:?native build directory}")
 p=$(realpath "${2:?private scratch directory}")
 export PATH="$(llvm-config-19 --bindir):$PATH"
 cd "$src"
-tc=bootstrap/linux-x64/towerc
+tc=bootstrap/linux-x64/tower
 f=scaffolding/tests/temporal_lexer
 flags=(--jobs 1 --library --foundation scaffolding/foundation.tower)
 "$tc" "$b/tower_compiler_parser_nodes.tower" "${flags[@]}" --emit llvm -o "$p/nodes.ll"
@@ -34,7 +34,7 @@ llc -filetype=obj -relocation-model=pic "$p/caller-opt.bc" -o "$p/caller.o"
 llvm-objcopy --keep-global-symbol=main --keep-global-symbol=lexer_history_load --keep-global-symbol=lexer_match_result \
     --keep-global-symbol=__wrap_syntax_next --keep-global-symbol=__wrap_frontend_compile_sources --keep-global-symbol=lexicon_candidate "$p/checks.o" "$p/entry.o"
 llvm-objcopy --redefine-sym main=lexer_driver "$b/tower-driver.o" "$p/driver.o"
-read -ra inputs <<< "$(sed -n 's/^build towerc: [^ ]* \(.*\) | .*/\1/p' "$b/build.ninja")"
+read -ra inputs <<< "$(sed -n 's/^build tower: [^ ]* \(.*\) | .*/\1/p' "$b/build.ninja")"
 objects=("$p/entry.o" "$p/leaf-frame.o" "$p/choose-frame.o" "$p/cold.o")
 for i in "${inputs[@]}"; do
     case "$i" in

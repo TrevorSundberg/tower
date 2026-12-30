@@ -2,7 +2,7 @@
 # Preserve the original command line for Jenkins and the packaging adapter.
 set -euo pipefail
 case_dir=scaffolding/benchmarks/intgine/standalone
-compiler=${TOWERC:-bootstrap/linux-x64/towerc}
+compiler=${TOWERC:-bootstrap/linux-x64/tower}
 out=${1:?Pass a fresh output directory}
 suite=${2:---all}
 if (( $# > 2 )) || [[ $suite != --all && $suite != --linux && $suite != --platforms && $suite != --native && $suite != --package ]]; then

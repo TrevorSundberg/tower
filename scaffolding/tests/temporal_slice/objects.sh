@@ -2,7 +2,7 @@
 # Run the instrumented Tower driver through native object emission.
 set -euo pipefail
 p=$(realpath "${1:?private build}")
-export tc=$(realpath "${2:?ordinary towerc}")
+export tc=$(realpath "${2:?ordinary tower}")
 d=$(realpath -ms "${3:?new object directory}")
 mkdir "$d"
 cd "$d"

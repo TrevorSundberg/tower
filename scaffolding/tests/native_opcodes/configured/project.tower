@@ -11,7 +11,7 @@ extern fn exit(code: i32): void;
 extern fn puts(message: u8*): i32;
 
 fn build(): bool {
-    var tool = getenv("TOWERC") ?? "towerc";
+    var tool = getenv("TOWERC") ?? "tower";
     var source = getenv("TOWER_FIXTURE") ?? "scaffolding/tests/whole_program_bulk_expression_fixture.tower";
     var target = getenv("TOWER_OPCODE_TARGET") ?? "x86_64-pc-linux-gnu";
     var option = getenv("TOWER_FIXTURE_OPTION");

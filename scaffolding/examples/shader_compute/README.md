@@ -11,7 +11,7 @@ used for inspecting the resulting interface.
 
 ```sh
 bash playground/scripts/build-native.sh
-TC="$PWD/build/native/towerc"
+TC="$PWD/build/native/tower"
 EX="$PWD/scaffolding/examples/shader_compute"
 "$TC" "$EX/transforms.tower" --target vulkan1.1 --entry mix_word -o mix.spv
 spirv-val --target-env vulkan1.1 mix.spv

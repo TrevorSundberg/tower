@@ -62,7 +62,7 @@ until the window closes.
 ## Shader build contract
 
 The [target recipe](shaders.mk) selects a Tower export and stage for each
-`towerc --target vulkan1.1` invocation. The compiler assembles and validates
+`tower --target vulkan1.1` invocation. The compiler assembles and validates
 each SPIR-V module. The [Tower build tool](translate.tower) checks its entry
 and configures SPIRV-Cross to emit MSL 2.1 for the combined draw library.
 The indirect guest opens the logical asset `draw`. The

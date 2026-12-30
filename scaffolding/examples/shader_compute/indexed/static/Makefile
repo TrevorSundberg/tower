@@ -2,7 +2,7 @@
 here := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 rules := $(here)Makefile
 src := $(abspath $(here)../../../..)
-TOWERC ?= $(src)/../build/linux_x64/towerc
+TOWERC ?= $(src)/../build/linux_x64/tower
 SDK ?= /usr
 SYSROOT ?= /
 JOBS ?= 1

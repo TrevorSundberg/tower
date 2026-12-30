@@ -31,7 +31,7 @@ The tested cross-build generated its equivalent from the one required name.
 ```bash
 set -eu
 v="$S/scaffolding/library/graphics/vulkan"
-"$S/bootstrap/linux-x64/towerc" "$v/shader_module_c.tower" --library --jobs 1 \
+"$S/bootstrap/linux-x64/tower" "$v/shader_module_c.tower" --library --jobs 1 \
     --target x86_64-w64-windows-gnu --foundation "$S/scaffolding/foundation.tower" \
     -o shader_module_c.obj
 printf 'LIBRARY vulkan-1.dll\nEXPORTS\n  vkCreateShaderModule\n' > vulkan-1.def

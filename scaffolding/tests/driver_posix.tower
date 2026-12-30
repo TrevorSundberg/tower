@@ -13,6 +13,7 @@ import .library.bytes_types;
 import .library.bytes_interface;
 
 extern fn driver_posix_chmod(path: u8*, mode: u32): i32;
+extern fn link(source: u8*, output: u8*): i32;
 
 extern fn symlink(target: u8*, link: u8*): i32;
 
@@ -33,16 +34,56 @@ export fn driver_test_cli_platform(compiler: u8*): void {
     driver_platform_remove(alias);
     driver_test_relocate_compiler(compiler);
     var depfile = "driver relocated/result.d";
-    result = driver_test_compile("./driver relocated/towerc", "driver fixture with spaces.tower", "object", "driver relocated/result.o", "--depfile", depfile);
+    result = driver_test_compile("./driver relocated/tower", "driver fixture with spaces.tower", "object", "driver relocated/result.o", "--depfile", depfile);
     ok = result == 0;
     driver_check(ok, "complete relocated compiler package");
     var dependencies: ByteBuffer = default;
     defer bytes_dispose(&dependencies);
     driver_check(driver_read_file(depfile, &dependencies) && strstr(dependencies.data, "share/tower/runtime-") == null,
         "object emission does not depend on a link runtime");
-    result = driver_test_compile("./driver relocated/towerc", "driver fixture with spaces.tower", "exe", "driver relocated/result", "--depfile", depfile);
+    result = driver_test_compile("./driver relocated/tower", "driver fixture with spaces.tower", "exe", "driver relocated/result", "--depfile", depfile);
     driver_check(result == 0, "relocated executable link");
     driver_test_read(depfile, "driver\\ relocated/share/tower/runtime-", false);
+    driver_check(symlink("driver relocated/tower", alias) == 0, "relocated compiler alias");
+    var kinds: u8*[2] = {"exe", "object"};
+    foreach (var kind in &kinds) {
+        result = driver_test_compile("./driver relocated/tower", "driver fixture with spaces.tower", kind, alias, "", null);
+        driver_check(result == 1, "output cannot replace the running compiler through a symlink");
+        driver_test_read("driver stderr.txt", "overwrite the Tower compiler", false);
+    }
+    driver_platform_remove(alias);
+    var source = "driver fixture with spaces.tower";
+    driver_check(symlink(source, alias) == 0, "source symlink fixture");
+    result = driver_test_compile(compiler, source, "object", alias, "", null);
+    driver_check(result == 1, "object output cannot overwrite the source through a symlink");
+    driver_test_read("driver stderr.txt", "different from the input", false);
+    driver_test_read(source, "import tower;\nprint(42);\n", true);
+    driver_platform_remove(alias);
+    // The inferred output of a double suffix may be an unrelated source.
+    var other = "driver other.tower";
+    var twice = "driver other.tower.tower";
+    driver_platform_remove(twice);
+    driver_check(driver_write_file(other, "keep", 4) && symlink(source, twice) == 0, "double suffix fixture");
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    driver_argument(&args, "", compiler);
+    driver_argument(&args, "", twice);
+    driver_check(driver_test_capture(&args) == 1, "implicit executable preserves another Tower file");
+    driver_arguments_dispose(&args);
+    driver_test_read("driver stderr.txt", "Refusing to replace a Tower source file", false);
+    driver_test_read(other, "keep", true);
+    driver_platform_remove(twice);
+    driver_platform_remove(other);
+    var object = "driver relocated/result.o";
+    var before: ByteBuffer = default; defer bytes_dispose(&before);
+    var after: ByteBuffer = default; defer bytes_dispose(&after);
+    driver_check(driver_read_file(object, &before) && before.length > 0, "read link input before collision");
+    driver_check(link(object, alias) == 0, "link input hard link fixture");
+    result = driver_test_compile(compiler, source, "exe", alias, "--link", object);
+    driver_check(result == 1, "executable output cannot overwrite a linked object");
+    driver_test_read("driver stderr.txt", "different from the input: driver relocated/result.o", false);
+    driver_check(driver_read_file(object, &after) && driver_execution_equal(&before, &after), "preserve link input bytes");
+    driver_platform_remove(alias);
 }
 
 export fn driver_test_platform_cases(): void {

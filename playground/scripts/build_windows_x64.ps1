@@ -7,7 +7,7 @@
 #
 # TOWER_LLVM_ROOT: an LLVM 19 tree with bin\clang.exe, bin\lld-link.exe,
 #   bin\LLVM-C.dll (+ its DLLs), lib\LLVM-C.lib and include\llvm\Config (see
-#   bootstrap\windows-x64\README.md). TOWER_BOOTSTRAP_COMPILER overrides the
+#   bootstrap\README.md (Windows x64)). TOWER_BOOTSTRAP_COMPILER overrides the
 #   checked-in predecessor. TOWER_BUILD_JOBS sets the parallel unit compiles.
 # The MSVC runtime and Windows SDK import libraries come from Visual Studio
 # Build Tools; lld-link finds them itself.
@@ -34,12 +34,12 @@ if ($env:TOWER_BOOTSTRAP_COMPILER) {
         $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $member).Hash.ToLowerInvariant()
         if ($actual -ne $Matches[1]) { Fail "Checksum mismatch: $member" }
     }
-    $tc = Join-Path $pin 'towerc.exe'
+    $tc = Join-Path $pin 'tower.exe'
 }
 if (-not (Test-Path -LiteralPath $tc -PathType Leaf)) { Fail "Missing predecessor compiler: $tc" }
 
 $llvm = $env:TOWER_LLVM_ROOT
-if (-not $llvm) { Fail 'Set TOWER_LLVM_ROOT to the LLVM 19 tree (see bootstrap\windows-x64\README.md)' }
+if (-not $llvm) { Fail 'Set TOWER_LLVM_ROOT to the LLVM 19 tree (see bootstrap\README.md (Windows x64))' }
 $llvm = [IO.Path]::GetFullPath($llvm)
 $clang = Join-Path $llvm 'bin\clang.exe'
 $linker = Join-Path $llvm 'bin\lld-link.exe'

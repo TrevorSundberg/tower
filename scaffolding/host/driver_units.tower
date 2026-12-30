@@ -269,6 +269,15 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     }
     if options.stronghold && !driver_units_symbols(&batch, request, count) { return 1; }
     driver_timing_mark(timing, options.timings, "compile");
+    // Check the entire batch before the entry unit opens the depfile. A later
+    // unit can import that same file under a different name.
+    var destinations: u8*[2] = {output, options.depfile};
+    foreach (var file in &destinations) {
+        if file[0] == 0 || !driver_platform_regular(file) { continue; }
+        for (var i: usize = 0 .. count) {
+            if !driver_module_inputs_safe(frontend_units_environment(batch.frontend, i + 1), file) { return 1; }
+        }
+    }
     var link = driver_link_open(options.target, options.cc, options.linker, options.sysroot, output,
         request.root, wasm, windows, timing, options.timings);
     if link == null { return 1; }

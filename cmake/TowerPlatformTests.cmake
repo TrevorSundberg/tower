@@ -6,7 +6,7 @@
 # compiled. docs/ci/platform-checks.md says what runs elsewhere.
 function(tower_platform_tests root work)
   file(MAKE_DIRECTORY "${work}")
-  add_test(NAME tower-platform-compile COMMAND towerc "${root}/scaffolding/tests/platform/linux_programs.tower" --jobs 2
+  add_test(NAME tower-platform-compile COMMAND tower "${root}/scaffolding/tests/platform/linux_programs.tower" --jobs 2
     --foundation "${root}/scaffolding/foundation.tower" --providers "${root}/scaffolding/host/targets.tower"
     --cc "${CMAKE_C_COMPILER}" --emit exe -o "${work}/linux_programs")
   set_tests_properties(tower-platform-compile PROPERTIES FIXTURES_SETUP tower-platform PROCESSORS 2
@@ -27,10 +27,10 @@ function(tower_platform_tests root work)
   set_tests_properties(tower-platform-closing-again PROPERTIES DEPENDS tower-platform-closing)
   # The backends of Windows with the programs that need a GPU, a person or Windows, and
   # those of a Mac, which has none of its own yet.
-  add_test(NAME tower-platform-compiles-windows COMMAND towerc "${root}/scaffolding/tests/platform/windows_programs.tower"
+  add_test(NAME tower-platform-compiles-windows COMMAND tower "${root}/scaffolding/tests/platform/windows_programs.tower"
     --jobs 2 --target x86_64-w64-windows-gnu --foundation "${root}/scaffolding/foundation.tower"
     --providers "${root}/scaffolding/host/targets.tower" --emit foundation -o "${work}/windows_programs.txt")
-  add_test(NAME tower-platform-compiles-mac COMMAND towerc "${root}/scaffolding/tests/closing_conformance.tower"
+  add_test(NAME tower-platform-compiles-mac COMMAND tower "${root}/scaffolding/tests/closing_conformance.tower"
     --jobs 2 --target arm64-apple-macos11 --foundation "${root}/scaffolding/foundation.tower"
     --providers "${root}/scaffolding/host/targets.tower" --emit foundation -o "${work}/mac_program.txt")
   set_tests_properties(tower-platform-compiles-windows tower-platform-compiles-mac PROPERTIES PROCESSORS 2

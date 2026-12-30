@@ -118,7 +118,7 @@ f="$S/examples/shader_compute/array_mip"
 out="$PWD/build/array_mip"
 mkdir -p "$out/site"
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc"
+export TOWERC="$out/compiler/tower"
 bash "$f/build.sh" "$out/site"
 bash "$f/check.sh" "$out/site"
 make -C "$out/site" -f "$f/Makefile" TARGET=x86_64-pc-linux-gnu API=vulkan

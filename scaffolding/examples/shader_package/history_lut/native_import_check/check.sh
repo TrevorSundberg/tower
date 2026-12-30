@@ -18,9 +18,9 @@ echo '4a9f8c6a755588707b6340d15a83da09e0a8e0240db40f07e0d178b0b021fe1a  sealed.r
 cp "$here"/{Makefile,native_readback.tower,native_present.tower,native_blocks.tower,logc.tower} "$app/"
 # Private linker inputs allow timestamp checks without touching the installed SDK.
 mkdir -p compiler/share
-cp "$TOWERC" compiler/towerc
+cp "$TOWERC" compiler/tower
 cp -aL "${TOWERC%/*}/share/tower" compiler/share/
-tc="$out/compiler/towerc"
+tc="$out/compiler/tower"
 runtime="${tc%/*}/share/tower/runtime-host-linux-x64.ll"
 cp -L "${VULKAN_LOADER:?}" link/libvulkan.so.1
 cp -L "${MATH_LIBRARY:?}" link/libm.so.6

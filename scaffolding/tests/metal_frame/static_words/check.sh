@@ -6,7 +6,7 @@ root=$(cd "$here/../../../.." && pwd)
 example="$root/scaffolding/examples/shader_compute"
 archive=$(realpath "${1:?pass PR 14 evidence.tar.gz}")
 out=$(realpath -m "${2:?pass new output directory}")
-tc=${TOWERC:-$root/build/linux_x64/towerc}
+tc=${TOWERC:-$root/build/linux_x64/tower}
 printf '%s  %s\n' 046bdf8c8b459c76d97052b0d5ec9d6c9a519efbc2f7e0b622c4b4acabfe48ab "$archive" | sha256sum -c -
 mkdir "$out"
 mkdir -p "$out/control" "$out/build" "$out/source/static_metal"

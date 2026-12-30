@@ -7,10 +7,10 @@ Linux x64 compiler. Use a dedicated working directory for the products.
 ```sh
 root=$PWD
 mkdir -p build/temporal-scalar
-build/native/towerc scaffolding/tests/temporal_scalar/project.tower -o build/temporal-scalar/scalar-project
+build/native/tower scaffolding/tests/temporal_scalar/project.tower -o build/temporal-scalar/scalar-project
 (
   cd build/temporal-scalar
-  TOWERC="$root/build/native/towerc" TOWER_SCALAR_SOURCE="$root/scaffolding/tests/temporal_scalar" CC=clang ./scalar-project
+  TOWERC="$root/build/native/tower" TOWER_SCALAR_SOURCE="$root/scaffolding/tests/temporal_scalar" CC=clang ./scalar-project
 )
 ```
 
@@ -26,7 +26,7 @@ For separate cases in a native GNU/Linux x64 build with `TOWER_DRIVER_TESTS=ON`,
 run `ctest -R '^tower-temporal-scalar-' --output-on-failure` from the build
 directory. CTest builds the entry once, selects each `TOWER_SCALAR_STEP` and
 arranges its prerequisites. Leave that variable unset for the full project.
-The compiler defaults to `towerc` on PATH, the source directory to the
+The compiler defaults to `tower` on PATH, the source directory to the
 working directory and the C compiler to `clang`.
 
 The [guest builder](../../tools/guest_object_linux.tower) passes the tracked

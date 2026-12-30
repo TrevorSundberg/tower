@@ -8,32 +8,29 @@ You don't need administrator access, a separate compiler or a system Node instal
 
 ## Choose a release
 
-The installer defaults to the latest release. Each new revision that passes
-the Tower release job gets its own version. Pass a tag to pin a version.
-To pin a commit, replace `v0.2.0` in either command with the full 40-character
-lowercase commit ID from the [release list](https://github.com/TrevorSundberg/tower/releases/latest/download/releases.txt).
-If Jenkins has built the same commit more than once, the ID selects its
-first release. Use a tag to select a particular rebuild.
-The installer checks the chosen tag and commit against that release's
-`release.txt`. An unpublished ID leaves your current installation in place.
+These commands install the latest portable release for your computer. To pin a
+version, change the final argument from `latest` to a tag such as `v0.2.0` or
+a full 40-character lowercase commit ID from the [release list](https://github.com/TrevorSundberg/tower/releases/latest/download/releases.txt).
+A commit ID selects its first release. Use a tag to select a particular rebuild.
+The installer checks the chosen tag and commit against `release.txt`.
+An unpublished ID leaves your current installation in place.
 
 **macOS or Linux**
 
 ```sh
-curl -fsSL https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh -s -- v0.2.0
+curl -fsSL https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh -s -- latest
 ```
 
-With wget, use `wget -qO- https://github.com/TrevorSundberg/tower/releases/latest/download/install.sh | sh`.
-Use `sh -s -- v0.2.0` after the pipe to pin that version.
+With wget, replace `curl -fsSL` with `wget -qO-`.
 
 **Windows PowerShell**
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/TrevorSundberg/tower/releases/latest/download/install.ps1))) v0.2.0
+& ([scriptblock]::Create((irm https://github.com/TrevorSundberg/tower/releases/latest/download/install.ps1))) latest
 ```
 
-Run `tower --version` to see the installed version and commit. Rerun the
-installer to upgrade, verify an installation or switch between releases.
+Open a new terminal and run `tower --version` to see the version and commit.
+Rerun the installer to upgrade, verify an installation or switch between releases.
 
 ## Manual download
 
@@ -109,6 +106,9 @@ tower shaders.tower --emit glsl-module -o gl.tower
   writes optimized IR. Use a compatible LLVM when processing that output.
   `wasip1` supports object and LLVM output for an external WASI link.
   The full target names `wasm32-unknown-unknown` and `wasm32-wasip1` work too.
+- For Wasm and browser programs, `--wasm-memory-bytes 4294967296` allows
+  linear memory to grow to 4 GiB. Choose a multiple of 65,536 bytes.
+  The default maximum is 256 MiB. A library takes its limit from the final link.
 - `--target-features +simd128` selects Wasm SIMD at compile time. Compile
   again without that feature for scalar code. Use `--optimize size` for
   compact output or `--optimize speed` for throughput.
@@ -142,12 +142,21 @@ entry and its installation directory.
 
 ## Build from source
 
+The source build and the GitHub releases both provide `tower`. Run
+`tower --version` to see which one your terminal selected. A release
+identifies its version and commit. The native build identifies itself as
+`Tower development` and uses LLVM installed on your machine. It adds the
+interpreter, compiler tests, shader output and live [dynamic imports](modules.md#dynamic-imports).
+To use that build when both are installed, invoke it by path.
+
 On Debian Linux x64 with LLVM and Clang 19, run these commands from the
-repository root. The output directory must be new.
+repository root with the `hello.tower` example above. Use a fresh output directory.
 
 ```sh
 ./playground/scripts/build_linux_x64.sh
-./build/linux_x64/towerc --version
+./build/linux_x64/tower --version
+./build/linux_x64/tower hello.tower
+./build/linux_x64/tower --run hello.tower
 ```
 
 The checked-in compiler builds a Tower driver that compiles and links its
@@ -156,261 +165,37 @@ The [development bootstrap](../bootstrap/README.md#linux-x64-self-build)
 covers toolchain layout, worker settings and the second-generation build.
 See [packaging Tower](../distribution/README.md) for the release procedure.
 
-## Older development installers
-
-These Linux x64 packages use the internal `towerc` command. Each installer
-pins an immutable package commit and verifies every file it installs.
-
 ## Development compiler for grammar diagnostics
 
-On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
-GNU coreutils, install package `6c0d137c7e6c049eac7fb976238f0d7f9306daa8`.
-This compiler understands the `expected_before` attribute in the checkout's
-grammar. The [bootstrap notes](../bootstrap/README.md) record its source
-base, patch and checksums. The installer verifies all 165 files against
-`SHA256SUMS`, whose SHA-256 is
-`7824921290256933c4e55450507e80b575b6e0da4d8fb8335d95ea004ff17aa7`.
+To reproduce the [Linux successor check](platform-target-matrix.md#linux-x64-installer-and-successor),
+use the [pinned development compiler](../bootstrap/README.md#linux-x64).
+It understands the `expected_before` grammar attribute. On Debian 12 x86-64,
+install LLVM and Clang 19, Bash, curl, CA certificates and GNU coreutils.
+From the repository root, choose a fresh prefix and run the
+[development installer](../bootstrap/install.sh).
 
 ```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/907b37945c2172b3e460ac05bbd49c71147b5956) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev 6c0d137c"
+bash bootstrap/install.sh "$HOME/.local/Tower Dev 6c0d137c"
+"$HOME/.local/Tower Dev 6c0d137c/linux-x64/tower" scaffolding/tests/distribution_program.tower --interpret
 ```
 
-Keep older versions in their own prefixes. Reusing a prefix with a different
-checksum list stops the installer before it changes any files. To build the
-current checkout with this compiler, follow the
-[Linux successor check](platform-target-matrix.md#linux-x64-installer-and-successor).
+The example prints `42`. The installer verifies the checksum list from
+[package 6c0d137c](https://github.com/TrevorSundberg/tower/tree/6c0d137c7e6c049eac7fb976238f0d7f9306daa8/bootstrap/linux-x64),
+installs the compiler as `tower` and verifies all 165 files against the
+updated checksum list. Rerun the installer to verify the installation.
+An existing installation with a different checksum list stays intact.
 
-## Development compiler with source-defined floating arithmetic
+## Older development installers
 
-On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
-GNU coreutils, run the immutable installer below. It verifies the 126 members
-of package `3578f53351c5dd2e63f894f7f47e49bf735b1176` built from
-`236d0917dc574e861ae657d18f483d9662b8a92d`. A second run verifies the
-existing installation. See the [numeric arithmetic flags](type-values.md#binary-arithmetic-on-numeric-types)
-for an alias consumer and the supported operations.
+The [archived installation guide](https://github.com/TrevorSundberg/tower/blob/310f73860de1ef0bf28b6c8e372050697cfbcd93/docs/install.md#older-development-installers)
+preserves the original filenames and checksums for reproducing earlier builds.
+Use a separate prefix for each historical package.
 
-```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/daf1498324f2548ef954d5ce950e081c8c66a86d) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev 3578f533"
-```
+### Development compiler with source-defined floating arithmetic
 
-## Development compiler with Foundation string loads
+See the [archived instructions for package 3578f533](https://github.com/TrevorSundberg/tower/blob/310f73860de1ef0bf28b6c8e372050697cfbcd93/docs/install.md#development-compiler-with-source-defined-floating-arithmetic)
+and the [numeric arithmetic flags](type-values.md#binary-arithmetic-on-numeric-types).
 
-On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
-GNU coreutils, install the compiler and its adjacent resources into a fresh
-prefix. This installer verifies all 100 payloads from package commit
-`53139653e6e2a0b6696fec8ff491a021816bf0ec`. The executable was built from
-the source recorded in the [bootstrap manifest](../bootstrap/development.json).
-Its updated grammar accepts the string loads emitted by the Foundation formatter.
+### Development compiler with Foundation string loads
 
-```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/f74820060622e4f0976dac15f9601ae4b5b1bd7d) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev 53139653"
-```
-
-## Development compiler built from `841e48e5`
-
-On Ubuntu 24.04 x86-64, the prerequisites are Bash, curl, CA certificates, GNU
-coreutils, GNU tar and the packages `llvm-19-dev`, `clang-19`, `libc6-dev` and `binutils`.
-
-This Ubuntu x64 build adds native tests that can check a child compiler's diagnostic against a sibling source and expected message. Download the versioned archive and run these commands from its directory. They verify the archive and all 61 compiler payloads. [Linux x64 archive](https://raw.githubusercontent.com/TrevorSundberg/tower/7ae62da06d34354181591fa71bb0a6ba07f89b53/downloads/841e48e5-linux-x64.tar.gz)
-
-```sh
-(
-  set -eu
-  printf '%s  %s\n' 383ff14925771d85624979935c8ac3d2a1543194174580f2eca7f41f2f86f556 \
-    841e48e5-linux-x64.tar.gz | sha256sum --strict --check
-  prefix="$HOME/.local/Tower Dev 841e48e5"
-  mkdir -p "$HOME/.local"
-  mkdir -m 700 "$prefix"
-  tar -xzpf 841e48e5-linux-x64.tar.gz -C "$prefix"
-  cd "$prefix/linux-x64"
-  sha256sum --strict --check SHA256SUMS
-  ./towerc --version
-)
-```
-
-To install the same compiler from Git, run the installer at its immutable blob address. It fetches the payloads from package commit `fb0f85deaeac4123c2f3d191312d30837c33766a`. Repeating the command verifies the existing installation.
-
-```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/1e4d4da4d3ea8e0c18b3319c18a720bbb1788abc) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev 841e48e5"
-```
-
-Save the distribution sample as `example.tower`. The interpreter and the compiled executable each print `42`. [Sample program](../scaffolding/tests/distribution_program.tower)
-
-```sh
-compiler="$HOME/.local/Tower Dev 841e48e5/linux-x64/towerc"
-"$compiler" example.tower --interpret
-"$compiler" example.tower --cc clang-19 -o example && ./example
-```
-
-| Component | SHA-256 |
-| --- | --- |
-| Compiler (2,288,512 bytes) | `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896` |
-| Checksum list | `eeafe1a2b4305839fdc305f6d59f22ad6bf415925bc8afc28d622913b8aa03f8` |
-| Installer | `18c41af8838eeafe2abaf8310fd3f98d296b063124a0cdc5fc2bdae9edd4fd88` |
-
-## Development compiler built from `41de9006`
-
-Download the Ubuntu x64 archive and run these commands from the directory
-containing it. The first check authenticates the entire archive, including
-`development.json`. Extraction uses a new directory so an existing install
-stays usable. [Linux x64 archive](https://raw.githubusercontent.com/TrevorSundberg/tower/7ae62da06d34354181591fa71bb0a6ba07f89b53/downloads/41de9006-linux-x64.tar.gz)
-
-```sh
-(
-  set -eu
-  printf '%s  %s\n' 6dd19c7f17e029d758e41c4732235a36fdf424726eaf895a09e80db45853ab27 \
-    41de9006-linux-x64.tar.gz | sha256sum --strict --check
-  prefix="$HOME/.local/Tower Dev 41de9006"
-  mkdir -p "$HOME/.local"
-  mkdir -m 700 "$prefix"
-  tar -xzpf 41de9006-linux-x64.tar.gz -C "$prefix"
-  cd "$prefix/linux-x64"
-  sha256sum --strict --check SHA256SUMS
-  ./towerc --version
-)
-```
-
-Alternatively, this installer fetches the checksum list and all 60 payloads
-from the pinned package commit. It prints the installed compiler path.
-Running it again verifies the files in that prefix.
-
-```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/84e5332cbfee62843ec79439e7335914e506bd5f) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev 41de9006"
-```
-
-Save the sample as `example.tower` and run the commands below. The interpreter
-and the compiled executable each print `42`. To relocate the installation,
-move the whole prefix and update the compiler path. [Sample program](../scaffolding/tests/distribution_program.tower)
-
-```sh
-compiler="$HOME/.local/Tower Dev 41de9006/linux-x64/towerc"
-"$compiler" example.tower --interpret
-"$compiler" example.tower --cc clang-19 -o example && ./example
-```
-
-| Package component | Identity |
-| --- | --- |
-| Compiler build source | `41de9006adff910a23d810010576ef66934fa1c8` |
-| Package commit used for every installer request | `7e34072d999e1cc8f7d0f619099f32077b67f697` |
-| SHA-256 of `towerc` (2,279,272 bytes) | `e2d03c1e8530fbc5b4dccd147ec388ea0f2663037a26f0f7418ce43eb9dd3e07` |
-| SHA-256 of `linux-x64/SHA256SUMS` | `3a3f5f2e915caf95adeb3cf19a1a90021068ee3cd2262b14bb86e99d106aae64` |
-| SHA-256 of the installer | `0d2c775efcc92bf790af6a62ecb019343d9d7601022621e4f51b7042eb4ec024` |
-
-## Test compiler built from `8bc867b6`
-
-This Linux x64 compiler was built on Ubuntu 24.04.5 with LLVM 19.1.1.
-It supports inline tests, adjacent companions, fixture files and affected-test
-selection. To install from the versioned archive, download it and run these
-commands in the same directory. They verify the archive, extract it into a
-fresh prefix and check all 60 payloads. [Linux x64 archive](https://raw.githubusercontent.com/TrevorSundberg/tower/7ae62da06d34354181591fa71bb0a6ba07f89b53/downloads/8bc867b6-linux-x64.tar.gz)
-
-```sh
-(
-  set -eu
-  printf '%s  %s\n' b6517d0c72adca86ce2255b08efdcf80d2acaa2abfcc5f8622c7ae63d056bbdb \
-    8bc867b6-linux-x64.tar.gz | sha256sum --check
-  prefix="$HOME/.local/Tower Dev 8bc867b6"
-  mkdir -p "$HOME/.local"
-  mkdir -m 700 "$prefix"
-  tar -xzpf 8bc867b6-linux-x64.tar.gz -C "$prefix"
-  cd "$prefix/linux-x64"
-  sha256sum --check SHA256SUMS
-  ./towerc --version
-)
-```
-
-The installer below uses an immutable package revision. It installs the
-compiler in a fresh prefix or verifies the files in a matching prefix.
-
-```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/eff1c8a75b268d02f5c9168fa72e999a5a1cc2bb) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev 8bc867b6"
-```
-
-Keep `linux-x64/towerc` and its adjacent resources together when moving the
-installation. To try it, save the distribution sample as `example.tower` and
-run the following commands in that directory. Both runs print `42`. [Sample program](../scaffolding/tests/distribution_program.tower)
-
-```sh
-compiler="$HOME/.local/Tower Dev 8bc867b6/linux-x64/towerc"
-"$compiler" example.tower --interpret
-"$compiler" example.tower --cc clang-19 -o example && ./example
-```
-
-| Package component | Identity |
-| --- | --- |
-| Compiler build source | `8bc867b69cc6084b9da09a51475c7c740efd9419` |
-| Package commit used for every installer request | `15cacf5ae9a46bbf7d1e5f348a5c9c737331a8b6` |
-| SHA-256 of `towerc` (2,319,768 bytes) | `7315b86e2b2751a9434281125884fc9ed7d223b64603e96b930bc59d274d4138` |
-| SHA-256 of `linux-x64/SHA256SUMS` | `15ae00aa12ae28f926fee13882a4ce81341643725462da4da62fb84def6c05df` |
-| SHA-256 of the installer | `0d4b4bfa643818241887d7cac92e0a789f132a0d724d158eb2fde00f88d99fc6` |
-
-## Published compiler built from `3ae475c2`
-
-Use this command to install the compiler
-built at `3ae475c2` from package commit `e3872c21`. The versioned
-prefix lets you keep an earlier installation alongside it.
-
-```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/30113ef9fec199da4e8a060bc393bd94a5332906) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev 3ae475c2"
-```
-
-The installer prints the executable path. Repeating the command verifies the
-installed copy. If the prefix already contains another version, choose a fresh
-directory and use that path below. To try it, save the [sample Tower program](../scaffolding/tests/distribution_program.tower)
-as `example.tower` in a new directory. Run these commands from that directory.
-Each prints `42`.
-
-```sh
-"$HOME/.local/Tower Dev 3ae475c2/linux-x64/towerc" example.tower --interpret
-"$HOME/.local/Tower Dev 3ae475c2/linux-x64/towerc" example.tower --cc clang-19 -o example && ./example
-```
-
-The installer checks all 59 files in the checksum list before running the
-compiler. On Ubuntu 24.04.5, the matching installation passed verification.
-An installation of the previous version in the requested prefix produced an
-error and preserved its files.
-
-To use the previous `0823b028` compiler, run its original installer.
-
-```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/b7e14bf007857d108c90834230bedae240edb3ba) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev 0823b028"
-```
-
-The earlier `be41c755` compiler also has its original installer and prefix.
-
-```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/7efb6d68a294e8e46b8143a6aac93ab129bbadd8) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev be41c755"
-```
-
-## Previously published compiler
-
-To install or verify the published `902a358f` compiler and its resources from
-`93210484`, use its original command and prefix.
-
-```sh
-installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/5772d8b61771ad95021b2455432e48ae316c8c80) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev"
-```
-
-That installer and the example above passed on Ubuntu 24.04.5 x86-64 with
-LLVM/Clang 19.1.1 and Debian 12 x86-64 with LLVM/Clang 19.1.7 using
-`$HOME/.local/Tower Dev/linux-x64/towerc`.
+See the [archived instructions for package 53139653](https://github.com/TrevorSundberg/tower/blob/310f73860de1ef0bf28b6c8e372050697cfbcd93/docs/install.md#development-compiler-with-foundation-string-loads).

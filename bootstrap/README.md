@@ -1,14 +1,20 @@
 # Development bootstrap
 
-The checked-in `linux-x64/towerc` and its adjacent `share/tower` resources run
+The checked-in `linux-x64/tower` and its adjacent `share/tower` resources run
 directly from the checkout. `build-bootstrap.sh` verifies every pinned member
 with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
+
+Both bootstraps keep the original pinned executable bytes. The names in
+their older built-in help describe the build that produced them. Use the
+[compiler built from source](../docs/install.md#build-from-source) or an
+installed release for the current `tower --run` command.
+
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
 ## Windows x64
 
-`windows-x64/towerc.exe` and its adjacent `share/tower` resources run directly
+`windows-x64/tower.exe` and its adjacent `share/tower` resources run directly
 from the checkout on Windows x64. `windows-x64/lib/kernel32.lib` lets Tower
 programs link any kernel32 function without the Windows SDK. The compiler loads
 `LLVM-C.dll` 19.1.1: `playground/scripts/install_windows_llvm.ps1` installs it,
@@ -25,7 +31,7 @@ The pin was built natively on Windows 11 by `build_windows_x64.ps1` from the
 executable linked from Linux-built CMake objects of the same tree were
 identical. The compiler SHA-256 is
 `90fa442e8b29350309f6e880479b39a8422c36547934dcb1578b6f9f6d5fcd51`. The
-package checks 294 members; the SHA-256 of its `SHA256SUMS` is `226deda9c1ee9f39bd5d3b743cc2cf6024085c919f7356344cb93acc8d24ef67`.
+package checks 294 members; the SHA-256 of its `SHA256SUMS` is `52296afc22de5384dff563943f92f04bd617a94ec867bb49eddfea51d305c43d`.
 
 ## Linux x64
 
@@ -39,7 +45,7 @@ Three successive LLVM 19.1.7 builds and a clean build from the relocated
 package produced identical distributions. The compiler SHA-256 is
 `b27b08dcecd637dd886cc0d6079514f59b190c95d9712bd836057f3662e1fc6c`.
 The package checks 165 members. The SHA-256 of its `SHA256SUMS` is
-`7824921290256933c4e55450507e80b575b6e0da4d8fb8335d95ea004ff17aa7`.
+`e78575b18ab1327214f14ebd17029cd35271cfd3fdaca978ccc03d5bc4d0a0db`.
 
 The preceding Linux x64 development pin built from source base `45b2e4c50` lowers fixed
 integer shifts before temporal recording and carries the independent Foundation
@@ -543,7 +549,7 @@ files and affected-test selection.
 The [Jenkins 129 investigation](../docs/temporal-opcode-research-journal.md#jenkins-129-and-the-default-linux-bootstrap-comparison)
 records the predecessor comparison and candidate provenance. The versioned
 `841e48e5` download and installer use the earlier package at `fb0f85de`.
-See the [Linux install instructions](../README.md#install-the-linux-x64-development-compiler).
+See the [Linux install instructions](../docs/install.md#development-compiler-for-grammar-diagnostics).
 See the [9ab581c8 pin and host verification](../docs/temporal-opcode-research-journal.md#canonical-linux-production-generations-at-9ab581c8)
 and [previous generation record](../docs/compiler_generation_c49c8b37.md). Executable and
 adjacent resources are hashed together in `development.json`, including the
@@ -580,7 +586,7 @@ The documented Ubuntu/LLVM environment in WSL can run the same build directly:
 wsl -d Ubuntu -- bash playground/scripts/build-native.sh
 ```
 
-These commands build `build/native/towerc` plus its complete resources without
+These commands build `build/native/tower` plus its complete resources without
 compiling a project-owned C/C++ seed. The browser compiler at
 [tower-lang.org](https://tower-lang.org/) is another host-independent route for
 editing, rebuilding and downloading compiler output.
@@ -651,8 +657,8 @@ The optional argument names a new destination directory. The default is
 
 ```sh
 ./playground/scripts/build_linux_x64.sh
-build/linux_x64/towerc --version
-TOWER_BOOTSTRAP_COMPILER="$PWD/build/linux_x64/towerc" \
+build/linux_x64/tower --version
+TOWER_BOOTSTRAP_COMPILER="$PWD/build/linux_x64/tower" \
   ./playground/scripts/build_linux_x64.sh build/generation_two
 ```
 
@@ -703,11 +709,11 @@ with CMake and Ninja installed, run
 ```sh
 export TOWER_NATIVE_BUILD="$PWD/build/wasm-reference"
 bash playground/scripts/build-native.sh --configure-only
-cmake --build "$TOWER_NATIVE_BUILD" --target towerc --parallel 4
-tc="$PWD/build/linux_x64/towerc"
+cmake --build "$TOWER_NATIVE_BUILD" --target tower --parallel 4
+tc="$PWD/build/linux_x64/tower"
 "$tc" scaffolding/tests/linux_wasm_resources.tower --library --target x86_64-pc-linux-gnu -o build/check-resources.o
 "$tc" --link-executable build/check-resources.o "$TOWER_NATIVE_BUILD/guest-host-library.o" -o build/check-resources
-build/check-resources "$TOWER_NATIVE_BUILD/towerc" "$tc"
+build/check-resources "$TOWER_NATIVE_BUILD/tower" "$tc"
 ```
 
 The [check](../scaffolding/tests/linux_wasm_resources.tower) builds
@@ -748,16 +754,18 @@ The tools bridge passes its configured value to `build_tools` as the required
 `JOBS` argument after `GUEST_HOST_OBJECT`. Configure the tools cache with
 `-DTOWER_COMPILER_JOBS=2` when intentionally overriding it. Nonpositive or
 nondecimal CMake values fail configuration; the compiler's existing `--jobs`
-parser rejects values outside its supported capacity. Direct user `towerc`
+parser rejects values outside its supported capacity. Direct user `tower`
 invocations retain their existing default worker policy.
 The small foreign fixture compiled after the Wasm build explicitly uses one
 worker; that separate shell command does not inherit CMake cache options.
 
-`package_targets RUNTIME_RESOURCE_DIRECTORY TARGET_DESCRIPTION_DIRECTORY CLANG OUTPUT_DIRECTORY TOWERC`
+`package_targets RUNTIME_RESOURCE_DIRECTORY TARGET_DESCRIPTION_DIRECTORY CLANG OUTPUT_DIRECTORY TOWER`
 uses the native package's bound runtime IR and the repository's `scaffolding/targets`
 directory. Clang produces the five ordinary runtime objects and the two hosted
 Linux runtimes. The supplied Tower compiler builds the process providers for
 all five native targets from the neighboring `scaffolding/host` sources.
+The Playground, installed CLI and native compiler use the same Windows
+exports from `scaffolding/targets/kernel32_exports.def`.
 Tower packages `kernel32.lib`, a lazy `bytes.lib` for the Windows provider
 and the macOS import description `libSystem.tbd`. Packaging does not require
 `llvm-dlltool` or a native CMake build directory.
@@ -854,7 +862,7 @@ This example assumes the ordinary default build. The output paths must be new.
   tools="$(bash playground/scripts/build-bootstrap.sh --tools package_bootstrap)"
   package=build/bootstrap_candidate
   build_command='bash playground/scripts/build-native.sh'
-  "$tools/package_bootstrap" build/native/towerc "$predecessor" "$PWD" \
+  "$tools/package_bootstrap" build/native/tower "$predecessor" "$PWD" \
     "$package" "$build_command"
   (cd "$package/linux-x64" && sha256sum --check SHA256SUMS)
 
@@ -870,13 +878,13 @@ This example assumes the ordinary default build. The output paths must be new.
 Distribute the archive from a location readers can traverse. Its top-level
 members are `development.json`, `linux-x64/` and the source patch when present.
 The packager's enclosing staging directory is private (0700) and stays outside
-the archive. The packager sets `towerc` to 0755 and ordinary payloads to 0644.
+the archive. The packager sets `tower` to 0755 and ordinary payloads to 0644.
 The release umask gives the resource directories 0755 and the checksum list,
 manifest and archive file 0644, even when the source checkout or its ordinary
 build install has owner-only files. An existing package destination is refused.
 The user installer keeps its private installation root.
 
-It writes a directly runnable `linux-x64/towerc`, complete resources, checksum
+It writes a directly runnable `linux-x64/tower`, complete resources, checksum
 list, manifest and optional source patch into a new candidate directory. The
 directory must not exist; publication uses atomic no-replace rename. No archive
 codec or installer is required. SHA-256 is the small shared Tower implementation;

@@ -34,7 +34,7 @@ Use the native Linux x64 development compiler for this example.
 
 ```sh
 mkdir -p build/script_import
-towerc scaffolding/examples/script_import/host.tower -o build/script_import/host
+tower scaffolding/examples/script_import/host.tower -o build/script_import/host
 build/script_import/host
 ```
 

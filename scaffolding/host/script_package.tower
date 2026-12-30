@@ -25,6 +25,10 @@ extern fn frontend_modules_script_count(modules: void*): usize;
 // itself. When it reloads them, it also links the runtime that does so.
 fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, modules: void*, output: u8*, package: ScriptPackage*): bool {
     if frontend_modules_script_count(modules) == 0 { return true; }
+    if request.options.run {
+        driver_error("Dynamic imports need files beside the executable. Build without --run using tower ", request.options.source);
+        return false;
+    }
     var arm64 = driver_same(request.options.target, "aarch64-unknown-linux-gnu") || driver_same(request.options.target, "aarch64-linux-gnu");
     var windows = driver_same(request.options.target, "x86_64-pc-windows-msvc");
     var macos = driver_same(request.options.target, "arm64-apple-macos11");

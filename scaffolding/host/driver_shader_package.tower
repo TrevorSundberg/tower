@@ -22,16 +22,8 @@ extern fn driver_platform_run_status(argv: u8**): i32;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
 
-fn shader_basename(path: u8*): usize {
-    var start: usize = 0;
-    for (var i: usize = 0; path[i] != 0; i++) {
-        if driver_platform_separator(path[i]) { start = i + 1; }
-    }
-    return start;
-}
-
 fn driver_shader_format(request: DriverRequest*, asset: ShaderAsset*, local: WordWorkgroup): bool {
-    var selected = request.provider_path.data + shader_basename(request.provider_path.data);
+    var selected = request.provider_path.data + driver_basename(request.provider_path.data);
     var suffix: u8* = null;
     if driver_same(selected, "vulkan.tower") {
         asset.format = ShaderArtifact.VulkanSpirv; suffix = ".spv";
@@ -151,19 +143,6 @@ fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, stage: W
     return true;
 }
 
-fn shader_output_distinct(left: u8*, right: u8*): bool {
-    if !driver_output_safe(left, right) { return false; }
-    if driver_platform_regular(left) && !driver_platform_spirv_distinct(left, right) { return false; }
-    // Even absent sibling outputs may refer to the same path via two directory aliases.
-    var a = shader_basename(left); var b = shader_basename(right);
-    if !driver_same(left + a, right + b) { return true; }
-    var first: ByteBuffer = default; var second: ByteBuffer = default;
-    defer bytes_dispose(&first); defer bytes_dispose(&second);
-    return bytes_append(&first, left, a) && driver_text(&first, ".") && host_text_terminate(&first)
-        && bytes_append(&second, right, b) && driver_text(&second, ".") && host_text_terminate(&second)
-        && driver_platform_spirv_distinct(first.data, second.data);
-}
-
 fn driver_shader_outputs(request: DriverRequest*, paths: u8**, count: usize): bool {
     for (var i: usize = 0; i < count; i++) {
         var path = paths[i];
@@ -173,7 +152,7 @@ fn driver_shader_outputs(request: DriverRequest*, paths: u8**, count: usize): bo
             if !driver_platform_spirv_distinct(input, path) { driver_error("Shader output overlaps input: ", input); return false; }
         }
         for (var j: usize = 0; j < i; j++) {
-            if !shader_output_distinct(paths[j], path) { driver_error("Shader output paths overlap: ", path); return false; }
+            if !driver_output_pair(paths[j], path) { driver_error("Shader output paths overlap: ", path); return false; }
         }
     }
     return true;
@@ -302,7 +281,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     // Writers to the same package directory serialize only the renames. A
     // reader crossing publications rejects a mixed pair against its digest.
     var parent: ByteBuffer = default; defer bytes_dispose(&parent);
-    if !bytes_append(&parent, options.output, shader_basename(options.output))
+    if !bytes_append(&parent, options.output, driver_basename(options.output))
         || !driver_text(&parent, ".") || !host_text_terminate(&parent) {
         driver_error("Cannot resolve shader package directory: ", options.output); return 1;
     }

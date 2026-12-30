@@ -8,7 +8,7 @@
 rules := $(abspath $(lastword $(MAKEFILE_LIST)))
 here := $(dir $(rules))
 sources := $(abspath $(here)../..)
-TOWERC ?= $(abspath $(sources)/../build/native/towerc)
+TOWERC ?= $(abspath $(sources)/../build/native/tower)
 NODE ?= node
 BROWSERS ?= chromium
 # Binaryen's wasm-opt (on the PATH by default; the binaryen npm package's

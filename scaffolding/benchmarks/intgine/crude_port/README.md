@@ -347,7 +347,7 @@ From the Tower repository root on Linux x64, compile and run the build driver.
 
 ```sh
 mkdir -p build/intgine-standalone
-bootstrap/linux-x64/towerc scaffolding/benchmarks/intgine/crude_port/project.tower \
+bootstrap/linux-x64/tower scaffolding/benchmarks/intgine/crude_port/project.tower \
   --cc clang-19 -o build/intgine-standalone/build-project
 build/intgine-standalone/build-project
 ```
@@ -870,7 +870,7 @@ port=scaffolding/benchmarks/intgine/crude_port
 out=$(mktemp -d)
 trap 'rm -r -- "$out"' EXIT
 for entry in "$port"/*_check.tower; do
-  ./bootstrap/linux-x64/towerc "$entry" --target x86_64-pc-linux-gnu \
+  ./bootstrap/linux-x64/tower "$entry" --target x86_64-pc-linux-gnu \
     --cc clang-19 --numeric-semantics deterministic --jobs 1 -o "$out/check"
   "$out/check"
 done
@@ -964,7 +964,7 @@ world it creates a disabled prefab and a child, clones both, then toggles
 the clone. Build it after the archive from the repository root.
 
 ```sh
-bootstrap/linux-x64/towerc scaffolding/benchmarks/intgine/crude_port/prefab_scene.tower \
+bootstrap/linux-x64/tower scaffolding/benchmarks/intgine/crude_port/prefab_scene.tower \
   --cc clang-19 --link build/intgine-standalone/libintgine.a \
   --link "$(clang-19 -print-file-name=libm.so.6)" -o build/intgine-standalone/prefab-scene
 build/intgine-standalone/prefab-scene
@@ -1211,7 +1211,7 @@ From the repository root, set `kit` to that resource directory and
 
 ```sh
 src=scaffolding/benchmarks/intgine/crude_port
-tc=bootstrap/linux-x64/towerc
+tc=bootstrap/linux-x64/tower
 "$tc" "$src/instrument_recovery.tower" --library --emit object \
   --target x86_64-pc-linux-gnu -o "$out/record.o"
 llvm-objcopy-19 --keep-global-symbol=main "$out/record.o" "$out/main.o"
@@ -1383,7 +1383,7 @@ built from the same checkout so its instrumentation and host agree.
 ```sh
 src=scaffolding/benchmarks/intgine/crude_port
 TOWER_BUILD_JOBS=4 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-tc="$out/compiler/towerc"
+tc="$out/compiler/tower"
 "$tc" scaffolding/tests/native_opcodes/configured/project.tower \
   --target x86_64-pc-linux-gnu --cc clang-19 -o "$out/guest-builder"
 guest="$PWD/$src/match_interval_guest.tower"
@@ -2208,7 +2208,7 @@ for name in bot_input fixed_array hill swept_point; do
     case "$name" in
         hill|swept_point) links=(--link "$out/libintgine.a" --link /lib/x86_64-linux-gnu/libm.so.6) ;;
     esac
-    bootstrap/linux-x64/towerc "$port/${name}_workload.tower" \
+    bootstrap/linux-x64/tower "$port/${name}_workload.tower" \
         --target x86_64-pc-linux-gnu --cc clang-19 "${links[@]}" -o "$out/$name"
 done
 "$out/bot_input"

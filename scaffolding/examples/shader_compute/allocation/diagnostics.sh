@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd)
-: "${TC:?set TC to the qualified towerc}" "${SDK:?set SDK to the Vulkan SDK}"
+: "${TC:?set TC to the qualified tower}" "${SDK:?set SDK to the Vulkan SDK}"
 mkdir "${1:?usage: diagnostics.sh NEW_OUTPUT_DIR}"
 cd "$1"
 src="$d/allocate.tower"

@@ -5,7 +5,7 @@ out=$(cd "${1:?word object directory}" && pwd)
 translate=$(realpath "${2:?compiled SPIRV-Cross translator}")
 site=scaffolding/examples/shader_compute
 testdir=scaffolding/tests/metal_frame
-tc=bootstrap/linux-x64/towerc
+tc=bootstrap/linux-x64/tower
 triple=arm64-apple-macos11
 flags=(--target "$triple" --foundation scaffolding/foundation.tower --jobs 1)
 (

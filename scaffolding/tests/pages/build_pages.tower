@@ -17,7 +17,7 @@ import ..tools.tool_process_linux;
 
 extern fn creat(path: u8*, mode: u32): i32;
 
-struct Pages { towerc: u8*; root: u8*; output: u8*; foundation: ByteBuffer; providers: ByteBuffer; running: vector(i32); jobs: usize; failed: bool; }
+struct Pages { compiler: u8*; root: u8*; output: u8*; foundation: ByteBuffer; providers: ByteBuffer; running: vector(i32); jobs: usize; failed: bool; }
 
 fn page_path(directory: u8*, name: u8*, suffix: u8*): u8* {
     var path: ByteBuffer = default;
@@ -44,23 +44,23 @@ fn finish(pages: Pages*): void {
 }
 
 fn build_program(pages: Pages*, source: u8*, name: u8*): void {
-    var arguments: u8*[15] = {pages.towerc, page_path(page_path(pages.root, source, ""), name, ".tower"), "--jobs", "1",
+    var arguments: u8*[15] = {pages.compiler, page_path(page_path(pages.root, source, ""), name, ".tower"), "--jobs", "1",
         "--no-optimize", "--target", "wasm32-unknown-unknown", "--webidl", "--foundation", pages.foundation.data,
         "--providers", pages.providers.data, "-o", page_path(pages.output, name, ".wasm"), null};
     start(pages, &arguments[0]);
 }
 
 fn build_page(pages: Pages*): void {
-    var arguments: u8*[6] = {pages.towerc, page_path(pages.root, "tools/program_page", ".tower"), "--interpret",
+    var arguments: u8*[6] = {pages.compiler, page_path(pages.root, "tools/program_page", ".tower"), "--interpret",
         "--foundation", pages.foundation.data, null};
     var file = creat(page_path(pages.output, "page", ".html"), 420);
-    if file < 0 || tool_process_status(tool_process_output(pages.towerc, &arguments[0], file)) != 0 { puts("Cannot print the page"); exit(1); }
+    if file < 0 || tool_process_status(tool_process_output(pages.compiler, &arguments[0], file)) != 0 { puts("Cannot print the page"); exit(1); }
     close(file);
 }
 
 fn build_pages(): i32 {
     if getenv("TOWERC") == null { puts("Set TOWERC to the path of the compiler"); return 2; }
-    var pages: Pages = {towerc: getenv("TOWERC"), root: getenv("TOWER_SCAFFOLDING_ROOT") ?? "scaffolding",
+    var pages: Pages = {compiler: getenv("TOWERC"), root: getenv("TOWER_SCAFFOLDING_ROOT") ?? "scaffolding",
         output: getenv("TOWER_PAGES_OUTPUT") ?? "build/pages", jobs: 1, ..default};
     var jobs = atoi(getenv("TOWER_BUILD_JOBS") ?? "2");
     if jobs > 1 { pages.jobs = convert(usize, jobs); }

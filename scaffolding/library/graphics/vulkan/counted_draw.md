@@ -129,7 +129,7 @@ headers/libraries, link it alongside the consumer's existing objects:
 set -eu
 v=scaffolding/library/graphics/vulkan
 (cd bootstrap/linux-x64 && sha256sum -c --status SHA256SUMS)
-bootstrap/linux-x64/towerc "$v/shader_module_c.tower" --library --jobs 1 \
+bootstrap/linux-x64/tower "$v/shader_module_c.tower" --library --jobs 1 \
     --foundation scaffolding/foundation.tower -o shader_module_c.o
 nm -g shader_module_c.o
 cc -I"$v" -c consumer.c -o consumer.o
@@ -224,7 +224,7 @@ set -euo pipefail
 s="$PWD/scaffolding"
 v="$s/library/graphics/vulkan"
 out=$(mktemp -d)
-cc=bootstrap/linux-x64/towerc
+cc=bootstrap/linux-x64/tower
 sdk=${TOWER_SDK_ROOT:-/}
 lib="$sdk/usr/lib/x86_64-linux-gnu"
 rt=bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll
@@ -393,7 +393,7 @@ v=$root/scaffolding/library/graphics/vulkan
 app=$(mktemp -d)
 cp "$v/osd_checks/tower_client/counted_client.tower" "$app/"
 cd "$app"
-cc_tower=("$root/bootstrap/linux-x64/towerc" --library --jobs 1
+cc_tower=("$root/bootstrap/linux-x64/tower" --library --jobs 1
           --foundation "$root/scaffolding/foundation.tower" counted_client.tower)
 "${cc_tower[@]}" --target x86_64-linux-gnu --depfile counted.d -o counted.o
 "${cc_tower[@]}" --target x86_64-w64-windows-gnu --depfile counted-pe.d -o counted.obj
@@ -501,7 +501,7 @@ for stage in produce.comp triangle.vert color.frag; do
     glslangValidator -V --target-env vulkan1.1 "$v/counted_shaders/$stage" -o "$stage.spv"
     spirv-val --target-env vulkan1.1 "$stage.spv"
 done
-"$root/bootstrap/linux-x64/towerc" counted_app.tower --emit exe \
+"$root/bootstrap/linux-x64/tower" counted_app.tower --emit exe \
     --target x86_64-linux-gnu --jobs 1 --foundation "$root/scaffolding/foundation.tower" \
     --sysroot "$sdk" --link "$app/lib/libtower_graphics.so" --link "$loader" \
     --link "$lib/libatomic.so.1" --depfile counted_app.d -o counted_app
@@ -573,7 +573,7 @@ Linux recipe above. From the repository root with its `sdk`, `out` and
 
 ```bash
 v=scaffolding/library/graphics/vulkan
-tc=bootstrap/linux-x64/towerc
+tc=bootstrap/linux-x64/tower
 "$tc" "$v/counted_completion_checks.tower" --library --jobs 1 --foundation "$PWD/scaffolding/foundation.tower" -o "$out/checks.o"
 "$tc" --link-executable "$out/checks.o" --link "$out/runtime.o" \
     --link "$lib/libvulkan.so.1" --link "$lib/libatomic.so.1" --sysroot "$sdk" -o "$out/checks"

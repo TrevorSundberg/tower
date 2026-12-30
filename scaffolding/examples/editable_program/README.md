@@ -11,7 +11,7 @@ executable, and links the runtime that reloads them.
 
 ```sh
 mkdir -p build/installed_match
-towerc scaffolding/examples/editable_program/main.tower -o build/installed_match/match
+tower scaffolding/examples/editable_program/main.tower -o build/installed_match/match
 build/installed_match/match
 ```
 

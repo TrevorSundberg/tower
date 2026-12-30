@@ -20,7 +20,7 @@ set -euo pipefail
 out=$(mktemp -d)
 h=$PWD/scaffolding/examples/shader_compute/temporal_halo
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/towerc" TOWER_SHADER_RESOURCES="$out/compiler/share/tower"
+export TOWERC="$out/compiler/tower" TOWER_SHADER_RESOURCES="$out/compiler/share/tower"
 export SDK=${VULKAN_SDK:-/usr}
 bash "$h/check.sh" "$out/stock"
 bash "$h/working/check.sh" "$out/matrix"

@@ -171,6 +171,6 @@ function(tower_guest_native_resources triple)
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ir}" "${resource}"
       DEPENDS "${ir}" VERBATIM)
     add_custom_target(tower-runtime-resource-${name} DEPENDS "${resource}")
-    add_dependencies(towerc tower-runtime-resource-${name})
+    add_dependencies(tower tower-runtime-resource-${name})
   endforeach()
 endfunction()

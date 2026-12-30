@@ -1,7 +1,7 @@
 import tower;
 
 // library/atomics.tower for a target without threads whose compiler has no atomic
-// instructions, and for the interpreter behind towerc --test. A target with threads
+// instructions, and for the interpreter behind tower --test. A target with threads
 // must never import this.
 export fn tower_atomic_load_acquire_u32(address: u32*): u32 { return *address; }
 export fn tower_atomic_store_release_u32(address: u32*, value: u32): void { *address = value; }

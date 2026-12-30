@@ -17,18 +17,60 @@ fn expect_text(path: u8*, wanted: u8*): void {
         && memcmp(&bytes[0], wanted, strlen(wanted)) == 0, wanted);
 }
 
-fn reject_import(run: u8**, input: u8*, wanted: u8*): void {
+fn reject_compile(run: u8**, input: u8*, wanted: u8*): void {
     run[3] = input;
     var fd = open("diagnostic", 577, 420);
     check(fd >= 0, "diagnostic");
     var result = tool_process_streams(run[0], run, -1, fd);
-    check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "expected a rejected import");
+    check(close(fd) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1, "expected a rejected compilation");
     expect_text("diagnostic", wanted);
 }
 
-fn smoke_browser(): void {
+extern fn link(source: u8*, alias: u8*): i32;
+extern fn symlink(source: u8*, alias: u8*): i32;
+extern fn unlink(path: u8*): i32;
+
+// Exercise only disposable files under the fresh gate output. A hard link
+// has a different real path but shares the compiler or library file ID.
+fn smoke_outputs(): void {
+    var answer = "import tower; fn answer(): i32 { return 42; }\n";
+    store_text("answer.src", answer);
+    check(symlink("answer.src", "answer.tower") == 0, "import alias");
+    store_text("hello.tower", "import tower; import answer; print(answer());\n");
+    var run: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "hello.tower", "-o", "answer.src", "--target", "windows", null};
+    reject_compile(&run[0], "hello.tower", "tower: Refusing to replace a Tower source file\n");
+    expect_text("answer.src", answer);
+    store_text("-part.tower", "import tower; import answer; export fn part(): i32 { return answer(); }\n");
+    store_text("plain.tower", "import tower; print(42);\n");
+    var unit: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "plain.tower", "--unit", "-part.tower",
+        "--project-root", ".", "-o", "answer.src", null};
+    reject_compile(&unit[0], "plain.tower", "tower: Refusing to replace a Tower source file\n");
+    expect_text("answer.src", answer);
+    run[5] = "protected-output";
+    var inputs: u8*[_] = {"tower/lib/host.mjs", "tower/lib/targets/kernel32.lib"};
+    var digest: u8*[_] = {"/usr/bin/sha256sum", inputs[0], inputs[1], null};
+    capture(&digest[0], "protected.sha256", 420);
+    foreach (var input in &inputs) {
+        check(link(input, run[5]) == 0, input);
+        reject_compile(&run[0], "hello.tower", "tower: Refusing to replace the Tower compiler\n");
+        var same: u8*[_] = {"/usr/bin/test", input, "-ef", run[5], null};
+        command(&same[0]);
+        check(unlink(run[5]) == 0, run[5]);
+    }
+    var verify: u8*[_] = {"/usr/bin/sha256sum", "--check", "--quiet", "protected.sha256", null};
+    command(&verify[0]);
+    check(rename("hello.tower", "-demo.tower") == 0, "literal filename");
+    var execute: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "--run", "--no-optimize", "--", "-demo.tower", null};
+    capture(&execute[0], "literal-output", 420);
+    expect_text("literal-output", "42\n");
+    puts("Tower CLI preserved an import, the compiler and a selected library and ran a dash-prefixed file");
+}
+
+fn smoke_browser(current: bool): void {
     var compile: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/browser.tower", "--target", "browser",
-        "--emit", "esm", "--entry", "begin", "-o", "browser output.mjs", null};
+        "--emit", "esm", "--entry", "begin", "-o", "browser output.mjs", "--wasm-memory-bytes", "4294967296", null};
+    // Publication may package an earlier driver without the memory switch.
+    if !current { compile[12] = null; }
     command(&compile[0]);
     // A signed argument would have the same machine signature. Reject it
     // before replacing the working module, then load that module offline.
@@ -52,10 +94,10 @@ fn smoke(location_example: bool, dynamic_example: bool): void {
     // A supplementary character in an imported file occupies one source column.
     // Both failures must leave the original executable usable.
     if location_example {
-        reject_import(&run[0], "checks/main.tower", "tower: checks/point.tower:4:20: Unknown local 'missing'\n");
+        reject_compile(&run[0], "checks/main.tower", "tower: checks/point.tower:4:20: Unknown local 'missing'\n");
     }
     if dynamic_example {
-        reject_import(&run[0], "example/dynamic.tower",
+        reject_compile(&run[0], "example/dynamic.tower",
             "tower: The portable compiler cannot reload example/answer.tower. Use the Playground or the native compiler for import dynamic.\n");
     }
 
@@ -63,7 +105,6 @@ fn smoke(location_example: bool, dynamic_example: bool): void {
     capture(&execute[0], "output", 420);
     expect_text("output", "42\n");
     puts("Tower release driver compiled and ran the two-file example");
-    smoke_browser();
 }
 
 fn package(host: u8*, archive: u8*, node: u8*, license: u8*, windows: bool): void {
@@ -234,18 +275,24 @@ export fn main(argc: i32, argv: u8**): i32 {
     write_text(fd, revision); write_text(fd, ")\n");
     check(close(fd) == 0, "version.txt");
     smoke(location_example, dynamic_example);
+    smoke_browser(argc == 6);
     if argc == 6 {
         smoke_build();
         smoke_process();
-        var compile_rounding: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/rounding.tower", "--target", "linux", "-o", "rounding", null};
-        command(&compile_rounding[0]);
+        smoke_outputs();
+        var compile_check: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/rounding.tower", "--target", "linux", "-o", "rounding", null};
+        command(&compile_check[0]);
         var run_rounding: u8*[_] = {"./rounding", null};
         capture(&run_rounding[0], "rounding-output", 420);
         expect_text("rounding-output", "42\n");
-        compile_rounding[5] = "windows";
-        compile_rounding[7] = "rounding.exe";
-        command(&compile_rounding[0]);
+        compile_check[5] = "windows";
+        compile_check[7] = "rounding.exe";
+        command(&compile_check[0]);
         puts("Tower release CLI ran scalar rounding on Linux x64 and linked it for Windows x64");
+        compile_check[3] = "checks/windows.tower";
+        compile_check[7] = "event.exe";
+        command(&compile_check[0]);
+        puts("Tower release CLI linked Windows event creation, signaling, wait and CloseHandle");
     }
     if argc == 9 {
         var record = release_record(&version[0], revision);

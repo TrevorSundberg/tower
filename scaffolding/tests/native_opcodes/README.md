@@ -25,7 +25,7 @@ differential checks. Put LLVM 19 tools on PATH. An unpacked SDK can set
 
 ```sh
 bash playground/scripts/build_linux_x64.sh build/opcode-compiler
-bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/towerc build/opcode-check
+bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/tower build/opcode-check
 ```
 
 Each fixture produces plain and instrumented LLVM, both guest objects, a
@@ -43,7 +43,7 @@ exercise the Wasm version with the WASI SDK set up as described below.
 
 ```sh
 build/opcode-check/compiler_join extension compiler-sweep
-bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/towerc build/opcode-wasm wasm32-unknown-unknown
+bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/tower build/opcode-wasm wasm32-unknown-unknown
 node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/compiler_join.wasm extension compiler-sweep
 ```
 
@@ -343,7 +343,7 @@ therefore selected by Tower source while the standalone compiler invocation
 below remains useful for inspecting the profile-file ABI.
 
 ```sh
-build/opcode-compiler/towerc scaffolding/tests/whole_program_bulk_expression_fixture.tower \
+build/opcode-compiler/tower scaffolding/tests/whole_program_bulk_expression_fixture.tower \
   --target x86_64-pc-linux-gnu --emit object \
   --execution-profile scaffolding/tests/native_opcodes/execution.profile \
   --optimized-ir build/opcode-check/expression.ll -o build/opcode-check/expression.o
@@ -498,7 +498,7 @@ guest, its ordinary oracle and the Tower session into one executable module.
 
 ```sh
 WASI_LIBC=/path/to/wasi-sysroot/lib/wasm32-wasip1/libc.a \
-  bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/towerc build/opcode-wasm wasm32-unknown-unknown
+  bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/tower build/opcode-wasm wasm32-unknown-unknown
 ```
 
 The Node host supplies argv, clocks and diagnostics. The compiled Wasm code

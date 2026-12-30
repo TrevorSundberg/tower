@@ -2,7 +2,7 @@
 recipe := $(abspath $(lastword $(MAKEFILE_LIST)))
 sources := $(abspath $(dir $(recipe))/../..)
 color := $(sources)/examples/shader_vertex_color
-tc := $(sources)/../bootstrap/linux-x64/towerc
+tc := $(sources)/../bootstrap/linux-x64/tower
 flags := --jobs 1 --foundation $(sources)/foundation.tower
 stages := vertex fragment three_quarter/fragment
 .PHONY: prepare shaders stock

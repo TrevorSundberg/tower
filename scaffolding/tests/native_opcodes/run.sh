@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Link the two independently emitted guest objects into the Tower differential check.
 set -euo pipefail
-tc=$(realpath -e "${1:?towerc}")
+tc=$(realpath -e "${1:?tower}")
 work=$(realpath -m "${2:?output directory}")
 target=${3:-x86_64-pc-linux-gnu}
 sdk=${TOWER_SYSROOT:-/}
@@ -30,7 +30,7 @@ reuse=false
 cache=
 products=(check.o check.ll serial.o interval.o span.o extension.o)
 driver=$(dirname "$tc")
-if [[ -n ${TOWER_NATIVE_BUILD:-} && $tc = "$(realpath -e "$TOWER_NATIVE_BUILD")/towerc" &&
+if [[ -n ${TOWER_NATIVE_BUILD:-} && $tc = "$(realpath -e "$TOWER_NATIVE_BUILD")/tower" &&
       -f $driver/libtower-driver-request-services.so && -f $driver/libtower-execution-services.so ]]; then
     cache="$driver/native-opcode-inputs/$suffix"
     mkdir -p "$cache"

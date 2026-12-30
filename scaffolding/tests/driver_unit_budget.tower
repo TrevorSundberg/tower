@@ -12,7 +12,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var options: DriverOptions;
     var arguments: u8*[6];
     var argument_count = sizeof(decltype(arguments)) / sizeof(u8*);
-    arguments[0] = "towerc";
+    arguments[0] = "tower";
     arguments[1] = "main.tower";
     driver_unit_budget_check(driver_parse(&options, 2, &arguments[0], "target")
         && options.unit_retained_bytes == DriverUnitRetainedByteLimit && !options.unit_retained_policy);

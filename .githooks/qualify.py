@@ -132,8 +132,15 @@ def check_repository_size(base, tree):
                 yield os.fsdecode(name), (oid, int(size))
 
     before = dict(files(base))
+    after = dict(files(tree))
+    # The two pinned bootstraps changed only their Git paths. A copy or a
+    # different blob must still pass the same binary and size checks.
+    for old, new in (("bootstrap/linux-x64/towerc", "bootstrap/linux-x64/tower"),
+                     ("bootstrap/windows-x64/towerc.exe", "bootstrap/windows-x64/tower.exe")):
+        if old in before and old not in after and new not in before:
+            before[new] = before[old]
     total = 0
-    for path, (oid, size) in files(tree):
+    for path, (oid, size) in after.items():
         total += size
         previous = before.get(path)
         if previous and previous[0] == oid:
@@ -196,7 +203,7 @@ def qualify(root, remote, common, base, tree, pushing=False):
         enabled = git("config", "--local", "--bool", "--default", "false", "--get",
                       "tower.reuseLocalQualification") == "true"
         if enabled:
-            paths = (".githooks/pre-commit", ".githooks/local_qualification.tower", "bootstrap/linux-x64/towerc")
+            paths = (".githooks/pre-commit", ".githooks/local_qualification.tower", "bootstrap/linux-x64/tower")
             blobs = dict((line.split("\t")[1], line.split()[2]) for line in
                          git("ls-tree", tree, "--", *paths).splitlines())
             enabled = all(blobs.get(path) == git("hash-object", str(root / path)) for path in paths)
@@ -211,7 +218,7 @@ def qualify(root, remote, common, base, tree, pushing=False):
                 with tempfile.TemporaryDirectory(dir=cache) as temp, record.open("rb") as stream:
                     obj = Path(temp) / "verify.o"
                     helper = Path(temp) / "verify"
-                    subprocess.run([root / "bootstrap/linux-x64/towerc", helper_src, "--library", "--emit", "object",
+                    subprocess.run([root / "bootstrap/linux-x64/tower", helper_src, "--library", "--emit", "object",
                                     "--target", "x86_64-pc-linux-gnu", "--jobs", "1", "-o", obj], check=True, env=env)
                     subprocess.run([llvm / "clang", obj, "-o", helper], check=True, env=env)
                     verified = subprocess.run([helper, identity, digest], stdin=stream)
@@ -230,7 +237,7 @@ def qualify(root, remote, common, base, tree, pushing=False):
             retention_source = fresh / "scaffolding/tools/qualification_inputs.tower"
             if rsync and retention_source.is_file() and (source / ".git").is_dir():
                 helper = staging / "retain-inputs"
-                subprocess.run([fresh / "bootstrap/linux-x64/towerc", retention_source,
+                subprocess.run([fresh / "bootstrap/linux-x64/tower", retention_source,
                                 "--library", "--emit", "object", "-o", staging / "inputs.o"], check=True, env=env)
                 subprocess.run([llvm / "clang", staging / "inputs.o", "-o", helper], check=True, env=env)
                 subprocess.run([helper, source, staging, rsync, str(source / "build/browser-wasi") + "/",

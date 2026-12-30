@@ -27,7 +27,7 @@ sed 's/label A/label B/' "$d/string_a.tower" > "$d/string_b.tower"
 sed 's@// return@   return@' "$d/delimiter.tower" > "$d/active.tower"
 sed '/label A/a\    // inserted line' "$d/bad.tower" > "$d/bad_shifted.tower"
 sed 's@/#@/!@' "$d/grammar.tower" > "$d/changed_rule.tower"
-"$src/bootstrap/linux-x64/towerc" "$t/guest.tower" --jobs 1 --library -o "$p/guest.o"
+"$src/bootstrap/linux-x64/tower" "$t/guest.tower" --jobs 1 --library -o "$p/guest.o"
 for group in offset input; do
     cp "$d/first.tower" "$root"
     cp "$d/original.tower" "$offset"
@@ -50,7 +50,7 @@ for group in offset input; do
         for i in "${!names[@]}"; do
             cp "$d/${names[i]}.tower" "$target"
             status=0
-            "$b/towerc" "$root" --jobs 1 --library --emit "$emit" -o "$o/$i.cold" 2>"$o/$i.cold.err" || status=$?
+            "$b/tower" "$root" --jobs 1 --library --emit "$emit" -o "$o/$i.cold" 2>"$o/$i.cold.err" || status=$?
             if [[ "${expects[i]}" == invalid ]]; then
                 test "$status" = 1
                 test ! -e "$o/$i.cold"

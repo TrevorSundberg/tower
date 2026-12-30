@@ -5,7 +5,7 @@ if [[ -n ${KIT:-} ]]; then
     : "${TOWERC:=$KIT/towerc}"
     export PATH="$KIT/bin:/usr/lib/llvm-19/bin:$PATH"
 else
-    : "${TOWERC:=$src/../build/native/towerc}"
+    : "${TOWERC:=$src/../build/native/tower}"
     llvm_bin=$("${LLVM_CONFIG:-llvm-config-19}" --bindir)
     export PATH="$llvm_bin:$PATH"
 fi

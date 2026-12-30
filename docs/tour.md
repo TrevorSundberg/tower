@@ -267,12 +267,12 @@ remembered. Standard input edits in the playground use the same engine. The sour
 
 ## Native code and the GPU
 
-`towerc` interprets a program or compiles it to a native executable through
+`tower` interprets a program or compiles it to a native executable through
 LLVM. It targets Linux, Windows, macOS and WebAssembly.
 
 ```sh
-towerc example.tower --interpret
-towerc example.tower --cc clang-19 -o example && ./example
+tower example.tower --interpret
+tower example.tower --cc clang-19 -o example && ./example
 ```
 
 Shaders are Tower too. This function compiles to a Vulkan SPIR-V compute
@@ -301,7 +301,7 @@ currently covers initialized integer and boolean variables, direct calls,
 callbacks and simple control flow:
 
 ```sh
-towerc scaffolding/examples/stronghold_counter.tower --profile stronghold --interpret
+tower scaffolding/examples/stronghold_counter.tower --profile stronghold --interpret
 ```
 
 Remove the initial value of `count` in that example and the compiler names

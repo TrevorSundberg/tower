@@ -2,7 +2,7 @@
 # Two edits that each work alone move the first mismatch in a byte loop.
 set -euo pipefail
 p=$(realpath "${1:?private build}")
-tc=$(realpath "${2:?ordinary towerc}")
+tc=$(realpath "${2:?ordinary tower}")
 d=$(realpath -ms "${3:?new sample directory}")
 mkdir "$d" "$d/src"
 "$p/generate" "$d/src" number distinct

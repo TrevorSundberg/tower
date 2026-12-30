@@ -196,7 +196,7 @@ the bundled linker. To exercise the filesystem, use a WASI host with
 working directory, set `ROOT` to this checkout and use the current compiler.
 
 ```sh
-towerc "$ROOT/scaffolding/tests/platform/wasi_files.tower" --target wasm32-wasip1 -o files.wasm
+tower "$ROOT/scaffolding/tests/platform/wasi_files.tower" --target wasm32-wasip1 -o files.wasm
 wasmtime run files.wasm
 mkdir outer inner
 wasmtime run --dir outer::/data --dir inner::/data/nested files.wasm "two words"

@@ -5,8 +5,14 @@ import driver_types;
 test() {
     var options: DriverOptions;
     var arguments: u8*[4];
-    arguments[0] = "towerc";
+    arguments[0] = "tower";
     arguments[1] = "main.tower";
+    arguments[2] = "--run";
+    assert(driver_parse(&options, 3, &arguments[0], "target") && options.run && !options.target_explicit, "Run on host");
+    driver_dispose(&options);
+    arguments[2] = "-h";
+    assert(driver_parse(&options, 3, &arguments[0], "target") && options.help && !options.run, "Short help");
+    driver_dispose(&options);
     arguments[2] = "--cpu";
     arguments[3] = "skylake";
     assert(driver_parse(&options, 4, &arguments[0], "target") && driver_equal(options.cpu, "skylake"), "Explicit CPU profile");
@@ -42,7 +48,7 @@ test() {
         assert(driver_parse(&options, 4, &arguments[0], "target") && options.wasm_memory_bytes == value, value);
         driver_dispose(&options);
     }
-    var browser: u8*[12] = { "towerc", "app.tower", "--target", "browser", "--entry", "show",
+    var browser: u8*[12] = { "tower", "app.tower", "--target", "browser", "--entry", "show",
         "--shell-file", "my page.html", "--pre-js", "first.js", "--post-js", "last.js" };
     assert(driver_parse(&options, countof(browser), &browser[0], "target") && driver_equal(options.emit, "html")
         && options.entry == browser[5] && options.shell_file == browser[7] && options.pre_js == browser[9]
@@ -55,7 +61,27 @@ test() {
             && options.error == convert(u32, DriverOptionError.BrowserInput), name);
         driver_dispose(&options);
     }
-    var library: u8*[11] = { "towerc", "api.tower", "--library", "--emit", "wasm-module",
+    var literal: u8*[4] = {"tower", "--", "-demo.tower", "--version"};
+    assert(driver_parse(&options, 3, &literal[0], "target") && options.source == literal[2], "Dash-prefixed file");
+    driver_dispose(&options);
+    assert(!driver_parse(&options, 4, &literal[0], "target") && options.argument == literal[3], "A second positional file is not a flag");
+    driver_dispose(&options);
+    var product: u8*[5] = {"tower", "api.tower", "--library", "--emit", "llvm-optimized"};
+    assert(driver_parse(&options, 3, &product[0], "target") && options.library
+        && driver_equal(options.emit, "object"), "Library defaults to an object");
+    driver_dispose(&options);
+    var kinds: u8*[6] = {"llvm", "llvm-optimized", "object", "wasm-module", "foundation", "shader-object"};
+    foreach (var kind in &kinds) {
+        product[2] = "--library"; product[3] = "--emit"; product[4] = kind;
+        assert(driver_parse(&options, countof(product), &product[0], "target") && options.library
+            && driver_equal(options.emit, kind), kind);
+        driver_dispose(&options);
+        product[2] = "--emit"; product[3] = kind; product[4] = "--library";
+        assert(driver_parse(&options, countof(product), &product[0], "target") && options.library
+            && driver_equal(options.emit, kind), kind);
+        driver_dispose(&options);
+    }
+    var library: u8*[11] = { "tower", "api.tower", "--library", "--emit", "wasm-module",
         "--export", "read_value", "--export", "write_value", "--wasm-stack-bytes", "65536" };
     assert(driver_parse(&options, countof(library), &library[0], "wasm32-unknown-unknown") && options.library
         && driver_equal(options.emit, "wasm-module") && options.module_export_count == 2

@@ -94,7 +94,7 @@ module-path test also checks the spellings of all five paths.
 ### UTF-8 codec and the public Wasm boundary
 
 At `3ae475c2`, `playground/tests/compiler-utf8.test.mjs` registered three suites.
-All three still run. The native command `towerc --test scaffolding/compiler/utf8.tower`
+All three still run. The native command `tower --test scaffolding/compiler/utf8.tower`
 and direct selection of `scaffolding/compiler/utf8_test.tower` now run the same
 two waves of codec inputs. The native work-test configuration registers
 `tower-utf8-companion-1` and `tower-utf8-companion-4`.
@@ -120,8 +120,8 @@ eight cases with either command. Use `--jobs 4` to exercise the other
 registered compiler width.
 
 ```sh
-towerc --test scaffolding/library/work_graph.tower --test-details --jobs 1
-towerc --test scaffolding/library/work_graph_test.tower --test-details --jobs 1
+tower --test scaffolding/library/work_graph.tower --test-details --jobs 1
+tower --test scaffolding/library/work_graph_test.tower --test-details --jobs 1
 ```
 
 The native CTest names are `tower-work-resume-owner-{1,4}` and
@@ -136,7 +136,7 @@ import `scaffolding/host/memory.tower`.
 
 ### Parser precedence
 
-Run `towerc --test scaffolding/compiler/lr_runtime.tower --jobs 1 --test-details`
+Run `tower --test scaffolding/compiler/lr_runtime.tower --jobs 1 --test-details`
 and repeat with `--jobs 4`. The companion reads named values initialized by
 the [fixture grammars](../scaffolding/tests/precedence_inputs). The binary
 productions use the expression node and capture names understood by Tower's
@@ -244,7 +244,7 @@ The formats suite checks `bit_writer` on partial and full bytes, zero padding, a
 
 ### Aggregate initialization
 
-Run `towerc --test scaffolding/compiler/semantic_aggregates.tower --test-details`
+Run `tower --test scaffolding/compiler/semantic_aggregates.tower --test-details`
 to exercise aggregate initialization through its compiler owner. The two
 `tower-named_initialization_test` CTest entries run the adjacent suite as a
 focused root at one and four workers. Its five blocks cover positional array
@@ -300,8 +300,8 @@ that prints its observations. The browser suite reads those same files.
 [Browser selectors](../playground/tests/foreach.test.mjs)
 
 ```sh
-bootstrap/linux-x64/towerc --test scaffolding/tests/iteration_parallel_unit.tower --test-details --jobs 1
-bootstrap/linux-x64/towerc --test scaffolding/tests/iteration_parallel_unit.tower --test-details --jobs 4
+bootstrap/linux-x64/tower --test scaffolding/tests/iteration_parallel_unit.tower --test-details --jobs 1
+bootstrap/linux-x64/tower --test scaffolding/tests/iteration_parallel_unit.tower --test-details --jobs 4
 node --test --test-concurrency=1 playground/tests/foreach.test.mjs
 ```
 
@@ -348,7 +348,7 @@ the gzip caller.
 
 ### Gzip encoding and publication
 
-Use `towerc --test scaffolding/library/gzip.tower --test-details` for the
+Use `tower --test scaffolding/library/gzip.tower --test-details` for the
 owner or substitute `gzip_test.tower` for direct selection. Six fixed cases
 and 32 seeded cases exercise deterministic encoding, invalid input with a
 previously populated output, and an input borrowed from the output buffer.
@@ -365,7 +365,7 @@ The optional support archive remains an explicit filesystem input.
 
 ### Struct values, reflected fields and source handles
 
-Run `towerc --test scaffolding/compiler/semantic_values.tower --test-details`
+Run `tower --test scaffolding/compiler/semantic_values.tower --test-details`
 to include the four field-access declarations in the owner suite. Select
 `semantic_values_test.tower` directly to run just those four. They exercise
 a nested copy and borrow, assignment through a pointer redirected by the RHS,
@@ -427,7 +427,7 @@ The browser registration `cursor and diagnostic locations share filenames and
 Unicode scalar columns` also runs in `diagnostics.test.mjs`. Its Tower
 companion checks the actual CodeMirror cursor and diagnostic on the same
 document. To run the UTF-8 snapshot check with ordinary companion discovery,
-run `towerc --test scaffolding/compiler/syntax_source_cases/snapshot.tower
+run `tower --test scaffolding/compiler/syntax_source_cases/snapshot.tower
 --test-details --foundation scaffolding/foundation.tower` from the repository
 root. Both fixtures read the same Tower string. [Editor checks](../scaffolding/compiler/syntax_source_cases/editor_test.tower) · [Snapshot check](../scaffolding/compiler/syntax_source_cases/snapshot_test.tower)
 

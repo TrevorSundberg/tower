@@ -33,7 +33,7 @@ function literal(value) {
 // Older selected reactors still produce their own observations. Use the native
 // test entry for those versions, respecting the build script's output directory.
 async function nativeCompiler() {
-  const exe = process.platform === 'win32' ? 'towerc.exe' : 'towerc';
+  const exe = process.platform === 'win32' ? 'tower.exe' : 'tower';
   const cached = join(homedir(), '.cache', 'tower', 'native', exe);
   const installed = fileURLToPath(new URL('build/native/' + exe, root));
   const candidates = process.env.TOWER_NATIVE_BUILD ? [resolve(process.env.TOWER_NATIVE_BUILD, exe)] : [cached, installed];

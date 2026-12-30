@@ -11,7 +11,7 @@ mkdir -p "$1"
 cd "$1"
 (cd "$root/bootstrap/linux-x64" && sha256sum --check --quiet SHA256SUMS)
 for unit in shader_module_c command_begin command_finish indexed_draw_c buffer_upload_record osd_texture_upload_record tight_color_regions bound_image_view create_image image_format_preflight image_allocation_plan image_memory image_retirement; do
-    "$root/bootstrap/linux-x64/towerc" "$v/$unit.tower" --library --jobs 1 \
+    "$root/bootstrap/linux-x64/tower" "$v/$unit.tower" --library --jobs 1 \
         --target x86_64-w64-windows-gnu --foundation "$root/scaffolding/foundation.tower" \
         -o "$unit.obj"
 done

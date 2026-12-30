@@ -471,11 +471,11 @@ fn backend_session_report(s: BackendSession*, functions: void**, count: usize, e
 }
 
 export fn backend_session_compile(s: BackendSession*, root: void*, functions: void**, count: usize, width: u32, flags: u32): u8* {
-    return backend_session_compile_as(s, root, functions, count, width, flags, null);
+    return backend_session_compile_as(s, root, functions, count, width, flags, null, null);
 }
 
 // A null emit value preserves the editor's inspection and object naming policy.
-fn backend_session_compile_as(s: BackendSession*, root: void*, functions: void**, count: usize, width: u32, flags: u32, emit: u8*): u8* {
+fn backend_session_compile_as(s: BackendSession*, root: void*, functions: void**, count: usize, width: u32, flags: u32, emit: u8*, wasm_memory_bytes: u8*): u8* {
     var started = backend_session_clock();
     s.times[0] = started - s.times[0];
     var object_flags = flags &3;
@@ -518,7 +518,7 @@ fn backend_session_compile_as(s: BackendSession*, root: void*, functions: void**
         return backend_session_failure(s, backend_error(s.backend), s.backend.error_offset);
     }
     if !s.object_only {
-        ok = backend_link_plan(s.linker, s.target.data, functions, count, backend_bytes(s.backend), backend_size(s.backend), s.runtime, s.runtime_size);
+        ok = backend_link_plan_with_memory(s.linker, s.target.data, functions, count, backend_bytes(s.backend), backend_size(s.backend), s.runtime, s.runtime_size, wasm_memory_bytes);
         // Argument/input preparation precedes linking. Wall time includes both.
         started = backend_session_clock();
         ok &&= backend_link_wasi(s.linker, s.target.data);
