@@ -89,6 +89,33 @@ test() {
     assert(has_word(planned(&check, "a/other.o"), "wasm32-unknown-unknown") && has_word(planned(&check, "a/other.o"), "-ffreestanding"));
 }
 
+// Test blocks run as a program of this computer, with 1 and with 4 threads in the compiler.
+test() {
+    var systems: CheckSystem[2] = {CheckSystem.Windows, CheckSystem.Linux};
+    foreach (var system in &systems) {
+        var check = check_for(system);
+        set(&check, "tower", "/tower");
+        unit(&check, "core/allocate", "allocate.tower");
+        archive(&check, "core/memory", "core/allocate");
+        unit(&check, "a/one", "one.tower");
+        archive(&check, "a/all", "a/one llvm find:start");
+        native_tests(&check, "a/tests", "tests/some_test.tower", 1, "a/all");
+        native_test_rows(&check, {name: "a/suite", with: "KEY=value", reads: "{build}/a/data", shows: "more", ..default},
+            "{build}/a/made.tower", "--test-suffix _ci_test.tower", 12, "");
+        assert(check.faults.length == 0);
+        var one = planned(&check, "a/tests with 1 thread");
+        assert(has_word(one, "/s/tests/some_test.tower") && has_word(one, "/b/core/native-test.o"));
+        assert(has_word(one, "/b/a/all.a") && has_word(one, "/b/core/memory.a") && !has_word(one, "/b/a/one.o"));
+        assert(has_word(one, system == CheckSystem.Windows ? "/llvm/bin/LLVM-C.dll" : "/llvm/lib/libLLVM.so"));
+        assert(has_word(one, system == CheckSystem.Windows ? "/export:start" : "-Wl,--export-dynamic-symbol=start"));
+        assert(same_text(one.row.shows, "1 test passed for /s/tests/some_test.tower"));
+        var four = planned(&check, "a/suite with 4 threads");
+        assert(has_word(four, "4") && has_word(four, "_ci_test.tower") && has_word(four, "/b/a/made.tower") && four.row.threads == 4);
+        assert(same_text(four.row.shows, "12 tests passed for /b/a/made.tower\nmore"));
+        assert(span_equal(four.environment.data[0], "KEY=value") && span_equal(four.reads.data[1], "/b/a/data"));
+    }
+}
+
 // Only a module whose own statements run is no library.
 test() {
     var check = check_for(CheckSystem.Linux);

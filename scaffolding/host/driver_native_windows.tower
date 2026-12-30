@@ -1,0 +1,32 @@
+import tower;
+import .library.bytes_types;
+import .library.bytes_interface;
+import driver_support;
+import driver_windows;
+
+// What native tests need from Windows: the standard output of the test program, and the DLLs
+// that it is linked with.
+extern fn _dup(fd: i32): i32;
+extern fn _dup2(from: i32, to: i32): i32;
+extern fn _close(fd: i32): i32;
+extern fn _fileno(file: void*): i32;
+extern fn GetSystemDirectoryA(output: u8*, capacity: u32): u32;
+
+export fn driver_platform_test_stdout(argv: u8**, file: void*): i32 {
+    // A new process gets the standard output that this one has at that moment.
+    var standard_output: i32 = 1;
+    var saved = _dup(standard_output);
+    if saved < 0 { driver_error("Cannot keep the standard output while a native test runs", ""); return 1; }
+    defer _close(saved);
+    if _dup2(_fileno(file), standard_output) != 0 { driver_error("Cannot open the native test stdout descriptor", ""); return 1; }
+    var status = driver_platform_run_status(argv);
+    if _dup2(saved, standard_output) != 0 { driver_error("Cannot restore the standard output after a native test", ""); return 1; }
+    return status == 0 ? 0 : 1;
+}
+
+export fn driver_platform_system_library(name: u8*, out: ByteBuffer*): bool {
+    var directory: u8[261];
+    var length = GetSystemDirectoryA(&directory[0], convert(u32, sizeof(decltype(directory))));
+    return length != 0 && convert(usize, length) < sizeof(decltype(directory)) && driver_text(out, &directory[0])
+        && driver_text(out, "\\") && driver_text(out, name) && host_text_terminate(out);
+}

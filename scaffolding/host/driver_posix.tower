@@ -33,6 +33,9 @@ export fn driver_platform_exists(path: u8*): bool {
     return exists;
 }
 
+// Only Windows has DLLs.
+export fn driver_platform_system_library(name: u8*, out: ByteBuffer*): bool { return false; }
+
 export fn driver_platform_separator(byte: u8): bool {
     var separator = byte == 47;
     return separator;

@@ -7,21 +7,14 @@ import elf_types;
 import wasm_bytes;
 import .library.vector;
 
-enum PeOptionalAt: u64 { Magic = 0, CodeSize = 4, DataSize = 8, Entry = 16, Code = 20, ImageBase = 24, SectionAlign = 32, FileAlign = 36, OsVersion = 40, SubsystemVersion = 48, ImageSize = 56, Headers = 60, Subsystem = 68, DllFlags = 70, StackReserve = 72, StackCommit = 80, HeapReserve = 88, HeapCommit = 96, DirectoryCount = 108, Directories = 112 }
 enum PeDirectory: u64 { Export = 0, Import = 1, Exception = 3, Relocation = 5, Iat = 12 }
-enum PeExportAt: u64 { Name = 12, Base = 16, Functions = 20, Names = 24, AddressTable = 28, NameTable = 32, OrdinalTable = 36 }
-var PeDirectoryBytes: u64 = 8;
 var PeDirectoryCount: u64 = 16;
 var PeDosMagic: u64 = 23117;
-var PeSignature: u64 = 17744;
-var PeDosPointerAt: u64 = 60;
-var PeMagic64: u64 = 523;
 var PeExecutableLarge: u64 = 34;
 var PeLibrary: u64 = 8192;
 var PeConsole: u64 = 3;
 var PeNxDynamicHigh: u64 = 352;
 var PeVersion: u64 = 6;
-var PeReserve: u64 = 1048576;
 var PeCommit: u64 = 4096;
 var PeIndirectJump: u64 = 9727;
 
@@ -52,7 +45,7 @@ fn pe_emit_headers(link: PeLink*): bool {
     elf_put(out, optional + convert(u64, PeOptionalAt.Headers), PeWord, link.headers);
     elf_put(out, optional + convert(u64, PeOptionalAt.Subsystem), PeHalf, PeConsole);
     elf_put(out, optional + convert(u64, PeOptionalAt.DllFlags), PeHalf, PeNxDynamicHigh);
-    elf_put(out, optional + convert(u64, PeOptionalAt.StackReserve), PeAddress, PeReserve);
+    elf_put(out, optional + convert(u64, PeOptionalAt.StackReserve), PeAddress, link.stack);
     elf_put(out, optional + convert(u64, PeOptionalAt.StackCommit), PeAddress, PeCommit);
     elf_put(out, optional + convert(u64, PeOptionalAt.HeapReserve), PeAddress, PeReserve);
     elf_put(out, optional + convert(u64, PeOptionalAt.HeapCommit), PeAddress, PeCommit);

@@ -226,11 +226,6 @@ export fn driver_platform_run_with_input(argv: u8**, inputs: DriverArguments*): 
     return status;
 }
 
-export fn driver_platform_test_stdout(argv: u8**, file: void*): i32 {
-    driver_error("Native test linkage requires a Linux GNU host", "");
-    return 1;
-}
-
 extern fn driver_platform_absolute(path: u8*, out: ByteBuffer*): bool;
 
 export fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool {

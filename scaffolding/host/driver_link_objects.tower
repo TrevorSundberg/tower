@@ -3,6 +3,7 @@ import driver_types;
 import driver_support;
 import driver_platform;
 import driver_paths;
+import driver_prepare;
 import driver_linux_libraries;
 import driver_link_input;
 import driver_mapped_file;
@@ -15,65 +16,104 @@ import .library.bytes_interface;
 import .library.vector;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
+// The path of a DLL that every Windows has.
+extern fn driver_platform_system_library(name: u8*, out: ByteBuffer*): bool;
 
-fn driver_object_link_input(backend: BackendLink*, arguments: DriverArguments*, name: u8*, views: vector(DriverMappedFile)*, output: u8*): bool {
-    if driver_platform_regular(output) && !driver_cli_input_safe(name, output) { return false; }
-    if !driver_link_file(backend, views, name) { driver_error("Cannot read linker input: ", name); return false; }
-    driver_argument(arguments, "", name); return arguments.ok;
+// Links objects and libraries without a compiler or linker from outside, for --link-executable
+// and for the programs that run test blocks.
+struct DriverObjectLink {
+    options: DriverOptions*;
+    windows: bool;
+    arguments: DriverArguments;
+    views: vector(DriverMappedFile);
+    backend: BackendLink;
+    path: ByteBuffer;
 }
-fn driver_link_objects(options: DriverOptions*): i32 {
-    if strstr(options.target, "linux") == null || strstr(options.target, "gnu") == null {
-        driver_error("Direct hosted object linking requires a Linux GNU target: ", options.target); return 1;
+fn driver_object_link_close(link: DriverObjectLink*): void {
+    backend_link_inputs_release(&link.backend.generated); vector_dispose(&link.backend.generated);
+    vector_dispose(&link.backend.output); vector_dispose(&link.backend.error);
+    driver_arguments_dispose(&link.arguments); driver_link_files_close(&link.views); bytes_dispose(&link.path);
+}
+
+fn driver_object_link_word(link: DriverObjectLink*, word: u8*): void { driver_argument(&link.arguments, "", word); }
+fn driver_object_link_input(link: DriverObjectLink*, name: u8*): bool {
+    if driver_platform_regular(link.options.output) && !driver_cli_input_safe(name, link.options.output) { return false; }
+    if !driver_link_file(&link.backend, &link.views, name) { driver_error("Cannot read linker input: ", name); return false; }
+    driver_object_link_word(link, name); return link.arguments.ok;
+}
+fn driver_object_link_library(link: DriverObjectLink*, name: u8*): bool {
+    if !link.windows { return driver_linux_library(link.options.target, link.options.sysroot, name, &link.path); }
+    link.path.length = 0;
+    if driver_platform_system_library(name, &link.path) { return true; }
+    driver_error("Only Windows has the library ", name); return false;
+}
+fn driver_object_link_system(link: DriverObjectLink*, name: u8*): bool {
+    return driver_object_link_library(link, name) && driver_object_link_input(link, link.path.data);
+}
+
+fn driver_object_link_start(link: DriverObjectLink*): bool {
+    var options = link.options;
+    if link.windows {
+        // The stack is as large as the one that Linux gives to the first thread.
+        var words: u8*[6] = {"tower-pe-link", "/entry:mainCRTStartup", "/subsystem:console", "/machine:x64", "/timestamp:0", "/stack:8388608"};
+        foreach (var word in &words) { driver_object_link_word(link, word); }
+    } else {
+        var words: u8*[4] = {"tower-elf-link", "-pie", "--export-dynamic", "--dynamic-linker"};
+        foreach (var word in &words) { driver_object_link_word(link, word); }
+        driver_object_link_word(link, strstr(options.target, "aarch64") == options.target ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2");
     }
-    var arguments: DriverArguments = default; driver_arguments_init(&arguments); defer driver_arguments_dispose(&arguments);
-    var views: vector(DriverMappedFile) = default; defer driver_link_files_close(&views);
-    var backend: BackendLink = default;
-    defer {
-        backend_link_inputs_release(&backend.generated); vector_dispose(&backend.generated);
-        vector_dispose(&backend.output); vector_dispose(&backend.error);
-    }
-    var path: ByteBuffer = default; var workers: ByteBuffer = default;
-    defer bytes_dispose(&path); defer bytes_dispose(&workers);
-    driver_argument(&arguments, "", "tower-elf-link"); driver_argument(&arguments, "", "-pie");
-    driver_argument(&arguments, "", "--export-dynamic"); driver_argument(&arguments, "", "--dynamic-linker");
-    driver_argument(&arguments, "", strstr(options.target, "aarch64") == options.target ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2");
     if options.jobs != 0 {
-        if !host_json_unsigned(&workers, convert(u64, options.jobs)) || !host_text_terminate(&workers) { return 1; }
-        driver_argument(&arguments, "--threads=", workers.data);
+        var workers: ByteBuffer = default; defer bytes_dispose(&workers);
+        if !host_json_unsigned(&workers, convert(u64, options.jobs)) || !host_text_terminate(&workers) { return false; }
+        driver_argument(&link.arguments, link.windows ? "/threads:" : "--threads=", workers.data);
     }
-    if !driver_linux_library(options.target, options.sysroot, "Scrt1.o", &path)
-        || !driver_object_link_input(&backend, &arguments, path.data, &views, options.output)
-        || !driver_linux_library(options.target, options.sysroot, "crti.o", &path)
-        || !driver_object_link_input(&backend, &arguments, path.data, &views, options.output) { return 1; }
-    if options.source[0] != 0 && (!driver_output_safe(options.source, options.output) || !driver_object_link_input(&backend, &arguments, options.source, &views, options.output)) { return 1; }
-    if options.test_runtime != null && !driver_object_link_input(&backend, &arguments, options.test_runtime, &views, options.output) { return 1; }
+    return link.windows || (driver_object_link_system(link, "Scrt1.o") && driver_object_link_system(link, "crti.o"));
+}
+
+fn driver_object_link_inputs(link: DriverObjectLink*): bool {
+    var options = link.options;
+    if options.source[0] != 0 && (!driver_output_safe(options.source, options.output) || !driver_object_link_input(link, options.source)) { return false; }
+    if options.test_runtime != null && !driver_object_link_input(link, options.test_runtime) { return false; }
     var runpath: ByteBuffer = default; defer bytes_dispose(&runpath);
     for (var index: usize = 0; index < options.link_count; index++) {
         var input = options.links[index];
-        if text_starts_with(input, "-Wl,-rpath,") || text_starts_with(input, "-Wl,-rpath=") {
-            if runpath.length != 0 && !driver_text(&runpath, ":") { return 1; }
-            if !driver_text(&runpath, input + strlen("-Wl,-rpath,")) { return 1; } continue;
+        if link.windows {
+            if text_starts_with(input, "/export:") { driver_object_link_word(link, input); continue; }
+        } else {
+            if text_starts_with(input, "-Wl,-rpath,") || text_starts_with(input, "-Wl,-rpath=") {
+                if runpath.length != 0 && !driver_text(&runpath, ":") { return false; }
+                if !driver_text(&runpath, input + strlen("-Wl,-rpath,")) { return false; } continue;
+            }
+            if text_starts_with(input, "-Wl,--export-dynamic") { driver_object_link_word(link, input + strlen("-Wl,")); continue; }
+            if driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread") {
+                var name = driver_same(input, "-ldl") ? "libdl.so.2" : (driver_same(input, "-lm") ? "libm.so.6" : "libpthread.so.0");
+                if !driver_object_link_library(link, name) { return false; } input = link.path.data;
+            }
         }
-        if text_starts_with(input, "-Wl,--export-dynamic") { driver_argument(&arguments, "", input + strlen("-Wl,")); continue; }
-        if driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread") {
-            var name = driver_same(input, "-ldl") ? "libdl.so.2" : (driver_same(input, "-lm") ? "libm.so.6" : "libpthread.so.0");
-            if !driver_linux_library(options.target, options.sysroot, name, &path) { return 1; } input = path.data;
-        }
-        if !driver_output_safe(input, options.output) || !driver_object_link_input(&backend, &arguments, input, &views, options.output) { return 1; }
+        if !driver_output_safe(input, options.output) || !driver_object_link_input(link, input) { return false; }
     }
     if runpath.length != 0 {
-        if !host_text_terminate(&runpath) { return 1; }
-        driver_argument(&arguments, "", "-rpath"); driver_argument(&arguments, "", runpath.data);
+        if !host_text_terminate(&runpath) { return false; }
+        driver_object_link_word(link, "-rpath"); driver_object_link_word(link, runpath.data);
     }
-    if !driver_linux_library(options.target, options.sysroot, "libc.so.6", &path)
-        || !driver_object_link_input(&backend, &arguments, path.data, &views, options.output)
-        || !driver_linux_library(options.target, options.sysroot, "crtn.o", &path)
-        || !driver_object_link_input(&backend, &arguments, path.data, &views, options.output) { return 1; }
-    backend.arguments = arguments.values;
-    if !arguments.ok || !backend_link_tower_native(&backend, options.target) {
-        driver_error("", backend.error.data ?? "Cannot allocate linker request"); return 1;
+    return true;
+}
+
+fn driver_link_objects(options: DriverOptions*): i32 {
+    if !driver_object_link_target(options.target) {
+        driver_error("Direct hosted object linking requires a Linux GNU or Windows x64 target: ", options.target); return 1;
     }
-    if !driver_write_file(options.output, backend.output.data, backend.output.length) || !driver_platform_make_executable(options.output) {
+    var link: DriverObjectLink = { options: options, windows: strstr(options.target, "windows") != null, ..default };
+    driver_arguments_init(&link.arguments); defer driver_object_link_close(&link);
+    if !driver_object_link_start(&link) || !driver_object_link_inputs(&link) { return 1; }
+    // What is still missing comes from the system: C's library, and on Windows the system itself.
+    if !driver_object_link_system(&link, link.windows ? "ucrtbase.dll" : "libc.so.6")
+        || !driver_object_link_system(&link, link.windows ? "kernel32.dll" : "crtn.o") { return 1; }
+    link.backend.arguments = link.arguments.values;
+    if !link.arguments.ok || !backend_link_tower_native(&link.backend, options.target) {
+        driver_error("", link.backend.error.data ?? "Cannot allocate linker request"); return 1;
+    }
+    if !driver_write_file(options.output, link.backend.output.data, link.backend.output.length) || !driver_platform_make_executable(options.output) {
         driver_error("Cannot write executable output: ", options.output); return 1;
     }
     return 0;

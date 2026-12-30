@@ -24,6 +24,15 @@ fn backend_pe_input(backend: BackendLink*, link: PeLink*, name: u8*): bool {
     if found == null { return pe_fail(&link.error, PeError.Input, wasm_text_bytes(name), 0); }
     return pe_link_input(link, wasm_text_bytes(name), init(WasmBytes) { data: found.bytes.data, length: found.bytes.length });
 }
+// The number that ends an option, at least 1.
+fn backend_pe_number(text: u8*, maximum: usize, value: usize*): bool {
+    var radix: usize = 10; *value = 0;
+    for (var at: usize = 0; text[at] != 0; at++) {
+        if text[at] < *"0" || text[at] > *"9" || *value > maximum / radix { return false; }
+        *value = *value * radix + convert(usize, text[at] - *"0");
+    }
+    return *value != 0 && *value <= maximum;
+}
 export fn backend_link_tower_pe(backend: BackendLink*, triple: u8*): bool {
     backend.output.length = 0;
     if backend.error.length != 0 { return false; }
@@ -35,7 +44,7 @@ export fn backend_link_tower_pe(backend: BackendLink*, triple: u8*): bool {
         var arg = backend.arguments.data[at];
         if backend_equal(arg, "/subsystem:console") || backend_equal(arg, "/machine:x64") || backend_equal(arg, "/timestamp:0") { continue; }
         if backend_equal(arg, "/dll") { link.dll = true; continue; }
-        var entry: u8* = "/entry:"; var exported: u8* = "/export:"; var output: u8* = "/out:"; var threads: u8* = "/threads:";
+        var entry: u8* = "/entry:"; var exported: u8* = "/export:"; var output: u8* = "/out:"; var threads: u8* = "/threads:"; var stack: u8* = "/stack:";
         if backend_prefix(arg, entry) { link.entry = wasm_text_bytes(arg + backend_length(entry)); continue; }
         if backend_prefix(arg, output) { continue; }
         if backend_prefix(arg, exported) {
@@ -43,14 +52,14 @@ export fn backend_link_tower_pe(backend: BackendLink*, triple: u8*): bool {
             if name.length == 0 || backend_contains(arg, ",") || backend_contains(arg, "=") { ok = pe_fail(&link.error, PeError.Unsupported, name, 0); break; }
             ok = vector_push(&link.exports, name); continue;
         }
-        if backend_prefix(arg, threads) {
-            var count: usize = 0; var first = backend_length(threads); var cursor = first; var radix: usize = 10; var maximum: usize = 256;
-            while arg[cursor] != 0 {
-                if arg[cursor] < *"0" || arg[cursor] > *"9" || count > maximum / radix { break; }
-                count = count * radix + convert(usize, arg[cursor++] - *"0");
+        if backend_prefix(arg, threads) || backend_prefix(arg, stack) {
+            var count: usize = 0; var maximum_threads: usize = 256; var maximum_stack: usize = 1073741824;
+            var threaded = backend_prefix(arg, threads);
+            if !backend_pe_number(arg + backend_length(threaded ? threads : stack), threaded ? maximum_threads : maximum_stack, &count) {
+                ok = pe_fail(&link.error, PeError.Input, wasm_text_bytes(arg), 0); break;
             }
-            if cursor == first || arg[cursor] != 0 || count == 0 || count > maximum { ok = pe_fail(&link.error, PeError.Input, wasm_text_bytes(arg), 0); break; }
-            link.workers = count; continue;
+            if threaded { link.workers = count; } else { link.stack = convert(u64, count); }
+            continue;
         }
         // CLI callers may supply an absolute path as an explicit byte-input
         // identity. It grants no filesystem access and is not a slash option.

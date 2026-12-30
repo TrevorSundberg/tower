@@ -63,7 +63,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if checks {
         var probe_bytes: WasmBytes = { data: probe.data, length: probe.length };
         pe_check_inputs(&inputs, probe_bytes, &link); pe_check_patch_matrix(&inputs, probe_bytes); pe_check_byte_service(&inputs, probe_bytes, &link);
-        pe_check_patch_errors(&inputs, probe_bytes);
+        pe_check_patch_errors(&inputs, probe_bytes); pe_check_dll(&inputs, probe_bytes);
     }
     var file = fopen(argv[1], "wb"); utility_check(file != null, "PE output open");
     var written = fwrite(link.output.data, 1, link.output.length, file);

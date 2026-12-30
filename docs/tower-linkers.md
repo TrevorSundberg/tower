@@ -123,6 +123,12 @@ bounded native build flags `-ldl`, `-lm`, `-lpthread`,
 `-Wl,--export-dynamic[-symbol=NAME]` and `-Wl,-rpath,PATH`. Unknown flags fail.
 This command can link the complete Tower compiler against the LLVM DSO.
 
+For `x86_64-pc-windows-msvc` the same command links COFF objects and libraries on Windows.
+The objects have to define `mainCRTStartup`. DLLs are inputs like shared objects on Linux:
+the linker reads the names that a DLL exports and imports the ones that the program uses.
+`ucrtbase.dll` and `kernel32.dll` from the system folder are always added last, so no
+import library or SDK is needed. `/export:NAME` names a function that the program looks up in itself.
+
 The checked-in Linux bootstrap includes this interface. Linux native compiler,
 test and build-tool executables link through Tower, including runtime binding
 and foreign-name tools used by cross builds. WASI reactor, command and allocator

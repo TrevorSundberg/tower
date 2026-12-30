@@ -1,0 +1,8 @@
+import tower;
+// A process that runs test blocks: runtime_windows with a report for the compiler that started it.
+import host.guest_runtime;
+import host.guest_windows;
+import host.guest_output;
+import host.guest_entry;
+import host.guest_native_test;
+import host.native_test_windows;

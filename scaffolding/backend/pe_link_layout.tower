@@ -8,9 +8,7 @@ import .library.vector;
 import .library.bytes_interface;
 
 var PeDosBytes: u64 = 64;
-var PeSignatureBytes: u64 = 4;
 var PeOptionalBytes: u64 = 240;
-var PeExportHeaderBytes: u64 = 40;
 
 fn pe_output_section(link: PeLink*, name: WasmBytes, flags: u32): u32 {
     for (var at: usize = 0; at < link.sections.length; at++) {

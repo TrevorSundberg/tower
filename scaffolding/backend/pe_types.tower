@@ -42,6 +42,7 @@ var PeWrite: u32 = 2147483648;
 var PePage: u64 = 4096;
 var PeFileAlign: u64 = 512;
 var PeImageBase: u64 = 5368709120;
+var PeReserve: u64 = 1048576;
 var PeImageLimit: u64 = 2147483648;
 var PeSectionLimit: usize = 96;
 var PeDefaultAlign: u64 = 16;
@@ -50,15 +51,24 @@ var PeImportCodeName: u64 = 4;
 var PeImportDataName: u64 = 5;
 var PeShortSignature: u64 = 65535;
 var PeThunkBytes: u64 = 6;
+var PeImportPrefix: u8* = "__imp_";
 var PeImportDescriptorBytes: u64 = 20;
 var PeRuntimeFunctionBytes: u64 = 12;
 var PeBaseRelocationType64: u64 = 40960;
 var PeBaseRelocationType32: u64 = 12288;
+var PeDosPointerAt: u64 = 60;
+var PeSignature: u64 = 17744;
+var PeSignatureBytes: u64 = 4;
+var PeMagic64: u64 = 523;
+var PeDirectoryBytes: u64 = 8;
+var PeExportHeaderBytes: u64 = 40;
 
 enum PeObjectAt: u64 { Machine = 0, Sections = 2, Symbols = 8, SymbolCount = 12, Optional = 16, Flags = 18 }
 enum PeSectionAt: u64 { VirtualSize = 8, Address = 12, Size = 16, Data = 20, Relocations = 24, Lines = 28, RelocationCount = 32, LineCount = 34, Flags = 36 }
 enum PeSymbolAt: u64 { Value = 8, Section = 12, Type = 14, Storage = 16, Aux = 17 }
 enum PeAuxAt: u64 { Association = 12, Selection = 14 }
+enum PeOptionalAt: u64 { Magic = 0, CodeSize = 4, DataSize = 8, Entry = 16, Code = 20, ImageBase = 24, SectionAlign = 32, FileAlign = 36, OsVersion = 40, SubsystemVersion = 48, ImageSize = 56, Headers = 60, Subsystem = 68, DllFlags = 70, StackReserve = 72, StackCommit = 80, HeapReserve = 88, HeapCommit = 96, DirectoryCount = 108, Directories = 112 }
+enum PeExportAt: u64 { Name = 12, Base = 16, Functions = 20, Names = 24, AddressTable = 28, NameTable = 32, OrdinalTable = 36 }
 
 struct PeSection {
     name: WasmBytes; bytes: WasmBytes; size: u64; alignment: u64; flags: u32;
@@ -73,7 +83,9 @@ struct PeSymbol {
 struct PePatch { section: usize; offset: u64; symbol: usize; kind: PeRelocation; }
 struct PeObject { name: WasmBytes; bytes: WasmBytes; sections: vector(PeSection); symbols: vector(PeSymbol); patches: vector(PePatch); }
 struct PeObjectEntry { node: Entity*; object: PeObject*; }
-struct PeArchive { name: WasmBytes; archive: WasmArchive; selected: vector(bool); }
+// A static library, or a DLL with its own name and what it exports.
+struct PeArchive { name: WasmBytes; archive: WasmArchive; selected: vector(bool); dll: WasmBytes; exports: vector(PeDllExport); }
+struct PeDllExport { name: WasmBytes; code: bool; }
 struct PeArchiveEntry { node: Entity*; archive: PeArchive*; }
 struct PeImport { name: WasmBytes; dll: WasmBytes; pointer_name: ByteBuffer; code: bool; thunk: u64; iat: u64; hint: u64; group: usize; }
 struct PeImportEntry { node: Entity*; value: PeImport*; }
@@ -87,6 +99,7 @@ struct PeLink {
     sections: vector(PeOutputSection); dlls: vector(PeDll); exports: vector(WasmBytes);
     output: ByteBuffer; error: PeDiagnostic; entry: WasmBytes; started: bool;
     dll: bool; // /dll: a library image, such as code a running program loads.
+    stack: u64; // /stack:BYTES, the most that the first thread may use
     workers: usize; jobs_run: usize; jobs_peak: usize;
     cancel: function(bool, void*); cancel_context: void*;
     text_index: u32; import_index: u32; export_index: u32; reloc_index: u32;

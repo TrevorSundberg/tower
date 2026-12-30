@@ -1,0 +1,76 @@
+import tower;
+import pe_types;
+import elf_types;
+import wasm_bytes;
+import .library.vector;
+
+// What a DLL offers to a program. The linker takes the DLL itself, the way the ELF linker takes
+// a shared object, so nobody needs an import library for it.
+// PE Format, "Optional Header (Image Only)" and "The .edata Section (Image Only)".
+
+struct PeDllReader { bytes: WasmBytes; sections: u64; section_count: u64; }
+
+// The header of the section that holds an address of the loaded DLL, as a position in the file.
+fn pe_dll_section(reader: PeDllReader*, rva: u64, header: u64*): bool {
+    for (var index: u64 = 0; index < reader.section_count; index++) {
+        *header = reader.sections + index * PeSectionBytes;
+        var start = elf_uint(reader.bytes, *header + convert(u64, PeSectionAt.Address), PeWord);
+        if rva >= start && rva - start < elf_uint(reader.bytes, *header + convert(u64, PeSectionAt.Size), PeWord) { return true; }
+    }
+    return false;
+}
+// Where the file has the bytes that the loaded DLL has at an address.
+fn pe_dll_at(reader: PeDllReader*, rva: u64, size: u64, at: u64*): bool {
+    var header: u64 = 0;
+    if !pe_dll_section(reader, rva, &header) { return false; }
+    var inside = rva - elf_uint(reader.bytes, header + convert(u64, PeSectionAt.Address), PeWord);
+    *at = elf_uint(reader.bytes, header + convert(u64, PeSectionAt.Data), PeWord) + inside;
+    return size <= elf_uint(reader.bytes, header + convert(u64, PeSectionAt.Size), PeWord) - inside && elf_span(reader.bytes, *at, size);
+}
+// One table of the export directory: its address stands at `field`, and it has `size` bytes.
+fn pe_dll_table(reader: PeDllReader*, directory: u64, field: PeExportAt, size: u64, at: u64*): bool {
+    return size == 0 || pe_dll_at(reader, elf_uint(reader.bytes, directory + convert(u64, field), PeWord), size, at);
+}
+
+fn pe_dll_read(library: PeArchive*, bytes: WasmBytes): PeError {
+    if !elf_span(bytes, PeDosPointerAt, PeWord) { return PeError.Input; }
+    var header = elf_uint(bytes, PeDosPointerAt, PeWord) + PeSignatureBytes;
+    if !elf_span(bytes, header - PeSignatureBytes, PeSignatureBytes + PeObjectHeaderBytes)
+        || elf_uint(bytes, header - PeSignatureBytes, PeSignatureBytes) != PeSignature { return PeError.Input; }
+    if elf_uint(bytes, header + convert(u64, PeObjectAt.Machine), PeHalf) != PeMachineX64 { return PeError.Unsupported; }
+    var optional = header + PeObjectHeaderBytes;
+    var optional_bytes = elf_uint(bytes, header + convert(u64, PeObjectAt.Optional), PeHalf);
+    var directories = convert(u64, PeOptionalAt.Directories);
+    var reader: PeDllReader = {
+        bytes: bytes, sections: optional + optional_bytes,
+        section_count: elf_uint(bytes, header + convert(u64, PeObjectAt.Sections), PeHalf)
+    };
+    if optional_bytes < directories + PeDirectoryBytes || !elf_span(bytes, optional, optional_bytes)
+        || !elf_span(bytes, reader.sections, reader.section_count * PeSectionBytes)
+        || elf_uint(bytes, optional, PeHalf) != PeMagic64 { return PeError.Input; }
+    // The first directory is the one of the exports.
+    var exports = elf_uint(bytes, optional + directories, PeWord);
+    var exports_bytes = elf_uint(bytes, optional + directories + PeWord, PeWord);
+    var directory: u64 = 0; var at: u64 = 0; var functions: u64 = 0; var names: u64 = 0; var ordinals: u64 = 0;
+    if !pe_dll_at(&reader, exports, PeExportHeaderBytes, &directory)
+        || !pe_dll_at(&reader, elf_uint(bytes, directory + convert(u64, PeExportAt.Name), PeWord), 1, &at)
+        || !elf_text(bytes, at, &library.dll) || library.dll.length == 0 { return PeError.Input; }
+    var function_count = elf_uint(bytes, directory + convert(u64, PeExportAt.Functions), PeWord);
+    var count = elf_uint(bytes, directory + convert(u64, PeExportAt.Names), PeWord);
+    if !pe_dll_table(&reader, directory, PeExportAt.AddressTable, function_count * PeWord, &functions)
+        || !pe_dll_table(&reader, directory, PeExportAt.NameTable, count * PeWord, &names)
+        || !pe_dll_table(&reader, directory, PeExportAt.OrdinalTable, count * PeHalf, &ordinals) { return PeError.Input; }
+    if !vector_reserve(&library.exports, convert(usize, count)) { return PeError.Allocation; }
+    for (var index: u64 = 0; index < count; index++) {
+        var exported: PeDllExport = default;
+        var ordinal = elf_uint(bytes, ordinals + index * PeHalf, PeHalf);
+        if ordinal >= function_count || !pe_dll_at(&reader, elf_uint(bytes, names + index * PeWord, PeWord), 1, &at)
+            || !elf_text(bytes, at, &exported.name) || exported.name.length == 0 { return PeError.Input; }
+        // An address inside of the directory is the name of a function in another DLL.
+        var address = elf_uint(bytes, functions + ordinal * PeWord, PeWord);
+        exported.code = (address >= exports && address - exports < exports_bytes)
+            || (pe_dll_section(&reader, address, &at) && (elf_uint(bytes, at + convert(u64, PeSectionAt.Flags), PeWord) & convert(u64, PeExecute)) != 0);
+        if !vector_push(&library.exports, exported) { return PeError.Allocation; }
+    }
+    return PeError.None;
+}

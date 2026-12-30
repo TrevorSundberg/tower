@@ -12,6 +12,8 @@ import steps;
 //
 //     core/runtime          memory, print, trap and strict floating point, as an ordinary
 //                           program gets them. One unit, so nothing in it can be replaced
+//     core/native-test      the same without memory, for a process that runs test blocks.
+//                           native_tests in build.tower uses it
 //     core/memory           the same in pieces, and what the compiler wants from a system
 //     core/threads          threads for library.work_pool
 //     core/clock            library.clock and library.threads
@@ -54,6 +56,10 @@ fn runtime_libraries(check: Check*): void {
         set(check, "all-memory", "{all-memory} guest_runtime_copy memcpy guest_runtime_move memmove guest_runtime_fill memset");
     }
     runtime_unit(check, "core/runtime", "compiler/units/runtime_{os-family}_library.tower", "{all-memory} {printing} --exports private");
+
+    set(check, "test-start", check.system == CheckSystem.Windows ? "guest_native_test_start mainCRTStartup" : "guest_native_test_main main");
+    runtime_unit(check, "core/native-test", "compiler/units/runtime_{os}_tests.tower",
+        "{printing} guest_native_test_trap tower_trap --declare guest_program_main tower_main {test-start} --exports private");
 
     unit(check, "core/work", "compiler/units/work_{os}.tower");
     archive(check, "core/threads", check.system == CheckSystem.Windows ? "core/work" : "core/work find:work_thread_entry");

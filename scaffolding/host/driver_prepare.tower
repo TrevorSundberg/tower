@@ -15,6 +15,12 @@ extern fn driver_version(): u8*;
 
 extern fn driver_output_valid(emit: u8*): bool;
 
+// The targets whose objects Tower links to programs by itself, without a compiler or an SDK's
+// linker. Native tests need that for this computer.
+fn driver_object_link_target(target: u8*): bool {
+    return (strstr(target, "linux") != null && strstr(target, "gnu") != null) || driver_same(target, "x86_64-pc-windows-msvc");
+}
+
 // Each spelling selects a bundled runtime and a Tower linker. Other
 // triples can send ordinary executables through the host compiler driver.
 fn driver_stronghold_executable(target: u8*): bool {
@@ -510,8 +516,8 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         if options.test_mode != DriverTestMode.Run || options.test_runtime[0] == 0 {
             driver_error("--test-native-runtime requires --test and a native test runtime object", ""); return 1;
         }
-        if strstr(target, "linux") == null || strstr(target, "gnu") == null {
-            driver_error("Native test linkage requires a Linux GNU host: ", target); return 1;
+        if !driver_object_link_target(target) {
+            driver_error("Native tests need Linux GNU or Windows x64. This computer is ", target); return 1;
         }
     }
     if options.test_mode == DriverTestMode.Run && options.link_count != 0 && options.test_runtime == null {

@@ -74,19 +74,31 @@ fn pe_link_index(link: PeLink*, object: PeObject*, pending: vector(WasmBytes)*):
     }
     return true;
 }
+// A member of a library or an export of a DLL that defines a name.
 struct PeArchiveCandidate { archive: usize; member: usize; next: u32; tail: u32; }
+fn pe_link_candidate(names: WasmNameMap*, candidates: vector(PeArchiveCandidate)*, name: WasmBytes, archive: usize, member: usize): bool {
+    if candidates.length >= convert(usize, PeNoIndex) { return false; }
+    var next = convert(u32, candidates.length); var first = wasm_names_get(names, name);
+    var candidate: PeArchiveCandidate = { archive: archive, member: member, next: PeNoIndex, tail: next };
+    if !vector_push(candidates, candidate) { return false; }
+    if first == PeNoIndex { return wasm_names_set(names, name, next); }
+    var head = &candidates.data[convert(usize, first)]; candidates.data[convert(usize, head.tail)].next = next; head.tail = next;
+    return true;
+}
+// Objects ask for a DLL's function by its name, or with a prefix for its address.
+fn pe_link_candidates(names: WasmNameMap*, name: WasmBytes): u32 {
+    var first = wasm_names_get(names, name);
+    if first != PeNoIndex || !pe_prefix(name, PeImportPrefix) { return first; }
+    var prefix = wasm_text_bytes(PeImportPrefix).length;
+    return wasm_names_get(names, init(WasmBytes) { data: name.data + prefix, length: name.length - prefix });
+}
 fn pe_link_symbols(link: PeLink*): bool {
     var names: WasmNameMap = default; var candidates: vector(PeArchiveCandidate) = default; var pending: vector(WasmBytes) = default;
     defer wasm_names_dispose(&names); defer vector_dispose(&candidates); defer vector_dispose(&pending);
     for (var index: usize = 0; index < link.archives.length; index++) {
-        foreach (var & symbol in &link.archives.data[index].archive.archive.symbols) {
-            if candidates.length >= convert(usize, PeNoIndex) { return false; }
-            var next = convert(u32, candidates.length); var first = wasm_names_get(&names, symbol.name);
-            var candidate: PeArchiveCandidate = { archive: index, member: symbol.member, next: PeNoIndex, tail: next };
-            if !vector_push(&candidates, candidate) { return false; }
-            if first == PeNoIndex { if !wasm_names_set(&names, symbol.name, next) { return false; } }
-            else { var head = &candidates.data[convert(usize, first)]; candidates.data[convert(usize, head.tail)].next = next; head.tail = next; }
-        }
+        var archive = link.archives.data[index].archive;
+        foreach (var & symbol in &archive.archive.symbols) { if !pe_link_candidate(&names, &candidates, symbol.name, index, symbol.member) { return false; } }
+        for (var at: usize = 0 .. archive.exports.length) { if !pe_link_candidate(&names, &candidates, archive.exports.data[at].name, index, at) { return false; } }
     }
     foreach (var & entry in &link.objects) { if !pe_link_index(link, entry.object, &pending) { return false; } }
     if !vector_push(&pending, link.entry) { return false; }
@@ -94,10 +106,18 @@ fn pe_link_symbols(link: PeLink*): bool {
     for (var demand: usize = 0; demand < pending.length; demand++) {
         var name = pending.data[demand];
         if pe_link_lookup(link, name) != null { continue; }
-        var next = wasm_names_get(&names, name);
+        var next = pe_link_candidates(&names, name);
         while next != PeNoIndex && pe_link_lookup(link, name) == null {
             var candidate = candidates.data[convert(usize, next)]; next = candidate.next;
             var archive = link.archives.data[candidate.archive].archive;
+            if archive.dll.length != 0 {
+                var exported = &archive.exports.data[candidate.member];
+                // A variable has only an address there, and no jump that could stand for it.
+                if !exported.code && !pe_prefix(name, PeImportPrefix) { continue; }
+                if !pe_link_dll_export(link, archive, exported)
+                    || !pe_link_index(link, link.objects.data[link.objects.length - 1].object, &pending) { return false; }
+                continue;
+            }
             if archive.selected.data[candidate.member] { continue; }
             archive.selected.data[candidate.member] = true;
             var member = &archive.archive.members.data[candidate.member];

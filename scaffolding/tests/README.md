@@ -44,19 +44,31 @@ test. The first such statement determines the test's position among explicit
 scope. A helper-only file adds zero tests.
 
 
-On a Linux GNU host, `--test-native-runtime OBJECT` selects native execution
-for the same declarations. Build the optional `tower-guest-native-test` target
-and pass its `guest-native-test.o`. Supply native dependencies with the usual
-`--link` arguments, including an allocator when the program requires one.
+On Linux GNU and on Windows x64, `--test-native-runtime OBJECT` selects native
+execution for the same declarations. The check builds that object as
+`core/native-test.o`, and `native_tests` in
+[`check/build.tower`](../check/build.tower) writes the whole command. In a CMake
+build on Linux it is `guest-native-test.o` of the target `tower-guest-native-test`.
+Supply native dependencies with the usual `--link` arguments, including an
+allocator when the program requires one.
 Only pass trusted native inputs. The driver lowers the selected program once
 and runs the linked executable as a child. Guest stdout and stderr remain
-available. The test runtime reserves descriptor 3 in that child for its private
-same-host result. On a trap the driver maps the original offset through the
+available. The child writes its result to a private file of the driver: on Linux
+through descriptor 3, which the test runtime reserves, and on Windows by the path
+in the child's command line. On a trap the driver maps the original offset through the
 request's source table. An early process exit fails the request. A linked run
 with `--test-oracle FILE` compares the child's actual stdout bytes, including
 writes by linked providers. With `--test-affected DIR`, linked suites run on
 every invocation because a provider may read files outside the recorded input
 set. Interpreted suites keep their ordinary affected-test selection.
+
+On Windows the program needs neither Visual Studio nor the Windows SDK. Tower's linker
+takes `ucrtbase.dll` and `kernel32.dll` from the system folder in place of import libraries,
+as it takes `libc.so.6` on Linux. `--link` accepts other DLLs too, `/export:NAME` for a
+function that the program looks up in itself, and objects and static libraries.
+Another system needs its layer beside `host/native_test_linux.tower` and
+`host/native_test_windows.tower`, a branch in `host/driver_link_objects.tower`, and
+`driver_platform_test_stdout`.
 
 Native and in-memory callers pass the same typed rule to
 `frontend_test_selection_open`. The selection owns a byte key containing the
