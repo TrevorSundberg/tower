@@ -66,6 +66,17 @@ struct PlannedStep {
     needs: vector(usize);       // steps that must have passed before. The engine fills this in
 }
 
+// A module or a library that programs can link. The functions in build.tower add them, and
+// the folder {build} gets NAME.o or NAME.a.
+struct BuildPart {
+    name: u8*;
+    parts: u8*;     // a library: the list of what is in it. Null for a module
+    source: u8*;    // a module: its whole path
+    names: u8*;     // the words after the two files of host/runtime_bind.tower, or null
+    main: bool;     // its statements outside of functions run when the program starts
+    runtime: bool;  // it defines memcpy and the like, so Clang must not put calls to them in
+}
+
 // The computer that runs the check.
 enum CheckSystem: u8 { Windows, Linux, MacOS }
 
@@ -74,6 +85,7 @@ struct Check {
     arm64: bool;                // otherwise x64
     values: vector(CheckValue);
     steps: vector(PlannedStep);
+    parts: vector(BuildPart);
     faults: ByteBuffer;         // what is wrong with the table, one line each. Must stay empty
 }
 

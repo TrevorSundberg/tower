@@ -1,0 +1,217 @@
+import tower;
+import library.byte_span;
+import library.text_builder;
+import library.vector;
+import steps;
+
+// Rows that compile modules, make libraries and link programs. Names are paths below
+// {build} without an ending.
+//
+//     unit(check, "regex/suite", "tests/regex_test.tower");          // {build}/regex/suite.o
+//     program(check, "regex/suite", "regex/suite core/memory");      // {build}/regex/suite{exe}
+//
+// A list of parts holds:
+//     NAME         a module or a library that is in the table already
+//     llvm         LLVM's library
+//     find:NAME    a function that the program looks up by its name while it runs
+// A library may name other libraries, llvm and find:NAME too. Programs that link it get them.
+// Unlike in a command, a {value} in a list may stand for several names.
+
+// Compiles one module with the checked-in compiler, and gives its functions other names if
+// it asks for that.
+fn module_unit(check: Check*, unit: BuildPart): void {
+    set(check, "unit", unit.name);
+    set(check, "unit-source", unit.source);
+    if unit.source[0] != b'{' { set(check, "unit-source", "{scaffolding}/{unit-source}"); }
+    unit.source = "{unit-source}";
+    unit = *add_part(check, unit);
+    if unit.names == null {
+        compile_unit(check, unit, "object", "{unit}.o");
+        return;
+    }
+    compile_unit(check, unit, unit.runtime ? "llvm" : "llvm-optimized", "{unit}.unbound.ll");
+    binder(check);
+    set(check, "unit", unit.name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/core/runtime-bind{exe} {build}/{unit}.unbound.ll {build}/{unit}.ll ").text(unit.names);
+    step(check, {name: "{unit}.ll", run: line_text(&line), makes: "{unit}.ll", ..default});
+    line.clear();
+    // With -target alone, Clang adds the version of the installed Visual C++ to the triple.
+    line.text("{clang} -target {triple} -Xclang -triple -Xclang {triple} -O2");
+    // Without this, Clang calls functions of libgcc for atomic operations.
+    if check.arm64 && check.system == CheckSystem.Linux { line.text(" -mno-outline-atomics"); }
+    if unit.runtime { line.text(" -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all"); }
+    line.text(" -c {build}/{unit}.ll -o {build}/{unit}.o");
+    step(check, {name: "{unit}.o", run: line_text(&line), makes: "{unit}.o", ..default});
+}
+fn compile_unit(check: Check*, unit: BuildPart, emit: u8*, file: u8*): void {
+    set(check, "unit-file", file);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{first} {unit-source} --jobs 1 --target {triple}");
+    if !unit.main { line.text(" --library"); }
+    line.text(" --emit ").text(emit);
+    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+    line.text(" -o {build}/{unit-file} --depfile {build}/{unit-file}.d");
+    step(check, {name: "{unit-file}", run: line_text(&line), makes: "{unit-file}",
+        depfile: "{build}/{unit-file}.d", memory: 900, ..default});
+}
+
+// A module as {build}/NAME.o. `source` is its path below {scaffolding}, or starts with a
+// {value} of its own.
+fn unit(check: Check*, name: u8*, source: u8*): void { module_unit(check, {name: name, source: source, ..default}); }
+
+// The same for a module with statements outside of functions. They run when the program
+// starts, and only then may its variables change.
+fn main_unit(check: Check*, name: u8*, source: u8*): void {
+    module_unit(check, {name: name, source: source, main: true, ..default});
+}
+
+// A module that defines functions of Tower's runtime. It cannot use their real names, so
+// `names` lists its own name and the real one of each: "my_allocate tower_allocate".
+// The other words of host/runtime_bind.tower may stand there too.
+fn bound_unit(check: Check*, name: u8*, source: u8*, names: u8*): void {
+    module_unit(check, {name: name, source: source, names: names, ..default});
+}
+
+// The same for a runtime that stands alone, down to memcpy.
+fn runtime_unit(check: Check*, name: u8*, source: u8*, names: u8*): void {
+    module_unit(check, {name: name, source: source, names: names, runtime: true, ..default});
+}
+
+// The program that gives functions their real names. It runs on this computer, also when
+// {triple} is another target later on.
+fn binder(check: Check*): void {
+    foreach (var &part in &check.parts) { if span_equal(part.name, "core/runtime-bind") { return; } }
+    unit(check, "core/runtime-bind", "host/runtime_bind.tower");
+    program(check, "core/runtime-bind", "core/runtime-bind llvm");
+}
+
+// Modules as {build}/NAME.a. A program gets only those of them that it needs.
+fn archive(check: Check*, name: u8*, parts: u8*): void {
+    set(check, "archive", name);
+    var step_name = filled(check, name, "{archive}.a");
+    add_part(check, {name: name, parts: parts, ..default});
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(span_contains(value_of(check, "triple"), "windows") ? "{llvm}/bin/lld-link{exe} /lib /nologo /out:{build}/{archive}.a"
+        : "{llvm}/bin/llvm-ar{exe} rcs {build}/{archive}.a");
+    var found = library_units(check, step_name, parts, &line);
+    if found { step(check, {name: step_name, run: line_text(&line), makes: "{archive}.a", ..default}); }
+}
+// Adds the files of the modules in a list to the command. False if there is none.
+fn library_units(check: Check*, step: u8*, parts: u8*, line: TextBuilder*): bool {
+    var found = false;
+    var words: vector(u8*) = default; defer vector_dispose(&words);
+    list_words(check, step, parts, &words);
+    foreach (var word in &words) {
+        var part = names_a_part(word) ? part_of(check, step, word) : null;
+        if part == null || part.source == null { continue; }
+        line.text(" {build}/").text(part.name).text(".o");
+        found = true;
+    }
+    return found;
+}
+
+// Modules and libraries as {build}/NAME{exe}. One of them has main(argc, argv).
+fn program(check: Check*, name: u8*, parts: u8*): void {
+    set(check, "program", name);
+    var step_name = filled(check, name, "{program} (program)");
+    var linked: LinkedParts = default; defer linked_parts_close(&linked);
+    link_parts(check, step_name, parts, &linked);
+    program_step(check, step_name, "{program}{exe}", &linked);
+}
+fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*): void {
+    set(check, "program-file", makes);
+    var line: TextBuilder = default; defer line.dispose();
+    match check.system {
+        CheckSystem.Windows => {
+            // With the dynamic Visual C++ runtime, like the compiler itself. lld-link finds the
+            // folders of Visual C++ and the Windows SDK. /Brepro leaves the time out of the file.
+            line.text("{llvm}/bin/lld-link{exe} /nologo /Brepro /noimplib /subsystem:console /entry:mainCRTStartup");
+            line.text(" /out:{build}/{program-file}");
+            foreach (var name in &linked.finds) { line.text(" /export:").text(name); }
+            linked_files(linked, &line);
+            if linked.llvm { line.text(" {llvm}/lib/LLVM-C.lib"); }
+            line.text(" kernel32.lib msvcrt.lib ucrt.lib vcruntime.lib oldnames.lib");
+        }
+        CheckSystem.Linux => {
+            line.text("{first} --jobs 1 --link-executable");
+            linked_files(linked, &line);
+            foreach (var name in &linked.finds) { line.text(" -Wl,--export-dynamic-symbol=").text(name); }
+            if linked.llvm { line.text(" {llvm}/lib/libLLVM.so"); }
+            line.text(" -lm -ldl -lpthread -o {build}/{program-file}");
+        }
+        _ => {
+            line.text("{clang} -target {triple}");
+            linked_files(linked, &line);
+            if linked.llvm { line.text(" {llvm}/lib/libLLVM.dylib"); }
+            line.text(" -o {build}/{program-file}");
+        }
+    }
+    step(check, {name: step_name, run: line_text(&line), makes: "{program-file}", ..default});
+}
+
+// Everything that a list of parts brings into a program, each part once.
+struct LinkedParts {
+    parts: vector(BuildPart);   // in the order in which they are linked
+    finds: vector(u8*);         // the names after find:
+    llvm: bool;
+}
+fn linked_parts_close(linked: LinkedParts*): void { vector_dispose(&linked.parts); vector_dispose(&linked.finds); }
+
+fn link_parts(check: Check*, step: u8*, parts: u8*, linked: LinkedParts*): void {
+    var words: vector(u8*) = default; defer vector_dispose(&words);
+    list_words(check, step, parts, &words);
+    foreach (var word in &words) { link_part(check, step, word, linked); }
+}
+fn link_part(check: Check*, step: u8*, word: u8*, linked: LinkedParts*): void {
+    if span_equal(word, "llvm") { linked.llvm = true; return; }
+    if !names_a_part(word) { add_name(&linked.finds, word + text_length("find:")); return; }
+    var part = part_of(check, step, word);
+    if part == null { return; }
+    foreach (var &other in &linked.parts) { if span_equal(other.name, part.name) { return; } }
+    if !vector_push(&linked.parts, *part) { no_memory(); }
+    if part.parts == null { return; }
+    // The modules of a library are in its file. The rest of its list goes to the program.
+    var words: vector(u8*) = default; defer vector_dispose(&words);
+    list_words(check, step, part.parts, &words);
+    foreach (var inner in &words) {
+        var member = names_a_part(inner) ? part_of(check, step, inner) : null;
+        if member == null || member.source == null { link_part(check, step, inner, linked); }
+    }
+}
+fn linked_files(linked: LinkedParts*, line: TextBuilder*): void {
+    foreach (var &part in &linked.parts) {
+        line.text(" {build}/").text(part.name).text(part.parts == null ? ".o" : ".a");
+    }
+}
+
+fn list_words(check: Check*, step: u8*, list: u8*, out: vector(u8*)*): void {
+    var text = filled(check, step, list); defer free(text);
+    filled_words(check, step, text, "", out);
+}
+fn names_a_part(word: u8*): bool { return !span_equal(word, "llvm") && !text_starts_with(word, "find:"); }
+fn add_name(names: vector(u8*)*, name: u8*): void {
+    foreach (var other in names) { if span_equal(other, name) { return; } }
+    if !vector_push(names, name) { no_memory(); }
+}
+// Null, and a fault, if no function above has added it.
+fn part_of(check: Check*, step: u8*, name: u8*): BuildPart* {
+    foreach (var &part in &check.parts) { if span_equal(part.name, name) { return part; } }
+    check_fault(check, step, "no module or library above it has the name", name);
+    return null;
+}
+// Returns the part in the table, with all values filled in.
+fn add_part(check: Check*, part: BuildPart): BuildPart* {
+    part.name = filled(check, part.name, part.name);
+    part.source = filled(check, part.name, part.source);
+    part.names = filled(check, part.name, part.names);
+    part.parts = filled(check, part.name, part.parts);
+    foreach (var &other in &check.parts) { if span_equal(other.name, part.name) { return other; } }
+    if !vector_push(&check.parts, part) { no_memory(); }
+    return &check.parts.data[check.parts.length - 1];
+}
+fn line_text(line: TextBuilder*): u8* {
+    var text = line.c_text();
+    if text == null { no_memory(); }
+    return text;
+}

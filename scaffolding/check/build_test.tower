@@ -1,0 +1,86 @@
+import tower;
+import library.testing;
+import library.byte_span;
+import library.vector;
+import build;
+import steps;
+
+fn check_for(system: CheckSystem): Check {
+    var check: Check = default;
+    check.system = system;
+    set(&check, "build", "/b");
+    set(&check, "scaffolding", "/s");
+    set(&check, "exe", system == CheckSystem.Windows ? ".exe" : "");
+    set(&check, "triple", system == CheckSystem.Windows ? "x86_64-pc-windows-msvc" : "x86_64-pc-linux-gnu");
+    set(&check, "first", "/first");
+    set(&check, "clang", "/clang");
+    set(&check, "llvm", "/llvm");
+    return check;
+}
+fn planned(check: Check*, name: u8*): PlannedStep* {
+    foreach (var &step in &check.steps) { if span_equal(step.row.name, name) { return step; } }
+    return null;
+}
+fn has_word(step: PlannedStep*, word: u8*): bool {
+    foreach (var other in &step.words) { if span_equal(other, word) { return true; } }
+    return false;
+}
+
+// A module, a library and a program that takes them.
+test() {
+    var systems: CheckSystem[3] = {CheckSystem.Windows, CheckSystem.Linux, CheckSystem.MacOS};
+    foreach (var system in &systems) {
+        var check = check_for(system);
+        unit(&check, "a/one", "one.tower");
+        unit(&check, "a/two", "{build}/made/two.tower");
+        set(&check, "both", "a/one a/two");
+        archive(&check, "a/all", "{both} llvm find:start");
+        unit(&check, "a/main", "main.tower");
+        program(&check, "a/run", "a/main a/all");
+        assert(check.faults.length == 0 && check.steps.length == 5);
+        var one = planned(&check, "a/one.o");
+        assert(has_word(one, "/s/one.tower") && has_word(one, "--library") && has_word(one, "object"));
+        assert(span_equal(one.makes.data[0], "/b/a/one.o") && span_equal(one.row.depfile, "/b/a/one.o.d"));
+        assert(has_word(planned(&check, "a/two.o"), "/b/made/two.tower"));
+        var all = planned(&check, "a/all.a");
+        assert(has_word(all, "/b/a/one.o") && has_word(all, "/b/a/two.o"));
+        var run = planned(&check, "a/run (program)");
+        // The program gets the library and what that brings, but not its modules again.
+        assert(has_word(run, "/b/a/main.o") && has_word(run, "/b/a/all.a") && !has_word(run, "/b/a/one.o"));
+        assert(span_equal(run.makes.data[0], system == CheckSystem.Windows ? "/b/a/run.exe" : "/b/a/run"));
+        if system == CheckSystem.Windows { assert(has_word(run, "/export:start") && has_word(run, "/llvm/lib/LLVM-C.lib")); }
+        if system == CheckSystem.Linux { assert(has_word(run, "-Wl,--export-dynamic-symbol=start") && has_word(run, "/llvm/lib/libLLVM.so")); }
+    }
+}
+
+// A module that defines functions of the runtime passes through the binder and Clang.
+test() {
+    var check = check_for(CheckSystem.Windows);
+    set(&check, "names", "mine tower_trap");
+    bound_unit(&check, "a/trap", "trap.tower", "{names} --state compiler-host");
+    assert(check.faults.length == 0);
+    assert(planned(&check, "core/runtime-bind (program)") != null && planned(&check, "a/trap.unbound.ll") != null);
+    var bound = planned(&check, "a/trap.ll");
+    assert(has_word(bound, "/b/core/runtime-bind.exe") && has_word(bound, "mine") && has_word(bound, "tower_trap"));
+    assert(has_word(planned(&check, "a/trap.o"), "/clang") && !has_word(planned(&check, "a/trap.o"), "-ffreestanding"));
+    // The binder stays a program of this computer when the target changes.
+    var before = check.steps.length;
+    set(&check, "triple", "wasm32-unknown-unknown");
+    runtime_unit(&check, "a/other", "trap.tower", "{names}");
+    assert(check.faults.length == 0 && check.steps.length == before + 3);
+    assert(has_word(planned(&check, "a/other.o"), "wasm32-unknown-unknown") && has_word(planned(&check, "a/other.o"), "-ffreestanding"));
+}
+
+// Only a module whose own statements run is no library.
+test() {
+    var check = check_for(CheckSystem.Linux);
+    main_unit(&check, "a/main", "main.tower");
+    assert(check.faults.length == 0 && !has_word(planned(&check, "a/main.o"), "--library"));
+}
+
+// A name that nothing makes is a fault.
+test() {
+    var check = check_for(CheckSystem.Windows);
+    program(&check, "a/run", "a/missing");
+    assert(check.faults.length != 0);
+}
