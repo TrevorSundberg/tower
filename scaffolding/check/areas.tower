@@ -16,6 +16,7 @@ import area_wasm;
 import area_intgine;
 import area_driver;
 import area_shaders;
+import area_spirv;
 import area_library;
 import area_editor;
 import area_examples;
@@ -55,6 +56,7 @@ fn areas(check: Check*): void {
     area_intgine(check);
     area_driver(check);
     area_shaders(check);
+    area_spirv(check);
     area_library(check);
     area_editor(check);
     area_examples(check);

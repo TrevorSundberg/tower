@@ -1,0 +1,97 @@
+import tower;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.json;
+import .library.json_map;
+import .library.json_types;
+import .library.program;
+import .library.text_builder;
+
+// spirv_grammar VERSION CORE.json GLSL.json OUTPUT.tower
+//
+// Writes backend/spirv_table.tower, the names and numbers of SPIR-V, from the two grammar files in
+// this version of Khronos' project SPIRV-Headers. area_spirv.tower runs it.
+
+struct Grammar { groups: TextBuilder; count: usize; }
+// What the members of an entry are called.
+struct GrammarEntry { name: u8*; number: u8*; operands: u8*; }
+
+fn grammar_text(object: JsonValue, member: u8*): ByteSpan {
+    var text = json_text(json_member(object, member));
+    return {text.data, text.length};
+}
+// A / stands between operands that come together. The numbers of OpSwitch have the type of its
+// first operand, and the grammar files have no word for that.
+fn grammar_kind(kind: ByteSpan): ByteSpan {
+    return span_equal(kind, "PairLiteralIntegerIdRef") ? "LiteralOfSelector/IdRef" : span_equal(kind, "PairIdRefLiteralInteger") ? "IdRef/LiteralInteger"
+        : span_equal(kind, "PairIdRefIdRef") ? "IdRef/IdRef" : kind;
+}
+
+// Adds a group: "KIND NAME", then a line "NAME NUMBER OPERAND..." for each entry. With `class` it
+// takes only the instructions of that class.
+fn grammar_group(out: Grammar*, kind: u8*, name: ByteSpan, entries: JsonValue, parts: GrammarEntry, class: ByteSpan): void {
+    var lines: TextBuilder = default; defer lines.dispose();
+    foreach (var &entry in &entries) {
+        // Only an extension has what no version has.
+        if span_equal(grammar_text(*entry, "version"), "None") { continue; }
+        if class.length != 0 && !span_equal(grammar_text(*entry, "class"), class) { continue; }
+        lines.text("\\n").text(grammar_text(*entry, parts.name)).text(" ").text(grammar_text(*entry, parts.number));
+        var operands = json_member(*entry, parts.operands);
+        foreach (var &operand in &operands) { lines.text(" ").text(grammar_kind(grammar_text(*operand, "kind"))).text(grammar_text(*operand, "quantifier")); }
+    }
+    if lines.span().length == 0 { return; }
+    out.groups.text(out.count == 0 ? "" : ",\n").text("        \"").text(kind).text(" ").text(name).text(lines.span()).text("\"");
+    out.count++;
+}
+
+fn grammar_read(path: u8*, source: ByteBuffer*, document: JsonDocument*): bool {
+    if file_read_all(path, maxof(usize) - 1, source) == 0 && json_read(document, source.data, source.length) { return true; }
+    program_print("Cannot read this grammar:"); program_print(path);
+    return false;
+}
+
+fn spirv_grammar(): i32 {
+    var arguments: ByteBuffer[4] = default;
+    for (var i: usize = 0 .. countof(arguments)) {
+        if !program_argument(i, &arguments[i]) { program_print("Usage: spirv_grammar VERSION CORE.json GLSL.json OUTPUT.tower"); return 2; }
+    }
+    var core_text: ByteBuffer = default; var glsl_text: ByteBuffer = default;
+    var core_file: JsonDocument = default; var glsl_file: JsonDocument = default;
+    if !grammar_read(arguments[1].data, &core_text, &core_file) || !grammar_read(arguments[2].data, &glsl_text, &glsl_file) { return 1; }
+
+    var core = json_root(&core_file);
+    var out: Grammar = default;
+    var instruction: GrammarEntry = {"opname", "opcode", "operands"};
+    var classes = json_member(core, "instruction_printing_class");
+    foreach (var &class in &classes) {
+        var tag = grammar_text(*class, "tag");
+        grammar_group(&out, "Instructions", tag, json_member(core, "instructions"), instruction, tag);
+    }
+    var kinds = json_member(core, "operand_kinds");
+    foreach (var &kind in &kinds) {
+        grammar_group(&out, span_equal(grammar_text(*kind, "category"), "BitEnum") ? "Mask" : "Names", grammar_text(*kind, "kind"),
+            json_member(*kind, "enumerants"), {"enumerant", "value", "parameters"}, "");
+    }
+    grammar_group(&out, "Functions", "GLSL.std.450", json_member(json_root(&glsl_file), "instructions"), instruction, "");
+
+    var file: TextBuilder = default;
+    file.text("// SPDX-License-Identifier: MIT\n")
+        .text("// Contains data translated to Tower and changed. The Upstream lines name each source.\n")
+        .text("//   Copyright (c) 2014-2024 The Khronos Group Inc.\n")
+        .text("//   The standard itself is at https://www.khronos.org/registry/.\n")
+        .text("import tower;\n\n")
+        .text("// The names and numbers of SPIR-V: everything that one of its versions has without an extension.\n")
+        .text("// tools/spirv_grammar.tower writes this file, so do not edit it. Each text is a group: its kind and\n")
+        .text("// name, then a line with name, number and operands for each member.\n//\n");
+    var sources: u8*[2] = {"spirv.core.grammar.json", "extinst.glsl.std.450.grammar.json"};
+    foreach (var source in &sources) {
+        file.text("// Upstream: spirv-headers@").text(arguments[0].data).text(" include/spirv/unified1/").text(source).text(" * table\n");
+    }
+    file.text("fn spirv_group(index: usize): u8* {\n    var groups: u8*[").value(out.count).text("] = {\n").text(out.groups.span())
+        .text("\n    };\n    return index < countof(groups) ? groups[index] : null;\n}\n");
+    if !file.ok() || file_write_atomic(arguments[3].data, file.buffer.data, file.buffer.length) != 0 { program_print("Cannot write the table"); return 1; }
+    return 0;
+}
+program_exit(spirv_grammar());

@@ -1,0 +1,93 @@
+import tower;
+import spirv_assembler;
+import spirv_module;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.inferred_arrays;
+import .library.testing;
+import .library.text_builder;
+import .library.unaligned;
+
+// What the assembler makes of a text is compared with Khronos' assembler in area_spirv.tower.
+// Here is what it refuses, and what surrounds a module.
+
+// The words of the module, "11 20011 1", or "LINE FAULT: WORD".
+fn assembled(out: TextBuilder*, text: u8*): ByteSpan {
+    var module: ByteBuffer = default; defer bytes_dispose(&module);
+    var word: ByteSpan; var line: usize;
+    out.clear();
+    var fault = spirv_assemble(text, &module, &word, &line);
+    if fault != null { return out.format("{} {}: {}").value(line).text(fault).text(word).span(); }
+    for (var at: usize = 0; at < module.length; at += sizeof(u32)) { out.text(at == 0 ? "" : " ").hex(convert(u64, load_u32(module.data + at)), 0); }
+    return out.span();
+}
+
+test() {
+    var out: TextBuilder = default; defer out.dispose();
+    assert(span_equal(assembled(&out, ""), "7230203 10300 70000 1 0"), "an empty module has only the header");
+    assert(span_equal(assembled(&out, "OpCapability Shader\n%a = OpTypeVoid\n%b = OpTypeFunction %a %c"), "7230203 10300 70000 4 0 20011 1 20013 1 40021 2 1 3"));
+}
+
+// Behind other bytes
+test() {
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    var word: ByteSpan; var line: usize;
+    assert(bytes_append(&out, "1234", 4));
+    assert(spirv_assemble("OpNop %a = OpTypeVoid", &out, &word, &line) == null);
+    assert(out.length == 4 + (5 + 1 + 2) * sizeof(u32) && load_u32(out.data + 4) == SpirvMagic && load_u32(out.data + 4 + 3 * sizeof(u32)) == 2);
+}
+
+struct Refused { text: u8*; fault: u8*; }
+test() {
+    var types = "%w = OpTypeInt 32 0\n%i = OpTypeInt 16 1\n%f = OpTypeFloat 32\n%h = OpTypeFloat 16\n%d = OpTypeFloat 64\n%v = OpTypeVoid\n%a = OpConstant %w 1\n%s = OpExtInstImport \"OpenCL.std\"\n";
+    var list: Refused[_] = {
+        {"OpFoo", "SPIR-V has no such instruction: OpFoo"},
+        {"%x OpTypeVoid", "Expected = behind the name of a result: OpTypeVoid"},
+        {"%x = 7", "SPIR-V has no such instruction: 7"},
+        {"OpTypeVoid", "This instruction needs %name = in front of it: OpTypeVoid"},
+        {"%x = OpNop", "This instruction has no result: OpNop"},
+        {"OpCapability", "An operand is missing: OpCapability"},
+        {"OpName %x OpNop", "An operand is missing: %x"},
+        {"OpSwitch %a %x 1", "An operand is missing: 1"},
+        {"OpNop %x", "Expected = behind the name of a result: "},
+        {"OpName x \"x\"", "Expected an id, as %name: x"},
+        {"OpName %x-y \"x\"", "The name of an id has only letters, digits and _: %x-y"},
+        {"OpCapability Shaders", "SPIR-V has no such name here: Shaders"},
+        {"OpCapability MeshShadingEXT", "SPIR-V has no such name here: MeshShadingEXT"},
+        {"%x = OpLoad %w %a Volatile|Alined 4", "SPIR-V has no such name here: Volatile|Alined"},
+        {"%x = OpLoad %w %a Volatile|Aligned", "An operand is missing: Volatile|Aligned"},
+        {"%x = OpTypeFloat 16 BFloat16KHR", "Only extensions have such an operand: BFloat16KHR"},
+        {"%x = OpExtInst %w %s sqrt %a", "Tower does not know these functions: sqrt"},
+        {"%x = OpExtInst %w %a Sqrt %a", "Tower does not know these functions: Sqrt"},
+        {"%x = OpSpecConstantOp %w Store %a %a", "SPIR-V has no such operation: Store"},
+        {"OpName %x \"x", "Expected a text in quotes: \"x"},
+        {"OpName %x \"x\\\"", "This text has no end: \"x\\\""},
+        {"OpName %x x", "Expected a text in quotes: x"},
+        {"%x = OpConstant %v 1", "The type here has no numbers: 1"},
+        {"OpSwitch %w %x 1 %x", "The type here has no numbers: 1"},
+        {"%x = OpConstant %h 1", "The assembler does not know numbers of this width: 1"},
+        {"%x = OpConstant %w !x", "Expected ! and the value of a word: !x"},
+        {"%x = OpConstant %w !4294967296", "Expected ! and the value of a word: !4294967296"},
+        {"%x = OpConstant %d !1", "An operand is missing: !1"},
+        {"%x = OpConstant %d !1 2", "Expected ! and the value of a word: 2"}
+    };
+    var out: TextBuilder = default; defer out.dispose();
+    var text: TextBuilder = default; defer text.dispose();
+    var wanted: TextBuilder = default; defer wanted.dispose();
+    foreach (var &refused in &list) {
+        text.clear(); wanted.clear();
+        text.text(types).text(refused.text);
+        wanted.text("9 ").text(refused.fault);
+        assert(span_equal(assembled(&out, text.c_text()), wanted.span()), out.c_text());
+    }
+    // Numbers that do not fit or that spirv-as would read in another way.
+    var numbers: u8*[_] = {"%w -1", "%w 4294967296", "%w 08", "%w 010", "%w 0x", "%w 1.0", "%w 0x100000000", "%i 32768", "%i -32769", "%i 0x10000", "%i --1",
+        "%f 1e39", "%f 1e-46", "%f 0x1p+129", "%f 0x1p-150", "%f 0x1.0000001p+0", "%f 0x1", "%f 1.5f", "%f nan"};
+    foreach (var number in &numbers) {
+        text.clear(); wanted.clear();
+        text.text(types).text("%x = OpConstant ").text(number);
+        wanted.text("9 This is not a number of its type: ").text(number + 3);
+        assert(span_equal(assembled(&out, text.c_text()), wanted.span()), out.c_text());
+    }
+}

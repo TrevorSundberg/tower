@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0
+// Contains code translated to Tower and changed. The Upstream lines name each source.
+//   Copyright (c) 2015-2016 The Khronos Group Inc.
+//   Copyright (c) 2015-2020 The Khronos Group Inc.
+//   Copyright (c) 2020 Advanced Micro Devices, Inc.
+import tower;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.hex_text;
+import .library.text_map;
+import .library.unaligned;
+import .library.vector;
+import spirv_table;
+
+// What everyone has to know who writes or reads a SPIR-V module: the names and numbers of
+// spirv_table.tower, how the operands of an instruction follow each other, and what its ids are.
+//
+// A module has five words in front of its instructions. The first word of an instruction has the
+// number of its words above its opcode.
+
+var SpirvMagic: u32 = 0x07230203;
+var SpirvBoundWord: usize = 3;            // one more than the largest id
+var SpirvHeaderWords: usize = 5;
+
+// A line of the table. The first one of a group has its name, the number of its members, and its
+// kind instead of operands.
+struct SpirvRow { name: ByteSpan; value: u32; operands: ByteSpan; }
+struct SpirvTable {
+    rows: vector(SpirvRow);
+    places: TextMap;       // the rows of instructions and groups
+}
+
+enum SpirvNumber: u8 { None, Unsigned, Signed, Float }
+struct SpirvId {
+    type: u32;             // the id of its type
+    number: SpirvNumber;   // if it is a type itself: what a number of this type is
+    width: u32;
+    functions: u32;        // the group of functions that it imports
+}
+
+struct SpirvOperand {
+    kind: ByteSpan;        // as in the table
+    names: SpirvRow*;      // the group that its names are from, or null
+    at: usize;             // its first word, counted from the start of the instruction
+}
+
+struct SpirvModule {
+    table: SpirvTable;
+    known: vector(SpirvId);          // each id by its number
+    bytes: ByteBuffer*;
+    start: usize;                    // of the current instruction in `bytes`
+    used: usize;                     // the words of its opcode and of its operands so far
+    operands: vector(SpirvOperand);
+    fault: u8*;
+}
+
+fn spirv_refuse(m: SpirvModule*, fault: u8*): bool { m.fault = fault; return false; }
+// A word of the current instruction.
+fn spirv_written(m: SpirvModule*, index: usize): u32 { return load_u32(m.bytes.data + m.start + index * sizeof(u32)); }
+fn spirv_known(m: SpirvModule*, id: u32): SpirvId {
+    return convert(usize, id) < m.known.length ? m.known.data[convert(usize, id)] : default;
+}
+
+// The next word at or after `at`, which moves behind it. It is empty at the end of the text.
+// Something in quotes is one word, and a comment goes from a ; to the end of its line.
+//
+// Upstream: spirv-tools@2026.5 source/text_handler.cpp advanceLine, advance, getWord adapted
+fn spirv_word(text: ByteSpan, at: usize*): ByteSpan {
+    var i = *at;
+    for (; i < text.length && (spirv_space(text.data[i]) || text.data[i] == b';'); i++) {
+        if text.data[i] == b';' { while i + 1 < text.length && text.data[i + 1] != b'\n' { i++; } }
+    }
+    var from = i;
+    for (var quoted = false; i < text.length && (quoted || !spirv_space(text.data[i]) && text.data[i] != b';'); i++) {
+        if text.data[i] == b'"' { quoted = !quoted; }
+        else if text.data[i] == b'\\' && i + 1 < text.length { i++; }
+    }
+    *at = i;
+    return span_slice(text, from, i);
+}
+fn spirv_space(byte: u8): bool { return byte == b' ' || byte == b'\n' || byte == b'\t' || byte == b'\r'; }
+
+// Digits, or 0x and digits. False if there is anything else or more than 64 bits. A zero in front
+// would mean an octal number to spirv-as.
+fn spirv_digits(text: ByteSpan, value: u64*): bool {
+    var base: u64 = 10;
+    if span_starts_with(text, "0x") { base = 16; text = span_slice(text, 2, text.length); }
+    else if text.length > 1 && text.data[0] == b'0' { return false; }
+    *value = 0;
+    for (var i: usize = 0 .. text.length) {
+        var digit = hex_value(text.data[i]);
+        if digit < 0 || convert(u64, digit) >= base || *value > (maxof(u64) - convert(u64, digit)) / base { return false; }
+        *value = *value * base + convert(u64, digit);
+    }
+    return text.length != 0;
+}
+
+// Upstream: spirv-tools@2026.5 source/text_handler.cpp startsWithOp adapted
+fn spirv_is_instruction(word: ByteSpan): bool {
+    return word.length > 2 && word.data[0] == b'O' && word.data[1] == b'p' && word.data[2] >= b'A' && word.data[2] <= b'Z';
+}
+
+fn spirv_table_line(table: SpirvTable*, line: ByteSpan, first: bool): bool {
+    var row: SpirvRow = default; var number: u64 = 0;
+    var at: usize = 0;
+    if first { row.operands = spirv_word(line, &at); }
+    row.name = spirv_word(line, &at);
+    if !first {
+        if !spirv_digits(spirv_word(line, &at), &number) { return false; }
+        row.operands = span_slice(line, at + 1, line.length);
+    }
+    row.value = convert(u32, number);
+    if (first || spirv_is_instruction(row.name)) && !table.places.put(row.name.data, row.name.length, convert(u32, table.rows.length)) { return false; }
+    return vector_push(&table.rows, row);
+}
+fn spirv_table_read(table: SpirvTable*): bool {
+    for (var i: usize = 0; spirv_group(i) != null; i++) {
+        var start = table.rows.length;
+        var lines = span_lines(spirv_group(i));
+        foreach (var &line in &lines) { if !spirv_table_line(table, *line, table.rows.length == start) { return false; } }
+        table.rows.data[start].value = convert(u32, table.rows.length - start - 1);
+    }
+    return true;
+}
+fn spirv_module_dispose(m: SpirvModule*): void {
+    vector_dispose(&m.table.rows); m.table.places.dispose();
+    vector_dispose(&m.known); vector_dispose(&m.operands);
+}
+
+// The instruction with this opcode, or null.
+fn spirv_instruction_row(table: SpirvTable*, opcode: u32): SpirvRow* {
+    foreach (var &row in &table.rows) { if row.value == opcode && spirv_is_instruction(row.name) { return row; } }
+    return null;
+}
+
+// What a number of this kind is in the current instruction.
+fn spirv_number_type(m: SpirvModule*, kind: ByteSpan): SpirvId {
+    if span_equal(kind, "LiteralInteger") { return {number: SpirvNumber.Unsigned, width: 32, ..default}; }
+    if span_equal(kind, "LiteralContextDependentNumber") { return spirv_known(m, spirv_written(m, 1)); }
+    // The numbers of OpSwitch have the type of its first operand.
+    if span_equal(kind, "LiteralOfSelector") { return spirv_known(m, spirv_known(m, spirv_written(m, 1)).type); }
+    return default;
+}
+
+// Goes through the operands in a list of the table. A "?" there marks one that may be missing,
+// a "*" one that may also come more often, and a "/" stands between two that come together.
+// `source.next(kind)` tells whether there is one more operand, and `source.take(kind, names)`
+// makes its words part of the instruction.
+//
+// Upstream: spirv-tools@2026.5 source/text.cpp spvTextEncodeOpcode adapted
+// Upstream: spirv-tools@2026.5 source/binary.cpp Parser::parseInstruction adapted
+fn spirv_operands(T: type, source: T*, kinds: ByteSpan): bool {
+    if kinds.length == 0 { return true; }
+    var list = span_split(kinds, " ");
+    foreach (var &item in &list) {
+        var kind = *item;
+        var many = span_ends_with(kind, "*");
+        var optional = many || span_ends_with(kind, "?");
+        if optional { kind.length--; }
+        loop {
+            var parts = span_split(kind, "/"); var there = false;
+            foreach (var &part in &parts) {
+                if source.next(*part) { there = true; }
+                else if there || !optional { return spirv_refuse(&source.module, source.module.fault ?? "An operand is missing"); }
+                else { break; }
+                if !spirv_operand(T, source, *part) { return false; }
+            }
+            if !there || !many { break; }
+        }
+        // The function has brought its operands along.
+        if span_equal(kind, "LiteralExtInstInteger") { return true; }
+    }
+    return true;
+}
+// One operand, and those that its name brings along.
+//
+// Upstream: spirv-tools@2026.5 source/binary.cpp Parser::parseOperand adapted
+// Upstream: spirv-tools@2026.5 source/operand.cpp spvPushOperandTypesForMask adapted
+fn spirv_operand(T: type, source: T*, kind: ByteSpan): bool {
+    var m = &source.module;
+    var function = span_equal(kind, "LiteralExtInstInteger");
+    var group = function ? spirv_known(m, spirv_written(m, 3)).functions : 0;
+    if function ? group == 0 : !m.table.places.get(kind.data, kind.length, &group) && !span_starts_with(kind, "Id") && !span_starts_with(kind, "Literal") {
+        return spirv_refuse(m, function ? "Tower does not know these functions" : "Only extensions have such an operand");
+    }
+    var operand: SpirvOperand = {kind: kind, names: group == 0 ? null : &m.table.rows.data[convert(usize, group)], at: m.used};
+    if !source.take(kind, operand.names) { return false; }
+    if !vector_push(&m.operands, operand) { return spirv_refuse(m, "Out of memory"); }
+
+    var value = spirv_written(m, operand.at);
+    if span_equal(kind, "LiteralSpecConstantOpInteger") {
+        // It names an instruction and gives that one its own type and result.
+        var before: ByteSpan = "IdResultType IdResult ";
+        var row = spirv_instruction_row(&m.table, value);
+        if row == null || !span_starts_with(row.operands, before) { return spirv_refuse(m, "SPIR-V has no such operation"); }
+        return spirv_operands(T, source, span_slice(row.operands, before.length, row.operands.length));
+    }
+    if operand.names == null { return true; }
+    // The operands of the lowest bit of a mask come first.
+    var mask = span_equal(operand.names.operands, "Mask");
+    for (var i: u32 = 1; i <= operand.names.value; i++) {
+        var name = &operand.names[i];
+        if !mask && name.value == value { return spirv_operands(T, source, name.operands); }
+        if mask && (value & name.value) != 0 {
+            value &= ~name.value;
+            if !spirv_operands(T, source, name.operands) { return false; }
+        }
+    }
+    return mask && value == 0 || spirv_refuse(m, "SPIR-V has no such name here");
+}
+
+// What later instructions have to know about the id that the current one defines. `row` is the
+// line of its opcode.
+//
+// Upstream: spirv-tools@2026.5 source/text_handler.cpp AssemblyContext::recordTypeDefinition, AssemblyContext::recordTypeIdForValue, AssemblyContext::recordIdAsExtInstImport adapted
+fn spirv_remember(m: SpirvModule*, row: SpirvRow*): void {
+    var typed = span_starts_with(row.operands, "IdResultType IdResult");
+    if !typed && !span_starts_with(row.operands, "IdResult") { return; }
+    var id = &m.known.data[convert(usize, spirv_written(m, typed ? 2 : 1))];
+    if typed { id.type = spirv_written(m, 1); }
+    else if span_equal(row.name, "OpTypeFloat") { id.number = SpirvNumber.Float; id.width = spirv_written(m, 2); }
+    else if span_equal(row.name, "OpTypeInt") {
+        id.number = spirv_written(m, 3) != 0 ? SpirvNumber.Signed : SpirvNumber.Unsigned;
+        id.width = spirv_written(m, 2);
+    } else if span_equal(row.name, "OpExtInstImport") {
+        var name: ByteSpan = bits(u8*, m.bytes.data + m.start + 2 * sizeof(u32)); var group: u32;
+        if m.table.places.get(name.data, name.length, &group) && span_equal(m.table.rows.data[convert(usize, group)].operands, "Functions") { id.functions = group; }
+    }
+}

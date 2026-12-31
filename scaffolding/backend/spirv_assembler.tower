@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0
+// Contains code translated to Tower and changed. The Upstream lines name each source.
+//   Copyright (c) 2015-2016 The Khronos Group Inc.
+//   Copyright (c) 2016 Google Inc.
+import tower;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.float_bits;
+import .library.float_text;
+import .library.hex_text;
+import .library.text_map;
+import .library.unaligned;
+import .library.vector;
+import spirv_module;
+
+// Makes a SPIR-V module from its text, with the bytes that Khronos' spirv-as --target-env vulkan1.1
+// gives it. The writers of shaders in this folder make such texts.
+//
+//     %name = OpSomething operands    or    OpSomething operands    ; a comment
+//
+// Names of ids become numbers in the order in which they first appear. An instruction ends where
+// the next one starts, so it may take several lines. !7 stands for one word with that value.
+//
+// It refuses what it does not know: names of extensions, functions other than those of
+// GLSL.std.450, and constants of 16-bit floats. Whether the module makes sense is not its business.
+
+var SpirvVersion: u32 = 0x00010300;
+var SpirvGenerator: u32 = 0x00070000;     // spirv-as has it. Another one would change every digest
+var SpirvWordLimit: usize = 65535;        // of one instruction
+
+struct SpirvAssembler {
+    module: SpirvModule;
+    text: ByteSpan;
+    at: usize;             // behind `word`
+    word: ByteSpan;
+    ids: TextMap;
+    result: ByteSpan;      // the name in front of the =, until it is used
+}
+
+fn spirv_fault(a: SpirvAssembler*, fault: u8*): bool { return spirv_refuse(&a.module, fault); }
+fn spirv_put(a: SpirvAssembler*, value: u32): bool {
+    return bytes_append(a.module.bytes, bits(u8*, &value), sizeof(u32)) || spirv_fault(a, "Out of memory");
+}
+
+// Upstream: spirv-tools@2026.5 source/text_handler.cpp AssemblyContext::spvNamedIdAssignOrGet adapted
+// Upstream: spirv-tools@2026.5 source/text.cpp spvIsValidIDCharacter, spvIsValidID adapted
+fn spirv_id(a: SpirvAssembler*): bool {
+    var id: u32; var name = a.word;
+    if name.length < 2 || name.data[0] != b'%' { return spirv_fault(a, "Expected an id, as %name"); }
+    for (var i: usize = 1 .. name.length) {
+        var c = name.data[i];
+        if !(c >= b'a' && c <= b'z' || c >= b'A' && c <= b'Z' || c >= b'0' && c <= b'9' || c == b'_') {
+            return spirv_fault(a, "The name of an id has only letters, digits and _");
+        }
+    }
+    if !a.ids.get(name.data, name.length, &id) {
+        id = convert(u32, a.module.known.length);
+        if !a.ids.put(name.data, name.length, id) || !vector_push(&a.module.known, default) { return spirv_fault(a, "Out of memory"); }
+    }
+    return spirv_put(a, id);
+}
+
+// Upstream: spirv-tools@2026.5 source/util/parse_number.cpp ParseAndEncodeIntegerNumber adapted
+fn spirv_integer(text: ByteSpan, signed: bool, width: u32, raw: u64*): bool {
+    var negative = signed && span_starts_with(text, "-");
+    if negative { text = span_slice(text, 1, text.length); }
+    if !spirv_digits(text, raw) || (*raw >> (width - 1)) > 1 { return false; }
+    var sign = convert(u64, 1) << (width - 1);
+    if negative { var fits = *raw <= sign; *raw = 0 - *raw; return fits; }
+    if !signed || *raw < sign { return true; }
+    *raw |= 0 - sign;                              // 0xffff is -1 for 16 bits
+    return span_starts_with(text, "0x");
+}
+// 0x1.8p+1 is 3. An exponent of one above the largest gives the bits of infinity and NaN.
+//
+// Upstream: spirv-tools@2026.5 source/util/hex_float.h operator>> adapted
+//   Differs: digits that do not fit are refused, not cut off
+fn spirv_hexadecimal(text: ByteSpan, layout: FloatLayout, raw: u64*): bool {
+    var value: u64 = 0; var power = convert(i32, layout.fraction); var written: u64;
+    var point = false;
+    var at: usize = 2;
+    for (; at < text.length && text.data[at] != b'p'; at++) {
+        if text.data[at] == b'.' && !point { point = true; continue; }
+        var digit = hex_value(text.data[at]);
+        if digit < 0 || (value >> 60) != 0 { return false; }
+        value = value << 4 | convert(u64, digit);
+        if point { power -= 4; }
+    }
+    var exponent = span_slice(text, at + 1, text.length);
+    var negative = span_starts_with(exponent, "-");
+    if negative || span_starts_with(exponent, "+") { exponent = span_slice(exponent, 1, exponent.length); }
+    if span_starts_with(exponent, "0x") || !spirv_digits(exponent, &written) || written > 9999 { return false; }
+    *raw = 0;
+    if value == 0 { return true; }
+    power += negative ? -convert(i32, written) : convert(i32, written);
+    var hidden = convert(u64, 1) << layout.fraction;
+    while value < hidden && power > 1 - layout.bias { value <<= 1; power--; }
+    while value >= hidden * 2 || power < 1 - layout.bias {
+        if (value & 1) != 0 { return false; }
+        value >>= 1; power++;
+    }
+    if power > layout.bias + 1 { return false; }
+    *raw = (value >= hidden ? convert(u64, power + layout.bias) << layout.fraction : 0) | value & (hidden - 1);
+    return true;
+}
+// Upstream: spirv-tools@2026.5 source/util/parse_number.cpp ParseAndEncodeFloatingPointNumber adapted
+fn spirv_float(text: ByteSpan, width: u32, raw: u64*): bool {
+    var layout = float_layout(width);
+    var negative = span_starts_with(text, "-");
+    var positive = span_slice(text, negative ? 1 : 0, text.length);
+    if span_starts_with(positive, "0x") {
+        if !spirv_hexadecimal(positive, layout, raw) { return false; }
+        *raw = float_signed(*raw, negative, layout);
+        return true;
+    }
+    var digits: u8[128];
+    if text.length >= countof(digits) { return false; }
+    copy(&digits[0], text.data, text.length);
+    digits[text.length] = 0;
+    var status = FloatParseStatus.Valid;
+    *raw = float_parse(&digits[0], width, &status);
+    if status != FloatParseStatus.Valid { return false; }
+    // Only 0 may become 0.
+    for (var i: usize = 0; (*raw & ~layout.sign) == 0 && i < text.length && (text.data[i] | 32) != b'e'; i++) {
+        if text.data[i] >= b'1' && text.data[i] <= b'9' { return false; }
+    }
+    return true;
+}
+// A number takes one word, or two if it has more than 32 bits, the low one first.
+//
+// Upstream: spirv-tools@2026.5 source/text_handler.cpp AssemblyContext::binaryEncodeNumericLiteral adapted
+fn spirv_number(a: SpirvAssembler*, type: SpirvId): bool {
+    var raw: u64;
+    var float = type.number == SpirvNumber.Float;
+    if type.number == SpirvNumber.None { return spirv_fault(a, "The type here has no numbers"); }
+    if float ? type.width != Float32Width && type.width != Float64Width : type.width == 0 || type.width > 64 {
+        return spirv_fault(a, "The assembler does not know numbers of this width");
+    }
+    if !(float ? spirv_float(a.word, type.width, &raw) : spirv_integer(a.word, type.number == SpirvNumber.Signed, type.width, &raw)) {
+        return spirv_fault(a, "This is not a number of its type");
+    }
+    return spirv_put(a, convert(u32, raw & 0xFFFFFFFF)) && (type.width <= 32 || spirv_put(a, convert(u32, raw >> 32)));
+}
+
+// The bytes between the quotes, a zero, and more zeros up to a whole word.
+//
+// Upstream: spirv-tools@2026.5 source/text.cpp spvTextToLiteral adapted
+// Upstream: spirv-tools@2026.5 source/text_handler.cpp AssemblyContext::binaryEncodeString adapted
+fn spirv_string(a: SpirvAssembler*): bool {
+    var text = a.word;
+    if text.length < 2 || text.data[0] != b'"' || text.data[text.length - 1] != b'"' { return spirv_fault(a, "Expected a text in quotes"); }
+    for (var i: usize = 1 .. text.length - 1) {
+        if text.data[i] == b'\\' { i++; }
+        if i == text.length - 1 { return spirv_fault(a, "This text has no end"); }
+        if !bytes_push(a.module.bytes, text.data[i]) { return spirv_fault(a, "Out of memory"); }
+    }
+    loop {
+        if !bytes_push(a.module.bytes, 0) { return spirv_fault(a, "Out of memory"); }
+        if a.module.bytes.length % sizeof(u32) == 0 { return true; }
+    }
+}
+
+// A name, or for a mask names with | between them.
+fn spirv_names(a: SpirvAssembler*, names: SpirvRow*): bool {
+    var value: u32 = 0;
+    var parts = span_split(a.word, span_equal(names.operands, "Mask") ? "|" : "");
+    foreach (var &part in &parts) {
+        var i: u32 = 1;
+        while i <= names.value && !span_equal(names[i].name, *part) { i++; }
+        if i > names.value { return spirv_fault(a, "SPIR-V has no such name here"); }
+        value |= names[i].value;
+    }
+    return spirv_put(a, value);
+}
+// OpSpecConstantOp names an instruction without its Op.
+fn spirv_operation(a: SpirvAssembler*): bool {
+    foreach (var &row in &a.module.table.rows) {
+        if spirv_is_instruction(row.name) && span_equal(span_slice(row.name, 2, row.name.length), a.word) { return spirv_put(a, row.value); }
+    }
+    return spirv_fault(a, "SPIR-V has no such operation");
+}
+
+// Takes the next word if it belongs to the current instruction.
+//
+// Upstream: spirv-tools@2026.5 source/text_handler.cpp AssemblyContext::isStartOfNewInst adapted
+fn SpirvAssembler_next(a: SpirvAssembler*, kind: ByteSpan): bool {
+    if span_equal(kind, "IdResult") {
+        if a.result.length == 0 { return spirv_fault(a, "This instruction needs %name = in front of it"); }
+        a.word = a.result;
+        a.result = default;
+        return true;
+    }
+    var at = a.at;
+    var word = spirv_word(a.text, &at);
+    if word.length == 0 || spirv_is_instruction(word) { return false; }
+    var behind = at;
+    if word.data[0] == b'%' && span_equal(spirv_word(a.text, &behind), "=") { return false; }
+    a.at = at;
+    a.word = word;
+    return true;
+}
+// Upstream: spirv-tools@2026.5 source/text.cpp spvTextEncodeOperand adapted
+//   Differs: behind a word like !7 the next operands are still those of the instruction
+fn SpirvAssembler_take(a: SpirvAssembler*, kind: ByteSpan, names: SpirvRow*): bool {
+    var m = &a.module;
+    var number = spirv_number_type(m, kind);
+    if !(a.word.data[0] == b'!' ? spirv_raw(a, number.width > 32 ? 2 : 1) : span_starts_with(kind, "Id") ? spirv_id(a)
+        : names != null ? spirv_names(a, names) : span_equal(kind, "LiteralString") ? spirv_string(a)
+        : span_equal(kind, "LiteralSpecConstantOpInteger") ? spirv_operation(a) : spirv_number(a, number)) { return false; }
+    m.used = (m.bytes.length - m.start) / sizeof(u32);
+    return true;
+}
+// Words like !7. A number of 64 bits takes two of them.
+//
+// Upstream: spirv-tools@2026.5 source/text.cpp encodeImmediate adapted
+fn spirv_raw(a: SpirvAssembler*, words: u32): bool {
+    var raw: u64;
+    for (var i: u32 = 0; i < words; i++) {
+        if i != 0 && !SpirvAssembler_next(a, "") { return spirv_fault(a, "An operand is missing"); }
+        if a.word.data[0] != b'!' || !spirv_integer(span_slice(a.word, 1, a.word.length), false, 32, &raw) { return spirv_fault(a, "Expected ! and the value of a word"); }
+        if !spirv_put(a, convert(u32, raw)) { return false; }
+    }
+    return true;
+}
+
+// Upstream: spirv-tools@2026.5 source/text.cpp spvTextEncodeOpcode adapted
+//   Differs: there is no OpUnknown, and an instruction can't begin with a word like !7
+fn spirv_instruction(a: SpirvAssembler*): bool {
+    a.result = default;
+    if a.word.data[0] == b'%' {
+        a.result = a.word;
+        a.word = spirv_word(a.text, &a.at);
+        if !span_equal(a.word, "=") { return spirv_fault(a, "Expected = behind the name of a result"); }
+        a.word = spirv_word(a.text, &a.at);
+    }
+    var place: u32;
+    var m = &a.module;
+    if !spirv_is_instruction(a.word) || !m.table.places.get(a.word.data, a.word.length, &place) { return spirv_fault(a, "SPIR-V has no such instruction"); }
+    var row = &m.table.rows.data[convert(usize, place)];
+    m.start = m.bytes.length;
+    m.used = 1;
+    m.operands.length = 0;
+    if !spirv_put(a, 0) || !spirv_operands(SpirvAssembler, a, row.operands) { return false; }
+    if a.result.length != 0 { return spirv_fault(a, "This instruction has no result"); }
+    if m.used > SpirvWordLimit { return spirv_fault(a, "This instruction is too long"); }
+    store_u32(m.bytes.data + m.start, convert(u32, m.used) << 16 | row.value);
+    spirv_remember(m, row);
+    return true;
+}
+
+// Adds the module to `out` and returns null. Otherwise the result says what is wrong with the
+// text, `word` where, and `line` is the number of that line, from 1.
+//
+// Upstream: spirv-tools@2026.5 source/text.cpp spvTextToBinaryInternal, SetHeader adapted
+fn spirv_assemble(text: ByteSpan, out: ByteBuffer*, word: ByteSpan*, line: usize*): u8* {
+    var a: SpirvAssembler = {module: {bytes: out, ..default}, text: text, ..default};
+    defer { spirv_module_dispose(&a.module); a.ids.dispose(); }
+    var header: u32[SpirvHeaderWords] = {SpirvMagic, SpirvVersion, SpirvGenerator, 0, 0};
+    var start = out.length;
+    // No id has the number 0.
+    if !spirv_table_read(&a.module.table) || !vector_push(&a.module.known, default) || !bytes_append(out, bits(u8*, &header[0]), sizeof(header)) { return "Out of memory"; }
+    loop {
+        a.word = spirv_word(text, &a.at);
+        if a.word.length == 0 { break; }
+        if !spirv_instruction(&a) {
+            *word = a.word;
+            *line = 1;
+            for (var i: usize = 0 .. a.at) { if text.data[i] == b'\n' { *line += 1; } }
+            return a.module.fault;
+        }
+    }
+    store_u32(out.data + start + SpirvBoundWord * sizeof(u32), convert(u32, a.module.known.length));
+    return null;
+}

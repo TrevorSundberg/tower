@@ -21,6 +21,8 @@ import steps;
 //     {spirv}             shader tools: bin/spirv-val, spirv-as, spirv-dis and spirv-cross, and
 //                         dxc and dxv where Microsoft has them: Windows and Linux x64.
 //                         SPIRV-Cross is also there as a C library, in bin or lib
+//     {spirv-grammar}     Khronos' lists of what SPIR-V has: core.json and glsl.json, both from
+//                         the version {spirv-headers} of its project SPIRV-Headers
 //     {vulkan-layers}     Vulkan's validation layer, for VK_LAYER_PATH
 //     {wasi-sysroot}      the C library for WebAssembly: lib/wasm32-wasip1 and -wasip1-threads
 //     {wasi-builtins}     Clang's own functions for it: wasm32-unknown-wasip1 and so on
@@ -105,6 +107,7 @@ fn tools(check: Check*): void {
     set(check, "debian", "https://snapshot.debian.org/archive/debian/20230701T000000Z/pool/main");
     chromium(check);
     spirv(check);
+    spirv_grammar(check);
     vulkan_layers(check);
     wasi(check);
     llvm_wasm(check);
@@ -541,6 +544,18 @@ fn spirv(check: Check*): void {
     // Its two builds of 1.8.2505.1 say it in different ways.
     if check.system == CheckSystem.Windows { version(check, "dxc", "{spirv}/bin/dxc{exe} --version", "1.8.2505"); }
     if check.system == CheckSystem.Linux && !check.arm64 { version(check, "dxc", "{spirv}/bin/dxc --version", "1.9(dev;4950-b106a961)"); }
+}
+
+// The lists that SPIRV-Tools 2026.5 was built with. The digests are those of the files as they
+// are in Git, without carriage returns.
+fn spirv_grammar(check: Check*): void {
+    set(check, "spirv-headers", "vulkan-sdk-1.4.370.0");
+    set(check, "khronos", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers/{spirv-headers}/include/spirv/unified1");
+    var files: Archive[2] = {
+        {"{khronos}/spirv.core.grammar.json", "b901b4b143011f3bbee972934954c3fde8076f74e7151ea13f6104f863fe310e", "=core.json"},
+        {"{khronos}/extinst.glsl.std.450.grammar.json", "5d72e48247569f9b77a17a849db624350abc9d26f7f72b153bbcf15c37238239", "=glsl.json"}
+    };
+    download(check, "spirv-grammar", &files[0], countof(files));
 }
 
 // Khronos' validation layer. The loader of Vulkan puts it between a program and its driver, and

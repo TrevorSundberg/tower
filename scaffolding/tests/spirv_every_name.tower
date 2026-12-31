@@ -1,0 +1,148 @@
+import tower;
+import .backend.spirv_assembler;
+import .backend.spirv_module;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.program;
+import .library.text_builder;
+import .library.text_map;
+import .library.unaligned;
+import .library.vector;
+
+// spirv_every_name TEXT BINARY
+//
+// Writes a text with every instruction and every name that the table has, and what Tower's
+// assembler makes of it. area_spirv.tower gives the text to Khronos' assembler too and compares.
+
+var NewestVersion: u32 = 0x00010600;     // some of the names are newer than the modules of Tower
+
+struct Every {
+    table: SpirvTable;
+    line: TextBuilder;     // an instruction so far, without the name of its result
+    result: bool;
+    count: usize;          // of all results
+    text: TextBuilder;
+}
+// Operands as in the table that are still to come, and then those in `next`.
+struct Rest { operands: ByteSpan; next: Rest*; }
+
+fn every_line(e: Every*, rest: Rest*): void {
+    while rest != null && rest.operands.length == 0 { rest = rest.next; }
+    if rest == null {
+        if e.result { e.text.format("%r{} = ").value(e.count); e.count++; }
+        e.text.text(e.line.span()).text("\n");
+        return;
+    }
+    var at: usize = 0;
+    var kind = spirv_word(rest.operands, &at);
+    var next: Rest = {operands: span_slice(rest.operands, at + 1, rest.operands.length), next: rest.next};
+    var many = span_ends_with(kind, "*");
+    // Only operands of the same sort stand behind one that may be missing.
+    if many || span_ends_with(kind, "?") { every_line(e, null); kind.length--; }
+    every_operand(e, kind, &next);
+    if many { var again: Rest = {operands: kind, next: null}; every_operand(e, kind, &again); }
+}
+fn every_operand(e: Every*, kind: ByteSpan, next: Rest*): void {
+    var slash: usize;
+    if span_find(kind, "/", 0, &slash) {
+        var second: Rest = {operands: span_slice(kind, slash + 1, kind.length), next: next};
+        every_operand(e, span_slice(kind, 0, slash), &second);
+        return;
+    }
+    var functions = span_equal(kind, "LiteralExtInstInteger");
+    if functions { kind = "GLSL.std.450"; }
+    var place: u32;
+    if e.table.places.get(kind.data, kind.length, &place) {
+        every_name(e, &e.table.rows.data[convert(usize, place)], functions ? null : next);
+        return;
+    }
+    if span_equal(kind, "IdResult") { every_line(e, next); return; }
+    var text = span_equal(kind, "IdResultType") ? " %word"
+        : span_equal(kind, "LiteralString") ? " \"GLSL.std.450\""
+        : span_equal(kind, "LiteralSpecConstantOpInteger") ? " CompositeInsert %x %x 3 4"
+        : span_starts_with(next.operands, "LiteralExtInstInteger") ? " %functions"
+        : span_starts_with(kind, "Id") ? " %x" : span_starts_with(kind, "Literal") ? " 6" : null;
+    if text == null { return; }           // only extensions have names for this operand
+    var length = e.line.buffer.length;
+    e.line.text(text);
+    every_line(e, next);
+    e.line.buffer.length = length;
+}
+// Goes on with each name of a group, and then with all bits of a mask together.
+fn every_name(e: Every*, names: SpirvRow*, next: Rest*): void {
+    var length = e.line.buffer.length;
+    for (var i: u32 = 1; i <= names[0].value; i++) {
+        var rest: Rest = {operands: names[i].operands, next: next};
+        e.line.text(" ").text(names[i].name);
+        every_line(e, &rest);
+        e.line.buffer.length = length;
+    }
+    if !span_equal(names[0].operands, "Mask") { return; }
+    var operands: TextBuilder = default; defer operands.dispose();
+    for (var i: u32 = 1; i <= names[0].value; i++) {
+        e.line.text(i == 1 ? " " : "|").text(names[i].name);
+        if names[i].operands.length != 0 { operands.text(operands.buffer.length == 0 ? "" : " ").text(names[i].operands); }
+    }
+    var rest: Rest = {operands: operands.span(), next: next};
+    every_line(e, &rest);
+    e.line.buffer.length = length;
+}
+
+// Numbers at both ends of each type, and in every form that both assemblers know.
+struct Numbers { type: u8*; list: u8*; }
+fn every_number(e: Every*): void {
+    var types: Numbers[8] = {
+        {"OpTypeInt 8 1", "127 -128 0x7f 0x80 0xff"},
+        {"OpTypeInt 16 0", "0 65535 0xffff"},
+        {"OpTypeInt 32 0", "4294967295 0xffffffff !0x3e800000 !7"},
+        {"OpTypeInt 32 1", "2147483647 -2147483648 0x80000000 -0x1 -0"},
+        {"OpTypeInt 64 0", "18446744073709551615 0xffffffffffffffff"},
+        {"OpTypeInt 64 1", "9223372036854775807 -9223372036854775808 0x8000000000000000 -1"},
+        {"OpTypeFloat 32", "0 -0 1 -1.5 .5 5. 1.5e3 1E-3 0.1 16777217 3.4028235e38 1.17549435e-38 1e-45 0x1p+0 -0x1.8p+1 0x1.fffffep+127 0x1p+128 -0x1.8p+128 0x1.000002p+128 0x1p-126 0x1.fffffcp-127 0x1p-149 -0x0p+0 0x10p0 0x.8p-1"},
+        {"OpTypeFloat 64", "0.1 -0 1.7976931348623157e308 4.9406564584124654e-324 2.2250738585072011e-308 123456789012345678901234567890 0x1.fffffffffffffp+1023 -0x1p+1024 0x1.8p+1024 0x1p-1022 0x1p-1074 0x1.999999999999ap-4"}
+    };
+    foreach (var &type in &types) {
+        e.text.format("%t{} = {}\n").value(e.count).text(type.type);
+        var of_type = e.count;
+        var list = span_split(type.list, " ");
+        foreach (var &number in &list) {
+            e.count++;
+            e.text.format("%r{} = OpConstant %t{} {}\n").value(e.count).value(of_type).text(*number);
+            if text_starts_with(type.type, "OpTypeInt") { e.text.format("OpSwitch %r{} %x {} %x 1 %word\n").value(e.count).text(*number); }
+        }
+        e.count++;
+    }
+}
+
+fn every(): i32 {
+    var arguments: ByteBuffer[2] = default;
+    for (var i: usize = 0 .. countof(arguments)) { if !program_argument(i, &arguments[i]) { program_print("Usage: spirv_every_name TEXT BINARY"); return 2; } }
+    var e: Every = default;
+    if !spirv_table_read(&e.table) { return 1; }
+    e.text.text("; An instruction may take several lines, and a line may have several instructions.\n")
+        .text("%functions = OpExtInstImport \"GLSL.std.450\" %word = OpTypeInt 32 0;the rest \"is a comment\n\t%x\n  = OpConstant %word;\n7\r\n")
+        .text("%s0 = OpString \"\" %s1 = OpString \"a\" %s3 = OpString \"abc\" %s4 = OpString \"abcd\"\n%s5 = OpString \"\\\"two\\\" ; \\\\ %a = OpNop\nlines\"\n");
+    every_number(&e);
+    foreach (var &row in &e.table.rows) {
+        if !spirv_is_instruction(row.name) { continue; }
+        e.line.clear();
+        e.line.text(row.name);
+        e.result = span_starts_with(row.operands, "IdResult");
+        var rest: Rest = {operands: row.operands, next: null};
+        every_line(&e, &rest);
+    }
+    var out: ByteBuffer = default; var word: ByteSpan; var line: usize;
+    if !e.text.ok() || file_write_atomic(arguments[0].data, e.text.buffer.data, e.text.buffer.length) != 0 { program_print("Cannot write the text"); return 1; }
+    var fault = spirv_assemble(e.text.span(), &out, &word, &line);
+    if fault != null {
+        var message: TextBuilder = default;
+        program_print(message.format("Line {}: {}: {}").value(line).text(fault).text(word).c_text());
+        return 1;
+    }
+    store_u32(out.data + sizeof(u32), NewestVersion);
+    if file_write_atomic(arguments[1].data, out.data, out.length) != 0 { program_print("Cannot write the module"); return 1; }
+    return 0;
+}
+program_exit(every());

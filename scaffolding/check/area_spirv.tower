@@ -1,0 +1,26 @@
+import tower;
+import build;
+import steps;
+
+// SPIR-V, the form in which Vulkan takes shaders. backend/spirv_table.tower has its names and
+// numbers, and backend/spirv_assembler.tower makes a module from its text. Khronos' own files and
+// programs are the referee.
+
+fn area_spirv(check: Check*): void {
+    // For another version change its name in downloads.tower and in the assembler's comments. Then
+    // copy {build}/spirv/table.tower to backend/spirv_table.tower.
+    tool(check, "tools/spirv_grammar", "tools/spirv_grammar.tower");
+    step(check, {name: "spirv/table", makes: "spirv/table.tower",
+        run: "{build}/tools/spirv_grammar{exe} {spirv-headers} {spirv-grammar}/core.json {spirv-grammar}/glsl.json {build}/spirv/table.tower", ..default});
+    step(check, {name: "spirv/table is the one that the compiler has", silent: true,
+        run: "{check} do same {build}/spirv/table.tower {scaffolding}/backend/spirv_table.tower", ..default});
+
+    native_tests(check, "spirv/assembler", "backend/spirv_assembler_test.tower", 3, "");
+    tool(check, "spirv/every_name", "tests/spirv_every_name.tower");
+    step(check, {name: "spirv/every name", makes: "spirv/every_name.spvasm spirv/every_name.spv",
+        run: "{build}/spirv/every_name{exe} {build}/spirv/every_name.spvasm {build}/spirv/every_name.spv", ..default});
+    step(check, {name: "spirv/every name with spirv-as", makes: "spirv/every_name_referee.spv",
+        run: "{spirv}/bin/spirv-as{exe} --target-env spv1.6 {build}/spirv/every_name.spvasm -o {build}/spirv/every_name_referee.spv", ..default});
+    step(check, {name: "spirv/every name has the bytes of spirv-as", silent: true,
+        run: "{check} do same {build}/spirv/every_name.spv {build}/spirv/every_name_referee.spv", ..default});
+}
