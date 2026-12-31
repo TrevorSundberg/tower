@@ -37,7 +37,7 @@ fn storage_unit(check: Check*, name: u8*, imports: u8*): void {
 // The functions with which every program gets, changes and gives back memory.
 fn runtime_tests(check: Check*): void {
     unit(check, "storage/allocator", "tests/allocator_glue.tower");
-    program(check, "storage/allocator", "storage/allocator {counted} core/memory");
+    program(check, "storage/allocator", "storage/allocator {counted} core/memory core/utf8 core/bytes");
     step(check, {name: "storage/allocator", run: "{build}/storage/allocator{exe}", shows: "Tower allocator glue passed", ..default});
     unit(check, "storage/runtime-abi", "tests/runtime_abi.tower");
     program(check, "storage/runtime-abi", "storage/runtime-abi core/memory core/utf8 core/bytes");
@@ -45,7 +45,7 @@ fn runtime_tests(check: Check*): void {
     step(check, {name: "storage/runtime of programs", run: "{tower} {scaffolding}/tests/guest_runtime_main.tower --run", prints: "0", ..default});
     step(check, {name: "storage/expected output", run: "{check} do write {build}/storage/zero.expected '0\n'", makes: "storage/zero.expected", ..default});
     set(check, "abi", "{scaffolding}/tests/allocator_abi");
-    storage_tests(check, "allocator_abi/allocator_glue", 1, "{counted}", "{abi}/allocator_glue.expected", null);
+    storage_tests(check, "allocator_abi/allocator_glue", 1, "{counted} core/utf8 core/bytes", "{abi}/allocator_glue.expected", null);
     storage_tests(check, "allocator_abi/allocator_glue_benchmark", 1, "{counted}", "{abi}/benchmark.expected", null);
     storage_tests(check, "allocator_abi/runtime_abi", 1, "core/utf8 core/bytes", "{abi}/runtime_abi.expected", null);
     storage_tests(check, "allocator_abi/runtime_abi_benchmark", 1, "core/utf8 core/bytes", "{abi}/benchmark.expected", null);
