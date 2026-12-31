@@ -1,5 +1,6 @@
 import tower;
 import .checker.paths;
+import .checker.stack_range;
 import .checker.system;
 import .library.link_name;
 import .library.optimization;
@@ -18,7 +19,7 @@ fn thread_known(): RaceThread* {
     var chunk = chunk_at(here);
     if chunk == null { return null; }
     var thread = chunk.owner;
-    return thread != null && here - thread.stack_low < thread.stack_size ? thread : null;
+    return thread != null && stack_holds(thread.stack, here) ? thread : null;
 }
 fn thread_now(): RaceThread* { return thread_known() ?? thread_found(); }
 
@@ -45,8 +46,7 @@ fn stack_enter(thread: RaceThread*): void {
     var low: u64 = 0;
     var high: u64 = 0;
     checker_system_stack(&low, &high);
-    thread.stack_low = low;
-    thread.stack_size = high - low;
+    thread.stack = stack_range(low, high);
     stack_forget(thread);
 }
 // The thread ends, and the system may use the memory of its stack for anything. `end` gets
@@ -58,13 +58,14 @@ fn stack_close(thread: RaceThread*, end: Clock*): void {
     thread_close(thread, end);
 }
 fn stack_forget(thread: RaceThread*): void {
-    var high = thread.stack_low + thread.stack_size;
-    for (var at = thread.stack_low; at < high; at = chunk_end(at, high)) {
+    var low = stack_low(thread.stack);
+    var size = stack_size(thread.stack);
+    for (var at = low; at < low + size; at = chunk_end(at, low + size)) {
         var chunk = chunk_at(at);
         if chunk != null { chunk.owner = null; }
     }
-    memory_forget(thread.stack_low, thread.stack_size);
-    syncs_forget(thread.stack_low, thread.stack_size);
+    memory_forget(low, size);
+    syncs_forget(low, size);
 }
 // See checker_system_watch.
 export fn stack_leave(thread: void*): void { stack_close(bits(RaceThread*, thread), null); }

@@ -2,6 +2,7 @@ import tower;
 import .library.link_name;
 import .library.optimization;
 import paths;
+import stack_range;
 import system;
 
 // The threads of a checked program, and the functions that each of them is in. Every checked
@@ -10,8 +11,7 @@ import system;
 // A checker finds the current thread by the stack that it runs on. That needs no storage of
 // the system for each thread, which Tower cannot name yet, and it is as quick.
 struct Caller {
-    stack_low: u64;
-    stack_size: u64;
+    stack: u64;             // see stack_range
     depth: usize;           // the function that it is in
     frames: Frame*;         // the first one lowest
     places: u64*;           // where the part of the stack ends that each of them has
@@ -37,7 +37,7 @@ fn caller_now(): Caller* {
     var row = callers.stacks[convert(usize, (here >>> 32) & 0xffff)];
     if row != null {
         var caller = row[convert(usize, (here >>> 16) & 0xffff)];
-        if caller != null && here - caller.stack_low < caller.stack_size { return caller; }
+        if caller != null && stack_holds(caller.stack, here) { return caller; }
     }
     return caller_found(here);
 }
@@ -56,7 +56,7 @@ fn caller_of_stack(address: u64): Caller* {
     spin_enter(&callers.busy);
     defer spin_leave(&callers.busy);
     for (var caller = callers.all; caller != null; caller = caller.next) {
-        if address - caller.stack_low < caller.stack_size { return caller; }
+        if stack_holds(caller.stack, address) { return caller; }
     }
     return null;
 }
@@ -79,8 +79,7 @@ fn caller_open(): Caller* {
     }
     caller.depth = 0;
     caller.number = callers.count++;
-    caller.stack_low = low;
-    caller.stack_size = high - low;
+    caller.stack = stack_range(low, high);
     spin_leave(&callers.busy);
     if caller.number != 0 { checker_system_watch(bits(void*, caller)); }
     return caller;
@@ -88,9 +87,9 @@ fn caller_open(): Caller* {
 // The thread ends, and the system may use the memory of its stack for anything. See checker_system_watch.
 export fn stack_leave(thread: void*): void {
     var caller = bits(Caller*, thread);
-    checker_stack_renew(caller.stack_low, caller.stack_size);
+    checker_stack_renew(stack_low(caller.stack), stack_size(caller.stack));
     spin_enter(&callers.busy);
-    caller.stack_size = 0;
+    caller.stack = 0;
     caller.next_ended = callers.ended;
     callers.ended = caller;
     spin_leave(&callers.busy);

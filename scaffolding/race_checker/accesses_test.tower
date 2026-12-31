@@ -1,6 +1,7 @@
 import tower;
 import .checker.paths;
 import .checker.scripted_system;
+import .checker.stack_range;
 import .checker.system;
 import .library.byte_span;
 import .library.testing;
@@ -46,8 +47,7 @@ test() {
 test() {
     say_nothing();
     var first = thread_open(null, PathNone);
-    first.stack_low = 0x40000;
-    first.stack_size = 0x10000;
+    first.stack = stack_range(0x40000, 0x50000);
     enter(first, "first");
     var second = thread_open(null, PathNone);
     enter(second, "second");
@@ -56,7 +56,7 @@ test() {
     assert(span_contains(said(), "This access: atomic read of 4 bytes at 0x48000 by thread "), "an atomic access");
     assert(span_contains(said(), "The memory is on the stack of "), "a stack");
     assert(span_contains(said(), " belongs to the system.\n"), "nobody has started it");
-    first.stack_size = 0;
+    first.stack = 0;
 }
 
 // Every piece of a large access counts, up to the last byte.

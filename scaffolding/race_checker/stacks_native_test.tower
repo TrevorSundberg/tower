@@ -1,0 +1,34 @@
+import tower;
+import .checker.paths;
+import .checker.scripted_system;
+import .library.clock;
+import .library.testing;
+import .library.threads as system;
+import stacks;
+import threads;
+
+// A thread gets one stack after the other while another thread looks who is at an address that
+// belongs to neither. It lies where the old stack begins, but only the new one is so large.
+var SmallStack: u64 = 0x10000;
+var LargeStack: u64 = 0x800000;
+var SmallPlace: u64 = 0x100000000;
+var LargePlace: u64 = 0x200000000;
+fn move_often(thread: void*): void {
+    for (var i: usize = 0; i < 200000; i++) {
+        var small = i % 2 == 0;
+        scripted_system.low = small ? SmallPlace : LargePlace;
+        scripted_system.high = scripted_system.low + (small ? SmallStack : LargeStack);
+        stack_enter(bits(RaceThread*, thread));
+        clock_now();    // may use any memory, so LLVM writes the place in every round
+    }
+}
+test() {
+    var thread = thread_open(null, PathNone);
+    var moving = system.thread_open(move_often, bits(void*, thread), convert(u32, system.ThreadPriority.Normal));
+    assert(moving != null, "a second thread runs");
+    while !system.thread_done(moving) {
+        assert(thread_of_stack(SmallPlace + SmallStack) == null, "nobody is on a stack with the start of one and the size of another");
+    }
+    system.thread_join(moving);
+    assert(thread_of_stack(LargePlace) == thread, "the thread is on its last stack");
+}

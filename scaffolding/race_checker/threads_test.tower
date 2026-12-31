@@ -1,6 +1,7 @@
 import tower;
 import .checker.paths;
 import .checker.scripted_system;
+import .checker.stack_range;
 import .checker.system;
 import .library.testing;
 import cells;
@@ -86,6 +87,26 @@ test() {
     main = thread_open(null, PathNone);
     thread_open(null, PathNone);
     assert(!main.alone, "a thread that nobody has announced");
+}
+
+// An address belongs to the thread whose stack it is on.
+test() {
+    threads = default;
+    var small = thread_open(null, PathNone);
+    var large = thread_open(null, PathNone);
+    small.stack = stack_range(0x10000, 0x20000);
+    large.stack = stack_range(0x20000, 0x820000);
+    assert(thread_of_stack(0xffff) == null && thread_of_stack(0x10000) == small, "from the lower end");
+    assert(thread_of_stack(0x1ffff) == small && thread_of_stack(0x20000) == large, "to the next one");
+    assert(thread_of_stack(0x81ffff) == large && thread_of_stack(0x820000) == null, "and to the upper end");
+    assert(stack_low(large.stack) == 0x20000 && stack_size(large.stack) == 0x800000, "both numbers come back");
+    thread_close(small, null);
+    assert(thread_of_stack(0x10000) == null, "the thread has ended");
+    small.stack = stack_range(0x10010, 0x1fff0);
+    assert(thread_of_stack(0x10010) == small && thread_of_stack(0x1ffef) == small, "a stack may begin and end within a page");
+    var endless = stack_range(0x10000, 0x7ffffffff000);
+    assert(stack_holds(endless, 0x7fffffffefff) && !stack_holds(endless, 0x7ffffffff000), "a stack without a limit");
+    assert(!stack_holds(endless, 0x10000) && stack_size(endless) == StackMost * StackPage, "counts from its upper end");
 }
 
 // More threads than places cannot run at once.

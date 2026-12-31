@@ -1,5 +1,6 @@
 import tower;
 import .checker.paths;
+import .checker.stack_range;
 import .checker.system;
 import cells;
 import clocks;
@@ -12,8 +13,7 @@ import clocks;
 // from the new thread knows the earlier one as well, so the two are like a single thread.
 struct RaceThread {
     // Read on every access.
-    stack_low: u64;
-    stack_size: u64;
+    stack: u64;             // see stack_range
     now: u64;               // slot and time, as in a cell
     alone: bool;            // see thread_look
     top: Frame*;            // the function that it is in
@@ -198,7 +198,7 @@ fn thread_close(thread: RaceThread*, end: Clock*): void {
     spin_enter(&threads.busy);
     slot_leave(thread);
     threads.running--;
-    thread.stack_size = 0;
+    thread.stack = 0;
     thread.next_ended = threads.ended;
     threads.ended = thread;
     spin_leave(&threads.busy);
@@ -207,7 +207,7 @@ fn thread_of_stack(position: u64): RaceThread* {
     spin_enter(&threads.busy);
     defer spin_leave(&threads.busy);
     for (var thread = threads.all; thread != null; thread = thread.next) {
-        if position - thread.stack_low < thread.stack_size { return thread; }
+        if stack_holds(thread.stack, position) { return thread; }
     }
     return null;
 }

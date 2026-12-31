@@ -1,5 +1,6 @@
 import tower;
 import .checker.callers;
+import .checker.stack_range;
 import .checker.system;
 import .checker.text;
 import .library.atomics;
@@ -109,9 +110,9 @@ export fn __asan_set_shadow_f2(marks: u64, count: usize): void { mark_locals(mar
 export fn __asan_set_shadow_f3(marks: u64, count: usize): void { mark_locals(marks, count, 0xf3); }
 // The next call does not return, so the functions on the stack never clear their marks.
 export fn __asan_handle_no_return(): void {
-    var here = bits(u64, stack_position());
-    var caller = caller_now();
-    mark(here & ~convert(u64, 7), caller.stack_low + caller.stack_size - (here & ~convert(u64, 7)), MarkUsable);
+    var here = bits(u64, stack_position()) & ~convert(u64, 7);
+    var stack = caller_now().stack;
+    mark(here, stack_low(stack) + stack_size(stack) - here, MarkUsable);
 }
 
 // The heap. Blocks that code without checks has allocated go back to the system.

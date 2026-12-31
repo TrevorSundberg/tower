@@ -1,0 +1,23 @@
+import tower;
+
+// Where the stack of a thread lies, as one number: how many pages it has, and in front of that
+// the number of the first one. Zero is no stack.
+//
+// Every thread finds itself by looking which stack it is on. Meanwhile another one may get its
+// stack. If the place were two numbers, the looking thread could take the start of an earlier
+// stack, which is its own now, and the size of the new one, and think that it is the other thread.
+var StackPage: u64 = 4096;
+var StackCountBits: u64 = 28;
+var StackMost: u64 = 268435455;     // pages, that is 1 TiB
+
+fn stack_range(low: u64, high: u64): u64 {
+    var end = (high + StackPage - 1) / StackPage;
+    var count = end - low / StackPage;
+    // Without a limit, the first stack on Linux has room down to the next thing below it. Only
+    // its upper end is in use.
+    if count > StackMost { count = StackMost; }
+    return ((end - count) << StackCountBits) | count;
+}
+fn stack_low(range: u64): u64 { return (range >>> StackCountBits) * StackPage; }
+fn stack_size(range: u64): u64 { return (range & StackMost) * StackPage; }
+fn stack_holds(range: u64, address: u64): bool { return address / StackPage - (range >>> StackCountBits) < (range & StackMost); }

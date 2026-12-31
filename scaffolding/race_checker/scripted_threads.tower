@@ -16,7 +16,7 @@ fn runs(thread: RaceThread*): void {
     var here = bits(u64, stack_position());
     scripted_system.low = here - StackAround;
     scripted_system.high = here + StackAround;
-    for (var other = threads.all; other != null; other = other.next) { other.stack_size = 0; }
+    for (var other = threads.all; other != null; other = other.next) { other.stack = 0; }
     stack_enter(thread);
 }
 var StackAround: u64 = 0x80000;

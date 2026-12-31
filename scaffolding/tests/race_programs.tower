@@ -455,6 +455,18 @@ fn calm_start_and_join(): void {
     shared_close(&shared);
 }
 
+// Each thread starts others and waits for them, while its neighbours do the same.
+fn add_index(argument: void*): void { var work = bits(Work*, argument); work.seen += work.index; }
+fn start_others(argument: void*): void {
+    for (var i: usize = 0; i < Rounds / 4; i++) { thread_join(started(add_index, argument)); }
+}
+fn calm_starters(): void {
+    var shared: Shared;
+    shared_open(&shared);
+    print(together(start_others, &shared));
+    shared_close(&shared);
+}
+
 // All read the same table. The main thread changes it before and after.
 fn read_table(argument: void*): void {
     var work = bits(Work*, argument);
@@ -554,7 +566,7 @@ fn calm_pool(): void {
 
 struct Case { name: u8*; run: function(void); }
 export fn main(argc: i32, argv: u8**): i32 {
-    var cases: Case[36] = {
+    var cases: Case[37] = {
         {name: "plain", run: race_plain}, {name: "own-array", run: race_own_array}, {name: "one-lock", run: race_one_lock}, {name: "two-locks", run: race_two_locks},
         {name: "relaxed-store", run: race_relaxed_store}, {name: "relaxed-load", run: race_relaxed_load},
         {name: "relaxed-overwrite", run: race_relaxed_overwrite}, {name: "early-signal", run: race_early_signal},
@@ -567,7 +579,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         {name: "lost-thread", run: lost_thread},
         {name: "calm-locks", run: calm_locks}, {name: "calm-nested-locks", run: calm_nested_locks}, {name: "calm-flag", run: calm_flag}, {name: "calm-counter", run: calm_counter},
         {name: "calm-signals", run: calm_signals}, {name: "calm-once", run: calm_once}, {name: "calm-start-and-join", run: calm_start_and_join},
-        {name: "calm-readers", run: calm_readers}, {name: "calm-moved-blocks", run: calm_moved_blocks},
+        {name: "calm-starters", run: calm_starters}, {name: "calm-readers", run: calm_readers}, {name: "calm-moved-blocks", run: calm_moved_blocks},
         {name: "calm-moved-stacks", run: calm_moved_stacks}, {name: "calm-pool", run: calm_pool}
     };
     program_file = argv[0];
