@@ -1,0 +1,229 @@
+import tower;
+import library.byte_span;
+import library.file_tree;
+import library.text_builder;
+import library.vector;
+import build;
+import order;
+import steps;
+import used_files;
+
+// The tests in playground/tests that Node runs: what the pages and workers of the website
+// do, and the language in the compilers that they load. One step for each file.
+//
+// A row names what its test reads, as far as used_files.tower does not find it from there. The
+// compilers get no other Tower sources either. "check --strict node/NAME" shows what is missing.
+
+struct NodeTest {
+    name: u8*;      // playground/tests/NAME.test.mjs
+    count: u32;     // its tests. All of them have to pass
+    images: u8*;    // what it loads from {build}, by the names in node_image
+    sources: u8*;   // what it reads by names that it puts together: below {scaffolding}, or from
+                    // "playground/" on. A folder ends with "/". Modules stand here without ".tower".
+                    // After "tests:", names without "/" are in that folder
+    with: u8*;      // more environment
+    reads: u8*;     // more that it reads, by whole paths
+    makes: u8*;
+    threads: u32;
+    memory: u32;    // 0 is 600 with the LLVM compiler, and otherwise the usual 400
+    limit: u32;
+}
+struct NodeTests {
+    check: Check*;
+    used: UsedFiles;
+    more: TextBuilder;          // for the sources of the next test
+}
+
+fn area_node(check: Check*): void {
+    var tests: NodeTests = {check: check, ..default};
+    tests.used.root = filled(check, "node", "{repo}/");
+    language_tests(&tests);
+    compiler_tests(&tests);
+    page_tests(&tests);
+    other_tests(check);
+}
+
+// The language in the compiler that a page loads first, and what its editor asks for.
+fn language_tests(tests: NodeTests*): void {
+    node_test(tests, {name: "bedrock", count: 14, images: "tower", sources: "tests/bedrock_cases/", ..default});
+    node_test(tests, {name: "bytecode", count: 6, images: "tower-checks",
+        sources: "tests/ide_package_check_result_ownership_test", ..default});
+    node_test(tests, {name: "comparison", count: 1, images: "tower", sources: "playground/src/comparison_test", ..default});
+    node_test(tests, {name: "completion-queries", count: 4, images: "tower", sources: "playground/src/completion_queries/", ..default});
+    node_test(tests, {name: "data-driven-scanners", count: 3, images: "tower", ..default});
+    node_test(tests, {name: "diagnostic-delay", count: 4, images: "tower", sources: "playground/src/diagnostic_delay/", ..default});
+    node_test(tests, {name: "diagnostics", count: 12, images: "tower packages",
+        sources: "compiler/syntax_source_cases/ compiler/format_diagnostic_cases/ tests/control_rewrites/", ..default});
+    node_test(tests, {name: "execution", count: 16, images: "tower", sources: "playground/tests/execution_cases/", ..default});
+    sources(tests, "compiler: semantic_statements_cfg_roundtrip_test semantic_statements_cfg_validation_test examples:");
+    sources(tests, "execution functions increment inference memory structs templates execution_fast_graph_test");
+    sources(tests, "functions_fast_graph_test increment_fast_graph_test inference_fast_graph_test memory_fast_graph_test");
+    sources(tests, "structs_fast_graph_test templates_fast_graph_test tests: fast_cancellation fast_cancellation_test");
+    sources(tests, "fast_cancellation_invalid interpreter_signed_index");
+    node_test(tests, {name: "fast-interpreter", count: 13, images: "tower", threads: 2, memory: 500, ..default});
+    node_test(tests, {name: "fixture_selection", count: 1, images: "tower",
+        sources: "tests/fixture_selection/ tests: function_values function_values_test function_values.expected", ..default});
+    node_test(tests, {name: "formatter-port", count: 3, images: "tower", ..default});
+    sources(tests, "compiler/syntax_session_format_inputs/ compiler: syntax_session_format_cases");
+    sources(tests, "syntax_session_format_cases_affixes_test syntax_session_format_cases_comments_test");
+    sources(tests, "syntax_session_format_cases_declarations_test syntax_session_format_cases_increment_test");
+    sources(tests, "syntax_session_format_cases_refusal_test tests/increment_builtin");
+    node_test(tests, {name: "formatting", count: 5, images: "tower", sources: "examples/increment", ..default});
+    node_test(tests, {name: "foundation-storage", count: 4, images: "tower",
+        sources: "playground/tests/foundation_storage_cases/", ..default});
+    node_test(tests, {name: "graph-input-host", count: 7, images: "tower", ..default});
+    node_test(tests, {name: "hover", count: 6, images: "tower", sources: "playground/src/hover_queries/", ..default});
+    node_test(tests, {name: "interpreter-invocation", count: 3, images: "tower",
+        sources: "tests/kernel_checks/ tests: interpreter_invocation_test semantic_world_test", ..default});
+    node_test(tests, {name: "language-service", count: 3, images: "tower", sources: "playground/src/language_service/", ..default});
+    node_test(tests, {name: "module-resolution", count: 14, images: "tower",
+        sources: "playground/tests/module_resolution_cases/ examples/functions", ..default});
+    node_test(tests, {name: "output-syntax", count: 8, images: "tower packages", sources: "playground/src/output_syntax_cases/", ..default});
+    node_test(tests, {name: "precedence", count: 4, images: "tower", sources: "tests/precedence_inputs/", ..default});
+    sources(tests, "playground/tests/project_cases/ playground/tests/project_storage_cases/");
+    sources(tests, "compiler/generic_body_types_test examples/shader_vertex_color: smooth_fragment smooth_vertex");
+    node_test(tests, {name: "projects", count: 11, images: "tower", ..default});
+    node_test(tests, {name: "replacements", count: 10, images: "tower", sources: "tests/replacement_cases/", ..default});
+    node_test(tests, {name: "targets", count: 25, images: "tower", sources: "playground/src/browser_target_cases/", ..default});
+    node_test(tests, {name: "wasi-host", count: 4, images: "tower", sources: "playground/src: wasi_directory_test wasi_hard_links_test wasi_offsets_test wasi_split_utf8.txt wasi_streams_test wasi_test_abi", ..default});
+    node_test(tests, {name: "wasm", count: 15, images: "tower", sources: "playground/tests/wasm_grammar_cases/", ..default});
+}
+
+// The same source in the interpreter and in the compiler with LLVM, whose result Node runs.
+fn compiler_tests(tests: NodeTests*): void {
+    node_test(tests, {name: "c-source", count: 6, images: "tower llvm",
+        sources: "playground/tests/fixtures/c_source/ examples/increment", ..default});
+    node_test(tests, {name: "compiler-bytes", count: 3, images: "tower llvm", threads: 2,
+        sources: "library/bytes_cases/ library/bytes", ..default});
+    node_test(tests, {name: "compiler-utf8", count: 3, images: "tower llvm", threads: 2,
+        sources: "tests: utf8_roundtrip utf8_roundtrip.expected utf8_wasm_cases", ..default});
+    node_test(tests, {name: "default", count: 7, images: "tower llvm", threads: 2,
+        sources: "tests/default_inputs/ tests: default_struct_values default_struct_values.expected.txt", ..default});
+    node_test(tests, {name: "defer", count: 6, images: "tower llvm", sources: "compiler/semantic_defer_test/ tests/defer_cases/ tests/defer_scopes", ..default});
+    sources(tests, "compiler/semantic_control_cases/ tests/for_clauses/ playground/tests/fixtures/for_loops/");
+    sources(tests, "tests/syntax_invalid/for_braces tests: for_loops for_loops.expected.txt");
+    node_test(tests, {name: "for-loops", count: 2, images: "tower llvm", threads: 2, ..default});
+    node_test(tests, {name: "foreach", count: 8, images: "tower llvm", threads: 2,
+        sources: "tests/foreach_inputs/ tests/iteration_parallel_unit_test library: queue_test stack_test", ..default});
+    node_test(tests, {name: "forward-references", count: 4, images: "tower llvm",
+        sources: "tests/forward_browser/ tests/forward_inputs/", ..default});
+    sources(tests, "compiler/semantic_call_inference_cases/ tests/generic_call_inputs/ library: queue stack tests:");
+    sources(tests, "inferred_parallel_unit generic_pointer_alias generic_pointer_alias.expected generic_stack_module");
+    sources(tests, "generic_stack_module.expected");
+    node_test(tests, {name: "generic-inference", count: 7, images: "tower llvm", ..default});
+    node_test(tests, {name: "increment", count: 6, images: "tower llvm", threads: 2,
+        sources: "tests/increment/ examples/increment", ..default});
+    sources(tests, "compiler/semantic_types_test/ tests/inference_inputs/ examples/inference");
+    sources(tests, "tests: inference_bindings inference_bindings.expected tests/semantic_invalid/aggregate_inferred_copy");
+    node_test(tests, {name: "inference", count: 7, images: "tower llvm", ..default});
+    node_test(tests, {name: "structs", count: 12, images: "tower llvm", sources: "tests/struct_cases/ examples/structs", ..default});
+}
+
+// Several threads, the website's own copy of the compiler, and what the pages do with a graphics card.
+fn page_tests(tests: NodeTests*): void {
+    node_test(tests, {name: "compiler_object_budget", count: 1, ..default});
+    node_test(tests, {name: "native-opcode-guest", count: 2, ..default});
+    node_test(tests, {name: "script-compute", count: 3, ..default});
+    node_test(tests, {name: "shader-grid", count: 2, ..default});
+    node_test(tests, {name: "webgpu-active-pass", count: 1, ..default});
+    node_test(tests, {name: "webgpu-resident-handles", count: 8, ..default});
+}
+
+fn other_tests(check: Check*): void {
+    block_tests(check, "seed propagation", "examples/shader_compute/seed_propagation/propagate_test", "{scaffolding}/examples/shader_compute/seed_propagation", "3 tests passed");
+}
+// The test blocks of a file, in the interpreter. They ran nowhere before.
+fn block_tests(check: Check*, name: u8*, file: u8*, reads: u8*, shows: u8*): void {
+    set(check, "what", name); set(check, "file", file);
+    var all: TextBuilder = default; defer all.dispose();
+    all.text("{scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower ").text(reads);
+    step(check, {name: "node/{what}", run: "{first} --test {scaffolding}/{file}.tower --foundation {scaffolding}/foundation.tower",
+        reads: line_text(&all), shows: shows, ..default});
+}
+
+// Adds to the sources of the next test, for a list that does not fit into its row.
+fn sources(tests: NodeTests*, names: u8*): void { tests.more.text(names).byte(b' '); }
+
+// A file that the build makes, and the variable by which playground/tests/build_files.mjs finds it.
+struct NodeImage { name: u8*; variable: u8*; path: u8*; }
+fn node_image(tests: NodeTests*, test: NodeTest*, name: u8*): NodeImage {
+    var images: NodeImage[11] = {
+        {"tower", "TOWER_TEST_WASM", "wasm/tower.wasm"},
+        {"tower-checks", "TOWER_TEST_WASM", "wasm/tower-ide-checks.wasm"},
+        {"threads", "TOWER_TEST_THREADS_WASM", "wasm/tower-threads.wasm"},
+        {"work", "TOWER_TEST_WORK_WASM", "wasm/tower-work-tests.wasm"},
+        {"llvm", "TOWER_TEST_LLVM_WASM", "wasm/tower-llvm.wasm"},
+        {"llvm-checks", "TOWER_TEST_LLVM_WASM", "wasm/tower-llvm-checks.wasm"},
+        {"cross", "TOWER_TEST_CROSS_WASM", "wasm/tower-cross.wasm"},
+        {"dynamic", "TOWER_TEST_DYNAMIC_RUNTIME", "wasm/dynamic-wasm32.a"},
+        {"foreign", "TOWER_TEST_FOREIGN_ARCHIVE", "wasm/foreign-fixture.a"},
+        {"native", "TOWER_TEST_NATIVE_WASM", "node/native-compiled.wasm"},
+        {"project", "TOWER_TEST_COMPILER_PROJECT", "site-parts/project/compiler/"}
+    };
+    foreach (var &image in &images) { if span_equal(image.name, name) { return *image; } }
+    check_fault(tests.check, test.name, "node_image has no", name);
+    return images[0];
+}
+
+fn node_test(tests: NodeTests*, test: NodeTest): void {
+    var check = tests.check; var used = &tests.used;
+    set(check, "test", test.name);
+    var name = filled(check, null, "node/{test}");
+    var with: TextBuilder = default; var reads: TextBuilder = default; var shows: TextBuilder = default;
+    var words: vector(u8*) = default; var found: vector(u32) = default;
+    defer { with.dispose(); reads.dispose(); shows.dispose(); vector_dispose(&words); vector_dispose(&found); }
+    with.text("TOWER_REQUIRE_THREADS=1");
+    list_words(check, name, test.images, &words);
+    foreach (var word in &words) {
+        if span_equal(word, "packages") { reads.text("{state}/node_modules "); continue; }
+        var image = node_image(tests, &test, word);
+        if test.memory == 0 && text_starts_with(word, "llvm") { test.memory = 600; }
+        with.text(" ").text(image.variable).text("={build}/").text(image.path);
+    }
+
+    words.length = 0;
+    list_words(check, name, "playground/tests/{test}.test.mjs library/testing library/test_fixtures backend/text", &words);
+    list_words(check, name, test.sources, &words);
+    list_words(check, name, tests.more.c_text(), &words);
+    tests.more.clear();
+    var folder = "";
+    foreach (var word in &words) {
+        if span_ends_with(word, ":") { folder = word; } else { add_source(tests, &test, folder, word, &found); }
+    }
+    add_used(used, &found);
+    with.text(" TOWER_TEST_SOURCES='");
+    foreach (var number in &found) {
+        var path = used.files.data[number].path;
+        if in_found_folder(used, &found, path) { continue; }
+        reads.text("{repo}/").text(path).byte(b' ');
+        if !text_starts_with(path, "scaffolding/") || (!span_ends_with(path, ".tower") && !span_ends_with(path, "/")) { continue; }
+        var source = path + text_length("scaffolding/");
+        with.text(source).byte(b' ');
+    }
+    with.text("'");
+    if test.with != null { with.text(" ").text(test.with); }
+    // Which test files of Tower ran in it. tested.tower finds the ones that ran nowhere.
+    var makes: TextBuilder = default; defer makes.dispose();
+    if test.makes != null { makes.text(test.makes); }
+    var helper = used_file(used, "playground/tests/selected_test.mjs");
+    foreach (var number in &found) {
+        if number != helper { continue; }
+        with.text(" TOWER_TESTED={build}/tested/node/{test}");
+        makes.text(" tested/node/{test}");
+    }
+    if test.reads != null { reads.text(test.reads); }
+    shows.text("# pass ").value(convert(u64, test.count)).text("\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0");
+    step(check, {name: name, run: "{node} --test-reporter=tap {repo}/playground/tests/{test}.test.mjs", with: line_text(&with),
+        reads: line_text(&reads), shows: line_text(&shows), makes: makes.span().length == 0 ? null : line_text(&makes), threads: test.threads, memory: test.memory, limit: test.limit, ..default});
+}
+fn add_source(tests: NodeTests*, test: NodeTest*, folder: u8*, word: u8*, found: vector(u32)*): void {
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(text_starts_with(word, "playground/") || text_starts_with(folder, "playground/") ? "" : "scaffolding/");
+    if !span_contains(word, "/") && folder[0] != 0 { path.text({data: folder, length: text_length(folder) - 1}).byte(b'/'); }
+    path.text(word);
+    if !span_ends_with(word, "/") && !span_contains(word, ".") { path.text(".tower"); }
+    var number = used_file(&tests.used, path.span());
+    if number != NoFile { add_number(found, number); }
+    // Without a copy of the repository, only the names of the steps are wanted.
+    else if directory_exists(tests.used.root) { check_fault(tests.check, test.name, "there is no", path.c_text()); }
+}

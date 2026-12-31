@@ -14,6 +14,7 @@ import area_driver;
 import area_editor;
 import area_examples;
 import area_site;
+import area_node;
 import area_proofs;
 import area_storage;
 import area_stronghold;
@@ -38,6 +39,7 @@ fn areas(check: Check*): void {
     area_editor(check);
     area_examples(check);
     area_site(check);
+    area_node(check);
     area_proofs(check);
     area_stronghold(check);
     area_download(check);

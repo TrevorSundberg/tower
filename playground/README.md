@@ -1197,6 +1197,10 @@ Tower session, completion, hover, candidate and lifetime checks; `npm test` runs
 them before the Node transport suite. A missing export fails explicitly.
 Reconfigure with `-DTOWER_IDE_TESTS=OFF` before building release assets.
 
+The complete check runs each of these files as a step of its own, with the compilers
+that it has built, on every computer: `check node/bedrock`.
+[area_node.tower](../scaffolding/check/area_node.tower) lists them.
+
 To run the Node selection separately from the repository root:
 
 ```sh

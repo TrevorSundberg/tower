@@ -1,5 +1,48 @@
 # The old tests of the website and of its scripts in Node. See parity.tower.
+bedrock.test.mjs: *	node/bedrock
 build-packaging.test.mjs: *	site/packaging
+bytecode.test.mjs: *	node/bytecode
+c-source.test.mjs: *	node/c-source
+comparison.test.mjs: *	node/comparison
+compiler-bytes.test.mjs: *	node/compiler-bytes
+compiler-utf8.test.mjs: *	node/compiler-utf8
+compiler_object_budget.test.mjs: *	node/compiler_object_budget
+completion-queries.test.mjs: *	node/completion-queries
+data-driven-scanners.test.mjs: *	node/data-driven-scanners
+default.test.mjs: *	node/default
+defer.test.mjs: *	node/defer
+diagnostic-delay.test.mjs: *	node/diagnostic-delay
+diagnostics.test.mjs: *	node/diagnostics
+execution.test.mjs: *	node/execution
+fast-interpreter.test.mjs: *	node/fast-interpreter
+fixture_selection.test.mjs: *	node/fixture_selection
+for-loops.test.mjs: *	node/for-loops
+foreach.test.mjs: *	node/foreach
+formatter-port.test.mjs: *	node/formatter-port
+formatting.test.mjs: *	node/formatting
+forward-references.test.mjs: *	node/forward-references
+foundation-storage.test.mjs: *	node/foundation-storage
+generic-inference.test.mjs: *	node/generic-inference
+graph-input-host.test.mjs: *	node/graph-input-host
+hover.test.mjs: *	node/hover
+increment.test.mjs: *	node/increment
+inference.test.mjs: *	node/inference
+interpreter-invocation.test.mjs: *	node/interpreter-invocation
+language-service.test.mjs: *	node/language-service
+module-resolution.test.mjs: *	node/module-resolution
+native-opcode-guest.test.mjs: *	node/native-opcode-guest
+output-syntax.test.mjs: *	node/output-syntax
+precedence.test.mjs: *	node/precedence
+projects.test.mjs: *	node/projects
+replacements.test.mjs: *	node/replacements
+script-compute.test.mjs: *	node/script-compute
+shader-grid.test.mjs: *	node/shader-grid
+structs.test.mjs: *	node/structs
+targets.test.mjs: *	node/targets
+wasi-host.test.mjs: *	node/wasi-host
+wasm.test.mjs: *	node/wasm
+webgpu-active-pass.test.mjs: *	node/webgpu-active-pass
+webgpu-resident-handles.test.mjs: *	node/webgpu-resident-handles
 npm ci: the locked packages of the Playground	site/packages
 build.mjs: the worker module carries the stamp of the compiler host	site/bundles
 build.mjs: the demos of the first page belong to this tower.wasm	site/landing demos	the step makes them with it

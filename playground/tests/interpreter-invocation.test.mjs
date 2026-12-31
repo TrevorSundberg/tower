@@ -1,13 +1,13 @@
 import {after, test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {loadTower} from '../src/tower-host.mjs';
-import {runSelectedTest} from './selected_test.mjs';
+import {listTest, runSelectedTest} from './selected_test.mjs';
 
 // The registration owners import only the assertions. The reactor supplies the three kernel implementations.
 const cases = [
-  ['Tower invocation contexts isolate values, strict storage, effects and fuel', 'invocation'],
-  ['shared semantic/interpreter kernels follow independent compiler worlds', 'worlds'],
-  ['worker entity staging preserves pinned indexes and publishes stable canonical nodes', 'stage'],
+  ['Tower invocation contexts isolate values, strict storage, effects and fuel', 'invocation', 'interpreter_invocation'],
+  ['shared semantic/interpreter kernels follow independent compiler worlds', 'worlds', 'semantic_world'],
+  ['worker entity staging preserves pinned indexes and publishes stable canonical nodes', 'stage', 'semantic_world'],
 ];
 const source = name => readFile(new URL('../../scaffolding/' + name + '.tower', import.meta.url), 'utf8');
 const builtins = Object.fromEntries(await Promise.all(['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower']
@@ -28,6 +28,9 @@ const tower = await loadTower(bytes, undefined, builtins.foundation, undefined, 
 });
 after(() => tower.close());
 
-for (const [name, selection] of cases) {
-  test(name, () => runSelectedTest(tower, '.tower/' + root + selection + '_test.tower', 1));
+for (const [name, selection, kernel] of cases) {
+  test(name, () => {
+    runSelectedTest(tower, '.tower/' + root + selection + '_test.tower', 1);
+    listTest('.tower/tests/' + kernel + '_test.tower');
+  });
 }

@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {files} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openTower, requireStatus} from './compiler_test_host.mjs';
+import {listTest} from './selected_test.mjs';
 
 const root = '.tower/tests/';
 const owner = root + 'function_values.tower';
@@ -74,6 +75,7 @@ test('live fixture grants retain their compiled source and registered oracle acr
     const selected = tower.testCount(check);
     requireStatus(tower.execute(check, 100000), 'done');
     if (selected !== 1) throw new Error('Expected one live-grants assertion test');
+    listTest(grants + '_test.tower');
   } finally {
     for (const handle of handles) release(handle);
   }
