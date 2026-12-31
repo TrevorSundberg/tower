@@ -36,5 +36,11 @@ fn pick(a: u32*, b: u32*): u32* { return a; }
 [fragment_shader()] fn fragment_barrier(input: Good): f32_4 { workgroup_barrier(); return default; }
 [fragment_shader()] fn infinite(input: Good): f32_4 { var x: f32 = 1.0e30; return {r: x * x, g: 0.0, b: 0.0, a: 0.0}; }
 [fragment_shader()] fn no_color(input: Good): void {}
+[compute_shader(4, 1, 1)] fn lone_barrier(input: ComputeInput): void { if input.local.x == 0 { workgroup_barrier(); } }
+[compute_shader(4, 1, 1)] fn left_early(input: ComputeInput): void { if input.local_index > 2 { return; } workgroup_barrier(); }
+[compute_shader(4, 1, 1)] fn uneven_rounds(input: ComputeInput): void { for (var i: u32 = 0; i < input.global.x; i++) { workgroup_barrier(); } }
+[compute_shader(4, 1, 1)] fn skipped_round(input: ComputeInput): void { for (var i: u32 = 0; i < 4; i++) { if i == input.local.x { continue; } workgroup_barrier(); } }
+[compute_shader(4, 1, 1).workgroup(1)] fn shared_count(input: ComputeInput, count: u32*): void { for (var i: u32 = 0; i < *count; i++) { workgroup_barrier(); } }
+[compute_shader(4, 1, 1).storage_mut(0, 0)] fn chosen(input: ComputeInput, o: u32*): void { var go = false; if o[0] > 4 { go = true; } if go { workgroup_barrier(); } }
 fn plain(x: u32): u32 { return x; }
 struct u32_4 { values: u32[4]; }

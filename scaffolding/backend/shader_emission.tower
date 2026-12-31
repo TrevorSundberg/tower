@@ -28,14 +28,14 @@ export fn driver_emit_parameter_shader(program: SemanticProgram*, selected: Foun
 
 fn shader_stage_name(stage: u32): u8* { return stage == 1 ? "vertex" : stage == 2 ? "fragment" : "compute"; }
 
-export fn driver_emit_shader_entry(program: SemanticProgram*, name: u8*, stage: u8*, wgsl: bool, result: ByteBuffer*, entry_start: usize*, general: bool*): u8* {
+export fn driver_emit_shader_entry(program: SemanticProgram*, modules: void*, name: u8*, stage: u8*, wgsl: bool, result: ByteBuffer*, entry_start: usize*, general: bool*): u8* {
     var protocol: ShaderProtocol = default;
     var selected = shader_entry_find(program, name, &protocol);
     *general = selected != null;
     if selected == null { return null; }
     var lowered: ShaderProgram = default;
     defer shader_program_dispose(&lowered);
-    var error = shader_lower(&protocol, selected, &lowered, entry_start);
+    var error = shader_lower(&protocol, selected, &lowered, modules, result, entry_start);
     if error != null { return error; }
     if stage != null && !sem_equal(stage, shader_stage_name(lowered.stage)) {
         *entry_start = selected.start;

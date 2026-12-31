@@ -1,0 +1,31 @@
+import tower;
+import library.graphics.shader;
+
+// Conditions differ between the invocations here, but all of them reach each barrier together.
+struct Rounds { count: u32; scale: u32; limit: u32; unused: u32; }
+
+// Some invocations leave early. After the call they are together again.
+fn limited(value: u32, limit: u32): u32 {
+    if value > limit { return limit; }
+    return value;
+}
+[compute_shader(8, 1, 1).uniform(0, 0).storage_mut(0, 1).workgroup(8)]
+fn together(input: ComputeInput, rounds: Rounds*, output: u32*, shared: u32*): void {
+    var me = input.local_index;
+    shared[me] = limited(me * rounds.scale, rounds.limit);
+    workgroup_barrier();
+    var step: u32 = 1;
+    for (var i: u32 = 0; i < rounds.count; i++) {
+        var other = shared[(me + step) % 8];
+        workgroup_barrier();
+        if me % 2 == 0 { shared[me] += other; } else { shared[me] ^= other; }
+        workgroup_barrier();
+        step *= 2;
+    }
+    // This loop ends sooner in some invocations than in others.
+    var sum = me;
+    while sum < shared[me] % 100 { sum = sum * 2 + 1; }
+    workgroup_barrier();
+    if input.group.x == 0 { workgroup_barrier(); }
+    output[input.global.x] = sum + shared[(me + 1) % 8];
+}

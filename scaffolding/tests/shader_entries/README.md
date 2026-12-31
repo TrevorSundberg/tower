@@ -19,6 +19,7 @@ files, so a device runner can bind the inputs and compare its output.
 | `math` | `math` | `f32` functions |
 | `alias` | `alias` | a literal that reads the record it replaces, which behaves as on the CPU |
 | `library_modules` | `library_numbers`, `library_scene` | the functions that [the library](../../../docs/library-modules.md) promises for shaders |
+| `barriers` | `together` | barriers that a whole workgroup reaches together, although conditions around and before them differ |
 | `refusals` | all | each entry must fail with its own message |
 
 `edges` has no CPU program for its first entry, because the CPU traps where the

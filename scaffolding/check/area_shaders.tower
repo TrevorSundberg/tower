@@ -52,6 +52,7 @@ fn shader_entries(check: Check*): void {
     // What docs/library-modules.md promises for shaders. devices/gpu-draw compares the numbers.
     shader_case(check, "library_modules", "library_numbers");
     shader_case(check, "library_modules", "library_scene");
+    shader_case(check, "barriers", "together");
     // The shaders that the library itself draws with.
     library_shader(check, "sprite_shader", "sprite_vertex");
     library_shader(check, "sprite_shader", "sprite_pixel");
@@ -81,6 +82,18 @@ fn shader_entries(check: Check*): void {
     refused_shader(check, "fragment_barrier", "workgroup_barrier needs a compute stage");
     refused_shader(check, "infinite", "Infinity and NaN constants are unavailable");
     refused_shader(check, "no_color", "A fragment entry takes a varying record and returns a color");
+    // A barrier that only some invocations of a workgroup might reach, and why.
+    module_tests(check, "shaders/uniformity", "backend/shader_uniformity_test.tower", "3 tests passed for");
+    lone_barrier(check, "lone_barrier", "ComputeInput.local");
+    lone_barrier(check, "left_early", "ComputeInput.local_index");
+    lone_barrier(check, "uneven_rounds", "ComputeInput.global");
+    lone_barrier(check, "skipped_round", "ComputeInput.local");
+    lone_barrier(check, "shared_count", "workgroup memory");
+    lone_barrier(check, "chosen", "a buffer that the shader can write");
+}
+fn lone_barrier(check: Check*, entry: u8*, cause: u8*): void {
+    set(check, "cause", cause);
+    refused_shader(check, entry, "All invocations of a workgroup must reach workgroup_barrier() together, but the condition at \nrefusals.tower:\n depends on {cause}");
 }
 fn shader_case(check: Check*, source: u8*, entry: u8*): void {
     set(check, "case", source);

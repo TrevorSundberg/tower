@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: MIT AND BSD-3-Clause
+// Copyright 2022 The Dawn & Tint Authors
+import tower;
+import library.bytes_interface;
+import library.bytes_types;
+import library.vector;
+
+// All invocations of a workgroup have to reach a barrier together. WebGPU refuses a shader unless
+// its rules can prove that, and in Vulkan the result would be undefined. So Tower checks it too.
+//
+// A mark says why a value can differ between the invocations: it is the number of a cause, or 0
+// if it can't differ. The caller goes through a shader from top to bottom and tells what it finds
+// there. The end of a loop can give marks to its start. Then `again` is set, and the caller goes
+// through the whole shader once more. A mark never goes away, so this ends.
+
+extern fn frontend_modules_location(modules: void*, offset: usize, line: usize*, column: usize*): u8*;
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+extern fn strlen(text: u8*): usize;
+
+struct UniformityCause {
+    text: u8*;      // what the shader reads there, or null for a condition
+    place: usize;   // of the condition in the sources
+    from: u32;      // the mark of the condition's value
+}
+
+enum UniformityKind: u8 { Selection, Loop, Call }
+struct UniformityRegion {
+    kind: UniformityKind;
+    flow: u32;          // around it
+    count: usize;       // of the variables around it
+    saved: usize;       // its marks in `saved`: two for each of these variables
+    inside: u32;        // Selection: the flow where both sides start, and then where the first one ends
+    stopped: bool;      // Selection: the first side does not reach its end
+    left: bool;         // a jump inside goes out of it. For a loop: a return
+    broke: bool;        // Loop: it has a `break`. Call: it returns
+    continued: bool;    // Loop: it has a `continue`
+    start: usize;       // Loop: its marks in `loops`
+}
+
+struct Uniformity {
+    causes: vector(UniformityCause);
+    variables: vector(u32);             // the marks of all variables here
+    flow: u32;                          // why some invocations might not be here
+    stopped: bool;                      // no invocation goes on from here
+    again: bool;
+    regions: vector(UniformityRegion);  // the open ones
+    saved: vector(u32);
+    loops: vector(u32);                 // what reaches the start of each loop. It outlives a walk
+    next: usize;                        // the place of the next loop in it
+    failed: bool;                       // no memory. Nothing here does anything after that
+}
+
+fn uniformity_dispose(u: Uniformity*): void {
+    vector_dispose(&u.causes); vector_dispose(&u.variables); vector_dispose(&u.regions);
+    vector_dispose(&u.saved); vector_dispose(&u.loops);
+}
+fn uniformity_push(u: Uniformity*, list: vector(u32)*, mark: u32): void { if !vector_push(list, mark) { u.failed = true; } }
+
+// Before each walk.
+fn uniformity_start(u: Uniformity*): void {
+    if u.causes.length == 0 && !vector_push(&u.causes, default) { u.failed = true; }
+    u.variables.length = 0; u.regions.length = 0; u.saved.length = 0;
+    u.flow = 0; u.next = 0; u.stopped = false; u.again = false;
+}
+fn uniformity_cause(u: Uniformity*, cause: UniformityCause): u32 {
+    for (var i: usize = 1; i < u.causes.length; i++) {
+        var known = &u.causes.data[i];
+        if known.text == cause.text && known.place == cause.place && known.from == cause.from { return convert(u32, i); }
+    }
+    if !vector_push(&u.causes, cause) { u.failed = true; }
+    return convert(u32, u.causes.length - 1);
+}
+// The mark of what differs between the invocations. Without a text, it doesn't.
+fn uniformity_varying(u: Uniformity*, text: u8*): u32 { return text == null ? 0 : uniformity_cause(u, {text: text, ..default}); }
+// The mark of something that depends on both.
+fn uniformity_of(a: u32, b: u32): u32 { return a != 0 ? a : b; }
+
+// ---- Variables. A value also depends on whether the invocation gets there ----
+
+fn uniformity_declare(u: Uniformity*, mark: u32): usize {
+    uniformity_push(u, &u.variables, uniformity_of(mark, u.flow));
+    return u.variables.length - 1;
+}
+fn uniformity_load(u: Uniformity*, variable: usize): u32 { return u.failed ? 0 : uniformity_of(u.variables.data[variable], u.flow); }
+// Whoever writes only a part of a variable leaves the rest as it was.
+fn uniformity_store(u: Uniformity*, variable: usize, mark: u32, whole: bool): void {
+    if u.failed { return; }
+    if !whole { mark = uniformity_of(mark, u.variables.data[variable]); }
+    u.variables.data[variable] = uniformity_of(mark, u.flow);
+}
+
+// ---- Control flow ----
+
+// Upstream: dawn@2026-12-30 src/tint/lang/wgsl/resolver/uniformity.cc UniformityGraph::ProcessStatement adapted
+//   Differs: it walks with marks where Tint builds a graph and searches it later. It goes through a
+//   function at each call, and Tint once
+fn uniformity_open(u: Uniformity*, kind: UniformityKind): UniformityRegion* {
+    var region: UniformityRegion = {kind: kind, flow: u.flow, count: u.variables.length, saved: u.saved.length, start: u.next, ..default};
+    for (var i: usize = 0; i < region.count * 2; i++) { uniformity_push(u, &u.saved, 0); }
+    if !vector_push(&u.regions, region) { u.failed = true; return null; }
+    return &u.regions.data[u.regions.length - 1];
+}
+fn uniformity_close(u: Uniformity*): void {
+    var region = &u.regions.data[u.regions.length - 1];
+    u.saved.length = region.saved;
+    u.regions.length--;
+}
+
+// `if`, with the mark of its condition. Without a place, the condition is not in the sources.
+fn uniformity_if(u: Uniformity*, mark: u32, place: usize): void {
+    var region = uniformity_open(u, UniformityKind.Selection);
+    if u.failed { return; }
+    for (var i: usize = 0; i < region.count; i++) { u.saved.data[region.saved + i] = u.variables.data[i]; }
+    if mark != 0 && mark != u.flow { u.flow = place == 0 ? mark : uniformity_cause(u, {place: place, from: mark, ..default}); }
+    region.inside = u.flow;
+}
+// Every `if` has this, also one without `else`.
+fn uniformity_else(u: Uniformity*): void {
+    if u.failed { return; }
+    var region = &u.regions.data[u.regions.length - 1];
+    var before = u.saved.data + region.saved;
+    for (var i: usize = 0; i < region.count; i++) {
+        before[region.count + i] = u.variables.data[i];
+        u.variables.data[i] = before[i];
+    }
+    u.variables.length = region.count;
+    var end = u.flow;
+    u.flow = region.inside;
+    region.inside = end;
+    region.stopped = u.stopped;
+    u.stopped = false;
+}
+fn uniformity_end_if(u: Uniformity*): void {
+    if u.failed { return; }
+    var region = &u.regions.data[u.regions.length - 1];
+    var before = u.saved.data + region.saved;
+    for (var i: usize = 0; i < region.count; i++) {
+        var first = before[region.count + i];
+        // Only a side that gets here counts.
+        if region.stopped && u.stopped { u.variables.data[i] = before[i]; }
+        else if u.stopped { u.variables.data[i] = first; }
+        else if !region.stopped { u.variables.data[i] = uniformity_of(first, u.variables.data[i]); }
+    }
+    u.variables.length = region.count;
+    var whole = !region.left && !region.stopped && !u.stopped;
+    u.flow = whole ? region.flow : uniformity_of(region.inside, u.flow);
+    u.stopped = u.stopped && region.stopped;
+    uniformity_close(u);
+}
+
+fn uniformity_loop(u: Uniformity*): void {
+    var region = uniformity_open(u, UniformityKind.Loop);
+    if u.failed { return; }
+    // One mark for each variable, and one for the flow.
+    u.next += region.count + 1;
+    while u.loops.length < u.next && !u.failed { uniformity_push(u, &u.loops, 0); }
+    if u.failed { return; }
+    var start = u.loops.data + region.start;
+    for (var i: usize = 0; i < region.count; i++) {
+        start[i] = uniformity_of(start[i], u.variables.data[i]);
+        u.variables.data[i] = start[i];
+    }
+    start[region.count] = uniformity_of(start[region.count], u.flow);
+    u.flow = start[region.count];
+}
+fn uniformity_innermost(u: Uniformity*): UniformityRegion* {
+    var i = u.regions.length;
+    while u.regions.data[i - 1].kind != UniformityKind.Loop { u.regions.data[i - 1].left = true; i--; }
+    return &u.regions.data[i - 1];
+}
+// The variables around a loop or a call keep what they have here.
+fn uniformity_leave(u: Uniformity*, region: UniformityRegion*): void {
+    var after = u.saved.data + region.saved;
+    for (var i: usize = 0; i < region.count; i++) { after[i] = uniformity_of(after[i], u.variables.data[i]); }
+    region.broke = true;
+    u.stopped = true;
+}
+fn uniformity_break(u: Uniformity*): void { if !u.failed { uniformity_leave(u, uniformity_innermost(u)); } }
+fn uniformity_continue(u: Uniformity*): void {
+    if u.failed { return; }
+    var region = uniformity_innermost(u);
+    var next = u.saved.data + region.saved + region.count;
+    for (var i: usize = 0; i < region.count; i++) { next[i] = uniformity_of(next[i], u.variables.data[i]); }
+    region.continued = true;
+    u.stopped = true;
+}
+// The part of a loop that a `continue` runs too. False if nothing gets there.
+fn uniformity_continuing(u: Uniformity*): bool {
+    if u.failed { return false; }
+    var region = &u.regions.data[u.regions.length - 1];
+    if u.stopped && !region.continued { return false; }
+    var next = u.saved.data + region.saved + region.count;
+    for (var i: usize = 0; i < region.count; i++) {
+        u.variables.data[i] = uniformity_of(next[i], u.stopped ? 0 : u.variables.data[i]);
+        next[i] = 0;
+    }
+    region.continued = false;
+    u.stopped = false;
+    return true;
+}
+fn uniformity_end_loop(u: Uniformity*): void {
+    if u.failed { return; }
+    var region = &u.regions.data[u.regions.length - 1];
+    var after = u.saved.data + region.saved;
+    if !u.stopped || region.continued {
+        var start = u.loops.data + region.start;
+        for (var i: usize = 0; i <= region.count; i++) {
+            var mark = i == region.count ? u.flow : uniformity_of(after[region.count + i], u.variables.data[i]);
+            if mark != 0 && start[i] == 0 { start[i] = mark; u.again = true; }
+        }
+    }
+    if region.broke { for (var i: usize = 0; i < region.count; i++) { u.variables.data[i] = after[i]; } }
+    u.variables.length = region.count;
+    if !region.left { u.flow = region.flow; }
+    u.stopped = !region.broke;
+    uniformity_close(u);
+}
+
+// Around the statements of a called function.
+fn uniformity_call(u: Uniformity*): void { uniformity_open(u, UniformityKind.Call); }
+fn uniformity_return(u: Uniformity*): void {
+    if u.failed { return; }
+    var i = u.regions.length;
+    while i != 0 && u.regions.data[i - 1].kind != UniformityKind.Call { i--; u.regions.data[i].left = true; }
+    if i != 0 { uniformity_leave(u, &u.regions.data[i - 1]); }
+    u.stopped = true;
+}
+fn uniformity_end_call(u: Uniformity*): void {
+    if u.failed { return; }
+    if !u.stopped { uniformity_return(u); }
+    var region = &u.regions.data[u.regions.length - 1];
+    var after = u.saved.data + region.saved;
+    for (var i: usize = 0; i < region.count; i++) { u.variables.data[i] = after[i]; }
+    u.variables.length = region.count;
+    u.flow = region.flow;
+    u.stopped = false;
+    uniformity_close(u);
+}
+
+// ---- The message ----
+
+fn uniformity_text(out: ByteBuffer*, text: u8*): bool { return bytes_append(out, text, strlen(text)); }
+// Says what all invocations of a workgroup must do, and why they might not. The text is in `out`.
+fn uniformity_fault(u: Uniformity*, must: u8*, mark: u32, modules: void*, out: ByteBuffer*): u8* {
+    var cause = &u.causes.data[mark];
+    var root = cause;
+    while root.text == null { root = &u.causes.data[root.from]; }
+    var start = out.length;
+    var ok = uniformity_text(out, "All invocations of a workgroup must ") && uniformity_text(out, must);
+    if ok && cause == root { ok = uniformity_text(out, ", but that"); }
+    else if ok {
+        var line: usize = 0; var column: usize = 0;
+        ok = uniformity_text(out, ", but the condition at ") && uniformity_text(out, frontend_modules_location(modules, cause.place, &line, &column))
+            && bytes_push(out, b':') && host_json_unsigned(out, convert(u64, line)) && bytes_push(out, b':') && host_json_unsigned(out, convert(u64, column));
+    }
+    ok = ok && uniformity_text(out, " depends on ") && uniformity_text(out, root.text) && bytes_push(out, 0);
+    return ok ? out.data + start : "shader emission allocation failed";
+}

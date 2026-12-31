@@ -17,7 +17,7 @@ extern fn driver_emit_parameter_shader(program: SemanticProgram*, selected: Foun
     package: PackageGraphicsInterface*, parameters: ComputeParameters*, pair: WordStoragePair*, infer_storage: bool, allow_bound_words: bool): u8*;
 // `general` tells whether the entry carries a library.graphics.shader
 // attribute. When it does not, nothing is emitted and null is returned.
-extern fn driver_emit_shader_entry(program: SemanticProgram*, name: u8*, stage: u8*, wgsl: bool, result: ByteBuffer*, entry_start: usize*, general: bool*): u8*;
+extern fn driver_emit_shader_entry(program: SemanticProgram*, modules: void*, name: u8*, stage: u8*, wgsl: bool, result: ByteBuffer*, entry_start: usize*, general: bool*): u8*;
 // Null, or what is wrong with the text at `word` in `line`.
 extern fn driver_assemble_shader(text: ByteBuffer*, module: ByteBuffer*, word: ByteSpan*, line: usize*): u8*;
 // Module shaders: see shader_emission.tower.

@@ -1,5 +1,7 @@
 # Written by `lock` of scaffolding/tools/upstream.tower. scaffolding/upstream/lock.tower explains it.
 asmjit	db/isa_x86.json	*	2026-12-30	2585402261d7d60d
+dawn	src/tint/lang/wgsl/resolver/uniformity.cc	(c)	2026-12-30	2022 The Dawn & Tint Authors
+dawn	src/tint/lang/wgsl/resolver/uniformity.cc	UniformityGraph::ProcessStatement	2026-12-30	29201d2035e24706
 freebsd	lib/msun/src/e_rem_pio2.c	(c)	15.2.0	1993 by Sun Microsystems, Inc
 freebsd	lib/msun/src/e_rem_pio2.c	__ieee754_rem_pio2	15.2.0	0ee9c0bd9ae67427
 freebsd	lib/msun/src/e_rem_pio2.c	zero	15.2.0	8b3d799c05dc808d
@@ -296,6 +298,8 @@ wasi-libc	libc-top-half/musl/src/math/log2f.c	OFF	sdk-35	236fd7aba5534343
 wasi-libc	libc-top-half/musl/src/math/log2f.c	log2f	sdk-35	48aecb1fb59238e8
 wasi-libc	libc-top-half/musl/src/math/log2f_data.c	(c)	sdk-35	2017-2018, Arm Limited
 wasi-libc	libc-top-half/musl/src/math/log2f_data.c	__log2f_data	sdk-35	0f907d0524bb4b1b
+webgpu-cts	src/webgpu/shader/validation/uniformity/uniformity.spec.ts	"const kFuncVarCases"	2026-10-20	a83b473526255025
+webgpu-cts	src/webgpu/shader/validation/uniformity/uniformity.spec.ts	"const kStatementCases"	2026-10-20	17c694649335e9fc
 xxhash	xxhash.h	(c)	0.8.4	2012-2023 Yann Collet
 xxhash	xxhash.h	XXH64	0.8.4	7c0c5e67b16b7693
 xxhash	xxhash.h	XXH64_avalanche	0.8.4	36c2c08dc2f60a06

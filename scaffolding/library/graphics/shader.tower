@@ -130,5 +130,6 @@ fn image_size(image: StorageImage2D*): vec(u32, 2) {
 }
 // Ends this fragment without a color.
 fn discard_fragment(): void { tower_shader_discard_v1(); }
-// Waits for the whole workgroup and publishes its workgroup memory.
+// Waits for the whole workgroup and publishes its workgroup memory. All invocations of the
+// workgroup have to call it together, so no condition before it may differ between them.
 fn workgroup_barrier(): void { tower_shader_workgroup_barrier_v1(); }

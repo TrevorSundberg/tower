@@ -2,9 +2,11 @@ import tower;
 import attribute_text;
 import shader_ir;
 import shader_lowering;
+import shader_uniformity;
 import compiler.foundation_tags;
 import compiler.foundation_types;
 import compiler.semantic_program_types;
+import library.bytes_types;
 import library.vector;
 
 // Reads the declarations of library.graphics.shader and binds one entry.
@@ -303,8 +305,69 @@ fn shader_lower_entry(s: ShaderLowering*, protocol: ShaderProtocol*, selected: F
     return s.jumped || p.stage == 3 || shader_outputs(s, frame.result - 1);
 }
 
-// Returns an error and its source offset, or null.
-fn shader_lower(protocol: ShaderProtocol*, selected: FoundationNode*, p: ShaderProgram*, at: usize*): u8* {
+// ---- Barriers ----
+
+// What the invocations of a workgroup see differently, or null.
+fn shader_varying_input(kind: ShaderPortKind): u8* {
+    return kind == ShaderPortKind.Global ? "ComputeInput.global" : kind == ShaderPortKind.Local ? "ComputeInput.local"
+        : kind == ShaderPortKind.LocalIndex ? "ComputeInput.local_index" : null;
+}
+fn shader_varying_memory(kind: ShaderResourceKind): u8* {
+    return kind == ShaderResourceKind.StorageMut ? "a buffer that the shader can write"
+        : kind == ShaderResourceKind.Workgroup ? "workgroup memory" : null;
+}
+
+// The first barrier that some invocations of a workgroup might not reach, or null. The variables
+// of the walk are the leaves of the program. An array on the device is one variable, its first leaf.
+fn shader_lone_barrier(p: ShaderProgram*, u: Uniformity*): ShaderOp* {
+    foreach (var &op in &p.ops) { if op.live && op.code == ShaderCode.Barrier { u.again = true; } }
+    if !u.again { return null; }
+    var marks = alloc(u32, p.ops.length); // One for each value.
+    defer free(marks);
+    if marks == null { u.failed = true; }
+    while u.again && !u.failed {
+        uniformity_start(u);
+        for (var i: usize = 0; i < p.leaves.length; i++) { uniformity_declare(u, 0); }
+        for (var i: usize = 1; i < p.ops.length && !u.failed; i++) {
+            var op = &p.ops.data[i];
+            marks[i] = 0;
+            // The writers print a constant where it is used.
+            if !op.live || op.code == ShaderCode.Const { continue; }
+            var mark: u32 = 0;
+            for (var k = op.first; k < op.first + op.count; k++) { mark = uniformity_of(mark, marks[p.args.data[k]]); }
+            match op.code {
+                ShaderCode.If => { uniformity_if(u, mark, convert(usize, op.word)); }
+                ShaderCode.Else => { uniformity_else(u); }
+                ShaderCode.EndIf => { uniformity_end_if(u); }
+                ShaderCode.Loop => { uniformity_loop(u); }
+                ShaderCode.EndLoop => { uniformity_end_loop(u); }
+                ShaderCode.Break => { uniformity_break(u); }
+                ShaderCode.Continue => { uniformity_continue(u); }
+                ShaderCode.Barrier => { if u.flow != 0 { return op; } }
+                ShaderCode.Input => { mark = uniformity_varying(u, shader_varying_input(p.inputs.data[op.word / 4].kind)); }
+                ShaderCode.LoadWord => { mark = uniformity_of(uniformity_varying(u, shader_varying_memory(p.resources.data[op.word].kind)), mark); }
+                ShaderCode.LoadLocal => { mark = uniformity_load(u, shader_variable(p, op.word)); }
+                ShaderCode.LoadAt => { mark = uniformity_of(mark, uniformity_load(u, p.objects.data[op.word].first)); }
+                ShaderCode.StoreLocal => { uniformity_store(u, shader_variable(p, op.word), mark, !p.objects.data[p.leaves.data[op.word].object].dynamic); }
+                ShaderCode.StoreAt => { uniformity_store(u, p.objects.data[op.word].first, mark, false); }
+                ShaderCode.FillLocal => {
+                    var object = &p.objects.data[op.word];
+                    for (var k = object.first; k < object.first + object.count; k++) { uniformity_store(u, k, 0, true); }
+                }
+                _ => {}
+            }
+            marks[i] = uniformity_of(mark, u.flow);
+        }
+    }
+    return null;
+}
+fn shader_variable(p: ShaderProgram*, leaf: u32): usize {
+    var object = &p.objects.data[p.leaves.data[leaf].object];
+    return object.dynamic ? object.first : leaf;
+}
+
+// Returns an error and its source offset, or null. The text of the error can be in `out`.
+fn shader_lower(protocol: ShaderProtocol*, selected: FoundationNode*, p: ShaderProgram*, modules: void*, out: ByteBuffer*, at: usize*): u8* {
     var s: ShaderLowering = {program: p, intrinsics: protocol.intrinsics, ..default};
     defer {
         vector_dispose(&s.changes); vector_dispose(&s.pure); vector_dispose(&s.escaped);
@@ -314,5 +377,13 @@ fn shader_lower(protocol: ShaderProtocol*, selected: FoundationNode*, p: ShaderP
         *at = s.at != 0 ? s.at : selected.start;
         return s.error ?? "shader emission allocation failed";
     }
-    return shader_program_prune(p) ? null : "shader emission allocation failed";
+    if !shader_program_prune(p) { return "shader emission allocation failed"; }
+    var u: Uniformity = default;
+    defer uniformity_dispose(&u);
+    var barrier = shader_lone_barrier(p, &u);
+    if barrier != null {
+        *at = barrier.word;
+        return uniformity_fault(&u, "reach workgroup_barrier() together", u.flow, modules, out);
+    }
+    return u.failed ? "shader emission allocation failed" : null;
 }

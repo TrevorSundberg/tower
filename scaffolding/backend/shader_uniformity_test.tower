@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT AND BSD-3-Clause
+// Copyright 2019 WebGPU CTS Contributors
+import tower;
+import library.byte_span;
+import library.testing;
+import shader_uniformity;
+
+// Shaders in words. `op` is something that all invocations have to reach, such as a barrier. A
+// letter stands for a value: u is the same in all invocations, n is not, c is tried as both, and
+// x is a variable, which starts as c. `x+=n` changes only a part of it, or adds to it.
+//
+// Does every `op` get all invocations?
+fn all_reach(shader: u8*, varies: bool): bool {
+    var u: Uniformity = {again: true, ..default}; defer uniformity_dispose(&u);
+    var words = span_split(shader, " ");
+    while u.again {
+        uniformity_start(&u);
+        var n = uniformity_cause(&u, {text: "n", ..default});
+        var c = varies ? n : 0;
+        uniformity_declare(&u, c);
+        var depth: u32 = 0;  // of blocks that nothing reaches
+        var elses: u32 = 0;  // one bit for each open `if`: has it an `else`?
+        foreach (var &word in &words) {
+            var last = word.data[word.length - 1];
+            var mark = last == b'n' ? n : last == b'c' ? c : last == b'x' ? uniformity_load(&u, 0) : 0;
+            var opens = span_starts_with(*word, "if-") || span_equal(*word, "loop") || span_equal(*word, "call");
+            var closes = span_equal(*word, "end");
+            if u.stopped && (depth != 0 || !(closes || span_equal(*word, "else") || span_equal(*word, "continuing"))) {
+                if opens { depth++; }
+                if closes { depth--; }
+                continue;
+            }
+            if span_equal(*word, "op") { if u.flow != 0 { return false; } }
+            else if span_starts_with(*word, "if-") { uniformity_if(&u, mark, 1); elses <<= 1; }
+            else if span_equal(*word, "else") { uniformity_else(&u); elses |= 1; }
+            else if span_equal(*word, "loop") { uniformity_loop(&u); }
+            else if span_equal(*word, "continuing") { uniformity_continuing(&u); }
+            else if span_equal(*word, "break") { uniformity_break(&u); }
+            else if span_equal(*word, "continue") { uniformity_continue(&u); }
+            else if span_equal(*word, "call") { uniformity_call(&u); }
+            else if span_equal(*word, "return") { uniformity_return(&u); }
+            else if !closes { assert(word.data[0] == b'x'); uniformity_store(&u, 0, mark, word.data[1] == b'='); }
+            else if u.regions.data[u.regions.length - 1].kind == UniformityKind.Loop { uniformity_end_loop(&u); }
+            else if u.regions.data[u.regions.length - 1].kind == UniformityKind.Call { uniformity_end_call(&u); }
+            else {
+                if (elses & 1) == 0 { uniformity_else(&u); }
+                uniformity_end_if(&u);
+                elses >>= 1;
+            }
+        }
+        assert(u.regions.length == 0 && u.saved.length == 0 && !u.failed);
+    }
+    return true;
+}
+
+// Upstream: webgpu-cts@2026-10-20 src/webgpu/shader/validation/uniformity/uniformity.spec.ts "const kStatementCases", "const kFuncVarCases" test
+//   Differs: Tower has no switch
+test() {
+    var fine: u8*[62] = {
+        "loop op break end", "loop op return end", "loop if-u break end op continue end", "loop break op end", "loop return op end",
+        "loop if-u break end continue op end", "loop break end op", "loop if-u break end end op", "loop if-c break end end op", "loop return end op",
+        "loop if-c return end end op", "loop if-u break end continue end op", "loop if-u break end if-c continue end end op",
+        "loop op break continuing end", "loop op if-u break end continuing end", "loop op return continuing end",
+        "loop if-u break end op continue continuing end", "loop break continuing op end", "loop return continuing op end",
+        "loop break continuing end op", "loop if-c break end continuing end op", "loop return continuing end op",
+        "loop if-c return end continuing end op", "loop if-u break end continue continuing end op",
+        "loop if-u break end if-c continue end continuing end op", "loop continuing if-c break end end op",
+        "loop break continuing if-c break end end op", "loop return continuing if-c break end end op",
+        "loop if-u else break end if-u break end continue op end", "loop op if-u break end continue end", "loop if-u else break end op end",
+        "loop if-u else break end break op end", "loop if-u else break end return op end", "loop if-u else break end continue op end",
+        "loop if-u else break end op break end", "loop if-u else break end op return end", "loop if-u else break end op continue end",
+        "loop if-u else break end end op", "loop if-u else break end break end op", "loop if-u else break end if-c break end end op",
+        "loop if-u else break end return end op", "loop if-u else break end continue end op", "loop if-u else break end if-c continue end end op",
+        "loop if-n else break end break op end", "loop if-n else break end return op end", "loop if-n else break end continue op end",
+        "loop if-n else break end end op", "loop if-n else break end break end op", "loop if-n else break end if-c break end end op",
+        "loop if-n else break end continue end op", "loop if-n else break end if-c continue end end op", "x=u if-x op end",
+        "if-u x=u else x=u end if-x op end", "if-u x=u else return end if-x op end", "if-u return else x=u end if-x op end",
+        "loop x=u continuing if-u break end end if-x op end", "loop x=u continuing if-x op end if-u break end end",
+        "loop if-u x=u else x=u end continuing if-x op end if-u break end end",
+        "loop loop x=n if-n break end continue end x=u continuing if-x op end if-u break end end", "loop if-u x=u break end end if-x op end",
+        "loop x=u if-u break end end if-x op end", "x=u loop if-u else break end end if-x op end"
+    };
+    foreach (var shader in &fine) { assert(all_reach(shader, false) && all_reach(shader, true)); }
+    var sensitive: u8*[41] = {
+        "if-c op end", "loop op if-c break end end", "loop op if-c return end end", "loop if-u break end op if-c continue end end",
+        "loop if-c break end op end", "loop if-c return end op end", "loop if-u break end if-c continue end op end",
+        "loop op if-c break end continuing end", "loop op if-c return end continuing end", "loop if-u break end op if-c continue end continuing end",
+        "loop op continuing if-c break end end", "loop if-c break end continuing op end", "loop if-c return end continuing op end",
+        "loop continuing op if-c break end end", "loop if-u else break end if-u break end if-c continue end op end",
+        "loop op if-u break end if-c continue end end", "loop if-u else break end if-c break end op end",
+        "loop if-u else break end if-c return end op end", "loop if-u else break end if-c continue end op end",
+        "loop if-u else break end op if-c break end end", "loop if-u else break end op if-c return end end",
+        "loop if-u else break end op if-c continue end end", "loop if-u else break end if-c return end end op", "if-x op end", "x+=u if-x op end",
+        "loop break x=u end if-x op end", "loop break x=n end if-x op end", "if-u x=u end if-x op end", "if-u else x=u end if-x op end",
+        "if-u else return end if-x op end", "if-u return end if-x op end", "if-u x=n return end if-x op end",
+        "loop if-x op end continuing x=u if-u break end end", "loop break continuing if-u break end end if-x op end",
+        "loop if-u x=u end continuing if-x op end if-u break end end", "loop if-u x=u break else break end end if-x op end",
+        "loop if-u else break end x=u end if-x op end", "loop if-u else break end continuing x+=u end if-x op end", "x+=u x+=u if-x op end",
+        "loop if-u else break end if-u x=u break x+=n else if-u continue end x=u end end if-x op end", "x+=u x+=u x+=u if-x op end"
+    };
+    foreach (var shader in &sensitive) { assert(all_reach(shader, false) && !all_reach(shader, true)); }
+    var wrong: u8*[36] = {
+        "loop if-n else break end op end", "loop if-n else break end if-c break end op end", "loop if-n else break end if-c return end op end",
+        "loop if-n else break end if-c continue end op end", "loop if-n else break end op break end",
+        "loop if-n else break end op if-c break end end", "loop if-n else break end op return end", "loop if-n else break end op if-c return end end",
+        "loop if-n else break end op continue end", "loop if-n else break end op if-c continue end end", "loop if-n else break end return end op",
+        "loop if-n else break end if-c return end end op", "x=n if-x op end", "x+=n if-x op end", "if-u x=n end if-x op end",
+        "if-u else x=n end if-x op end", "if-u x=n else x=n end if-x op end", "if-u x=u else x=n end if-x op end",
+        "if-u x=n else return end if-x op end", "if-u return else x=n end if-x op end", "loop if-x op end continuing x=n if-u break end end",
+        "loop x=n continuing if-u break end end if-x op end", "loop x=u continuing if-n break end end if-x op end",
+        "loop x=n continuing if-x op end if-u break end end", "loop if-u x=n end continuing if-x op end if-u break end end",
+        "loop if-n x=u else x=u end continuing if-x op end if-u break end end",
+        "loop loop x=u if-u break end continue end x=n continuing if-x op end if-u break end end", "loop if-u x=n break end end if-x op end",
+        "loop if-n x=u break end end if-x op end", "loop if-u else break end x=n end if-x op end", "loop x=n if-u break end end if-x op end",
+        "loop if-u else break end continuing x+=n end if-x op end", "x=n loop if-u else break end end if-x op end", "x+=n x+=u if-x op end",
+        "loop if-u else break end if-u x=u break x+=n else if-n continue end x=u end end if-x op end", "x+=n x+=u x+=u if-x op end"
+    };
+    foreach (var shader in &wrong) { assert(!all_reach(shader, false) && !all_reach(shader, true)); }
+}
+
+// Whoever jumps away two conditions deep is still missing behind the outer one, and so is whoever
+// stays in a loop. A `continue` takes the values of variables with it.
+test() {
+    var more: u8*[6] = {"loop if-u if-c break end end op break end", "loop if-u if-c continue end end op break end",
+        "call if-u if-c return end end op end", "if-c loop end end op",
+        "x=u loop if-x op end if-u break end if-u x=c continue end x=u end", "loop if-u x=c continue end x=u continuing if-x op end if-u break end end"};
+    foreach (var shader in &more) { assert(all_reach(shader, false) && !all_reach(shader, true)); }
+    assert(all_reach("x=u loop if-x op end if-u break end if-u x=c continue end continuing x=u end", true));
+}
+
+// Whoever returns early from a called function is there again after the call.
+test() {
+    assert(all_reach("call if-c return end x=u end op", true) && all_reach("loop call if-c return end end op if-u break end end op", true));
+    assert(!all_reach("call if-c return end op end", true) && !all_reach("if-c call op end end", true));
+    assert(!all_reach("call loop if-c return end op end end", true) && !all_reach("if-c return end call op end", true));
+    // The caller's variable has the value of any `return`.
+    assert(all_reach("call if-u x=u return end x=u end if-x op end", true) && !all_reach("call if-u x=n return end x=u end if-x op end", true));
+    assert(!all_reach("call if-u return end x=u end if-x op end", true) && !all_reach("call loop if-u x=n return end x=u break end end if-x op end", true));
+}

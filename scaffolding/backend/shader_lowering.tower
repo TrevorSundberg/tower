@@ -38,6 +38,7 @@ struct ShaderChange { leaf: u32; known: u32; }
 
 struct ShaderFrame {
     function: FoundationNode*; caller: ShaderFrame*;
+    call: usize; // Where the caller calls it in the sources.
     bindings: vector(ShaderBinding);
     changed: vector(void*); // Locals that are assigned or whose address is taken.
     result: u32; // One-based object holding a scalar result.
@@ -905,7 +906,9 @@ fn shader_protocol(s: ShaderLowering*, n: FoundationNode*, name: u8*): u32 {
     }
     if sem_equal(name, "tower_shader_workgroup_barrier_v1") {
         if p.stage != 3 { shader_fail(s, n, "workgroup_barrier needs a compute stage"); return 0; }
-        return shader_emit(s, ShaderCode.Barrier, ShaderScalar.None, 0, null, 0) != 0 ? 1 : 0;
+        // The library's function calls this. The user knows where that is called.
+        var place = s.frame.caller == null ? n.start : s.frame.call;
+        return shader_emit(s, ShaderCode.Barrier, ShaderScalar.None, convert(u32, place), null, 0) != 0 ? 1 : 0;
     }
     shader_fail(s, n, "Unknown shader operation");
     return 0;
@@ -959,7 +962,7 @@ fn shader_call(s: ShaderLowering*, n: FoundationNode*): u32 {
         var value = shader_device_call(s, n, callee, name.data);
         if value != 0 || s.error != null { return value; }
     }
-    var frame: ShaderFrame = {function: callee, caller: s.frame, ..default};
+    var frame: ShaderFrame = {function: callee, caller: s.frame, call: n.start, ..default};
     defer shader_frame_dispose(&frame);
     if !shader_scan(s, &frame, callee.body) { return 0; }
     for (var i: usize = 0; i < n.items.length; i++) {
@@ -1122,7 +1125,7 @@ fn shader_selection(s: ShaderLowering*, n: FoundationNode*, tail: bool, yes_next
     if shader_known(s, test, &word) {
         return word != 0 ? shader_side(s, n.body, tail, yes_next) : shader_side(s, n.otherwise, tail, no_next);
     }
-    if shader_emit(s, ShaderCode.If, ShaderScalar.None, 0, &test, 1) == 0 { return false; }
+    if shader_emit(s, ShaderCode.If, ShaderScalar.None, convert(u32, sem_get(n.value).start), &test, 1) == 0 { return false; }
     var changes = s.changes.length; var pure = s.pure.length;
     var touched: vector(u32) = default;
     defer vector_dispose(&touched);

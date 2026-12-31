@@ -10,7 +10,7 @@ struct Project {
     address: u8*;   // its files are at ADDRESS/COMMIT/PATH. Null for a document
     current: u8*;   // the version that Tower's code should be compared with
 }
-var projects: Project[22] = {
+var projects: Project[24] = {
     {"llvm", "https://raw.githubusercontent.com/llvm/llvm-project", "23.1.8"},
     {"spirv-tools", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Tools", "2026.5"},
     {"spirv-headers", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers", "vulkan-sdk-1.4.370.0"},
@@ -18,6 +18,8 @@ var projects: Project[22] = {
     {"binaryen", "https://raw.githubusercontent.com/WebAssembly/binaryen", "134"},
     {"naga", "https://raw.githubusercontent.com/gfx-rs/wgpu", "31.0.1"},
     {"dxc", "https://raw.githubusercontent.com/microsoft/DirectXShaderCompiler", "1.10.2611"},
+    {"dawn", "https://raw.githubusercontent.com/google/dawn", "2026-12-30"},
+    {"webgpu-cts", "https://raw.githubusercontent.com/gpuweb/cts", "2026-10-20"},
     {"regalloc2", "https://raw.githubusercontent.com/bytecodealliance/regalloc2", "0.15.3"},
     {"wasmtime", "https://raw.githubusercontent.com/bytecodealliance/wasmtime", "52.0.1"},
     {"go", "https://raw.githubusercontent.com/golang/go", "1.27.5"},
@@ -43,7 +45,7 @@ var projects: Project[22] = {
 // A name of a version, and the commit with its files. A document has no commit. A project without
 // releases has dates instead.
 struct Version { project: u8*; name: u8*; commit: u8*; }
-var versions: Version[25] = {
+var versions: Version[27] = {
     {"llvm", "19.1.1", "d401987fe349a87c53fe25829215b080b70c0c1a"},
     {"llvm", "20.1.8", "87f0227cb60147a26a1eeb4fb06e3b505e9c7261"},
     {"llvm", "21.1.0", "3623fe661ae35c6c80ac221f14d85be76aa870f1"},
@@ -54,6 +56,8 @@ var versions: Version[25] = {
     {"binaryen", "134", "33cc6e97e5e5af2e60536f7191d0cea41411917c"},
     {"naga", "31.0.1", "c1581b33f57e9fa48a2fa9dcaa2f7d367abd4951"},
     {"dxc", "1.10.2611", "b6a4228f970e6900a4caaf54e8ba95bf0d22f939"},
+    {"dawn", "2026-12-30", "522bc7abdf0aeebc6a9fc66a70a90291d515f0a5"},
+    {"webgpu-cts", "2026-10-20", "8de0e0a7da5c62e1e4e194b929c431002610155a"},
     {"regalloc2", "0.15.3", "43dad15e4b27cd03f151302690734791eb125ce2"},
     {"wasmtime", "52.0.1", "f2806c6e85233af950703a0b7df4a804458563ed"},
     {"go", "1.27.5", "f5502b774a978526436e7e00b1ddcdd37467d183"},
@@ -80,7 +84,7 @@ struct License {
     text: u8*;      // the file with it there. Null if it only stands in the sources
     notice: u8*;    // the same text in licenses/. `lock` puts it there, but not without such a file
 }
-var licenses: License[17] = {
+var licenses: License[19] = {
     {"llvm", "", "Apache-2.0 WITH LLVM-exception", "LICENSE.TXT", "llvm.txt"},
     {"spirv-tools", "", "Apache-2.0", "LICENSE", "spirv-tools.txt"},
     {"spirv-headers", "", "MIT", "LICENSE", "spirv-headers.txt"},
@@ -88,6 +92,8 @@ var licenses: License[17] = {
     {"binaryen", "", "Apache-2.0", "LICENSE", "binaryen.txt"},
     {"naga", "", "MIT", "LICENSE.MIT", "naga.txt"},
     {"dxc", "", "NCSA", "LICENSE.TXT", "dxc.txt"},
+    {"dawn", "", "BSD-3-Clause", "LICENSE", "dawn.txt"},
+    {"webgpu-cts", "", "BSD-3-Clause", "LICENSE.txt", "webgpu-cts.txt"},
     {"regalloc2", "", "Apache-2.0 WITH LLVM-exception", "LICENSE", "regalloc2.txt"},
     {"wasmtime", "", "Apache-2.0 WITH LLVM-exception", "LICENSE", "wasmtime.txt"},
     {"go", "", "BSD-3-Clause", "LICENSE", "go.txt"},

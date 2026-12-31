@@ -29,7 +29,8 @@ enum ShaderMath: u8 {
     Floor, Ceil, Trunc, Round, Abs, Min, Max, Count,
 }
 
-// `word` holds what is not a value: a literal, a resource, a leaf or a component.
+// `word` holds what is not a value: a literal, a resource, a leaf or a component. A barrier and
+// the condition of an If have their place in the sources there, or 0.
 struct ShaderOp {
     code: ShaderCode; type: ShaderScalar; lanes: u8; live: bool;
     word: u32; first: u32; count: u32;

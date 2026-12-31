@@ -129,7 +129,7 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, valid
     defer bytes_dispose(&assembly);
     var start: usize = 0;
     var general = false;
-    var failure = driver_emit_shader_entry(program, options.entry, options.shader_stage, wgsl, &assembly, &start, &general);
+    var failure = driver_emit_shader_entry(program, request.modules, options.entry, options.shader_stage, wgsl, &assembly, &start, &general);
     if general {
         if options.workgroup_size != null || options.indexed_storage != null {
             driver_error("--workgroup-size and --indexed-storage come from the attribute of a shader entry: ", options.entry); return 1;
