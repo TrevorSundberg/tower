@@ -104,7 +104,11 @@ fn listed_code(check: Check*, place: u8*, compiler: u8*): void {
     set(check, "code-place", place);
     set(check, "code-file", "{build}/generations/{code-place}/{code}");
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{build}/generations/compare{exe} listing code.ll {code-file}.txt -- ").text(compiler);
+    line.text("{build}/generations/compare{exe} listing code.ll {code-file}.txt ");
+    // The checked-in compilers write the whole path of a module into names like NAME@MODULE, the new one only the
+    // part below the folder of the library. This can go when newer ones are checked in.
+    if place == "old" { line.text("{scaffolding} "); }
+    line.text("-- ").text(compiler);
     line.text(" {scaffolding}/{code-source} --jobs 1 --library --target {code-triple} --bedrock {scaffolding}/bedrock.tower");
     line.text(" --foundation {scaffolding}/foundation.tower --optimized-ir code.ll -o {code-file}.o --depfile {code-file}.d");
     step(check, {name: "generations/{code-place}/{code}", run: line_text(&line), depfile: "{code-file}.d", memory: 900,
