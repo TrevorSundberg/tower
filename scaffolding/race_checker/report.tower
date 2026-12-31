@@ -28,12 +28,12 @@ var RaceFound: i32 = 66;    // the exit status, as in LLVM's checker
 fn report_open(what: u8*): void { report_start(); put(what); put("\n\n"); }
 fn report_close(): void { report_end(RaceFound); }
 
-fn put_access(which: u8*, cell: u64, address: u64, size: u64, number: u32): void {
+fn put_access(which: u8*, cell: u64, path: u32, address: u64, size: u64, number: u32): void {
     put(which);
     if (cell & CellPlain) == 0 { put("atomic "); }
     put((cell & CellWrite) != 0 ? "write of " : "read of ");
     put_number(size); put(" bytes at "); put_address(address); put(" by "); put_thread(number); put("\n");
-    put_path(cell_where(cell));
+    put_path(path);
 }
 fn put_memory(address: u64): void {
     var block = block_around(address);
@@ -57,46 +57,45 @@ fn put_start(record: ThreadRecord*): void {
 }
 
 // Who gave the memory back, where, and whose it was.
-fn put_freed(thread: RaceThread*, address: u64, path: u32): void {
-    var block = block_around(address);
-    if block != null {
-        put("Freed by "); put_thread(record_at(block.freed_by).number); put("\n");
-        put_path(path);
-        put_memory(address);
-        if block.freed_by != thread.record { put_start(record_at(block.freed_by)); }
-    } else { put("Freed here\n"); put_path(path); }
+fn put_freed(thread: RaceThread*, block: Block*): void {
+    put("Freed by "); put_thread(record_at(block.freed_by).number); put("\n");
+    put_path(block.freed_path);
+    put_memory(bits(u64, block + 1));
+    if block.freed_by != thread.record { put_start(record_at(block.freed_by)); }
     put_start(record_at(thread.record));
 }
 // The thread gives back a block for the second time, at `path`.
-fn report_freed_twice(thread: RaceThread*, address: u64, path: u32): void {
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn report_freed_twice(thread: RaceThread*, block: Block*, path: u32): void {
     report_open("FREED TWICE: the program gives back a block that it gave back before.");
     put("This time: "); put_thread(thread.number); put("\n");
     put_path(path);
-    put_freed(thread, address, cell_where(chunk_cells(chunk_open(address), address)[0]));
+    put_freed(thread, block);
+    report_close();
+}
+// An access to `size` bytes at `address`. The program has given back the memory at `at` among them.
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn report_freed(thread: RaceThread*, at: u64, access: u64, path: u32, address: u64, size: u64): void {
+    report_open("USE AFTER FREE: a thread uses memory that was given back to the heap.");
+    put_access("This access: ", access, path, address, size, thread.number);
+    put_freed(thread, block_before(at));
     report_close();
 }
 
-// `word` is the address of the 8 bytes that both cells are about. `access` came last and has
-// this address and size.
+// `word` is the address of the 8 bytes that both cells are about. `access` came last, at `path`,
+// and has this address and size.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_report.cpp PrintReport, PrintMop, PrintLocation adapted
 [optimize(OptimizeCold | OptimizeNoInline)]
-fn report_race(thread: RaceThread*, word: u64, access: u64, earlier: u64, address: u64, size: u64): void {
-    if cell_who(earlier) == FreedSlot {
-        report_open("USE AFTER FREE: a thread uses memory that was given back to the heap.");
-        put_access("This access: ", access, address, size, thread.number);
-        put_freed(thread, word, cell_where(earlier));
-        report_close();
-        return;
-    }
+fn report_race(thread: RaceThread*, word: u64, access: u64, path: u32, earlier: u64, address: u64, size: u64): void {
     var other = record_of(cell_who(earlier), cell_when(earlier));
     var first = word;
     while (earlier & (convert(u64, 1) << (first & 7))) == 0 { first++; }
     var last = word | 7;
     while (earlier & (convert(u64, 1) << (last & 7))) == 0 { last--; }
     report_open("DATA RACE: two threads use the same memory, at least one of them writes, and nothing orders them.");
-    put_access("This access: ", access, address, size, thread.number);
-    put_access("Earlier access: ", earlier, first, last - first + 1, other.number);
+    put_access("This access: ", access, path, address, size, thread.number);
+    put_access("Earlier access: ", earlier, cell_where(earlier), first, last - first + 1, other.number);
     put_memory(first);
     put_start(record_at(thread.record));
     put_start(other);

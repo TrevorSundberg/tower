@@ -7,6 +7,7 @@ import .library.testing;
 import accesses;
 import blocks;
 import cells;
+import clocks;
 import heap;
 import report;
 import scripted_threads;
@@ -28,9 +29,9 @@ test() {
     main.top--;
     enter(worker, "work");
     enter(worker, "count");
-    access_record(worker, block + 4, 8, CellPlain, 0x123450033, 0);
+    access_range(worker, block + 4, 8, CellPlain, 0x123450033);
     assert(scripted_system.length == 0, "the block was there before the thread");
-    access_record(main, block + 8, 2, CellPlain | CellWrite, 0x123450044, 0);
+    access_range(main, block + 8, 2, CellPlain | CellWrite, 0x123450044);
     assert(scripted_system.status == RaceFound, "the write races with the read");
     // The address of the block is a new one in every run.
     var text = said();
@@ -50,8 +51,8 @@ test() {
     enter(first, "first");
     var second = thread_open(null, PathNone);
     enter(second, "second");
-    access_record(first, 0x48000, 4, CellPlain | CellWrite, 0x123450011, 0);
-    access_record(second, 0x48000, 4, 0, 0x123450022, 0);
+    access_range(first, 0x48000, 4, CellPlain | CellWrite, 0x123450011);
+    access_range(second, 0x48000, 4, 0, 0x123450022);
     assert(span_contains(said(), "This access: atomic read of 4 bytes at 0x48000 by thread "), "an atomic access");
     assert(span_contains(said(), "The memory is on the stack of "), "a stack");
     assert(span_contains(said(), " belongs to the system.\n"), "nobody has started it");
@@ -62,18 +63,35 @@ test() {
 test() {
     var start: u64 = 0x5fffd;   // from the last three bytes of a chunk to the first two of a word far behind
     var size: u64 = 0x10005;
-    for (var at: u64 = 0; at < 4; at++) {
+    say_nothing();
+    var one = thread_open(null, PathNone);
+    var other = thread_open(null, PathNone);
+    access_range(one, start, size, CellPlain, 0x123450011);
+    access_range(other, start - 1, 1, CellPlain | CellWrite, 0x123450022);
+    access_range(other, start + size, 1, CellPlain | CellWrite, 0x123450022);
+    assert(scripted_system.status == 0, "the bytes beside it are free");
+    var places: u64[4] = {start, start + 3, start + 0x8000, start + size - 1};
+    foreach (var place in &places) {
+        say_nothing();
+        access_range(other, place, 1, CellPlain | CellWrite, 0x123450022);
+        assert(scripted_system.status == RaceFound, "each of its bytes is not");
+    }
+}
+
+// A range that is known up to a few of its words records those.
+test() {
+    var start: u64 = 0x80000;
+    for (var missing: u64 = 0; missing < 16; missing++) {
         say_nothing();
         var one = thread_open(null, PathNone);
         var other = thread_open(null, PathNone);
-        memory_forget(0x50000, 0x30000);
-        access_record(one, start, size, CellPlain, 0x123450011, 0);
-        access_record(other, start - 1, 1, CellPlain | CellWrite, 0x123450022, 0);
-        access_record(other, start + size, 1, CellPlain | CellWrite, 0x123450022, 0);
-        assert(scripted_system.status == 0, "the bytes beside it are free");
-        var places: u64[4] = {start, start + 3, start + 0x8000, start + size - 1};
-        access_record(other, places[at], 1, CellPlain | CellWrite, 0x123450022, 0);
-        assert(scripted_system.status == RaceFound, "each of its bytes is not");
+        memory_forget(start, 128);
+        access_range(one, start, missing * 8, CellPlain, 0x123450011);
+        access_range(one, start + missing * 8 + 8, 120 - missing * 8, CellPlain, 0x123450011);
+        access_range(other, start + missing * 8, 8, CellPlain | CellWrite, 0x123450022);
+        assert(scripted_system.status == 0, "nobody was there");
+        access_range(one, start, 128, CellPlain, 0x123450033);
+        assert(scripted_system.status == RaceFound, "now somebody is");
     }
 }
 
@@ -87,19 +105,87 @@ test() {
     assert(block_known(address) && !block_known(address + 16), "one block");
     assert(bits(u64, block_around(address + 199) + 1) == address && block_around(address + 200) == null, "it ends after its last byte");
     assert(heap_close(main, pointer, 0x123450022) && scripted_system.status == 0, "the block goes back");
-    access_record(worker, address + 192, 8, CellPlain, 0x123450033, 0);
+    access_range(worker, address + 192, 8, CellPlain, 0x123450033);
     assert(scripted_system.status == RaceFound, "the worker reads memory that was given back");
     assert(span_contains(said(), "USE AFTER FREE: a thread uses memory that was given back to the heap.\n\nThis access: read of 8 bytes at 0x"), "what it is");
     assert(span_contains(said(), "\n\nFreed by ") && (bits(Block*, pointer) - 1).freed_by == main.record, "who gave it back");
     assert(span_contains(said(), "The memory is in a block of 200 bytes at 0x"), "the block");
     for (var at: u64 = 0; at < 200; at += 8) {
         say_nothing();
-        access_record(main, address + at, 1, 0, 0x123450033, 0);
+        access_range(main, address + at, 1, 0, 0x123450033);
         assert(scripted_system.status == RaceFound, "nor may the thread that gave it back use any of it, in no way");
     }
     say_nothing();
-    access_record(main, address + 208, 8, CellPlain, 0x123450033, 0);
+    access_range(main, address + 208, 8, CellPlain, 0x123450033);
     assert(scripted_system.status == 0, "what lies behind the block is not concerned");
+}
+
+// That holds for all of a large block, until it gets its next owner.
+test() {
+    var places: u64[5] = {0, 511, 512, 70000, 99999};
+    var main = thread_open(null, PathNone);
+    var pointer = heap_open(main, 100000, 0x123450011);
+    heap_close(main, pointer, 0x123450022);
+    foreach (var place in &places) {
+        say_nothing();
+        access_range(main, bits(u64, pointer) + place, 1, CellPlain, 0x123450033);
+        assert(scripted_system.status == RaceFound, "nobody owns it");
+    }
+    say_nothing();
+    assert(heap_open(main, 100000, 0x123450044) == pointer, "the same memory");
+    foreach (var place in &places) { access_range(main, bits(u64, pointer) + place, 1, CellPlain, 0x123450055); }
+    assert(scripted_system.status == 0, "now somebody owns it again");
+}
+
+// A lone thread leaves no traces, because nobody can race with it. But it must not use what it
+// gave back either.
+test() {
+    say_nothing();
+    threads = default;
+    var main = thread_open(null, PathNone);
+    var pointer = heap_open(main, 100, 0x123450011);
+    var address = bits(u64, pointer);
+    access_range(main, address, 8, CellPlain | CellWrite, 0x123450022);
+    assert(*chunk_front(chunk_open(address), address) == 0, "nothing to record");
+    heap_close(main, pointer, 0x123450033);
+    assert(scripted_system.status == 0, "all is well so far");
+    access_range(main, address + 96, 1, CellPlain, 0x123450044);
+    assert(scripted_system.status == RaceFound && span_contains(said(), "USE AFTER FREE"), "it has no right to that any more");
+}
+
+// What a thread recorded before it was alone says nothing about later accesses.
+test() {
+    say_nothing();
+    threads = default;
+    var main = thread_open(null, PathNone);
+    var pointer = heap_open(main, 8, 0x123450011);
+    var end: Clock = default;
+    thread_close(thread_open(main, PathNone), &end);
+    access_range(main, bits(u64, pointer), 8, CellPlain | CellWrite, 0x123450022);
+    thread_learn_end(main, &end);
+    assert(main.alone, "the other one is done");
+    heap_close(main, pointer, 0x123450033);
+    threads_of_system();
+    assert(!main.alone && scripted_system.status == 0, "nobody is alone from now on");
+    access_range(main, bits(u64, pointer), 8, CellPlain | CellWrite, 0x123450044);
+    assert(scripted_system.status == RaceFound && span_contains(said(), "USE AFTER FREE"), "it gave the memory back in between");
+}
+
+// A report finds the start of a block from anywhere in it.
+test() {
+    say_nothing();
+    var main = thread_open(null, PathNone);
+    heap_open(main, 16, 0x123450011);
+    var large = bits(u64, heap_open(main, 0x300000, 0x123450022));
+    var next = bits(u64, heap_open(main, 0, 0x123450033));
+    var places: u64[4] = {0, 511, 0x12345, 0x2fffff};
+    foreach (var place in &places) { assert(bits(u64, block_around(large + place) + 1) == large, "the large block"); }
+    assert(block_around(large + 0x300000) == null && block_around(large - 1) == null, "what is beside it");
+    assert(block_around(next) == null && bits(u64, block_before(next + 15) + 1) == next, "a block without bytes");
+    heap_close(main, bits(void*, next), 0x123450044);
+    assert(scripted_system.status == 0, "it goes back like any other");
+    heap_close(main, bits(void*, next), 0x123450055);
+    assert(scripted_system.status == RaceFound && span_contains(said(), "FREED TWICE"), "but not twice");
 }
 
 // Whoever has used the memory before that must be known to be done.
@@ -108,7 +194,7 @@ test() {
     var main = thread_open(null, PathNone);
     var pointer = heap_open(main, 100, 0x123450011);
     var worker = thread_open(main, PathNone);
-    access_record(worker, bits(u64, pointer) + 99, 1, CellPlain, 0x123450022, 0);
+    access_range(worker, bits(u64, pointer) + 99, 1, CellPlain, 0x123450022);
     heap_close(main, pointer, 0x123450033);
     assert(scripted_system.status == RaceFound && span_contains(said(), "DATA RACE"), "the main thread has not waited for the worker");
 }
@@ -119,16 +205,16 @@ test() {
     var main = thread_open(null, PathNone);
     var first = heap_open(main, 1200, 0x123450011);
     var address = bits(u64, first);
-    access_record(main, address, 1200, CellPlain | CellWrite, 0x123450022, 0);
+    access_range(main, address, 1200, CellPlain | CellWrite, 0x123450022);
     assert(heap_close(main, first, 0x123450033), "the first owner is done");
     var other = thread_open(null, PathNone);
     assert(bits(u64, heap_open(other, 1000, 0x123450044)) == address, "the block goes out again");
-    access_record(other, address, 1000, CellPlain | CellWrite, 0x123450055, 0);
+    access_range(other, address, 1000, CellPlain | CellWrite, 0x123450055);
     assert(scripted_system.status == 0, "nothing of the first owner is left");
     assert(block_around(address + 999) != null && block_around(address + 1000) == null, "it has the new size");
     var moved = heap_move(other, bits(void*, address), 5000, 0x123450066);
     assert(bits(u64, moved) != address && block_around(bits(u64, moved) + 4999) != null, "more memory is another block");
-    assert((bits(Block*, address) - 1).free && !(bits(Block*, moved) - 1).free, "the old one is gone");
+    assert(chunk_freed(chunk_at(address), address) && !chunk_freed(chunk_at(bits(u64, moved)), bits(u64, moved)), "the old one is gone");
 }
 
 // Blocks of others go back to where they came from, and none goes back twice.

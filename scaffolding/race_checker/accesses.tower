@@ -1,5 +1,6 @@
 import tower;
 import .library.optimization;
+import blocks;
 import cells;
 import report;
 import shadow;
@@ -8,81 +9,106 @@ import threads;
 
 // Every access of the program to its memory comes here.
 
-// Checks and records an access of any size. `where` is the address of the instruction
-// behind it, and `path` is its path if somebody knows it already, otherwise zero.
+// Checks and records an access of any size. `where` is the address of the instruction behind it.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp UnalignedMemoryAccess, MemoryAccessRangeT adapted
-fn access_record(thread: RaceThread*, address: u64, size: u64, kind: u64, where: u64, path: u32): void {
+[optimize(OptimizeNoInline)]
+fn access_range(thread: RaceThread*, address: u64, size: u64, kind: u64, where: u64): void {
     var end = address + size;
-    for (var at = address; at < end; at = (at | 7) + 1) {
-        var cells = chunk_cells(chunk_open(at), at);
-        var access = thread.now | kind | word_bytes(at, end);
-        if cells_know(cells, access) { continue; }
-        if path == 0 { path = thread_path(thread, where); }
-        access |= convert(u64, path) << CellWhereShift;
-        var earlier = cells_record(cells, access, &thread.clock);
-        if earlier != 0 { report_race(thread, at & ~convert(u64, 7), access, earlier, address, size); }
+    var path: u32 = 0;
+    for (var at = address; at < end; ) {
+        var chunk = thread.alone ? chunk_at(at) : chunk_open(at);
+        var next = chunk_end(at, end);
+        for (; at < next && chunk != null; at = (at | 7) + 1) {
+            if thread.alone {
+                if chunk_freed(chunk, at) { report_freed(thread, at, thread.now | kind, thread_path(thread, where), address, size); }
+                at |= 8;    // the next bit
+                continue;
+            }
+            var word = chunk_word(chunk, at);
+            if (at & 63) == 0 && next - at >= 64 && words_known(word.front, thread.now | kind | CellBytes) { at |= 56; continue; }
+            var access = thread.now | kind | word_bytes(at, end);
+            if word_knows(&word, access) { continue; }
+            if path == 0 { path = thread_path(thread, where); }
+            var earlier = word_record(&word, access | (convert(u64, path) << CellWhereShift), &thread.clock);
+            if earlier != 0 { report_race(thread, at & ~convert(u64, 7), access, path, earlier, address, size); }
+            if chunk_freed(chunk, at) { report_freed(thread, at, access, path, address, size); }
+        }
+        at = next;
     }
 }
-[optimize(OptimizeNoInline)]
-fn access_slowly(address: u64, size: u64, kind: u64, where: u64): void {
-    access_record(thread_now(), address, size, kind, where, 0);
+// Eight whole words at once, because most ranges are known like most single accesses.
+fn words_known(fronts: u64*, access: u64): bool {
+    var differs: u64 = 0;
+    for (var i: usize = 0; i < 8; i++) { differs |= fronts[i] ^ access; }
+    return (differs & (access | CellWhoAndWhen | CellMark)) == 0;
 }
 
-// Almost all accesses repeat one that is in the first cells already.
+// Most accesses repeat the one that is in the front cell already, or are those of a lone thread.
+// `size` is 1, 2, 4 or 8.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryAccess adapted
 [optimize(OptimizeAlwaysInline)]
-fn access(address: u64, size: u64, kind: u64, where: u64): void {
-    var thread = thread_known();
+fn access(address: u64, thread: RaceThread*, size: u64, kind: u64, where: u64): void {
     var chunk = chunk_at(address);
-    var offset = address & 7;
-    if thread != null && chunk != null && offset + size <= 8 {
-        var wanted = thread.now | kind | (((convert(u64, 1) << size) - 1) << offset);
-        var cells = chunk_cells(chunk, address);
-        if cell_covers(cells[0], wanted) || cell_covers(cells[1], wanted) || cell_covers(cells[2], wanted)
-            || cell_covers(cells[3], wanted) { return; }
+    if thread.alone { if chunk == null || !chunk_freed(chunk, address) { return; } }
+    else if chunk != null && (address & 7) + size <= 8 {
+        if cell_covers(*chunk_front(chunk, address), thread.now | kind | (((convert(u64, 1) << size) - 1) << (address & 7))) { return; }
     }
-    access_slowly(address, size, kind, where);
+    access_small(address, thread, kind | size, where);
+}
+// Four numbers fit into registers on every system, so the program's call ends with a jump to here.
+[optimize(OptimizeNoInline)]
+fn access_small(address: u64, thread: RaceThread*, what: u64, where: u64): void {
+    access_range(thread, address, what & 0xff, what & ~convert(u64, 0xff), where);
 }
 
 // Locks and semaphores lie in the memory of the program. Each use counts as an atomic read
 // there, so whoever frees one that another thread may still use is found.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp MutexPostLock, MutexUnlock (MemoryAccess) adapted
-fn lock_use(lock: void*, where: u64): void { access(bits(u64, lock), 1, 0, where); }
+fn lock_use(lock: void*, where: u64): void { access(bits(u64, lock), thread_now(), 1, 0, where); }
 
 // Memory gets a new owner. That counts as a write, so whoever uses it by an old address
-// without order is found. Large blocks only start empty, because a cell for each of their
-// words would need more memory than the program itself.
+// without order is found. Large blocks only start empty, because a program may never use most
+// of such a block. Nothing that is left from earlier owners can race with the new one, because
+// memory_release took away all that somebody might not know.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryRangeImitateWrite adapted
 var LargeBlock: u64 = 65536;
 fn memory_renew(thread: RaceThread*, address: u64, size: u64, path: u32): void {
-    if size > LargeBlock { memory_forget(address, size); return; }
-    var first = thread.now | CellWrite | CellPlain | CellBytes | (convert(u64, path) << CellWhereShift);
-    var end = address + size;
-    for (var at = address; at < end; ) {
-        var chunk = chunk_open(at);
-        var next = chunk_end(at, end);
-        chunk_reset(chunk, at, next, first);
-        at = next;
+    if !thread.alone && size <= LargeBlock {
+        var first = thread.now | CellWrite | CellPlain | CellBytes | (convert(u64, path) << CellWhereShift);
+        var end = address + size;
+        for (var at = address; at < end; ) {
+            var chunk = chunk_open(at);
+            var next = chunk_end(at, end);
+            for (; at < next; at += 8) {
+                var word = chunk_word(chunk, at);
+                word_reset(&word, first);
+            }
+            at = next;
+        }
     }
+    block_free(address, size, false);
 }
-// The owner gives the memory back. That counts as a write, too, and every later use is a
-// mistake. In a large block it leaves out what no thread has used.
+// The owner gives the memory back. That counts as a write, too. Afterwards the words are empty,
+// so nobody takes a later access for one that is known, and access_range finds that the memory
+// has no owner.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryRangeFreed adapted
-//   Differs: LLVM checks only the first 1024 bytes of a block
-fn memory_release(thread: RaceThread*, address: u64, size: u64, where: u64): void {
-    var path = thread_path(thread, where);
+//   Differs: LLVM checks and marks only the first 1024 bytes of a block
+fn memory_release(thread: RaceThread*, address: u64, size: u64, path: u32): void {
+    if thread.alone { return; }
+    var access = thread.now | CellWrite | CellPlain | CellBytes;
     var end = address + size;
     for (var at = address; at < end; ) {
         var next = chunk_end(at, end);
-        var chunk = size > LargeBlock ? chunk_at(at) : chunk_open(at);
-        if chunk != null {
-            access_record(thread, at, next - at, CellWrite | CellPlain, where, path);
-            chunk_reset(chunk, at, next, cell_freed(path));
+        var chunk = chunk_at(at);
+        for (; at < next && chunk != null; at += 8) {
+            var word = chunk_word(chunk, at);
+            var earlier = word_release(&word, access, &thread.clock);
+            if earlier != 0 { report_race(thread, at, access, path, earlier, address, size); }
         }
         at = next;
     }

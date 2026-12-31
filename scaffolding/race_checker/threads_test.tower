@@ -52,12 +52,48 @@ test() {
     assert(thread.record != record && threads.slots[slot].last == LastTime, "nobody gets the old place");
 }
 
-// The last place stands for freed memory, so no thread gets it.
+// A thread is alone while no other one runs and it knows the end of all earlier ones.
+test() {
+    threads = default;
+    var main = thread_open(null, PathNone);
+    assert(main.alone, "nobody else has come yet");
+    var end: Clock = default;
+    var first = thread_open(main, PathNone);
+    assert(!main.alone && !first.alone, "now there are two");
+    thread_close(first, &end);
+    assert(!main.alone, "the main thread does not know yet that the other one is done");
+    thread_learn_end(main, &end);
+    assert(main.alone, "it has waited for it");
+
+    var second = thread_open(main, PathNone);
+    var third = thread_open(main, PathNone);
+    thread_close(second, &end);
+    thread_learn_end(main, &end);
+    assert(!main.alone, "the third one still runs");
+    thread_close(third, null);
+    thread_learn_end(main, &end);
+    assert(!main.alone, "nobody has waited for the third one");
+}
+// A thread that the program has not started may come at any time once the system works for it.
+test() {
+    threads = default;
+    var main = thread_open(null, PathNone);
+    threads_of_system();
+    assert(!main.alone, "the system may start something");
+    thread_learn_end(main, &main.clock);
+    assert(!main.alone, "and it never says that it is done");
+    threads = default;
+    main = thread_open(null, PathNone);
+    thread_open(null, PathNone);
+    assert(!main.alone, "a thread that nobody has announced");
+}
+
+// More threads than places cannot run at once.
 test() {
     say_nothing();
-    for (var i: usize = 0; i < FreedSlot - 1; i++) { threads.slots[i].taken = true; }
-    threads.slot_count = FreedSlot - 1;
-    assert(thread_open(null, PathNone).slot == FreedSlot - 1 && scripted_system.status == 0, "the last but one");
+    for (var i: usize = 0; i < SlotCount - 1; i++) { threads.slots[i].taken = true; }
+    threads.slot_count = SlotCount - 1;
+    assert(thread_open(null, PathNone).slot == SlotCount - 1 && scripted_system.status == 0, "the last one");
     thread_open(null, PathNone);
     assert(scripted_system.status == CheckerUnable, "there is no other one");
 }

@@ -1,0 +1,4 @@
+# The old tests for data races. See parity.tower.
+tower-work-tests: thread sanitizer	threads/races: jobs of a pool	our own checker instead of LLVM's, on every computer
+tower-entity-page-reuse-tests: thread sanitizer	threads/races: entity pages are used again	the same
+tower-lr-work-tests: alias-type-queries, thread sanitizer	threads/races: compiler with several threads	the same

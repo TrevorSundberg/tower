@@ -64,7 +64,7 @@ fn atomic_call(thread: RaceThread*, call: AtomicCall*, where: u64): u64 {
     var stores = call.kind != AtomicKind.Load && (call.kind != AtomicKind.Compare || before == call.wanted);
     var order = call.kind == AtomicKind.Compare && !stores ? call.failure : call.order;
     if sync != null && call.kind != AtomicKind.Store && order_learns(order) { clock_join(&thread.clock, &sync.clock); }
-    access_record(thread, address, call.size, stores ? CellWrite : 0, where, 0);
+    access(address, thread, call.size, stores ? CellWrite : 0, where);
     var publishes = stores && order_publishes(order);
     if stores {
         var after = call.value;

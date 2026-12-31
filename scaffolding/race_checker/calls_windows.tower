@@ -4,12 +4,12 @@ import .checker.system_windows;
 import accesses;
 import buffers;
 import calls;
-import clocks;
 import heap;
 import locks;
 import stacks;
 import started;
 import syncs;
+import threads;
 
 // The functions of Windows by which threads start, end and order each other, its heap and files.
 // tools/instrument_llvm.tower sends the calls of a checked program here.
@@ -47,7 +47,7 @@ fn race_thread_entry(argument: void*): u32 {
 // for something else.
 fn learn_end(handle: void*): void {
     var start = started_at(handle);
-    if start != null { clock_join(&thread_now().clock, &start.end); }
+    if start != null { thread_learn_end(thread_now(), &start.end); }
 }
 export fn race_call_WaitForSingleObject(handle: void*, milliseconds: u32): u32 {
     var status = WaitForSingleObject(handle, milliseconds);
@@ -106,6 +106,7 @@ var WorkEnd: u64 = 8;
 export fn race_call_CreateThreadpoolWork(callback: function(void, void*, void*, void*), argument: void*, environment: void*): void* {
     var given = bits(GivenWork*, checker_memory(sizeof(GivenWork)));
     *given = {callback: callback, argument: argument};
+    threads_of_system();
     return CreateThreadpoolWork(race_work_entry, bits(void*, given), environment);
 }
 fn race_work_entry(instance: void*, argument: void*, work: void*): void {

@@ -15,32 +15,37 @@ import threads;
 // first.
 struct FreeBlocks { busy: u32; first: Block*; }
 var SizeCount: usize = 144;
-var LargestBlock: usize = 1099511627776; // 1 TiB. More is a mistake
 var free_blocks: FreeBlocks[SizeCount];
 var block_piece: Piece;
+
+// What a block takes with its header, and in which list it waits for its next owner.
+struct Room { bytes: usize; kind: usize; }
+fn room_for(size: usize): Room {
+    var bytes = size + sizeof(Block);
+    var step: usize = 16;
+    var kind: usize = 0;
+    while step * 8 < bytes { step *= 2; kind += 4; }
+    var steps = (bytes + step - 1) / step;
+    return {bytes: step * steps, kind: kind + steps - 1};
+}
 
 // Null if the system has no more memory.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserAlloc adapted
 fn heap_open(thread: RaceThread*, size: usize, where: u64): void* {
     if size > LargestBlock { return null; }
-    var bytes = size + sizeof(Block);
-    var step: usize = 16;
-    var kind: usize = 0;
-    while step * 8 < bytes { step *= 2; kind += 4; }
-    var steps = (bytes + step - 1) / step;
-    kind += steps - 1;
-    var list = &free_blocks[kind];
+    var room = room_for(size);
+    var list = &free_blocks[room.kind];
     spin_enter(&list.busy);
     var block = list.first;
     if block != null { list.first = block.next; }
     spin_leave(&list.busy);
     if block == null {
-        block = bits(Block*, piece_take(&block_piece, step * steps));
+        block = bits(Block*, piece_take(&block_piece, room.bytes));
         if block == null { return null; }
         block_mark(bits(u64, block + 1));
     }
-    *block = {size: size, path: thread_path(thread, where), record: thread.record, kind: convert(u8, kind), ..default};
+    *block = {size: size, path: thread_path(thread, where), record: thread.record, ..default};
     memory_renew(thread, bits(u64, block + 1), size, block.path);
     return bits(void*, block + 1);
 }
@@ -54,13 +59,14 @@ fn heap_close(thread: RaceThread*, pointer: void*, where: u64): bool {
     var address = bits(u64, pointer);
     if !block_known(address) { return false; }
     var block = bits(Block*, pointer) - 1;
-    if block.free { report_freed_twice(thread, address, thread_path(thread, where)); return true; }
+    var path = thread_path(thread, where);
+    if block_free(address, block.size, true) { report_freed_twice(thread, block, path); return true; }
+    block.freed_path = path;
     block.freed_by = thread.record;
-    memory_release(thread, address, block.size, where);
+    memory_release(thread, address, block.size, path);
     if thread.held_count != 0 { locks_freed(thread, address, address + block.size, where); }
     syncs_forget(address, block.size);
-    block.free = true;
-    var list = &free_blocks[block.kind];
+    var list = &free_blocks[room_for(convert(usize, block.size)).kind];
     spin_enter(&list.busy);
     block.next = list.first;
     list.first = block;

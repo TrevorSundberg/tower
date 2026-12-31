@@ -81,7 +81,14 @@ What it does not see:
 - Functions by which threads order each other and that nobody has needed yet, like shared locks.
   `instrument_llvm` refuses a program that calls one, because the checker would report races
   that are none. Add them to `calls_windows.tower`, `calls_linux.tower` or `calls_macos.tower`.
-- More than 255 threads at once. Then it ends with status 67.
+- Threads that another library starts by itself, without the functions above. The checker knows
+  such a thread from its first call into checked code. While a program has a single thread,
+  nothing is recorded, so a race with what that one did before is not found.
+- More than 256 threads at once. Then it ends with status 67.
+
+It costs about 12 times the processor time and, for the test of the compiler with several
+threads, 478 MB instead of 69 MB (measured on Windows, 31 December 2026). A program that shares
+little and calls few functions pays less.
 
 Its own tests are `*_test.tower` beside its modules.
 [race_programs.tower](../scaffolding/tests/race_programs.tower) has small programs with a race

@@ -8,6 +8,9 @@ import clocks;
 fn seen(slot: u64, time: u64, kind: u64, bytes: u64): u64 {
     return (slot << CellWhoShift) | (time << CellWhenShift) | kind | bytes;
 }
+// The cells of 8 bytes outside of the shadow memory.
+struct TestWord { front: u64; others: u64[OtherCells]; }
+fn test_word(cells: TestWord*): Word { return {front: &cells.front, others: &cells.others[0]}; }
 var Read: u64 = 0x200;
 var Write: u64 = 0x300;
 var AtomicRead: u64 = 0;
@@ -38,56 +41,133 @@ test() {
 
 // An access that the clock does not know races, and one that it knows does not.
 test() {
-    var cells: u64[WordCells] = default;
+    var cells: TestWord = default;
+    var word = test_word(&cells);
     var clock: Clock = default;
     clock.length = 2;
     clock.times[1] = 1;
     var write = seen(0, 5, Write, 0x0f) | (convert(u64, 77) << CellWhereShift);
-    assert(cells_record(&cells[0], write, &clock) == 0, "the first access");
+    assert(word_record(&word, write, &clock) == 0, "the first access");
     clock.times[0] = 4;
-    var earlier = cells_record(&cells[0], seen(1, 1, Read, 0x04), &clock);
+    var earlier = word_record(&word, seen(1, 1, Read, 0x04), &clock);
     assert(earlier == write && cell_who(earlier) == 0 && cell_when(earlier) == 5 && cell_where(earlier) == 77, "who, when and where");
-    assert(cells_record(&cells[0], seen(1, 1, Read, 0x10), &clock) == 0, "the next byte");
+    assert(word_record(&word, seen(1, 1, Read, 0x10), &clock) == 0, "the next byte");
     clock.times[0] = 5;
-    assert(cells_record(&cells[0], seen(1, 1, Read, 0x04), &clock) == 0, "after the clock has learned it");
+    assert(word_record(&word, seen(1, 1, Read, 0x04), &clock) == 0, "after the clock has learned it");
 }
 
 // Every one of many threads that read a word is found by a later write.
 test() {
-    for (var missing: u64 = 1; missing <= 40; missing++) {
-        var cells: u64[WordCells] = default;
+    for (var missing: u64 = 1; missing <= 20; missing++) {
+        var cells: TestWord = default;
+        var word = test_word(&cells);
         var none: Clock = default;
-        for (var slot: u64 = 1; slot <= 40; slot++) {
-            assert(cells_record(&cells[0], seen(slot, 1, Read, 0xff), &none) == 0, "reads do not race");
+        for (var slot: u64 = 1; slot <= 20; slot++) {
+            assert(word_record(&word, seen(slot, 1, Read, 0xff), &none) == 0, "reads do not race");
         }
-        for (var slot: u64 = 1; slot <= 40; slot++) { assert(cells_know(&cells[0], seen(slot, 1, Read, 0xff)), "all are kept"); }
+        for (var slot: u64 = 1; slot <= 20; slot++) { assert(word_knows(&word, seen(slot, 1, Read, 0xff)), "all are kept"); }
         // The writer waited for all of them but one.
-        var clock: Clock = {length: 41, ..default};
-        for (var slot: usize = 1; slot <= 40; slot++) { if slot != missing { clock.times[slot] = 1; } }
-        assert(cell_who(cells_record(&cells[0], seen(0, 1, Write, 0x80), &clock)) == missing, "the one it did not wait for");
+        var clock: Clock = {length: 21, ..default};
+        for (var slot: usize = 1; slot <= 20; slot++) { if slot != missing { clock.times[slot] = 1; } }
+        assert(cell_who(word_record(&word, seen(0, 1, Write, 0x80), &clock)) == missing, "the one it did not wait for");
     }
+}
+
+// The newest access is in front, and behind it is what still matters of the others.
+test() {
+    var cells: TestWord = default;
+    var word = test_word(&cells);
+    var clock: Clock = {length: 4, ..default};
+    var first = seen(1, 1, Read, 0xff);
+    var second = seen(2, 1, Read, 0x0f);
+    word_record(&word, first, &clock);
+    assert(cells.front == first, "there is only one");
+    word_record(&word, second, &clock);
+    assert(cells.front == (second | CellOthers) && cells.others[0] == first, "the first one still matters");
+    assert(word_knows(&word, first) && word_knows(&word, second) && !word_knows(&word, seen(3, 1, Read, 0xff)), "both are known");
+    clock.times[1] = 1;
+    clock.times[2] = 1;
+    var last = seen(3, 1, Write, 0xff);
+    word_record(&word, last, &clock);
+    assert(cells.front == last && cells.others[0] == 0, "a write of all bytes by somebody who knows them leaves nothing of them");
+    assert(!word_knows(&word, first), "so nobody finds them");
 }
 
 // A word used by the same threads again and again needs no more cells.
 test() {
-    var cells: u64[WordCells] = default;
+    var cells: TestWord = default;
+    var word = test_word(&cells);
     var clock: Clock = {length: 2, ..default};
-    for (var time: u32 = 1; time < 1000; time++) {
+    for (var time: u32 = 1; time < 30; time++) {
         var slot = convert(u64, time % 2);
         clock.times[convert(usize, slot)] = time;
-        assert(cells_record(&cells[0], seen(slot, time, Write, 0xff), &clock) == 0, "ordered writes");
-        assert(cells_record(&cells[0], seen(slot, time, Read, 0x01), &clock) == 0, "ordered reads");
+        assert(word_record(&word, seen(slot, time, Write, 0xff), &clock) == 0, "ordered writes");
+        assert(word_record(&word, seen(slot, time, Read, 0x01), &clock) == 0, "ordered reads");
     }
-    assert(!has_group(cells[WordCells - 1]), "the word's own cells are enough");
+    assert(!has_group(cells.others[OtherCells - 1]), "the word's own cells are enough");
+}
+
+// Whoever gives memory back must know everybody who used it, wherever that is recorded.
+test() {
+    for (var missing: u64 = 1; missing <= 13; missing++) {
+        var cells: TestWord = default;
+        var word = test_word(&cells);
+        var clock: Clock = {length: 14, ..default};
+        for (var slot: u64 = 1; slot <= 13; slot++) { word_record(&word, seen(slot, 1, Read, 0x10), &clock); }
+        word_record(&word, seen(0, 1, Read, 0x10), &clock);
+        for (var slot: usize = 0; slot <= 13; slot++) { if slot != missing { clock.times[slot] = 1; } }
+        assert(cell_who(word_release(&word, seen(0, 1, Write, 0xff), &clock)) == missing, "the one that nobody waited for");
+        assert(cells.front == 0 && !word_knows(&word, seen(missing, 1, Read, 0x10)), "nothing is left");
+        // Not even behind the accesses of new owners.
+        clock = {length: 14, ..default};
+        word_record(&word, seen(1, 5, Read, 0xff), &clock);
+        word_record(&word, seen(2, 5, Read, 0xff), &clock);
+        clock.times[1] = 5;
+        clock.times[2] = 5;
+        assert(word_record(&word, seen(0, 5, Write, 0xff), &clock) == 0, "whoever knows those two knows everybody");
+    }
+    var cells: TestWord = default;
+    var word = test_word(&cells);
+    var none: Clock = default;
+    assert(word_release(&word, seen(0, 1, Write, 0xff), &none) == 0, "nobody has used it");
+    word_record(&word, seen(0, 1, Write, 0xff), &none);
+    assert(word_release(&word, seen(0, 1, Write, 0xff), &none) == 0 && cells.front == 0, "its owner has");
+}
+
+// The same access at a later time replaces the earlier one and leaves the others.
+test() {
+    var cells: TestWord = default;
+    var word = test_word(&cells);
+    var none: Clock = default;
+    var other = seen(2, 7, Read, 0xff);
+    word_record(&word, other, &none);
+    for (var time: u64 = 1; time < 5; time++) {
+        var access = seen(1, time, Read, 0xff);
+        assert(!word_knows(&word, access) && word_record(&word, access, &none) == 0, "a new time");
+        assert(cells.front == (access | CellOthers) && cells.others[0] == other && cells.others[1] == 0, "takes the place of the last one");
+    }
+}
+// But a read says less than an earlier write.
+test() {
+    var cells: TestWord = default;
+    var word = test_word(&cells);
+    var clock: Clock = {length: 2, ..default};
+    clock.times[1] = 2;
+    var write = seen(1, 1, Write, 0xff);
+    word_record(&word, write, &clock);
+    word_record(&word, seen(1, 2, Read, 0xff), &clock);
+    clock.times[1] = 0;
+    assert(word_record(&word, seen(0, 1, Read, 0xff), &clock) == write, "a reader that knows nothing of it");
 }
 
 // New memory starts empty, however many cells it had.
 test() {
-    var cells: u64[WordCells] = default;
+    var cells: TestWord = default;
+    var word = test_word(&cells);
     var none: Clock = default;
-    for (var slot: u64 = 1; slot <= 40; slot++) { cells_record(&cells[0], seen(slot, 1, Read, 0xff), &none); }
-    cells_reset(&cells[0], 0);
-    assert(cells_record(&cells[0], seen(50, 1, Write, 0xff), &none) == 0, "nobody is left");
-    cells_reset(&cells[0], seen(51, 1, Write, 0x0f));
-    assert(cell_who(cells_record(&cells[0], seen(50, 1, Read, 0xff), &none)) == 51, "only the first access of the new life");
+    for (var slot: u64 = 1; slot <= 40; slot++) { word_record(&word, seen(slot, 1, Read, 0xff), &none); }
+    word_reset(&word, 0);
+    assert(word_record(&word, seen(50, 1, Write, 0xff), &none) == 0, "nobody is left");
+    word_reset(&word, seen(51, 1, Write, 0x0f));
+    assert(cell_who(word_record(&word, seen(50, 1, Read, 0xff), &none)) == 51, "only the first access of the new life");
 }

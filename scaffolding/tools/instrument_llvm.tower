@@ -84,6 +84,7 @@ extern fn LLVMInt32TypeInContext(context: void*): void*;
 extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
 extern fn LLVMGetBasicBlockTerminator(block: void*): void*;
 extern fn LLVMDeleteFunction(function: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
 extern fn LLVMGetTargetFromTriple(triple: u8*, target: void**, error: u8**): i32;
 extern fn LLVMCreateTargetMachine(target: void*, triple: u8*, cpu: u8*, features: u8*, level: u32, relocation: u32, model: u32): void*;
 extern fn LLVMDisposeTargetMachine(machine: void*): void;
@@ -228,6 +229,65 @@ fn name_functions(context: void*, module: void*): void {
         var call = LLVMGetUser(at);
         LLVMSetOperand(call, 0, function_name(context, module, LLVMGetBasicBlockParent(LLVMGetInstructionParent(call))));
     }
+}
+// Finding out which thread runs takes as long as the rest of a check. So our checker says it
+// when a function starts, and the function hands it on to the calls that it makes most often:
+// __tsan_read8(address) turns into race_read8(address, thread).
+fn hand_over_threads(context: void*, module: void*): void {
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        var thread: void* = null;
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var at = LLVMGetFirstInstruction(block); at != null; ) {
+                var call = at;
+                at = LLVMGetNextInstruction(at);
+                var name = handed_name(call);
+                if name == null { continue; }
+                LLVMPositionBuilderBefore(builder, call);
+                // The pass puts the start of a function before everything else.
+                if span_equal(name, "race_enter") {
+                    var text = LLVMGetOperand(call, 0);
+                    thread = call_with(builder, module, name, LLVMTypeOf(text), &text, 1);
+                } else {
+                    if thread == null { trap("The pass has checked a function without its start", 0); }
+                    var arguments: void*[2] = {LLVMGetOperand(call, 0), thread};
+                    var leaves = span_equal(name, "race_leave");
+                    call_with(builder, module, name, LLVMVoidTypeInContext(context), &arguments[leaves ? 1 : 0], leaves ? 1 : 2);
+                }
+                LLVMInstructionEraseFromParent(call);
+            }
+        }
+    }
+}
+// All arguments are addresses.
+fn call_with(builder: void*, module: void*, name: u8*, result: void*, arguments: void**, count: u32): void* {
+    var types: void*[2];
+    for (var i: u32 = 0; i < count; i++) { types[i] = LLVMTypeOf(arguments[i]); }
+    var type = LLVMFunctionType(result, &types[0], count, 0);
+    return LLVMBuildCall2(builder, type, LLVMGetNamedFunction(module, name) ?? LLVMAddFunction(module, name, type), arguments, count, "");
+}
+// What our checker calls the function that this instruction calls, or null if that gets no
+// thread. An access without a known alignment is like any other.
+struct HandedCall { from: u8*; to: u8*; }
+fn handed_name(call: void*): u8* {
+    if LLVMGetInstructionOpcode(call) != CallOpcode { return null; }
+    var length: usize = 0;
+    var name: ByteSpan = {data: LLVMGetValueName2(LLVMGetCalledValue(call), &length), ..default};
+    name.length = length;
+    if !span_starts_with(name, "__tsan_") { return null; }
+    var handed: HandedCall[20] = {
+        {"__tsan_read1", "race_read1"}, {"__tsan_read2", "race_read2"}, {"__tsan_read4", "race_read4"},
+        {"__tsan_read8", "race_read8"}, {"__tsan_read16", "race_read16"},
+        {"__tsan_write1", "race_write1"}, {"__tsan_write2", "race_write2"}, {"__tsan_write4", "race_write4"},
+        {"__tsan_write8", "race_write8"}, {"__tsan_write16", "race_write16"},
+        {"__tsan_unaligned_read2", "race_read2"}, {"__tsan_unaligned_read4", "race_read4"},
+        {"__tsan_unaligned_read8", "race_read8"}, {"__tsan_unaligned_read16", "race_read16"},
+        {"__tsan_unaligned_write2", "race_write2"}, {"__tsan_unaligned_write4", "race_write4"},
+        {"__tsan_unaligned_write8", "race_write8"}, {"__tsan_unaligned_write16", "race_write16"},
+        {"__tsan_func_entry", "race_enter"}, {"__tsan_func_exit", "race_leave"}};
+    foreach (var &one in &handed) { if span_equal(name, one.from) { return one.to; } }
+    return null;
 }
 fn function_name(context: void*, module: void*, function: void*): void* {
     var prefix = "tower.fn.";   // Tower puts it before the name of a function that is not exported
@@ -536,6 +596,7 @@ fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
     if kind.threads { check_other_sizes(context, module); }
     if kind.races {
         name_functions(context, module);
+        hand_over_threads(context, module);
         rename_for_races(module);
     }
     if kind.memory {

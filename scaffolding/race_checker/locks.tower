@@ -73,7 +73,7 @@ fn lock_leave(lock: void*, where: u64): void {
 fn lock_close(lock: void*, where: u64): void {
     var address = bits(u64, lock);
     locks_freed(thread_now(), address, address + 1, where);
-    access(address, 1, CellPlain | CellWrite, where);
+    access(address, thread_now(), 1, CellPlain | CellWrite, where);
     syncs_forget(address, 1);
 }
 // The thread gives back the memory from `start` to `end`.

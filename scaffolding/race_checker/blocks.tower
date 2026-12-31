@@ -7,38 +7,68 @@ import shadow;
 // Its size keeps the blocks at multiples of 16 bytes, like those of the system.
 struct Block {
     size: u64;
-    path: u32;
-    record: u32;    // of the thread, see threads.tower
-    next: Block*;   // among the free ones
-    freed_by: u32;  // the record of the thread that gave it back
-    kind: u8;       // which list of free ones
-    free: bool;
+    next: Block*;       // among the free ones
+    path: u32;          // to where it was allocated
+    record: u32;        // of the thread that did so, see threads.tower
+    freed_path: u32;    // and the same for its end
+    freed_by: u32;
 }
 
-fn block_bit(address: u64): u32 { return convert(u32, 1) << convert(u32, (address >>> 4) & 31); }
-fn block_bits(chunk: Chunk*, address: u64): u32* { return &chunk.blocks[convert(usize, (address & 0xffff) >>> 9)]; }
 fn block_known(address: u64): bool {
     var chunk = chunk_at(address);
-    return chunk != null && (address & 15) == 0 && (*block_bits(chunk, address) & block_bit(address)) != 0;
+    return chunk != null && (address & 15) == 0 && (chunk.blocks[bit_place(address)] & bit_of(address)) != 0;
 }
 fn block_mark(address: u64): void {
-    tower_atomic_fetch_or_acq_rel_u32(block_bits(chunk_open(address), address), block_bit(address));
+    tower_atomic_fetch_or_acq_rel_u32(&chunk_open(address).blocks[bit_place(address)], bit_of(address));
+}
+// Remembers whether the memory of a block was given back. Returns what was true before. Far
+// behind the start of a large block that holds only where threads have left traces.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_shadow.h Shadow::FreedMarker adapted
+//   Differs: LLVM marks the cells of the first 1024 bytes of a block
+var AlwaysMarked: u64 = 1048576;
+fn block_free(address: u64, size: u64, free: bool): bool {
+    var before = false;
+    var end = address + (size == 0 ? 1 : size);
+    for (var at = address; at < end; ) {
+        var next = chunk_end(at, end);
+        var chunk = free && at - address < AlwaysMarked ? chunk_open(at) : chunk_at(at);
+        for (; at < next && chunk != null; at = (at | 511) + 1) {
+            var last = next - 1 < (at | 511) ? next - 1 : at | 511;
+            var mask = ~(bit_of(at) - 1) & (bit_of(last) | (bit_of(last) - 1));
+            var place = &chunk.freed[bit_place(at)];
+            var old = tower_atomic_load_acquire_u32(place);
+            loop {
+                var wanted = free ? old | mask : old & ~mask;
+                var found = wanted == old ? old : tower_atomic_compare_exchange_acq_rel_u32(place, old, wanted);
+                if found == old { break; }
+                old = found;
+            }
+            if at == address { before = (old & bit_of(at)) != 0; }
+        }
+        at = next;
+    }
+    return before;
 }
 
-// The block that an address lies in, or null.
-var BlockSearch: u32 = 4096; // chunks, so 256 MiB
-fn block_around(address: u64): Block* {
+// The last block that starts at an address or before it, or null.
+var LargestBlock: usize = 1099511627776; // 1 TiB. More is a mistake
+fn block_before(address: u64): Block* {
     var start = address & ~convert(u64, 15);
-    for (var chunks: u32 = 0; chunks < BlockSearch; chunks++) {
-        if chunk_at(start) == null { return null; }
-        loop {
-            if block_known(start) {
-                var block = bits(Block*, start) - 1;
-                return address - start < block.size ? block : null;
-            }
+    while address - start <= LargestBlock {
+        var chunk = chunk_at(start);
+        if chunk != null && chunk.blocks[bit_place(start)] != 0 {
+            if (chunk.blocks[bit_place(start)] & bit_of(start)) != 0 { return bits(Block*, start) - 1; }
             start -= 16;
-            if (start & (ChunkBytes - 1)) == ChunkBytes - 16 { break; }
+        } else {
+            // Nothing starts in these 512 bytes, or in the whole chunk, or in the 4 GiB around it.
+            start = (start & ~((chunk == null ? chunk_step(start) : 512) - 1)) - 16;
         }
     }
     return null;
+}
+// The block that an address lies in, or null.
+fn block_around(address: u64): Block* {
+    var block = block_before(address);
+    return block != null && address - bits(u64, block + 1) < block.size ? block : null;
 }

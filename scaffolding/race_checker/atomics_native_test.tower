@@ -49,12 +49,13 @@ fn plain_race(program: Program*, thread: usize, access: PlainAccess*): bool {
 }
 // What accesses.tower does for every word, but it returns instead of ending the program.
 fn checked_race(thread: RaceThread*, access: PlainAccess*): bool {
+    if thread.alone { return false; }
     var end = access.address + access.size;
     var kind = (access.write ? CellWrite : 0) | (access.atomic ? 0 : CellPlain);
     for (var at = access.address; at < end; at = (at | 7) + 1) {
-        var cells = chunk_cells(chunk_open(at), at);
+        var word = chunk_word(chunk_open(at), at);
         var cell = thread.now | kind | word_bytes(at, end);
-        if !cells_know(cells, cell) && cells_record(cells, cell, &thread.clock) != 0 { return true; }
+        if !word_knows(&word, cell) && word_record(&word, cell, &thread.clock) != 0 { return true; }
     }
     return false;
 }
@@ -90,6 +91,7 @@ fn run(random: Random*, program: Program*): u32 {
     memory_forget(MemoryStart & ~convert(u64, 7), 64);
     syncs_forget(bits(u64, &program.words[0]), sizeof(program.words));
     program.threads[0] = thread_open(null, PathNone);
+    thread_look(program.threads[0]);
     for (var i: u32 = 0; i < Steps; i++) {
         var which = convert(usize, Random_below(random, most));
         var thread = program.threads[which];
@@ -115,7 +117,7 @@ fn run(random: Random*, program: Program*): u32 {
             2 => {
                 // Waits for the end of a thread.
                 if !program.ended[other] { continue; }
-                clock_join(&thread.clock, &program.ends[other]);
+                thread_learn_end(thread, &program.ends[other]);
                 set_join(&program.known[which], &program.end_known[other]);
                 program.ended[other] = false;
             }

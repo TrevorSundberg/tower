@@ -15,6 +15,7 @@ struct RaceThread {
     stack_low: u64;
     stack_size: u64;
     now: u64;               // slot and time, as in a cell
+    alone: bool;            // see thread_look
     top: Frame*;            // the function that it is in
     frames_end: Frame*;
 
@@ -50,6 +51,8 @@ struct Slot { taken: bool; last: u32; }
 struct Threads {
     busy: u32;
     count: u32;             // threads so far
+    running: u32;           // and how many of them have not ended
+    system_works: bool;     // threads of the system may come to do something for the program
     record_count: u32;
     slot_count: usize;
     all: RaceThread*;
@@ -86,7 +89,7 @@ fn slot_take(thread: RaceThread*, starter: u32, path: u32): void {
         slot++;
     }
     if slot == threads.slot_count {
-        if slot == FreedSlot { checker_refuse("255 places for threads are not enough. The program has too many at once, or they order each other too often"); }
+        if slot == SlotCount { checker_refuse("256 places for threads are not enough. The program has too many at once, or they order each other too often"); }
         threads.slot_count++;
     }
     threads.slots[slot].taken = true;
@@ -128,6 +131,36 @@ fn thread_tick(thread: RaceThread*): void {
     spin_leave(&threads.busy);
 }
 
+// A thread is alone if no other one runs and it knows the end of all earlier ones. Then what
+// it does cannot race: whatever happened before is known to it, and whoever comes later is
+// started by it. So there is nothing to record, and only memory that was given back can still
+// be used by mistake. Long parts of many programs are like that.
+//
+// Upstream: own
+fn thread_look(thread: RaceThread*): void {
+    spin_enter(&threads.busy);
+    thread.alone = threads.running == 1 && !threads.system_works;
+    for (var slot: usize = 0; slot < threads.slot_count && thread.alone; slot++) {
+        if threads.slots[slot].last > thread.clock.times[slot] { thread.alone = false; }
+    }
+    spin_leave(&threads.busy);
+    // It records nothing from now on, so nothing that it recorded before may stand for what it
+    // does after it was alone.
+    if thread.alone { thread_tick(thread); }
+}
+// The program gives work to threads that the system keeps. From now on nobody is alone.
+fn threads_of_system(): void {
+    spin_enter(&threads.busy);
+    threads.system_works = true;
+    for (var thread = threads.all; thread != null; thread = thread.next) { thread.alone = false; }
+    spin_leave(&threads.busy);
+}
+// The thread has waited for the end of another one, and knows now all that it did.
+fn thread_learn_end(thread: RaceThread*, end: Clock*): void {
+    clock_join(&thread.clock, end);
+    thread_look(thread);
+}
+
 // A thread that `starter` is about to start at `path`, or one that nobody has announced.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadCreate, ThreadStart adapted
@@ -144,6 +177,9 @@ fn thread_open(starter: RaceThread*, path: u32): RaceThread* {
         thread.next = threads.all;
         threads.all = thread;
     }
+    for (var other = threads.all; other != null; other = other.next) { other.alone = false; }
+    thread.alone = threads.count == 0;
+    threads.running++;
     thread.top = thread.frames;
     thread.held_count = 0;
     thread.number = threads.count++;
@@ -161,6 +197,7 @@ fn thread_close(thread: RaceThread*, end: Clock*): void {
     if end != null { clock_copy(end, &thread.clock); }
     spin_enter(&threads.busy);
     slot_leave(thread);
+    threads.running--;
     thread.stack_size = 0;
     thread.next_ended = threads.ended;
     threads.ended = thread;

@@ -2,57 +2,61 @@ import tower;
 import .checker.paths;
 import .checker.system;
 import .library.link_name;
+import .library.optimization;
 import accesses;
 import atomics;
+import blocks;
 import heap;
 import stacks;
 
 // The functions that LLVM's pass puts into a checked program, in place of LLVM's runtime,
-// and those of the C library that tools/instrument_llvm.tower sends here.
+// and those of the C library that tools/instrument_llvm.tower sends here. That tool turns
+// the calls that a program makes most often into others that get the thread.
 //
 // Upstream: llvm@19.1.1 llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp initialize (names and parameters) ported
 
 // Where the current function goes on after its return: just behind the call in the program.
 [llvm_intrinsic("llvm.addressofreturnaddress.p0")] fn return_place(): u64* { var none: u64 = 0; return &none; }
 
-// Every function of the program calls the first one when it starts and the second one when it ends.
+// Every function of the program calls the first one when it starts and the second one when it
+// ends. It gives the thread that it gets to all calls about its reads and writes, because
+// finding out who runs takes as long as the rest of a check.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl.h FuncEntry, FuncExit adapted
-export fn __tsan_func_entry(name: u8*): void {
+export fn race_enter(name: u8*): RaceThread* {
+    var thread = thread_known();
+    return thread != null && thread.top + 1 != thread.frames_end ? frame_open(thread, name) : enter_slowly(name);
+}
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn enter_slowly(name: u8*): RaceThread* {
     var thread = thread_now();
+    if thread.top + 1 == thread.frames_end { checker_refuse("a thread is in too many functions at once"); }
+    return frame_open(thread, name);
+}
+fn frame_open(thread: RaceThread*, name: u8*): RaceThread* {
     var frame = thread.top + 1;
-    if frame == thread.frames_end { checker_refuse("a thread is in too many functions at once"); }
     frame.name = name;
     frame.path = PathNone;
     thread.top = frame;
+    return thread;
 }
-export fn __tsan_func_exit(): void { thread_now().top--; }
+export fn race_leave(thread: RaceThread*): void { thread.top--; }
 
 var PlainRead: u64 = 0x200;     // CellPlain
 var PlainWrite: u64 = 0x300;    // CellPlain | CellWrite
-export fn __tsan_read1(address: u64): void { access(address, 1, PlainRead, *return_place()); }
-export fn __tsan_read2(address: u64): void { access(address, 2, PlainRead, *return_place()); }
-export fn __tsan_read4(address: u64): void { access(address, 4, PlainRead, *return_place()); }
-export fn __tsan_read8(address: u64): void { access(address, 8, PlainRead, *return_place()); }
-export fn __tsan_read16(address: u64): void { access_slowly(address, 16, PlainRead, *return_place()); }
-export fn __tsan_write1(address: u64): void { access(address, 1, PlainWrite, *return_place()); }
-export fn __tsan_write2(address: u64): void { access(address, 2, PlainWrite, *return_place()); }
-export fn __tsan_write4(address: u64): void { access(address, 4, PlainWrite, *return_place()); }
-export fn __tsan_write8(address: u64): void { access(address, 8, PlainWrite, *return_place()); }
-export fn __tsan_write16(address: u64): void { access_slowly(address, 16, PlainWrite, *return_place()); }
-export fn __tsan_unaligned_read2(address: u64): void { access(address, 2, PlainRead, *return_place()); }
-export fn __tsan_unaligned_read4(address: u64): void { access(address, 4, PlainRead, *return_place()); }
-export fn __tsan_unaligned_read8(address: u64): void { access(address, 8, PlainRead, *return_place()); }
-export fn __tsan_unaligned_read16(address: u64): void { access_slowly(address, 16, PlainRead, *return_place()); }
-export fn __tsan_unaligned_write2(address: u64): void { access(address, 2, PlainWrite, *return_place()); }
-export fn __tsan_unaligned_write4(address: u64): void { access(address, 4, PlainWrite, *return_place()); }
-export fn __tsan_unaligned_write8(address: u64): void { access(address, 8, PlainWrite, *return_place()); }
-export fn __tsan_unaligned_write16(address: u64): void { access_slowly(address, 16, PlainWrite, *return_place()); }
-export fn __tsan_vptr_read(address: u64): void { access(address, 8, PlainRead, *return_place()); }
-export fn __tsan_vptr_update(address: u64, value: u64): void { access(address, 8, PlainWrite, *return_place()); }
+export fn race_read1(address: u64, thread: RaceThread*): void { access(address, thread, 1, PlainRead, *return_place()); }
+export fn race_read2(address: u64, thread: RaceThread*): void { access(address, thread, 2, PlainRead, *return_place()); }
+export fn race_read4(address: u64, thread: RaceThread*): void { access(address, thread, 4, PlainRead, *return_place()); }
+export fn race_read8(address: u64, thread: RaceThread*): void { access(address, thread, 8, PlainRead, *return_place()); }
+export fn race_read16(address: u64, thread: RaceThread*): void { access_range(thread, address, 16, PlainRead, *return_place()); }
+export fn race_write1(address: u64, thread: RaceThread*): void { access(address, thread, 1, PlainWrite, *return_place()); }
+export fn race_write2(address: u64, thread: RaceThread*): void { access(address, thread, 2, PlainWrite, *return_place()); }
+export fn race_write4(address: u64, thread: RaceThread*): void { access(address, thread, 4, PlainWrite, *return_place()); }
+export fn race_write8(address: u64, thread: RaceThread*): void { access(address, thread, 8, PlainWrite, *return_place()); }
+export fn race_write16(address: u64, thread: RaceThread*): void { access_range(thread, address, 16, PlainWrite, *return_place()); }
 
 fn range(address: void*, size: usize, kind: u64, where: u64): void {
-    if size != 0 { access_slowly(bits(u64, address), size, kind, where); }
+    access_range(thread_now(), bits(u64, address), size, kind, where);
 }
 export fn __tsan_read_range(address: void*, size: usize): void { range(address, size, PlainRead, *return_place()); }
 export fn __tsan_write_range(address: void*, size: usize): void { range(address, size, PlainWrite, *return_place()); }

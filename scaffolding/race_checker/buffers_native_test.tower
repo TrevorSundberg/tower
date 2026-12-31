@@ -22,7 +22,8 @@ fn recorded(memory: void*, access: u64): u64 {
     for (var i: u64 = 0; i < 64; i++) {
         var at = bits(u64, memory) + i;
         var byte = convert(u64, 1) << (at & 7);
-        if cells_know(chunk_cells(chunk_open(at), at), access | byte) { found |= convert(u64, 1) << i; }
+        var word = chunk_word(chunk_open(at), at);
+        if word_knows(&word, access | byte) { found |= convert(u64, 1) << i; }
     }
     return found;
 }
@@ -43,6 +44,7 @@ fn texts_open(texts: Texts*, left: u8*, right: u8*): void {
 // The functions work as before, and the checker knows what they have read.
 test() {
     var texts: Texts;
+    thread_open(null, PathNone);        // a lone thread would leave no records
     runs(thread_open(null, PathNone));
     var left = &texts.left[0];
     var right = &texts.right[0];
@@ -68,6 +70,7 @@ test() {
 // Files of the C library, and what the thread learns when it reads one.
 test() {
     var texts: Texts;
+    thread_open(null, PathNone);
     var writer = thread_open(null, PathNone);
     runs(writer);
     texts_open(&texts, "", "");

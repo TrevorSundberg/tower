@@ -3,7 +3,7 @@ import .library.atomics;
 import system;
 
 // How the program came to an access: the functions that it entered and did not leave yet,
-// and last the instruction behind the access. A path is a number, because a cell has only 24
+// and last the instruction behind the access. A path is a number, because a cell has only 23
 // bits for it. Paths that begin alike share their steps.
 //
 // LLVM records all calls and accesses of a thread in a buffer and plays them again when it
@@ -20,12 +20,12 @@ var PathNone: u32 = 0;              // nobody knows
 var PathStart: u32 = 1;             // the first function of a thread follows
 var PathCut: u32 = 2;               // there is no room for what was here
 var PathInstruction: u32 = 0x80000000;  // in `before`: the step is an instruction
-var PathMost: u32 = 16777216;       // 24 bits
+var PathMost: u32 = 8388608;        // 23 bits
 var PathReserve: u32 = 1048576;     // the last ones have only one function
 var PathBuckets: usize = 1048576;
 var PathsAtOnce: u32 = 65536;
 
-struct Paths { busy: u32; count: u32; buckets: u32*; steps: PathStep*[256]; }
+struct Paths { busy: u32; count: u32; buckets: u32*; steps: PathStep*[128]; }
 var paths: Paths;
 
 fn path_at(path: u32): PathStep* { return &paths.steps[path / PathsAtOnce][path % PathsAtOnce]; }
@@ -71,7 +71,7 @@ fn path_step(before: u32, value: u64): u32 {
 struct Frame { name: u8*; path: u32; }
 
 // Each thread remembers steps that it looked up, because it takes most of them again and again.
-var CacheSize: usize = 1024;
+var CacheSize: usize = 4096;
 struct PathCache { steps: CachedStep[CacheSize]; }
 struct CachedStep { value: u64; before: u32; path: u32; }
 

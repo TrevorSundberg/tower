@@ -1,12 +1,13 @@
 import tower;
 import .checker.system;
+import .library.atomics;
 import cells;
 import threads;
 
 // Where the checker keeps what it knows about an address. The program's memory is divided
-// into chunks of 64 KiB, and each that is in use has a chunk here with four cells for every
-// 8 bytes. Two tables lead from an address to its chunk, so nothing depends on where a
-// system puts programs, heaps and stacks.
+// into chunks of 64 KiB, and each that is in use has a chunk here: a front cell for every
+// 8 bytes, and behind all of those the other cells. Two tables lead from an address to its
+// chunk, so nothing depends on where a system puts programs, heaps and stacks.
 var ChunkBytes: u64 = 65536;
 var ChunkShift: u64 = 16;
 var RowShift: u64 = 32;
@@ -17,6 +18,7 @@ struct Chunk {
     owner: RaceThread*;     // the thread whose stack is here
     syncs: u32*;            // for every 8 bytes the first number of syncs.tower, or null
     blocks: u32[128];       // a bit for every 16 bytes where a block of the heap starts
+    freed: u32[128];        // and for all of a block that the program has given back
 }
 struct Shadow { busy: u32; rows: Chunk**[RowLength]; }
 var shadow: Shadow;
@@ -33,15 +35,22 @@ fn chunk_open(address: u64): Chunk* {
     if *row == null { *row = bits(Chunk**, checker_memory(RowLength * sizeof(usize))); }
     var place = &(*row)[convert(usize, (address >>> ChunkShift) & 0xffff)];
     if *place == null {
-        *place = bits(Chunk*, checker_memory(ChunkHeader + convert(usize, ChunkBytes) / 8 * WordCells * sizeof(u64)));
+        *place = bits(Chunk*, checker_memory(ChunkHeader + convert(usize, ChunkBytes) * (1 + OtherCells)));
     }
     chunk = *place;
     spin_leave(&shadow.busy);
     return chunk;
 }
-fn chunk_cells(chunk: Chunk*, address: u64): u64* {
-    return bits(u64*, bits(u8*, chunk) + ChunkHeader + convert(usize, address & 0xfff8) * WordCells);
+fn chunk_front(chunk: Chunk*, address: u64): u64* { return bits(u64*, bits(u8*, chunk) + ChunkHeader + convert(usize, address & 0xfff8)); }
+fn chunk_word(chunk: Chunk*, address: u64): Word {
+    var others = bits(u8*, chunk) + ChunkHeader + convert(usize, ChunkBytes) + convert(usize, address & 0xfff8) * OtherCells;
+    return {front: chunk_front(chunk, address), others: bits(u64*, others)};
 }
+
+// A bit for every 16 bytes: where it is in the chunk, and which one.
+fn bit_place(address: u64): usize { return convert(usize, (address & 0xffff) >>> 9); }
+fn bit_of(address: u64): u32 { return convert(u32, 1) << convert(u32, (address >>> 4) & 31); }
+fn chunk_freed(chunk: Chunk*, address: u64): bool { return (chunk.freed[bit_place(address)] & bit_of(address)) != 0; }
 
 // The bytes from address up to end that lie in the same 8 bytes as address, as in a cell.
 fn word_bytes(address: u64, end: u64): u64 {
@@ -65,11 +74,17 @@ fn memory_forget(address: u64, size: u64): void {
 }
 // Every word of a piece of the chunk starts again with the access `first`, or with none.
 fn chunk_reset(chunk: Chunk*, address: u64, end: u64, first: u64): void {
-    for (var at = address; at < end; at = (at | 7) + 1) { cells_reset(chunk_cells(chunk, at), first); }
+    for (var at = address; at < end; at = (at | 7) + 1) {
+        var word = chunk_word(chunk, at);
+        word_reset(&word, first);
+    }
 }
-// Where the next chunk starts. Where no chunk of 4 GiB exists, those are skipped at once.
+// Where the next chunk starts.
 fn chunk_end(address: u64, end: u64): u64 {
-    var row = shadow.rows[convert(usize, (address >>> RowShift) & 0xffff)];
-    var next = (address | ((convert(u64, 1) << (row == null ? RowShift : ChunkShift)) - 1)) + 1;
+    var next = (address | (chunk_step(address) - 1)) + 1;
     return next < end ? next : end;
+}
+// How many bytes around the address belong together: a chunk, or 4 GiB without any.
+fn chunk_step(address: u64): u64 {
+    return convert(u64, 1) << (shadow.rows[convert(usize, (address >>> RowShift) & 0xffff)] == null ? RowShift : ChunkShift);
 }

@@ -1,7 +1,6 @@
 import tower;
 import buffers;
 import calls;
-import clocks;
 import stacks;
 import started;
 import threads;
@@ -33,7 +32,7 @@ export fn race_call_pthread_join(thread: usize, result: void**): i32 {
     var start = started_take(bits(void*, thread));
     var status = pthread_join(thread, result);
     if start != null {
-        if status == 0 { clock_join(&thread_now().clock, &start.end); }
+        if status == 0 { thread_learn_end(thread_now(), &start.end); }
         started_leave(start);
     }
     return status;
