@@ -99,10 +99,11 @@ struct PeLink {
     sections: vector(PeOutputSection); dlls: vector(PeDll); exports: vector(WasmBytes);
     output: ByteBuffer; error: PeDiagnostic; entry: WasmBytes; started: bool;
     dll: bool; // /dll: a library image, such as code a running program loads.
+    bare: bool; // /manifest:no: without the text of pe_manifest.tower
     stack: u64; // /stack:BYTES, the most that the first thread may use
     workers: usize; jobs_run: usize; jobs_peak: usize;
     cancel: function(bool, void*); cancel_context: void*;
-    text_index: u32; import_index: u32; export_index: u32; reloc_index: u32;
+    text_index: u32; import_index: u32; export_index: u32; resource_index: u32; reloc_index: u32;
     iat_begin: u64; iat_size: u64; headers: u64; image_size: u64;
 }
 fn pe_fail(error: PeDiagnostic*, kind: PeError, name: WasmBytes, offset: u64): bool {

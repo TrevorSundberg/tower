@@ -3,11 +3,12 @@ import pe_types;
 import pe_link_layout;
 import pe_link_jobs;
 import pe_link_symbols;
+import pe_manifest;
 import elf_types;
 import wasm_bytes;
 import .library.vector;
 
-enum PeDirectory: u64 { Export = 0, Import = 1, Exception = 3, Relocation = 5, Iat = 12 }
+enum PeDirectory: u64 { Export = 0, Import = 1, Resource = 2, Exception = 3, Relocation = 5, Iat = 12 }
 var PeDirectoryCount: u64 = 16;
 var PeDosMagic: u64 = 23117;
 var PeExecutableLarge: u64 = 34;
@@ -106,6 +107,15 @@ fn pe_emit_exports(link: PeLink*): void {
     }
     pe_directory(link, PeDirectory.Export, section.rva, section.size);
 }
+fn pe_emit_resources(link: PeLink*): void {
+    if link.resource_index != PeNoIndex {
+        var section = &link.sections.data[convert(usize, link.resource_index)];
+        pe_manifest_write(link.output.data + convert(usize, section.output), section.rva);
+    }
+    foreach (var & section in &link.sections) {
+        if wasm_bytes_text(section.name, ".rsrc") { pe_directory(link, PeDirectory.Resource, section.rva, section.size); }
+    }
+}
 struct PeBasePatch { rva: u64; kind: u64; }
 fn pe_emit_relocations(link: PeLink*): bool {
     if link.reloc_index == PeNoIndex { return true; }
@@ -154,6 +164,6 @@ fn pe_emit_unwind(link: PeLink*): bool {
 }
 fn pe_link_emit(link: PeLink*): bool {
     if !pe_layout(link) || !pe_emit_headers(link) || !pe_link_jobs(link) { return false; }
-    pe_emit_imports(link); pe_emit_exports(link);
+    pe_emit_imports(link); pe_emit_exports(link); pe_emit_resources(link);
     return pe_emit_relocations(link) && pe_emit_unwind(link);
 }

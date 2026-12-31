@@ -4,6 +4,7 @@ import library.vector;
 import tools.builtin_module_sources;
 import build;
 import steps;
+import used_files;
 
 // The compiler as a program: its options, the files that it reads and writes, what it says,
 // and what the programs do that it makes.
@@ -13,6 +14,7 @@ fn area_driver(check: Check*): void {
     own_system(check);
     exported_main(check);
     system_functions(check);
+    names_of_files(check);
     test_lists(check);
     shader_tools(check);
     driver_program(check);
@@ -51,6 +53,15 @@ fn system_functions(check: Check*): void {
         run: "{tower} {inputs}/system_functions.tower -o {build}/driver/system-functions{exe} --depfile {build}/driver/system-functions.d", ..default});
     step(check, {name: "driver/functions of the system", run: "{build}/driver/system-functions{exe}", prints: "9", status: 23, ..default});
     step(check, {name: "driver/--run ends like the program", run: "{tower} --run {inputs}/system_functions.tower", prints: "9", status: 23, ..default});
+}
+
+// Windows gives names with such letters only to programs with a manifest, as our linker makes them.
+fn names_of_files(check: Check*): void {
+    var name = "driver/names with letters of every script";
+    tool(check, "driver/names", "tests/driver_names.tower");
+    step(check, {name: name, run: "{build}/driver/names{exe} {tower} {scaffolding}",
+        reads: with_used(check, name, "scaffolding/host/tool_targets.tower scaffolding/foundation.tower scaffolding/library/program.tower scaffolding/library/bytes_types.tower"),
+        shows: "Names, arguments and texts with letters of every script are right.", ..default});
 }
 
 // The list of the tests that ran, and the search for tests that are in no list.

@@ -138,6 +138,11 @@ import library or SDK is needed. `/export:NAME` names a function that the progra
 The C library of Windows calls the functions of POSIX `_open`, `_unlink` and so on. A program finds
 them under their usual names too, as with Visual C++.
 
+A linked program carries a manifest in which it asks Windows for UTF-8, so that names of files and
+arguments may have letters of every script. Windows before version 1903 ignores that. An object with
+resources of its own (`.rsrc`) replaces the manifest. `/manifest:no` leaves it out, because a file
+`NAME.exe.manifest` beside a program counts only for one without a manifest inside.
+
 For `x86_64-apple-macos11` and `arm64-apple-macos11` it links Mach-O objects that define `_main`.
 The program loads libSystem and the libraries whose `.tbd` files are among the inputs, and finds the
 names that it needs when it starts. No SDK is read. A `.tbd` file needs only an `install-name`.

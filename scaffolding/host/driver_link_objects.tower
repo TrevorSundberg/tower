@@ -86,7 +86,7 @@ fn driver_object_link_inputs(link: DriverObjectLink*): bool {
     for (var index: usize = 0; index < options.link_count; index++) {
         var input = options.links[index];
         if link.windows {
-            if text_starts_with(input, "/export:") { driver_object_link_word(link, input); continue; }
+            if text_starts_with(input, "/export:") || driver_same(input, "/manifest:no") { driver_object_link_word(link, input); continue; }
         }
         // libSystem is always there, and every function of a program can be found by its name.
         if link.macos && (driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread")

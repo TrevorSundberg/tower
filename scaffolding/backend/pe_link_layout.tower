@@ -2,6 +2,7 @@ import tower;
 import pe_types;
 import pe_relocate;
 import pe_link_symbols;
+import pe_manifest;
 import elf_types;
 import wasm_bytes;
 import .library.vector;
@@ -125,8 +126,19 @@ fn pe_layout_exports(link: PeLink*): bool {
     }
     return section.size <= PeImageLimit;
 }
+// A program that brings resources of its own keeps them, also without a manifest.
+fn pe_layout_resources(link: PeLink*): bool {
+    link.resource_index = PeNoIndex;
+    var name = wasm_text_bytes(".rsrc");
+    foreach (var & section in &link.sections) { if wasm_bytes_equal(section.name, name) { return true; } }
+    if link.dll || link.bare { return true; }
+    link.resource_index = pe_output_section(link, name, PeRead | PeInitialized);
+    if link.resource_index == PeNoIndex { return false; }
+    link.sections.data[convert(usize, link.resource_index)].size = pe_manifest_bytes();
+    return true;
+}
 fn pe_layout(link: PeLink*): bool {
-    if !pe_layout_inputs(link) || !pe_layout_imports(link) || !pe_layout_exports(link) { return false; }
+    if !pe_layout_inputs(link) || !pe_layout_imports(link) || !pe_layout_exports(link) || !pe_layout_resources(link) { return false; }
     link.reloc_index = PeNoIndex;
     // Reserve a conservative block per absolute patch. The final directory
     // uses only actual block bytes, while this section retains zero padding.

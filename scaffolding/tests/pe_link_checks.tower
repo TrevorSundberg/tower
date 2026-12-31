@@ -14,6 +14,7 @@ import .backend.link_inputs;
 import .backend.link_types;
 import .backend.elf_types;
 import .backend.wasm_bytes;
+import .library.byte_span;
 import .library.bytes;
 import .library.vector;
 import .library.entity_api;
@@ -199,6 +200,53 @@ fn pe_check_dll(inputs: vector(ByteBuffer)*, probe: WasmBytes): void {
     elf_put(image.data, exported.output + convert(u64, PeExportAt.AddressTable), PeWord, exported.rva + convert(u64, image.length));
     var behind: PeArchive = default; defer vector_dispose(&behind.exports);
     utility_check(pe_dll_read(&behind, image) == PeError.Input, "PE table behind the end of the DLL");
+}
+
+// Where the image says that its resources are.
+struct PeCheckPlace { rva: u64; size: u64; }
+fn pe_check_resources(image: WasmBytes): PeCheckPlace {
+    var resource_directory: u64 = 2;
+    var at = elf_uint(image, PeDosPointerAt, PeWord) + PeSignatureBytes + PeObjectHeaderBytes + convert(u64, PeOptionalAt.Directories) + resource_directory * PeDirectoryBytes;
+    return init(PeCheckPlace) { rva: elf_uint(image, at, PeWord), size: elf_uint(image, at + PeWord, PeWord) };
+}
+// Windows looks for resource 1 of kind 24 in any language.
+fn pe_check_manifest(inputs: vector(ByteBuffer)*, probe: WasmBytes, reference: PeLink*): void {
+    var image: WasmBytes = { data: reference.output.data, length: reference.output.length };
+    var place = pe_check_resources(image); var section: PeOutputSection* = null;
+    foreach (var & candidate in &reference.sections) { if candidate.rva == place.rva { section = candidate; } }
+    utility_check(section != null && wasm_bytes_text(section.name, ".rsrc") && section.size == place.size && section.flags == (PeRead | PeInitialized), "PE manifest section");
+    var kind_and_number: u64[2] = {24, 1}; var level = section.output;
+    for (var at: usize = 0; at < 3; at++) {
+        utility_check(elf_uint(image, level + 12, PeHalf) == 0 && elf_uint(image, level + 14, PeHalf) == 1, "PE manifest level with one number");
+        if at < 2 { utility_check(elf_uint(image, level + 16, PeWord) == kind_and_number[at], "PE manifest kind and number"); }
+        var next = elf_uint(image, level + 20, PeWord); var more: u64 = 2147483648;
+        utility_check((next & more) == (at < 2 ? more : 0) && (next & ~more) < section.size, "PE manifest next level");
+        level = section.output + (next & ~more);
+    }
+    var text = elf_uint(image, level, PeWord); var length = elf_uint(image, level + PeWord, PeWord);
+    utility_check(text > section.rva && text + length == section.rva + section.size, "PE manifest place");
+    var xml: ByteSpan = { data: image.data + convert(usize, section.output + text - section.rva), length: convert(usize, length) };
+    var found: usize = 0; var end: ByteSpan = "</assembly>";
+    utility_check(span_find(xml, "<assembly ", 0, &found) && found == 0 && span_find(xml, "\">UTF-8</activeCodePage>", 0, &found)
+        && span_find(xml, end, found, &found) && found + end.length == xml.length, "PE manifest text");
+
+    // Resources that the program brings stay as they are, and the image names them.
+    var own: PeLink = default; defer pe_link_close(&own); pe_check_load(&own, inputs, probe);
+    var data: u8[24] = default; data[0] = 1; data[23] = 3;
+    var brought: PeSection = { name: wasm_text_bytes(".rsrc$01"), bytes: { data: &data[0], length: sizeof(u8[24]) }, size: convert(u64, sizeof(u8[24])), flags: PeRead | PeInitialized, alignment: PeWord, ..default };
+    utility_check(vector_push(&own.objects.data[0].object.sections, brought) && pe_link_run(&own), "PE own resources link");
+    image = init(WasmBytes) { data: own.output.data, length: own.output.length }; place = pe_check_resources(image); section = null;
+    foreach (var & candidate in &own.sections) { if wasm_bytes_text(candidate.name, ".rsrc") { utility_check(section == null, "PE one resource section"); section = candidate; } }
+    utility_check(section != null && place.rva == section.rva && place.size == convert(u64, sizeof(u8[24])) && utility_equal(own.output.data + convert(usize, section.output), &data[0], sizeof(u8[24])), "PE own resources win");
+
+    // A library has none, and neither has a program that wants none.
+    for (var library: u32 = 0; library < 2; library++) {
+        var none: PeLink = default; defer pe_link_close(&none); pe_check_load(&none, inputs, probe);
+        if library == 1 { none.dll = true; none.entry = wasm_text_bytes("elf_answer"); } else { none.bare = true; }
+        utility_check(pe_link_run(&none), "PE links without a manifest");
+        place = pe_check_resources(init(WasmBytes) { data: none.output.data, length: none.output.length });
+        utility_check(place.rva == 0 && place.size == 0 && none.resource_index == PeNoIndex, "PE without a manifest");
+    }
 }
 
 enum PePatchFailure: u32 { Bounds, Unsupported, Undefined, AbsoluteRelative, Count }

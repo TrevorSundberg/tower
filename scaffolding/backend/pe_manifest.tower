@@ -1,0 +1,39 @@
+import tower;
+import pe_types;
+import elf_types;
+import wasm_bytes;
+
+// With this text in a program, Windows takes the names of files, the arguments and all other
+// text of its older functions as UTF-8. Without it they have the code page of the country, and
+// names with other letters cannot be found. Windows before version 1903 ignores it.
+fn pe_manifest(): WasmBytes {
+    return wasm_text_bytes("<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\"><application><windowsSettings><activeCodePage xmlns=\"http://schemas.microsoft.com/SMI/2019/WindowsSettings\">UTF-8</activeCodePage></windowsSettings></application></assembly>");
+}
+
+// Resources are a tree of three levels, here with one entry each: the kind, the number and the
+// language. A level has 16 bytes, with the count of its entries at 14, and then 8 for each
+// entry. The place and the length of the text follow, and then the text.
+var PeResourceLevels: usize = 3;
+var PeResourceLevelBytes: u64 = 24;
+var PeResourcePlaceBytes: u64 = 16;
+fn pe_manifest_bytes(): u64 {
+    return convert(u64, PeResourceLevels) * PeResourceLevelBytes + PeResourcePlaceBytes + convert(u64, pe_manifest().length);
+}
+fn pe_manifest_write(out: u8*, rva: u64): void {
+    var count_at: u64 = 14; var number_at: u64 = 16; var next_at: u64 = 20;
+    var another_level: u64 = 2147483648;
+    // A manifest, the one of a program and not of a library, in no language.
+    var numbers: u64[3] = {24, 1, 0};
+    var at: u64 = 0;
+    for (var level: usize = 0 .. PeResourceLevels) {
+        var next = at + PeResourceLevelBytes;
+        elf_put(out, at + count_at, PeHalf, 1);
+        elf_put(out, at + number_at, PeWord, numbers[level]);
+        elf_put(out, at + next_at, PeWord, level + 1 == PeResourceLevels ? next : next | another_level);
+        at = next;
+    }
+    var text = pe_manifest();
+    elf_put(out, at, PeWord, rva + at + PeResourcePlaceBytes);
+    elf_put(out, at + PeWord, PeWord, convert(u64, text.length));
+    copy(out + convert(usize, at + PeResourcePlaceBytes), text.data, text.length);
+}
