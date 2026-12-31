@@ -4,6 +4,7 @@ import .backend.pe_types;
 import .backend.pe_dll;
 import .backend.coff_object;
 import .backend.pe_link;
+import .backend.pe_link_layout;
 import .backend.pe_link_world;
 import .backend.pe_link_symbols;
 import .backend.pe_link_jobs;
@@ -182,6 +183,12 @@ fn pe_check_dll(inputs: vector(ByteBuffer)*, probe: WasmBytes): void {
         var cut: PeArchive = default; defer vector_dispose(&cut.exports);
         utility_check(pe_dll_read(&cut, init(WasmBytes) { data: image.data, length: convert(usize, length) }) != PeError.None, "PE truncated DLL");
     }
+    // And a table behind the end of the file, in a section that claims to go that far.
+    var header = PeDosBytes + PeSignatureBytes + PeObjectHeaderBytes + PeOptionalBytes + convert(u64, made.export_index) * PeSectionBytes;
+    elf_put(image.data, header + convert(u64, PeSectionAt.Size), PeWord, convert(u64, ~convert(u32, 0)));
+    elf_put(image.data, exported.output + convert(u64, PeExportAt.AddressTable), PeWord, exported.rva + convert(u64, image.length));
+    var behind: PeArchive = default; defer vector_dispose(&behind.exports);
+    utility_check(pe_dll_read(&behind, image) == PeError.Input, "PE table behind the end of the DLL");
 }
 
 enum PePatchFailure: u32 { Bounds, Unsupported, Undefined, AbsoluteRelative, Count }
