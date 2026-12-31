@@ -1,0 +1,127 @@
+import tower;
+import .compiler.foundation_tags;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
+
+// One entry per live name for a shared result, including lowered copies.
+// A name can be used only until the next write to the same caller cell.
+// A new borrow starts clean even when an earlier name is no longer usable.
+struct ReturnPaths {
+    changed: bool;
+    read: bool;
+    on_break: bool;
+    on_continue: bool;
+    can_break: bool;
+    ended: bool;
+}
+
+struct ReturnedAddress {
+    slot: void*;
+    cell: void*;
+    position: usize;
+    paths: ReturnPaths;
+}
+
+struct ReturnedAddresses {
+    names: work_vector(ReturnedAddress);
+    saved: work_vector(ReturnPaths);
+    base: usize; // Suspended callers keep their names below this index.
+}
+
+fn returned_find(loans: ReturnedAddresses*, slot: void*): ReturnedAddress* {
+    for (var i = loans.names.length; i > loans.base;) {
+        var name = &loans.names.data[--i];
+        if name.slot == slot { return name; }
+    }
+    return null;
+}
+
+fn returned_write(loans: ReturnedAddresses*, cell: void*): void {
+    for (var i = loans.base .. loans.names.length) {
+        var name = &loans.names.data[i];
+        if !name.paths.ended && name.cell == cell { name.paths.changed = true; }
+    }
+}
+
+fn returned_conflict(): u8* {
+    return "Stronghold found a variable changed before the last use of this returned address. Finish reading before writing or borrow the updated variable again.";
+}
+
+fn returned_read_only(): u8* {
+    return "Stronghold cannot write through a shared return. Read through this address and update the original variable after the last read.";
+}
+
+// Each alternative starts with the same permissions. Preserve earlier
+// exits across both. A nested loop has its own break and continue edges.
+fn returned_enter(loans: ReturnedAddresses*, budget: WorkBudget*, loop_body: bool): bool {
+    for (var i = loans.base .. loans.names.length) {
+        var state = &loans.names.data[i].paths;
+        if !loans.saved.push(budget, *state) { return false; }
+        if loop_body {
+            state.read = false;
+            state.on_break = false;
+            state.on_continue = false;
+            state.can_break = false;
+        }
+    }
+    return true;
+}
+
+fn returned_otherwise(loans: ReturnedAddresses*, count: usize): bool {
+    if loans.names.length - loans.base != count || count > loans.saved.length { return false; }
+    for (var i = loans.base .. loans.names.length) {
+        var state = &loans.names.data[i].paths;
+        var saved = &loans.saved.data[loans.saved.length - (loans.names.length - i)];
+        var first = *state;
+        *state = *saved;
+        *saved = first;
+    }
+    return true;
+}
+
+// Only names live on entry can survive a back edge. A read of any such
+// name (including a copy) can repeat after a fallthrough or continue.
+// A break makes the change visible after the loop, never at its head.
+fn returned_join(loans: ReturnedAddresses*, count: usize, loop_body: bool): u8* {
+    if loans.names.length - loans.base != count || count > loans.saved.length {
+        return "Stronghold cannot match the saved addresses at this branch.";
+    }
+    for (var i = loans.names.length; i > loans.base;) {
+        var state = &loans.names.data[--i].paths;
+        var saved = loans.saved.data[--loans.saved.length];
+        if loop_body {
+            var repeated = state.changed || state.on_continue;
+            if state.read && repeated { return returned_conflict(); }
+            // A write can also flow through a later iteration's clean
+            // break. Without a reachable break nothing flows out.
+            state.changed = state.on_break || repeated && state.can_break;
+            state.ended = !state.can_break;
+            state.can_break = saved.can_break;
+            state.on_break = saved.on_break;
+            state.on_continue = saved.on_continue;
+        } else {
+            state.changed ||= saved.changed;
+            state.can_break ||= saved.can_break;
+            state.ended &&= saved.ended;
+            state.on_break ||= saved.on_break;
+            state.on_continue ||= saved.on_continue;
+        }
+        state.read ||= saved.read;
+    }
+    return null;
+}
+
+fn returned_exit(loans: ReturnedAddresses*, kind: u32): void {
+    for (var i = loans.base .. loans.names.length) {
+        var state = &loans.names.data[i].paths;
+        if state.ended { continue; }
+        if kind == KContinue { state.on_continue ||= state.changed; }
+        if kind == KBreak {
+            state.on_break ||= state.changed;
+            state.can_break = true;
+        }
+        state.ended = true;
+        state.changed = false;
+    }
+}

@@ -741,34 +741,138 @@ fn profile_copies(compiler: u8*): void {
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[1]; *p=a[2];}", "past the array");
 }
 
-// Share one compilation and keep one output line for each local-value case.
+// Keep each negative case independent. Each named line is a complete
+// caller and its invocation from the positive program below.
+struct ReturnExamples {
+    compiler: u8*;
+    helpers: u8*;
+    program: u8*;
+}
+
+fn profile_return_edit(cases: ReturnExamples*, entry: u8*, caller: u8*, before: u8*, after: u8*, reason: u8*): void {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    if caller == null {
+        driver_check(driver_text(&text, cases.program), entry);
+    } else {
+        var start = strstr(cases.program, caller);
+        driver_check(start != null && strstr(start + strlen(caller), caller) == null, caller);
+        var end = strstr(start, "\n");
+        driver_check(end != null && driver_text(&text, cases.helpers)
+            && bytes_append(&text, start, bits(usize, end) - bits(usize, start) + 1), entry);
+    }
+    driver_check(host_text_terminate(&text), entry);
+    held_edit(&text, before, after);
+    driver_units_fixture(entry, text.data);
+    profile_build(cases.compiler, entry, "4", true, "denied.foundation", reason);
+}
+
+fn profile_return_refusals(compiler: u8*, helpers: u8*, program: u8*): void {
+    var cases: ReturnExamples = {compiler:compiler, helpers:helpers, program:program};
+    var changed = "changed before the last use of this returned address";
+    var after = "var p=forward(&n);var old=*p;n=8;";
+    profile_return_edit(&cases, "early.tower", "fn after(", after, "var p=forward(&n);n=8;var old=*p;", changed);
+    profile_return_edit(&cases, "same_value.tower", "fn after(", after, "var p=forward(&n);n=21;var old=*p;", changed);
+    profile_return_edit(&cases, "alias.tower", "fn bump(", "var old=*p;increment(alias);", "*alias=8;var old=*p;", changed);
+    profile_return_edit(&cases, "update.tower", "fn bump(", "var old=*p;increment(alias);", "increment(alias);var old=*p;", changed);
+    profile_return_edit(&cases, "between.tower", "fn again(", "var b=*q;return a+b;", "n=8;var b=*q;return a+b;", changed);
+    profile_return_edit(&cases, "reverse.tower", "fn reverse(", "var a=*p;return a+b;", "n=8;var a=*p;return a+b;", changed);
+    profile_return_edit(&cases, "late_reader.tower", "fn readers(", "var old=inspect(q);n=8;", "n=8;var old=inspect(q);", changed);
+    profile_return_edit(&cases, "late_copy.tower", "fn readers(", "put(&other,q);", "put(&n,&other);", changed);
+    profile_return_edit(&cases, "stale.tower", "fn fresh(", "return first+*q;", "return *p+*q;", changed);
+
+    // Leave a read reachable after a write at the join or on the next iteration.
+    profile_return_edit(&cases, "branch_join.tower", "fn split_write_first(", "else {old=*p;} return old+n;", "else {old=*p;} return old+*p;", changed);
+    profile_return_edit(&cases, "outer_write.tower", "fn outer_read(", "while i < 2 {total=total+*p;", "while i < 2 {total=total+*p;n=8;", changed);
+    profile_return_edit(&cases, "continue_after_write.tower", "fn break_after_write(", "n=8;break;", "n=8;continue;", changed);
+    profile_return_edit(&cases, "guard.tower", "fn guard(", "while n > 8 {n=8;}", "while *p > 8 {n=8;}", changed);
+    profile_return_edit(&cases, "later_break.tower", "fn later_break(", "continue;} return old;", "continue;} return *p;", changed);
+
+    // Both variants would print 50. Reading the copy after writing n
+    // must fail before any of the preceding print statements can run.
+    profile_return_edit(&cases, "returned_last.tower", null, "return a+b+n;", "return a+b+*last;", changed);
+    profile_build(compiler, "returned_last.tower", "1", false, "returned_last.foundation", null);
+    profile_interpret(compiler, "returned_last.tower", "--interpret", changed);
+    profile_interpret(compiler, "returned_last.foundation", "--interpret-fast", changed);
+
+    var shared = "cannot write through a shared return";
+    profile_return_edit(&cases, "write_direct.tower", "fn direct(", "var p=forward(&n);return *p;", "var p=forward(&n);*p=8;return n;", shared);
+    profile_return_edit(&cases, "write_copy.tower", "fn copied(", "return *copy;", "*copy=8;return n;", shared);
+    profile_return_edit(&cases, "write_setter.tower", "fn copied(", "return *copy;", "reset(copy);return n;", shared);
+    profile_return_edit(&cases, "write_destination.tower", "fn copied(", "return *copy;", "var other=8;put(copy,&other);return n;", shared);
+    profile_return_edit(&cases, "writing_helper.tower", "fn copied(", "var saved=p;return saved;", "*p=8;var saved=p;return saved;",
+        "private helper that just copies and returns its argument");
+
+    // Even an unused result cannot outlive storage in the returning frame.
+    var dead = "cannot return the address of a local";
+    profile_reject(compiler, "import tower; fn escape():i32* {var x=21;return &x;} var p=escape();", dead);
+    profile_reject(compiler, "import tower; fn escape():i32* {var x=21;var saved=&x;return saved;} var p=escape();", dead);
+    profile_reject(compiler, "import tower; fn forward(p:i32*):i32* {return p;} fn escape():i32* {var x=21;return forward(&x);} var p=escape();", dead);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", dead);
+}
+
+// Compile these local-value cases together and compare every line of output.
 // The two increments have different weights. Updating the same local
 // twice gives 41 or 43, even though the unweighted sum would still be 42.
 fn profile_local_values(compiler: u8*): void {
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
-    driver_check(driver_text(&source, "import tower;\n\n")
+    var helpers = "import tower;\nfn inspect(p:i32*):i32 {return *p;}\nfn reset(p:i32*):void {*p=19;}\nfn increment(p:i32*):void {*p=*p+1;}\nfn put(d:i32*,s:i32*):void {*d=*s;}\nfn add(a:i32*,b:i32*):i32 {return *a+*b;}\nfn forward(p:i32*):i32* {return p;}\nfn relay(p:i32*):i32* {var saved=p;return saved;}\n";
+    driver_check(driver_text(&source, helpers)
         && driver_text(&source, "// arithmetic\nfn score(x:i32):i32 { var total=(x*3)-1; if (total>=40)==true {return ((total|2)&63)^1;} return 0; } print(score(14));\n\n")
         && driver_text(&source, "// stores\nfn advance(x:u32):u32 { return x+1; } var count:i32=convert(i32,convert(u32,41)); count=convert(i32,advance(convert(u32,count))); print(count);\n\n")
         && driver_text(&source, "// aliases\nexport fn adjust(start:i32):i32 {var x=start;var a=&x;var b=a;var c=b;*c=*a+*b;*a=*b+2;return *c;} print(adjust(20));\n\n")
-        && driver_text(&source, "// borrow\nfn inspect(p:i32*):i32 {return *p;} fn sum(n:i32):i32 {var x=n;var y=n+3;var a=&x;var b=&y;var one=inspect(a);var two=inspect(b);return one+two+*a+*b;} print(sum(9));\n\n")
+        && driver_text(&source, "// borrow\nfn sum(n:i32):i32 {var x=n;var y=n+3;var a=&x;var b=&y;var one=inspect(a);var two=inspect(b);return one+two+*a+*b;} print(sum(9));\n\n")
         && driver_text(&source, "// compute\nfn square(p:i32*):i32 {var x=*p+1;return x*x-7;} fn check_compute(n:i32):i32 {return square(&n);} print(check_compute(6));\n\n")
-        && driver_text(&source, "// reset\nfn reset(p:i32*):void {*p=19;} fn check_reset(n:i32):i32 {var a=&n;reset(a);var before=*a;*a=42;var middle=*a;reset(a);return before+middle-*a;} print(check_reset(23));\n\n")
-        && driver_text(&source, "// increment\nfn increment(p:i32*):void {*p=*p+1;} fn check_increment(n:i32):i32 {var other=17;var saved=&n;increment(&n);increment(&other);return *saved+other*2-18;} print(check_increment(23));\n\n")
-        && driver_text(&source, "// transfer\nfn put(d:i32*,s:i32*):void {*d=*s;} fn check_transfer(n:i32):i32 {var x=7;var a=&n;var b=a;put(&x,a);*b=18;put(a,&x);return *b+x;} print(check_transfer(21));\n\n")
-        && driver_text(&source, "// shared\nfn add(a:i32*,b:i32*):i32 {return *a+*b;} fn gain(a:i32*,b:i32*):i32 {return *b-*a;} fn check_shared(n:i32):i32 {var x=7;var p=&n;var q=p;var first=add(p,q);*q=13;var extra=gain(&x,p);*q=extra+7;return first+add(&x,p);} print(check_shared(11));\n")
+        && driver_text(&source, "// reset\nfn check_reset(n:i32):i32 {var a=&n;reset(a);var before=*a;*a=42;var middle=*a;reset(a);return before+middle-*a;} print(check_reset(23));\n\n")
+        && driver_text(&source, "// increment\nfn check_increment(n:i32):i32 {var other=17;var saved=&n;increment(&n);increment(&other);return *saved+other*2-18;} print(check_increment(23));\n\n")
+        && driver_text(&source, "// transfer\nfn check_transfer(n:i32):i32 {var x=7;var a=&n;var b=a;put(&x,a);*b=18;put(a,&x);return *b+x;} print(check_transfer(21));\n\n")
+        && driver_text(&source, "// shared\nfn gain(a:i32*,b:i32*):i32 {return *b-*a;} fn check_shared(n:i32):i32 {var x=7;var p=&n;var q=p;var first=add(p,q);*q=13;var extra=gain(&x,p);*q=extra+7;return first+add(&x,p);} print(check_shared(11));\n")
         && driver_text(&source, "\n// returns\n// The inner break leaves only the inner loop. Both outer paths return.\n")
         && driver_text(&source, "fn choose(x:i32):i32 { loop { loop { break; } if x < 1 { return 0; } return x; } } print(choose(42));\n\n")
         && driver_text(&source, "// callback\n// Call the named function through a fixed parameter.\n")
         && driver_text(&source, "fn twice(x:i32):i32{return x*2;} fn apply(f:function(i32,i32), x:i32):i32{return f(x);} print(apply(twice,21));\n")
+        && driver_text(&source, "\n// Compare a value, a local alias and a shared return at the same input.\n")
+        && driver_text(&source, "fn read_value(n:i32):i32 {return inspect(&n);} print(read_value(21));\n")
+        && driver_text(&source, "fn local_after(n:i32):i32 {var p=&n;var old=*p;n=8;return old+n;} print(local_after(21));\n")
+        && driver_text(&source, "fn two_values(n:i32):i32 {var other=8;var a=inspect(&n);var b=inspect(&other);return a-b;} print(two_values(21));\n")
+        && driver_text(&source, "fn value_after(n:i32):i32 {var old=inspect(&n);n=8;return old+n;} print(value_after(21));\n")
+        && driver_text(&source, "fn direct(n:i32):i32 {var p=forward(&n);return *p;} print(direct(21));\n")
+        && driver_text(&source, "fn copied(n:i32):i32 {var p=relay(&n);var copy=p;return *copy;} print(copied(21));\n")
+        && driver_text(&source, "fn after(n:i32):i32 {var p=forward(&n);var old=*p;n=8;return old+n;} print(after(21));\n")
+        && driver_text(&source, "fn bump(n:i32):i32 {var alias=&n;var p=forward(&n);var old=*p;increment(alias);return old+n;} print(bump(21));\n")
+        && driver_text(&source, "fn disjoint(n:i32):i32 {var other=21;var p=forward(&n);other=8;return *p+other;} print(disjoint(21));\n")
+        && driver_text(&source, "fn two_returns(n:i32):i32 {var other=8;var p=forward(&n);var q=forward(&other);return *p-*q;} print(two_returns(21));\n")
+        && driver_text(&source, "\n// Read both names in either order. Write n after the last shared read.\n")
+        && driver_text(&source, "fn again(n:i32):i32 {var p=forward(&n);var q=forward(p);var a=*p;var b=*q;return a+b;} print(again(21));\n")
+        && driver_text(&source, "fn reverse(n:i32):i32 {var p=forward(&n);var q=forward(p);var b=*q;var a=*p;return a+b;} print(reverse(21));\n")
+        && driver_text(&source, "fn owner(n:i32):i32 {var p=forward(&n);var q=forward(p);var last=q;var a=*p;var b=*q;n=8;return a+b+n;} print(owner(21));\n")
+        && driver_text(&source, "fn local_copy(n:i32):i32 {var p=&n;var q=p;var last=q;var a=*p;var b=*q;n=8;return a+b+*last;} print(local_copy(21));\n")
+        && driver_text(&source, "fn readers(n:i32):i32 {var other=8;var p=relay(&n);var q=p;var pair=add(p,q);put(&other,q);var old=inspect(q);n=8;return other+old+pair+n;} print(readers(21));\n")
+        && driver_text(&source, "fn fresh(n:i32):i32 {var p=forward(&n);var first=*p;n=8;var q=forward(&n);return first+*q;} print(fresh(21));\n")
+        && driver_text(&source, "\n// The store follows its right-hand side. Reading and writing can also take separate paths.\n")
+        && driver_text(&source, "fn update_from_read(n:i32):i32 {var p=forward(&n);n=*p+1;return n;} print(update_from_read(21));\n")
+        && driver_text(&source, "fn split_read_first(n:i32,read_first:bool):i32 {var p=forward(&n);var old:i32=0;if read_first {old=*p;} else {n=8;} return old+n;}\n")
+        && driver_text(&source, "print(split_read_first(21,false)); print(split_read_first(21,true));\n")
+        && driver_text(&source, "fn split_write_first(n:i32,change:bool):i32 {var p=forward(&n);var old:i32=0;if change {n=8;} else {old=*p;} return old+n;} print(split_write_first(21,true)); print(split_write_first(21,false));\n")
+        && driver_text(&source, "\n// An outer loan survives the back edge. A new loan can read the updated value each iteration.\n")
+        && driver_text(&source, "fn outer_read(n:i32):i32 {var p=forward(&n);var total:i32=0;var i:i32=0;while i < 2 {total=total+*p;i=i+1;} return total;} print(outer_read(21));\n")
+        && driver_text(&source, "fn refresh(n:i32):i32 {var total:i32=0;var i:i32=0;while i < 2 {var p=forward(&n);total=total+*p;n=8;i=i+1;} return total;} print(refresh(21));\n")
+        && driver_text(&source, "fn break_after_write(n:i32):i32 {var p=forward(&n);var total:i32=0;var i:i32=0;while i < 3 {total=total+*p;i=i+1;if i == 2 {n=8;break;}} return total+n;} print(break_after_write(21));\n")
+        && driver_text(&source, "fn terminal(n:i32,stop:bool):i32 {var p=forward(&n);if stop {n=8;loop {return n;}} return *p;} print(terminal(21,true)); print(terminal(21,false));\n")
+        && driver_text(&source, "fn guard(n:i32):i32 {var p=forward(&n);var old=*p;while n > 8 {n=8;}return old+n;} print(guard(21));\n")
+        && driver_text(&source, "fn later_break(n:i32):i32 {var p=forward(&n);var old=*p;loop {if n==8 {break;}n=8;continue;} return old;} print(later_break(21));\n")
         && host_text_terminate(&source), "Prepare Stronghold local values");
     driver_units_fixture("locals.tower", source.data);
+    profile_build(compiler, "locals.tower", "1", false, "ordinary.foundation", null);
     profile_build(compiler, "locals.tower", "4", true, "locals.foundation", null);
-    var wanted = "42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n";
+    driver_test_same_file("ordinary.foundation", "locals.foundation");
+    var wanted = "42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n21\n29\n13\n29\n21\n21\n29\n43\n29\n13\n42\n42\n50\n50\n92\n29\n22\n8\n42\n8\n42\n42\n29\n50\n8\n21\n29\n21\n";
     profile_output(compiler, "locals.tower", "--interpret", null, wanted);
-    profile_output(compiler, "locals.tower", "--interpret-fast", null, wanted);
+    dependent_output(compiler, "locals.tower", wanted);
     profile_output(compiler, "locals.foundation", "--interpret", null, wanted);
     profile_output(compiler, "locals.foundation", "--interpret-fast", null, wanted);
+    profile_return_refusals(compiler, helpers, source.data);
 }
 
 enum InventoryCase: u32 {
@@ -984,7 +1088,7 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_reject(compiler, "import tower; fn update(p:i32*):void {*p=*p+1;} fn use(n:i32):i32 {update(&n);var f:function(void,i32*)=update;f(&n);return n;} print(use(23));", "Call the helper directly");
     profile_execution(compiler, "ordinary.foundation", "Call the helper directly");
     profile_reject(compiler, "import tower; fn reset(p:i32*):void {*p=17;*p=19;} fn use(n:i32):i32 {reset(&n);return n;} print(use(23));", reader);
-    profile_reject(compiler, "import tower; fn reset(p:i32*):void {*p=17;} fn use(n:i32):i32 {var f:function(void,i32*)=reset;reset(&n);f(&n);return n;} print(use(23));", "Stronghold needs this address to stay in its own function");
+    profile_reject(compiler, "import tower; fn reset(p:i32*):void {*p=17;} fn use(n:i32):i32 {var f:function(void,i32*)=reset;reset(&n);f(&n);return n;} print(use(23));", "Stronghold cannot lend an address through a callback");
     profile_reject(compiler, "import tower; fn extra(p:i32*):i32 {var x=*p+1;*p=x;return x;} fn use(n:i32):i32 {return extra(&n);} print(use(41));", reader);
     profile_execution(compiler, "ordinary.foundation", reader);
     profile_reject(compiler, "import tower; fn set(p:i32*):i32 {*p=10;return *p;} fn use(n:i32):i32 {return set(&n);} print(use(42));", reader);
@@ -992,11 +1096,13 @@ fn driver_test_stronghold(compiler: u8*): void {
     profile_reject(compiler, "import tower; fn read(p:i32*):i32 {return *p;} var x:i32=42; print(read(&x));", reader);
     // Invoke the callback so its reference survives expansion after the
     // approved direct call. The latter gives no indirect permission.
-    profile_reject(compiler, "import tower; fn read(p:i32*):i32 {return *p;} fn use(n:i32):i32 {var v=read(&n);var f:function(i32,i32*)=read;return v+f(&n);} print(use(42));", "Stronghold needs this address to stay in its own function");
+    profile_reject(compiler, "import tower; fn read(p:i32*):i32 {return *p;} fn use(n:i32):i32 {var v=read(&n);var f:function(i32,i32*)=read;return v+f(&n);} print(use(42));", "Stronghold cannot lend an address through a callback");
     var redirect = "Stronghold cannot take the address of a pointer or change its target";
     profile_reject(compiler, "import tower; export fn change(start:i32):i32 {var x=start;var a=&x;var b=a;{var y:i32=2;var c=&y;b=c;}return *b;}", redirect);
     profile_execution(compiler, "ordinary.foundation", redirect);
-    var escape = "Stronghold needs this address to stay in its own function";
+    profile_reject(compiler, "import tower; fn relay(p:i32*):i32* {return p;} fn use(n:i32):i32 {var a=relay(&n);var f:function(i32*,i32*)=relay;var b=f(&n);return *a+*b;} print(use(21));", "Stronghold cannot lend an address through a callback");
+    var escape = "Stronghold cannot export a returned address";
+    profile_reject(compiler, "import tower; export fn relay(p:i32*):i32* {return p;}", escape);
     profile_reject(compiler, "import tower; export fn escape(start:i32):i32* {var x=start;var a=&x;var b=a;return b;}", escape);
     profile_execution(compiler, "ordinary.foundation", escape);
     profile_reject(compiler, "import tower; fn get():i32{var x:i32; return x;} var f:function(i32)=get; print(f());", initial);

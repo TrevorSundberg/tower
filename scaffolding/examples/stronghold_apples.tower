@@ -1,0 +1,22 @@
+import tower;
+
+// The label points to the count kept by sell_apples.
+fn shelf_label(count: i32*): i32* {
+    return count;
+}
+
+fn sell_apples(quantity: i32): void {
+    var apples = 12;
+    // &apples gives its address. *label reads the number there.
+    var label = shelf_label(&apples);
+    var before = *label;
+    // We can change the count after the last read through the label.
+    apples = apples - quantity;
+
+    print(before);
+    print(apples);
+}
+
+// The Playground runs ordinary Tower. Try selling 5 to print 12 and 7.
+// With --profile stronghold, try moving the subtraction above the read.
+sell_apples(3);

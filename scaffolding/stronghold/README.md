@@ -224,8 +224,8 @@ function can [reset the number](../examples/stronghold_reset.tower)
 or [increment it](../examples/stronghold_increment.tower) with
 `*points = *points + 1;`. Stronghold checks the target on every call.
 An update gives the helper exclusive access for the read and write.
-The caller can use the address again when the helper returns. Helpers
-cannot forward or return the address.
+The caller can use the address again when the helper returns. These
+readers and writers cannot pass the address on to another helper.
 
 To [copy a score](../examples/stronghold_copy.tower), give a private
 helper two addresses and write `*destination = *source;`. The first
@@ -237,7 +237,7 @@ would stay the same. The caller can swap the two roles on the next call.
 Two readers can [share one score](../examples/stronghold_shared.tower).
 The private helper reads each parameter once in either order and
 returns an `i32`. Both reads can refer to the same variable. After
-the function returns you can write through either saved address.
+the function returns you can write through either ordinary local address.
 See [the example and proof](../examples/proofs/README.md#read-one-variable-twice).
 To try shared reads, a copy and exclusive updates together,
 [save a score across updates](../examples/proofs/README.md#save-a-score-across-updates).
@@ -246,6 +246,44 @@ Stronghold is intended to infer routine facts for you. You do not write
 proof terms for ordinary arithmetic, lifetime endings or worker joins.
 When a fact cannot be established automatically, the diagnostic names the
 conflicting uses and the safe change that would make the operation admissible.
+
+## Return a shared address to the caller
+
+In the [apple sale](../examples/stronghold_apples.tower), `shelf_label`
+gives its caller a read-only view of the count. Run this from the repository
+root with the native compiler.
+
+```sh
+"$BUILD/tower" scaffolding/examples/stronghold_apples.tower --profile stronghold --interpret
+```
+
+The program prints 12 and 9. Change the quantity from 3 to 5 to get 12
+and 7. You can try the same edit in **Stronghold apple sale** in the
+Playground, which runs ordinary Tower. Use the native command above
+to check the following edits.
+
+* Move `var before = *label;` below the sale. Stronghold rejects the
+  read because the sale changed the count. Save the number before
+  the sale, or ask for a new label afterward.
+* Try `*label = 9;`. A shared result permits reads only. Finish
+  reading through the label and change `apples` directly.
+* Copy the label with `var receipt = label;`. The copy keeps the
+  same restriction. Even assigning 12 to the original count prevents
+  a later read through the old receipt.
+
+This rule covers a direct call to a private function taking one
+`i32*` and returning it unchanged, possibly through local copies.
+The caller must be a function and the integer must be one of its
+initialized locals or parameters. Both branches and later loop
+iterations count. If the checker cannot tell that two branches
+are mutually exclusive across separate tests, it may reject a safe
+program. Take a fresh label inside the branch or iteration that needs it.
+
+Returning the address of the helper's own storage, returning through a
+callback or exporting this pointer interface is unsupported. Ordinary
+local addresses keep their existing write behavior. The profile checks
+this rule automatically. The separate borrowed-call proof exporter
+cannot yet certify the whole caller with a returned address.
 
 ## Link two checked source files
 
