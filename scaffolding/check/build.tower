@@ -10,6 +10,7 @@ import steps;
 //     unit(check, "regex/suite", "tests/regex_test.tower");          // {build}/regex/suite.o
 //     program(check, "regex/suite", "regex/suite core/memory");      // {build}/regex/suite{exe}
 //     native_tests(check, "regex/engine", "tests/regex_test.tower", 12, "core/utf8");
+//     tool(check, "regex/words", "tools/words.tower");               // {build}/regex/words{exe}
 //
 // A list of parts holds:
 //     NAME         a module or a library that is in the table already
@@ -80,11 +81,14 @@ fn runtime_unit(check: Check*, name: u8*, source: u8*, names: u8*): void {
 }
 
 // The program that gives functions their real names. It runs on this computer, also when
-// {triple} is another target later on.
+// {triple} is another target.
 fn binder(check: Check*): void {
     foreach (var &part in &check.parts) { if span_equal(part.name, "core/runtime-bind") { return; } }
+    var target = value_of(check, "triple");
+    set(check, "triple", "{own-triple}");
     unit(check, "core/runtime-bind", "host/runtime_bind.tower");
     program(check, "core/runtime-bind", "core/runtime-bind llvm");
+    set(check, "triple", target);
 }
 
 // Modules as {build}/NAME.a. A program gets only those of them that it needs.
@@ -121,18 +125,17 @@ fn program(check: Check*, name: u8*, parts: u8*): void {
     program_step(check, step_name, "{program}{exe}", &linked);
 }
 fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*): void {
+    if check.system == CheckSystem.Windows { windows_linker(check); }
     set(check, "program-file", makes);
     var line: TextBuilder = default; defer line.dispose();
     match check.system {
         CheckSystem.Windows => {
-            // With the dynamic Visual C++ runtime, like the compiler itself. lld-link finds the
-            // folders of Visual C++ and the Windows SDK. /Brepro leaves the time out of the file.
-            line.text("{llvm}/bin/lld-link{exe} /nologo /Brepro /noimplib /subsystem:console /entry:mainCRTStartup");
-            line.text(" /out:{build}/{program-file}");
+            // With the stack that Linux gives to the first thread.
+            line.text("{build}/core/link{exe} {build}/{program-file} /stack:8388608 {build}/core/start.o");
             foreach (var name in &linked.finds) { line.text(" /export:").text(name); }
             linked_files(linked, &line);
             if linked.llvm { line.text(" {llvm}/lib/LLVM-C.lib"); }
-            line.text(" kernel32.lib synchronization.lib msvcrt.lib ucrt.lib vcruntime.lib oldnames.lib");
+            foreach (var dll in &WindowsLibraries) { line.text(" {windows}/System32/").text(dll); }
         }
         CheckSystem.Linux => {
             line.text("{first} --jobs 1 --link-executable");
@@ -149,6 +152,31 @@ fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*)
         }
     }
     step(check, {name: step_name, run: line_text(&line), makes: "{program-file}", ..default});
+}
+
+// On Windows, Tower's own linker and start code make the programs, because a computer without
+// Visual C++ and the Windows SDK has no others. Functions of the system come from its DLLs.
+var WindowsLibraries: u8*[3] = {"ucrtbase.dll", "kernel32.dll", "kernelbase.dll"};
+fn windows_linker(check: Check*): void {
+    foreach (var &part in &check.parts) { if span_equal(part.name, "core/start") { return; } }
+    var target = value_of(check, "triple");
+    set(check, "triple", "{own-triple}");
+    unit(check, "core/start", "host/start_windows.tower");
+    set(check, "triple", target);
+    tool(check, "core/link", "tools/link_windows.tower");
+}
+
+// A program without a window and without the C library, as {build}/NAME{exe}. The statements
+// outside of functions are its start, and host/tool_targets.tower gives it files, threads and
+// processes.
+fn tool(check: Check*, name: u8*, source: u8*): void {
+    set(check, "tool", name);
+    set(check, "tool-source", source);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{first} {scaffolding}/{tool-source} -o {build}/{tool}{exe} --foundation {scaffolding}/foundation.tower");
+    line.text(" --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/{tool}.d");
+    if check.system == CheckSystem.Windows { line.text(" --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"); }
+    step(check, {name: "{tool} (program)", run: line_text(&line), makes: "{tool}{exe}", depfile: "{build}/{tool}.d", ..default});
 }
 
 // Compiles the test blocks of a file to a program for this computer and runs it, once with 1
@@ -192,6 +220,20 @@ fn native_test_rows(check: Check*, row: Step, file: u8*, options: u8*, count: u3
         row.threads = count_of_threads;
         step(check, row);
     }
+}
+
+// Copies files and folders of {scaffolding} to the same paths below {build}/FOLDER.
+fn copied_files(check: Check*, folder: u8*, files: vector(u8*)*): void {
+    set(check, "copies", folder);
+    var line: TextBuilder = default; var reads: TextBuilder = default; var makes: TextBuilder = default;
+    defer { line.dispose(); reads.dispose(); makes.dispose(); }
+    line.text("{check} do copy-files {scaffolding} {build}/{copies}");
+    foreach (var name in files) {
+        line.text(" ").text(name);
+        reads.text(" {scaffolding}/").text(name);
+        makes.text(" {copies}/").text(name);
+    }
+    step(check, {name: "{copies}", run: line_text(&line), reads: line_text(&reads), makes: line_text(&makes), ..default});
 }
 
 // Everything that a list of parts brings into a program, each part once.

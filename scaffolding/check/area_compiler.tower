@@ -31,8 +31,10 @@ fn area_compiler(check: Check*): void {
     compiler_checks(check);
     language_runtimes(check);
     language_files(check);
+    dynamic_runtime(check);
     unit(check, "core/driver", "compiler/units/driver_{os-cpu}.tower");
     program(check, "compiler/tower", "core/driver core/compiler core/interpreter core/memory core/threads");
+    native_tests(check, "core/names of POSIX functions", "tests/posix_names_test.tower", 1, "");
 }
 
 // What Tower's own runtime and the operating system give to a program.
@@ -149,6 +151,37 @@ fn compiler_checks(check: Check*): void {
     archive(check, "core/compiler-checks", "core/frontend-checks core/backend-checks");
 }
 
+// What a program links that loads its imports again while it runs: the compiler's modules, the
+// linker of this system, and the functions that both take from the system.
+fn dynamic_runtime(check: Check*): void {
+    var windows = check.system == CheckSystem.Windows;
+    bound_unit(check, "core/dynamic-session", "compiler/units/dynamic_{os-cpu}.tower", "--imports temporal-frame-v1");
+    unit(check, "core/dynamic-frame", "library/temporal_history.tower");
+    if windows { unit(check, "core/link-pe", "backend/linker_tower_pe.tower"); }
+    set(check, "own-linker", windows ? "core/link-pe" : check.system == CheckSystem.Linux ? "core/link-hosted-elf" : "core/link-macho");
+    set(check, "session", "core/dynamic-session core/dynamic-frame core/host core/work core/backend-native {own-linker} core/backend-once");
+    archive(check, "core/dynamic", "{session} core/parser core/legacy-storage {frontend} core/interpreter");
+    set(check, "dynamic", check.arm64 ? "dynamic-{os}-arm64" : "dynamic-{os}-x64");
+    set(check, "ending", windows ? ".lib" : ".a");
+    step(check, {name: "compiler/{dynamic}", makes: "compiler/share/tower/{dynamic}{ending}",
+        run: "{check} do copy {build}/core/dynamic.a {build}/compiler/share/tower/{dynamic}{ending}", ..default});
+    if !windows { return; }
+    tool(check, "core/import-library", "tools/write_import_library.tower");
+    import_library(check, "kernel32_exports", "compiler/lib/kernel32.lib");
+    import_library(check, "dynamic_windows_kernel32", "compiler/share/tower/{dynamic}-kernel32.lib");
+    import_library(check, "dynamic_windows_ucrtbase", "compiler/share/tower/{dynamic}-ucrtbase.lib");
+    step(check, {name: "compiler/LLVM-C.lib", makes: "compiler/share/tower/windows-x64/LLVM-C.lib",
+        run: "{check} do link {llvm}/lib/LLVM-C.lib {build}/compiler/share/tower/windows-x64/LLVM-C.lib", ..default});
+    step(check, {name: "compiler/LLVM-C.dll", makes: "compiler/share/tower/windows-x64/LLVM-C.dll",
+        run: "{check} do link {llvm}/bin/LLVM-C.dll {build}/compiler/share/tower/windows-x64/LLVM-C.dll", ..default});
+}
+fn import_library(check: Check*, functions: u8*, makes: u8*): void {
+    set(check, "functions", functions);
+    set(check, "library", makes);
+    step(check, {name: "{library}", makes: "{library}",
+        run: "{build}/core/import-library{exe} {scaffolding}/targets/{functions}.def {build}/{library}", ..default});
+}
+
 // The runtimes that the compiler links into the programs of each target.
 fn language_runtimes(check: Check*): void {
     var resources = guest_resources();
@@ -177,13 +210,5 @@ fn language_files(check: Check*): void {
     foreach (var name in &modules.paths) { if !vector_push(&files, name) { no_memory(); } }
     var assets = builtin_library_assets();
     foreach (var name in &assets.paths) { if !vector_push(&files, name) { no_memory(); } }
-    var line: TextBuilder = default; var reads: TextBuilder = default; var makes: TextBuilder = default;
-    defer { line.dispose(); reads.dispose(); makes.dispose(); }
-    line.text("{check} do copy-files {scaffolding} {build}/compiler/share/tower");
-    foreach (var name in &files) {
-        line.text(" ").text(name);
-        reads.text(" {scaffolding}/").text(name);
-        makes.text(" compiler/share/tower/").text(name);
-    }
-    step(check, {name: "compiler/share", run: line_text(&line), reads: line_text(&reads), makes: line_text(&makes), ..default});
+    copied_files(check, "compiler/share/tower", &files);
 }

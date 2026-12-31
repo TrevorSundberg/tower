@@ -1,0 +1,21 @@
+import tower;
+
+// The start of a Windows program that has a main function. It does what the start code of
+// Visual C++ would do, so such a program needs only the DLLs of Windows. Statements outside of
+// functions run before main.
+extern fn _set_app_type(kind: i32): void;
+extern fn _configure_narrow_argv(mode: i32): i32;
+extern fn _initialize_narrow_environment(): i32;
+extern fn __p___argc(): i32*;
+extern fn __p___argv(): u8***;
+extern fn exit(status: i32): void;
+extern fn main(argc: i32, argv: u8**): i32;
+
+var StartConsoleProgram: i32 = 1;
+var StartPlainArguments: i32 = 1; // without expanding * and ?
+
+export fn mainCRTStartup(): void {
+    _set_app_type(StartConsoleProgram);
+    if _configure_narrow_argv(StartPlainArguments) != 0 || _initialize_narrow_environment() != 0 { exit(3); }
+    exit(main(*__p___argc(), *__p___argv()));
+}

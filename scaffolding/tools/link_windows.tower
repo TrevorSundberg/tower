@@ -1,0 +1,42 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.entities;
+import library.entity_types;
+import library.file_system;
+import library.program;
+import library.vector;
+import .backend.link_types;
+import .backend.link_inputs;
+import .backend.linker_tower_pe;
+
+// link_windows OUT.exe WORD...
+//
+// Links a program for Windows x64 with Tower's own linker, without Visual C++ and the Windows
+// SDK. A WORD is an object, a library, a DLL whose functions the program calls, or an option of
+// linker_tower_pe such as /export:NAME.
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { program_exit(3); }
+
+fn link_windows(): i32 {
+    var link: BackendLink = default;
+    var output: ByteBuffer = default;
+    if !program_argument(0, &output) { program_print("Usage: link_windows OUT.exe OBJECT..."); return 2; }
+    var words: u8*[4] = {"link", "/subsystem:console", "/machine:x64", "/entry:mainCRTStartup"};
+    foreach (var word in &words) { vector_push(&link.arguments, word); }
+    for (var index: usize = 1; ; index++) {
+        var word: ByteBuffer = default; var bytes: ByteBuffer = default;
+        if !program_argument(index, &word) { break; }
+        vector_push(&link.arguments, word.data);
+        if word.data[0] == b'/' { continue; }
+        var limit: usize = 1073741824;
+        if file_read_all(word.data, limit, &bytes) != FileError.None
+            || !backend_link_input_store(&link.inputs, word.data, bytes.data, bytes.length) {
+            program_print("Cannot read an input:"); program_print(word.data); return 1;
+        }
+        bytes_dispose(&bytes);
+    }
+    if !backend_link_tower_pe(&link, "x86_64-pc-windows-msvc") { program_print(link.error.data ?? "Cannot link"); return 1; }
+    if file_write_atomic(output.data, link.output.data, link.output.length) != FileError.None { program_print("Cannot write the program"); return 1; }
+    return 0;
+}
+program_exit(link_windows());

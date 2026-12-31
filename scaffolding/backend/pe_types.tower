@@ -84,7 +84,7 @@ struct PeObject { name: WasmBytes; bytes: WasmBytes; sections: vector(PeSection)
 struct PeObjectEntry { node: Entity*; object: PeObject*; }
 // A static library, or a DLL with its own name and what it exports.
 struct PeArchive { name: WasmBytes; archive: WasmArchive; selected: vector(bool); dll: WasmBytes; exports: vector(PeDllExport); }
-struct PeDllExport { name: WasmBytes; code: bool; }
+struct PeDllExport { name: WasmBytes; code: bool; posix: bool; } // posix: the DLL has it with an underscore in front
 struct PeArchiveEntry { node: Entity*; archive: PeArchive*; }
 struct PeImport { name: WasmBytes; dll: WasmBytes; pointer_name: ByteBuffer; code: bool; thunk: u64; iat: u64; hint: u64; group: usize; }
 struct PeImportEntry { node: Entity*; value: PeImport*; }

@@ -128,6 +128,12 @@ The objects have to define `mainCRTStartup`. DLLs are inputs like shared objects
 the linker reads the names that a DLL exports and imports the ones that the program uses.
 `ucrtbase.dll`, `kernel32.dll` and `kernelbase.dll` from the system folder are always added last, so no
 import library or SDK is needed. `/export:NAME` names a function that the program looks up in itself.
+The C library of Windows calls the functions of POSIX `_open`, `_unlink` and so on. A program finds
+them under their usual names too, as with Visual C++.
+
+The [check](../scaffolding/check/build.tower) links all of its Windows programs like that, the compiler
+included. `scaffolding/tools/link_windows.tower` is the linker as a program of its own, and
+`scaffolding/host/start_windows.tower` has a `mainCRTStartup` that calls `main`.
 
 The checked-in Linux bootstrap includes this interface. Linux native compiler,
 test and build-tool executables link through Tower, including runtime binding

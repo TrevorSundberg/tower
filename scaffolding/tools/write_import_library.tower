@@ -1,0 +1,32 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.program;
+import target_pack_imports;
+
+// write_import_library FUNCTIONS.def LIBRARY.lib
+//
+// Writes the library that a Windows program links to take functions from a DLL. The .def
+// file names the DLL and its functions, see target_import_line in target_pack_imports.
+fn write_import_library(): i32 {
+    var definition: ByteBuffer = default; var output: ByteBuffer = default;
+    var text: ByteBuffer = default; var archive: ByteBuffer = default;
+    var imports: TargetImports = default;
+    defer {
+        bytes_dispose(&definition); bytes_dispose(&output); bytes_dispose(&text); bytes_dispose(&archive);
+        target_imports_close(&imports);
+    }
+    if !program_argument(0, &definition) || !program_argument(1, &output) {
+        program_print("Usage: write_import_library FUNCTIONS.def LIBRARY.lib"); return 2;
+    }
+    var limit: usize = 1048576;
+    if file_read_all(definition.data, limit, &text) != FileError.None || !target_imports_read(&text, &imports) {
+        program_print("Cannot read this list of functions"); return 1;
+    }
+    if !target_imports_archive(&imports, &archive) || file_write_atomic(output.data, archive.data, archive.length) != FileError.None {
+        program_print("Cannot write the import library"); return 1;
+    }
+    return 0;
+}
+program_exit(write_import_library());

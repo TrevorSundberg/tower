@@ -41,9 +41,11 @@ fn common_values(check: Check*, state: u8*): bool {
     set(check, "scaffolding", "{repo}/scaffolding");
     set(check, "build", "{state}/build");
     set(check, "exe", windows ? ".exe" : "");
+    set(check, "windows", plain_text(getenv_or("SYSTEMROOT", "C:/Windows"), ""));
     set(check, "triple", windows ? (check.arm64 ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc")
         : check.system == CheckSystem.Linux ? (check.arm64 ? "aarch64-unknown-linux-gnu" : "x86_64-unknown-linux-gnu")
         : (check.arm64 ? "arm64-apple-macos11" : "x86_64-apple-macos11"));
+    set(check, "own-triple", "{triple}"); // a row may set {triple} to another target
     set(check, "system", windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos");
     set(check, "first", check.arm64 ? "{repo}/bootstrap/{system}-arm64/tower{exe}" : "{repo}/bootstrap/{system}-x64/tower{exe}");
     set(check, "tower", "{build}/compiler/tower{exe}");
@@ -66,7 +68,7 @@ fn fill_table(check: Check*, state: u8*): bool {
 fn step_path(check: Check*): u8* {
     if check.system != CheckSystem.Windows { return filled(check, null, "{llvm}/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"); }
     var line: TextBuilder = default; defer line.dispose();
-    var root = plain_text(getenv_or("SYSTEMROOT", "C:/Windows"), "");
+    var root = value_of(check, "windows");
     line.text(value_of(check, "llvm")).text("/bin;").text(root).text("/System32;").text(root);
     for (var i: usize = 0 .. line.buffer.length) { if line.buffer.data[i] == b'/' { line.buffer.data[i] = b'\\'; } }
     return check_copy(line.span());

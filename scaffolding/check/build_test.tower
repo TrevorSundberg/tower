@@ -12,9 +12,12 @@ fn check_for(system: CheckSystem): Check {
     set(&check, "scaffolding", "/s");
     set(&check, "exe", system == CheckSystem.Windows ? ".exe" : "");
     set(&check, "triple", system == CheckSystem.Windows ? "x86_64-pc-windows-msvc" : "x86_64-pc-linux-gnu");
+    set(&check, "own-triple", "{triple}");
     set(&check, "first", "/first");
     set(&check, "clang", "/clang");
     set(&check, "llvm", "/llvm");
+    set(&check, "repo", "/r");
+    set(&check, "windows", "/w");
     return check;
 }
 fn planned(check: Check*, name: u8*): PlannedStep* {
@@ -37,7 +40,8 @@ test() {
         archive(&check, "a/all", "{both} llvm find:start");
         unit(&check, "a/main", "main.tower");
         program(&check, "a/run", "a/main a/all");
-        assert(check.faults.length == 0 && check.steps.length == 5);
+        // On Windows, the linker and the start code of programs are steps too.
+        assert(check.faults.length == 0 && check.steps.length == (system == CheckSystem.Windows ? 7 : 5));
         var one = planned(&check, "a/one.o");
         assert(has_word(one, "/s/one.tower") && has_word(one, "--library") && has_word(one, "object"));
         assert(span_equal(one.makes.data[0], "/b/a/one.o") && span_equal(one.row.depfile, "/b/a/one.o.d"));
@@ -48,7 +52,10 @@ test() {
         // The program gets the library and what that brings, but not its modules again.
         assert(has_word(run, "/b/a/main.o") && has_word(run, "/b/a/all.a") && !has_word(run, "/b/a/one.o"));
         assert(span_equal(run.makes.data[0], system == CheckSystem.Windows ? "/b/a/run.exe" : "/b/a/run"));
-        if system == CheckSystem.Windows { assert(has_word(run, "/export:start") && has_word(run, "/llvm/lib/LLVM-C.lib")); }
+        if system == CheckSystem.Windows {
+            assert(has_word(run, "/b/core/link.exe") && has_word(run, "/b/core/start.o") && has_word(run, "/w/System32/ucrtbase.dll"));
+            assert(has_word(run, "/export:start") && has_word(run, "/llvm/lib/LLVM-C.lib"));
+        }
         if system == CheckSystem.Linux { assert(has_word(run, "-Wl,--export-dynamic-symbol=start") && has_word(run, "/llvm/lib/libLLVM.so")); }
     }
 }
@@ -81,12 +88,22 @@ test() {
     var bound = planned(&check, "a/trap.ll");
     assert(has_word(bound, "/b/core/runtime-bind.exe") && has_word(bound, "mine") && has_word(bound, "tower_trap"));
     assert(has_word(planned(&check, "a/trap.o"), "/clang") && !has_word(planned(&check, "a/trap.o"), "-ffreestanding"));
-    // The binder stays a program of this computer when the target changes.
-    var before = check.steps.length;
+}
+// The binder is a program of this computer, whatever the target of a module is.
+test() {
+    var check = check_for(CheckSystem.Windows);
     set(&check, "triple", "wasm32-unknown-unknown");
-    runtime_unit(&check, "a/other", "trap.tower", "{names}");
-    assert(check.faults.length == 0 && check.steps.length == before + 3);
-    assert(has_word(planned(&check, "a/other.o"), "wasm32-unknown-unknown") && has_word(planned(&check, "a/other.o"), "-ffreestanding"));
+    runtime_unit(&check, "a/trap", "trap.tower", "mine tower_trap");
+    runtime_unit(&check, "a/other", "other.tower", "mine tower_trap");
+    var steps_of_module: usize = 3;
+    var steps_of_binder: usize = 4; // its own two, and Tower's linker and start code for Windows programs
+    assert(check.faults.length == 0 && check.steps.length == steps_of_binder + 2 * steps_of_module);
+    assert(has_word(planned(&check, "core/runtime-bind.o"), "x86_64-pc-windows-msvc"));
+    var names: u8*[3] = {"a/trap.o", "a/other.o", "a/trap.unbound.ll"};
+    foreach (var name in &names) {
+        assert(has_word(planned(&check, name), "wasm32-unknown-unknown"));
+    }
+    assert(has_word(planned(&check, "a/other.o"), "-ffreestanding"));
 }
 
 // Test blocks run as a program of this computer, with 1 and with 4 threads in the compiler.

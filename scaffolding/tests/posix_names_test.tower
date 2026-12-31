@@ -1,0 +1,25 @@
+import tower;
+import library.testing;
+
+// The C library of Windows calls these _open, _write and so on. A program says the names of
+// POSIX there too, and Tower's linker finds them.
+extern fn creat(path: u8*, mode: i32): i32;
+extern fn open(path: u8*, flags: i32): i32;
+extern fn read(file: i32, data: u8*, count: u32): i32;
+extern fn write(file: i32, data: u8*, count: u32): i32;
+extern fn close(file: i32): i32;
+extern fn access(path: u8*, mode: i32): i32;
+extern fn unlink(path: u8*): i32;
+extern fn getpid(): i32;
+
+test() {
+    var path = "posix-names.txt";
+    var owner_may_change: i32 = 384;
+    var file = creat(path, owner_may_change);
+    assert(file > 2 && write(file, "text", 4) == 4 && close(file) == 0);
+    var back: u8[8] = default;
+    file = open(path, 0);
+    assert(file > 2 && read(file, &back[0], 8) == 4 && back[3] == b't' && close(file) == 0);
+    assert(access(path, 0) == 0 && unlink(path) == 0 && access(path, 0) != 0);
+    assert(getpid() > 0);
+}

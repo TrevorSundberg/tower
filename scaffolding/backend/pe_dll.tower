@@ -32,6 +32,21 @@ fn pe_dll_table(reader: PeDllReader*, directory: u64, field: PeExportAt, size: u
     return size == 0 || pe_dll_at(reader, elf_uint(reader.bytes, directory + convert(u64, field), PeWord), size, at);
 }
 
+// The C library of Windows has the functions of POSIX as _open, _read and so on. Programs find
+// them under their real names too. With Visual C++, oldnames.lib does that.
+var PePosixNames: u8* = " access chdir chmod close creat dup dup2 fdopen fileno getcwd getpid isatty lseek mkdir mktemp open putenv read rmdir setmode strdup swab tzset umask unlink write ";
+fn pe_dll_posix(dll: WasmBytes, name: WasmBytes): bool {
+    if !wasm_bytes_text(dll, "ucrtbase.dll") || name.length < 2 || name.data[0] != *"_" { return false; }
+    var length = name.length - 1;
+    for (var at = PePosixNames; at[1] != 0; at++) {
+        if at[0] != *" " { continue; }
+        var same: usize = 0;
+        while same < length && at[1 + same] == name.data[1 + same] { same++; }
+        if same == length && at[1 + same] == *" " { return true; }
+    }
+    return false;
+}
+
 fn pe_dll_read(library: PeArchive*, bytes: WasmBytes): PeError {
     if !elf_span(bytes, PeDosPointerAt, PeWord) { return PeError.Input; }
     var header = elf_uint(bytes, PeDosPointerAt, PeWord) + PeSignatureBytes;
@@ -70,6 +85,10 @@ fn pe_dll_read(library: PeArchive*, bytes: WasmBytes): PeError {
         var address = elf_uint(bytes, functions + ordinal * PeWord, PeWord);
         exported.code = (address >= exports && address - exports < exports_bytes)
             || (pe_dll_section(&reader, address, &at) && (elf_uint(bytes, at + convert(u64, PeSectionAt.Flags), PeWord) & convert(u64, PeExecute)) != 0);
+        if !vector_push(&library.exports, exported) { return PeError.Allocation; }
+        if !pe_dll_posix(library.dll, exported.name) { continue; }
+        exported.name = init(WasmBytes) { data: exported.name.data + 1, length: exported.name.length - 1 };
+        exported.posix = true;
         if !vector_push(&library.exports, exported) { return PeError.Allocation; }
     }
     return PeError.None;

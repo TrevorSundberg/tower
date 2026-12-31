@@ -99,6 +99,7 @@ fn pe_link_object(link: PeLink*, name: WasmBytes, bytes: WasmBytes): bool {
 fn pe_link_dll_export(link: PeLink*, library: PeArchive*, exported: PeDllExport*): bool {
     var object = pe_link_object_add(link, library.dll, default(WasmBytes));
     if object == null || !pe_link_import(link, object, exported.name, library.dll, exported.code) { return false; }
+    if exported.posix { link.imports.data[link.imports.length - 1].value.name = init(WasmBytes) { data: exported.name.data - 1, length: exported.name.length + 1 }; }
     pe_link_own_symbols(link, object);
     return true;
 }
