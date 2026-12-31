@@ -46,14 +46,21 @@ fn write_output(path: u8*, data: u8*, length: usize): bool {
     var error = file_write_atomic(path, data, length);
     return error == 0 || tool_failed("Cannot write", path, file_error_text(error));
 }
-// NAME.link beside NAME.wasm.
+// NAME.link beside NAME.wasm. It names the files of this folder without the folder, so that it
+// is the same wherever the folder lies.
 fn write_arguments(output: u8*, arguments: vector(ByteBuffer)*): bool {
     var path: TextBuilder = default; defer path.dispose();
     var lines: TextBuilder = default; defer lines.dispose();
     var name = text_length(output);
     if path_ends_with(output, ".wasm") { name -= text_length(".wasm"); }
     path.text({data: output, length: name}).text(".link");
-    for (var at: usize = 1; at < arguments.length; at++) { lines.text(arguments.data[at].data).text("\n"); }
+    var folder = name;
+    while folder != 0 && !path_separator(output[folder - 1]) { folder--; }
+    for (var at: usize = 1; at < arguments.length; at++) {
+        var word = arguments.data[at].data;
+        if folder != 0 && span_starts_with(word, {data: output, length: folder}) { word += folder; }
+        lines.text(word).text("\n");
+    }
     if !path.ok() || !lines.ok() { return tool_failed("No memory left", "", ""); }
     return write_output(path.c_text(), lines.span().data, lines.span().length);
 }
