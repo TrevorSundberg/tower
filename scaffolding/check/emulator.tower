@@ -217,8 +217,21 @@ fn emulator_start(emulator: Emulator*, job: EmulatorJob*): void {
     emulator.fault.clear();
     if emulator.options.user != null { emulator_start_user(emulator); } else { emulator_send(emulator); }
 }
+// QEMU's user mode ends with status 1 and says nothing if it cannot run a file.
+fn emulator_can_run(path: u8*): bool {
+    var status: FileStatus = default; var start: u8[4]; var file: void* = null; var size: u64 = 0;
+    if file_status(path, &status) != 0 || !status.executable || file_open(path, &file, &size) != 0 { return false; }
+    defer file_close(file);
+    return size > 4 && file_read_at(file, 0, &start[0], 4) == 0 && start[0] == 127 && span_equal({data: &start[1], length: 3}, "ELF");
+}
 fn emulator_start_user(emulator: Emulator*): void {
     var job = &emulator.job;
+    emulator.result = default;
+    // A machine does all this itself.
+    var needed: u8*[2] = {emulator.options.user, job.arguments[0]};
+    foreach (var file in &needed) { if !file_exists(file) { emulator_wrong(emulator, "There is no ", file); return; } }
+    if !emulator_can_run(job.arguments[0]) { emulator_wrong(emulator, "Cannot run ", job.arguments[0]); return; }
+    if job.folder != null && directory_create(job.folder) != 0 { emulator_wrong(emulator, "Cannot create ", job.folder); return; }
     var words: vector(u8*) = default; defer vector_dispose(&words);
     var ok = vector_push(&words, emulator.options.user);
     for (var i: usize = 0; ok; i++) {
@@ -228,7 +241,6 @@ fn emulator_start_user(emulator: Emulator*): void {
     var nothing: u8*[1] = {null};
     var opened: ProcessOptions = {folder: job.folder, environment: job.environment == null ? &nothing[0] : job.environment,
         input: job.input, output: job.output, errors: job.errors, tree: true, ..default};
-    emulator.result = default;
     emulator.running = ok && process_open(&emulator.process, words.data, &opened);
     if !emulator.running { emulator.fault.format("Cannot start {}\n").text(emulator.options.user); }
 }

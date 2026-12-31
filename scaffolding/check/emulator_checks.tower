@@ -47,6 +47,8 @@ fn at(name: u8*): u8* {
 fn write(name: u8*, data: ByteSpan): void {
     if file_write_atomic(at(name), data.data, data.length) != 0 { fail("cannot write", at(name)); }
 }
+// True without a machine: QEMU runs the program among the files of this Linux.
+fn on_this_computer(): bool { return trial.emulator.options.user != null; }
 fn wait_for_end(): void {
     while !emulator_poll(&trial.emulator, &trial.result) { thread_sleep_until(clock_now() + 1000000); }
 }
@@ -114,7 +116,9 @@ fn input_and_files(): void {
 
     var words: u8*[12] = {probe, "arguments", "two words", "", "q\"uote", "end\\", "雪", "C:/x/y", "--out=D:\\x\\y", "http://x", "a:b", null};
     run_words(&words[0]);
-    expect("arguments", 0, "[two words]\n[]\n[q\"uote]\n[end\\]\n[雪]\n[/c/x/y]\n[--out=/d/x/y]\n[http://x]\n[a:b]\n");
+    expect("arguments", 0, on_this_computer()
+        ? "[two words]\n[]\n[q\"uote]\n[end\\]\n[雪]\n[C:/x/y]\n[--out=D:\\x\\y]\n[http://x]\n[a:b]\n"
+        : "[two words]\n[]\n[q\"uote]\n[end\\]\n[雪]\n[/c/x/y]\n[--out=/d/x/y]\n[http://x]\n[a:b]\n");
     var environment: u8*[3] = {"A=1", "B=two words", null};
     trial.job.environment = &environment[0];
     run("environment"); expect("environment", 0, "A=1\nB=two words\n");
@@ -133,7 +137,7 @@ fn input_and_files(): void {
     trial.job.reads = &reads[0];
     run_words(&show[0]); expect("a file in a folder that it may read", 0, "in a folder");
     run_words(&show[0]);
-    if trial.result.status != 2 { fail("a file of the program before", "is still there"); }
+    if !on_this_computer() && trial.result.status != 2 { fail("a file of the program before", "is still there"); }
 
     var makes: u8*[4] = {at("some/folder/made.txt"), at("some/folder/tree"), at("some/folder/missing.txt"), null};
     trial.job.folder = at("some/folder"); trial.job.makes = &makes[0];
@@ -148,14 +152,18 @@ fn trouble(): void {
     write("no program", "just text");
     var words: u8*[2] = {at("no program"), null};
     run_words(&words[0]);
-    if trial.result.fault != null || trial.result.status != 127 || !span_starts_with(trial.printed.data, "Cannot run ") {
+    // In a machine it is the machine's first program that says it.
+    var said = on_this_computer() ? trial.result.fault : trial.result.fault == null && trial.result.status == 127 ? trial.printed.data : null;
+    if said == null || !span_starts_with(said, "Cannot run ") {
         fail("a file that is no program", "ran, or nobody said why it did not");
     }
     var hang: u8*[3] = {probe, "hang", null};
     var heard = trial.emulator.heard;
     trial.job.arguments = &hang[0]; trial.job.output = at("output.txt");
     emulator_start(&trial.emulator, &trial.job);
-    while trial.emulator.heard == heard {
+    // Without a machine, the file shows that it has printed something.
+    var printed: FileStatus = default;
+    while on_this_computer() ? file_status(at("output.txt"), &printed) != 0 || printed.size == 0 : trial.emulator.heard == heard {
         if emulator_poll(&trial.emulator, &trial.result) { fail("a program that hangs", "ended"); }
         thread_sleep_until(clock_now() + 1000000);
     }
