@@ -10,6 +10,7 @@ import area_language;
 import area_execution;
 import area_wasm;
 import area_driver;
+import area_editor;
 import area_site;
 import area_proofs;
 import area_stronghold;
@@ -30,6 +31,7 @@ fn areas(check: Check*): void {
     area_execution(check);
     area_wasm(check);
     area_driver(check);
+    area_editor(check);
     area_site(check);
     area_proofs(check);
     area_stronghold(check);

@@ -1,0 +1,3 @@
+# The old tests of the examples, the highlighting for editors and the fixtures in benchmarks/intgine. See parity.tower.
+editors/tower: tests/grammar.tower, the colors of the TextMate grammar	editor/highlighting
+editors/tower: tests/highlighting.tower, the colors of the TextMate grammar	editor/highlighting
