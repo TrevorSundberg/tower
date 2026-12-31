@@ -8,7 +8,7 @@ import steps;
 // lists that mean something. Whether the files exist shows only the download itself.
 fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
     var check: Check = {system: system, arm64: arm64, ..default};
-    set(&check, "tools", "/tools"); set(&check, "build", "/build"); set(&check, "table", "/check"); set(&check, "exe", exe);
+    set(&check, "tools", "/tools"); set(&check, "build", "/build"); set(&check, "self", "/check"); set(&check, "exe", exe);
     tools(&check);
     assert(check.faults.length == 0, check.faults.data);
     var archives: usize = 0;
@@ -35,7 +35,7 @@ fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
 // A folder that is there already is used as it is.
 test() {
     var check: Check = {system: CheckSystem.Linux, ..default};
-    set(&check, "tools", "/tools"); set(&check, "build", "/build"); set(&check, "table", "/check"); set(&check, "exe", "");
+    set(&check, "tools", "/tools"); set(&check, "build", "/build"); set(&check, "self", "/check"); set(&check, "exe", "");
     set(&check, "given-llvm", "/usr/lib/llvm-19");
     tools(&check);
     assert(span_equal(value_of(&check, "clang"), "/usr/lib/llvm-19/bin/clang"));

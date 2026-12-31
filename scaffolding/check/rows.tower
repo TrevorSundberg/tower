@@ -1,0 +1,88 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.decimal_text;
+import library.vector;
+import steps;
+
+// The filled table as bytes. The program with the rows (table.tower) writes them, and the check
+// program reads them. Both are made from the same files, so the form can change at any time.
+// Every text ends with a NUL. The byte 1 alone stands for null.
+
+struct Rows {
+    bytes: ByteBuffer;      // what is written or read. A table that was read points into it
+    reading: bool;
+    at: usize;              // the next byte to read
+    broken: bool;           // they ended too early
+}
+
+fn Rows_text(rows: Rows*, value: u8**): void {
+    var null_text: u8[2] = {1, 0};
+    if !rows.reading {
+        var text = *value == null ? &null_text[0] : *value;
+        if !bytes_append(&rows.bytes, text, text_length(text) + 1) { no_memory(); }
+        return;
+    }
+    var text = rows.bytes.data + rows.at;
+    while rows.at < rows.bytes.length && rows.bytes.data[rows.at] != 0 { rows.at++; }
+    if rows.at >= rows.bytes.length { rows.broken = true; *value = null; return; }
+    rows.at++;
+    *value = text[0] == 1 ? null : text;
+}
+fn Rows_number(rows: Rows*, value: u32*): void {
+    var digits: DecimalText; var text: u8* = &digits[0];
+    if !rows.reading { digits[decimal_unsigned(&digits[0], *value)] = 0; }
+    rows.text(&text);
+    if rows.reading {
+        *value = 0;
+        for (var i: usize = 0; text != null && text[i] != 0; i++) { *value = *value * 10 + (text[i] - b'0'); }
+    }
+}
+fn Rows_flag(rows: Rows*, value: bool*): void {
+    var number: u32 = *value ? 1 : 0;
+    rows.number(&number);
+    *value = number != 0;
+}
+fn Rows_texts(rows: Rows*, list: vector(u8*)*): void {
+    var count = convert(u32, list.length);
+    rows.number(&count);
+    for (var i: u32 = 0; i < count && !rows.broken; i++) {
+        if rows.reading && !vector_push(list, null) { no_memory(); }
+        rows.text(&list.data[i]);
+    }
+}
+fn Rows_step(rows: Rows*, step: PlannedStep*): void {
+    var row = &step.row;
+    var texts: u8**[13] = {&row.name, &row.run, &row.reads, &row.makes, &row.depfile, &row.folder, &row.with, &row.input,
+        &row.shows, &row.prints, &row.prints_file, &row.alone, &row.machine};
+    foreach (var text in &texts) { rows.text(text); }
+    var status = bits(u32, row.status);
+    rows.number(&status);
+    row.status = bits(i32, status);
+    rows.number(&row.threads); rows.number(&row.memory); rows.number(&row.limit);
+    rows.flag(&row.fails); rows.flag(&row.silent);
+    rows.texts(&step.words); rows.texts(&step.reads); rows.texts(&step.makes); rows.texts(&step.environment);
+}
+
+// Writes the values, the steps and what is wrong with them, or reads that into an empty Check.
+// False if the bytes end too early.
+fn Rows_table(rows: Rows*, check: Check*): bool {
+    var count = convert(u32, check.values.length);
+    rows.number(&count);
+    for (var i: u32 = 0; i < count && !rows.broken; i++) {
+        if rows.reading && !vector_push(&check.values, default) { no_memory(); }
+        rows.text(&check.values.data[i].name); rows.text(&check.values.data[i].value);
+    }
+    count = convert(u32, check.steps.length);
+    rows.number(&count);
+    for (var i: u32 = 0; i < count && !rows.broken; i++) {
+        if rows.reading && !vector_push(&check.steps, default) { no_memory(); }
+        rows.step(&check.steps.data[i]);
+    }
+    var faults: u8* = null;
+    if check.faults.length != 0 { faults = check_copy({data: check.faults.data, length: check.faults.length}); }
+    rows.text(&faults);
+    if rows.reading && faults != null && !bytes_append(&check.faults, faults, text_length(faults)) { no_memory(); }
+    return !rows.broken;
+}

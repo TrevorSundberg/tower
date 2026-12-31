@@ -4,6 +4,7 @@ import library.bytes;
 import library.bytes_types;
 import library.child_process;
 import library.file_system;
+import library.platform;
 import library.vector;
 import steps;
 
@@ -17,6 +18,13 @@ fn run_captured(words: u8**, options: ProcessOptions*, scratch: u8*, out: ByteBu
     var error = file_read_all(scratch, 1 << 30, out);
     file_remove(scratch);
     return error == 0 ? process.status : -1;
+}
+fn say_bytes(data: u8*, length: usize): void {
+    while length > 0 {
+        var put = platform_write(1, data, length);
+        if put <= 0 { return; }
+        data += put; length -= convert(usize, put);
+    }
 }
 // Without the line ends at its end.
 fn trim_lines(text: ByteBuffer*): void {

@@ -1,0 +1,41 @@
+import tower;
+import library.bytes_types;
+import library.testing;
+import library.byte_span;
+import library.vector;
+import rows;
+import steps;
+
+fn full_table(check: Check*): void {
+    set(check, "build", "/work/build");
+    set(check, "empty", "");
+    step(check, {name: "a/all", run: "{build}/run{empty} 'one word' ''", reads: "/x /y", makes: "out one", depfile: "/d", folder: "/f", with: "A=1 B",
+        input: "in\n", shows: "s", prints: "p", prints_file: "/pf", status: -2147483647, fails: true, threads: 3, memory: 4000000000, limit: 7,
+        alone: "screen", machine: "linux-x64", ..default});
+    step(check, {name: "a/few", run: "x", silent: true, ..default});
+    check_fault(check, "a/few", "is wrong", null);
+}
+
+test() {
+    // A new field belongs into Rows_step, too.
+    assert(sizeof(Step) == 128);
+    var check: Check = default; var other: Check = default; var rows: Rows = default;
+    full_table(&check);
+    assert(check.steps.length == 2 && rows.table(&check));
+    rows.reading = true;
+    assert(rows.table(&other) && rows.at == rows.bytes.length);
+    assert(other.steps.length == 2 && span_equal(value_of(&other, "build"), "/work/build") && span_equal(value_of(&other, "empty"), ""));
+    for (var i: usize = 0 .. 2) {
+        var a = &check.steps.data[i]; var b = &other.steps.data[i];
+        assert(same_step(a, b) && span_equal(a.row.name, b.row.name) && same_text(a.row.run, b.row.run) && same_text(a.row.reads, b.row.reads)
+            && same_text(a.row.makes, b.row.makes) && same_text(a.row.with, b.row.with) && a.row.threads == b.row.threads && a.row.memory == b.row.memory);
+    }
+    assert(span_equal({data: other.faults.data, length: other.faults.length}, "a/few: is wrong\n"));
+    // A program that was ended while it wrote.
+    var length = rows.bytes.length;
+    for (var end: usize = 0 .. length) {
+        var part: Check = default;
+        rows.at = 0; rows.broken = false; rows.bytes.length = end;
+        assert(!rows.table(&part));
+    }
+}

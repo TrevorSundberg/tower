@@ -19,6 +19,7 @@ import engine;
 import order;
 import programs;
 import results;
+import rows;
 import steps;
 import shared;
 import store;
@@ -32,7 +33,8 @@ import values;
 //     ~/.cache/tower/check/NAME-ID/
 //         files/      the files under test. An update touches only what changed
 //         build/      {build}
-//         program/    the check program of these files, which has their table
+//         program/    the check program of these files
+//         table/      the program with their rows
 //         steps/      where steps run. What a failed one left behind stays until its next run
 //         output/     what each step printed
 //         git/        Git's data about files/, and objects that are not in the clone
@@ -398,26 +400,42 @@ fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
     opened.engine.shared.look = mark.look;
     return true;
 }
-// Makes the check program of the files under test, unless it is there. LLVM comes first, because the
-// compiler needs it. This program downloads it: {table} is what the second step makes.
-fn make_program(place: Place*, tree: u8*): i32 {
+// Makes one of the two programs of the files under test in a folder of its own, unless it is there:
+// the check program, or the one with the rows. LLVM comes first, because the compiler needs it. The
+// program that runs now downloads it. `self` is its path, or null for the one of these files.
+fn make_program(state: u8*, tree: u8*, name: u8*, folder: u8*, self: u8*): i32 {
     var opened: Opened = default;
     var check = &opened.check;
-    if !common_values(check, place.state) { return 2; }
-    set(check, "build", "{state}/program");
-    var own: ByteBuffer = default; defer bytes_dispose(&own);
-    if !executable_directory(&own) { say_line("This program can't find its own folder", "", ""); return 2; }
-    set(check, "table", plain_text(own.data, "/check.exe"));
+    if !common_values(check, state) { return 2; }
+    set(check, "build", folder);
+    set(check, "program", name);
+    if self != null { set(check, "self", self); }
     llvm(check);
-    step(check, {name: "check program", run: check.system == CheckSystem.Windows
-        ? "{first} {scaffolding}/check/check.tower -o {build}/check{exe} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/check.d --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"
-        : "{first} {scaffolding}/check/check.tower -o {build}/check{exe} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/check.d",
-        makes: "check{exe}", depfile: "{build}/check.d", ..default});
-    if !open_engine(&opened, place.state, tree) { return 2; }
+    step(check, {name: "{program} program", run: check.system == CheckSystem.Windows
+        ? "{first} {scaffolding}/check/{program}.tower -o {build}/{program}{exe} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/{program}.d --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"
+        : "{first} {scaffolding}/check/{program}.tower -o {build}/{program}{exe} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/{program}.d",
+        makes: "{program}{exe}", depfile: "{build}/{program}.d", ..default});
+    if !open_engine(&opened, state, tree) { return 2; }
     var names: vector(u8*) = default;
     var status = run_steps(&opened.engine, &names);
-    if !results_close(&opened.results) { say_line("Cannot write into ", place.state, ""); return 2; }
+    if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }
     return status;
+}
+// Fills the table with the rows of the files under test. Their program makes the bytes that it
+// prints. 0, or the exit status of a check that ends here.
+fn own_table(check: Check*, state: u8*, tree: u8*): i32 {
+    var status = make_program(state, tree, "table", "{state}/table", null);
+    if status != 0 { return status; }
+    this_system(check);
+    var program = plain_text(state, check.system == CheckSystem.Windows ? "/table/table.exe" : "/table/table"); defer free(program);
+    var output = plain_text(state, "/git/rows"); defer free(output);
+    var words: u8*[3] = {program, state, null};
+    var options: ProcessOptions = default;
+    var rows: Rows = {reading: true, ..default};
+    if run_captured(&words[0], &options, output, &rows.bytes) == 0 && rows.table(check) { return 0; }
+    say_line("The program with the rows of this check failed: ", program, "");
+    say_bytes(rows.bytes.data, rows.bytes.length);
+    return 2;
 }
 
 fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool, void*), context: void*): TreeVerdict {
@@ -434,7 +452,9 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     file_remove(stop);
     if !bring_back(place.state) { return TreeVerdict.Stopped; }
     if !prepare_files(place, clone, tree) { return TreeVerdict.Stopped; }
-    var status = make_program(place, tree.data);
+    var own: ByteBuffer = default; defer bytes_dispose(&own);
+    if !executable_directory(&own) { say_line("This program can't find its own folder", "", ""); return TreeVerdict.Stopped; }
+    var status = make_program(place.state, tree.data, "check", "{state}/program", plain_text(own.data, "/check.exe"));
     if status != 0 { return status == 1 ? TreeVerdict.Failed : TreeVerdict.Stopped; }
 
     // The rest is up to the check program of these files.
@@ -501,9 +521,9 @@ fn know_files(state: u8*, tree: u8*): bool {
 }
 // The part that the check program of the files under test does, started by run_check:
 // --inside STATE TREE [--fresh] [--strict] [--list] [NAME...]
-fn check_inside(words: vector(u8*)*, fill: function(bool, Check*, u8*)): i32 {
+fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32 {
     var opened: Opened = default;
-    var state = words.data[1];
+    var state = words.data[1]; var tree = words.data[2];
     var list = false; var strictly = false;
     var names: vector(u8*) = default;
     for (var i: usize = 3 .. words.length) {
@@ -512,13 +532,15 @@ fn check_inside(words: vector(u8*)*, fill: function(bool, Check*, u8*)): i32 {
         else if words.data[i] == "--list" { list = true; }
         else { add_text(&names, words.data[i]); }
     }
-    if !fill(&opened.check, state) { return 2; }
+    if !know_files(state, tree) { return 2; }
+    var status = fill(&opened.check, state, tree);
+    if status != 0 { return status; }
     if list {
         foreach (var &item in &opened.check.steps) { say_line(item.row.name, "", ""); }
         return 0;
     }
-    if !know_files(state, words.data[2]) || !open_engine(&opened, state, words.data[2]) { return 2; }
-    var status = run_steps(&opened.engine, &names);
+    if !open_engine(&opened, state, tree) { return 2; }
+    status = run_steps(&opened.engine, &names);
     if opened.engine.ran != 0 { clean_store(&opened.results, store_limit(state)); }
     if status != 2 && !files_kept(state, &opened.engine) { opened.engine.spoiled = true; status = 1; results_drop(&opened.results); }
     if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }

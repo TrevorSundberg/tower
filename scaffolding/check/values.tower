@@ -73,7 +73,8 @@ fn common_values(check: Check*, state: u8*): bool {
     set(check, "first", check.arm64 ? "{repo}/bootstrap/{system}-arm64/tower{exe}" : "{repo}/bootstrap/{system}-x64/tower{exe}");
     set(check, "tower", "{build}/compiler/tower{exe}");
     set(check, "check", "{build}/check/helpers{exe}");
-    set(check, "table", "{state}/program/check{exe}");
+    set(check, "self", "{state}/program/check{exe}");
+    set(check, "table", "{state}/table/table{exe}");
     var tools = getenv_or("TOWER_TOOLS", null);
     set(check, "tools", tools == null ? "{cache}/tools" : plain_text(tools, ""));
     given_tools(check);

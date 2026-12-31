@@ -18,6 +18,7 @@ import {llvm} from downloads;
 import order;
 import programs;
 import results;
+import rows;
 import steps;
 import tree;
 import tree_types;
@@ -27,8 +28,9 @@ import values;
 //
 //     tree-checks GROUP PATH-OF-THIS-PROGRAM   changes the repository and looks at what a check does
 //     ... files [OPTIONS]                      what a user starts in the repository
-//     ... FILE/check.tower -o PROGRAM          its compiler, which only copies itself
-//     ... --inside STATE TREE                  so this is its check program too, with small_table
+//     ... .../check/NAME.tower -o PROGRAM      its compiler, which only copies itself
+//     ... --inside STATE TREE                  so this is its check program too
+//     ... STATE                                and the program with its rows, small_table
 //     ... child WORD                           the steps of that table
 //
 // It writes only into the folder for temporary files. Git has to be in PATH.
@@ -64,6 +66,8 @@ fn compile(words: vector(u8*)*): i32 {
     var program: ByteBuffer = default; defer bytes_dispose(&program);
     var folder: ByteBuffer = default; defer bytes_dispose(&folder);
     var output: u8* = null; var depfile: u8* = null;
+    if !get_file(words.data[0], &program) { return 3; }
+    if program.data == "broken" { print_text("a mistake"); return 1; }
     var check: Check = default;
     this_system(&check);
     for (var i: usize = 1; i + 1 < words.length; i++) {
@@ -84,6 +88,7 @@ fn small_table(check: Check*, state: u8*): bool {
     step(check, {name: "t/b", run: "{first} child read {repo}/sub/b.txt", shows: "text", ..default});
     var text: ByteBuffer = default; defer bytes_dispose(&text);
     if !get_file(filled(check, null, "{repo}/table.txt"), &text) { return true; }
+    if text.data == "none" { return false; }
     if text.data == "spoil" {
         step(check, {name: "t/spoil", run: "{first} child write {repo}/sub/new.txt {build}/x", shows: "wrote", makes: "x", ..default});
         step(check, {name: "t/later", run: "{first} child read {build}/x", shows: "x", ..default});
@@ -94,6 +99,14 @@ fn small_table(check: Check*, state: u8*): bool {
         step(check, {name: "t/x", run: "{first} child wait {state}/stop {build}/x", makes: "x", ..default});
     }
     return true;
+}
+
+fn print_small_table(state: u8*): i32 {
+    var check: Check = default; var rows: Rows = default;
+    if !small_table(&check, state) { print_text("no table"); return 2; }
+    rows.table(&check);
+    say_bytes(rows.bytes.data, rows.bytes.length);
+    return 0;
 }
 
 struct Tester { me: u8*; base: u8*; clone: u8*; state: u8*; text: ByteBuffer; }
@@ -170,7 +183,7 @@ fn new_repository(tester: Tester*): u8* {
     var compiler: TextBuilder = default; defer compiler.dispose();
     compiler.text("/bootstrap/").text(check.system == CheckSystem.Windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos")
         .text(check.arm64 ? "-arm64/tower" : "-x64/tower").text(check.system == CheckSystem.Windows ? ".exe" : "");
-    tester.put("/scaffolding/check/check.tower", "small_table");
+    tester.put("/scaffolding/check/check.tower", ""); tester.put("/scaffolding/check/table.tower", "");
     tester.put("/scaffolding/foundation.tower", "");
     tester.put("/a.txt", "text a"); tester.put("/sub/b.txt", "text b"); tester.put("/.gitignore", "ignored*\n");
     var program: ByteBuffer = default; defer bytes_dispose(&program);
@@ -258,6 +271,13 @@ fn check_repairs(tester: Tester*): void {
     assert(get_file(lines, &tester.text) && ended_well(&tester.text) && file_write_atomic(lines, tester.text.data, tester.text.length - 2) == 0
         && put_file(tester.kept("/files/a.txt"), "text 5") && tree_remove(plain_text(tester.base, "/checks/common")) == 0, "a killed check");
     tester.run(null, null, 0, "    a.txt\nPassed: 1 step ran, 1 result was still valid");
+    // Rows that cannot be compiled, or read.
+    tester.put("/scaffolding/check/table.tower", "broken");
+    tester.run(null, null, 1, "FAILED table program: exit status 1\na mistake");
+    tester.put("/scaffolding/check/table.tower", ""); tester.put("/table.txt", "none");
+    tester.run(null, null, 2, "The program with the rows of this check failed\nno table");
+    tester.put("/table.txt", "nothing");
+    tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
     // An older or newer program has prepared the files, and starts the check program of these.
     // Its mark has another form, or it has changed the files since.
     var mark = tester.kept("/git/files.txt");
@@ -308,8 +328,9 @@ fn tree_checks(): i32 {
     for (var i: usize = 0; program_argument(i, &word); i++) { add_text(&words, check_copy({data: word.data, length: word.length})); }
     var group = words.length == 0 ? "" : words.data[0];
     if group == "child" && words.length > 2 { return child(&words); }
-    if group == "--inside" { return check_inside(&words, small_table); }
-    if span_contains(group, "check.tower") { return compile(&words); }
+    if group == "--inside" { return check_inside(&words, own_table); }
+    if span_ends_with(group, ".tower") { return compile(&words); }
+    if words.length == 1 { return print_small_table(group); }
     if group == "files" {
         for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }
         words.length--;

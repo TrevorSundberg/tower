@@ -55,7 +55,7 @@ fn download(check: Check*, name: u8*, archives: Archive*, count: usize): void {
     line.text("{tools}/").text(name).text("-").text({data: &id[0], length: 8});
     set(check, name, line.c_text());
     line.clear();
-    line.text("{table} do download {").text(name).text("} ").text(list);
+    line.text("{self} do download {").text(name).text("} ").text(list);
     var run = check_copy(line.span());
     step(check, {name: "tools/{download}", run: run, makes: value_of(check, name), threads: 1, memory: 700, limit: 1200, ..default});
 }
