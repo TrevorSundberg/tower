@@ -80,6 +80,7 @@ struct BuildPart {
     names: u8*;     // the words after the two files of host/runtime_bind.tower, or null
     main: bool;     // its statements outside of functions run when the program starts
     runtime: bool;  // it defines memcpy and the like, so Clang must not put calls to them in
+    newer: bool;    // a library with variables that change. The checked-in compiler for Linux is too old for that
 }
 
 // The computer that runs the check.

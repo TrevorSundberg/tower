@@ -176,15 +176,20 @@ fn race_freed_memory(): void {
     free(moved.memory);
     thread_join(thread);
 }
-// The thread may still use a lock when the main thread frees it.
-fn enter_and_leave(gate: void*): void {
-    work_gate_enter(gate);
-    work_gate_leave(gate);
+// The main thread frees a lock that another thread has just used. That one is done with it,
+// but nothing orders the two, so it could still be at it.
+struct LentGate { gate: void*; done: u32; }
+fn enter_and_leave(argument: void*): void {
+    var lent = bits(LentGate*, argument);
+    work_gate_enter(lent.gate);
+    work_gate_leave(lent.gate);
+    __tsan_atomic32_store(&lent.done, 1, Relaxed);
 }
 fn race_freed_lock(): void {
-    var gate = work_gate_open();
-    var thread = started(enter_and_leave, gate);
-    work_gate_close(gate);
+    var lent: LentGate = {gate: work_gate_open(), ..default};
+    var thread = started(enter_and_leave, bits(void*, &lent));
+    while __tsan_atomic32_load(&lent.done, Relaxed) == 0 { tower_atomic_relax(); }
+    work_gate_close(lent.gate);
     thread_join(thread);
 }
 // Tower registers LLVM's targets once, before the first thread that needs them. Here they are
@@ -362,27 +367,38 @@ fn calm_moved_blocks(): void {
     shared_close(&shared);
 }
 
-// Threads that end before the next one starts. Nobody waits for them until all are over, so
-// nothing orders two of them, but the system gives them the same stack.
-struct StackUser { ready: u32; place: usize; }
-fn use_stack(argument: void*): void {
-    var user = bits(StackUser*, argument);
-    var local: u64[512];
-    for (var i: usize = 0; i < 512; i++) { local[i] = i; }
-    user.place = bits(usize, &local[0]);
-    tower_atomic_store_release_u32(&user.ready, 1);
+// Two threads take turns in starting others, and each of those gets the stack that the one
+// before it had. Nothing orders these two, also not the flag that says whose turn it is.
+// Windows begins each stack at another place, so the variables of the two only overlap.
+struct StackTurns { turn: u32; places: usize[StackUsers]; }
+struct StackStarter { turns: StackTurns*; first: u32; }
+var StackUsers: usize = 60;
+var StackWords: usize = 512;
+fn use_stack(place: void*): void {
+    var local: u64[StackWords];
+    for (var i: usize = 0; i < StackWords; i++) { local[i] = i; }
+    *bits(usize*, place) = bits(usize, &local[0]);
+}
+fn start_in_turn(argument: void*): void {
+    var turns = bits(StackStarter*, argument).turns;
+    for (var i = bits(StackStarter*, argument).first; i < StackUsers; i += 2) {
+        while __tsan_atomic32_load(&turns.turn, Relaxed) != i { tower_atomic_relax(); }
+        thread_join(started(use_stack, bits(void*, &turns.places[i])));
+        __tsan_atomic32_store(&turns.turn, i + 1, Relaxed);
+    }
 }
 fn calm_moved_stacks(): void {
-    var users: StackUser[60] = default;
-    var threads: Thread*[60];
-    for (var i: usize = 0; i < 60; i++) {
-        threads[i] = started(use_stack, bits(void*, &users[i]));
-        thread_sleep_until(clock_now() + 2000000);
-    }
+    var turns: StackTurns = default;
+    var one: StackStarter = {turns: &turns, ..default};
+    var two: StackStarter = {turns: &turns, first: 1};
+    var thread = started(start_in_turn, bits(void*, &two));
+    start_in_turn(bits(void*, &one));
+    thread_join(thread);
     var same: usize = 0;
-    for (var i: usize = 0; i < 60; i++) {
-        thread_join(threads[i]);
-        for (var k: usize = 0; k < i; k++) { if users[k].place == users[i].place { same++; break; } }
+    for (var i: usize = 1; i < StackUsers; i++) {
+        var place = turns.places[i];
+        var earlier = turns.places[i - 1];
+        if (place > earlier ? place - earlier : earlier - place) < StackWords * sizeof(u64) { same++; }
     }
     puts(same == 0 ? "The system gave every thread a new stack" : "Threads got the stacks of earlier ones");
 }

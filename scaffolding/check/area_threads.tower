@@ -31,7 +31,7 @@ fn checker_tests(check: Check*): void {
 struct RacingCase { name: u8*; one: u8*; other: u8*; }
 struct CalmCase { name: u8*; prints: u8*; }
 fn race_programs(check: Check*, kind: u8*, report: u8*): void {
-    add_part(check, {name: "threads/race-programs", source: "{scaffolding}/tests/race_programs.tower", ..default});
+    add_part(check, {name: "threads/race-programs", source: "{scaffolding}/tests/race_programs.tower", newer: true, ..default});
     add_part(check, {name: "threads/once", source: "{scaffolding}/backend/target_once_{os}.tower", ..default});
     set(check, "once", check.system == CheckSystem.Windows ? "threads/once"
         : check.system == CheckSystem.Linux ? "threads/once find:backend_register_targets" : "threads/once find:backend_targets_once_entry");
@@ -51,7 +51,7 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
         {name: "freed-lock", one: "enter_and_leave", other: "race_freed_lock"},
         {name: "reused-memory", one: "write_block", other: "race_reused_memory"},
         {name: "once", one: "backend_register_targets", other: "main_reads_registered"},
-        {name: "pool", one: "pool_adds_one", other: "work_pool_entry"},
+        {name: "pool", one: "pool_adds_one", other: "race_pool"},
         // LLVM's checker does not find this one. Its authors say so in tsan_interface_atomic.cpp.
         {name: "relaxed-overwrite", one: "give_and_overwrite", other: "main_takes_second"}
     };

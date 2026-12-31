@@ -47,7 +47,8 @@ fn module_unit(check: Check*, unit: BuildPart): void {
 fn compile_unit(check: Check*, unit: BuildPart, emit: u8*, file: u8*): void {
     set(check, "unit-file", file);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{first} {unit-source} --jobs 1 --target {triple}");
+    line.text(unit.newer && check.system == CheckSystem.Linux ? "{tower}" : "{first}");
+    line.text(" {unit-source} --jobs 1 --target {triple}");
     if !unit.main { line.text(" --library"); }
     line.text(" --emit ").text(emit);
     line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
@@ -334,7 +335,7 @@ fn instrumenter(check: Check*): void {
     if has_part(check, "tools/instrument-llvm") { return; }
     unit(check, "tools/instrument-llvm", "tools/instrument_llvm.tower");
     program(check, "tools/instrument-llvm", "tools/instrument-llvm core/runtime llvm");
-    unit(check, "tools/race-checker", "race_checker/calls_{system}.tower");
+    module_unit(check, {name: "tools/race-checker", source: "race_checker/calls_{system}.tower", newer: true, ..default});
 }
 
 // Everything that a list of parts brings into a program, each part once.
