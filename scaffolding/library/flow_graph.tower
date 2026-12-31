@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+import tower;
+import work_budget_types;
+import work_vector;
+import work_vector_types;
+
+// The blocks of a function and the ways between them. This finds out which blocks can be reached,
+// which ones every way to a block goes through, and where the loops are. Structured programs know
+// all that already, so only functions with jumps need it, and machine code.
+//
+// Blocks are numbers from 0, and the function begins with block 0. Add the ways with flow_edge,
+// then call flow_solve. That takes n log n steps for every graph. Each worker keeps one FlowGraph
+// and uses its memory again and again.
+struct FlowEdge { from: u32; to: u32; }
+struct FlowGraph {
+    blocks: u32;
+    edges: work_vector(FlowEdge);
+    next: FlowLists;                // Where a block goes, in the order of the edges.
+    previous: FlowLists;            // Where it is reached from.
+    // The blocks that can be reached. Each stands behind all that lead to it, except for the ways
+    // back to the start of a loop.
+    order: work_vector(u32);
+    place: work_vector(u32);        // The place of each block in that order. NoBlock if nothing reaches it.
+    dominator: work_vector(u32);    // The last block that every way to this one goes through. NoBlock for block 0.
+    // The tree of dominators as a list, each block before those that it dominates. Siblings stand
+    // in the same sequence as in `order`. The first one below block b is tree[enter[b] + 1], and
+    // its next sibling s stands `size[s]` further.
+    tree: work_vector(u32); enter: work_vector(u32); size: work_vector(u32);
+    loop_start: work_vector(u32);   // The first block of the innermost loop around a block, or NoBlock. A first block belongs to its loop.
+    outer: work_vector(u32);        // For the first block of a loop, the first block of the loop around it.
+    // Ways back to a block that does not dominate their start. Such a circle has several entries,
+    // so it is no loop, and `loop_start` does not know it.
+    odd: work_vector(FlowEdge);
+    scratch: work_vector(u32)[7];
+}
+struct FlowLists { first: work_vector(u32); blocks: work_vector(u32); }   // b has blocks[first[b]] .. blocks[first[b + 1]]
+var NoBlock: u32 = 4294967295;
+
+fn flow_dispose(graph: FlowGraph*): void {
+    work_vector_dispose(&graph.edges); work_vector_dispose(&graph.odd);
+    work_vector_dispose(&graph.next.first); work_vector_dispose(&graph.next.blocks);
+    work_vector_dispose(&graph.previous.first); work_vector_dispose(&graph.previous.blocks);
+    work_vector_dispose(&graph.order); work_vector_dispose(&graph.place); work_vector_dispose(&graph.dominator);
+    work_vector_dispose(&graph.tree); work_vector_dispose(&graph.enter); work_vector_dispose(&graph.size);
+    work_vector_dispose(&graph.loop_start); work_vector_dispose(&graph.outer);
+    foreach (var &numbers in &graph.scratch) { work_vector_dispose(numbers); }
+}
+fn flow_begin(graph: FlowGraph*, blocks: u32): void {
+    graph.blocks = blocks;
+    graph.edges.length = 0;
+}
+fn flow_edge(graph: FlowGraph*, budget: WorkBudget*, from: u32, to: u32): WorkBudgetError {
+    return work_vector_push_result(&graph.edges, budget, init(FlowEdge) {from: from, to: to});
+}
+
+// Whether every way to b goes through a. A block dominates itself.
+fn flow_dominates(graph: FlowGraph*, a: u32, b: u32): bool {
+    return graph.place.data[a] != NoBlock && graph.place.data[b] != NoBlock
+        && graph.enter.data[b] - graph.enter.data[a] < graph.size.data[a];
+}
+
+fn flow_solve(graph: FlowGraph*, budget: WorkBudget*): WorkBudgetError {
+    var blocks = convert(usize, graph.blocks);
+    var results: work_vector(u32)*[8] = {&graph.order, &graph.place, &graph.dominator, &graph.tree, &graph.enter, &graph.size, &graph.loop_start, &graph.outer};
+    var error = WorkBudgetError.None;
+    foreach (var numbers in &results) { flow_reserve(numbers, budget, blocks, &error); }
+    foreach (var &numbers in &graph.scratch) { flow_reserve(numbers, budget, blocks, &error); }
+    var both: FlowLists*[2] = {&graph.next, &graph.previous};
+    foreach (var lists in &both) {
+        flow_reserve(&lists.first, budget, blocks + 1, &error);
+        flow_reserve(&lists.blocks, budget, graph.edges.length, &error);
+    }
+    if error == WorkBudgetError.None { error = work_vector_reserve_result(&graph.odd, budget, graph.edges.length); }
+    if error != WorkBudgetError.None || blocks == 0 { return error; }
+    flow_lists(graph, &graph.next, true);
+    flow_lists(graph, &graph.previous, false);
+    var found = flow_walk(graph);
+    flow_dominators(graph, found);
+    flow_tree(graph);
+    flow_loops(graph);
+    return WorkBudgetError.None;
+}
+// All numbers start as NoBlock.
+fn flow_reserve(numbers: work_vector(u32)*, budget: WorkBudget*, count: usize, error: WorkBudgetError*): void {
+    if *error != WorkBudgetError.None { return; }
+    *error = work_vector_reserve_result(numbers, budget, count);
+    if *error != WorkBudgetError.None { return; }
+    numbers.length = count;
+    if count != 0 { fill(numbers.data, 255, count * sizeof(u32)); }
+}
+
+// Sorts the edges by the block that they leave or reach. Those of one block stay in their order.
+fn flow_lists(graph: FlowGraph*, lists: FlowLists*, leaving: bool): void {
+    var first = lists.first.data; var edges = graph.edges.data; var count = graph.edges.length;
+    fill(first, 0, lists.first.length * sizeof(u32));
+    for (var i: usize = 0 .. count) { first[leaving ? edges[i].from : edges[i].to]++; }
+    var end: u32 = 0;
+    for (var i: usize = 0 .. lists.first.length) { end += first[i]; first[i] = end; }
+    for (var i = count; i-- != 0; ) {
+        var at = --first[leaving ? edges[i].from : edges[i].to];
+        lists.blocks.data[at] = leaving ? edges[i].to : edges[i].from;
+    }
+}
+
+// Visits every block that block 0 leads to, the next one of each block first. It numbers them in
+// this sequence and gives how many there are. A block goes into `order` when all behind it is done.
+fn flow_walk(graph: FlowGraph*): u32 {
+    var number = graph.scratch[0].data;     // of a block
+    var visited = graph.scratch[1].data;    // the block of a number
+    var parent = graph.scratch[2].data;     // the number of the block that led to a number
+    var edge = graph.scratch[3].data;       // the next edge of a block
+    copy(edge, graph.next.first.data, graph.next.first.length * sizeof(u32) - sizeof(u32));
+    var found: u32 = 1; var done: u32 = 0;
+    var block: u32 = 0;
+    number[0] = 0; visited[0] = 0; parent[0] = 0;
+    loop {
+        if edge[block] != graph.next.first.data[block + 1] {
+            var to = graph.next.blocks.data[edge[block]++];
+            if number[to] == NoBlock {
+                parent[found] = number[block];
+                visited[found] = to;
+                number[to] = found++;
+                block = to;
+            }
+            continue;
+        }
+        graph.order.data[done++] = block;
+        if block == 0 { break; }
+        block = visited[parent[number[block]]];
+    }
+    var order = graph.order.data;
+    graph.order.length = found;
+    for (var i: u32 = 0 .. found / 2) { var other = order[found - 1 - i]; order[found - 1 - i] = order[i]; order[i] = other; }
+    for (var i: u32 = 0 .. found) { graph.place.data[order[i]] = i; }
+    return found;
+}
+
+// Everything here counts in the numbers of flow_walk. `half` is the smallest number from which a
+// way leads to the block over larger numbers only.
+//
+// Upstream: lengauer-tarjan-dominators@1979 algorithm DOMINATORS with the simple LINK and EVAL idea
+// Upstream: llvm@23.1.8 llvm/include/llvm/Support/GenericDomTreeConstruction.h SemiNCAInfo::eval adapted
+//   Covers: no recursion, and a block is linked if its number is at least `linked`
+struct FlowForest { ancestor: u32*; best: u32*; half: u32*; stack: u32*; }
+fn flow_dominators(graph: FlowGraph*, found: u32): void {
+    var number = graph.scratch[0].data; var visited = graph.scratch[1].data; var parent = graph.scratch[2].data;
+    var forest: FlowForest = {ancestor: graph.scratch[3].data, best: graph.scratch[4].data, half: graph.scratch[5].data, stack: graph.scratch[6].data};
+    var dominator = graph.dominator.data;   // in numbers, until the end
+    // The blocks with the same `half`, as a list. These two columns are free until flow_tree.
+    var first = graph.enter.data; var other = graph.size.data;
+    for (var i: u32 = 0 .. found) { forest.ancestor[i] = parent[i]; forest.best[i] = i; forest.half[i] = i; }
+    for (var at = found - 1; at != 0; at--) {
+        var block = visited[at];
+        for (var i = graph.previous.first.data[block] .. graph.previous.first.data[block + 1]) {
+            var from = number[graph.previous.blocks.data[i]];
+            if from == NoBlock { continue; }
+            var half = forest.half[flow_best(&forest, from, at + 1)];
+            if half < forest.half[at] { forest.half[at] = half; }
+        }
+        other[at] = first[forest.half[at]];
+        first[forest.half[at]] = at;
+        // Now `at` is linked to its parent. This decides those whose `half` is the parent.
+        var next = first[parent[at]];
+        first[parent[at]] = NoBlock;
+        while next != NoBlock {
+            var best = flow_best(&forest, next, at);
+            dominator[next] = forest.half[best] < forest.half[next] ? best : parent[at];
+            next = other[next];
+        }
+    }
+    for (var at: u32 = 1 .. found) { if dominator[at] != forest.half[at] { dominator[at] = dominator[dominator[at]]; } }
+    // From numbers to blocks.
+    for (var at: u32 = 0 .. found) { forest.stack[at] = at == 0 ? NoBlock : visited[dominator[at]]; }
+    fill(dominator, 255, graph.dominator.length * sizeof(u32));
+    for (var at: u32 = 0 .. found) { dominator[visited[at]] = forest.stack[at]; }
+}
+// The block with the smallest `half` on the way up from this one, as far as blocks are linked.
+fn flow_best(forest: FlowForest*, at: u32, linked: u32): u32 {
+    var ancestor = forest.ancestor; var best = forest.best; var half = forest.half;
+    if ancestor[at] < linked { return best[at]; }
+    var waiting: u32 = 0;
+    while ancestor[at] >= linked { forest.stack[waiting++] = at; at = ancestor[at]; }
+    // All of them move directly below the top and remember the best one on their way.
+    while waiting != 0 {
+        var above = at;
+        at = forest.stack[--waiting];
+        ancestor[at] = ancestor[above];
+        if half[best[above]] < half[best[at]] { best[at] = best[above]; }
+    }
+    return best[at];
+}
+
+fn flow_tree(graph: FlowGraph*): void {
+    var order = graph.order.data; var count = graph.order.length;
+    var dominator = graph.dominator.data; var enter = graph.enter.data; var size = graph.size.data;
+    var free = graph.scratch[3].data;       // the next place below a block
+    fill(enter, 255, graph.enter.length * sizeof(u32));
+    fill(size, 0, graph.size.length * sizeof(u32));
+    for (var i = count; i-- != 0; ) {
+        size[order[i]]++;
+        if i != 0 { size[dominator[order[i]]] += size[order[i]]; }
+    }
+    for (var i: usize = 0 .. count) {
+        var block = order[i];
+        enter[block] = 0;
+        if i != 0 { enter[block] = free[dominator[block]]; free[dominator[block]] += size[block]; }
+        free[block] = enter[block] + 1;
+        graph.tree.data[enter[block]] = block;
+    }
+    graph.tree.length = count;
+}
+
+// The blocks of a loop are those that lead to one of its ways back without going through its
+// first block. Inner loops come first, and count as one block from then on.
+//
+// Upstream: tarjan-reducibility@1974 algorithm for reducibility idea
+//   Covers: it finds the blocks of a loop backwards from its ways back, with a union of inner loops
+fn flow_loops(graph: FlowGraph*): void {
+    var place = graph.place.data; var loop_start = graph.loop_start.data;
+    var whole = graph.scratch[0].data;      // the first block of the outermost loop around a block so far
+    var waiting = graph.scratch[1].data;
+    for (var i: u32 = 0 .. graph.blocks) { whole[i] = i; }
+    graph.odd.length = 0;
+    for (var i = graph.order.length; i-- != 0; ) {
+        var start = graph.order.data[i];
+        var count: u32 = 0;
+        for (var j = graph.previous.first.data[start] .. graph.previous.first.data[start + 1]) {
+            var from = graph.previous.blocks.data[j];
+            if place[from] == NoBlock || place[from] < place[start] { continue; }
+            if !flow_dominates(graph, start, from) { work_vector_push(&graph.odd, null, init(FlowEdge) {from: from, to: start}); continue; }
+            loop_start[start] = start;
+            count = flow_join(graph, whole, waiting, count, from, start);
+        }
+        while count != 0 {
+            var block = waiting[--count];
+            for (var j = graph.previous.first.data[block] .. graph.previous.first.data[block + 1]) {
+                var from = graph.previous.blocks.data[j];
+                if place[from] != NoBlock { count = flow_join(graph, whole, waiting, count, from, start); }
+            }
+        }
+    }
+}
+// Takes a block, or the loop around it, into the loop that is being built.
+fn flow_join(graph: FlowGraph*, whole: u32*, waiting: u32*, count: u32, block: u32, start: u32): u32 {
+    while whole[block] != block { whole[block] = whole[whole[block]]; block = whole[block]; }
+    if block == start { return count; }
+    whole[block] = start;
+    if graph.loop_start.data[block] == block { graph.outer.data[block] = start; } else { graph.loop_start.data[block] = start; }
+    waiting[count] = block;
+    return count + 1;
+}

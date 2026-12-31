@@ -279,6 +279,7 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | Readers understand shifts | the checker, interpreters and writers | wasm | being written |
 | The operations and their test | `compiler/operation_types.tower` | wasm | done |
 | Columns of a function, how they are written and packed | `compiler/operation_body.tower`, and in `library` `bit_set`, `hash_index` and `ordered_copies` | workers | done |
+| Order of blocks, what every way goes through, loops | `library/flow_graph.tower` | workers | done |
 | How often and how long a value is used | `compiler/operation_uses.tower` | temporal | written, not in the repository yet |
 | Checker of rows | | proofs | a draft of wasm finds a broken example for each rule |
 | Checked program to rows, and a model that runs rows for the tests | | wasm | a draft gives the results of the checked program for the first execution suites |

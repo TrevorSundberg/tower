@@ -10,7 +10,7 @@ struct Project {
     address: u8*;   // its files are at ADDRESS/COMMIT/PATH. Null for a document
     current: u8*;   // the version that Tower's code should be compared with
 }
-var projects: Project[18] = {
+var projects: Project[21] = {
     {"llvm", "https://raw.githubusercontent.com/llvm/llvm-project", "23.1.8"},
     {"spirv-tools", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Tools", "2026.5"},
     {"spirv-headers", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers", "vulkan-sdk-1.4.370.0"},
@@ -31,12 +31,18 @@ var projects: Project[18] = {
     {"knuth-taocp-3", null, "1998"},
     // B. Boissinot and others, "Revisiting Out-of-SSA Translation for Correctness, Code Quality, and Efficiency"
     {"boissinot-out-of-ssa", null, "2009"},
+    // T. Lengauer, R. Tarjan, "A Fast Algorithm for Finding Dominators in a Flowgraph"
+    {"lengauer-tarjan-dominators", null, "1979"},
+    // R. Tarjan, "Testing Flow Graph Reducibility"
+    {"tarjan-reducibility", null, "1974"},
+    // K. Cooper, T. Harvey, K. Kennedy, "A Simple, Fast Dominance Algorithm"
+    {"cooper-dominance", null, "2001"},
 };
 
 // A name of a version, and the commit with its files. A document has no commit. A project without
 // releases has dates instead.
 struct Version { project: u8*; name: u8*; commit: u8*; }
-var versions: Version[21] = {
+var versions: Version[24] = {
     {"llvm", "19.1.1", "d401987fe349a87c53fe25829215b080b70c0c1a"},
     {"llvm", "20.1.8", "87f0227cb60147a26a1eeb4fb06e3b505e9c7261"},
     {"llvm", "21.1.0", "3623fe661ae35c6c80ac221f14d85be76aa870f1"},
@@ -58,6 +64,9 @@ var versions: Version[21] = {
     {"aaelf64", "2026Q3", null},
     {"knuth-taocp-3", "1998", null},
     {"boissinot-out-of-ssa", "2009", null},
+    {"lengauer-tarjan-dominators", "1979", null},
+    {"tarjan-reducibility", "1974", null},
+    {"cooper-dominance", "2001", null},
 };
 
 // The license of the files below a folder, and of the whole project if that is "". The last row

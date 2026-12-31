@@ -1,5 +1,6 @@
 // The containers that Tower's optimizer works with.
 // One program for all of them, so that the shared library compiles once.
 import ..library.bit_set_test;
+import ..library.flow_graph_test;
 import ..library.hash_index_test;
 import ..library.ordered_copies_test;

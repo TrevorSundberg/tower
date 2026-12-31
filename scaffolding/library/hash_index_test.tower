@@ -67,6 +67,14 @@ test() {
     assert(budget.used_bytes == 0, "given back");
 }
 
+// Both words of a pair count, and their order.
+test() {
+    for (var i: u32 = 0 .. 1000) {
+        assert(hash_pair(i, 5) != hash_pair(i + 1, 5) && hash_pair(5, i) != hash_pair(5, i + 1), "one of them is different");
+        assert(i == 5 || hash_pair(i, 5) != hash_pair(5, i), "they change places");
+    }
+}
+
 // A million operations as they stand in a function: each uses the ones just before it. No search
 // may take long, so the longest stretch between a hash's own place and where it stands is short.
 fn row_hash(row: u32): u32 {
@@ -87,7 +95,13 @@ test() {
         if way > longest { longest = way; }
     }
     assert(longest < 100, "the hashes spread well");
-    for (var row: u32 = 5 .. rows) { assert(number_of(&index, row_hash(row), row) == row, "each is found"); }
+    var same: u32 = 0;
+    for (var row: u32 = 5 .. rows) {
+        var search = index.find(row_hash(row));
+        if index.next(&search) != row { same++; }
+        assert(number_of(&index, row_hash(row), row) == row, "each is found");
+    }
+    assert(same < 1000, "few have the hash of another");
     // The end of blocks takes them out again, the last one first.
     for (var row = rows - 1; row >= 5; row--) { index.remove(row_hash(row), row); }
     assert(index.count == 0, "none is left");

@@ -1,0 +1,185 @@
+import tower;
+import library.testing;
+import flow_graph;
+import random;
+import work_budget;
+import work_budget_types;
+import work_vector;
+import work_vector_types;
+
+// Everything again as it is defined, for a few blocks: by trying which blocks can be reached.
+var MostBlocks: u32 = 8;
+struct Seen { has: bool[MostBlocks]; }
+// The blocks to which a way of the graph leads, without going through `closed`.
+fn seen_from(graph: FlowGraph*, start: u32, closed: u32): Seen {
+    var seen: Seen = default;
+    if start == closed { return seen; }
+    seen.has[start] = true;
+    for (var round: u32 = 0 .. graph.blocks) {
+        foreach (var &edge in &graph.edges) { if seen.has[edge.from] && edge.to != closed { seen.has[edge.to] = true; } }
+    }
+    return seen;
+}
+test() {
+    var graph: FlowGraph = default; defer flow_dispose(&graph);
+    var random: Random; random.seed(1, 1);
+    var loops: u32 = 0; var circles: u32 = 0;
+    for (var round: u32 = 0 .. 20000) {
+        var blocks = 1 + random.below(MostBlocks);
+        flow_begin(&graph, blocks);
+        var edges = random.below(blocks * 2 + 2);
+        for (var i: u32 = 0 .. edges) { assert(flow_edge(&graph, null, random.below(blocks), random.below(blocks)) == WorkBudgetError.None, "memory"); }
+        assert(flow_solve(&graph, null) == WorkBudgetError.None, "memory");
+        var reached = seen_from(&graph, 0, NoBlock);
+        var without: Seen[MostBlocks];
+        for (var a: u32 = 0 .. blocks) { without[a] = seen_from(&graph, 0, a); }
+        for (var b: u32 = 0 .. blocks) {
+            var place = graph.place.data[b];
+            assert(reached.has[b] == (place != NoBlock) && (place == NoBlock || graph.order.data[place] == b), "a place for each block that can be reached");
+            for (var a: u32 = 0 .. blocks) {
+                var dominates = reached.has[a] && reached.has[b] && !without[a].has[b];
+                assert(flow_dominates(&graph, a, b) == dominates, "every way goes through a");
+                if a != b && dominates { assert(flow_dominates(&graph, a, graph.dominator.data[b]), "the dominator is the last one of them"); }
+            }
+            if !reached.has[b] || b == 0 { assert(graph.dominator.data[b] == NoBlock, "none"); continue; }
+            assert(graph.dominator.data[b] != b && flow_dominates(&graph, graph.dominator.data[b], b), "and it is one of them");
+        }
+        assert(graph.next.first.data[blocks] == edges && graph.previous.first.data[blocks] == edges, "every edge is in both lists");
+        var leaving: u32[MostBlocks] = default; var coming: u32[MostBlocks] = default;
+        foreach (var &edge in &graph.edges) {
+            var after = graph.next.first.data[edge.from] + leaving[edge.from]++; var before = graph.previous.first.data[edge.to] + coming[edge.to]++;
+            assert(graph.next.blocks.data[after] == edge.to && graph.previous.blocks.data[before] == edge.from, "in the order of the edges");
+        }
+
+        // The tree as a list: siblings in the sequence of `order`.
+        for (var i: u32 = 0 .. convert(u32, graph.order.length)) {
+            var block = graph.tree.data[i];
+            assert(graph.enter.data[block] == i, "each at its place");
+            var end = i + graph.size.data[block]; var before: u32 = 0;
+            for (var j = i + 1; j < end; j += graph.size.data[graph.tree.data[j]]) {
+                var child = graph.tree.data[j];
+                assert(graph.dominator.data[child] == block && graph.place.data[child] > before, "a child");
+                before = graph.place.data[child];
+            }
+        }
+
+        // Ways against the order lead back to a dominator, or they are odd ones.
+        var odd: usize = 0;
+        for (var i: u32 = 0 .. edges) {
+            var edge = graph.edges.data[i];
+            if !reached.has[edge.from] || graph.place.data[edge.from] < graph.place.data[edge.to] { continue; }
+            var behind = seen_from(&graph, edge.to, NoBlock);
+            assert(behind.has[edge.from], "only circles go against the order");
+            if without[edge.to].has[edge.from] { odd++; }
+        }
+        assert(graph.odd.length == odd, "the odd ones");
+        circles += convert(u32, odd);
+
+        // A block is in the loop of `start` if it leads to one of its ways back without going through it.
+        var inside: Seen[MostBlocks] = default;
+        for (var i: u32 = 0 .. edges) {
+            var edge = graph.edges.data[i]; var start = edge.to;
+            if !reached.has[edge.from] || without[start].has[edge.from] { continue; }
+            inside[start].has[start] = true;
+            for (var b: u32 = 0 .. blocks) {
+                var way = seen_from(&graph, b, start);
+                if reached.has[b] && b != start && way.has[edge.from] { inside[start].has[b] = true; }
+            }
+        }
+        for (var b: u32 = 0 .. blocks) {
+            var innermost = NoBlock; var around = NoBlock;
+            for (var start: u32 = 0 .. blocks) {
+                if !inside[start].has[b] { continue; }
+                if innermost == NoBlock || flow_dominates(&graph, innermost, start) { innermost = start; }
+            }
+            for (var start: u32 = 0 .. blocks) {
+                if start != b && inside[start].has[b] && (around == NoBlock || flow_dominates(&graph, around, start)) { around = start; }
+            }
+            assert(graph.loop_start.data[b] == innermost, "the innermost loop");
+            assert(graph.outer.data[b] == (innermost == b ? around : NoBlock), "the loop around it");
+            if innermost == b { loops++; }
+        }
+    }
+    assert(loops > 5000 && circles > 500, "loops and circles with several entries");
+}
+
+// Dominators by the shortest method: again and again until nothing changes.
+//
+// Upstream: cooper-dominance@2001 figure 3 idea
+fn simple_dominators(graph: FlowGraph*, dominator: u32*): void {
+    var order = graph.order.data; var place = graph.place.data;     // `dominator` holds places
+    for (var i: u32 = 0 .. convert(u32, graph.order.length)) { dominator[i] = NoBlock; }
+    dominator[0] = 0;
+    var changed = true;
+    while changed {
+        changed = false;
+        for (var i: u32 = 1 .. convert(u32, graph.order.length)) {
+            var best = NoBlock;
+            for (var j = graph.previous.first.data[order[i]] .. graph.previous.first.data[order[i] + 1]) {
+                var from = place[graph.previous.blocks.data[j]];
+                if from == NoBlock || dominator[from] == NoBlock { continue; }
+                if best == NoBlock { best = from; continue; }
+                while best != from { while best > from { best = dominator[best]; } while from > best { from = dominator[from]; } }
+            }
+            if dominator[i] != best { dominator[i] = best; changed = true; }
+        }
+    }
+}
+// A million blocks. Each shape would take very long with a method that is worse than n log n.
+test() {
+    var blocks: u32 = 1000000;
+    var graph: FlowGraph = default; defer flow_dispose(&graph);
+    assert(work_vector_reserve(&graph.edges, null, blocks * 3), "memory");
+    // One block after the other, and half of them begin loops around all later ones.
+    flow_begin(&graph, blocks);
+    for (var i: u32 = 1 .. blocks) { flow_edge(&graph, null, i - 1, i); }
+    for (var i: u32 = 0 .. blocks / 2) { flow_edge(&graph, null, blocks - 1 - i, i); }
+    assert(flow_solve(&graph, null) == WorkBudgetError.None && graph.odd.length == 0, "memory");
+    for (var i: u32 = 0 .. blocks) {
+        var start = i < blocks / 2 ? i : blocks - 1 - i;
+        assert(graph.dominator.data[i] == i - 1 && graph.loop_start.data[i] == start, "a row");
+        assert(graph.outer.data[i] == (start == i ? i - 1 : NoBlock), "half a million loops in each other");
+    }
+    // Two ways into a row that can be walked in both directions. Nothing but block 0 dominates.
+    flow_begin(&graph, blocks);
+    flow_edge(&graph, null, 0, 1); flow_edge(&graph, null, 0, blocks - 1);
+    for (var i: u32 = 2 .. blocks) { flow_edge(&graph, null, i - 1, i); flow_edge(&graph, null, i, i - 1); }
+    assert(flow_solve(&graph, null) == WorkBudgetError.None && graph.odd.length == blocks - 2, "circles with two entries");
+    for (var i: u32 = 1 .. blocks) { assert(graph.dominator.data[i] == 0 && graph.loop_start.data[i] == NoBlock, "no loop"); }
+    // What comes.
+    var random: Random; random.seed(1, 1);
+    var simple: work_vector(u32) = default; defer work_vector_dispose(&simple);
+    assert(work_vector_reserve(&simple, null, blocks), "memory");
+    for (var deep: u32 = 0 .. 2) {
+        // Short ways make a deep tree of dominators, where the simple method is slow.
+        if deep != 0 { blocks = 3000; }
+        flow_begin(&graph, blocks);
+        for (var i: u32 = 1 .. blocks) {
+            flow_edge(&graph, null, deep == 0 ? random.below(i) : i - 1 - random.below(i < 4 ? i : 4), i);
+            flow_edge(&graph, null, random.below(blocks), deep == 0 ? random.below(blocks) : 1 + random.below(blocks / 10));
+        }
+        assert(flow_solve(&graph, null) == WorkBudgetError.None, "memory");
+        simple_dominators(&graph, simple.data);
+        for (var i: u32 = 1 .. convert(u32, graph.order.length)) {
+            assert(graph.place.data[graph.dominator.data[graph.order.data[i]]] == simple.data[i], "the same as the simple method");
+        }
+    }
+}
+
+// Whatever a budget refuses, nothing is lost.
+test() {
+    for (var bytes: usize = 64;; bytes += 64) {
+        var budget: WorkBudget = default;
+        assert(work_budget_init(&budget, 1, bytes, 1), "a budget");
+        var graph: FlowGraph = default;
+        flow_begin(&graph, 20);
+        var result = WorkBudgetError.None;
+        for (var i: u32 = 1; i < 20 && result == WorkBudgetError.None; i++) { result = flow_edge(&graph, &budget, i / 2, i); }
+        if result == WorkBudgetError.None { result = flow_solve(&graph, &budget); }
+        if result == WorkBudgetError.None { assert(flow_dominates(&graph, 2, 5), "it works"); }
+        flow_dispose(&graph);
+        assert(budget.used_bytes == 0 && work_budget_dispose(&budget), "everything comes back");
+        if result == WorkBudgetError.None { break; }
+        assert(result == WorkBudgetError.Capacity, "the reason");
+    }
+}
