@@ -4,6 +4,7 @@ import .library.testing;
 import .race_checker.paths;
 import .race_checker.scripted_system;
 import .race_checker.system;
+import handles;
 import heap;
 import shadow;
 
@@ -76,10 +77,47 @@ test() {
     var found: u32 = 0;
     for (var i: usize = 0 .. after.count) {
         var loss = &after.places[i];
-        if loss.path == 21 { assert(loss.blocks == 5 && loss.bytes == 50 && loss.thread == 4, "five from one place"); found++; }
-        if loss.path == 22 { assert(loss.blocks == 1 && loss.bytes == 100 && loss.thread == 5, "one from another"); found++; }
+        if loss.path == 21 { assert(loss.count == 5 && loss.bytes == 50 && loss.thread == 4, "five from one place"); found++; }
+        if loss.path == 22 { assert(loss.count == 1 && loss.bytes == 100 && loss.thread == 5, "one from another"); found++; }
     }
     assert(found == 2, "both places");
+}
+
+// Objects of a library, at addresses that share the rows of the table.
+fn object_address(number: usize): u64 { return 4096 + convert(u64, number) * 48; }
+test() {
+    var kind = "LLVM message"; var other_kind = "LLVM module";
+    var count: usize = 1500;
+    for (var i: usize = 0 .. count) { handle_open(kind, object_address(i), 0, 31, 2); }
+    for (var i: usize = 0 .. count) {
+        var handle = handle_at(object_address(i));
+        assert(handle != null && handle.address == object_address(i) && handle.closed == PathNone, "each address has its object");
+    }
+    assert(handle_close(0, 32, 3), "nothing is nothing to give back");
+    assert(!handle_close(object_address(count), 32, 3), "nobody made one there");
+    for (var i: usize = 0 .. count) { if i % 3 != 0 { assert(handle_close(object_address(i), 32, 3), "the program has it"); } }
+    assert(!handle_close(object_address(1), 33, 4) && handle_at(object_address(1)).closed == 32, "it comes back only once");
+    handle_open(other_kind, object_address(1), 0, 34, 2);
+    assert(handle_at(object_address(1)).kind == other_kind, "the library uses the address for another one");
+    var losses: Losses; heap_losses(&losses);
+    var found: u32 = 0;
+    for (var i: usize = 0 .. losses.count) {
+        var loss = &losses.places[i];
+        if loss.path == 31 { assert(loss.count == convert(u64, (count + 2) / 3) && loss.kind == kind && loss.bytes == 0, "every third one"); found++; }
+        if loss.path == 34 { assert(loss.count == 1 && loss.kind == other_kind, "and the new one"); found++; }
+    }
+    assert(found == 2 && losses.objects == convert(u64, (count + 2) / 3) + 1, "what the program still has");
+    for (var i: usize = 0; i < count; i += 3) { handle_close(object_address(i), 32, 3); }
+    handle_close(object_address(1), 32, 3);
+    heap_losses(&losses);
+    assert(losses.objects == 0, "nothing is left");
+
+    // A context of LLVM takes its modules along, but not those of another one.
+    handle_open("LLVM context", 16, 0, 41, 1); handle_open("LLVM context", 32, 0, 41, 1);
+    handle_open(other_kind, 48, 16, 42, 1); handle_open(other_kind, 64, 16, 42, 1); handle_open(other_kind, 80, 32, 42, 1);
+    assert(handle_close(64, 43, 1) && handle_close(16, 44, 1), "a module, then its context");
+    assert(handle_at(64).closed == 43 && handle_at(48).closed == 44 && handle_at(80).closed == PathNone, "only what is left in it");
+    assert(!handle_close(48, 45, 1) && handle_close(80, 45, 1) && handle_close(32, 46, 1), "that one is gone already");
 }
 
 // Memory that came back is used again, but not before much more has come back.

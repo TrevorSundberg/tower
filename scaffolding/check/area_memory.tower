@@ -9,6 +9,7 @@ fn area_memory(check: Check*): void {
         reads: "{scaffolding}/memory_checker {scaffolding}/checker {scaffolding}/race_checker {scaffolding}/library {scaffolding}/host {scaffolding}/tower.tower {scaffolding}/types.tower",
         shows: "passed for", ..default});
     memory_programs(check);
+    llvm_programs(check);
     memory_tests(check);
 }
 
@@ -17,7 +18,8 @@ fn area_memory(check: Check*): void {
 struct MemoryMistake { name: u8*; shows: u8*; }
 fn memory_programs(check: Check*): void {
     unit(check, "memory/programs", "tests/memory_programs.tower");
-    checked_program(check, "memory", "memory/programs", "memory/programs core/clock core/memory");
+    var parts = "memory/programs core/clock core/memory";
+    checked_program(check, "memory", "memory/programs", parts);
     var places: MemoryMistake[3] = {
         {"heap", "a block of 21 bytes\nThe block was allocated by the main thread:\n#1 new_block\n#2 in_heap"},
         {"stack", "beside the variables of on_stack: array of 21 bytes"}, {"global", "the global variable"}
@@ -63,10 +65,52 @@ fn memory_programs(check: Check*): void {
     };
     foreach (var &mistake in &others) { finds_mistake(check, mistake.name, mistake.shows); }
     step(check, {name: "memory/accepts correct programs", run: "{build}/memory/memory/programs{exe} correct", threads: 4, shows: "No mistakes", ..default});
+    compare_checkers(check, "programs", parts);
 }
 fn finds_mistake(check: Check*, name: u8*, shows: u8*): void {
     set(check, "case", name); set(check, "shows", shows);
     step(check, {name: "memory/finds {case}", run: "{build}/memory/memory/programs{exe} {case}", status: 23, shows: "{shows}", ..default});
+}
+
+// LLVM allocates its objects by itself. The checker follows the calls that make them and take
+// them back.
+fn llvm_programs(check: Check*): void {
+    unit(check, "memory/llvm-programs", "tests/memory_llvm_programs.tower");
+    var parts = "memory/llvm-programs core/memory llvm";
+    checked_program(check, "memory", "memory/llvm-programs", parts);
+    var mistakes: MemoryMistake[10] = {
+        {"lose-context", "LOST MEMORY\n1 LLVM context allocated by the main thread:\n#0 lose_context"},
+        {"lose-message", "LOST MEMORY\n1 LLVM message allocated by the main thread:\n#0 lose_message"},
+        {"lose-empty-message", "LOST MEMORY\n1 LLVM message allocated by the main thread:\n#0 lose_empty_message"},
+        {"lose-error-message", "LOST MEMORY\n1 LLVM error message allocated by the main thread:\n#0 lose_error_message"},
+        {"lose-buffer", "LOST MEMORY\n1 LLVM memory buffer allocated by the main thread:\n#0 lose_buffer"},
+        {"lose-message-of-reader", "LOST MEMORY\n1 LLVM message allocated by the main thread:\n#0 lose_message_of_reader"},
+        {"module-twice", "gives back the LLVM module at\ntwice\n#0 module_twice"},
+        {"module-after-context", "gives back the LLVM module at\ntwice\n#0 module_after_context"},
+        {"module-after-link", "gives back the LLVM module at\ntwice\n#0 module_after_link"},
+        {"buffer-after-reader", "gives back the LLVM memory buffer at\ntwice\n#0 buffer_after_reader"}
+    };
+    foreach (var &mistake in &mistakes) {
+        set(check, "case", mistake.name); set(check, "shows", mistake.shows);
+        step(check, {name: "memory/finds llvm/{case}", run: "{build}/memory/memory/llvm-programs{exe} {case}", status: 23, shows: "{shows}", ..default});
+    }
+    step(check, {name: "memory/accepts correct use of LLVM", run: "{build}/memory/memory/llvm-programs{exe} correct", shows: "No mistakes", ..default});
+    compare_checkers(check, "llvm-programs", parts);
+}
+
+// LLVM's checker stays beside ours until ours has found all mistakes that LLVM's finds. It
+// doesn't work on Windows.
+fn compare_checkers(check: Check*, programs: u8*, parts: u8*): void {
+    if check.system == CheckSystem.Windows { return; }
+    set(check, "programs", programs);
+    checked_program(check, "address", filled(check, programs, "memory/{programs}"), parts);
+    if !has_part(check, "memory/comparison") {
+        unit(check, "memory/comparison", "tests/memory_comparison.tower");
+        program(check, "memory/comparison", "memory/comparison core/runtime");
+    }
+    step(check, {name: "memory/finds what LLVM's checker finds in {programs}", threads: 4, shows: "Mistakes that both checkers find:",
+        run: "{build}/memory/comparison{exe} {build}/memory/memory/{programs}{exe} {build}/address/memory/{programs}{exe}",
+        with: check.system == CheckSystem.Linux ? "ASAN_OPTIONS=detect_leaks=1" : "ASAN_OPTIONS=abort_on_error=0", ..default});
 }
 
 // Tests of other areas under the same check.

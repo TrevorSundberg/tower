@@ -61,6 +61,7 @@ extern fn LLVMGetModuleDataLayout(module: void*): void*;
 extern fn LLVMStoreSizeOfType(layout: void*, type: void*): u64;
 extern fn LLVMVoidTypeInContext(context: void*): void*;
 extern fn LLVMInt64TypeInContext(context: void*): void*;
+extern fn LLVMPointerTypeInContext(context: void*, space: u32): void*;
 extern fn LLVMFunctionType(result: void*, parameters: void**, count: u32, variadic: i32): void*;
 extern fn LLVMAddFunction(module: void*, name: u8*, type: void*): void*;
 extern fn LLVMConstInt(type: void*, value: u64, signed: i32): void*;
@@ -70,6 +71,9 @@ extern fn LLVMPositionBuilderBefore(builder: void*, instruction: void*): void;
 extern fn LLVMBuildCall2(builder: void*, type: void*, function: void*, arguments: void**, count: u32, name: u8*): void*;
 extern fn LLVMBuildPtrToInt(builder: void*, value: void*, type: void*, name: u8*): void*;
 extern fn LLVMBuildIntToPtr(builder: void*, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMBuildICmp(builder: void*, predicate: u32, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildZExt(builder: void*, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMConstNull(type: void*): void*;
 extern fn LLVMReplaceAllUsesWith(value: void*, other: void*): void;
 extern fn LLVMGetCalledValue(call: void*): void*;
 extern fn LLVMGetIntrinsicID(function: void*): u32;
@@ -105,6 +109,8 @@ var StoreOpcode: u32 = 28;
 var ElementOpcode: u32 = 29;    // getelementptr
 var CompareOpcode: u32 = 42;    // icmp
 var CallOpcode: u32 = 45;
+var EqualPredicate: u32 = 32;
+var UnequalPredicate: u32 = 33;
 var OptimizeLess: u32 = 1;
 var RelocationPic: u32 = 2;
 var ObjectFile: u32 = 1;
@@ -376,6 +382,127 @@ fn rename_for_memory(module: void*): void {
     if main != null && LLVMIsDeclaration(main) == 0 { LLVMSetValueName2(main, "checked_main", text_length("checked_main")); }
 }
 
+// LLVM allocates its objects by itself, so our memory checker doesn't see them in its heap.
+// These functions of LLVM's C interface give one to the program, or take one back.
+enum Written: u32 { Always, ResultZero, ResultOther }
+struct ObjectMaker {
+    function: u8*;
+    kind: u8*;
+    place: i32;         // the parameter that points to where LLVM writes the address, or ObjectResult
+    written: Written;   // for which results it writes there
+    owner: i32;         // the parameter with an object that takes this one along, or ObjectAlone
+}
+struct ObjectTaker { function: u8*; kind: u8*; parameter: u32; }
+var ObjectResult: i32 = -1;
+var ObjectAlone: i32 = -1;
+
+// The checker learns what each call of these functions gives and takes. See memory_checker/handles.tower.
+//
+// Upstream: llvm@19.1.1 llvm/include/llvm-c/Core.h, IRReader.h, BitReader.h, BitWriter.h, Analysis.h, Error.h ported (who owns what)
+// Upstream: llvm@19.1.1 llvm/include/llvm-c/TargetMachine.h, Object.h, Disassembler.h, Transforms/PassBuilder.h ported (who owns what)
+fn follow_objects(context: void*, module: void*): bool {
+    var context_kind = "LLVM context"; var module_kind = "LLVM module"; var message = "LLVM message"; var buffer = "LLVM memory buffer";
+    var makers: ObjectMaker[32] = {
+        {"LLVMContextCreate", context_kind, ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMModuleCreateWithNameInContext", module_kind, ObjectResult, Written.Always, 1},
+        {"LLVMParseIRInContext", module_kind, 2, Written.ResultZero, 0},
+        {"LLVMParseIRInContext", message, 3, Written.ResultOther, ObjectAlone},
+        {"LLVMParseBitcodeInContext2", module_kind, 2, Written.ResultZero, 0},
+        {"LLVMCreateBuilderInContext", "LLVM builder", ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMGetTargetFromTriple", message, 2, Written.ResultOther, ObjectAlone},
+        {"LLVMCreateTargetMachine", "LLVM target machine", ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMCreateTargetDataLayout", "LLVM data layout", ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMGetTargetMachineTriple", message, ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMGetTargetMachineCPU", message, ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMGetTargetMachineFeatureString", message, ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMGetDefaultTargetTriple", message, ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMVerifyModule", message, 2, Written.Always, ObjectAlone},
+        {"LLVMPrintModuleToString", message, ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMPrintValueToString", message, ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMPrintModuleToFile", message, 2, Written.ResultOther, ObjectAlone},
+        {"LLVMCreatePassBuilderOptions", "LLVM options object", ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMRunPasses", "LLVM error", ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMGetErrorMessage", "LLVM error message", ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMTargetMachineEmitToMemoryBuffer", message, 3, Written.ResultOther, ObjectAlone},
+        {"LLVMTargetMachineEmitToMemoryBuffer", buffer, 4, Written.Always, ObjectAlone},
+        {"LLVMTargetMachineEmitToFile", message, 4, Written.ResultOther, ObjectAlone},
+        {"LLVMCreateMemoryBufferWithMemoryRangeCopy", buffer, ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMCreateMemoryBufferWithContentsOfFile", buffer, 1, Written.ResultZero, ObjectAlone},
+        {"LLVMCreateMemoryBufferWithContentsOfFile", message, 2, Written.ResultOther, ObjectAlone},
+        {"LLVMWriteBitcodeToMemoryBuffer", buffer, ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMCreateBinary", "LLVM object file", ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMCreateBinary", message, 2, Written.ResultZero, ObjectAlone},
+        {"LLVMObjectFileCopySectionIterator", "LLVM section iterator", ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMObjectFileCopySymbolIterator", "LLVM symbol iterator", ObjectResult, Written.Always, ObjectAlone},
+        {"LLVMCreateDisasm", "LLVM disassembler", ObjectResult, Written.Always, ObjectAlone}};
+    var takers: ObjectTaker[17] = {
+        {"LLVMContextDispose", context_kind, 0}, {"LLVMDisposeModule", module_kind, 0}, {"LLVMLinkModules2", module_kind, 1},
+        {"LLVMDisposeBuilder", "LLVM builder", 0}, {"LLVMDisposeTargetMachine", "LLVM target machine", 0},
+        {"LLVMDisposeTargetData", "LLVM data layout", 0}, {"LLVMDisposeMessage", message, 0},
+        {"LLVMDisposePassBuilderOptions", "LLVM options object", 0}, {"LLVMGetErrorMessage", "LLVM error", 0},
+        {"LLVMConsumeError", "LLVM error", 0}, {"LLVMDisposeErrorMessage", "LLVM error message", 0},
+        {"LLVMParseIRInContext", buffer, 1}, {"LLVMDisposeMemoryBuffer", buffer, 0}, {"LLVMDisposeBinary", "LLVM object file", 0},
+        {"LLVMDisposeSectionIterator", "LLVM section iterator", 0}, {"LLVMDisposeSymbolIterator", "LLVM symbol iterator", 0},
+        {"LLVMDisasmDispose", "LLVM disassembler", 0}};
+    var number = LLVMInt64TypeInContext(context);
+    var word = LLVMInt32TypeInContext(context);
+    var pointer = LLVMPointerTypeInContext(context, 0);
+    var types: void*[4] = {pointer, number, number, null};
+    var made = object_call(context, module, "checker_object_made", &types[0], 3);
+    var gone = object_call(context, module, "checker_object_gone", &types[0], 2);
+    types = {pointer, pointer, word, number};
+    var written = object_call(context, module, "checker_object_written", &types[0], 4);
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    foreach (var &maker in &makers) {
+        var function = LLVMGetNamedFunction(module, maker.function);
+        if function == null { continue; }
+        for (var use = LLVMGetFirstUse(function); use != null; use = LLVMGetNextUse(use)) {
+            var call = LLVMGetUser(use);
+            if !calls_object(call, function, maker.function) { return false; }
+            LLVMPositionBuilderBefore(builder, LLVMGetNextInstruction(call));
+            var name = private_global(module, LLVMConstStringInContext(context, maker.kind, convert(u32, text_length(maker.kind)), 0), "checker.kind", 1);
+            var owner = maker.owner == ObjectAlone ? LLVMConstNull(number) : LLVMBuildPtrToInt(builder, LLVMGetOperand(call, convert(u32, maker.owner)), number, "");
+            if maker.place == ObjectResult {
+                var arguments: void*[3] = {name, LLVMBuildPtrToInt(builder, call, number, ""), owner};
+                LLVMBuildCall2(builder, made.type, made.function, &arguments[0], 3, "");
+                continue;
+            }
+            var filled = LLVMConstInt(word, 1, 0);
+            if maker.written != Written.Always {
+                var same = maker.written == Written.ResultZero ? EqualPredicate : UnequalPredicate;
+                filled = LLVMBuildZExt(builder, LLVMBuildICmp(builder, same, call, LLVMConstNull(LLVMTypeOf(call)), ""), word, "");
+            }
+            var arguments: void*[4] = {name, LLVMGetOperand(call, convert(u32, maker.place)), filled, owner};
+            LLVMBuildCall2(builder, written.type, written.function, &arguments[0], 4, "");
+        }
+    }
+    foreach (var &taker in &takers) {
+        var function = LLVMGetNamedFunction(module, taker.function);
+        if function == null { continue; }
+        for (var use = LLVMGetFirstUse(function); use != null; use = LLVMGetNextUse(use)) {
+            var call = LLVMGetUser(use);
+            if !calls_object(call, function, taker.function) { return false; }
+            LLVMPositionBuilderBefore(builder, call);
+            var name = private_global(module, LLVMConstStringInContext(context, taker.kind, convert(u32, text_length(taker.kind)), 0), "checker.kind", 1);
+            var arguments: void*[2] = {name, LLVMBuildPtrToInt(builder, LLVMGetOperand(call, taker.parameter), number, "")};
+            LLVMBuildCall2(builder, gone.type, gone.function, &arguments[0], 2, "");
+        }
+    }
+    return true;
+}
+struct CheckerFunction { type: void*; function: void*; }
+fn object_call(context: void*, module: void*, name: u8*, types: void**, count: u32): CheckerFunction {
+    var type = LLVMFunctionType(LLVMVoidTypeInContext(context), types, count, 0);
+    return {type: type, function: LLVMAddFunction(module, name, type)};
+}
+fn calls_object(user: void*, function: void*, name: u8*): bool {
+    if LLVMGetInstructionOpcode(user) == CallOpcode && LLVMGetCalledValue(user) == function { return true; }
+    puts("Our memory checker cannot follow this function of LLVM through a pointer:");
+    puts(name);
+    return false;
+}
+
 fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
     if LLVMGetNamedFunction(module, "__asan_init") != null || LLVMGetNamedFunction(module, "__tsan_init") != null
         || LLVMGetNamedFunction(module, "__tsan_func_entry") != null {
@@ -412,6 +539,7 @@ fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
         rename_for_races(module);
     }
     if kind.memory {
+        if !follow_objects(context, module) { return false; }
         call_for_functions(context, module);
         rename_for_memory(module);
     }

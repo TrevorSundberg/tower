@@ -87,6 +87,76 @@ Its own tests are `*_test.tower` beside its modules.
 [race_programs.tower](../scaffolding/tests/race_programs.tower) has small programs with a race
 that must be found in every run, and correct ones that must stay silent.
 
+## Wrong uses of memory, on every computer
+
+[scaffolding/memory_checker](../scaffolding/memory_checker/calls.tower) finds memory that a program
+uses although it does not belong to it, and memory that it never gives back. It is written in Tower
+too. LLVM's AddressSanitizer needs Visual C++ on Windows, and has nothing for Windows on arm64.
+LLVM only puts in the calls, as for the race checker. What the calls do is ours.
+
+It finds:
+
+- reading and writing beside a block of the heap, a variable of a function or a global variable,
+  from the first byte on;
+- using a block after `free` or after `realloc` has moved it, also by another thread, and using a
+  variable after its function has returned;
+- giving a block back twice, or giving back something that is no block;
+- wrong lengths and texts without an end for `memcpy`, `memmove`, `memset`, `memcmp`, `strlen`,
+  `strcmp`, `strncmp`, `puts`, `fread` and `fwrite`, and a `memcpy` whose two ends overlap;
+- every block that the program has not given back when it ends, even if a global variable still
+  knows it;
+- the same for objects of LLVM, such as contexts, modules and messages, and giving one back twice.
+
+```tower
+checked_program(check, "memory", "workers/pool", "workers/pool workers/threads core/memory");
+step(check, {name: "memory/worker threads", run: "{build}/memory/workers/pool{exe}", prints: "...", ..default});
+```
+
+By hand it works as described above, with `memory` instead of `races` and
+`scaffolding/memory_checker/calls_windows.tower` instead of the race checker. The same rules hold for
+the modules of the program. Each mistake ends the program with status 23:
+
+```text
+==================
+WRONG USE OF MEMORY: read of 1 byte at 0x1f5d24a0027, 7 bytes after the start of a block of 8 bytes that it has given back before
+By the main thread:
+    #0 read_byte (program+0x11d8b8)
+    #1 read_after_free
+    #2 main
+
+The block was allocated by the main thread:
+    #0 tower_allocate (program+0x12128d)
+    #1 new_block
+    #2 read_after_free
+    #3 main
+
+It was given back by the main thread:
+    #0 tower_deallocate (program+0x121333)
+    #1 give_back
+    #2 read_after_free
+    #3 main
+```
+
+Tower's text for LLVM has no lines of the source yet, so a report can only name functions.
+
+What it does not see:
+
+- What other libraries do with their own memory. For LLVM's objects,
+  [instrument_llvm.tower](../scaffolding/tools/instrument_llvm.tower) has a list of the functions
+  that make them or take them back. A new function of that kind belongs into it.
+- Reading bytes that nobody has written yet.
+- A block that is used again more than 64 MB of freed blocks later, or a variable of a function that
+  has returned after its place was taken again. Then the bytes belong to somebody else.
+- An access that jumps over the 16 bytes or more between two neighbours into the next one.
+
+[memory_programs.tower](../scaffolding/tests/memory_programs.tower) has a small program for each kind
+of mistake, and the same program without it. The report of the first must name the right function and
+the right memory, and the second must pass.
+[memory_llvm_programs.tower](../scaffolding/tests/memory_llvm_programs.tower) does the same for LLVM's
+objects. While LLVM's checker runs beside ours on Linux,
+[memory_comparison.tower](../scaffolding/tests/memory_comparison.tower) runs all of them under both.
+It fails if LLVM's finds a mistake that ours does not.
+
 ## Actual Tower object instrumentation
 
 This is a tested Linux x64 LLVM19 validation pipeline, not full compiler

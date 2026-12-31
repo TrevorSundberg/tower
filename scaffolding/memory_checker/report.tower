@@ -5,6 +5,7 @@ import .library.optimization;
 import .race_checker.paths;
 import .race_checker.system;
 import globals;
+import handles;
 import heap;
 import locals;
 import shadow;
@@ -54,6 +55,23 @@ fn report_overlap(from: u64, to: u64, size: u64, where: u64): void {
     put("WRONG USE OF MEMORY: memcpy of "); put_count(size, "byte"); put(" from "); put_address(from); put(" to "); put_address(to);
     put(" overlaps");
     put_around(to, caller_path(caller, where), caller.number);
+}
+
+// The program gives back an object of a library that it doesn't have.
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn report_object(kind: u8*, address: u64, path: u32, thread: u32): void {
+    report_start();
+    var handle = handle_at(address);
+    put("WRONG USE OF MEMORY: the program gives back the "); put(kind); put(" at "); put_address(address);
+    put(handle != null ? " twice\nBy " : ", but never got it\nBy "); put_thread(thread); put(":\n");
+    put_path(path);
+    if handle != null {
+        put("It got the "); put(handle.kind); put(" by "); put_thread(handle.opener); put(":\n");
+        put_path(handle.opened);
+        put("It was given back by "); put_thread(handle.closer); put(":\n");
+        put_path(handle.closed);
+    }
+    report_end(MemoryFault);
 }
 
 // What is at this address or closest to it, and who has come there. Ends the program.
@@ -149,12 +167,17 @@ fn read_number(words: u8**): u64 {
 fn report_losses(): void {
     var losses: Losses;
     heap_losses(&losses);
-    if losses.blocks == 0 { return; }
+    if losses.count == 0 { return; }
     report_start();
-    put("LOST MEMORY: the program ends and has not given back "); put_count(losses.bytes, "byte"); put(" in "); put_count(losses.blocks, "block"); put("\n\n");
+    put("LOST MEMORY: the program ends and has not given back ");
+    if losses.blocks != 0 { put_count(losses.bytes, "byte"); put(" in "); put_count(losses.blocks, "block"); }
+    if losses.blocks != 0 && losses.objects != 0 { put(" and "); }
+    if losses.objects != 0 { put_count(losses.objects, "object"); put(" of a library"); }
+    put("\n\n");
     for (var i: usize = 0 .. losses.count) {
         var loss = &losses.places[i];
-        put_count(loss.bytes, "byte"); put(" in "); put_count(loss.blocks, "block"); put(" allocated by "); put_thread(loss.thread); put(":\n");
+        if loss.kind == null { put_count(loss.bytes, "byte"); put(" in "); }
+        put_count(loss.count, loss.kind ?? "block"); put(" allocated by "); put_thread(loss.thread); put(":\n");
         put_path(loss.path);
     }
     if losses.count == countof(losses.places) { put("Others are not shown.\n"); }

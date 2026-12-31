@@ -1,0 +1,125 @@
+import tower;
+import .library.byte_span;
+
+// Programs that lose an object of LLVM, or give it back when they don't have it any more. LLVM
+// allocates its objects by itself, so the checker's own heap knows nothing about them. Each
+// one does so if it gets a 1, and has no mistake with a 0:
+//
+//     memory_llvm_programs NAME      with its mistake, which a checker has to stop
+//     memory_llvm_programs correct   all of them without it
+//     memory_llvm_programs list      the names
+extern fn LLVMContextCreate(): void*;
+extern fn LLVMContextDispose(context: void*): void;
+extern fn LLVMModuleCreateWithNameInContext(name: u8*, context: void*): void*;
+extern fn LLVMDisposeModule(module: void*): void;
+extern fn LLVMLinkModules2(to: void*, from: void*): i32;
+extern fn LLVMVerifyModule(module: void*, action: u32, message: u8**): i32;
+extern fn LLVMPrintModuleToString(module: void*): u8*;
+extern fn LLVMDisposeMessage(message: u8*): void;
+extern fn LLVMCreatePassBuilderOptions(): void*;
+extern fn LLVMDisposePassBuilderOptions(options: void*): void;
+extern fn LLVMRunPasses(module: void*, passes: u8*, machine: void*, options: void*): void*;
+extern fn LLVMGetErrorMessage(error: void*): u8*;
+extern fn LLVMDisposeErrorMessage(message: u8*): void;
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, count: usize, name: u8*): void*;
+extern fn LLVMDisposeMemoryBuffer(buffer: void*): void;
+extern fn LLVMParseIRInContext(context: void*, buffer: void*, module: void**, message: u8**): i32;
+extern fn puts(text: u8*): i32;
+var ReturnStatus: u32 = 2;
+
+fn lose_context(over: bool): void {
+    var context = LLVMContextCreate();
+    if !over { LLVMContextDispose(context); }
+}
+fn lose_message(over: bool): void {
+    var context = LLVMContextCreate(); defer LLVMContextDispose(context);
+    var module = LLVMModuleCreateWithNameInContext("lost", context); defer LLVMDisposeModule(module);
+    var text = LLVMPrintModuleToString(module);
+    puts(text);
+    if !over { LLVMDisposeMessage(text); }
+}
+// LLVM writes a message even if the module is correct. That one is easily forgotten.
+fn lose_empty_message(over: bool): void {
+    var context = LLVMContextCreate(); defer LLVMContextDispose(context);
+    var module = LLVMModuleCreateWithNameInContext("correct", context); defer LLVMDisposeModule(module);
+    var message: u8* = null;
+    if LLVMVerifyModule(module, ReturnStatus, &message) != 0 { trap("An empty module is correct", 0); }
+    if !over { LLVMDisposeMessage(message); }
+}
+fn lose_error_message(over: bool): void {
+    var context = LLVMContextCreate(); defer LLVMContextDispose(context);
+    var module = LLVMModuleCreateWithNameInContext("wrong pass", context); defer LLVMDisposeModule(module);
+    var options = LLVMCreatePassBuilderOptions(); defer LLVMDisposePassBuilderOptions(options);
+    var error = LLVMRunPasses(module, "no-such-pass", null, options);
+    if error == null { trap("LLVM accepts a pass that does not exist", 0); }
+    var message = LLVMGetErrorMessage(error);
+    puts(message);
+    if !over { LLVMDisposeErrorMessage(message); }
+}
+fn lose_buffer(over: bool): void {
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy("text", 4, "lost");
+    if !over { LLVMDisposeMemoryBuffer(buffer); }
+}
+fn lose_message_of_reader(over: bool): void {
+    var context = LLVMContextCreate(); defer LLVMContextDispose(context);
+    var module: void* = null; var message: u8* = null;
+    var text = "no module";
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(text, text_length(text), "wrong");
+    if LLVMParseIRInContext(context, buffer, &module, &message) == 0 { trap("LLVM reads a wrong text", 0); }
+    puts(message);
+    if !over { LLVMDisposeMessage(message); }
+}
+
+fn module_twice(over: bool): void {
+    var context = LLVMContextCreate(); defer LLVMContextDispose(context);
+    var module = LLVMModuleCreateWithNameInContext("twice", context);
+    LLVMDisposeModule(module);
+    if over { LLVMDisposeModule(module); }
+}
+// A context takes the modules along that are left in it.
+fn module_after_context(over: bool): void {
+    var context = LLVMContextCreate();
+    var module = LLVMModuleCreateWithNameInContext("late", context);
+    LLVMContextDispose(context);
+    if over { LLVMDisposeModule(module); }
+}
+// The module that another one takes in is gone.
+fn module_after_link(over: bool): void {
+    var context = LLVMContextCreate(); defer LLVMContextDispose(context);
+    var module = LLVMModuleCreateWithNameInContext("to", context); defer LLVMDisposeModule(module);
+    var other = LLVMModuleCreateWithNameInContext("from", context);
+    if LLVMLinkModules2(module, other) != 0 { trap("Two empty modules fit together", 0); }
+    if over { LLVMDisposeModule(other); }
+}
+// The reader keeps the buffer, whether it can read the text or not.
+fn buffer_after_reader(over: bool): void {
+    var context = LLVMContextCreate(); defer LLVMContextDispose(context);
+    var module: void* = null; var message: u8* = null;
+    var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy("", 0, "empty");
+    if LLVMParseIRInContext(context, buffer, &module, &message) != 0 { trap("LLVM reads an empty text", 0); }
+    if over { LLVMDisposeMemoryBuffer(buffer); }
+}
+
+struct Program { name: u8*; run: function(void, bool); }
+export fn main(argc: i32, argv: u8**): i32 {
+    var programs: Program[10] = {
+        {"lose-context", lose_context}, {"lose-message", lose_message}, {"lose-empty-message", lose_empty_message},
+        {"lose-error-message", lose_error_message}, {"lose-buffer", lose_buffer}, {"lose-message-of-reader", lose_message_of_reader},
+        {"module-twice", module_twice}, {"module-after-context", module_after_context}, {"module-after-link", module_after_link},
+        {"buffer-after-reader", buffer_after_reader}
+    };
+    if argc == 2 && span_equal(argv[1], "list") {
+        foreach (var &program in &programs) { puts(program.name); }
+        return 0;
+    }
+    if argc == 2 && span_equal(argv[1], "correct") {
+        foreach (var &program in &programs) { program.run(false); }
+        puts("No mistakes");
+        return 0;
+    }
+    if argc == 2 {
+        foreach (var &program in &programs) { if span_equal(argv[1], program.name) { program.run(true); return 0; } }
+    }
+    puts("usage: memory_llvm_programs NAME|correct|list");
+    return 2;
+}

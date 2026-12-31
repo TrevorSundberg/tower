@@ -2,6 +2,7 @@ import tower;
 import .library.atomics;
 import .race_checker.paths;
 import .race_checker.system;
+import handles;
 import shadow;
 
 // The heap of the checked program. Marks around every block find whoever goes beyond its ends.
@@ -143,9 +144,10 @@ fn block_near(address: u64): Block* {
     return behind < bits(u64, block + 1) - address ? other : block;
 }
 
-// What the program has not given back, together for all blocks that it got at the same place.
-struct Loss { path: u32; thread: u32; blocks: u64; bytes: u64; }
-struct Losses { blocks: u64; bytes: u64; count: usize; places: Loss[16]; }
+// What the program has not given back, together for all that it got at the same place. Beside
+// the blocks of the heap these are objects that a library has made for it.
+struct Loss { path: u32; thread: u32; count: u64; bytes: u64; kind: u8*; }
+struct Losses { blocks: u64; bytes: u64; objects: u64; count: usize; places: Loss[16]; }
 fn heap_losses(out: Losses*): void {
     *out = default;
     for (var row: usize = 0 .. RowLength) {
@@ -156,18 +158,26 @@ fn heap_losses(out: Losses*): void {
             for (var i: usize = 0; i < convert(usize, ChunkBytes) / 8; i++) {
                 if marks[i] != MarkBlock { continue; }
                 var block = bits(Block*, (convert(u64, row) << 32) + (convert(u64, chunk) << 16) + convert(u64, i * 8));
-                if block.closed == PathNone { loss_add(out, block); }
+                if block.closed != PathNone { continue; }
+                out.blocks++;
+                out.bytes += block.size;
+                loss_add(out, {path: block.opened, thread: block.opener, count: 1, bytes: block.size, ..default});
             }
         }
     }
+    foreach (var &row in &handles.rows) {
+        for (var handle = *row; handle != null; handle = handle.next) {
+            if handle.closed != PathNone { continue; }
+            out.objects++;
+            loss_add(out, {path: handle.opened, thread: handle.opener, count: 1, kind: handle.kind, ..default});
+        }
+    }
 }
-fn loss_add(losses: Losses*, block: Block*): void {
-    losses.blocks++;
-    losses.bytes += block.size;
+fn loss_add(losses: Losses*, loss: Loss): void {
     var at: usize = 0;
-    while at < losses.count && losses.places[at].path != block.opened { at++; }
+    while at < losses.count && (losses.places[at].path != loss.path || losses.places[at].kind != loss.kind) { at++; }
     if at == countof(losses.places) { return; }
-    if at == losses.count { losses.places[losses.count++] = {path: block.opened, thread: block.opener, ..default}; }
-    losses.places[at].blocks++;
-    losses.places[at].bytes += block.size;
+    if at == losses.count { losses.places[losses.count++] = loss; return; }
+    losses.places[at].count += loss.count;
+    losses.places[at].bytes += loss.bytes;
 }

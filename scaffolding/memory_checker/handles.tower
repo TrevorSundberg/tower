@@ -1,0 +1,58 @@
+import tower;
+import .race_checker.paths;
+import .race_checker.system;
+
+// What a library such as LLVM has made for the program. The library allocates it by itself, so
+// it's no block of our heap. tools/instrument_llvm.tower knows the functions that make these
+// objects or take them back, and puts the calls into the program that report them here.
+struct Handle {
+    address: u64;
+    owner: u64;     // the object that takes this one along when it goes, or 0
+    kind: u8*;      // like "LLVM module"
+    opened: u32;    // the path to where the program got it
+    closed: u32;    // and to where it gave it back, PathNone before that
+    opener: u32;    // the threads that did so
+    closer: u32;
+    next: Handle*;  // in the same row
+}
+struct Handles { busy: u32; owners: bool; rows: Handle*[1024]; }
+var handles: Handles;
+
+// The last one that was at this address, or null.
+fn handle_at(address: u64): Handle* {
+    var handle = *handle_row(address);
+    while handle != null && handle.address != address { handle = handle.next; }
+    return handle;
+}
+fn handle_row(address: u64): Handle** {
+    return &handles.rows[convert(usize, ((address >>> 4) ^ (address >>> 14)) % countof(handles.rows))];
+}
+
+fn handle_open(kind: u8*, address: u64, owner: u64, path: u32, thread: u32): void {
+    if address == 0 { return; }
+    spin_enter(&handles.busy);
+    defer spin_leave(&handles.busy);
+    var handle = handle_at(address);
+    var next = handle == null ? *handle_row(address) : handle.next;
+    if handle == null { handle = bits(Handle*, race_memory(sizeof(Handle))); *handle_row(address) = handle; }
+    *handle = {address: address, owner: owner, kind: kind, opened: path, opener: thread, next: next, ..default};
+    if owner != 0 { handles.owners = true; }
+}
+
+// The program gives back an object. False if it doesn't have that one.
+fn handle_close(address: u64, path: u32, thread: u32): bool {
+    if address == 0 { return true; }
+    spin_enter(&handles.busy);
+    defer spin_leave(&handles.busy);
+    var handle = handle_at(address);
+    if handle == null || handle.closed != PathNone { return false; }
+    handle.closed = path;
+    handle.closer = thread;
+    if !handles.owners { return true; }
+    foreach (var &row in &handles.rows) {
+        for (var other = *row; other != null; other = other.next) {
+            if other.owner == address && other.closed == PathNone { other.closed = path; other.closer = thread; }
+        }
+    }
+    return true;
+}

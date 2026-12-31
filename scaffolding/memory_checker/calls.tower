@@ -6,6 +6,7 @@ import .library.link_name;
 import .library.optimization;
 import .race_checker.system;
 import globals;
+import handles;
 import heap;
 import locals;
 import report;
@@ -157,6 +158,22 @@ export fn memory_call_realloc(pointer: void*, size: usize): void* {
 }
 export fn memory_call_free(pointer: void*): void {
     if pointer != null && !close(pointer, *return_place()) { system_free(pointer); }
+}
+
+// Objects of a library. A function either returns one, or it writes the address of one to a
+// place, if it has any. See handles.tower.
+fn made(kind: u8*, address: u64, owner: u64, where: u64): void {
+    var caller = caller_now();
+    handle_open(kind, address, owner, caller_path(caller, where), caller.number);
+}
+export fn checker_object_made(kind: u8*, address: u64, owner: u64): void { made(kind, address, owner, *return_place()); }
+export fn checker_object_written(kind: u8*, place: u64*, written: u32, owner: u64): void {
+    if place != null && written != 0 { made(kind, *place, owner, *return_place()); }
+}
+export fn checker_object_gone(kind: u8*, address: u64): void {
+    var caller = caller_now();
+    var path = caller_path(caller, *return_place());
+    if !handle_close(address, path, caller.number) { report_object(kind, address, path, caller.number); }
 }
 
 // Functions of the C library that use memory of the program, and texts up to their zero byte.
