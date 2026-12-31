@@ -302,8 +302,7 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
 
-    // Default target detection also needs a fresh store. Keep its cold
-    // compiler startup away from the cached load measurement below.
+    // Default target detection also needs a fresh store.
     const defaults = await verifyDefaults(name, options);
     return {cSource:{optional:true,order:true,download:true,highlighting:true,optimization:true,commentStripping:true}, ...defaults};
   }
@@ -358,19 +357,22 @@ try {
     await context.close();
   }
 
-  async function verifyWorkspace([name, options]) {
-    // Warm both backends on the same example used for the timed execution.
-    const {page, context, errors} = await openWorkspace(options, 'memory');
+  async function verifyCachedLoads(name, page) {
+    assert.equal(browser.contexts().length, profiles.length, 'Only the warm workspace contexts should be open during cached loads');
     await page.locator('#execute').click();
     await expectBackendsMatch(page);
+    await expect(page.locator('#compiler-inputs')).toHaveText('Compiler · retained module environment · 0 source uploads (0 bytes)');
     for (const label of ['Tower load','LLVM load']) {
       const timing=page.locator(`#timings [data-label="${label}"]`);
       await expect(timing).toContainText('(cached)');
-      // A cached load takes under 1 ms on an idle machine. The limit catches a
-      // reload or recompilation; the message names a slow profile and label.
+      // Keep the latency budget independent of the cache and upload receipts.
       const measured=Number((await timing.textContent()).match(/([\d.]+) ms/)[1]);
+      console.log(`${name}: cached ${label} took ${measured} ms`);
       assert.ok(measured<20, `${name}: cached ${label} took ${measured} ms; the limit is 20 ms`);
     }
+  }
+
+  async function verifyWorkspace(name, {page, context, errors}) {
     await page.locator('#auto-execute').uncheck();
     await page.locator('#build-targets summary').click();
     await page.locator('#target-wasm').uncheck();
@@ -524,15 +526,19 @@ try {
     if (errors.length > 1) throw new AggregateError(errors, 'Multiple deployment checks failed');
     return outcomes.map(outcome => outcome.value);
   }
-  async function verifyProfile(profile) {
+  async function verifyProfile(profile, warmed) {
     const [migration, , workspace] = await runChecks([
-      () => verifyMigration(profile), () => verifyArchive(profile), () => verifyWorkspace(profile),
+      () => verifyMigration(profile), () => verifyArchive(profile), () => verifyWorkspace(profile[0], warmed),
     ]);
     console.log(workspace.name + ': backends agree; forward module bindings, editable grammar, persistence, native builds/downloads and equal columns verified.');
     return {...workspace, ...migration};
   }
+  // Finish both cold starts before timing either repeat. Reuse the same
+  // pages for native exports once the other browser checks can start.
+  const warmed = await runChecks(profiles.map(([, options]) => () => openWorkspace(options, 'memory')));
+  for (const [i, [name]] of profiles.entries()) await verifyCachedLoads(name, warmed[i].page);
   await runChecks([async () => {
-    report.browsers = await runChecks(profiles.map(profile => () => verifyProfile(profile)));
+    report.browsers = await runChecks(profiles.map((profile, i) => () => verifyProfile(profile, warmed[i])));
   }, verifyHost]);
 } catch (error) {
   const failures=[];
