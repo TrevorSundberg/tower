@@ -2,8 +2,8 @@ import tower;
 import .library.atomics;
 import .library.decimal_text;
 import .library.hex_text;
-import .race_checker.paths;
-import .race_checker.system;
+import paths;
+import system;
 
 // The text of a report. The first fault ends the program, because everything after it may
 // already work with wrong values.
@@ -13,13 +13,13 @@ var PathLines: usize = 64;
 
 // One report is enough. Other threads that find something wait here for the end.
 fn report_start(): void {
-    while tower_atomic_exchange_acq_rel_u32(&report.busy, 1) != 0 { race_system_pause(); }
+    while tower_atomic_exchange_acq_rel_u32(&report.busy, 1) != 0 { checker_system_pause(); }
     put("==================\n");
 }
 fn report_end(status: i32): void {
     put("==================\n");
-    race_system_write(&report.text[0], report.length);
-    race_system_stop(status);
+    checker_system_write(&report.text[0], report.length);
+    checker_system_stop(status);
 }
 
 fn put_bytes(text: u8*, length: usize): void {
@@ -47,7 +47,7 @@ fn put_address(address: u64): void {
 }
 // "program+0x1a2b" is counted from where the program's file starts in memory. llvm-objdump
 // and debuggers find it.
-fn put_place(address: u64): void { put("program+"); put_address(address - race_system_program(address)); }
+fn put_place(address: u64): void { put("program+"); put_address(address - checker_system_program(address)); }
 fn put_thread(number: u32): void {
     if number == 0 { put("the main thread"); } else { put("thread "); put_number(number); }
 }

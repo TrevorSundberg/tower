@@ -1,0 +1,70 @@
+import tower;
+import .library.atomics;
+
+// What the race checker and the memory checker need from an operating system. system_windows.tower,
+// system_linux.tower and system_macos.tower define it. They cannot use Tower's allocator, output or
+// thread hosts, because in a checked program those call the checker.
+extern fn checker_system_memory(bytes: usize): void*;           // zeros on pages of their own, or null
+extern fn checker_system_pause(): void;                         // lets another thread run
+extern fn checker_system_write(text: u8*, length: usize): void; // to standard error
+extern fn checker_system_stop(status: i32): void;               // ends the process at once
+extern fn checker_system_stack(low: u64*, high: u64*): void;    // of the thread that asks
+extern fn checker_system_watch(thread: void*): void;            // calls stack_leave(thread) when the thread that asks ends
+extern fn checker_system_watch_end(): void;                     // calls started_left() when the program ends
+extern fn checker_system_program(address: u64): u64;            // where the file with this address starts in memory, or 0
+
+// The exit status after a program that cannot be checked.
+var CheckerUnable: i32 = 67;
+
+// A lock in one word. Another thread holds it for less than a microsecond, unless the system
+// stops that thread in between.
+var SpinRounds: u32 = 100;
+fn spin_enter(word: u32*): void {
+    for (var round: u32 = 0; tower_atomic_exchange_acq_rel_u32(word, 1) != 0; round++) { spin_wait(round); }
+}
+fn spin_leave(word: u32*): void { tower_atomic_store_release_u32(word, 0); }
+fn spin_wait(round: u32): void {
+    if round < SpinRounds { tower_atomic_relax(); } else { checker_system_pause(); }
+}
+
+fn checker_text(text: u8*): void {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    checker_system_write(text, length);
+}
+// The checker cannot go on. It never guesses, because a missed mistake would look like none.
+fn checker_refuse(problem: u8*): void {
+    checker_text("The checker cannot go on: ");
+    checker_text(problem);
+    checker_text("\n");
+    checker_system_stop(CheckerUnable);
+}
+
+// Memory of the checker starts as zeros and stays for good. What is needed often comes from
+// larger pieces.
+var PieceBytes: usize = 1048576;
+var PieceStep: usize = 16;
+struct Piece { busy: u32; left: usize; next: u8*; }
+var piece: Piece;
+fn checker_memory(bytes: usize): void* {
+    var memory = piece_take(&piece, bytes);
+    if memory == null { checker_refuse("the system has no more memory"); }
+    return memory;
+}
+// Null if the system has no more memory.
+fn piece_take(from: Piece*, bytes: usize): void* {
+    if bytes > PieceBytes / 16 { return checker_system_memory(bytes); }
+    bytes = (bytes + PieceStep - 1) & ~(PieceStep - 1);
+    spin_enter(&from.busy);
+    defer spin_leave(&from.busy);
+    if from.left < bytes {
+        var more = checker_system_memory(PieceBytes);
+        if more == null { return null; }
+        from.next = bits(u8*, more);
+        from.left = PieceBytes;
+    }
+    var memory = from.next;
+    from.next += bytes;
+    from.left -= bytes;
+    return bits(void*, memory);
+}

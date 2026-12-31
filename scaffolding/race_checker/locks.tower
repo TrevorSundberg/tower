@@ -1,10 +1,11 @@
 import tower;
+import .checker.system;
+import .checker.text;
 import accesses;
 import cells;
 import report;
 import stacks;
 import syncs;
-import system;
 import threads;
 
 // Which locks a thread holds, and in which orders threads take them. If a thread takes a
@@ -47,7 +48,7 @@ fn lock_enter(lock: void*, where: u64): void {
         if thread.held[i].address == taken.address { report_taken_twice(thread, &thread.held[i], taken.path); return; }
         order_learn(thread, &thread.held[i], &taken);
     }
-    if thread.held_count == countof(thread.held) { race_refuse("a thread holds too many locks at once"); }
+    if thread.held_count == countof(thread.held) { checker_refuse("a thread holds too many locks at once"); }
     thread.held[thread.held_count++] = taken;
 }
 // The thread is about to give it back.
@@ -107,8 +108,8 @@ fn order_learn(thread: RaceThread*, held: HeldLock*, taken: HeldLock*): void {
     else {
         number = ++orders.count;    // zero stands for none
         var piece = convert(usize, number / OrdersAtOnce);
-        if piece == countof(orders.pieces) { race_refuse("the program takes its locks in too many orders"); }
-        if orders.pieces[piece] == null { orders.pieces[piece] = bits(LockOrder*, race_memory(OrdersAtOnce * sizeof(LockOrder))); }
+        if piece == countof(orders.pieces) { checker_refuse("the program takes its locks in too many orders"); }
+        if orders.pieces[piece] == null { orders.pieces[piece] = bits(LockOrder*, checker_memory(OrdersAtOnce * sizeof(LockOrder))); }
     }
     *order_at(number) = {second: second.number, life: second.life, record: thread.record, held_path: held.path, path: taken.path, next: first.orders};
     first.orders = number;

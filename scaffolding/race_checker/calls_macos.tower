@@ -1,11 +1,11 @@
 import tower;
+import .checker.system_macos;
 import accesses;
 import calls;
 import calls_posix;
 import locks;
 import stacks;
 import syncs;
-import system_macos;
 
 // The functions of macOS by which threads order each other.
 // tools/instrument_llvm.tower sends the calls of a checked program here.

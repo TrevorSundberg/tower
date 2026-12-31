@@ -1,8 +1,8 @@
 import tower;
 import .library.link_name;
 import .library.optimization;
-import .race_checker.paths;
-import .race_checker.system;
+import paths;
+import system;
 
 // The threads of a checked program, and the functions that each of them is in. Every checked
 // function calls caller_enter when it starts and caller_leave when it ends.
@@ -47,7 +47,7 @@ fn caller_found(here: u64): Caller* {
     var caller = caller_of_stack(here) ?? caller_open();
     spin_enter(&callers.busy);
     var row = &callers.stacks[convert(usize, (here >>> 32) & 0xffff)];
-    if *row == null { *row = bits(Caller**, race_memory(65536 * sizeof(Caller*))); }
+    if *row == null { *row = bits(Caller**, checker_memory(65536 * sizeof(Caller*))); }
     (*row)[convert(usize, (here >>> 16) & 0xffff)] = caller;
     spin_leave(&callers.busy);
     return caller;
@@ -63,17 +63,17 @@ fn caller_of_stack(address: u64): Caller* {
 fn caller_open(): Caller* {
     var low: u64 = 0;
     var high: u64 = 0;
-    race_system_stack(&low, &high);
+    checker_system_stack(&low, &high);
     checker_stack_renew(low, high - low);
     spin_enter(&callers.busy);
     if callers.count == 0 { paths_start(); }
     var caller = callers.ended;
     if caller != null { callers.ended = caller.next_ended; }
     else {
-        caller = bits(Caller*, race_memory(sizeof(Caller)));
-        caller.frames = bits(Frame*, race_memory(FramesPerCaller * sizeof(Frame)));
+        caller = bits(Caller*, checker_memory(sizeof(Caller)));
+        caller.frames = bits(Frame*, checker_memory(FramesPerCaller * sizeof(Frame)));
         caller.frames[0].path = PathStart;
-        caller.places = bits(u64*, race_memory(FramesPerCaller * sizeof(u64)));
+        caller.places = bits(u64*, checker_memory(FramesPerCaller * sizeof(u64)));
         caller.next = callers.all;
         callers.all = caller;
     }
@@ -82,10 +82,10 @@ fn caller_open(): Caller* {
     caller.stack_low = low;
     caller.stack_size = high - low;
     spin_leave(&callers.busy);
-    if caller.number != 0 { race_system_watch(bits(void*, caller)); }
+    if caller.number != 0 { checker_system_watch(bits(void*, caller)); }
     return caller;
 }
-// The thread ends, and the system may use the memory of its stack for anything. See race_system_watch.
+// The thread ends, and the system may use the memory of its stack for anything. See checker_system_watch.
 export fn stack_leave(thread: void*): void {
     var caller = bits(Caller*, thread);
     checker_stack_renew(caller.stack_low, caller.stack_size);
@@ -100,7 +100,7 @@ export fn stack_leave(thread: void*): void {
 fn caller_enter(name: u8*, place: u64): void {
     var caller = caller_now();
     var depth = ++caller.depth;
-    if depth == FramesPerCaller { race_refuse("a thread is in too many functions at once"); }
+    if depth == FramesPerCaller { checker_refuse("a thread is in too many functions at once"); }
     caller.frames[depth] = {name: name, path: PathNone};
     caller.places[depth] = place;
 }

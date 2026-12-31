@@ -1,10 +1,10 @@
 import tower;
+import .checker.system;
 import .library.atomics;
 import accesses;
 import cells;
 import clocks;
 import syncs;
-import system;
 import threads;
 
 // Atomic operations of the program. The checker carries them out itself, one at a time for

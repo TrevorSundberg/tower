@@ -1,4 +1,6 @@
 import tower;
+import .checker.system;
+import .checker.system_windows;
 import accesses;
 import buffers;
 import calls;
@@ -8,8 +10,6 @@ import locks;
 import stacks;
 import started;
 import syncs;
-import system;
-import system_windows;
 
 // The functions of Windows by which threads start, end and order each other, its heap and files.
 // tools/instrument_llvm.tower sends the calls of a checked program here.
@@ -104,7 +104,7 @@ export fn race_call_InitOnceComplete(control: usize*, flags: u32, context: void*
 struct GivenWork { callback: function(void, void*, void*, void*); argument: void*; }
 var WorkEnd: u64 = 8;
 export fn race_call_CreateThreadpoolWork(callback: function(void, void*, void*, void*), argument: void*, environment: void*): void* {
-    var given = bits(GivenWork*, race_memory(sizeof(GivenWork)));
+    var given = bits(GivenWork*, checker_memory(sizeof(GivenWork)));
     *given = {callback: callback, argument: argument};
     return CreateThreadpoolWork(race_work_entry, bits(void*, given), environment);
 }
@@ -137,7 +137,7 @@ export fn race_call_HeapFree(heap: void*, flags: u32, pointer: void*): i32 {
     return pointer == null || heap_close(thread_now(), pointer, *return_place()) ? 1 : HeapFree(heap, flags, pointer);
 }
 export fn race_call_HeapReAlloc(heap: void*, flags: u32, pointer: void*, size: usize): void* {
-    if flags != 0 { race_refuse("HeapReAlloc has only its simplest form here"); }
+    if flags != 0 { checker_refuse("HeapReAlloc has only its simplest form here"); }
     return heap_move(thread_now(), pointer, size, *return_place());
 }
 

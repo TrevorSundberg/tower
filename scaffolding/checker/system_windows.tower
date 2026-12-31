@@ -22,15 +22,15 @@ var ReadAndWrite: u32 = 4;
 var StandardError: u32 = 4294967284;    // -12
 var ModuleOfAddress: u32 = 6;           // and do not count it as used
 
-export fn race_system_memory(bytes: usize): void* { return VirtualAlloc(null, bytes, ReserveAndCommit, ReadAndWrite); }
-export fn race_system_pause(): void { SwitchToThread(); }
-export fn race_system_write(text: u8*, length: usize): void {
+export fn checker_system_memory(bytes: usize): void* { return VirtualAlloc(null, bytes, ReserveAndCommit, ReadAndWrite); }
+export fn checker_system_pause(): void { SwitchToThread(); }
+export fn checker_system_write(text: u8*, length: usize): void {
     var written: u32 = 0;
     WriteFile(GetStdHandle(StandardError), text, convert(u32, length), &written, null);
 }
-export fn race_system_stop(status: i32): void { TerminateProcess(GetCurrentProcess(), convert(u32, status)); }
-export fn race_system_stack(low: u64*, high: u64*): void { GetCurrentThreadStackLimits(low, high); }
-export fn race_system_program(address: u64): u64 {
+export fn checker_system_stop(status: i32): void { TerminateProcess(GetCurrentProcess(), convert(u32, status)); }
+export fn checker_system_stack(low: u64*, high: u64*): void { GetCurrentThreadStackLimits(low, high); }
+export fn checker_system_program(address: u64): u64 {
     var module: u64 = 0;
     return GetModuleHandleExW(ModuleOfAddress, address, &module) == 0 ? 0 : module;
 }
@@ -38,15 +38,15 @@ export fn race_system_program(address: u64): u64 {
 // Windows calls stack_leave with the value of every thread that ends.
 struct WatchedThreads { busy: u32; known: bool; index: u32; }
 var watched_threads: WatchedThreads;
-export fn race_system_watch(thread: void*): void {
+export fn checker_system_watch(thread: void*): void {
     spin_enter(&watched_threads.busy);
     if !watched_threads.known {
         watched_threads.index = FlsAlloc(stack_leave);
         watched_threads.known = true;
     }
     spin_leave(&watched_threads.busy);
-    if FlsSetValue(watched_threads.index, thread) == 0 { race_refuse("Windows cannot tell when a thread ends"); }
+    if FlsSetValue(watched_threads.index, thread) == 0 { checker_refuse("Windows cannot tell when a thread ends"); }
 }
-export fn race_system_watch_end(): void {
-    if call_at_end(started_left) != 0 { race_refuse("the C library does not take a function for the end"); }
+export fn checker_system_watch_end(): void {
+    if call_at_end(started_left) != 0 { checker_refuse("the C library does not take a function for the end"); }
 }

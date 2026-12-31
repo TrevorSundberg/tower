@@ -1,9 +1,9 @@
 import tower;
+import .checker.paths;
+import .checker.scripted_system;
+import .checker.system;
 import .library.random;
 import .library.testing;
-import .race_checker.paths;
-import .race_checker.scripted_system;
-import .race_checker.system;
 import handles;
 import heap;
 import shadow;
@@ -18,7 +18,7 @@ fn plain_first_wrong(plain: PlainMarks*, at: usize, size: usize): usize {
 }
 test() {
     // Around the end of 64 KiB, where the marks go on in another table.
-    var memory = race_system_memory(3 * convert(usize, ChunkBytes));
+    var memory = checker_system_memory(3 * convert(usize, ChunkBytes));
     var start = (bits(u64, memory) | (ChunkBytes - 1)) + 1 + ChunkBytes - PlainBytes / 2;
     var plain: PlainMarks;
     plain.random.seed(1, 1);

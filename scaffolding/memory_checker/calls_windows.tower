@@ -1,6 +1,6 @@
 import tower;
-import .race_checker.system;
-import .race_checker.system_windows;
+import .checker.system;
+import .checker.system_windows;
 import calls;
 
 // The heap of Windows, which programs without the C library use.

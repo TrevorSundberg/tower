@@ -1,10 +1,10 @@
 import tower;
+import .checker.paths;
+import .checker.scripted_system;
+import .checker.system;
 import .library.testing;
 import cells;
 import clocks;
-import paths;
-import scripted_system;
-import system;
 import threads;
 
 // A thread takes over the place of an earlier one only if its starter knows that one's end.
@@ -59,5 +59,5 @@ test() {
     threads.slot_count = FreedSlot - 1;
     assert(thread_open(null, PathNone).slot == FreedSlot - 1 && scripted_system.status == 0, "the last but one");
     thread_open(null, PathNone);
-    assert(scripted_system.status == RaceUnable, "there is no other one");
+    assert(scripted_system.status == CheckerUnable, "there is no other one");
 }

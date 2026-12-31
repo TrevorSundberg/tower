@@ -1,6 +1,6 @@
 import tower;
+import .checker.system;
 import cells;
-import system;
 import threads;
 
 // Where the checker keeps what it knows about an address. The program's memory is divided
@@ -30,10 +30,10 @@ fn chunk_open(address: u64): Chunk* {
     if chunk != null { return chunk; }
     spin_enter(&shadow.busy);
     var row = &shadow.rows[convert(usize, (address >>> RowShift) & 0xffff)];
-    if *row == null { *row = bits(Chunk**, race_memory(RowLength * sizeof(usize))); }
+    if *row == null { *row = bits(Chunk**, checker_memory(RowLength * sizeof(usize))); }
     var place = &(*row)[convert(usize, (address >>> ChunkShift) & 0xffff)];
     if *place == null {
-        *place = bits(Chunk*, race_memory(ChunkHeader + convert(usize, ChunkBytes) / 8 * WordCells * sizeof(u64)));
+        *place = bits(Chunk*, checker_memory(ChunkHeader + convert(usize, ChunkBytes) / 8 * WordCells * sizeof(u64)));
     }
     chunk = *place;
     spin_leave(&shadow.busy);

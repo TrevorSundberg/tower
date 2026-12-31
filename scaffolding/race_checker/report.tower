@@ -1,14 +1,12 @@
 import tower;
-import .library.atomics;
-import .library.decimal_text;
-import .library.hex_text;
+import .checker.paths;
+import .checker.system;
+import .checker.text;
 import .library.optimization;
 import blocks;
 import cells;
 import clocks;
-import paths;
 import shadow;
-import system;
 import threads;
 
 // The text about a race. The first one ends the program, because everything after it may
@@ -26,62 +24,10 @@ import threads;
 //
 // "program+0x1a2b" is the place behind the instruction, counted from where the program's file
 // starts in memory. llvm-objdump and debuggers find it.
-struct Report { busy: u32; length: usize; text: u8[65536]; }
-var report: Report;
-var PathLines: usize = 64;
+var RaceFound: i32 = 66;    // the exit status, as in LLVM's checker
+fn report_open(what: u8*): void { report_start(); put(what); put("\n\n"); }
+fn report_close(): void { report_end(RaceFound); }
 
-// One report is enough. Other threads that find something wait here for the end.
-fn report_open(what: u8*): void {
-    while tower_atomic_exchange_acq_rel_u32(&report.busy, 1) != 0 { race_system_pause(); }
-    put("==================\n"); put(what); put("\n\n");
-}
-fn report_close(): void {
-    put("==================\n");
-    race_system_write(&report.text[0], report.length);
-    race_system_stop(RaceFound);
-}
-
-fn put_bytes(text: u8*, length: usize): void {
-    if report.length + length > countof(report.text) { return; }
-    copy(&report.text[report.length], text, length);
-    report.length += length;
-}
-fn put(text: u8*): void {
-    var length: usize = 0;
-    while text[length] != 0 { length++; }
-    put_bytes(text, length);
-}
-fn put_number(value: u64): void {
-    var digits: DecimalText;
-    put_bytes(&digits[0], decimal_unsigned(&digits[0], value));
-}
-fn put_address(address: u64): void {
-    var digits: HexDigits;
-    var count: usize = 1;
-    while count < HexDigitCapacity && (address >>> convert(u64, count * 4)) != 0 { count++; }
-    put("0x");
-    put_bytes(&digits[0], hex_unsigned(&digits[0], address, count));
-}
-fn put_place(address: u64): void { put("program+"); put_address(address - race_system_program(address)); }
-fn put_thread(number: u32): void {
-    if number == 0 { put("the main thread"); } else { put("thread "); put_number(number); }
-}
-
-// One line for each function, the innermost first.
-fn put_path(path: u32): void {
-    var instruction: u64 = 0;
-    for (var line: usize = 0; path > PathCut && line < PathLines; ) {
-        var step = path_at(path);
-        path = step.before & ~PathInstruction;
-        if (step.before & PathInstruction) != 0 { instruction = step.value; continue; }
-        put("    #"); put_number(line++); put(" "); put(bits(u8*, step.value));
-        if instruction != 0 { put(" ("); put_place(instruction); put(")"); instruction = 0; }
-        put("\n");
-    }
-    if instruction != 0 { put("    "); put_place(instruction); put("\n"); }
-    if path != PathStart { put("    ...\n"); }
-    put("\n");
-}
 fn put_access(which: u8*, cell: u64, address: u64, size: u64, number: u32): void {
     put(which);
     if (cell & CellPlain) == 0 { put("atomic "); }
@@ -98,7 +44,7 @@ fn put_memory(address: u64): void {
         put_path(block.path);
     } else if thread != null {
         put("The memory is on the stack of "); put_thread(thread.number); put(".\n\n");
-    } else if race_system_program(address) != 0 {
+    } else if checker_system_program(address) != 0 {
         put("The memory is a global variable at "); put_place(address); put(".\n\n");
     }
 }

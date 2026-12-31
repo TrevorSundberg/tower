@@ -1,14 +1,15 @@
 import tower;
+import .checker.paths;
+import .checker.scripted_system;
+import .checker.system;
 import .library.byte_span;
 import .library.testing;
 import buffers;
 import calls;
 import cells;
-import paths;
-import scripted_system;
+import scripted_threads;
 import shadow;
 import stacks;
-import system;
 import threads;
 
 extern fn fopen(path: u8*, mode: u8*): void*;

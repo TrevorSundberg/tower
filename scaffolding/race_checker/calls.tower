@@ -1,11 +1,11 @@
 import tower;
+import .checker.paths;
+import .checker.system;
 import .library.link_name;
 import accesses;
 import atomics;
 import heap;
-import paths;
 import stacks;
-import system;
 
 // The functions that LLVM's pass puts into a checked program, in place of LLVM's runtime,
 // and those of the C library that tools/instrument_llvm.tower sends here.
@@ -21,7 +21,7 @@ import system;
 export fn __tsan_func_entry(name: u8*): void {
     var thread = thread_now();
     var frame = thread.top + 1;
-    if frame == thread.frames_end { race_refuse("a thread is in too many functions at once"); }
+    if frame == thread.frames_end { checker_refuse("a thread is in too many functions at once"); }
     frame.name = name;
     frame.path = PathNone;
     thread.top = frame;

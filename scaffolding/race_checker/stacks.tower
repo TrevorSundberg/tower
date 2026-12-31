@@ -1,11 +1,11 @@
 import tower;
+import .checker.paths;
+import .checker.system;
 import .library.link_name;
 import .library.optimization;
 import clocks;
-import paths;
 import shadow;
 import syncs;
-import system;
 import threads;
 
 // The checker finds the current thread by the stack that it runs on. That needs no storage
@@ -31,7 +31,7 @@ fn thread_found(): RaceThread* {
         // for work.
         thread = thread_open(null, PathNone);
         stack_enter(thread);
-        if thread.number != 0 { race_system_watch(bits(void*, thread)); }
+        if thread.number != 0 { checker_system_watch(bits(void*, thread)); }
     }
     chunk_open(here).owner = thread;
     return thread;
@@ -44,7 +44,7 @@ fn thread_found(): RaceThread* {
 fn stack_enter(thread: RaceThread*): void {
     var low: u64 = 0;
     var high: u64 = 0;
-    race_system_stack(&low, &high);
+    checker_system_stack(&low, &high);
     thread.stack_low = low;
     thread.stack_size = high - low;
     stack_forget(thread);
@@ -66,5 +66,5 @@ fn stack_forget(thread: RaceThread*): void {
     memory_forget(thread.stack_low, thread.stack_size);
     syncs_forget(thread.stack_low, thread.stack_size);
 }
-// See race_system_watch.
+// See checker_system_watch.
 export fn stack_leave(thread: void*): void { stack_close(bits(RaceThread*, thread), null); }

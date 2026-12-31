@@ -30,8 +30,8 @@ var paths: Paths;
 
 fn path_at(path: u32): PathStep* { return &paths.steps[path / PathsAtOnce][path % PathsAtOnce]; }
 fn paths_start(): void {
-    paths.buckets = bits(u32*, race_memory(PathBuckets * sizeof(u32)));
-    paths.steps[0] = bits(PathStep*, race_memory(PathsAtOnce * sizeof(PathStep)));
+    paths.buckets = bits(u32*, checker_memory(PathBuckets * sizeof(u32)));
+    paths.steps[0] = bits(PathStep*, checker_memory(PathsAtOnce * sizeof(PathStep)));
     paths.count = PathCut + 1;
 }
 
@@ -59,7 +59,7 @@ fn path_step(before: u32, value: u64): u32 {
     if path != PathNone || paths.count == PathMost { return path; }
     path = paths.count;
     if path % PathsAtOnce == 0 {
-        paths.steps[path / PathsAtOnce] = bits(PathStep*, race_memory(PathsAtOnce * sizeof(PathStep)));
+        paths.steps[path / PathsAtOnce] = bits(PathStep*, checker_memory(PathsAtOnce * sizeof(PathStep)));
     }
     *path_at(path) = {value: value, before: before, next: *bucket};
     paths.count++;

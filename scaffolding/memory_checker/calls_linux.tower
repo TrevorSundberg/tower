@@ -1,5 +1,5 @@
 import tower;
-import .race_checker.system_linux;
+import .checker.system_linux;
 import calls;
 
 // What the checker needs on Linux. The C library has everything that programs call there.

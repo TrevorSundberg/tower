@@ -1,17 +1,18 @@
 import tower;
+import .checker.paths;
+import .checker.scripted_system;
+import .checker.system;
 import .library.byte_span;
 import .library.testing;
 import accesses;
 import blocks;
 import cells;
 import heap;
-import paths;
 import report;
-import scripted_system;
+import scripted_threads;
 import shadow;
 import stacks;
 import syncs;
-import system;
 import threads;
 
 // The complete text about a race on the heap.

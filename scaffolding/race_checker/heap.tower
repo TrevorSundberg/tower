@@ -1,10 +1,10 @@
 import tower;
+import .checker.system;
 import accesses;
 import blocks;
 import locks;
 import report;
 import syncs;
-import system;
 import threads;
 
 // The heap of the checked program. It is the checker's own, so memory that the program gives
@@ -70,7 +70,7 @@ fn heap_close(thread: RaceThread*, pointer: void*, where: u64): bool {
 // A new block for a new size, so whoever still uses the old one is found. Null if there is
 // no memory. Then the old block stays.
 fn heap_move(thread: RaceThread*, pointer: void*, size: usize, where: u64): void* {
-    if !block_known(bits(u64, pointer)) { race_refuse("a block changes its size that comes from code without checks"); }
+    if !block_known(bits(u64, pointer)) { checker_refuse("a block changes its size that comes from code without checks"); }
     var moved = heap_open(thread, size, where);
     if moved == null { return null; }
     var before = convert(usize, (bits(Block*, pointer) - 1).size);

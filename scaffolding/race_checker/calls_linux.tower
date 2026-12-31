@@ -1,4 +1,6 @@
 import tower;
+import .checker.system;
+import .checker.system_linux;
 import accesses;
 import calls;
 import calls_posix;
@@ -6,8 +8,6 @@ import clocks;
 import locks;
 import stacks;
 import syncs;
-import system;
-import system_linux;
 
 // The functions of glibc by which threads order each other.
 // tools/instrument_llvm.tower sends the calls of a checked program here.
@@ -23,7 +23,7 @@ extern fn pthread_once(control: void*, initialize: function(void)): i32;
 
 export fn race_call_pthread_mutex_lock(mutex: void*): i32 {
     lock_enter(mutex, *return_place());
-    if pthread_mutex_lock(mutex) != 0 { race_refuse("the program takes something that is no lock"); }
+    if pthread_mutex_lock(mutex) != 0 { checker_refuse("the program takes something that is no lock"); }
     sync_learn(thread_now(), bits(u64, mutex));
     return 0;
 }

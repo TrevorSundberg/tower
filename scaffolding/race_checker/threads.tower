@@ -1,8 +1,8 @@
 import tower;
+import .checker.paths;
+import .checker.system;
 import cells;
 import clocks;
-import paths;
-import system;
 
 // The threads of the checked program.
 //
@@ -86,7 +86,7 @@ fn slot_take(thread: RaceThread*, starter: u32, path: u32): void {
         slot++;
     }
     if slot == threads.slot_count {
-        if slot == FreedSlot { race_refuse("255 places for threads are not enough. The program has too many at once, or they order each other too often"); }
+        if slot == FreedSlot { checker_refuse("255 places for threads are not enough. The program has too many at once, or they order each other too often"); }
         threads.slot_count++;
     }
     threads.slots[slot].taken = true;
@@ -98,9 +98,9 @@ fn slot_take(thread: RaceThread*, starter: u32, path: u32): void {
 
     thread.record = threads.record_count;
     var piece = thread.record / RecordsAtOnce;
-    if convert(usize, piece) == countof(threads.records) { race_refuse("the program starts too many threads"); }
+    if convert(usize, piece) == countof(threads.records) { checker_refuse("the program starts too many threads"); }
     if thread.record % RecordsAtOnce == 0 {
-        threads.records[piece] = bits(ThreadRecord*, race_memory(RecordsAtOnce * sizeof(ThreadRecord)));
+        threads.records[piece] = bits(ThreadRecord*, checker_memory(RecordsAtOnce * sizeof(ThreadRecord)));
     }
     *record_at(thread.record) = {number: thread.number, starter: starter, path: path,
         slot: convert(u32, slot), first: time, last: LastTime};
@@ -137,8 +137,8 @@ fn thread_open(starter: RaceThread*, path: u32): RaceThread* {
     var thread = threads.ended;
     if thread != null { threads.ended = thread.next_ended; }
     else {
-        thread = bits(RaceThread*, race_memory(sizeof(RaceThread)));
-        thread.frames = bits(Frame*, race_memory(FramesPerThread * sizeof(Frame)));
+        thread = bits(RaceThread*, checker_memory(sizeof(RaceThread)));
+        thread.frames = bits(Frame*, checker_memory(FramesPerThread * sizeof(Frame)));
         thread.frames[0].path = PathStart;
         thread.frames_end = thread.frames + FramesPerThread;
         thread.next = threads.all;

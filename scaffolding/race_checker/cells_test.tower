@@ -1,8 +1,8 @@
 import tower;
+import .checker.scripted_system;
 import .library.testing;
 import cells;
 import clocks;
-import scripted_system;
 
 // An access by the thread in `slot` at `time`, without a path.
 fn seen(slot: u64, time: u64, kind: u64, bytes: u64): u64 {

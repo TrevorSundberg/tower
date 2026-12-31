@@ -1,6 +1,6 @@
 import tower;
-import .race_checker.paths;
-import .race_checker.system;
+import .checker.paths;
+import .checker.system;
 
 // What a library such as LLVM has made for the program. The library allocates it by itself, so
 // it's no block of our heap. tools/instrument_llvm.tower knows the functions that make these
@@ -34,7 +34,7 @@ fn handle_open(kind: u8*, address: u64, owner: u64, path: u32, thread: u32): voi
     defer spin_leave(&handles.busy);
     var handle = handle_at(address);
     var next = handle == null ? *handle_row(address) : handle.next;
-    if handle == null { handle = bits(Handle*, race_memory(sizeof(Handle))); *handle_row(address) = handle; }
+    if handle == null { handle = bits(Handle*, checker_memory(sizeof(Handle))); *handle_row(address) = handle; }
     *handle = {address: address, owner: owner, kind: kind, opened: path, opener: thread, next: next, ..default};
     if owner != 0 { handles.owners = true; }
 }

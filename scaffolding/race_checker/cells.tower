@@ -1,7 +1,7 @@
 import tower;
+import .checker.system;
 import .library.atomics;
 import clocks;
-import system;
 
 // What the checker remembers of 8 bytes of the program's memory: every access that a later
 // one can still race with. Each of them is a cell of 64 bits:
@@ -131,7 +131,7 @@ fn cells_record(cells: u64*, access: u64, clock: Clock*): u64 {
     }
     if free == null {
         // The last cell moves into a new group and makes room for its address.
-        var more = bits(u64*, race_memory(GroupCells * sizeof(u64)));
+        var more = bits(u64*, checker_memory(GroupCells * sizeof(u64)));
         more[0] = group[last];
         free = &more[1];
         *free = access;

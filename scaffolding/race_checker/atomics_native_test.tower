@@ -1,11 +1,11 @@
 import tower;
+import .checker.paths;
+import .checker.scripted_system;
 import .library.random;
 import .library.testing;
 import atomics;
 import cells;
 import clocks;
-import paths;
-import scripted_system;
 import shadow;
 import syncs;
 import threads;

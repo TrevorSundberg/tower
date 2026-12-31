@@ -1,6 +1,6 @@
 import tower;
 import .checker.callers;
-import .race_checker.system;
+import .checker.system;
 import shadow;
 
 // Variables whose address a function takes lie here and not on the stack, so whoever still
@@ -30,10 +30,10 @@ fn locals_open(size: u64): u64 {
     if size > LargestFrame { return 0; }
     var frame = frame_size(size);
     var caller = caller_now();
-    if caller.more == null { caller.more = race_memory(sizeof(Locals)); }
+    if caller.more == null { caller.more = checker_memory(sizeof(Locals)); }
     var ring = &bits(Locals*, caller.more).rings[frame.kind];
     if ring.frames == 0 {
-        ring.frames = bits(u64, race_memory(convert(usize, RingBytes)));
+        ring.frames = bits(u64, checker_memory(convert(usize, RingBytes)));
         mark(ring.frames, RingBytes, MarkOver);
     }
     if ring.used == RingBytes / frame.bytes { return 0; }

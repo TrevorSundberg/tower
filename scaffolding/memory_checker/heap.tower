@@ -1,7 +1,7 @@
 import tower;
+import .checker.paths;
+import .checker.system;
 import .library.atomics;
-import .race_checker.paths;
-import .race_checker.system;
 import handles;
 import shadow;
 
@@ -41,11 +41,11 @@ var free_blocks: FreeBlocks[144];   // one list for each kind
 struct Unused { busy: u32; next: u64; left: usize; }
 var unused: Unused;
 fn unused_take(bytes: usize): Block* {
-    if bytes > PieceBytes / 16 { return bits(Block*, race_system_memory(bytes)); }
+    if bytes > PieceBytes / 16 { return bits(Block*, checker_system_memory(bytes)); }
     spin_enter(&unused.busy);
     defer spin_leave(&unused.busy);
     if unused.left < bytes {
-        var piece = race_system_memory(PieceBytes);
+        var piece = checker_system_memory(PieceBytes);
         if piece == null { return null; }
         mark(bits(u64, piece), PieceBytes, MarkHeap);
         unused = {busy: unused.busy, next: bits(u64, piece), left: PieceBytes};

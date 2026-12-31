@@ -1,8 +1,8 @@
 import tower;
+import .checker.system;
 import .library.atomics;
 import clocks;
 import shadow;
-import system;
 import threads;
 
 // Places in memory by which threads order each other: locks, semaphores and atomic values.
@@ -46,7 +46,7 @@ fn sync_open(address: u64): Sync* {
     if sync != null { return sync; }
     spin_enter(&syncs.busy);
     defer spin_leave(&syncs.busy);
-    if chunk.syncs == null { chunk.syncs = bits(u32*, race_memory(convert(usize, ChunkBytes) / 8 * sizeof(u32))); }
+    if chunk.syncs == null { chunk.syncs = bits(u32*, checker_memory(convert(usize, ChunkBytes) / 8 * sizeof(u32))); }
     sync = sync_in(chunk, address);
     if sync != null { return sync; }
     var number = syncs.unused;
@@ -54,8 +54,8 @@ fn sync_open(address: u64): Sync* {
     else {
         number = ++syncs.count;     // zero stands for none
         var piece = convert(usize, number / SyncsAtOnce);
-        if piece == countof(syncs.pieces) { race_refuse("the program has too many locks and atomic values"); }
-        if syncs.pieces[piece] == null { syncs.pieces[piece] = bits(Sync*, race_memory(SyncsAtOnce * sizeof(Sync))); }
+        if piece == countof(syncs.pieces) { checker_refuse("the program has too many locks and atomic values"); }
+        if syncs.pieces[piece] == null { syncs.pieces[piece] = bits(Sync*, checker_memory(SyncsAtOnce * sizeof(Sync))); }
     }
     sync = sync_at(number);
     var place = sync_place(chunk, address);

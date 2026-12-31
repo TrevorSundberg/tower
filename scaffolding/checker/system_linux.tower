@@ -9,12 +9,12 @@ extern fn pthread_attr_getstack(attributes: void*, low: u64*, size: u64*): i32;
 extern fn pthread_attr_destroy(attributes: void*): i32;
 
 // MAP_PRIVATE, MAP_ANONYMOUS and MAP_NORESERVE: most of it is never used.
-export fn race_system_memory(bytes: usize): void* { return posix_memory(bytes, 0x4022); }
-export fn race_system_stack(low: u64*, high: u64*): void {
+export fn checker_system_memory(bytes: usize): void* { return posix_memory(bytes, 0x4022); }
+export fn checker_system_stack(low: u64*, high: u64*): void {
     var attributes: u64[8]; // 56 bytes on x64, 64 on arm64
     var size: u64 = 0;
     if pthread_getattr_np(pthread_self(), &attributes[0]) != 0 || pthread_attr_getstack(&attributes[0], low, &size) != 0 {
-        race_refuse("Linux does not say where a stack is");
+        checker_refuse("Linux does not say where a stack is");
     }
     *high = *low + size;
     pthread_attr_destroy(&attributes[0]);

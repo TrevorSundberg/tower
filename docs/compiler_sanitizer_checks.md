@@ -92,7 +92,9 @@ that must be found in every run, and correct ones that must stay silent.
 [scaffolding/memory_checker](../scaffolding/memory_checker/calls.tower) finds memory that a program
 uses although it does not belong to it, and memory that it never gives back. It is written in Tower
 too. LLVM's AddressSanitizer needs Visual C++ on Windows, and has nothing for Windows on arm64.
-LLVM only puts in the calls, as for the race checker. What the calls do is ours.
+LLVM only puts in the calls, as for the race checker. What the calls do is ours. What both checkers
+need from the system, and the text of a report, is in
+[scaffolding/checker](../scaffolding/checker/system.tower).
 
 It finds:
 

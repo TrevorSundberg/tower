@@ -1,9 +1,9 @@
 import tower;
 import .checker.callers;
+import .checker.paths;
+import .checker.system;
 import .checker.text;
 import .library.optimization;
-import .race_checker.paths;
-import .race_checker.system;
 import globals;
 import handles;
 import heap;

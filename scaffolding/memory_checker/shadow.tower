@@ -1,6 +1,6 @@
 import tower;
+import .checker.system;
 import .library.optimization;
-import .race_checker.system;
 
 // Which bytes of its memory the program may use. Every 8 bytes have a mark:
 //
@@ -40,9 +40,9 @@ fn mark_open(address: u64): u8* {
     if mark != null { return mark; }
     spin_enter(&shadow.busy);
     var row = &shadow.rows[convert(usize, (address >>> 32) & 0xffff)];
-    if *row == null { *row = bits(u8**, race_memory(RowLength * sizeof(u8*))); }
+    if *row == null { *row = bits(u8**, checker_memory(RowLength * sizeof(u8*))); }
     var marks = &(*row)[convert(usize, (address >>> 16) & 0xffff)];
-    if *marks == null { *marks = bits(u8*, race_memory(convert(usize, ChunkBytes) / 8)); }
+    if *marks == null { *marks = bits(u8*, checker_memory(convert(usize, ChunkBytes) / 8)); }
     spin_leave(&shadow.busy);
     return mark_at(address);
 }

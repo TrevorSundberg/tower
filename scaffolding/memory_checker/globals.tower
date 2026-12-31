@@ -1,5 +1,5 @@
 import tower;
-import .race_checker.system;
+import .checker.system;
 import shadow;
 
 // The global variables of the program and the texts in it. LLVM's pass puts a border behind
@@ -26,7 +26,7 @@ fn globals_add(first: Global*, count: usize): void {
         mark(global.start, global.whole, MarkGlobal);
         mark_usable(global.start, global.size);
     }
-    var list = bits(GlobalList*, race_memory(sizeof(GlobalList)));
+    var list = bits(GlobalList*, checker_memory(sizeof(GlobalList)));
     spin_enter(&globals.busy);
     *list = {first: first, count: count, next: globals.lists};
     globals.lists = list;

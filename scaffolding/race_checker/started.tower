@@ -1,9 +1,9 @@
 import tower;
+import .checker.paths;
+import .checker.system;
 import clocks;
-import paths;
 import report;
 import stacks;
-import system;
 import threads;
 
 // The threads that the program has started. Each is needed until the thread has ended and
@@ -30,8 +30,8 @@ fn started_open(entry: void*, argument: void*, where: u64): Started* {
     var watched = started.watched;
     started.watched = true;
     spin_leave(&started.busy);
-    if !watched { race_system_watch_end(); }
-    if start == null { start = bits(Started*, race_memory(sizeof(Started))); }
+    if !watched { checker_system_watch_end(); }
+    if start == null { start = bits(Started*, checker_memory(sizeof(Started))); }
     start.entry = entry;
     start.argument = argument;
     start.thread = thread_open(thread, thread_path(thread, where));

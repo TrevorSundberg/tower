@@ -1,14 +1,15 @@
 import tower;
+import .checker.paths;
+import .checker.scripted_system;
 import .library.byte_span;
 import .library.testing;
 import heap;
 import locks;
-import paths;
-import scripted_system;
+import report;
+import scripted_threads;
 import shadow;
 import stacks;
 import syncs;
-import system;
 import threads;
 
 fn lock_at(number: u64): void* { return bits(void*, 0x7000000 + number * 16); }
