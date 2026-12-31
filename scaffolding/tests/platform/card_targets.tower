@@ -1,0 +1,10 @@
+import library.provider_constraint;
+
+// The backends for graphics_cards.tower: those of every program, and the system's list of cards.
+
+[provider_for(ProviderLinuxX64Gnu)]
+struct cards_linux {}
+[provider_for(ProviderWindowsX64Gnu | ProviderWindowsX64Msvc)]
+struct cards_windows {}
+[provider_for(ProviderMacArm64)]
+struct cards_macos {}

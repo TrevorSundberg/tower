@@ -1,0 +1,20 @@
+import tower;
+import library.hex_text;
+import library.vector;
+
+// The graphics cards that this computer's system knows, whether or not Vulkan can use them.
+// Backends: cards_windows.tower, cards_linux.tower and cards_macos.tower, which card_targets.tower
+// lists. The texts live as long as the program.
+struct SystemCard {
+    name: u8*;
+    driver: u8*;                // with its version
+    vendor: u32; device: u32;   // the numbers of a PCI card, which Vulkan has too. Others have 0
+}
+extern fn system_cards(cards: vector(SystemCard)*): bool;
+
+// The number with which a text begins, in hexadecimal digits.
+fn hex_number(text: u8*): u32 {
+    var value: u32 = 0;
+    for (var i: usize = 0; hex_value(text[i]) >= 0; i++) { value = value * 16 + convert(u32, hex_value(text[i])); }
+    return value;
+}

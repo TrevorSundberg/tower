@@ -1,0 +1,52 @@
+import tower;
+import library.byte_span;
+import library.file_system;
+import library.libc;
+import library.text_builder;
+import library.vector;
+import {linux_text} from ..host.computer_linux;
+import ..host.target_linux;
+import system_cards;
+
+// The PCI devices that Linux knows as display controllers. Each has a file such as:
+//     DRIVER=nvidia
+//     PCI_CLASS=30000
+//     PCI_ID=10DE:249D
+
+fn text_of(first: u8*, second: u8*, third: u8*): u8* {
+    var line: TextBuilder = default;
+    return line.text(first).text(second).text(third).c_text();
+}
+// What follows a word at the start of a line, or null.
+fn line_after(text: u8*, word: u8*): u8* {
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        if !span_starts_with(*line, word) { continue; }
+        var out: TextBuilder = default;
+        return out.text(span_slice(*line, strlen(word), line.length)).c_text();
+    }
+    return null;
+}
+
+fn look_at_device(context: void*, name: u8*, status: FileStatus*): void {
+    var cards = bits(vector(SystemCard)*, context);
+    var text: u8[4096]; var version: u8[256];
+    if !linux_text(text_of("/sys/bus/pci/devices/", name, "/uevent"), &text[0], sizeof(text)) { return; }
+    var kind = line_after(&text[0], "PCI_CLASS="); var id = line_after(&text[0], "PCI_ID=");
+    // Such a class has five digits and begins with 3.
+    if kind == null || id == null || strlen(kind) != 5 || kind[0] != b'3' { return; }
+    var driver = line_after(&text[0], "DRIVER=") ?? "none";
+    // A driver without a version of its own belongs to the kernel.
+    if !linux_text(text_of("/sys/module/", driver, "/version"), &version[0], sizeof(version)) { linux_text("/proc/sys/kernel/osrelease", &version[0], sizeof(version)); }
+    var end: usize = 0;
+    while version[end] != 0 && version[end] != b'\n' { end++; }
+    version[end] = 0;
+    var card: SystemCard = {name: text_of("PCI card ", id, ""), driver: text_of(driver, " ", &version[0]), vendor: hex_number(id), ..default};
+    if span_find(id, ":", 0, &end) { card.device = hex_number(id + end + 1); }
+    if !vector_push(cards, card) { trap("no memory", 0); }
+}
+export fn system_cards(cards: vector(SystemCard)*): bool {
+    // A computer without such a bus has no such folder.
+    var error = directory_scan("/sys/bus/pci/devices", bits(void*, cards), look_at_device);
+    return error == 0 || error == convert(u32, FileError.NotFound);
+}

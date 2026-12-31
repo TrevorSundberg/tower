@@ -1,0 +1,56 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.vector;
+import ..host.target_windows;
+import ..host.windows_text;
+import system_cards;
+
+// What Windows lists as display adapters and has started now. Link cfgmgr32.dll.
+
+struct DevicePropertyKey { group: u32; group2: u16; group3: u16; group4: u8[8]; number: u32; }
+extern fn CM_Get_Device_ID_List_SizeW(size: u32*, filter: u16*, flags: u32): u32;
+extern fn CM_Get_Device_ID_ListW(filter: u16*, names: u16*, size: u32, flags: u32): u32;
+extern fn CM_Locate_DevNodeW(device: u32*, name: u16*, flags: u32): u32;
+extern fn CM_Get_DevNode_PropertyW(device: u32, key: DevicePropertyKey*, kind: u32*, value: u8*, size: u32*, flags: u32): u32;
+
+var DisplayAdapters: u8* = "{4d36e968-e325-11ce-bfc1-08002be10318}";
+var DevicesOfClass: u32 = 768;          // CM_GETIDLIST_FILTER_CLASS | CM_GETIDLIST_FILTER_PRESENT
+var DriverVersion: u32 = 3;             // of the properties that Windows calls DEVPKEY_Device_Driver...
+var DriverDescription: u32 = 4;
+
+fn driver_text(device: u32, number: u32): u8* {
+    var key: DevicePropertyKey = {group: 0xa8b865dd, group2: 0x2e3d, group3: 0x4094, group4: {0xad, 0x97, 0xe5, 0x93, 0xa7, 0x0c, 0x75, 0xd6}, number: number};
+    var kind: u32; var text: u16[512] = default; var size: u32 = 1022;
+    var out: ByteBuffer = default;
+    if CM_Get_DevNode_PropertyW(device, &key, &kind, bits(u8*, &text[0]), &size, 0) != 0 || !windows_utf8(&out, &text[0]) { return "unknown"; }
+    return out.data;
+}
+// The number after "VEN_" in PCI\VEN_10DE&DEV_249D&SUBSYS_..., or 0.
+fn number_after(name: u8*, word: u8*): u32 {
+    var at: usize;
+    return text_starts_with(name, "PCI\\") && span_find(name, word, 0, &at) ? hex_number(name + at + strlen(word)) : 0;
+}
+
+export fn system_cards(cards: vector(SystemCard)*): bool {
+    var filter: u16[39] = default; var size: u32 = 0;
+    for (var i: usize = 0; DisplayAdapters[i] != 0; i++) { filter[i] = convert(u16, DisplayAdapters[i]); }
+    if CM_Get_Device_ID_List_SizeW(&size, &filter[0], DevicesOfClass) != 0 { return false; }
+    var names = alloc(u16, convert(usize, size) + 2) ?? return false; defer free(names);
+    names[0] = 0;
+    if CM_Get_Device_ID_ListW(&filter[0], names, size, DevicesOfClass) != 0 { return false; }
+    // Each name ends with a zero, and the list with one more.
+    for (var at = names; at[0] != 0;) {
+        var name: ByteBuffer = default; defer bytes_dispose(&name);
+        var device: u32;
+        if !windows_utf8(&name, at) { return false; }
+        if CM_Locate_DevNodeW(&device, at, 0) == 0
+            && !vector_push(cards, {name: driver_text(device, DriverDescription), driver: driver_text(device, DriverVersion),
+                vendor: number_after(name.data, "VEN_"), device: number_after(name.data, "DEV_")}) { return false; }
+        while at[0] != 0 { at += 1; }
+        at += 1;
+    }
+    return true;
+}

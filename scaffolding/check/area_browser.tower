@@ -73,7 +73,7 @@ fn on_every_device(check: Check*, row: Step): void {
     row.name = line_of(name, " on SwiftShader", "");
     on_swiftshader(check, row);
     row.name = line_of(name, " on every graphics card", "");
-    row.reads = line_of(row.reads, " {chromium} {state}/node_modules", "");
+    row.reads = line_of(row.reads, " {chromium} {state}/node_modules {build}/devices/cards.txt", "");
     row.with = line_of("TOWER_BROWSER={browser} ", row.with ?? "", "");
     row.run = line_of("{build}/browser/cards{exe} {node} {pages}/gpu-browser.mjs -- ", row.run, "");
     row.shows = "uses: \nPassed on every graphics card that the browser finds: ";

@@ -5,6 +5,7 @@ import library.child_process;
 import library.file_system;
 import library.libc;
 import library.program;
+import library.stable_sort;
 import library.testing;
 import library.text_builder;
 import library.vector;
@@ -13,12 +14,17 @@ import library.graphics.vulkan.counted_abi;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.device.device;
 import library.graphics.vulkan.device.state;
+import system_cards;
 
 // Runs a check on every graphics card of this computer that Vulkan 1.1 can use:
 //     graphics_cards PROGRAM [ARGUMENT...]
 // It adds the arguments "adapter" and the name of the card, and the program has to answer with
 // a line "uses: NAME". Every check also has a step of its own on SwiftShader, which draws on
 // the processor. So on a computer without a card this one has nothing to do, and says that.
+//     graphics_cards list FILE
+// writes down which cards and drivers the computer has now, once as its system knows them and once
+// as Vulkan does. A step that uses them reads that file, so it runs again when they change. It names
+// each card that Vulkan does not list, for example because its driver is missing.
 
 var words: vector(u8*) = default;     // the command, with a place for the name before its end
 var name_place: usize = 0;
@@ -53,8 +59,54 @@ fn run_on(card: u8*): bool {
     return false;
 }
 
+struct CardLine { text: u8*; }
+fn CardLine_compare(left: CardLine, right: CardLine): i32 { return strcmp(left.text, right.text); }
+fn write_list(path: u8*): i32 {
+    var device: VulkanDevice = default; var options: GpuDeviceOptions = default;
+    var count: u32 = 64;
+    var cards: VkPhysicalDeviceHandle*[64]; var numbers: u32[64];       // which PCI cards they are. 0 is none
+    if !vulkan_open_instance(&device, &options) {
+        if device.status != GpuStatus.NoDriver { program_print(&device.detail[0]); return 1; }
+        count = 0;
+    } else { assert(device.vk.EnumeratePhysicalDevices(device.instance, &count, &cards[0]) == 0, "lists the graphics cards"); }
+    var lines: vector(CardLine) = default;
+    for (var i: usize = 0 .. convert(usize, count)) {
+        var properties: VkPhysicalDeviceProperties; var line: TextBuilder = default;
+        device.vk.GetPhysicalDeviceProperties(cards[i], &properties);
+        numbers[i] = pci_card(properties.vendorID, properties.deviceID);
+        line.text("Vulkan: ").text(&properties.deviceName[0]).text(", number ").hex(convert(u64, numbers[i]), 8);
+        line.format(", driver {}, version {}").value(properties.driverVersion).value(properties.apiVersion);
+        assert(vector_push(&lines, {text: line.c_text()}), "memory");
+    }
+    var known: vector(SystemCard) = default;
+    assert(system_cards(&known), "the system lists its graphics cards");
+    foreach (var &card in &known) {
+        var line: TextBuilder = default; var number = pci_card(card.vendor, card.device);
+        line.text("System: ").text(card.name).text(", number ").hex(convert(u64, number), 8).text(", driver ").text(card.driver);
+        assert(vector_push(&lines, {text: line.c_text()}), "memory");
+        // Two cards can be alike.
+        var at: usize = 0;
+        while at < convert(usize, count) && numbers[at] != number { at++; }
+        if at < convert(usize, count) { numbers[at] = 0; continue; }
+        if number == 0 { continue; }
+        var missing: TextBuilder = default; defer missing.dispose();
+        program_print(missing.text("missing: ").text(card.name).text(", which Vulkan does not list. Its driver is ").text(card.driver).c_text());
+    }
+    // Neither side promises an order.
+    var scratch = alloc(CardLine, lines.length + 1);
+    assert(scratch != null, "memory");
+    stable_sort(lines.data, scratch, lines.length);
+    var file: TextBuilder = default; defer file.dispose();
+    foreach (var &line in &lines) { file.text(line.text).text("\n"); }
+    assert(file.ok() && file_write_atomic(path, file.buffer.data, file.buffer.length) == 0, "writes the list");
+    program_print("Listed the graphics cards of this computer");
+    return 0;
+}
+fn pci_card(vendor: u32, device: u32): u32 { return (vendor << 16) | (device & 65535); }
+
 fn graphics_cards(): i32 {
-    if !read_arguments() { program_print("Usage: graphics_cards PROGRAM [ARGUMENT...]"); return 2; }
+    if !read_arguments() { program_print("Usage: graphics_cards PROGRAM [ARGUMENT...], or graphics_cards list FILE"); return 2; }
+    if name_place == 3 && strcmp(words.data[0], "list") == 0 { return write_list(words.data[1]); }
     var device: VulkanDevice = default; var options: GpuDeviceOptions = default;
     if !vulkan_open_instance(&device, &options) {
         program_print(&device.detail[0]);

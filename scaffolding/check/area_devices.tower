@@ -11,7 +11,8 @@ import steps;
 // the ones of Windows. Nothing here shows a window, plays a sound or touches the user's clipboard.
 //
 // What draws runs on SwiftShader on every computer, and once more on each graphics card that
-// the computer has. The engine does not see a new driver: use --fresh after installing one.
+// the computer has. {build}/devices/cards.txt lists these cards and their drivers. It is made in
+// every check, and the steps that use a card read it. So they run again after a change.
 // Khronos' validation layer looks at every call of Vulkan, because a driver forgives a lot.
 
 fn area_devices(check: Check*): void {
@@ -111,7 +112,10 @@ fn graphics(check: Check*): void {
     device_shader(check, "tests/gpu_draw_shaders.tower", "check_image");
     device_shader(check, "library/graphics/sprite_shader.tower", "sprite_vertex");
     device_shader(check, "library/graphics/sprite_shader.tower", "sprite_pixel");
-    platform_program(check, "graphics-cards", "tests/platform/graphics_cards.tower", "host/targets.tower");
+    linked_program(check, "graphics-cards", "tests/platform/graphics_cards.tower", "tests/platform/card_targets.tower", windows ? "{windows}/System32/cfgmgr32.dll" : "");
+    step(check, {name: "devices/graphics cards of this computer", run: "{build}/devices/graphics-cards{exe} list {build}/devices/cards.txt",
+        reads: windows ? "{build}/devices/vulkan-1.dll" : "{chromium}/libvulkan.so.1", with: windows ? "VK_IMPLICIT_LAYER_PATH=none" : "VK_IMPLICIT_LAYER_PATH=none LD_LIBRARY_PATH={chromium}",
+        shows: "Listed the graphics cards of this computer", makes: "devices/cards.txt", always: true, memory: 300, ..default});
     drawing_step(check, {name: "devices/screen without a driver", run: "{build}/devices/programs{exe} screen", shows: "PASS screen", ..default},
         "VK_DRIVER_FILES=none.json VK_ICD_FILENAMES=none.json");
     set(check, "platform", "programs"); set(check, "window", "");
@@ -189,9 +193,11 @@ fn drawing_step(check: Check*, row: Step, environment: u8*): void {
     line.text(" VK_LAYER_PATH={layers} VK_IMPLICIT_LAYER_PATH=none TOWER_REQUIRE_VALIDATION=1 VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true");
     line.text(" VK_KHRONOS_VALIDATION_DEBUG_ACTION=VK_DBG_LAYER_ACTION_LOG_MSG VK_KHRONOS_VALIDATION_CHECK_SHADERS_CACHING=false");
     if check.system != CheckSystem.Windows { line.text(" LD_LIBRARY_PATH={chromium}:{vulkan-layers}"); }
-    row.with = line_text(&line);
-    row.reads = check.system == CheckSystem.Windows ? "{build}/devices/shaders {vulkan-layers} {build}/devices/vulkan-1.dll {chromium}/vk_swiftshader.dll"
-        : "{build}/devices/shaders {vulkan-layers} {chromium}/libvulkan.so.1 {chromium}/libvk_swiftshader.so";
+    row.with = check_copy(line.span());
+    line.clear();
+    line.text(row.reads == null ? "" : row.reads).text(check.system == CheckSystem.Windows ? " {build}/devices/shaders {vulkan-layers} {build}/devices/vulkan-1.dll {chromium}/vk_swiftshader.dll"
+        : " {build}/devices/shaders {vulkan-layers} {chromium}/libvulkan.so.1 {chromium}/libvk_swiftshader.so");
+    row.reads = line_text(&line);
     step(check, row);
 }
 // A check of the program {platform} on SwiftShader, and on every graphics card.
@@ -202,6 +208,6 @@ fn drawing_with(check: Check*, what: u8*, argument: u8*, pass: u8*): void {
         shows: "uses: SwiftShader\nCPU (software)\nchecked by Vulkan's validation layer\n{pass}", threads: 4, ..default},
         "VK_DRIVER_FILES={swiftshader} VK_ICD_FILENAMES={swiftshader}");
     drawing_step(check, {name: "devices/{what}{window} on every graphics card",
-        run: "{build}/devices/graphics-cards{exe} {build}/devices/{platform}{exe} {argument}",
+        run: "{build}/devices/graphics-cards{exe} {build}/devices/{platform}{exe} {argument}", reads: "{build}/devices/cards.txt",
         shows: "uses: \nPassed on every graphics card of this computer", ..default}, "");
 }

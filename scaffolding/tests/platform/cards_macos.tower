@@ -1,0 +1,19 @@
+import tower;
+import library.libc;
+import library.text_builder;
+import library.vector;
+import ..host.target_portable;
+import system_cards;
+
+// On a Mac the model says which graphics it has, and the driver is a part of the system.
+extern fn sysctlbyname(name: u8*, value: void*, size: usize*, input: void*, input_size: usize): i32;
+
+fn system_text(first: u8*, name: u8*): u8* {
+    var value: u8[128] = default; var size: usize = 127;
+    var line: TextBuilder = default;
+    if sysctlbyname(name, bits(void*, &value[0]), &size, null, 0) != 0 { return "unknown"; }
+    return line.text(first).text(&value[0]).c_text();
+}
+export fn system_cards(cards: vector(SystemCard)*): bool {
+    return vector_push(cards, {name: system_text("the graphics of ", "hw.model"), driver: system_text("macOS ", "kern.osversion"), ..default});
+}
