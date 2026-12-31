@@ -18,7 +18,8 @@ fn area_memory(check: Check*): void {
 // memory, so with several of them a row can't know the number.
 struct MemoryMistake { name: u8*; shows: u8*; }
 fn memory_programs(check: Check*): void {
-    unit(check, "memory/programs", "tests/memory_programs.tower");
+    // It has variables that change. The checked-in compiler for Linux refuses them in a library.
+    main_unit(check, "memory/programs", "tests/memory_programs.tower");
     var parts = "memory/programs core/clock core/memory";
     checked_program(check, "memory", "memory/programs", parts);
     var places: MemoryMistake[3] = {
