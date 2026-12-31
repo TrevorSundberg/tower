@@ -66,18 +66,18 @@ fn standalone(check: Check*): void {
     intgine_program(check, "states", "standalone/states_main", "intgine/scene core/threads core/clock");
     step(check, {name: "intgine/states", run: "{build}/intgine/states{exe}", prints_file: "{intgine}/standalone/states.sha256", threads: 4, ..default});
     // The checks above compile each part of the game for the few types that they need.
-    whole_module(check, "all of the game in one module", "world", "gameplay/world", "");
+    whole_module(check, "all of the game in one module", "world", "gameplay/world", " --library");
     // The library that other programs play a match with. An input that comes late makes it
     // repair the match with Temporal, or go back to a copy of the world.
-    whole_module(check, "a match that repairs", "retained", "retained_match", "");
-    whole_module(check, "a match that goes back", "retained-copies", "retained_match", " --define IntgineCopyRewind=true");
+    whole_module(check, "a match that repairs", "retained", "retained_match", " --library");
+    whole_module(check, "a match that goes back", "retained-copies", "retained_match", " --library --define IntgineCopyRewind=true");
     whole_module(check, "a player of such a match", "retained-client", "retained_client", "");
 }
 fn whole_module(check: Check*, name: u8*, file: u8*, source: u8*, options: u8*): void {
     set(check, "module", name); set(check, "module-file", file); set(check, "module-source", source);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {intgine}/crude_port/{module-source}.tower --library --emit object --target {triple} --jobs 1").text(options);
-    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+    line.text("{tower} {intgine}/crude_port/{module-source}.tower").text(options);
+    line.text(" --emit object --target {triple} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
     line.text(" -o {build}/intgine/{module-file}.o --depfile {build}/intgine/{module-file}.d");
     step(check, {name: "intgine/{module}", run: line_text(&line), makes: "intgine/{module-file}.o", depfile: "{build}/intgine/{module-file}.d", memory: 700, ..default});
 }
