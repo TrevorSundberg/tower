@@ -18,6 +18,7 @@ enum VerificationExit: i32 { Success = 0, Failure = 1, Usage = 2 }
 struct VerificationTime { seconds: i64; nanoseconds: i64; }
 struct Verification {
     compiler: u8*; directory: u8*; path: u8*;
+    profile: u8*;
     summary: ByteBuffer;
 }
 var VerificationInputLimit: usize = 1073741824;
@@ -32,6 +33,7 @@ extern fn memcmp(left: u8*, right: u8*, length: usize): i32;
 extern fn fileno(file: void*): i32;
 extern fn clock_gettime(clock: i32, time: VerificationTime*): i32;
 extern fn puts(text: u8*): i32;
+extern fn fflush(file: void*): i32;
 
 fn verification_text(out: ByteBuffer*, text: u8*): bool {
     return bytes_append(out, text, strlen(text));
@@ -42,6 +44,18 @@ fn verification_clock(): u64 {
     var now: VerificationTime = default;
     if clock_gettime(monotonic_clock, &now) != 0 { return 0; }
     return convert(u64, now.seconds) * nanos_per_second + convert(u64, now.nanoseconds);
+}
+
+// Concurrent package checks share the Jenkins console. Publish whole lines
+// immediately so a timeout leaves the last checkpoint for each profile.
+fn verification_checkpoint(profile: u8*, name: u8*, elapsed: u64): bool {
+    var line: ByteBuffer = default; defer bytes_dispose(&line);
+    var nanos_per_millisecond: u64 = 1000000;
+    return verification_text(&line, "Package ") && verification_text(&line, profile)
+        && verification_text(&line, " ") && verification_text(&line, name)
+        && verification_text(&line, " ") && host_json_unsigned(&line, elapsed / nanos_per_millisecond)
+        && verification_text(&line, " ms") && host_text_terminate(&line)
+        && puts(line.data) >= 0 && fflush(null) == 0;
 }
 
 fn verification_record(v: Verification*, name: u8*, value: u8*): bool {
@@ -56,16 +70,40 @@ fn verification_save(v: Verification*): bool {
         && driver_write_file(path.data, v.summary.data, v.summary.length);
 }
 
-fn verification_hash(path: u8*, out: ByteBuffer*): bool {
-    var data: ByteBuffer = default;
-    defer bytes_dispose(&data);
-    if !tool_read_file(path, VerificationInputLimit, &data) || data.length == 0 { return false; }
+// Read both on-disk copies independently. Compare every byte and record a
+// single digest without allocating a library-sized buffer for either file.
+fn verification_digest(file: void*, copy: void*, out: ByteBuffer*): bool {
     var state: Sha256 = default; sha256_init(&state);
-    if !sha256_update(&state, data.data, data.length) { return false; }
+    var data: u8[16384]; var other: u8[16384]; var total: usize = 0;
+    loop {
+        var size = fread(&data[0], 1, countof(data), file);
+        if ferror(file) != 0 || size > VerificationInputLimit - total { return false; }
+        if copy != null && (fread(&other[0], 1, countof(other), copy) != size || ferror(copy) != 0
+            || memcmp(&data[0], &other[0], size) != 0) { return false; }
+        if size == 0 {
+            if total == 0 || feof(file) == 0 || (copy != null && feof(copy) == 0) { return false; }
+            break;
+        }
+        if !sha256_update(&state, &data[0], size) { return false; }
+        total += size;
+    }
     var digest = sha256_finish(&state); var hex: u8[65];
     var hash_characters: usize = 64;
     sha256_hex(&digest, &hex[0]);
     return bytes_assign_text(out, &hex[0], hash_characters);
+}
+
+fn verification_file_hash(path: u8*, duplicate: u8*, out: ByteBuffer*): bool {
+    var file = fopen(path, "rb");
+    if file == null { return false; }
+    var copy = duplicate == null ? null : fopen(duplicate, "rb");
+    var ok = (duplicate == null || copy != null) && verification_digest(file, copy, out);
+    if copy != null && fclose(copy) != 0 { ok = false; }
+    return fclose(file) == 0 && ok;
+}
+
+fn verification_hash(path: u8*, out: ByteBuffer*): bool {
+    return verification_file_hash(path, null, out);
 }
 
 fn verification_copy(fixtures: u8*, directory: u8*, input: u8*, name: u8*): bool {
@@ -110,6 +148,11 @@ fn verification_run(v: Verification*, name: u8*, executable: u8*, a: u8*, b: u8*
     if c != null && !tool_process_argument(&args, c) { return false; }
     if d != null && !tool_process_argument(&args, d) { return false; }
     if e != null && !tool_process_argument(&args, e) { return false; }
+    // Package profiles already run in parallel. Limit the small interpreter
+    // and library fixtures to their slot. Keep default object and executable builds.
+    if executable == null && b != null && (strcmp(b, "--interpret") == 0
+        || strcmp(b, "--interpret-fast") == 0 || strcmp(b, "--library") == 0)
+        && (!tool_process_argument(&args, "--jobs") || !tool_process_argument(&args, "1")) { return false; }
     if !tool_process_argument(&args, null) { return false; }
     var out_descriptor = fileno(out_file); var err_descriptor = fileno(err_file);
     if out_descriptor < 0 || err_descriptor < 0 { return false; }
@@ -151,8 +194,7 @@ fn verification_run(v: Verification*, name: u8*, executable: u8*, a: u8*, b: u8*
         recorded = verification_text(&v.summary, "\t") && host_json_quote(&v.summary, args.data[at], strlen(args.data[at]));
     }
     recorded &&= verification_text(&v.summary, "\n");
-    puts(name);
-    return verification_save(v) && recorded && passed;
+    return verification_save(v) && verification_checkpoint(v.profile, name, elapsed) && recorded && passed;
 }
 
 fn verification_dynamic_dependency(v: Verification*, library: u8*): bool {
@@ -181,11 +223,13 @@ fn verification_dynamic(v: Verification*, compiler_directory: u8*): bool {
     // before using the kit for LLVM's own dependencies on minimal hosts.
     var bundled: ByteBuffer = default; var installed: ByteBuffer = default;
     defer bytes_dispose(&bundled); defer bytes_dispose(&installed);
-    if !tool_join(&path, compiler_directory, "lib/libLLVM.so.19.1") || !verification_dynamic_dependency(v, path.data) { return false; }
-    if !verification_hash(path.data, &bundled)
-        || !tool_join(&path, v.directory, "libLLVM.so.19.1") || !verification_hash(path.data, &installed)
-        || strcmp(bundled.data, installed.data) != 0 { puts("Dynamic program needs the packaged LLVM beside it."); return false; }
-    return verification_record(v, "dynamic_llvm_sha256", installed.data)
+    if !tool_join(&bundled, compiler_directory, "lib/libLLVM.so.19.1") || !verification_dynamic_dependency(v, bundled.data) { return false; }
+    var started = verification_clock();
+    if !tool_join(&path, v.directory, "libLLVM.so.19.1") || !verification_file_hash(path.data, bundled.data, &installed) {
+        puts("Dynamic program needs the packaged LLVM beside it."); return false;
+    }
+    return verification_checkpoint(v.profile, "dynamic_llvm", verification_clock() - started)
+        && verification_record(v, "dynamic_llvm_sha256", installed.data)
         && verification_text(&search, "LD_LIBRARY_PATH=.:") && verification_text(&search, compiler_directory)
         && verification_text(&search, "/lib") && host_text_terminate(&search)
         && verification_run(v, "dynamic_execution", "/usr/bin/env", search.data, "./live", null, null, null, success, "42\n", null);
@@ -275,7 +319,10 @@ fn verification_execute(compiler_input: u8*, fixture_input: u8*, output: u8*, mo
             || !verification_text(&path, compiler_directory.data) || !verification_text(&path, "/tools") { return failure; }
     }
     if !host_text_terminate(&path) { return failure; }
-    var v: Verification = { compiler: compiler, directory: directory, path: path.data, ..default };
+    var profile = mode == VerificationMode.OfflineDebian12 ? "debian" :
+        (mode == VerificationMode.Development ? "development" :
+        (mode == VerificationMode.ExpectMissingClang ? "missing-clang" : "restricted"));
+    var v: Verification = { compiler: compiler, directory: directory, path: path.data, profile: profile, ..default };
     defer bytes_dispose(&v.summary);
     var ok = verification_hash(compiler, &digest) && verification_record(&v, "compiler_sha256", digest.data)
         && verification_record(&v, "profile", "Linux x64; clean child environment; GNU env/timeout; not OS isolation")

@@ -25,6 +25,7 @@ var BootstrapExecutableMode: u32 = 493;
 struct BootstrapFile {
     name: ByteBuffer;
     data: ByteBuffer;
+    digest: u8[65]; // Computed after relocation, shared by both package inventories.
     pending_copy: u8*; // Relative path borrowed from name until matched to a tracked source.
 }
 struct BootstrapInputs {
@@ -45,12 +46,16 @@ fn bootstrap_text(out: ByteBuffer*, text: u8*): bool { return bytes_append(out, 
 fn bootstrap_string(out: ByteBuffer*, text: u8*, length: usize): bool {
     return tower_utf8_validate(text, length, 0) != 0 && host_json_quote(out, text, length);
 }
-fn bootstrap_hash(out: ByteBuffer*, data: u8*, length: usize): bool {
+fn bootstrap_digest(data: u8*, length: usize, hex: u8*): bool {
     var state: Sha256 = default; sha256_init(&state);
     if !sha256_update(&state, data, length) { return false; }
-    var digest = sha256_finish(&state); var hex: u8[65];
-    sha256_hex(&digest, &hex[0]);
-    return host_json_quote(out, &hex[0], BootstrapHexBytes);
+    var digest = sha256_finish(&state);
+    sha256_hex(&digest, hex);
+    return true;
+}
+fn bootstrap_hash(out: ByteBuffer*, data: u8*, length: usize): bool {
+    var hex: u8[65];
+    return bootstrap_digest(data, length, &hex[0]) && host_json_quote(out, &hex[0], BootstrapHexBytes);
 }
 
 fn bootstrap_files_dispose(files: vector(BootstrapFile*)*): void {
@@ -294,7 +299,7 @@ fn bootstrap_manifest(input: BootstrapInputs*, files: vector(BootstrapFile*)*,
     foreach (var file in files) {
         if !first && !bootstrap_text(out, ",") { return false; }
         if !bootstrap_string(out, file.name.data, file.name.length) || !bootstrap_text(out, ":{\"sha256\":")
-            || !bootstrap_hash(out, file.data.data, file.data.length) || !bootstrap_text(out, ",\"size\":")
+            || !host_json_quote(out, &file.digest[0], BootstrapHexBytes) || !bootstrap_text(out, ",\"size\":")
             || !host_json_unsigned(out, convert(u64, file.data.length)) || !bootstrap_text(out, "}") { return false; }
         first = false;
     }
@@ -303,7 +308,7 @@ fn bootstrap_manifest(input: BootstrapInputs*, files: vector(BootstrapFile*)*,
         || !bootstrap_text(out, "},\n  \"host\":") || !bootstrap_string(out, host.data, host.length)
         || !bootstrap_text(out, ",\n  \"schema\":")
         || !host_json_unsigned(out, BootstrapSchema) || !bootstrap_text(out, ",\n  \"sha256\":")
-        || !bootstrap_hash(out, compiler.data.data, compiler.data.length) || !bootstrap_text(out, ",\n  \"source_base_revision\":")
+        || !host_json_quote(out, &compiler.digest[0], BootstrapHexBytes) || !bootstrap_text(out, ",\n  \"source_base_revision\":")
         || !bootstrap_string(out, revision.data, revision.length) || !bootstrap_text(out, ",\n  \"source_files\":")
         || !bootstrap_source_hashes(input, files, out)
         || !bootstrap_text(out, ",\n  \"source_identity\":\"Exact source_files hashes include the working changes accompanying this bootstrap update.\"") { return false; }
@@ -349,10 +354,7 @@ fn bootstrap_publish(input: BootstrapInputs*, files: vector(BootstrapFile*)*, ma
     foreach (var file in files) {
         var executable = strcmp(file.name.data, "tower") == 0 || strcmp(file.name.data, "tools/clang") == 0;
         var mode = executable ? BootstrapExecutableMode : BootstrapRegularMode;
-        var state: Sha256 = default; sha256_init(&state);
-        if !sha256_update(&state, file.data.data, file.data.length) { return false; }
-        var digest = sha256_finish(&state); var hex: u8[65]; sha256_hex(&digest, &hex[0]);
-        if !bytes_append(&checksums, &hex[0], BootstrapHexBytes) || !bootstrap_text(&checksums, "  ")
+        if !bytes_append(&checksums, &file.digest[0], BootstrapHexBytes) || !bootstrap_text(&checksums, "  ")
             || !bootstrap_text(&checksums, file.name.data) || !bootstrap_text(&checksums, "\n")
             || !tool_join(&path, root.data, file.name.data) || !tool_output_parents(path.data)
             || !driver_write_file(path.data, file.data.data, file.data.length) || chmod(path.data, mode) != 0 { return false; }
@@ -366,6 +368,9 @@ fn bootstrap_publish(input: BootstrapInputs*, files: vector(BootstrapFile*)*, ma
 }
 
 fn bootstrap_finish(input: BootstrapInputs*, files: vector(BootstrapFile*)*): bool {
+    foreach (var file in files) {
+        if !bootstrap_digest(file.data.data, file.data.length, &file.digest[0]) { return false; }
+    }
     var manifest: ByteBuffer = default; var patch: ByteBuffer = default;
     defer bytes_dispose(&manifest); defer bytes_dispose(&patch);
     if !bootstrap_git(input, "patch", &patch) { puts("Cannot capture compiler source changes."); return false; }
