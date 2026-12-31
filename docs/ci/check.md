@@ -6,17 +6,10 @@ One program checks this project. It is written in Tower and does the same on eve
 sh .githooks/check
 ```
 
-This compiles it when it is missing or older than its sources, and starts it. Without that script, or in PowerShell:
+This compiles it when it is missing or older than its sources, and starts it. Without that script, compile it yourself and start it in the clone. On Windows, `PATH` needs the folder with `LLVM-C.dll` and `clang.exe` for that:
 
 ```sh
-bootstrap/windows-x64/tower.exe --run scaffolding/check/check.tower
-bootstrap/linux-x64/tower --run scaffolding/check/check.tower
-```
-
-The Windows compiler needs a folder with `LLVM-C.dll` in `PATH`. Compiled, the program starts at once:
-
-```sh
-bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe \
+bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe --foundation scaffolding/foundation.tower \
     --providers scaffolding/host/tool_targets.tower --link bootstrap/windows-x64/lib/kernel32.lib
 ```
 
@@ -73,6 +66,8 @@ step(check, {name: "a.lib", run: "{llvm}/bin/lld-link{exe} /lib /out:a.lib a/one
 ## Downloads
 
 Nothing has to be installed. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already.
+
+When the network goes away, a download tries again for three minutes. npm gives up sooner, so its rows start it with `{check} do again`, see [helpers.tower](../../scaffolding/check/helpers.tower).
 
 We made one of them ourselves. `{llvm-wasm}` is LLVM as libraries for WebAssembly, which the compiler in web pages contains:
 
