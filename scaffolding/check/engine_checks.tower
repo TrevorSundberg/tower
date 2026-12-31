@@ -91,6 +91,15 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
         line.text(two).text(": ").text(one).text("\n");
         return get_file(one, &text) && put_file(two, text.data) && put_file(three, line.c_text()) ? 0 : 3;
     }
+    if word == "nearer" {
+        // Takes the first of these files that is there. The depfile names all of them.
+        var places: u8*[3] = {plain_text(one, "/near.txt"), plain_text(two, "-near.txt"), plain_text(one, "/far.txt")};
+        var line: TextBuilder = default; defer line.dispose();
+        line.text(two).text(":");
+        foreach (var place in &places) { line.text(" ").text(place); }
+        foreach (var place in &places) { if get_file(place, &text) { return put_file(two, text.data) && put_file(three, line.text("\n").c_text()) ? 0 : 3; } }
+        return 3;
+    }
     if word == "in" {
         // The same with a file in a folder, which gets only its place.
         var path: ByteBuffer = default; var line: TextBuilder = default; defer { bytes_dispose(&path); line.dispose(); }
@@ -212,6 +221,10 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/c", run: "{me} child read {build}/sub/b.txt", reads: "{state}/source.txt", shows: "one", ..default});
         add(check, {name: "t/d", run: "{me} child env GIVEN", with: "GIVEN={word}", shows: "{word}", ..default});
         add(check, {name: "t/e", run: "{me} child compile {state}/more.txt {build}/e.txt {build}/e.d", makes: "e.txt", depfile: "{build}/e.d", ..default});
+        return true;
+    }
+    if name == "nearer" {
+        add(check, {name: "t/nearer", run: "{me} child nearer {state} {build}/n.txt {build}/n.d", makes: "n.txt", depfile: "{build}/n.d", ..default});
         return true;
     }
     if name == "dated" || name == "short" {
@@ -541,6 +554,16 @@ fn check_results(tester: Tester*, base: u8*): void {
     tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
     assert(bytes_push(&program, 0) && file_write_atomic(tester.program, program.data, program.length) == 0 && file_set_executable(tester.program) == 0, "change a program");
     tester.run("chain", null, 0, "Passed: 5 steps ran, 0 results were still valid");
+
+    // Files that a step looked for in vain, one of them in the folder of what is made. If one
+    // appears, the step takes that one.
+    tester.open(base, "/nearer");
+    tester.put("/far.txt", "far");
+    tester.run("nearer", null, 0, "Passed: 1 step ran, 0 results were still valid");
+    tester.run("nearer", null, 0, "Passed: 0 steps ran, 1 result was still valid");
+    tester.put("/near.txt", "near");
+    tester.run("nearer", null, 0, "Passed: 1 step ran, 0 results were still valid");
+    assert(get_file(tester.path("/build/n.txt"), &tester.text) && span_equal(tester.text.data, "near"), "the nearer file");
 
     // A folder is another one as soon as a step has written into it. Otherwise a broken compiler
     // would pass with the results of the one before it.

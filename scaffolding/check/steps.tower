@@ -266,6 +266,7 @@ fn step(check: Check*, row: Step): void {
     add_needs(check, &planned, "chrome", "chrome-libraries");
     add_needs(check, &planned, "chrome", "chrome-fonts");
     if planned.words.length == 0 { check_fault(check, name, "it has no command", null); return; }
+    if row.depfile != null { name_missing_files(check, &planned.words); }
     var prints = row.prints != null || row.prints_file != null;
     var proves = row.makes != null || row.shows != null || prints || row.status != 0 || row.fails;
     if row.silent && row.shows != null { check_fault(check, name, "it is silent and shows something", null); return; }
@@ -282,6 +283,20 @@ fn step(check: Check*, row: Step): void {
     if !vector_push(&check.steps, planned) || !check.names.put(name, length, place) { no_memory(); }
 }
 
+// The compiler then also names the places where an import looked for a file in vain. So a step runs
+// again when a file appears there, because that one hides the module that it took until now. The
+// checked-in compiler does not have this option yet. Once it does, this holds for {first} too.
+fn name_missing_files(check: Check*, words: vector(u8*)*): void {
+    var compiles = false;
+    for (var i: usize = 0 .. words.length) {
+        compiles ||= same_text(words.data[i], value_of(check, "tower"));
+        if !compiles || !span_equal(words.data[i], "--depfile") { continue; }
+        if !vector_push(words, null) { no_memory(); }
+        for (var to = words.length - 1; to > i; to--) { words.data[to] = words.data[to - 1]; }
+        words.data[i] = "--depfile-missing";
+        return;
+    }
+}
 // A downloaded program can need something in the environment, "NAME=value", such as the folder of
 // its libraries. Then each step gets it that names the program, unless the step sets NAME itself.
 // downloads.tower has these values.

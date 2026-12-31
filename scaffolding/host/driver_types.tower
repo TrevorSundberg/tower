@@ -79,6 +79,7 @@ struct DriverOptions {
     bedrock: u8*;
     foundation: u8*;
     depfile: u8*;
+    depfile_missing: bool; // It also names the files that imports looked for in vain.
     links: u8**;
     link_count: usize;
     units: u8**;

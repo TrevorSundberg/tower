@@ -21,6 +21,7 @@ extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): F
 extern fn frontend_modules_library_member(modules: void*, file: u8*, member: u8*): bool;
 extern fn frontend_modules_used_count(modules: void*): usize;
 extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
+extern fn frontend_modules_missing_name(modules: void*, index: usize): u8*;
 
 fn driver_provider_target(options: DriverOptions*): u32 {
     var target = options.target;
@@ -133,6 +134,9 @@ fn driver_bind_provider(request: DriverRequest*, width: u32): bool {
     driver_arguments_init(&request.provider_inputs);
     for (var i: usize = 0; i < frontend_modules_used_count(catalog.modules); i++) {
         driver_argument(&request.provider_inputs, "", frontend_modules_used_name(catalog.modules, i));
+    }
+    for (var i: usize = 0; frontend_modules_missing_name(catalog.modules, i) != null; i++) {
+        driver_argument(&request.provider_inputs, "", frontend_modules_missing_name(catalog.modules, i));
     }
     if !request.provider_inputs.ok { driver_error("Cannot retain provider dependencies", ""); return false; }
     return true;

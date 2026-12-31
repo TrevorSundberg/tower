@@ -19,6 +19,7 @@ extern fn frontend_modules_destroy(modules: void*): void;
 
 extern fn frontend_modules_configure(modules: void*, source: u8*, library: u8*): void;
 extern fn frontend_modules_allow_large(modules: void*): void;
+extern fn frontend_modules_name_missing(modules: void*): void;
 extern fn frontend_modules_define(modules: void*, values: u8**, count: usize): void;
 
 extern fn frontend_modules_fallback(modules: void*, root: u8*): void;
@@ -258,6 +259,7 @@ fn driver_request_configure_modules(request: DriverRequest*, modules: void*, sou
     path[boundary] = saved;
     driver_project_configure(&request.project, modules);
     frontend_modules_allow_large(modules);
+    if request.options.depfile_missing { frontend_modules_name_missing(modules); }
     frontend_modules_define(modules, request.options.defines, request.options.define_count);
     frontend_modules_fallback(modules, request.root);
     var custom = request.options.bedrock[0] != 0;

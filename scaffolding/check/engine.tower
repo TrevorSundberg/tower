@@ -215,16 +215,18 @@ fn step_key(engine: Engine*, work: Work*): Digest {
     return finish_digest(&state);
 }
 // The contents of a list of files. False if one of them is made by a step that has not
-// passed yet, so nobody knows yet what it will be.
+// passed yet, so nobody knows yet what it will be. Nor does anybody know what a file is that
+// lies in {build} and that no step makes. But a compiler may have looked for one there in vain.
 fn list_digest(engine: Engine*, numbers: vector(u32)*, out: Digest*): bool {
     var state: Sha256; sha256_init(&state);
     foreach (var number in numbers) {
         var path = file_path(engine.files, number);
-        if text_starts_with(path, engine.order.build) {
-            var maker: usize;
-            if !maker_of(&engine.order, path, &maker) || engine.work.data[maker].phase != Phase.Passed { return false; }
-        }
+        var maker: usize;
+        var built = text_starts_with(path, engine.order.build);
+        var made = built && maker_of(&engine.order, path, &maker);
+        if made && engine.work.data[maker].phase != Phase.Passed { return false; }
         var digest = file_digest(engine.files, number);
+        if built && !made && !no_digest(&digest) { return false; }
         mix_digest(&state, &digest);
     }
     *out = finish_digest(&state);
@@ -525,9 +527,12 @@ fn found_file(context: void*, text: ByteSpan): void {
     else if files.repo != null && found.other == null && text_starts_with(path, files.repo) && exists(path) { found.other = check_copy(path); }
     foreach (var made in &found.work.paths.makes) { if made == number { return; } }
     foreach (var read in &found.work.paths.reads) { if read == number { return; } }
-    var maker: usize;
-    if text_starts_with(path, found.engine.order.build) && found.unknown == null
-        && (!maker_of(&found.engine.order, path, &maker) || !comes_after(found.engine, found.work, maker)) { found.unknown = check_copy(path); }
+    if text_starts_with(path, found.engine.order.build) && found.unknown == null {
+        // A file that no step makes may still be missing: the compiler has looked for it in vain.
+        var maker: usize;
+        var known = maker_of(&found.engine.order, path, &maker) ? comes_after(found.engine, found.work, maker) : no_digest(&digest);
+        if !known { found.unknown = check_copy(path); }
+    }
     if !vector_push(&found.numbers, number) { no_memory(); }
 }
 

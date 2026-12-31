@@ -110,6 +110,9 @@ struct ModuleEnvironment {
     library: vector(u8);
     fallback: vector(u8);
     used: vector(u8*);
+    // Where imports looked for a file and found none. Kept only for frontend_modules_name_missing.
+    missing: vector(u8*);
+    name_missing: bool;
     script_roots: vector(SyntaxSource*);
     script_files: vector(SyntaxSource*);
     ranges: vector(ModuleSourceRange);
@@ -1071,6 +1074,26 @@ fn module_generated_input(environment: ModuleEnvironment*, path: u8*): u8* {
     return alias == null ? null : alias.dependency.data;
 }
 
+// The depfile then names these places too. A file that appears there would hide the one that the
+// import has found. For Make and Ninja a file that is missing has changed, so they would run the
+// step every time.
+export fn frontend_modules_name_missing(environment: ModuleEnvironment*): void { environment.name_missing = true; }
+
+// Null behind the last one.
+export fn frontend_modules_missing_name(environment: ModuleEnvironment*, index: usize): u8* {
+    return index < environment.missing.length ? environment.missing.data[index] : null;
+}
+
+fn module_missing(environment: ModuleEnvironment*, path: u8*): void {
+    if !environment.name_missing { return; }
+    foreach (var known in &environment.missing) { if module_equal(known, path) { return; } }
+    var size = syntax_text_length(path) + 1;
+    var name = alloc(u8, size);
+    module_require(name != null);
+    copy(name, path, size);
+    module_require(environment.missing.push(name));
+}
+
 fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name: u8*, literal: bool, path: vector(u8)*, text: vector(u8)*): u32 {
     var selected: bool = false;
     if !literal {
@@ -1102,6 +1125,7 @@ fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name
     var status = ModuleMissing;
     if ok {
         status = module_read(environment, path.data, text);
+        if status == ModuleMissing { module_missing(environment, path.data); }
     }
     // Explicit relative paths stay relative to their importing file. A missing
     // ../ dependency must not silently select an unrelated library file.
@@ -1149,6 +1173,7 @@ fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name
         ok = module_candidate(base.data, name, literal, path, root);
         if ok {
             status = module_read(environment, path.data, text);
+            if status == ModuleMissing { module_missing(environment, path.data); }
         }
     }
     var missing = status == ModuleMissing;
@@ -2271,6 +2296,7 @@ export fn frontend_modules_destroy(environment: ModuleEnvironment*): void {
     environment.library.dispose();
     environment.fallback.dispose();
     environment.used.dispose();
+    environment.missing.dispose();
     environment.script_roots.dispose();
     environment.script_files.dispose();
     frontend_modules_sources_clear(environment);
@@ -2476,6 +2502,8 @@ export fn frontend_modules_used_clear(environment: ModuleEnvironment*): void {
         free(*used_item);
     }
     environment.used.length = 0;
+    foreach (var name in &environment.missing) { free(name); }
+    environment.missing.length = 0;
     foreach (var root in &environment.script_roots) { syntax_source_release(root); }
     foreach (var file in &environment.script_files) { syntax_source_release(file); }
     environment.script_files.length = 0;
@@ -2755,6 +2783,7 @@ fn module_write_depfile(environment: ModuleEnvironment*, output: u8*, path: u8*,
     module_make_path(&text, output);
     module_require(bytes_append(&text, ":", 1));
     module_make_prerequisites(&text, environment.used.data, environment.used.length);
+    module_make_prerequisites(&text, environment.missing.data, environment.missing.length);
     module_make_prerequisites(&text, inputs, count);
     module_require(bytes_append(&text, "\n", 1));
     // Make can rerun discovery after an optional companion or one of its

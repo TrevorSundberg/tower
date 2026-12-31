@@ -242,6 +242,12 @@ transitive source dependencies. Build fragments generate small import manifests
 and consume these depfiles rather than concatenating source or scraping native
 enum declarations. `--bedrock` and `--foundation` still select builtin overrides.
 
+An import looks beside its own file before it looks in the library, so a nearer
+file that somebody adds later hides the library's. `--depfile-missing` also names
+the places where an import found nothing. It is for build tools that compare
+contents. For Make and Ninja a missing file has always changed, so they would run
+the step every time.
+
 ## Values from the command line
 
 `tower --define NAME=value` replaces the initializer of a module variable

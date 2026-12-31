@@ -156,11 +156,7 @@ fn driver_requests(check: Check*): void {
     step(check, {name: "driver/requests own what they open", run: "{build}/driver/requests{exe} {resources}", shows: "Tower CLI request ownership passed", ..default});
     // The same as test blocks. They use modules of the driver, so one program has all of these.
     driver_source(check, "request-tests", "import tests.driver_request_{os-family}; import tests.driver_request_test;");
-    // The compiler looks for a file with more tests beside this one, and says that it did.
-    step(check, {name: "driver/request-tests without more", makes: "driver/request-tests_ci_test.tower",
-        run: "{check} do write {build}/driver/request-tests_ci_test.tower 'import tower;'", ..default});
-    native_test_rows(check, {name: "driver/driver_request_test.tower", with: "TOWER_DRIVER_REQUEST_ROOT={resources}",
-        reads: "{resources} {build}/driver/request-tests_ci_test.tower", ..default},
+    native_test_rows(check, {name: "driver/driver_request_test.tower", with: "TOWER_DRIVER_REQUEST_ROOT={resources}", reads: "{resources}", ..default},
         "{build}/driver/request-tests.tower", "--test-suffix _ci_test.tower --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower",
         5, "{counted} core/compiler core/evaluation");
 }

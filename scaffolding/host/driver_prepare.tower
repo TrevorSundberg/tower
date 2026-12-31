@@ -255,6 +255,10 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         driver_error("Missing argument for ", "-o");
         return 1;
     }
+    if options.depfile_missing && options.depfile[0] == 0 {
+        driver_error("--depfile-missing adds names to the file of --depfile, so it needs both", "");
+        return 1;
+    }
     // Reject an invalid output before the module writer can update the depfile.
     if options.entries_per_module != 0 && (!driver_same(options.emit, "wgsl-module") || options.entry != null
         || options.one_module || !driver_tower_source_output(options.output)) {

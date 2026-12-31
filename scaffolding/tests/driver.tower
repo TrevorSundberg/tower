@@ -598,6 +598,30 @@ fn driver_test_errors(compiler: u8*, source: u8*): void {
     driver_arguments_dispose(&args);
 }
 
+// An import looks beside its own file before it looks in the library. --depfile-missing names that
+// place too, so a build notices when a file appears there and hides the one from the library.
+fn driver_test_hidden_module(compiler: u8*): void {
+    var folder = "driver_shadow"; var source = "driver_shadow/main.tower"; var output = "driver_shadow.o";
+    var nearer = "driver_shadow/library/crc32.tower";
+    driver_check(driver_test_directory(folder), "a folder for a program");
+    driver_units_fixture(source, "import tower;\nimport library.crc32;\nprint(crc32_update(0, null, 0));\n");
+    for (var i: usize = 0 .. 2) {
+        var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+        var words: u8*[8] = {compiler, source, "--emit", "object", "-o", output, "--depfile", "driver_shadow.d"};
+        foreach (var word in &words) { driver_argument(&args, "", word); }
+        if i == 1 { driver_argument(&args, "", "--depfile-missing"); }
+        driver_check(driver_test_capture(&args) == 0, "a program with a module of the library");
+        driver_check(driver_test_depends("driver_shadow.d", "/tower/library/crc32.tower"), "the depfile names the library's module");
+        driver_check(driver_test_depends("driver_shadow.d", nearer) == (i == 1), "it names the place beside the program only if asked to");
+    }
+    driver_check(driver_test_directory("driver_shadow/library"), "a folder beside the program");
+    driver_units_fixture(nearer, "import tower;\nfn crc32_update(previous: u32): u32 { return previous; }\n");
+    driver_check(driver_test_compile(compiler, source, "object", output, "", null) == 1, "the nearer module hides the library's");
+    driver_test_read("driver stderr.txt", "Wrong argument count for 'crc32_update': expected 1, got 3", false);
+    driver_check(driver_test_compile(compiler, source, "object", output, "--depfile-missing", null) == 1, "--depfile-missing needs --depfile");
+    driver_test_read("driver stderr.txt", "--depfile-missing adds names to the file of --depfile", false);
+}
+
 // An executable runs its top-level statements. Nothing would call an exported main, so the
 // compiler refuses it for every system. Objects and WebAssembly modules have callers of their own.
 fn driver_test_exported_main(compiler: u8*): void {
@@ -725,6 +749,7 @@ fn driver_test_cli(compiler: u8*): void {
     driver_test_outputs(compiler, source);
     driver_test_errors(compiler, source);
     driver_test_exported_main(compiler);
+    driver_test_hidden_module(compiler);
     driver_test_compilation(compiler);
     driver_test_provider_selection(compiler);
     driver_test_units(compiler);
