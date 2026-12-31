@@ -27,5 +27,5 @@ export fn d3d12_host_count_readback(packet: u8*, size: usize, offset: usize): vo
     frame_require(driver_write_file("d3d12_packet.bin", packet, size), "Cannot save D3D12 packet");
     var reference: ByteBuffer = default; defer bytes_dispose(&reference);
     frame_require(driver_read_file("expected.bin", &reference), "Cannot read reference packet");
-    frame_require(offset == 256 && size == reference.length && memcmp(bits(void*, packet), bits(void*, reference.data), size) == 0, "D3D12 guarded indirect packet differs");
+    frame_require(offset == 256 && size == reference.length && memcmp(packet, reference.data, size) == 0, "D3D12 guarded indirect packet differs");
 }

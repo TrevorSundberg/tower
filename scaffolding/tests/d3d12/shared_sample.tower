@@ -20,7 +20,7 @@ export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): v
     for (var y: usize = 0; y < convert(usize, height); y++) {
         var row = data + y * pitch;
         frame_require(fwrite(row, 1, active, capture) == active, "Short D3D12 pixel capture write");
-        if memcmp(bits(void*, row), bits(void*, reference.data + y * active), active) != 0 {
+        if memcmp(row, reference.data + y * active, active) != 0 {
             if matched { puts("First differing RGBA8 row"); print(y); }
             matched = false;
         }
