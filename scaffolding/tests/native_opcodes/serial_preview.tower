@@ -429,11 +429,11 @@ fn settle_tail(l:Link*, r:u32, want:u8*):void {
     require(slots_consistent(l.tail),"Slots after accept");
 }
 
-// Borrow the head's changes through a discarded preview and its retry.
+// Borrow the head's changes through a discarded correction and its retry.
 // Accepting the successor may reclaim the list immediately.
-fn check_projected_view(): void {
+fn check_projected_view(far: usize): void {
     var l: Link = default;
-    open_link(&l, 0);
+    open_link(&l, far);
     defer close_link(&l);
     var ptr = &l.block[0];
     set_head(&l,2);
@@ -452,12 +452,16 @@ fn check_projected_view(): void {
     require(!tw_native_project_heap_view(l.head,2,&region,1,&count,&edits,&n),"Duplicate view");
     l.head_bytes = l.initial;
     model(&l.head_bytes[0],&l.head_packet[0]);
+    // A changed packet at offset one also invalidates a read in the successor.
+    if far == 1 { set_packet(&l.tail_packet[0],ptr+far,6,4,2,1); }
     var want: u8[BlockSize];
     expect_tail(&l,&l.head_bytes[0],&want[0]);
     require(tw_native_heap_image(l.tail,1,2,&l.tail_packet[0],sizeof(l.tail_packet),edits,n) &&
         tw_native_discard(l.tail,2) && l.head.old.deltas.data == edits,"Discard lost view");
     require(tw_native_heap_image(l.tail,1,3,&l.tail_packet[0],sizeof(l.tail_packet),edits,n),"Retry lost view");
+    require(l.tail.staged == (far == 0),"Unexpected retry path");
     settle_tail(&l,3,&want[0]);
+    require(l.head.old.deltas.capacity == 0,"Consumed view still allocated");
     require(tw_native_heap_image(l.head,2,3,&l.head_packet[0],sizeof(l.head_packet),null,0) &&
         tw_native_accept(l.head,3) && tw_native_project_heap_view(l.head,3,&region,1,&count,&edits,&n) &&
         n == 0 && edits == null,"Empty view");
@@ -698,8 +702,11 @@ fn chain(far:usize, preview:bool):void {
         expect_tail(&l,&l.head_bytes[0],&next[0]);
         require(stage_tail(&l,i*3+2,n) && l.tail.staged == preview,"Change second");
         require(l.head.old.deltas.length == n,"Staging consumed the predecessor edits");
+        var retained = l.head.old.deltas.capacity*sizeof(Edit);
+        var history = l.head.old.stats.history;
         settle_tail(&l,i*3+2,&next[0]);
-        if preview { require(l.head.old.deltas.capacity == 0,"Retained consumed edits"); }
+        require(retained != 0 && l.head.old.deltas.capacity == 0 &&
+            l.head.old.stats.history+retained == history,"Retained consumed edits");
         proof(l.head,ptr,&l.head_bytes[0]);
     }
 }
@@ -728,7 +735,7 @@ fn chain_quiet(far:usize):void {
     }
 }
 // The head accepts another revision after the tail evaluated one and before the tail accepts it.
-// The tail's accept stands for the edits it applied, so the next revision's edits still preview.
+// The tail's accept stands for the edits it applied, so the next revision's edits can still be applied.
 fn chain_late(far:usize, gap:bool):void {
     var l:Link;
     open_link(&l,far);
@@ -737,14 +744,14 @@ fn chain_late(far:usize, gap:bool):void {
     var n = change_head(&l,2);
     var middle:u8[BlockSize];
     expect_tail(&l,&l.head_bytes[0],&middle[0]);
-    require(stage_tail(&l,2,n) && l.tail.staged,"Preview");
+    require(stage_tail(&l,2,n) && l.tail.staged == (far != 1),"Unexpected first repair path");
     var m = change_head(&l,3);
     var last:u8[BlockSize];
     expect_tail(&l,&l.head_bytes[0],&last[0]);
     settle_tail(&l,2,&middle[0]);
     require(l.head.old.deltas.length == m,"Late acceptance lost newer edits");
     if !gap {
-        require(stage_tail(&l,3,m) && l.tail.staged,"Late accept lost the next preview");
+        require(stage_tail(&l,3,m) && l.tail.staged == (far != 1),"Unexpected next repair path");
         settle_tail(&l,3,&last[0]);
         require(l.head.old.deltas.capacity == 0,"Late successor retained consumed edits");
         return;
@@ -758,7 +765,7 @@ fn chain_late(far:usize, gap:bool):void {
     require(l.tail.pending == 0 && l.tail.plan.ready && slots_consistent(l.tail),"Skipped revision left state");
     proof(l.tail,ptr,&l.tail_bytes[0]);
 }
-// Edits the tail may not preview. Modes 0, 1 and 4 end with the tail accepting by the ordinary path.
+// Edits the tail may not preview. Modes 0, 1 and 3 end with the tail accepting by the ordinary path.
 fn chain_refusals(far:usize, mode:u8):void {
     var l:Link;
     open_link(&l,far);
@@ -787,11 +794,13 @@ fn chain_refusals(far:usize, mode:u8):void {
         // The tail takes an unchanged revision and so never applies the head's second.
         set_packet(&l.tail_packet[0],ptr+far,35,31,1,1);
         repeat_tail(&l,2);
+        require(l.head.old.deltas.length == n,"Unchanged successor consumed skipped edits");
         var k = change_head(&l,3);
         var applied = stage_tail(&l,3,k);
         require(!l.tail.staged,"Edits after a missed revision were previewed");
         if applied { require(tw_native_discard(l.tail,3),"Discard missed"); }
         require(l.tail.pending == 0 && l.tail.plan.ready && slots_consistent(l.tail),"Missed revision left state");
+        n = k;
         proof(l.tail,ptr,&l.tail_bytes[0]);
     } else {
         // The ordinary path takes any edit as input. A preview applies only the head's own.
@@ -804,6 +813,7 @@ fn chain_refusals(far:usize, mode:u8):void {
         require(stage_tail(&l,2,n) && !l.tail.staged,"Forged edit was previewed");
         settle_tail(&l,2,&want[0]);
     }
+    require(l.head.old.deltas.length == n,"Unlinked repair consumed predecessor edits");
     require(l.tail.coupled == 0,"Unexpected link to a partial or unavailable predecessor");
 }
 
@@ -949,15 +959,15 @@ fn line_growth(): void {
 
 // A pending head may still accept or discard its draft. An accepted
 // head can have a newer list of edits waiting for its first projection.
-fn chain_in_flight(pending: bool): void {
+fn chain_in_flight(far: usize, pending: bool): void {
     var l: Link;
-    open_link(&l,0);
+    open_link(&l,far);
     defer close_link(&l);
     var ptr = &l.block[0];
     var n = change_head(&l,2);
     var want: u8[BlockSize];
     expect_tail(&l,&l.head_bytes[0],&want[0]);
-    require(stage_tail(&l,2,n) && l.tail.staged,"Stage second before head changes");
+    require(stage_tail(&l,2,n) && l.tail.staged == (far == 0),"Stage second before head changes");
     if !pending { set_head(&l,3); }
     require(tw_native_heap_image(l.head,2,3,&l.head_packet[0],sizeof(l.head_packet),null,0),"Next head revision");
     if !pending { require(l.head.staged && tw_native_accept(l.head,3),"Unprojected head"); }
@@ -2585,7 +2595,8 @@ fn check_prefix_reader(): void {
 }
 
 fn check_serial_preview(): i32 {
-    check_projected_view();
+    check_projected_view(0);
+    check_projected_view(1);
     check_prefix_reader();
     check_guard_bits();
     carried_word(false);
@@ -2633,8 +2644,11 @@ fn check_serial_preview(): i32 {
     fragmented_load();
     linked_inputs();
     mixed_history();
-    chain_in_flight(true);
-    chain_in_flight(false);
+    for (var far: usize = 0; far <= 1; ++far) {
+        chain_in_flight(far,true);
+        chain_in_flight(far,false);
+    }
+    chain_late(1,false);
     chain_quiet(0);
     chain_quiet(128);
     for (var far:usize=0;far<=128;far+=128) {

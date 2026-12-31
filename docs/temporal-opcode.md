@@ -298,9 +298,9 @@ physical heap before extending the chain.
 
 A serial interval keeps its projected edits so its successor can check
 each incoming byte against them. When the successor accepts a preview
-that reflects that revision, the host can release the edit list.
+or ordered repair that reflects that revision, the host can release the edit list.
 The predecessor must still own the same projected revision and have
-no pending edit. Staging or discarding a preview leaves the list intact.
+no pending edit. Staging or discarding a correction leaves the list intact.
 A later `tw_native_metrics` query on the predecessor can therefore report
 fewer retained history bytes. Its projected heap stays readable.
 

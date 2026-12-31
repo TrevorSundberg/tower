@@ -4752,17 +4752,6 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
     if s.staged {
         publish_plan(s);
         s.staged = false;
-        // The successor has now accepted this projected revision. A
-        // predecessor can advance while we are staged, so release only
-        // the list we actually consumed. Pending edits still need it on
-        // discard. A projected revision cannot be projected again.
-        var prior = s.prior;
-        if prior != null && prior.follows == s && prior.pending == 0 &&
-            prior.accepted == s.coupled && prior.projected == s.coupled &&
-            prior.old.deltas.capacity != 0 {
-            vector_dispose(&prior.old.deltas);
-            prior.old.stats.history = history_storage(prior,&prior.old);
-        }
     } else if s.unchanged {
         if s.replace_input {
             bytes_dispose(&s.old.input);
@@ -4794,6 +4783,16 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
         retire_private_pages(s);
         // The draft was measured while the previous preview plan was still live.
         s.old.stats.history = history_storage(s,&s.old);
+    }
+    // Both ordered repair and preview consume the projected edits. The
+    // predecessor may have advanced during evaluation. Keep newer or
+    // pending edits, and leave the view intact on discard.
+    var prior = s.prior;
+    if s.accepted != 0 && !s.unchanged && s.coupled != 0 && prior != null &&
+        prior.follows == s && prior.pending == 0 && prior.accepted == s.coupled &&
+        prior.projected == s.coupled && prior.old.deltas.capacity != 0 {
+        vector_dispose(&prior.old.deltas);
+        prior.old.stats.history = history_storage(prior,&prior.old);
     }
     s.draft = default;
     s.accepted = revision;
