@@ -25,7 +25,6 @@ async function expectOutput(page, value) {
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', value);
 }
 test('editing the shared foundation changes parsing, highlights and both runners, and persists', async ({ page, request, isMobile }, info) => {
-  test.setTimeout(60000); // Several cold compiler loads plus a page reload.
   const foundation = await (await request.get('/foundation.tower')).text();
   await openIncrement(page);
   await openFoundation(page);
@@ -37,7 +36,7 @@ test('editing the shared foundation changes parsing, highlights and both runners
   await expect(page.locator('#status')).toContainText('Complete');
   await page.getByRole('tab', { name: 'Active grammar' }).click();
   await expect(page.locator('#rules')).toContainText("'emit'");
-  await page.screenshot({ path: `../build/playground-foundation-${info.project.name}.png` });
+  await page.screenshot({ path: info.outputPath('foundation.png') });
   await selectDocument(page, 'increment.tower');
   await setSource(page, program('var player-name: i32 = 42; emit player-name;'));
   await expectOutput(page, '42\n');

@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {openExample, selectDocument, savedSource, revealDiagnostics, downloadedProject, waitForAnalysis} from './project-helpers.mjs';
+import {openExample, selectDocument, savedSource, revealDiagnostics, downloadedProject, waitForAnalysis, pauseClock} from './project-helpers.mjs';
 import {test,expect} from './failure-diagnostics.mjs';
 
 test.describe.configure({mode:'parallel'});
@@ -21,7 +21,7 @@ async function showTypeError(page) {
  await edit(page, badType);
  await revealDiagnostics(page);
  // The first edit can still be loading execution workers after analysis completes.
- await expect(page.locator('#execution-status')).toHaveText('Failed · backends match', {timeout:30000});
+ await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
  await expect(page.locator('.tw-inline-error-message')).toHaveText(typeDiagnostic);
  await expect(page.locator('.tw-error-range')).toHaveText('true');
  await expect(page.locator('.tw-inline-error-heading')).toHaveText('Errorforeach.tower:2:18');
@@ -60,7 +60,7 @@ test('typing resets the quiet period and keeps errors until the replacement resu
  await openEditor(page);
  await showTypeError(page);
  await page.clock.install();
- await page.clock.pauseAt(new Date(Date.now()+1000));
+ await pauseClock(page);
  // Analysis continues while typing. Only presentation of a new error waits
  // ten seconds from the last edit. The mapped previous error remains visible.
  await edit(page, missingSemicolon + ' //');
@@ -76,7 +76,7 @@ test('typing resets the quiet period and keeps errors until the replacement resu
  await test.step('successful analysis clears the parse error while execution replies are held', async () => {
   await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:2:10`);
   await expect(page.locator('.tw-error-point')).toHaveCount(1);
-  await page.locator('#editor').screenshot({path:`../build/diagnostics-semicolon-${info.project.name}.png`});
+  await page.locator('#editor').screenshot({path:info.outputPath('diagnostics-semicolon.png')});
   await holdFrontendReplies(page, corrected);
   await edit(page, corrected);
   await page.waitForFunction(() => !!window.releaseFrontend);
@@ -117,7 +117,6 @@ test('old semantic errors clear after compilation while a new infinite loop is s
 
 test('reload restores the selected document and its text together',async({page,request},info)=>{
  // Three real reloads cover the saved edit, selected grammar and restored source.
- test.setTimeout(45000);
  await openExample(page,'execution');
  const source=await(await request.get('/execution.tower')).text();
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
@@ -147,7 +146,7 @@ test('reload restores the selected document and its text together',async({page,r
  expect(await outputText(page,'editor')).toBe(latest);
  await waitForAnalysis(page);
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
- await page.screenshot({path:`../build/reload-execution-${info.project.name}.png`});
+ await page.screenshot({path:info.outputPath('reload-execution.png')});
  await page.locator('#restore').click();
  await page.reload();
  await expect(page.locator('#filename')).toHaveText('execution.tower');
@@ -163,7 +162,7 @@ test('legacy saved example text recovers its filename without discarding edits',
  await expect(page.locator('#filename')).toHaveText('execution.tower');
  expect(await savedSource(page)).toBe(source);
  await waitForAnalysis(page);
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
+ await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
 });
 
@@ -174,7 +173,7 @@ test('timings follow pipeline order and label current-run cached loads; controls
   await selectDocument(page, 'functions.tower');
   await waitForAnalysis(page);
   await page.getByRole('button', { name: 'Execute', exact: true }).click();
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   await expect(page.locator('#llvm-output')).toHaveText('720\n721\n');
   await expect(page.locator('#execution-output')).toHaveText('720\n721\n');
   await expect(page.locator('details#compiler-check')).toHaveCount(0);
@@ -223,7 +222,7 @@ test('timings follow pipeline order and label current-run cached loads; controls
  expect(await page.locator('#editor').boundingBox()).toEqual(editorBox);
  const gaps=await page.locator('.execution-controls,.file-controls,.export-controls').evaluateAll(items=>items.map(item=>getComputedStyle(item).columnGap));
  expect(gaps).toEqual(['8px','8px','8px']);
- await page.screenshot({path:`../build/timings-controls-${info.project.name}.png`});
+ await page.screenshot({path:info.outputPath('timings-controls.png')});
  if(info.project.name==='mobile'){
   await page.setViewportSize({width:320,height:568});
   expect(await page.locator('.execution-controls,.file-controls,.export-controls').evaluateAll(items=>items.map(item=>getComputedStyle(item).columnGap))).toEqual(['8px','8px','8px']);

@@ -31,12 +31,71 @@ build_pages.tower: gpu_device_conformance builds as a web page	pages/gpu_device_
 build_pages.tower: window_report builds as a web page	pages/window_report.wasm
 build_pages.tower: screen_picture builds as a web page	pages/screen_picture.wasm
 build_pages.tower: page.html, the page that loads them	pages/page.html
-program-pages.spec.mjs: *	pages/programs on SwiftShader
+program-pages.spec.mjs: *	pages/programs on SwiftShader	once more on every graphics card
 webgpu/linked_entries: two packages in one program, on a pretended device	webgpu/linked entries
 webgpu/linked_entries: check-selection, which entries the build picks	webgpu/linked entries	it tested when the Makefile builds again, which the check does by itself now
 js_bridge/run.mjs: bridge_checks in Node, ES module, with a worker	bridge/in Node: a module
 js_bridge/run.cjs: bridge_checks in Node, CommonJS	bridge/in Node: CommonJS
 js_bridge/await_run.mjs: await_checks in Node	bridge/in Node: await
-js_bridge/browsers.mjs: bridge_checks in Chromium with a strict content policy	bridge/in the browser on SwiftShader
+js_bridge/browsers.mjs: bridge_checks in Chromium with a strict content policy	bridge/in the browser on SwiftShader	once more on every graphics card
 js_bridge/await_run.mjs: mixed_checks, fibers and await together	bridge/in the browser on SwiftShader
 js_bridge/fiber_run.mjs: fiber_checks	bridge/in the browser on SwiftShader
+base64-late-reply.spec.mjs: *	website/base64-late-reply
+bedrock.spec.mjs: *	website/bedrock
+c-source.spec.mjs: *	website/c-source
+checked_graph_editor.spec.mjs: *	website/checked_graph_editor
+compiler-first-edit.spec.mjs: *	website/compiler-first-edit
+compiler-project.spec.mjs: *	website/compiler-project
+compiler-threads.spec.mjs: *	website/compiler-threads
+completion.spec.mjs: *	website/completion
+contracts.spec.mjs: *	website/contracts
+diagnostic-delay.spec.mjs: *	website/diagnostic-delay
+dynamic-reload.spec.mjs: *	website/dynamic-reload
+dynamic-temporal.spec.mjs: *	website/dynamic-temporal
+error-bubble.spec.mjs: *	website/error-bubble
+execution.spec.mjs: *	website/execution
+export.spec.mjs: *	website/export
+foundation.spec.mjs: *	website/foundation
+foundation-upgrade.spec.mjs: *	website/foundation-upgrade
+gpu-timestamps.spec.mjs: *	website/gpu-timestamps on SwiftShader	once more on every graphics card
+graph_opcode_worker.spec.mjs: *	website/graph_opcode_worker
+graphics-projects.spec.mjs: *	website/graphics-projects on SwiftShader	once more on every graphics card
+archived-graphics.mjs: desktop > Pong retains its checked script and recompiles its ordinary fragment	website/graphics-projects on SwiftShader	once more on every graphics card
+graphics_refusal.spec.mjs: *	website/graphics_refusal on SwiftShader	once more on every graphics card
+hover.spec.mjs: *	website/hover
+interaction.spec.mjs: *	website/interaction
+isolation-navigation.spec.mjs: *	website/isolation-navigation
+landing.spec.mjs: *	website/landing
+module-input-errors.spec.mjs: *	website/module-input-errors
+nested-source-trace.spec.mjs: *	website/nested-source-trace
+output-highlighting.spec.mjs: *	website/output-highlighting
+playground.spec.mjs: *	website/playground
+projects.spec.mjs: *	website/projects
+recording-coexistence.spec.mjs: *	website/recording-coexistence
+retained-execution.spec.mjs: *	website/retained-execution
+roku.spec.mjs: *	website/roku
+script-compute.spec.mjs: *	website/script-compute on SwiftShader	once more on every graphics card
+script-module-imports.spec.mjs: *	website/script-module-imports
+source-trace.spec.mjs: *	website/source-trace
+stdout-edits.spec.mjs: *	website/stdout-edits
+structs.spec.mjs: *	website/structs
+target-defaults.spec.mjs: *	website/target-defaults
+templates.spec.mjs: *	website/templates
+temporal_receipt.spec.mjs: *	website/temporal_receipt
+test-project.spec.mjs: *	website/test-project
+ui_stability.spec.mjs: *	website/ui_stability
+whole-program-temporal.spec.mjs: *	website/whole-program-temporal
+verify-local.mjs: every file of the site is served as it was built, with its type	website/deployment
+verify-local.mjs: the built-in modules and the shader registry belong to the published compiler	website/deployment
+verify-local.mjs: every shader project has verified output for each of its stages	website/deployment
+verify-local.mjs: desktop, a project of an older version is taken over, with every output of the compiler and its download	website/deployment
+verify-local.mjs: desktop, a project comes back unchanged after a reload and from a ZIP file	website/deployment
+verify-local.mjs: desktop, cached compilers load within 20 ms, and all engines agree	website/deployment	compared with loading and compiling the file again, instead of 20 ms
+verify-local.mjs: desktop, the native programs of every target can be downloaded	website/deployment
+verify-local.mjs: desktop, the target of the visitor is selected at first	website/deployment
+verify-local.mjs: mobile, a project of an older version is taken over, with every output of the compiler and its download	website/deployment
+verify-local.mjs: mobile, a project comes back unchanged after a reload and from a ZIP file	website/deployment
+verify-local.mjs: mobile, cached compilers load within 20 ms, and all engines agree	website/deployment	compared with loading and compiling the file again, instead of 20 ms
+verify-local.mjs: mobile, the native programs of every target can be downloaded	website/deployment
+verify-local.mjs: mobile, the target of the visitor is selected at first	website/deployment
+verify-local.mjs: Chromium itself on Linux selects Wasm and Linux	website/deployment	on every system

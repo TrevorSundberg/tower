@@ -12,7 +12,6 @@ async function openArchiveEditor(page) {
 }
 
 test('byte edits report actual callback entries and fresh runs', async ({page, isMobile}, info) => {
-  test.setTimeout(150000);
   await page.goto('/playground/');
   await openTemporalFixture(page, 'byte_inspector', ['byte_project.tower','browser.tower'], 'A');
   const input = page.locator('#program-input');
@@ -44,7 +43,6 @@ test('byte edits report actual callback entries and fresh runs', async ({page, i
 });
 
 test('import edits update the retained compiler and restart stdout at guest entry', {tag:'@mobile-only'}, async ({page}, info) => {
-  test.setTimeout(90000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const helper = n => `import tower; fn fare(): i32 { return ${n}; }`;
@@ -93,7 +91,6 @@ test('import edits update the retained compiler and restart stdout at guest entr
 });
 
 test('ordinary script calls publish ordered stdout per engine', {tag:'@mobile-only'}, async ({page}, info) => {
-  test.setTimeout(180000);
   await page.goto('/playground/');
   await page.locator('#project-kind').selectOption('example:script_import');
   const outputs = ['execution-output','fast-output','llvm-output'];
@@ -101,7 +98,7 @@ test('ordinary script calls publish ordered stdout per engine', {tag:'@mobile-on
   const check = async (text, entries) => {
     for (const id of outputs) {
       const out = page.locator('#' + id);
-      await expect(out).toHaveText(text,{timeout:45000});
+      await expect(out).toHaveText(text);
       await expect(out.locator('span').nth(1)).toHaveAttribute('data-entries', String(entries));
       receipts.push(await out.evaluate(panel => ({
         engine:panel.id,generation:panel.dataset.generation,stdout:panel.textContent,
@@ -167,7 +164,7 @@ test('script input cache tracks the imported closure of an archived project', {t
   };
   // ZIP selection precedes the first compilation of the imported scripts.
   await expect(page.locator('#filename')).toHaveText('invoice.tower');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   await check(6,1);
   async function edit(path,text) {
     await page.locator('#file-tree button[data-path="'+path+'"]').click();

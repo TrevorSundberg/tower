@@ -29,7 +29,7 @@ test('Bedrock and Foundation show their own source and distinguish syntax from e
   await expect(page.locator('#tree')).toContainText('GrammarDeclaration');
   await expect(page.locator('#execute')).toBeEnabled();
   expect(await downloadSource(page, 'bedrock.tower')).toBe(bedrock);
-  await page.screenshot({path:'../build/playground-bedrock-'+info.project.name+'.png'});
+  await page.screenshot({path:info.outputPath('bedrock.png')});
   await expectWorkspaceViewport(page);
   await selectDocument(page, 'foreach.tower');
   await setSource(page, 'import foundation;\nprint(42);');
@@ -68,7 +68,6 @@ async function expectOutput(page, text) {
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', text);
 }
 test('editing bedrock updates its next declarations and downstream modules while undo histories remain independent', async ({page,request}) => {
-  test.setTimeout(60000); // Exercise the complete edit and undo sequence, including compiler loads.
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const foundation = await (await request.get('/foundation.tower')).text();
   const syntax = await (await request.get('/foundation_syntax.tower')).text();
@@ -151,7 +150,7 @@ test('one bedrock whitespace and identifier definition drives foundation and bot
   await expect(page.locator('#rules')).toContainText('GrammarAssignment');
   await expect(page.locator('#token-rules')).toContainText('[ ~\\t\\r\\n]+');
   await expect(page.locator('#token-rules')).toContainText('[A-Za-z0-9_-]*');
-  await page.screenshot({path:'../build/playground-shared-foundation-'+info.project.name+'.png'});
+  await page.screenshot({path:info.outputPath('shared-foundation.png')});
 });
 
 test('invalid bedrock stays editable, persists and restores without damaging foundation', async ({page,request}) => {
@@ -213,7 +212,7 @@ test('Identifier edits immediately affect following declarations in every docume
     const lines = source.slice(0, offset).split('\n');
     await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${filename}:${lines.length}:${lines.at(-1).length + 1}`);
     await expect(page.locator('#execution-panel')).toBeVisible();
-    if (isBedrock) await page.screenshot({path:'../build/playground-bedrock-identifier-'+info.project.name+'.png'});
+    if (isBedrock) await page.screenshot({path:info.outputPath('bedrock-identifier.png')});
     await page.getByRole('button',{name:'Restore',exact:true}).click();
     await expect.poll(() => outputText(page, 'editor')).toBe(original);
     await expect(page.locator('#status')).toContainText('Complete');

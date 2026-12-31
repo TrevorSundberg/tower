@@ -10,10 +10,9 @@ async function checkProgram(page, id, title, file, expected, entry) {
   await expect(page.locator('#filename')).toHaveText('examples/' + id + '.tower');
   await expect(page.locator('#project-kind option:checked')).toHaveText(title);
   await expect(page.locator(`#file-tree button[data-path="${file}"]`)).toBeVisible();
-  // A cold project parses the editable checker and then runs all three
-  // backends. Allow the same cold execution window as the LLVM tests.
+  // A cold project parses the editable checker and then runs all three backends.
   const execution = page.locator('#execution-status');
-  await expect(execution).toHaveText('Finished · backends match', {timeout:45000});
+  await expect(execution).toHaveText('Finished · backends match');
   await expect(page.locator('#status')).toContainText('Complete');
   for (const pane of ['execution-output','fast-output','llvm-output'])
     await expect(page.locator('#' + pane)).toHaveJSProperty('textContent', expected);
@@ -27,7 +26,6 @@ async function checkProgram(page, id, title, file, expected, entry) {
 }
 
 test('Sum contract and Scoped row access run on three backends with editable proof inputs', {tag:'@desktop-only'}, async ({page}) => {
-  test.setTimeout(90000);
   await openProject(page, 'sum_contract');
   const sum = await checkProgram(page, 'sum_contract', 'Sum contract', 'stronghold/witness.tower', '0\n1\n55\n', 'sum_to');
   expect(sum).toContain('sum_to(10)');
@@ -41,7 +39,6 @@ test('Sum contract and Scoped row access run on three backends with editable pro
 });
 
 test('Sort contract runs on three backends with editable proof inputs', {tag:'@mobile-only'}, async ({page}) => {
-  test.setTimeout(60000);
   await openProject(page, 'sort_contract');
   const sort = await checkProgram(page, 'sort_contract', 'Sort contract', 'stronghold/order.tower',
     '-5\n-1\n1\n1\n4\n', 'sort');

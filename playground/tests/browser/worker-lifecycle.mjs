@@ -26,7 +26,7 @@ export const test = base.extend({
     try {
       expect(initial, 'No workers left by the preceding test').toEqual([]);
       await use(); // Page/context teardown runs before this automatic fixture.
-      await expect.poll(() => live.size, {timeout:30000, message:'Every observed worker target must retire'}).toBe(0);
+      await expect.poll(() => live.size, {message:'Every observed worker target must retire'}).toBe(0);
     } finally {
       try { remaining = await workers(); }
       catch (error) { observationError = error; }

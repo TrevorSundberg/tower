@@ -88,7 +88,7 @@ test.afterEach(async ({page}, info) => {
 
 async function checkPresentedDevice(canvas) {
   const page = canvas.page();
-  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false', {timeout:45000});
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false');
   const {output, configuredAdapter:adapter} = await page.evaluate(editorGraphicsState);
   expect(output).toMatch(/^\d+ vertices · /);
   test.info().annotations.push({type:'presented-adapter', description:JSON.stringify(adapter)});
@@ -105,12 +105,11 @@ async function checkPixels(canvas, points, colors, path) {
       const offset = 4 * (Math.floor(y * height) * width + Math.floor(x * width));
       return data.subarray(offset, offset + 4).toString('hex');
     });
-  }, {timeout:45000}).toEqual(colors);
+  }).toEqual(colors);
   return pixels;
 }
 
 test('the stock bound-color draw keeps its selected result panes through refusal and cancel', {tag:'@mobile-only'}, async ({page}, info) => {
-  test.setTimeout(120000);
   await openManualExample(page, 'gpu_vertex_color');
   await page.locator('#build-targets summary').click();
   await page.locator('#target-linux').check();
@@ -142,7 +141,7 @@ test('the stock bound-color draw keeps its selected result panes through refusal
 
   await page.evaluate(() => { window.testAdapter = 'refused'; });
   await execute.click();
-  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false',{timeout:45000});
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
   await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
   await instructions();
   for (const id of panes) {
@@ -166,7 +165,7 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   await page.locator('#project-kind').selectOption('example:base64');
   await expect(page.locator('.graphics-status')).toHaveCount(0);
   await execute.click();
-  await expect(page.locator('#execution-status')).toContainText('Finished · backends match', {timeout:45000});
+  await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
   for (const id of ['execution-output','fast-output','llvm-output']) {
     await expect(page.locator('#'+id)).toHaveText('Y2F0ZG9neA==');
     await expect(page.locator('#'+id+' mark')).toHaveText(['Y2F0','ZG9n','eA==']);
@@ -174,7 +173,6 @@ test('the stock bound-color draw keeps its selected result panes through refusal
 });
 
 test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
-  test.setTimeout(240000);
   await openManualExample(page, 'gpu_indirect');
   const canvas = page.locator('#graphics-canvas');
   const execute = page.locator('#execute');
@@ -182,8 +180,7 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   async function draw(vertices, points, colors) {
     await execute.click();
     // The canvas can present before the other backends finish this edit.
-    await page.waitForFunction(() => document.querySelector('#execution-panel').getAttribute('aria-busy') === 'false',
-      undefined, {timeout:45000});
+    await page.waitForFunction(() => document.querySelector('#execution-panel').getAttribute('aria-busy') === 'false');
     await expect(page.locator('#project-output')).toHaveText(vertices + ' vertices · 720 × 450');
     await checkPixels(canvas, points, colors);
   }
@@ -210,7 +207,7 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
       await draw(0, triangle, [clear, clear]);
       await changeSource(page, 'test_missing_indirect = false', 'test_missing_indirect = true');
       await execute.click();
-      await expect(page.locator('#project-output')).toContainText(/indirect.*usage|usage.*indirect/i, {timeout:45000});
+      await expect(page.locator('#project-output')).toContainText(/indirect.*usage|usage.*indirect/i);
     });
   }
   await test.step('a borrowed WebIDL render pass clips the shared Tower draw', async () => {
@@ -230,7 +227,6 @@ const swappedBoundDigest = '7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e8
 
 test('bound vertex colors executes imported stages on the editor canvas', async ({page}, info) => {
   // Desktop also exercises rejection, stage repair and both ZIP import paths.
-  test.setTimeout(info.project.name === 'desktop' ? 240000 : 180000);
   await page.addInitScript(() => {
     localStorage.setItem('tower-project-selected-v1', 'example:gpu_vertex_color');
     localStorage.setItem('tower-auto-execute-v1', 'false');
@@ -253,13 +249,13 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
   async function draw(label, reference, ...changedStages) {
     await page.evaluate(() => { window.importTraces = {}; window.importPixels = {}; });
     await execute.click();
-    await expect(page.locator('#execution-status')).toContainText('Finished · backends match', {timeout:45000});
+    await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
     await checkPresentedDevice(canvas);
     let frame;
     await expect.poll(async () => {
       frame = await captureFrame(canvas, info.outputPath(label + '.png'));
       return createHash('sha256').update(frame.data).digest('hex');
-    }, {timeout:45000}).toBe(reference);
+    }).toBe(reference);
     expect([frame.width,frame.height]).toEqual([64,32]);
     await info.attach(label + '.rgba', {body:frame.data, contentType:'application/octet-stream'});
     const traces = await page.evaluate(() => window.importTraces);
@@ -316,7 +312,7 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
   expect(packed.files.find(f => f.path === fragment).text).toContain('return 16711935;');
   await editSource(page, 'return 16711935;', 'return flat;');
   await execute.click();
-  await expect(page.locator('#project-output')).toContainText('Expected u32', {timeout:45000});
+  await expect(page.locator('#project-output')).toContainText('Expected u32');
   await expect(page.getByRole('button', {name:/Go to error at .*my_fragment_shader.tower/})).toBeVisible();
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   expect(createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.magenta);
@@ -331,7 +327,7 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
   await file(fragment).click();
   await editSource(page, 'gpu_fragment(pixel)', 'gpu_vertex(pixel)');
   await execute.click();
-  await expect(page.locator('#project-output')).toContainText('expected vertex index and position output', {timeout:45000});
+  await expect(page.locator('#project-output')).toContainText('expected vertex index and position output');
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   expect(createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.stock);
   await page.locator('#file').setInputFiles(zip);
@@ -349,8 +345,7 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
   await expect(page.locator('#project-kind option:checked')).toHaveText(packed.name);
   await execute.click();
   await checkPresentedDevice(canvas);
-  await expect.poll(async () => createHash('sha256').update((await captureFrame(canvas)).data).digest('hex'),
-    {timeout:45000}).toBe(frames.magenta);
+  await expect.poll(async () => createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.magenta);
 });
 
 // Playwright encloses fractional CSS bounds. Chromium snaps the presented
@@ -376,7 +371,6 @@ async function comparePerspectiveFrame(canvas, info, name, referenceFrame, edite
 }
 
 test('perspective edit reproduces the reference frames on the editor canvas', async ({page}, info) => {
-  test.setTimeout(120000);
   const referenceFrame = await loadPerspectiveReference();
   const requests = [];
   const otherPages = [];
@@ -398,7 +392,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     const start = performance.now();
     await page.locator('#execute').click();
     await checkPresentedDevice(canvas);
-    await expect(page.locator('#project-output')).toHaveText('3 vertices · 64 × 32', {timeout:45000});
+    await expect(page.locator('#project-output')).toHaveText('3 vertices · 64 × 32');
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
     info.annotations.push({type:name + '-execute-ms', description:String(performance.now() - start)});
     const shot = await comparePerspectiveFrame(canvas, info, name, referenceFrame, edited);
@@ -487,7 +481,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
 
   await changeSource(page, 'return *input * 0.75;', 'return input;');
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · backends match)?(?: · target build failed)?$/, {timeout:45000});
+  await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · backends match)?(?: · target build failed)?$/);
   const diagnostic = await page.locator('#project-output').innerText();
   await info.attach('invalid-shader.txt', {body:diagnostic});
   expect(diagnostic).toContain('Expected f32');
@@ -534,7 +528,6 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
 });
 
 test('switching directly between fare and perspective drains the previous project', {tag:'@mobile-only'}, async ({page}, info) => {
-  test.setTimeout(180000);
   const referenceFrame = await loadPerspectiveReference();
   const picker = page.locator('#project-kind'), canvas = page.locator('#graphics-canvas');
   const input = page.getByLabel('Input', {exact:true}), output = page.locator('#project-output');
@@ -557,8 +550,7 @@ test('switching directly between fare and perspective drains the previous projec
     observations.push({step, ms, ...state});
   }
   async function fare(step, mode, values, entries) {
-    await page.waitForFunction(mode => document.querySelector('#project-output strong')?.textContent.startsWith(mode), mode,
-      {timeout:60000});
+    await page.waitForFunction(mode => document.querySelector('#project-output strong')?.textContent.startsWith(mode), mode);
     await expectRows(page, mode, ['Cars needed','Price per car','Total fare'].map((label,i) =>
       [label, values[i], entries[i]]));
     await observe(step);
@@ -567,7 +559,7 @@ test('switching directly between fare and perspective drains the previous projec
     // Selection clears this panel before auto-execution starts. An idle
     // execution panel in that interval does not establish presentation.
     await page.waitForFunction(() => document.querySelector('#project-output').textContent.trim() &&
-      document.querySelector('#execution-panel').getAttribute('aria-busy') === 'false', undefined, {timeout:45000});
+      document.querySelector('#execution-panel').getAttribute('aria-busy') === 'false');
     await checkPresentedDevice(canvas);
     await expect(output).toHaveText('3 vertices · 64 × 32');
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
@@ -671,7 +663,6 @@ test('switching directly between fare and perspective drains the previous projec
 });
 
 test('reload migrates stock shaders and keeps an edited archive available for export', async ({page}, info) => {
-  test.setTimeout(120000);
   const receipts = {};
   const prior = new URL('../../../scaffolding/examples/', import.meta.url);
   const oldFiles = new Map(await Promise.all([
@@ -782,7 +773,6 @@ test('reload migrates stock shaders and keeps an edited archive available for ex
 });
 
 test('an ordinary saved graphics program executes in Graph, Fast and Wasm', async ({page}) => {
-  test.setTimeout(120000);
   await page.addInitScript(() => {
     window.comparedPixels = {};
     window.Worker = class extends Worker {
@@ -819,7 +809,7 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
   await expect(page.locator('#file-tree button[data-path="draw.shader.json"]')).toBeVisible();
   expect((await savedProject(page)).files.some(file => file.path.endsWith('.wgsl'))).toBe(false);
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:60000});
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   await expect(page.locator('#guest-run')).toContainText('3 vertices');
   const pixel = [245,145,54,255];
   expect(await page.evaluate(() => window.comparedPixels)).toEqual({interpreter:pixel, fast:pixel, llvm:pixel});
@@ -831,14 +821,13 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
   await changeSource(page, 'enabled * 3', 'enabled * 0');
   await page.evaluate(() => { window.comparedPixels = {}; });
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:60000});
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   const clear = [17,34,51,255];
   expect(await page.evaluate(() => window.comparedPixels)).toEqual({interpreter:clear, fast:clear, llvm:clear});
   await expect(page.locator('#guest-run')).toContainText('0 vertices');
 });
 
 test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output', async ({page}, info) => {
-  test.setTimeout(150000);
   const receipts = {};
   await openManualExample(page, 'gpu_perspective');
   const reference = await readFile(new URL('../fixtures/perspective/perspective.rgba',import.meta.url));
@@ -847,7 +836,7 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
     await page.evaluate(() => { window.shaderCompiles = {}; window.shaderCalls = {}; window.presentedAdapter = null; });
     await page.locator('#execute').click();
     await checkPresentedDevice(canvas);
-    await expect.poll(async () => pictureDifference((await captureFrame(canvas)).data, reference),{timeout:45000}).toBe('');
+    await expect.poll(async () => pictureDifference((await captureFrame(canvas)).data, reference)).toBe('');
     await expect.poll(() => page.evaluate(() => window.shaderCompiles)).toEqual(expected);
     receipts[label] = await page.evaluate(() => ({
       shaderCompiles:window.shaderCompiles, webgpu:window.shaderCalls, adapter:window.presentedAdapter,
@@ -959,7 +948,6 @@ async function boundResults(page, info, label, output, colors) {
 }
 
 test('Guarded word transform executes its checked import and reopens its saved packet', {tag:'@mobile-only'}, async ({page}, info) => {
-  test.setTimeout(120000);
   await openManualFrameEditor(page, 'gpu_compute');
   await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#auto-execute')).not.toBeChecked();
@@ -986,7 +974,7 @@ test('Guarded word transform executes its checked import and reopens its saved p
     });
     await page.locator('#execute').click();
     const expected = packet ? 'Finished · backends match' : /Failed/;
-    await expect(page.locator('#execution-status')).toHaveText(expected, {timeout:45000});
+    await expect(page.locator('#execution-status')).toHaveText(expected);
     const result = await page.evaluate(() => ({frames:window.frameReplies, calls:window.shaderCalls,
       stages:window.importTraces, compiler:window.shaderCompiles, diagnostic:document.querySelector('#project-output').innerText}));
     await info.attach(label + '-gpu.json', {body:JSON.stringify(result), contentType:'application/json'});
@@ -1050,7 +1038,6 @@ async function openManualFrameEditor(page, project) {
 }
 
 test('a retired compute readback error leaves the current Bound results intact', async ({page}, info) => {
-  test.setTimeout(90000);
   await openManualFrameEditor(page, 'gpu_compute');
   const fixture = new URL('../../../scaffolding/examples/shader_compute/', import.meta.url);
   let zip = process.env.TOWER_TEST_COMPUTE_ZIP;
@@ -1076,10 +1063,10 @@ test('a retired compute readback error leaves the current Bound results intact',
   const mismatch = 'GPU readback differs at byte 256: expected 18, received 17';
   for (const id of ['fast-error','llvm-error']) {
     const error = page.locator('#' + id);
-    await expect(error).toContainText(mismatch, {timeout:45000});
+    await expect(error).toContainText(mismatch);
     await expect(error).toBeVisible();
   }
-  await page.waitForFunction(() => window.pendingDraw.events.includes('map pending'), undefined, {timeout:10000});
+  await page.waitForFunction(() => window.pendingDraw.events.includes('map pending'));
   const oldId = await page.evaluate(() => window.pendingDraw.id);
   await expect(page.locator('#interpreter-column .graphics-status')).toHaveText('Drawing…');
 
@@ -1112,7 +1099,6 @@ test('a retired compute readback error leaves the current Bound results intact',
 });
 
 test('a retired Bound frame cannot replace the edited draw in the same project', async ({page, browser}, info) => {
-  test.setTimeout(90000);
   async function openBound(tab) {
     await openManualFrameEditor(tab, 'gpu_vertex_color');
     await expectSelected(tab, 'gpu_vertex_color');
@@ -1164,7 +1150,7 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
     await page.waitForFunction(() => window.pendingDraw.held);
     const oldId = await page.evaluate(() => window.pendingDraw.id);
     await page.waitForFunction(id => ['fast','llvm'].every(backend =>
-      window.frameReplies.some(reply => reply.id === id && reply.backend === backend)), oldId, {timeout:45000});
+      window.frameReplies.some(reply => reply.id === id && reply.backend === backend)), oldId);
     for (const id of ['fast-output','llvm-output']) await expect(page.locator('#' + id)).toHaveText('6432');
     await expect(execute).toBeDisabled();
     await changeSource(page, original, edited);
@@ -1246,8 +1232,6 @@ for (const {dedicated, desktop, mobile} of [
 ]) {
   test('frame readbacks · ' + (dedicated ? 'dedicated graphics' : 'execution backends'), async ({page}, info) => {
     const variants = info.project.use.isMobile ? mobile : desktop;
-    const variantTimeout = info.timeout;
-    test.setTimeout(variantTimeout * variants.length);
     const fixture = await openFrameFixture(page, dedicated);
     const stockSource = await outputText(page,'editor');
     const stock = await savedProject(page);
@@ -1275,7 +1259,7 @@ for (const {dedicated, desktop, mobile} of [
         unfinished ? 'Missing project shader absent.wgsl' : undefined;
       const start = performance.now();
       await page.locator('#execute').click();
-      await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false',{timeout:45000});
+      await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
       const elapsed = performance.now() - start;
       const output = await page.locator('#project-output').innerText();
       const replies = await page.evaluate(offset => window.frameReplies.slice(offset), replyCount);
@@ -1292,7 +1276,7 @@ for (const {dedicated, desktop, mobile} of [
         checkFrameResources(reply,single || unfinished ? 1 : 2,packets,!expected);
         expect(reply.error).toBe(expected);
       }
-    }, {timeout:variantTimeout});
+    });
   });
 }
 

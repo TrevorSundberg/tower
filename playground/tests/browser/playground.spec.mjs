@@ -1,4 +1,4 @@
-import {waitForAnalysis, selectDocument, downloadedProject, revealDiagnostics, savedSource} from './project-helpers.mjs';
+import {waitForAnalysis, selectDocument, downloadedProject, revealDiagnostics, savedSource, pauseClock} from './project-helpers.mjs';
 import { test, expect } from './failure-diagnostics.mjs';
 import { readFile } from 'node:fs/promises';
 const numberToken = "[number] token Number = /[0-9]+/;\n";
@@ -38,34 +38,34 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('slow parsing has no deadline and can be cancelled or superseded', {tag:'@desktop-only'}, async ({page}) => {
-  test.setTimeout(45000);
   await expect(page.locator('#auto-execute')).not.toBeChecked();
+  await page.clock.install();
   const parser = () => page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
-  async function delayMarkedRequests(worker) {
+  // Holds the parse of each marked source until the test releases it.
+  async function holdMarkedRequests(worker) {
     await worker.evaluate(() => {
       const analyze = self.onmessage;
       self.onmessage = async event => {
         if (event.data.source?.startsWith('// slow-parser-fixture')) {
           self.lastSlowSource = event.data.source;
-          // One real long parse exercises the deadline. For cancellation and
-          // supersession, hold the response until the test performs the edit.
-          if (event.data.source.startsWith('// slow-parser-fixture deadline')) {
-            await new Promise(resolve => setTimeout(resolve, 11500));
-          } else {
-            await new Promise(resolve => { self.releaseSlowRequest = resolve; });
-          }
+          await new Promise(resolve => { self.releaseSlowRequest = resolve; });
         }
         return analyze(event);
       };
     });
   }
   const first = parser();
-  await delayMarkedRequests(first);
+  await holdMarkedRequests(first);
   const program = value => `import foundation;\nprint(${value});`;
-  const slow = (value, kind = 'held') => `// slow-parser-fixture ${kind}\n${program(value)}`;
-  await setSource(page, slow(1, 'deadline'));
+  const slow = value => `// slow-parser-fixture\n${program(value)}`;
+  await setSource(page, slow(1));
   await expect(page.locator('#status')).toContainText('Tower is parsing');
-  await waitForAnalysis(page, 20000);
+  await expect.poll(() => first.evaluate(() => self.lastSlowSource)).toBe(slow(1));
+  // A deadline would be a timer of the page. All timers of the next hour fire here.
+  await page.clock.fastForward(60 * 60 * 1000);
+  await expect(page.locator('#status')).toContainText('Tower is parsing');
+  await first.evaluate(() => self.releaseSlowRequest());
+  await waitForAnalysis(page);
 
   await setSource(page, slow(2));
   await expect(page.locator('#status')).toContainText('Tower is parsing');
@@ -77,14 +77,14 @@ test('slow parsing has no deadline and can be cancelled or superseded', {tag:'@d
   await setSource(page, program(0));
   await waitForAnalysis(page);
   const next = parser();
-  await delayMarkedRequests(next);
+  await holdMarkedRequests(next);
   await setSource(page, slow(3));
   await expect(page.locator('#status')).toContainText('Tower is parsing');
   await expect.poll(() => next.evaluate(() => self.lastSlowSource)).toBe(slow(3));
   await setSource(page, program(4));
   await next.evaluate(() => self.releaseSlowRequest());
   // The old reply is discarded, then the latest edit uses the same warm worker.
-  await waitForAnalysis(page, 20000);
+  await waitForAnalysis(page);
   await expect(page.locator('#tree .node-preview')).toHaveText('print(4);');
   expect(parser()).toBe(next);
   await expect.poll(() => savedSource(page)).toBe(program(4));
@@ -120,14 +120,21 @@ test('whole-document tree selects roots, nested nodes and replacements', async (
     await expect(page.locator('.tw-inline-error-message')).toContainText('shift/reduce');
     await expect(page.locator('#revision')).toHaveText('Revision 1');
     await page.locator('#editor-error').click();
-    await page.locator('#editor').screenshot({ path: `../build/playground-conflict-${info.project.name}.png` });
+    await page.locator('#editor').screenshot({ path: info.outputPath('conflict.png') });
   });
   await selectDocument(page, 'replacements.tower');
   await expect(page.locator('.document-children > li')).toHaveCount(21);
   const replacements = await readFile(new URL('../../../scaffolding/examples/replacements.tower', import.meta.url), 'utf8');
   await checkLessonNumber(page, 'replacements.tower', replacements, numberToken.trimEnd());
   // Open lazy subtrees to expose previews at their actual replacement roots.
-  const expand = async () => { for (let i = 0; i < 12; ++i) { await page.locator('#tree details').evaluateAll(items => items.forEach(item => item.open = true)); await page.waitForTimeout(10); } };
+  // A node adds its children when its toggle event arrives.
+  const expand = () => page.locator('#tree').evaluate(async tree => {
+    for (let closed; (closed = [...tree.querySelectorAll('details:not([open])')]).length;) {
+      await Promise.all(closed.map(item => new Promise(resolve => {
+        item.addEventListener('toggle', resolve, {once:true}); item.open = true;
+      })));
+    }
+  });
   await expand();
   await expect(page.locator('.expanded-code')).toHaveCount(8);
   await expect(page.locator('.expanded-code').nth(0)).toHaveText('2 * 3 + 1');
@@ -146,7 +153,7 @@ test('whole-document tree selects roots, nested nodes and replacements', async (
   await page.locator('#tokens').check(); await expand();
   await expect(page.locator('.expanded-code')).toHaveCount(8);
   await page.locator('#tree-pane').evaluate(element => { element.scrollTop = 0; });
-  await page.screenshot({ path: `../build/playground-document-${info.project.name}.png` });
+  await page.screenshot({ path: info.outputPath('document.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   expect(errors).toEqual([]);
   await setSource(page, base + "parse Expression |= 'bad' => replace { $missing };\nbad;");
@@ -182,14 +189,14 @@ test('inline errors mark the source and preserve the saved document', async ({ p
     await expect(page.locator('.tw-inline-error-heading')).toHaveText('Errorforeach.tower:2:19');
     await page.getByRole('button', {name:'Go to error at foreach.tower:2:19'}).click();
     await expect(page.locator('.tw-inline-error')).toBeInViewport();
-    await page.screenshot({path:`../build/playground-empty-literal-${info.project.name}.png`});
+    await page.screenshot({path:info.outputPath('empty-literal.png')});
     await setSource(page, base + "parse Statement |= Expression ';';");
     await expect(page.getByRole('alert')).toContainText('Grammar conflict');
     await expect(page.locator('#revision')).toHaveText('Revision 4');
     await page.locator('#editor-error').click();
     await expect(page.locator('.tw-inline-error')).toBeVisible();
     expect(await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.locator('#editor').screenshot({ path: `../build/playground-error-conflict-${info.project.name}.png` });
+    await page.locator('#editor').screenshot({ path: info.outputPath('error-conflict.png') });
     await setSource(page, base + '123;');
     await waitForAnalysis(page);
     await expect(page.getByRole('alert')).toBeHidden();
@@ -219,8 +226,8 @@ test('inline errors mark the source and preserve the saved document', async ({ p
   expect(mark.bottom).toBeLessThanOrEqual(line.bottom);
   expect(await page.locator('.cm-scroller').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-  await page.screenshot({ path: `../build/playground-error-${info.project.name}.png`, fullPage: true });
-  await page.locator('#editor').screenshot({ path: `../build/playground-error-editor-${info.project.name}.png` });
+  await page.screenshot({ path: info.outputPath('error.png'), fullPage: true });
+  await page.locator('#editor').screenshot({ path: info.outputPath('error-editor.png') });
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const download = await downloadPromise;
@@ -248,16 +255,19 @@ test('inline Unicode and end-of-input locations stay visible until fresh diagnos
   await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:4:3`);
   await expect(page.locator('.tw-error-range')).toHaveCount(0);
   await expect(page.locator('.tw-error-point')).toHaveCount(1);
-  await page.locator('#editor').screenshot({ path: `../build/playground-error-eof-${info.project.name}.png` });
-  await page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js')).evaluate(() => {
-    const send = self.postMessage.bind(self);
-    self.postMessage = (data, ...args) => setTimeout(() => send(data, ...args), 1000);
+  await page.locator('#editor').screenshot({ path: info.outputPath('error-eof.png') });
+  const worker = page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
+  await worker.evaluate(() => {
+    const send = self.postMessage;
+    self.postMessage = (...reply) => { self.releaseReply = () => { self.postMessage = send; self.postMessage(...reply); }; };
   });
   await page.keyboard.insertText(';');
   await expect(page.locator('#status')).toContainText('Tower is parsing');
+  await expect.poll(() => worker.evaluate(() => typeof self.releaseReply)).toBe('function');
   await expect(page.locator('.tw-inline-error')).toHaveCount(1);
   await expect(page.locator('.tw-error-point')).toHaveCount(1);
   await expect(page.locator('#editor-error')).toBeVisible();
+  await worker.evaluate(() => self.releaseReply());
   await waitForAnalysis(page);
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
   await expect(page.locator('.tw-error-point')).toHaveCount(0);
@@ -300,7 +310,7 @@ test('continuous typing updates highlighting and reuses the WASM worker and gram
   // Give each batch one editor frame. A real worker reply can then paint that
   // revision before the next key invalidates it, even on a busy test host.
   await page.clock.install();
-  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  await pauseClock(page);
   const comment = editor.locator('.cm-line').last().locator('.tw-comment');
   let expected = '// typing ';
   for (const keys of ['updates throughout', ' a continuous burst', ' of typing']) {
@@ -322,15 +332,18 @@ test('edits during a slow response coalesce and cannot display an obsolete parse
     self.__editReplies = [];
     self.postMessage = (data, ...args) => {
       self.__editReplies.push({ offset: data.result?.snapshot.offset, builds: data.result?.snapshot.grammarBuilds });
-      setTimeout(() => send(data, ...args), 300);
+      if (self.__editReplies.length === 1) self.releaseReply = () => send(data, ...args);
+      else send(data, ...args);
     };
   });
   const editor = page.getByRole('textbox', { name: 'Tower source' });
   await editor.click(); await editor.press('ControlOrMeta+End');
   await page.keyboard.insertText('\n// first');
   await expect(page.locator('#status')).toContainText('Tower is parsing');
+  await expect.poll(() => worker.evaluate(() => typeof self.releaseReply)).toBe('function');
   await page.keyboard.insertText(' second');
   await page.keyboard.insertText(' newest');
+  await worker.evaluate(() => self.releaseReply());
   await waitForAnalysis(page);
   expect(workers).toHaveLength(0);
   const replies = await worker.evaluate(() => self.__editReplies);
@@ -358,7 +371,7 @@ test('editable token rules update parsing, highlighting and the grammar inspecto
   await expect(page.locator('#revision')).toHaveText('Revision 0');
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await waitForAnalysis(page);
-  await page.screenshot({ path: `../build/playground-tokens-${info.project.name}.png`, fullPage: true });
+  await page.screenshot({ path: info.outputPath('tokens.png'), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await expect(page.locator('[data-path=".tower/foundation.tower"]')).toHaveCount(0);
   await selectDocument(page, 'bedrock.tower');

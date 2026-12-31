@@ -89,7 +89,6 @@ function editorState() {
 }
 
 for (const profile of ['bundled','standard']) test(profile+' late Graph reply after a Base64 deletion', {tag:profile === 'bundled' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
-  test.setTimeout(90000);
   const errors = [], trials = [];
   page.on('pageerror', error => errors.push(error.message));
   // Start the first analysis with the project under test so recording

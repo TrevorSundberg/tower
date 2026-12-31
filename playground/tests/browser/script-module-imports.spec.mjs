@@ -66,7 +66,6 @@ for (const selection of ['bundled', 'standard']) {
 }
 
 test('the editor marks dynamic import closures before startup and across selection and edits', {tag:'@desktop-only'}, async ({page}, info) => {
-  test.setTimeout(90000);
   await page.goto('/playground/');
   await page.locator('#file-tree button').first().waitFor({state:'visible'});
   await test.step('the editable script example calls its imported function', async () => {
@@ -125,7 +124,6 @@ test('the editor marks dynamic import closures before startup and across selecti
   for (const id of ['execution','fast','llvm']) await expect(page.locator('#'+id+'-output')).toHaveText('42\n');
 });
 test('unchanged saved example upgrades and an edited stdin project survives reopening', {tag:'@mobile-only'}, async ({page}, info) => {
-  test.setTimeout(90000);
   await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   // The stock example as browsers saved it, when its host still said

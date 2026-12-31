@@ -9,7 +9,6 @@ for (const {tag, problem, api, projects} of [
   {tag:'@mobile-only', problem:'refused WebGPU adapter', api:'{requestAdapter:async () => null}', projects:['gpu_perspective']},
 ]) {
   test('graphics projects diagnose a '+problem, {tag}, async ({page}) => {
-    test.setTimeout(120000);
     await installArchivedCatalog(page.context());
     await page.context().route(/\/(?:execution|graphics)-worker\.js$/, async route => {
       const response = await route.fetch({maxRetries:1});
@@ -30,7 +29,7 @@ for (const {tag, problem, api, projects} of [
         {gpu_indirect:'draw_triangle',gpu_vertex_color:'swap_colors',gpu_perspective:'vertex_one_red'}[id]);
       await expect(page.locator('#graphics-canvas')).toBeVisible();
       await page.locator('#execute').click();
-      await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/, {timeout:45000});
+      await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/);
       await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
       await expect(selector).toBeEnabled();
       await expect(page).toHaveURL(new URL('/playground/',page.url()).href);

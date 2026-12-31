@@ -1,7 +1,6 @@
 import {test, expect} from './failure-diagnostics.mjs';
 import {test as lifecycleTest} from './worker-lifecycle.mjs';
 import {createHash} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
 import {openCompilerProject, savedProject} from './project-helpers.mjs';
 import {outputText} from './output-text.mjs';
 async function edit(page,text) {
@@ -20,9 +19,6 @@ async function hoverValue(page) {
   await page.mouse.move(position.x,position.y);
 }
 lifecycleTest('browse compiler sources and tests, cancel a build and restore a saved edit',async({page},info) => {
-  // The compiler-project parse assertion allows 65 seconds before the remaining
-  // cancellation/persistence checks; it must fit inside the whole-test budget.
-  lifecycleTest.setTimeout(120000);
   const builds = [];
   const executions = [];
   page.on('worker', worker => {
@@ -35,10 +31,11 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
   await expect(page.locator('button[data-path="tower.tower"]')).toBeVisible();
   await expect(page.locator('button[data-path=".tower/tower.tower"]')).toHaveCount(0);
   await expect(page.locator('#file-tree')).toContainText('frontend_modules.tower');
-  await expect(page.locator('#status')).toContainText('Complete',{timeout:65000});
+  await expect(page.locator('#status')).toContainText('Complete');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(await page.locator('#file-tree').evaluate(el=>el.clientHeight)).toBeGreaterThan(40);
   await test.step('browsing the owner and its companion leaves compilation idle', async () => {
+    await page.clock.install();
     const folder = page.locator('.file-folder[data-path="compiler"]');
     if (!await folder.evaluate(element => element.open)) await folder.locator(':scope > summary').click();
     for (const [path, text] of [
@@ -50,12 +47,14 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
       await expect(page.locator('#execute')).toHaveText('Rebuild compiler');
     }
     await expect(page.locator('#auto-rebuild-compiler')).toBeChecked();
-    await page.waitForTimeout(1200); // Allow any mistakenly armed rebuild debounce to fire.
+    // A rebuild that was armed by mistake starts after a second and says so.
+    await page.clock.runFor(1200);
+    await expect(page.locator('#compiler-build-status')).toHaveText('Original compiler · edit source or rebuild');
     expect(builds).toEqual([]);
     expect(executions).toEqual([]);
   });
   await page.locator('button[data-path="units/compiler_parser_nodes.tower"]').click();
-  await page.screenshot({path:'../build/compiler-workbench/workbench-'+info.project.name+'.png'});
+  await page.screenshot({path:info.outputPath('workbench.png')});
   const buildWorkersSetting = page.getByLabel('Build workers',{exact:true});
   await expect(buildWorkersSetting).toHaveValue('auto');
   await buildWorkersSetting.selectOption('4');
@@ -64,7 +63,7 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
   await page.locator('#rebuild-compiler').click();
   await buildWorkersSetting.selectOption('1');
   await expect(page.locator('#cancel-compiler-build')).toBeEnabled();
-  await expect(page.locator('#compiler-build-status')).toContainText('Compiling',{timeout:30000});
+  await expect(page.locator('#compiler-build-status')).toContainText('Compiling');
   // Cancelling the coordinator must also stop its nested compiler workers.
   const cdp = await page.context().newCDPSession(page);
   const {targetInfo} = await cdp.send('Target.getTargetInfo');
@@ -92,19 +91,16 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
 });
 
 test('browser rebuild activates edited compiler behavior and reset recovers the original',{tag:'@desktop-only'},async({page},info) => {
-  test.setTimeout(600000);
   const errors=[]; page.on('pageerror',e=>errors.push(e.message));
   await openCompilerProject(page);
   await page.locator('#auto-rebuild-compiler').uncheck();
-  await page.getByLabel('Build workers',{exact:true}).selectOption('4');
+  // Each worker needs up to a gigabyte. The test above starts four.
+  await page.getByLabel('Build workers',{exact:true}).selectOption('2');
   await page.locator('details[data-path="compiler"] > summary').click();
   const valuesPath = 'compiler/semantic_values.tower';
   await page.locator(`button[data-path="${valuesPath}"]`).click();
   const editDiagnostic = text => text.replace('null requires a pointer or function type','Workbench says: null requires a pointer or function type');
-  const root = new URL('../../../',import.meta.url);
-  const recipeDir = process.env.TOWER_TEST_COMPILER_PROJECT || 'playground/dist/compiler';
-  const recipeFile = new URL(`${recipeDir.replace(/\/$/, '')}/project.json`, root);
-  const recipe = JSON.parse(await readFile(recipeFile, 'utf8'));
+  const recipe = await (await page.request.get('/compiler/project.json')).json();
   const expected = recipe.files.map(({path,text}) => ({path,text:path === valuesPath ? editDiagnostic(text) : text}));
   const project = await savedProject(page);
   await edit(page,editDiagnostic(project.files.find(f=>f.path===valuesPath).text));
@@ -129,7 +125,7 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
     };
   });
   await page.locator('#auto-rebuild-compiler').check();
-  const submission = await page.waitForFunction(() => window.postedCompilerFiles, null, {timeout:30000});
+  const submission = await page.waitForFunction(() => window.postedCompilerFiles);
   const actual = await submission.jsonValue();
   const digest = files => createHash('sha256').update(JSON.stringify(files)).digest('hex');
   const summary = files => ({paths:files.length, sha256:digest(files)});
@@ -142,7 +138,7 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   }
   await info.attach('compiler-build-submission',{body:JSON.stringify(receipt),contentType:'application/json'});
   expect(receipt.actual, `Posted compiler sources: ${JSON.stringify(receipt)}`).toEqual(receipt.expected);
-  await expect(page.locator('#compiler-build-status')).toContainText(/generation 1 active|Build failed:/,{timeout:540000});
+  await expect(page.locator('#compiler-build-status')).toContainText(/generation 1 active|Build failed:/);
   await expect(page.locator('#compiler-build-status')).toContainText('generation 1 active');
   const units = recipe.units.length, reactors = Object.keys(recipe.reactors).length;
   const manifest = await page.request.get('/deployment-manifest.json');
@@ -167,7 +163,7 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await page.locator('#target-c').check();
   await page.locator('#build-targets summary').click();
   await page.locator('#execute').click();
-  await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
+  await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/);
   await expect.poll(()=>outputText(page,'c-disassembly')).toContain('rebuilt C note');
   await expect(page.locator('#execution-status')).toContainText('backends match');
   await page.locator('#build-targets summary').click();
@@ -184,7 +180,7 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await page.locator(`button[data-path="${recipe.units[0].entry}"]`).click();
   await edit(page,'import missing_compiler_source;');
   await page.locator('#rebuild-compiler').click();
-  await expect(page.locator('#compiler-build-status')).toContainText('Build failed:',{timeout:30000});
+  await expect(page.locator('#compiler-build-status')).toContainText('Build failed:');
   await expect(page.locator('#active-compiler')).toHaveText('Compiler generation 1');
   await page.locator('#reset-compiler').click();
   await expect(page.locator('#active-compiler')).toHaveText('Original compiler');

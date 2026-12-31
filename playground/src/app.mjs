@@ -22,6 +22,7 @@ import { towerCompletion } from './completion.mjs';
 import { paint, highlighting, towerDecorations } from './tower-highlights.mjs';
 import { prepareCompilerIsolation } from './compiler-isolation.mjs';
 import { createCompilerWorker } from './compiler-worker-group.mjs';
+import {patience} from './patience.mjs';
 
 import {paintTrace, executionMarks, traceMarks} from './source-trace.mjs';
 import {createTemporalProjectHost} from './temporal-project.mjs';
@@ -439,7 +440,7 @@ function stopExecution(message, preserveCompilation = false) {
       computeWorker = undefined;
       // A synchronous guest may never yield. Once the worker acknowledges
       // close, let it drain all submitted work before releasing its group.
-      const timer = setTimeout(() => worker.terminate(),1000);
+      const timer = setTimeout(() => worker.terminate(),patience(1000));
       worker.onmessage = ({data}) => {
         if (data.closingCompute || data.closedCompute) clearTimeout(timer);
         if (data.closedCompute) {

@@ -46,7 +46,7 @@ test('the screenshot-era saved Foundation upgrades in the editor, persists and e
   expect(saved).toBe(foundation);
   expect(await page.evaluate(() => localStorage.getItem('tower-playground-foundation-v1'))).toBe(legacy);
   expect((await savedProject(page)).builtins.foundation).toBe(foundation);
-  await page.screenshot({path:'../build/playground-foundation-upgraded-'+info.project.name+'.png'});
+  await page.screenshot({path:info.outputPath('foundation-upgraded.png')});
   await page.reload();
   await expect(page.locator('#filename')).toHaveText('foundation.tower');
   await expect(page.locator('#status')).toContainText('Complete');

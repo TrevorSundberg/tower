@@ -24,9 +24,7 @@ test('picker and reopened ZIP replace script and stream receipts in each pane', 
   async function checkStream(text, mode) {
     for (const id of panes) {
       const pane = page.locator('#'+id);
-      // The first pane also waits for the cold worker and the initial build.
-      await expect(pane).toHaveJSProperty('textContent',Buffer.from(text).toString('base64'),
-        observations.length ? {} : {timeout:20000});
+      await expect(pane).toHaveJSProperty('textContent',Buffer.from(text).toString('base64'));
       expect(await pane.getAttribute('data-generation')).toBeNull();
       if (id === 'execution-output') {
         const receipt = async () => JSON.parse(await pane.getAttribute('data-stream'));
@@ -57,7 +55,6 @@ test('picker and reopened ZIP replace script and stream receipts in each pane', 
 });
 
 test('editing an imported helper replays only rows that called it', {tag:'@mobile-only'}, async ({page}, info) => {
-  test.setTimeout(60000);
   await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   const base = new URL('../../../scaffolding/tests/script_program/', import.meta.url);
@@ -71,7 +68,7 @@ test('editing an imported helper replays only rows that called it', {tag:'@mobil
     buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   // Import starts a fresh run. The first pane can publish before its peers.
   await expect(page.locator('#filename')).toHaveText('program.tower');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match',{timeout:30000});
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   const results = [];
   const check = async (stdout, counts) => {
     for (const id of panes) {

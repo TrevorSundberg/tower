@@ -65,18 +65,30 @@ export async function revealDiagnostics(page) {
 // The page resets execution status synchronously and publishes a match
 // after all three backends finish. Read their exact text at that
 // point, including the final newline. No per-pane polling backoff.
-export async function expectMatchedOutput(page, output, status, timeout) {
+export async function expectMatchedOutput(page, output, status) {
   const result = await page.waitForFunction(status => {
     if (document.getElementById('execution-status').textContent !== status) return false;
     return ['execution-output','fast-output','llvm-output'].map(id => document.getElementById(id).textContent);
-  }, status, {timeout});
+  }, status);
   try { expect(await result.jsonValue()).toEqual([output,output,output]); }
   finally { await result.dispose(); }
 }
 
-export async function waitForAnalysis(page, timeout = 10000) {
-  const ready = await page.waitForFunction(() => document.getElementById('status')?.textContent.includes('Complete'), null, {timeout});
+export async function waitForAnalysis(page) {
+  const ready = await page.waitForFunction(() => document.getElementById('status')?.textContent.includes('Complete'));
   await ready.dispose();
+}
+
+// Stops the page's clock, after page.clock.install(). A slow computer can pass the requested time
+// before the request arrives. The clock stands still then, too, and the second request succeeds.
+export async function pauseClock(page) {
+  const pause = async () => page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  await pause().catch(pause);
+}
+// Expects something while the page's clock stands still. Each look moves the clock by one frame,
+// so that the page can go on. Ten minutes of looking are less than ten seconds for the page.
+export function expectPaused(page, read) {
+  return expect.poll(async () => { await page.clock.runFor(16); return read(); });
 }
 
 // Start a fresh project store in the requested example. Remove the

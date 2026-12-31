@@ -44,7 +44,7 @@ function recordedWrites() {
 }
 async function executeProject(page, output) {
   await page.locator('#execute').click();
-  await expectMatchedOutput(page, output, 'Finished · backends match', 30000);
+  await expectMatchedOutput(page, output, 'Finished · backends match');
 }
 async function selectStronghold(page, example) {
   await page.locator('#project-kind').selectOption('example:stronghold_' + example);
@@ -60,7 +60,7 @@ async function editAndExecute(page, before, after, output) {
 }
 async function expectConversionFailure(page, output) {
   await page.locator('#execute').click();
-  await expectMatchedOutput(page, output, 'Failed · backends match', 10000);
+  await expectMatchedOutput(page, output, 'Failed · backends match');
   await expect(page.locator('#editor-error')).toHaveAttribute('title', /Numeric conversion out of range/);
 }
 // Use the project picker between examples on the same manual-execution page.
@@ -149,7 +149,6 @@ async function openReturningFareWorkspace(page, request) {
   return text;
 }
 for (const optimize of [true,false]) test('Base64 edits publish the recorded stdout changes · optimization '+optimize, {tag:optimize ? '@mobile-only' : '@desktop-only'}, async ({page,request}, info) => {
-  test.setTimeout(120000);
   const fareSource = await openReturningFareWorkspace(page, request);
   expect(page.workers().filter(worker => worker.url().endsWith('/execution-worker.js'))).toHaveLength(0);
   const input = page.locator('#program-input');
@@ -328,7 +327,6 @@ test('sparse writes retain their order and skip the untaken arm', {tag:'@mobile-
 });
 
 test('reopen migrates only the original Base64 source pair', {tag:'@mobile-only'}, async({page})=>{
-  test.setTimeout(60000);
   await page.locator('#project-kind').selectOption('example:base64');
   const one=await outputText(page,'editor');
   const split=one.indexOf('// A short read');
@@ -358,7 +356,6 @@ test('reopen migrates only the original Base64 source pair', {tag:'@mobile-only'
 });
 
 test('temporal input observes ordinary reads and keeps stderr outside the stdout snapshot', {tag:'@desktop-only'}, async ({page},info) => {
-  test.setTimeout(90000);
   const builtins = (await savedProject(page)).builtins;
   const project = newProject('Group effects',builtins,[{path:'main.tower',text:
     'import tower; import library.platform; import transform; var src:u8[3]; var dst:u8[4]; '+
@@ -442,7 +439,6 @@ test('temporal repair follows a relocated output pointer', {tag:'@mobile-only'},
 
 test('projects own folders, built-ins, undo, links and execution state',async({page,request},info) => {
   // This workflow waits for all three backends after rename, import and reload.
-  test.setTimeout(60000);
   await expect(page.locator('#example-kind')).toHaveCount(0);
   const catalog = await request.get('/examples.json');
   await expect(catalog).toBeOK();
@@ -523,7 +519,7 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   await expect(page.locator('#link-files')).toHaveAttribute('title','ocean.a');
   await expect(page.locator('#file-tree details[data-path="src"] button[aria-current="true"]')).toHaveAttribute('data-path',math.path);
   await executeProject(page, '42\n');
-  await page.screenshot({path:`../build/projects-${info.project.name}.png`});
+  await page.screenshot({path:info.outputPath('projects.png')});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.locator('#project-kind').selectOption('example:execution');
   await expect(page.locator('#filename')).toHaveText('bedrock.tower');
@@ -548,9 +544,8 @@ test('whole project ZIP imports large files and exports every file and link inpu
   expect(exported.files).toEqual(project.files); expect(exported.links).toEqual(project.links);
 });
 test('switching projects cancels an infinite loop and discards stale output', {tag:'@mobile-only'}, async({page}) => {
-  test.setTimeout(60000);
   await edit(page,'import tower; print(17); loop {}'); await page.locator('#execute').click();
-  await expect(page.locator('#execution-output')).toHaveJSProperty('textContent', '17\n', {timeout:30000});
+  await expect(page.locator('#execution-output')).toHaveJSProperty('textContent', '17\n');
   await page.locator('#project-kind').selectOption('example:execution');
   await expect(page.locator('#filename')).toHaveText('execution.tower');
   await expect(page.locator('#execution-output')).toBeEmpty();
@@ -566,7 +561,6 @@ test('errors in another project file are named without marking the active source
 });
 test('file moves, rename and delete persist, and invalid paths keep the project intact', {tag:'@mobile-only'}, async({page}) => {
   // Five successful executions, a missing import and two cold reloads.
-  test.setTimeout(90_000);
   const main = {path:'main.tower', text:'import tower; import src.second; print(1);'};
   const second = {path:'src/second.tower', text:'import tower; print(2);'};
   const renamed = {...second, path:'lib/second.tower'};
@@ -666,7 +660,7 @@ async function openImportProject(page, name, files) {
     buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   await expect(page.locator('#project-kind option:checked')).toHaveText(name);
   await page.locator('#auto-execute').check();
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
 }
 
 test('duplicate dotted imports execute once and track dependency edits from an import-only entry', {tag:'@module-resolution'}, async({page}) => {

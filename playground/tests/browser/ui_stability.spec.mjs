@@ -5,10 +5,8 @@ import {openExample} from './project-helpers.mjs';
 // Browser-only instrumentation: record compositor frames and layout through an
 // actual keystroke. The program under test is the bundled Tower structs example.
 for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the editor and output viewport stable`, async ({page}, info) => {
-  test.setTimeout(60000);
   if (info.project.name === 'desktop') await page.setViewportSize({width:1280,height:800});
-  const capture = process.env.TOWER_UI_CAPTURE ?? 'ui_stability';
-  const directory = `../build/${capture}${action === 'recompile' ? '_recompile' : ''}_${info.project.name}`;
+  const directory = info.outputPath('frames');
   await mkdir(directory, {recursive:true});
   await openExample(page, 'structs', process.env.TOWER_UI_URL);
   await expect(page.locator('#execution-output')).toHaveText('42\n22\n7\n');

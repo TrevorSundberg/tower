@@ -7,7 +7,6 @@ const bytes = Buffer.from(source);
 const editorOffset = byte => bytes.subarray(0, byte).toString().length;
 
 test('Graph distinguishes entered blocks from reached expressions in each invocation', {tag:'@mobile-only'}, async ({page}, info) => {
-  test.setTimeout(90000);
   await page.addInitScript(() => {
     window.Worker = class extends Worker {
       constructor(...args) {
@@ -30,7 +29,7 @@ test('Graph distinguishes entered blocks from reached expressions in each invoca
   await editor.press('ControlOrMeta+a');
   await page.keyboard.insertText(source);
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-output')).toHaveText('11\n22\n', {timeout:60000});
+  await expect(page.locator('#execution-output')).toHaveText('11\n22\n');
   const picker = page.locator('#trace-call');
   await expect(picker).toBeVisible();
   const path = await page.locator('#filename').innerText();

@@ -4,7 +4,7 @@ import {test,expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
 async function openMemory(page){
  await openExample(page,'memory');
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match',{timeout:30000});
+ await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
 }
 async function choose(page,key,checked){
  await page.locator('#build-targets summary').click();await page.locator('#target-'+key).setChecked(checked);
@@ -25,7 +25,7 @@ test('target selection controls compilation and equal columns without stopping t
  expect(WebAssembly.validate(await readFile(await(await event).path()))).toBe(true);
  const widths=await page.locator('.execution-column:visible').evaluateAll(items=>items.map(x=>x.getBoundingClientRect().width));
  expect(Math.max(...widths)-Math.min(...widths)).toBeLessThan(2);
- await page.screenshot({path:`../build/targets-${info.project.name}.png`,fullPage:true});
+ await page.screenshot({path:info.outputPath('targets.png'),fullPage:true});
  await expectWorkspaceViewport(page);
  await choose(page,'wasm',false);
  await expect(page.locator('#execution-output')).toHaveText('5\n84\n42\n');
@@ -37,13 +37,12 @@ test('target selection controls compilation and equal columns without stopping t
  expect(requests.some(url=>url.includes('tower-llvm')||url.includes('tower-cross'))).toBe(false);
 });
 test('native targets compile automatically, display disassembly and download platform files', {tag:'@desktop-only'}, async({page},info)=>{
- test.setTimeout(180000);
  await openMemory(page);
  await choose(page,'wasm',false);
  await page.locator('#auto-execute').uncheck();
  for(const key of ['windows','linux','mac','linux-arm','mac-arm']) await choose(page,key,true);
  await page.locator('#auto-execute').check();
- await expect(page.locator('#mac-arm-downloads a')).toHaveCount(1,{timeout:120000});
+ await expect(page.locator('#mac-arm-downloads a')).toHaveCount(1);
  await expect(page.locator('#llvm-raw-column')).toBeVisible();await expect(page.locator('#wasm-column')).toBeHidden();
  for(const [key,label,extension,magic] of [['windows','Windows x64','exe',[77,90]],['linux','Linux x64','elf',[127,69,76,70]],['mac','macOS x64','macho',[207,250,237,254]],['linux-arm','Linux ARM64','elf',[127,69,76,70]],['mac-arm','macOS ARM64','macho',[207,250,237,254]]]){
   await expect(page.locator('#'+key+'-error')).toBeHidden();
@@ -52,7 +51,7 @@ test('native targets compile automatically, display disassembly and download pla
   await expect(page.locator('#'+key+'-column h2')).toHaveText(label+' disassembly');
   await expect.poll(()=>outputText(page,key+'-disassembly')).toContain('ret');
   const event=page.waitForEvent('download');await page.locator('#'+key+'-downloads').getByRole('link',{name:label,exact:true}).click();
-  const download=await event;await download.saveAs(`../build/browser-export-${info.project.name}.${extension}`);
+  const download=await event;await download.saveAs(info.outputPath('memory-'+key+'.'+extension));
   expect(download.suggestedFilename()).toBe('memory-'+key+'.'+extension);
   expect([...(await readFile(await download.path())).subarray(0,magic.length)]).toEqual(magic);
   await page.locator('#'+key+'-disassembly').scrollIntoViewIfNeeded();
@@ -72,11 +71,10 @@ test('native targets compile automatically, display disassembly and download pla
  }
  await reuse('functions.tower');
  await reuse('memory.tower');
- await page.screenshot({path:`../build/targets-arm-${info.project.name}.png`,fullPage:true});
+ await page.screenshot({path:info.outputPath('targets-arm.png'),fullPage:true});
 });
 test('cancel stops pending native builds and edits discard stale downloads', {tag:'@desktop-only'}, async({page})=>{
  // The cancelled compiler and its replacement each load a real cross-target module.
- test.setTimeout(60000);
  // Build C on the initial run. Its idle worker must handle the first Windows fetch.
  await page.addInitScript(()=>localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:true,c:true})));
  await openMemory(page);

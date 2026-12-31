@@ -4,7 +4,6 @@ import {outputText} from './output-text.mjs';
 import {revealDiagnostics} from './project-helpers.mjs';
 
 test('whole trip edits run only the Tower callbacks that read changed bytes', async ({page}, info) => {
-  test.setTimeout(180000);
   await page.goto('/playground/');
   await openTemporalFixture(page, 'temporal_receipt', ['fare_project.tower','meter.tower'], '63');
   const input = page.locator('#program-input');

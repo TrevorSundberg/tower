@@ -233,7 +233,6 @@ async function occurrences(page,info,reply) {
 }
 
 test('Fast repairs the rolling hash across EOF, a top-level return and bulk digest with a trailing newline',{tag:'@desktop-only'},async ({page},info) => {
-  test.setTimeout(90000);
   await openCheckedEditor(page);
   await test.step('rolling hash',async () => {
     await newCheckedProject(page,digest,'Rolling hash');
@@ -323,7 +322,6 @@ test('Fast repairs the rolling hash across EOF, a top-level return and bulk dige
 });
 
 test('blank editor repairs only the affected bulk expression subtree', {tag:'@desktop-only'}, async ({page},info) => {
-  test.setTimeout(90000);
   await page.addInitScript(() => {
     window.Worker = class extends Worker {
       constructor(...args) {
@@ -414,7 +412,6 @@ const filterCases = [
 ];
 
 test('blank editor checked filters in separate projects',{tag:'@desktop-only'},async ({page},info) => {
-  test.setTimeout(90000);
   await openCheckedEditor(page);
   for (const [name,program,edits] of filterCases) await test.step(name,async () => {
     await newCheckedProject(page,program,name);
@@ -563,7 +560,6 @@ async function checkFilter(page,info,name,edits) {
 }
 
 test('project ZIP reopens with its own checked Graph entry and stdin history', {tag:'@mobile-only'}, async ({page},info) => {
-  test.setTimeout(120000);
   const program = parser.replaceAll('evaluate_left','zip_left_operand');
   const base = '(2+3)*(7-4)', changed = '(2+8)*(7-4)';
   const picker = page.locator('#project-kind');
@@ -704,7 +700,6 @@ test('project ZIP reopens with its own checked Graph entry and stdin history', {
 });
 
 test('blank editor checked Base64',{tag:'@desktop-only'},async ({page},info) => {
-  test.setTimeout(90000);
   await blank(page,base64);
   const badge = page.locator('#execution-output ~ .stdout-removal');
   async function run(stdin,mode,edges) {

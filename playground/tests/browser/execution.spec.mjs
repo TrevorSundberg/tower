@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {expectWorkspaceViewport, selectDocument, savedSource, revealDiagnostics, openManualEditor, waitForAnalysis, expectMatchedOutput} from './project-helpers.mjs';
+import {expectWorkspaceViewport, selectDocument, savedSource, revealDiagnostics, openManualEditor, waitForAnalysis, expectMatchedOutput, pauseClock} from './project-helpers.mjs';
 import { test, expect } from './failure-diagnostics.mjs';
 import { readFile } from 'node:fs/promises';
 const grammar = 'import foundation;'; // These fixtures exercise basic operations.
@@ -32,31 +32,30 @@ test.beforeEach(async ({ page, request }, info) => {
   await preference?.dispose();
   // The permit fixture opens an executable project on a cold parser.
   // Wait for its first matching execution before inspecting the status.
-  if (project) await expect(page.locator('#execution-status')).toContainText('backends match', {timeout:30000});
+  if (project) await expect(page.locator('#execution-status')).toContainText('backends match');
   await waitForAnalysis(page);
 });
 
 test('initializer inference shows explicit checked types and clear dependency errors', {tag:'@desktop-only'}, async ({page},info) => {
   await selectDocument(page, 'inference.tower');
-  await expectMatchedOutput(page, '42\ntrue\n43\n42\n', 'Finished · backends match', 30000);
+  await expectMatchedOutput(page, '42\ntrue\n43\n42\n', 'Finished · backends match');
   await expect(page.getByRole('textbox',{name:'Tower source'})).toContainText('var answer = add_one(41);');
   // Shared-node lowering may name intermediate values. The UI contract is
   // explicit inferred types; matching execution above checks their values.
   await expect.poll(()=>outputText(page,'core-instructions')).toContain('var i32: type = integer_type(32, 1);');
   await expect.poll(()=>outputText(page,'core-instructions')).toContain('var answer: i32 =');
   await expect.poll(()=>outputText(page,'core-instructions')).toContain('var pointer: i32* =');
-  await page.screenshot({path:`../build/inference-${info.project.name}.png`});
+  await page.screenshot({path:info.outputPath('inference.png')});
   await setSource(page,'import tower; var a = b;\nvar b = a;');
   await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
   await expect(page.locator('.tw-inline-error-message')).toHaveText("Cannot infer the type of 'a': initializer dependency cycle a -> b -> a; add an explicit type annotation");
-  await page.screenshot({path:`../build/inference-cycle-${info.project.name}.png`});
+  await page.screenshot({path:info.outputPath('inference-cycle.png')});
   await setSource(page,'import tower; var answer = 42; print(answer);');
-  await expectMatchedOutput(page, '42\n', 'Finished · backends match', 10000);
+  await expectMatchedOutput(page, '42\n', 'Finished · backends match');
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
 });
 
 test('grammar and semicolon diagnostics recover into a working increment program', async ({ page }, info) => {
-  test.setTimeout(60000);
   const grammarSource = "import foundation; parse Statement |= 'fart' $name:Identifier ';'\n    => replace { $name - $name; };\n\nvar value: i32 = 5;\nfart value;\nprint(value);";
   await setSource(page, grammarSource);
   await expect(page.locator('.tw-inline-error-message')).toContainText('Replacement for Statement must produce a valid Statement.');
@@ -65,29 +64,29 @@ test('grammar and semicolon diagnostics recover into a working increment program
   await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:2:24`);
   await page.locator('#editor-error').click();
   expect(await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await page.screenshot({ path: `../build/playground-replacement-error-${info.project.name}.png` });
+  await page.screenshot({ path: info.outputPath('replacement-error.png') });
   await setSource(page, grammarSource.replace('$name - $name;', '$name = $name - $name;'));
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
   await expect(page.locator('#execution-output')).toHaveText('0\n');
-  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match', { timeout: 30000 });
+  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match');
 
   await setSource(page,'import foundation; // Aliases share the same typed storage.\nvar alias: i32*;;');
   await expect(page.locator('.tw-inline-error-message')).toHaveText("Unexpected ';'. Expected a statement or grammar declaration.");
   await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:2:17`);
   await expect(page.locator('.tw-error-range')).toHaveText(';');
   expect(await page.locator('.tw-inline-error-card').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
-  await page.locator('#editor').screenshot({path:`../build/extra-semicolon-${info.project.name}.png`});
+  await page.locator('#editor').screenshot({path:info.outputPath('extra-semicolon.png')});
   await setSource(page,'import foundation; var answer: i32 = 42\nprint(answer);');
   await expect(page.locator('.tw-inline-error-message')).toContainText("Possible missing ';' before 'print'.");
   await expect(page.locator('.tw-error-point')).toHaveCount(1);
   await selectDocument(page, 'increment.tower');
   await expect(page.locator('#filename')).toHaveText('increment.tower');
-  await expectMatchedOutput(page, '5\n6\n7\n7\n9\n', 'Finished · backends match', 30000);
+  await expectMatchedOutput(page, '5\n6\n7\n7\n9\n', 'Finished · backends match');
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
   await expect.poll(()=>outputText(page,'core-instructions')).toContain(' + 1;');
   await expect.poll(()=>outputText(page,'llvm-after')).not.toContain('post_increment');
   await expect(page.locator('#tree')).toContainText('post_increment');
-  await page.screenshot({path:`../build/increment-${info.project.name}.png`});
+  await page.screenshot({path:info.outputPath('increment.png')});
   const source=await savedSource(page); // CodeMirror renders only its viewport.
     expect(source).toContain('var after: i32 = ++value;');
     expect(source).toContain('var before: i32 = value++;');
@@ -101,7 +100,7 @@ test('grammar and semicolon diagnostics recover into a working increment program
   await page.locator('#cancel-execution').click();
   await expect(page.locator('#execution-status')).toHaveText('Cancelled');
   await setSource(page,'import tower; print(42);');
-  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match', {timeout:30000});
+  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match');
   await expect(page.locator('#execution-output')).toHaveText('42\n');
 });
 
@@ -136,7 +135,7 @@ test('compile and runtime errors appear inline and clear after editing', {
   await expect(page.locator('#execution-status')).toContainText('Failed');
   await expect(page.locator('.tw-inline-error-message')).toContainText('Expected i32, got u32');
   await page.locator('#editor-error').click();
-  await page.locator('#editor').screenshot({ path: `../build/playground-execution-error-${info.project.name}.png` });
+  await page.locator('#editor').screenshot({ path: info.outputPath('execution-error.png') });
   await setSource(page, grammar + '\nvar a: i32; a = 1 / 0;');
   await expect(page.locator('#execution-error')).toContainText('Expected i32, got u32');
   await page.locator('#execute').click();
@@ -202,11 +201,11 @@ test('automatic execution waits for valid edits, cancels loops and recovers from
   await waitForAnalysis(page);
   await expect(page.locator('#execution-status')).toHaveText('Cancelled');
   await setSource(page, grammar + '\nvar a: i32; a = 1 / 0;');
-  await expect(page.locator('#execution-status')).toContainText('Failed', {timeout:30000});
+  await expect(page.locator('#execution-status')).toContainText('Failed');
   await expect(page.locator('.tw-inline-error-message')).toContainText('Division by zero');
   await setSource(page, grammar + '\nloop {}');
   await expect(page.locator('#execution-status')).toHaveText('Updating…');
-  if (llvm) await expect(page.locator('#llvm-phase')).toHaveText('Executing…', {timeout:30000});
+  if (llvm) await expect(page.locator('#llvm-phase')).toHaveText('Executing…');
   await setSource(page, grammar + '\nprint(44);');
   await expect(page.locator('#execution-output')).toHaveText('44\n');
   await expect(page.locator('#execution-status')).toContainText('Finished');
@@ -235,20 +234,19 @@ test('auto execution can be disabled, persisted and enabled again', {tag:'@mobil
 });
 
 test('workspace fits the viewport with output, instructions and errors', async ({ page }, info) => {
-  test.setTimeout(60000);
   await test.step('executes replacements and displays typed core instructions', async () => {
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await expect(page.locator('#auto-execute')).toBeChecked();
     await selectDocument(page, 'execution.tower');
     await expect(page.locator('#filename')).toHaveText('execution.tower');
-    await expect(page.locator('#execution-status')).toContainText('Finished',{timeout:45000});
+    await expect(page.locator('#execution-status')).toContainText('Finished');
     await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
     await expect.poll(()=>outputText(page,'core-instructions')).toContain(' < 5;');
     await expect(page.locator('#execution-error')).toBeHidden();
     // Show executable source near the bottom, not just the editable core grammar.
     const editor = page.getByRole('textbox', { name: 'Tower source' });
     await editor.click(); await editor.press('ControlOrMeta+End');
-    await page.screenshot({ path: `../build/playground-execution-${info.project.name}.png`, fullPage: true });
+    await page.screenshot({ path: info.outputPath('execution.png'), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
     expect(errors).toEqual([]);
   });
@@ -271,7 +269,7 @@ test('workspace fits the viewport with output, instructions and errors', async (
     const editor = page.getByRole('textbox', { name: 'Tower source' });
     await page.locator('#editor').click({ position: { x: 80, y: 20 } });
     await editor.press('ControlOrMeta+End');
-    await page.screenshot({ path: `../build/playground-compact-${width}x${height}.png` });
+    await page.screenshot({ path: info.outputPath(`compact-${width}x${height}.png`) });
   }
   await setSource(page, grammar + '\nvar a: i32; a = true;');
   await expect(page.locator('.tw-inline-error-message')).toContainText('Expected i32');
@@ -282,7 +280,6 @@ test('workspace fits the viewport with output, instructions and errors', async (
 });
 
 test('factorial runs off-thread, supports independent targets and reuses idle workers across edits', async ({page, isMobile}, info) => {
-  test.setTimeout(60000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await test.step('functions compile and execute off the UI thread with matching backends', async () => {
@@ -299,7 +296,7 @@ test('factorial runs off-thread, supports independent targets and reuses idle wo
       };
     });
     await selectDocument(page, 'functions.tower');
-    await expectMatchedOutput(page, '720\n721\n', 'Finished · backends match', 30000);
+    await expectMatchedOutput(page, '720\n721\n', 'Finished · backends match');
     await expect.poll(()=>outputText(page,'core-instructions')).toContain('fn factorial(n: i32): i32');
     await expect.poll(()=>outputText(page,'llvm-before')).toContain('alloca');
     await expect.poll(()=>outputText(page,'llvm-after')).toContain('define void @tower_main');
@@ -310,7 +307,7 @@ test('factorial runs off-thread, supports independent targets and reuses idle wo
     expect(errors).toEqual([]);
     await page.locator('#editor').click({ position: { x: 80, y: 20 } });
     await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+End');
-    await page.screenshot({ path: `../build/playground-functions-${info.project.name}.png` });
+    await page.screenshot({ path: info.outputPath('functions.png') });
     await expectWorkspaceViewport(page);
   });
   await expect.poll(()=>outputText(page,'fast-disassembly')).toContain('label(');
@@ -342,7 +339,7 @@ test('factorial runs off-thread, supports independent targets and reuses idle wo
     // Separate input events arrive before the user finishes picking targets.
     // Keep real workers and count the requests sent across those events.
     await page.clock.install();
-    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()+1000)));
+    await pauseClock(page);
     await page.evaluate(() => {
       window.targetRuns = [];
       const send = Worker.prototype.postMessage;
@@ -481,7 +478,7 @@ test('LLVM loading can be cancelled without obsolete results replacing a new run
   }
   await setSource(page, grammar + '\nprint(34);');
   await page.locator('#execute').click();
-  await expectMatchedOutput(page, '34\n', 'Finished · backends match', 10000);
+  await expectMatchedOutput(page, '34\n', 'Finished · backends match');
   await expect(page.locator('#llvm-download')).toBeVisible();
 });
 
@@ -499,7 +496,7 @@ test('LLVM warms on a syntax-only document and the first program reuses that wor
   // The active file is foundation.tower. Importing foundation here
   // would make this document import itself.
   await setSource(page, 'import tower; print(42);');
-  await expectMatchedOutput(page, '42\n', 'Finished · backends match', 25000);
+  await expectMatchedOutput(page, '42\n', 'Finished · backends match');
   expect(page.workers()).toContain(warmed);
   // Fast instantiates the warmed module in its own worker without a second download.
   expect(requests.filter(url=>url.includes('tower-llvm.wasm'))).toHaveLength(0);

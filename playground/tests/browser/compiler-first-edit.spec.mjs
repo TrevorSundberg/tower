@@ -229,13 +229,14 @@ async function openCompilerSource(page, path) {
 async function openCompiler(page) {
   await openCompilerProject(page);
   await page.locator('#auto-rebuild-compiler').uncheck();
-  await page.getByLabel('Build workers',{exact:true}).selectOption('4');
+  // Each worker needs up to a gigabyte. compiler-project.spec.mjs starts four.
+  await page.getByLabel('Build workers',{exact:true}).selectOption('2');
   await observeBuilds(page);
 }
 
 async function rebuild(page, generation) {
   await page.locator('#rebuild-compiler').click();
-  await expect(page.locator('#compiler-build-status')).toContainText(new RegExp('generation ' + generation + ' active|Build failed:'), {timeout:240000});
+  await expect(page.locator('#compiler-build-status')).toContainText(new RegExp('generation ' + generation + ' active|Build failed:'));
   await expect(page.locator('#active-compiler')).toHaveText('Compiler generation ' + generation);
   return page.evaluate(() => window.lastBuild);
 }
@@ -251,7 +252,6 @@ async function readCompilerFacts(request) {
 // The edited unit is compiled and all others are downloaded. Without shipped
 // objects everything is compiled. Both must give the same compiler.
 test('first compiler operation edit matches a full build without shipped objects', {tag:'@desktop-only'}, async ({browser, request}, info) => {
-  test.setTimeout(600000);
   const {units, manifest, rows, reactors, entries} = await readCompilerFacts(request);
   const readers = rows.filter(row => Buffer.from(row.reads,'base64').toString().split('\0').includes(sourcePath));
   expect(units.filter(unit => readers.some(row => row.name === unit.object)).map(unit => unit.entry)).toEqual([interpreterReader]);
@@ -307,8 +307,8 @@ test('first compiler operation edit matches a full build without shipped objects
       await page.locator('#auto-execute').uncheck();
       await replaceSource(page,null,'import tower; print(comptime(7 ^ 3));');
       await page.locator('#execute').click();
-      await expect(page.locator('#execution-output')).toHaveJSProperty('textContent','7\n',{timeout:60000});
-      await expect(page.locator('#llvm-output')).toHaveJSProperty('textContent','7\n',{timeout:60000});
+      await expect(page.locator('#execution-output')).toHaveJSProperty('textContent','7\n');
+      await expect(page.locator('#llvm-output')).toHaveJSProperty('textContent','7\n');
       await info.attach('operation-'+transport,{body:JSON.stringify({wallMs,manifestStatuses,delivered,...result}),contentType:'application/json'});
     } finally { await context.close(); }
   }
@@ -334,7 +334,7 @@ async function shaderProbe(page) {
     resolveDir:fileURLToPath(new URL('../../src/',import.meta.url))},bundle:true,format:'esm',write:false});
   await page.addScriptTag({type:'module',content:host.outputFiles[0].text});
   // An inline module can still be pending when its script element is attached.
-  await page.waitForFunction(() => typeof window.shaderHost?.useCompiler === "function", undefined, {timeout:10000});
+  await page.waitForFunction(() => typeof window.shaderHost?.useCompiler === "function");
   return generation => page.evaluate(async ({files,generation}) => {
     const {useCompiler,getCompiler,getTower,getCanonicalSources} = window.shaderHost;
     if (window.lastModules) useCompiler({...window.lastModules,revision:generation});
@@ -468,20 +468,18 @@ async function editConvergedCompiler(page, request, info) {
   const {shaders} = await probe(generation);
   expect(shaders.llvm.status).toBe('ready');
   expect(shaders.cross).toEqual(shaders.llvm);
-  // The small builds of the first check take over their own copy of the objects.
+  // The small builds take over the objects that they get, so they get a copy.
   await page.evaluate(() => { window.convergedCompilerBuild = structuredClone(window.verifiedCompilerBuild); });
-  const checks = await Promise.allSettled([checkRetainedCompiler(page),
-    rebuildShaderEmitter(page, probe, generation + 1, entries, units.length)]);
-  for (const check of checks) if (check.status === 'rejected') throw check.reason;
-  return {shaders, edited:checks[1].value};
+  await checkRetainedCompiler(page);
+  await page.evaluate(() => { delete window.convergedCompilerBuild; });
+  return {shaders, edited:await rebuildShaderEmitter(page, probe, generation + 1, entries, units.length)};
 }
 
 test('compiler generations reproduce themselves and retain their objects until the shader emitter changes', {tag:'@desktop-only'}, async ({browser, page, request}, info) => {
-  test.setTimeout(600000);
   const {entries} = await readCompilerFacts(request);
-  const results = await Promise.allSettled([editShippedShaderEmitter(browser, entries), editConvergedCompiler(page, request, info)]);
-  for (const result of results) if (result.status === 'rejected') throw result.reason;
-  const [shipped, converged] = results.map(result => result.value);
+  // One page after the other. Both at once need twice the memory, too much for a computer with 8 GB.
+  const shipped = await editShippedShaderEmitter(browser, entries);
+  const converged = await editConvergedCompiler(page, request, info);
   expect(converged.shaders).toEqual(shipped.shaders);
   expect(converged.edited.hashes).toEqual(shipped.edited.hashes);
   expect(converged.edited.sizes).toEqual(shipped.edited.sizes);

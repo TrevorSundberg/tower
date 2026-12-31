@@ -3,14 +3,13 @@ import {readFile} from 'node:fs/promises';
 import {outputText} from './output-text.mjs';
 
 test('Roku downloads optimized BrightScript, preserves comments and clears stale results', {tag:'@mobile-only'}, async({page})=>{
-  test.setTimeout(120000);
   await page.addInitScript(()=>{
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:true,c:true,roku:true}));
     localStorage.setItem('tower-playground-source-v1','import tower;\n// Roku download note\nvar value:u64=18446744073709551615; print(value); print(sizeof(usize));');
   });
   await page.goto('/playground/');
-  await expect(page.locator('#roku-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
-  await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
+  await expect(page.locator('#roku-download')).toHaveAttribute('href',/^blob:/);
+  await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/);
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   await expect(page.locator('#execution-output')).toHaveJSProperty('textContent', '18446744073709551615\n4\n');
   const download=page.waitForEvent('download');
@@ -28,13 +27,13 @@ test('Roku downloads optimized BrightScript, preserves comments and clears stale
   await expect.poll(async()=>{
     const code=await outputText(page,'roku-disassembly');
     return code.includes('function TowerRun(') && code!==brs;
-  },{timeout:60000}).toBe(true);
-  await expect(page.locator('#roku-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
+  }).toBe(true);
+  await expect(page.locator('#roku-download')).toHaveAttribute('href',/^blob:/);
   await page.locator('#preserve-comments').uncheck();
   await expect.poll(async()=>{
     const code=await outputText(page,'roku-disassembly');
     return code.includes('function TowerRun(') && !code.includes('Roku download note');
-  },{timeout:60000}).toBe(true);
+  }).toBe(true);
   const staleURL=await page.locator('#roku-download').getAttribute('href');
   await page.locator('#target-roku').uncheck();
   await expect(page.locator('#roku-column')).toBeHidden();

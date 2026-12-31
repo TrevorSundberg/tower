@@ -1,6 +1,7 @@
 // One active request and the latest pending request per consumer. Cancellation
 // rejects stale replies without repeatedly discarding a warm Wasm compiler.
 import {compilerSelection, onCompilerSelection} from './compiler-selection.mjs';
+import {patience} from './patience.mjs';
 export class LanguageService {
   constructor() {
     this.id = 0; this.worker = null; this.active = null; this.queued = new Map();
@@ -55,7 +56,7 @@ export class LanguageService {
     // Long document calls yield by worker replacement when a keystroke arrives.
     const task = this.queued.get('complete') ?? this.queued.values().next().value;
     this.queued.delete(task.key); this.active = task;
-    task.timer = setTimeout(() => this.stop('Language query exceeded 10 seconds'), 10000);
+    task.timer = setTimeout(() => this.stop('Language query exceeded 10 seconds'), patience(10000));
     this.worker.postMessage({id:task.id, ...task.payload, compiler:compilerSelection()});
   }
   releaseDocument() {

@@ -26,8 +26,6 @@ const mode = 'wholeProgramTemporal';
 const changes = stream => (stream.outputChanges ?? []).map(({outputStart, outputEnd}) => [outputStart, outputEnd]);
 
 test('regular Graph execution repairs stdin and preserves guest state', {tag:'@desktop-only'}, async ({page}, info) => {
-  test.setTimeout(240000);
-  page.setDefaultTimeout(10000);
   await page.addInitScript(() => {
     window.executionReplies = [];
     window.Worker = class extends Worker {
@@ -78,7 +76,7 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     await input.fill(stdin);
     const start = await page.evaluate(() => window.executionReplies.length);
     await page.locator('#execute').click();
-    await page.waitForFunction(start => window.executionReplies.length >= start + 3, start, {timeout:30000});
+    await page.waitForFunction(start => window.executionReplies.length >= start + 3, start);
     const replies = await page.evaluate(start => window.executionReplies.slice(start), start);
     expect(replies).toHaveLength(3);
     evidence.push({stdin, stdout, replies});
@@ -331,7 +329,6 @@ async function openTemporalProject(page, name, source) {
 }
 
 test('blank project attributes short and clipped Base64 removals to the previous writes in every pane', {tag:'@desktop-only'}, async ({page}, info) => {
-  test.setTimeout(120000);
   await page.addInitScript(() => {
     window.quartetTraces = {};
     window.quartetErrors = {};
@@ -389,7 +386,7 @@ test('blank project attributes short and clipped Base64 removals to the previous
           throw Error(backend+' revision '+error.revision+' rejected '+JSON.stringify(input)+': '+error.error);
         }
         return JSON.parse(await pane.getAttribute('data-stream'))?.revision ?? 0;
-      },{timeout:45000}).toBeGreaterThan(previous);
+      }).toBeGreaterThan(previous);
       const receipt = JSON.parse(await pane.getAttribute('data-stream'));
       (evidence[backend] ??= []).push(receipt);
       expect(receipt).toMatchObject({mode,executionMode});

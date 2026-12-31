@@ -64,14 +64,13 @@ test('pre-update saved selections cannot override Windows plus Wasm defaults', {
 });
 
 test('a single selected native profile fetches no sibling platform runtimes', {tag:'@desktop-only'}, async({page})=>{
-  test.setTimeout(60000);
   await page.addInitScript(()=>{
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({linux:true}));
     localStorage.setItem('tower-playground-source-v1','import foundation; print(42);');
   });
   const requests=[];page.on('request',r=>requests.push(r.url()));
   await page.goto('/playground/');
-  await expect(page.locator('#linux-downloads a')).toHaveCount(1,{timeout:45000});
+  await expect(page.locator('#linux-downloads a')).toHaveCount(1);
   await expect(page.locator('.execution-column:visible:not(#wasm-disassembly-column):not(#fast-disassembly-column)').filter({has:page.locator('[id$="-downloads"]')})).toHaveCount(1);
   await expect(page.locator('#linux-column h2')).toHaveText('Linux x64 disassembly');
   expect(requests.filter(url=>url.includes('/targets/')).map(url=>url.split('/').pop())).toEqual(['x86_64-unknown-linux-gnu-runtime.o']);

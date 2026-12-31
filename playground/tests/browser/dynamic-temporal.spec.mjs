@@ -19,7 +19,6 @@ const rotate = (text, by) => text.replace(/[a-z]/g, c => String.fromCharCode(97 
 const history = receipt => ({bytes:receipt.bytes, reads:receipt.reads, writes:receipt.writes, displayBytes:receipt.displayBytes});
 
 test('whole-program Temporal repairs a program with a dynamic import', {tag:'@desktop-only'}, async ({page}) => {
-  test.setTimeout(240000);
   await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   const main = await readFile(new URL('whole_program_dynamic_fixture.tower', tests), 'utf8');
@@ -35,10 +34,10 @@ test('whole-program Temporal repairs a program with a dynamic import', {tag:'@de
   const receipts = () => Promise.all(panes.map(async id => JSON.parse(await page.locator('#' + id).getAttribute('data-stream') ?? 'null')));
   // Wait until every pane shows this run's output and receipt.
   async function settled(stdout, mode, previous) {
-    for (const id of panes) await expect(page.locator('#' + id)).toHaveJSProperty('textContent', stdout, {timeout:30000});
+    for (const id of panes) await expect(page.locator('#' + id)).toHaveJSProperty('textContent', stdout);
     await expect.poll(async () => (await receipts()).every(receipt => receipt?.mode === 'wholeProgramTemporal'
-      && receipt.executionMode === mode && receipt.revision !== previous?.[0]?.revision), {timeout:30000}).toBe(true);
-    await expect(page.locator('#execution-status')).toHaveText(/backends match/, {timeout:30000});
+      && receipt.executionMode === mode && receipt.revision !== previous?.[0]?.revision)).toBe(true);
+    await expect(page.locator('#execution-status')).toHaveText(/backends match/);
     return receipts();
   }
   // A fresh recording of the displayed program and input: turning whole-program
@@ -48,7 +47,7 @@ test('whole-program Temporal repairs a program with a dynamic import', {tag:'@de
     await targets.click();
     await page.locator('#whole-program-temporal').uncheck();
     await targets.click();
-    for (const id of panes) await expect(page.locator('#' + id)).toHaveJSProperty('textContent', stdout, {timeout:30000});
+    for (const id of panes) await expect(page.locator('#' + id)).toHaveJSProperty('textContent', stdout);
     await targets.click();
     await page.locator('#whole-program-temporal').check();
     await targets.click();
@@ -88,7 +87,6 @@ test('whole-program Temporal repairs a program with a dynamic import', {tag:'@de
 // and go, and a source edit in the module replays every row that called it.
 // Each result matches a fresh recording, which Execute starts.
 test('per-call recording replays a dynamic module after input and source edits', {tag:'@desktop-only'}, async ({page}) => {
-  test.setTimeout(240000);
   await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
   const rules = await readFile(new URL('whole_program_dynamic/rules.tower', tests), 'utf8');
@@ -106,16 +104,16 @@ test('per-call recording replays a dynamic module after input and source edits',
   async function check(values, reused) {
     const stdout = values.map(v => v + '\n').join('');
     for (const id of panes) {
-      await expect(page.locator('#' + id)).toHaveJSProperty('textContent', stdout, {timeout:30000});
-      await expect.poll(async () => (await rows(id)).map(row => row.reused), {timeout:30000}).toEqual(reused);
+      await expect(page.locator('#' + id)).toHaveJSProperty('textContent', stdout);
+      await expect.poll(async () => (await rows(id)).map(row => row.reused)).toEqual(reused);
     }
-    await expect(page.locator('#execution-status')).toHaveText(/backends match/, {timeout:30000});
+    await expect(page.locator('#execution-status')).toHaveText(/backends match/);
     await page.locator('#execute').click();
     for (const id of panes) {
-      await expect.poll(async () => (await rows(id)).map(row => row.reused), {timeout:30000}).toEqual(values.map(() => false));
+      await expect.poll(async () => (await rows(id)).map(row => row.reused)).toEqual(values.map(() => false));
       await expect(page.locator('#' + id)).toHaveJSProperty('textContent', stdout);
     }
-    await expect(page.locator('#execution-status')).toHaveText(/backends match/, {timeout:30000});
+    await expect(page.locator('#execution-status')).toHaveText(/backends match/);
   }
   async function edit(path, text) {
     await page.locator(`#file-tree button[data-path="${path}"]`).click();

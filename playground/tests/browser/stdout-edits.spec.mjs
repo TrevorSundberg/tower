@@ -75,7 +75,6 @@ function paneSnapshot() {
 
 for (const profile of ['bundled','standard']) {
   test(profile + ' automatic stdin edits highlight the changed stdout bytes in all three panes', {tag:profile === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
-    test.setTimeout(90000);
     if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
     await page.addInitScript(() => localStorage.setItem('tower-project-selected-v1','example:base64'));
     await page.addInitScript(observeGraph);
@@ -87,9 +86,8 @@ for (const profile of ['bundled','standard']) {
     const runs = [];
     async function observe(text) {
       const expected = Buffer.from(text).toString('base64');
-      await expect(page.locator('#execution-output')).toHaveJSProperty('textContent',expected,
-        runs.length ? {} : {timeout:45000});
-      await expect(status).toHaveText('Finished · backends match', {timeout:45000});
+      await expect(page.locator('#execution-output')).toHaveJSProperty('textContent',expected);
+      await expect(status).toHaveText('Finished · backends match');
       const panes = await page.evaluate(paneSnapshot);
       for (const pane of panes) expect(pane.text).toBe(expected);
       const reply = await page.evaluate(() => window.graphReplies.at(-1));
@@ -205,7 +203,6 @@ for (const profile of ['bundled','standard']) {
 }
 
 test('Graph shows disjoint removals at their previous display coordinates', {tag:'@desktop-only'}, async ({page}, info) => {
-  test.setTimeout(90000);
   await page.addInitScript(observeGraph);
   await openManualEditor(page);
   page.once('dialog', dialog => dialog.accept('Removed writes'));
@@ -328,7 +325,7 @@ test('legacy stream-key requests render their single acknowledged removal', {tag
   await page.goto('/playground/');
   await expect(page.locator('#project-kind')).toHaveValue('example:base64');
   const pane = page.locator('#execution-output');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   await expect(pane).toHaveJSProperty('textContent','Y2F0ZG9neA==');
   await page.locator('#program-input').fill('cat');
   await expect(pane).toHaveJSProperty('textContent','Y2F0');

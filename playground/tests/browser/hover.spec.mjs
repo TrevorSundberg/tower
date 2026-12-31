@@ -1,6 +1,6 @@
 import {test,expect} from './failure-diagnostics.mjs';
 import {readFile} from 'node:fs/promises';
-import {waitForAnalysis, pasteEditorText,renameBedrockKeyword,savedSource,selectDocument} from './project-helpers.mjs';
+import {waitForAnalysis, pasteEditorText,renameBedrockKeyword,savedSource,selectDocument,pauseClock} from './project-helpers.mjs';
 
 // Each case owns its page and installs its own worker and editor fixtures.
 test.describe.configure({mode:'parallel'});
@@ -109,7 +109,7 @@ test('Variable and grammar hovers fit the viewport',async({page},info)=>{
     await expect(tip).not.toContainText(/entity|components|Syntax|CoreLocation/);
     expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:'../build/hover-'+info.project.name+'.png'});
+    await page.screenshot({path:info.outputPath('hover.png')});
     await page.mouse.move(0,0);await expect(tip).toHaveCount(0);
   });
 
@@ -132,7 +132,7 @@ test('Variable and grammar hovers fit the viewport',async({page},info)=>{
       }
       if(expected==='grammar reference') {
         await expect(tip.locator('.tw-hover-definition')).toContainText('$name:Identifier');
-        await page.screenshot({path:'../build/grammar-hover-'+info.project.name+'.png'});
+        await page.screenshot({path:info.outputPath('grammar-hover.png')});
       }
     }
     expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
@@ -157,7 +157,7 @@ test('Cached types, declarations and documentation across editor edits', {tag:'@
       for(const value of expected)await expect(tip).toContainText(value);
       await expect(tip).not.toContainText(/Matched rule|Capture:|entity|components|function specialization/);
       if(token==='data' || token==='Result')await expect(tip).not.toContainText('bytes');
-      if(token==='data')await page.screenshot({path:'../build/generic-template-hover-'+info.project.name+'.png'});
+      if(token==='data')await page.screenshot({path:info.outputPath('generic-template-hover.png')});
     }
     expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
   });
@@ -182,14 +182,14 @@ test('Cached types, declarations and documentation across editor edits', {tag:'@
       if(token==='width')await expect(tip.locator('code')).toHaveText('width: usize');
       await expect(tip).not.toContainText('fn unsigned_integer');
     }
-    await page.screenshot({path:'../build/constructor-hover-'+info.project.name+'.png'});
+    await page.screenshot({path:info.outputPath('constructor-hover.png')});
     const grammar='[comment] skip Remark = /#[^\\n]*/;\n[precedence(10, left)] parse Choice = \'x\';';
     await source(page,grammar);await ready(page,grammar);
     await expect(page.locator('#editor .tw-attribute').filter({hasText:'comment'})).toHaveCount(1);
     const position=await point(page,'comment');await page.mouse.move(position.x,position.y);
     await expect(tip.getByText('grammar attribute',{exact:true})).toBeVisible();
     await expect(tip).toContainText('highlighted');
-    await page.screenshot({path:'../build/attribute-hover-'+info.project.name+'.png'});
+    await page.screenshot({path:info.outputPath('attribute-hover.png')});
   });
 
   await test.step('member hover uses the resolved field and comments have no tooltip',async()=>{
@@ -222,7 +222,7 @@ test('Cached types, declarations and documentation across editor edits', {tag:'@
     await expect(tip).toContainText('Doubles the input. <b>This is plain text.</b>');
     await expect(tip.locator('b')).toHaveCount(0);
     await expect(tip).not.toContainText(/entity|components|Syntax/);
-    await tip.screenshot({path:`../build/ide-function-hover-${info.project.name}.png`});
+    await tip.screenshot({path:info.outputPath('ide-function-hover.png')});
     await page.keyboard.press('Escape');
     const keyword=await point(page,'return');await page.mouse.move(keyword.x,keyword.y);
     await expect(tip).toContainText('sends this value back to the code that called it');
@@ -249,7 +249,7 @@ test('Cached hovers in the bundled Templates document', {tag:'@mobile-only'}, as
         if(token==='buffer') {
           await expect(tip).toContainText('Type and integer arguments determine the fields');
           await expect(tip).toContainText('templates.tower:4:1');
-          if(text!==original)await page.screenshot({path:'../build/template-error-hover-'+info.project.name+'.png'});
+          if(text!==original)await page.screenshot({path:info.outputPath('template-error-hover.png')});
         }
       }
       expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
@@ -292,7 +292,7 @@ test('Cached hovers in the bundled Templates document', {tag:'@mobile-only'}, as
         await token(line,tokenText);await expect(tip).toBeVisible();
         await expect(tip.locator('code')).toHaveText(signature);await expect(tip).toContainText('Type: '+type);
         await expect(tip).not.toContainText(/fn pop|function template|Matched rule|Capture:/);
-        if(tokenText==='count'||tokenText==='-')await page.screenshot({path:'../build/template-path-'+(tokenText==='-'?'operator':'field')+'-'+info.project.name+'.png'});
+        if(tokenText==='count'||tokenText==='-')await page.screenshot({path:info.outputPath('template-path-'+(tokenText==='-'?'operator':'field')+'.png')});
       }
       expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
     }
@@ -311,7 +311,7 @@ test('Cached hovers in the bundled Templates document', {tag:'@mobile-only'}, as
       await expect(tip).toContainText('4 bytes');await expect(tip).toContainText('whole number');
       await expect(tip).not.toContainText(/fn pop|function template|Runs the function/);
       expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
-      await page.screenshot({path:'../build/type-argument-hover-'+info.project.name+'.png'});
+      await page.screenshot({path:info.outputPath('type-argument-hover.png')});
     }
   });
 });
@@ -410,7 +410,7 @@ fn answer():i32 {
       if(['item','items','child','children'].includes(token))await expect(tip).not.toContainText(/Matched rule:|Grammar category:/);
       if(token==='bedrock')await expect(tip).not.toContainText('Grammar category');
       if(token==='Expression')await expect(tip.locator('.tw-hover-definition')).toHaveText('Identifier | Number');
-      if(token==='items')await page.screenshot({path:`../build/foreach-hover-${info.project.name}.png`});
+      if(token==='items')await page.screenshot({path:info.outputPath('foreach-hover.png')});
     }
     expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
   });
@@ -445,9 +445,7 @@ test('late document replies cannot show a tooltip from the previous source', {ta
           event.stopImmediatePropagation();
           this.removeEventListener('message',hold,true);
           // Keep the real reply deliverable even if editing retires its worker.
-          const delay=new Promise(resolve=>setTimeout(resolve,500));
-          window.deliverOldHover=async()=>{
-            await delay;
+          window.deliverOldHover=()=>{
             this.dispatchEvent(new MessageEvent('message',{data:event.data}));
             return event.data.result?.entries.map(entry=>entry.signature);
           };
@@ -484,18 +482,18 @@ test('a slow background inspection yields the worker when typing needs completio
   // The isolation service worker can fetch this script on behalf of the page.
   await page.context().route('**/language-worker.js',async route=>{
     const response=await route.fetch();
-    const delay=`
+    // This inspection never ends.
+    const hold=`
 const receive=self.onmessage;
 self.onmessage=event=>{
-  if(event.data.method!=='document')return receive(event);
-  setTimeout(()=>receive(event),2500);
-  if(event.data.source===${JSON.stringify(text)})console.debug('Delaying hover fixture document');
+  if(event.data.method!=='document' || event.data.source!==${JSON.stringify(text)})return receive(event);
+  console.debug('Holding hover fixture document');
 };`;
-    await route.fulfill({response,body:await response.text()+'\n'+delay});
+    await route.fulfill({response,body:await response.text()+'\n'+hold});
   });
   await page.reload();await waitForAnalysis(page);
   await Promise.all([
-    page.waitForEvent('console',message=>message.text()==='Delaying hover fixture document'),
+    page.waitForEvent('console',message=>message.text()==='Holding hover fixture document'),
     source(page,text),
   ]);
   await page.waitForFunction(text=>window.documentQueries.some(query=>query.source===text&&!query.done),text);
@@ -513,13 +511,12 @@ self.onmessage=event=>{
 test('hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin',async({page},info)=>{
   const text='import tower;\n\n\n\nvar movingSymbol:i32 = 42;\nprint(movingSymbol);';
   await source(page,text);await ready(page,text);
-  await page.clock.install({time:new Date('2030-01-01T00:00:00Z')});
-  await page.clock.pauseAt(new Date('2030-01-01T00:01:00Z'));
+  await page.clock.install();await pauseClock(page);
   const position=await point(page,'movingSymbol'),panel=page.locator('.tw-hover-panel');
   await page.mouse.move(position.x-10,position.y);await page.clock.runFor(32);
   await expect(panel).toHaveClass(/tw-hover-preview/);
   await expect(panel).toHaveCSS('pointer-events','none');await expect(panel).toHaveCSS('opacity','0.76');
-  await page.screenshot({path:`../build/hover-dwell-preview-${info.project.name}.png`});
+  await page.screenshot({path:info.outputPath('hover-dwell-preview.png')});
   const first=await panel.boundingBox();
   expect(await panel.evaluate(dom=>{
     const box=dom.getBoundingClientRect();return dom.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
@@ -532,7 +529,7 @@ test('hover preview follows the pointer, pins on dwell, and permits interaction 
   await page.clock.runFor(367);await expect(panel).toHaveClass(/tw-hover-preview/);
   await page.clock.runFor(1);await expect(panel).toHaveClass(/tw-hover-pinned/);
   await expect(panel).toHaveCSS('opacity','1');await expect(panel).toHaveCSS('pointer-events','auto');
-  await page.screenshot({path:`../build/hover-dwell-pinned-${info.project.name}.png`});
+  await page.screenshot({path:info.outputPath('hover-dwell-pinned.png')});
   const box=await panel.boundingBox();
   await page.mouse.move(position.x-8,position.y);await page.clock.runFor(32);
   expect(await panel.boundingBox()).toEqual(box);
@@ -575,8 +572,7 @@ test('above and below bubbles keep at least two pixels of grace around the point
 test('another symbol inside the margin dims the border and replaces the pinned tooltip after continuous dwell', {tag:'@mobile-only'}, async({page},info)=>{
   const text='import tower;\n\n\n\nvar original:i32 = 1;\nvar target:i32 = 2;\nvar third:i32 = 3;\noriginal = target + third;';
   await source(page,text);await ready(page,text);
-  await page.clock.install({time:new Date('2030-01-01T00:00:00Z')});
-  await page.clock.pauseAt(new Date('2030-01-01T00:01:00Z'));
+  await page.clock.install();await pauseClock(page);
   const original=await point(page,'original'),target=await point(page,'target'),third=await point(page,'third');
   const panel=page.locator('.tw-hover-panel');
   await page.mouse.move(original.x,original.y+5);await page.clock.runFor(800);
@@ -588,7 +584,7 @@ test('another symbol inside the margin dims the border and replaces the pinned t
   await expect(panel).toHaveClass(/tw-hover-pending/);
   await expect(panel).toHaveCSS('border-top-color','rgb(47, 66, 72)');
   await expect(panel.locator('code')).toHaveText('var original: i32');
-  await page.screenshot({path:`../build/hover-switch-pending-${info.project.name}.png`});
+  await page.screenshot({path:info.outputPath('hover-switch-pending.png')});
   // Another prospective symbol restarts the timer; returning to the panel cancels it.
   await page.mouse.move(third.x,y);await page.clock.runFor(400);
   await expect(panel.locator('code')).toHaveText('var original: i32');
@@ -607,8 +603,7 @@ test('another symbol inside the margin dims the border and replaces the pinned t
 test('changing symbols restarts dwell and blank space or Escape dismisses the preview', {tag:'@desktop-only'}, async({page})=>{
   const text='import tower;\nvar first:i32 = 1;\nvar second:bool = true;\nprint(first);\nprint(second);';
   await source(page,text);await ready(page,text);
-  await page.clock.install({time:new Date('2030-01-01T00:00:00Z')});
-  await page.clock.pauseAt(new Date('2030-01-01T00:01:00Z'));
+  await page.clock.install();await pauseClock(page);
   const first=await point(page,'first'),second=await point(page,'second'),panel=page.locator('.tw-hover-panel');
   await page.mouse.move(first.x,first.y);await page.clock.runFor(600);
   await page.mouse.move(second.x,second.y);await page.clock.runFor(200);
@@ -625,9 +620,10 @@ test('changing symbols restarts dwell and blank space or Escape dismisses the pr
 test('scrolling or editing closes a pinned panel and discards its dwell timer', {tag:'@mobile-only'}, async({page})=>{
   const text='import tower;\nvar pinned:i32 = 1;\nprint(pinned);';await source(page,text);await ready(page,text);
   const position=await point(page,'pinned'),panel=page.locator('.tw-hover-panel');
-  await page.mouse.move(position.x,position.y);await expect(panel).toHaveClass(/tw-hover-pinned/);
+  await page.clock.install();await pauseClock(page);
+  await page.mouse.move(position.x,position.y);await page.clock.runFor(800);await expect(panel).toHaveClass(/tw-hover-pinned/);
   await page.locator('#editor .cm-scroller').dispatchEvent('scroll');await expect(panel).toHaveCount(0);
-  await page.mouse.move(position.x+1,position.y);await expect(panel).toHaveClass(/tw-hover-preview/);
+  await page.mouse.move(position.x+1,position.y);await page.clock.runFor(32);await expect(panel).toHaveClass(/tw-hover-preview/);
   await page.keyboard.press('ArrowLeft');await expect(panel).toHaveCount(0);
-  await page.waitForTimeout(850);await expect(panel).toHaveCount(0);
+  await page.clock.runFor(850);await expect(panel).toHaveCount(0);
 });

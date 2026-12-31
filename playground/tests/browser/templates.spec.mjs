@@ -6,12 +6,12 @@ test('Templates run in both workers and show concrete shared foundation output',
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await openExample(page, 'templates');
  await expect(page.locator('#execution-output')).toHaveText('20\n10\n');
- await expect(page.locator('#llvm-output')).toHaveText('20\n10\n',{timeout:25000});
+ await expect(page.locator('#llvm-output')).toHaveText('20\n10\n');
  await expect.poll(()=>outputText(page,'core-instructions')).toContain('struct `buffer(i32, 4)`');
  await expect.poll(()=>outputText(page,'core-instructions')).toContain('fn `push(i32)`');
  await expect.poll(()=>outputText(page,'core-instructions')).not.toContain('T: type');
  await expect(page.locator('#execution-status')).toContainText('match');
- await page.screenshot({path:`../build/templates-${info.project.name}.png`});
+ await page.screenshot({path:info.outputPath('templates.png')});
  expect(errors).toEqual([]);
 });
 
@@ -21,7 +21,7 @@ test('Tower match and collection examples execute and expose imported libraries'
   await selectDocument(page,name+'.tower');
   await expect(page.locator('#filename')).toHaveText(name+'.tower');
   for(const pane of ['execution-output','fast-output','llvm-output'])
-   await expect(page.locator('#'+pane)).toHaveText(output,{timeout:25000});
+   await expect(page.locator('#'+pane)).toHaveText(output);
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
  }
  await expect(page.locator('#file-tree button[data-path=".tower/library/queue.tower"]')).toBeVisible();

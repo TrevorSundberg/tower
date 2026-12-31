@@ -11,7 +11,6 @@ test.describe.configure({lock:'graphics-adapter'});
 const fixture = new URL('../../../scaffolding/tests/gpu_timestamps/timed_indirect.tower', import.meta.url);
 
 test('the indirect example reports ordered GPU timestamps around its passes', {tag:'@desktop-only'}, async ({page, context}, info) => {
-  test.setTimeout(120000);
   await installArchivedCatalog(context);
   await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');
@@ -29,8 +28,8 @@ test('the indirect example reports ordered GPU timestamps around its passes', {t
   info.annotations.push({type:'timestamp-adapter', description:JSON.stringify(adapter)});
 
   // Let the stock project finish its automatic run before replacing its source.
-  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false', {timeout:45000});
-  await expect(page.locator('#project-output')).toContainText(/^3 vertices · 720 × 450/, {timeout:45000});
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('#project-output')).toContainText(/^3 vertices · 720 × 450/);
   const source = await readFile(fixture, 'utf8') + '\nrecord_timed_indirect();\n';
   await page.locator('#editor').click({position:{x:50,y:15}});
   await page.keyboard.press('ControlOrMeta+a');
@@ -40,8 +39,8 @@ test('the indirect example reports ordered GPU timestamps around its passes', {t
   // this contract check deterministic instead of relying on auto-execution.
   await page.locator('#execute').click();
   // The edited program either reports its timestamps or a named refusal.
-  await expect(page.locator('#project-output')).toContainText(/timestamps |timestamp-query|rror|ailed/, {timeout:60000});
-  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false', {timeout:45000});
+  await expect(page.locator('#project-output')).toContainText(/timestamps |timestamp-query|rror|ailed/);
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false');
   const output = await page.locator('#project-output').innerText();
   if (!adapter.timestamps) {
     // The provider refuses instead of silently skipping the timestamp set.

@@ -1237,10 +1237,14 @@ and the run prints it with the count. A case that skips itself fails the run.
 
 No browser test has a time limit, because a slow or busy computer needs longer and
 that is no fault. Wait for what has to happen, such as a text in the page or an
-event of a worker, and never for a number of seconds. A test whose browser does
-nothing for four minutes has hung (30 seconds outside of the release run).
-[failure-diagnostics.mjs](tests/browser/failure-diagnostics.mjs) then prints what
-the page shows, closes it, and the test fails with the message of what it waited for.
+event of a worker, and never for a number of seconds. To see how the page acts after
+some time, stop its clock with `pauseClock` from
+[project-helpers.mjs](tests/browser/project-helpers.mjs) and move it on.
+
+A test whose browser does nothing for four minutes has hung (30 seconds outside of
+the release run). [failure-diagnostics.mjs](tests/browser/failure-diagnostics.mjs)
+then prints what the page shows, closes it, and the test fails with the message of
+what it waited for.
 
 [gpu-browser.mjs](tests/browser/gpu-browser.mjs) holds the browser's launch flags,
 the choice of the WebGPU adapter and the comparison of pictures for every spec.
@@ -1272,9 +1276,11 @@ freeze, set `TOWER_TEST_COMPILER_PROJECT` to the directory containing that
 freeze's independently generated `project.json`. The comparison covers
 source changes that produce identical object bytes.
 
-The deployment check starts its own local server, verifies every asset against
-`dist/deployment-manifest.json`, and exercises desktop/mobile compilation,
-execution, exports and editor interactions. Build release bundles with
+`npm run test:deployment` runs
+[deployment.spec.mjs](tests/browser/deployment.spec.mjs) alone. It compares every
+file that the server sends with `dist/deployment-manifest.json`, opens what an
+older version saved, and downloads a program in every form. With `TOWER_TEST_URL`
+it does the same with a published site. Build release bundles with
 `TOWER_REQUIRE_BACKENDS=1 npm run build` to reject missing LLVM/cross backends.
 Bundling clears generated `dist/` contents so stale optional backends cannot
 silently survive a rebuild. A present cross compiler requires all target packs.
@@ -1420,7 +1426,7 @@ The domain configuration is:
    [the live build receipt](https://tower-lang.org/kinmen-build.json).
    Check that the hosted manifest matches the deployed assets. A successful workflow
    can skip publication when the selected revision is already live.
-   Run `node scripts/verify-deployment.mjs https://tower-lang.org/`, and verify that
+   Run `TOWER_TEST_URL=https://tower-lang.org npm run test:deployment`, and verify that
    HTTP, `https://www.tower-lang.org/` and the old GitHub Pages URL redirect to
    the HTTPS apex.
 

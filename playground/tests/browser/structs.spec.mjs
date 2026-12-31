@@ -8,11 +8,10 @@ async function setSource(page, text) {
   await revealDiagnostics(page);
 }
 test('struct milestone executes automatically in both workers and round-trips visibly', async ({ page, isMobile }, info) => {
-  test.setTimeout(60000);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await openExample(page, 'structs');
   async function expectStructResult() {
-    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
+    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
     for (const id of ['execution-output', 'fast-output', 'llvm-output']) {
       await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '42\n22\n7\n');
     }
@@ -24,7 +23,7 @@ test('struct milestone executes automatically in both workers and round-trips vi
   await expect.poll(()=>outputText(page,'core-instructions')).toContain('var field: i32* =');
   await expect.poll(()=>outputText(page,'llvm-before')).toContain('tower.fn.accumulate');
   await expect.poll(()=>outputText(page,'llvm-after')).toContain('tower_main');
-  await page.screenshot({ path: `../build/playground-structs-${info.project.name}.png` });
+  await page.screenshot({ path: info.outputPath('structs.png') });
   await expectWorkspaceViewport(page);
   const canonical = await outputText(page,'core-instructions');
   await setSource(page, canonical);
@@ -39,7 +38,7 @@ test('struct milestone executes automatically in both workers and round-trips vi
     await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
     await expect(page.locator('.tw-inline-error-message')).toContainText("Expected i32");
     await page.locator('#editor-error').click();
-    await page.locator('#editor').screenshot({ path: `../build/playground-struct-error-${info.project.name}.png` });
+    await page.locator('#editor').screenshot({ path: info.outputPath('struct-error.png') });
     await setSource(page, prefix + 'pair.missing = 1;');
     await expect(page.locator('.tw-inline-error-message')).toContainText("Unknown field 'missing'");
     await setSource(page, 'import tower; struct Pair { x: i32; } var pair: Pair; var wrong: u32* = &pair.x;');

@@ -46,13 +46,12 @@ async function executeAfter(page, previousRevision) {
     const label = document.getElementById('trace-status').textContent;
     const revision = Number(label.match(/^Revision (\d+)/)?.[1]);
     return revision > previous && revision;
-  }, previousRevision, {timeout:10000});
+  }, previousRevision);
   return next.jsonValue();
 }
 
 for (const profile of ['bundled', 'standard']) {
   test(profile + ' Graph highlights reached Base64 arms in the ordinary editor', {tag:profile === 'bundled' ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
-    test.setTimeout(150000);
     const errors = await openBase64Trace(page,profile);
     const input = page.locator('#program-input'), editor = page.getByRole('textbox',{name:'Tower source'});
     const select = page.locator('#trace-call'), status = page.locator('#trace-status');
@@ -282,7 +281,6 @@ for (const profile of ['bundled', 'standard']) {
   });
 
   test(profile + ' Base64 links separated stdout changes to their executed writes', {tag:profile === 'standard' ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
-    test.setTimeout(90000);
     const errors = await openBase64Trace(page,profile);
     const input = page.locator('#program-input'), select = page.locator('#trace-call');
     const editor = page.locator('#editor .cm-content');

@@ -10,12 +10,12 @@ if(!current.ok()||!archive.ok())throw Error('Missing published regression catalo
 }
 export function registerPongTest() {
 test('Pong retains its checked script and recompiles its ordinary fragment',{tag:'@desktop-only'},async({page,request})=>{
-test.setTimeout(150000);const catalog=await (await request.get('/examples.json')).json();const source=catalog.find(p=>p.id==='example:pong');
+const catalog=await (await request.get('/examples.json')).json();const source=catalog.find(p=>p.id==='example:pong');
 if(!source || catalog.some(p=>['example:gpu_indirect','example:gpu_vertex_color','example:gpu_perspective'].includes(p.id)))throw Error('Incorrect public graphics catalog');
 await page.addInitScript(()=>localStorage.setItem('tower-project-selected-v1','example:pong'));
 await page.goto('/playground/');
 const box=page.locator('#frame-controls'), canvas=page.locator('#graphics-canvas');
-async function waitStatus(pattern,previous){await page.waitForFunction(([pattern,previous])=>{const s=document.querySelector('#frame-controls output')?.value;return s!==undefined && s!==previous && new RegExp(pattern).test(s);},[pattern,previous],{timeout:55000});}
+async function waitStatus(pattern,previous){await page.waitForFunction(([pattern,previous])=>{const s=document.querySelector('#frame-controls output')?.value;return s!==undefined && s!==previous && new RegExp(pattern).test(s);},[pattern,previous]);}
 async function edit(path,before,after){
   const previous=await box.locator('output').textContent();
   await page.locator('#file-tree button').evaluateAll((buttons,path)=>buttons.find(button=>button.title===path).click(),path);
@@ -25,7 +25,7 @@ async function edit(path,before,after){
     view.focus();view.dispatch({changes:{from,to:from+before.length,insert:after},userEvent:'input.type'});
   },[before,after]);return previous;
 }
-async function pixels(mode){await page.waitForFunction(mode=>{const c=document.querySelector('#graphics-canvas'), tmp=document.createElement('canvas');tmp.width=c.width;tmp.height=c.height;const ctx=tmp.getContext('2d');ctx.drawImage(c,0,0);const bytes=ctx.getImageData(0,0,c.width,c.height).data;let covered=0,green=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]!==255)return false;if(bytes[i]===17&&bytes[i+1]===34&&bytes[i+2]===51)continue;covered++;green|=bytes[i+1];}return mode==='clear'?covered===0:covered>0&&(mode==='zeroGreen'?green===0:green>0);},mode,{timeout:45000});}
+async function pixels(mode){await page.waitForFunction(mode=>{const c=document.querySelector('#graphics-canvas'), tmp=document.createElement('canvas');tmp.width=c.width;tmp.height=c.height;const ctx=tmp.getContext('2d');ctx.drawImage(c,0,0);const bytes=ctx.getImageData(0,0,c.width,c.height).data;let covered=0,green=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]!==255)return false;if(bytes[i]===17&&bytes[i+1]===34&&bytes[i+2]===51)continue;covered++;green|=bytes[i+1];}return mode==='clear'?covered===0:covered>0&&(mode==='zeroGreen'?green===0:green>0);},mode);}
 await waitStatus('Recompiled script','');await pixels('court');const script='live_commands.tower', shader='shading.tower', get=path=>source.files.find(f=>f.path===path).text;
 const enabled='output[base + 1] = 1;',disabled='output[base + 1] = 0;';await waitStatus('Applied dynamic',await edit(script,enabled,disabled));await pixels('clear');
 await waitStatus('language import|syntax',await edit(script,get(script).replace(enabled,disabled),'invalid!'));await pixels('clear');

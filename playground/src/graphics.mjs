@@ -2,6 +2,7 @@ import {compilerSelection} from './compiler-selection.mjs';
 import {createCompilerWorker} from './compiler-worker-group.mjs';
 import {projectSources} from './projects.mjs';
 import {linkInputsForTarget} from './targets.mjs';
+import {patience} from './patience.mjs';
 
 const owners = new WeakMap();
 const lastProducts = new WeakMap();
@@ -45,7 +46,7 @@ export function retireGraphicsWorker(worker, draining) {
   };
   worker.onerror = worker.onmessageerror = stop;
   if (!draining) {
-    timeout = setTimeout(stop, 1000);
+    timeout = setTimeout(stop, patience(1000));
     worker.postMessage({command:'retireGraphics'});
   }
 }

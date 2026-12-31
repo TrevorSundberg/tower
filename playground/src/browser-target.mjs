@@ -1,4 +1,5 @@
 import { targets, emptySelection } from './targets.mjs';
+import {patience} from './patience.mjs';
 
 // Hints describe the browser/OS, which may itself be emulated. This is a default
 // suggestion, never evidence for enabling instructions or changing target ABI.
@@ -45,7 +46,7 @@ export async function detectBrowserTarget(nav = {}, timeoutMs = 200) {
   try {
     const hints = await Promise.race([
       Promise.resolve().then(() => nav.userAgentData?.getHighEntropyValues?.(['architecture', 'bitness', 'wow64'])),
-      new Promise(resolve => { timer = setTimeout(() => resolve({}), timeoutMs); }),
+      new Promise(resolve => { timer = setTimeout(() => resolve({}), patience(timeoutMs)); }),
     ]);
     return inferBrowserTarget(nav, hints || {});
   } catch { return inferBrowserTarget(nav); }

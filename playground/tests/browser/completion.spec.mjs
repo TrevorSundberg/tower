@@ -44,8 +44,6 @@ async function nextCompletion(page, source, hold = false) {
 
 test('keyboard completion for typing, call arguments and inferred members', {tag:'@desktop-only'}, async ({page}) => {
   // Keep the editor open across ordinary queries. Worker replacement has its own test below.
-  // Each result retains its own assertion deadline during a full release.
-  test.setTimeout(45000);
   await openEditor(page);
   // Exercise undo first on a fresh editor. Later fixtures replace the whole
   // document, move to its end and dismiss completion before the next query.
@@ -88,8 +86,6 @@ test('keyboard completion for typing, call arguments and inferred members', {tag
   });
 });
 test('locals, types and members complete on unfinished code, including a touch selection', async ({page,hasTouch}) => {
-  // Each of the five completions keeps its own assertion deadline on the shared page.
-  test.setTimeout(45000);
   await openEditor(page);
   const prefix = 'fn other(localElsewhere: i32): void {}\nfn demo(parameter: i32): void { var local: i32 = 1; ';
   const editor = await towerSource(page, prefix);
@@ -118,7 +114,6 @@ test('locals, types and members complete on unfinished code, including a touch s
   await expect(options.filter({hasText:'i32'})).toBeVisible();
 });
 test('completion rejects superseded replies, comments and stale document results', {tag:'@mobile-only'}, async ({page}) => {
-  test.setTimeout(45000);
   await openEditor(page);
   await test.step('a held reply cannot overwrite newer suggestions', async () => {
     const oldSource = 'import tower; pri';
@@ -157,6 +152,7 @@ test('completion rejects superseded replies, comments and stale document results
 });
 
 test('dot uses an exact prepared compiler answer, including changed types and a Unicode prefix', {tag:'@desktop-only'}, async({page})=>{
+  await page.clock.install();
   await openEditor(page);
   await page.evaluate(()=>{
     window.queries=[];window.prepared=[];
@@ -184,11 +180,11 @@ test('dot uses an exact prepared compiler answer, including changed types and a 
     await expect(page.locator('.cm-completionLabel')).toHaveText([field]);
     expect(await page.evaluate(()=>window.queries.length)).toBe(before);
 
-    // Move back in front of the existing member separator. Give the prediction
-    // timer a full turn, then check that only a real second dot makes the request.
+    // Move back in front of the existing member separator. Let the prediction
+    // timer run out, then check that only a real second dot makes the request.
     await page.keyboard.press('Escape');await page.keyboard.press('ArrowLeft');
     const doubled=predicted.replace('print(point.);','print(point..);');
-    await page.waitForTimeout(200);
+    await page.clock.runFor(200);
     expect(await page.evaluate(()=>window.queries)).not.toContain(doubled);
     await page.keyboard.press('.');
     await expect(page.locator('.cm-completionLabel')).toHaveText([field]);
@@ -207,13 +203,14 @@ test('a slow first worker load does not let speculation discard the visible comp
     await gate;
     await route.continue();
   });
+  await page.clock.install();
   try {
     await openEditor(page);
     await towerSource(page, 'pri');
     await page.keyboard.press('Control+Space');
     await expect.poll(() => loads).toBeGreaterThan(0);
     // Keep the first load pending through the editor's speculative-dot timer.
-    await page.waitForTimeout(400);
+    await page.clock.runFor(400);
     await expect(page.getByRole('listbox')).toHaveCount(0);
   } finally {
     release();
@@ -224,7 +221,7 @@ test('a slow first worker load does not let speculation discard the visible comp
   await page.keyboard.press('Tab');
   await expect(page.locator('#editor .cm-line')).toHaveText(['import tower;', 'print']);
   // Keep both worker delays on one page. The desktop prefix check forces
-  // a worker replacement, which previously consumed the keyboard test's budget.
+  // a worker replacement.
   if (!hasTouch) await test.step('a canceled prefix cannot block suggestions for the current text', async () => {
     await towerSource(page, '');
     // A delayed answer for the first character must not hold the final prefix

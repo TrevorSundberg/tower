@@ -242,11 +242,6 @@ check_browser_release() {
   bash playground/scripts/check-release-browser.sh --reporter=list
   release_phase_boundary
 }
-check_deployment() {
-  release_phase_boundary 'deployment verification'
-  npm run test:deployment --prefix playground
-  release_phase_boundary
-}
 # The CLI and device checks read the finished site and use private outputs.
 check_cli() (
   release_phase_boundary 'Tower release CLI'
@@ -390,7 +385,7 @@ if (( budget >= 12 )); then
   comparison_jobs=4
   node_jobs=5
   node_deps="site comparison"
-  release_goals=(platforms deployment node-exports opcode-targets)
+  release_goals=(platforms browser node-exports opcode-targets)
   browser_dep=comparison
   if [[ $early_reactors == true ]]; then
     # Leave a release lane for site packaging as soon as its reactors are built.
@@ -412,7 +407,7 @@ if (( budget >= 12 )); then
     node_deps='site-inputs compiler-project script-image threaded'
     # Start both serial opcode targets in the first slot after browser and handoffs.
     # The shorter bootstrap comparison can take the later slot.
-    release_goals=(reactors deployment native-language handoffs core opcode-targets node-exports platforms ide-tests linkers wasi comparison)
+    release_goals=(reactors browser native-language handoffs core opcode-targets node-exports platforms ide-tests linkers wasi comparison)
     browser_dep=
     # The Node compiler matrices and Chromium first-edit tests together
     # exceeded 20 GiB before counting the native lanes and the host.
@@ -433,7 +428,7 @@ if (( budget >= 12 )); then
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
   release_goals+=(devices cli)
-  export -f run_core_lane check_cli check_devices check_hosted_elf check_deployment
+  export -f run_core_lane check_cli check_devices check_hosted_elf
   export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi build_program_pages check_browser_release check_platforms check_opcode_targets check_package_handoffs check_native_link check_target_links check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
@@ -523,11 +518,6 @@ program-pages: $(if $(strip $(site_deps)),native-inputs) | $(if $(strip $(site_d
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" program-pages "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=3 build_program_pages
 browser: site program-pages $(browser_dep)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" browser "$$LINENO" "$$BASH_COMMAND"' ERR; check_browser_release
-# Reuse the browser slot for the local server and its Chromium profiles.
-# They read the packaged site and write only to build/deployment-verification.
-.PHONY: deployment
-deployment: browser
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" deployment "$$LINENO" "$$BASH_COMMAND"' ERR; check_deployment
 # On small hosts Chromium waits for Node. Prepare the Wasm link fixture
 # while installing the site inputs. The Windows checks reuse its capture
 # directory and need the target packs, but Node does not consume them.
@@ -576,5 +566,4 @@ fi
 release_phase_boundary 'temporal compiler splice timings'
 TOWER_SPLICE_TESTS="$repo/build/native-opcodes" "$core_state/opcode-fixture-project"
 release_phase_boundary
-if (( budget < 12 )); then check_deployment; fi
 printf 'Linux build and local deployment validation passed. Website: playground/dist/\n'

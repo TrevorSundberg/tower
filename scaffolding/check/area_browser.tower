@@ -1,13 +1,19 @@
 import tower;
+import library.byte_span;
+import library.file_tree;
 import library.text_builder;
+import library.vector;
 import build;
+import order;
 import steps;
+import used_files;
 
 // What runs in a browser: Tower programs as web pages, the bridge between Tower and
 // JavaScript, and the pages of the website. The browser shows no window and plays no sound.
 //
-// Everything runs on SwiftShader, which draws on the processor of every computer. {browser} has
-// to be the version that playground/package.json locks.
+// Everything runs on SwiftShader, which draws on the processor of every computer. What draws
+// runs once more on each graphics card that the browser finds. {browser} has to be the
+// version that playground/package.json locks.
 
 fn area_browser(check: Check*): void {
     set(check, "browser", "{chromium}/chrome-headless-shell{exe}");
@@ -17,6 +23,7 @@ fn area_browser(check: Check*): void {
     linked_entries(check);
     browser_provider(check);
     program_pages(check);
+    website(check);
 }
 
 fn line_of(first: u8*, second: u8*, third: u8*): u8* {
@@ -36,9 +43,21 @@ fn web_program(check: Check*, name: u8*, source: u8*, options: u8*): void {
 // A step that starts the browser on SwiftShader. Its command starts what TOWER_BROWSER names,
 // on what TOWER_BROWSER_ADAPTER says, and prints a line "uses: ".
 fn on_swiftshader(check: Check*, row: Step): void {
-    row.reads = line_of(row.reads, " {chromium} {pages}/gpu-browser.mjs", " {state}/node_modules/@playwright {state}/node_modules/playwright {state}/node_modules/playwright-core");
+    row.reads = line_of(row.reads, " {pages}/gpu-browser.mjs {chromium} {state}/node_modules", "");
     row.with = line_of("TOWER_BROWSER={browser} TOWER_BROWSER_ADAPTER=software ", row.with ?? "", "");
     row.shows = line_of("uses: google · swiftshader\n", row.shows, "");
+    step(check, row);
+}
+// The same check in two steps, "NAME on SwiftShader" and "NAME on every graphics card".
+fn on_every_device(check: Check*, row: Step): void {
+    var name = row.name;
+    row.name = line_of(name, " on SwiftShader", "");
+    on_swiftshader(check, row);
+    row.name = line_of(name, " on every graphics card", "");
+    row.reads = line_of(row.reads, " {chromium} {state}/node_modules", "");
+    row.with = line_of("TOWER_BROWSER={browser} ", row.with ?? "", "");
+    row.run = line_of("{build}/browser/cards{exe} {node} {pages}/gpu-browser.mjs -- ", row.run, "");
+    row.shows = "uses: \nPassed on every graphics card that the browser finds: ";
     step(check, row);
 }
 
@@ -54,7 +73,7 @@ fn bridge(check: Check*): void {
     bridge_step(check, "CommonJS", "run.cjs {build}/bridge/bridge_checks.wasm", "all bridge checks passed\n(CommonJS)");
     bridge_step(check, "await", "await_run.mjs {build}/bridge/await_checks.wasm", "await checks passed");
     // Fibers need JavaScript Promise Integration, which the browser has.
-    on_swiftshader(check, {name: "bridge/in the browser on SwiftShader", run: "{node} {bridge}/browsers.mjs {build}/bridge/bridge_checks.wasm",
+    on_every_device(check, {name: "bridge/in the browser", run: "{node} {bridge}/browsers.mjs {build}/bridge/bridge_checks.wasm",
         reads: "{bridge} {scaffolding}/library/js {build}/bridge", shows: "fiber checks passed\nmixed fiber and await checks passed",
         threads: 2, memory: 900, ..default});
 }
@@ -93,8 +112,8 @@ fn browser_provider(check: Check*): void {
     }
     set(check, "stage", "vertex");
     linked_once(check, "caller_indexed");
-    on_swiftshader(check, {name: "webgpu/browser provider on SwiftShader", run: "{node} {webgpu}/run.mjs {build}/webgpu",
-        reads: "{webgpu} {build}/webgpu {scaffolding}/examples/shader_fragment/webgpu/shaders/triangle.wgsl {repo}/playground/src/graphics-imports.mjs {repo}/playground/src/host-bytes.mjs {state}/node_modules/pngjs",
+    on_every_device(check, {name: "webgpu/browser provider", run: "{node} {webgpu}/run.mjs {build}/webgpu",
+        reads: "{webgpu} {build}/webgpu {scaffolding}/examples/shader_fragment/webgpu/shaders/triangle.wgsl {repo}/playground/src/graphics-imports.mjs {repo}/playground/src/host-bytes.mjs",
         shows: "13 checks of the browser provider passed", threads: 2, memory: 900, ..default});
 }
 fn stage_step(check: Check*, file: u8*, command: u8*, more: u8*): void {
@@ -126,13 +145,13 @@ fn program_pages(check: Check*): void {
     tool(check, "pages/request-files", "tests/pages/request_files.tower");
     step(check, {name: "pages/request content", run: "{build}/pages/request-files{exe} '{build}/pages/request content'", makes: "'pages/request content'", ..default});
     var row = browser_tests("program-pages.spec.mjs");
-    row.name = "pages/programs on SwiftShader";
+    row.name = "pages/programs";
     row.reads = line_of(row.reads, " {pages}/program-pages.spec.mjs {build}/pages", "");
     row.with = "TOWER_PAGES={build}/pages TOWER_REQUIRE_BACKENDS=1";
     row.shows = "9 passed";
     row.threads = 2;
     row.memory = 900;
-    on_swiftshader(check, row);
+    on_every_device(check, row);
 }
 fn page_program(check: Check*, name: u8*, folder: u8*): void {
     set(check, "page", name); set(check, "folder", folder);
@@ -147,4 +166,54 @@ fn browser_tests(file: u8*): Step {
     return {run: line_of("{node} {state}/node_modules/@playwright/test/cli.js test --config {repo}/playground/playwright.config.mjs --output results",
         " --workers=1 --reporter=list,{pages}/skip-reporter.mjs browser/", file),
         reads: "{pages}/setup.mjs {pages}/skip-reporter.mjs {pages}/failure-diagnostics.mjs {repo}/playground/scripts/serve.mjs {repo}/playground/package.json", ..default};
+}
+
+// What a file of tests needs beyond the usual, and beyond the files that it names itself.
+struct PageTests {
+    name: u8*;
+    uses: u8*;      // below the repository, by names that it puts together. A folder ends with "/"
+    memory: u32;    // 0 is 2000
+    threads: u32;   // 0 is 2
+    draws: bool;    // needs a graphics card, so it runs on each
+}
+
+// The tests of the website, one step for each file.
+fn website(check: Check*): void {
+    var plain = span_split("base64-late-reply bedrock c-source checked_graph_editor compiler-project compiler-threads completion contracts deployment diagnostic-delay dynamic-reload error-bubble execution export foundation foundation-upgrade hover interaction isolation-navigation landing module-input-errors nested-source-trace playground projects recording-coexistence roku script-module-imports source-trace stdout-edits structs target-defaults templates test-project ui_stability whole-program-temporal", " ");
+    foreach (var &name in &plain) { website_tests(check, {name: check_copy(*name), ..default}); }
+    website_tests(check, {name: "compiler-first-edit", uses: "playground/src/compiler-runtime.mjs playground/src/llvm-host.mjs playground/src/fetch-bytes.mjs", memory: 3000, threads: 3, ..default});
+    website_tests(check, {name: "dynamic-temporal", uses: "scaffolding/tests/whole_program_dynamic_fixture.tower scaffolding/tests/whole_program_dynamic/", ..default});
+    website_tests(check, {name: "gpu-timestamps", draws: true, ..default});
+    website_tests(check, {name: "graph_opcode_worker", uses: "scaffolding/bedrock.tower scaffolding/foundation.tower scaffolding/tower.tower scaffolding/library/platform.tower scaffolding/tests/whole_program_bulk_expression_fixture.tower", ..default});
+    website_tests(check, {name: "graphics-projects", uses: "scaffolding/examples/playground_indirect/ scaffolding/examples/playground_vertex_color/ scaffolding/examples/temporal_receipt/", memory: 2500, draws: true, ..default});
+    website_tests(check, {name: "graphics_refusal", draws: true, ..default});
+    website_tests(check, {name: "output-highlighting", uses: "playground/src/code-output.mjs", ..default});
+    website_tests(check, {name: "retained-execution", uses: "scaffolding/examples/byte_inspector/", ..default});
+    website_tests(check, {name: "script-compute", draws: true, ..default});
+    website_tests(check, {name: "temporal_receipt", uses: "scaffolding/examples/temporal_receipt/", ..default});
+    // A new file needs a row too. Without a copy of the repository only the names are wanted.
+    var files: FileList = default; defer file_list_dispose(&files);
+    if !directory_exists(value_of(check, "pages")) { return; }
+    if directory_list(value_of(check, "pages"), false, &files) != 0 { check_fault(check, "website", "cannot list the browser tests", null); }
+    for (var i: usize = 0 .. files.count) {
+        var file: ByteSpan = file_list_name(&files, i);
+        if !span_ends_with(file, ".spec.mjs") || span_equal(file, "program-pages.spec.mjs") { continue; }
+        set(check, "page-tests", check_copy(span_slice(file, 0, file.length - text_length(".spec.mjs"))));
+        var name = filled(check, null, "website/{page-tests}"); var drawing = filled(check, null, "website/{page-tests} on SwiftShader");
+        var found = false;
+        foreach (var &step in &check.steps) { if span_equal(step.row.name, name) || span_equal(step.row.name, drawing) { found = true; break; } }
+        if !found { check_fault(check, name, "area_browser.tower has no row for", check_copy(file)); }
+    }
+}
+fn website_tests(check: Check*, tests: PageTests): void {
+    set(check, "page-tests", tests.name);
+    var row = browser_tests("{page-tests}.spec.mjs");
+    row.name = "website/{page-tests}";
+    // compiler-fixtures.mjs reads every source file unless TOWER_TEST_SOURCES names some.
+    row.with = "TOWER_SITE={build}/site TOWER_REQUIRE_BACKENDS=1 TOWER_REQUIRE_THREADS=1 TOWER_TEST_SOURCES=";
+    row.reads = line_of("{build}/site ", with_used(check, tests.name, line_of("playground/playwright.config.mjs playground/tests/browser/skip-reporter.mjs playground/tests/browser/{page-tests}.spec.mjs ", tests.uses ?? "", "")), "");
+    row.shows = " passed (";
+    row.memory = tests.memory == 0 ? 2000 : tests.memory;
+    row.threads = tests.threads == 0 ? 2 : tests.threads;
+    if tests.draws { on_every_device(check, row); } else { on_swiftshader(check, row); }
 }

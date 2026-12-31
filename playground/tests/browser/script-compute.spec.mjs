@@ -92,7 +92,6 @@ function observeCompute() {
 }
 
 test('ordinary Execute replaces an editable compute import on its live Wasm device', async ({page},info) => {
-  test.setTimeout(120000);
   const out = info.outputPath('compute');
   await mkdir(out,{recursive:true});
   await page.context().route('**/execution-worker.js',async route => {

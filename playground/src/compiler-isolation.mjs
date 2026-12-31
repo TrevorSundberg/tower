@@ -1,3 +1,5 @@
+import {patience} from './patience.mjs';
+
 // Static hosts cannot always set COOP/COEP. Establish them before starting the
 // editor, so an initial navigation never interrupts unsaved edits. Unsupported
 // browsers and denied registrations keep the portable compiler.
@@ -11,7 +13,7 @@ export async function prepareCompilerIsolation() {
     let registrationTimer;
     const registered = await Promise.race([
       navigator.serviceWorker.register(url, {scope:'./'}).then(() => true),
-      new Promise(resolve => { registrationTimer = setTimeout(() => resolve(false), 3000); }),
+      new Promise(resolve => { registrationTimer = setTimeout(() => resolve(false), patience(3000)); }),
     ]);
     clearTimeout(registrationTimer);
     if (!registered) return;
@@ -29,7 +31,7 @@ export async function prepareCompilerIsolation() {
         timer = setTimeout(() => {
           navigator.serviceWorker.removeEventListener('controllerchange', changed);
           resolve(false);
-        }, 3000);
+        }, patience(3000));
         changed();
       });
       if (!controlled) return;

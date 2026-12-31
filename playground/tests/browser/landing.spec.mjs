@@ -14,7 +14,7 @@ const button = (page, name) => page.getByRole('button', {name, exact:true});
 
 async function open(page) {
   await page.goto('/');
-  await expect(page.locator('#engine-status')).toHaveClass(/ready/, {timeout:30000});
+  await expect(page.locator('#engine-status')).toHaveClass(/ready/);
   await expect(page.locator('#result')).toHaveText('Press + or −.');
 }
 
@@ -68,7 +68,7 @@ test('the recorded first run shows before the engine starts and input waits for 
       await expect(button(page, name)).toBeDisabled();
     expect(await page.locator('#editor').evaluate(editor => editor.readOnly)).toBe(true);
   } finally { release(); }
-  await expect(page.locator('#result')).toHaveText('Press + or −.', {timeout:30000});
+  await expect(page.locator('#result')).toHaveText('Press + or −.');
   expect(await page.locator('#editor').evaluate(editor => editor.readOnly)).toBe(false);
   await button(page, 'More 🍎 Apples').click();
   await expect(page.locator('#output')).toHaveText(stand(4, 4));
@@ -76,16 +76,15 @@ test('the recorded first run shows before the engine starts and input waits for 
 });
 
 test('code edits recompile, register new inputs and report errors', async ({page}) => {
-  test.setTimeout(90000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await open(page);
   const output = page.locator('#output'), status = page.locator('#compile-status'), editor = page.locator('#editor');
-  await expect(status).toHaveText('Edit the code. It runs again as you type.', {timeout:60000});
+  await expect(status).toHaveText('Edit the code. It runs again as you type.');
   const main = await editor.inputValue();
 
   await editor.fill(main.replace('apples * 2', 'apples * 5'));
-  await expect(output).toHaveText(stand(3, 4, 5), {timeout:30000});
+  await expect(output).toHaveText(stand(3, 4, 5));
   await expect(status).toContainText('Compiled in');
 
   // A new read_number call adds a control that reads zero until answered.
@@ -93,7 +92,7 @@ test('code edits recompile, register new inputs and report errors', async ({page
     .replace('var pears = read_number("🍐 Pears");', 'var pears = read_number("🍐 Pears");\nvar bananas = read_number("🍌 Bananas");')
     .replace('var total = apple_cost + pear_cost;', 'var total = apple_cost + pear_cost + bananas;');
   await editor.fill(bananas);
-  await expect(page.locator('#controls .counter-label')).toHaveText(['🍎 Apples', '🍐 Pears', '🍌 Bananas'], {timeout:30000});
+  await expect(page.locator('#controls .counter-label')).toHaveText(['🍎 Apples', '🍐 Pears', '🍌 Bananas']);
   await expect(output).toHaveText(stand(3, 4, 5, 0));
   await button(page, 'More 🍌 Bananas').click();
   await expect(output).toHaveText(stand(3, 4, 5, 1));
@@ -101,7 +100,7 @@ test('code edits recompile, register new inputs and report errors', async ({page
 
   // A compile error names its line and keeps the last program running.
   await editor.fill(bananas.replace('apple_cost + pear_cost + bananas;', 'apple_cost + ;'));
-  await expect(status).toHaveClass(/failed/, {timeout:30000});
+  await expect(status).toHaveClass(/failed/);
   await expect(status).toContainText('main.tower line 9');
   await expect(page.locator('#program .line.error')).toHaveText(['var total = apple_cost + ;']);
   await button(page, 'More 🍌 Bananas').click();
@@ -109,11 +108,11 @@ test('code edits recompile, register new inputs and report errors', async ({page
 
   // A trap in the edited module stops one run; the next input recovers.
   await editor.fill(bananas);
-  await expect(status).toContainText('ran in', {timeout:30000});
+  await expect(status).toContainText('ran in');
   await page.getByRole('tab', {name:'io.tower'}).click();
   const io = await editor.inputValue();
   await editor.fill(io.replace('    return value;\n}', '    if value > 4 { trap("Too many", 0); }\n    return value;\n}'));
-  await expect(status).toContainText('ran in', {timeout:30000});
+  await expect(status).toContainText('ran in');
   await button(page, 'More 🍎 Apples').click();
   await button(page, 'More 🍎 Apples').click();
   await expect(page.locator('#result')).toContainText('The program stopped: Too many');
@@ -140,14 +139,13 @@ test('code edits recompile, register new inputs and report errors', async ({page
 });
 
 test('the landing page links to the playground at its own path', async ({page, isMobile}) => {
-  test.setTimeout(90000);
   await page.goto('/');
   const link = page.locator('.site-header').getByRole('link', {name:'Playground'});
   await expect(link).toHaveAttribute('href', './playground/');
   if (isMobile) await link.tap();
   else await link.click();
   await expect(page).toHaveURL(/\/playground\/$/);
-  await expect(page.locator('#status')).toContainText('Complete', {timeout:60000});
+  await expect(page.locator('#status')).toContainText('Complete');
   // Assets keep their root paths through the playground's base URL.
   await expect(page.getByRole('link', {name:'Notices'})).toHaveAttribute('href', './THIRD-PARTY-NOTICES.txt');
   expect(await page.evaluate(() => document.baseURI)).toBe(new URL('/', page.url()).href);
