@@ -54,6 +54,22 @@ fn access(address: u64, size: u64, kind: u64, where: u64): void {
 var LargeBlock: u64 = 65536;
 fn memory_renew(thread: RaceThread*, address: u64, size: u64, path: u32): void {
     if size > LargeBlock { memory_forget(address, size); return; }
-    var access = thread.now | CellWrite | CellPlain | CellBytes | (convert(u64, path) << CellWhereShift);
-    for (var at = address; at < address + size; at += 8) { cells_reset(chunk_cells(chunk_open(at), at), access); }
+    var first = thread.now | CellWrite | CellPlain | CellBytes | (convert(u64, path) << CellWhereShift);
+    var end = address + size;
+    for (var at = address; at < end; ) {
+        var chunk = chunk_open(at);
+        var next = chunk_end(at, end);
+        chunk_reset(chunk, at, next, first);
+        at = next;
+    }
+}
+// The owner gives the memory back. That counts as a write, too. In a large block it leaves
+// out what no thread has used.
+fn memory_release(thread: RaceThread*, address: u64, size: u64, where: u64): void {
+    var end = address + size;
+    for (var at = address; at < end; ) {
+        var next = chunk_end(at, end);
+        if size <= LargeBlock || chunk_at(at) != null { access_record(thread, at, next - at, CellWrite | CellPlain, where, 0); }
+        at = next;
+    }
 }

@@ -1,13 +1,16 @@
 import tower;
 import calls_posix;
+import clocks;
 import stacks;
 import syncs;
+import system;
 import system_linux;
 
 // The functions of glibc by which threads order each other.
 // tools/instrument_llvm.tower sends the calls of a checked program here.
 extern fn pthread_mutex_lock(mutex: void*): i32;
 extern fn pthread_mutex_unlock(mutex: void*): i32;
+extern fn pthread_barrier_init(barrier: void*, attributes: void*, members: u32): i32;
 extern fn pthread_barrier_wait(barrier: void*): i32;
 extern fn sem_post(signal: void*): i32;
 extern fn sem_wait(signal: void*): i32;
@@ -36,10 +39,25 @@ export fn race_call_sem_trywait(signal: void*): i32 {
     if status == 0 { sync_learn(thread_now(), bits(u64, signal)); }
     return status;
 }
-// Nobody leaves before all have arrived, so each learns from all others.
+
+// Nobody leaves a barrier before all have arrived, so each learns from all others. A slow one
+// may leave when others have already arrived for the next round. It must not learn from
+// those, so the rounds publish at two places in turn, just behind the start of the barrier.
+export fn race_call_pthread_barrier_init(barrier: void*, attributes: void*, members: u32): i32 {
+    var sync = sync_open(bits(u64, barrier));
+    sync.members = members;
+    sync.arrived = 0;
+    return pthread_barrier_init(barrier, attributes, members);
+}
 export fn race_call_pthread_barrier_wait(barrier: void*): i32 {
-    sync_publish(thread_now(), bits(u64, barrier));
+    var thread = thread_now();
+    var sync = sync_open(bits(u64, barrier));
+    spin_enter(&sync.busy);
+    var place = bits(u64, barrier) + (sync.arrived / sync.members % 2 + 1) * sizeof(u64);
+    if sync.arrived++ % sync.members == 0 { clock_clear(&sync_open(place).clock); }
+    spin_leave(&sync.busy);
+    sync_publish(thread, place);
     var status = pthread_barrier_wait(barrier);
-    sync_learn(thread_now(), bits(u64, barrier));
+    sync_learn(thread, place);
     return status;
 }

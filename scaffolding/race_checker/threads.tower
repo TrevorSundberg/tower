@@ -57,6 +57,8 @@ var threads: Threads;
 
 fn record_at(record: u32): ThreadRecord* { return &threads.records[record / RecordsAtOnce][record % RecordsAtOnce]; }
 // The record of whoever had the slot at that time.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_report.cpp RestoreStack (the journal of a slot) adapted
 fn record_of(slot: usize, time: u32): ThreadRecord* {
     for (var i: u32 = 0; i < threads.record_count; i++) {
         var record = record_at(i);
@@ -80,7 +82,7 @@ fn slot_take(thread: RaceThread*, starter: u32, path: u32): void {
         slot++;
     }
     if slot == threads.slot_count {
-        if slot == SlotCount { race_refuse("the program has more than 256 threads that nothing orders"); }
+        if slot == SlotCount { race_refuse("256 places for threads are not enough. The program has too many at once, or they order each other too often"); }
         threads.slot_count++;
     }
     threads.slots[slot].taken = true;

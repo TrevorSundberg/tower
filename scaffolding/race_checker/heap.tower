@@ -1,43 +1,76 @@
 import tower;
 import accesses;
 import blocks;
-import cells;
 import syncs;
 import system;
 import threads;
 
-var LargestBlock: usize = 1099511627776; // 1 TiB. More is a mistake, and the header still fits
+// The heap of the checked program. It is the checker's own, so memory that the program gives
+// back never goes to code without checks, like LLVM's library. That code would hand it out
+// again, and what the program does there would look like a race with an earlier owner.
+//
+// Blocks have one of four sizes for each power of two. The one that came back last goes out
+// first.
+struct FreeBlocks { busy: u32; first: Block*; }
+var SizeCount: usize = 144;
+var LargestBlock: usize = 1099511627776; // 1 TiB. More is a mistake
+var free_blocks: FreeBlocks[SizeCount];
+var block_piece: Piece;
 
-// `memory` is what the system gave for size + sizeof(Block) bytes. Returns what the program gets.
+// Null if the system has no more memory.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserAlloc adapted
-fn heap_open(thread: RaceThread*, memory: void*, size: usize, where: u64): void* {
-    if memory == null { return null; }
-    var block = bits(Block*, memory);
-    *block = {size: size, path: thread_path(thread, where), record: thread.record, ..default};
-    var address = bits(u64, block + 1);
-    memory_renew(thread, address, size, block.path);
-    block_mark(address);
-    return bits(void*, address);
+fn heap_open(thread: RaceThread*, size: usize, where: u64): void* {
+    if size > LargestBlock { return null; }
+    var bytes = size + sizeof(Block);
+    var step: usize = 16;
+    var kind: usize = 0;
+    while step * 8 < bytes { step *= 2; kind += 4; }
+    var steps = (bytes + step - 1) / step;
+    kind += steps - 1;
+    var list = &free_blocks[kind];
+    spin_enter(&list.busy);
+    var block = list.first;
+    if block != null { list.first = block.next; }
+    spin_leave(&list.busy);
+    if block == null {
+        block = bits(Block*, piece_take(&block_piece, step * steps));
+        if block == null { return null; }
+        block_mark(bits(u64, block + 1));
+    }
+    *block = {size: size, path: thread_path(thread, where), record: thread.record, kind: convert(u32, kind), ..default};
+    memory_renew(thread, bits(u64, block + 1), size, block.path);
+    return bits(void*, block + 1);
 }
 
-// The program gives a block back. That counts as a write of all of it. Returns what the
-// system has to free.
+// The program gives a block back. That counts as a write of all of it. Returns false if the
+// block comes from code without checks. Then the system has to free it.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserFree adapted
-//   Differs: the whole block is checked, and LLVM checks its first 1024 bytes
-fn heap_close(thread: RaceThread*, pointer: void*, where: u64): void* {
+//   Differs: LLVM checks only the first 1024 bytes of a block
+fn heap_close(thread: RaceThread*, pointer: void*, where: u64): bool {
     var address = bits(u64, pointer);
-    if !block_known(address) { return pointer; }    // it comes from code that is not checked
+    if !block_known(address) { return false; }
     var block = bits(Block*, pointer) - 1;
-    access_record(thread, address, block.size, CellWrite | CellPlain, where, 0);
+    memory_release(thread, address, block.size, where);
+    if block.free { race_refuse("the program frees a block twice"); }
     syncs_forget(address, block.size);
-    block_unmark(address);
-    return bits(void*, block);
+    block.free = true;
+    var list = &free_blocks[block.kind];
+    spin_enter(&list.busy);
+    block.next = list.first;
+    list.first = block;
+    spin_leave(&list.busy);
+    return true;
 }
-// Copies what a block holds to the one that takes its place.
-fn heap_carry(from: void*, to: void*, size: usize): void {
-    if !block_known(bits(u64, from)) { race_refuse("a block grows that comes from code without checks"); }
-    var before = convert(usize, (bits(Block*, from) - 1).size);
-    copy(to, from, before < size ? before : size);
+// A new block for a new size, so whoever still uses the old one is found. Null if there is
+// no memory. Then the old block stays.
+fn heap_move(thread: RaceThread*, pointer: void*, size: usize, where: u64): void* {
+    if !block_known(bits(u64, pointer)) { race_refuse("a block changes its size that comes from code without checks"); }
+    var moved = heap_open(thread, size, where);
+    if moved == null { return null; }
+    var before = convert(usize, (bits(Block*, pointer) - 1).size);
+    copy(moved, pointer, before < size ? before : size);
+    heap_close(thread, pointer, where);
+    return moved;
 }

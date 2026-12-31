@@ -12,7 +12,7 @@ import threads;
 // of the system for each thread, which Tower cannot name yet, and it is as quick.
 [llvm_intrinsic("llvm.stacksave.p0")] fn stack_position(): void* { var here: u8 = 0; return &here; }
 
-// A chunk remembers which thread's stack it was last. That may be out of date, or null.
+// A chunk remembers whose stack it is. Two threads may share one, then it names either.
 fn thread_known(): RaceThread* {
     var here = bits(u64, stack_position());
     var chunk = chunk_at(here);
@@ -37,7 +37,7 @@ fn thread_found(): RaceThread* {
     return thread;
 }
 
-// The thread runs on this stack from now on. Another one may have used that memory before.
+// The thread runs on this stack from now on. Something else may have used that memory before.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadStart adapted
 //   Differs: LLVM lets the new thread write its whole stack. Here the stack starts empty
@@ -45,10 +45,26 @@ fn stack_enter(thread: RaceThread*): void {
     var low: u64 = 0;
     var high: u64 = 0;
     race_system_stack(&low, &high);
-    memory_forget(low, high - low);
-    syncs_forget(low, high - low);
     thread.stack_low = low;
     thread.stack_size = high - low;
+    stack_forget(thread);
 }
-// The thread ends. Its stack may soon belong to another one.
-export fn stack_leave(thread: void*): void { thread_close(bits(RaceThread*, thread), null); }
+// The thread ends, and the system may use the memory of its stack for anything. `end` gets
+// the clock of the thread, unless it is null.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadFinish (DontNeedShadowFor) adapted
+fn stack_close(thread: RaceThread*, end: Clock*): void {
+    stack_forget(thread);
+    thread_close(thread, end);
+}
+fn stack_forget(thread: RaceThread*): void {
+    var high = thread.stack_low + thread.stack_size;
+    for (var at = thread.stack_low; at < high; at = chunk_end(at, high)) {
+        var chunk = chunk_at(at);
+        if chunk != null { chunk.owner = null; }
+    }
+    memory_forget(thread.stack_low, thread.stack_size);
+    syncs_forget(thread.stack_low, thread.stack_size);
+}
+// See race_system_watch.
+export fn stack_leave(thread: void*): void { stack_close(bits(RaceThread*, thread), null); }

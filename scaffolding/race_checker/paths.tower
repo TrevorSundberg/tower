@@ -35,8 +35,9 @@ fn paths_start(): void {
     paths.count = PathCut + 1;
 }
 
+var HashFactor: u64 = 11400714819323198485; // 2^64 divided by the golden ratio spreads the numbers best
 fn path_hash(before: u32, value: u64): u64 {
-    var mixed = (value ^ (convert(u64, before) << 32)) * 11400714819323198485;
+    var mixed = (value ^ (convert(u64, before) << 32)) * HashFactor;
     return mixed ^ (mixed >>> 32);
 }
 fn path_find(path: u32, before: u32, value: u64): u32 {

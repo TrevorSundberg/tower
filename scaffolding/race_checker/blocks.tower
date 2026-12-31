@@ -2,13 +2,16 @@ import tower;
 import .library.atomics;
 import shadow;
 
-// Blocks of the heap. The checker puts a header in front of each, so that a report can say
-// who allocated the memory.
+// Blocks of the heap, see heap.tower. A header in front of each says who has allocated it. It
+// stays there for good, so a report finds it also after the program has given the block back.
+// Its size keeps the blocks at multiples of 16 bytes, like those of the system.
 struct Block {
     size: u64;
     path: u32;
     record: u32;    // of the thread, see threads.tower
-    unused: u64[2]; // blocks start at multiples of 16 bytes, like those of the system
+    next: Block*;   // among the free ones
+    kind: u32;      // which list of free ones
+    free: bool;
 }
 
 fn block_bit(address: u64): u32 { return convert(u32, 1) << convert(u32, (address >>> 4) & 31); }
@@ -19,10 +22,6 @@ fn block_known(address: u64): bool {
 }
 fn block_mark(address: u64): void {
     tower_atomic_fetch_or_acq_rel_u32(block_bits(chunk_open(address), address), block_bit(address));
-}
-// Only for a marked block: the subtraction then clears its bit and touches no other.
-fn block_unmark(address: u64): void {
-    tower_atomic_fetch_add_acq_rel_u32(block_bits(chunk_at(address), address), 0 - block_bit(address));
 }
 
 // The block that an address lies in, or null.

@@ -1,5 +1,4 @@
 import tower;
-import blocks;
 import calls;
 import clocks;
 import heap;
@@ -13,6 +12,7 @@ import system_windows;
 // tools/instrument_llvm.tower sends the calls of a checked program here.
 extern fn CreateThread(security: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void*;
 extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
+extern fn WaitForMultipleObjects(count: u32, handles: void**, all: i32, milliseconds: u32): u32;
 extern fn CloseHandle(handle: void*): i32;
 extern fn AcquireSRWLockExclusive(gate: void*): void;
 extern fn ReleaseSRWLockExclusive(gate: void*): void;
@@ -21,7 +21,6 @@ extern fn CreateThreadpoolWork(callback: function(void, void*, void*, void*), ar
 extern fn SubmitThreadpoolWork(work: void*): void;
 extern fn WaitForThreadpoolWorkCallbacks(work: void*, cancel: i32): void;
 extern fn CloseThreadpoolWork(work: void*): void;
-extern fn HeapAlloc(heap: void*, flags: u32, size: usize): void*;
 extern fn HeapFree(heap: void*, flags: u32, pointer: void*): i32;
 
 export fn race_call_CreateThread(security: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void* {
@@ -37,11 +36,22 @@ fn race_thread_entry(argument: void*): u32 {
     started_end(start);
     return status;
 }
-// Zero: the thread has ended, so whoever asked knows all that it did.
+// The thread has ended, so whoever waited for it knows all that it did. Handles may also stand
+// for something else.
+fn learn_end(handle: void*): void {
+    var start = started_at(handle);
+    if start != null { clock_join(&thread_now().clock, &start.end); }
+}
 export fn race_call_WaitForSingleObject(handle: void*, milliseconds: u32): u32 {
     var status = WaitForSingleObject(handle, milliseconds);
-    var start = status == 0 ? started_at(handle) : null;
-    if start != null { clock_join(&thread_now().clock, &start.end); }
+    if status == 0 { learn_end(handle); }
+    return status;
+}
+// A status below `count` is the number of the handle, or says that all have ended.
+export fn race_call_WaitForMultipleObjects(count: u32, handles: void**, all: i32, milliseconds: u32): u32 {
+    var status = WaitForMultipleObjects(count, handles, all, milliseconds);
+    if status >= count { return status; }
+    for (var i: u32 = 0; i < count; i++) { if all != 0 || i == status { learn_end(handles[i]); } }
     return status;
 }
 export fn race_call_CloseHandle(handle: void*): i32 {
@@ -95,20 +105,16 @@ export fn race_call_CloseThreadpoolWork(work: void*): void {
     CloseThreadpoolWork(work);
 }
 
+var HeapZeroMemory: u32 = 8;
 export fn race_call_HeapAlloc(heap: void*, flags: u32, size: usize): void* {
-    if size > LargestBlock { return null; }
-    return heap_open(thread_now(), HeapAlloc(heap, flags, size + sizeof(Block)), size, *return_place());
+    var memory = heap_open(thread_now(), size, *return_place());
+    if memory != null && (flags & HeapZeroMemory) != 0 { fill(memory, 0, size); }
+    return memory;
 }
 export fn race_call_HeapFree(heap: void*, flags: u32, pointer: void*): i32 {
-    return HeapFree(heap, flags, pointer == null ? null : heap_close(thread_now(), pointer, *return_place()));
+    return pointer == null || heap_close(thread_now(), pointer, *return_place()) ? 1 : HeapFree(heap, flags, pointer);
 }
-// A new block for every size, so whoever still uses the old one is found.
 export fn race_call_HeapReAlloc(heap: void*, flags: u32, pointer: void*, size: usize): void* {
-    var thread = thread_now();
-    if size > LargestBlock { return null; }
-    var memory = heap_open(thread, HeapAlloc(heap, flags, size + sizeof(Block)), size, *return_place());
-    if memory == null { return null; }
-    heap_carry(pointer, memory, size);
-    HeapFree(heap, flags, heap_close(thread, pointer, *return_place()));
-    return memory;
+    if flags != 0 { race_refuse("HeapReAlloc has only its simplest form here"); }
+    return heap_move(thread_now(), pointer, size, *return_place());
 }

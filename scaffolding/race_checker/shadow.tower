@@ -57,11 +57,15 @@ fn word_bytes(address: u64, end: u64): u64 {
 fn memory_forget(address: u64, size: u64): void {
     var end = address + size;
     while address < end {
-        var chunk = chunk_at(address);
         var next = chunk_end(address, end);
-        if chunk != null { for (var at = address; at < next; at = (at | 7) + 1) { cells_reset(chunk_cells(chunk, at), 0); } }
+        var chunk = chunk_at(address);
+        if chunk != null { chunk_reset(chunk, address, next, 0); }
         address = next;
     }
+}
+// Every word of a piece of the chunk starts again with the access `first`, or with none.
+fn chunk_reset(chunk: Chunk*, address: u64, end: u64, first: u64): void {
+    for (var at = address; at < end; at = (at | 7) + 1) { cells_reset(chunk_cells(chunk, at), first); }
 }
 // Where the next chunk starts. Where no chunk of 4 GiB exists, those are skipped at once.
 fn chunk_end(address: u64, end: u64): u64 {

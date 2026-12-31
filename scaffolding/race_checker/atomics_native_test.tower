@@ -1,0 +1,157 @@
+import tower;
+import .library.random;
+import .library.testing;
+import atomics;
+import cells;
+import clocks;
+import paths;
+import scripted_system;
+import shadow;
+import syncs;
+import threads;
+
+// Random programs of several threads, checked in two ways. The other one has no clocks and
+// no cells: every thread and every lock has the set of all accesses that it knows about,
+// and an access races with each earlier one that conflicts and that its thread does not
+// know. Both must find the same access, or none.
+var MostThreads: usize = 9;
+var MostAccesses: usize = 128;
+var Locks: usize = 3;
+var Steps: u32 = 200;
+var MemoryStart: u64 = 0x7000fff0;  // the words lie in two chunks
+
+struct KnownSet { bits: u64[2]; }   // one for each access
+struct PlainAccess { address: u64; size: u64; write: bool; atomic: bool; }
+struct Program {
+    accesses: PlainAccess[MostAccesses];
+    access_count: usize;
+    threads: RaceThread*[MostThreads];      // null: it does not run
+    ended: bool[MostThreads];               // and nobody has waited for its end
+    ends: Clock[MostThreads];
+    known: KnownSet[MostThreads];
+    end_known: KnownSet[MostThreads];
+    locks: KnownSet[Locks];                 // or atomic values
+    words: u32[Locks];                      // what the atomic values hold
+}
+
+fn set_join(set: KnownSet*, other: KnownSet*): void { set.bits[0] |= other.bits[0]; set.bits[1] |= other.bits[1]; }
+fn set_has(set: KnownSet*, access: usize): bool { return (set.bits[access / 64] >>> convert(u64, access % 64) & 1) != 0; }
+fn set_add(set: KnownSet*, access: usize): void { set.bits[access / 64] |= convert(u64, 1) << convert(u64, access % 64); }
+
+// The slow and simple way.
+fn plain_race(program: Program*, thread: usize, access: PlainAccess*): bool {
+    for (var i: usize = 0; i < program.access_count; i++) {
+        var other = &program.accesses[i];
+        if set_has(&program.known[thread], i) || !(other.write || access.write) || (other.atomic && access.atomic) { continue; }
+        if other.address < access.address + access.size && access.address < other.address + other.size { return true; }
+    }
+    return false;
+}
+// What accesses.tower does for every word, but it returns instead of ending the program.
+fn checked_race(thread: RaceThread*, access: PlainAccess*): bool {
+    var end = access.address + access.size;
+    var kind = (access.write ? CellWrite : 0) | (access.atomic ? 0 : CellPlain);
+    for (var at = access.address; at < end; at = (at | 7) + 1) {
+        var cells = chunk_cells(chunk_open(at), at);
+        var cell = thread.now | kind | word_bytes(at, end);
+        if !cells_know(cells, cell) && cells_record(cells, cell, &thread.clock) != 0 { return true; }
+    }
+    return false;
+}
+
+// An atomic operation of any kind and order. Its sets follow from what C++ says about it.
+fn atomic_step(random: Random*, program: Program*, which: usize, lock: usize): void {
+    var word = &program.words[lock];
+    var call: AtomicCall = {kind: bits(AtomicKind, convert(u8, Random_below(random, 6))), address: bits(void*, word), size: 4,
+        value: Random_below(random, 3), wanted: Random_below(random, 3), order: convert(i32, Random_below(random, 6)),
+        failure: convert(i32, Random_below(random, 3))};
+    var was = *word;
+    var stores = call.kind != AtomicKind.Load && (call.kind != AtomicKind.Compare || was == call.wanted);
+    var order = stores ? call.order : call.kind == AtomicKind.Compare ? call.failure : call.order;
+    assert(atomic_call(program.threads[which], &call, 0) == was, "it returns the old value");
+    var now = call.kind == AtomicKind.Add ? was + call.value : call.kind == AtomicKind.Or ? was | call.value : call.value;
+    assert(*word == (stores ? now : was), "and leaves the new one");
+
+    var acquires = order != 0 && order != 3 && call.kind != AtomicKind.Store;
+    if acquires { set_join(&program.known[which], &program.locks[lock]); }
+    if call.kind == AtomicKind.Store { program.locks[lock] = default; }
+    if stores && order >= 3 { set_join(&program.locks[lock], &program.known[which]); }
+}
+
+// Returns 0 if nothing raced, 1 if both ways found the same race.
+fn run(random: Random*, program: Program*): u32 {
+    // Few threads and locks order each other often, so the program gets far before it races.
+    // Few bytes and few writes let many threads use the same word before one of them races.
+    var most = 2 + Random_below(random, convert(u32, MostThreads) - 1);
+    var locks = 1 + Random_below(random, convert(u32, Locks));
+    var bytes = 1 + Random_below(random, 20);
+    var writes = 1 + Random_below(random, 12);
+    var atomics = 4 + Random_below(random, 20);
+    memory_forget(MemoryStart & ~convert(u64, 7), 64);
+    syncs_forget(bits(u64, &program.words[0]), sizeof(program.words));
+    program.threads[0] = thread_open(null, PathNone);
+    for (var i: u32 = 0; i < Steps; i++) {
+        var which = convert(usize, Random_below(random, most));
+        var thread = program.threads[which];
+        if thread == null { continue; }
+        var other = convert(usize, Random_below(random, most));
+        var lock = convert(usize, Random_below(random, locks));
+        var address = bits(u64, &program.words[lock]);
+        match Random_below(random, atomics + 8) {
+            0 => {
+                // Starts a thread.
+                if program.threads[other] != null || program.ended[other] { continue; }
+                program.threads[other] = thread_open(thread, PathNone);
+                program.known[other] = program.known[which];
+            }
+            1 => {
+                // Ends, but the first thread stays.
+                if which == 0 { continue; }
+                thread_close(thread, &program.ends[which]);
+                program.end_known[which] = program.known[which];
+                program.threads[which] = null;
+                program.ended[which] = true;
+            }
+            2 => {
+                // Waits for the end of a thread.
+                if !program.ended[other] { continue; }
+                clock_join(&thread.clock, &program.ends[other]);
+                set_join(&program.known[which], &program.end_known[other]);
+                program.ended[other] = false;
+            }
+            3 => { sync_publish(thread, address); set_join(&program.locks[lock], &program.known[which]); }
+            4 => { sync_learn(thread, address); set_join(&program.known[which], &program.locks[lock]); }
+            _ => {
+                if Random_below(random, atomics) >= 4 { atomic_step(random, program, which, lock); continue; }
+                if program.access_count == MostAccesses { return 0; }
+                var size = convert(u64, 1) << convert(u64, Random_below(random, 4));
+                var access: PlainAccess = {address: MemoryStart + convert(u64, Random_below(random, bytes)), size: size,
+                    write: Random_below(random, writes) == 0, atomic: Random_below(random, 3) == 0};
+                var expected_race = plain_race(program, which, &access);
+                assert(checked_race(thread, &access) == expected_race, "both ways agree about every access");
+                if expected_race { return 1; }
+                set_add(&program.known[which], program.access_count);
+                program.accesses[program.access_count++] = access;
+            }
+        }
+    }
+    return 0;
+}
+
+test() {
+    var random: Random;
+    Random_seed(&random, 1, 1);
+    var races: u32 = 0;
+    var rounds: u32 = 50000;
+    var program = alloc(Program, 1);
+    defer free(program);
+    for (var round: u32 = 0; round < rounds; round++) {
+        *program = default;
+        races += run(&random, program);
+        for (var i: usize = 0; i < MostThreads; i++) { if program.threads[i] != null { thread_close(program.threads[i], null); } }
+        // The next program knows nothing about this one, so it would need slots of its own.
+        threads.slot_count = 0;
+        for (var i: usize = 0; i < SlotCount; i++) { threads.slots[i] = default; }
+    }
+    assert(races > rounds / 4 && races < rounds, "some programs race and some do not");
+}

@@ -43,25 +43,28 @@ fn race_refuse(problem: u8*): void {
 // Memory of the checker starts as zeros and stays for good. What is needed often comes from
 // larger pieces.
 var PieceBytes: usize = 1048576;
-var PieceStep: usize = 64;
+var PieceStep: usize = 16;
 struct Piece { busy: u32; left: usize; next: u8*; }
 var piece: Piece;
 fn race_memory(bytes: usize): void* {
-    if bytes > PieceBytes / 16 { return race_pages(bytes); }
-    bytes = (bytes + PieceStep - 1) & ~(PieceStep - 1);
-    spin_enter(&piece.busy);
-    if piece.left < bytes {
-        piece.next = bits(u8*, race_pages(PieceBytes));
-        piece.left = PieceBytes;
-    }
-    var memory = piece.next;
-    piece.next += bytes;
-    piece.left -= bytes;
-    spin_leave(&piece.busy);
-    return bits(void*, memory);
-}
-fn race_pages(bytes: usize): void* {
-    var memory = race_system_memory(bytes);
+    var memory = piece_take(&piece, bytes);
     if memory == null { race_refuse("the system has no more memory"); }
     return memory;
+}
+// Null if the system has no more memory.
+fn piece_take(from: Piece*, bytes: usize): void* {
+    if bytes > PieceBytes / 16 { return race_system_memory(bytes); }
+    bytes = (bytes + PieceStep - 1) & ~(PieceStep - 1);
+    spin_enter(&from.busy);
+    defer spin_leave(&from.busy);
+    if from.left < bytes {
+        var more = race_system_memory(PieceBytes);
+        if more == null { return null; }
+        from.next = bits(u8*, more);
+        from.left = PieceBytes;
+    }
+    var memory = from.next;
+    from.next += bytes;
+    from.left -= bytes;
+    return bits(void*, memory);
 }

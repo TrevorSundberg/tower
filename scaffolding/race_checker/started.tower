@@ -49,7 +49,7 @@ fn started_failed(start: Started*): void {
 }
 // The last thing that the thread does.
 fn started_end(start: Started*): void {
-    thread_close(start.thread, &start.end);
+    stack_close(start.thread, &start.end);
     started_leave(start);
 }
 fn started_leave(start: Started*): void {

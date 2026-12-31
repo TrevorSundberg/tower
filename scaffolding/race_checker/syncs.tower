@@ -11,6 +11,8 @@ struct Sync {
     address: u64;
     busy: u32;
     next: u32;              // another one that starts in the same 8 bytes, or that is free
+    members: u64;           // of a barrier: how many threads meet there
+    arrived: u64;           // and how many have come since it opened
     clock: Clock;
 }
 var SyncsAtOnce: u32 = 64;
@@ -30,6 +32,8 @@ fn sync_in(chunk: Chunk*, address: u64): Sync* {
     return null;
 }
 // Null if no thread has published anything there.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_sync.cpp MetaMap::GetSync adapted
 fn sync_known(address: u64): Sync* { return sync_in(chunk_at(address), address); }
 fn sync_open(address: u64): Sync* {
     var chunk = chunk_open(address);

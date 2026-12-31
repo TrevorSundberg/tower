@@ -2,7 +2,6 @@ import tower;
 import .library.link_name;
 import accesses;
 import atomics;
-import blocks;
 import heap;
 import paths;
 import stacks;
@@ -105,31 +104,22 @@ export fn __tsan_atomic32_compare_exchange_val(address: void*, wanted: u32, valu
 }
 
 // The C library's own allocator and memory functions, for code that uses them directly.
-extern fn malloc(size: usize): void*;
 [link_name("free")] extern fn system_free(pointer: void*): void;
-fn opened(size: usize, where: u64): void* {
-    if size > LargestBlock { return null; }
-    return heap_open(thread_now(), malloc(size + sizeof(Block)), size, where);
-}
-export fn race_call_malloc(size: usize): void* { return opened(size, *return_place()); }
+export fn race_call_malloc(size: usize): void* { return heap_open(thread_now(), size, *return_place()); }
 export fn race_call_calloc(count: usize, size: usize): void* {
     if size != 0 && count > LargestBlock / size { return null; }
-    var memory = opened(count * size, *return_place());
+    var memory = heap_open(thread_now(), count * size, *return_place());
     if memory != null { fill(memory, 0, count * size); }
     return memory;
 }
-// A new block for every size, so whoever still uses the old one is found.
 export fn race_call_realloc(pointer: void*, size: usize): void* {
-    if pointer == null { return opened(size, *return_place()); }
-    if size == 0 { system_free(heap_close(thread_now(), pointer, *return_place())); return null; }
-    var memory = opened(size, *return_place());
-    if memory == null { return null; }
-    heap_carry(pointer, memory, size);
-    system_free(heap_close(thread_now(), pointer, *return_place()));
-    return memory;
+    if pointer == null { return heap_open(thread_now(), size, *return_place()); }
+    if size != 0 { return heap_move(thread_now(), pointer, size, *return_place()); }
+    if !heap_close(thread_now(), pointer, *return_place()) { system_free(pointer); }
+    return null;
 }
 export fn race_call_free(pointer: void*): void {
-    if pointer != null { system_free(heap_close(thread_now(), pointer, *return_place())); }
+    if pointer != null && !heap_close(thread_now(), pointer, *return_place()) { system_free(pointer); }
 }
 export fn race_call_memcpy(target: void*, source: void*, size: usize): void* {
     range(source, size, PlainRead, *return_place());
