@@ -68,7 +68,8 @@ fn entity_tests(check: Check*): void {
     native_tests(check, "language/entity_mutation_results.tower", "tests/entity_mutation_results.tower", 12, "core/allocate-counted");
 
     unit(check, "language/row-pool", "tests/row_pool.tower");
-    program(check, "language/row-pool", "language/row-pool core/threads core/runtime");
+    // Three jobs have to overlap, also on a computer with one processor.
+    program(check, "language/row-pool", "language/row-pool workers/threads core/runtime");
     step(check, {name: "language/rows shared by several threads", run: "{build}/language/row-pool{exe}", prints: "3", threads: 3, ..default}); // threads at once
 }
 

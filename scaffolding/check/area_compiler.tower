@@ -226,7 +226,7 @@ fn dynamic_runtime(check: Check*): void {
     if windows { unit(check, "core/link-pe", "backend/linker_tower_pe.tower"); }
     step(check, {name: "core/objects with many relocations",
         run: "{first} --test {scaffolding}/backend/coff_object_test.tower --foundation {scaffolding}/foundation.tower",
-        reads: "{scaffolding}/backend {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
+        reads: "{scaffolding}/backend {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower",
         shows: "2 tests passed", ..default});
     set(check, "own-linker", windows ? "core/link-pe" : check.system == CheckSystem.Linux ? "core/link-hosted-elf" : "core/link-macho");
     set(check, "session", "core/dynamic-session core/dynamic-frame core/host core/work core/backend-native {own-linker} core/backend-once");

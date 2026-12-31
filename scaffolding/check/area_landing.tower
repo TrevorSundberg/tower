@@ -5,7 +5,7 @@ import steps;
 // The way of a commit into main: landing.tower, its rules, and the hooks in .githooks.
 fn area_landing(check: Check*): void {
     step(check, {name: "landing/rules", run: "{first} --test {scaffolding}/check/landing_rules_test.tower --foundation {scaffolding}/foundation.tower",
-        reads: "{scaffolding}/check {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
+        reads: "{scaffolding}/check {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower",
         shows: "7 tests passed", ..default});
     tool(check, "landing/test", "check/landing_test.tower");
     landing_cases(check, "commits", "5");
