@@ -120,7 +120,7 @@ fn memory_tests(check: Check*): void {
     checked_program(check, "memory", "workers/pool", "workers/pool workers/threads core/memory");
     step(check, {name: "memory/worker threads", run: "{build}/memory/workers/pool{exe}", threads: 4,
         prints: "Work graph: reversed dependency completions retain deterministic continuation order.", ..default});
-    checked_program(check, "memory", "workers/page-reuse", "workers/page-reuse workers/threads core/memory");
+    checked_program(check, "memory", "workers/page-reuse", "workers/page-reuse core/memory");
     step(check, {name: "memory/entity pages", run: "{build}/memory/workers/page-reuse{exe}", prints: "0", ..default});
     checked_program(check, "memory", "workers/backend", "workers/backend {test-compiler}");
     step(check, {name: "memory/code that LLVM makes", run: "{build}/memory/workers/backend{exe}", shows: "Tower backend API checks passed", ..default});
