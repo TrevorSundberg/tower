@@ -14,12 +14,13 @@ export async function bundleSite(folder) {
   const objectHostMarker = 'TOWER_OBJECT_HOST_SHA256'.padEnd(64, '_');
   // The source maps name the sources as seen from here, wherever the folder is.
   const outdir = path.join(root, 'dist');
+  // Without tsconfigRaw, esbuild takes a tsconfig.json from any folder above, such as your home folder.
   const {outputFiles} = await build({ define: {TOWER_OBJECT_HOST:JSON.stringify(objectHostMarker)}, absWorkingDir: root,
     entryPoints: ['src/app.mjs', 'src/worker.mjs', 'src/execution-worker.mjs', 'src/target-worker.mjs',
       'src/language-worker.mjs', 'src/compiler-build-worker.mjs', 'src/compiler-thread-worker.mjs',
       'src/compiler-isolation-worker.mjs', 'src/temporal-project-worker.mjs', 'src/graphics-worker.mjs', 'src/frame-worker.mjs',
       'src/landing.mjs', 'src/landing-worker.mjs', 'src/landing-compiler-worker.mjs', 'src/landing-llvm-worker.mjs'],
-    outdir, write: false, bundle: true, format: 'esm', target: 'es2022', minify: true,
+    outdir, write: false, bundle: true, tsconfigRaw: {}, format: 'esm', target: 'es2022', minify: true,
     sourcemap: true, outExtension: { '.js': '.js' }, legalComments: 'linked' });
   await mkdir(folder, {recursive:true});
   let stamped = false;

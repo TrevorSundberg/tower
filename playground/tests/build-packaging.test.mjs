@@ -34,6 +34,10 @@ test('deployment bundles remove stale backends, require complete packs and check
       await mkdir(path.dirname(path.join(fixture, name)), {recursive:true});
       await writeFile(path.join(fixture, name), bytes);
     };
+    // The bundles must not follow what a folder above the playground, such as a home folder, may have.
+    // esbuild only warns about a file without exports, so this one is no JavaScript at all.
+    await put('elsewhere.mjs', 'No bundle may contain this file.');
+    await put('tsconfig.json', JSON.stringify({compilerOptions:{paths:{'@codemirror/state':['./elsewhere.mjs']}}}));
     // Only exercise filesystem/packaging contracts: none of these synthetic
     // compiler, archive or notice bytes are runtime/deployment acceptance inputs.
     await put('build/browser-wasi/tower.wasm');

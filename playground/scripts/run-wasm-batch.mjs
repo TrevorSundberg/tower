@@ -48,7 +48,7 @@ try {
     const {chromium} = await import('@playwright/test');
     const {build} = await import('esbuild');
     const entry = fileURLToPath(new URL('../src/llvm-host.mjs', import.meta.url));
-    const bundle = await build({entryPoints:[entry], bundle:true, write:false, globalName:'guest', format:'iife'});
+    const bundle = await build({entryPoints:[entry], bundle:true, tsconfigRaw:{}, write:false, globalName:'guest', format:'iife'});
     browser = await chromium.launch({executablePath:process.env.TOWER_BROWSER});
     page = await browser.newPage();
     page.on('console', line => { if (line.type() === 'error') console.error(line.text()); });

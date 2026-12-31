@@ -331,7 +331,7 @@ async function shaderProbe(page) {
     import {linkCompiler} from './compiler-build.mjs';
     import {fetchBytes} from './fetch-bytes.mjs';
     window.shaderHost = {...host,executeWasm,linkCompiler,fetchBytes};`,
-    resolveDir:fileURLToPath(new URL('../../src/',import.meta.url))},bundle:true,format:'esm',write:false});
+    resolveDir:fileURLToPath(new URL('../../src/',import.meta.url))},bundle:true,tsconfigRaw:{},format:'esm',write:false});
   await page.addScriptTag({type:'module',content:host.outputFiles[0].text});
   // An inline module can still be pending when its script element is attached.
   await page.waitForFunction(() => typeof window.shaderHost?.useCompiler === "function");
