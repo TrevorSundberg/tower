@@ -61,6 +61,7 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
     var text: ByteBuffer = default; defer bytes_dispose(&text);
     if word == "hello" { print_text("hello\n"); return 0; }
     if word == "say" { print_text(one); return 0; }
+    if word == "warn" { print_text("hello\n"); platform_write(2, "a warning\n", 10); return 0; }
     if word == "exit" { return atoi(one); }
     if word == "fail" { print_text("the reason\n"); platform_write(2, "and more\n", 9); return 1; }
     if word == "crash" { *bits(i32*, convert(usize, atoi(one))) = 1; return 0; }
@@ -222,7 +223,9 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/loud", run: "{me} child hello", silent: true, ..default});
         add(check, {name: "t/not-shown", run: "{me} child hello", shows: "goodbye", ..default});
         add(check, {name: "t/other-text", run: "{me} child hello", prints: "hello\nthere", ..default});
-        add(check, {name: "t/same-text", run: "{me} child hello", prints: "hello", ..default});
+        add(check, {name: "t/same-text", run: "{me} child hello", prints: "hello", silent: true, ..default});
+        add(check, {name: "t/warning", run: "{me} child warn", prints: "hello", silent: true, ..default});
+        add(check, {name: "t/may-warn", run: "{me} child warn", prints: "hello", ..default});
         add(check, {name: "t/no-file", run: "{me} child hello", makes: "no.txt", ..default});
         add(check, {name: "t/no-program", run: "{state}/no-program", shows: "x", ..default});
         // By chance good.txt is there already, or it is not.
@@ -515,10 +518,10 @@ fn check_failures(tester: Tester*, base: u8*): void {
     tester.open(base, "/wrong");
     var names: TextBuilder = default; defer names.dispose();
     tester.put("/more.d", names.text(tester.path("/build/unnamed.d")).text(": ").text(tester.path("/build/good.txt")).text("\n").c_text());
-    var wanted = "FAILED t/failing: exit status 1\nthe reason\nand more\nFAILED t/crashing: exit status\nFAILED t/crash-is-no-failure: exit status\ninstead of a failure\nFAILED t/other-status: exit status 4 instead of 5\nFAILED t/loud: it printed something\nFAILED t/not-shown: it did not print: goodbye\nFAILED t/other-text: its output differs from what it must be, first in line 2\n    must be: there\n    printed: (nothing more)\nFAILED t/no-file: it did not make\nFAILED t/no-program: exit status 127. The program is missing or cannot run here\nFAILED t/unnamed: it read\ngood.txt, which its row does not mention\nFailed:\n    t/failing\n    t/no-program\nFAILED: 14 steps ran, 0 results were still valid, 10 failed, 1 could not run because of that";
+    var wanted = "FAILED t/failing: exit status 1\nthe reason\nand more\nFAILED t/crashing: exit status\nFAILED t/crash-is-no-failure: exit status\ninstead of a failure\nFAILED t/other-status: exit status 4 instead of 5\nFAILED t/loud: it printed something\nFAILED t/not-shown: it did not print: goodbye\nFAILED t/other-text: its output differs from what it must be, first in line 2\n    must be: there\n    printed: (nothing more)\nFAILED t/warning: it wrote error output\na warning\nFAILED t/no-file: it did not make\nFAILED t/no-program: exit status 127. The program is missing or cannot run here\nFAILED t/unnamed: it read\ngood.txt, which its row does not mention\nFailed:\n    t/failing\n    t/no-program\nFAILED: 16 steps ran, 0 results were still valid, 11 failed, 1 could not run because of that";
     tester.run("wrong", null, 1, wanted);
     // What failed is never kept.
-    tester.run("wrong", null, 1, "FAILED t/failing: exit status 1\nFAILED: 10 steps ran, 4 results were still valid, 10 failed, 1 could not run because of that");
+    tester.run("wrong", null, 1, "FAILED t/failing: exit status 1\nFAILED: 11 steps ran, 5 results were still valid, 11 failed, 1 could not run because of that");
     tester.open(base, "/much");
     tester.run("much", null, 1, "FAILED t/much: exit status 1\nthe end");
     assert(tester.text.length > 50000 * 62, "all that a failed step printed");

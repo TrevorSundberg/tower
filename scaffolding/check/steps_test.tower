@@ -82,5 +82,6 @@ test() {
     check.faults.length = 0;
     step(&check, {name: "a/b", run: "x", silent: true, ..default});
     step(&check, {name: "a/c", run: "x", status: 3, ..default});
-    assert(check.faults.length == 0 && check.steps.length == 2);
+    step(&check, {name: "a/d", run: "x", prints: "y", silent: true, ..default});
+    assert(check.faults.length == 0 && check.steps.length == 3);
 }

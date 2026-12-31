@@ -52,7 +52,8 @@ struct Step {
     prints_file: u8*; // or a file with that output. It counts as read
     status: i32;    // the exit status that it must have
     fails: bool;    // must end with a status of 1 to 126, so by itself and not by a crash
-    silent: bool;   // prints nothing when it passes. If it does print something, it failed
+    silent: bool;   // prints nothing when it passes. If it does print something, it failed. With
+                    // prints or prints_file, that is about its error output
     threads: u32;   // threads that it keeps busy. 0 is one
     memory: u32;    // megabytes that it needs at most. 0 is 400. Earlier runs correct it
     limit: u32;     // seconds of processor time after which it hangs for sure, measured on a
@@ -225,9 +226,9 @@ fn step(check: Check*, row: Step): void {
     if planned.words.length == 0 { check_fault(check, name, "it has no command", null); return; }
     var prints = row.prints != null || row.prints_file != null;
     var proves = row.makes != null || row.shows != null || prints || row.status != 0 || row.fails;
-    if proves == row.silent {
-        check_fault(check, name, proves ? "it is silent and has another result as well"
-            : "nothing shows that it ran. Use makes, shows, prints, status or fails, or say silent: true", null);
+    if row.silent && row.shows != null { check_fault(check, name, "it is silent and shows something", null); return; }
+    if !proves && !row.silent {
+        check_fault(check, name, "nothing shows that it ran. Use makes, shows, prints, status or fails, or say silent: true", null);
         return;
     }
     foreach (var &other in &check.steps) {

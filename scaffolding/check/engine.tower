@@ -543,7 +543,8 @@ fn judge_step(engine: Engine*, work: Work*, result: Result*): u8* {
     if error != 0 { return file_problem("cannot read", output_file, error); }
     if compares_output(row) { error = file_read_all(errors_file, limit, &errors); }
     if error != 0 { return file_problem("cannot read", errors_file, error); }
-    if row.silent && output.length != 0 { return "it printed something, but its row says silent: true"; }
+    if row.silent && errors.length != 0 { return "it wrote error output, but its row says silent: true"; }
+    if row.silent && !compares_output(row) && output.length != 0 { return "it printed something, but its row says silent: true"; }
     if row.shows != null {
         var texts = span_lines(row.shows);
         foreach (var &text in &texts) {
