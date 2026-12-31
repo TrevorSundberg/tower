@@ -1,0 +1,108 @@
+import tower;
+import library.inferred_arrays;
+import "version.tower";
+
+// What may become of a release: whether the list of releases accepts one more, and what a second
+// try of an interrupted publication may do. Nothing here asks or changes anything.
+// version.tower has the numbers.
+extern fn strlen(text: u8*): usize;
+
+fn assemble(parts: u8**): u8* {
+    var size: usize = 0;
+    for (var i = 0; parts[i] != null; i++) { size += strlen(parts[i]); }
+    var text = alloc(u8, size + 1);
+    if text == null { trap("No memory for a text", 0); }
+    var at: usize = 0;
+    for (var i = 0; parts[i] != null; i++) {
+        for (var p = parts[i]; *p != 0; p++) { text[at++] = *p; }
+    }
+    text[at] = 0;
+    return text;
+}
+
+fn concat(a: u8*, b: u8*): u8* {
+    var parts: u8*[_] = {a, b, null};
+    return assemble(&parts[0]);
+}
+
+fn release_record(tag: u8*, revision: u8*): u8* {
+    var parts: u8*[_] = {tag, " ", revision, "\n", null};
+    return assemble(&parts[0]);
+}
+
+fn append_release(previous: u8*, build: u8*, record: u8*, first: bool): u8* {
+    var parts: u8*[_] = {previous, "#jenkins ", build, " ", record, first ? record : "", null};
+    return assemble(&parts[0]);
+}
+
+enum ReleaseAction: i32 { Conflict, Upload, Verify }
+
+// A saved upload can be resumed only against its exact starting index.
+// After a lost promotion response, the observed index must be its exact result.
+fn release_action(before: u8*, observed: u8*, text: u8*, record: u8*, build: u8*, revision: u8*,
+    resume: bool, result: History*): ReleaseAction {
+    var prior: History;
+    var digits = build;
+    var number: i32 = 0;
+    if !version_field(&digits, 0, &number) || !read_history(before, revision, number, &prior) || number <= prior.last_build
+        || !read_history(text, revision, number, result) { return ReleaseAction.Conflict; }
+    var wanted = release_record(&result.latest[0], revision);
+    defer free(wanted);
+    if !equal_text(wanted, record) { return ReleaseAction.Conflict; }
+    if result.last_build == 0 {
+        // A draft prepared before the upgrade cannot change its uploaded bytes.
+        if !resume || prior.first_tag[0] != 0 { return ReleaseAction.Conflict; }
+        var legacy = concat(before, record);
+        defer free(legacy);
+        if !equal_text(legacy, text) { return ReleaseAction.Conflict; }
+    } else {
+        var combined = append_release(before, build, record, prior.first_tag[0] == 0);
+        defer free(combined);
+        if !equal_text(combined, text) { return ReleaseAction.Conflict; }
+    }
+    if equal_text(observed, before) { return ReleaseAction.Upload; }
+    if resume && equal_text(observed, text) { return ReleaseAction.Verify; }
+    return ReleaseAction.Conflict;
+}
+
+fn publisher_tests(): bool {
+    var old = "0000000000000000000000000000000000000000";
+    var sha = "1111111111111111111111111111111111111111";
+    var seed = "v0.1.0 0000000000000000000000000000000000000000\n";
+    var first = release_record("v0.2.0", sha);
+    defer free(first);
+    var one = append_release(seed, "41", first, true);
+    defer free(one);
+    var second = release_record("v0.2.1", sha);
+    defer free(second);
+    var two = append_release(one, "44", second, false);
+    defer free(two);
+    var history: History;
+    var tag: u8[32];
+    if release_action(seed, seed, one, first, "41", sha, false, &history) != ReleaseAction.Upload
+        || !allocate_tag(&history, 44, "v0.2.0", &tag[0]) || !equal_text(&tag[0], "v0.2.1")
+        || release_action(one, one, two, second, "44", sha, true, &history) != ReleaseAction.Upload
+        || release_action(one, two, two, second, "44", sha, true, &history) != ReleaseAction.Verify
+        || !equal_text(&history.first_tag[0], "v0.2.0") || !equal_text(&history.build_tag[0], "v0.2.1")
+        || allocate_tag(&history, 44, "v0.2.0", &tag[0])
+        || !read_history(two, sha, 41, &history) || !equal_text(&history.build_tag[0], "v0.2.0")
+        || read_history(two, old, 44, &history) || !read_history(two, old, 45, &history)
+        || history.build_tag[0] != 0 || !allocate_tag(&history, 45, "v0.1.0", &tag[0])
+        || !equal_text(&tag[0], "v0.2.2") { return false; }
+    var missing = append_release(seed, "41", first, false);
+    defer free(missing);
+    var duplicate = append_release(one, "44", second, true);
+    defer free(duplicate);
+    var reused = append_release(one, "41", second, false);
+    defer free(reused);
+    var legacy = concat(seed, first);
+    defer free(legacy);
+    return !read_history(missing, sha, 41, &history) && !read_history(duplicate, sha, 44, &history)
+        && !read_history(reused, sha, 41, &history)
+        && release_action(one, seed, two, second, "44", sha, true, &history) == ReleaseAction.Conflict
+        && release_action(one, two, two, second, "45", sha, true, &history) == ReleaseAction.Conflict
+        && release_action(one, two, two, first, "44", sha, true, &history) == ReleaseAction.Conflict
+        && release_action(seed, seed, legacy, first, "41", sha, false, &history) == ReleaseAction.Conflict
+        && release_action(seed, seed, legacy, first, "41", sha, true, &history) == ReleaseAction.Upload
+        && release_action(seed, legacy, legacy, first, "41", sha, true, &history) == ReleaseAction.Verify;
+}

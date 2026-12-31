@@ -1,12 +1,63 @@
 import tower;
+import library.text_builder;
+import library.vector;
 import build;
 import steps;
 
-// The download: the command line for people who only want to use Tower.
+// The download: the command line for people who only want to use Tower. It has the compiler of
+// the website, which Node runs, and works without LLVM. These rows assemble it for this
+// computer, as distribution/package.tower does for every system, and use it like its owner.
 
 fn area_download(check: Check*): void {
+    set(check, "download", "download/tower");
+    step(check, {name: "download/driver.o", makes: "download/driver.o", depfile: "{build}/download/driver.d", memory: 900,
+        run: "{tower} {repo}/distribution/driver.tower --target wasm32-wasi --library --emit object --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/download/driver.o --depfile {build}/download/driver.d", ..default});
+    step(check, {name: "download/driver.wasm", makes: "{download}/lib/driver.wasm",
+        run: "{build}/wasm/link{exe} --freestanding --no-entry --allow-undefined --export=driver_entry --strip-all {build}/download/driver.o -o {build}/{download}/lib/driver.wasm", ..default});
+    lib_files(check, "compiler", "{build}/site", "builtin-sources.json targets tower-cross.wasm.gz THIRD-PARTY-NOTICES.txt");
+    lib_files(check, "driver", "{repo}/distribution", "host.mjs");
+    lib_files(check, "scripts", "{repo}/playground/src",
+        "llvm-host.mjs host-bytes.mjs module-inputs.mjs bootstrap.mjs offsets.mjs targets.mjs foreign.mjs platform.mjs wasi-host.mjs");
+    step(check, {name: "download/Node", run: "{check} do link {node} {build}/{download}/lib/node{exe}", makes: "{download}/lib/node{exe}", ..default});
+    step(check, {name: "download/version", run: "{check} do copy {repo}/distribution/VERSION {build}/{download}/lib/version.txt",
+        makes: "{download}/lib/version.txt", ..default});
+    set(check, "launcher", check.system == CheckSystem.Windows ? "tower.cmd" : "tower");
+    step(check, {name: "download/{launcher}", run: "{check} do copy {repo}/distribution/{launcher} {build}/{download}/{launcher}",
+        makes: "{download}/{launcher}", ..default});
+
     // Archives for Linux and macOS: that anybody may read the files and run the launcher.
     native_tests(check, "download/tar-writer", "library/tar_write_test.tower", 2, "");
     native_test_rows(check, {name: "download/archive-modes", reads: "{repo}/distribution/release_archive.tower", ..default},
         "{repo}/distribution/release_archive_test.tower", "", 1, "");
+    native_test_rows(check, {name: "download/release-rules", reads: "{repo}/distribution/release_rules.tower {repo}/distribution/version.tower {repo}/distribution/VERSION", ..default},
+        "{repo}/distribution/release_rules_test.tower", "--embed-text version_file={repo}/distribution/VERSION", 3, "");
+
+    tool(check, "download/checks", "../distribution/download_checks.tower");
+    download_check(check, "launcher", "The launcher works from any folder");
+    download_check(check, "programs", "Compiled and ran a program of two files\nRounding works here\nPrograms that start others work here");
+    download_check(check, "browser", "Ran a module for pages without a network");
+    download_check(check, "options", "Compiled libraries, WebAssembly, WASI and native objects");
+    download_check(check, "shaders", "Wrote shader modules");
+    download_check(check, "sources", "Kept an imported module, the compiler and a library");
+}
+
+// Files and folders that the compiler finds beside itself.
+fn lib_files(check: Check*, what: u8*, from: u8*, names: u8*): void {
+    set(check, "what", what); set(check, "from", from);
+    var files: vector(u8*) = default; defer vector_dispose(&files);
+    list_words(check, what, names, &files);
+    var line: TextBuilder = default; var reads: TextBuilder = default; var makes: TextBuilder = default;
+    defer { line.dispose(); reads.dispose(); makes.dispose(); }
+    // By its whole path the folder would stand for everything that the other steps put into it.
+    line.text("{check} do copy-files {from} {download}/lib ").text(names);
+    foreach (var name in &files) {
+        reads.text(" {from}/").text(name);
+        makes.text(" {download}/lib/").text(name);
+    }
+    step(check, {name: "download/{what}", run: line_text(&line), folder: "{build}", reads: line_text(&reads), makes: line_text(&makes), ..default});
+}
+fn download_check(check: Check*, what: u8*, shows: u8*): void {
+    set(check, "what", what);
+    step(check, {name: "download/{what} works", run: "{build}/download/checks{exe} {build}/{download} {repo}/distribution {what}",
+        reads: "{build}/{download} {repo}/distribution/checks {repo}/distribution/example", shows: shows, memory: 900, ..default});
 }

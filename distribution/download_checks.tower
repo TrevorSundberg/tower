@@ -1,0 +1,276 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.computer;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.program;
+import library.testing;
+import library.text_builder;
+import library.vector;
+import "../scaffolding/tools/tool_words.tower";
+
+// Uses the download as a person does who has unpacked it, in the current folder:
+//     download_checks DOWNLOAD SOURCES CHECK
+// DOWNLOAD is the unpacked folder with the launcher and lib. SOURCES is distribution/ of the
+// repository, whose folders checks and example have the programs to compile. The current
+// folder has to be empty. scaffolding/check/area_download.tower has a step for each check.
+//
+// In commands and messages, {host} is the target that this computer runs, {exe} the end of
+// its programs' names and {/} what its paths have between folders.
+
+struct Download { folder: ByteBuffer; sources: ByteBuffer; node: ByteSpan; host: u8*; exe: u8*; slash: u8*; }
+var own: Download = default;
+
+fn joined(first: ByteSpan, second: ByteSpan): ByteSpan {
+    var line: TextBuilder = default;
+    line.text(first).text(second);
+    assert(line.c_text() != null, "memory");
+    return line.span();
+}
+fn filled(text: u8*): ByteSpan {
+    var line: TextBuilder = default;
+    line.text(text);
+    assert(bytes_replace_all(&line.buffer, "{host}", own.host, null) && bytes_replace_all(&line.buffer, "{exe}", own.exe, null)
+        && bytes_replace_all(&line.buffer, "{/}", own.slash, null) && line.c_text() != null, "memory");
+    return line.span();
+}
+fn text_of(path: u8*): ByteSpan {
+    var bytes: ByteBuffer = default;
+    if file_read_all(filled(path).data, 1 << 28, &bytes) != 0 { program_print(path); trap("Cannot read this file", source_offset()); }
+    return {data: bytes.data, length: bytes.length};
+}
+fn write_file(path: u8*, text: u8*): void { assert(file_write_atomic(path, text, strlen(text)) == 0, "writes a file"); }
+fn copy_folder(from: ByteSpan, to: u8*): void { assert(directory_copy(from.data, to, false) == 0, "copies a folder"); }
+
+// ---- Running things ----
+
+fn stop_with(what: u8*, command: ByteSpan, output: ByteSpan): void {
+    program_print(what);
+    program_print(command.data);
+    program_print(output.data);
+    program_exit(1);
+}
+// Runs a command and puts what it prints into the file said.txt.
+fn run(command: ByteSpan): i32 {
+    var words: vector(ByteBuffer) = default; defer tool_words_close(&words);
+    var arguments: vector(u8*) = default; defer vector_dispose(&arguments);
+    assert(tool_shell_words(command.data, command.length, &words), "reads a command");
+    foreach (var &word in &words) { assert(vector_push(&arguments, word.data), "memory"); }
+    assert(vector_push(&arguments, null), "memory");
+    var process: ChildProcess = default;
+    if !process_start(&process, arguments.data, "said.txt") || !process_wait(&process) { stop_with("Cannot start this:", command, ""); }
+    return process.status;
+}
+fn prints(command: u8*, output: u8*): void {
+    var line = filled(command);
+    var status = run(line);
+    var said = text_of("said.txt");
+    var wanted = filled(output);
+    if status == 0 && span_equal(said, wanted) { return; }
+    stop_with("This did not print what it should:", line, said);
+}
+
+// Runs the compiler of the download with these arguments. The launcher has a check of its own.
+fn tower(arguments: u8*): ByteSpan {
+    var program = joined("'", own.node);
+    var script = joined("' '", joined({data: own.folder.data, length: own.folder.length}, "/lib/host.mjs' "));
+    return joined(joined(program, script), filled(arguments));
+}
+fn compiles(arguments: u8*): void {
+    var line = tower(arguments);
+    var status = run(line);
+    var said = text_of("said.txt");
+    if status != 0 || said.length != 0 { stop_with("The compiler refused this, or said something:", line, said); }
+}
+// The complete message, or its beginning if `starts` is set.
+fn refused(arguments: u8*, message: u8*, starts: bool): void {
+    var line = tower(arguments);
+    var status = run(line);
+    var said = text_of("said.txt");
+    var wanted = joined(filled(message), starts ? "" : "\n");
+    if status == 1 && (starts ? span_contains(said, wanted) : span_equal(said, wanted)) { return; }
+    stop_with("The compiler did not refuse this as it should:", line, said);
+}
+fn refuses(arguments: u8*, message: u8*): void { refused(arguments, message, false); }
+
+fn has(path: u8*, part: u8*): void {
+    if span_contains(text_of(path), part) { return; }
+    stop_with("This text is missing in the file:", part, path);
+}
+fn unchanged(path: u8*, before: ByteSpan): void {
+    if !span_equal(text_of(path), before) { stop_with("This file has changed:", path, ""); }
+}
+
+// ---- The checks ----
+
+fn launcher(): void {
+    // From another folder, in a path with a space.
+    copy_folder({data: own.folder.data, length: own.folder.length}, "my tower");
+    var command = own.exe[0] == 0 ? "'./my tower/tower' " : "'./my tower/tower.cmd' ";
+    var version = text_of("my tower/lib/version.txt");
+    prints(joined(command, "--version").data, version.data);
+    if run(joined(command, "--help")) != 0 || !span_contains(text_of("said.txt"), "tower --run FILE.tower") {
+        stop_with("The launcher shows no help", command, text_of("said.txt"));
+    }
+    assert(run(joined(command, "example/none.tower")) == 1, "passes the status on");
+    prints(joined(command, "--run example/hello.tower").data, "42\n");
+    program_print("The launcher works from any folder, and passes arguments, output and status on");
+}
+
+// Programs for this computer run. Those for the others have to link.
+fn links_for(arguments: u8*, but: u8*): void {
+    var targets: u8*[5] = {"windows", "linux", "linux-arm", "mac", "mac-arm"};
+    foreach (var target in &targets) {
+        if span_equal(target, own.host) || span_contains(but, target) { continue; }
+        compiles(joined(arguments, joined(" -o linked --target ", target)).data);
+    }
+}
+fn programs(): void {
+    compiles("example/hello.tower -o 'hello world{exe}'");
+    prints("'./hello world{exe}'", "42\n");
+    // A character of two UTF-16 units in an imported file counts as one column. A mistake
+    // leaves the last program as it was.
+    refuses("checks/main.tower -o 'hello world{exe}'", "tower: checks{/}point.tower:4:20: Unknown local 'missing'");
+    refuses("example/dynamic.tower -o 'hello world{exe}'",
+        "tower: The portable compiler cannot reload example{/}answer.tower. Use the Playground or the native compiler for import dynamic.");
+    prints("'./hello world{exe}'", "42\n");
+    program_print("Compiled and ran a program of two files, and kept it after a mistake");
+
+    compiles("checks/rounding.tower --target {host} -o 'rounding{exe}'");
+    prints("'./rounding{exe}'", "42\n");
+    links_for("checks/rounding.tower", "");
+    program_print("Rounding works here and links for every other system");
+
+    // A program that starts others. Linux needs the C library of the system for that.
+    compiles("checks/process.tower --process --target {host} -o 'process{exe}'");
+    prints("'./process{exe}'", "42\n");
+    assert(span_equal(text_of("process output.txt"), "42\n42\n"), "both children write to one file");
+    links_for("checks/process.tower --process", "linux linux-arm");
+    compiles("checks/macos.tower --process --target mac -o 'mac program'");
+    if own.host == "mac" { prints("'./mac program'", "42\n"); }
+    compiles("checks/macos.tower --process --target mac-arm -o 'mac arm program'");
+    if own.host == "mac-arm" { prints("'./mac arm program'", "42\n"); }
+    compiles("checks/windows.tower --target windows -o event.exe");
+    if own.host == "windows" { prints("./event.exe", "42\n"); }
+    program_print("Programs that start others work here and link for Windows and macOS");
+}
+
+fn browser(): void {
+    compiles("checks/browser.tower --target browser --emit esm --entry begin -o 'browser output.mjs' --wasm-memory-bytes 4294967296");
+    // Its machine code has the same signature. The last module has to stay.
+    refuses("checks/browser.tower --target browser --emit esm --entry signed_input -o 'browser output.mjs' --wasm-memory-bytes 4294967296",
+        "tower: Browser --entry expects zero or one u32 parameter and a u32 or void result: signed_input");
+    write_file("load.mjs", "import {load} from './browser output.mjs';\nconsole.log(await load({answer:41}));\n");
+    prints(joined(joined("'", own.node), "' load.mjs").data, "42\n");
+    program_print("Ran a module for pages without a network, and refused a signed entry");
+}
+
+fn options(): void {
+    var sdk: u8*[3] = {"runtime-wasm32.ll", "runtime-wasip1.ll", "runtime-host-linux-x64.ll"};
+    foreach (var name in &sdk) {
+        var path = joined({data: own.folder.data, length: own.folder.length}, joined("/lib/targets/sdk/", name));
+        has(path.data, "; ModuleID = 'Tower'\nsource_filename = \"Tower\"");
+    }
+    write_file("some text", "OK");
+    // checks/data.tower adds the offset, the length of the text and one if there is SIMD.
+    var data = "checks/data.tower --project-root . --library --define offset=37 --embed-text 'note=some text' ";
+    var plain = "--no-builtins --no-tower-imports --small-aggregates registers --slp-vectorization off --address-semantics object";
+    compiles(joined(joined(data, "--target wasm --emit llvm-optimized -o data.ll --target-features +simd128 "), plain).data);
+    has("data.ll", "wasm32-unknown-unknown");
+    has("data.ll", ", 40");
+    has("data.ll", "no-builtins");
+    // --emit wins over --library in any order, also with the whole name of a target.
+    compiles("checks/data.tower --project-root . --emit llvm-optimized --library --define offset=37 --embed-text 'note=some text' --target wasm32-wasip1 -o data.ll");
+    has("data.ll", "wasm32-wasip1");
+    has("data.ll", ", 39");
+    compiles(joined(data, "--target linux --emit llvm -o data.ll --array-bounds checked --sanitize address").data);
+    has("data.ll", "sanitize_address");
+    compiles(joined(data, "--target {host} --emit object -o data.o").data);
+    compiles("checks/library.tower --link data.o -o 'program{exe}'");
+    prints("'./program{exe}'", "42\n");
+    compiles("checks/library.tower --unit checks/data.tower --embed-text 'note=some text' -o 'program{exe}'");
+    prints("'./program{exe}'", "5\n");
+    program_print("Compiled libraries, WebAssembly, WASI and native objects, and linked them");
+}
+
+fn shaders(): void {
+    compiles("checks/vertex.tower --emit wgsl-module -o vertex.tower --one-module");
+    has("vertex.tower", "@vertex");
+    has("vertex.tower", "fn shader_shared_code()");
+    compiles("checks/vertex.tower --emit wgsl-module -o vertex.tower --entries-per-module 2");
+    has("vertex.tower", "fn shader_group_code(");
+    has("vertex.tower", "@vertex");
+    compiles("checks/vertex.tower --emit glsl-module -o vertex.tower");
+    has("vertex.tower", "#version 300 es");
+    var before = text_of("vertex.tower");
+    var grouped = "tower: --entries-per-module requires --emit wgsl-module";
+    refused("checks/vertex.tower --emit glsl-module -o vertex.tower --one-module", "--one-module requires wgsl-module", true);
+    refused("checks/vertex.tower --emit wgsl-module -o vertex.tower --entries-per-module 0", "--entries-per-module", true);
+    refused("checks/vertex.tower --emit wgsl-module -o vertex.tower --entries-per-module 2 --entry vertex", grouped, true);
+    refused("checks/vertex.tower --emit wgsl-module -o vertex.tower --entries-per-module 2 --one-module", grouped, true);
+    refused("checks/vertex.tower --emit glsl-module -o vertex.tower --entries-per-module 2", grouped, true);
+    unchanged("vertex.tower", before);
+    refused("checks/vertex.tower --emit glsl-module -o generated.ToWeR", "Use lowercase .tower", true);
+    assert(!file_exists("generated.ToWeR"), "a refused name gets no file");
+    program_print("Wrote shader modules, and kept the last one after a mistake");
+}
+
+// No program may take the place of what it was made from: a source, the compiler or a library.
+fn sources(): void {
+    var answer = "import tower; fn answer(): i32 { return 42; }\n";
+    write_file("answer.src", answer);
+    assert(file_link("answer.src", "answer.tower") == 0, "gives the module a second name");
+    write_file("hello.tower", "import tower; import answer; print(answer());\n");
+    refuses("hello.tower -o answer.src --target windows", "tower: Refusing to replace a Tower source file");
+    unchanged("answer.src", answer);
+    write_file("-part.tower", "import tower; import answer; export fn part(): i32 { return answer(); }\n");
+    write_file("plain.tower", "import tower; print(42);\n");
+    refuses("plain.tower --unit -part.tower --project-root . -o answer.src", "tower: Refusing to replace a Tower source file");
+    unchanged("answer.src", answer);
+    // A mistake here must not reach the download itself.
+    copy_folder(joined({data: own.folder.data, length: own.folder.length}, "/lib"), "lib");
+    own.folder.length = 0;
+    assert(bytes_assign_text(&own.folder, ".", 1), "uses the copy");
+    var parts: u8*[2] = {"lib/host.mjs", "lib/targets/kernel32.lib"};
+    foreach (var part in &parts) {
+        var before = text_of(part);
+        assert(file_link(part, "output") == 0, "gives a part of the compiler a second name");
+        refuses("hello.tower -o output --target windows", "tower: Refusing to replace the Tower compiler");
+        unchanged("output", before);
+        unchanged(part, before);
+        assert(file_remove("output") == 0, "removes the second name");
+    }
+    assert(file_replace("hello.tower", "-demo.tower") == 0, "renames the program");
+    prints(tower("--run --no-optimize -- -demo.tower").data, "42\n");
+    program_print("Kept an imported module, the compiler and a library, and ran a file whose name begins with a dash");
+}
+
+fn download_checks(): i32 {
+    var check: ByteBuffer = default;
+    if !program_argument(0, &own.folder) || !program_argument(1, &own.sources) || !program_argument(2, &check) {
+        program_print("Usage: download_checks DOWNLOAD SOURCES CHECK");
+        return 2;
+    }
+    var computer: Computer = default;
+    computer_look(&computer);
+    var windows = computer.system == ComputerSystem.Windows;
+    own.host = windows ? "windows" : computer.system == ComputerSystem.Linux ? (computer.arm64 ? "linux-arm" : "linux") : (computer.arm64 ? "mac-arm" : "mac");
+    own.exe = windows ? ".exe" : "";
+    own.slash = windows ? "\\" : "/";
+    own.node = joined({data: own.folder.data, length: own.folder.length}, windows ? "/lib/node.exe" : "/lib/node");
+    copy_folder(joined({data: own.sources.data, length: own.sources.length}, "/checks"), "checks");
+    copy_folder(joined({data: own.sources.data, length: own.sources.length}, "/example"), "example");
+    if check.data == "launcher" { launcher(); return 0; }
+    if check.data == "programs" { programs(); return 0; }
+    if check.data == "browser" { browser(); return 0; }
+    if check.data == "options" { options(); return 0; }
+    if check.data == "shaders" { shaders(); return 0; }
+    if check.data == "sources" { sources(); return 0; }
+    program_print("No check has this name");
+    return 2;
+}
+program_exit(download_checks());

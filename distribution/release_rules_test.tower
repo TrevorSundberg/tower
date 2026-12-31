@@ -1,0 +1,21 @@
+import tower;
+import library.testing;
+import embedded.version_file as version_file;
+import release_rules;
+import version;
+
+// Which version the next release gets, and which lists of releases are refused.
+test() { assert(version_tests()); }
+
+// What a second try of an interrupted publication may do.
+test() { assert(publisher_tests()); }
+
+// distribution/VERSION is one line with a release line like v0.2.0. Publishing counts the last number up.
+test() {
+    var line: u8[32] = default;
+    var length = version_file.length();
+    assert(length > 0 && length < countof(line) && version_file.data()[length - 1] == b'\n');
+    for (var i: usize = 0 .. length - 1) { line[i] = version_file.data()[i]; }
+    var value: ReleaseVersion = default;
+    assert(parse_tag(&line[0], &value) && value.patch == 0, "distribution/VERSION needs one line like v0.2.0");
+}

@@ -104,3 +104,18 @@ verify-local.mjs: mobile, cached compilers load within 20 ms, and all engines ag
 verify-local.mjs: mobile, the native programs of every target can be downloaded	website/deployment
 verify-local.mjs: mobile, the target of the visitor is selected at first	website/deployment
 verify-local.mjs: Chromium itself on Linux selects Wasm and Linux	website/deployment	on every system
+version.tower: release lines, patches and history	download/release-rules
+publish.tower: rules of a release and what a second try does	download/release-rules
+package.tower: distribution/VERSION fits the source	download/release-rules	whether it is a valid release line. That it follows the line of the commit before needs Git's history, so package.tower itself checks it
+tower-package: the example with two files compiles and runs	download/programs works
+tower-package: an error in an imported file names file, line and column	download/programs works
+tower-package: import dynamic is refused with an explanation	download/programs works
+tower-package: a browser module is made and loads without a network, a signed entry is refused	download/browser works
+tower-package: child processes run on Linux x64 and link for Windows x64, macOS x64 and macOS arm64	download/programs works	they run on the computer of the check and link for Windows and macOS
+tower-package: libraries, Wasm and WASI IR, native objects and shader modules	download/options works	the shader modules are in download/shaders works
+tower-package: wrong shader options are refused and the earlier output stays	download/shaders works
+tower-package: the archive for Unix has the right permissions	download/archive-modes
+tower-package: a source file, the compiler and its libraries are never overwritten	download/sources works
+tower-package: a file whose name begins with a dash runs	download/sources works
+tower-package: rounding runs on Linux x64 and links for Windows x64	download/programs works	it runs on the computer of the check and links for all others
+tower-package: Windows events link	download/programs works	and run on Windows

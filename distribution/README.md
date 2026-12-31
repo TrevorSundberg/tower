@@ -67,6 +67,17 @@ The verified target directory also carries the native process providers,
 JavaScript runtime modules and LLVM runtime inputs. See the
 [command examples](../docs/install.md#libraries-shaders-and-build-tools).
 
+## What the complete check does
+
+The steps `download/` of the [complete check](../docs/ci/check.md) put the download
+for the computer that they run on together. [download_checks.tower](download_checks.tower)
+then uses it like somebody who has just unpacked it. It calls the launcher from
+other folders, compiles programs, pages, libraries and shaders, looks at the errors
+for wrong input, and makes sure that no source file or part of the compiler gets
+overwritten. It runs the programs that this computer can run and links the same ones
+for the other systems. [release_archive_test.tower](release_archive_test.tower) checks
+which files anybody may run or read after unpacking an archive for Linux or macOS.
+
 ## What Jenkins checks
 
 Run the complete [Tower recipe](../AGENTS.md). Its CLI stage builds

@@ -1,5 +1,5 @@
 import tower;
-import float_math;
+import library.float_math;
 
 // Keep real parameters in the executable. Folding the sample constants at
 // compile time would hide a missing math symbol in the generic x64 linker.
