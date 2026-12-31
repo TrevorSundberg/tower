@@ -1,22 +1,17 @@
-// Checksums, compression, images and audio containers.
+// Checksums, compression and archive readers.
 // One program for many short tests, so that the shared library compiles once.
 import ..library.adler32_test;
 import ..library.archive_keep_test;
 import ..library.bit_reader_test;
 import ..library.bit_writer_test;
-import ..library.block_texture_test;
 import ..library.deflate_best_test;
 import ..library.gzip_decode_test;
 import ..library.huffman_test;
-import ..library.image_test;
 import ..library.inflate_test;
 import ..library.lzma_decode_test;
 import ..library.lzma_encode_test;
 import ..library.lzx_test;
-import ..library.ogg_test;
-import ..library.png_test;
 import ..library.tar_read_test;
-import ..library.vorbis_test;
 import ..library.xxhash_test;
 import ..library.xz_decode_test;
 import ..library.zip_read_test;

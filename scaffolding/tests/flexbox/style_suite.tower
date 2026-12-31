@@ -5,3 +5,6 @@ import jvm_getters_test;
 import ..library.flexbox.logging_test;
 import events_test;
 import ..library.flexbox.pixels_test;
+// Grid and lane rounding share the style suite's pixel and layout code.
+import grid_witness_test;
+import lane_test;

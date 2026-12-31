@@ -101,7 +101,7 @@ install(FILES
 install(FILES
   scaffolding/tests/library_suites/formats_suite.tower scaffolding/tests/library_suites/values_suite.tower
   scaffolding/tests/library_suites/json_suite.tower scaffolding/tests/library_suites/jobs_suite.tower
-  scaffolding/tests/library_suites/scene_suite.tower
+  scaffolding/tests/library_suites/scene_suite.tower scaffolding/tests/library_suites/media_suite.tower
   DESTINATION scc-suite/share/tower/tests/library_suites ${scc_install})
 install(FILES
   scaffolding/library/angle_test.tower scaffolding/library/bounds_test.tower scaffolding/library/quaternion_test.tower

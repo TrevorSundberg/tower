@@ -1,0 +1,6 @@
+// Keep the image and audio container tests together, including the shared Ogg fixtures.
+import ..library.block_texture_test;
+import ..library.image_test;
+import ..library.ogg_test;
+import ..library.png_test;
+import ..library.vorbis_test;

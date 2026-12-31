@@ -25,10 +25,10 @@ fn run_language_checks(build: u8*, pattern: u8*, parallel: u8*): i32 {
 // Discover once. A nonempty selection alone cannot tell us whether
 // every required test exists.
 fn language_checks(build: u8*): i32 {
-    var groups: u8*[22] = {"arithmetic", "ar-archive", "base64", "crc32", "zip-crc32", "sha256",
+    var groups: u8*[23] = {"arithmetic", "ar-archive", "base64", "crc32", "zip-crc32", "sha256",
         "decimal-text", "integer-bits", "float-text", "float-text-direct", "float-text-round-trips",
         "float-text-round-trips-direct", "flexbox-layout", "flexbox-components", "flexbox-sizing", "flexbox-style",
-        "library-formats", "library-values", "library-jobs", "library-json",
+        "library-formats", "library-media", "library-values", "library-jobs", "library-json",
         "library-scene", "library-platform"};
     var widths: u8*[2] = {"1", "4"};
     var pattern: ByteBuffer = default;

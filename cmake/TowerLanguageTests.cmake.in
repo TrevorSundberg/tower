@@ -81,10 +81,10 @@ if(driver_tests)
   register_language_tests(sse2-interpreted library/sse2_test 1 INTERPRETED)
   # Compile each companion once per job count. Explicit imports prevent
   # ordinary companion discovery from pulling the other groups back in.
-  register_language_tests(flexbox-layout tests/flexbox/layout_suite 120 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-layout tests/flexbox/layout_suite 110 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-components tests/flexbox/component_suite 101 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-sizing tests/flexbox/sizing_suite 203 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(flexbox-style tests/flexbox/style_suite 90 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-style tests/flexbox/style_suite 100 ${compiler_memory_links} --test-suffix _ci_test.tower)
   # Keep sizing first. Give each single-worker compile the full language queue.
   if("$ENV{TOWER_LANGUAGE_CI}" STREQUAL "4")
     set_tests_properties(tower-selected-flexbox-sizing-jobs-1 PROPERTIES COST 61 RUN_SERIAL TRUE)
@@ -116,7 +116,8 @@ if(driver_tests)
   # Three bytes tests, three CRC tests, the three Huffman tests that deflate brings in, and gzip's own.
   register_language_tests(gzip library/gzip 13 ${archive_links})
   # Each suite imports its test files. The suffix keeps companion discovery from adding others.
-  register_language_tests(library-formats tests/library_suites/formats_suite 81 ${archive_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-formats tests/library_suites/formats_suite 64 ${archive_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-media tests/library_suites/media_suite 17 ${archive_links} --test-suffix _ci_test.tower)
   register_language_tests(library-values tests/library_suites/values_suite 80 ${archive_links} --test-suffix _ci_test.tower)
   # float_math and c_integers also in the interpreter, which runs the Tower bodies of their intrinsics.
   register_language_tests(float-math-interpreted library/float_math 5 INTERPRETED --test-suffix _test.tower)
