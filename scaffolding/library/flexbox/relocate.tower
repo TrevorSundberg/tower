@@ -9,7 +9,8 @@ fn flex_move_node(tree: FlexTree*, source: usize, destination: usize): bool {
     if source == destination || tree.link_count != 0 { return false; }
     var node = flex_node(tree, source);
     var slot = flex_node(tree, destination);
-    if slot.parent != 0 || slot.first != 0 { return false; }
+    if slot.parent != 0 || slot.first != 0 || node.displaced ||
+        flex_has_displaced(tree, source) || flex_has_displaced(tree, destination) { return false; }
     var owner = node.parent;
     if owner != 0 {
         var parent = flex_node(tree, owner);

@@ -2422,6 +2422,107 @@ test() {
     check_capped_card(flex_percent(25), flex_percent(2.5));
 }
 
+struct EventCardOffer { width: f32; calls: usize; }
+
+fn event_minimum_text(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var probe = bits(EventCardOffer*, context);
+    assert(x.value == probe.width);
+    var height: f32 = x.value < 64 ? 16 : 8;
+    if probe.calls == 0 {
+        assert(x.mode == FlexMode.Exactly && y.mode == FlexMode.Undefined);
+    } else {
+        assert(x.mode == FlexMode.AtMost && y.mode == FlexMode.AtMost && y.value == height);
+    }
+    probe.calls++;
+    return { width: x.mode == FlexMode.AtMost && x.value > 64 ? 64 : x.value, height: height };
+}
+
+fn event_minimum_card(tree: FlexTree*, probe: EventCardOffer*, margin: f32): FlexStyle* {
+    flex_edit(tree, flex_add(tree, 0)).width = flex_percent(100);
+    var card = flex_edit(tree, flex_add(tree, 1));
+    card.overflow = FlexOverflow.Hidden;
+    flex_set(&card.margin, FlexEdge.Start, flex_percent(margin));
+    flex_set(&card.margin, FlexEdge.End, flex_auto());
+    flex_set_measure(tree, flex_add(tree, 2), bits(usize, probe), event_minimum_text);
+    return card;
+}
+
+// The 12.5% start margin leaves 63 points at width 72. The 90%
+// minimum still fits one line of text. The narrower owner needs two.
+test() {
+    for (var wrap = 0; wrap < 2; wrap++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        var probe: EventCardOffer = default;
+        var card = event_minimum_card(&tree, &probe, 12.5);
+        card.min_width = flex_percent(90);
+        card.max_width = flex_percent(100);
+        if wrap != 0 { flex_edit(&tree, 1).wrap = FlexWrap.Wrap; }
+        var widths: f32[4] = {72, 64, 80, 72};
+        for (var i: usize = 0; i < 4; i++) {
+            probe.width = widths[i] * 90 * 0.01;
+            probe.calls = 0;
+            flex_layout(&tree, 1, widths[i], FlexUndefined, FlexDirection.Ltr);
+            assert(probe.calls == (i == 3 ? 0 : 2));
+            var height: f32 = i == 1 ? 16 : 8;
+            assert(nodes[0].layout.raw.height == height && nodes[2].layout.raw.height == height);
+            assert(nodes[1].layout.raw.width == probe.width && nodes[2].layout.raw.width == probe.width);
+            // The default multiline stretch adds the horizontal margin to the card height.
+            assert(nodes[1].layout.raw.height == height + (wrap == 0 ? 0 : widths[i] / 8));
+        }
+    }
+}
+
+// The wider sibling sets the line width. The label's content area
+// still ends at the card's 60-point maximum on the final stretch.
+test() {
+    for (var fixed = 0; fixed < 2; fixed++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        var probe: EventCardOffer = { width: 60, ..default };
+        var card = event_minimum_card(&tree, &probe, 2.5);
+        card.min_width = flex_percent(25);
+        card.max_width = fixed == 0 ? flex_percent(50) : flex_points(60);
+        flex_edit(&tree, 1).wrap = FlexWrap.Wrap;
+        var peer = flex_edit(&tree, flex_add(&tree, 1));
+        peer.width = flex_points(100);
+        peer.height = flex_points(20);
+        flex_layout(&tree, 1, 120, FlexUndefined, FlexDirection.Ltr);
+        assert(probe.calls == 2 && nodes[0].layout.raw.height == 36);
+        assert(nodes[1].layout.raw.width == 60 && nodes[1].layout.raw.height == 19);
+        assert(nodes[2].layout.raw.width == 60 && nodes[2].layout.raw.height == 16);
+        assert(nodes[3].layout.raw.width == 100 && nodes[3].layout.raw.height == 20);
+    }
+
+    // Removing the start margin can leave the exact basis one float
+    // above the maximum even without a sibling or a declared minimum.
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var probe: EventCardOffer = { width: 60, ..default };
+    var card = event_minimum_card(&tree, &probe, 0);
+    flex_set(&card.margin, FlexEdge.Start, flex_points(6.3));
+    card.max_width = flex_points(60);
+    flex_layout(&tree, 1, 120, FlexUndefined, FlexDirection.Ltr);
+    assert(probe.calls == 2 && nodes[2].layout.raw.height == 16);
+}
+
+// The natural 64-point line first fits the cap, then exceeds it.
+// The line and the card each apply the bounds to their own input.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var probe: EventCardOffer = { width: 70.4, ..default };
+    var card = event_minimum_card(&tree, &probe, 2.5);
+    card.min_width = flex_percent(55);
+    card.max_width = flex_percent(50);
+    flex_layout(&tree, 1, 128, FlexUndefined, FlexDirection.Ltr);
+    assert(probe.calls == 2 && nodes[1].layout.raw.width == 64 && nodes[2].layout.raw.width == 70.4);
+    probe.width = 66;
+    probe.calls = 0;
+    flex_layout(&tree, 1, 120, FlexUndefined, FlexDirection.Ltr);
+    assert(probe.calls == 1 && nodes[1].layout.raw.width == 66 && nodes[2].layout.raw.width == 60);
+}
+
 fn event_track_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     assert(y.mode == FlexMode.Undefined);
     assert(x.mode == FlexMode.Undefined || (x.mode == FlexMode.Exactly && x.value == 18.5));

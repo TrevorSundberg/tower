@@ -599,6 +599,7 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
                 break;
             }
         }
+        child.later_line = start != flow.first;
         line.used += total;
         line.cross = flex_max(line.cross, child.item.cross + flex_margin_span(child, !flow.row, flow.inner.width));
         if child.item.align == FlexAlign.Baseline { line.baseline = true; }

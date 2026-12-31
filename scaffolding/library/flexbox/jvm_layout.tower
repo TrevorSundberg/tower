@@ -33,8 +33,6 @@ fn flex_java_keep_completed(context: usize): void {
         // a normal layout cache entry.
         var cleared = node.zeroed && node.new_layout;
         if !cleared && (!node.visited || !node.cached) {
-            before.intrinsic_width = flex_java_saved_minimum(node.intrinsic_width, before, call.tree.generation);
-            before.intrinsic_height = flex_java_saved_minimum(node.intrinsic_height, before, call.tree.generation);
             // Descendants may have completed in the new direction. A
             // retry in the old direction must walk this parent again.
             if node.visited && node.last_direction != before.last_direction {
@@ -54,7 +52,18 @@ fn flex_java_keep_completed(context: usize): void {
                 if probe && node.measurement.direction != before.last_direction { before.cached = false; }
                 before.measurement = node.measurement;
                 before.history = node.history;
+                // A completed leaf query commits its measurement key before
+                // a later baseline can throw. An empty history can be only
+                // the in-progress query, which has not yet committed.
+                if node.measure != null && !node.measurement.container && node.history.count != 0 &&
+                    (node.measurement.direction != before.last_direction || node.measurement.version != before.last_version) {
+                    before.cached = false;
+                    before.last_direction = node.measurement.direction;
+                    before.last_version = node.measurement.version;
+                }
             }
+            before.intrinsic_width = flex_java_saved_minimum(node.intrinsic_width, before, call.tree.generation);
+            before.intrinsic_height = flex_java_saved_minimum(node.intrinsic_height, before, call.tree.generation);
             continue;
         }
         var child = *node;

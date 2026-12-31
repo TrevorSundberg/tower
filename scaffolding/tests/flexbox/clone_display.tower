@@ -12,6 +12,8 @@ import ..library.flexbox.children;
 import ..library.flexbox.style;
 
 extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeSwapChild(parent: ReferenceNode*, child: ReferenceNode*, index: usize): void;
+extern fn YGNodeFree(node: ReferenceNode*): void;
 extern fn YGNodeCopyStyle(node: ReferenceNode*, source: ReferenceNode*): void;
 extern fn YGNodeRemoveChild(owner: ReferenceNode*, child: ReferenceNode*): void;
 extern fn YGNodeRemoveAllChildren(owner: ReferenceNode*): void;
@@ -243,20 +245,137 @@ fn row_history(seed: usize, wrong: bool): Comparison {
     return c;
 }
 
+// Replacing an owned slot keeps the old owner for notifications.
+// Freeing the displaced child must leave the replacement in place.
+fn swap_history(): Comparison {
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4] = default;
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    var old = flex_add(&tree, root);
+    flex_edit(&tree, old).height = flex_points(10);
+    var cfg = oracle_open(&tree, &refs[0], 4);
+    var c: Comparison = { name: "swap", seed: 1, verbose: true, ..default };
+    var size: FlexSize = { width: 80, height: 50 };
+    compare_tree(&tree, &refs[0], &c, size, FlexDirection.Ltr);
+    var fresh = flex_clone(&tree, old);
+    refs[fresh] = YGNodeClone(refs[old]);
+    compare_nodes(&tree, &refs[0], &c, false);
+    YGNodeSwapChild(refs[root], refs[fresh], 0);
+    compare_flag(&c, "accepted", flex_swap_child(&tree, root, fresh, 0));
+    compare_flag(&c, "slot", refs[flex_child_at(&tree, root, 0)] == YGNodeGetChild(refs[root], 0));
+    compare_nodes(&tree, &refs[0], &c, false);
+    flex_edit(&tree, fresh).height = flex_points(23);
+    YGNodeStyleSetHeight(refs[fresh], 23);
+    compare_flag(&c, "dirty-on-edit", nodes[0].dirty == YGNodeIsDirty(refs[root]));
+    compare_tree(&tree, &refs[0], &c, size, FlexDirection.Ltr);
+    YGNodeFree(refs[old]);
+    refs[old] = null;
+    flex_release(&tree, old, false);
+    compare_flag(&c, "kept-copy", refs[flex_child_at(&tree, root, 0)] == YGNodeGetChild(refs[root], 0));
+    compare_slots(&tree, &refs[0], &c, false, true);
+    oracle_close(cfg, &refs[0]);
+    return c;
+}
+
+fn transfer_box(t: FlexTree*, refs: ReferenceNode**, id: usize, width: f32): void {
+    flex_layout(t, id, width, 55, FlexDirection.Ltr);
+    YGNodeCalculateLayout(refs[id], width, 55, convert(u32, FlexDirection.Ltr));
+}
+
+// Match implicit copies by their parent's slot. Keep original handles stable.
+// Also check the actual first slot even when only one engine has cloned it.
+fn transfer_resize(t: FlexTree*, refs: ReferenceNode**, c: Comparison*, id: usize, original: usize,
+    width: f32): void {
+    transfer_box(t, refs, id, width);
+    var local = flex_child_at(t, id, 0);
+    var ref = YGNodeGetChild(refs[id], 0);
+    if local == 0 || ref == null { trap("Missing first child", 0); }
+    if refs[local] == null { refs[local] = ref; }
+    c.node = id;
+    compare_flag(c, "private-first", (local != original) == (ref != refs[original]));
+    compare_number(c, "slot-width", flex_node(t, local).layout.size.width, YGNodeLayoutGetWidth(ref));
+    compare_number(c, "slot-height", flex_node(t, local).layout.size.height, YGNodeLayoutGetHeight(ref));
+    compare_nodes(t, refs, c, true);
+}
+
+// A rebuilt list keeps an existing child and accepts another from a
+// second parent. The control detaches that child before replacement.
+fn transfer_history(seed: usize, wrong: bool): Comparison {
+    var detach = seed == 2;
+    var nodes: FlexNode[9];
+    var links: FlexLink[3];
+    var refs: ReferenceNode*[10] = default;
+    var tree = flex_tree(&nodes[0], 9);
+    flex_share_storage(&tree, &links[0], 3);
+    var a = flex_add(&tree, 0);
+    var retained = flex_add(&tree, a);
+    flex_edit(&tree, retained).height = flex_points(10);
+    var cfg = oracle_open(&tree, &refs[0], 10);
+    var donor = flex_add(&tree, 0);
+    var incoming = flex_add(&tree, donor);
+    var tail = flex_add(&tree, donor);
+    refs[donor] = YGNodeNewWithConfig(cfg);
+    for (var id = incoming; id <= tail; id++) {
+        refs[id] = YGNodeNewWithConfig(cfg);
+        var h: f32 = id == incoming ? 17 : 9;
+        YGNodeStyleSetHeight(refs[id], h);
+        flex_edit(&tree, id).height = flex_points(h);
+        YGNodeInsertChild(refs[donor], refs[id], id - incoming);
+    }
+    var c: Comparison = { name: "transfer", seed: seed, verbose: true, ..default };
+    transfer_box(&tree, &refs[0], a, 76);
+    transfer_box(&tree, &refs[0], donor, 89);
+    compare_nodes(&tree, &refs[0], &c, true);
+
+    var copy = flex_clone(&tree, a);
+    refs[copy] = YGNodeClone(refs[a]);
+    if detach {
+        if !flex_remove_child(&tree, donor, incoming) { trap("Removal failed", 0); }
+        YGNodeRemoveChild(refs[donor], refs[incoming]);
+    }
+    compare_nodes(&tree, &refs[0], &c, false);
+    var ids: usize[2] = { retained, incoming };
+    var pair: ReferenceNode*[2] = { refs[retained], refs[incoming] };
+    YGNodeSetChildren(refs[copy], &pair[0], 2);
+    var accepted = flex_set_children(&tree, copy, &ids[0], 2);
+    c.node = copy;
+    compare_flag(&c, "accepted", accepted);
+    compare_nodes(&tree, &refs[0], &c, false);
+
+    flex_edit(&tree, incoming).height = flex_points(23);
+    YGNodeStyleSetHeight(refs[incoming], 23);
+    compare_nodes(&tree, &refs[0], &c, false);
+    transfer_resize(&tree, &refs[0], &c, copy, retained, 76);
+    transfer_resize(&tree, &refs[0], &c, donor, detach ? tail : incoming, 97);
+    transfer_resize(&tree, &refs[0], &c, a, retained, 108);
+    if wrong && !detach { flex_node(&tree, incoming).layout.size.width = 97; }
+    compare_nodes(&tree, &refs[0], &c, false);
+    // Both old roots have finished privatizing any children they no longer own.
+    YGNodeFreeRecursive(refs[donor]);
+    YGNodeFreeRecursive(refs[copy]);
+    oracle_close(cfg, &refs[0]);
+    return c;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     var row = argc >= 2 && strcmp(argv[1], "--row") == 0;
-    var option = row ? 2 : 1;
+    var transfer = argc >= 2 && strcmp(argv[1], "--transfer") == 0;
+    var option = row || transfer ? 2 : 1;
     var wrong = argc == option + 1 && strcmp(argv[option], "--wrong") == 0;
     if argc != option && !wrong { return 2; }
-    var count: usize = row ? 16 : 1024;
+    var count: usize = transfer ? 3 : (row ? 16 : 1024);
     var bad: usize = 0;
     var visits: usize = 0;
     for (var seed: usize = 1; seed <= count; seed++) {
-        var check = row ? row_history(seed, wrong) : display_history(seed, wrong);
+        var check = transfer ? (seed == 3 ? swap_history() : transfer_history(seed, wrong)) :
+            (row ? row_history(seed, wrong) : display_history(seed, wrong));
         if check.errors != 0 { bad++; }
         visits += check.visits;
     }
+    var name = transfer ? "transfer" : (row ? "snapshot-row" : "panel");
+    var layouts = transfer ? 12 : (row ? count : count * 6);
     printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s failures=%u\n",
-        row ? "snapshot-row" : "panel", count, row ? count : count * 6, visits, "comparison", convert(u32, bad), 0);
+        name, count, layouts, visits, "comparison", convert(u32, bad), 0);
     return bad == 0 ? 0 : 1;
 }

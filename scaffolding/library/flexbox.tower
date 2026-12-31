@@ -267,15 +267,14 @@ fn flex_uncapped_column(node: FlexNode*): bool {
         flex_panel_width(node);
 }
 
-// A point minimum or a percentage below the cap bounds the inner
-// box after the outer width is capped. The measurement modes stay the same.
+// The outer cap supplies the offer. A minimum can enlarge the inner
+// space for descendants without changing the measurement modes.
 fn flex_capped_margin_column(node: FlexNode*): bool {
     var s = &node.style;
     return (s.axis == FlexAxis.Column || s.axis == FlexAxis.ColumnReverse) &&
-        s.max_width.unit == FlexUnit.Percent &&
+        (s.max_width.unit == FlexUnit.Percent || (s.max_width.unit == FlexUnit.Points && s.max_width.value >= 0)) &&
         (s.min_width.unit == FlexUnit.Unset || s.min_width.unit == FlexUnit.Points ||
-            (s.min_width.unit == FlexUnit.Percent && s.min_width.value >= 0 &&
-                s.min_width.value < s.max_width.value)) &&
+            (s.min_width.unit == FlexUnit.Percent && s.min_width.value >= 0 && s.max_width.value >= 0)) &&
         flex_panel_width(node);
 }
 
@@ -915,10 +914,10 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
                 // An automatic margin absorbs spare width at placement.
                 // The resolved column still stretches the initial basis.
                 if !flow.row && flow.exact_cross && intrinsic && stretch_offer && !stretch &&
-                    flow.wrap == FlexWrap.NoWrap && (parent.processed_width.unit == FlexUnit.Percent ||
+                    (parent.processed_width.unit == FlexUnit.Percent ||
                         parent.style.max_width.unit == FlexUnit.Percent || flex_uncapped_column(parent)) &&
                     parent.style.overflow == FlexOverflow.Visible && node.style.overflow != FlexOverflow.Scroll &&
-                    (flex_uncapped_column(node) || flex_capped_margin_column(node)) {
+                    ((flow.wrap == FlexWrap.NoWrap && flex_uncapped_column(node)) || flex_capped_margin_column(node)) {
                     var outer = flex_empty_limit(node, true, flow.inner.width, flow.cross);
                     request.width = flex_stretched_leaf(node, outer, flex_span(node.layout.margin, true));
                 }
@@ -1447,7 +1446,7 @@ fn flex_assigned_column(parent: FlexNode*, child: FlexNode*): bool {
 fn flex_margin_column(parent: FlexNode*, child: FlexNode*): bool {
     return child.item.bounded_column &&
         child.item.measure_cross && !child.item.auto_cross && child.item.align == FlexAlign.Stretch &&
-        parent.last_request.width >= 0 && parent.style.wrap == FlexWrap.NoWrap &&
+        parent.last_request.width >= 0 &&
         (parent.style.axis == FlexAxis.Column || parent.style.axis == FlexAxis.ColumnReverse) &&
         parent.style.overflow == FlexOverflow.Visible && child.style.overflow != FlexOverflow.Scroll &&
         flex_capped_margin_column(child);
@@ -2965,7 +2964,14 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
     // These round independently for a percentage maximum.
     var auto_cap = scroll_width && node.style.max_width.unit == FlexUnit.Percent && owner.width >= 0 &&
         (node.processed_width.unit == FlexUnit.Auto || node.processed_width.unit == FlexUnit.Unset);
-    if size.width >= 0 && (auto_cap || (scroll_width && node.processed_width.unit == FlexUnit.Percent)) {
+    // Keep the outer request in the cache. The basis can fall below
+    // the minimum, and a wider sibling can stretch a fitted column
+    // past its cap. Descendants use the bounded inner width in both.
+    var fitted_margin = pass == FlexPass.Layout && node.item.fitted && node.item.measure_cross &&
+        !node.item.auto_cross && node.item.align == FlexAlign.Stretch;
+    var bound_panel = node.item.bounded_column && !scroll_width &&
+        (fitted_margin || pass == FlexPass.Basis) && flex_capped_margin_column(node);
+    if size.width >= 0 && (auto_cap || bound_panel || (scroll_width && node.processed_width.unit == FlexUnit.Percent)) {
         basis.width = flex_bound(node, true, size.width, owner.width) - flex_frame(node, true);
     }
     var lane = flex_lane_item(tree, node);
@@ -3485,6 +3491,17 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
     if clipped_width {
         box_size.width = offered_box.width;
     }
+    // A fitted single line is bounded once for stretching its children
+    // and again for the container. When the minimum exceeds the maximum,
+    // exceeding the cap on the first bound makes the second use the floor.
+    var split_width = fit_width && !scroll_width && node.item.align == FlexAlign.Stretch &&
+        !node.item.auto_cross && flex_capped_margin_column(node) && flex_width_conflict(&node.style, owner.width);
+    if split_width {
+        var frame = flex_frame(node, true);
+        var maximum = flex_maximum(node, true, owner.width);
+        if outer.width > maximum { content_width = flex_max(maximum - frame, 0); }
+        else { box_size.width = flex_max(maximum, frame); }
+    }
     // A scrolling column can measure its children without a height
     // constraint while its own viewport still has a finite limit.
     // A row viewport can also constrain the cross axis. Clamp its
@@ -3559,7 +3576,7 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
         var natural_cross = line.cross;
         // Stretch to the content line before clipping the scrolling viewport.
         if flow.wrap == FlexWrap.NoWrap {
-            line.cross = column && clipped_width ? content_width : flow.cross;
+            line.cross = column && (clipped_width || split_width) ? content_width : flow.cross;
             // Test the natural line before the viewport grows to its
             // minimum. A definite width already assigns the line.
             if scroll_width && flex_width_conflict(&node.style, owner.width) {
@@ -3994,7 +4011,10 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
     var lanes = node.style.display_lanes && flex_uses_lanes(tree, node);
     var chosen: usize = 0;
     var priority: i32 = 0;
-    var preferred = false;
+    var fallback: usize = 0;
+    var first_order: i32 = 0;
+    var limited = false;
+    var cutoff: i32 = 0;
     node.baseline_child = 0;
     flex_clear_contents(tree, node, !preview);
     for (var id = flex_first_box(tree, node); id != 0; id = flex_after_box(tree, node, id)) {
@@ -4024,13 +4044,24 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
             align: child.style.align == FlexAlign.Auto ? node.style.items : child.style.align,
             cross: flex_bound(child, false, flex_or(size.height, 0), FlexUndefined)
                 + flex_span(child.layout.margin, false), ..default };
-        // The containing row asks for the first baseline in CSS order.
-        // A reference or aligned child takes priority over the fallback.
-        var candidate = child.reference_baseline || child.item.align == FlexAlign.Baseline;
-        if chosen == 0 || (candidate && !preferred) || (candidate == preferred && child.style.order < priority) {
-            chosen = id;
-            priority = child.style.order;
-            preferred = candidate;
+        // Baseline lookup stops at the first later-line child in CSS order.
+        // At equal order only earlier siblings survive the cutoff. Keep the
+        // fallback separately in case a later sibling rules out the reference.
+        var order = child.style.order;
+        if child.later_line {
+            if !limited || order < cutoff {
+                limited = true;
+                cutoff = order;
+                if priority > cutoff { chosen = 0; }
+                if first_order > cutoff { fallback = 0; }
+            }
+        } else if !limited || order < cutoff {
+            if fallback == 0 || order < first_order { fallback = id; first_order = order; }
+            if (child.reference_baseline || child.item.align == FlexAlign.Baseline) &&
+                (chosen == 0 || order < priority) {
+                chosen = id;
+                priority = order;
+            }
         }
         // Grid placement follows document order, even when siblings
         // carry explicit flex ordering values.
@@ -4038,7 +4069,7 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
         else { flex_node(tree, flow.last).item.next = id; }
         flow.last = id;
     }
-    node.baseline_child = chosen;
+    node.baseline_child = chosen == 0 ? fallback : chosen;
     if lanes {
         var horizontal = grid.columns.tracks.count != 0 || grid.rows.tracks.count == 0;
         flex_lanes(tree, node, grid, &flow, horizontal ? &columns : &rows, owner, request, preview);

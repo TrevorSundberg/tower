@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+// Linux x64. Link the same Event::publish wrapper as shared_order.
+// A member can outlive its owner or its children in the release stream.
+import tower;
+import oracle;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.children;
+import ..library.flexbox.events;
+import ..library.flexbox.model;
+
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeSwapChild(owner: ReferenceNode*, child: ReferenceNode*, index: usize): void;
+extern fn YGNodeFinalize(node: ReferenceNode*): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
+
+struct Member {
+    id: usize; owner: usize; count: usize; children: usize[2];
+    dirty: bool; fresh: bool; height: f32;
+}
+struct Group {
+    tree: FlexTree*; check: Comparison*; address: usize[10];
+    entries: Member[5]; local: usize; native: usize;
+    dirty_local: usize; dirty_native: usize;
+}
+
+fn group_dirty(context: usize, id: usize): void { bits(Group*, context).dirty_local++; }
+fn native_dirty(node: ReferenceNode*): void {
+    bits(Group*, YGConfigGetContext(YGNodeGetConfig(node)).context).dirty_native++;
+}
+
+fn group_event(context: usize, event: FlexEvent): void {
+    if event.kind != FlexEventKind.Released { return; }
+    var g = bits(Group*, context);
+    if g.local >= 5 { trap("Unexpected release", 0); }
+    var node = flex_node(g.tree, event.id);
+    var row = &g.entries[g.local++];
+    *row = { id: event.id, owner: node.parent, count: flex_child_count(g.tree, event.id),
+        dirty: node.dirty, fresh: node.new_layout, height: node.layout.size.height, ..default };
+    if row.count > 2 { trap("Unexpected child count", 0); }
+    for (var i: usize = 0; i < row.count; i++) { row.children[i] = flex_child_at(g.tree, event.id, i); }
+}
+
+// All getters operate on the node currently being finalized. Compare
+// pointer values against addresses captured before the first release.
+// There is no allocation or reuse of node addresses during this interval.
+fn group_native(context: usize, node: ReferenceNode*, kind: u32): void {
+    if kind != 1 { return; }
+    var g = bits(Group*, context);
+    if g.native >= 5 { trap("Unexpected native release", 0); }
+    var row = &g.entries[g.native++];
+    var c = g.check;
+    c.node = row.id;
+    compare_flag(c, "release-id", g.address[row.id] == bits(usize, node));
+    compare_flag(c, "release-owner", g.address[row.owner] == bits(usize, YGNodeGetOwner(node)));
+    compare_flag(c, "release-dirty", row.dirty == YGNodeIsDirty(node));
+    compare_flag(c, "release-new", row.fresh == YGNodeGetHasNewLayout(node));
+    compare_number(c, "release-height", row.height, YGNodeLayoutGetHeight(node));
+    compare_flag(c, "release-count", row.count == YGNodeGetChildCount(node));
+    for (var i: usize = 0; i < row.count; i++) {
+        compare_flag(c, "release-child", g.address[row.children[i]] == bits(usize, YGNodeGetChild(node, i)));
+    }
+}
+
+fn group_copy(t: FlexTree*, refs: ReferenceNode**, id: usize): usize {
+    var copy = flex_clone(t, id);
+    refs[copy] = YGNodeClone(refs[id]);
+    return copy;
+}
+
+fn retire(seed: usize, ids: usize*, wrong: bool): usize {
+    var nodes: FlexNode[9];
+    var links: FlexLink[6];
+    var refs: ReferenceNode*[10] = default;
+    var t = flex_tree(&nodes[0], 9);
+    flex_share_storage(&t, &links[0], 6);
+    var root = flex_add(&t, 0);
+    flex_edit(&t, flex_add(&t, root)).height = flex_points(10);
+    flex_edit(&t, flex_add(&t, root)).height = flex_points(17);
+    var cfg = oracle_open(&t, &refs[0], 10);
+    var c: Comparison = { name: "group", seed: seed, verbose: true, ..default };
+    var g: Group = { tree: &t, check: &c, ..default };
+    var log: Observed = { refs: &refs[0], nodes: 9, ..default };
+    var hook: VisitHook = { context: bits(usize, &g), publish: group_native, log: &log };
+    YGConfigSetContext(cfg, &hook);
+    compare_tree(&t, &refs[0], &c, { width: 76, height: 55 }, FlexDirection.Ltr);
+
+    // Surviving borrower 4 shares [2, 3]. Group owner 8 has [5, 3]
+    // and 9 borrows both. Branch 5 owns ordinary siblings 6 and 7.
+    var survivor = group_copy(&t, &refs[0], root);
+    var branch = group_copy(&t, &refs[0], 2);
+    for (var i: usize = 0; i < 2; i++) {
+        var id = flex_add(&t, branch);
+        var height: f32 = i == 0 ? 4 : 6;
+        flex_edit(&t, id).height = flex_points(height);
+        refs[id] = YGNodeNewWithConfig(cfg);
+        YGNodeStyleSetHeight(refs[id], height);
+        YGNodeInsertChild(refs[branch], refs[id], i);
+    }
+    flex_layout(&t, branch, 76, 10, FlexDirection.Ltr);
+    YGNodeCalculateLayout(refs[branch], 76, 10, convert(u32, FlexDirection.Ltr));
+    var owner = group_copy(&t, &refs[0], root);
+    if !flex_swap_child(&t, owner, branch, 0) { trap("Cannot claim branch", 0); }
+    YGNodeSwapChild(refs[owner], refs[branch], 0);
+    var borrower = group_copy(&t, &refs[0], owner);
+    flex_edit(&t, borrower).height = flex_points(40);
+    YGNodeStyleSetHeight(refs[borrower], 40);
+    var slot: FlexListener = default;
+    var events = flex_events(&slot, 1);
+    if !flex_listen(&events, bits(usize, &g), group_event) { trap("Missing listener", 0); }
+    t.events = &events;
+    for (var id: usize = 1; id <= t.count; id++) {
+        g.address[id] = bits(usize, refs[id]);
+        flex_node(&t, id).context = bits(usize, &g);
+        flex_node(&t, id).dirtied = group_dirty;
+        YGNodeSetDirtiedFunc(refs[id], native_dirty);
+    }
+    // Omitting 9 would leave its first slot dangling. Never finalize
+    // such a group in C++. Check the rejected Tower operation is inert.
+    var partial: usize[4] = {5, 6, 7, 8};
+    if flex_finalize_group(&t, &partial[0], 4) { trap("Lost a live borrower", 0); }
+    compare_flag(&c, "atomic", g.local == 0 && t.released == 0);
+    compare_nodes(&t, &refs[0], &c, false);
+
+    if !flex_finalize_group(&t, ids, 5) { trap("Closed group rejected", 0); }
+    if wrong && seed == 1 { g.entries[1].owner = 0; }
+    for (var i: usize = 0; i < 5; i++) {
+        YGNodeFinalize(refs[ids[i]]);
+        refs[ids[i]] = null;
+    }
+    compare_flag(&c, "retired", g.local == 5 && g.native == 5 && t.released == 5);
+    compare_flag(&c, "silent", g.dirty_local == 0 && g.dirty_native == 0);
+    compare_slots(&t, &refs[0], &c, false, true);
+    printf("GROUP %s seed=%zu retired=%zu seen=%zu %s local=%u native=%u\n", c.name, seed, g.local,
+        c.visits, "dirty", convert(u32, g.dirty_local), convert(u32, g.dirty_native));
+    for (var id: usize = 1; id <= survivor; id++) { YGNodeSetDirtiedFunc(refs[id], null); }
+    YGConfigSetContext(cfg, null);
+    YGNodeFreeRecursive(refs[survivor]);
+    oracle_close(cfg, &refs[0]);
+    return c.errors;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong-owner") == 0;
+    if !wrong && argc != 1 { return 2; }
+    var first: usize[5] = {8, 5, 6, 7, 9};
+    var last: usize[5] = {9, 7, 6, 5, 8};
+    var mixed: usize[5] = {6, 8, 7, 9, 5};
+    var errors = retire(1, &first[0], wrong);
+    errors += retire(2, &last[0], wrong);
+    errors += retire(3, &mixed[0], wrong);
+    printf("TOTAL %s errors=%zu\n", "group", errors, 0, 0, "", 0, 0);
+    return errors == 0 ? 0 : 1;
+}

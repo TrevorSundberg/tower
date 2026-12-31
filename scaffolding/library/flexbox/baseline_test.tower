@@ -327,3 +327,36 @@ test() {
         assert(c.nodes[0].layout.raw.height == (pass == 0 ? 30.75 : 31), "cached baseline rounding");
     }
 }
+
+// A wrapped reference on the second flex line stays outside the first
+// baseline after a display change. A fresh grid has no such line break.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var c: LineCase = default;
+        line_begin(&c, 100, 60);
+        line_box(&c, 1, 20, 30);
+        var panel = line_box(&c, 1, 20, 20);
+        panel.axis = FlexAxis.Row;
+        panel.wrap = FlexWrap.Wrap;
+        panel.items = FlexAlign.Start;
+        panel.content = FlexAlign.Start;
+        var slots: FlexTrack[3] = default;
+        slots[0].min = { unit: FlexTrackUnit.Points, value: 20 };
+        slots[1].min = { unit: FlexTrackUnit.Points, value: 10 };
+        slots[2] = slots[1];
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &slots[0], count: 1 };
+        grid.rows.tracks = { data: &slots[1], count: 2 };
+        panel.grid = &grid;
+        line_box(&c, 3, 20, 10);
+        line_box(&c, 3, 20, 10);
+        flex_reference(&c.tree, 5, true);
+        if i == 0 {
+            line_run(&c);
+            line_at(&c, 3, 20, 20, 20, 20);
+        }
+        flex_edit(&c.tree, 3).display_grid = true;
+        line_run(&c);
+        line_at(&c, 3, 20, i == 0 ? 20 : 10, 20, 20);
+    }
+}

@@ -216,6 +216,11 @@ struct FlexNode {
     last_scale: f32; last_errata: u32; last_version: u32;
     last_offer: f32; origin: FlexSides;
     last_generation: u32;
+    // A grid inherits the last flex line assigned to each child.
+    later_line: bool;
+    // Swapping an owned slot leaves the previous child with the same
+    // owner, outside its list. Only affected owners need a reverse scan.
+    displaced: bool; may_have_displaced: bool;
 }
 
 // Optional synchronous observations. One stream belongs to a single
@@ -551,6 +556,15 @@ fn flex_make_node(tree: FlexTree*, parent: usize, config: FlexConfig*, publish: 
         flex_dirty(tree, parent);
     }
     return id;
+}
+
+fn flex_has_displaced(tree: FlexTree*, id: usize): bool {
+    if !flex_node(tree, id).may_have_displaced { return false; }
+    for (var i: usize = 0; i < tree.count; i++) {
+        var child = &tree.nodes[i];
+        if child.displaced && child.parent == id { return true; }
+    }
+    return false;
 }
 
 fn flex_note_insertion(owner: FlexNode*, child: FlexNode*): void {

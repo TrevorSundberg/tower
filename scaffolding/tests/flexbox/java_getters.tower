@@ -3124,6 +3124,87 @@ fn minimum_retries(p: Probe*): i32 {
     return p.trace_misses + p.seen_misses + p.offsets + p.wrong_direction == 0 ? 0 : 1;
 }
 
+// The label finishes its RTL minimum and ordinary measurement in the
+// row preview. Its baseline throws before the row has a layout. Retrying
+// the narrow offer must begin with a baseline, without another minimum.
+fn nested_minimum(p: Probe*): i32 {
+    push_frame(p);
+    defer pop_frame(p);
+    var probes = recorders(p);
+    var failure = direction_recorder(p, probes.array, true, 5, 0, probes.exception);
+    p.ordinal = 1;
+    p.turn = true;
+    p.inspect = true;
+    var c: MethodPanel = default;
+    panel_begin(&c, p, 5);
+    var invoke = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    var klass = find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer");
+    var zero: u64 = 0;
+    invoke(p.env, c.policy, member(p, klass, "setErrata", "(I)V"), &zero);
+    require_result(p, !flex_java_pending(p.env), "automatic minimum");
+    flex_config_errata(&c.config, 0);
+    c.tree.errata = 0;
+    panel_attach(&c);
+    panel_size(&c, 1, FlexDimension.Height, flex_points(12));
+    c.nodes[2].style.axis = FlexAxis.Row;
+    c.nodes[2].style.items = FlexAlign.Baseline;
+    send(p, c.refs[2], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &probes.row);
+    send(p, c.refs[2], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &probes.align[convert(usize, FlexAlign.Baseline)]);
+    panel_size(&c, 3, FlexDimension.Width, flex_points(12));
+    panel_size(&c, 3, FlexDimension.Height, flex_points(16));
+    panel_size(&c, 4, FlexDimension.Basis, flex_points(17));
+    panel_factor(&c, 4, false);
+    var sig = "(Lcom/facebook/yoga/YogaMeasureFunction;)V";
+    send(p, c.refs[4], "setMeasureFunction", sig, &probes.measure.callback);
+    send(p, c.refs[4], "setMinContentMeasureFunction", sig, &probes.minimum.callback);
+    var calls: CallbackTrace = { tree: &c.tree, view: &c.views[4], sequence: p.sequence, index: 4, env: p.env, ..default };
+    flex_set_measure(&c.tree, 5, bits(usize, &calls), completed_measure);
+    flex_set_min_measure(&c.tree, 5, successful_minimum);
+    c.nodes[4].baseline = read_baseline;
+    var storage: FlexBackup[5];
+    var layout = member(p, p.klass, "calculateLayout", "(FF)V");
+    var dirty = exception_state(&c, 4);
+    for (var stage: u32 = 0; stage < 4; stage++) {
+        var failing = stage == 1;
+        var width: f32 = stage == 0 ? 70 : 20;
+        var dir = stage == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        var recorder = failing ? failure : probes.baseline;
+        calls.exception = failing ? probes.exception : null;
+        if stage < 3 {
+            set_direction(p, c.refs[0], &c.tree, 1, dir);
+            send(p, c.refs[4], "setBaselineFunction", "(Lcom/facebook/yoga/YogaBaselineFunction;)V", &recorder.callback);
+        }
+        var args: u64[2] = { convert(u64, bits(u32, width)), convert(u64, bits(u32, convert(f32, 50))) };
+        start_native(p.env, p.klass, &c.refs[0], 5, p.cases, stage);
+        invoke(p.env, c.refs[0], layout, &args[0]);
+        if failing { verify_exception(p, probes.exception); }
+        else { require_result(p, !flex_java_pending(p.env), "native"); }
+        var fault = flex_java_layout_with_events(p.env, &c.tree, 1, width, 50, dir, &storage[0], 5, tower_events());
+        finish_events(&c.tree, failing);
+        if failing {
+            verify_exception(p, probes.exception);
+            require_result(p, fault.kind == FlexFaultKind.Baseline && fault.id == 5, "label baseline");
+        } else {
+            require_result(p, fault.kind == FlexFaultKind.None && !flex_java_pending(p.env), "retry");
+            require_result(p, flex_java_publish(&c.tree, 1, &c.views[0], 5), "publication");
+        }
+        check_inputs(p, probes.array, stage, &c.refs[0], 5);
+        var n = check_trace(p, probes.array, probes.minimum, &calls.minimum, "minimum");
+        var m = check_trace(p, probes.array, probes.measure, &calls.measure, "measure");
+        var b = check_trace(p, probes.array, recorder, &calls.baseline, "baseline");
+        printf("nested stage=%u minimum=%u ordinary=%u baseline=%u\n", stage, n, m, b);
+        if n != (failing ? 1 : 0) || m != (stage < 2 ? 1 : 0) || b != (failing ? 1 : (stage == 3 ? 0 : 4)) {
+            p.trace_misses++;
+        }
+        dirty += exception_state(&c, stage);
+        if !failing {
+            for (var i: usize = 0; i < 5; i++) { set_seen(p, c.refs[i], &c.views[i]); }
+        }
+    }
+    printf("nested snapshots=%u edges=%u trace=%u dirty=%u\n", p.snapshots, p.edges, p.trace_misses, dirty);
+    return p.trace_misses + p.seen_misses + p.offsets + p.wrong_direction + dirty == 0 ? 0 : 1;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     var basis_control = argc == 4 && strcmp(argv[3], "--wrong-basis-lookup") == 0;
     var basis_lookup = basis_control || (argc == 4 && strcmp(argv[3], "--basis-lookup") == 0);
@@ -3156,8 +3237,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     var policy = argc == 4 && strcmp(argv[3], "--policy") == 0;
     var logger = argc == 4 && strcmp(argv[3], "--logger") == 0;
     var minimum_retry = argc == 4 && strcmp(argv[3], "--minimum-retry") == 0;
+    var nested_retry = argc == 4 && strcmp(argv[3], "--nested-minimum") == 0;
     if argc != 3 && !basis_lookup && !child_lookup && !layout_rtl && !layout_margin && !layout_state && !layout_edges &&
-        !inner_grid && !minimum_retry && !logger && !policy && !lane && !turn && !nan_mode && !measure_only && !delayed &&
+        !inner_grid && !nested_retry && !minimum_retry && !logger && !policy && !lane && !turn && !nan_mode && !measure_only && !delayed &&
         !(argc == 4 && strcmp(argv[3], "--exceptions") == 0) { return 2; }
     var options: Option[3] = default;
     options[0].text = "-Xcheck:jni";
@@ -3179,6 +3261,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         else if layout_margin || layout_edges { status = kotlin_layout_edges(&p, margin_control || edge_control, layout_margin); }
         else if layout_state { status = kotlin_layout_state(&p, state_control); }
         else if logger { status = logger_checks(&p); }
+        else if nested_retry { status = nested_minimum(&p); }
         else if minimum_retry { status = minimum_retries(&p); }
         else if policy { status = policy_checks(&p); }
         else if inner_grid { status = grid_retry_checks(&p); }

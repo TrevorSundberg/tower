@@ -182,7 +182,7 @@ with the copy of TypeScript installed in the reference workspace.
     -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/java_getters"
   "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" 2> "$out/getters.err"
   test ! -s "$out/getters.err"
-  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels inner-grid minimum-retry logger; do
+  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels inner-grid minimum-retry nested-minimum logger; do
     "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" \
       "--$group" > "$out/getters-$group.log" 2> "$out/getters-$group.err" || exit 1
     if [ "$group" = nan ] || [ "$group" = logger ]; then
@@ -230,7 +230,7 @@ with the copy of TypeScript installed in the reference workspace.
     "$out/java_getters.o" "$out/host.o" "$out/posix.o" \
     -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$view/check"
   opts=("-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$view")
-  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels inner-grid minimum-retry logger; do
+  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels inner-grid minimum-retry nested-minimum logger; do
     "$view/check" "${opts[@]}" "--$group" --events > "$view/$group.log" 2> "$view/$group.err"
     cmp "$out/getters-$group.err" "$view/$group.err"
     grep -Fx 'EVENTS differing_passes=0 differences=0' "$view/$group.log"
@@ -461,6 +461,15 @@ these attempts only the beginning of the pass is visible.
 Those groups together, counting the overlapping measurement subset
 once, match 27,621 events in 3,273 attempts. The extra end control
 fails all 891 interruptions, each with exactly one difference.
+
+`--nested-minimum` separately checks a five-node card. Lay out a
+heading above an icon and label at width 70 in LTR. Switch to RTL
+at width 20 and throw from the first label baseline. After the
+exception, the last successful publication remains visible. Retry at
+20 and then repeat unchanged. The retry starts with the baseline
+because the leaf completed its ordinary measurement before the throw.
+Compare 25 snapshots, 675 edge reads and 51 events. An extra end
+event must fail only the interrupted attempt.
 
 `--lane-panels` puts a stack inside a regular grid or another stack.
 It compares the first panel when a later child throws. It checks the
