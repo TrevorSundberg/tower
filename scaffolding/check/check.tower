@@ -10,6 +10,7 @@ import engine;
 import order;
 import results;
 import helpers;
+import {is_landing, landing} from landing;
 import parity;
 import steps;
 import table;
@@ -23,6 +24,8 @@ import tree_types;
 //     check --list          the names of all steps
 //     check --fresh ...     without results of earlier runs
 //     check --tree ID ...   a tree that Git has, instead of the files
+//     check --land          brings the commits of this clone into main. landing.tower explains
+//                           that, and what Git's hooks start with --commit and --push
 //
 // docs/ci/check.md explains it. The rows are in the area_*.tower files.
 
@@ -70,6 +73,7 @@ fn check_main(): i32 {
         if words.length == 2 && words.data[0] == "parity" { return compare_with_old_check(words.data[1]); }
         return run_helper(&words);
     }
+    if words.length != 0 && is_landing(words.data[0]) { return landing(&words, check_tree); }
     var place: Place = default;
     var tree: ByteBuffer = default;
     for (var i: usize = 0 .. words.length) {

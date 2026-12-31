@@ -1,0 +1,9 @@
+import tower;
+import steps;
+
+// The way of a commit into main: landing.tower and its rules.
+fn area_landing(check: Check*): void {
+    step(check, {name: "landing/rules", run: "{first} --test {scaffolding}/check/landing_rules_test.tower --foundation {scaffolding}/foundation.tower",
+        reads: "{scaffolding}/check {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
+        shows: "6 tests passed", ..default});
+}

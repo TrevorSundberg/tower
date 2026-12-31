@@ -1,0 +1,118 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.text_builder;
+import library.vector;
+
+// Runs Git and keeps what it says.
+//
+//     var git: Git = default;
+//     if !git_open(&git, scratch) { ... }
+//     defer git_close(&git);
+//     if !git.words("rev-parse --verify --quiet").word(name).run() { ... git.errors ... }
+//     var id = git.line();
+
+struct Git {
+    folder: u8*;             // where Git runs. Null is this program's folder
+    environment: u8**;       // as in ProcessOptions. Null is this program's
+    next: vector(u8*);       // the next command
+    input: u8*;              // a file with its standard input. Null is this program's
+    said: ByteBuffer;        // what the last command printed
+    errors: ByteBuffer;      // and what it wrote as errors
+    status: i32;             // and its exit status. 127 if Git can't be started
+    files: TextBuilder;      // a folder of its own, for the files that catch all that
+}
+
+fn git_no_memory(): void { trap("No memory left to run Git", 0); }
+
+// `scratch` is an existing folder. What a killed program left there goes away after a day.
+fn git_open(git: Git*, scratch: u8*): bool {
+    directory_scan(scratch, scratch, git_remove_old);
+    for (var attempt = 0 .. 100) {
+        git.files.clear();
+        git.files.text(scratch).text("/git-").hex(clock_now(), 0);
+        if directory_make(git.files.c_text()) == 0 { return true; }
+    }
+    return false;
+}
+fn git_remove_old(scratch: void*, name: u8*, status: FileStatus*): void {
+    var day: i64 = 86400;
+    if !text_starts_with(name, "git-") || clock_unix_seconds() - status.modified / 1000000000 < day { return; }
+    var folder: TextBuilder = default; defer folder.dispose();
+    folder.text(bits(u8*, scratch)).text("/").text(name);
+    tree_remove(folder.c_text());
+}
+fn git_file(folder: TextBuilder*, name: u8*): u8* {
+    var path: TextBuilder = default;
+    path.text(folder.span()).text("/").text(name);
+    var text = path.c_text();
+    if text == null { git_no_memory(); }
+    return text;
+}
+fn git_close(git: Git*): void {
+    tree_remove(git.files.c_text());
+    git.files.dispose();
+    git_forget(git);
+    vector_dispose(&git.next);
+    bytes_dispose(&git.said);
+    bytes_dispose(&git.errors);
+}
+fn git_forget(git: Git*): void {
+    foreach (var word in &git.next) { free(word); }
+    git.next.length = 0;
+    free(git.input);
+    git.input = null;
+}
+
+fn git_push(git: Git*, word: ByteSpan): void {
+    var copy = text_copy(word);
+    if copy == null || !vector_push(&git.next, copy) { git_no_memory(); }
+}
+// Adds one word to the next command, whatever it contains.
+fn Git_word(git: Git*, word: ByteSpan): Git* {
+    if git.next.length == 0 { git_push(git, "git"); }
+    git_push(git, word);
+    return git;
+}
+// Adds words that have one space between them.
+fn Git_words(git: Git*, text: u8*): Git* {
+    var words = span_split(text, " ");
+    foreach (var &word in &words) { git.word(word); }
+    return git;
+}
+// The next command reads this text.
+fn Git_with_input(git: Git*, text: ByteSpan): Git* {
+    git.input = git_file(&git.files, "input");
+    if file_write_atomic(git.input, text.data, text.length) != 0 { trap("Can't write a file for Git", 0); }
+    return git;
+}
+// Runs it and waits. True if its exit status is 0.
+fn Git_run(git: Git*): bool {
+    var output = git_file(&git.files, "output"); var errors = git_file(&git.files, "errors");
+    defer { free(output); free(errors); git_forget(git); }
+    if !vector_push(&git.next, null) { git_no_memory(); }
+    var child: ChildProcess = default;
+    var options: ProcessOptions = {folder: git.folder, environment: git.environment, input: git.input,
+        output: output, errors: errors, ..default};
+    git.said.length = 0;
+    git.errors.length = 0;
+    git.status = 127;
+    if !process_open(&child, git.next.data, &options) || !process_wait(&child) { return false; }
+    var most: usize = 1 << 30;
+    if file_read_all(output, most, &git.said) == 0 && file_read_all(errors, most, &git.errors) == 0 { git.status = child.status; }
+    return git.status == 0;
+}
+
+// What it printed, borrowed until the next command.
+fn Git_text(git: Git*): ByteSpan { return {data: git.said.data, length: git.said.length}; }
+// The same without the last line end.
+fn Git_line(git: Git*): ByteSpan {
+    var text = git.text();
+    if span_ends_with(text, "\n") { text.length--; }
+    return text;
+}

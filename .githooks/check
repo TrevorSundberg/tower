@@ -1,0 +1,40 @@
+#!/bin/sh
+# Starts the complete check (scaffolding/check/check.tower) for Git's hooks, and for
+# "sh .githooks/check --land". Compiles it first when it is missing or its sources are newer.
+cd "${0%/*}/.." || exit
+folder=.git
+[ -d .git ] || folder=$(git rev-parse --git-dir) || exit
+folder=$folder/tower-check
+program=$folder/check.exe new=$folder/new.$$
+
+compile() (
+  case $(uname -sm) in
+  'Linux x86_64') set -- linux-x64/tower --cc "$(command -v clang-19 || command -v clang)" ;;
+  MINGW* | MSYS*)
+    llvm=$(cygpath -m "${TOWER_LLVM_ROOT:-$HOME/.cache/tower/llvm-19.1.1}")
+    [ -d "$llvm" ] || powershell -NoProfile -ExecutionPolicy Bypass \
+      -File playground/scripts/install_windows_llvm.ps1 "$llvm" || exit
+    PATH=$(cygpath "$llvm")/bin:$PATH
+    set -- windows-x64/tower.exe --cc "$llvm/bin/clang.exe" --link bootstrap/windows-x64/lib/kernel32.lib ;;
+  *) echo "This repository has no compiler for $(uname -sm) yet"; exit 1 ;;
+  esac
+  echo 'Compiling the check program'
+  # It gets the time from before, so that an edit during the compilation counts next time.
+  mkdir -p "$folder" && touch "$new.time" &&
+    "bootstrap/$@" scaffolding/check/check.tower -o "$new" --foundation scaffolding/foundation.tower \
+      --providers scaffolding/host/tool_targets.tower && touch -r "$new.time" "$new"
+)
+
+if [ ! -f "$program" ] || [ -n "$(find scaffolding/*.tower scaffolding/check scaffolding/library \
+  scaffolding/host bootstrap -newer "$program" -print -quit)" ]; then
+  if compile </dev/null >&2; then
+    # Windows can rename a running program, but not replace it. The new one deletes it later.
+    [ ! -f "$program" ] || mv "$program" "$folder/old.$$"
+    mv -n "$new" "$program"
+  else
+    echo "The check program can't be compiled, so nothing was checked" >&2
+    program=false
+  fi
+  rm -f "$new" "$new.time"
+fi
+exec "$program" "$@"
