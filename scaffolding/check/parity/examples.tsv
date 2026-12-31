@@ -2,6 +2,7 @@
 editors/tower: tests/grammar.tower, the colors of the TextMate grammar	editor/highlighting
 editors/tower: tests/highlighting.tower, the colors of the TextMate grammar	editor/highlighting
 compiled_object/project.tower: a C object in a Tower program, as object and as stripped archive, for x64 and arm64 under QEMU	examples/libtransformed.a has the object
+compiled_object/project.tower: a C object in a Tower program, as object and as stripped archive, for x64 and arm64 under QEMU	examples/a program for Arm calls the function
 intgine/standalone: Linux x64, ABI	intgine/states	on the computer's own system
 intgine/standalone: Linux x64, math	intgine/states	on the computer's own system
 intgine/standalone: Linux x64, serial scenes	intgine/states	on the computer's own system

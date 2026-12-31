@@ -12,7 +12,7 @@ it directly to the indexed GNU archive writer and writes the result to
 ## Run it on any computer
 
 ```sh
-sh .githooks/check examples/transformed examples/package examples/libtransformed.a
+sh .githooks/check examples/transformed examples/package examples/libtransformed.a "examples/a program for Arm"
 ```
 
 This compiles the function for Arm, writes the object as text with
@@ -20,7 +20,9 @@ This compiles the function for Arm, writes the object as text with
 [package_anywhere.tower](package_anywhere.tower) with `--embed-text`. The
 program needs no assembler and no section names, so it builds for every
 system. It writes the library, and LLVM's tools take the object out of it
-again, which must have the same bytes.
+again, which must have the same bytes. A program for Linux on Arm links the
+library, runs in a small machine on every computer, and prints what
+[reference.expected](reference.expected) says.
 
 ## Run the older way on Linux x86-64
 

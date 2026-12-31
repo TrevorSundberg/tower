@@ -48,7 +48,7 @@ fn every_example(check: Check*): void {
     set_number(check, "lanes", convert(u64, lanes));
     for (var lane: u32 = 0 .. lanes) {
         set_number(check, "lane", convert(u64, lane));
-        reading_step(check, {name: "examples/every module, {lane} of {lanes}", shows: " modules without a mistake, 0 with one", memory: 1500,
+        reading_step(check, {name: "examples/every module, {lane} of {lanes}", shows: " modules without a mistake, 0 with one", memory: 700,
             run: line_text(&line), ..default});
     }
 }
@@ -87,4 +87,8 @@ fn compiled_object(check: Check*): void {
         shows: "transformed in transformed.o\n0000000000000000 T transformed", ..default});
     step(check, {name: "examples/out of libtransformed.a", run: "{llvm}/bin/llvm-ar{exe} x {object}/libtransformed.a", folder: "{object}/out", makes: "examples/compiled-object/out/transformed.o", ..default});
     step(check, {name: "examples/libtransformed.a has the object", run: "{check} do same {object}/transformed.o {object}/out/transformed.o", silent: true, ..default});
+    step(check, {name: "examples/reference (program)", makes: "examples/compiled-object/reference", depfile: "{object}/reference.d", reads: "{linux-libc}/arm64",
+        run: "{tower} {object-sources}/reference.tower --target aarch64-unknown-linux-gnu --sysroot {linux-libc}/arm64 --link {object}/libtransformed.a --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --cc {clang} -o {object}/reference --depfile {object}/reference.d", ..default});
+    step(check, {name: "examples/a program for Arm calls the function", run: "{object}/reference", machine: "linux-arm64",
+        with: "QEMU_LD_PREFIX={linux-libc}/arm64", reads: "{linux-libc}/arm64", prints: "5\n26\n-7", ..default});
 }
