@@ -18,6 +18,7 @@ var MarkBlock: u8 = 0xfb;       // the header of a block of the heap starts here
 var MarkHeap: u8 = 0xfa;        // between two blocks
 var MarkReturned: u8 = 0xfd;    // in a block that the program has given back
 var MarkStack: u8 = 0xf1;       // the lower end of a function's variables. Up to 0xf3 are beside them
+var MarkStackEnd: u8 = 0xf3;    // the upper end, and what is left of their place behind it
 var MarkOver: u8 = 0xf5;        // variables of a function that has returned
 var MarkGlobal: u8 = 0xf9;      // beside a global variable
 var MarkNothing: u8 = 254;      // near address 0. The checked-in compiler for Linux can't read 0xfe

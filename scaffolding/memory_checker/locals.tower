@@ -26,9 +26,8 @@ fn frame_end(frame: u64, bytes: u64): u64* { return bits(u64*, frame + bytes - 8
 
 // The place for this many bytes, or 0 if they have to stay on the stack.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/asan/asan_fake_stack.cpp FakeStack::Allocate, OnMalloc, SetShadow adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_fake_stack.cpp FakeStack::Allocate, OnMalloc, SetShadow adapted
 //   Differs: a ring has 1 MiB for each size, and its frames say themselves whether they are in use
-//   Behind: since LLVM 21 the program may not use the rest of the frame behind its variables. Here it may
 fn locals_open(size: u64): u64 {
     if size > LargestFrame { return 0; }
     var frame = frame_size(size);
@@ -47,7 +46,8 @@ fn locals_open(size: u64): u64 {
         var end = frame_end(place, frame.bytes);
         if (*end & 1) != 0 { continue; }
         *end = bits(u64, caller.frames[caller.depth].name) * 2 + 1;
-        mark(place, frame.bytes, MarkUsable);
+        mark(place, size, MarkUsable);
+        mark(place + size, frame.bytes - size, MarkStackEnd);
         return place;
     }
 }

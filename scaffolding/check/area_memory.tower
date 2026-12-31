@@ -42,8 +42,9 @@ fn memory_programs(check: Check*): void {
             finds_mistake(check, "{place}/{mistake}", "{mistake-shows}\n{place-shows}");
         }
     }
-    var others: MemoryMistake[22] = {
+    var others: MemoryMistake[23] = {
         {"heap/far-behind", "write of 1 byte at\n399 bytes behind the end of a block of 4096 bytes\n#0 write_byte"},
+        {"stack/far-behind", "write of 1 byte at\nbeside the variables of far_on_stack: array of 200 bytes\n#0 write_byte"},
         {"stack/between-locals", "beside the variables of between_locals: first of 21 bytes, second of 21 bytes\n#0 read_byte"},
         {"global/behind-text", "right behind the global variable tower.string\n#0 read_byte\n#1 behind_text"},
         {"heap/read-after-free", "read of 1 byte at\na block of 8 bytes that it has given back before\nIt was given back by the main thread:\ngive_back\nread_after_free"},

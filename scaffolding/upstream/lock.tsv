@@ -12,12 +12,9 @@ freebsd	lib/msun/src/k_sin.c	(c)	15.2.0	1993 by Sun Microsystems, Inc
 freebsd	lib/msun/src/k_sin.c	__kernel_sin	15.2.0	1f4206e4378e5dbb
 freebsd	lib/msun/src/k_sin.c	half	15.2.0	b4ad1ccdee1b22c3
 llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	FakeStack::AddrIsInFakeStack	23.1.8	6d3b4cf2a7192bab
-llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	FakeStack::Allocate	19.1.1	b9b6b44a40c4b877
 llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	FakeStack::Allocate	23.1.8	b9b6b44a40c4b877
 llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	OnFree	23.1.8	1798f7169ec36fcb
-llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	OnMalloc	19.1.1	98f1482abc8d9571
 llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	OnMalloc	23.1.8	98f1482abc8d9571
-llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	SetShadow	19.1.1	179c5e21e4e50b72
 llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	SetShadow	23.1.8	532d8062587801ac
 llvm	compiler-rt/lib/asan/asan_flags.inc	"ASAN_FLAG(int, malloc_fill_byte,"	23.1.8	c35094764d45b053
 llvm	compiler-rt/lib/asan/asan_flags.inc	"ASAN_FLAG(int, max_malloc_fill_size,"	23.1.8	06b04720c3064f22

@@ -68,6 +68,12 @@ fn new_block(size: usize): u8* {
 }
 // Large arrays are often missed by more than a few bytes.
 fn far_behind(over: usize): void { var block = new_block(4096); write_byte(block, 4095 + over * 400); free(block); }
+// LLVM asks for 320 bytes for the variables of this function, and their place has 512.
+fn far_on_stack(over: usize): void {
+    var array: u8[200];
+    fill(&array[0], 5, countof(array));
+    write_byte(&array[0], countof(array) - 1 + over * 101);
+}
 fn between_locals(over: usize): void {
     var first: u8[ArraySize]; var second: u8[ArraySize];
     fill(&first[0], 5, countof(first)); fill(&second[0], 5, countof(second));
@@ -234,8 +240,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         {"global/copy-from-behind", in_global, copy_from_behind},
         {"heap/fill-behind", in_heap, fill_behind}, {"stack/fill-behind", on_stack, fill_behind}, {"global/fill-behind", in_global, fill_behind}
     };
-    var others: Program[22] = {
-        {"heap/far-behind", far_behind}, {"stack/between-locals", between_locals}, {"global/behind-text", behind_text},
+    var others: Program[23] = {
+        {"heap/far-behind", far_behind}, {"stack/far-behind", far_on_stack}, {"stack/between-locals", between_locals}, {"global/behind-text", behind_text},
         {"heap/read-after-free", read_after_free}, {"heap/write-after-free", write_after_free}, {"heap/read-after-moving", read_after_moving},
         {"heap/read-after-thread", read_after_thread}, {"stack/read-after-return", read_after_return},
         {"heap/free-twice", free_twice}, {"heap/free-middle", free_middle}, {"stack/free", free_local}, {"global/free", free_global},
