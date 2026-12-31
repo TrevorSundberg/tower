@@ -290,12 +290,17 @@ fn checked_line(context: usize, width: f32, height: f32): f32 {
 
 // The grid has resolved the new start padding before the nested label
 // fails. A hit at the previous width reuses the rectangle but keeps
-// those edges. A direction change requires a new baseline on retry.
+// those edges. Direction and scale changes require a fresh baseline.
+// The last two cases interrupt measurement before final placement.
 test() {
-    for (var turn = 0; turn < 2; turn++) {
+    for (var turn = 0; turn < 5; turn++) {
+        var rtl = turn == 1;
+        var rescale = turn == 2 || turn == 3;
+        var preview = turn >= 3;
         var nodes: FlexNode[4];
         var backup: FlexBackup[4];
         var tree = flex_tree(&nodes[0], countof(nodes));
+        if rescale { tree.scale = 2; }
         var columns: FlexTrack[2] = default;
         columns[0].min = { unit: FlexTrackUnit.Points, value: 30 };
         columns[1].min = { unit: FlexTrackUnit.Fr, value: 1 };
@@ -310,7 +315,14 @@ test() {
         root.direction = FlexDirection.Ltr;
         flex_set(&root.padding, FlexEdge.Start, flex_percent(10));
         flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(12);
-        flex_edit(&tree, flex_add(&tree, 1)).height = flex_percent(50);
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        panel.height = flex_percent(50);
+        if preview {
+            tree.errata &= ~FlexLegacyPercentWidth;
+            columns[1].min = { unit: FlexTrackUnit.Points, value: 120 };
+            root.max_width = flex_percent(100);
+            panel.width = flex_percent(100);
+        }
         var text = flex_node(&tree, flex_add(&tree, 3));
         text.style.height = flex_points(8);
         var label: CheckedLabel = default;
@@ -318,27 +330,148 @@ test() {
         text.context = check.context;
         text.baseline = checked_line;
         flex_layout(&tree, 1, 140, 40, FlexDirection.Ltr);
-        assert(label.calls == 1 && nodes[0].layout.padding.left == 14);
+        var queries: usize = preview ? 2 : 1;
+        assert(label.calls == queries && nodes[0].layout.padding.left == 14);
+        if preview { assert(nodes[0].layout.overflow); }
 
-        var dir = turn == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
-        if turn != 0 { flex_edit(&tree, 1).direction = dir; }
-        label.failure = turn == 0 ? 0 : 17;
+        var dir = rtl ? FlexDirection.Rtl : FlexDirection.Ltr;
+        if rtl { flex_edit(&tree, 1).direction = dir; }
+        if rescale { tree.scale = 1; }
+        label.failure = rtl ? 17 : 0;
         label.invalid_line = true;
         var fault = flex_try_layout_keep_completed(&tree, 1, 100, 40, dir, check, &backup[0], countof(backup), null);
-        assert(fault.kind == (turn == 0 ? FlexFaultKind.UndefinedBaseline : FlexFaultKind.Baseline));
-        assert(fault.id == 4 && fault.cause == label.failure && label.calls == 2);
+        assert(fault.kind == (rtl ? FlexFaultKind.Baseline : FlexFaultKind.UndefinedBaseline));
+        assert(fault.id == 4 && fault.cause == label.failure && label.calls == queries + 1);
         assert(nodes[0].layout.direction == dir && nodes[0].layout.size.width == 140);
-        assert((turn == 0 ? nodes[0].layout.padding.left : nodes[0].layout.padding.right) == 10);
+        assert((rtl ? nodes[0].layout.padding.right : nodes[0].layout.padding.left) == 10);
         assert(!tree.retain_completed && text.context == check.context);
+        if preview { assert(!nodes[0].layout.overflow); }
 
         label.failure = 0;
         label.invalid_line = false;
-        var width: f32 = turn == 0 ? 140 : 100;
+        if rescale { tree.scale = 2; }
+        var width: f32 = rtl ? 100 : 140;
+        var calls = queries + 1;
+        if rtl || rescale { calls += queries; }
         for (var i = 0; i < 2; i++) {
             fault = flex_try_layout_keep_completed(&tree, 1, width, 40, dir, check, &backup[0], countof(backup), null);
             assert(fault.kind == FlexFaultKind.None && nodes[0].layout.size.width == width);
-            assert((turn == 0 ? nodes[0].layout.padding.left : nodes[0].layout.padding.right) == 10);
-            assert(label.calls == (turn == 0 ? 2 : 3) && nodes[2].layout.position.top == 8);
+            assert((rtl ? nodes[0].layout.padding.right : nodes[0].layout.padding.left) == (rescale ? 14 : 10));
+            assert(label.calls == calls && nodes[2].layout.position.top == 8);
         }
+    }
+}
+
+// The later baseline sees the completed panel's child before the root
+// can publish its layout. Checking the boxes after failure misses this.
+struct CheckedSibling { text: FlexNode*; calls: usize; }
+
+fn checked_sibling_line(context: usize, width: f32, height: f32): f32 {
+    var sibling = bits(CheckedSibling*, context);
+    var box = &sibling.text.layout;
+    assert(!sibling.text.dirty && sibling.text.new_layout);
+    assert(box.position.left == 7 && box.position.top == 3);
+    assert(box.size.width == 11 && box.size.height == 8);
+    sibling.calls++;
+    return sibling.calls == 1 ? FlexUndefined : height;
+}
+
+test() {
+    var nodes: FlexNode[4];
+    var backup: FlexBackup[4];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var columns: FlexTrack[2] = default;
+    columns[0].min = { unit: FlexTrackUnit.Points, value: 30 };
+    columns[1].min = { unit: FlexTrackUnit.Points, value: 70 };
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 22 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: countof(columns) };
+    grid.rows.tracks = { data: &row, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    root.items = FlexAlign.Baseline;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.items = FlexAlign.Start;
+    flex_set(&panel.padding, FlexEdge.Left, flex_points(7));
+    flex_set(&panel.padding, FlexEdge.Top, flex_points(3));
+    var label: CheckedLabel = { width: 11, ..default };
+    var check: FlexCheck = { context: bits(usize, &label), inspect: checked_cause };
+    flex_set_measure(&tree, flex_add(&tree, 2), check.context, checked_label);
+    var sibling: CheckedSibling = { text: &nodes[2], ..default };
+    var icon = flex_node(&tree, flex_add(&tree, 1));
+    icon.style.height = flex_points(12);
+    icon.context = bits(usize, &sibling);
+    icon.baseline = checked_sibling_line;
+    for (var i = 0; i < 3; i++) {
+        var fault = flex_try_layout_keep_completed(&tree, 1, 100, 40, FlexDirection.Ltr, check, &backup[0], countof(backup), null);
+        assert(fault.kind == (i == 0 ? FlexFaultKind.UndefinedBaseline : FlexFaultKind.None));
+        assert(label.calls == 1 && sibling.calls == (i == 0 ? 1 : 2));
+    }
+}
+
+// Baseline queries see the previous sibling's provisional edges. RTL
+// placement and reverse wrapping reflect them only after alignment.
+fn checked_reverse_line(context: usize, width: f32, height: f32): f32 {
+    var sibling = bits(CheckedSibling*, context);
+    var edge = sibling.text.layout.position;
+    assert(edge.left == 0 && edge.right == 5);
+    assert(edge.top == (sibling.calls == 0 ? 0 : (sibling.calls == 1 ? 32 : 7)));
+    sibling.calls++;
+    return height;
+}
+
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Baseline;
+    row.wrap = FlexWrap.Reverse;
+    flex_set(&row.padding, FlexEdge.Left, flex_points(7));
+    flex_set(&row.padding, FlexEdge.Right, flex_points(5));
+    flex_set(&row.padding, FlexEdge.Top, flex_points(3));
+    var text = flex_edit(&tree, flex_add(&tree, 1));
+    text.width = flex_points(11);
+    text.height = flex_points(8);
+    var sibling: CheckedSibling = { text: &nodes[1], ..default };
+    var icon = flex_node(&tree, flex_add(&tree, 1));
+    icon.style.width = flex_points(20);
+    icon.style.height = flex_points(12);
+    icon.baseline = checked_reverse_line;
+    icon.context = bits(usize, &sibling);
+    flex_layout(&tree, 1, 100, 40, FlexDirection.Rtl);
+    assert(sibling.calls == 3);
+    assert(nodes[1].layout.position.left == 84 && nodes[1].layout.position.top == 28);
+}
+
+// An auto row measures its child before placing it. A failed first
+// measurement publishes direction and padding but leaves no cache hit.
+test() {
+    var nodes: FlexNode[2];
+    var backup: FlexBackup[2];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var column: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 100 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &column, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.direction = FlexDirection.Ltr;
+    root.display_grid = true;
+    root.grid = &grid;
+    root.items = FlexAlign.Start;
+    var label: CheckedLabel = { width: 11, failure: 17, ..default };
+    var check: FlexCheck = { context: bits(usize, &label), inspect: checked_cause };
+    var text = flex_edit(&tree, flex_add(&tree, 1));
+    flex_set(&text.padding, FlexEdge.Start, flex_percent(10));
+    flex_set_measure(&tree, 2, check.context, checked_label);
+    for (var i = 0; i < 3; i++) {
+        var fault = flex_try_layout_keep_completed(&tree, 1, 100, 40, FlexDirection.Ltr, check, &backup[0], countof(backup), null);
+        assert(fault.kind == (i == 0 ? FlexFaultKind.Measure : FlexFaultKind.None));
+        if i == 0 { assert(fault.id == 2 && fault.cause == 17); }
+        assert(nodes[1].layout.direction == FlexDirection.Ltr && nodes[1].layout.padding.left == 10);
+        assert(label.calls == (i == 0 ? 1 : 2));
+        label.failure = 0;
     }
 }

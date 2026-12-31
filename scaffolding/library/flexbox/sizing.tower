@@ -418,7 +418,12 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
             flex_send(tree.events, { kind: FlexEventKind.MeasureBegin, id: flex_event_id(tree, node), ..default });
         }
         tree.measuring = node;
+        if !layout && tree.retain_completed {
+            node.previewing = true;
+            history.edge_width = owner.width;
+        }
         content = node.measure(node.context, x, y);
+        if !layout && tree.retain_completed { node.previewing = false; }
         tree.measuring = null;
         // The warning sees the original callback output. Observers see
         // the usable dimensions, including zero for an invalid axis.

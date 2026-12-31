@@ -221,6 +221,7 @@ struct FlexNode {
     // Swapping an owned slot leaves the previous child with the same
     // owner, outside its list. Only affected owners need a reverse scan.
     displaced: bool; may_have_displaced: bool;
+    previewing: bool;
 }
 
 // Optional synchronous observations. One stream belongs to a single

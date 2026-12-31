@@ -74,7 +74,8 @@ fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
         var before = &storage[i].original;
         // A visit resolves direction and edges before entering children.
         // Until placement finishes, its old rectangle remains visible.
-        if node.visited && !node.cached {
+        var entering = node.previewing || (node.visited && !node.cached);
+        if entering {
             before.layout.direction = node.layout.direction;
             before.layout.margin = node.layout.margin;
             before.layout.border = node.layout.border;
@@ -85,10 +86,12 @@ fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
         // Clearing a hidden subtree completes its root without filling
         // a normal layout cache entry.
         var cleared = node.zeroed && node.new_layout;
-        if !cleared && (!node.visited || !node.cached) {
-            // Descendants may have completed in the new direction. A
-            // retry in the old direction must walk this parent again.
-            if node.visited && node.last_direction != before.last_direction {
+        if !cleared && (!node.visited || entering) {
+            // Descendants can finish with the new direction or scale.
+            // Returning to the old settings must visit this parent again.
+            if entering && !flex_current_layout(before, node.owner_direction, flex_errata(tree, node),
+                flex_version(node), flex_scale(tree, node), flex_web_basis(tree, node),
+                flex_uses_lanes(tree, node), tree.fused_sizes) {
                 before.cached = false;
                 before.measurement.valid = false;
                 before.history.count = 0;
@@ -117,9 +120,10 @@ fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
             }
             // A resize can fail without retiring the last layout. A hit
             // at the old width keeps the edges from the failed attempt.
-            if node.visited && before.cached {
-                before.history.edge_width = node.last_owner.width;
-                before.rejected_edges = !flex_same(node.last_owner.width, before.last_owner.width);
+            if entering && before.cached {
+                var width = node.previewing ? node.history.edge_width : node.last_owner.width;
+                before.history.edge_width = width;
+                before.rejected_edges = !flex_same(width, before.last_owner.width);
             }
             before.intrinsic_width = flex_saved_minimum(node.intrinsic_width, before, tree.generation);
             before.intrinsic_height = flex_saved_minimum(node.intrinsic_height, before, tree.generation);

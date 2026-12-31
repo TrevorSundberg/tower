@@ -366,21 +366,34 @@ fn no_exception(context: usize): usize { return 0; }
 // Modes 0..11 vary the first layout, direction, padding and scale.
 // Modes 12..19 resize the owner with a constant direction, first on
 // a free root and then on a grid still attached to another node.
+// Modes 20..35 change scale at failure or retry, on the tree or a
+// versioned config. Modes 36..51 interrupt the initial measurement
+// of a content-sized grid, with and without a change of scale.
 fn baseline_history(api: LayoutEntry*, mode: usize, calls: usize*): usize {
-    var attached = mode >= 16;
+    var sample: usize = mode >= 20 ? mode - 20 : 0;
+    var preview = mode >= 36;
+    var configured = preview ? (sample & 2) != 0 : (sample & 8) != 0;
+    var attached = mode >= 20 ? (sample & 4) != 0 : mode >= 16;
     var resize = mode >= 12;
     var warm = resize || (mode % 3) != 0;
     var restore = resize ? mode % 2 != 0 : (mode % 3) == 2;
-    var fractional = resize ? mode % 4 >= 2 : mode >= 6;
+    var fractional = mode >= 20 || (resize ? mode % 4 >= 2 : mode >= 6);
     var wide = resize || (mode / 3) % 2 != 0;
     var nodes: FlexNode[5];
     var refs: ReferenceNode*[6] = default;
     var backup: FlexBackup[5];
     var tree = flex_tree(&nodes[0], countof(nodes));
     tree.scale = fractional ? 2 : 0;
+    var policy = flex_config();
+    if preview {
+        flex_config_remove(&policy, FlexLegacyPercentWidth);
+        tree.errata = policy.errata;
+    }
+    if configured { ensure(flex_config_scale(&policy, tree.scale)); }
     var columns: FlexTrack[2] = default;
     columns[0].min = { unit: FlexTrackUnit.Points, value: 30 };
     columns[1].min = { unit: FlexTrackUnit.Fr, value: 1 };
+    if preview { columns[1].min = { unit: FlexTrackUnit.Points, value: 120.25 }; }
     var rows: FlexTrack[2] = default;
     rows[0].min = { unit: FlexTrackUnit.Points, value: 22 };
     rows[1].min = { unit: FlexTrackUnit.Points, value: 18 };
@@ -399,6 +412,10 @@ fn baseline_history(api: LayoutEntry*, mode: usize, calls: usize*): usize {
     var panel_id = flex_add(&tree, id);
     var panel = flex_edit(&tree, panel_id);
     panel.height = flex_percent(50);
+    if preview {
+        root.max_width = flex_percent(100);
+        panel.width = flex_percent(100);
+    }
     var span: FlexGrid = default;
     span.rows.end = flex_grid_line(2, true);
     panel.grid = &span;
@@ -409,6 +426,9 @@ fn baseline_history(api: LayoutEntry*, mode: usize, calls: usize*): usize {
     var native: Baselines = default;
     label.context = bits(usize, &local);
     label.baseline = baseline;
+    if configured {
+        for (var k: usize = 0; k < tree.count; k++) { nodes[k].config = &policy; }
+    }
     var cfg = oracle_open(&tree, &refs[0], countof(refs));
     defer oracle_close(cfg, &refs[0]);
     YGNodeSetContext(refs[label_id], &native);
@@ -424,6 +444,14 @@ fn baseline_history(api: LayoutEntry*, mode: usize, calls: usize*): usize {
         }
         var width: f32 = initial ? 140 : 100;
         if fractional { width += 0.25; }
+        if mode >= 20 && mode < 44 {
+            var change_on_retry = !preview && (sample & 2) != 0;
+            var lower = change_on_retry ? step >= 2 : step == 1;
+            var density: f32 = lower ? 1 : 2;
+            if configured { ensure(flex_config_scale(&policy, density)); }
+            else { tree.scale = density; }
+            YGConfigSetPointScaleFactor(cfg, density);
+        }
         local.count = 0;
         local.fail = step == 1;
         native = local;
@@ -455,10 +483,11 @@ fn baseline_history(api: LayoutEntry*, mode: usize, calls: usize*): usize {
 fn baseline_histories(api: LayoutEntry*): i32 {
     var calls: usize = 0;
     var bad: usize = 0;
-    for (var mode: usize = 0; mode < 20; mode++) {
+    var cases: usize = 52;
+    for (var mode: usize = 0; mode < cases; mode++) {
         if baseline_history(api, mode, &calls) != 0 { bad++; }
     }
     printf("CATCH %s cases=%zu rejected=%zu observed=%zu %s calls=%u failed=%u\n",
-        "grid", 20, api.rejected, api.comparisons, "baselines", convert(u32, calls), convert(u32, bad));
-    return bad == 0 && api.rejected == 20 && api.comparisons == 320 && calls == 52 ? 0 : 1;
+        "grid", cases, api.rejected, api.comparisons, "baselines", convert(u32, calls), convert(u32, bad));
+    return bad == 0 && api.rejected == cases && api.comparisons == 896 && calls == 172 ? 0 : 1;
 }

@@ -222,8 +222,8 @@ with the copy of TypeScript installed in the reference workspace.
     opts=("-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$checks" --grid-baseline)
     key="$checks/$mode-grid"
     FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" > "$key.log" 2> "$key.err"
-    grep -Fx "CATCH grid cases=20 rejected=20 observed=320 baselines calls=52 failed=0" "$key.log"
-    test "$(grep -c '^Expect custom baseline function to not return NaN$' "$key.err")" = 20
+    grep -Fx "CATCH grid cases=52 rejected=52 observed=896 baselines calls=172 failed=0" "$key.log"
+    test "$(grep -c '^Expect custom baseline function to not return NaN$' "$key.err")" = 52
     rc=0
     FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" --wrong-retry > "$key-control.log" 2> "$key-control.err" || rc=$?
     test "$rc" = 1
@@ -284,13 +284,15 @@ modes use the same native reference. The portable library and its unit
 tests run independently of this comparison.
 
 With `--grid-baseline`, the same driver invokes C++ directly on every
-successful layout. Only the 20 deliberately invalid baselines use the
+successful layout. Only the 52 deliberately invalid baselines use the
 exception handler. Each emits the expected diagnostic on standard error.
 The driver compares the callback arguments, then reads every node after
 the failure, the retry and the repeat. Some retries return to the previous
-width. Two grids that look identical immediately after the error can
-differ on the next cache hit. The control adds one point to a recorded
-callback height in history 13.
+width. Histories 20 through 35 change scale before failure or retry.
+Histories 36 through 51 measure an auto-width grid before placement.
+Compare its padding and overflow as soon as the baseline fails. A
+retry at the old width must revisit the children if the scale changed.
+The control adds one point to a recorded callback height in history 13.
 
 The [layout getter comparison](../scaffolding/tests/flexbox/java_getters.tower)
 uses the original native library through OpenJDK with `-Xcheck:jni`.

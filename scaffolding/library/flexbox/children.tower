@@ -515,15 +515,16 @@ fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): 
     var owner = flex_node(tree, parent);
     var node = flex_node(tree, child);
     if node.parent != 0 && !(node.parent == parent && node.displaced) { return false; }
-    if flex_component(tree, parent) == child || flex_contains(tree, node, parent) ||
-        flex_listed(tree, owner, child) { return false; }
+    if flex_component(tree, parent) == child || flex_contains(tree, node, parent) { return false; }
     var pos = flex_front(owner);
     var previous: usize = 0;
     while pos.id != 0 && pos.index != index {
         previous = pos.id;
         pos = flex_next(tree, pos);
     }
-    if pos.id == 0 { return false; }
+    // A shallow copy may claim the original child in place after its
+    // previous owner releases it. A second slot would be a duplicate.
+    if pos.id == 0 || (pos.id != child && flex_listed(tree, owner, child)) { return false; }
     flex_finish_display_edit(tree);
     var old = flex_node(tree, pos.id);
     if old.parent == parent {

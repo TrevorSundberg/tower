@@ -686,3 +686,83 @@ test() {
     assert(bits(u32, nodes[3].layout.position.left) == 0xff800000);
     assert(bits(u32, nodes[3].layout.position.right) == 0x7f800000);
 }
+
+// After a resize the row or column fits its content. Adding and removing
+// the outer margin puts the measured width just below a half pixel.
+test() {
+    for (var axis = 0; axis < 2; axis++) {
+        var a: Allocation = default;
+        allocation_begin(&a, FlexUndefined, FlexUndefined, false, false);
+        flex_config_remove(&a.options, FlexLegacyPercentWidth);
+        var root = flex_edit(&a.tree, 1);
+        root.axis = axis == 0 ? FlexAxis.Row : FlexAxis.Column;
+        root.max_width = flex_percent(60);
+        flex_set(&root.margin, FlexEdge.Right, flex_points(10.4));
+        flex_set(&root.padding, FlexEdge.Left, flex_points(2.5));
+        var child = allocation_child(&a, 1);
+        child.width = flex_percent(50);
+        child.height = flex_points(11);
+        var fixed = allocation_child(&a, 1);
+        fixed.width = flex_points(2045);
+        fixed.height = flex_points(11);
+        flex_layout(&a.tree, 1, 3000, 40, FlexDirection.Ltr);
+        assert(a.storage[0].layout.size.width == 1800);
+        flex_layout(&a.tree, 1, 4096, 40, FlexDirection.Ltr);
+        assert(a.storage[0].layout.size.width == 2047);
+        assert(bits(u32, a.storage[0].layout.raw.width) == 0x44ffefff);
+        assert(bits(u32, a.storage[1].layout.raw.width) == 0x447f9ffe);
+
+        // The same outer offer is used for authored dimensions.
+        root = flex_edit(&a.tree, 1);
+        root.width = flex_points(2047.5);
+        root.height = flex_points(2047.5);
+        flex_set(&root.margin, FlexEdge.Bottom, flex_points(10.4));
+        flex_edit(&a.tree, 2).height = flex_percent(50);
+        flex_layout(&a.tree, 1, 4096, 4096, FlexDirection.Ltr);
+        assert(a.storage[0].layout.size.width == 2047 && a.storage[0].layout.size.height == 2047);
+        assert(bits(u32, a.storage[0].layout.raw.height) == 0x44ffefff);
+        assert(bits(u32, a.storage[1].layout.raw.height) == 0x447feffe);
+    }
+}
+
+// An exact root gives the line its minimum but publishes the maximum.
+// An auto row with a percentage child measures its width before
+// placement. An auto column resolves that percentage against its floor.
+test() {
+    for (var mode = 0; mode < 12; mode++) {
+        var a: Allocation = default;
+        var row = mode < 6;
+        var shape = mode % 6;
+        var exact = shape % 2 == 1;
+        var length: f32 = exact ? 100 : FlexUndefined;
+        allocation_begin(&a, row ? length : FlexUndefined, row ? FlexUndefined : length, false, false);
+        flex_config_remove(&a.options, FlexLegacyPercentWidth);
+        var root = flex_edit(&a.tree, 1);
+        if row {
+            root.min_width = flex_points(100);
+            root.max_width = flex_points(50);
+        } else {
+            root.axis = FlexAxis.Column;
+            root.min_height = flex_points(100);
+            root.max_height = flex_points(50);
+        }
+        if shape >= 2 {
+            var child = allocation_child(&a, 1);
+            var main = shape < 4 ? flex_percent(50) : flex_points(100);
+            child.width = row ? main : flex_points(11);
+            child.height = row ? flex_points(11) : main;
+        }
+        for (var pass = 0; pass < 2; pass++) {
+            var owner: f32 = pass == 0 ? FlexUndefined : 200;
+            flex_layout(&a.tree, 1, row ? owner : 40, row ? 40 : owner, FlexDirection.Ltr);
+            var size = a.storage[0].layout.size;
+            var capped = exact || shape == 4 || (row && shape == 2);
+            assert((row ? size.width : size.height) == (capped ? 50 : 100));
+            assert(a.storage[0].layout.overflow == (shape == 4));
+            if shape >= 2 {
+                var inner = a.storage[1].layout.size;
+                assert((row ? inner.width : inner.height) == (shape < 4 ? 50 : 100));
+            }
+        }
+    }
+}
