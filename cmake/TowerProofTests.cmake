@@ -12,12 +12,13 @@ tower_runtime_object(tower-proof-exports "${proof_root}/tests/proof_lean_exporte
 tower_runtime_object(tower-proof-capacity "${proof_root}/tests/proof_lean_capacity.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-held "${proof_root}/tests/proof_lean_saved_loan.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-returned "${proof_root}/tests/proof_lean_return_input.tower" "${proof_triple}")
+# The first object includes library/bytes, so of tower-compiler-utilities only utf8 is linked.
 add_executable(tower-proof-check "${tower-proof-check_OBJECT}" "${tower-proof-decisions_OBJECT}"
   "${tower-proof-copies_OBJECT}" "${tower-proof-exports_OBJECT}" "${tower-proof-capacity_OBJECT}" "${tower-proof-held_OBJECT}"
-  "${tower-proof-returned_OBJECT}")
+  "${tower-proof-returned_OBJECT}" "${CMAKE_CURRENT_BINARY_DIR}/tower-compiler-utf8.o")
 set_target_properties(tower-proof-check PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(tower-proof-check PRIVATE tower-compiler-parser-nodes tower-compiler-semantics
-  tower-compiler-entities tower-compiler-utilities tower-compiler-memory tower-parser-fixtures)
+  tower-compiler-entities tower-compiler-memory tower-parser-fixtures)
 add_test(NAME tower-proof-swap COMMAND tower-proof-check --mutations
   "${proof_root}" "${proof_examples}/swap.tower")
 add_test(NAME tower-proof-triangle COMMAND tower-proof-check --mutations
@@ -326,12 +327,13 @@ if(TOWER_LEAN_KERNEL)
         --foundation "${proof_root}/foundation.tower" --providers "${proof_root}/host/tool_targets.tower"
         --cc "${TOWER_RUNTIME_HOST_CC}" -o "${program}" --depfile "${program}.d"
       DEPFILE "${program}.d" DEPENDS "${proof_root}/${source}.tower" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
-    add_custom_target(${name} ALL DEPENDS "${program}")
+    # Ninja builds a file by its name, so a target of the same name would be a second rule for it.
+    add_custom_target(${name}-program ALL DEPENDS "${program}")
     set(${name}_PROGRAM "${program}" PARENT_SCOPE)
   endfunction()
   tower_lean_tool(tower-check-lean tools/check_lean)
   tower_lean_program(tower-prove tools/prove)
-  add_dependencies(tower-prove tower-proof-check tower-check-lean)
+  add_dependencies(tower-prove tower-proof-check tower-check-lean-program)
   tower_lean_program(tower-proof-lean-entry-checks tests/proof_entry_main)
   add_test(NAME tower-proof-lean-entry-checks COMMAND tower-proof-lean-entry-checks)
   tower_lean_program(tower-lean-successor examples/proofs/successor)
