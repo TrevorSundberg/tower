@@ -1,0 +1,25 @@
+import tower;
+
+// The versions of a guest that native_reload.tower loads one after the other. The function in
+// each is "import tower; export fn calc(p:u32*, out:u32*):u32 { BODY }".
+struct GuestEdit { path: u8*; body: u8*; result: u32; first_output: u32; second_output: u32; read_mask: u32; changes_read_address: bool; }
+var GuestEdits: type = array_type(GuestEdit, 10);
+
+fn guest_edits(edits: GuestEdits*): void {
+    var original = init(GuestEdit) { path: "./sum.so", body: "var v=p[0]+p[1]; out[0]=v; return v;", result: 5, first_output: 5, second_output: 0, read_mask: 3, changes_read_address: false };
+    var branch = init(GuestEdit) { path: "./branch.so",
+        body: "var v=p[0]; out[0]=v; if v<16 {v+=p[2];} else {v+=p[3];} out[1]=v; return v;",
+        result: 7, first_output: 2, second_output: 7, read_mask: 5, changes_read_address: true };
+    *edits = {
+        original,
+        {"./product.so", "var v=p[0]*p[1]; out[0]=v; return v;", 6, 6, 0, 3, false},
+        {"./load.so", "var v=p[0]*p[2]; out[0]=v; return v;", 10, 10, 0, 5, false},
+        {"./store.so", "var v=p[0]*p[2]; out[1]=v; return v;", 10, 0, 10, 5, false},
+        {"./extra_store.so", "var v=p[0]*p[2]; out[0]=p[1]; out[1]=v; return v;", 10, 3, 10, 7, false},
+        {"./no_store.so", "return p[0]*p[2];", 10, 0, 0, 5, false},
+        branch,
+        {"./loop.so", "var v:u32=0; for(var i:usize=0;i<3;i++){v+=p[i];} out[1]=v; return v;", 10, 0, 10, 7, false},
+        {"./short_loop.so", "var v:u32=0; for(var i:usize=0;i<2;i++){v+=p[i];} out[1]=v; return v;", 5, 0, 5, 3, false},
+        original
+    };
+}

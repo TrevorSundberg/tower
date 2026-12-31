@@ -1,8 +1,9 @@
 import tower;
+import plain_printf;
 import .library.clock;
 
-// The POSIX functions with which test programs measure, for Windows. A program that calls
-// them links this module as a unit of its own.
+// The POSIX functions with which test programs measure, print and load libraries, for Windows.
+// A program that calls them links this module as a unit of its own.
 struct PosixStamp { seconds: i64; nanoseconds: i64; }
 // PROCESS_MEMORY_COUNTERS
 struct PosixMemory {
@@ -58,3 +59,16 @@ export fn getrusage(who: i32, usage: i64*): i32 {
     usage[8] = convert(i64, memory.faults);
     return 0;
 }
+
+// A path may have slashes. LoadLibrary would look for "./name" in other folders too.
+extern fn GetFullPathNameA(path: u8*, size: u32, out: u8*, name: u8**): u32;
+extern fn LoadLibraryA(path: u8*): void*;
+extern fn GetProcAddress(library: void*, name: u8*): void*;
+extern fn FreeLibrary(library: void*): i32;
+export fn dlopen(path: u8*, flags: i32): void* {
+    var whole: u8[260];
+    var length = GetFullPathNameA(path, convert(u32, countof(whole)), &whole[0], null);
+    return length == 0 || convert(usize, length) >= countof(whole) ? null : LoadLibraryA(&whole[0]);
+}
+export fn dlsym(library: void*, name: u8*): void* { return GetProcAddress(library, name); }
+export fn dlclose(library: void*): i32 { return FreeLibrary(library) == 0 ? -1 : 0; }

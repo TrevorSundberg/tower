@@ -184,13 +184,14 @@ fn execution_world_tests(request: DriverRequest*): void {
     var view = entity_view_open(anchor);
     execution_check(view != null, "Root admission test pins the existing world");
     for(var width: u32 = 4; width <= 8; width *= 2) {
+        if !execution_covers(width) { continue; }
         execution_input_normalization_trial(width, second_modules);
         execution_root_failure_trial(null, first_modules, width, WorkBudgetError.Invalid);
         execution_root_failure_trial(first, first_modules, width, WorkBudgetError.Busy);
     }
     entity_view_close(view);
     entity_release(anchor);
-    for(var width: u32 = 4; width <= 8; width *= 2) { execution_borrowed_source_trials(first, first_modules, width); }
+    for(var width: u32 = 4; width <= 8; width *= 2) { if execution_covers(width) { execution_borrowed_source_trials(first, first_modules, width); } }
     var source: u8* = "import tower; fn identity(T:type,value:T):T { return value; } fn answer():i32 { return 42; } var staged=comptime(answer()); var result:decltype(identity(staged))=staged; print(result);";
     var graph: ExecutionSession = default;
     var fast: ExecutionSession = default;

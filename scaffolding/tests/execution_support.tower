@@ -46,6 +46,11 @@ extern fn syntax_component_type(): void*;
 extern fn parser_match_get_type(): void*;
 
 fn execution_error(message: u8*, detail: u8*): void { puts(message); puts(detail); }
+
+// The size of the pointers that a run covers, so that two runs can share a long suite. 0 is both.
+var execution_only_width: u32 = 0;
+fn execution_covers(width: u32): bool { return execution_only_width == 0 || execution_only_width == width; }
+
 fn execution_append_text(text: ByteBuffer*, value: u8*): bool { return bytes_append(text, value, strlen(value)); }
 extern fn entity_retain(node: void*): usize;
 

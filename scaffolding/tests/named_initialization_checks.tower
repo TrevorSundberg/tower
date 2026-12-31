@@ -82,6 +82,7 @@ fn named_initialization_tests(modules: void*, root: u8*): void {
     execution_check(formatted.text.length == again.text.length
         && memcmp(formatted.text.data, again.text.data, formatted.text.length) == 0, "Named initialization source formatting is idempotent");
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var graph: ExecutionSession = default;
         var fast: ExecutionSession = default;
         execution_compile(&graph, source.data, width, modules);

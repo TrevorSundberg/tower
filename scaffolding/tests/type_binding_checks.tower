@@ -26,6 +26,7 @@ fn type_binding_tests(modules: void*, root: u8*): void {
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var graph: ExecutionSession = default;
         var fast: ExecutionSession = default;
         defer execution_session_close(&graph);
@@ -104,6 +105,7 @@ fn type_object_abi_tests(modules: void*): void {
     // graph independently of the foreign/export declaration rejection hook.
     var source = "import tower;struct AbiSafe{next:AbiSafe*;value:i32;}struct AbiHidden{next:AbiHidden*;value:type;}fn abi_safe(value:AbiSafe*):void{}fn abi_record(value:AbiHidden*):void{}fn abi_array(value:AbiHidden[2]*):void{}fn abi_callback(value:function(type)):void{}fn abi_callback_parameter(value:function(void,AbiHidden*)):void{}";
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var session: ExecutionSession = default;
         defer execution_session_close(&session);
         execution_compile(&session, source, width, modules);
@@ -151,6 +153,7 @@ fn type_object_reachability_trial(modules: void*, source: u8*, wanted: bool, wid
 
 fn type_object_reachability_tests(modules: void*): void {
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         type_object_reachability_trial(modules, "import tower;print(42);", false, width);
         type_object_reachability_trial(modules,
             "import tower;fn unused():type{var result:type=i32;return result;}print(42);", false, width);
@@ -172,6 +175,7 @@ fn type_construction_tests(modules: void*, root: u8*, bedrock: u8*, foundation: 
     defer vector_dispose(&source);
     units_read(root, "/tests/type_construction_execution.tower", &source);
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var graph: ExecutionSession = default;
         var fast: ExecutionSession = default;
         defer execution_session_close(&graph);
@@ -250,6 +254,7 @@ fn type_construction_runtime_trial(modules: void*, source: u8*, output: u8*, dia
 fn type_construction_runtime_tests(modules: void*): void {
     var capability = "Type construction requires compile-stage capability";
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         type_construction_runtime_trial(modules,
             "import tower;fn function(width:usize):type{var result:type=integer_type(width,1);return result;}fn forwarded():type{return function(32);}var Selected:type=forwarded();print(sizeof(Selected));",
             "4\n", "", width);
@@ -285,6 +290,7 @@ fn computed_type_argument_tests(modules: void*, root: u8*, bedrock: u8*, foundat
     defer vector_dispose(&source);
     units_read(root, "/tests/computed_type_arguments.tower", &source);
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var graph: ExecutionSession = default;
         var fast: ExecutionSession = default;
         defer execution_session_close(&graph);
@@ -330,6 +336,7 @@ fn type_object_tests(modules: void*, root: u8*, bedrock: u8*, foundation: u8*): 
     defer vector_dispose(&source);
     units_read(root, "/tests/type_object_values.tower", &source);
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var graph: ExecutionSession = default;
         var fast: ExecutionSession = default;
         defer execution_session_close(&graph);

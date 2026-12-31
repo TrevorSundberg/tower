@@ -126,9 +126,11 @@ fn runtime_libraries(check: Check*): void {
     unit(check, "core/work", "compiler/units/work_{os}.tower");
     archive(check, "core/threads", check.system == CheckSystem.Windows ? "core/work" : "core/work find:work_thread_entry");
     unit(check, "core/clock", "host/clock_{os}.tower");
-    // clock_gettime and getrusage for test programs that measure with them.
-    if check.system == CheckSystem.Windows { unit(check, "core/posix", "tests/posix_windows.tower"); }
-    set(check, "posix", check.system == CheckSystem.Windows ? "core/posix" : "");
+    // Functions of POSIX that test programs print and measure with. Linux has them all, and macOS
+    // passes the values of printf in another way than those of other functions.
+    var linux = check.system == CheckSystem.Linux;
+    if !linux { unit(check, "core/posix", check.system == CheckSystem.Windows ? "tests/posix_windows.tower" : "tests/plain_printf.tower"); }
+    set(check, "posix", linux ? "" : "core/posix");
     // An allocator that counts and can refuse. It serves one thread, so a program with it
     // needs core/work-serial too, which has the functions of core/threads without threads.
     // Both have to stand before the libraries in the list.

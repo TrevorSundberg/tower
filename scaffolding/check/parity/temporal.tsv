@@ -43,3 +43,23 @@ verify_release: package without Clang, compile_2	execution/package without Clang
 verify_release: package without Clang, library	execution/package without Clang: library
 verify_release: package without Clang, foreign_library	execution/package without Clang: foreign library
 verify_release: package without Clang, link	execution/package without Clang: link
+tower-temporal-scalar-project	temporal/scalar with recording	the project only ran the other steps in order
+tower-temporal-scalar-recorder	temporal/scalar/recorder.o
+tower-temporal-scalar-ordinary-object	temporal/scalar/guest.o
+tower-temporal-scalar-tracked-object	temporal/scalar/recorded-guest.o
+tower-temporal-scalar-bulk-ordinary	temporal/scalar/bulk.o
+tower-temporal-scalar-tracked-link	temporal/scalar/recorded (program)
+tower-temporal-scalar-ordinary-link	temporal/scalar/plain (program)
+tower-temporal-scalar-bulk-rejection	temporal/scalar refuses memmove
+tower-temporal-scalar-ordinary	temporal/scalar without recording
+tower-temporal-scalar-tracked	temporal/scalar with recording
+tower-stronghold-lifetimes	temporal/stronghold-lifetimes
+tower-graph-temporal	temporal/graph-temporal
+tower-compiler-source-opcodes	temporal/source scans
+tower-temporal-heap-opcodes	temporal/heap-opcodes
+tower-temporal-opcodes	temporal/temporal-opcodes
+tower-temporal-heap-retirement	temporal/heap-retirement
+tower-temporal-heap-fast	temporal/heap-fast
+tower-temporal-heap-fast-retirement	temporal/heap-fast-retirement
+tower-temporal-heap-checkpoint	temporal/heap-checkpoint
+tower-temporal-heap-checkpoint-retirement	temporal/heap-checkpoint-retirement

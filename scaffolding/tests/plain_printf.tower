@@ -1,0 +1,11 @@
+import tower;
+import {print_values} from print_values;
+
+// printf for test programs on Windows, where it is part of C's headers and not of its library, and
+// on macOS, which passes the arguments of such functions in another way. A test program declares
+// it with as many values as it needs, up to these eight, and the format says how many there are.
+export fn printf(format: u8*, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64): i32 {
+    var values: u64[8] = {a, b, c, d, e, f, g, h};
+    print_values(format, &values[0]);
+    return 0;
+}

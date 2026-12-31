@@ -69,6 +69,7 @@ fn execution_output_storage_tests(request: DriverRequest*): void {
     output_storage_invocation();
     var source = "import tower; print(7); print(123456789); print(9);";
     for(var width: u32 = 4; width <= 8; width *= 2) {
+        if !execution_covers(width) { continue; }
         var budget: WorkBudget = default;
         var world: void* = null;
         execution_check(work_budget_init(&budget, 1, FastStorageBudgetBytes, 1)

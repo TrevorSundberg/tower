@@ -17,15 +17,33 @@ fn area_execution(check: Check*): void {
     unit(check, "execution/meaning", "tests/execution_meaning.tower");
     program(check, "execution/suites", "execution/suites execution/meaning core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
 
-    suite(check, "core", "Tower execution, Foundation round trips and package contracts passed");
-    suite(check, "functions", "Function values: typed calls, nullability, staging, cache, round trips and worker determinism pass.");
-    suite(check, "negation", "Integer negation: zero, signed minima, unsigned wrapping, staging and Foundation pass.");
-    suite(check, "floating", "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.");
+    both_sizes(check, "core", "78 trials: both engines and an independent Foundation transcript agree\nTower execution, Foundation round trips and package contracts passed");
+    both_sizes(check, "body-type-queries", "workers=1 checked\nworkers=4 checked");
+    suite(check, "editor", "Editor observations: typed document and retained completion scopes agree at workers 1/2/4/8.");
+    suite(check, "forward-references", "Unknown local 'later'");
     suite(check, "retained-sources", "Retained source edits/repeats/failure repair and suspended execution replacement: exact results and zero owners passed.");
+    suite(check, "rejection", "Early execution rejection, terminal state and owner reuse passed.");
+    suite(check, "source-rejection", "Source execution roots, exports, recursion and capability checks passed.");
+    suite(check, "encoder-rejection", "Encoder profile, target and bounded-size rejection passed.");
+    suite(check, "type-construction", "Constructor operand order, suspension, receipts and runtime capability passed at both widths.");
+    both_sizes(check, "types", "Source types: definitions, aliases, staging, target layouts, Foundation and workers pass.");
+    suite(check, "aggregate-capture", "Aggregate captures: nested values, private copies, Foundation and workers pass.");
+    both_sizes(check, "aggregate-stages", "Staged aggregates: nested fields, arrays, exact bits, typed callbacks, relocated storage, Foundation and workers pass.");
+    both_sizes(check, "known", "Known bindings: separate immutability/staging, effects, Foundation and worker determinism pass.");
+    suite(check, "attributes", "Declaration attributes: typed constructors, callbacks, arrays, diagnostics, Foundation and workers pass.");
+    suite(check, "functions", "Function values: typed calls, nullability, staging, cache, round trips and worker determinism pass.");
+    suite(check, "narrow", "Narrow integers: widths, signedness, layout, staging, cache, round trips and worker determinism pass.");
+    suite(check, "negation", "Integer negation: zero, signed minima, unsigned wrapping, staging and Foundation pass.");
+    suite(check, "named-initialization", "Named initialization: execution, Foundation round trips, worker counts and diagnostics pass.");
+    suite(check, "struct-values", "Struct values: shallow copies, calls, returns, sequencing, Foundation and workers pass.");
+    suite(check, "floating", "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.");
     // The program finds its files no matter where it runs, also among them.
     reading_step(check, {name: "execution/floating in the compiler's folder", run: "{build}/execution/suites{exe} {scaffolding} floating",
         folder: "{scaffolding}", shows: "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.", ..default});
     declared_tests(check);
+    pointer_order(check);
+    test_blocks(check);
+    staged_capture(check);
     small_programs(check);
     package_checks(check, "development package", "");
     package_checks(check, "package without Clang", "PATH={build}/without-clang");
@@ -49,17 +67,72 @@ fn declared_tests(check: Check*): void {
     }
 }
 
+// What LLVM code with pointers means after it became Foundation, for 4 and 8 byte pointers.
+fn pointer_order(check: Check*): void {
+    var sizes: u8*[2] = {"4", "8"};
+    foreach (var bytes in &sizes) {
+        set(check, "bytes", bytes);
+        var passed = "Canonical Graph/Fast: output0, workers1/4, identical text and zero owners passed.";
+        reading_step(check, {name: "execution/pointer order {bytes}", shows: passed,
+            run: "{build}/execution/suites{exe} {scaffolding} backend-pointer-execute {scaffolding}/tests/backend_pointer_order.tower {bytes}", ..default});
+        reading_step(check, {name: "execution/constant address {bytes}", shows: passed,
+            run: "{build}/execution/suites{exe} {scaffolding} backend-pointer-execute {scaffolding}/tests/backend_constant_address.tower {bytes}", ..default});
+        reading_step(check, {name: "execution/signed pointer order {bytes}",
+            shows: "Signed ptr icmp: eight literal rows/effects, Graph/Fast1/4, exact ordinary rejection and zero owners passed.",
+            run: "{build}/execution/suites{exe} {scaffolding} backend-signed-pointer signed_pointer.tower {bytes}", ..default});
+    }
+}
+
+// Test blocks that call the compiler. A file without _test also runs the tests of what it
+// imports, so one of these is enough.
+fn test_blocks(check: Check*): void {
+    // What the driver asks of an operating system. The files that the tests import too stay
+    // hidden in here.
+    step(check, {name: "execution/system source", makes: "execution/system.tower",
+        run: "{check} do write {build}/execution/system.tower '{driver}'", ..default});
+    set(check, "asked", "--keep driver_clock --keep driver_platform_absolute --keep driver_platform_executable --keep driver_platform_exists");
+    set(check, "asked", "{asked} --keep driver_platform_lock_directory --keep driver_platform_make_executable --keep driver_platform_regular");
+    set(check, "asked", "{asked} --keep driver_platform_remove --keep driver_platform_run --keep driver_platform_run_status");
+    set(check, "asked", "{asked} --keep driver_platform_separator --keep driver_platform_spirv_distinct --keep driver_platform_temporary");
+    bound_unit(check, "execution/system", "{build}/execution/system.tower", "{asked} --keep driver_platform_write --exports bound");
+    unit(check, "execution/support", "tests/execution_support.tower");
+    archive(check, "execution/services", "execution/system execution/support execution/meaning");
+    set(check, "services", "execution/services core/frontend core/backend-checks core/interpreter core/threads");
+    blocks(check, "module_body_type_checks", 24);
+    blocks(check, "retained_sources_test", 1);
+    blocks(check, "comptime_aggregate_checks_test", 10);
+    blocks(check, "declaration_attribute_checks_test", 8);
+}
+fn blocks(check: Check*, file: u8*, count: u32): void {
+    set(check, "blocks", file);
+    native_test_rows(check, {name: "execution/{blocks}", folder: "{scaffolding}", ..default}, "tests/{blocks}.tower", "", count, "{services}");
+}
+
+// A worker finds a value that the program captures while it compiles. The test stands between
+// the worker and the program.
+fn staged_capture(check: Check*): void {
+    step(check, {name: "execution/capture source", makes: "execution/capture.tower",
+        run: "{check} do write {build}/execution/capture.tower '{driver} import tests.staged_capture_publication;'", ..default});
+    unit(check, "execution/capture", "{build}/execution/capture.tower");
+    unit(check, "execution/capture-main", "tests/staged_capture_main.tower");
+    bound_unit(check, "execution/capture-interpreter", "compiler/units/interpreter.tower", "semantic_known_publish_kernel capture_publish_original");
+    set(check, "capturing", "execution/capture execution/capture-interpreter core/frontend core/backend-checks core/threads");
+    program(check, "execution/capture", "execution/capture-main {capturing} core/files-read core/memory");
+    reading_step(check, {name: "execution/staged capture", run: "{build}/execution/capture{exe} {scaffolding}",
+        shows: "The value that a worker captured reached the program", ..default});
+    native_test_rows(check, {name: "execution/staged_capture_identity_test", folder: "{repo}", ..default}, "tests/staged_capture_identity_test.tower", "", 1, "{capturing}");
+}
+
 // Programs that the compiler runs itself.
 fn small_programs(check: Check*): void {
-    set(check, "tests", "{scaffolding}/tests");
-    set(check, "selector", "{tests}/strict_float_selector.tower");
+    set(check, "selector", "{scaffolding}/tests/strict_float_selector.tower");
     interpreted(check, "execution/float choices, every step", "{selector}", "--interpret", {input: "402", prints: "42", ..default});
     interpreted(check, "execution/float choices, fast", "{selector}", "--interpret-fast", {input: "402", prints: "42", ..default});
     interpreted(check, "execution/float choices, fast without optimizing", "{selector}", "--interpret-fast --no-optimize", {input: "402", prints: "42", ..default});
     step(check, {name: "execution/float-choices.towerbc", makes: "execution/float-choices.towerbc", depfile: "{build}/execution/float-choices.d",
         run: "{tower} {selector} --jobs 1 --foundation {scaffolding}/foundation.tower --emit bytecode -o {build}/execution/float-choices.towerbc --depfile {build}/execution/float-choices.d", ..default});
     step(check, {name: "execution/float choices from a package", run: "{tower} {build}/execution/float-choices.towerbc --jobs 1", input: "402", prints: "42", ..default});
-    set(check, "oracle", "{tests}/temporal_oracles/worked_examples");
+    set(check, "oracle", "{scaffolding}/tests/temporal_oracles/worked_examples");
     interpreted(check, "execution/worked examples, every step", "{oracle}.tower", "--interpret", {prints_file: "{oracle}.expected", ..default});
     interpreted(check, "execution/worked examples, fast", "{oracle}.tower", "--interpret-fast", {prints_file: "{oracle}.expected", ..default});
     unwritten(check, "optimized", "");
@@ -80,7 +153,7 @@ fn interpreted(check: Check*, name: u8*, source: u8*, mode: u8*, row: Step): voi
 fn unwritten(check: Check*, name: u8*, options: u8*): void {
     set(check, "how", name);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {tests}/unwritten_module_variables.tower --jobs 1 --foundation {scaffolding}/foundation.tower --cc {clang}").text(options);
+    line.text("{tower} {scaffolding}/tests/unwritten_module_variables.tower --jobs 1 --foundation {scaffolding}/foundation.tower --cc {clang}").text(options);
     line.text(" -o {build}/execution/{file}{exe} --depfile {build}/execution/{file}.d");
     set(check, "file", options[0] == 0 ? "unwritten" : "unwritten-plain");
     step(check, {name: "execution/{file} (program)", run: line_text(&line), makes: "execution/{file}{exe}", depfile: "{build}/execution/{file}.d", ..default});
@@ -154,6 +227,18 @@ fn llvm_without_clang(check: Check*): void {
         run: "{check} do copy-files {llvm}/bin {build}/without-clang LLVM-C.dll charset.dll iconv.dll libxml2.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll zlib.dll zstd.dll", ..default});
 }
 
+// A long suite in two halves, one for each size of pointers.
+fn both_sizes(check: Check*, name: u8*, shows: u8*): void {
+    var sizes: u8*[2] = {"4", "8"};
+    set(check, "suite", name);
+    foreach (var bytes in &sizes) {
+        set(check, "bytes", bytes);
+        var lines: TextBuilder = default; defer lines.dispose();
+        lines.text("Only with {bytes} byte pointers:\n").text(shows);
+        reading_step(check, {name: "execution/{suite}, {bytes} byte pointers", run: "{build}/execution/suites{exe} {scaffolding} {suite} {bytes}",
+            shows: line_text(&lines), ..default});
+    }
+}
 fn suite(check: Check*, name: u8*, shows: u8*): void {
     set(check, "suite", name);
     reading_step(check, {name: "execution/{suite}", run: "{build}/execution/suites{exe} {scaffolding} {suite}", shows: shows, ..default});

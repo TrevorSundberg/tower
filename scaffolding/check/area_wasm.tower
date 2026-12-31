@@ -340,7 +340,8 @@ fn reactor_tests(check: Check*): void {
     wasi_test(check, "parser", "scaffolding/foundation.tower scaffolding/tests/format_inputs/", "Tower and parser tests passed.");
     add_modules(&inputs, "tests", "comptime_storage comptime_storage_runs comptime_storage_stages comptime_storage_syntax syntax_retained_uses");
     add_modules(&inputs, "tests", "syntax_rule_origin syntax_snapshot_graph syntax_snapshot_member syntax_staged_children syntax_walk");
-    wasi_test(check, "interpreter", line_text(&inputs), "Tower execution, Foundation round trips and package contracts passed");
+    wasi_test(check, "interpreter", line_text(&inputs),
+        "156 trials: both engines and an independent Foundation transcript agree\nTower execution, Foundation round trips and package contracts passed");
     wasi_test(check, "allocator", "", "Tower allocator glue passed");
     wasi_test(check, "runtime", "", "Tower production runtime ABI passed");
     selected_tests(check);

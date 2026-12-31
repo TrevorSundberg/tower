@@ -1,12 +1,237 @@
 import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.text_builder;
+import tests.temporal_live_edits.live_edit_inputs;
+import tests.temporal_live_edits.native_reload_inputs;
+import tests.temporal_live_edits.program_inputs;
 import area_check;
 import build;
 import steps;
 
 // Programs that write down what they compute, so that a change of their input repeats only
-// what it touches.
+// what it touches: in the interpreters, and as machine code that a history follows.
 fn area_temporal(check: Check*): void {
+    // A library that a program loads calls these.
+    set(check, "hooks", "find:temporal_record_load find:temporal_record_store find:temporal_record_move");
+    recorded_suites(check);
+    source_scans(check);
+    scalar_profile(check);
+    frame_profile(check);
+    histories(check);
+    measurements(check);
     watched_files(check);
+    entries(check);
+    reloading(check);
+    live_edits(check);
+}
+
+// Suites of the program in area_execution.tower.
+fn recorded_suites(check: Check*): void {
+    recorded_suite(check, "graph-temporal", "width=4 input=3 reused=21 executed=300 writesChanged=3\nwidth=8 input=3 reused=21 executed=300 writesChanged=3");
+    recorded_suite(check, "temporal-opcodes", "Fast opcode width 4 revision 6\nFast opcode width 8 revision 6");
+    recorded_suite(check, "heap-opcodes", "width=4 rev=16\nwidth=8 rev=16");
+    recorded_suite(check, "heap-fast", "width=4 rev=16\nwidth=8 rev=16");
+    recorded_suite(check, "heap-checkpoint", "width=4 rev=16\nwidth=8 rev=16");
+    recorded_suite(check, "heap-retirement", "width=4 rev=2\nwidth=8 rev=2");
+    recorded_suite(check, "heap-fast-retirement", "width=4 rev=4\nwidth=8 rev=4");
+    recorded_suite(check, "heap-checkpoint-retirement", "width=4 rev=2\nwidth=8 rev=2");
+    recorded_suite(check, "stronghold-lifetimes", "Stronghold scalar heap lifetimes passed.");
+}
+fn recorded_suite(check: Check*, name: u8*, shows: u8*): void {
+    set(check, "suite", name);
+    reading_step(check, {name: "temporal/{suite}", run: "{build}/execution/suites{exe} {scaffolding} {suite}", shows: shows, ..default});
+}
+
+// Parts of the compiler run in the interpreter and read a source file that gets edited.
+fn source_scans(check: Check*): void {
+    step(check, {name: "temporal/source scans source", makes: "temporal/source_scans.tower",
+        run: "{check} do write {build}/temporal/source_scans.tower '{driver} import tests.compiler_source_repair.scan_checks;'", ..default});
+    unit(check, "temporal/source-scans", "{build}/temporal/source_scans.tower");
+    program(check, "temporal/source-scans", "temporal/source-scans {posix} core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
+    reading_step(check, {name: "temporal/source scans", run: "{build}/temporal/source-scans{exe} {scaffolding}",
+        shows: "cancelled_name_queries=2 retry_dispatches=0\ntarget_open_rows=", ..default});
+}
+
+// A module by the compiler of this tree, as the part temporal/NAME of programs.
+fn made(check: Check*, name: u8*, source: u8*, options: u8*): void {
+    set(check, "made", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} ").text(source).text(" --library --jobs 1 --foundation {scaffolding}/foundation.tower ").text(options);
+    line.text(" -o {build}/temporal/{made}.o --depfile {build}/temporal/{made}.d");
+    step(check, {name: "temporal/{made}.o", run: line_text(&line), makes: "temporal/{made}.o", depfile: "{build}/temporal/{made}.d", ..default});
+    add_part(check, {name: "temporal/{made}", source: source, ..default});
+}
+// A program with statements outside of functions: {build}/temporal/NAME{exe}.
+fn whole_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
+    set(check, "whole", name);
+    main_unit(check, "temporal/{whole}", source);
+    var line: TextBuilder = default; defer line.dispose();
+    program(check, "temporal/{whole}", line_text(line.text("temporal/{whole} ").text(parts).text(" {posix} core/statements core/runtime")));
+}
+// Must not compile, for the reason in `shows`. {fixture} is the folder of the source.
+fn refused(check: Check*, name: u8*, source: u8*, profile: u8*, shows: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} ").text(source).text(" --library --jobs 1 --execution-profile ").text(profile).text(" -o refused.o");
+    // Without --foundation it takes the language from its own folder. It writes no list of files when it fails.
+    step(check, {name: name, run: line_text(&line), reads: "{fixture} {scaffolding}/library", status: 1, shows: shows, ..default});
+}
+
+// Each load and store of a caller's memory calls a function that a test program provides.
+fn scalar_profile(check: Check*): void {
+    set(check, "scalar", "{scaffolding}/tests/temporal_scalar");
+    made(check, "scalar/recorder", "{scalar}/recorder.tower", "");
+    made(check, "scalar/guest", "{scalar}/guest.tower", "");
+    made(check, "scalar/recorded-guest", "{scalar}/guest.tower", "--execution-profile {scalar}/execution.profile");
+    whole_program(check, "scalar/plain", "{scalar}/caller.tower", "temporal/scalar/guest temporal/scalar/recorder");
+    whole_program(check, "scalar/recorded", "{scalar}/caller.tower", "temporal/scalar/recorded-guest temporal/scalar/recorder");
+    step(check, {name: "temporal/scalar without recording", run: "{build}/temporal/scalar/plain{exe}", prints: "42", ..default});
+    step(check, {name: "temporal/scalar with recording", run: "{build}/temporal/scalar/recorded{exe}", with: "TOWER_EXPECT_TEMPORAL_TRACE=1", prints: "42", ..default});
+    made(check, "scalar/bulk", "{scalar}/bulk.tower", "");
+    set(check, "fixture", "{scalar}");
+    refused(check, "temporal/scalar refuses memmove", "{scalar}/bulk.tower", "{scalar}/execution.profile",
+        "Temporal scalar profile requires a private in-module callee; unsupported call: llvm.memmove.");
+}
+
+// Each function of a guest gets a pointer to the history that records and repairs it.
+fn frame_profile(check: Check*): void {
+    set(check, "frame", "{scaffolding}/tests/temporal_frame");
+    made(check, "frame/guest", "{frame}/guest.tower", "--execution-profile {frame}/execution.profile");
+    whole_program(check, "frame/caller", "{frame}/caller.tower", "temporal/frame/guest");
+    step(check, {name: "temporal/frame", run: "{build}/temporal/frame/caller{exe}", prints: "42", ..default});
+    made(check, "frame/range-guest", "{frame}/range_guest.tower", "--execution-profile {frame}/execution.profile");
+    whole_program(check, "frame/range", "{frame}/range_test.tower", "temporal/frame/range-guest");
+    step(check, {name: "temporal/frame of a range", run: "{build}/temporal/frame/range{exe}", prints: "42", ..default});
+
+    set(check, "fixture", "{frame}");
+    var copied = "Temporal frame copy requires two registered ranges or a whole fixed-size private stack destination";
+    refused(check, "temporal/refuses to copy the stack to the caller", "{frame}/mixed_range.tower", "{frame}/execution.profile", copied);
+    refused(check, "temporal/refuses to copy a part of the stack", "{frame}/stack_range.tower", "{frame}/execution.profile", copied);
+    // Every recorded load and store still says which bytes of the source it stands for.
+    unit(check, "temporal/frame/source-sites", "{frame}/source_sites.tower");
+    program(check, "temporal/frame/source-sites", "temporal/frame/source-sites core/runtime llvm");
+    set(check, "code", "{build}/temporal/frame/sites");
+    step(check, {name: "temporal/frame/sites.ll", makes: "temporal/frame/sites.o temporal/frame/sites.ll temporal/frame/sites.optimized.ll", depfile: "{code}.d",
+        run: "{tower} {frame}/guest.tower --library --jobs 1 --execution-profile {frame}/execution.profile --raw-ir {code}.ll --optimized-ir {code}.optimized.ll -o {code}.o --depfile {code}.d", ..default});
+    step(check, {name: "temporal/frame keeps the places in its source", silent: true,
+        run: "{build}/temporal/frame/source-sites{exe} {frame}/guest.tower {code}.ll {code}.optimized.ll", ..default});
+
+    framed(check, "file_frame", "temporal/file repaired by machine code", "TEMPORAL_FILE=image", "revision=13 calls=123567 sum=536 total=1608");
+    framed(check, "selected_byte", "temporal/selected byte", "", "revision=8 trace=13 result=31");
+    framed(check, "inspector_frame", "temporal/inspector", "INSPECTOR_MODE=audit", "history_B=7572");
+    framed(check, "inspector_frame", "temporal/inspector without a history", "INSPECTOR_MODE=full", "history_B=0 inspector_B=0");
+    framed(check, "body_snapshot", "temporal/body snapshot", "", "42");
+    framed(check, "editor_loan", "temporal/editor loan", "", "42");
+    set(check, "fixture", "{scaffolding}/tests/temporal_body_snapshot");
+    refused(check, "temporal/refuses an escaping address", "{scaffolding}/tests/temporal_body_snapshot/escape.tower", "{frame}/execution.profile",
+        "Temporal scalar profile cannot trace an escaping or merged address of stack storage");
+    set(check, "fixture", "{scaffolding}/tests/temporal_editor_loan");
+    refused(check, "temporal/refuses an overlapping loan", "{scaffolding}/tests/temporal_editor_loan/overlap.tower", "{frame}/execution.profile",
+        "Temporal frame shared or branching private borrow requires bounded nonescaping leaf accesses");
+}
+// The same guest without and with recording, in one program that compares them.
+fn framed(check: Check*, folder: u8*, name: u8*, environment: u8*, shows: u8*): void {
+    set(check, "guest", folder);
+    made(check, "{guest}/plain", "{scaffolding}/tests/temporal_{guest}/guest.tower", "");
+    made(check, "{guest}/framed", "{scaffolding}/tests/temporal_{guest}/guest.tower", "--execution-profile {frame}/execution.profile");
+    whole_program(check, "{guest}/checks", "{scaffolding}/tests/temporal_{guest}/checks.tower", "temporal/{guest}/plain temporal/{guest}/framed");
+    step(check, {name: name, run: "{build}/temporal/{guest}/checks{exe}", with: environment, shows: shows, ..default});
+}
+
+// Programs that call the recorder in library/temporal_history.tower themselves.
+fn histories(check: Check*): void {
+    unit(check, "temporal/history", "tests/temporal_history.tower");
+    program(check, "temporal/history", "temporal/history core/runtime");
+    step(check, {name: "temporal/history", run: "{build}/temporal/history{exe}", prints: "42", ..default});
+    bound_unit(check, "temporal/limited-memory", "tests/limited_memory.tower",
+        "limited_allocate tower_allocate limited_reallocate tower_reallocate limited_deallocate tower_deallocate --exports bound");
+    program(check, "temporal/history-limited", "temporal/history temporal/limited-memory core/memory");
+    step(check, {name: "temporal/history survives a refused allocation", run: "{build}/temporal/history-limited{exe} allocation", prints: "43", ..default});
+    unit(check, "temporal/insert", "tests/temporal_insert.tower");
+    program(check, "temporal/insert", "temporal/insert core/runtime");
+    step(check, {name: "temporal/insert", run: "{build}/temporal/insert{exe}", prints: "42", ..default});
+    unit(check, "temporal/remove", "tests/temporal_remove.tower");
+    program(check, "temporal/remove", "temporal/remove {posix} core/runtime");
+    step(check, {name: "temporal/remove", run: "{build}/temporal/remove{exe}", prints: "42", ..default});
+    set(check, "edits", "partial"); removals(check);
+    set(check, "edits", "full"); removals(check);
+
+    whole_program(check, "property-inspector", "tests/temporal_property_inspector.tower", "");
+    step(check, {name: "temporal/properties of a record", run: "{build}/temporal/property-inspector{exe}", shows: "history_B=7572 inspector_B=704 model_B=60", ..default});
+    whole_program(check, "file-checks", "tests/temporal_file_checks.tower", "");
+    step(check, {name: "temporal/file repaired", run: "{build}/temporal/file-checks{exe}", with: "TEMPORAL_FILE=input.bin", shows: "Temporal file repair passed", ..default});
+    whole_program(check, "fare-checks", "examples/temporal_receipt/checks.tower", "");
+    step(check, {name: "temporal/fare receipts", run: "{build}/temporal/fare-checks{exe}", prints: "42", ..default});
+
+    whole_program(check, "guest-import", "tests/temporal_guest_import.tower", "");
+    step(check, {name: "temporal/images of guests", run: "{build}/temporal/guest-import{exe}", prints: "69", ..default});
+    unit(check, "temporal/bulk-ranges", "tests/temporal_bulk_ranges.tower");
+    program(check, "temporal/bulk-ranges", "temporal/bulk-ranges {posix} core/runtime");
+    step(check, {name: "temporal/ranges with one producer", run: "{build}/temporal/bulk-ranges{exe}", shows: "extent=1000 relocated_rows=\nextent=4096 relocated_rows=", ..default});
+
+    native_tests(check, "temporal/byte contract", "tests/temporal_byte_contract.tower", 6, "");
+    interpreted_tests(check, "temporal/differences of two texts", "{scaffolding}/library/temporal_source_diff_test.tower", "9 tests");
+    // What the example in area_execution.tower computes with: bytes that know who wrote them,
+    // and calls whose result can be used again.
+    interpreted_tests(check, "temporal/bytes of the worked examples", "{scaffolding}/tests/temporal_oracles/image_test.tower", "1 test");
+    interpreted_tests(check, "temporal/calls of the worked examples", "{scaffolding}/tests/temporal_oracles/regions_test.tower", "2 tests");
+}
+fn interpreted_tests(check: Check*, name: u8*, file: u8*, count: u8*): void {
+    set(check, "file", file); set(check, "count", count);
+    step(check, {name: name, reads: "{scaffolding}/library {scaffolding}/tests/temporal_oracles", shows: "{count} passed for {file}",
+        run: "{tower} --test {file} --jobs 1 --test-details --foundation {scaffolding}/foundation.tower", ..default});
+}
+fn removals(check: Check*): void {
+    step(check, {name: "temporal/remove, {edits} small", run: "{build}/temporal/remove{exe} {edits} small", shows: "lanes=64 edits=64 \nchecksum=8289 ", ..default});
+    step(check, {name: "temporal/remove, {edits} large", run: "{build}/temporal/remove{exe} {edits} large", shows: "lanes=4096 edits=4096 \nchecksum=526939 ", ..default});
+}
+
+// Programs that measure repairs. They compare every result with one that was computed afresh, so
+// a few short runs of them are tests. The times that they print mean nothing here.
+fn measurements(check: Check*): void {
+    measured_unit(check, "bulk-edits", "tests/temporal_bulk_profile.tower", "");
+    measured(check, "ranges with many readers", "bulk-edits warm 1000 dense dense", "cycles=64 ");
+    measured(check, "ranges with many readers, few writes", "bulk-edits warm 4096 sparse sparse", "cycles=64 ");
+    measured(check, "ranges recorded again", "bulk-edits fresh 1000 sparse dense", "cycles=64 ");
+    measured_unit(check, "edit-sequence", "tests/temporal_edit_sequence.tower", "");
+    measured(check, "64 edits one after the other", "edit-sequence repair 64 8 cheap audit", "rev 65 ");
+    measured(check, "64 edits of everything", "edit-sequence repair 64 64 hash audit", "rev 65 ");
+    measured(check, "64 edits of 4096 inputs", "edit-sequence repair 4096 64 cheap audit", "rev 65 ");
+    measured(check, "64 edits, recorded again after each", "edit-sequence rebuild 64 8 hash audit", "rev 65 ");
+    measured_unit(check, "history-size", "tests/temporal_storage_profile.tower", "");
+    measured(check, "one byte that everybody reads", "history-size scalar", "loads=16384 width=1");
+    measured(check, "eight bytes that everybody reads", "history-size wide", "loads=16384 width=8");
+    measured_unit(check, "history-time", "tests/temporal_history_profile.tower", "");
+    measured(check, "4096 edits of 8 inputs", "history-time selective small", "rounds=4096 calls=4096 ");
+    measured(check, "4096 edits of 2048 inputs", "history-time selective large", "rounds=4096 calls=4096 ");
+    measured_unit(check, "range-time", "{frame}/range_profile.tower", "temporal/frame/range-guest");
+    measured(check, "short ranges in machine code", "range-time short", "width=4 calls=32768 ");
+    measured(check, "long ranges in machine code", "range-time large", "width=4096 calls=64 ");
+    measured_unit(check, "selected-byte-time", "{scaffolding}/tests/temporal_selected_byte/profile.tower", "temporal/selected_byte/plain temporal/selected_byte/framed");
+    measured(check, "selected byte among few calls", "selected-byte-time retained small", "depth=1 checksum=5418 ");
+    measured(check, "selected byte among many calls", "selected-byte-time retained large", "depth=2048 checksum=5418 ");
+    whole_program(check, "inspector-time", "{scaffolding}/tests/temporal_inspector_frame/profile.tower", "temporal/inspector_frame/plain temporal/inspector_frame/framed");
+    set(check, "inspected", "INSPECTOR_MODE=repair INSPECTOR_ROWS=4 INSPECTOR_CELLS=32");
+    step(check, {name: "temporal/measured: inspector of one changed row", run: "{build}/temporal/inspector-time{exe}",
+        with: "{inspected} INSPECTOR_SPAN=sparse", shows: "block=1 edits=16384 calls=16384 ", ..default});
+    step(check, {name: "temporal/measured: inspector of four changed rows", run: "{build}/temporal/inspector-time{exe}",
+        with: "{inspected} INSPECTOR_SPAN=broad", shows: "block=1 edits=16384 calls=65536 ", ..default});
+}
+fn measured_unit(check: Check*, name: u8*, source: u8*, parts: u8*): void {
+    set(check, "measured", name);
+    unit(check, "temporal/{measured}", source);
+    var line: TextBuilder = default; defer line.dispose();
+    program(check, "temporal/{measured}", line_text(line.text("temporal/{measured} ").text(parts).text(" {posix} core/runtime")));
+}
+fn measured(check: Check*, name: u8*, command: u8*, shows: u8*): void {
+    set(check, "what", name);
+    // The name of the program ends at the first space.
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/temporal/");
+    var options = command;
+    while *options != b' ' { line.byte(*options++); }
+    step(check, {name: "temporal/measured: {what}", run: line_text(line.text("{exe}").text(options)), shows: shows, ..default});
 }
 
 // Files that somebody edits while a program has a history of them.
@@ -22,4 +247,130 @@ fn watched(check: Check*, name: u8*, module: u8*, shows: u8*): void {
     step(check, {name: "temporal/{watched} (program)", makes: "temporal/{watched}{exe}", depfile: "{build}/temporal/{watched}.d",
         run: "{tower} {build}/temporal/{watched}.tower --target {triple} --jobs 1 --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} -o {build}/temporal/{watched}{exe} --depfile {build}/temporal/{watched}.d", ..default});
     step(check, {name: "temporal/{watched}", run: "{build}/temporal/{watched}{exe} {build}/temporal/{watched}{exe}", shows: shows, ..default});
+}
+
+// ---- Machine code that changes while a program runs ----
+
+// Functions of a checked program that a history calls again after an edit of their input: in
+// both interpreters, and as machine code of 13 versions of one guest.
+fn entries(check: Check*): void {
+    step(check, {name: "temporal/entries source", makes: "temporal/entries.tower",
+        run: "{check} do write {build}/temporal/entries.tower '{driver} import tests.temporal_execution;'", ..default});
+    unit(check, "temporal/entries", "{build}/temporal/entries.tower");
+    program(check, "temporal/entries", "temporal/entries {posix} core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads {hooks}");
+    var engines: u8*[2] = {"graph", "fast"};
+    var modes: u8*[4] = {"check", "check32", "program", "owner"};
+    foreach (var engine in &engines) {
+        set(check, "engine", engine);
+        foreach (var mode in &modes) {
+            set(check, "mode", mode);
+            var checks = text_starts_with(mode, "check");
+            reading_step(check, {name: "temporal/entries, {engine} {mode}", shows: checks ? "temporal execution passed" : "callee_edit",
+                run: "{build}/temporal/entries{exe} {scaffolding} {scaffolding}/tests/temporal_entry_guest.tower {engine} {mode}", ..default});
+        }
+    }
+    var edits: ProgramEdits;
+    program_revisions(&edits);
+    foreach (var &edit in &edits) {
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        if !append_program_source(edit, &text) || !bytes_push(&text, 0) { no_memory(); }
+        loaded_guest(check, "entries-guests", edit.name, text.data, "entries");
+    }
+    native_entries(check, "program");
+    native_entries(check, "owner");
+
+    // An example of the library. It repairs a call whose code changed.
+    whole_program(check, "code_edits", "examples/temporal_receipt/native_code_edits.tower", "{hooks}");
+    for (var i: usize = 0; i < 3; i++) {
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        if !append_program_source(&edits[i], &text) || !bytes_push(&text, 0) { no_memory(); }
+        loaded_guest(check, "code_edits-guests", edits[i].name, text.data, "code_edits");
+    }
+    step(check, {name: "temporal/code edits", run: "{build}/temporal/code_edits{exe}", folder: "{build}/temporal/code_edits-guests",
+        reads: "{build}/temporal/code_edits-guests", shows: "undo code change at 2,4 guest=1 sibling=0 reader=1", ..default});
+}
+fn native_entries(check: Check*, mode: u8*): void {
+    set(check, "mode", mode);
+    reading_step(check, {name: "temporal/entries, native {mode}", shows: "callee_edit",
+        run: "{build}/temporal/entries{exe} {scaffolding} {scaffolding}/tests/temporal_entry_guest.tower native {mode}",
+        folder: "{build}/temporal/entries-guests", reads: "{build}/temporal/entries-guests", ..default});
+}
+
+// One history for each of nine versions of a guest, which a program loads one after the other.
+fn reloading(check: Check*): void {
+    whole_program(check, "reload", "tests/temporal_live_edits/native_reload.tower", "{hooks}");
+    var edits: GuestEdits;
+    guest_edits(&edits);
+    // The last one is the first again.
+    for (var i: usize = 0; i + 1 < countof(edits); i++) {
+        var text: TextBuilder = default; defer text.dispose();
+        text.text("import tower; export fn calc(p:u32*, out:u32*):u32 { ").text(edits[i].body).text(" }");
+        var name = check_copy({data: edits[i].path + 2, length: text_length(edits[i].path) - text_length("./.so")});
+        defer free(name);
+        loaded_guest(check, "reload-guests", name, line_text(&text), "reload");
+    }
+    step(check, {name: "temporal/reloaded guests", run: "{build}/temporal/reload{exe}", folder: "{build}/temporal/reload-guests",
+        reads: "{build}/temporal/reload-guests", prints: "./sum.so\n./product.so\n./load.so\n./store.so\n./extra_store.so\n./no_store.so\n./branch.so\n./loop.so\n./short_loop.so\n./sum.so", ..default});
+}
+
+// A guest without and with recording, both in the library {build}/temporal/FOLDER/NAME.so. It
+// calls the recorder in the program {build}/temporal/HOST{exe}, which loads it.
+fn loaded_guest(check: Check*, folder: u8*, name: u8*, source: u8*, host: u8*): void {
+    set(check, "guest", name); set(check, "host", host);
+    set(check, "place", folder); set(check, "place", "temporal/{place}");
+    set_text(check, "text", source);
+    step(check, {name: "{place}/{guest}.tower", makes: "{place}/{guest}.tower", run: "{check} do write {build}/{place}/{guest}.tower {text}", ..default});
+    var compile = "{tower} {build}/{place}/{guest}.tower --library --no-optimize --jobs 1 --foundation {scaffolding}/foundation.tower";
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(compile).text(" -o {build}/{place}/{guest}-plain.o --depfile {build}/{place}/{guest}-plain.d");
+    step(check, {name: "{place}/{guest}-plain.o", run: line_text(&line), makes: "{place}/{guest}-plain.o", depfile: "{build}/{place}/{guest}-plain.d", ..default});
+    line.clear();
+    line.text(compile).text(" --execution-profile {frame}/execution.profile -o {build}/{place}/{guest}-framed.o --depfile {build}/{place}/{guest}-framed.d");
+    step(check, {name: "{place}/{guest}-framed.o", run: line_text(&line), makes: "{place}/{guest}-framed.o", depfile: "{build}/{place}/{guest}-framed.d", ..default});
+    line.clear();
+    if check.system == CheckSystem.Windows {
+        // A DLL has to say which program it takes functions from.
+        step(check, {name: "temporal/{host}.def", makes: "temporal/{host}.def",
+            run: "{check} do write {build}/temporal/{host}.def 'LIBRARY {host}.exe\nEXPORTS\n  temporal_record_load\n  temporal_record_store\n  temporal_record_move\n'", ..default});
+        tool(check, "devices/import-library", "tools/import_library.tower");
+        step(check, {name: "temporal/{host}.lib", makes: "temporal/{host}.lib",
+            run: "{build}/devices/import-library{exe} {build}/temporal/{host}.def {build}/temporal/{host}.lib", ..default});
+        line.text("{llvm}/bin/lld-link{exe} /nologo /Brepro /dll /noentry /noimplib /export:calc /export:tower_history_v1_calc");
+        line.text(" /out:{build}/{place}/{guest}.so {build}/{place}/{guest}-plain.o {build}/{place}/{guest}-framed.o {build}/temporal/{host}.lib");
+    } else {
+        line.text(check.system == CheckSystem.Linux ? "{llvm}/bin/ld.lld -shared" : "{clang} -target {triple} -dynamiclib -nostdlib -undefined dynamic_lookup");
+        line.text(" -o {build}/{place}/{guest}.so {build}/{place}/{guest}-plain.o {build}/{place}/{guest}-framed.o");
+    }
+    step(check, {name: "{place}/{guest}.so", run: line_text(&line), makes: "{place}/{guest}.so", ..default});
+}
+// A text with braces as the value of `name`.
+fn set_text(check: Check*, name: u8*, text: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    for (var i: usize = 0; text[i] != 0; i++) {
+        if text[i] == b'{' { line.byte(b'{'); }
+        line.byte(text[i]);
+    }
+    set(check, name, line_text(&line));
+}
+
+// A source file while somebody edits it. A history mirrors each edit, and both interpreters
+// run what the file then says.
+fn live_edits(check: Check*): void {
+    whole_program(check, "live-edits", "tests/temporal_live_edits/live_edits.tower", "");
+    step(check, {name: "temporal/live edits", run: "{build}/temporal/live-edits{exe}", shows: "\nunchanged\t14\t0\t0\timport tower; print(2 + 3 * 4);", ..default});
+    var revisions: LiveEdits;
+    live_revisions(&revisions);
+    var modes: u8*[2] = {"interpret", "interpret-fast"};
+    foreach (var &revision in &revisions) {
+        set(check, "revision", revision.name);
+        set_text(check, "text", revision.source);
+        step(check, {name: "temporal/live-edits/{revision}.tower", makes: "temporal/live-edits/{revision}.tower",
+            run: "{check} do write {build}/temporal/live-edits/{revision}.tower {text}", ..default});
+        foreach (var mode in &modes) {
+            set(check, "mode", mode);
+            var row: Step = {name: "temporal/live edit {revision}, {mode}", run: "{tower} {build}/temporal/live-edits/{revision}.tower --jobs 1 --{mode}", ..default};
+            if revision.wanted[0] == b'e' { row.status = 1; row.shows = "{revision}.tower:1:"; } else { row.prints = revision.wanted; }
+            step(check, row);
+        }
+    }
 }

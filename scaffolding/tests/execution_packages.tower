@@ -50,6 +50,7 @@ fn execution_package_resource_tests(modules: void*, width: u32): void {
 fn execution_package_tests(modules: void*): void {
     puts("Canonical .towerbc reconstruction");
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         execution_package_resource_tests(modules, width);
         var original: ExecutionSession;
         var decoded: ExecutionSession;

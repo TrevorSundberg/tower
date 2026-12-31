@@ -38,3 +38,4 @@ fn check_sequence(): void {
     }
 }
 check_sequence();
+print(42);

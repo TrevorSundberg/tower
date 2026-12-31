@@ -130,6 +130,7 @@ fn module_body_type_checks(root: u8*, mode: u8*): i32 {
         message: "Recursive by-value layout: broken(usize) -> broken(usize); use a pointer\nInstantiated by broken(T) at line 1, column 122.\nInstantiated by forwarded(decltype(address)) at line 1, column 188.",
         location: "struct Recursive" };
     for(var width: u32 = 4; width <= 8; width *= 2) {
+        if !execution_covers(width) { continue; }
         var exact: vector(u8) = default; var canonical: vector(u8) = default; var nested: vector(u8) = default;
         defer vector_dispose(&nested); defer vector_dispose(&canonical); defer vector_dispose(&exact);
         var offset: usize = 0; var unknown_offset: usize = 0; var recursive_offset: usize = 0;

@@ -130,6 +130,7 @@ fn fast_storage_labeled_body(program: SemanticProgram*): void {
 fn execution_fast_storage_tests(request: DriverRequest*): void {
     var source = "import tower; fn argument():i32 { print(6); return 12; } fn identity_type():type { var value:type=i32; return value; } fn descend(n:i32):i32 { var local=n; var p=&local; loop { break; } if n==12 { print(8); } if n==0 { return 0; } return *p+descend(n-1); } print(7); var answer=descend(argument()); print(convert(u64,answer)); var word:u8* = \"A\"; print(word[0]); print(identity_type()==i32); print(9);";
     for(var width: u32 = 4; width <= 8; width *= 2) {
+        if !execution_covers(width) { continue; }
         var budget: WorkBudget = default;
         var world: void* = null;
         execution_check(work_budget_init(&budget, 1, FastStorageBudgetBytes, 1)

@@ -19,6 +19,7 @@ fn comptime_aggregate_source_tests(modules: void*, root: u8*, filename: u8*): vo
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var graph: ExecutionSession = default;
         var fast: ExecutionSession = default;
         defer execution_session_close(&graph);

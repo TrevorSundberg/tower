@@ -84,6 +84,7 @@ fn execution_resource_trial(modules: void*, width: u32, boundary: ExecutionResou
 
 fn execution_resource_tests(modules: void*): void {
     for(var width: u32 = 4; width <= 8; width *= 2) {
+        if !execution_covers(width) { continue; }
         execution_resource_trial(modules, width, ExecutionResourceBoundary.Compile, WorkBudgetError.Capacity, null);
         execution_resource_trial(modules, width, ExecutionResourceBoundary.Start, WorkBudgetError.Memory, null);
         execution_resource_trial(modules, width, ExecutionResourceBoundary.Cache, WorkBudgetError.Invalid, "Retained source-specific resource diagnostic");
@@ -443,6 +444,7 @@ fn execution_generic_tests(modules: void*): void {
 fn execution_target_tests(modules: void*): void {
     puts("Explicit target round trips");
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var session: ExecutionSession;
         fill(&session, 0, sizeof(ExecutionSession));
         execution_compile(&session, "import tower; struct P { tag: u8; ptr: i32*; } var size: usize = sizeof(P); print(size);", width, modules);

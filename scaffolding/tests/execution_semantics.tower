@@ -149,6 +149,7 @@ fn execution_semantic_tests(modules: void*): void {
     var session: ExecutionSession;
     fill(&session, 0, sizeof(ExecutionSession));
     for (var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         execution_semantic_multifile(modules, width);
         execution_semantic_narrow_site(modules, width);
         execution_semantic_nested_word(modules, width);

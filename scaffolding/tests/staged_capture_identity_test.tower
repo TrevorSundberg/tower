@@ -139,5 +139,7 @@ test() {
     var root: ByteBuffer = default;
     defer bytes_dispose(&root);
     assert(driver_platform_absolute("scaffolding", &root), "Resolve compiler resources from the checkout root");
+    // The compiler names modules with '/' on every system.
+    for (var i: usize = 0; i < root.length; i++) { if root.data[i] == b'\\' { root.data[i] = b'/'; } }
     staged_capture_identity(root.data);
 }

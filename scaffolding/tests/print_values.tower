@@ -1,10 +1,10 @@
 import tower;
-import .library.decimal_text;
 
-// C's printf for test programs, for whole numbers and texts. The real one takes any number of
-// arguments, which a Tower declaration cannot say: some systems pass them in another way than
-// the arguments of an ordinary function, and %lu has only 32 bits on Windows. Here each value
-// has 64 bits. A text is passed as bits(u64, text), and "%.*s" takes its length first.
+// C's printf for test programs, for whole numbers, letters and texts. The real one takes any
+// number of arguments, which a Tower declaration cannot say: some systems pass them in another
+// way than the arguments of an ordinary function, and %lu has only 32 bits on Windows. Here
+// each value has 64 bits, of which %u, %d and %x without l or z print the lower half. A text
+// is passed as bits(u64, text), and "%.*s" takes its length first.
 extern fn putchar(byte: i32): i32;
 
 fn print_values(format: u8*, values: u64*): void {
@@ -12,19 +12,39 @@ fn print_values(format: u8*, values: u64*): void {
     while *format != 0 {
         if *format != b'%' { putchar(*format++); continue; }
         format++;
+        var padding: u8 = *format == b'0' ? b'0' : b' ';
+        var width: usize = 0;
+        while *format >= b'0' && *format <= b'9' { width = width * 10 + convert(usize, *format++ - b'0'); }
         var length = endless;
         if format[0] == b'.' && format[1] == b'*' { length = convert(usize, *values++); format += 2; }
+        var whole = *format == b'l' || *format == b'z';
         while *format == b'l' || *format == b'z' { format++; }
-        if *format == b'u' {
-            var digits: DecimalText;
-            var count = decimal_unsigned(&digits[0], *values++);
-            for (var i: usize = 0 .. count) { putchar(digits[i]); }
-        } else if *format == b's' {
-            var text = bits(u8*, *values++);
+        var letter = *format++;
+        if letter == b'%' { putchar(b'%'); continue; }
+        var value = *values++;
+        if letter == b'c' { putchar(convert(i32, value & 255)); continue; }
+        if letter == b's' {
+            var text = bits(u8*, value);
             for (var i: usize = 0; i < length && (length != endless || text[i] != 0); i++) { putchar(text[i]); }
-        } else if *format == b'%' { putchar(b'%'); }
-        else { trap("print_values knows only %u, %s and %%", 0); }
-        format++;
+            continue;
+        }
+        if letter != b'u' && letter != b'd' && letter != b'x' { trap("print_values knows only %u, %d, %x, %c, %s and %%", 0); }
+        if !whole { value &= convert(u64, maxof(u32)); }
+        if letter == b'd' {
+            var sign: u64 = whole ? 1 << 63 : 1 << 31;
+            if (value & sign) != 0 { putchar(b'-'); value = whole ? 0 - value : (1 << 32) - value; }
+        }
+        var base: u64 = letter == b'x' ? 16 : 10;
+        var digits: u8[20];
+        var first = countof(digits);
+        loop {
+            var digit = convert(u8, value % base);
+            digits[--first] = digit < 10 ? b'0' + digit : b'a' + digit - 10;
+            value /= base;
+            if value == 0 { break; }
+        }
+        for (var i = countof(digits) - first; i < width; i++) { putchar(padding); }
+        for (var i = first; i < countof(digits); i++) { putchar(digits[i]); }
     }
 }
 fn printf(format: u8*, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64): void {

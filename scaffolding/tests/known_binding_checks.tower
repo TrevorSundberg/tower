@@ -11,6 +11,7 @@ import .library.vector;
 
 fn known_initialization_order_case(modules: void*, root: u8*, bedrock: u8*, foundation: u8*, source: u8*, wanted: u8*): void {
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var graph: ExecutionSession = default;
         var fast: ExecutionSession = default;
         execution_compile(&graph, source, width, modules);
@@ -64,6 +65,7 @@ fn known_binding_tests(modules: void*, root: u8*): void {
     execution_roundtrip(&cycle, modules, false);
     struct_value_reject(modules, "import tests.known_cycle_bad_a;", "Import cycle requires fixed compile-time");
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var graph: ExecutionSession = default;
         var fast: ExecutionSession = default;
         execution_compile(&graph, source.data, width, modules);
@@ -94,6 +96,7 @@ fn known_binding_tests(modules: void*, root: u8*): void {
     // Failed optional staging admits the original runtime initializer. Its raw
     // forward read has no portable value, so do not execute it for comparison.
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         var admitted: ExecutionSession = default;
         defer execution_session_close(&admitted);
         execution_compile(&admitted,
@@ -108,6 +111,7 @@ fn known_binding_tests(modules: void*, root: u8*): void {
     var diagnostic = "Compile-time initializer reads a module binding before its initialization";
     struct_value_reject(modules, demanded, diagnostic);
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         named_initialization_diagnostic_width(demanded, diagnostic, bedrock.data, foundation.data, root, width);
     }
     struct_value_reject(modules, "import tower;var a:i32=comptime(b);var b:i32=a;print(a);", "dependency cycle");

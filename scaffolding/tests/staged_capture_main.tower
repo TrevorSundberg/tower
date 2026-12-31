@@ -2,8 +2,10 @@ import tower;
 import frontend_units;
 import staged_capture_identity_test;
 
+extern fn puts(text: u8*): i32;
 export fn main(argc: i32, argv: u8**): i32 {
     units_check(argc == 2, "Usage: tower-staged-capture-test RESOURCE_ROOT");
     staged_capture_identity(argv[1]);
+    puts("The value that a worker captured reached the program");
     return 0;
 }

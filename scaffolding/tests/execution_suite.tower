@@ -38,6 +38,7 @@ fn execution_heap_case(modules: void*, width: u32, source: u8*, reason: u8*): vo
 
 fn execution_heap_lifetimes(modules: void*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         meaning_lifetimes(convert(usize, width));
         var stale = "Expired or missing allocation identity";
         execution_heap_case(modules, width, "import tower; fn retire(p:i32*):i32 {free(p); return 1;} var p=alloc(i32,1); p[0]=retire(p); print(42);", stale);
@@ -54,13 +55,15 @@ fn execution_heap_lifetimes(modules: void*): void {
         execution_heap_case(modules, width, "import tower; var p=alloc(i32,2); p[0]=42; print(p[1]);", "Uninitialized read");
         execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); p[1]=42; print(42);", "Outside allocation");
     }
-    puts("Stronghold scalar heap lifetimes passed at both pointer widths.");
+    puts("Stronghold scalar heap lifetimes passed.");
 }
 
 var ExecutionHeapBudgetBytes: usize = 33554432;
 var ExecutionHeapStackBase: usize = 16;
 fn execution_matrix(modules: void*): void {
+    var trials: usize = 0;
     for(var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
         for(var fixture: usize = 0; execution_cases(fixture) != null; fixture++) {
             var execution_fixture = execution_cases(fixture);
             puts(execution_fixture);
@@ -120,14 +123,16 @@ fn execution_matrix(modules: void*): void {
                 execution_session_close(&fast);
                 execution_session_close(&graph);
                 execution_session_close(&fast);
-
+                trials++;
             }
 
         }
 
     }
-    puts("156 graph/fast execution trials passed");
-    puts("156 independent Foundation transcripts matched");
+    // 26 programs with three budgets for each size of pointers.
+    execution_check(trials == (execution_only_width == 0 ? 156 : 78), "every trial ran");
+    puts(execution_only_width == 0 ? "156 trials: both engines and an independent Foundation transcript agree"
+        : "78 trials: both engines and an independent Foundation transcript agree");
 }
 
 fn execution_allocations(modules: void*): void {
@@ -160,7 +165,7 @@ fn execution_allocations(modules: void*): void {
     execution_check(interpreter_bytes(&session.machine, address, 1, 0)[0] == 93, "failed realloc preserves old block");
     execution_check(interpreter_reallocate(&session.machine, address, 0) == 0, "zero realloc frees");
     execution_session_close(&session);
-    for(var width: u32 = 4; width <= 8; width += 4) { execution_heap_budget_tests(width); }
+    for(var width: u32 = 4; width <= 8; width += 4) { if execution_covers(width) { execution_heap_budget_tests(width); } }
 }
 
 fn execution_heap_occupy(budget: WorkBudget*, occupied: WorkReservation*, allowance: usize): void {

@@ -1,0 +1,13 @@
+import tower;
+import .host.memory_libc;
+
+// Tower's allocator, but no block may be larger than 64 MiB. So every computer refuses the
+// same requests of a test.
+export fn limited_reallocate(pointer: void*, count: usize, size: usize): void* {
+    var largest: usize = 64 << 20;
+    if size != 0 && count > largest / size { return null; }
+    var bytes = count * size;
+    return `c_name(void* realloc(void*, size_t))`(pointer, bytes == 0 ? 1 : bytes);
+}
+export fn limited_allocate(count: usize, size: usize): void* { return limited_reallocate(null, count, size); }
+export fn limited_deallocate(pointer: void*): void { `c_name(void free(void*))`(pointer); }
