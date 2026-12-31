@@ -7,14 +7,12 @@ import .library.work_graph;
 import .library.work_pool;
 import .library.work_budget;
 import .library.work_budget_types;
-import .host.work_linux;
-import .host.work_dispatch;
 import .compiler.compiler_kernel;
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
     var state = bits(StageState*, entity_context(entity_component_owner(component)));
     assert(lifecycle == StageReferenceLifecycle && entity_component_data(component) == data
-        && state != null && pthread_self() == state.coordinator, "Only the coordinator finalizes a stage reference");
+        && state != null && work_thread_self() == state.coordinator, "Only the coordinator finalizes a stage reference");
     var value = bits(StageReference*, data);
     if value.target != null { entity_release(value.target); }
     state.finalized++;
@@ -39,7 +37,7 @@ fn stage_reference(job: StageJob*, node: Entity*, ordinal: usize): bool {
 
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(StageJob*, payload);
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     work_signal_post(job.entered);
     work_signal_wait(job.release);
     *job.payload += 1;
@@ -240,7 +238,7 @@ fn stage_transition_cancel(context: void*): void {
 }
 
 fn stage_transition_trial(mode: StageTransition): void {
-    var state: StageState = { finalized: 0, coordinator: pthread_self() };
+    var state: StageState = { finalized: 0, coordinator: work_thread_self() };
     var store = entity_store_create();
     assert(entity_store_set_context(store, bits(void*, &state)));
     var root = entity_create(store);
@@ -300,7 +298,7 @@ fn stage_transitions(): void {
 fn stage_worker_trials(): usize {
     var capacity = work_thread_capacity();
     assert(work_thread_available() && capacity >= 2);
-    var state: StageState = { finalized: 0, coordinator: pthread_self() };
+    var state: StageState = { finalized: 0, coordinator: work_thread_self() };
     for(var round: usize = 0; round < 16; round++) {
         for(var lanes: usize = 2; lanes <= capacity && lanes <= StageMaximumLanes; lanes *= 2) {
             for(var mode = convert(u32, StageOutcome.Publish); mode <= convert(u32, StageOutcome.PartialAdmission); mode++) {

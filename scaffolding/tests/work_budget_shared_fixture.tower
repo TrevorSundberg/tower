@@ -1,9 +1,6 @@
 import tower;
 import .host.memory;
 import .library.work_budget_types;
-import .host.work_dispatch;
-
-extern fn pthread_self(): usize;
 
 struct BudgetJob {
     budget: WorkBudget*;

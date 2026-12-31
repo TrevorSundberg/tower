@@ -5,13 +5,11 @@ import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_pool;
 import .host.memory;
-import .host.work_linux;
-import .host.work_dispatch;
+import .library.work_gate;
 
 extern fn clock_gettime(clock: i32, result: i64*): i32;
 extern fn getrusage(who: i32, result: i64*): i32;
 extern fn strcmp(left: u8*, right: u8*): i32;
-extern fn pthread_self(): usize;
 
 struct BufferProfileJob {
     budget: WorkBudget*;
@@ -37,7 +35,7 @@ fn profile_buffer_time(): i64 {
 
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(BufferProfileJob*, payload);
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     job.started = profile_buffer_time();
     if job.budget == null { job.data = bits(u8*, compiler_buffer_allocate(4096)); }
     else {

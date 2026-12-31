@@ -1,11 +1,8 @@
 import library.testing;
 import .host.memory;
-import .host.work_linux;
-import .host.work_linux_signal;
-import .host.work_linux_threads;
+import .library.work_pool;
 
-
-// Observer control for the actual POSIX semaphore boundary. This deliberately
+// Observer control for the actual semaphore boundary of the system. This deliberately
 // excludes WorkPool so its other completion edges cannot obscure which acquire
 // a race detector recognizes. Both modes use the same valid ownership handoff.
 struct SignalObservation { finished: void*; release: void*; value: u64; }
@@ -26,7 +23,7 @@ fn observe_signal(polling: bool): i32 {
     defer work_signal_close(observation.finished);
     defer work_signal_close(observation.release);
     if observation.finished == null || observation.release == null { return 3; }
-    var worker = work_thread_open_named(bits(void*, &observation), "signal_observer_entry", null);
+    var worker = work_thread_open_named(bits(void*, &observation), "signal_observer_entry", "signal_observer_entry");
     if worker == null { return 4; }
     // A failure must still release/join before the borrowed stack/signals end.
     defer { work_signal_post(observation.release); work_thread_close(worker); }

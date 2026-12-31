@@ -1,6 +1,7 @@
 import library.testing;
 import .library.entities;
 import .library.entity_types;
+import .library.text_builder;
 import .library.entity_stage;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -20,8 +21,15 @@ export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, d
     if payload.target != null { entity_release(payload.target); }
 }
 
+fn stage_fault_line(pattern: u8*, number: usize): void {
+    var line: TextBuilder = default;
+    defer line.dispose();
+    puts(line.format(pattern).value(number).c_text());
+    fflush(null);
+}
+
 fn stage_fault_lease(failure: usize, allocations: usize*): bool {
-    printf("lease trial failure=%zu\n", failure); fflush(null);
+    stage_fault_line("lease trial failure={}", failure);
     var baseline = tower_test_buffer_count();
     var store = entity_store_create();
     var root = entity_create(store);
@@ -70,7 +78,7 @@ fn stage_fault_payload(stage: EntityStage*, node: Entity*, type: Entity*, target
 }
 
 fn stage_fault_publish(failure: usize, allocations: usize*): bool {
-    printf("publish trial failure=%zu\n", failure); fflush(null);
+    stage_fault_line("publish trial failure={}", failure);
     var baseline = tower_test_buffer_count();
     var budget: WorkBudget = default;
     assert(work_budget_init(&budget, 1, StageFaultBudgetBytes, 1), "Initialize the publication budget");
@@ -227,7 +235,7 @@ fn stage_fault_descriptor_growth(): void {
     tower_test_buffer_fail_after(~convert(usize, 0));
     var attempts = tower_test_buffer_allocations() - before;
     assert(denied == null && error == WorkBudgetError.Memory, "The grown page allocation reports Memory");
-    printf("grown descriptor Memory attempts=%zu\n", attempts); fflush(null);
+    stage_fault_line("grown descriptor Memory attempts={}", attempts);
     assert(attempts == 1, "Expected one physical attempt for a grown descriptor page");
     var denied_peak = budget.peak_bytes;
     assert(stage.anchor == root && root.references == references && root.child_count == 0

@@ -2,9 +2,8 @@ import tower;
 import .host.memory;
 import .library.work_pool;
 
-extern fn __errno_location(): i32*;
-
-// GNU --wrap redirects the separately compiled Linux transport's three calls.
+// How Linux counts the processors of a thread, on every system. The calls of
+// host/work_linux_capacity.tower go to the functions named __wrap_ in the test.
 // Only these serial probes borrow the state. Other users of the real allocator
 // and the concurrent affinity fixture keep their ordinary transport.
 enum AffinityMockMode: u32 { Mask, Error, ResizeError }
@@ -19,5 +18,6 @@ struct AffinityFaultState {
     queries: usize;
 }
 var AffinityFault: AffinityFaultState* = null;
+var AffinityMockErrno: i32 = 0;
 var AffinityMockSizeError: i32 = 22;
 var AffinityMockAddressError: i32 = 14;

@@ -4,7 +4,10 @@ import work_linux_thread_policy;
 // Linux glibc x86_64/AArch64 pthread_t is one native word.
 extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
 extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn pthread_self(): usize;
 extern fn dlsym(handle: void*, name: u8*): void*;
+export fn work_thread_self(): usize { return pthread_self(); }
+
 export fn work_thread_open(argument: void*): void* {
     return work_thread_open_named(argument, "work_thread_entry", null);
 }

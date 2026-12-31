@@ -2,7 +2,6 @@ import tower;
 import work_independent_checks;
 import work_pool;
 import work_thread_windows;
-import .host.work_dispatch;
 
 extern fn ExitProcess(status: u32): void;
 

@@ -2,11 +2,7 @@ import tower;
 import .library.work_arena;
 import .library.work_arena_types;
 import .library.work_budget_types;
-import .host.work_linux;
-import .host.work_linux_signal;
-import .host.work_dispatch;
-
-extern fn pthread_self(): usize;
+import .library.work_pool;
 
 enum SharedArenaCase: u32 { Grow, Cancel, Deny }
 var ArenaChunkBytes: usize = 4096;
@@ -30,7 +26,7 @@ struct ArenaJob {
 
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(ArenaJob*, payload);
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     job.first = bits(ArenaValue*, work_arena_allocate(&job.arena, sizeof(ArenaValue), alignof(ArenaValue)));
     if job.first != null {
         *job.first = init(ArenaValue) {owner: job.ordinal, first: 17, last: 29, ..default};

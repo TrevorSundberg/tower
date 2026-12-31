@@ -2,8 +2,6 @@ import tower;
 import .host.memory;
 import .compiler.compiler_kernel;
 import .library.work_pool;
-import .host.work_linux;
-import .host.work_dispatch;
 
 extern fn clock_gettime(clock: i32, result: i64*): i32;
 extern fn getrusage(who: i32, result: i64*): i32;

@@ -18,7 +18,7 @@ fn budget_shared_workers(capacity: usize): usize {
 
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(BudgetJob*, payload);
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     work_signal_post(job.entered);
     work_signal_wait(job.release);
     for(var round: usize = 0; round < BudgetSharedRounds; round++) {
@@ -84,7 +84,7 @@ fn budget_shared(): void {
     for(var i: usize = 0; i < count; i++) { work_signal_post(release); }
     while pool.running != 0 { work_pool_receive(&pool, true); }
     for(var i: usize = 0; i < count; i++) {
-        assert(jobs[i].success && jobs[i].completed == BudgetSharedRounds && jobs[i].thread != pthread_self());
+        assert(jobs[i].success && jobs[i].completed == BudgetSharedRounds && jobs[i].thread != work_thread_self());
         for(var j: usize = 0; j < i; j++) { assert(jobs[i].thread != jobs[j].thread); }
         assert(work_budget_validate_result(&budget, &jobs[i].parent) == WorkBudgetError.None
             && work_budget_release(&budget, &jobs[i].parent));
@@ -154,7 +154,7 @@ struct BudgetGateJob {
 fn budget_gate_increment(payload: void*): void {
     var job = bits(BudgetGateJob*, payload);
     var counter = job.counter;
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     work_signal_post(counter.entered);
     for(var round: usize = 0; round < job.rounds; round++) {
         work_gate_enter(counter.gate);
@@ -195,7 +195,7 @@ fn budget_gate_contention(): void {
         while pool.running != 0 { work_pool_receive(&pool, true); }
         for(var i: usize = 0; i < count; i++) {
             var completed = jobs[i].cancel ? convert(usize, 0) : jobs[i].rounds;
-            assert(jobs[i].completed == completed && jobs[i].thread != pthread_self());
+            assert(jobs[i].completed == completed && jobs[i].thread != work_thread_self());
             for(var j: usize = 0; j < i; j++) { assert(jobs[i].thread != jobs[j].thread); }
             total += completed;
         }

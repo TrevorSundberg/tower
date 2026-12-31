@@ -1,6 +1,7 @@
 import library.testing;
 import .library.entities;
 import .library.entity_types;
+import .library.text_builder;
 import .library.entity_stage;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -16,8 +17,10 @@ export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, d
 }
 
 fn component_fault_trial(failure: usize, staged: bool, large: bool, allocations: usize*): bool {
-    printf("component trial failure=%zu\n", failure); printf("staged=%zu\n", staged ? 1 : 0);
-    printf("large=%zu\n", large ? 1 : 0); fflush(null);
+    var line: TextBuilder = default;
+    defer line.dispose();
+    puts(line.format("component trial failure={} staged={} large={}").value(failure).value(staged).value(large).c_text());
+    fflush(null);
     var baseline = tower_test_buffer_count();
     var budget: WorkBudget = default;
     assert(work_budget_init(&budget, 1, ComponentFaultBudgetBytes, 1), "Initialize the component budget");

@@ -1,7 +1,6 @@
 import tower;
 import .compiler.compiler_kernel;
 
-extern fn pthread_self(): usize;
 var AdmissionScratchBytes: usize = 262144;
 
 struct AdmissionCheck {

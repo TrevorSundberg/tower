@@ -5,7 +5,7 @@ fn main(argc: i32, argv: u8**): i32 {
     child_index_storage();
     component_inline_index();
     component_stage_policy();
-    component_allocation_layout(true);
+    component_allocation_layout();
     print(0);
     return 0;
 }

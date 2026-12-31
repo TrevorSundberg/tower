@@ -2,8 +2,6 @@ import tower;
 import .library.work_pool;
 import .host.memory;
 
-extern fn pthread_self(): usize;
-
 var PoolTestInjectedFailure: i32 = 11;
 var PoolTestInvalidArguments: i32 = 12;
 var PoolTestMissingFailure: i32 = 13;

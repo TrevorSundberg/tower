@@ -307,7 +307,7 @@ fn standalone_owned_layout(): void {
 
 // Run unchanged on native and wasm32. All receipts and offsets use this
 // target's actual types; no x64 header size is embedded in the reference.
-fn component_allocation_layout(report_layout: bool): void {
+fn component_allocation_layout(): void {
     standalone_owned_layout();
     var budget: WorkBudget = default;
     assert(work_budget_init(&budget, 1, ComponentLayoutBudgetBytes, 1));
@@ -368,11 +368,6 @@ fn component_allocation_layout(report_layout: bool): void {
     assert(view != null && entity_component_add_result(owner, type, &error) == first
         && error == WorkBudgetError.None);
     entity_view_close(view);
-    if report_layout {
-        print(sizeof(usize)); print(sizeof(WorkBuffer)); print(sizeof(EntityComponentPage));
-        print(sizeof(EntityComponentAllocation)); print(page_bytes); print(large_bytes);
-        print(sizeof(EntityComponent));
-    }
     assert(entity_component_remove(owner, type)
         && work_budget_validate_result(&budget, &page_receipt) == WorkBudgetError.None
         && work_budget_validate_result(&budget, &large_receipt) == WorkBudgetError.None);
@@ -405,4 +400,4 @@ fn component_allocation_layout(report_layout: bool): void {
 test() { child_index_storage(); }
 test() { component_inline_index(); }
 test() { component_stage_policy(); }
-test() { component_allocation_layout(false); }
+test() { component_allocation_layout(); }

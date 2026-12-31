@@ -1,16 +1,13 @@
 import tower;
+import .library.clock;
 import .library.temporal_ranges;
 import .library.temporal_history;
+import .library.text_builder;
 import .library.work_pool;
 import .host.memory;
 
-extern fn pthread_self(): usize;
-extern fn clock_gettime(clock: i32, stamp: usize*): i32;
-extern fn sem_clockwait(signal: void*, clock: i32, deadline: usize*): i32;
-extern fn __errno_location(): i32*;
-extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn puts(text: u8*): i32;
 extern fn strcmp(a: u8*, b: u8*): i32;
-extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
 
 var Producer: usize = 1;
 var Left: usize = 2;
@@ -19,23 +16,28 @@ var Independent: usize = 4;
 enum Disposition: u32 { Commit, FailRight, CancelAfterReceipt, FailJoin }
 enum Outcome: u32 { Published, Rejected, Cancelled, Broken, UnsupportedShape }
 
-var MonotonicClock: i32 = 1;
-var ProcessCpuClock: i32 = 2;
-var ThreadCpuClock: i32 = 3;
-
-fn clock_ns(id: i32): usize {
-    var stamp: usize[2];
-    if clock_gettime(id, &stamp[0]) != 0 { trap("clock_gettime failed", 0); }
-    return stamp[0] * 1000000000 + stamp[1];
+// A line with one number for each {} in it. The rest of the numbers is left out.
+fn report(pattern: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): void {
+    var numbers: usize[5] = { a, b, c, d, e };
+    var line: TextBuilder = default;
+    defer line.dispose();
+    line.format(pattern);
+    foreach (var &number in &numbers) { if line.pattern != null { line.value(*number); } }
+    puts(line.c_text());
 }
 
-fn rendezvous(own: void*, peer: void*): bool {
-    var stamp: usize[2];
-    if clock_gettime(MonotonicClock, &stamp[0]) != 0 { return false; }
-    stamp[0] += 5;
-    work_signal_post(peer);
-    while sem_clockwait(own, MonotonicClock, &stamp[0]) != 0 { if *__errno_location() != 4 { return false; } }
-    return true;
+// The two siblings of a probe. Each waits for the other inside its own replayed
+// call, so both run at the same time, however slow or busy the computer is.
+var Siblings: Region*[2] = default;
+
+fn meet_sibling(h: TemporalHistory*): void {
+    foreach (var &sibling in &Siblings) {
+        var r = *sibling;
+        if r == null || r.h != h { continue; }
+        r.met = true;
+        work_signal_post(r.peer_gate);
+        work_signal_wait(r.own_gate);
+    }
 }
 
 enum Program: u32 { Scalar, Split, Prefix, Suffix, Join, Crossing, Adjacent }
@@ -76,6 +78,7 @@ fn evaluate(frame: TemporalFrame*, args: u8*): usize {
     temporal_record_store(frame, bytes + capture.input_size + 1, convert(u64, word), capture.output_size);
     if reject != 0 { temporal_record_fail(frame); }
     if capture.paced && frame.replay {
+        meet_sibling(frame.history);
         var product = word * (word + 1);
         for(var i: usize = 0; i < 2097152; i++) { word = product / word; }
     }
@@ -91,9 +94,7 @@ struct Region {
     capture: Capture;
     thread: usize;
     runs: usize;
-    begin: usize;
-    end: usize;
-    cpu_ns: usize;
+    met: bool;
     ok: bool;
     rejected: bool;
     wanted: u8[8];
@@ -122,7 +123,7 @@ struct Attempt {
     receipts: usize;
     cancelled: bool;
     rejected: bool;
-    overlap_ns: usize;
+    met: bool;
 }
 
 fn same(a: Snapshot*, b: Snapshot*): bool {
@@ -144,7 +145,7 @@ fn run_region(r: Region*): bool {
     var recording = h.calls.length == 0;
     r.rejected = false;
     r.runs = 0;
-    r.thread = pthread_self();
+    r.thread = work_thread_self();
     var edit = temporal_edit(h);
     defer { if temporal_open(edit) { temporal_cancel(edit); } }
     if recording {
@@ -155,15 +156,12 @@ fn run_region(r: Region*): bool {
     } else {
         if !temporal_replace(edit, r.input, &r.wanted[0]) || !temporal_replace(edit, r.fault, &r.reject) { return false; }
     }
-    if r.own_gate != null {
-        if !rendezvous(r.own_gate, r.peer_gate) { return false; }
-        r.begin = clock_ns(MonotonicClock);
-        r.cpu_ns = clock_ns(ThreadCpuClock);
-    }
+    r.met = false;
     var status = temporal_repair(edit);
-    if r.own_gate != null {
-        r.cpu_ns = clock_ns(ThreadCpuClock) - r.cpu_ns;
-        r.end = clock_ns(MonotonicClock);
+    if r.own_gate != null && !r.met {
+        // Nothing called this history again. Let the sibling go and report it.
+        work_signal_post(r.peer_gate);
+        return false;
     }
     r.runs = h.reruns;
     if status != TemporalStatus.Ok {
@@ -184,7 +182,7 @@ export fn work_kernel_execute(payload: void*): void {
 }
 
 // Only the region descriptor and its own history are mutable during its loan.
-// Submission order may change the owning pthread. Joined callback traces are
+// Submission order may change the owning thread. Joined callback traces are
 // consumed in stable region order. The coordinator alone reads published.
 fn wave(pool: WorkPool*, jobs: Region**, count: usize, reverse: bool, cancel: bool,
     visible: Snapshot*, previous: Snapshot*, a: Attempt*): bool {
@@ -282,26 +280,20 @@ fn consumer_wave(g: Handoff*, pool: WorkPool*, next: Snapshot*, previous: Snapsh
         r.own_gate = null; r.peer_gate = null;
         if q.probe && pool.threaded && parents == 1 && count < 2 {
             r.own_gate = g.gates[count]; r.peer_gate = g.gates[1 - count];
+            Siblings[count] = r;
         }
         pending[count] = r; count++; index++;
     }
     if q.probe && parents == 1 && count != 2 { return Outcome.Broken; }
-    if !wave(pool, &pending[0], count, q.reverse, q.mode == Disposition.CancelAfterReceipt,
-        &g.published, previous, a) { return Outcome.Broken; }
+    var drained = wave(pool, &pending[0], count, q.reverse, q.mode == Disposition.CancelAfterReceipt,
+        &g.published, previous, a);
+    Siblings = default;
+    if !drained { return Outcome.Broken; }
     if a.rejected { return Outcome.Rejected; }
     if a.cancelled || q.mode == Disposition.CancelAfterReceipt { return Outcome.Cancelled; }
     if q.probe && pool.threaded && parents == 1 {
-        var l = pending[0]; var r = pending[1];
-        var begin = l.begin > r.begin ? l.begin : r.begin;
-        var end = l.end < r.end ? l.end : r.end;
-        var earliest = l.begin < r.begin ? l.begin : r.begin;
-        var latest = l.end > r.end ? l.end : r.end;
-        var envelope = latest - earliest;
-        var cpu = l.cpu_ns + r.cpu_ns;
-        printf("left_cpu_ns=%zu right_cpu_ns=%zu envelope_ns=%zu left_wall_ns=%zu right_wall_ns=%zu\n",
-            l.cpu_ns, r.cpu_ns, envelope, l.end - l.begin, r.end - r.begin);
-        if end <= begin || cpu <= envelope || l.thread == r.thread { return Outcome.Broken; }
-        a.overlap_ns = end - begin;
+        if !pending[0].met || !pending[1].met || pending[0].thread == pending[1].thread { return Outcome.Broken; }
+        a.met = true;
     }
     for(var i: usize = 0; i < sizeof(decltype(g.regions)) / sizeof(Region); i++) {
         var r = &g.regions[i];
@@ -426,7 +418,7 @@ struct Check {
     pool: WorkPool*;
     verbose: bool;
     step: usize;
-    overlap_ns: usize;
+    meetings: usize;
     receipts: usize;
 }
 
@@ -448,36 +440,36 @@ fn check_request(c: Check*, q: Request, outcome: Outcome, trace: usize, idle_rec
     }
     var required = wanted[0] + wanted[1] + wanted[2] + wanted[3] + idle_receipts;
     if a.receipts != required || c.pool.running != 0
-        || (q.probe && c.pool.threaded && a.overlap_ns == 0) { ok = false; }
+        || (q.probe && c.pool.threaded && !a.met) { ok = false; }
     if !ok || observed != outcome || a.trace != trace || !same(&c.oracle, &c.graph.published) {
-        printf("receipts=%zu required=%zu snapshot_matches=%zu running=%zu\n", a.receipts, required,
+        report("receipts={} required={} snapshot_matches={} running={}", a.receipts, required,
             convert(usize, same(&c.oracle, &c.graph.published)), c.pool.running, 0);
-        printf("FAIL step=%zu outcome=%zu wanted_outcome=%zu trace=%zu wanted_trace=%zu\n",
+        report("FAIL step={} outcome={} wanted_outcome={} trace={} wanted_trace={}",
             c.step, convert(usize, observed), convert(usize, outcome), a.trace, trace);
         return false;
     }
     if observed == Outcome.UnsupportedShape {
-        printf("unsupported_consumer=%zu range_status=%zu generation=%zu receipts=%zu running=%zu\n",
+        report("unsupported_consumer={} range_status={} generation={} receipts={} running={}",
             a.consumer, convert(usize, a.diagnostic), c.graph.published.generation, a.receipts, c.pool.running);
         if a.diagnostic != TemporalRangeStatus.Capacity || a.consumer != Independent { return false; }
     }
     if c.diamond && !c.profiling {
-        printf("diamond_step=%zu generation=%zu outcome=%zu calls_in_order=%zu receipts=%zu\n",
+        report("diamond_step={} generation={} outcome={} calls_in_order={} receipts={}",
             c.step, c.graph.published.generation, convert(usize, observed), a.trace, a.receipts);
     }
     if c.wide && !c.profiling {
         var rows = &c.graph.published.rows[0];
-        printf("cross_step=%zu root=%zu left=%zu right=%zu join=%zu\n", c.step, rows[0].word, rows[1].word, rows[2].word, rows[3].word);
+        report("cross_step={} root={} left={} right={} join={}", c.step, rows[0].word, rows[1].word, rows[2].word, rows[3].word);
     }
     if c.verbose {
         for(var i: usize = 0; i < sizeof(decltype(c.oracle.rows)) / sizeof(Result); i++) {
             var row = &c.graph.published.rows[i];
-            printf("row_step=%zu role=%zu input=%zu byte=%zu word=%zu\n", c.step, row.role, convert(usize, row.input), convert(usize, row.byte), row.word);
+            report("row_step={} role={} input={} byte={} word={}", c.step, row.role, convert(usize, row.input), convert(usize, row.byte), row.word);
         }
-        printf("step=%zu generation=%zu outcome=%zu calls_in_order=%zu receipts=%zu\n",
+        report("step={} generation={} outcome={} calls_in_order={} receipts={}",
             c.step, c.graph.published.generation, convert(usize, observed), a.trace, a.receipts);
     }
-    c.overlap_ns += a.overlap_ns;
+    if a.met { c.meetings++; }
     c.receipts += a.receipts;
     return true;
 }
@@ -534,8 +526,7 @@ fn trial(pool: WorkPool*, probe: bool, paced: bool, run: usize, pairs: usize): b
     if (left != first_left) != pool.threaded || (right != first_right) != pool.threaded
         || (pool.threaded && (left != first_right || right != first_left)) { return false; }
     if probe {
-        printf("left_before=%zu left_after=%zu right_before=%zu right_after=%zu intersection_ns=%zu\n",
-            first_left, left, first_right, right, c.overlap_ns);
+        report("meetings={}", c.meetings, 0, 0, 0, 0);
     }
     q.probe = false; q.reverse = false; q.independent = 4;
     if !check(&c, q, Outcome.Published, 4) { return false; }
@@ -559,29 +550,25 @@ fn trial(pool: WorkPool*, probe: bool, paced: bool, run: usize, pairs: usize): b
     q.source = 22; q.independent = 250; q.mode = Disposition.Commit;
     if !check(&c, q, Outcome.Published, 124) { return false; }
     c.verbose = false;
-    if probe { printf("coordinator_B=%zu subscriptions=%zu lanes=%zu\n", sizeof(Handoff),
+    if probe { report("coordinator_B={} subscriptions={} lanes={}", sizeof(Handoff),
         g.consumers[1].used + g.consumers[2].used, pool.count, 0, 0); }
     var bytes: usize = 0;
     for(var i: usize = 0; i < n; i++) { bytes += retained(g.regions[i].h); }
     // Same two edits, same live histories, pool and starting input each time.
     for(var pass: usize = 1; pass <= 2; pass++) {
-        var before: i64[18]; var after: i64[18];
-        if getrusage(0, &before[0]) != 0 { return false; }
-        var start = clock_ns(MonotonicClock);
+        var start = clock_now();
         for(var pair: usize = 0; pair < pairs; pair++) {
             q.source = 25;
             if !check(&c, q, Outcome.Published, 123) { return false; }
             q.source = 22;
             if !check(&c, q, Outcome.Published, 123) { return false; }
         }
-        var elapsed = clock_ns(MonotonicClock) - start;
-        if getrusage(0, &after[0]) != 0 { return false; }
+        var elapsed = clock_now() - start;
         var after_bytes: usize = 0;
         for(var i: usize = 0; i < n; i++) { after_bytes += retained(g.regions[i].h); }
         if after_bytes != bytes { return false; }
-        var cpu = (after[0] - before[0] + after[2] - before[2]) * 1000000 + after[1] - before[1] + after[3] - before[3];
-        printf("trial=%zu pass=%zu pairs=%zu wall_ns=%zu cpu_us=%zu\n", run, pass, pairs, elapsed, convert(usize, cpu));
-        printf("history_B=%zu peak_KiB=%zu generation=%zu receipts=%zu lanes=%zu\n", bytes, convert(usize, after[4]), c.oracle.generation, c.receipts, pool.count);
+        if !probe { report("trial={} pass={} pairs={} wall_ns={}", run, pass, pairs, convert(usize, elapsed), 0); }
+        report("history_B={} generation={} receipts={} lanes={}", bytes, c.oracle.generation, c.receipts, pool.count, 0);
     }
     for(var i: usize = 0; i < pool.count; i++) { if pool.slots[i].job != null || pool.slots[i].busy { return false; } }
     return pool.running == 0;
@@ -597,24 +584,19 @@ fn has_range(c: TemporalRangeConsumer*, i: usize, producer: usize, offset: usize
 // and the second checked edit separately. Both edits run all four callbacks.
 fn profile_diamond(c: Check*): bool {
     var q: Request = default;
-    var cpu_start = clock_ns(ProcessCpuClock);
-    var record_start = clock_ns(MonotonicClock);
+    var record_start = clock_now();
     if !check(c, q, Outcome.Published, 1234) { return false; }
-    var record_ns = clock_ns(MonotonicClock) - record_start;
-    var record_cpu = clock_ns(ProcessCpuClock) - cpu_start;
+    var record_ns = clock_now() - record_start;
     q.source = 75;
     if !check(c, q, Outcome.Published, 1234) { return false; }
     q.source = 0;
-    cpu_start = clock_ns(ProcessCpuClock);
-    var edit_start = clock_ns(MonotonicClock);
+    var edit_start = clock_now();
     if !check(c, q, Outcome.Published, 1234) { return false; }
-    var edit_ns = clock_ns(MonotonicClock) - edit_start;
-    var edit_cpu = clock_ns(ProcessCpuClock) - cpu_start;
+    var edit_ns = clock_now() - edit_start;
     var history_bytes: usize = 0;
     for(var i: usize = 0; i < sizeof(decltype(c.graph.regions)) / sizeof(Region); i++) { history_bytes += retained(c.graph.regions[i].h); }
-    printf("record_ns=%zu second_edit_ns=%zu history_B=%zu subscription_B=%zu join_handles=%zu\n",
-        record_ns, edit_ns, history_bytes, sizeof(TemporalRangeRead), c.graph.consumers[3].used);
-    printf("record_cpu_ns=%zu edit_cpu_ns=%zu\n", record_cpu, edit_cpu, 0, 0, 0);
+    report("record_ns={} second_edit_ns={} history_B={} subscription_B={} join_handles={}",
+        convert(usize, record_ns), convert(usize, edit_ns), history_bytes, sizeof(TemporalRangeRead), c.graph.consumers[3].used);
     return true;
 }
 
@@ -712,7 +694,7 @@ fn observe_span(h: TemporalHistory*, input: TemporalWrite, values: TemporalRange
     consumer.used = consumer.capacity;
     var observed = temporal_range_observe(h, input, values, parents, consumer.reads, consumer.capacity, &consumer.used);
     if observed == status && consumer.used == count { return true; }
-    printf("span_status=%zu wanted=%zu used=%zu wanted_used=%zu parents=%zu\n",
+    report("span_status={} wanted={} used={} wanted_used={} parents={}",
         convert(usize, observed), convert(usize, status), consumer.used, count, parents);
     return false;
 }
@@ -778,16 +760,11 @@ export fn main(argc: i32, argv: u8**): i32 {
     var adjacent = strcmp(argv[2], "adjacent") == 0;
     var crossing = strcmp(argv[2], "crossing") == 0;
     if lanes == 0 || (!adjacent && !crossing && !probe && !stream && !compute && strcmp(argv[2], "short") != 0) { return 2; }
-    var available = work_thread_pool_capacity();
-    if available > 0 && available < lanes {
-        printf("requires %zu lanes, host offers %zu\n", lanes, available, 0, 0, 0);
-        return 77;
-    }
     var pool: WorkPool = default;
     if !work_pool_open(&pool, lanes) { return 3; }
     defer work_pool_close(&pool);
     if pool.count != lanes || pool.threaded != (lanes > 1) {
-        printf("requested=%zu granted=%zu threaded=%zu\n", lanes, pool.count, convert(usize, pool.threaded), 0, 0);
+        report("requested={} granted={} threaded={}", lanes, pool.count, convert(usize, pool.threaded), 0, 0);
         return 4;
     }
     if adjacent || crossing {

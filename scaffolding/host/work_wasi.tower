@@ -10,6 +10,7 @@ export fn work_thread_retention(): bool { return false; }
 // and an indirect-table address for the ordinary exported Tower callback.
 extern fn pthread_create(thread: usize*, attributes: void*, entry: void*, argument: void*): i32;
 extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn pthread_self(): usize;
 extern fn work_host_available(): bool;
 extern fn work_host_entry(): usize;
 extern fn work_host_thread_started(thread: usize*): void;
@@ -47,6 +48,8 @@ export fn work_thread_pool_capacity(): usize { return work_host_pool_capacity();
 // This transport exports one browser-selected frontend callback. LLVM uses
 // isolated backend reactor instances; native symbol lookup is not available.
 export fn work_thread_open_named(argument: void*, posix_entry: u8*, windows_entry: u8*): void* { return null; }
+
+export fn work_thread_self(): usize { return pthread_self(); }
 
 export fn work_thread_open(argument: void*): void* {
     var entry = bits(void*, work_host_entry());

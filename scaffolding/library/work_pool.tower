@@ -18,6 +18,8 @@ extern fn work_thread_open(argument: void*): void*;
 // still uses this pool's slot handoff, completion and cancellation protocol.
 extern fn work_thread_open_named(argument: void*, posix_entry: u8*, windows_entry: u8*): void*;
 extern fn work_thread_close(thread: void*): void;
+// The number of the calling thread. No other running thread has the same one.
+extern fn work_thread_self(): usize;
 extern fn work_signal_open(): void*;
 extern fn work_signal_close(signal: void*): void;
 extern fn work_signal_post(signal: void*): void;

@@ -6,7 +6,7 @@ import work_instrumented_fixture;
 
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(InstrumentedWork*, payload);
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     assert(*job.order == job.index, "Instrumented jobs keep deterministic admission order");
     ++*job.order;
     var bytes = alloc(u8, InstrumentedScratchBytes);
@@ -27,7 +27,7 @@ fn instrumented_work_trial(completed: usize*): bool {
     defer work_pool_close(&pool);
     assert(!pool.threaded && pool.count == 1, "Single-owner allocator explicitly selects the portable work host");
     var order: usize = 0;
-    var owner = pthread_self();
+    var owner = work_thread_self();
     for (var index: usize = 0; index < InstrumentedJobCount; ++index) {
         var job: InstrumentedWork = { order: &order, index: index, ..default };
         assert(work_pool_submit(&pool, bits(void*, &job)), "Instrumented job admission");

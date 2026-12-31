@@ -6,7 +6,7 @@ import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_pool;
 import .host.memory;
-import .host.work_linux;
+import .library.work_gate;
 
 test() { shared_arenas(SharedArenaCase.Grow); }
 test() { shared_arenas(SharedArenaCase.Cancel); }
@@ -86,7 +86,7 @@ fn shared_arenas(mode: SharedArenaCase): void {
     for (var i: usize = 0; i < count; i++) {
         var job = &workers[i].job;
         assert(job.completed, "The worker completed with its first slice intact");
-        assert(job.thread != pthread_self(), "The job ran off the coordinator");
+        assert(job.thread != work_thread_self(), "The job ran off the coordinator");
         for (var j: usize = 0; j < i; j++) {
             assert(job.thread != workers[j].job.thread, "Each waiting job ran on a distinct pthread");
         }

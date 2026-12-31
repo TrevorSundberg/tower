@@ -1,39 +1,18 @@
 import tower;
+import .library.clock;
 import .library.temporal_history;
+import .library.text_builder;
 import .library.work_pool;
 import .host.memory;
 
-extern fn pthread_self(): usize;
-extern fn sem_clockwait(signal: void*, clock: i32, deadline: usize*): i32;
-extern fn __errno_location(): i32*;
-extern fn clock_gettime(clock: i32, stamp: usize*): i32;
-extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn puts(text: u8*): i32;
 extern fn strcmp(a: u8*, b: u8*): i32;
-extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
 
-var GateTimeoutSeconds: usize = 5;
-var LinuxInterrupted: i32 = 4;
-var LinuxTimedOut: i32 = 110;
 var GatesPerRecording: usize = 3;
 var RejectByte: u8 = 255;
-
-fn now_ns(): usize {
-    var stamp: usize[2];
-    if clock_gettime(1, &stamp[0]) != 0 { trap("clock_gettime failed", 0); }
-    return stamp[0] * 1000000000 + stamp[1];
-}
-
-fn await_signal(signal: void*): bool {
-    var deadline: usize[2];
-    if clock_gettime(1, &deadline[0]) != 0 { return false; }
-    deadline[0] += GateTimeoutSeconds;
-    while sem_clockwait(signal, 1, &deadline[0]) != 0 {
-        var error = *__errno_location();
-        if error == LinuxTimedOut { return false; }
-        if error != LinuxInterrupted { trap("Cannot wait for temporal probe gate", 0); }
-    }
-    return true;
-}
+// The jobs of the running cohort, for calls that look up their own gate.
+var PacedJobs: HistoryJob* = null;
+var PacedCount: usize = 0;
 
 // A capture is one scalar column index. Only the history owns persistent
 // allocations. Neither callback nor capture carries a job or frame pointer.
@@ -47,25 +26,17 @@ fn cell_entry(frame: TemporalFrame*, arguments: u8*): usize {
     return result;
 }
 
-// For the overlap probe only, keep one real recorded/replayed call long
-// enough to observe its interval from outside the deterministic callback.
+// For the overlap probe only. The call waits until the master has seen every
+// worker inside a call of its own history. So all of them run at the same time,
+// however slow or busy the computer is.
 fn paced_cell(frame: TemporalFrame*, arguments: u8*): usize {
     var word = cell_entry(frame, arguments);
-    var mixed = word;
-    // The quotient alternates between word and word + 1. An even count
-    // returns the cold result; each division depends on the previous one.
-    var product = word * (word + 1);
-    for(var i: usize = 0; i < 2097152; i++) { mixed = product / mixed; }
-    return mixed;
+    for(var i: usize = 0; i < PacedCount; i++) {
+        var job = &PacedJobs[i];
+        if job.history == frame.history && job.meet { job.meet = false; gate(job); }
+    }
+    return word;
 }
-
-struct Interval { begin: usize; end: usize; }
-
-fn common_interval(a: Interval, b: Interval): Interval {
-    return { begin: a.begin > b.begin ? a.begin : b.begin, end: a.end < b.end ? a.end : b.end };
-}
-
-fn duration(span: Interval): usize { return span.end > span.begin ? span.end - span.begin : 0; }
 
 struct HistoryJob {
     // Frozen until receipt. input addresses width bytes in the master's slab.
@@ -81,16 +52,17 @@ struct HistoryJob {
     overlay: TemporalWrite;
     recorder: usize;
     finisher: usize;
-    recording: Interval;
-    repairing: Interval;
+    meet: bool;   // the next paced call stops at a gate
+    gates: usize; // passed so far
     error: usize;
     reruns: usize;
 }
 
-fn gate(job: HistoryJob*): bool {
-    if job.entered == null { return true; }
+fn gate(job: HistoryJob*): void {
+    if job.entered == null { return; }
+    job.gates++;
     work_signal_post(job.entered);
-    return await_signal(job.release);
+    work_signal_wait(job.release);
 }
 
 // Cold forward execution from frozen input, the currently visible overlay
@@ -125,7 +97,7 @@ fn replace_and_check(job: HistoryJob*, write: TemporalWrite, value: u8, visible:
 
 fn record_history(job: HistoryJob*): usize {
     var h = job.history;
-    job.recorder = pthread_self();
+    job.recorder = work_thread_self();
     var visible = job.input[0] + 1;
     var point = temporal_point(h);
     var edit = temporal_edit(h);
@@ -138,12 +110,11 @@ fn record_history(job: HistoryJob*): usize {
     job.overlay = temporal_store_at(edit, point, h.bytes, &visible, 1);
     if job.overlay.owner != h || temporal_repair(edit) != TemporalStatus.Ok || h.reruns != 0 || !snapshot(job, visible, 0) { return 2; }
     for(var i: usize = 0; i < job.width; i++) {
-        if i == 0 && !gate(job) { return 3; }
         var captured = i;
         var paced = i == 0 && job.entered != null;
-        if paced { job.recording.begin = now_ns(); }
+        job.meet = paced;
         var result = temporal_run(h, paced ? paced_cell : cell_entry, bits(u8*, &captured), sizeof(usize));
-        if paced { job.recording.end = now_ns(); }
+        if job.meet { return 3; }
         var wanted = (1 + i) * 257 + convert(usize, i == 0 ? visible : job.input[i]) * 3;
         if result != wanted || h.status != TemporalStatus.Ok || !snapshot(job, visible, i + 1) { return 4; }
     }
@@ -154,18 +125,18 @@ fn record_history(job: HistoryJob*): usize {
         || !replace_and_check(job, job.overlay, visible, visible, 0) { return 5; }
     edit = temporal_edit(h);
     visible++;
-    if !temporal_replace(edit, job.overlay, &visible) || !gate(job) { return 6; }
-    if job.entered != null { job.repairing.begin = now_ns(); }
+    if !temporal_replace(edit, job.overlay, &visible) { return 6; }
+    job.meet = job.entered != null;
     var repaired = temporal_repair(edit);
-    if job.entered != null { job.repairing.end = now_ns(); }
-    if repaired != TemporalStatus.Ok || h.reruns != 1 || !snapshot(job, visible, job.width) { return 7; }
+    if job.meet || repaired != TemporalStatus.Ok || h.reruns != 1 || !snapshot(job, visible, job.width) { return 7; }
     job.reruns += h.reruns;
 
     // Odd siblings publish while even siblings cancel or reject after a
     // candidate store. No worker examines a sibling's live history.
     edit = temporal_edit(h);
     var proposed = job.ordinal % 4 == 2 ? RejectByte : visible + 1;
-    if !temporal_replace(edit, job.overlay, &proposed) || !gate(job) { return 8; }
+    if !temporal_replace(edit, job.overlay, &proposed) { return 8; }
+    gate(job);
     if job.ordinal % 4 == 0 {
         if !temporal_cancel(edit) { return 9; }
     } else {
@@ -183,7 +154,7 @@ fn record_history(job: HistoryJob*): usize {
 
 fn finish_history(job: HistoryJob*): usize {
     var h = job.history;
-    job.finisher = pthread_self();
+    job.finisher = work_thread_self();
     if !snapshot(job, job.input[0] + 4, job.width) { return 13; }
     var edit = temporal_edit(h);
     defer { if temporal_open(edit) { temporal_cancel(edit); } }
@@ -195,6 +166,10 @@ fn finish_history(job: HistoryJob*): usize {
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(HistoryJob*, payload);
     job.error = job.handoff ? finish_history(job) : record_history(job);
+    // The master waits at every gate, also for a job that failed before it.
+    if job.entered != null && !job.handoff {
+        for(; job.gates < GatesPerRecording; job.gates++) { work_signal_post(job.entered); }
+    }
 }
 
 fn retained(h: TemporalHistory*): usize {
@@ -205,16 +180,15 @@ fn retained(h: TemporalHistory*): usize {
 }
 
 struct Receipt {
-    record_overlap_ns: usize; repair_overlap_ns: usize;
-    full_records: usize; full_repairs: usize;
     joins: usize; gates: usize; checksum: usize; retained: usize; reruns: usize;
 }
 
 // A whole cohort is drained before its slots are reused. Rotating submission
-// order on the second pass hands each history to a different live pthread.
+// order on the second pass hands each history to a different live thread.
 fn cohort(pool: WorkPool*, jobs: HistoryJob*, handoff: bool, inject: bool, totals: Receipt*): bool {
     var admitted: usize = 0;
     var ok = true;
+    PacedJobs = jobs; PacedCount = pool.count;
     for(var slot: usize = 0; slot < pool.count; slot++) {
         var i = handoff ? (slot + 1) % pool.count : slot;
         jobs[i].handoff = handoff;
@@ -224,12 +198,10 @@ fn cohort(pool: WorkPool*, jobs: HistoryJob*, handoff: bool, inject: bool, total
     }
     if jobs[0].entered != null && !handoff {
         // Inject a coordinator stop with one admitted worker at its first gate.
-        if inject && admitted == 1 { ok = await_signal(jobs[0].entered); }
+        if inject && admitted == 1 { work_signal_wait(jobs[0].entered); }
         for(var phase: usize = 0; ok && !inject && phase < GatesPerRecording; phase++) {
-            for(var i: usize = 0; i < admitted; i++) {
-                if !await_signal(jobs[i].entered) { ok = false; break; }
-            }
-            if ok { totals.gates++; }
+            for(var i: usize = 0; i < admitted; i++) { work_signal_wait(jobs[i].entered); }
+            totals.gates++;
             for(var i: usize = 0; i < admitted; i++) { work_signal_post(jobs[i].release); }
         }
         if !ok || inject {
@@ -247,7 +219,11 @@ fn cohort(pool: WorkPool*, jobs: HistoryJob*, handoff: bool, inject: bool, total
             if done == &jobs[i] {
                 var bit = convert(usize, 1) << i;
                 if (seen & bit) != 0 || done.error != 0 {
-                    printf("worker error=%zu history=%zu handoff=%zu seen=%zu lanes=%zu\n", done.error, done.ordinal, convert(usize, handoff), seen, pool.count);
+                    var line: TextBuilder = default;
+                    defer line.dispose();
+                    line.format("worker error={} history={} handoff={} seen={} lanes={}").value(done.error).value(done.ordinal)
+                        .value(handoff).value(seen).value(pool.count);
+                    puts(line.c_text());
                     ok = false;
                 }
                 seen |= bit;
@@ -257,24 +233,6 @@ fn cohort(pool: WorkPool*, jobs: HistoryJob*, handoff: bool, inject: bool, total
         if !found { ok = false; }
     }
     if !ok || seen != (convert(usize, 1) << admitted) - 1 { return false; }
-    if !handoff && !inject && jobs[0].entered != null {
-        var all_record = jobs[0].recording; var all_repair = jobs[0].repairing;
-        var record_pair: usize = 0; var repair_pair: usize = 0;
-        for(var i: usize = 1; i < admitted; i++) {
-            all_record = common_interval(all_record, jobs[i].recording);
-            all_repair = common_interval(all_repair, jobs[i].repairing);
-            for(var j: usize = 0; j < i; j++) {
-                var rec = duration(common_interval(jobs[i].recording, jobs[j].recording));
-                var rep = duration(common_interval(jobs[i].repairing, jobs[j].repairing));
-                if rec > record_pair { record_pair = rec; }
-                if rep > repair_pair { repair_pair = rep; }
-            }
-        }
-        if duration(all_record) != 0 { totals.full_records++; }
-        if duration(all_repair) != 0 { totals.full_repairs++; }
-        totals.record_overlap_ns += record_pair;
-        totals.repair_overlap_ns += repair_pair;
-    }
     for(var i: usize = 0; i < admitted; i++) {
         if !snapshot(&jobs[i], jobs[i].input[0] + (handoff ? 2 : 4), jobs[i].width) { return false; }
         if handoff && (jobs[i].recorder == jobs[i].finisher) == pool.threaded { return false; }
@@ -329,11 +287,6 @@ fn trial(pool: WorkPool*, width: usize, gates: bool, inject: bool, totals: Recei
                 + convert(usize, job.history.bytes[width + col]);
         }
     }
-    if gates && pool.threaded && (totals.record_overlap_ns == 0 || totals.repair_overlap_ns == 0) {
-        printf("missing API overlap lanes=%zu record_ns=%zu repair_ns=%zu gates=%zu joins=%zu\n",
-            pool.count, totals.record_overlap_ns, totals.repair_overlap_ns, totals.gates, totals.joins);
-        return false;
-    }
     return totals.joins == count * 2 && (!gates || !pool.threaded || totals.gates == GatesPerRecording * count / pool.count);
 }
 
@@ -344,11 +297,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     var gates = strcmp(argv[3], "overlap") == 0;
     var inject = strcmp(argv[3], "drain") == 0;
     if lanes == 0 || width == 0 || (!gates && !inject && strcmp(argv[3], "measure") != 0) { return 2; }
-    var available = work_thread_pool_capacity();
-    if available > 0 && available < lanes {
-        printf("requires %zu lanes, host offers %zu\n", lanes, available, 0, 0, 0);
-        return 77;
-    }
     var pool: WorkPool = default;
     if !work_pool_open(&pool, lanes) { return 3; }
     defer work_pool_close(&pool);
@@ -356,25 +304,19 @@ export fn main(argc: i32, argv: u8**): i32 {
     var previous: usize = 0;
     for(var run: usize = 1; run <= 3; run++) {
         var totals: Receipt = default;
-        var before: i64[18]; var after: i64[18];
-        if getrusage(0, &before[0]) != 0 { return 5; }
-        var start = now_ns();
+        var start = clock_now();
         if !trial(&pool, width, gates || inject, inject, &totals) || pool.running != 0 { return 6; }
-        var elapsed = now_ns() - start;
-        if getrusage(0, &after[0]) != 0 { return 5; }
+        var elapsed = clock_now() - start;
         for(var i: usize = 0; i < pool.count; i++) { if pool.slots[i].busy || pool.slots[i].job != null { return 7; } }
         if run > 1 && totals.checksum != previous { return 8; }
         previous = totals.checksum;
-        if gates && pool.threaded {
-            printf("run=%zu record_pair_ns=%zu repair_pair_ns=%zu full_record_cohorts=%zu full_repair_cohorts=%zu\n",
-                run, totals.record_overlap_ns, totals.repair_overlap_ns, totals.full_records, totals.full_repairs);
-        }
-        printf("run=%zu lanes=%zu cells=%zu joins=%zu overlap_barriers=%zu\n", run, pool.count, width, totals.joins, totals.gates);
-        printf("checksum=%zu reruns=%zu retained_B=%zu wall_ns=%zu peak_KiB=%zu\n", totals.checksum, totals.reruns, totals.retained, elapsed, convert(usize, after[4]));
-        printf("user_us=%zu sys_us=%zu threaded=%zu worker_threads=%zu peak_slots=%zu\n",
-            convert(usize, (after[0] - before[0]) * 1000000 + after[1] - before[1]),
-            convert(usize, (after[2] - before[2]) * 1000000 + after[3] - before[3]), convert(usize, pool.threaded),
-            pool.threaded ? pool.count : 0, pool.peak);
+        var line: TextBuilder = default;
+        defer line.dispose();
+        line.format("run={} lanes={} cells={} joins={} overlap_barriers={}").value(run).value(pool.count).value(width)
+            .value(totals.joins).value(totals.gates);
+        line.format(" checksum={} reruns={} retained_B={}").value(totals.checksum).value(totals.reruns).value(totals.retained);
+        if !gates && !inject { line.format(" wall_ns={}").value(elapsed); }
+        puts(line.c_text());
     }
     return 0;
 }

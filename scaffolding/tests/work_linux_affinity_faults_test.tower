@@ -4,7 +4,16 @@ import .host.memory;
 import .library.work_pool;
 import .library.work_budget_types;
 
-extern fn __sched_cpucount(bytes: usize, mask: usize*): i32;
+// Another way to count than the one that is tested.
+fn affinity_mask_count(state: AffinityFaultState*): usize {
+    var count: usize = 0;
+    foreach (var &word in &state.mask) {
+        for (var bit: usize = 0; bit < sizeof(usize) * 8; bit++) { count += (*word >> bit) & 1; }
+    }
+    return count;
+}
+
+export fn __wrap___errno_location(): i32* { return &AffinityMockErrno; }
 
 // Guest traps terminate without unwinding a deferred cleanup.
 fn affinity_fault_trap(message: u8*): void {
@@ -19,11 +28,11 @@ export fn __wrap_sched_getaffinity(pid: i32, bytes: usize, mask: usize*): i32 {
     AffinityFault.queries++;
     if AffinityFault.mode == AffinityMockMode.Error
         || (AffinityFault.mode == AffinityMockMode.ResizeError && bytes > sizeof(usize)) {
-        *__errno_location() = AffinityMockAddressError;
+        AffinityMockErrno = AffinityMockAddressError;
         return -1;
     }
     if bytes < sizeof(decltype(AffinityFault.mask)) {
-        *__errno_location() = AffinityMockSizeError;
+        AffinityMockErrno = AffinityMockSizeError;
         return -1;
     }
     // Leave the caller's padding untouched after the last supplied word.
@@ -106,9 +115,9 @@ fn affinity_masks(state: AffinityFaultState*): void {
             seed ^= seed << 17;
             state.mask[word] = convert(usize, seed & (seed >> 1) & (seed >> 2));
         }
-        var count = convert(usize, __sched_cpucount(bytes, &state.mask[0]));
+        var count = affinity_mask_count(state);
         var permitted = count > WorkPoolMaximumCapacity ? WorkPoolMaximumCapacity : count;
-        assert(affinity_query(state) == permitted, "Match the libc CPU count for each seeded mask");
+        assert(affinity_query(state) == permitted, "Count every seeded mask");
     }
 }
 

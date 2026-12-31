@@ -4,10 +4,7 @@ import .compiler.compiler_kernel;
 import .library.work_pool;
 import .library.work_budget;
 import .library.work_budget_types;
-import .host.work_linux;
-import .host.work_barrier_linux;
 import work_rounds_fixture;
-import .host.work_dispatch;
 
 import work_kernel_admission_fixture;
 
@@ -27,7 +24,7 @@ export fn work_kernel_execute(payload: void*): void {
     var kernel = bits(CompilerKernel*, payload);
     var job = bits(AdmissionJob*, kernel.payload);
     var context = job.context;
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     job.calls++;
     work_signal_wait(context.gate);
     context.active++;
@@ -82,7 +79,7 @@ fn admitted_case(pool: WorkPool*, lanes: usize, preferred: usize, count: usize, 
     defer work_signal_close(context.barrier);
     work_signal_post(context.gate);
     context.target = count < extra.lanes + 1 ? count : extra.lanes + 1;
-    context.coordinator = pthread_self();
+    context.coordinator = work_thread_self();
     var jobs = alloc(AdmissionJob, count);
     var pointers = alloc(AdmissionJob*, count);
     assert(jobs != null && pointers != null);
@@ -152,7 +149,7 @@ fn admission_tests(): void {
         assert(job.success && job.result == 56 && pool.running == 0);
     }
     var named: WorkPool = default;
-    assert(work_pool_open_named(&named, 2, "admission_named_entry", null));
+    assert(work_pool_open_named(&named, 2, "admission_named_entry", "admission_named_entry"));
     defer work_pool_close(&named);
     var named_job: AdmissionJob = default;
     var named_jobs: AdmissionJob*[2];

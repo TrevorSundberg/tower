@@ -21,19 +21,23 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_test(NAME tower-worker-overlap COMMAND tower-work-tests)
   set_tests_properties(tower-worker-overlap PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
 
-  # These Tower fixtures include their own production transport when needed.
-  # Share the ordinary object/runtime rules so sanitizer mode covers both.
+  # Share the ordinary object/runtime rules so sanitizer mode covers these fixtures too.
+  # They take threads and signals from the transport that is linked with them.
   if(work_triple MATCHES "^x86_64-.*linux")
     include("${CMAKE_CURRENT_LIST_DIR}/TowerRowTests.cmake")
     tower_row_tests("${work_triple}")
     tower_runtime_object(temporal-pool-fixture
-      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_history_pool.tower" "${work_triple}")
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_history_pool.tower" "${work_triple}" SOURCE)
     tower_runtime_object(temporal-handoff-fixture
-      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_handoff.tower" "${work_triple}")
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_handoff.tower" "${work_triple}" SOURCE)
+    foreach(unit IN ITEMS host/work_barrier_linux host/clock_linux)
+      string(REPLACE "/" "_" work_name "${unit}")
+      tower_runtime_object(${work_name} "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/${unit}.tower" "${work_triple}")
+    endforeach()
     foreach(fixture IN ITEMS pool handoff)
       set(target tower-temporal-${fixture}-tests)
       add_executable(${target} "${temporal-${fixture}-fixture_OBJECT}" "${work_runtime}"
-        "${host_work_linux_OBJECT}" "${host_work_dispatch_OBJECT}")
+        "${host_work_linux_OBJECT}" "${host_work_dispatch_OBJECT}" "${host_clock_linux_OBJECT}")
       set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
       target_link_libraries(${target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
       target_link_options(${target} PRIVATE -Wl,--export-dynamic-symbol=work_thread_entry)
@@ -61,7 +65,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # transport's undefined references before either test entry links it.
     set(affinity_transport "${CMAKE_CURRENT_BINARY_DIR}/work_linux_affinity_wrapped.o")
     add_custom_command(OUTPUT "${affinity_transport}"
-      COMMAND "${CMAKE_LINKER}" -r --wrap=sched_getaffinity
+      COMMAND "${CMAKE_LINKER}" -r --wrap=sched_getaffinity --wrap=__errno_location
         --wrap=compiler_buffer_allocate --wrap=compiler_buffer_free
         "${host_work_linux_OBJECT}" -o "${affinity_transport}"
       DEPENDS "${host_work_linux_OBJECT}" VERBATIM)
@@ -82,8 +86,11 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       endif()
       tower_runtime_object(${target} "${fixture_input}" "${work_triple}" ${fixture_mode})
       set(fixture_objects "${${target}_OBJECT}")
-      if(unit STREQUAL "work_budget_shared")
-        list(APPEND fixture_objects "${host_work_linux_OBJECT}")
+      if(unit MATCHES "^(work_signal_observe|work_kernel_|work_(buffer|arena)_(shared|profile)$|work_(budget_shared|schedule_budget)$|entity_(stage_concurrent|component_budget)$)")
+        list(APPEND fixture_objects "${host_work_linux_OBJECT}" "${host_work_dispatch_OBJECT}")
+      endif()
+      if(unit STREQUAL "work_kernel_admission")
+        list(APPEND fixture_objects "${host_work_barrier_linux_OBJECT}")
       elseif(unit STREQUAL "work_arena_linkage")
         list(APPEND fixture_objects "${work-arena-link-provider_OBJECT}")
       elseif(unit STREQUAL "entity_create_result")
@@ -140,11 +147,9 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(target_once_objects)
   tower_target_registry_runtime("${work_triple}")
   get_property(target_registry_runtime GLOBAL PROPERTY TOWER_TARGET_REGISTRY_RUNTIME)
-  foreach(unit IN ITEMS tests/target_once_main backend/target_once_linux)
-    string(REPLACE "/" "_" once_name "${unit}")
-    tower_runtime_object(${once_name} "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/${unit}.tower" "${work_triple}")
-    list(APPEND target_once_objects "${${once_name}_OBJECT}")
-  endforeach()
+  tower_runtime_object(tests_target_once_main "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/target_once_main.tower" "${work_triple}" SOURCE)
+  tower_runtime_object(backend_target_once_linux "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/backend/target_once_linux.tower" "${work_triple}")
+  list(APPEND target_once_objects "${tests_target_once_main_OBJECT}" "${backend_target_once_linux_OBJECT}")
   add_executable(tower-target-once-tests ${target_once_objects}
     "${target_registry_runtime}"
     "${CMAKE_CURRENT_BINARY_DIR}/host_work_linux.o" "${CMAKE_CURRENT_BINARY_DIR}/host_work_dispatch.o" "${work_runtime}")
@@ -175,6 +180,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Work-policy registration supplies the public native-test guest and count checker.
     get_property(work_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     set(work_guest_args --test-native-runtime "${work_guest}")
+    set(work_transport --link "${host_work_linux_OBJECT}" --link "${host_work_dispatch_OBJECT}")
     set(work_allocator "${CMAKE_CURRENT_BINARY_DIR}/runtime-allocate.o")
     add_custom_target(tower-work-native-test-support DEPENDS "${work_allocator}"
       tower-guest-native-test tower-selected-test-count)
@@ -215,13 +221,13 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_work_native_selections(entity-component-layout entity_component_layout "9 tests" "4 tests" ${work_guest_args})
     # The component-budget owner also selects the five work-budget declarations.
     tower_work_native_selections(entity-component-budget entity_component_budget_fixture "7 tests" "2 tests"
-      ${entity_success} ${work_guest_args} --link "-Wl,--export-dynamic-symbol=work_thread_entry")
+      ${entity_success} ${work_guest_args} ${work_transport} --link "-Wl,--export-dynamic-symbol=work_thread_entry")
     # Both arena owners also discover the five budget declarations.
     tower_work_native_selections(work-arena work_arena "7 tests" "2 tests" ${work_guest_args})
     tower_work_native_selections(work-arena-linkage work_arena_linkage "6 tests" "1 test"
       ${work_guest_args} --link "${work-arena-link-provider_OBJECT}")
     tower_work_native_selections(entity-stage-concurrent entity_stage_concurrent_fixture "15 tests" "2 tests"
-      ${work_guest_args} --link "-Wl,--export-dynamic-symbol=work_thread_entry")
+      ${work_guest_args} ${work_transport} --link "-Wl,--export-dynamic-symbol=work_thread_entry")
     tower_work_native_selections(entity-stage-reentrant entity_stage_reentrant_fixture "6 tests" "1 test" ${work_guest_args})
     tower_work_native_selections(entity-stage-result entity_stage_result_fixture "10 tests" "5 tests" ${work_guest_args})
     # Each guest compiles its own finalizer. Both owners also discover five budget tests.
@@ -230,18 +236,18 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       --test-oracle "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/entity_page_property_x86_64.expected" ${work_guest_args})
     tower_work_native_selections(work-buffer work_buffer "8 tests" "3 tests" ${work_guest_args})
     tower_work_native_selections(work-signal-observe work_signal_observe "7 tests" "2 tests"
-      ${work_guest_args} --link "-Wl,--export-dynamic-symbol=signal_observer_entry")
+      ${work_guest_args} ${work_transport} --link "-Wl,--export-dynamic-symbol=work_thread_entry" --link "-Wl,--export-dynamic-symbol=signal_observer_entry")
     # Ready owner discovery includes eight graph and five budget declarations.
     tower_work_native_selections(work-ready work_ready "18 tests" "5 tests" ${work_guest_args})
     tower_work_native_selections(work-kernel-admission work_kernel_admission_fixture "6 tests" "1 test"
-      ${work_guest_args} --link "-Wl,--export-dynamic-symbol=work_thread_entry"
+      ${work_guest_args} ${work_transport} --link "${host_work_barrier_linux_OBJECT}" --link "-Wl,--export-dynamic-symbol=work_thread_entry"
       --link "-Wl,--export-dynamic-symbol=admission_named_entry")
     tower_work_native_selections(work-constructor-budget work_constructor_budget_fixture "15 tests" "2 tests" ${work_guest_args})
     # Separate native guests each export their own default pool callback.
     tower_work_native_selections(work-budget-shared work_budget_shared_fixture "8 tests" "3 tests"
-      ${work_guest_args} --link "${host_work_linux_OBJECT}")
-    tower_work_native_selections(work-buffer-shared work_buffer_shared_fixture "8 tests" "3 tests" ${work_guest_args})
-    tower_work_native_selections(work-schedule-budget work_schedule_budget_fixture "19 tests" "6 tests" ${work_guest_args})
+      ${work_guest_args} ${work_transport})
+    tower_work_native_selections(work-buffer-shared work_buffer_shared_fixture "8 tests" "3 tests" ${work_guest_args} ${work_transport})
+    tower_work_native_selections(work-schedule-budget work_schedule_budget_fixture "19 tests" "6 tests" ${work_guest_args} ${work_transport})
     # The attachment owner also discovers the five work-budget tests.
     tower_work_native_selections(entity-attach-leases entity_attach_leases "7 tests" "2 tests" ${work_guest_args})
     tower_work_native_selections(work-linux-affinity work_linux_affinity "6 tests" "1 test"

@@ -5,7 +5,7 @@ import .host.memory;
 
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(PoolTestJob*, payload);
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     work_signal_post(job.entered);
     work_signal_wait(job.release);
     // Concurrent allocation/fill/free must survive shared-memory growth, not

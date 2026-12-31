@@ -6,15 +6,6 @@ import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_pool;
 import .host.memory;
-import .host.work_linux;
-import .host.work_dispatch;
-
-extern fn pthread_self(): usize;
-extern fn backtrace(frames: void**, capacity: i32): i32;
-extern fn backtrace_symbols_fd(frames: void**, count: i32, descriptor: i32): void;
-extern fn puts(text: u8*): i32;
-extern fn fflush(stream: void*): i32;
-extern fn abort(): void;
 
 enum PageDisposition: u32 { Publish, Cancel, Deny }
 var PageBudgetBytes: usize = 1048576;

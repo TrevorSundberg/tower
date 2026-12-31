@@ -1,12 +1,10 @@
 import tower;
-import work_budget_shared;
 import work_budget_shared_fixture_test;
-import work_thread_windows;
 import .host.work_windows;
 import .library.work_pool;
 import .library.work_gate;
 
-extern fn GetEnvironmentVariableA(name: u8*, output: u8*, capacity: u32): u32;
+extern fn strcmp(left: u8*, right: u8*): i32;
 
 var WindowsGateCycles: usize = 8;
 var WindowsGateRounds: usize = 2048;
@@ -23,7 +21,7 @@ struct WindowsGateJob {
 
 fn windows_gate_increment(payload: void*): void {
     var job = bits(WindowsGateJob*, payload);
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     if job.entered != null {
         work_signal_post(job.entered);
         work_signal_wait(job.release);
@@ -74,7 +72,7 @@ fn windows_gate_counter(parallel: bool, cancel: bool): void {
     while pool.running != 0 { work_pool_receive(&pool, true); }
     if counter != (cancel ? convert(usize, 0) : count * WindowsGateRounds) { trap("Windows gate counter conservation", 0); }
     for(var i: usize = 0; i < count; i++) {
-        if parallel && jobs[i].thread == pthread_self() { trap("Windows gate needs native workers", 0); }
+        if parallel && jobs[i].thread == work_thread_self() { trap("Windows gate needs native workers", 0); }
         for(var j: usize = 0; j < i; j++) {
             if jobs[i].thread == jobs[j].thread { trap("Windows gate workers must overlap", 0); }
         }
@@ -173,50 +171,56 @@ fn windows_signal_ring(restore: usize): void {
     }
 }
 
-var mode: u8[2] = default;
-var length = GetEnvironmentVariableA("TOWER_GATE_WORKERS", &mode[0], convert(u32, sizeof(decltype(mode))));
-if length != 1 || (mode[0] != 49 && mode[0] != 52) { trap("Set TOWER_GATE_WORKERS to 1 or 4", 0); }
-var parallel = mode[0] == 52;
-if parallel {
-    if windows_pool_is_wide(4, 0) || windows_pool_is_wide(1, 32)
-        || !windows_pool_is_wide(4, 5) || !windows_pool_is_wide(4, 0x111)
-        || windows_pool_is_wide(4, 0x1111) || windows_pool_is_wide(4, 0x11111) {
-        trap("Sparse pool affinity mask", 1);
+// Holds this process on one processor, then on two, and checks which waits get short.
+fn windows_check_affinity(): void {
+    if GetActiveProcessorGroupCount() != 1 {
+        // With more than 64 processors no mask describes all of them, so no wait is ever short.
+        if windows_short_wait(4) { trap("A short wait across processor groups", 1); }
+        return;
     }
-    windows_signal_ring(0);
-    // Restricted runners may forbid changing affinity. The regular mode
-    // always checks the live pool and the synthetic masks above.
-    var affinity: u8[2] = default;
-    var affinity_length = GetEnvironmentVariableA("TOWER_GATE_AFFINITY", &affinity[0], 2);
-    if affinity_length != 0 {
-        if affinity_length != 1 || affinity[0] != 49 || GetActiveProcessorGroupCount() != 1 {
-            trap("TOWER_GATE_AFFINITY=1 needs a single processor group", 1);
-        }
-        var allowed: usize;
-        var system: usize;
-        if GetProcessAffinityMask(GetCurrentProcess(), &allowed, &system) == 0 || allowed == 0 {
-            trap("Cannot read gate affinity", 1);
-        }
-        // Restrict this test process to its lowest allowed processor.
-        windows_gate_affinity(allowed & ~(allowed - 1));
-        windows_check_participants(0, 1, false);
-        windows_check_participants(2, 1, false);
-        windows_check_participants(3, 2, true);
+    var allowed: usize;
+    var system: usize;
+    if GetProcessAffinityMask(GetCurrentProcess(), &allowed, &system) == 0 || allowed == 0 {
+        trap("Cannot read gate affinity", 1);
+    }
+    // The lowest processor that this process may use.
+    var first = allowed & (~allowed + 1);
+    windows_gate_affinity(first);
+    windows_check_participants(0, 1, false);
+    windows_check_participants(2, 1, false);
+    windows_check_participants(3, 2, true);
+    windows_signal_ring(allowed);
+    if windows_short_wait(4) != windows_pool_is_wide(4, allowed) { trap("Stale gate affinity", 1); }
+    var others = allowed ^ first;
+    if others != 0 {
+        windows_gate_affinity(first | (others & (~others + 1)));
+        windows_check_participants(3, 2, false);
+        windows_check_participants(4, 3, true);
         windows_signal_ring(allowed);
-        if windows_short_wait(4) != windows_pool_is_wide(4, allowed) { trap("Stale gate affinity", 1); }
-        var first = allowed & (~allowed + 1);
-        var others = allowed ^ first;
-        if others != 0 {
-            windows_gate_affinity(first | (others & (~others + 1)));
-            windows_check_participants(3, 2, false);
-            windows_check_participants(4, 3, true);
-            windows_signal_ring(allowed);
-        }
     }
 }
-for(var cycle: usize = 0; cycle < WindowsGateCycles; cycle++) {
-    windows_gate_counter(parallel, false);
-    if parallel { budget_shared(); windows_gate_counter(true, true); }
-    budget_gate_reuse();
+
+// The threads of host/work_windows.tower: with one worker, with four, and with four while
+// this process may use only one or two processors.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var affinity = strcmp(argv[1], "affinity") == 0;
+    var parallel = affinity || strcmp(argv[1], "four") == 0;
+    if !parallel && strcmp(argv[1], "one") != 0 { return 2; }
+    if parallel {
+        if windows_pool_is_wide(4, 0) || windows_pool_is_wide(1, 32)
+            || !windows_pool_is_wide(4, 5) || !windows_pool_is_wide(4, 0x111)
+            || windows_pool_is_wide(4, 0x1111) || windows_pool_is_wide(4, 0x11111) {
+            trap("Sparse pool affinity mask", 1);
+        }
+        windows_signal_ring(0);
+        if affinity { windows_check_affinity(); }
+    }
+    for(var cycle: usize = 0; cycle < WindowsGateCycles; cycle++) {
+        windows_gate_counter(parallel, false);
+        if parallel { budget_shared(); windows_gate_counter(true, true); }
+        budget_gate_reuse();
+    }
+    print(0);
+    return 0;
 }
-print(0);

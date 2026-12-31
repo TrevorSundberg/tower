@@ -1,7 +1,6 @@
 import tower;
 import .library.work_pool;
 
-extern fn pthread_self(): usize;
 extern fn tower_test_buffer_count(): usize;
 extern fn tower_test_buffer_allocations(): usize;
 extern fn tower_test_buffer_fail_after(count: usize): void;

@@ -160,8 +160,8 @@ fn dispatch_named(): void {
     var jobs: DispatchResultJob[2] = default;
     var count = sizeof(decltype(jobs)) / sizeof(DispatchResultJob);
     var pool: WorkPool = default;
-    assert(work_pool_open_named(&pool, count, "work_thread_entry", null),
-        "Open the named Linux worker entry");
+    assert(work_pool_open_named(&pool, count, "work_thread_entry", "work_windows_entry"),
+        "Open the named worker entry");
     defer work_pool_close(&pool);
     var pointers: DispatchResultJob*[2];
     assert(sizeof(decltype(pointers)) / sizeof(DispatchResultJob*) == count,

@@ -8,6 +8,7 @@ export fn work_thread_pool_capacity(): usize { return work_thread_capacity(); }
 // Dispatch owns semaphore storage; macOS does not support unnamed POSIX sem_init.
 extern fn pthread_create(thread: usize*, attributes: void*, entry: void*, argument: void*): i32;
 extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn pthread_self(): usize;
 extern fn dlsym(handle: void*, name: u8*): void*;
 extern fn dispatch_semaphore_create(value: i64): void*;
 extern fn dispatch_semaphore_wait(signal: void*, timeout: u64): i64;
@@ -35,6 +36,8 @@ export fn work_thread_capacity(): usize {
     if sysctlbyname("hw.logicalcpu", bits(void*, &count), &size, null, 0) != 0 || count == 0 { return 1; }
     return convert(usize, count > 256 ? 256 : count);
 }
+
+export fn work_thread_self(): usize { return pthread_self(); }
 
 export fn work_thread_open(argument: void*): void* {
     return work_thread_open_named(argument, "work_thread_entry", null);

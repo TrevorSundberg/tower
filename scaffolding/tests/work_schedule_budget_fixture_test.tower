@@ -5,9 +5,7 @@ import .library.work_pool;
 import .library.work_budget;
 import .library.work_budget_types;
 import .host.memory;
-import .host.work_linux;
-
-extern fn pthread_self(): usize;
+import .library.work_gate;
 
 fn schedule_length_boundary(): void {
     // Exercise only the shared arithmetic boundary: no invented payload
@@ -113,7 +111,7 @@ fn schedule_reset(): void {
 
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(ScheduleBudgetJob*, payload);
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     for(var i: usize = 0; i < 32; i++) {
         var id = work_request(&job.graph, null, 1, convert(u64, i));
         assert(id == i + 1);

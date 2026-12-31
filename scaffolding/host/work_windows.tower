@@ -12,6 +12,7 @@ extern fn GetProcAddress(module: void*, name: u8*): void*;
 extern fn CreateThread(attributes: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void*;
 extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
 extern fn CloseHandle(handle: void*): i32;
+extern fn GetCurrentThreadId(): u32;
 extern fn work_thread_entry(argument: void*): void*;
 
 // Windows SRWLOCK is one pointer-sized opaque word on x64/arm64. Use only
@@ -36,6 +37,7 @@ export fn work_thread_capacity(): usize {
     if count == 0 { return 1; }
     return convert(usize, count > 256 ? 256 : count);
 }
+export fn work_thread_self(): usize { return convert(usize, GetCurrentThreadId()); }
 export fn work_thread_open(argument: void*): void* {
     // A pool owns its start, finish and completion signals. Configure
     // the shared completion once before the first worker starts, then

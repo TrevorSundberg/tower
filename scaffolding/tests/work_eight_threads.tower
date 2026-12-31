@@ -1,0 +1,8 @@
+import tower;
+
+// Tests that need several threads at once have to hold on a computer with one processor too.
+// Linked in place of the host's own answer, this makes every pool see eight processors.
+var EightThreads: usize = 8;
+
+export fn work_thread_capacity(): usize { return EightThreads; }
+export fn work_thread_pool_capacity(): usize { return EightThreads; }

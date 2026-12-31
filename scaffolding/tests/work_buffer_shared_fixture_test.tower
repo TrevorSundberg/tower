@@ -5,11 +5,11 @@ import .library.work_buffer_types;
 import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_pool;
-import .host.work_linux;
+import .library.work_gate;
 
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(BufferJob*, payload);
-    job.thread = pthread_self();
+    job.thread = work_thread_self();
     assert(work_buffer_resize(&job.retained, job.budget, 4096, 0) == WorkBudgetError.None);
     fill(job.retained.data, 71, 4096);
     work_signal_post(job.entered);
@@ -66,7 +66,7 @@ fn shared_buffers(cancelled: bool, denied: bool): void {
     while pool.running != 0 { work_pool_receive(&pool, true); }
     work_pool_close(&pool);
     for(var i: usize = 0; i < count; i++) {
-        assert(jobs[i].success && jobs[i].thread != pthread_self(), "Joined buffer worker must complete its case on a pthread");
+        assert(jobs[i].success && jobs[i].thread != work_thread_self(), "Joined buffer worker must complete its case on a pthread");
         for(var j: usize = 0; j < i; j++) { assert(jobs[i].thread != jobs[j].thread); }
         assert(work_budget_release(&budget, &lanes[i]));
     }

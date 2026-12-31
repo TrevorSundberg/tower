@@ -6,11 +6,7 @@ import .library.work_graph;
 import .library.work_pool;
 import .library.work_budget;
 import .library.work_budget_types;
-import .host.work_linux;
-import .host.work_dispatch;
 import .compiler.compiler_kernel;
-
-extern fn pthread_self(): usize;
 
 enum StageOutcome: u32 { Publish, Cancel, WorkerFailure, NameCollision, PartialAdmission }
 var StageChildren: usize = 128;

@@ -16,6 +16,7 @@ export fn work_thread_capacity(): usize { return 1; }
 export fn work_thread_open(argument: void*): void* { return null; }
 export fn work_thread_open_named(argument: void*, posix_entry: u8*, windows_entry: u8*): void* { return null; }
 export fn work_thread_close(thread: void*): void {}
+export fn work_thread_self(): usize { return 1; }
 export fn work_signal_open(): void* { return null; }
 export fn work_signal_close(signal: void*): void {}
 export fn work_signal_post(signal: void*): void { trap("Thread transport unavailable", 0); }
