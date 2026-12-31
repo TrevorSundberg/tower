@@ -235,7 +235,10 @@ check the lifetime of a config pointer stored in a node.
 as read-only. Use a value copy or `flex_config()` for edits. A node with
 an unset config inherits the tree settings even though `flex_node_config`
 returns the default pointer. Setting a logger or changing its context
-leaves layout caches intact.
+leaves layout caches intact. At layout entry the tree records changes
+to the inherited scale, errata, web basis and lane settings. This also
+invalidates old measurements on branches skipped by a failed pass. Use
+a versioned configuration when intermediate writes between passes matter.
 
 Import `flexbox.logging` for diagnostic callbacks. Pass `flex_set_logger`
 a function or null to clear it. With no custom logger, `flex_log` sends
@@ -264,7 +267,9 @@ inspector returns zero on success or a cause code after each callback.
 After the first failure the wrapper suppresses further sizing callbacks,
 restores the previous nodes and caches, and returns the kind, node ID and
 cause. Retry after correcting the input. Use a private tree with no shared
-lists or event stream. Keep callbacks non-reentrant. They must not edit
+lists or event stream. Once all shared lists have been released, the
+same link pool can remain installed. Keep callbacks non-reentrant.
+They must not edit
 the tree or depend on temporary node contexts. External callback effects
 survive rollback. The ordinary layout path requires no backup array.
 
@@ -387,6 +392,13 @@ node slots for copies too. `flex_clone` returns a detached shallow
 copy with its own list. Use `flex_child_at`, `flex_child_count` or
 `flex_front` and `flex_next` for traversal. A shared child's parent
 still identifies its original owner.
+
+Use `flex_config_clone(tree, config, source, owner, index)` to ask
+a separate configuration for a copy without inserting it. The owner
+and index describe the prospective slot. The callback must return a
+live detached node in the same tree or zero for a shallow copy.
+A null config also selects the shallow copy. The caller is responsible
+for inserting or releasing the result.
 
 Keep shared nodes immutable. To edit one branch, clone the nodes on
 the path and use `flex_swap_child` to replace each shared child with
@@ -1232,6 +1244,11 @@ in the owner suite. `open` has no credited equivalent.
   already at (7, 3). In a reverse-wrapped RTL row, a sibling's
   provisional top changes from 0 to 32 to 7. Its final position
   is (84, 28). Check all four edges before and after alignment.
+- [x] Read [two wrapped lines](../scaffolding/library/flexbox/errors_test.tower)
+  from the last child's baseline. The first line can contain no
+  baseline items. Vary five alignments, direction, row reversal and
+  wrap reversal. Compare 360 child snapshots during 120 calls and
+  all 160 final nodes. The final positions alone missed 32 failures.
 - [x] Change scale during a [failed grid resize](../scaffolding/library/flexbox/errors_test.tower).
   Restore the previous width and scale together. Compare the callback
   count, the last attempted padding and overflow. Repeat with a fixed
@@ -1586,6 +1603,15 @@ in the owner suite. `open` has no credited equivalent.
   adopt a detached child in its existing slot. A second slot would
   duplicate the child and must fail. Changing the child's height from
   10 to 21 dirties the new parent and moves its sibling to 21.
+- [x] Retry a [shared baseline row](../scaffolding/tests/flexbox/children_test.tower)
+  after a wrapper becomes transparent. An earlier sibling 23 points
+  wide moves the wrapper once. Keep the previous opposite edge in
+  RTL. Before the fix, four LTR and 12 RTL histories were wrong.
+  Both directions now match across 2,048 histories per mode.
+- [x] Round only the owned children of a [cached shallow copy](../scaffolding/tests/flexbox/children_test.tower).
+  A label of width 10.75 rounds to 11 while the borrowed sibling
+  remains at 10.75. Keep displaced children outside the walk. Check
+  release and reinsertion below transparent and hidden wrappers.
 - [ ] Extend the shallow copy comparison to more sibling groups,
   cross-only constraints, mixed callbacks and deeper shared ancestors.
 - [x] Use `clone_display --row` to check the same panel beside a
@@ -1603,6 +1629,17 @@ in the owner suite. `open` has no credited equivalent.
   50. An explicit 100 publishes 50, while a child at 50% uses 100
   as its basis. A fixed child of 100 overflows an auto-sized root.
   Check both axes with an undefined owner size and an offer of 200.
+- [x] Give a [measured root](../scaffolding/tests/flexbox/distribution_test.tower)
+  the same conflicting limits. A return value of 80 publishes 50.
+  Exactly 50 lets the minimum apply and publishes 100. An attached
+  node selected as the root still gets an exact offer of 100 for
+  an explicit length of 100. Compare both axes and a cached repeat.
+  The attached cases begin before the parent has been laid out.
+- [x] Select a [capped panel](../scaffolding/tests/flexbox/distribution_test.tower)
+  before and after placing it in a 40-point grid. Ignore the old grid
+  fit when calculating this root directly. A maximum of 100 lets a
+  90-point label keep its size even with a 60-point owner. Exercise
+  width, height and both limits together.
 - [x] Check [wrapped roots](../scaffolding/tests/flexbox/root_caps.tower)
   without cloning. Combine four axes, reverse wrapping, a resize,
   fractional frames and gaps, percentage and point limits, and
@@ -1857,7 +1894,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 595 unit tests.
+  run separately from the 604 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2106,7 +2143,18 @@ in the owner suite. `open` has no credited equivalent.
   of a label in a 100-point grid column. Both engines keep the
   resolved direction and 10 points of padding on failure. An immediate
   retry measures once and a repeat reuses the answer.
-- [ ] Extend the grid retry to other hosts and deeper measurement failures.
+- [x] Fail either label in [a two-column grid](flexbox-bindings.md#tower-host-checks).
+  Across 64 histories, check 224 layout attempts, 1,344 nodes and
+  428 callback offers per mode. A completed measurement can leave
+  padding of 5 and 4.5 on the first panel and its label. A scale
+  change and reversal forces fresh queries on both panels, even if
+  the first failure prevented the second panel from being visited.
+- [x] Preserve the [new layout flag](../scaffolding/library/flexbox/errors_test.tower)
+  if a measurement is followed by a layout hit before a sibling's
+  baseline fails. Reject checked retries while a shared list is live
+  and allow them after the last copy is released.
+- [ ] Extend the grid retry to other hosts, more deeply nested grids
+  and callbacks that fail while live shared branches need cloning.
 - [x] Replay [43 automatic minimum tests](../scaffolding/tests/flexbox/registered_minimum.tower)
   against C++ at 183 checkpoints, including 58 layouts, 595 node
   observations and 75 callbacks. Distinguish ordinary measurements,
@@ -2255,7 +2303,7 @@ in the owner suite. `open` has no credited equivalent.
   callback invocations. Verify removal and reset as well as delivery.
   Test ten independent faults. This exercises a single calling thread.
 - [x] Compare [15 configuration, child and ownership registrations](../scaffolding/tests/flexbox/registered_ownership.tower)
-  with 31 layouts, 157 node samples and 105 ordered visits. Include the
+  with 31 layouts, 153 node samples and 105 ordered visits. Include the
   generated display-contents case without a matching HTML file.
   Changing one input must fail all 15 histories. Inspect native versions
   after changes and repeated writes. Check the default config at runtime
@@ -2263,7 +2311,10 @@ in the owner suite. `open` has no credited equivalent.
   Compare a component copy directly with the native node copy constructor.
   Clearing its owner must leave the source attached. Separately observe
   the copied owner during public clone notification and the detached result.
-  The C++ compile-time assertion stays in the reference suite.
+  Invoke a separate clone policy on detached nodes. Compare callback
+  inputs, supplied identity, fallback creation with the default config,
+  and the empty owner after return. The C++ compile-time assertion
+  stays in the reference suite.
   Attach the copied config to a clone. Change its pixel scale through
   1, 2, 2, 0, 4 and 1. Compare both nodes after each fractional layout,
   including the unchanged original, versions and ordered visits.
@@ -2658,23 +2709,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 295 library tests, the 236 checks in the
+Run the 299 library tests, the 241 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 54 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-67 lifecycle tests, 30 distribution tests, 88 event tests, 46 style tests
+70 lifecycle tests, 32 distribution tests, 88 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 595 declarations with one and
+compiler's semantic memory budget. CI runs these 604 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 112 layout checks
-  and 243 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 127 style, configuration and event checks
-  and 113 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 245 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 131 style, configuration and event checks
+  and 116 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the

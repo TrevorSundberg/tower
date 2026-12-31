@@ -1,0 +1,472 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+
+import tower;
+import library.js;
+import library.bytes;
+import library.bytes_types;
+import {text_length} from library.byte_span;
+import library.decimal_text;
+import library.float_math;
+import library.js.node;
+
+// Build JavaScript values without evaluating source. Use js_parse for literal data,
+// js_object().with(...) for dynamic properties, and fmt for text with {} placeholders.
+
+// ---------------------------------------------------------------- literals
+
+// A JavaScript literal: objects (keys may be bare names), arrays, strings in
+// either quote, numbers as JavaScript reads them (also NaN, Infinity,
+// -Infinity and -0), true, false, null and undefined. For example
+// js_parse('{ width: 64, height: 48, colorSpace: "bt601", kbps: NaN }').
+// A mistake in the literal is a mistake in the test, so it traps.
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_parse
+fn js_parse(source: u8*): JsValue {
+    var parser: JsParser = {text: source, at: 0};
+    var value = parser.value();
+    parser.space();
+    if source[parser.at] != 0 { parser.fail("text after the value"); }
+    return value;
+}
+
+struct JsParser { text: u8*; at: usize; }
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsParser_fail
+fn JsParser_fail(parser: JsParser*, what: u8*): void {
+    var message = fmt("js_parse: {} at offset {} of {}").s(what).u(parser.at).s(parser.text).text();
+    trap(message, 0);
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsParser_space
+fn JsParser_space(parser: JsParser*): void {
+    loop {
+        var c = parser.text[parser.at];
+        if c != b' ' && c != b'\n' && c != b'\r' && c != b'\t' { break; }
+        parser.at++;
+    }
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsParser_take
+fn JsParser_take(parser: JsParser*, c: u8): bool {
+    parser.space();
+    if parser.text[parser.at] != c { return false; }
+    parser.at++;
+    return true;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsParser_word
+fn JsParser_word(parser: JsParser*, word: u8*): bool {
+    var length: usize = 0;
+    while word[length] != 0 {
+        if parser.text[parser.at + length] != word[length] { return false; }
+        length++;
+    }
+    if js_name_char(parser.text[parser.at + length]) { return false; }
+    parser.at += length;
+    return true;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_name_start
+fn js_name_start(c: u8): bool { return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_' || c == b'$'; }
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_name_char
+fn js_name_char(c: u8): bool { return js_name_start(c) || (c >= b'0' && c <= b'9'); }
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsParser_value
+fn JsParser_value(parser: JsParser*): JsValue {
+    parser.space();
+    var c = parser.text[parser.at];
+    if c == b'{' { return parser.object(); }
+    if c == b'[' { return parser.array(); }
+    if c == b'"' || c == b'\'' { return parser.string(); }
+    if c == b'-' || c == b'+' || c == b'.' || (c >= b'0' && c <= b'9') || c == b'N' || c == b'I' {
+        if parser.word("NaN") { return js_number(0.0 / 0.0); }
+        return parser.number();
+    }
+    if parser.word("true") { return js_bool(true); }
+    if parser.word("false") { return js_bool(false); }
+    if parser.word("null") { return js_null(); }
+    if parser.word("undefined") { return js_undefined(); }
+    parser.fail("an unknown value");
+    return js_undefined();
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsParser_object
+fn JsParser_object(parser: JsParser*): JsValue {
+    var object = js_object();
+    parser.at++;
+    loop {
+        if parser.take(b'}') { return object; }
+        parser.space();
+        var key = js_undefined();
+        var c = parser.text[parser.at];
+        if c == b'"' || c == b'\'' {
+            key = parser.string();
+        } else if js_name_char(c) {
+            var start = parser.at;
+            while js_name_char(parser.text[parser.at]) { parser.at++; }
+            key = js_string(parser.text + start, parser.at - start);
+        } else {
+            parser.fail("a property name");
+        }
+        if !parser.take(b':') { parser.fail("a colon"); }
+        object.set_key(key, parser.value());
+        if !parser.take(b',') {
+            if parser.take(b'}') { return object; }
+            parser.fail("a comma or }");
+        }
+    }
+    return object;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsParser_array
+fn JsParser_array(parser: JsParser*): JsValue {
+    var array = js_array();
+    parser.at++;
+    loop {
+        if parser.take(b']') { return array; }
+        array.push(parser.value());
+        if !parser.take(b',') {
+            if parser.take(b']') { return array; }
+            parser.fail("a comma or ]");
+        }
+    }
+    return array;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsParser_string
+fn JsParser_string(parser: JsParser*): JsValue {
+    var parts = js_undefined();
+    var quote = parser.text[parser.at];
+    parser.at++;
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    loop {
+        var c = parser.text[parser.at];
+        if c == 0 { parser.fail("the end of a string"); }
+        parser.at++;
+        if c == quote { break; }
+        if c != b'\\' {
+            bytes_push(&out, c);
+            continue;
+        }
+        var e = parser.text[parser.at];
+        if e == 0 { parser.fail("an escape sequence"); }
+        parser.at++;
+        if e == b'n' { bytes_push(&out, 10); }
+        else if e == b'r' { bytes_push(&out, 13); }
+        else if e == b't' { bytes_push(&out, 9); }
+        else if e == b'b' { bytes_push(&out, 8); }
+        else if e == b'f' { bytes_push(&out, 12); }
+        else if e == b'v' { bytes_push(&out, 11); }
+        else if e == b'0' { bytes_push(&out, 0); }
+        else if e == b'x' || e == b'u' {
+            var digits: usize = e == b'x' ? 2 : 4;
+            var code: u32 = 0;
+            for (var i: usize = 0; i < digits; i++) {
+                var h = parser.text[parser.at];
+                parser.at++;
+                var nibble: u32 = 0;
+                if h >= b'0' && h <= b'9' { nibble = convert(u32, h - b'0'); }
+                else if h >= b'a' && h <= b'f' { nibble = convert(u32, h - b'a') + 10; }
+                else if h >= b'A' && h <= b'F' { nibble = convert(u32, h - b'A') + 10; }
+                else { parser.fail("a hexadecimal digit"); }
+                code = code * 16 + nibble;
+            }
+            // JS escapes encode individual UTF-16 units, including isolated surrogates.
+            // Don't feed surrogate bytes to the UTF-8 decoder. Join in JS instead.
+            if code >= 0xd800 && code <= 0xdfff {
+                if parts.is_undefined() { parts = js_array(); }
+                if out.length != 0 {
+                    parts.push(js_buffer_string(&out));
+                    out.length = 0;
+                }
+                parts.push(js_global("String").call1("fromCharCode", js_int(convert(i32, code))));
+            } else {
+                utf8_push(&out, code);
+            }
+        } else {
+            bytes_push(&out, e);
+        }
+    }
+    var tail = js_buffer_string(&out);
+    if parts.is_undefined() { return tail; }
+    parts.push(tail);
+    return parts.call1("join", js_literal(""));
+}
+
+// UTF-8 for non-surrogate code units in hexadecimal escapes.
+// h264-mp4-encoder 2.0.0 test/support/values.tower utf8_push
+fn utf8_push(out: ByteBuffer*, code: u32): void {
+    if code < 128 {
+        bytes_push(out, convert(u8, code));
+    } else if code < 2048 {
+        bytes_push(out, convert(u8, 192 | (code >> 6)));
+        bytes_push(out, convert(u8, 128 | (code & 63)));
+    } else {
+        bytes_push(out, convert(u8, 224 | (code >> 12)));
+        bytes_push(out, convert(u8, 128 | ((code >> 6) & 63)));
+        bytes_push(out, convert(u8, 128 | (code & 63)));
+    }
+}
+
+// JavaScript reads the number, so it is exactly the value of the same text.
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsParser_number
+fn JsParser_number(parser: JsParser*): JsValue {
+    var start = parser.at;
+    var c = parser.text[parser.at];
+    if c == b'-' || c == b'+' { parser.at++; }
+    if !parser.word("Infinity") {
+        loop {
+            c = parser.text[parser.at];
+            var previous = parser.at > start ? parser.text[parser.at - 1] : 0;
+            var exponent_sign = (c == b'-' || c == b'+') && (previous == b'e' || previous == b'E');
+            if !js_name_char(c) && c != b'.' && !exponent_sign { break; }
+            parser.at++;
+        }
+    }
+    var text = js_string(parser.text + start, parser.at - start);
+    var number = js_global("Number").invoke1(text);
+    if number.number() != number.number() { parser.fail("a number"); }
+    return number;
+}
+
+// ---------------------------------------------------------------- objects
+
+// Sets a property and returns the object, for chains such as
+// js_object().with("width", js_int(64)).with("format", js_literal("rgba")).
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsValue_with
+fn JsValue_with(object: JsValue, name: u8*, value: JsValue): JsValue {
+    object.set(name, value);
+    return object;
+}
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsValue_with_key
+fn JsValue_with_key(object: JsValue, key: JsValue, value: JsValue): JsValue {
+    object.set_key(key, value);
+    return object;
+}
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsValue_with_number
+fn JsValue_with_number(object: JsValue, name: u8*, value: f64): JsValue {
+    object.set_number(name, value);
+    return object;
+}
+
+// { ...object, ...more }: a new object.
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsValue_spread
+fn JsValue_spread(object: JsValue, more: JsValue): JsValue {
+    return js_global("Object").call3("assign", js_object(), object, more);
+}
+// Object.assign(object, more): changes and returns object.
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsValue_assign
+fn JsValue_assign(object: JsValue, more: JsValue): JsValue {
+    return js_global("Object").call2("assign", object, more);
+}
+
+// A copy of an object without one property, as { name, ...rest } leaves rest.
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsValue_without
+fn JsValue_without(object: JsValue, name: u8*): JsValue {
+    var copy = js_object().spread(object);
+    copy.remove(name);
+    return copy;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_array2
+fn js_array2(a: JsValue, b: JsValue): JsValue { var array = js_array(); array.push(a); array.push(b); return array; }
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_array3
+fn js_array3(a: JsValue, b: JsValue, c: JsValue): JsValue { var array = js_array2(a, b); array.push(c); return array; }
+
+// JSON.stringify(value) and String(value) as JavaScript strings.
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_json
+fn js_json(value: JsValue): JsValue { return js_global("JSON").call1("stringify", value); }
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_text_of
+fn js_text_of(value: JsValue): JsValue { return js_global("String").invoke1(value); }
+
+// A Tower copy of String(value), NUL-terminated, on the heap.
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_copy_text
+fn js_copy_text(value: JsValue): u8* {
+    var out: ByteBuffer = default;
+    value.utf8(&out);
+    bytes_push(&out, 0);
+    return out.data;
+}
+
+// value === "text" for text that is not a literal.
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_text_equals
+fn js_text_equals(value: JsValue, text: u8*): bool {
+    return value.is_string() && value.same(js_text(text));
+}
+
+// ---------------------------------------------------------------- text
+
+// Text with {} placeholders, filled in order:
+// fmt("A {}x{} {} frame").i(64).i(48).v(format).js(). Each filler copies the
+// pattern up to the next {} and appends its value; js() and text() add the
+// rest and finish (js() frees the builder, text() hands over the bytes).
+struct Fmt { pattern: u8*; at: usize; out: ByteBuffer; }
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower fmt
+fn fmt(pattern: u8*): Fmt* {
+    var f = alloc(Fmt, 1);
+    *f = default;
+    f.pattern = pattern;
+    return f;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_next
+fn Fmt_next(f: Fmt*): void {
+    loop {
+        var c = f.pattern[f.at];
+        if c == 0 { trap("fmt: more values than {} in the pattern", 0); }
+        if c == b'{' && f.pattern[f.at + 1] == b'}' {
+            f.at += 2;
+            return;
+        }
+        bytes_push(&f.out, c);
+        f.at++;
+    }
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_rest
+fn Fmt_rest(f: Fmt*): void {
+    while f.pattern[f.at] != 0 {
+        bytes_push(&f.out, f.pattern[f.at]);
+        f.at++;
+    }
+}
+
+// Text, a signed and an unsigned integer, String(value) and JSON.stringify.
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_s
+fn Fmt_s(f: Fmt*, text: u8*): Fmt* {
+    f.next();
+    bytes_append(&f.out, text, text_length(text));
+    return f;
+}
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_i
+fn Fmt_i(f: Fmt*, value: i64): Fmt* {
+    f.next();
+    var digits: DecimalText = default;
+    bytes_append(&f.out, &digits[0], decimal_signed(&digits[0], value));
+    return f;
+}
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_u
+fn Fmt_u(f: Fmt*, value: u64): Fmt* {
+    f.next();
+    var digits: DecimalDigits = default;
+    bytes_append(&f.out, &digits[0], decimal_unsigned(&digits[0], value));
+    return f;
+}
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_v
+fn Fmt_v(f: Fmt*, value: JsValue): Fmt* {
+    f.next();
+    js_text_of(value).utf8(&f.out);
+    return f;
+}
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_j
+fn Fmt_j(f: Fmt*, value: JsValue): Fmt* {
+    f.next();
+    js_json(value).utf8(&f.out);
+    return f;
+}
+// A number as JavaScript writes it (String(number)).
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_n
+fn Fmt_n(f: Fmt*, value: f64): Fmt* {
+    f.next();
+    js_text_of(js_number(value)).utf8(&f.out);
+    return f;
+}
+// number.toFixed(digits)
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_fixed
+fn Fmt_fixed(f: Fmt*, value: f64, digits: i32): Fmt* {
+    f.next();
+    js_number(value).call1("toFixed", js_int(digits)).utf8(&f.out);
+    return f;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_js
+fn Fmt_js(f: Fmt*): JsValue {
+    f.rest();
+    var value = js_string(f.out.data, f.out.length);
+    bytes_dispose(&f.out);
+    free(f);
+    return value;
+}
+// h264-mp4-encoder 2.0.0 test/support/values.tower Fmt_text
+fn Fmt_text(f: Fmt*): u8* {
+    f.rest();
+    bytes_push(&f.out, 0);
+    var text = f.out.data;
+    free(f);
+    return text;
+}
+
+// Path with three components. Use library.js.node for the two-component form.
+// h264-mp4-encoder 2.0.0 test/support/values.tower path_join3
+fn js_path_join3(a: JsValue, b: JsValue, c: JsValue): JsValue { return js_node_builtin("node:path").call3("join", a, b, c); }
+
+// object[name] = value as a value: undefined, or a failed value with the
+// exception pending (for assert_throws of an assignment).
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsValue_store
+fn JsValue_store(object: JsValue, name: u8*, value: JsValue): JsValue {
+    if object.set(name, value) { return js_undefined(); }
+    return {handle: JsHandle.Failed};
+}
+
+// piece => array.push(piece): a function that collects its first argument.
+// The array's handle must live as long as the function can be called.
+// h264-mp4-encoder 2.0.0 test/support/values.tower collector
+fn collector(array: JsValue): JsValue { return js_function(collect_into, convert(usize, array.handle)); }
+// h264-mp4-encoder 2.0.0 test/support/values.tower collect_into
+fn collect_into(context: usize, value: JsValue): JsValue {
+    js_value(convert(u32, context)).push(value);
+    return js_undefined();
+}
+
+// new Uint8Array(Buffer.concat(pieces))
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_concat_pieces
+fn js_concat_pieces(pieces: JsValue): JsValue {
+    return js_new1("Uint8Array", js_global("Buffer").call1("concat", pieces));
+}
+
+// array.map(item => item[name])
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_pluck
+fn js_pluck(array: JsValue, name: u8*): JsValue {
+    var result = js_array();
+    var count = array.length();
+    for (var i: u32 = 0; i < count; i++) { result.push(array.at(i).get(name)); }
+    return result;
+}
+
+// () => { throw new Error(message) }, for a literal message.
+// h264-mp4-encoder 2.0.0 test/support/values.tower thrower
+fn thrower(message: u8*): JsValue { return js_function(throw_message, bits(usize, message)); }
+// h264-mp4-encoder 2.0.0 test/support/values.tower throw_message
+fn throw_message(context: usize, unused: JsValue): JsValue {
+    return js_throw(js_new1("Error", js_text(bits(u8*, context))));
+}
+
+// () => ++count, where count is a u32 the caller owns; returns the new count.
+// h264-mp4-encoder 2.0.0 test/support/values.tower counter
+fn counter(count: u32*): JsValue { return js_function(count_call, bits(usize, count)); }
+// h264-mp4-encoder 2.0.0 test/support/values.tower count_call
+fn count_call(context: usize, unused: JsValue): JsValue {
+    var count = bits(u32*, context);
+    *count += 1;
+    return js_number(convert(f64, *count));
+}
+
+// object[key] = value as a value: undefined, or failed with the exception pending.
+// h264-mp4-encoder 2.0.0 test/support/values.tower JsValue_store_key
+fn JsValue_store_key(object: JsValue, key: JsValue, value: JsValue): JsValue {
+    if object.set_key(key, value) { return js_undefined(); }
+    return {handle: JsHandle.Failed};
+}
+
+// array.includes(value)
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_includes
+fn js_includes(array: JsValue, value: JsValue): bool { return array.call1("includes", value).truthy(); }
+
+// Math.round: to the nearest integer, halves upward (NaN stays NaN).
+// h264-mp4-encoder 2.0.0 test/support/values.tower js_round
+fn js_round(value: f64): f64 {
+    if value != value { return value; }
+    var down = f64_floor(value);
+    return value - down >= 0.5 ? down + 1.0 : down;
+}

@@ -1,6 +1,7 @@
 import tower;
 import library.js;
 import library.js_async;
+import testing_checks as suites;
 
 fn check(condition: bool, message: u8*): void {
     if !condition { trap(message, 0); }
@@ -203,6 +204,7 @@ struct Main { workers: Worker[6]; ticks: Ticks; }
 
 fn main_fiber(context: usize, unused: JsValue): JsValue {
     var main = bits(Main*, context);
+    suites.check_async_tests();
     var base = js_live_handles();
     // Timer callbacks keep firing while the fibers wait.
     var interval = js_global_this().call2("setInterval", js_function(tick, bits(usize, &main.ticks)), js_int(1));

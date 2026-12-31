@@ -82,6 +82,24 @@ fn browser_page(out: ByteBuffer*, title: u8*, head: u8*, body: u8*, scripts: u8*
     return ok;
 }
 
+// A module page with trusted markup before the module. Use a URL for a
+// strict Content Security Policy, or pass inline code, never both.
+fn browser_module_page(out: ByteBuffer*, title: u8*, markup: u8*, url: u8*, code: ByteBuffer*): bool {
+    if (url == null) == (code == null) || (url != null && *url == 0) || !browser_inline_safe(code) { return false; }
+    var start = out.length;
+    var ok = browser_text(out, "<!DOCTYPE html>\n<meta charset=\"utf-8\">\n<title>")
+        && browser_markup(out, title) && browser_text(out, "</title>\n")
+        && (markup == null || browser_text(out, markup)) && browser_text(out, "<script type=\"module\"");
+    if url != null {
+        ok &&= browser_text(out, " src=\"") && browser_markup(out, url) && browser_text(out, "\">");
+    } else {
+        ok &&= browser_text(out, ">\n") && browser_text(out, browser_span(code));
+    }
+    ok &&= browser_text(out, "</script>\n");
+    if !ok { out.length = start; }
+    return ok;
+}
+
 // The versioned SDK assets are closed modules with a single final
 // export list. Keep separate lexical scopes for their private bindings.
 // A changed asset format must fail the build instead of emitting broken JS.

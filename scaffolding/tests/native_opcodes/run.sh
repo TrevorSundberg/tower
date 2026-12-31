@@ -8,6 +8,7 @@ sdk=${TOWER_SYSROOT:-/}
 root=$(cd "$(dirname "$0")/../../.." && pwd -P)
 cd "$root"
 f=scaffolding/tests/native_opcodes
+source "$f/fixture_jobs.sh"
 mkdir -p "$work"
 case "$target" in
     x86_64-pc-linux-gnu) suffix=linux-x64;;
@@ -115,6 +116,61 @@ if [[ $suffix = wasm32 ]]; then
     "$tc" "$f/clock_growth.tower" "${flags[@]}" -o "$work/clock_growth.o"
     run_interval "$work/clock_growth" clock_growth "$work/clock_growth.o"
 fi
+run_case() {
+    local run=()
+    if ! $reuse || [[ $fixture = live_heap ]]; then
+        configured_work="$work/configured-$fixture"
+        mkdir -p "$configured_work"
+        (cd "$configured_work" && TOWERC="$tc" TOWER_FIXTURE="$root/$source" TOWER_OPCODE_TARGET="$target" TOWER_FIXTURE_OPTION="$option" "$configured")
+        mv "$configured_work/plain.o" "$base.plain.o"
+        mv "$configured_work/plain.ll" "$base.plain.ll"
+        mv "$configured_work/retained.o" "$base.o"
+        mv "$configured_work/retained.raw.ll" "$base.raw.ll"
+        mv "$configured_work/retained.cells.ll" "$base.cells.ll"
+    fi
+    opt -passes=verify -disable-output "$base.cells.ll"
+    if [[ $fixture = repair_regions ]] && [[ $(grep -c '^define internal i32 @tower.repair.region' "$base.cells.ll") -lt 2 ]]; then
+        echo "The repair fixture must exercise more than one generated function" >&2
+        exit 1
+    fi
+    # Rebind the oracle imports before compiling its private definitions for each platform.
+    # The ordinary guest and recorder receive the same ordered clock observations.
+    sed -e 's/@tower_main(/@fresh_root(/g' -e 's/@platform_read(/@fresh_read(/g' \
+        -e 's/@clock_gettime(/@fresh_clock_gettime(/g' \
+        -e 's/@platform_write(/@fresh_write(/g' -e 's/@tower_print(/@fresh_print(/g' "$base.plain.ll" |
+        opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
+        llc -filetype=obj -relocation-model=pic -o "$base.fresh.o"
+    if [[ $suffix = linux-x64 ]]; then
+        "$tc" --sysroot "$sdk" --link-executable "$host" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" "${provider[@]}" -o "$base"
+        run=("$base")
+    else
+        wasm-ld --no-entry --stack-first -z stack-size=262144 --initial-memory=8388608 --export=main --export=malloc --allow-undefined \
+            "$host" "$base.o" "$base.fresh.o" "$work/runtime.o" "$work"/libc/*.obj "$builtins" -o "$base.wasm"
+        run=(node "$f/wasm_host.mjs" "$base.wasm")
+    fi
+    # The full release runs the timed serial checks after its parallel
+    # lanes drain. A standalone invocation runs the same linked guests now.
+    if [[ $timing == --time-after-join && $host == "$work/serial.o" ]]; then return 0; fi
+    "${run[@]}" "${args[@]}" > "$base.trace"
+    if [[ $fixture = live_heap ]]; then
+        if ! $reuse; then
+            "$tc" "$f/borrowed_span.tower" --library "${flags[@]}" -o "$work/span.o"
+        fi
+        run_interval "$work/interval" "$fixture" "$work/interval.o" "$work/span.o" "$base.o"
+    fi
+    case "$fixture" in
+        bulk_expression|parity)
+            run_interval "$base.serial" "$fixture.serial" "$work/serial.o" "$base.o" "$base.fresh.o"
+            ;;
+        live_heap|compiler_join|final_iteration|serial_frames|local_resize|typed_blocks)
+            run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o"
+            ;;
+        worker_parallel|worker_posts|edited_pool)
+            run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o" "$work/frame-worker.o"
+            ;;
+    esac
+    tail -n 1 "$base.trace"
+}
 for fixture in live_heap compiler_join source_scan import_scan literal_scan name_scan isolated_heap driver_arguments clock_samples recursive recursive_slots serial_trap callback quotient range_scan local_resize bulk_expression parity branch_arms typed_blocks loop_exit loop_store store_value inactive_stack loop_decision literal_exit path_length final_iteration nested_loop inserted_visit growing_write conditional_marker edited_pool frame_task nested_inputs serial_frames last_visit carried_results unrolled_results last_phi loop_cleanup stack_phi wide_phi scalar_after heap_move slot_growth local_release advanced_release heap_entry incoming_slot grown_loop fill_exit retained_resize heap_regions heap_branches bypass bypass_worker shifted_release switch_release conditional_release null_loop local_phi scalar_arm worker_select worker_phi worker_result worker_quotient worker_loop_exit worker_parallel worker_posts worker_return worker_nested_return paired_phi store_phi direct_store literal_store store_exit subtree frame_guard command_join stream_exit base64 base64_unoptimized rot13 rot13_unoptimized rolling_hash bulk_hash bulk_hash_unoptimized conditional_copy conditional_read jump_arm struct_return float_return framed_stream framed_cleanup framed_worker_exit fill_suffix repair_regions dynamic; do
     base="$work/$fixture"
     source="scaffolding/tests/whole_program_${fixture}_fixture.tower"
@@ -247,59 +303,9 @@ for fixture in live_heap compiler_join source_scan import_scan literal_scan name
     if [[ $fixture != live_heap ]]; then
         products+=("$fixture".{plain.o,plain.ll,o,raw.ll,cells.ll})
     fi
-    if ! $reuse || [[ $fixture = live_heap ]]; then
-        configured_work="$work/configured-$fixture"
-        mkdir -p "$configured_work"
-        (cd "$configured_work" && TOWERC="$tc" TOWER_FIXTURE="$root/$source" TOWER_OPCODE_TARGET="$target" TOWER_FIXTURE_OPTION="$option" "$configured")
-        mv "$configured_work/plain.o" "$base.plain.o"
-        mv "$configured_work/plain.ll" "$base.plain.ll"
-        mv "$configured_work/retained.o" "$base.o"
-        mv "$configured_work/retained.raw.ll" "$base.raw.ll"
-        mv "$configured_work/retained.cells.ll" "$base.cells.ll"
-    fi
-    opt -passes=verify -disable-output "$base.cells.ll"
-    if [[ $fixture = repair_regions ]] && [[ $(grep -c '^define internal i32 @tower.repair.region' "$base.cells.ll") -lt 2 ]]; then
-        echo "The repair fixture must exercise more than one generated function" >&2
-        exit 1
-    fi
-    # Rebind the oracle imports before compiling its private definitions for each platform.
-    # The ordinary guest and recorder receive the same ordered clock observations.
-    sed -e 's/@tower_main(/@fresh_root(/g' -e 's/@platform_read(/@fresh_read(/g' \
-        -e 's/@clock_gettime(/@fresh_clock_gettime(/g' \
-        -e 's/@platform_write(/@fresh_write(/g' -e 's/@tower_print(/@fresh_print(/g' "$base.plain.ll" |
-        opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
-        llc -filetype=obj -relocation-model=pic -o "$base.fresh.o"
-    if [[ $suffix = linux-x64 ]]; then
-        "$tc" --sysroot "$sdk" --link-executable "$host" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" "${provider[@]}" -o "$base"
-        run=("$base")
-    else
-        wasm-ld --no-entry --stack-first -z stack-size=262144 --initial-memory=8388608 --export=main --export=malloc --allow-undefined \
-            "$host" "$base.o" "$base.fresh.o" "$work/runtime.o" "$work"/libc/*.obj "$builtins" -o "$base.wasm"
-        run=(node "$f/wasm_host.mjs" "$base.wasm")
-    fi
-    # The full release runs the timed serial checks after its parallel
-    # lanes drain. A standalone invocation runs the same linked guests now.
-    if [[ ${5:-} == --time-after-join && $host == "$work/serial.o" ]]; then continue; fi
-    "${run[@]}" "${args[@]}" > "$base.trace"
-    if [[ $fixture = live_heap ]]; then
-        if ! $reuse; then
-            "$tc" "$f/borrowed_span.tower" --library "${flags[@]}" -o "$work/span.o"
-        fi
-        run_interval "$work/interval" "$fixture" "$work/interval.o" "$work/span.o" "$base.o"
-    fi
-    case "$fixture" in
-        bulk_expression|parity)
-            run_interval "$base.serial" "$fixture.serial" "$work/serial.o" "$base.o" "$base.fresh.o"
-            ;;
-        live_heap|compiler_join|final_iteration|serial_frames|local_resize|typed_blocks)
-            run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o"
-            ;;
-        worker_parallel|worker_posts|edited_pool)
-            run_interval "$base.serial" "$fixture" "$work/serial.o" "$base.o" "$base.fresh.o" "$work/frame-worker.o"
-            ;;
-    esac
-    tail -n 1 "$base.trace"
+    check_case "$fixture"
 done
+finish_cases
 # This guest consumes pointers owned by the interval host. The host knows
 # each byte of both allocations and checks the historical views after free.
 span="$work/configured-borrowed-span"

@@ -1,0 +1,24 @@
+import tower;
+import library.platform;
+
+// A write that fails and then succeeds in a later revision joins the
+// display, even when an earlier revision recorded it anew while it failed.
+//   byte 0  '!' traps before the write; removing it runs the rest of the
+//           program anew
+//   byte 1  '#' writes the line to an unknown stream, which fails
+fn run(): void {
+    var bytes: u8[8];
+    var size = platform_read(0, &bytes[0], countof(bytes));
+    if size > 0 && bytes[0] == b'!' { trap("Bang in the input", 0); }
+    var line: u8[2];
+    line[0] = size > 0 ? bytes[0] : 45;
+    line[1] = 10;
+    var stream = size > 1 && bytes[1] == b'#' ? convert(u32, 9) : convert(u32, 1);
+    var wrote = platform_write(stream, &line[0], countof(line));
+    var status: u8[2];
+    status[0] = wrote < 0 ? 33 : 46;
+    status[1] = 10;
+    platform_write(1, &status[0], countof(status));
+}
+
+run();

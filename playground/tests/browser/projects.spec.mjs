@@ -159,7 +159,7 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
   const trace = [];
   let previous = '';
   const writeIds = new Map();
-  async function check(text, encoded, mode, expectedChanges) {
+  async function check(text, encoded, mode, expectedChanges, replacedAt, llvmShift) {
     await input.fill(text);
     try {
       await executeProject(page,encoded);
@@ -188,26 +188,47 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
     for (const selector of ['#execution-output', '#fast-output', '#llvm-output']) {
       const pane = page.locator(selector);
       const stream = JSON.parse(await pane.getAttribute('data-stream'));
-      expect(ranges(stream.outputChanges), selector).toEqual(expectedChanges);
-      const ids = mode === 'fresh' ? [] : writeIds.get(selector);
+      const old = mode === 'fresh' ? [] : writeIds.get(selector);
+      // Switching between full and padded groups can replace a write in optimized Fast and LLVM.
+      // A shifted LLVM write keeps its ID and marks only the bytes it changed.
+      const shift = selector === '#llvm-output' && llvmShift;
+      const keep = shift ? 1 : optimize && selector !== '#execution-output' ? replacedAt : undefined;
+      const ids = old.slice(0,keep ?? Math.min(old.length,effects.length));
+      let changes = expectedChanges;
+      if (keep !== undefined) {
+        const tail = effects.slice(keep);
+        if (shift) {
+          const [oldStart,newStart,length] = shift;
+          const occurrence = old[Math.floor(oldStart/4)];
+          const ordinal = Math.floor(newStart/4);
+          ids[ordinal] = occurrence;
+          tail[ordinal-keep] = [newStart,newStart+length];
+          expect(stream.byteChanges.filter(c => c.occurrence === occurrence)).toMatchObject([
+            {oldStart,oldLength:length,newStart,newLength:length}
+          ]);
+        }
+        changes = expectedChanges.filter(([start]) => start < keep*4).concat(tail);
+      }
+      expect(ranges(stream.outputChanges), selector).toEqual(changes);
       const removed = stream.outputRemovals.flatMap(range => range.effects ?? [range]);
       expect(removed.map(r => [r.start,r.end,r.occurrence]), selector).toEqual(
-        ids.slice(effects.length).map((id,i) => [encoded.length+4*i,encoded.length+4*i+4,id]));
-      ids.length = Math.min(ids.length,effects.length);
+        old.flatMap((id,i) => ids.includes(id) ? [] : [[4*i,4*i+4,id]]));
       for (const change of stream.outputChanges) {
         const ordinal = Math.floor(change.outputStart / 4);
         expect(change.occurrence, selector).toBeGreaterThan(0);
         if (ids[ordinal] !== undefined) expect(change.occurrence, selector).toBe(ids[ordinal]);
+        else expect(old, selector).not.toContain(change.occurrence);
         ids[ordinal] = change.occurrence;
       }
       expect(ids.length, selector).toBe(effects.length);
+      expect(new Set(ids).size, selector).toBe(effects.length);
       expect(stream.writes, selector).toBe(ids.length);
       expect(stream.effects.map(w => [w.stream,w.offset,w.length,w.occurrence]), selector)
         .toEqual(ids.map((id,i) => [1,i*4,4,id]));
       expect(stream.effects.every(w => w.span?.file && w.span.end > w.span.start), selector).toBe(true);
       writeIds.set(selector,ids);
       await expect(pane.locator('mark.stdout-change')).toHaveText(
-        expectedChanges.map(([start, end]) => encoded.slice(start, end)));
+        changes.map(([start, end]) => encoded.slice(start, end)));
     }
     trace.push({text,encoded,receipt});
     previous=encoded;
@@ -215,17 +236,22 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
   }
   await expect(page.locator('#project-kind option:checked')).toHaveText('Temporal Base64');
   await expect(input).toHaveValue('catdogx');
-  for (const [text,mode,changes] of [
+  for (const [text,mode,changes,replacedAt,llvmShift] of [
     ['catdogx','fresh',[[0,4],[4,8],[8,12]]], ['catdogxy','repair',[[9,11]]],
-    ['catdogxyz','repair',[[10,12]]], ['catdogxyz','noop',[]],
-    ['catd','repair',[[5,8]]], ['catdogxyzde01','repair',[[5,8],[8,12],[12,16],[16,20]]],
-    ['catdo','repair',[[6,8]]], ['catdogxyz','repair',[[6,8],[8,12]]],
-    ['catXdogxyz','repair',[[4,5],[6,8],[8,12],[12,16]]], ['catdogxyz','repair',[[4,5],[6,8],[8,12]]],
-    ['catdigxyz','repair',[[6,7]]], ['日é','repair',[[0,4],[4,8]]],
+    ['catdogxyz','repair',[[10,12]],2], ['catdogxyz','noop',[]],
+    ['catd','repair',[[5,8]],1], ['catdogxyzde01','repair',[[5,8],[8,12],[12,16],[16,20]],1,optimize && [4,16,2]],
+    ['catdo','repair',[[6,8]],1,optimize && [16,4,3]], ['catdogxyz','repair',[[6,8],[8,12]],1],
+    // Inserting X after cat moves ZG9n to Z3h5 in optimized LLVM. Without
+    // optimization the last write moves instead, from eHl6 to eg==.
+    // Undo rejoins the first eligible write, WGRv to eHl6 when optimized.
+    // Check the old byte offset, new byte offset and length in both directions.
+    ['catXdogxyz','repair',[[4,5],[6,8],[8,12],[12,16]],undefined,optimize ? [5,9,3] : [9,13,3]],
+    ['catdogxyz','repair',[[4,5],[6,8],[8,12]],undefined,optimize ? [4,8,4] : [13,9,3]],
+    ['catdigxyz','repair',[[6,7]]], ['日é','repair',[[0,4],[4,8]],1],
     ['','repair',[]], ['','noop',[]], ['x','repair',[[0,4]]],
-    ['xy','repair',[[1,3]]], ['xyz','repair',[[2,4]]],
+    ['xy','repair',[[1,3]]], ['xyz','repair',[[2,4]],0],
   ]) {
-    await check(text,Buffer.from(text).toString('base64'),mode,changes);
+    await check(text,Buffer.from(text).toString('base64'),mode,changes,replacedAt,llvmShift);
     if (text === 'catdogxy') {
       for (const id of ['execution-output','fast-output','llvm-output']) {
         await page.locator('#'+id).screenshot({path:info.outputPath(id+'-highlight.png')});
@@ -243,7 +269,7 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
   await edit(page,revised);
   previous='';
   await check('abc','YWJj','fresh',[[0,4]]);
-  await check('a','YQ==','repair',[[1,4]]);
+  await check('a','YQ==','repair',[[1,4]],0);
   await check('\u0000','ZZ==','repair',[[0,2]]);
   await info.attach('stream-calls.json', {body:JSON.stringify(trace),contentType:'application/json'});
   await page.locator('#earlier-projects summary').click();

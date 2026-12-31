@@ -1,0 +1,40 @@
+// Check the identifiers the host uses for getAttribLocation and
+// transformFeedbackVaryings against the GLSL declarations it compiles.
+import tower;
+import library.testing;
+import library.byte_span;
+import library.graphics.shader_module_info;
+import feedback_generated;
+
+fn declares(code: ByteSpan, prefix: ByteSpan, id: ByteSpan): bool {
+    var at: usize = 0;
+    if !span_find(code, prefix, 0, &at) { return false; }
+    var start = at + prefix.length;
+    var end = start + id.length;
+    return id.length != 0 && end < code.length && code.data[end] == b';' && span_equal(span_slice(code, start, end), id);
+}
+
+test() {
+    var points = shader_points();
+    var code: ByteSpan = points.code;
+    assert(points.binding_count == 3 && points.code_length == code.length);
+    assert(span_contains(code, "gl_PointSize=7.") && span_contains(code, "gl_VertexID"));
+    assert(span_contains(code, "gl_Position="));
+    var input = false;
+    var output = false;
+    var index = false;
+    for (var i: usize = 0; i < points.binding_count; i++) {
+        var port = shader_points_binding(i);
+        assert(port.group == 0 && port.binding == 0);
+        if span_equal(port.name, "location") {
+            input = port.kind == ShaderBindingKind.VertexAttribute && declares(code, "in vec4 ", port.id);
+        } else if span_equal(port.name, "recorded") {
+            output = port.kind == ShaderBindingKind.VertexOutput && declares(code, "out vec4 ", port.id);
+        } else if span_equal(port.name, "sequence") {
+            index = port.kind == ShaderBindingKind.VertexOutput && declares(code, "flat out uint ", port.id);
+        }
+    }
+    assert(input && output && index);
+    var triangle = shader_triangle();
+    assert(triangle.binding_count == 0 && !span_contains(triangle.code, "gl_PointSize"));
+}

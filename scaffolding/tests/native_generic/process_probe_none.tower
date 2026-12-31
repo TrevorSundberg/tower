@@ -1,0 +1,11 @@
+import tower;
+
+// Checks without a process lane link these hooks instead of an OS probe
+// (process_probe_windows or process_probe_linux). They measure nothing.
+
+export fn process_open(deferred: usize): void { trap("Process memory probe unavailable", 0); }
+export fn process_action_begin(measure: bool): void {}
+export fn process_window_begin(): void {}
+export fn process_window_end(): void {}
+export fn process_action_report(kind: u8*, number: u64, high_work: bool, prior_history: u64, fresh_history: u64): void {}
+export fn process_finish(): void {}

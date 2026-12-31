@@ -1,0 +1,24 @@
+import tower;
+import library.platform;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(thread: void*): void;
+
+// Read into both ends of a worker frame and write from each end after
+// the second borrow. A following worker reuses the released stack.
+fn echo(argument: void*): void* {
+    var bytes: u8[65536];
+    var last = countof(bytes)-1;
+    if platform_read(0, &bytes[0], 1) != 1 || platform_read(0, &bytes[last], 1) != 1 {
+        trap("Missing worker input", 0);
+    }
+    platform_write(1, &bytes[0], 1);
+    platform_write(1, &bytes[last], 1);
+    return null;
+}
+
+for (var i: usize = 0 .. 2) {
+    var worker = work_thread_start(null, echo);
+    if worker == null { trap("Cannot start echo worker", 0); }
+    work_thread_close(worker);
+}

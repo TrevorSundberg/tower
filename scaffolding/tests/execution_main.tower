@@ -17,10 +17,7 @@ import .compiler.execution_package;
 import .compiler.execution_session;
 import .compiler.execution_session_test;
 import execution_support;
-import .benchmarks.intgine.prediction.measure;
 import execution_graph_temporal_test;
-import temporal_opcode_graph_test;
-import temporal_heap_oracle;
 import execution_fixture_input;
 import execution_suite;
 import execution_core;
@@ -35,7 +32,6 @@ import execution_type_construction;
 import named_initialization_checks;
 import struct_value_checks;
 import comptime_aggregate_checks;
-import syntax_live_attributes;
 import declaration_attribute_checks;
 import type_binding_checks;
 import known_binding_checks;
@@ -49,6 +45,9 @@ import module_body_type_checks_test;
 import editor_observations;
 import backend_pointer_order_checks;
 import backend_signed_pointer_checks;
+
+extern fn syntax_attribute_tests(): void;
+extern fn execution_temporal_tests(request: DriverRequest*, argc: i32, argv: u8**, prediction: bool, heap: bool): i32;
 
 // Not with text_builder, which brings a second library.bytes along for the CMake build.
 fn append_word(line: ByteBuffer*, word: u8*): void { execution_check(bytes_append(line, word, strlen(word)), "Line of a suite"); }
@@ -135,8 +134,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var forward = strcmp(suite, "forward-references") == 0;
     var graph_temporal = strcmp(suite, "graph-temporal") == 0;
     var opcodes = strcmp(suite, "temporal-opcodes") == 0;
-    var heap = strcmp(suite, "heap-opcodes") == 0 || strcmp(suite, "heap-checkpoint") == 0
-        || strcmp(suite, "heap-retirement") == 0 || strcmp(suite, "heap-checkpoint-retirement") == 0
+    var heap = strcmp(suite, "heap-opcodes") == 0 || strcmp(suite, "heap-retirement") == 0
         || strcmp(suite, "heap-fast") == 0 || strcmp(suite, "heap-fast-retirement") == 0;
     execution_check(lifetimes || prediction || all || heap || opcodes || graph_temporal || forward || declarations || retained || known || initialization || structs || bodies || type_smoke || capture_policy || editor || rejection || source_rejection || encoder_rejection || type_construction || type_staging || floating || oracle || negation || narrow || functions || semantics || core || core_static || attributes || aggregates || captures || type_bindings, "known execution suite");
     if all || editor { editor_observation_tests(argv[1]); }
@@ -166,15 +164,15 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer syntax_version_diagnostic_dispose(&result);
     execution_check(syntax_host_install(compiler_host_world(), request.text[DriverBedrockText].data, false, &result), "install Bedrock" );
     execution_check(syntax_host_install(compiler_host_world(), request.text[DriverFoundationText].data, true, &result), "install Foundation" );
-    if prediction { return prediction_run(&request, argc, argv); }
     if lifetimes {
         execution_fixture_input(&request, "execution_input.tower");
         execution_heap_lifetimes(request.modules);
         return 0;
     }
-    if heap { return temporal_heap_oracle(&request, suite); }
-    if all || opcodes { temporal_opcode_graph_tests(&request); }
-    if opcodes { return 0; }
+    if prediction || heap || all || opcodes {
+        var status = execution_temporal_tests(&request, argc, argv, prediction, heap);
+        if !all || status != 0 { return status; }
+    }
     if all || graph_temporal { execution_graph_temporal_tests(&request); }
     if graph_temporal { return 0; }
     if all || forward { forward_reference_tests(argv[1], request.modules); }

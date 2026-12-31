@@ -60,36 +60,26 @@ function executedSpans(trace) {
   return Object.fromEntries(Object.entries(files).map(([file, spans]) => [file, [...spans.values()]]));
 }
 
-function summarize(reply, ms) {
+// A trap is the run's result. Its row in the recording gives its source span.
+function trapped(reply, id) {
+  const {trap} = reply.opcodeReceipt;
+  if (reply.result.status !== 'error' || !trap) return undefined;
+  const [row] = program.session.inspect({sourceRevision:program.revision, displayedStreamId:id, table:'rows', first:trap.occurrence - 1, count:1}).items;
+  return {message:reply.result.error, file:row?.source?.file, offset:row?.source?.start};
+}
+
+function summarize(reply, ms, stopped) {
   const {stdout, stderr, changes} = splitStreams(reply.result.output, reply.stream.effects, reply.stream.outputChanges);
   // A truncated trace cannot say which lines were remembered.
   return {stdout, stderr, outputChanges:changes, mode:reply.stream.executionMode, ms,
     ran:reply.stream.newSteps, reused:reply.stream.reusedSteps, traceOmitted:reply.trace.omitted ?? 0,
-    spans:executedSpans(reply.trace)};
+    spans:executedSpans(reply.trace), stopped};
 }
 
-// The engine refuses some repairs, such as one that takes a branch the
-// recording never took. Record the program again from the complete input and
-// say so; if that fresh run fails too, its error is the program's own.
+// Record the program, or repair the displayed run after a splice of its
+// input. A run that traps is still the base for the next edit. If the engine
+// refuses a repair, the displayed run stays and the error is reported.
 function run(id, stdin, edit) {
-  const again = program.started;
-  program.started = true;
-  if (program.displayed === undefined) {
-    const receipt = attempt(id, stdin, undefined);
-    if (again) receipt.rerecorded = 'The last run stopped, so there was no recording to reuse.';
-    return receipt;
-  }
-  try { return attempt(id, stdin, edit); }
-  catch (error) {
-    load(program.tower, program.revision, program.image);
-    program.started = true;
-    const receipt = attempt(id, stdin, undefined);
-    receipt.rerecorded = error.message || String(error);
-    return receipt;
-  }
-}
-
-function attempt(id, stdin, edit) {
   const {session} = program;
   const started = performance.now();
   // A splice must name the displayed revision. Otherwise submit the complete
@@ -101,11 +91,12 @@ function attempt(id, stdin, edit) {
   for (let slice = 1; !(reply = session.step(id, StepSlice)); slice++) {
     if (slice === StepSlices) {
       session.discardRunning();
-      throw new Error(`The program ran for more than ${StepSlice * StepSlices} steps without finishing`);
+      throw Object.assign(new Error(`The program ran for more than ${StepSlice * StepSlices} steps without finishing`), {stopped:true});
     }
   }
+  const ms = performance.now() - started;
   program.displayed = id;
-  return summarize(reply, performance.now() - started);
+  return summarize(reply, ms, trapped(reply, id));
 }
 
 self.onmessage = async ({data}) => {
@@ -123,13 +114,18 @@ self.onmessage = async ({data}) => {
     return;
   }
   // A failed run or load leaves the previous program and its accepted input.
+  // The failure says whether the program did not load, stopped, or had its
+  // repair refused.
+  let failure = 'load';
   try {
     // A load without an image restores the packaged demo.
     if (data.type === 'load') load(tower, data.program, data.image ?? opened.packaged);
     else if (data.program !== program.revision) return;
+    failure = program.displayed === undefined ? 'stopped' : 'refused';
     const receipt = run(data.id, data.stdin, data.type === 'run' ? data.edit : undefined);
     postMessage({type:'receipt', program:data.program, id:data.id, receipt});
   } catch (error) {
-    postMessage({type:'run-error', program:data.program, current:program.revision, id:data.id, message:error.message || String(error)});
+    postMessage({type:'run-error', program:data.program, id:data.id,
+      failure:error.stopped ? 'stopped' : failure, message:error.message || String(error)});
   }
 };

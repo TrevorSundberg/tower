@@ -200,18 +200,19 @@ if(TOWER_BROWSER)
     set(guest_runtime "${bootstrap_dir}/share/tower/runtime-wasm32.ll")
     execute_process(COMMAND "${CMAKE_C_COMPILER}" --print-file-name=libc.a
       OUTPUT_VARIABLE guest_libc OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-    set(host_entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/native_opcode_entry.tower")
-    add_custom_command(OUTPUT native_opcode_entry.o
-      COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${host_entry}" --library --emit object --jobs 1
-        --target wasm32-unknown-unknown -o native_opcode_entry.o --depfile native_opcode_entry.d
-      DEPFILE native_opcode_entry.d DEPENDS "${host_entry}" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
     add_custom_command(OUTPUT native_opcode_runtime.o
       COMMAND "${CMAKE_C_COMPILER}" --target=wasm32-unknown-unknown -O2 -c "${guest_runtime}" -o native_opcode_runtime.o
       DEPENDS "${guest_runtime}" VERBATIM)
-    add_custom_command(OUTPUT native_opcode_host.o COMMAND "${sdk_bin}/wasm-ld" -r
-      native_opcode_entry.o native_opcode_runtime.o "${guest_libc}" -o native_opcode_host.o
-      DEPENDS native_opcode_entry.o native_opcode_runtime.o "${guest_libc}" VERBATIM)
-    add_custom_target(tower-native-opcode-host ALL DEPENDS native_opcode_host.o)
+    # The temporal object profile (tower.temporal.opcodes.v2) host.
+    set(generic_entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/native_generic_entry.tower")
+    add_custom_command(OUTPUT native_generic_entry.o
+      COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${generic_entry}" --library --emit object --jobs 1
+        --target wasm32-unknown-unknown -o native_generic_entry.o --depfile native_generic_entry.d
+      DEPFILE native_generic_entry.d DEPENDS "${generic_entry}" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
+    add_custom_command(OUTPUT native_generic_host.o COMMAND "${sdk_bin}/wasm-ld" -r
+      native_generic_entry.o native_opcode_runtime.o "${guest_libc}" -o native_generic_host.o
+      DEPENDS native_generic_entry.o native_opcode_runtime.o "${guest_libc}" VERBATIM)
+    add_custom_target(tower-native-generic-host ALL DEPENDS native_generic_host.o)
     # import dynamic: the runtime a browser program with dynamic imports links,
     # with the compiler front end, the interpreters, the guest runtime and libc.
     tower_runtime_object(dynamic-browser-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/dynamic_browser.tower" wasm32-unknown-unknown)

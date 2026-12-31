@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -22,7 +23,9 @@ def git(*args, cwd=None, env=None):
 
 # This verification-only key signs successful full Tower Jenkins presubmits.
 SIGNER = "jenkins-tower ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJaaK+1aeR+CJZh3ej79aDnIJHPXqef4ZkQ3za3W6kPF"
-LOCAL_BUDGET_SECONDS = 15 * 60
+# The local monitor requires continuing progress inside the old time windows.
+# Keep a separate absolute limit for a spinning command that emits output.
+LOCAL_BUDGET_SECONDS = 4 * 15 * 60
 
 
 def check_jenkins_receipt(path, base, tree):
@@ -156,6 +159,39 @@ def check_repository_size(base, tree):
         raise SystemExit(f"Tower checkout is {total:,} bytes. The tracked file limit is 180 MiB.")
 
 
+def build_local_helper(root, directory, llvm, env):
+    obj, helper = directory / "qualification.o", directory / "qualification"
+    subprocess.run([root / "bootstrap/linux-x64/tower", root / ".githooks/local_qualification.tower",
+                    "--library", "--emit", "object", "--target", "x86_64-pc-linux-gnu", "--jobs", "1",
+                    "-o", obj], check=True, env=env, timeout=300)
+    subprocess.run([llvm / "clang", obj, "-o", helper], check=True, env=env, timeout=300)
+    return helper
+
+
+def run_watched(command, helper, source, env, remaining):
+    # GNU timeout owns the process group. Always drain it on observer failure.
+    deadline = time.monotonic() + remaining + 10
+    with subprocess.Popen(command, cwd=source, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, start_new_session=True) as process:
+        try:
+            result = subprocess.run([helper, "--watch"], stdin=process.stdout, env=env,
+                                    timeout=remaining + 10)
+            if result.returncode == 0:
+                process.wait(timeout=max(0, deadline - time.monotonic()))
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+            process.stdout.close()
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command)
+        result.check_returncode()
+
+
 def qualify(root, remote, common, base, tree, pushing=False):
     check_repository_size(base, tree)
     receipts = common / "tower-presubmit"
@@ -168,6 +204,10 @@ def qualify(root, remote, common, base, tree, pushing=False):
     recipe = ["bash", "internal.sh"]
     node = Path("/opt/node-v22.23.5-linux-x64/bin")
     llvm = Path("/usr/lib/llvm-19/bin")
+    if platform.system() == "Windows":
+        action = "push" if pushing else "commit"
+        raise SystemExit(f"Tower {action} blocked. Run the hook with Docker configured for Linux containers "
+                         f"or supply the signed Jenkins receipt at {receipt} and its adjacent .sig file.")
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise SystemExit("Tower needs the complete recipe. Use a Linux x64 Docker executor or a signed Jenkins presubmit for this tree.")
     import fcntl
@@ -199,7 +239,6 @@ def qualify(root, remote, common, base, tree, pushing=False):
         # The full staged tree identifies every recipe input. Also bind this local
         # result to the executing hook, machine and Git common directory.
         cache = common / "tower-local-qualification"
-        helper_src = root / ".githooks/local_qualification.tower"
         enabled = git("config", "--local", "--bool", "--default", "false", "--get",
                       "tower.reuseLocalQualification") == "true"
         if enabled:
@@ -216,11 +255,7 @@ def qualify(root, remote, common, base, tree, pushing=False):
             if pushing and record.is_file() and artifact.is_file():
                 digest = subprocess.check_output(["sha256sum", artifact], text=True).split()[0]
                 with tempfile.TemporaryDirectory(dir=cache) as temp, record.open("rb") as stream:
-                    obj = Path(temp) / "verify.o"
-                    helper = Path(temp) / "verify"
-                    subprocess.run([root / "bootstrap/linux-x64/tower", helper_src, "--library", "--emit", "object",
-                                    "--target", "x86_64-pc-linux-gnu", "--jobs", "1", "-o", obj], check=True, env=env)
-                    subprocess.run([llvm / "clang", obj, "-o", helper], check=True, env=env)
+                    helper = build_local_helper(root, Path(temp), llvm, env)
                     verified = subprocess.run([helper, identity, digest], stdin=stream)
                 if verified.returncode == 0:
                     print(f"Verified previous complete local recipe for {tree}, main {base}, archive {digest}", flush=True)
@@ -270,12 +305,22 @@ def qualify(root, remote, common, base, tree, pushing=False):
             worker = cleanup.enter_context(ThreadPoolExecutor(max_workers=1))
             retired = worker.submit(shutil.rmtree, previous)
             cleanup.callback(retired.result)
-        # GNU timeout terminates the process group, including descendant build tools.
-        remaining = LOCAL_BUDGET_SECONDS - (time.monotonic() - started)
+        # The monitor comes from the exact checkout under test. Earlier
+        # outgoing commits run internal.sh under its original fixed limit.
+        watched = "--local-progress" in (source / "internal.sh").read_text()
+        if watched:
+            directory = cleanup.enter_context(tempfile.TemporaryDirectory(dir=scratch))
+            helper = build_local_helper(source, Path(directory), llvm, env)
+            recipe.append("--local-progress")
+        limit = LOCAL_BUDGET_SECONDS if watched else 900
+        remaining = limit - (time.monotonic() - started)
         if remaining <= 0:
-            raise SystemExit("Tower checkout exhausted the 15-minute local budget.")
-        subprocess.run(["timeout", "--kill-after=5s", f"{remaining:.3f}s", *recipe],
-                       cwd=source, env=env, check=True)
+            raise SystemExit("Tower checkout exhausted the local safety limit.")
+        command = ["timeout", "--kill-after=5s", f"{remaining:.3f}s", *recipe]
+        if watched:
+            run_watched(command, helper, source, env, remaining)
+        else:
+            subprocess.run(command, cwd=source, env=env, check=True)
         if retired is not None:
             retired.result()
         dist = source / "playground/dist"
@@ -286,10 +331,11 @@ def qualify(root, remote, common, base, tree, pushing=False):
             raise SystemExit("Empty site archive.")
         checksum = subprocess.check_output(["sha256sum","site.tar.gz"], cwd=scratch, text=True).strip()
         print(checksum)
+        cleanup.close()
         if enabled:
             elapsed_ms = int((time.monotonic() - started) * 1000) + 1
-            if elapsed_ms > LOCAL_BUDGET_SECONDS * 1000:
-                raise SystemExit("The full Tower recipe exceeded the 15-minute local budget.")
+            if elapsed_ms > limit * 1000:
+                raise SystemExit("The full Tower recipe exceeded the local safety limit.")
             with tempfile.NamedTemporaryFile(dir=cache, mode="w", delete=False) as temp:
                 try:
                     print(identity, checksum.split()[0], elapsed_ms, sep="\n", file=temp)
@@ -297,8 +343,10 @@ def qualify(root, remote, common, base, tree, pushing=False):
                     os.replace(temp.name, record)
                 finally:
                     Path(temp.name).unlink(missing_ok=True)
-    if time.monotonic() - started > LOCAL_BUDGET_SECONDS:
-        raise SystemExit("The full Tower recipe exceeded the 15-minute local budget.")
+        if time.monotonic() - started > limit:
+            if enabled:
+                record.unlink(missing_ok=True)
+            raise SystemExit("The full Tower recipe exceeded the local safety limit.")
     print(f"Tower Jenkins recipe passed on tree {tree}, main {base}", flush=True)
 
 

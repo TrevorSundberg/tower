@@ -217,6 +217,83 @@ fn check_retained_order(): void {
     release_switchable(&kinds.rectangles); release_switchable(&kinds.static_rectangles);
     close_scene(&scene);
 }
+
+// Keep the same eight ECS owners and left-edge order across direct writes.
+fn check_bound_static_circles(scene: CircleScene*, kinds: PointColliderKinds, world: SweepWorld*): void {
+    var transforms = &scene.sim.world.transforms;
+    var entities = &scene.sim.entities;
+    // Register early enough to use the published transform column.
+    var poses = register_limited_switchable(CrudeTransform, scene.store, null, 9, 9);
+    transforms.rows = {nodes: &scene.sim.world.nodes, kind: poses.row,
+        layout: entity_enable_layout(poses), maximum: poses.maximum};
+    var u = FixedQ32Unit;
+    var parent = add_member(scene, {position: {y: {raw: 5*u}, ..default}, ..default});
+    var target: Member = default;
+    for (var i: i32 = 0; i < 8; ++i) {
+        target = add_member(scene, default);
+        *add_switchable(target.node, kinds.circles.obstacle, default, true) = {radius: {raw: u}, layer: 2, collides: 1};
+    }
+    var calls: i32 = 0;
+    require(prepare_sweep_world(world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        world.groups[1].ordered_max_x, "initial bound circles");
+    close_sweep_world(world);
+    var shape = enabled_component(target.node, kinds.circles.obstacle);
+    var pose = enabled_component(target.node, poses);
+    pose.position.x.raw = 5*u;
+    require(open_sweep_world(world, kinds, entities, transforms, &calls, tagged_circle) &&
+        world.groups[1].bounds.max_x == 6*u, "circle ignored direct X write");
+    close_sweep_world(world);
+    pose.position.y.raw = u;
+    require(open_sweep_world(world, kinds, entities, transforms, &calls, tagged_circle) &&
+        world.groups[1].bounds.max_y == 2*u, "circle ignored direct Y write");
+    close_sweep_world(world);
+    shape.radius.raw = 2*u;
+    var query: SweepSegment = {start: {x: {raw: 2*u}, y: {raw: u}}, end: {x: {raw: 6*u}, y: {raw: u}},
+        layer: 1, contacts: 2, entity: -1, ignored_entity: -1, ..default};
+    var circles = &world.views[1];
+    require(prepare_sweep_world(world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        circles.count == 8 && circles.order[7] == 7 && world.groups[1].bounds.max_x == 7*u &&
+        world.groups[1].bounds.max_y == 3*u, "direct pose or radius write left stale bounds");
+    var hit = select_swept_contact(&query, circles, 1, &calls, null);
+    require(hit.entity == convert(i32, target.id.index) && hit.end.x.raw == 3*u, "missed moved static circle");
+    close_sweep_world(world);
+    var retired = target.id;
+    simulation_destroy(&scene.sim, retired);
+    target = add_member(scene, {position: {x: {raw: 5*u}, y: {raw: u}}, ..default});
+    *add_switchable(target.node, kinds.circles.obstacle, default, true) = {radius: {raw: 2*u}, layer: 8, collides: 4};
+    require(prepare_sweep_world(world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        world.groups[1].ordered_max_x && circles.layers[7] == 8 && circles.collides[7] == 4,
+        "unchanged geometry lost the index or kept a stale circle filter");
+    require(target.id.index == retired.index && retired.generation != target.id.generation &&
+        world.groups[1].receivers.data[7].entity.generation == target.id.generation, "stale bound circle receiver");
+    hit = select_swept_contact(&query, circles, 1, &calls, null);
+    require(hit.pairs == 1 && hit.narrow_tests == 0 && hit.group == -1, "filtered circle still hit");
+    close_sweep_world(world);
+    var stage = entity_stage_open(parent.node);
+    require(stage != null && entity_stage_lease(stage, target.node) &&
+        !open_sweep_world(world, kinds, entities, transforms, &calls, tagged_circle) &&
+        world.pin.store == null, "gather used a leased circle");
+    entity_stage_discard(stage);
+    require(open_sweep_world(world, kinds, entities, transforms, &calls, tagged_circle) &&
+        circles.count == 8 && world.groups[1].bounds.max_x == 7*u, "lost circle after interrupted gather");
+    close_sweep_world(world);
+    crude_entity_store_set_enabled(entities, target.id, false);
+    require(open_sweep_world(world, kinds, entities, transforms, &calls, tagged_circle) &&
+        circles.count == 7 && world.groups[1].bounds.max_x == u, "disabled bound owner contributed to bounds");
+    close_sweep_world(world);
+    crude_entity_store_set_enabled(entities, target.id, true);
+    require(open_sweep_world(world, kinds, entities, transforms, &calls, tagged_circle) &&
+        circles.count == 8 && circles.y[7].raw == u, "reenabled bound circle missing");
+    close_sweep_world(world);
+    crude_entity_store_set_parent(entities, target.id, parent.id);
+    require(prepare_sweep_world(world, kinds, entities, transforms, &calls, tagged_circle, true) &&
+        circles.y[7].raw == 6*u && world.groups[1].bounds.max_y == 8*u, "circle ignored its new parent");
+    close_sweep_world(world);
+    retire_simulation_entities(&scene.sim);
+    transforms.rows = default;
+    release_switchable(&poses);
+}
+
 // Keep 32 coincident rows while a final row moves, disappears and returns.
 // Compare the union at raw fixed-point precision, including parent motion.
 fn check_retained_static_shapes(): void {
@@ -225,6 +302,8 @@ fn check_retained_static_shapes(): void {
     var kinds: PointColliderKinds = {circles: scene.sim.world.kinds,
         rectangles: register_switchable(RectangleShape, scene.store, null),
         static_rectangles: register_switchable(StaticRectangleShape, scene.store, null)};
+    var world: SweepWorld = default;
+    check_bound_static_circles(&scene, kinds, &world);
     var entities = &scene.sim.entities;
     var transforms = &scene.sim.world.transforms;
     var parent = add_member(&scene, default);
@@ -239,7 +318,6 @@ fn check_retained_static_shapes(): void {
     }
     var last = members[33];
     crude_entity_store_set_parent(entities, last.id, parent.id);
-    var world: SweepWorld = default;
     var group = &world.groups[3];
     var obstacles = &world.groups[1];
     var circles = &world.views[1];

@@ -1,0 +1,122 @@
+import tower;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import ..compiler.component_kinds;
+import ..compiler.format_types;
+import corpus;
+import ..compiler.foundation_types;
+import ..compiler.parser_types;
+import ..compiler.semantic_program_types;
+import ..library.work_budget_types;
+import ..library.vector;
+
+extern fn compiler_world_store(world: void*): void*;
+extern fn entity_create(store: void*): void*;
+extern fn entity_release(entity: void*): usize;
+extern fn semantic_initialize(program: SemanticProgram*, root: void*, width: u32): void;
+extern fn semantic_program_dispose(program: SemanticProgram*): void;
+extern fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendSource*, count: usize, modules: void*): void;
+extern fn frontend_modules_source_location(modules: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
+extern fn sem_get(entity: void*): FoundationNode*;
+extern fn sem_match(entity: void*): ParserMatchData*;
+extern fn compiler_world_type(world: void*, kind: u32): void*;
+extern fn format_entity(out: FormatResult*, root: void*, syntax: void*, foundation: void*, match_kind: void*): void;
+extern fn format_dispose(out: FormatResult*): void;
+extern fn semantic_import_vocabulary(program: SemanticProgram*, out: SemanticVocabulary*, prefix_end: usize): bool;
+
+// This owner is independent of the guest grammar. The caller retains source
+// and the registered module texts through compilation and releases the program
+// and its root after reading the published results.
+fn reference_program(world: void*, modules: void*, source: u8*, size: usize, program: SemanticProgram*, diagnostic: bool): void* {
+    var root = entity_create(compiler_world_store(world));
+    if root == null { trap("Cannot create reference root", 0); }
+    semantic_initialize(program, root, convert(u32, sizeof(void*)));
+    var input: FrontendSource = {data: source, length: size};
+    frontend_compile_sources(program, &input, 1, modules);
+    if program.resource.error != WorkBudgetError.None { trap("Cannot compile reference", program.resource.offset); }
+    if program.error.length != 0 && !diagnostic { trap(program.error.data, program.error_offset); }
+    return root;
+}
+
+fn matches_diagnostic(world: void*, modules: void*, source: u8*, size: usize, wanted: u8*, count: usize): bool {
+    var program: SemanticProgram = default;
+    var root = reference_program(world, modules, source, size, &program, true);
+    defer entity_release(root);
+    defer semantic_program_dispose(&program);
+    return count != 0 && program.error.length == count && memcmp(program.error.data, wanted, count) == 0;
+}
+
+fn matches_foundation(world: void*, modules: void*, source: u8*, size: usize, wanted: u8*, count: usize): bool {
+    var program: SemanticProgram = default;
+    var root = reference_program(world, modules, source, size, &program, false);
+    defer entity_release(root);
+    defer semantic_program_dispose(&program);
+    var output: FormatResult = default;
+    defer format_dispose(&output);
+    format_entity(&output, root, compiler_world_type(world, CompilerSyntax),
+        compiler_world_type(world, CompilerFoundation), compiler_world_type(world, CompilerParserMatch));
+    if output.failed || output.text.length == 0 { trap("Cannot format reference Foundation", 0); }
+    return output.text.length == count && memcmp(output.text.data, wanted, count) == 0;
+}
+
+// Select the immutable resource declarations for the mixed corpus once.
+// No user input enters this request. The compiler prunes undemanded bodies
+// before publishing root.items. The mixed sources use explicit conversions.
+fn resource_prefix(world: void*, modules: void*, request: u8*, path: u8*, length: usize, vocabulary: SemanticVocabulary*): usize {
+    var program: SemanticProgram = default;
+    var root = reference_program(world, modules, request, strlen(request), &program, false);
+    defer entity_release(root);
+    defer semantic_program_dispose(&program);
+    var end: usize = 0;
+    var prefix_end: usize = 0;
+    foreach (var item in &sem_get(root).items) {
+        var local: usize = 0;
+        var line: usize = 0;
+        var column: usize = 0;
+        var offset = sem_get(item).start;
+        var origin = frontend_modules_source_location(modules, offset, &local, &line, &column);
+        if strcmp(origin, path) != 0 { continue; }
+        var span = sem_match(item);
+        if span == null || span.start != local || local > length || span.length > length-local {
+            trap("Invalid resource declaration span", offset);
+        }
+        if local+span.length > end { end = local+span.length; prefix_end = offset+span.length; }
+    }
+    if end == 0 { trap("Missing resource declarations", 0); }
+    if !semantic_import_vocabulary(&program, vocabulary, prefix_end) { trap("Cannot retain imported names", 0); }
+    return end;
+}
+
+extern fn frontend_module_name(module: void*): u8*;
+extern fn frontend_module_source(module: void*): u8*;
+extern fn frontend_module_size(module: void*): usize;
+extern fn frontend_module_count(module: void*): usize;
+extern fn frontend_module_at(module: void*, index: usize): void*;
+extern fn frontend_module_import_count(module: void*): usize;
+extern fn frontend_module_import_at(module: void*, index: usize): void*;
+
+// The pinned version already supplies grammar declarations. Keep the
+// import spans and retained type declarations in dependency order.
+fn project_header(out: ByteBuffer*, owner: void*, types: usize): usize {
+    alias_consumer(out);
+    var entry = out.length;
+    for (var i: usize = 0; i < frontend_module_count(owner); i++) {
+        var module = frontend_module_at(owner, i);
+        var name = frontend_module_name(module);
+        var size: usize = 0;
+        var count = frontend_module_import_count(module);
+        if count != 0 {
+            var span = sem_match(frontend_module_import_at(module, count-1));
+            if span == null { trap("Missing import declaration span", i); }
+            size = span.start + span.length;
+        }
+        if strcmp(name, ".tower/types.tower") == 0 { size = types; }
+        if size > frontend_module_size(module) || !bytes_append(out, name, strlen(name)+1)
+            || !bytes_append(out, frontend_module_source(module), size) || !bytes_push(out, 0) {
+            trap("Cannot retain imported declarations", i);
+        }
+    }
+    append(out, "dep.tower");
+    if !bytes_push(out, 0) { trap("Cannot retain dependency name", 0); }
+    return entry;
+}

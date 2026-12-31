@@ -24,6 +24,7 @@ library/block_texture.tower
 library/bounds.tower
 library/browser_objects.tower
 library/browser_output.tower
+library/build_text.tower
 library/byte_span.tower
 library/byte_stream.tower
 library/bytes.tower
@@ -44,6 +45,7 @@ library/crc64.tower
 library/decimal_text.tower
 library/deflate.tower
 library/easing.tower
+library/embedded_text.tower
 library/entities.tower
 library/entity_api.tower
 library/entity_batch.tower
@@ -76,14 +78,20 @@ library/input_feed.tower
 library/input_state.tower
 library/integer_bits.tower
 library/intervals.tower
+library/javascript_package.tower
 library/job_lists.tower
 library/jobs.tower
 library/js.tower
+library/js/assertions.tower
 library/js/canvas.tower
 library/js/fetch.tower
 library/js/messaging.tower
 library/js/node.tower
+library/js/test_runner.tower
+library/js/test_server.tower
+library/js/testing.tower
 library/js/timers.tower
+library/js/values.tower
 library/js/wasm.tower
 library/js/webcodecs.tower
 library/js/webgl2.tower
@@ -205,6 +213,7 @@ library/graphics/workgroup_tile.tower
 library/graphics/webgpu/raw_device.tower
 library/gzip.tower
 library/gzip_decode.tower
+library/packed_module.tower
 library/platform.tower
 library/platform_input.tower
 library/png.tower
@@ -271,6 +280,8 @@ library/vector_math.tower
 library/vorbis.tower
 library/wasi.tower
 library/wasi_preview1.tower
+library/wasm_package.tower
+library/wasm_unpack.tower
 library/window.tower
 library/window_surface.tower
 library/work_arena.tower

@@ -448,6 +448,16 @@ fn flex_clone(tree: FlexTree*, id: usize): usize {
     return copy;
 }
 
+// The policy chooses a copy without claiming a child slot. The caller
+// may provide a different config from either node's current settings.
+fn flex_config_clone(tree: FlexTree*, config: FlexConfig*, source: usize, owner: usize, index: usize): usize {
+    if config != null && config.clone != null {
+        var copy = config.clone(config.context, source, owner, index);
+        if copy != 0 { return copy; }
+    }
+    return flex_clone(tree, source);
+}
+
 // Keep the first box and the first preferred box in CSS order. A
 // later line rules out larger orders and subsequent ties. A smaller
 // fallback can survive even when a preferred box is ruled out.
@@ -561,12 +571,7 @@ fn flex_own_child(tree: FlexTree*, parent: usize, pos: FlexCursor): usize {
 fn flex_own_branch(tree: FlexTree*, parent: usize, pos: FlexCursor, flattened: bool): usize {
     if pos.link == null || flex_node(tree, pos.id).parent == parent { return pos.id; }
     var owner = flex_node(tree, parent);
-    var config = owner.config;
-    var id: usize = 0;
-    if config != null && config.clone != null {
-        id = config.clone(config.context, pos.id, parent, pos.index);
-    }
-    if id == 0 { id = flex_clone(tree, pos.id); }
+    var id = flex_config_clone(tree, owner.config, pos.id, parent, pos.index);
     var node = flex_node(tree, id);
     if id == pos.id || node.parent != 0 || id == parent { trap("Invalid flexbox clone", 0); }
     // Claiming a slot keeps the parent's snapshot. A callback can

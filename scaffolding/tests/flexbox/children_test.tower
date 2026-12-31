@@ -543,6 +543,24 @@ test() {
     assert(flex_child_at(tree, source, 0) == first && flex_child_at(tree, source, 2) == last);
 }
 
+// A standalone policy can choose a detached copy for a prospective slot.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var source = flex_add(tree, 0);
+    var owner = flex_add(tree, 0);
+    b.replacement = flex_add(tree, 0);
+    var supplied = flex_config_clone(tree, &b.config, source, owner, 0);
+    assert(supplied == b.replacement && tree.count == 3);
+    b.replacement = 0;
+    var copy = flex_config_clone(tree, &b.config, source, owner, 0);
+    assert(copy == 4 && flex_node_config(flex_node(tree, copy)) == flex_default_config());
+    assert(b.calls == 2 && b.old[0] == source && b.old[1] == source && b.owner == owner && b.index == 0);
+    assert(flex_node(tree, source).parent == 0 && flex_child_count(tree, owner) == 0);
+    assert(flex_node(tree, supplied).parent == 0 && flex_node(tree, copy).parent == 0);
+}
+
 // The callback may supply a node or ask the library for its usual copy.
 test() {
     for (var mode = 0; mode < 2; mode++) {
@@ -2607,4 +2625,68 @@ test() {
     assert(flex_node(&tree, copy).dirty);
     flex_layout(&tree, copy, 80, 50, FlexDirection.Ltr);
     assert(flex_child_at(&tree, copy, 0) == first && flex_node(&tree, peer).layout.position.top == 21);
+}
+
+// A cached shallow panel can own one label and still borrow the other.
+// Only its own label should be rounded as the copy is published.
+test() {
+    var nodes: FlexNode[7];
+    var links: FlexLink[3];
+    var tree = flex_tree(&nodes[0], 7);
+    flex_share_storage(&tree, &links[0], 3);
+    var root = flex_add(&tree, 0);
+    var panel = flex_add(&tree, root);
+    flex_edit(&tree, panel).width = flex_points(35);
+    flex_edit(&tree, panel).height = flex_points(32);
+    var config = flex_config();
+    assert(flex_config_scale(&config, 0));
+    var first = flex_add_configured(&tree, panel, &config);
+    var last = flex_add_configured(&tree, panel, &config);
+    for (var i = first; i <= last; i++) {
+        flex_edit(&tree, i).width = flex_points(10.75);
+        flex_edit(&tree, i).height = flex_points(5.75);
+    }
+    flex_layout(&tree, root, 80, 50, FlexDirection.Ltr);
+    var copy = flex_clone(&tree, root);
+    var box = flex_clone(&tree, panel);
+    var label = flex_clone(&tree, last);
+    assert(flex_swap_child(&tree, copy, box, 0));
+    assert(flex_swap_child(&tree, box, label, 1));
+    assert(flex_config_scale(&config, 1));
+    flex_edit(&tree, copy).justify = FlexAlign.End;
+    flex_layout(&tree, copy, 80, 50, FlexDirection.Ltr);
+    assert(flex_child_at(&tree, box, 0) == first && flex_node(&tree, first).layout.size.width == 10.75);
+    var layout = flex_node(&tree, label).layout;
+    assert(layout.position.top == 6 && layout.size.width == 11 && layout.size.height == 6);
+    assert(layout.raw.width == 10.75 && layout.raw.height == 5.75);
+}
+
+// A copied transparent wrapper retains its position while a sibling
+// is placed for the baseline callback. Add the row cursor only once.
+test() {
+    for (var warm = 0; warm < 2; warm++) {
+        var b: Branch = default;
+        branch_start(&b);
+        var tree = &b.tree;
+        var source = branch_add(&b, 0);
+        var style = flex_edit(tree, source);
+        style.axis = FlexAxis.Row;
+        style.items = FlexAlign.Baseline;
+        var dir = warm == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        branch_box(&b, source, 23, 14);
+        var item = branch_add(&b, source);
+        if warm != 0 { flex_layout(tree, source, 150, 72, dir); }
+        var copy = flex_clone(tree, source);
+        flex_set_display(tree, item, FlexDisplay.Contents);
+        assert(flex_layout_checked(tree, copy, 112, 72, dir).kind == FlexErrorKind.Logic);
+        var id = flex_child_at(tree, copy, 1);
+        assert(id != item);
+        var panel = flex_edit(tree, id);
+        panel.max_width = flex_points(42);
+        panel.max_height = flex_points(42);
+        assert(flex_layout_checked(tree, copy, 112, 72, dir).kind == FlexErrorKind.None);
+        var position = flex_node(tree, id).layout.position;
+        assert(position.left == (warm == 0 ? 23 : 127));
+        assert(position.right == (warm == 0 ? 0 : 46));
+    }
 }

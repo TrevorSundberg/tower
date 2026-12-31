@@ -1,5 +1,8 @@
 import tower;
 import execution_transcript;
+// Compile the semantic fixtures with the independent oracle on native
+// and WASI so they stay outside the interpreter suite's semantic budget.
+import execution_semantic_cases;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.foundation_meaning;
@@ -56,7 +59,8 @@ fn meaning_file(m: Meaning*, args: u64*, diagnostic: bool, at: usize): u64 {
 fn meaning_fixture_call(m: Meaning*, callee: FoundationNode*, args: u64*, count: usize, at: usize): u64 {
     if count == 4 && callee.name.data == "test_fixture_load" { return meaning_file(m, args, false, at); }
     if count == 7 && callee.name.data == "test_fixture_compile" { return meaning_file(m, args, true, at); }
-    if count == 3 && args[0] == 0 && callee.name.data == "platform_read" {
+    if count == 3 && callee.name.data == "platform_read" {
+        if args[0] != 0 { return ~convert(u64, 0); }
         var size = convert(usize, args[2]);
         if !meaning_range(m, args[1], size, at) { return 0; }
         var left = m.input_length - m.cursor;
@@ -69,6 +73,8 @@ fn meaning_fixture_call(m: Meaning*, callee: FoundationNode*, args: u64*, count:
         }
         return convert(u64, size);
     }
+    // As on the platform, a write to an unknown stream fails and writes nothing.
+    if count == 3 && args[0] != 1 && args[0] != 2 && callee.name.data == "platform_write" { return ~convert(u64, 0); }
     if count == 3 && (args[0] == 1 || args[0] == 2) && callee.name.data == "platform_write" {
         var size = convert(usize, args[2]);
         if !meaning_range(m, args[1], size, at) { return 0; }

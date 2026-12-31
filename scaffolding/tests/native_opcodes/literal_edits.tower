@@ -1,0 +1,65 @@
+import tower;
+import ..library.bytes;
+import ..library.bytes_types;
+
+extern fn strlen(text: u8*): usize;
+
+struct Outcome { input: u8*; length: usize; diagnostic: u8*; prefix: bool; }
+enum Change: u8 { Replace, Remove, Insert }
+
+// The serial and generic hosts see the same complete images and the
+// same splice boundaries. Each image is borrowed only for this call.
+fn literal_edits(T: type, owner: T*, parser: bool, visit: function(void, T*, Outcome, usize, usize)): void {
+    literal_series(owner, parser, visit, null);
+}
+
+fn literal_series(T: type, owner: T*, parser: bool, visit: function(void, T*, Outcome, usize, usize),
+    supersede: function(void, T*, u8*, usize)): void {
+    var text = parser ? "(2+3)*(7-4)" : "3";
+    var n = strlen(text);
+    var original: Outcome = {text,n,null,false};
+    var short = parser ? "Expected eleven input bytes" : "Expected one input byte";
+    var digit = "Expected a decimal digit";
+    visit(owner,original,0,0);
+    var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    // Replace, remove and insert at every observed byte. Undo each change
+    // in the same session so recovery must recreate the retired operations.
+    var changes: Change[3] = {Change.Replace,Change.Remove,Change.Insert};
+    for (var i: usize = 0; i < n; ++i) {
+        var reason = text[i] >= *"0" && text[i] <= *"9" ? digit : "Unexpected expression token";
+        foreach (var change in &changes) {
+            var next = change == Change.Insert ? i : i+1;
+            var suffix = n-next;
+            if !(bytes_assign_text(&data,text,i) && (change == Change.Remove || bytes_append(&data,"!",1)) &&
+                bytes_append(&data,text+next,suffix)) { trap("Cannot assemble terminal edit",0); }
+            visit(owner,{data.data,data.length,change == Change.Remove ? short : reason,false},i,suffix);
+            visit(owner,original,i,suffix);
+        }
+    }
+    if !bytes_assign_text(&data,text,n) || !bytes_append(&data,"!",1) { trap("Cannot append unread byte",0); }
+    visit(owner,{data.data,data.length,null,false},n,0);
+    visit(owner,original,n,0);
+    visit(owner,{"",0,short,false},0,0);
+    visit(owner,{"",0,short,false},0,0);
+    visit(owner,original,0,0);
+    var invalid = parser ? "(2+!)*(7-4)" : "!";
+    var offset: usize = parser ? 3 : 0;
+    var changed = parser ? "(2+8)*(7-4)" : "5";
+    visit(owner,{invalid,n,digit,false},offset,n-offset-1);
+    // The first invalid replacement supersedes a valid preview at the
+    // same digit. Both start from the original accepted image.
+    if supersede != null { supersede(owner, changed, n); }
+    visit(owner,{invalid,n,digit,false},offset,n-offset-1);
+    visit(owner,{changed,n,null,false},offset,n-offset-1);
+    if parser {
+        visit(owner,{"(2+8)",strlen("(2+8)"),short,false},strlen("(2+8)"),0);
+        visit(owner,original,offset,0);
+        visit(owner,{"(2+3)*(7+4)",n,"Unexpected expression token",false},8,2);
+        visit(owner,{"(2+3)*(7-!)",n,digit,false},8,1);
+        visit(owner,original,9,1);
+    } else {
+        visit(owner,{"4",n,null,false},0,0);
+        visit(owner,original,0,0);
+    }
+}

@@ -38,7 +38,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     // compiler, archive or notice bytes are runtime/deployment acceptance inputs.
     await put('build/browser-wasi/tower.wasm');
     await put('build/browser-wasi/frame-math.o');
-    await put('build/browser-wasi/native_opcode_host.o');
+    await put('build/browser-wasi/native_generic_host.o');
     await put('build/browser-wasi/dynamic-wasm32.a');
     await put('build/browser-wasi/script_recorder.wasm');
     await put('build/browser-wasi/stream_history.wasm');
@@ -96,7 +96,8 @@ test('deployment bundles remove stale backends, require complete packs and check
     const checkManifest = async () => {
       assert.equal(await readFile(path.join(dist, 'CNAME'), 'utf8'), cname);
       const manifest = JSON.parse(await readFile(path.join(dist, 'deployment-manifest.json')));
-      assert.ok(manifest.assets['native_opcode_host.o'], 'missing compiled temporal host');
+      assert.ok(manifest.assets['native_generic_host.o'], 'missing compiled temporal host');
+      assert.ok(!manifest.assets['native_opcode_host.o'], 'shipped the retired recorded-shape host');
       assert.ok(manifest.assets['dynamic-wasm32.a'], 'missing dynamic import runtime');
       for (const worker of ['temporal-project-worker.js', 'graphics-worker.js'])
         assert.ok(manifest.assets[worker], 'missing project worker: ' + worker);
@@ -131,7 +132,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     assert.equal(await readFile(path.join(dist, 'playground/index.html'), 'utf8'), await readFile(path.join(fixture, 'playground/index.html'), 'utf8'));
     assert.match(await readFile(path.join(dist, 'playground/index.html'), 'utf8'), /<base href="\.\.\/">/);
     assert.equal(await readFile(path.join(dist, 'landing-demos.json'), 'utf8'), landingDemos);
-    for (const name of ['landing.js', 'landing-worker.js', 'landing-compiler-worker.js', 'landing.css', 'install.sh', 'install.ps1'])
+    for (const name of ['landing.js', 'landing-worker.js', 'landing-compiler-worker.js', 'landing-llvm-worker.js', 'landing.css', 'install.sh', 'install.ps1'])
       assert.ok(JSON.parse(await readFile(path.join(dist, 'deployment-manifest.json'))).assets[name], 'missing landing asset ' + name);
     const catalog = JSON.parse(await readFile(path.join(dist, 'examples.json')));
     const archived = JSON.parse(await readFile(path.join(dist, 'archived-examples.json')));

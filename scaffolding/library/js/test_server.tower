@@ -1,0 +1,228 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+
+import tower;
+import library.js;
+import library.js_async;
+import library.js.values;
+import library.js.node;
+
+// A loopback HTTP server for browser fixtures in Node. Use from a fiber.
+// Keep the header callback's context alive until close() returns. The optional
+// documents Map holds HTML strings by pathname in addition to directory mounts.
+
+// Headers for a path, as an object; `Location` redirects. The callback of a server.
+var HeadersFor: type = function(JsValue, usize, JsValue);
+
+struct Server {
+    // "http://localhost:PORT", which the tests open.
+    origin: JsValue;
+    documents: JsValue;
+    server: JsValue;
+    // { URL prefix: directory }, and the prefixes with the longest first.
+    mounts: JsValue;
+    prefixes: JsValue;
+    headers_for: HeadersFor;
+    context: usize;
+    fs: JsValue;
+    path: JsValue;
+    closed: bool;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/server.tower content_type
+fn content_type(extension: JsValue): JsValue {
+    if extension.equals(".html") { return js_literal("text/html"); }
+    if extension.equals(".js") || extension.equals(".mjs") { return js_literal("text/javascript"); }
+    if extension.equals(".css") { return js_literal("text/css"); }
+    if extension.equals(".wasm") { return js_literal("application/wasm"); }
+    if extension.equals(".map") { return js_literal("application/json"); }
+    if extension.equals(".svg") { return js_literal("image/svg+xml"); }
+    return js_literal("application/octet-stream");
+}
+
+// h264-mp4-encoder 2.0.0 test/support/server.tower server_headers
+fn server_headers(server: Server*, path: JsValue): JsValue {
+    if server.headers_for == null { return js_object(); }
+    return server.headers_for(server.context, path);
+}
+
+// h264-mp4-encoder 2.0.0 test/support/server.tower plain_headers
+fn plain_headers(type: u8*): JsValue {
+    var headers = js_object();
+    headers.set_literal("Content-Type", type);
+    return headers;
+}
+
+// One request: (request, response).
+// h264-mp4-encoder 2.0.0 test/support/server.tower server_request
+fn server_request(context: usize, arguments: JsValue): JsValue {
+    var server = bits(Server*, context);
+    var response = arguments.at(1);
+    if server.closed {
+        response.call1("writeHead", js_int(503)).call0("end");
+        return js_undefined();
+    }
+    var url = js_new2("URL", arguments.at(0).get("url"), js_literal("http://localhost"));
+    var path = js_global("decodeURIComponent").invoke1(url.get("pathname"));
+    if path.failed() {
+        js_exception();
+        response.call1("writeHead", js_int(400)).call0("end");
+        return js_undefined();
+    }
+    // Browsers ask for it by themselves.
+    if path.equals("/favicon.ico") {
+        response.call1("writeHead", js_int(204)).call0("end");
+        return js_undefined();
+    }
+    var headers = server_headers(server, path);
+    var location = headers.get("Location");
+    if location.truthy() {
+        var redirect = js_object();
+        redirect.set("Location", location);
+        response.call2("writeHead", js_int(302), redirect).call0("end");
+        return js_undefined();
+    }
+    var document = server.documents.call1("get", path);
+    if !document.is_undefined() {
+        headers.set_literal("Content-Type", "text/html");
+        headers.set_literal("Cache-Control", "no-store");
+        response.call2("writeHead", js_int(200), headers).call1("end", document);
+        return js_undefined();
+    }
+    var prefix = js_undefined();
+    var count = server.prefixes.length();
+    for (var i: u32 = 0; i < count; i++) {
+        var candidate = server.prefixes.at(i);
+        if path.call1("startsWith", candidate).truthy() {
+            prefix = candidate;
+            break;
+        }
+    }
+    var rest = path.call1("slice", js_int(prefix.is_undefined() ? 0 : convert(i32, prefix.length())));
+    if !rest.truthy() { rest = js_literal("index.html"); }
+    var relative = server.path.call1("normalize", rest);
+    var parent = server.path.get("sep").call1("concat", js_literal(".."));
+    var file = js_undefined();
+    if !prefix.is_undefined() && !relative.call1("startsWith", js_literal("..")).truthy() && !relative.call1("startsWith", parent).truthy() {
+        file = server.path.call2("join", server.mounts.get_key(prefix), relative);
+    }
+    if file.is_undefined() || !server.fs.call1("existsSync", file).truthy() || !server.fs.call1("statSync", file).call0("isFile").truthy() {
+        response.call2("writeHead", js_int(404), plain_headers("text/plain")).call1("end", js_literal("Not found"));
+        return js_undefined();
+    }
+    var all = js_object();
+    all.set("Content-Type", content_type(server.path.call1("extname", file)));
+    all.set_literal("Cache-Control", "no-store");
+    js_global("Object").call2("assign", all, headers);
+    response.call2("writeHead", js_int(200), all);
+    server.fs.call1("createReadStream", file).call1("pipe", response);
+    return js_undefined();
+}
+
+// h264-mp4-encoder 2.0.0 test/support/server.tower longer_first
+fn longer_first(context: usize, pair: JsValue): JsValue {
+    return js_int(convert(i32, pair.at(1).length()) - convert(i32, pair.at(0).length()));
+}
+
+// Serves `mounts` ({ URL prefix: directory }). `headers_for(context, path)` may add headers,
+// and redirects with `Location`; null adds none. Waits until the server listens.
+// h264-mp4-encoder 2.0.0 test/support/server.tower serve
+fn serve(mounts: JsValue, headers_for: HeadersFor, context: usize): Server* {
+    var http = js_node_builtin("node:http").must();
+    var path = js_node_builtin("node:path").must();
+    var fs = js_fs().must();
+    var prefixes = js_global("Object").call1("keys", mounts)
+        .call1("sort", js_function_arguments(longer_first, 0)).must();
+    var server = alloc(Server, 1);
+    *server = default;
+    server.mounts = mounts.dup().keep();
+    server.documents = js_new0("Map").keep();
+    server.prefixes = prefixes.keep();
+    server.headers_for = headers_for;
+    server.context = context;
+    server.fs = fs.keep();
+    server.path = path.keep();
+    server.server = http.call1("createServer", js_function_arguments(server_request, bits(usize, server))).must().keep();
+    var resolve = js_undefined();
+    var reject = js_undefined();
+    var listening = js_promise(&resolve, &reject);
+    server.server.call2("once", js_literal("error"), reject);
+    var ready = server.server.call3("listen", js_int(0), js_literal("127.0.0.1"), resolve);
+    if ready.ok() { ready = js_await(listening); }
+    var error = ready.failed() ? js_exception() : js_undefined();
+    server.server.call2("off", js_literal("error"), reject);
+    if ready.failed() {
+        server_dispose(server);
+        js_throw(error).must();
+        return null;
+    }
+    server.origin = fmt("http://localhost:{}").v(server.server.call0("address").get("port")).js().keep();
+    return server;
+}
+
+fn server_dispose(server: Server*): void {
+    // Detach the listener that holds this Tower pointer before freeing it.
+    server.server.call1("removeAllListeners", js_literal("request"));
+    server.server.release();
+    server.fs.release();
+    server.path.release();
+    server.documents.release();
+    server.prefixes.release();
+    server.mounts.release();
+    server.origin.release();
+    free(server);
+}
+
+// Stop accepting work first, then close outstanding sockets. The close
+// callback runs after their handlers drain. This consumes the server.
+// h264-mp4-encoder 2.0.0 test/support/server.tower Server_close
+fn Server_close(server: Server*): void {
+    server.closed = true;
+    var done = js_undefined();
+    var reject = js_undefined();
+    var closed = js_promise(&done, &reject);
+    server.server.call1("close", done).must();
+    server.server.call0("closeAllConnections").must();
+    var error = js_await(closed).must();
+    server_dispose(server);
+    if !error.is_nullish() { js_throw(error).must(); }
+}
+
+// Thin Playwright adapter. No fiber is needed to launch with explicit
+// options. Pass the imported playwright-core object and receive the engine's
+// launch promise. The caller's options remain unchanged.
+// h264-mp4-encoder 2.0.0 test/support/browsers.tower launch_engine and bench/browser_driver.tower driver_listening
+fn playwright_launch(engines: JsValue, name: JsValue, options: JsValue): JsValue {
+    if name.equals("webkit") || name.equals("firefox") {
+        return engines.get_key(name).call1("launch", options);
+    }
+    var settings = js_object().spread(options);
+    if !name.equals("chromium") { settings.set("channel", name.equals("edge") ? js_literal("msedge") : name); }
+    return engines.get("chromium").call1("launch", settings);
+}
+
+// Load playwright-core relative to the project's package.json, then wait for
+// a headless browser. A missing installation returns an explanatory string,
+// other launch errors throw. For WebKit there is no GPU disable option.
+// h264-mp4-encoder 2.0.0 test/support/browsers.tower playwright, launch_engine, launch
+fn launch_playwright(checkout: JsValue, name: u8*, no_gpu: bool): JsValue {
+    var require = js_node_builtin("node:module").call1("createRequire", js_path_join(checkout, js_literal("package.json"))).must();
+    var engines = require.invoke1(js_literal("playwright-core")).must();
+    if name == "firefox" || name == "webkit" || name == "chromium" {
+        if !js_fs_exists_sync(engines.get_key(js_text(name)).call0("executablePath").must()) {
+            return fmt("{} is not installed. Run `npx playwright-core install {}`.").s(name).s(name).js();
+        }
+    }
+    var options = js_object();
+    options.set_bool("headless", true);
+    if no_gpu {
+        if name == "firefox" { options.set("firefoxUserPrefs", js_parse('{ "webgl.disabled": true }')); }
+        else if name != "webkit" { options.set("args", js_parse('["--disable-gpu"]')); }
+    }
+    var browser = js_await(playwright_launch(engines, js_text(name), options));
+    if browser.ok() { return browser; }
+    var error = js_exception();
+    var missing = js_new2("RegExp", js_literal("is not found at|distribution .* not found"), js_literal("i"));
+    if missing.call1("test", error.get("message")).truthy() { return fmt("{} is not installed").s(name).js(); }
+    js_throw(error).must();
+    return js_undefined();
+}

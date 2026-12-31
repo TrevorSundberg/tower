@@ -8,6 +8,7 @@ import {NativeOpcode,NativeLiteralSite} from .backend.native_opcode_types;
 import {BackendExecutionProfile} from .backend.codegen_types;
 import .backend.temporal_scalar;
 import .backend.pipeline;
+import {scalar_float_from_integer} from .backend.scalar_float;
 import {LLVMGetCallSiteEnumAttribute} from .backend.native_worker_calls;
 import {LLVMGetIntrinsicDeclaration} from .backend.signed_saturation;
 
@@ -21,7 +22,60 @@ struct IntegerCall { name: u8*; zero_poison: bool; }
 fn check_recorded_loads(): bool {
     return recorded_load(RecordedStore.Separate) && recorded_load(RecordedStore.Unknown)
         && recorded_load(RecordedStore.Same) && recorded_calls() && recorded_string_calls()
-        && recorded_integer_calls() && recorded_callbacks();
+        && recorded_integer_calls() && recorded_callbacks() && generic_windows_float();
+}
+
+// The backend and driver share both supported x64 Windows triples.
+// An x64 target with a different ABI still has to reject the profile.
+fn recorded_target_profiles(target: u8*, supported: bool): bool {
+    var profiles: BackendExecutionProfile[5] = {BackendExecutionProfile.TemporalScalarV1,
+        BackendExecutionProfile.TemporalFrameV1, BackendExecutionProfile.TemporalOpcodesV1,
+        BackendExecutionProfile.TemporalIsolatedV1, BackendExecutionProfile.TemporalOpcodesV2};
+    for (var i: usize = 0 .. countof(profiles)) {
+        var probe = backend_open(target);
+        if probe == null { return false; }
+        defer backend_close(probe);
+        if backend_failed(probe) || backend_enable_temporal_profile(probe, profiles[i]) != supported
+            || backend_failed(probe) == supported { return false; }
+    }
+    return true;
+}
+
+// V2's generic recorder and repair helpers must both scope constrained
+// operations after lowering.
+fn generic_windows_float(): bool {
+    var target = "x86_64-pc-windows-msvc";
+    if !recorded_target_profiles(target, true) || !recorded_target_profiles("x86_64-w64-windows-gnu", true)
+        || !recorded_target_profiles("x86_64-apple-macos11", false) { return false; }
+    var b = backend_open(target);
+    if b == null { return false; }
+    defer backend_close(b);
+    if !backend_enable_temporal_profile(b, BackendExecutionProfile.TemporalOpcodesV2) { return false; }
+    var root = LLVMAddFunction(b.module, "tower_main", LLVMFunctionType(LLVMVoidTypeInContext(b.context), null, 0, 0));
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, root, ""));
+    var cell = LLVMAddGlobal(b.module, b.i32, "input");
+    LLVMSetInitializer(cell, LLVMConstInt(b.i32, 16777217, 0));
+    var value = LLVMBuildLoad2(b.builder, b.i32, cell, "");
+    var rounded = scalar_float_from_integer(b, value, LLVMFloatTypeInContext(b.context), true);
+    LLVMBuildStore(b.builder, LLVMBuildBitCast(b.builder, rounded, b.i32, ""), cell);
+    LLVMBuildRetVoid(b.builder);
+    if !backend_optimize(b, false) || !backend_verify(b) { return false; }
+    var save = LLVMGetNamedFunction(b.module, "llvm.x86.sse.stmxcsr");
+    var load = LLVMGetNamedFunction(b.module, "llvm.x86.sse.ldmxcsr");
+    if save == null || load == null || LLVMGetNamedFunction(b.module, "tower_generic_run_v1") == null { return false; }
+    var saves: usize = 0;
+    var loads: usize = 0;
+    var first: void* = null;
+    var distinct = false;
+    for (var use = LLVMGetFirstUse(save); use != null; use = LLVMGetNextUse(use)) {
+        var owner = LLVMGetBasicBlockParent(LLVMGetInstructionParent(LLVMGetUser(use)));
+        if first == null { first = owner; }
+        if owner != first { distinct = true; }
+        saves++;
+    }
+    for (var use = LLVMGetFirstUse(load); use != null; use = LLVMGetNextUse(use)) { loads++; }
+    // Each scope loads the deterministic mode and restores the old one.
+    return distinct && loads == 2*saves;
 }
 
 // A mutable function pointer invokes a second callback supplied as data.

@@ -1,0 +1,12 @@
+import tower;
+import library.platform;
+
+// Failed streams do not consume stdin. The first delivered byte can
+// still start a shift of the entire successful read loop.
+var byte: u8 = 0;
+for (var stream: u32 = 1 .. 3) {
+    if platform_read(stream, &byte, 1) != -1 { trap("Unexpected input stream", 0); }
+}
+while platform_read(0, &byte, 1) == 1 {
+    platform_write(1, &byte, 1);
+}

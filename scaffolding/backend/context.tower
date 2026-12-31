@@ -134,6 +134,7 @@ struct Backend {
     x64_without_libm: bool; // A standalone session links a generic x64 executable, on every system without a math library.
     reload: BackendReloadPlan*; // Borrowed through lowering; see backend_enable_reload.
     reload_slots: vector(BackendAssociation); // Host: dynamic function -> slot global.
+    size_pipeline: bool; // Browser Wasm libraries run the Os pipeline for cold and edited units alike.
 }
 
 fn backend_observe(b: Backend*, phase: BackendPhase, entering: bool): void {

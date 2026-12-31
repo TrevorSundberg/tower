@@ -273,7 +273,10 @@ fn dynamic_unique_function(program: SemanticProgram*, modules: void*, name: u8*,
 }
 
 // Fast thunks carry scalars and pointers as raw 64-bit words.
-fn dynamic_fast_type(t: FoundationType*): bool { return t.pointers != 0 || !semantic_aggregate(t); }
+// A Fast function reference uses a program index and has no native entry address.
+fn dynamic_fast_storage(t: FoundationType*): bool { return t.pointers != 0 || t.scalar != SFunction; }
+
+fn dynamic_fast_type(t: FoundationType*): bool { return dynamic_fast_storage(t) && !semantic_aggregate(t); }
 
 fn dynamic_fast_signature(f: FoundationNode*): bool {
     if !dynamic_fast_type(&f.type) { return false; }

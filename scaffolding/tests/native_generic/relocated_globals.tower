@@ -1,0 +1,33 @@
+import tower;
+import library.platform;
+
+// The Wasm checker starts data after a 1 MiB stack. This array crosses
+// the interpreter heap origin even before the host adds its own globals.
+var data: u32[786433];
+var c: u8 = b'A';
+platform_read(0, &c, 1);
+var p = alloc(u8, 1048576);
+var at = bits(usize, p);
+if at != 4194304 { trap("Wrong heap origin", 0); }
+var last = &data[countof(data)-1];
+if bits(usize, last) >= at && bits(usize, last) < at + 1048576 { trap("Global aliases heap", 0); }
+// LLVM can fold arithmetic on a global pointer into nested constants.
+if ((bits(usize, last) * 3) ^ 83) <= 255 { trap("Lost global address", 0); }
+*last = 77;
+platform_write(1, bits(u8*, last), 1);
+free(p);
+
+// LLVM folds these choices into a table of interior pointers and a Phi.
+fn pick(c: u8): u8* {
+    if c == b'A' { return "aA"+1; }
+    if c == b'B' { return "bB"+1; }
+    if c == b'C' { return "cC"+1; }
+    if c == b'D' { return "dD"+1; }
+    return "eE"+1;
+}
+var selected = pick(c);
+if *selected != c { trap("Wrong literal", 0); }
+platform_write(1, selected, 1);
+var text = "xyZ";
+if bits(usize, text + 2) != bits(usize, text) + 2 { trap("Wrong literal address", 0); }
+platform_write(1, text + 2, 1);

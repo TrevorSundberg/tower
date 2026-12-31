@@ -21,7 +21,7 @@ const copyOptional = async (file, name) => await optional(async () => { await co
 // dist is generated output. Never publish stale optional backends/target packs.
 await rm(dist, { recursive: true, force: true });
 await bundleSite(dist);
-for (const file of ['tower.wasm','frame-math.o','native_opcode_host.o','dynamic-wasm32.a','script_recorder.wasm','script_runtime.wasm','stream_history.wasm','script_program.json'])
+for (const file of ['tower.wasm','frame-math.o','native_generic_host.o','dynamic-wasm32.a','script_recorder.wasm','script_runtime.wasm','stream_history.wasm','script_program.json'])
   await copyFile(path.join(made, 'browser-wasi', file), path.join(dist, file));
 const engine = await digest(path.join(dist, 'tower.wasm'));
 // prepare-landing-demos.mjs formats the demos with this exact reactor.

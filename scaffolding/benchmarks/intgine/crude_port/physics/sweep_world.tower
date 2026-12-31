@@ -168,6 +168,44 @@ fn validated_sweep_pose(transforms: CrudeTransformStore*, entities: CrudeEntityS
     return apply_parent_transforms(transforms, entities, parent, local);
 }
 
+// The first ordinary row can publish both columns for a run of unparented
+// static circles. Read every live cell in query order. Stop before the first
+// exception so the ordinary gather handles it, including any stale handle.
+fn refresh_static_circles(rows: EntityQuery, first: usize, group: SweepWorldGroup*, prior_count: i32,
+    ids: lookup.ViewColumn, poses: lookup.ViewColumn, identity: ComponentKind(CrudeEntityHandle),
+    entities: CrudeEntityStore*, transforms: CrudeTransformStore*): usize {
+    var nodes = transforms.rows.nodes;
+    if nodes == null || nodes.identity.entity != identity.entity || ids.table == null || ids.table != poses.table ||
+        ids.kind != identity.entity || poses.kind != transforms.rows.kind.entity { return 0; }
+    var view = group.columns.view;
+    var receivers = group.receivers.data;
+    var slots = nodes.slots;
+    var i = first;
+    var dense = view.count;
+    while i < rows.length && dense < prior_count {
+        var cell = rows.data[i];
+        var node = entity_component_owner(cell);
+        if node.stage != null || node.table != ids.table { break; }
+        var row = bits(SwitchableValue(StaticCircleShape)*, entity_component_data(cell));
+        if !row.enabled { break; }
+        var at = node.table_row;
+        var id = *bits(CrudeEntityHandle*, entity_component_data(ids.data[at]));
+        if !crude_entity_store_is_valid(entities, id) || !entities.enabled[id.index] || id.index > 32767 ||
+            id.index >= slots.length || slots.data[id.index] != node || entities.parents[id.index] >= 0 { break; }
+        var position = bits(SwitchableValue(CrudeTransform)*, entity_component_data(poses.data[at])).value.position;
+        if view.x[dense].raw != position.x.raw || view.y[dense].raw != position.y.raw ||
+            view.extent[dense].raw != row.value.radius.raw { break; }
+        view.entities[dense] = convert(i16, id.index);
+        view.layers[dense] = row.value.layer;
+        view.collides[dense] = row.value.collides;
+        receivers[dense] = {entity: id, ..default};
+        ++dense;
+        ++i;
+    }
+    group.columns.view.count = dense;
+    return i - first;
+}
+
 // Each accepted row contributes one receiver and, when requested, one
 // response. Publish the dense prefix before a filter can observe it and
 // when the gather completes. Rejected rows do not advance any column.
@@ -249,6 +287,9 @@ fn gather_sweep_group(T: type, C: type, pin: EntityPin*, group: SweepWorldGroup*
         if T == CircleShape { receiver.contacts = &bits(CircleShape*, &row.value).hits; }
         if T == RectangleShape { receiver.contacts = &bits(RectangleShape*, &row.value).hits; }
         group.receivers.data[dense] = receiver;
+        if T == StaticCircleShape && unchanged && bits(function(PointShape, StaticCircleShape*), describe) == query_static_circle {
+            i += refresh_static_circles(rows, i + 1, group, prior_count, ids, poses, identity, entities, transforms);
+        }
     }
     publish_sweep_lengths(group, response);
     if check_static {

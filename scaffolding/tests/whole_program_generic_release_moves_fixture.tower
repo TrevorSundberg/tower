@@ -1,0 +1,63 @@
+import tower;
+import library.platform;
+
+// Releases after heap moves. Nodes of one size form a list in allocation
+// order: each line adds a node at its end, and a line that starts with '+'
+// adds an extra node first. Changing a line's first byte to or from '+'
+// moves every later node by one node span, while the walk below frees the
+// same addresses in the same order, so each release must resolve its
+// address again. A release that kept the allocation that had moved away
+// made a later access fault after an insertion, and left a node unreleased
+// after a removal (llvm-generic, 2026-12-21).
+struct Node { next: Node*; value: u32; }
+
+var head: Node* = null;
+var tail: Node* = null;
+
+fn push(value: u32): void {
+    var node = alloc(Node, 1);
+    node.next = null;
+    node.value = value;
+    if tail == null { head = node; } else { tail.next = node; }
+    tail = node;
+}
+
+fn next_byte(): i32 {
+    var b: u8 = 0;
+    if platform_read(0, &b, 1) != 1 { return -1; }
+    return convert(i32, b);
+}
+
+fn run(): void {
+    var lines: u32 = 0;
+    var first = true;
+    loop {
+        var c = next_byte();
+        if c < 0 { break; }
+        if first && c == 43 { push(100); }
+        first = c == 10;
+        if c == 10 { push(lines); lines++; }
+    }
+    var sum: u32 = 0;
+    var count: u32 = 0;
+    var n = head;
+    while n != null {
+        var next = n.next;
+        sum += n.value;
+        count++;
+        free(n);
+        n = next;
+    }
+    var text: u8[8] = default;
+    text[0] = convert(u8, 48 + count % 10);
+    text[1] = 32;
+    var value = sum;
+    for (var k: usize = 0; k < 5; k++) {
+        text[6-k] = convert(u8, 48 + value % 10);
+        value /= 10;
+    }
+    text[7] = 10;
+    platform_write(1, &text[0], countof(text));
+}
+
+run();

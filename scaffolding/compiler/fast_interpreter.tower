@@ -4,6 +4,7 @@ import foundation_tags;
 import foundation_types;
 import interpreter_abi;
 import interpreter_storage;
+import interpreter_opcodes;
 import interpreter;
 import type_objects;
 import temporal_opcode_types;
@@ -12,6 +13,7 @@ import type_object_index_types;
 import fast_interpreter_types;
 import fast_opcode_control;
 import fast_register_definitions;
+import interpreter_fibers;
 import .library.work_vector_types;
 import .library.work_buffer;
 import .library.work_buffer_types;
@@ -233,7 +235,8 @@ fn fm_function(f: FMState*, node: void*): usize {
     var n = im_node(node);
     var function: FMFunction = {
         node: node, external: n.external, frame_size: im_align(n.frame_size),
-        parameters: f.parameters.length, parameter_count: n.parameters.length, ..default
+        parameters: f.parameters.length, parameter_count: n.parameters.length,
+        sync: n.external ? im_sync_op(n) : IMSyncOp.None, ..default
     };
     foreach(var & parameter in &n.parameters) {
         var param = im_node(*parameter);
@@ -782,9 +785,11 @@ fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: F
     var published = false;
     defer { if !published { fast_interpreter_dispose(f); } }
     fm_function(f, root);
+    var worker_type: FoundationType* = null;
     for(var i: usize = 0; i < f.functions.length && fm_build_ok(f); i++) {
         var node = f.functions.data[i].node;
         var n = im_node(node);
+        if f.functions.data[i].sync == IMSyncOp.ThreadStart { worker_type = &im_node(n.parameters.data[1]).type; }
         f.current_offset = n.start;
         if record { f.recording.current_node = node; }
         f.functions.data[i].entry = f.words.length;
@@ -822,6 +827,15 @@ fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: F
     f.jumps.dispose();
     f.locals.dispose();
     f.escaped.dispose();
+    // A worker's entry lifetime marks its slot as live, even if Fast
+    // keeps all of that function's locals in registers.
+    if worker_type != null && worker_type.record != null {
+        foreach (var &entry in &f.functions) {
+            if !entry.external && entry.parameter_count == 1 && entry.frame_size == 0 && im_function_matches(entry.node, worker_type) {
+                entry.frame_size = im_align(im_node(entry.node).frame_size);
+            }
+        }
+    }
     published = true;
     return f;
 }
@@ -977,14 +991,94 @@ fn fm_binary(m: IMState*, opcode: usize, x: u64, y: u64): u64 {
     return result;
 }
 
+// A repair region owns a private activation. Its decision's guard is the
+// only enclosing guard it needs: the region stops at that guard's join, and
+// a return at its base depth can only follow a decision whose join is exit.
+export fn fast_interpreter_region_create(): FMRegion* {
+    var region = alloc(FMRegion, 1);
+    if region != null { *region = default; }
+    return region;
+}
+
+export fn fast_interpreter_region_dispose(region: FMRegion*): void {
+    if region == null { return; }
+    region.activation.registers.dispose();
+    region.activation.frames.dispose();
+    region.producers.dispose();
+    region.guards.dispose();
+    region.call_counts.dispose();
+    free(region);
+}
+
+// A decision region starts in the decision's frame. A callee region (call
+// set) starts at its callee's entry and has no enclosing guard.
+export fn fast_interpreter_region_start(f: FMState*, region: FMRegion*, registers: usize, pc: usize, base: usize,
+    decision: usize, previous: usize, call: bool): bool {
+    var run = &region.activation;
+    run.frames.length = 0;
+    if run.registers.reserve_result(f.budget, registers) != WorkBudgetError.None || !region.producers.reserve(f.budget, registers) { return false; }
+    run.registers.length = registers;
+    region.producers.length = registers;
+    fill(run.registers.data, 0, registers*sizeof(u64));
+    for (var i: usize = 0 .. registers) { region.producers.data[i] = 1; }
+    run.pc = pc;
+    run.base = base;
+    run.register_base = 0;
+    run.register_count = registers;
+    run.preserve_error_offset = false;
+    region.guards.length = 0;
+    region.call_counts.length = 0;
+    region.region_call = call;
+    region.region_guard = 0;
+    if call { return true; }
+    if !region.guards.push(f.budget, init(FMGuard){depth: 0, join: f.recording.joins.data[decision], previous: previous, pc: decision}) { return false; }
+    region.region_guard = region.guards.length;
+    return true;
+}
+
+// Slots count from the region's base frame. An open region's base frame
+// starts above the registers of the frames below it.
+export fn fast_interpreter_region_set(region: FMRegion*, slot: usize, producer: usize, value: u64): void {
+    var at = region.activation.register_base+slot;
+    region.producers.data[at] = producer;
+    region.activation.registers.data[at] = value;
+}
+
+export fn fast_interpreter_region_producer(region: FMRegion*, slot: usize): usize {
+    var at = region.activation.register_base+slot;
+    return at < region.producers.length ? region.producers.data[at] : 0;
+}
+
+fn fm_region_swap(f: FMState*, region: FMRegion*): void {
+    var activation = f.activation; f.activation = region.activation; region.activation = activation;
+    var recording = f.recording;
+    var producers = recording.producers; recording.producers = region.producers; region.producers = producers;
+    var guards = recording.guards; recording.guards = region.guards; region.guards = guards;
+    var counts = recording.call_counts; recording.call_counts = region.call_counts; region.call_counts = counts;
+    var stop = recording.region_guard; recording.region_guard = region.region_guard; region.region_guard = stop;
+    var call = recording.region_call; recording.region_call = region.region_call; region.region_call = call;
+}
+
+export fn fast_interpreter_region_step(m: IMState*, f: FMState*, region: FMRegion*, budget: usize): void {
+    fm_region_swap(f, region);
+    fast_interpreter_step(m, f, budget);
+    fm_region_swap(f, region);
+}
+
 export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
-    if f.recording != null { fm_record_steps(m, f, budget); return; }
+    if f.recording != null {
+        fm_record_steps(m, f, budget);
+        if m.fault != null { im_bind_fault(m); }
+        return;
+    }
     fm_step(m, f, &f.activation, budget);
 }
 
 fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
     var count: usize = 0;
     loop {
+        // The recorder switches fibers between its own instructions.
+        if m.fibers != null && m.fibers.pending && f.recording == null { fm_settle(m, f); }
         var stop = im_or(m.done, m.failed);
         var fm_condition_27 = count == budget;
 
@@ -1025,7 +1119,8 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
         if op == 22 {
             run.preserve_error_offset = true;
             im_raise(m, r[a], r[b]);
-            m.done = true;
+            // A recording owner can keep a trap as the result and continue.
+            if m.failed { m.done = true; }
             continue;
         }
         if op >= FMIntegerBinaryBase {
@@ -1128,16 +1223,21 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
                                                         else {
                                                             selected = op == FMDirectCall;
                                                             if selected {
-                                                                fm_call(m, f, run, a, b, c, 0);
+                                                                fm_call(m, f, run, a, b, c, f.functions.data[b].sync == IMSyncOp.None ? 0 : fm_offset(f, pc));
                                                             }
                                                             else {
                                                                 selected = op == FMReturn;
                                                                 if selected {
                                                                     var value = r[a];
                                                                     m.stack = run.base;
-                                                                    if run.frames.length == 0 {
+                                                                    if run.frames.length == 0 && m.fibers != null && m.fibers.loaded > 1 {
+                                                                        // A thread's entry returned: its closers continue.
+                                                                        if !im_fibers_finish(m.fibers, m.budget) { im_fail(m, "Cannot schedule a guest thread", 0); }
+                                                                    }
+                                                                    else if run.frames.length == 0 {
                                                                         m.entry_result = value;
                                                                         m.done = true;
+                                                                        if m.fibers != null { m.fibers.main_done = true; }
                                                                     }
                                                                     else {
                                                                         run.frames.length--;
@@ -1208,9 +1308,112 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
     }
 }
 
+// A guest thread operation runs on the cooperative scheduler
+// (interpreter_fibers.tower). The fiber switch waits for the step loop.
+fn fm_sync(m: IMState*, f: FMState*, run: FMActivation*, dest: usize, function: FMFunction*, arg_index: usize, offset: usize): void {
+    var args = &run.registers.data[arg_index];
+    var problem: u8* = null;
+    var entry: void* = null;
+    var index: usize = 0;
+    if function.sync == IMSyncOp.ThreadStart {
+        var reference = args[1];
+        if reference == 0 { problem = "Cannot call a null function"; }
+        else if reference > convert(u64, f.function_indices.length) || f.function_indices.data[convert(usize, reference-1)] == 0 {
+            problem = "Invalid function reference";
+        } else {
+            index = f.function_indices.data[convert(usize, reference-1)];
+            var callee = &f.functions.data[index-1];
+            entry = callee.node;
+            var type = &im_node(im_node(function.node).parameters.data[1]).type;
+            if callee.external || callee.parameter_count != 1 || !im_function_matches(entry, type) { problem = "Function reference signature mismatch"; }
+        }
+    }
+    var recording = f.recording;
+    var producers = recording == null ? null : &recording.producers.data[arg_index];
+    var node = recording == null ? function.node : recording.current_node;
+    var status: u8 = 0;
+    var value = im_sync_call(m, node, function.sync, args, producers, function.parameter_count, entry, index, offset, &problem, &status);
+    if status == IMSyncFailed {
+        im_fail(m, "Cannot allocate guest thread state", offset);
+        run.preserve_error_offset = true;
+        return;
+    }
+    if status == IMSyncFault { im_guest_fault(m, problem, offset); }
+    run.registers.data[run.register_base+dest] = value;
+}
+
+// Start a thread's entry in its own stack slot, as a call from its start.
+fn fm_fiber_start(m: IMState*, f: FMState*, fiber: IMFiber*): void {
+    fiber.started = true;
+    var function = &f.functions.data[fiber.function-1];
+    var run = &f.activation;
+    var base = fiber.floor;
+    if function.frame_size > fiber.limit-base { im_fail(m, "Tower call stack limit exceeded", fiber.offset); m.done = true; return; }
+    var count = function.registers;
+    if run.registers.reserve_result(f.budget, count) != WorkBudgetError.None {
+        im_fail(m, "Cannot allocate Fast interpreter registers", fiber.offset); m.done = true; return;
+    }
+    run.frames.length = 0;
+    run.registers.length = count;
+    fill(run.registers.data, 0, count*sizeof(u64));
+    run.register_base = 0;
+    run.register_count = count;
+    run.base = base;
+    run.pc = function.entry;
+    run.preserve_error_offset = false;
+    m.stack = base+function.frame_size;
+    var parameter = &f.parameters.data[function.parameters];
+    var h = m.opcodes;
+    var recording = f.recording;
+    if recording != null && h != null {
+        var spawn = im_spawn_row(m, fiber);
+        var prefix: usize = 0;
+        if parameter.register_slot == 0 && parameter.offset == 0 { prefix = parameter.size; }
+        opcode_frame_birth(h, fiber.site, base, function.frame_size, prefix);
+        if !h.failed { h.rows.at(spawn-1).extent = base; }
+        if !fm_init_producers(f, 0, count) { h.failed = true; }
+        if h.failed {
+        } else if parameter.register_slot != 0 {
+            h.rows.at(spawn-1).address = h.register_arguments.length+1;
+            if fiber.producer > OpcodeEdgeLimit || !work_vector_push(&h.register_arguments, h.budget, convert(u32, fiber.producer)) { h.failed = true; }
+            else { recording.producers.data[parameter.register_slot-1] = fiber.producer; }
+        } else {
+            var store = opcode_store(h, fiber.site, base+parameter.offset, parameter.size, 0, fiber.producer);
+            if !h.failed { h.rows.at(store-1).kind = TemporalOpcode.ArgumentStore; if h.region == null { h.guest_rows--; } }
+        }
+        if h.failed { im_fail(m, opcode_recording_error(h, "Cannot record a guest thread start"), fiber.offset); m.done = true; return; }
+    }
+    if parameter.register_slot != 0 { run.registers.data[parameter.register_slot-1] = fiber.argument; }
+    else { im_write_size(m, convert(u64, base+parameter.offset), fiber.argument, parameter.size, fiber.offset); }
+}
+
+// Continue the fiber the scheduler selects. With none, every guest thread
+// waits: the program deadlocks.
+fn fm_settle(m: IMState*, f: FMState*): void {
+    var k = m.fibers;
+    k.pending = false;
+    if k.main_done { return; }
+    var next = im_fibers_target(k, m.budget);
+    if next == k.loaded { return; }
+    if !fm_fiber_save(m, f) { im_fail(m, "Cannot retain a guest thread", k.offset); m.done = true; return; }
+    if next == 0 {
+        if k.ready.length != 0 { im_fail(m, "Cannot schedule a guest thread", k.offset); }
+        else { im_guest_fault(m, "Every guest thread is waiting: the program deadlocks", k.offset); }
+        m.done = true;
+        return;
+    }
+    if !fm_fiber_load(m, f, next) { im_fail(m, "Cannot retain a guest thread", k.offset); m.done = true; return; }
+    var fiber = im_fiber_at(k, next);
+    if !fiber.started { fm_fiber_start(m, f, fiber); }
+}
+
 fn fm_call(m: IMState*, f: FMState*, run: FMActivation*, dest: usize, index: usize, first: usize, offset: usize): void {
     var function = &f.functions.data[index];
     var arg_index = run.register_base + first;
+    if function.sync != IMSyncOp.None && m.host == null && m.temporal == null && m.selective == null {
+        fm_sync(m, f, run, dest, function, arg_index, offset);
+        return;
+    }
     if function.external {
         if f.recording != null {
             var task = init(IMTask){node: f.recording.current_node, offset: im_node(f.recording.current_node).start, ..default};
@@ -1237,15 +1440,11 @@ fn fm_call(m: IMState*, f: FMState*, run: FMActivation*, dest: usize, index: usi
         run.registers.data[at] = value;
         return;
     }
-    var remaining = InterpreterStackBytes;
+    var remaining = im_stack_limit(m);
     var frames = FMFrameLimit;
-    if m.host != null {
-        remaining = m.host.stack_end;
-        if m.host.frame_limit != 0 { frames = m.host.frame_limit; }
-    }
-    remaining = remaining - m.stack;
+    if m.host != null && m.host.frame_limit != 0 { frames = m.host.frame_limit; }
     var exhausted = run.frames.length >= frames;
-    var fm_condition_36 = function.frame_size > remaining;
+    var fm_condition_36 = m.stack > remaining || function.frame_size > remaining-m.stack;
 
     exhausted = im_or(exhausted, fm_condition_36);
     if exhausted {
@@ -1397,24 +1596,41 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
     var recording = f.recording;
     var owner = fm_arm_function(f,run.pc);
     for (var tick: usize = 0; tick < budget && !m.done && !m.failed; tick++) {
+        // The previous instruction recorded its occurrence last. A fault it
+        // raised belongs to that occurrence.
+        if m.fault != null { im_bind_fault(m); }
+        if m.record_until != 0 && h.rows.length >= m.record_until {
+            im_fail(m, "Temporal recording after a stop reached its retained tail", 0); return;
+        }
+        if m.fibers != null && m.fibers.pending {
+            fm_settle(m, f);
+            owner = fm_arm_function(f, run.pc);
+            continue;
+        }
         var pc = run.pc;
         var depth = run.frames.length;
         var guards = &recording.guards;
         while guards.length != 0 {
             var guard = &guards.data[guards.length-1];
             if guard.depth != depth || guard.join != pc { break; }
+            // A repair region stops at its decision's join. The register
+            // joins recorded there keep their identity.
+            if guards.length == recording.region_guard && h.region != null { h.region.joined = true; return; }
             var decision = h.control;
             h.control = guard.previous;
             var slots = &recording.merge_slots;
             for (var n = fm_first_join_slot(f, guard.pc); n < slots.length && slots.data[n].pc == guard.pc; n++) {
                 var slot = slots.data[n].slot;
                 var source = recording.producers.data[run.register_base+slot];
-                var merge = opcode_row(h, TemporalOpcode.FastRegisterJoin, null, h.rows.data[source-1].value, slot);
+                var merge = opcode_row(h, TemporalOpcode.FastRegisterJoin, null, opcode_value(h, source), slot);
                 if merge == 0 { im_fail(m, "Cannot record Fast register join", fm_offset(f, pc)); return; }
-                h.rows.data[merge-1].address = decision;
+                // The join executes under the outer control. Its second
+                // operand tracks which decision selects the first.
                 opcode_arg(h, merge, source);
+                opcode_arg(h, merge, decision);
                 recording.producers.data[run.register_base+slot] = merge;
-                if !fm_index_definition(f,h,null,merge) { im_fail(m,"Cannot index Fast register join",fm_offset(f,pc)); return; }
+                // A region indexes its definitions after placing them.
+                if h.region == null && !fm_index_definition(f,h,null,merge) { im_fail(m,"Cannot index Fast register join",fm_offset(f,pc)); return; }
             }
             guards.length--;
         }
@@ -1449,7 +1665,7 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
         }
         if op == FMStore {
             row = opcode_store(h, site, reg[i.a], i.c, ids[i.a], ids[i.b]);
-            if !h.failed { h.rows.data[row-1].extent = m.memory.length; }
+            if !h.failed { h.rows.at(row-1).extent = im_memory_size(m); }
         }
         if op == FMPrint || op == FMBranch {
             kind = op == FMPrint ? TemporalOpcode.Print : TemporalOpcode.Guard;
@@ -1460,16 +1676,34 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
         if op == FMJump {
             row = opcode_row(h, TemporalOpcode.Control, site, 0, 0);
         }
-        if op == FMDirectCall {
-            function = &f.functions.data[i.b];
+        if op == FMTrap {
+            row = opcode_row(h, TemporalOpcode.Trap, site, reg[i.b], 0);
+            opcode_arg(h, row, ids[i.a]);
+            opcode_arg(h, row, ids[i.b]);
+        }
+        // A function value selects its callee before the call. The call
+        // depends on that value, so a different callee is a changed call.
+        var callee: usize = 0;
+        if op == FMIndirectCall {
+            var reference = reg[i.b];
+            if reference != 0 && reference <= convert(u64, f.function_indices.length) {
+                var encoded = f.function_indices.data[convert(usize, reference-1)];
+                if encoded != 0 { function = &f.functions.data[encoded-1]; callee = ids[i.b]; }
+            }
+        }
+        if op == FMDirectCall { function = &f.functions.data[i.b]; }
+        // A schedule region compares its state before each thread operation.
+        if function != null && function.sync != IMSyncOp.None && m.graph != null && m.graph.sync != null && !m.graph.sync(m, null) { return; }
+        if function != null {
             if !function.external {
                 var parent = h.calls.length == 0 ? 0 : h.calls.data[h.calls.length-1];
                 var ordinal = fm_call_ordinal(f, parent, site);
                 if ordinal == 0 { im_fail(m, "Cannot retain Fast call occurrence", fm_offset(f, pc)); return; }
                 row = opcode_row(h, TemporalOpcode.Control, site, 0, ordinal);
-                if !h.failed { h.rows.data[row-1].called = function.node; }
-                if !h.failed && !work_vector_push(&h.call_order,h.budget,convert(u32,row)) { h.failed = true; }
+                if !h.failed { h.rows.at(row-1).called = function.node; }
+                if !h.failed && h.region == null && !work_vector_push(&h.call_order,h.budget,convert(u32,row)) { h.failed = true; }
                 if !h.calls.push(h.budget, row) { h.failed = true; }
+                if callee != 0 { opcode_arg(h, row, callee); }
             }
         }
         if op == FMReturn {
@@ -1483,18 +1717,19 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
         if op == FMCopy || op == FMFill {
             row = opcode_row(h, TemporalOpcode.Fixed, site, 0, 0);
             if !h.failed {
-                h.rows.data[row-1].extent = m.memory.length;
-                h.rows.data[row-1].detail = h.versions.length+1;
-                if op == FMFill { h.rows.data[row-1].address = ids[i.b]; }
+                h.rows.at(row-1).extent = im_memory_size(m);
+                h.rows.at(row-1).detail = h.versions.length+1;
             }
             opcode_arg(h, row, ids[i.a]);
             opcode_arg(h, row, ids[i.c]);
-            if op == FMCopy { opcode_arg(h, row, ids[i.b]); }
+            opcode_arg(h, row, ids[i.b]);
             var to = reg[i.a];
             var from = reg[i.b];
             var size = reg[i.c];
-            var limit = convert(u64, m.memory.length);
-            if size <= limit && to <= limit-size && (op == FMFill || from <= limit-size) {
+            // The transfer's value counts the lanes it recorded. A faulting
+            // transfer records none.
+            if !im_access_outside(m, to, size) && (op == FMFill || !im_access_outside(m, from, size)) {
+                if !h.failed { h.rows.at(row-1).value = size; }
                 opcode_move(h, site, to, from, size,
                     op == FMFill ? ids[i.b] : 0, row);
             }
@@ -1504,13 +1739,16 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
             left = ids[op == FMFree ? i.a : i.b];
             if op == FMReallocate { right = ids[i.a]; }
         }
+        // A full history records no row, so report it before the row check.
+        if h.failed { im_fail(m, opcode_recording_error(h,"Cannot retain Fast instruction inputs"), fm_offset(f, pc)); return; }
         if kind == TemporalOpcode.Constant && row == 0 && function == null && op != FMReturn
-            && op != FMConstant && op != FMLocalAddress && op != FMGlobalAddress && op != FMString && op != FMTrap {
+            && op != FMConstant && op != FMLocalAddress && op != FMGlobalAddress && op != FMString && op != FMTrap && op != FMCheckFunction {
             im_fail(m, "Unsupported temporal Fast instruction", fm_offset(f, pc)); return;
         }
-        if h.failed { im_fail(m, opcode_recording_error(h,"Cannot retain Fast instruction inputs"), fm_offset(f, pc)); return; }
         fm_step(m, f, run, 1);
         if m.failed { return; }
+        // A signature check produces no value and owns no occurrence.
+        if op == FMCheckFunction { continue; }
         if op == FMPrint && m.output_truncated { im_fail(m, "Temporal Fast output limit exceeded", fm_offset(f, pc)); return; }
         if function != null {
             if function.external { row = h.last_result; recording.producers.data[caller+i.a] = row; }
@@ -1522,57 +1760,98 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
                     prefix += param.size;
                 }
                 opcode_frame_birth(h, site, run.base, function.frame_size, prefix);
+                // A callee region starts this frame again at the same base.
+                if !h.failed { h.rows.at(row-1).extent = run.base; }
                 if !fm_init_producers(f, run.register_base, run.register_count) { h.failed = true; }
                 for (var p: usize = 0; !h.failed && p < function.parameter_count; p++) {
                     var param = &f.parameters.data[function.parameters+p];
                     var id = recording.producers.data[caller+i.c+p];
                     if param.register_slot != 0 {
-                        if h.rows.data[row-1].address == 0 { h.rows.data[row-1].address = h.register_arguments.length+1; }
+                        if h.rows.at(row-1).address == 0 { h.rows.at(row-1).address = h.register_arguments.length+1; }
                         if id > OpcodeEdgeLimit || !work_vector_push(&h.register_arguments,h.budget,convert(u32,id)) { h.failed = true; break; }
                         recording.producers.data[run.register_base+param.register_slot-1] = id;
                     }
                     else {
                         var store = opcode_store(h, site, run.base+param.offset, param.size, 0, id);
-                        if !h.failed { h.rows.data[store-1].kind = TemporalOpcode.ArgumentStore; h.guest_rows--; }
+                        // A region row is counted when its repair creates it.
+                        if !h.failed { h.rows.at(store-1).kind = TemporalOpcode.ArgumentStore; if h.region == null { h.guest_rows--; } }
                     }
                 }
             }
         }
-        if op == FMReturn {
+        if op == FMReturn && h.region != null && depth == h.region.callers && !h.region.open_end {
+            // A repair region's base invocation returns. Its return join and
+            // frame death follow the decision's arms and keep their identity.
+            var joined = false;
+            while guards.length != 0 && guards.data[guards.length-1].depth == depth {
+                joined = joined || guards.data[guards.length-1].join == f.words.length;
+                guards.length--;
+            }
+            var call = recording.region_call ? h.calls.data[h.calls.length-1] : 0;
+            if call != 0 && !joined { opcode_death(h, h.rows.at(call-1).node, frame_base, frame_size); }
+            else if call == 0 && !joined { im_fail(m, "Temporal Fast region returned without a return join", fm_offset(f, pc)); return; }
+            row = opcode_row(h, TemporalOpcode.Result, site, opcode_value(h, left), 0);
+            opcode_arg(h, row, left);
+            if call != 0 && joined && !h.failed {
+                // A switched-in callee that returns from a decision's arm
+                // records like an ordinary invocation: the call reads the
+                // selected return through a return join, and the frame's
+                // common lifetime end follows the arms.
+                h.control = h.rows.at(call-1).control;
+                opcode_death(h, h.rows.at(call-1).node, frame_base, frame_size);
+                if h.rows.at(call-1).operation == 0 {
+                    var returned = opcode_row(h, TemporalOpcode.ReturnJoin, h.rows.at(call-1).node, opcode_value(h, row), 0);
+                    opcode_arg(h, returned, row);
+                    h.rows.at(call-1).operation = returned;
+                }
+            }
+            h.region.returned = true;
+            m.done = true;
+        } else if op == FMReturn {
             var joined = false;
             while guards.length != 0 && guards.data[guards.length-1].depth == depth {
                 joined = joined || guards.data[guards.length-1].join == f.words.length;
                 guards.length--;
             }
             var call = m.done ? 0 : h.calls.data[h.calls.length-1];
-            var allocation_site = call == 0 ? site : h.rows.data[call-1].node;
+            var allocation_site = call == 0 ? site : h.rows.at(call-1).node;
             if !joined { opcode_death(h,allocation_site,frame_base,frame_size); }
-            row = opcode_row(h, TemporalOpcode.Result, site, h.rows.data[left-1].value, 0);
+            row = opcode_row(h, TemporalOpcode.Result, site, opcode_value(h, left), 0);
             opcode_arg(h, row, left);
             var returned = row;
             if !m.done {
-                if joined && !h.failed {
+                // A call through a function value reads its return through
+                // a join even from a single return: a region can switch in a
+                // callee whose returns join.
+                if (joined || h.rows.at(call-1).count != 0) && !h.failed {
                     // Each return executes its own packed word. The caller
-                    // reads the selected return after all paths reconverge.
-                    h.control = h.rows.data[call-1].control;
-                    returned = opcode_row(h,TemporalOpcode.ReturnJoin,h.rows.data[call-1].node,h.rows.data[row-1].value,0);
+                    // reads the selected return after all paths reconverge
+                    // and the frame's common lifetime end, so a callee that a
+                    // region switches in keeps the call's return join last.
+                    h.control = h.rows.at(call-1).control;
+                    if joined { opcode_death(h,allocation_site,frame_base,frame_size); }
+                    returned = opcode_row(h,TemporalOpcode.ReturnJoin,h.rows.at(call-1).node,opcode_value(h,row),0);
                     opcode_arg(h,returned,row);
-                    h.rows.data[call-1].operation = returned;
-                    opcode_death(h,allocation_site,frame_base,frame_size);
+                    h.rows.at(call-1).operation = returned;
                 }
                 var counts = &recording.call_counts;
                 while counts.length != 0 && counts.data[counts.length-1].invocation == call { counts.length--; }
-                h.control = h.rows.data[call-1].control;
+                h.control = h.rows.at(call-1).control;
                 h.calls.length--;
                 recording.producers.length = run.registers.length;
                 recording.producers.data[destination] = returned;
+                if h.region != null && h.region.call_after != 0 && depth == h.region.callers {
+                    h.region.call_result = returned;
+                    m.done = true;
+                }
             } else {
                 if joined && !h.failed {
                     h.control = 0;
                     // The published entry result reads the selected return
-                    // after the frame's common lifetime end.
-                    opcode_death(h,allocation_site,frame_base,frame_size);
-                    returned = opcode_row(h,TemporalOpcode.ReturnJoin,site,h.rows.data[row-1].value,0);
+                    // after the frame's common lifetime end. Both follow
+                    // every return, so neither names one return's site.
+                    opcode_death(h,null,frame_base,frame_size);
+                    returned = opcode_row(h,TemporalOpcode.ReturnJoin,null,opcode_value(h,row),0);
                     opcode_arg(h,returned,row);
                 }
                 recording.call_counts.dispose();
@@ -1585,28 +1864,35 @@ fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
             if left != 0 { opcode_arg(h, row, left); }
             if right != 0 { opcode_arg(h, row, right); }
             if kind == TemporalOpcode.Load && !h.failed {
-                h.rows.data[row-1].extent = m.memory.length;
-                h.rows.data[row-1].allocation = opcode_allocation(h, address);
+                h.rows.at(row-1).extent = im_memory_size(m);
+                h.rows.at(row-1).allocation = opcode_allocation(h, address);
                 opcode_record_load_bytes(h, row, address, i.c);
             }
-            if op == FMMove && !h.failed { h.rows.data[row-1].operation = recording.producers.data[caller+i.a]; }
+            if op == FMMove && !h.failed { h.rows.at(row-1).operation = recording.producers.data[caller+i.a]; }
             if op != FMFree { recording.producers.data[caller+i.a] = row; }
         }
         if h.failed { im_fail(m, opcode_recording_error(h,"Cannot retain Fast instruction output"), fm_offset(f, pc)); return; }
         var pcs = &h.instructions;
+        // A repaired PC table starts at an arbitrary copied prefix. Let
+        // it follow the live dispatch count with a spare for the next
+        // region instead of doubling beyond the current row table.
+        if h.region != null && row > pcs.capacity {
+            var next = row+opcode_table_spare(row, sizeof(usize));
+            if next > h.rows.slots() { next = h.rows.slots(); }
+            opcode_resize_storage(bits(u8**, &pcs.data), next, &pcs.capacity, sizeof(usize), &pcs.reservation, h.budget);
+        }
         if !pcs.reserve(h.budget, row) { im_fail(m, "Cannot retain Fast dispatch PC", fm_offset(f, pc)); return; }
         while pcs.length < row { pcs.data[pcs.length] = 0; pcs.length++; }
         pcs.data[row-1] = pc+1;
-        if op == FMMove && i.a < owner.pinned && !fm_index_definition(f,h,null,row) {
+        if op == FMMove && i.a < owner.pinned && h.region == null && !fm_index_definition(f,h,null,row) {
             im_fail(m,"Cannot index Fast register definition",fm_offset(f,pc)); return;
         }
-        if op == FMDirectCall && !function.external { owner = function; }
+        if function != null && !function.external { owner = function; }
         if op == FMReturn && !m.done { owner = fm_arm_function(f,run.pc); }
         if op == FMBranch {
-            var decision = &h.rows.data[row-1];
+            var decision = h.rows.at(row-1);
             decision.address = frame_base;
-            decision.extent = m.memory.length;
-            decision.known_arms = decision.value != 0 ? 2 : 1;
+            decision.extent = im_memory_size(m);
             if recording.joins.data[pc] == f.words.length {
                 decision.operation = f.words.length+1;
             }

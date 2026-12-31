@@ -20,6 +20,7 @@
   </header>
 
   <main>
+    <div class="wrap">
     <section class="hero">
       <h1 id="headline" class="headline">
         <span class="active">Only redo what changed.</span>
@@ -47,8 +48,8 @@
           <h2 class="panel-title">Output</h2>
           <pre id="output" class="output" aria-label="What the program printed"></pre>
           <p id="messages" class="messages" hidden></p>
-          <p id="result" class="result" aria-live="polite">Starting Tower…</p>
           <p class="legend"><span class="key redo">ran again</span><span class="key kept">remembered</span></p>
+          <p id="result" class="result" aria-live="polite">Starting Tower…</p>
         </div>
       </div>
 
@@ -61,20 +62,104 @@
           <pre id="program" class="code" aria-hidden="true"></pre>
           <textarea id="editor" class="code editor" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" aria-label="Program source"></textarea>
         </div>
-        <p id="compile-status" class="compile-status">Starting the compiler…</p>
+        <div class="code-foot">
+          <p id="compile-status" class="compile-status">Starting the compiler…</p>
+          <div id="engine" class="engine" role="group" aria-label="Run the demo with"><button type="button" data-engine="interpreter" aria-pressed="true" disabled>Interpreter</button><button type="button" data-engine="llvm" aria-pressed="false" disabled>LLVM</button></div>
+          <div id="optimize" class="engine" role="group" aria-label="LLVM optimization" hidden><button type="button" data-level="0" aria-pressed="false" title="Unoptimized: every operation keeps its step">-O0</button><button type="button" data-level="2" aria-pressed="true" title="Optimized: compiles faster">-O2</button></div>
+        </div>
       </div>
     </section>
     <p id="engine-status" hidden></p>
+    </div>
 
-    <section class="how">
-      <h2>How it works</h2>
-      <ol>
-        <li><strong>First run.</strong> Tower writes down every step and what it used.</li>
-        <li><strong>You change a number.</strong></li>
-        <li><strong>Rerun.</strong> Only the steps that used that number run again. The rest are remembered.</li>
-      </ol>
-      <a class="button" href="./playground/">Write your own in the playground</a>
-    </section>
+  <section class="band how" aria-labelledby="how-title">
+    <div class="wrap">
+      <p class="eyebrow">How it works</p>
+      <h2 id="how-title">Record once. Redo only what changed.</h2>
+      <p class="lede">Here is the fruit stand above, compiled with LLVM. Switch the demo to LLVM to run this code.</p>
+
+      <div class="step">
+        <div class="step-text">
+          <span class="step-number">1</span>
+          <h3>LLVM splits the code into steps</h3>
+          <p>Each operation gets a site number. Tower adds a call after it that records its value and the sites it used.</p>
+        </div>
+        <figure class="listing">
+          <figcaption>LLVM IR · <span class="plus">+</span> lines record the step</figcaption>
+          <pre class="diff"><span class="ln"><span class="tw-comment">; var apple_cost = apples * 2;</span></span><span class="ln"><span class="ir-local">%872</span> = <span class="tw-keyword">load</span> <span class="ir-type">i32</span>, <span class="ir-type">ptr</span> <span class="ir-global">@tower.global.apples</span>, <span class="tw-keyword">align</span> <span class="tw-number">4</span></span><span class="ln add"><span class="ir-local">%874</span> = <span class="tw-keyword">call</span> <span class="ir-type">i64</span> <span class="ir-global">@tower_native_step_v3</span>(<span class="ir-type">ptr</span> <span class="ir-local">%0</span>, <span class="ir-type">i64</span> <span class="tw-number">235</span>, <span class="tw-comment">…</span>, <span class="ir-type">i64</span> <span class="ir-local">%873</span>, <span class="tw-comment">…</span>)</span><span class="ln add"><span class="ir-local">%876</span> = <span class="tw-keyword">call</span> <span class="ir-type">i64</span> <span class="ir-global">@tower_native_operand_v1</span>(<span class="ir-type">ptr</span> <span class="ir-local">%0</span>, <span class="ir-type">i64</span> <span class="tw-number">235</span>, <span class="ir-type">i64</span> <span class="ir-local">%875</span>)</span><span class="ln"><span class="ir-local">%877</span> = <span class="tw-keyword">shl</span> <span class="ir-type">i32</span> <span class="ir-local">%872</span>, <span class="tw-number">1</span></span><span class="ln add"><span class="ir-local">%879</span> = <span class="tw-keyword">call</span> <span class="ir-type">i64</span> <span class="ir-global">@tower_native_step_v3</span>(<span class="ir-type">ptr</span> <span class="ir-local">%0</span>, <span class="ir-type">i64</span> <span class="tw-number">236</span>, <span class="tw-comment">…</span>, <span class="ir-type">i64</span> <span class="ir-local">%878</span>, <span class="ir-type">i64</span> <span class="ir-local">%876</span>, <span class="tw-comment">…</span>)</span></pre>
+        </figure>
+      </div>
+
+      <div class="step">
+        <div class="step-text">
+          <span class="step-number">2</span>
+          <h3>Running it writes a history</h3>
+          <p>One row per step, with its value and the rows it used. A load uses the row that last wrote those bytes.</p>
+        </div>
+        <figure class="listing">
+          <figcaption>History · 🍎 3, 🍐 4</figcaption>
+          <div class="table-wrap">
+            <table class="history">
+              <thead><tr><th>Row</th><th>Site</th><th>Step</th><th>Value</th><th>Used</th></tr></thead>
+              <tbody>
+                <tr><td>#234</td><td>120</td><td><code>apples = read_number(…)</code></td><td>3</td><td>read_number</td></tr>
+                <tr><td>#438</td><td>235</td><td><code>apples</code></td><td>3</td><td>#234</td></tr>
+                <tr><td>#439</td><td>236</td><td><code>apples * 2</code></td><td>6</td><td>#438</td></tr>
+                <tr><td>#440</td><td>237</td><td><code>pears * 3</code></td><td>12</td><td>read_number</td></tr>
+                <tr><td>#443</td><td>239</td><td><code>apple_cost + pear_cost</code></td><td>18</td><td>#439, #440</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">The whole run is 894 rows, 101 KB.</p>
+        </figure>
+      </div>
+
+      <div class="step">
+        <div class="step-text">
+          <span class="step-number">3</span>
+          <h3>A change replays only what it reaches</h3>
+          <p>Set 🍎 Apples to 4. Rows #234 → #438 → #439 → #443 rerun in repair code LLVM generated for their sites. #440 is kept.</p>
+          <p class="stat"><span class="redo">39 rows ran again.</span> <span class="kept">855 remembered.</span></p>
+        </div>
+        <figure class="listing">
+          <figcaption>Generated repair code · site 236</figcaption>
+          <pre><span class="ln"><span class="tw-keyword">define</span> <span class="tw-keyword">internal</span> <span class="ir-type">void</span> <span class="ir-global">@tower.repair</span>(<span class="ir-type">i32</span> <span class="ir-local">%0</span>, <span class="ir-type">ptr</span> <span class="ir-local">%1</span>, <span class="ir-type">ptr</span> <span class="ir-local">%2</span>, <span class="ir-type">i32</span> <span class="ir-local">%3</span>, <span class="ir-type">ptr</span> <span class="ir-local">%4</span>) {</span><span class="ln"><span class="tw-comment">…</span></span><span class="ln">  <span class="tw-keyword">switch</span> <span class="ir-type">i32</span> <span class="ir-local">%site</span>, <span class="tw-keyword">label</span> <span class="ir-local">%invalid</span> [</span><span class="ln">    <span class="tw-comment">…</span></span><span class="ln">    <span class="ir-type">i32</span> <span class="tw-number">236</span>, <span class="tw-keyword">label</span> <span class="ir-local">%operation223</span></span><span class="ln">    <span class="ir-type">i32</span> <span class="tw-number">237</span>, <span class="tw-keyword">label</span> <span class="ir-local">%operation225</span></span><span class="ln">    <span class="ir-type">i32</span> <span class="tw-number">239</span>, <span class="tw-keyword">label</span> <span class="ir-local">%operation229</span></span><span class="ln">    <span class="tw-comment">…</span></span><span class="ln">  ]</span><span class="ln"></span><span class="ln"><span class="ir-label">operation223:</span>                  <span class="tw-comment">; site 236: apples * 2</span></span><span class="ln">  <span class="ir-local">%907</span> = <span class="tw-keyword">getelementptr</span> <span class="ir-type">ptr</span>, <span class="ir-type">ptr</span> <span class="ir-local">%1</span>, <span class="ir-type">i32</span> <span class="tw-number">1</span></span><span class="ln">  <span class="ir-local">%908</span> = <span class="tw-keyword">load</span> <span class="ir-type">ptr</span>, <span class="ir-type">ptr</span> <span class="ir-local">%907</span>, <span class="tw-keyword">align</span> <span class="tw-number">4</span></span><span class="ln">  <span class="ir-local">%909</span> = <span class="tw-keyword">load</span> <span class="ir-type">i32</span>, <span class="ir-type">ptr</span> <span class="ir-local">%908</span>, <span class="tw-keyword">align</span> <span class="tw-number">1</span></span><span class="ln">  <span class="ir-local">%910</span> = <span class="tw-keyword">shl</span> <span class="ir-type">i32</span> <span class="ir-local">%909</span>, <span class="tw-number">1</span></span><span class="ln">  <span class="ir-local">%911</span> = <span class="tw-keyword">icmp</span> <span class="tw-keyword">uge</span> <span class="ir-type">i32</span> <span class="ir-local">%3</span>, <span class="tw-number">4</span></span><span class="ln">  <span class="tw-keyword">br</span> <span class="ir-type">i1</span> <span class="ir-local">%911</span>, <span class="tw-keyword">label</span> <span class="ir-local">%publish224</span>, <span class="tw-keyword">label</span> <span class="ir-local">%invalid</span></span><span class="ln"></span><span class="ln"><span class="ir-label">publish224:</span></span><span class="ln">  <span class="tw-keyword">store</span> <span class="ir-type">i32</span> <span class="tw-number">4</span>, <span class="ir-type">ptr</span> <span class="ir-local">%4</span>, <span class="tw-keyword">align</span> <span class="tw-number">4</span></span><span class="ln">  <span class="ir-local">%912</span> = <span class="tw-keyword">getelementptr</span> <span class="ir-type">ptr</span>, <span class="ir-type">ptr</span> <span class="ir-local">%1</span>, <span class="ir-type">i32</span> <span class="tw-number">0</span></span><span class="ln">  <span class="ir-local">%913</span> = <span class="tw-keyword">load</span> <span class="ir-type">ptr</span>, <span class="ir-type">ptr</span> <span class="ir-local">%912</span>, <span class="tw-keyword">align</span> <span class="tw-number">4</span></span><span class="ln">  <span class="tw-keyword">store</span> <span class="ir-type">i32</span> <span class="ir-local">%910</span>, <span class="ir-type">ptr</span> <span class="ir-local">%913</span>, <span class="tw-keyword">align</span> <span class="tw-number">1</span></span><span class="ln">  <span class="tw-keyword">br</span> <span class="tw-keyword">label</span> <span class="ir-local">%completed</span></span><span class="ln"><span class="tw-comment">…</span></span><span class="ln"><span class="ir-label">advance:</span></span><span class="ln">  <span class="ir-local">%6</span> = <span class="tw-keyword">call</span> <span class="ir-type">i32</span> <span class="ir-global">@tower_native_next_repair_v2</span>(<span class="ir-type">ptr</span> <span class="ir-local">%2</span>)</span><span class="ln">  <span class="tw-keyword">br</span> <span class="tw-keyword">label</span> <span class="ir-local">%dispatch</span></span></pre>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="band grow" aria-labelledby="grow-title">
+    <div class="wrap">
+      <p class="eyebrow">Grow the language</p>
+      <h2 id="grow-title">Add syntax in Tower itself</h2>
+      <p class="lede">Tower's grammar is Tower code. Its small core, Foundation, has no <code>++</code> and no <code>#</code> comments. One token rule and one parse rule add them.</p>
+      <div class="pair">
+        <figure class="listing">
+          <figcaption class="listing-bar">increment.tower<button id="grow-reset" class="reset" type="button" aria-label="Reset the listing" title="Restore the listing" disabled>↺ Reset</button></figcaption>
+          <div class="code-wrap">
+            <pre id="grow-program" class="code" aria-hidden="true"><span class="line"><span class="tw-keyword">import</span> <span class="tw-identifier">foundation</span><span class="tw-operator">;</span></span><span class="line"></span><span class="line"><span class="tw-comment">// Token rule: # starts a comment.</span></span><span class="line"><span class="tw-operator">[</span><span class="tw-attribute">comment</span><span class="tw-operator">]</span> <span class="tw-keyword">skip</span> <span class="tw-rule">HashComment</span> <span class="tw-operator">=</span> <span class="tw-pattern">/#[^\r\n]*/</span><span class="tw-operator">;</span></span><span class="line"></span><span class="line"><span class="tw-comment">// Parse rule: x++ adds one to x.</span></span><span class="line"><span class="tw-keyword">parse</span> <span class="tw-rule">Statement</span> <span class="tw-operator">|=</span> <span class="tw-operator">$</span><span class="tw-capture">x</span><span class="tw-operator">:</span><span class="tw-rule">CoreLocation</span> <span class="tw-string">'++'</span> <span class="tw-string">';'</span></span><span class="line">    <span class="tw-operator">=&gt;</span> <span class="tw-keyword">replace</span> <span class="tw-operator">{</span> <span class="tw-operator">$</span><span class="tw-identifier">x</span> <span class="tw-operator">=</span> <span class="tw-operator">$</span><span class="tw-identifier">x</span> <span class="tw-operator">+</span> <span class="tw-operator">1</span><span class="tw-operator">;</span> <span class="tw-operator">}</span><span class="tw-operator">;</span></span><span class="line"></span><span class="line"><span class="tw-keyword">export</span> <span class="tw-keyword">fn</span> <span class="tw-identifier">next</span><span class="tw-operator">(</span><span class="tw-identifier">n</span><span class="tw-operator">:</span> <span class="tw-identifier">i32</span><span class="tw-operator">)</span><span class="tw-operator">:</span> <span class="tw-identifier">i32</span> <span class="tw-operator">{</span></span><span class="line">    <span class="tw-identifier">n</span><span class="tw-operator">++</span><span class="tw-operator">;</span>            <span class="tw-comment"># n = n + 1;</span></span><span class="line">    <span class="tw-keyword">return</span> <span class="tw-identifier">n</span><span class="tw-operator">;</span></span><span class="line"><span class="tw-operator">}</span></span><span class="line"></span><span class="line"><span class="tw-identifier">print</span><span class="tw-operator">(</span><span class="tw-identifier">next</span><span class="tw-operator">(</span><span class="tw-number">41</span><span class="tw-operator">)</span><span class="tw-operator">)</span><span class="tw-operator">;</span>    <span class="tw-comment"># 42</span></span></pre>
+            <textarea id="grow-editor" class="code editor" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" aria-label="increment.tower source" readonly></textarea>
+          </div>
+          <div class="printed"><span>Output</span><pre id="grow-output" aria-label="What the listing printed">42</pre></div>
+          <p id="grow-status" class="compile-status">Starting the compiler…</p>
+        </figure>
+        <figure class="listing">
+          <figcaption>LLVM IR</figcaption>
+          <pre id="grow-ir"><span class="ln"><span class="tw-keyword">define</span> <span class="ir-type">void</span> <span class="ir-global">@tower_main</span>() {</span><span class="ln"><span class="ir-label">entry:</span></span><span class="ln">  <span class="tw-keyword">tail</span> <span class="tw-keyword">call</span> <span class="ir-type">void</span> <span class="ir-global">@tower_print</span>(<span class="ir-type">i32</span> <span class="tw-number">0</span>, <span class="ir-type">i64</span> <span class="tw-number">42</span>, <span class="ir-type">i32</span> <span class="tw-number">4</span>)</span><span class="ln">  <span class="tw-keyword">ret</span> <span class="ir-type">void</span></span><span class="ln">}</span><span class="ln"></span><span class="ln"><span class="tw-keyword">define</span> <span class="ir-type">i32</span> <span class="ir-global">@next</span>(<span class="ir-type">i32</span> <span class="ir-local">%0</span>) {</span><span class="ln"><span class="ir-label">entry:</span></span><span class="ln">  <span class="ir-local">%1</span> = <span class="tw-keyword">add</span> <span class="ir-type">i32</span> <span class="ir-local">%0</span>, <span class="tw-number">1</span></span><span class="ln">  <span class="tw-keyword">ret</span> <span class="ir-type">i32</span> <span class="ir-local">%1</span></span><span class="ln">}</span></pre>
+          <p id="grow-note" class="note"><code>n++</code> became one <code>add</code>. LLVM folded <code>next(41)</code> to 42.</p>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="band cta">
+    <div class="wrap">
+      <h2>Try it in your browser</h2>
+      <p>The whole compiler runs on the page. Nothing to install.</p>
+      <a class="button primary" href="./playground/">Open the playground</a>
+    </div>
+  </section>
   </main>
 
   <footer class="site-footer">

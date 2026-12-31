@@ -229,6 +229,17 @@ with the copy of TypeScript installed in the reference workspace.
     test "$rc" = 1
     test "$(grep -c '^DIFF' "$key-control.log")" = 1
     grep '^DIFF line seed=13 pass=1 node=4 baseline-height ' "$key-control.log"
+    opts=("-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$checks" --grid-measure)
+    key="$checks/$mode-panels"
+    FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" > "$key.log" 2> "$key.err"
+    grep -Fx "CATCH panels cases=64 rejected=64 observed=1344 measure calls=428 failed=0" "$key.log"
+    test "$(grep -c '^Scale factor should not be less than zero$' "$key.err")" = 64
+    rc=0
+    FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" --wrong-retry > "$key-control.log" 2> "$key-control.err" || rc=$?
+    test "$rc" = 1
+    test "$(grep -c '^DIFF' "$key-control.log")" = 1
+    grep '^DIFF nested seed=3 pass=1 node=3 offer-x ' "$key-control.log"
+    cmp "$key.err" "$key-control.err"
   done
   event=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
   "$tc" "$src/java_event_hook.tower" --library --emit object -o "$view/observer.o"
@@ -293,6 +304,16 @@ Histories 36 through 51 measure an auto-width grid before placement.
 Compare its padding and overflow as soon as the baseline fails. A
 retry at the old width must revisit the children if the scale changed.
 The control adds one point to a recorded callback height in history 13.
+
+With `--grid-measure`, either label in a two-column grid can fail.
+A negative scale passed inside the native callback raises a logic error
+before Yoga stores it. Check the exact exception and the edges visible
+inside the callbacks. The root direction also supplies the owner
+direction on both paths. The 64 histories cover a cold or warm start,
+one or two levels of panels, two retry widths, both directions and
+constant or changing scales. Each mode checks 224 layout attempts,
+1,344 node observations and 428 calls. The control replaces the first
+width offer in history 3 with 99 and must report exactly one difference.
 
 The [layout getter comparison](../scaffolding/tests/flexbox/java_getters.tower)
 uses the original native library through OpenJDK with `-Xcheck:jni`.

@@ -42,8 +42,11 @@ temporal demo of `scaffolding/examples/fruit_stand`. Each
 `read_number("label")` call in `io.tower` registers a control by writing
 `input: label` to stderr. The page answers on stdin with two digits and a
 newline per number, sends each change as a byte splice and marks which
-program lines ran again. When the engine refuses a repair, the runner records
-the program again from the complete input and the page says so.
+program lines ran again. A trap is a run's result: the page shows the output
+before it, marks the trap's line when the engine gives its span, and the next
+input repairs the stopped run. A refused repair shows the engine's message
+and leaves the last run displayed. The page never records the program again
+to hide a refusal.
 
 The first run needs only `tower.wasm` and `landing-demos.json` in
 `landing-worker.js`. `prepare-landing-demos.mjs` runs after `build-wasm.sh`
@@ -56,7 +59,25 @@ arrives, and the page reports a live run that differs. After that run, `landing-
 loads `builtin-sources.json` and warms a compiler for the page's editor. Each
 code edit is checked and formatted there, and the runner replaces its program. The
 page compiles that Foundation with the five builtins it needs and checks that
-the output matches. `build.mjs` rejects the package when its engine hash differs
+the output matches. Highlights follow in a second message, since the first
+document highlighted after a compile parses its imports again; a file with
+unchanged text keeps its last highlights. The status line counts the steps
+of a fresh run and of each repair. An Interpreter | LLVM switch picks the
+engine and keeps the files and inputs. Only LLVM mode, or an edit of the
+syntax listing, starts `landing-llvm-worker.js` and downloads
+`tower-llvm.wasm.gz`. It compiles the project with the temporal opcode
+profile, links the replay guest with `native_generic_host.o` and
+`frame-math.o`, records the current stdin and repairs each splice with
+`prepare` and `accept`. Only a guest that crashed is replaced; its next run
+records again and says so. The page stops a compiled run after 10 seconds. In LLVM
+mode a -O0 | -O2 switch picks the build. -O2, the default, compiles the demo
+in about 0.4 s in a warm worker. -O0 takes about 2 s and keeps a step for
+every source operation, so it marks the same lines as the interpreter. The
+explainer below the demo shows LLVM IR and history rows captured from the
+temporal LLVM build of the same project; see the journal. The syntax listing
+is editable: the compiler worker runs it on `tower.wasm`, and the LLVM worker
+shows its optimized IR. The browser test checks that the packaged IR matches
+what LLVM makes of the original listing. `build.mjs` rejects the package when its engine hash differs
 from the copied `tower.wasm`. Each edit reaches the recording as a byte splice.
 A stale base falls back to the complete input image. The playground document
 lives at `/playground/` and keeps root asset paths through `<base href="../">`.
@@ -1637,7 +1658,12 @@ set of admitted unit objects (up to 4 MiB) for the recipe's ordered file
 paths. The set records the host, generator and recipe identity and the
 digests of edited sources. Repeating the build can reuse these objects at
 any worker setting. A compiler with edit support can also retain up to
-32 MiB of import receipts and raw LLVM text. For edits to existing sources under
+32 MiB of import receipts and LLVM text. A worker can transfer up to 8 MiB
+of text per unit. For larger units it uses the browser's gzip streams if
+the compressed text fits and the original is at most 32 MiB. The worker
+restores the exact bytes for comparison. If it cannot retain the text,
+the next change to that unit requires object emission.
+For edits to existing sources under
 `compiler/`, Tower uses completed import reads to select the units that
 need checking. For additions, removals and renames under source directories,
 a generator with lookup tracing also records missing import candidates.

@@ -4,10 +4,11 @@ import .library.work_vector;
 import .library.work_vector_types;
 
 fn opcode_call_before(h: TemporalOpcodeHistory*, left: usize, right: usize): bool {
-    var a = &h.rows.data[left-1]; var b = &h.rows.data[right-1];
+    var a = h.rows.at(left-1); var b = h.rows.at(right-1);
     if a.invocation != b.invocation { return a.invocation < b.invocation; }
     if a.node != b.node { return bits(usize,a.node) < bits(usize,b.node); }
-    if h.positions.length == 0 { return left < right; }
+    if h.positions.length == 0 && h.order_list.length == 0 { return left < right; }
+    if h.order_list.length != 0 { return opcode_order_position(h,left) < opcode_order_position(h,right); }
     return opcode_order_lookup(h,&h.positions,left) < opcode_order_lookup(h,&h.positions,right);
 }
 

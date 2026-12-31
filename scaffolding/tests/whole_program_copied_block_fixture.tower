@@ -1,0 +1,25 @@
+import tower;
+import library.platform;
+
+// Copy one block back and forth. The input holds the number of rounds, so
+// every byte of both blocks gets an ordered set with one reader and one
+// writer per round, and an edit of the number shortens or extends all of
+// them at once. The histories of a shorter run must not stay in storage
+// that the longer run needed.
+var input: u8[8];
+var length = platform_read(0, &input[0], sizeof(input));
+var rounds: usize = 0;
+for (var i: usize = 0; convert(i64, i) < length; i++) {
+    rounds = rounds*10+convert(usize, input[i]-48);
+}
+
+var left: u8[1024];
+var right: u8[1024];
+for (var i: usize = 0; i < rounds; i++) {
+    left[i%sizeof(left)] += 1;
+    copy(&right[0], &left[0], sizeof(left));
+    right[i%sizeof(right)] += 1;
+    copy(&left[0], &right[0], sizeof(right));
+}
+print(left[0]);
+print(right[1]);

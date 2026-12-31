@@ -39,7 +39,7 @@ fn flex_read_min(tree: FlexTree*, node: FlexNode*, row: bool, width: f32, direct
     if node.measure == null && node.first == 0 { return { valid: true, ..default }; }
     var memo = row ? node.intrinsic_width : node.intrinsic_height;
     if !memo.valid || (memo.uses_width && !flex_near(width, memo.owner_width)) { return default; }
-    if memo.generation != tree.generation && (memo.version != flex_version(node) ||
+    if memo.generation != tree.generation && (memo.version != flex_cache_version(tree, node) ||
         memo.direction != direction || (node.dirty && !flex_same_generation(tree, node))) { return default; }
     if node.measure != null {
         // The callback can change the direction. Resolve logical edges
@@ -146,7 +146,7 @@ fn flex_probe_min(tree: FlexTree*, id: usize, row: bool, width: f32, direction: 
     }
     result.owner_width = width;
     result.direction = direction;
-    result.version = flex_version(node);
+    result.version = flex_cache_version(tree, node);
     result.generation = tree.generation;
     result.valid = true;
     if row { node.intrinsic_width = result; }

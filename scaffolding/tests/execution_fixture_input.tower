@@ -33,18 +33,28 @@ fn graph_clean_platform(session: ExecutionSession*, node: void*, args: u64*, cou
     var read = function.name.length == 13 && memcmp(function.name.data, "platform_read", 13) == 0;
     var write = function.name.length == 14 && memcmp(function.name.data, "platform_write", 14) == 0;
     if count != 3 || (!read && !write) { return false; }
+    var valid = read ? args[0] == 0 : (args[0] == 1 || args[0] == 2);
+    if !valid { *result = ~convert(u64, 0); return true; }
+    // A 64-bit guest can request more bytes than a Wasm32 host can address.
+    // Report the guest buffer fault before narrowing the requested length.
+    if args[2] > convert(u64, maxof(usize)) {
+        execution_session_fail(session, "Address outside interpreter memory", function.start);
+        *result = ~convert(u64, 0);
+        return true;
+    }
     var length = convert(usize, args[2]);
     var data = interpreter_bytes(&session.machine, args[1], length, function.start);
+    // As in driver_execution, leave the interpreter's buffer fault intact
+    // without consuming input or producing output.
+    if data == null && session.machine.failed { *result = ~convert(u64, 0); return true; }
     execution_check(data != null, "ordinary platform buffer");
     if read {
-        execution_check(args[0] == 0, "ordinary stdin stream");
         var input = bits(GraphCleanInput*, session.output_context);
         var available = input.image.size - input.cursor;
         if length > available { length = available; }
         if length != 0 { copy(data, input.image.data + input.cursor, length); }
         input.cursor += length;
     } else {
-        execution_check(args[0] == 1 || args[0] == 2, "ordinary output stream");
         execution_session_append(session, data, length);
     }
     *result = convert(u64, length);

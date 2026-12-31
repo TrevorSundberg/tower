@@ -3,6 +3,7 @@
 // The debug archive supplies its typed publishers. TestUtil.cpp.o supplies
 // libstdc++'s constructor and destructor for a function-reference target.
 import tower;
+import event_subscriber;
 import trees;
 import oracle;
 import ..library.libc;
@@ -43,23 +44,6 @@ extern fn _ZN8facebook4yoga5Event7publishILNS1_4TypeE4EEEvPK6YGNodeRKNS1_9TypedD
 extern fn _ZN8facebook4yoga5Event7publishILNS1_4TypeE6EEEvPK6YGNodeRKNS1_9TypedDataIXT_EEE(
     node: ReferenceNode*, payload: Answer*): void;
 extern fn _ZN8facebook4yoga5Event5resetEv(): void;
-
-// Opaque aligned storage only. The real constructor starts the object's
-// lifetime, Event::subscribe moves it, and the destructor ends its lifetime.
-struct Subscriber { space: u64[4]; }
-var Receiver: type = function(void, ReferenceNode*, u32, void**);
-extern fn _ZNSt8functionIFvPK6YGNodeN8facebook4yoga5Event4TypeENS5_4DataEEEC1IRFvS2_S6_RKS7_EvEEOT_(
-    self: Subscriber*, receiver: Receiver): void;
-extern fn _ZNSt8functionIFvPK6YGNodeN8facebook4yoga5Event4TypeENS5_4DataEEED1Ev(self: Subscriber*): void;
-extern fn _ZN8facebook4yoga5Event9subscribeEOSt8functionIFvPK6YGNodeNS1_4TypeENS1_4DataEEE(
-    moved: Subscriber*): void;
-
-fn subscribe(handler: Receiver): void {
-    var storage: Subscriber;
-    _ZNSt8functionIFvPK6YGNodeN8facebook4yoga5Event4TypeENS5_4DataEEEC1IRFvS2_S6_RKS7_EvEEOT_(&storage, handler);
-    _ZN8facebook4yoga5Event9subscribeEOSt8functionIFvPK6YGNodeNS1_4TypeENS1_4DataEEE(&storage);
-    _ZNSt8functionIFvPK6YGNodeN8facebook4yoga5Event4TypeENS5_4DataEEED1Ev(&storage);
-}
 
 // IDs follow the three suites in the pinned handwritten inventory.
 enum Contract: u8 {

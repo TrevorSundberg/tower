@@ -92,6 +92,7 @@ install(FILES
   scaffolding/library/overlap_shapes_test.tower scaffolding/library/overlap_world_test.tower scaffolding/library/png_test.tower
   scaffolding/library/random_test.tower scaffolding/library/resample_test.tower
   scaffolding/library/slice_test.tower scaffolding/library/stable_sort_test.tower
+  scaffolding/library/javascript_package_test.tower scaffolding/library/browser_output_test.tower
   scaffolding/library/text_builder_test.tower scaffolding/library/text_map_test.tower scaffolding/library/trigonometry_test.tower scaffolding/library/utf8_test.tower
   scaffolding/library/vorbis_test.tower scaffolding/library/xxhash_test.tower scaffolding/library/zlib_test.tower
   DESTINATION scc-suite/share/tower/library ${scc_install})

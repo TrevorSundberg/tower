@@ -171,9 +171,41 @@ point or an exponent for `f32`, `true` or `false` for `bool`). A GLSL fragment e
 a texture is `uniform highp sampler2D ID`, and a plain uniform is `uniform T ID`, whose location is
 found by its `id`.
 
+### WebGL2 vertex attributes and transform feedback
+
+A GLSL vertex entry returns its clip-space position. It can also read vertex attributes,
+write named outputs for transform feedback and set the point diameter in pixels.
+
+```tower
+[vertex_attribute] var place: vec(f32, 4);
+[vertex_output] var recorded: vec(f32, 4);
+[point_size] var diameter: f32;
+
+[vertex] fn points(): vec(f32, 4) {
+    recorded = place;
+    diameter = 7.0;
+    return place;
+}
+```
+
+In the generated module, look up each binding by its Tower `name` in
+`shader_points_binding(i)` for `i < shader_points().binding_count`. Pass the `id` of
+`recorded` to WebGL2's `transformFeedbackVaryings` **before** linking. After linking,
+use the `id` of `place` with `getAttribLocation`. The generated identifiers can differ
+between entries. The two kinds are `ShaderBindingKind.VertexAttribute` and
+`ShaderBindingKind.VertexOutput` (`vertex-attribute` and `vertex-output` in JSON).
+Both leave `group` and `binding` at zero.
+
+Attributes are read-only. Attributes and outputs take scalars or vectors of
+`f32`, `i32` or `u32`. Integer outputs use flat interpolation. Each entry can reach
+one `[point_size]` variable of type `f32`. It maps to `gl_PointSize` and needs no binding.
+These attributes are specific to GLSL vertex entries, including their helpers.
+
 ## Tests
 
 `scaffolding/tests/module_shaders` compiles a compute fixture and a graphics fixture in every output
 form, reads the tables that `--one-module` writes for the compute fixture (`compute_one_test.tower`),
 runs the intrinsics' CPU bodies in the interpreter, and checks that each entry of `refusals.tower`
-stops with its own message (`cmake/TowerModuleShaderTests.cmake`).
+stops with its own message (`cmake/TowerModuleShaderTests.cmake`). The native and
+installed compilers share `distribution/checks/feedback.tower`. The generated binding
+test matches each reflected vertex identifier to its declaration.

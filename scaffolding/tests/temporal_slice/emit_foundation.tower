@@ -1,0 +1,63 @@
+import tower;
+import compile_modules;
+import parse_reader;
+import parse_types;
+import library.platform;
+import ..compiler.component_kinds;
+import ..compiler.format_types;
+import ..compiler.semantic_program_types;
+import ..compiler.syntax_scan;
+import ..compiler.syntax_session_types;
+import ..library.vector;
+import ..library.work_budget_types;
+
+extern fn semantic_compile_imported(program: SemanticProgram*, roots: void**, bases: usize*, count: usize, source: u8*, vocabulary: SemanticVocabulary*): void;
+extern fn semantic_source_comments(root: void*, source: u8*, spans: usize*, count: usize, base: usize,
+    length: usize, prefix: usize, resume: usize): void;
+extern fn format_entity(out: FormatResult*, root: void*, syntax: void*, foundation: void*, match_kind: void*): void;
+extern fn format_dispose(out: FormatResult*): void;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// The dependency declarations and editable source occupy the same byte
+// stream. Parser spans are absolute within it, so every root has base zero.
+fn compile_file(program: SemanticProgram*, descriptor: ParserInput*, input: SyntaxScanInput*, summary: ParseSummary*): void {
+    if summary.error != 0 { return; }
+    var bases: vector(usize) = default; defer bases.dispose();
+    var roots: vector(void*) = default; defer roots.dispose();
+    for (var i: usize = 0; i < entity_child_count(program.root); i++) {
+        if !bases.push(0) || !roots.push(entity_child_at(program.root, i)) { trap("Cannot index source roots", 0); }
+    }
+    semantic_compile_imported(program, roots.data, bases.data, roots.length, input.source, descriptor.vocabulary);
+    if program.resource.error != WorkBudgetError.None || program.error.length != 0 { return; }
+    var highlights = bits(SyntaxHighlights*, input.highlights);
+    var spans: vector(usize) = default; defer spans.dispose();
+    foreach (var &item in &highlights.items) {
+        if strcmp(item.kind, "comment") == 0 && (!spans.push(item.start) || !spans.push(item.end)) {
+            trap("Cannot retain source comment", item.start);
+        }
+    }
+    semantic_source_comments(program.root, input.source, spans.data, spans.length, 0, input.size, input.size, input.size);
+}
+
+fn emit_foundation(world: void*, program: SemanticProgram*, descriptor: ParserInput*, input: SyntaxScanInput*, summary: ParseSummary*): void {
+    if descriptor.entry_size == 0 { compile_file(program, descriptor, input, summary); }
+    else { compile_modules(world, program, descriptor, input, summary); }
+    if program.resource.error != WorkBudgetError.None { trap("Cannot complete semantics", 0); }
+    if summary.error != 0 && program.error.length == 0 { trap("Missing syntax diagnostic", summary.error-1); }
+    if program.error.length != 0 {
+        if platform_write(2, program.error.data, program.error.length) != convert(i64, program.error.length) {
+            trap("Cannot write diagnostic", 0);
+        }
+        return;
+    }
+    var output: FormatResult = default;
+    defer format_dispose(&output);
+    format_entity(&output, program.root, compiler_world_type(world, CompilerSyntax),
+        compiler_world_type(world, CompilerFoundation), compiler_world_type(world, CompilerParserMatch));
+    if output.failed || output.text.length == 0 { trap("Cannot format Foundation", 0); }
+    if platform_write(1, output.text.data, output.text.length) != convert(i64, output.text.length) {
+        trap("Cannot write Foundation", 0);
+    }
+}
+
+parse_root(true, emit_foundation);

@@ -1,0 +1,69 @@
+import tower;
+import library.platform;
+
+// Each digit indexes an eight-byte heap table. The digits 8 and 9 read past
+// the allocation, which is a fault of the program: the run ends there and
+// that revision is the base of the next edit, which can fix the digit and
+// run the rest. A '!' traps explicitly.
+var Size: usize = 8;
+
+fn put(c: u8): void {
+    var b = c;
+    platform_write(1, &b, 1);
+}
+
+var table = alloc(u8, Size);
+for (var i: usize = 0; i < Size; i++) { table[i] = b'A' + convert(u8, i); }
+var input: u8[16];
+var count = platform_read(0, &input[0], sizeof(decltype(input)));
+var size: usize = 0;
+if count > 0 { size = convert(usize, count); }
+// A two-byte stdin request fits in the cell's aligned heap span.
+// Deleting the last byte changes the count and the conditional write.
+if size == countof(input) && input[0] == b'R' {
+    var cell = alloc(u8, 1);
+    var empty = input[1] == b'Z';
+    var n = platform_read(0, empty ? null : cell, empty ? 0 : 2);
+    if empty && n != 0 { trap("Expected an empty read", 0); }
+    if n == 1 { put(cell[0]); }
+    free(cell);
+}
+// The request must fit in guest memory even when zero or one byte
+// remains. Y grows the heap past the cell's 16-byte aligned span
+// without changing the address, request, cursor or available bytes.
+if size == countof(input) && input[0] == b'M' {
+    var cell = alloc(u8, 1);
+    var extra: u8* = null;
+    if input[1] == b'Y' {
+        extra = alloc(u8, 1);
+        if extra == null { trap("Expected a second heap span", 0); }
+    }
+    var width = 16 + convert(usize, input[2] & 1);
+    // A native count whose low word alone would fit the destination.
+    if input[2] == b'W' || input[2] == b'V' {
+        width = sizeof(usize) == 8 ? (convert(usize, 1) << 32) + 1 : ~convert(usize, 0);
+    }
+    if input[2] == b'V' { platform_write(1, &input[0], width); }
+    // A bad stream fails before checking its destination. When the
+    // stream changes to stdin the same request faults even at EOF.
+    if input[2] == b'I' || input[2] == b'J' {
+        var stream: u32 = input[2] == b'I' ? 0 : 3;
+        platform_read(stream, bits(u8*, ~convert(usize, 0)), 1);
+        width = 1;
+    }
+    if platform_read(0, cell, width) == 1 { put(cell[0]); }
+    // An allocation after the read must never make its request fit.
+    var later = alloc(u8, 1);
+    if later == null { trap("Expected a later heap span", 0); }
+    free(later);
+    if extra != null { free(extra); }
+    free(cell);
+}
+for (var i: usize = 0; i < size; i++) {
+    var c = input[i];
+    if c == b'!' { trap("Bang in the input", 0); }
+    if c >= b'0' && c <= b'9' { put(table[convert(usize, c - b'0')]); }
+    else { put(c); }
+}
+free(table);
+put(10);

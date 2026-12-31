@@ -1,0 +1,51 @@
+import tower;
+import library.platform;
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_try(signal: void*): bool;
+
+// 00, 01, 20 (hex) must print 0, 1, 0. The first edit narrows the gap
+// after the branch. The second inserts enough operations to relabel the
+// old join. The signal's last use still follows that join.
+fn run(): void {
+    var input: u8[2];
+    var size = platform_read(0, &input[0], 2);
+    // 90 to 11 or 12 drops 4096 pairs to 16 at another site.
+    // Only 11 changes the branch producing the loop bound first.
+    if size != 1 {
+        if size < 2 { trap("Expected one or two bytes", 0); }
+        var signal = work_signal_open();
+        if signal == null { trap("Cannot open signal", 0); }
+        var rounds: u32 = input[1] == b'1' ? convert(u32, 8) << convert(u32, input[0]-b'0')
+            : (input[0] == b'9' ? 4096 : 16);
+        if input[1] == b'0' {
+            for (var i: u32 = 0; i < rounds; i++) {
+                work_signal_post(signal);
+                if !work_signal_try(signal) { trap("Missing forward permit", 0); }
+            }
+        } else {
+            for (var i = rounds; i > 0; i--) {
+                work_signal_post(signal);
+                if !work_signal_try(signal) { trap("Missing reverse permit", 0); }
+            }
+        }
+        work_signal_close(signal);
+        return;
+    }
+    var signal = work_signal_open();
+    if signal == null { trap("Cannot open signal", 0); }
+    var count = convert(u32, input[0]);
+    if (count & 1) == 0 {
+        for (var i: u32 = 0; i <= count; i++) {
+            if work_signal_try(signal) { trap("Unexpected permit", 0); }
+        }
+    } else {
+        work_signal_post(signal);
+    }
+    var value: u8 = work_signal_try(signal) ? b'1' : b'0';
+    work_signal_close(signal);
+    platform_write(1, &value, 1);
+}
+run();

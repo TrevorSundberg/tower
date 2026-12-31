@@ -83,7 +83,7 @@ fn hits(s:NativeOpcodeSession*, c:NativeCandidate*, site:usize): usize {
 fn exact_sites(s: NativeOpcodeSession*, c: NativeCandidate*, sites: usize*, count: usize): void {
     require(c.repair.dispatched.length == count,"Unexpected extra or missing LLVM dispatch");
     for (var i: usize = 0; i < count; i++) {
-        var id = c.repair.dispatched.data[i];
+        var id = c.repair.dispatched.at(i);
         require(s.history.rows.data[id-1].detail == sites[i],"Unexpected LLVM dispatch site");
     }
 }
@@ -327,7 +327,7 @@ fn check_aggregate_operand_storage(): void {
     require(id != 0 && id <= convert(u64,s.history.rows.length),"Aggregate operand did not create a history row");
     var row = &s.history.rows.data[convert(usize,id)-1];
     require(row.kind == TemporalOpcode.Constant && row.value_length == sizeof(bytes)
-        && memcmp(s.history.values.data+row.value_offset,&bytes[0],sizeof(bytes)) == 0
+        && memcmp(s.history.values.data+s.history.value_offsets.data[convert(usize,id)-1],&bytes[0],sizeof(bytes)) == 0
         && row.operation == NativeFixedValue,"Aggregate operand lost its exact byte representation");
     var again = tower_native_operand_bytes_v1(&s,site,convert(u64,bits(usize,bits(u8*,&bytes[0]))),sizeof(bytes));
     require(again == id,"Aggregate operand site did not reuse its retained row");
@@ -349,7 +349,7 @@ fn check_aggregate_operand_storage(): void {
         var flip = i == 0 || i%2 == 1;
         opcode_change(&s.history,&c.repair,condition,convert(u64,flip));
         require(native_repair_ready(&s,&c) && c.repair.dispatched.length == 1
-            && c.repair.dispatched.data[0] == selected,"Aggregate select did not dispatch exactly once");
+            && c.repair.dispatched.at(0) == selected,"Aggregate select did not dispatch exactly once");
         var wanted = flip ? &other[0] : &bytes[0];
         require(memcmp(opcode_candidate_bytes(&s.history,&c.repair,selected),wanted,sizeof(bytes)) == 0
             && memcmp(opcode_stored_bytes(&s.history,selected),wanted,sizeof(bytes)) != 0,
@@ -731,7 +731,7 @@ fn check_heap_moves(): void {
 
 fn report_required_visits(s: NativeOpcodeSession*, c: NativeCandidate*): void {
     if c.refused_to == 0 || c.repair.dispatched.length == 0 { return; }
-    var guard = c.repair.dispatched.data[c.repair.dispatched.length-1];
+    var guard = c.repair.dispatched.at(c.repair.dispatched.length-1);
     var g = &s.history.rows.data[guard-1];
     printf("guard=%lu end=%lu arms=%lu dormant=%lu accepted_exit=%lu former_visit=%lu pending_exit=%lu restoring=%lu\n",
         convert(u64,guard),convert(u64,g.operation),convert(u64,g.known_arms),convert(u64,g.dormant),
@@ -907,7 +907,7 @@ fn check_guest(argc: i32, argv: u8**): i32 {
             var size = strlen(argv[i]);
             if !native_prepare_next(&run,&edit,argv[i],size) {
                 var work = &edit.repair.dispatched;
-                var last_site = work.length == 0 ? 0 : run.history.rows.data[work.data[work.length-1]-1].detail;
+                var last_site = work.length == 0 ? 0 : run.history.rows.data[work.at(work.length-1)-1].detail;
                 printf("refused_revision=%lu input=%lu dispatched=%lu last_site=%lu previous_destination=%lu required_destination=%lu\n",
                     convert(u64,i-2),convert(u64,size),convert(u64,work.length),convert(u64,last_site),
                     convert(u64,edit.refused_from),convert(u64,edit.refused_to),0,0);

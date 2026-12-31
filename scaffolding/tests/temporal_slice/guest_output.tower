@@ -1,0 +1,10 @@
+import tower;
+import library.platform;
+
+extern fn strlen(text: u8*): usize;
+
+// The parser reports internal errors through puts before it aborts.
+export fn puts(text: u8*): i32 {
+    var length = strlen(text);
+    return platform_write(1, text, length) == convert(i64, length) && platform_write(1, "\n", 1) == 1 ? 0 : -1;
+}

@@ -1,0 +1,12 @@
+import tower;
+import .host.driver_request;
+import .benchmarks.intgine.prediction.measure;
+import temporal_heap_oracle;
+import temporal_opcode_graph_test;
+
+export fn execution_temporal_tests(request: DriverRequest*, argc: i32, argv: u8**, prediction: bool, heap: bool): i32 {
+    if prediction { return prediction_run(request, argc, argv); }
+    if heap { return temporal_heap_oracle(request, argv[2]); }
+    temporal_opcode_graph_tests(request);
+    return 0;
+}

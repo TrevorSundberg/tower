@@ -60,11 +60,17 @@ export function graphInputDisplay(receipt, trace, output, previous, previousRevi
     const displayStart = change.previousOffset + retained, displayEnd = change.previousOffset + change.previousLength;
     const other = previous.otherPrefixes?.[writeIndex(previous.writes,displayStart)] ?? 0;
     const start = displayStart-other, end = displayEnd-other;
+    // An output edit is a splice. Its seam in the new output follows the bytes
+    // a shortened write keeps, or is where the write now at a removed write's
+    // ordinal starts.
+    const seam = next ? next.offset+retained : receipt.writes[change.ordinal]?.offset ?? output.length;
+    const outputPosition = seam <= output.length ? seam : undefined;
     let removal = removals.at(-1);
-    if (removal?.displayEnd === displayStart && removal.stream === change.previousStream) {
+    if (removal?.displayEnd === displayStart && removal.stream === change.previousStream &&
+        removal.outputPosition === outputPosition) {
       removal.end = end;
       removal.displayEnd = displayEnd;
-    } else { removal = {start,end,displayStart,displayEnd,stream:change.previousStream}; removals.push(removal); }
+    } else { removal = {start,end,displayStart,displayEnd,outputPosition,stream:change.previousStream}; removals.push(removal); }
     (removal.effects ??= []).push({start,end,ordinal:change.ordinal,occurrence:change.previousOccurrence,
       stream:change.previousStream,site:change.previousSpan});
   }

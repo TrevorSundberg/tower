@@ -1,0 +1,453 @@
+import tower;
+import library.libc;
+import ..host.native_generic_intervals;
+import ..host.native_generic_entry;
+import ..host.native_generic_session;
+
+// The shared-heap interval API of the generic host. Link one of two guests:
+// live_heap writes byte one of a lent block, and borrowed_span grows or
+// releases its lent allocation. The first argument names the guest.
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
+
+fn project(owner: GenGuest*, revision: u32, loan: GenRegion*, delta: GenHeapEdit*, size: usize): void {
+    var count: usize = 0;
+    var written: usize = 0;
+    check(tw_native_project_heap(owner, revision, loan, 1, &count, delta, size, &written)
+        && count == 1 && written == size, tw_native_problem(owner) ?? "Incorrect projection");
+}
+
+// Change many sparse bytes of one loan, then replace them with an empty
+// delta. Neither the input nor the output array stays borrowed.
+fn check_projected_changes(): void {
+    var block: u8[513] = default;
+    var start = &block[0];
+    var packet: u8[sizeof(start)+1] = default;
+    copy(&packet[0], &start, sizeof(start));
+    var loan: GenRegion = {start, sizeof(block)};
+    var owner = tw_native_open();
+    defer tw_native_close(owner);
+    check(tw_native_record_next(null, owner, &packet[0], sizeof(packet), &loan, 1), "Cannot start block recording");
+    project(owner, 1, &loan, null, 0);
+    var edits: GenHeapEdit[129];
+    for (var i: usize = 0; i < countof(edits); ++i) { edits[i] = {start+4*i, 0, convert(u8, i+1)}; }
+    check(tw_native_heap_image(owner, 1, 2, &packet[0], sizeof(packet), &edits[0], countof(edits)) &&
+        tw_native_accept(owner, 2), "Cannot change sparse bytes");
+    project(owner, 2, &loan, &edits[0], countof(edits));
+    fill(&edits[0], 0, sizeof(edits));
+    var output: u8[513];
+    check(tw_native_read_heap(owner, 2, bits(usize, start), &output[0], sizeof(output)), "Cannot read sparse changes");
+    for (var i: usize = 0; i < countof(output); ++i) {
+        check(output[i] == (i%4 == 0 ? convert(u8, i/4+1) : 0), "Wrong sparse change");
+    }
+    copy(start, &output[0], sizeof(output));
+    check(tw_native_heap_image(owner, 2, 3, &packet[0], sizeof(packet), null, 0) &&
+        tw_native_accept(owner, 3), "Unchanged revision failed");
+    project(owner, 3, &loan, null, 0);
+    check(tw_native_read_heap(owner, 3, bits(usize, start+509), &output[0], 4) && output[0] == 0 && output[3] == 129,
+        "Lost a projected byte at the upper bound");
+    // A stale or repeated incoming byte is refused before anything changes.
+    var stale: GenHeapEdit = {start+4, 0, 9};
+    check(!tw_native_heap_image(owner, 3, 4, &packet[0], sizeof(packet), &stale, 1), "Accepted a stale incoming byte");
+    check(tw_native_problem(owner) != null && tw_native_trace(owner, null, 0) == 0 && tw_native_write_slots(owner) == 0,
+        "Stale heap edit exposed a failed interval");
+}
+
+fn check_live_heap(): void {
+    check_projected_changes();
+    // The guest writes byte one of the supplied slice.
+    var bytes: u8[14] = {5, 11, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71};
+    var block = &bytes[0];
+    var loan: GenRegion = {block, sizeof(bytes)};
+    var packet: u8[sizeof(block)+1] = default;
+    copy(&packet[0], &block, sizeof(block));
+    var earlier = tw_native_open();
+    var later = tw_native_open();
+    defer tw_native_close(later);
+    defer tw_native_close(earlier);
+    check(earlier != null && later != null && tw_native_record_next(null, earlier, &packet[0], sizeof(packet), &loan, 1),
+        "Cannot start first interval");
+    check(!tw_native_record_next(earlier, later, &packet[0], sizeof(packet), &loan, 1), "Extended before projection");
+    var saved: u8[14];
+    var address = bits(usize, block);
+    check(!tw_native_read_heap(earlier, 1, address, &saved[0], 1), "Read before initial projection");
+    project(earlier, 1, &loan, null, 0);
+    var offset = block+5;
+    copy(&packet[0], &offset, sizeof(block));
+    packet[sizeof(block)] = 95;
+    check(tw_native_record_next(earlier, later, &packet[0], sizeof(packet), &loan, 1) && bytes[6] == 95,
+        "Cannot record the next interval");
+    project(later, 1, &loan, null, 0);
+    check(!tw_native_read_heap(null, 1, address, &saved[0], 1) && !tw_native_read_heap(earlier, 1, address, null, 1) &&
+        !tw_native_read_heap(earlier, 1, address, &saved[0], 0) && !tw_native_read_heap(earlier, 1, address+1, &saved[0], sizeof(saved)) &&
+        !tw_native_read_heap(earlier, 1, address+sizeof(saved), &saved[0], 1), "Invalid range was readable");
+    check(tw_native_read_heap(earlier, 1, address, &saved[0], sizeof(saved)) && saved[6] == 41 && saved[13] == 71 &&
+        tw_native_read_heap(later, 1, address+6, &saved[0], 1) && saved[0] == 95, "Read the wrong boundary");
+
+    // An incoming byte that the interval never wrote passes on unchanged.
+    copy(&packet[0], &block, sizeof(block));
+    packet[sizeof(block)] = 0;
+    var edit: GenHeapEdit = {block+3, 29, 30};
+    var result: GenHeapEdit;
+    check(tw_native_heap_image(earlier, 1, 2, &packet[0], sizeof(packet), &edit, 1) && tw_native_accept(earlier, 2),
+        "Cannot edit a neighboring byte");
+    var n: usize = 17;
+    var written: usize = 19;
+    check(!tw_native_project_heap(earlier, 2, &loan, 1, &n, null, 0, &written) && n == 17 && written == 19,
+        "Short output published counts");
+    check(tw_native_problem(earlier) == null, "A short projection buffer ended the session");
+    check(!tw_native_read_heap(earlier, 1, address, &saved[0], 1) && !tw_native_read_heap(earlier, 2, address, &saved[0], 1),
+        "Failed projection exposed a revision");
+    project(earlier, 2, &loan, &result, 1);
+    check(result.address == block+3 && result.before == 29 && result.after == 30, "Wrong neighboring byte");
+
+    copy(&packet[0], &offset, sizeof(block));
+    packet[sizeof(block)] = 95;
+    check(tw_native_heap_image(later, 1, 2, &packet[0], sizeof(packet), &result, 1) && tw_native_accept(later, 2),
+        "Cannot forward a neighboring byte");
+    project(later, 2, &loan, &result, 1);
+    check(result.address == block+3 && result.before == 29 && result.after == 30, "Lost a forwarded byte");
+    check(tw_native_read_heap(later, 2, address+3, &saved[0], 1) && saved[0] == 30 && bytes[3] == 29,
+        "Read depended on applying the tail edit");
+    *result.address = result.after;
+
+    copy(&packet[0], &block, sizeof(block));
+    packet[sizeof(block)] = 0;
+    edit = {block+6, 41, 89};
+    check(tw_native_heap_image(earlier, 2, 3, &packet[0], sizeof(packet), &edit, 1) && tw_native_accept(earlier, 3),
+        tw_native_problem(earlier) ?? "Lost the overwritten neighbor");
+    project(earlier, 3, &loan, &result, 1);
+    check(result.address == block+6 && result.before == 41 && result.after == 89 && bytes[6] == 95,
+        "Projection mutated the last interval");
+    var next = result;
+    result = default;
+    check(tw_native_read_heap(earlier, 3, address, &saved[0], sizeof(saved)) && saved[3] == 30 && saved[6] == 89,
+        "Projection depended on caller storage");
+    result = next;
+
+    // The later store still wins, so forwarding the change leaves no edit
+    // to apply to the caller's allocation.
+    copy(&packet[0], &offset, sizeof(block));
+    packet[sizeof(block)] = 95;
+    check(tw_native_heap_image(later, 2, 3, &packet[0], sizeof(packet), &result, 1) && tw_native_accept(later, 3),
+        "Cannot forward an interval edit");
+    project(later, 3, &loan, null, 0);
+    check(bytes[6] == 95 && tw_native_read_heap(earlier, 3, address+6, &saved[0], 1) && saved[0] == 89 &&
+        tw_native_read_heap(later, 3, address+6, &saved[0], 1) && saved[0] == 95, "Lost the later store");
+    // A preview leaves the projected revision readable; discarding it
+    // restores the loan bytes it changed.
+    packet[sizeof(block)] = 84;
+    edit = {block+2, 23, 24};
+    check(tw_native_heap_image(later, 3, 4, &packet[0], sizeof(packet), &edit, 1) &&
+        tw_native_read_heap(later, 3, address+6, &saved[0], 1) && saved[0] == 95 &&
+        tw_native_read_heap(later, 3, address+2, &saved[0], 1) && saved[0] == 23 &&
+        !tw_native_read_heap(later, 4, address+6, &saved[0], 1) && tw_native_discard(later, 4) &&
+        tw_native_read_heap(later, 3, address+6, &saved[0], 1) && saved[0] == 95, "Preview changed accepted bytes");
+    packet[sizeof(block)] = 95;
+    check(tw_native_heap_image(later, 3, 5, &packet[0], sizeof(packet), &edit, 1) && tw_native_accept(later, 5),
+        tw_native_problem(later) ?? "Discard kept a loan byte");
+    project(later, 5, &loan, &result, 1);
+    check(result.address == block+2 && result.before == 23 && result.after == 24, "Wrong byte after a discard");
+
+    // A failed recording publishes nothing: the caller's heap and the
+    // chain before it stay as they were.
+    var failed = tw_native_open();
+    defer tw_native_close(failed);
+    var wrong: GenRegion = {block, sizeof(bytes)-1};
+    packet[sizeof(block)] = 73;
+    check(failed != null && !tw_native_record_next(later, failed, &packet[0], sizeof(packet), &wrong, 1) && bytes[6] == 95,
+        "Recorded over a different region list");
+    var overlap: GenRegion[2] = {{block, 4}, {block+2, 4}};
+    var lone = tw_native_open();
+    defer tw_native_close(lone);
+    check(lone != null && !tw_native_record_next(null, lone, &packet[0], sizeof(packet), &overlap[0], 2) && bytes[6] == 95,
+        "Recorded over overlapping regions");
+    check(tw_native_read_heap(later, 5, address+6, &saved[0], 1) && saved[0] == 95, "A failed recording changed its predecessor");
+
+    // A guest trap is a result. A terminal host error can leave partial
+    // tables behind, even with a valid receipt and pending revision.
+    var stop: GenGuestTrap = default;
+    var metrics: GenGuestMetrics = default;
+    var write: GenGuestWrite = default;
+    check(tw_native_heap_image(later, 5, 6, null, 0, null, 0) && tw_native_trap(later, &stop) &&
+        tw_native_metrics(later, &metrics) && tw_native_write(later, 0, &write) && tw_native_change(later, 0) != null &&
+        tw_native_dispatch(later, 0) != 0 && tw_native_preview_bytes(later, 6, 0, null, 0), "Missing trapped preview");
+    var problem = "Injected terminal failure";
+    gen_fail(&later.run, problem);
+    var work: GenGuestPropagation = default;
+    check(!tw_native_trap(later, &stop) && !tw_native_metrics(later, &metrics) && !tw_native_propagation(later, &work) &&
+        tw_native_trace(later, null, 0) == 0 && tw_native_dispatch(later, 0) == 0 && tw_native_location(later, write.occurrence) == null,
+        "Exposed a failed interval's history");
+    check(!tw_native_write(later, 0, &write) && tw_native_write_slots(later) == 0 && tw_native_next_write(later, 0) == 0 &&
+        tw_native_display_slots(later) == 0 && !tw_native_display_base(later, 0, &write) && tw_native_change(later, 0) == null &&
+        !tw_native_preview_bytes(later, 6, 0, null, 0) && !tw_native_read_heap(later, 5, address, &saved[0], 1),
+        "Exposed a failed interval's output");
+    check(!tw_native_accept(later, 6) && !tw_native_discard(later, 6) && later.pending == 6 &&
+        tw_native_problem(later) == problem, "Changed a failed interval or lost its diagnostic");
+}
+
+// Recorded loans and blocks keep their bytes after the caller reuses them.
+
+fn record_span(prev: GenGuest*, current: GenGuest*, loan: GenRegion*, mode: u8): void {
+    var packet: u8[sizeof(usize)+1];
+    var start = bits(usize, loan.address);
+    copy(&packet[0], &start, sizeof(usize));
+    packet[sizeof(usize)] = mode;
+    check(tw_native_record_next(prev, current, &packet[0], sizeof(packet), loan, 1),
+        tw_native_problem(current) ?? "Could not record span");
+    var count: usize = 0;
+    var n: usize = 0;
+    check(tw_native_project_heap(current, 1, loan, 1, &count, null, 0, &n) &&
+        count == (mode == 2 ? 0 : 1) && n == 0, "Wrong surviving regions");
+}
+
+// The growth copies both incoming bytes and then overwrites the second.
+// The last interval releases the grown block, so nothing reaches physical storage.
+fn check_span_edits(early: GenGuest*, growth: GenGuest*, drop: GenGuest*, first: GenRegion, grown: GenRegion): void {
+    var packet: u8[sizeof(usize)+1];
+    var edits: GenHeapEdit[2];
+    var pair: u8[2];
+    for (var revision: u32 = 2; revision <= 3; revision++) {
+        var before: u8 = revision == 2 ? 70 : 170;
+        var after: u8 = revision == 2 ? 170 : 70;
+        edits[0] = {first.address+70, before, after};
+        edits[1] = {first.address+71, before+1, after+1};
+        copy(&packet[0], &first.address, sizeof(usize));
+        packet[sizeof(usize)] = 0;
+        check(tw_native_heap_image(early, revision-1, revision, &packet[0], sizeof(packet), &edits[0], 2)
+            && tw_native_accept(early, revision), "Cannot change original loan");
+        var loan: GenRegion;
+        project(early, revision, &loan, &edits[0], 2);
+        packet[sizeof(usize)] = 1;
+        check(tw_native_heap_image(growth, revision-1, revision, &packet[0], sizeof(packet), &edits[0], 2)
+            && tw_native_read_heap(growth, revision-1, bits(usize, grown.address+70), &pair[0], 2)
+            && pair[0] == before && pair[1] == 37 && tw_native_accept(growth, revision), "Growth changed the preview boundary");
+        project(growth, revision, &loan, &edits[0], 1);
+        check(loan.address == grown.address && loan.size == grown.size && edits[0].address == grown.address+70
+            && edits[0].before == before && edits[0].after == after
+            && tw_native_read_heap(growth, revision, bits(usize, grown.address+70), &pair[0], 2)
+            && pair[0] == after && pair[1] == 37, "Wrong edit through growth");
+        copy(&packet[0], &grown.address, sizeof(usize));
+        packet[sizeof(usize)] = 2;
+        var count: usize = 1;
+        var written: usize = 1;
+        check(tw_native_heap_image(drop, revision-1, revision, &packet[0], sizeof(packet), &edits[0], 1)
+            && tw_native_accept(drop, revision)
+            && tw_native_project_heap(drop, revision, null, 0, &count, null, 0, &written)
+            && count == 0 && written == 0 && grown.address[70] == 70, "Released block forwarded an edit");
+    }
+    // Change the size at the same realloc occurrence, then remove that
+    // occurrence outright. Both discards must restore the handed-on block.
+    copy(&packet[0], &first.address, sizeof(usize));
+    var serial = growth_serial(growth, 4097);
+    check(serial != 0, "Missing first growth");
+    for (var revision: u32 = 4; revision <= 5; revision++) {
+        packet[sizeof(usize)] = revision == 4 ? 3 : 0;
+        check(tw_native_heap_image(growth, 3, revision, &packet[0], sizeof(packet), null, 0), "Cannot prepare growth");
+        if revision == 4 { check(growth_serial(growth, 4129) == serial, "Resize replaced the realloc row"); }
+        check(tw_native_discard(growth, revision), "Cannot discard growth");
+        if revision == 4 { check(growth_serial(growth, 4097) == serial, "Discard replaced the realloc row"); }
+    }
+    packet[sizeof(usize)] = 1;
+    check(tw_native_heap_image(growth, 3, 6, &packet[0], sizeof(packet), null, 0)
+        && tw_native_accept(growth, 6), "Cannot accept original growth");
+    var restored: GenRegion;
+    project(growth, 6, &restored, null, 0);
+    check(restored.address == grown.address && restored.size == grown.size, "Lost a handed-on address");
+}
+
+fn growth_serial(owner: GenGuest*, size: u64): u32 {
+    var s = &owner.run;
+    foreach (var &record in &s.allocs) {
+        if record.kind == GenAllocKind.Heap && record.size == size && record.birth != 0
+            && gen_alive(s, record, GenNoValue) { return gen_row(s, record.birth).serial; }
+    }
+    return 0;
+}
+
+fn check_history(owner: GenGuest*, rows: usize, bytes: usize): void {
+    check(owner.run.recordings == 1 && tw_native_trace(owner, null, 0) == rows, "Changed the interval history");
+    check(gen_retained_bytes(&owner.run) <= bytes+bytes/8+4096, "Unbounded interval history");
+}
+
+fn cancel_temporaries(owner: GenGuest*, base: u32, packet: u8*, many: usize, large: usize): void {
+    var write: GenGuestWrite;
+    var ends: usize[3];
+    check(owner.run.physical.length >= 2048 && tw_native_write(owner, 0, &write)
+        && write.stream == 1 && write.offset == 0 && write.size == sizeof(ends), "Missing temporary addresses");
+    copy(&ends[0], write.bytes, sizeof(ends));
+    check(ends[0] != ends[1] && ends[2] != 0, "Expected two distinct addresses");
+    check(tw_native_heap_image(owner, base, base+1, packet, sizeof(usize)+1, null, 0) && tw_native_discard(owner, base+1),
+        "Cannot discard a contraction");
+    check_history(owner, many, large);
+    var restored: usize[3];
+    check(tw_native_write(owner, 0, &write) && write.stream == 1 && write.offset == 0 && write.size == sizeof(restored),
+        "Lost temporary addresses");
+    copy(&restored[0], write.bytes, sizeof(restored));
+    check(restored[0] == ends[0] && restored[1] == ends[1] && restored[2] == ends[2], "Discard changed temporary addresses");
+}
+
+fn span_digest(s: GenSession*): u64 {
+    var cursor: GenTraceCursor = {next:s.head, ..default};
+    var digest = GenTraceBasis;
+    var word: u64;
+    while gen_trace_next(s, &cursor, &word) { digest = gen_trace_mix(digest, word); }
+    return digest;
+}
+
+// A preview can replace every block, or reuse the first and either
+// remaining block. Discard must recover all original addresses in order.
+fn check_competing_addresses(stopped: bool, middle: u8): void {
+    var bytes: u8[193] = default;
+    bytes[0] = 5;
+    bytes[1] = middle;
+    var loan: GenRegion = {&bytes[0], sizeof(bytes)};
+    var packet: u8[sizeof(usize)+1];
+    copy(&packet[0], &loan.address, sizeof(usize));
+    var owner = tw_native_open();
+    defer tw_native_close(owner);
+    record_span(null, owner, &loan, stopped ? 6 : 8);
+    var write: GenGuestWrite;
+    var addresses: usize[3];
+    var index: usize = stopped ? 0 : 1;
+    check(tw_native_write(owner, index, &write) && write.size == sizeof(addresses), "Missing original addresses");
+    copy(&addresses[0], write.bytes, sizeof(addresses));
+    var rows = tw_native_trace(owner, null, 0);
+    var history = gen_retained_bytes(&owner.run);
+    var digest = span_digest(&owner.run);
+    var physical = owner.run.physical.length;
+    packet[sizeof(usize)] = stopped ? 8 : 6;
+    for (var revision: u32 = 2; revision <= 3; revision++) {
+        check(tw_native_heap_image(owner, 1, revision, &packet[0], sizeof(packet), null, 0),
+            tw_native_problem(owner) ?? "Cannot preview changed allocations");
+        var stop: GenGuestTrap;
+        check(tw_native_trap(owner, &stop) == !stopped, "Unexpected preview termination");
+        var shared: usize = 0;
+        foreach (var &record in &owner.run.allocs) {
+            if record.kind != GenAllocKind.Heap || record.birth == 0 || !gen_live(&owner.run, record.birth) { continue; }
+            if record.base == convert(u64, addresses[0]) { shared |= 1; }
+            if record.base == convert(u64, addresses[1]) { shared |= 2; }
+            if record.base == convert(u64, addresses[2]) { shared |= 4; }
+        }
+        check(shared == (stopped ? 0 : (middle == 0 ? 5 : 3)), "Unexpected preview address reuse");
+        check(tw_native_discard(owner, revision), tw_native_problem(owner) ?? "Cannot restore linked allocations");
+        check_history(owner, rows, history);
+        check(tw_native_write(owner, index, &write) && write.size == sizeof(addresses)
+            && memcmp(write.bytes, bits(u8*, &addresses[0]), sizeof(addresses)) == 0, "Discard changed original addresses");
+        check(tw_native_trap(owner, &stop) == stopped && (!stopped || (strcmp(stop.message, "Stop after allocation") == 0
+            && gen_next_live(&owner.run, owner.run.accepted_trap) == 0)), "Discard changed terminal behavior");
+        check(owner.run.physical.length == physical && span_digest(&owner.run) == digest, "Discard changed linked history");
+    }
+}
+
+fn check_temporaries(): void {
+    var bytes: u8[193] = default;
+    bytes[0] = 5;
+    bytes[1] = 11;
+    var loan: GenRegion = {&bytes[0], sizeof(bytes)};
+    var packet: u8[sizeof(usize)+1] = default;
+    copy(&packet[0], &loan.address, sizeof(usize));
+    var fresh = tw_native_open();
+    record_span(null, fresh, &loan, 0);
+    var small = gen_retained_bytes(&fresh.run);
+    var few = tw_native_trace(fresh, null, 0);
+    var physical = fresh.run.physical.length;
+    var capacity = fresh.run.physical.capacity;
+    tw_native_close(fresh);
+
+    var owner = tw_native_open();
+    var reader = tw_native_open();
+    defer tw_native_close(reader);
+    defer tw_native_close(owner);
+    record_span(null, owner, &loan, 4);
+    record_span(owner, reader, &loan, 0);
+    var large = gen_retained_bytes(&owner.run);
+    var many = tw_native_trace(owner, null, 0);
+    var write: GenGuestWrite;
+    check(bytes[0] == 11, "Missing initial loan write");
+    cancel_temporaries(owner, 1, &packet[0], many, large);
+    var base: u32 = 1;
+    for (var revision: u32 = 3; revision <= 6; revision++) {
+        if revision == 5 { cancel_temporaries(owner, base, &packet[0], many, large); continue; }
+        var grow = revision == 4;
+        var value: u8 = grow ? 11 : 5;
+        packet[sizeof(usize)] = grow ? 4 : 0;
+        check(tw_native_heap_image(owner, base, revision, &packet[0], sizeof(packet), null, 0)
+            && tw_native_accept(owner, revision), "Cannot change temporary lifetimes");
+        var delta: GenHeapEdit;
+        project(owner, revision, &loan, &delta, 1);
+        check_history(owner, grow ? many : few, grow ? large : small);
+        check(grow || (owner.run.physical.length == physical && owner.run.physical.capacity <= capacity+8), "Retained temporary blocks");
+        check(loan.address == &bytes[0] && loan.size == sizeof(bytes) && delta.address == loan.address
+            && delta.before == bytes[0] && delta.after == value, "Wrong loan change");
+        packet[sizeof(usize)] = 0;
+        check(tw_native_heap_image(reader, base, revision, &packet[0], sizeof(packet), &delta, 1)
+            && tw_native_accept(reader, revision), "Cannot forward a lifetime change");
+        project(reader, revision, &loan, &delta, 1);
+        check(delta.address == &bytes[0] && delta.before == bytes[0] && delta.after == value
+            && tw_native_write(reader, 0, &write) && write.size == 1 && write.bytes[0] == value,
+            "Wrong downstream change");
+        bytes[0] = value;
+        base = revision;
+    }
+}
+
+fn check_span(grow: bool, edit: bool): void {
+    var early = tw_native_open();
+    var growth = tw_native_open();
+    var drop = tw_native_open();
+    defer tw_native_close(drop);
+    defer tw_native_close(growth);
+    defer tw_native_close(early);
+    var p = alloc(u8, 193);
+    check(p != null && early != null && growth != null && drop != null, "Allocation failed");
+    for (var i: usize = 0; i < 193; ++i) { p[i] = convert(u8, i); }
+    var first: GenRegion = {p, 193};
+    var loan = first;
+    record_span(null, early, &loan, 0);
+    check(loan.address == first.address && loan.size == first.size, "Missing first loan");
+    if grow {
+        record_span(early, growth, &loan, 1);
+        // The grown block is the caller's now: it holds the recorded bytes.
+        check(loan.size == 4097 && loan.address[71] == 37 && loan.address[4096] == 77 && loan.address[1] == 1, "Grown block not published");
+    }
+    var after = loan;
+    check(after.size == (grow ? 4097 : 193), "Wrong extent");
+    record_span(grow ? growth : early, drop, &loan, 2);
+
+    // Encourage reuse before reading either history. The first guest
+    // touched a single byte. The rest must survive the later free too.
+    var replacement = alloc(u8, after.size);
+    check(replacement != null, "Missing replacement");
+    defer free(replacement);
+    fill(replacement, 255, after.size);
+    var data: u8[4097];
+    check(!tw_native_read_heap(drop, 1, bits(usize, after.address), &data[0], 1), "Read after free");
+    check(tw_native_read_heap(early, 1, bits(usize, first.address), &data[0], 193), "Missing released loan");
+    for (var i: usize = 0; i < 193; ++i) { check(data[i] == convert(u8, i), "Wrong initial loan byte"); }
+    if grow {
+        check(tw_native_read_heap(growth, 1, bits(usize, after.address), &data[0], 4097), "Missing grown loan");
+        for (var i: usize = 0; i < 4097; ++i) {
+            var want: u8 = i == 71 ? 37 : (i >= 193 ? 77 : convert(u8, i));
+            check(data[i] == want, "Wrong grown loan byte");
+        }
+        if edit { check_span_edits(early, growth, drop, first, after); }
+    }
+}
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    check(argc == 2, "Specify an interval guest");
+    if strcmp(argv[1], "borrowed_span") == 0 {
+        check_competing_addresses(true, 0);
+        check_competing_addresses(false, 0);
+        check_competing_addresses(false, 1);
+        for (var i: usize = 0; i < 12; ++i) { check_span(false, false); check_span(true, i == 0); }
+        check_temporaries();
+        return 0;
+    }
+    check(strcmp(argv[1], "live_heap") == 0, "Unknown interval guest");
+    check_live_heap();
+    return 0;
+}

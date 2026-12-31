@@ -61,8 +61,6 @@ tower-temporal-opcodes	temporal/temporal-opcodes
 tower-temporal-heap-retirement	temporal/heap-retirement
 tower-temporal-heap-fast	temporal/heap-fast
 tower-temporal-heap-fast-retirement	temporal/heap-fast-retirement
-tower-temporal-heap-checkpoint	temporal/heap-checkpoint
-tower-temporal-heap-checkpoint-retirement	temporal/heap-checkpoint-retirement
 native_opcodes/run.sh: x64, live_heap	opcodes/native/live_heap
 native_opcodes/run.sh: x64, live_heap, interval	opcodes/native/live_heap, interval
 native_opcodes/run.sh: x64, live_heap, serial	opcodes/native/live_heap, serial

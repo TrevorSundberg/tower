@@ -1,0 +1,20 @@
+import tower;
+import library.platform;
+
+// The compiler is linked with the same stream boundary as the guest.
+// Files must already be inputs. An unexpected file operation fails the test.
+export fn putchar(c: i32): i32 {
+    var byte = convert(u8, c & 255);
+    return platform_write(1, &byte, 1) == 1 ? convert(i32, byte) : -1;
+}
+export fn strcmp(a: u8*, b: u8*): i32 {
+    while *a != 0 && *a == *b { a++; b++; }
+    return convert(i32, *a) - convert(i32, *b);
+}
+export fn read(stream: i32, data: u8*, n: usize): i64 { return platform_read(convert(u32, stream), data, n); }
+export fn write(stream: i32, data: u8*, n: usize): i64 { return platform_write(convert(u32, stream), data, n); }
+export fn __errno_location(): i32* { trap("Unexpected stream error", 0); return null; }
+export fn fopen(path: u8*, mode: u8*): void* { trap("Unexpected filesystem read", 0); return null; }
+export fn fread(data: u8*, size: usize, count: usize, file: void*): usize { trap("Unexpected file handle", 0); return 0; }
+export fn fclose(file: void*): i32 { trap("Unexpected file close", 0); return -1; }
+export fn ferror(file: void*): i32 { trap("Unexpected file query", 0); return -1; }

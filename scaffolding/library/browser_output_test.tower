@@ -63,3 +63,20 @@ test() {
     bridge.length = 0;
     assert(!browser_output(&out, "js", null, &image[0], 4, &bridge, &awaits, null) && out.length == size, "wrong SDK format");
 }
+
+test() {
+    var page: ByteBuffer = default;
+    var code: ByteBuffer = default;
+    defer bytes_dispose(&page);
+    defer bytes_dispose(&code);
+    assert(browser_module_page(&page, "A & B", null, "/test?a&b", null), "external script");
+    assert(browser_contains(&page, "<title>A &amp; B</title>") && browser_contains(&page, "type=\"module\" src=\"/test?a&amp;b\""), "quoted text");
+    assert(browser_text(&code, "await start();\n"), "body");
+    assert(browser_module_page(&page, "A", "<main></main>\n", null, &code), "inline script");
+    assert(browser_contains(&page, "<main></main>\n<script type=\"module\">\nawait start();\n</script>"), "markup before module");
+    var size = page.length;
+    assert(!browser_module_page(&page, "A", null, null, null), "missing source");
+    assert(!browser_module_page(&page, "A", null, "a", &code), "ambiguous source");
+    assert(browser_text(&code, "</sCRipt>") && !browser_module_page(&page, "A", null, null, &code), "unsafe inline");
+    assert(page.length == size, "rejected documents leave output alone");
+}

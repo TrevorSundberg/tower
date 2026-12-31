@@ -89,8 +89,6 @@ tower-temporal-opcodes	native	12.92
 tower-temporal-heap-retirement	native	1.64
 tower-temporal-heap-fast	native	1.53
 tower-temporal-heap-fast-retirement	native	1.54
-tower-temporal-heap-checkpoint	native	1.83
-tower-temporal-heap-checkpoint-retirement	native	1.71
 verify_release: the package for Debian 12 without a network	native		it runs only when the building computer itself is Debian 12
 verify_release: development package, help	native
 verify_release: development package, version	native

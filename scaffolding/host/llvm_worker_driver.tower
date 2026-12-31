@@ -57,6 +57,9 @@ fn llvm_driver_options(o: DriverOptions*): u8* {
     if shader && driver_mixed_tower_suffix(o.output) { return "Use lowercase .tower for shader source output or .json for a manifest"; }
     var ir = driver_equal(o.emit, "llvm") || driver_equal(o.emit, "llvm-optimized");
     var exe = driver_equal(o.emit, "exe");
+    if o.wasm_linker_exports && ((!ir && !driver_equal(o.emit, "object")) || !span_starts_with(o.target, "wasm32")) {
+        return "--wasm-linker-exports needs one wasm source with object or LLVM output";
+    }
     if o.wasm_memory_bytes != null && !span_starts_with(o.target, "wasm32") {
         return "--wasm-memory-bytes requires a wasm32 target";
     }

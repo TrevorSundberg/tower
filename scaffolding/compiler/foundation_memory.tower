@@ -123,7 +123,7 @@ struct MeaningHeapScalarByte {
     value: u8;
     initialized: u8;
 }
-struct MeaningLiteral { node: void*; address: usize; }
+struct MeaningLiteral { node: void*; address: usize; size: usize; }
 struct Meaning {
     width: usize;
     stack: usize;
@@ -146,6 +146,8 @@ struct Meaning {
     slots: vector(MeaningSlot);
     borrows: vector(MeaningBorrow);
     strings: vector(MeaningLiteral);
+    // Bytes the runtime literals hold from meaning_stack_top().
+    literals: usize;
     functions: vector(void*);
     types: vector(FoundationType);
     output: ByteBuffer;
@@ -173,6 +175,11 @@ struct Meaning {
 var MeaningStack: usize = 4194304;
 var MeaningLimit: usize = 268435456;
 var MeaningBase: usize = 16;
+// Runtime string literals take spans at the top of the stack bytes in first
+// evaluation order, so the heap holds only allocations.
+var MeaningLiterals: usize = 262144;
+
+fn meaning_stack_top(): usize { return MeaningStack - MeaningLiterals; }
 
 fn meaning_close(m: Meaning*): void {
     m.slots.dispose();
@@ -757,12 +764,20 @@ fn meaning_alloc(m: Meaning*, count: usize): usize {
         if !slot.live && slot.capacity >= size { next = slot.start; break; }
         pos++;
     }
+    // Without a fitting span, a free span that ends at the top grows with it.
+    var grown = pos == slots.length && pos != 0 && !slots.data[pos-1].live
+        && slots.data[pos-1].start + slots.data[pos-1].capacity == next;
+    if grown { next = slots.data[pos-1].start; }
     if size > MeaningLimit - next { return 0; }
     var previous_last = m.last_identity;
     var identity = meaning_fresh_identity(m);
     if identity == 0 { return 0; }
     var fresh: MeaningExtent = { start: next, capacity: size, length: count, live: true, identity: identity, ..default };
-    if pos == slots.length {
+    if grown {
+        if !meaning_extend(m, next + size) { return 0; }
+        slots.data[pos-1] = fresh;
+        fill(m.initialized.data + next, 0, size);
+    } else if pos == slots.length {
         if !meaning_extend(m, next + size) { return 0; }
         if !slots.push(fresh) { meaning_resource(m); return 0; }
     } else {
@@ -992,6 +1007,9 @@ fn meaning_range(m: Meaning*, address: u64, count: usize, offset: usize): bool {
     if count == 0 || start >= MeaningBase && start + count <= m.stack { return true; }
     foreach (var &span in &m.blocks) {
         if span.live && start >= span.start && start + count <= span.start + span.length { return true; }
+    }
+    foreach (var &literal in &m.strings) {
+        if start >= literal.address && start + count <= literal.address + literal.size { return true; }
     }
     meaning_undefined(m, "Outside live storage", offset);
     return !m.checked_heap;

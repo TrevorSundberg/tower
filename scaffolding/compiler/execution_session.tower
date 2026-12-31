@@ -11,10 +11,7 @@ import .library.work_budget_types;
 import .library.work_vector;
 import .library.work_vector_types;
 import .library.temporal_region;
-import execution_graph_temporal;
-import temporal_opcode_types;
-import temporal_opcodes;
-import .library.temporal_source_diff;
+import execution_graph_storage;
 
 struct ExecutionFixtureAccess {
     selection: TestFileSelection*;
@@ -73,7 +70,6 @@ extern fn interpreter_storage_dispose(machine: IMState*): void;
 extern fn interpreter_step(machine: IMState*, budget: usize): void;
 
 extern fn fast_interpreter_create(machine: IMState*): void*;
-extern fn fast_interpreter_create_recording(machine: IMState*, prepared: void*): void*;
 
 extern fn fast_interpreter_dispose(fast: void*): void;
 
@@ -265,124 +261,42 @@ fn execution_session_step(execution: ExecutionSession*, budget: usize): void {
     }
 }
 
-fn execution_session_graph_enable(execution: ExecutionSession*, revision: u32): bool {
-    return execution_session_bind_input(execution, revision, false);
-}
-
-fn execution_session_bind_input(execution: ExecutionSession*, revision: u32, fast: bool): bool {
-    var machine = &execution.machine;
-    if execution.graph_temporal != null || (execution.fast != null && !fast) || execution.program.test_mode
-        || machine.trace != null || machine.temporal != null || machine.selective != null
-        || machine.steps != 0 || !execution_session_start(execution) { return false; }
-    execution.graph_temporal = graph_open(machine, &execution.error, revision);
-    return execution.graph_temporal != null;
-}
-
-fn execution_session_opcode_enable(execution: ExecutionSession*, request: TemporalOpcodeRequest): bool {
-    if request.program != &execution.program || request.entry == null || request.entry != execution.program.root
-        || !execution_session_graph_enable(execution, request.revision) { return false; }
-    execution.graph_temporal.request = request;
-    return true;
-}
-
-fn execution_session_fast_opcode_enable(execution: ExecutionSession*, request: TemporalOpcodeRequest): bool {
-    if request.program != &execution.program || request.entry == null || request.entry != execution.program.root
-        || !execution_session_bind_input(execution, request.revision, true) { return false; }
-    execution.graph_temporal.request = request;
-    execution.fast_opcodes = true;
-    return true;
-}
-
-fn execution_session_graph_cancel(execution: ExecutionSession*): bool {
-    var graph = execution.graph_temporal;
-    if graph == null || graph.candidate == null { return false; }
-    if graph.request.entry != null {
-        var machine = &execution.machine;
-        machine.opcodes = null;
-        machine.failed = false;
-        machine.done = graph.accepted != null;
-        execution.error.length = 0;
-        if graph.accepted == null {
-            if execution.fast != null {
-                fast_interpreter_dispose(execution.fast);
-                execution.fast = null;
-                graph.observer.backend = null;
-                graph.observer.scalar = null;
-            }
-            var budget = machine.budget;
-            interpreter_storage_dispose(machine);
-            *machine = default;
-            machine.budget = budget;
-            machine.stack = InterpreterRootBase;
-            machine.heap = InterpreterStackBytes;
-            execution.started = false;
-            execution_session_start(execution);
-        }
-    }
-    graph_run_close(graph.candidate);
-    graph.candidate = null;
-    if graph.saved_live {
-        interpreter_storage_dispose(&execution.machine);
-        execution.machine = graph.saved;
-        graph.saved = default;
-        graph.saved_live = false;
-        execution.error.length = 0;
-    }
-    return true;
-}
-
-fn execution_session_graph_begin(execution: ExecutionSession*, revision: u32,
-    identity: u64, image: SourceSnapshot): bool {
-    var graph = execution.graph_temporal;
-    if graph == null || graph.revision != revision || graph.candidate != null { return false; }
-    var machine = &execution.machine;
-    var budget = machine.budget;
-    if !graph_prepare(graph, identity, image) {
-        execution_session_graph_cancel(execution);
-        return false;
-    }
-    if graph.request.entry != null { return true; }
-    var run = graph.candidate;
-    var prior = graph.accepted;
-    if prior != null && run.reused_reads == prior.checkpoints.length { return true; }
-    if prior != null {
-        graph.saved = *machine;
-        graph.saved_live = true;
-    } else {
-        interpreter_storage_dispose(machine);
-    }
-    *machine = default;
-    machine.budget = budget;
-    execution.error.length = 0;
-    if prior == null {
-        machine.stack = InterpreterRootBase;
-        machine.heap = InterpreterStackBytes;
-        execution.started = false;
-        execution_session_start(execution);
-    } else if !graph_checkpoint_restore(machine, &prior.checkpoints.data[run.reused_reads]) {
-        graph_stop(graph, "Cannot restore temporal Graph stdin checkpoint", 0);
-    }
-    machine.graph = &graph.observer;
-    return true;
-}
-
-fn execution_session_graph_step(execution: ExecutionSession*, budget: usize): void {
-    var graph = execution.graph_temporal;
-    if graph == null || graph.candidate == null { return; }
-    if graph.request.entry != null && graph.accepted != null { graph_opcode_step(graph, budget); return; }
-    if execution.fast_opcodes {
-        if execution.machine.done || execution.machine.failed { return; }
-        if graph.observer.backend == null {
-            var prepared = fast_interpreter_create_recording(&execution.machine, execution.fast);
-            if prepared == null { return; }
-            execution.fast = prepared;
-        }
-        fast_interpreter_step(&execution.machine, execution.fast, budget);
-        return;
-    }
-    interpreter_step(&execution.machine, budget);
-}
-
 fn execution_session_append(execution: ExecutionSession*, text: u8*, count: usize): void {
     im_text_append(&execution.machine, &execution.output, &execution.error, text, count);
+}
+
+// A Graph repair region runs the ordinary interpreter on a private machine.
+// The machine sits in a session so its diagnostics reach a session buffer.
+export fn execution_session_region_open(): IMState* {
+    var session = alloc(ExecutionSession, 1);
+    if session == null { return null; }
+    *session = default;
+    return &session.machine;
+}
+
+// A region machine borrows its owner's program root and target width.
+export fn execution_session_region_bind(machine: IMState*, source: IMState*): void {
+    var session = bits(ExecutionSession*, machine);
+    var owner = bits(ExecutionSession*, source);
+    session.program.root = owner.program.root;
+    session.program.pointer_bytes = owner.program.pointer_bytes;
+}
+
+export fn execution_session_region_error(machine: IMState*): u8* {
+    var session = bits(ExecutionSession*, machine);
+    return session.error.length == 0 ? "Temporal region interpreter failed" : session.error.data;
+}
+
+export fn execution_session_region_reset(machine: IMState*): void {
+    var session = bits(ExecutionSession*, machine);
+    session.error.length = 0;
+    session.output.length = 0;
+}
+
+export fn execution_session_region_close(machine: IMState*): void {
+    if machine == null { return; }
+    var session = bits(ExecutionSession*, machine);
+    session.error.dispose();
+    session.output.dispose();
+    free(session);
 }

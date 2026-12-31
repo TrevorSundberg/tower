@@ -1,0 +1,21 @@
+import tower;
+import library.platform;
+
+// The first byte selects who copies the records: main itself, or a function
+// that main calls for each one. An inserted first byte switches between them
+// and shifts every record.
+var record: u8[4];
+
+fn copy_record(size: usize): bool {
+    if platform_read(0, &record[0], size) != convert(i64, size) { return false; }
+    platform_write(1, &record[0], size);
+    return true;
+}
+
+if platform_read(0, &record[0], 1) == 1 {
+    if record[0] == b'c' {
+        while copy_record(4) { }
+    } else {
+        while platform_read(0, &record[0], 2) == 2 { platform_write(1, &record[0], 2); }
+    }
+}

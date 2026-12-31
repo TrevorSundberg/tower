@@ -5100,6 +5100,12 @@ fn retire_private_pages(s: Serial*): void {
     clear_map(&t.pages);
 }
 
+fn release_projected_edits(s: Serial*): void {
+    if s.old.deltas.capacity == 0 { return; }
+    vector_dispose(&s.old.deltas);
+    s.old.stats.history = history_storage(s,&s.old);
+}
+
 export fn tw_native_accept(s: Serial*, revision: u32): bool {
     if s == null || s.incomplete || revision == 0 || s.pending != revision { return false; }
     // Every published schedule must describe its recorded terminal
@@ -5131,13 +5137,14 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
             bytes_dispose(&s.old.input);
             s.old.input = s.draft.input;
         }
-        s.old.deltas.length = 0;
         s.old.read_dispatches = 0;
         s.old.clock_dispatches = 0;
         s.old.print_dispatches = 0;
         s.old.transfer_dispatches = 0;
         s.old.heap_dispatches = 0;
         s.old.stats = s.draft.stats;
+        // The new revision has no outgoing edits. Discard still needs the old list until acceptance.
+        release_projected_edits(s);
     } else {
         // The initial recording just built its plan. Only a replacement
         // trace retires a previous plan and its accepted storage.
@@ -5164,9 +5171,8 @@ export fn tw_native_accept(s: Serial*, revision: u32): bool {
     var prior = s.prior;
     if s.accepted != 0 && !s.unchanged && s.coupled != 0 && prior != null &&
         prior.follows == s && prior.pending == 0 && prior.accepted == s.coupled &&
-        prior.projected == s.coupled && prior.old.deltas.capacity != 0 {
-        vector_dispose(&prior.old.deltas);
-        prior.old.stats.history = history_storage(prior,&prior.old);
+        prior.projected == s.coupled {
+        release_projected_edits(prior);
     }
     s.draft = default;
     s.accepted = revision;

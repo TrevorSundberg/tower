@@ -1,0 +1,846 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+
+import tower;
+import library.js;
+import library.js_async;
+import library.bytes;
+import library.bytes_types;
+import {text_span} from library.byte_span;
+import {text_copy} from library.text_builder;
+import library.vector;
+import library.js.values;
+import library.js.timers;
+import library.js.node;
+
+// Async suites over the JavaScript bridge, in the manner of node:test. A test
+// file registers suites (describe) and tests (test) with optional hooks
+// (before, after), skip reasons and timeouts, and the framework runs them in
+// order, each test in a fiber of its own (library/js_async), so test code
+// waits for promises with wait(). A test fails when its fiber throws: an
+// assertion that fails (library.js.assertions), an exception that
+// JavaScript threw and the test did not expect (.must(), wait()), or a trap.
+//
+// A test file is a Tower program with one export, test_main(host), that
+// the generated Node launcher (library.js_launchers) calls with { argv, launcher, import }:
+//
+//     export fn test_main(host: u32): u32 { return run_test_file(host, register); }
+//     fn register(): void { describe("suite", suite, 0); test("alone", alone, 0); }
+//
+// Standalone, a file prints its results as node:test's spec reporter does.
+// With TOWER_TEST_REPORTER=events it
+// prints one line per event, which the runner collects and prints in order.
+
+// ---------------------------------------------------------------- registry
+
+enum TestKind: u8 { Suite, Test }
+
+struct TestHook { body: function(void, Test*); context: usize; }
+
+struct TestNode {
+    kind: TestKind;
+    name: u8*;
+    body: function(void, Test*);
+    context: usize;
+    // Null: run it. Otherwise the reason to skip it ("" for none).
+    skipping: u8*;
+    // Milliseconds after which it fails; 0 for no limit.
+    timeout: f64;
+    parent: TestNode*;
+    children: vector(TestNode*);
+    befores: vector(TestHook*);
+    afters: vector(TestHook*);
+}
+
+// What a test (or hook) receives.
+struct Test {
+    node: TestNode*;
+    // The context word given at registration.
+    context: usize;
+    skipped: bool;
+    skip_reason: JsValue;
+    mocks: vector(TestMock*);
+    // The first uncaught exception or unhandled rejection while it ran (or undefined).
+    uncaught: JsValue;
+    // Its diagnostic lines (an array, or undefined).
+    diagnostics: JsValue;
+}
+
+// A method replaced for the duration of a test (t.mock.method in node:test).
+struct TestMock {
+    object: JsValue;
+    key: JsValue;
+    original: JsValue;
+    implementation: JsValue;
+    // Arrays of the arguments of each call.
+    calls: vector(u32);
+    id: usize;
+    own: bool;
+}
+
+struct TestCounts { tests: u32; suites: u32; pass: u32; fail: u32; cancelled: u32; skipped: u32; todo: u32; }
+
+struct TestState {
+    root: TestNode*;
+    current: TestNode*;
+    register: function(void);
+    host: JsValue;
+    settings: TestSettings;
+    listener: JsValue;
+    timed_out: bool;
+    // A file-wide filter like node --test-skip-pattern (a RegExp or undefined).
+    skip_pattern: JsValue;
+    // Like node --test-name-pattern (a RegExp or undefined).
+    name_pattern: JsValue;
+    counts: TestCounts;
+    failures: JsValue;
+    start: f64;
+    timeout_marker: JsValue;
+    // The test that runs now, which an uncaught exception or unhandled rejection fails.
+    running: Test*;
+    // Those that happened while no test ran.
+    uncaught: JsValue;
+}
+
+var test_state: TestState = default;
+var test_mock_id: usize = 0;
+
+// The suite that registration adds to (the file itself at first).
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_current_suite
+fn test_current_suite(): TestNode* {
+    if test_state.root == null {
+        test_state.root = alloc(TestNode, 1);
+        *test_state.root = default;
+        test_state.root.kind = TestKind.Suite;
+        test_state.root.name = "";
+        test_state.current = test_state.root;
+    }
+    return test_state.current;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_node
+fn test_node(kind: TestKind, name: u8*, skipping: u8*, timeout: f64): TestNode* {
+    test_current_suite();
+    var node = alloc(TestNode, 1);
+    *node = default;
+    node.kind = kind;
+    node.name = text_copy(text_span(name));
+    node.skipping = skipping == null ? null : text_copy(text_span(skipping));
+    node.timeout = timeout;
+    node.parent = test_state.current;
+    vector_push(&test_state.current.children, node);
+    return node;
+}
+
+// describe(name, body, context): body(context) registers the suite's tests at once.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower describe
+fn describe(name: u8*, body: function(void, usize), context: usize): void {
+    describe_options(name, null, 0.0, body, context);
+}
+// With a skip reason (null: run) and a timeout in milliseconds (0: none) for the whole suite.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower describe_options
+fn describe_options(name: u8*, skipping: u8*, timeout: f64, body: function(void, usize), context: usize): void {
+    var node = test_node(TestKind.Suite, name, skipping, timeout);
+    var outer = test_state.current;
+    test_state.current = node;
+    body(context);
+    test_state.current = outer;
+}
+
+// test(name, body, context): body(t) runs in a fiber; t.context is the context word.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test
+fn test(name: u8*, body: function(void, Test*), context: usize): void {
+    var node = test_node(TestKind.Test, name, null, 0.0);
+    node.body = body;
+    node.context = context;
+}
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_options
+fn test_options(name: u8*, skipping: u8*, timeout: f64, body: function(void, Test*), context: usize): void {
+    var node = test_node(TestKind.Test, name, skipping, timeout);
+    node.body = body;
+    node.context = context;
+}
+// A test that is skipped, with its reason.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_skip
+fn test_skip(name: u8*, reason: u8*): void {
+    test_node(TestKind.Test, name, reason, 0.0);
+}
+
+// Hooks of the current suite (or of the file): before its first test, after its last.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower before
+fn before(body: function(void, Test*), context: usize): void {
+    var suite = test_current_suite();
+    var hook = alloc(TestHook, 1);
+    hook.body = body;
+    hook.context = context;
+    vector_push(&suite.befores, hook);
+}
+// h264-mp4-encoder 2.0.0 test/support/testing.tower after
+fn after(body: function(void, Test*), context: usize): void {
+    var suite = test_current_suite();
+    var hook = alloc(TestHook, 1);
+    hook.body = body;
+    hook.context = context;
+    vector_push(&suite.afters, hook);
+}
+
+// ---------------------------------------------------------------- inside tests
+
+// await value in an async function: the fulfilled value; a rejection
+// propagates as an exception that fails the test unless something expects it.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower wait
+fn wait(value: JsValue): JsValue { return js_await(value).must(); }
+
+// The settled value, or a failed value with the rejection pending.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower settle
+fn settle(value: JsValue): JsValue { return js_await(value); }
+
+// callback(context, undefined) in a fiber of its own, as calling an async
+// function: a promise for its result, which rejects if it throws.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower spawn
+fn spawn(callback: function(JsValue, usize, JsValue), context: usize): JsValue {
+    return js_async(callback, context);
+}
+
+// A promise that resolves with `value` after `milliseconds`.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower sleep_value
+fn sleep_value(milliseconds: f64, value: JsValue): JsValue {
+    var resolve = js_undefined();
+    var reject = js_undefined();
+    var promise = js_promise(&resolve, &reject);
+    js_set_timeout_with(resolve, milliseconds, value);
+    return promise;
+}
+// h264-mp4-encoder 2.0.0 test/support/testing.tower sleep
+fn sleep(milliseconds: f64): JsValue { return sleep_value(milliseconds, js_undefined()); }
+
+// performance.now()
+// h264-mp4-encoder 2.0.0 test/support/testing.tower now
+fn now(): f64 { return js_now(); }
+
+// t.skip(reason) in node:test (skip is a reserved word): the test counts as skipped; it returns by itself.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower Test_skip_with
+fn Test_skip_with(t: Test*, reason: u8*): void {
+    if t.skipped { t.skip_reason.release(); }
+    t.skipped = true;
+    t.skip_reason = js_text(reason).keep();
+}
+
+// t.diagnostic(text)
+// As in node:test, the lines follow the test's own line.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower Test_diagnostic
+fn Test_diagnostic(t: Test*, text: JsValue): void {
+    if t.diagnostics.is_undefined() { t.diagnostics = js_array().keep(); }
+    t.diagnostics.push(text);
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_report_diagnostics
+fn test_report_diagnostics(t: Test*, depth: u32): void {
+    if t.diagnostics.is_undefined() { return; }
+    var count = t.diagnostics.length();
+    for (var i: u32 = 0; i < count; i++) {
+        var event = js_object();
+        event.set_literal("type", "diagnostic");
+        event.set_number("depth", convert(f64, depth));
+        event.set("text", t.diagnostics.at(i));
+        test_report(event);
+    }
+    t.diagnostics.release();
+    t.diagnostics = js_undefined();
+}
+
+// t.mock.method(object, name, implementation): calls are recorded and go to
+// `implementation` (a function, or undefined for one that does nothing);
+// the original returns when the test ends.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower Test_mock_method
+fn Test_mock_method(t: Test*, object: JsValue, name: JsValue, implementation: JsValue): TestMock* {
+    var mock = alloc(TestMock, 1);
+    *mock = default;
+    mock.object = object.dup().keep();
+    mock.key = name.dup().keep();
+    mock.original = object.get_key(name).keep();
+    mock.implementation = implementation.dup().keep();
+    test_mock_id++;
+    mock.id = test_mock_id;
+    mock.own = js_global("Object").call2("hasOwn", object, name).truthy();
+    object.set_key(name, js_function_arguments(test_mock_call, mock.id));
+    vector_push(&t.mocks, mock);
+    return mock;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_mock_call
+fn test_mock_call(context: usize, arguments: JsValue): JsValue {
+    // A saved JavaScript function can be called after its test finishes.
+    // Pass an ID, never a pointer to a mock that cleanup may have freed.
+    var running = test_state.running;
+    if running == null { return js_undefined(); }
+    var mock: TestMock* = null;
+    foreach (var item in &running.mocks) {
+        if item.id == context { mock = item; break; }
+    }
+    if mock == null { return js_undefined(); }
+    vector_push(&mock.calls, arguments.dup().keep().handle);
+    if !mock.implementation.is_function() { return js_undefined(); }
+    return mock.implementation.call2("apply", js_undefined(), arguments);
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower TestMock_call_count
+fn TestMock_call_count(mock: TestMock*): u32 { return convert(u32, mock.calls.length); }
+// The arguments of call `index` (an array).
+// h264-mp4-encoder 2.0.0 test/support/testing.tower TestMock_arguments
+fn TestMock_arguments(mock: TestMock*, index: u32): JsValue { return js_value(mock.calls.data[index]); }
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_restore_mocks
+fn test_restore_mocks(t: Test*): void {
+    var count = t.mocks.length;
+    while count > 0 {
+        count--;
+        var mock = t.mocks.data[count];
+        if mock.own { mock.object.set_key(mock.key, mock.original); }
+        else { js_global("Reflect").call2("deleteProperty", mock.object, mock.key); }
+        mock.object.release();
+        mock.key.release();
+        mock.original.release();
+        mock.implementation.release();
+        foreach (var handle in &mock.calls) { js_value(handle).release(); }
+        vector_dispose(&mock.calls);
+        free(mock);
+    }
+    vector_dispose(&t.mocks);
+}
+
+// ---------------------------------------------------------------- running
+
+// Set a host for a custom launcher or a child process which only runs a helper.
+fn test_set_host(host: JsValue): void {
+    test_state.host.release();
+    test_state.host = host.dup().keep();
+}
+
+// A synchronous reporter receives each event in order. Without one, the Node
+// launcher prints its ordinary summary or newline-delimited event stream.
+// Filters are regular expressions or undefined. Their input handles are borrowed.
+struct TestSettings {
+    report: function(void, usize, JsValue);
+    context: usize;
+    events: bool;
+    skip_pattern: JsValue;
+    name_pattern: JsValue;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower run_test_file
+fn run_test_file(host_handle: u32, register: function(void)): u32 {
+    var settings: TestSettings = {
+        events: js_process_env("TOWER_TEST_REPORTER").equals("events"),
+        skip_pattern: test_pattern("TOWER_TEST_SKIP_PATTERN"),
+        name_pattern: test_pattern("TOWER_TEST_NAME_PATTERN"), ..default
+    };
+    return run_tests(js_value(host_handle), register, settings).handle;
+}
+
+// Run one registry at a time in a bridge instance. An assert or rejected
+// promise fails its test. The resulting Promise resolves to the exit code.
+fn run_tests(host: JsValue, register: function(void), settings: TestSettings): JsValue {
+    if test_state.register != null {
+        return js_throw_error(JsErrorKind.Error, "A test file is still active in this instance");
+    }
+    test_set_host(host);
+    test_state.register = register;
+    test_state.settings = settings;
+    test_state.failures = js_array().keep();
+    test_state.timeout_marker = js_object().keep();
+    test_state.skip_pattern = settings.skip_pattern.failed() ? js_undefined() : settings.skip_pattern.dup().keep();
+    test_state.name_pattern = settings.name_pattern.failed() ? js_undefined() : settings.name_pattern.dup().keep();
+    test_state.uncaught = js_array().keep();
+    test_state.listener = js_undefined();
+    if js_is_node() {
+        var process = js_global("process");
+        test_state.listener = js_function(test_uncaught, 0).keep();
+        process.call2("on", js_literal("unhandledRejection"), test_state.listener);
+        process.call2("on", js_literal("uncaughtException"), test_state.listener);
+    }
+    return js_async(test_file_fiber, 0);
+}
+
+fn test_dispose_node(node: TestNode*): void {
+    foreach (var child in &node.children) { test_dispose_node(child); }
+    foreach (var hook in &node.befores) { free(hook); }
+    foreach (var hook in &node.afters) { free(hook); }
+    vector_dispose(&node.children);
+    vector_dispose(&node.befores);
+    vector_dispose(&node.afters);
+    if node.parent != null { free(node.name); }
+    if node.skipping != null { free(node.skipping); }
+    free(node);
+}
+
+fn test_dispose(): void {
+    if !test_state.listener.is_undefined() {
+        var process = js_global("process");
+        process.call2("off", js_literal("unhandledRejection"), test_state.listener);
+        process.call2("off", js_literal("uncaughtException"), test_state.listener);
+        test_state.listener.release();
+        test_state.listener = js_undefined();
+    }
+    // A timed-out fiber may still use its test, hooks, names and host.
+    // The file runner terminates that process. Never reuse that registry.
+    if test_state.timed_out { return; }
+    test_dispose_node(test_state.root);
+    test_state.host.release();
+    test_state.failures.release();
+    test_state.timeout_marker.release();
+    test_state.skip_pattern.release();
+    test_state.name_pattern.release();
+    test_state.uncaught.release();
+    test_state = default;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_uncaught
+fn test_uncaught(context: usize, error: JsValue): JsValue {
+    if error.is_undefined() { error = js_error(JsErrorKind.Error, "Unhandled rejection with undefined"); }
+    var t = test_state.running;
+    if t != null {
+        if t.uncaught.is_undefined() { t.uncaught = error.dup().keep(); }
+    } else {
+        test_state.uncaught.push(error);
+    }
+    return js_undefined();
+}
+
+// The launcher's arguments, and its import(specifier).
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_argv
+fn test_argv(): JsValue { return test_state.host.get("argv"); }
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_import
+fn test_import(specifier: JsValue): JsValue { return test_state.host.get("import").invoke1(specifier); }
+// The generated launcher lives beside the compiled tests.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_launcher
+fn test_launcher(): JsValue { return test_state.host.get("launcher"); }
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_build_root
+fn test_build_root(): JsValue { return js_path_dirname(test_launcher()); }
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_build_path
+fn test_build_path(relative: u8*): JsValue { return js_path_join(test_build_root(), js_text(relative)); }
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_file_fiber
+fn test_file_fiber(context: usize, unused: JsValue): JsValue {
+    test_state.start = now();
+    test_current_suite();
+    var registered = js_async(test_register_fiber, 0);
+    var failed = settle(registered);
+    if failed.failed() {
+        // A file that cannot even register fails as one test, as node:test reports it.
+        var error = js_exception();
+        test_state.counts.tests++;
+        test_state.counts.fail++;
+        test_report_test(test_state.root, js_literal("test file"), 0, js_literal("fail"), 0.0, error, js_undefined());
+    } else {
+        test_run_children(test_state.root, 0, 0.0, false, false, js_undefined());
+    }
+    var stray = test_state.uncaught.length();
+    for (var i: u32 = 0; i < stray; i++) {
+        test_state.counts.tests++;
+        test_state.counts.fail++;
+        test_report_test(test_state.root, js_literal("uncaught error outside a test"), 0, js_literal("fail"), 0.0,
+            test_state.uncaught.at(i), js_undefined());
+    }
+    test_report_summary();
+    var result = js_int(test_state.counts.fail + test_state.counts.cancelled == 0 ? 0 : 1);
+    test_dispose();
+    return result;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_register_fiber
+fn test_register_fiber(context: usize, unused: JsValue): JsValue {
+    test_state.register();
+    return js_undefined();
+}
+
+struct TestHookRun { hook: TestHook*; t: Test; }
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_hook_fiber
+fn test_hook_fiber(context: usize, unused: JsValue): JsValue {
+    var run = bits(TestHookRun*, context);
+    run.hook.body(&run.t);
+    if js_pending() { return {handle: JsHandle.Failed}; }
+    return js_undefined();
+}
+
+// Runs a hook of a suite: undefined, or the error if it failed, or `late` if it took too long.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_run_hook
+fn test_run_hook(suite: TestNode*, hook: TestHook*, depth: u32, deadline: f64, late: u8*): JsValue {
+    var run = alloc(TestHookRun, 1);
+    run.hook = hook;
+    test_init(&run.t);
+    run.t.context = hook.context;
+    run.t.node = suite;
+    test_state.running = &run.t;
+    var result = test_await_until(js_async(test_hook_fiber, bits(usize, run)), deadline);
+    test_state.running = null;
+    var error = result.failed() ? js_exception() : run.t.uncaught.dup();
+    if result.failed() && error.is_undefined() { error = js_error(JsErrorKind.Error, "Hook threw undefined"); }
+    test_restore_mocks(&run.t);
+    test_report_diagnostics(&run.t, depth);
+    // A hook that timed out may still run: its state stays allocated.
+    if result.same(test_state.timeout_marker) {
+        test_state.timed_out = true;
+        return js_error(JsErrorKind.Error, late);
+    }
+    run.t.skip_reason.release();
+    run.t.uncaught.release();
+    free(run);
+    return error;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_fiber
+fn test_fiber(context: usize, unused: JsValue): JsValue {
+    var t = bits(Test*, context);
+    t.node.body(t);
+    // An exception that nothing took fails the test, as an uncaught one does.
+    if js_pending() { return {handle: JsHandle.Failed}; }
+    return js_undefined();
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_matches
+fn test_matches(pattern: JsValue, name: u8*): bool {
+    if pattern.is_undefined() { return false; }
+    return pattern.call1("test", js_text(name)).truthy();
+}
+
+// Whether a test or suite takes part, as node's --test-skip-pattern and
+// --test-name-pattern decide: a name that the skip pattern matches leaves
+// it out; with a name pattern, a test runs when its name or the name of a
+// suite around it matches, and a suite appears when one of its tests runs.
+// `selected`: a suite around it matched the name pattern.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_visible
+fn test_visible(node: TestNode*, selected: bool): bool {
+    if test_matches(test_state.skip_pattern, node.name) { return false; }
+    if test_state.name_pattern.is_undefined() { return true; }
+    var here = selected || test_matches(test_state.name_pattern, node.name);
+    if here || node.kind == TestKind.Test { return here; }
+    foreach (var child in &node.children) {
+        if test_visible(child, false) { return true; }
+    }
+    return false;
+}
+
+// Runs the children of a suite. `deadline` (performance.now() time, 0 for none)
+// limits the whole suite; `skipping` marks everything skipped; `selected`: the
+// suite or one around it matched the name pattern; `hook_error`: that of a
+// before hook of a suite around it, which fails every test here, or undefined.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_run_children
+fn test_run_children(suite: TestNode*, depth: u32, deadline: f64, skipping: bool, selected: bool, hook_error: JsValue): bool {
+    var ok = true;
+    var runs_hooks = !skipping && hook_error.is_undefined();
+    if runs_hooks {
+        foreach (var hook in &suite.befores) {
+            hook_error = test_run_hook(suite, hook, depth, deadline, "a before hook timed out");
+            if !hook_error.is_undefined() { break; }
+        }
+    }
+    var hooks_failed = !hook_error.is_undefined();
+    var cancelled = false;
+    foreach (var child in &suite.children) {
+        if !test_visible(child, selected) { continue; }
+        var scope = js_scope_open();
+        if child.kind == TestKind.Suite {
+            var child_deadline = deadline;
+            if child.timeout > 0.0 {
+                var limit = now() + child.timeout;
+                if child_deadline == 0.0 || limit < child_deadline { child_deadline = limit; }
+            }
+            test_state.counts.suites++;
+            var start_event = js_object();
+            start_event.set_literal("type", "start");
+            start_event.set_number("depth", convert(f64, depth));
+            start_event.set("name", js_text(child.name));
+            test_report(start_event);
+            var started = now();
+            var child_skipping = skipping || child.skipping != null;
+            var child_selected = selected || test_matches(test_state.name_pattern, child.name);
+            var child_ok = test_run_children(child, depth + 1, child_deadline, child_skipping, child_selected, hook_error);
+            if !child_ok { ok = false; }
+            var end_event = js_object();
+            end_event.set_literal("type", "suite");
+            end_event.set_number("depth", convert(f64, depth));
+            end_event.set("name", js_text(child.name));
+            end_event.set("status", js_literal(child_ok ? "pass" : "fail"));
+            end_event.set_number("ms", now() - started);
+            test_report(end_event);
+        } else {
+            test_state.counts.tests++;
+            if hooks_failed {
+                test_state.counts.fail++;
+                ok = false;
+                test_report_test(child, js_text(child.name), depth, js_literal("fail"), 0.0, hook_error, js_undefined());
+            } else if cancelled {
+                test_state.counts.cancelled++;
+                ok = false;
+                test_report_test(child, js_text(child.name), depth, js_literal("cancelled"), 0.0,
+                    js_error(JsErrorKind.Error, "the suite timed out"), js_undefined());
+            } else if skipping || child.skipping != null {
+                test_state.counts.skipped++;
+                var reason = child.skipping != null ? js_text(child.skipping) : js_undefined();
+                test_report_test(child, js_text(child.name), depth, js_literal("skip"), 0.0, js_undefined(), reason);
+            } else {
+                var outcome = test_run_one(child, depth, deadline);
+                if outcome == TestOutcome.Fail { ok = false; }
+                if outcome == TestOutcome.Timeout {
+                    ok = false;
+                    cancelled = deadline != 0.0 && now() >= deadline;
+                }
+            }
+        }
+        scope.close();
+    }
+    if runs_hooks {
+        foreach (var hook in &suite.afters) {
+            var error = test_run_hook(suite, hook, depth, deadline, "an after hook timed out");
+            if !error.is_undefined() {
+                ok = false;
+                test_state.counts.tests++;
+                test_state.counts.fail++;
+                test_report_test(suite, js_literal("after hook"), depth, js_literal("fail"), 0.0, error, js_undefined());
+            }
+        }
+    }
+    return ok && !hooks_failed;
+}
+
+enum TestOutcome: u8 { Pass, Fail, Skip, Timeout }
+
+// Waits for a promise until a deadline (0: none). The timeout marker comes back when it is late.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_await_until
+fn test_await_until(promise: JsValue, deadline: f64): JsValue {
+    if deadline == 0.0 { return js_await(promise); }
+    var remaining = deadline - now();
+    if remaining < 0.0 { remaining = 0.0; }
+    return test_await_within(promise, remaining);
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_await_within
+fn test_await_within(promise: JsValue, milliseconds: f64): JsValue {
+    var resolve = js_undefined();
+    var reject = js_undefined();
+    var late = js_promise(&resolve, &reject);
+    var timer = js_set_timeout_with(resolve, milliseconds, test_state.timeout_marker);
+    var result = js_await(js_global("Promise").call1("race", js_array2(promise, late)));
+    var failed = result.failed();
+    var error = failed ? js_exception() : js_undefined();
+    js_clear_timeout(timer);
+    if failed { return js_throw(error); }
+    return result;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_run_one
+fn test_run_one(node: TestNode*, depth: u32, deadline: f64): TestOutcome {
+    var t = alloc(Test, 1);
+    test_init(t);
+    t.node = node;
+    t.context = node.context;
+    var started = now();
+    var limit = deadline;
+    if node.timeout > 0.0 {
+        var own = started + node.timeout;
+        if limit == 0.0 || own < limit { limit = own; }
+    }
+    test_state.running = t;
+    var result = test_await_until(js_async(test_fiber, bits(usize, t)), limit);
+    test_state.running = null;
+    var duration = now() - started;
+    var outcome = TestOutcome.Pass;
+    var error = js_undefined();
+    if result.failed() {
+        outcome = TestOutcome.Fail;
+        error = js_exception();
+    } else if !t.uncaught.is_undefined() {
+        outcome = TestOutcome.Fail;
+        error = t.uncaught;
+    } else if result.same(test_state.timeout_marker) {
+        outcome = TestOutcome.Timeout;
+        var allowed = limit - started;
+        error = fmt("test timed out after {}ms").n(allowed).js();
+        error = js_new1("Error", error);
+    } else if t.skipped {
+        outcome = TestOutcome.Skip;
+    }
+    test_restore_mocks(t);
+    var status = js_literal("pass");
+    if outcome == TestOutcome.Pass { test_state.counts.pass++; }
+    if outcome == TestOutcome.Fail || outcome == TestOutcome.Timeout {
+        test_state.counts.fail++;
+        status = js_literal("fail");
+    }
+    if outcome == TestOutcome.Skip {
+        test_state.counts.skipped++;
+        status = js_literal("skip");
+    }
+    test_report_test(node, js_text(node.name), depth, status, duration, error, t.skipped ? t.skip_reason : js_undefined());
+    test_report_diagnostics(t, depth);
+    if result.same(test_state.timeout_marker) { test_state.timed_out = true; }
+    else {
+        t.skip_reason.release();
+        t.uncaught.release();
+        free(t);
+    }
+    return outcome;
+}
+
+// ---------------------------------------------------------------- reporting
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_report_test
+fn test_report_test(node: TestNode*, name: JsValue, depth: u32, status: JsValue, ms: f64, error: JsValue, reason: JsValue): void {
+    var event = js_object();
+    event.set_literal("type", "test");
+    event.set_number("depth", convert(f64, depth));
+    event.set("name", name);
+    event.set("status", status);
+    event.set_number("ms", ms);
+    if !error.is_undefined() { event.set("error", test_error_text(error)); }
+    if !reason.is_undefined() { event.set("reason", reason); }
+    if status.equals("fail") || status.equals("cancelled") {
+        var failure = js_object();
+        failure.set("name", test_full_name(node, name));
+        failure.set("error", event.get("error"));
+        test_state.failures.push(failure);
+    }
+    test_report(event);
+}
+
+// The names of the suites around a test and its own, as one line.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_full_name
+fn test_full_name(node: TestNode*, name: JsValue): JsValue {
+    var parts = js_array();
+    var at = node.parent;
+    while at != null && at != test_state.root {
+        parts.call1("unshift", js_text(at.name));
+        at = at.parent;
+    }
+    parts.push(name);
+    return parts.call1("join", js_literal(" > "));
+}
+
+// How an error reads in a report: its stack (which starts with its name and
+// message), or String(error); and the other properties an assertion set.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_error_text
+fn test_error_text(error: JsValue): JsValue {
+    var stack = error.is_object() ? error.get("stack") : js_undefined();
+    if js_pending() { js_exception(); stack = js_undefined(); }
+    var text = stack.is_string() ? stack : js_text_of(error);
+    if js_pending() { js_exception(); text = js_literal("(an error that cannot be printed)"); }
+    return text;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_report
+fn test_report(event: JsValue): void {
+    var process = js_global("process");
+    if test_state.settings.report != null {
+        test_state.settings.report(test_state.settings.context, event);
+        return;
+    }
+    if test_state.settings.events {
+        process.get("stdout").call1("write", fmt("{}{}\n").s(TestEventMarker).j(event).js());
+        return;
+    }
+    var lines = test_format_event(event);
+    if !lines.is_undefined() { process.get("stdout").call1("write", lines); }
+}
+
+// Event lines start with this, so they stand out from other output.
+var TestEventMarker: u8* = "%%tower-test%% ";
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_report_summary
+fn test_report_summary(): void {
+    var event = test_counts_object(&test_state.counts);
+    event.set_literal("type", "summary");
+    event.set_number("ms", now() - test_state.start);
+    event.set("failures", test_state.failures);
+    test_report(event);
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_counts_object
+fn test_counts_object(counts: TestCounts*): JsValue {
+    var event = js_object();
+    event.set_number("tests", convert(f64, counts.tests));
+    event.set_number("suites", convert(f64, counts.suites));
+    event.set_number("pass", convert(f64, counts.pass));
+    event.set_number("fail", convert(f64, counts.fail));
+    event.set_number("cancelled", convert(f64, counts.cancelled));
+    event.set_number("skipped", convert(f64, counts.skipped));
+    event.set_number("todo", convert(f64, counts.todo));
+    return event;
+}
+
+// Lines in the format of node:test's spec reporter for one event, or undefined.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_format_event
+fn test_format_event(event: JsValue): JsValue {
+    var type = event.get("type");
+    var depth = event.get_i32("depth");
+    var indent = js_literal("  ").call1("repeat", js_int(depth));
+    if type.equals("start") {
+        return fmt("{}▶ {}\n").v(indent).v(event.get("name")).js();
+    }
+    if type.equals("diagnostic") {
+        return fmt("{}ℹ {}\n").v(indent).v(event.get("text")).js();
+    }
+    if type.equals("suite") || type.equals("test") {
+        var status = event.get("status");
+        var mark = "✔";
+        if status.equals("fail") { mark = "✖"; }
+        if status.equals("skip") { mark = "﹣"; }
+        if status.equals("cancelled") { mark = "✖"; }
+        var line = fmt("{}{} {} ({}ms)").v(indent).s(mark).v(event.get("name")).n(test_round_ms(event.get_number("ms"))).js();
+        if status.equals("skip") {
+            var reason = event.get("reason");
+            line = fmt("{} # {}").v(line).v(reason.is_undefined() ? js_literal("SKIP") : reason).js();
+        }
+        if status.equals("cancelled") { line = fmt("{} # cancelled").v(line).js(); }
+        var error = event.get("error");
+        if !error.is_undefined() {
+            var detail = error.call1("split", js_literal("\n")).call1("join", fmt("\n{}  ").v(indent).js());
+            line = fmt("{}\n{}  {}").v(line).v(indent).v(detail).js();
+        }
+        return fmt("{}\n").v(line).js();
+    }
+    if type.equals("summary") { return test_format_summary(event); }
+    return js_undefined();
+}
+
+// node:test rounds durations to the nanoseconds of its clock; four decimals.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_round_ms
+fn test_round_ms(ms: f64): f64 {
+    return js_global("Math").call1("round", js_number(ms * 10000.0)).number() / 10000.0;
+}
+
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_format_summary
+fn test_format_summary(event: JsValue): JsValue {
+    var text = fmt("ℹ tests {}\nℹ suites {}\nℹ pass {}\nℹ fail {}\nℹ cancelled {}\nℹ skipped {}\nℹ todo {}\nℹ duration_ms {}\n")
+        .v(event.get("tests")).v(event.get("suites")).v(event.get("pass")).v(event.get("fail")).v(event.get("cancelled"))
+        .v(event.get("skipped")).v(event.get("todo")).n(test_round_ms(event.get_number("ms"))).js();
+    var failures = event.get("failures");
+    var count = failures.length();
+    if count == 0 { return text; }
+    text = fmt("{}\n✖ failing tests:\n").v(text).js();
+    for (var i: u32 = 0; i < count; i++) {
+        var failure = failures.at(i);
+        var error = failure.get("error");
+        var detail = error.is_undefined() ? js_literal("") : error.call1("split", js_literal("\n")).call1("join", js_literal("\n  "));
+        text = fmt("{}\n✖ {}\n  {}\n").v(text).v(failure.get("name")).v(detail).js();
+    }
+    return text;
+}
+
+// A Test with no values yet (default would make its JsValue fields failed values, not undefined).
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_init
+fn test_init(t: Test*): void {
+    *t = default;
+    t.skip_reason = js_undefined();
+    t.uncaught = js_undefined();
+    t.diagnostics = js_undefined();
+}
+
+// A RegExp from an environment variable (TOWER_TEST_SKIP_PATTERN, TOWER_TEST_NAME_PATTERN), or undefined
+// when it is not set or empty.
+// h264-mp4-encoder 2.0.0 test/support/testing.tower test_pattern
+fn test_pattern(name: u8*): JsValue {
+    var text = js_process_env(name);
+    if !text.is_string() || text.length() == 0 { return js_undefined(); }
+    return js_new1("RegExp", text).must();
+}

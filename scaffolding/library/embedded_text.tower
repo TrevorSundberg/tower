@@ -1,0 +1,77 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+//
+// The text that the package embeds for a module (library.packed_module): base91 of the module's size, 4 bytes
+// little-endian, and its DEFLATE data. base91 here: the 91 printable ASCII characters from 33 to 126 except " < and \
+// are the digits 0 to 90 in that order; every two characters are 13 bits (the low digit first; the bits of the bytes
+// least significant first), and the encoder pads the last 13 with zeros. That is 1.23 characters a byte (base85 needs
+// 1.25), and the text can stand in a JavaScript string in quotes, or in an inline script, without escapes.
+// The entry points' decoder (library.wasm_unpack) turns these texts into the modules.
+import tower;
+import library.format_error;
+import library.inflate;
+
+// No embedded module comes near this; a damaged size must not reserve memory without bound.
+var EmbeddedSizeLimit: usize = 268435456;
+// Each byte's digit, or 255 for a byte outside the alphabet; made by the first decode.
+var embedded_digits: u8[256] = default;
+var embedded_digits_ready: bool = false;
+
+// Decodes base91 in place. The byte count (the encoder's padding can add one zero byte at the end), or -1 for damaged
+// text: an odd length, a character outside the alphabet, or two characters above 8191.
+// h264-mp4-encoder 2.0.0 src/lib/compression/embedded_text.tower embedded_base91_decode
+fn embedded_base91_decode(text: u8*, length: usize): i64 {
+    if (length & 1) != 0 { return -1; }
+    if !embedded_digits_ready {
+        for (var c: u32 = 0; c < 256; c++) {
+            var outside = c < 33 || c > 126 || c == 34 || c == 60 || c == 92;
+            var digit = c - 33 - (c > 34 ? 1 : 0) - (c > 60 ? 1 : 0) - (c > 92 ? 1 : 0);
+            embedded_digits[c] = outside ? 255 : convert(u8, digit);
+        }
+        embedded_digits_ready = true;
+    }
+    var digits = &embedded_digits[0];
+    var bits: u32 = 0;
+    var count: u32 = 0;
+    var written: usize = 0;
+    // Bit 13 or above: a value above 8191, or a character outside the alphabet (its 255 has bit 7, moved to bit 13).
+    var damaged: u32 = 0;
+    for (var at: usize = 0; at < length; at += 2) {
+        var low = convert(u32, digits[convert(usize, text[at])]);
+        var high = convert(u32, digits[convert(usize, text[at + 1])]);
+        var value = low + high * 91;
+        damaged |= (((low | high) & 128) << 6) | value;
+        bits |= (value & 8191) << count;
+        // 13 more bits make 13 to 20: one byte out, and a second one when 8 are left.
+        text[written] = convert(u8, bits & 255);
+        written++;
+        bits >>= 8;
+        count += 5;
+        if count >= 8 {
+            text[written] = convert(u8, bits & 255);
+            written++;
+            bits >>= 8;
+            count -= 8;
+        }
+    }
+    if (damaged >> 13) != 0 { return -1; }
+    return convert(i64, written);
+}
+
+// Decodes the text's base91 in place. The result is the module's size, or -1 for damaged text; the DEFLATE data then
+// starts at text + 4 and has at most *count - 4 bytes.
+// h264-mp4-encoder 2.0.0 src/lib/compression/embedded_text.tower embedded_text_open
+fn embedded_text_open(text: u8*, length: usize, count: usize*): i64 {
+    var decoded = embedded_base91_decode(text, length);
+    if decoded < 4 { return -1; }
+    var size = convert(usize, text[0]) | (convert(usize, text[1]) << 8) | (convert(usize, text[2]) << 16) | (convert(usize, text[3]) << 24);
+    if size > EmbeddedSizeLimit { return -1; }
+    *count = convert(usize, decoded);
+    return convert(i64, size);
+}
+
+// Inflates what embedded_text_open found into out[0, size). False for damaged data.
+// h264-mp4-encoder 2.0.0 src/lib/compression/embedded_text.tower embedded_text_inflate
+fn embedded_text_inflate(text: u8*, count: usize, out: u8*, size: usize): bool {
+    var result = inflate_span(text + 4, count - 4, out, size);
+    return result.error == FormatError.None && result.produced == size;
+}

@@ -66,10 +66,15 @@ for (const pointerBytes of [4,8]) {
       expect((await inspect(3,'dispatches',0,512)).opcodePage.items).toHaveLength(unseen.opcodeReceipt.reexecuted);
       expect((await writePage(3)).items).toMatchObject([{id:write.occurrence,value:'50'}]);
       expect(await writePage(2)).toEqual(acknowledgedWrite);
-      const rejected = await input(4,'(2+8)/(7-4)',2);
-      expect(rejected.error).toContain('Temporal repair requires a new control path');
-      expect(rejected.graphInputRejected).toEqual({version:2,sourceRevision:1,acceptedRevision:2});
-      expect(rejected.result).toBeUndefined();
+      // The fixture has no division. Its parser now takes a branch this
+      // history never ran and traps. The trap is the repaired revision's result.
+      const trapped = await input(4,'(2+8)/(7-4)',2);
+      expect(trapped.error, trapped.error).toBeUndefined();
+      expect(trapped.result).toMatchObject({status:'error'});
+      expect(trapped.result.error).toContain('Unexpected expression token');
+      expect(trapped.opcodeReceipt).toMatchObject({backend:'graph',version:2,input:4,mode:'repair',
+        trap:{message:'Unexpected expression token'}});
+      const rejection = {version:2,sourceRevision:1,acceptedRevision:2};
       expect((await inspect(3,'rows',0,1)).error).toContain('No matching displayed');
       expect((await inspect(2,'dispatches',0,512)).opcodePage).toEqual(dispatchPage);
       const retainedWrite = await writePage(2);
@@ -78,10 +83,10 @@ for (const pointerBytes of [4,8]) {
       expect(unsupported.error).toBe('Unsupported Graph temporal version');
       const oversized = await input(6,'x'.repeat(65537),2);
       expect(oversized.error).toContain('input limit');
-      expect(oversized.graphInputRejected).toEqual(rejected.graphInputRejected);
+      expect(oversized.graphInputRejected).toEqual(rejection);
       const uploadLimit = await input(7,'x'.repeat(8*1024*1024+1),2);
       expect(uploadLimit.error).toContain('8 MiB');
-      expect(uploadLimit.graphInputRejected).toEqual(rejected.graphInputRejected);
+      expect(uploadLimit.graphInputRejected).toEqual(rejection);
       const stale = await input(8,base,1);
       expect(stale.error).toBe('No matching displayed Graph input revision');
       const same = await input(9,'(2+8)*(7-4)',2);
@@ -92,7 +97,7 @@ for (const pointerBytes of [4,8]) {
       expect(same.trace.rows).toEqual([]);
       expect(same.stream.stdoutEdges).toEqual([]);
       expect((await inspect(9,'dispatches',0,1)).opcodePage.items).toEqual([]);
-      evidence.push({unseen:unseen.opcodeReceipt,rejected,retainedWrite,unsupported,oversized,same:same.opcodeReceipt});
+      evidence.push({unseen:unseen.opcodeReceipt,trapped:trapped.opcodeReceipt,retainedWrite,unsupported,oversized,same:same.opcodeReceipt});
     } finally {
       await page.evaluate(() => window.graphWorker.terminate());
       await info.attach('worker-receipts', {body:JSON.stringify(evidence),contentType:'application/json'});

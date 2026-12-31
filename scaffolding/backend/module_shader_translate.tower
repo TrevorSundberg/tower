@@ -301,13 +301,20 @@ fn sm_global(m: SmModule*, declaration: void*): SmVariable* {
         var value = sem_get(attribute);
         if value.type.record == null { continue; }
         var name = sm_record_name(value.type.record);
+        var previous = space;
         if sm_text_equal(name, "ShaderStorage") { space = SmSpace.Storage; }
         else if sm_text_equal(name, "ShaderUniform") { space = SmSpace.Uniform; }
         else if sm_text_equal(name, "ShaderTexture") { space = SmSpace.Texture; }
         else if sm_text_equal(name, "ShaderWorkgroup") { space = SmSpace.Workgroup; }
         else if sm_text_equal(name, "ShaderPrivate") { space = SmSpace.Private; }
         else if sm_text_equal(name, "ShaderOverride") { space = SmSpace.Override; }
+        else if sm_text_equal(name, "ShaderVertexAttribute") { space = SmSpace.VertexAttribute; }
+        else if sm_text_equal(name, "ShaderVertexOutput") { space = SmSpace.VertexOutput; }
+        else if sm_text_equal(name, "ShaderPointSize") { space = SmSpace.PointSize; }
         else { continue; }
+        if previous != SmSpace.Constant {
+            sm_fail(m, declaration, "Use one shader resource attribute per variable"); return null;
+        }
         if space == SmSpace.Storage || space == SmSpace.Uniform || space == SmSpace.Texture {
             if !sm_attribute_words(attribute, &group, &binding, &dynamic) {
                 sm_fail(m, declaration, "Cannot read the binding of a shader resource"); return null;
@@ -331,6 +338,12 @@ fn sm_global(m: SmModule*, declaration: void*): SmVariable* {
         if type == null { return null; }
         if space == SmSpace.Texture && type.kind != SmKind.Texture {
             sm_fail(m, declaration, "A texture binding needs a Texture2D variable"); return null;
+        }
+        if sm_vertex_port(space) && sm_type_scalar(type) != SmKind.F32 && !sm_integer(type) {
+            sm_fail(m, declaration, "A vertex attribute or output needs a scalar or vector of f32, i32 or u32"); return null;
+        }
+        if space == SmSpace.PointSize && type.kind != SmKind.F32 {
+            sm_fail(m, declaration, "Point size needs an f32"); return null;
         }
         if space == SmSpace.Override && !sm_scalar_kind(type.kind) {
             sm_fail(m, declaration, "An override is a scalar"); return null;

@@ -1,134 +1,156 @@
 import tower;
 import tests.native_opcodes.oracle;
-import host.native_opcode_session;
+import host.native_generic_session;
+import host.native_generic_entry;
 import host.memory;
-import compiler.temporal_opcode_types;
 import library.bytes;
 import library.bytes_types;
 
-// Sites in the optimized coordinates.tower product. Each load feeds a width
-// conversion, a shift into Q32.32 representation and a distinct print.
-var XLoadSite: usize = 6;
-var YLoadSite: usize = 10;
-var SitesPerCoordinate: usize = 4;
+// Edits of the optimized coordinates.tower product through the generic
+// temporal session. The program reads both coordinates in one read and
+// prints each through the Q32.32 constructor, one write per coordinate.
 struct Input { x: i32; y: i32; }
+var Coordinates: usize = 2;
 
-extern fn tower_native_record_v1(session: NativeOpcodeSession*): void;
 extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
 extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
 
 fn check(ok: bool, message: u8*): void { if !ok { trap(message,1); } }
-fn verify_output(s: NativeOpcodeSession*, input: u8*): void {
-    fresh(input,sizeof(Input));
-    check(s.effects.length == 2 && oracle_stderr.length == 0 && oracle_position == sizeof(Input),"Fresh read or output count");
+
+// The accepted stdout writes, one per coordinate.
+fn coordinate_write(owner: GenGuest*, which: usize, result: GenGuestWrite*): void {
+    var seen: usize = 0;
+    for (var i: usize = 0; i < tw_native_write_slots(owner); i++) {
+        check(tw_native_write(owner, i, result), "Cannot read an accepted write");
+        if result.stream != 1 || result.size == 0 { continue; }
+        if seen == which { return; }
+        seen++;
+    }
+    trap("Missing coordinate write", 1);
+}
+
+fn verify_output(owner: GenGuest*, input: u8*): void {
+    fresh(input, sizeof(Input));
+    check(oracle_stderr.length == 0 && oracle_position == sizeof(Input), "Fresh read or output count");
     var offset: usize = 0;
-    foreach (var &effect in &s.effects) {
-        check(effect.stream == 1 && offset + effect.bytes.length <= oracle_stdout.length,"Unexpected output stream or size");
-        check(memcmp(effect.bytes.data,oracle_stdout.data+offset,effect.bytes.length) == 0,"Fresh coordinate differs");
-        offset += effect.bytes.length;
+    for (var which: usize = 0; which < Coordinates; which++) {
+        var write: GenGuestWrite = default;
+        coordinate_write(owner, which, &write);
+        check(write.offset == offset && offset + write.size <= oracle_stdout.length, "Unexpected output stream or size");
+        check(memcmp(write.bytes, oracle_stdout.data+offset, write.size) == 0, "Fresh coordinate differs");
+        offset += write.size;
     }
-    check(offset == oracle_stdout.length,"Unexpected fresh output");
+    check(offset == oracle_stdout.length, "Unexpected fresh output");
 }
 
-// A mark must cover exactly the affected bytes in its write. Check both sides
-// independently so a deletion still has an observable old coordinate.
-fn check_marks(c: NativeCandidate*, bytes: ByteBuffer*, other: ByteBuffer*, base: usize, old: bool): void {
-    foreach (var &mark in &c.ranges) {
-        var start = old ? mark.old_start : mark.new_start;
-        var length = old ? mark.old_length : mark.new_length;
-        check(start >= base && start-base <= bytes.length && length <= bytes.length-(start-base),"Mark outside coordinate write");
-    }
-    for (var i: usize = 0; i < bytes.length; ++i) {
-        var hits: usize = 0;
-        foreach (var &mark in &c.ranges) {
-            var start = old ? mark.old_start : mark.new_start;
-            var length = old ? mark.old_length : mark.new_length;
-            if base+i >= start && base+i-start < length { ++hits; }
-        }
-        var changed = i >= other.length || bytes.data[i] != other.data[i];
-        check(hits == (changed ? 1 : 0),"Wrong coordinate write coverage");
+// Every change range lies inside the edited coordinate's write and marks
+// the bytes of the new write it replaces. The marks are kept in covered.
+var MarkedBytes: usize = 64;
+fn check_marks(owner: GenGuest*, revision: u32, before: GenGuestWrite*, which: usize, covered: u8*): void {
+    var metrics: GenGuestMetrics = default;
+    check(tw_native_metrics(owner, &metrics) && metrics.changes != 0, "Changed coordinate had no marks");
+    for (var i: usize = 0; i < metrics.changes; i++) {
+        var mark = tw_native_change(owner, i);
+        check(mark != null && mark.stream == 1, "Wrong marked write");
+        check(mark.old_start >= before.offset && mark.old_start+mark.old_length <= before.offset+before.size, "Mark outside coordinate write");
+        check(mark.new_start >= before.offset && mark.new_start-before.offset+mark.new_length <= MarkedBytes, "Mark outside coordinate write");
+        for (var b: usize = 0; b < mark.new_length; b++) { covered[mark.new_start-before.offset+b] = 1; }
+        printf("mark rev=%zu coordinate=%zu old=%zu+%zu new=%zu+%zu\n", convert(usize, revision), which, mark.old_start, mark.old_length, mark.new_start, mark.new_length);
     }
 }
 
-fn edit(s: NativeOpcodeSession*, input: u8*, revision: usize, byte: usize, noop: bool): void {
-    var c: NativeCandidate = default;
-    defer native_candidate_close(&c);
-    check(native_prepare(s,&c,input,sizeof(Input)),c.problem ?? "Cannot prepare coordinate edit");
-    var start = byte < sizeof(i32) ? XLoadSite : YLoadSite;
-    var count: usize = noop ? 0 : SitesPerCoordinate;
-    check(c.repair.dispatched.length == count && c.validated == sizeof(Input),"Unrelated opcode executed or unvalidated input");
-    if noop { check(c.effects.length == 0 && c.ranges.length == 0,"No-op carried a write mark"); }
-    else {
-        var which: usize = byte < sizeof(i32) ? 0 : 1;
-        check(c.effects.length == 1 && c.effects.data[0].occurrence == s.effects.data[which].occurrence,"Wrong output occurrence");
-        check(c.ranges.length != 0,"Changed coordinate had no marks");
-        for (var i: usize = 0; i < count; ++i) {
-            var id = c.repair.dispatched.data[i];
-            var site = s.history.rows.data[id-1].detail;
-            check(site == start+i,"Unexpected coordinate producer dispatched");
-            printf("dispatch revision=%zu id=%zu site=%zu\n",revision,id,site,0,0,0);
-        }
-        foreach (var &mark in &c.ranges) {
-            check(mark.stream == 1 && mark.occurrence == c.effects.data[0].occurrence,"Wrong marked write");
-            printf("mark rev=%zu id=%zu old=%zu+%zu new=%zu+%zu\n",revision,mark.occurrence,mark.old_start,mark.old_length,mark.new_start,mark.new_length);
-        }
-        var base: usize = which == 0 ? 0 : s.effects.data[0].bytes.length;
-        var before = &s.effects.data[which].bytes;
-        var after = &c.effects.data[0].bytes;
-        check_marks(&c,before,after,base,true);
-        check_marks(&c,after,before,base,false);
+// The accepted and latest revisions, and the work one coordinate's edit redoes.
+struct Revisions { accepted: u32; latest: u32; dispatched: usize[2]; }
+
+fn edit(owner: GenGuest*, r: Revisions*, input: u8*, revision: usize, byte: usize, noop: bool): void {
+    var which: usize = byte < sizeof(i32) ? 0 : 1;
+    var before: GenGuestWrite = default;
+    coordinate_write(owner, which, &before);
+    var old: ByteBuffer = default;
+    defer bytes_dispose(&old);
+    check(bytes_append(&old, before.bytes, before.size), "Cannot keep the accepted coordinate");
+    var covered: u8[64] = default;
+    check(countof(covered) == MarkedBytes, "Mark buffer size");
+    r.latest++;
+    check(tw_native_image(owner, r.accepted, r.latest, input, sizeof(Input)), tw_native_problem(owner) ?? "Cannot prepare coordinate edit");
+    var work: GenGuestPropagation = default;
+    check(tw_native_propagation(owner, &work), "Missing propagation receipt");
+    if noop {
+        check(work.dispatched == 0 && tw_native_same_writes(owner), "A no-op edit dispatched guest work");
+    } else {
+        // Each edit or undo of one coordinate redoes the same work; the other
+        // coordinate's load, conversion, shift and print are reused.
+        check(work.dispatched != 0, "A changed coordinate dispatched nothing");
+        if r.dispatched[which] == 0 { r.dispatched[which] = work.dispatched; }
+        check(work.dispatched == r.dispatched[which], "A coordinate edit dispatched different work");
+        check(work.dispatched < work.occurrences, "A coordinate edit reran the whole program");
+        check_marks(owner, r.latest, &before, which, &covered[0]);
+        printf("dispatch revision=%zu coordinate=%zu rows=%zu of %zu\n", revision, which, work.dispatched, work.occurrences, 0, 0);
     }
-    check(native_accept(s,&c),"Cannot accept coordinate edit");
-    verify_output(s,input);
-    for (var effect: usize = 0; effect < s.effects.length; ++effect) {
-        var bytes = &s.effects.data[effect].bytes;
-        for (var i: usize = 0; i < bytes.length; ++i) {
-            printf("byte %zu %zu %zu %zu\n",revision,effect,i,convert(usize,bytes.data[i]),0,0);
+    check(tw_native_accept(owner, r.latest), tw_native_problem(owner) ?? "Cannot accept coordinate edit");
+    r.accepted = r.latest;
+    verify_output(owner, input);
+    // Each byte of the new coordinate that differs from the old one is marked.
+    var after: GenGuestWrite = default;
+    coordinate_write(owner, which, &after);
+    check(after.offset == before.offset, "The edited coordinate moved");
+    for (var b: usize = 0; b < after.size; b++) {
+        var changed = b >= old.length || after.bytes[b] != old.data[b];
+        check(!changed || (b < MarkedBytes && covered[b] != 0), "Wrong coordinate write coverage");
+    }
+    for (var effect: usize = 0; effect < Coordinates; ++effect) {
+        var write: GenGuestWrite = default;
+        coordinate_write(owner, effect, &write);
+        for (var i: usize = 0; i < write.size; ++i) {
+            printf("byte %zu %zu %zu %zu\n", revision, effect, i, convert(usize, write.bytes[i]), 0, 0);
         }
     }
-    printf("accepted rev=%zu changed_at=%zu guest=%zu validated=%zu inspected=%zu retained=%zu\n",revision,byte,count,c.validated,c.repair.inspected,native_retained_bytes(s));
+    printf("accepted rev=%zu changed_at=%zu guest=%zu inspected=%zu retained=%zu\n", revision, byte, work.dispatched, work.inspected, gen_retained_bytes(&owner.run), 0);
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
     var q: Input = {x:2,y:-7};
     var input = bits(u8*,&q);
+    var length = sizeof(decltype(q));
     oracle_stdout = default; oracle_stderr = default;
     defer bytes_dispose(&oracle_stdout);
     defer bytes_dispose(&oracle_stderr);
-    var s: NativeOpcodeSession = default;
-    defer native_close(&s);
-    check(native_record(&s,tower_native_record_v1,input,sizeof(decltype(q))),s.problem ?? "Recording failed");
-    verify_output(&s,input);
-    var length = sizeof(decltype(q));
-    check(s.history.reads.length == 1 && s.history.input.length == length,"Expected one bulk read of both coordinates");
-    var read_id = s.history.reads.data[0];
-    var read = &s.history.rows.data[read_id-1];
-    var addr = convert(usize,native_operand_value(&s.history,null,read.first+1));
-    for (var lane: usize = 0; lane < length; ++lane) {
-        var row = &s.history.rows.data[s.history.input.data[lane]-1];
-        check(row.kind == TemporalOpcode.InputByte && row.operation == read_id && row.allocation != 0
-            && row.allocation == read.allocation && row.detail == lane && row.extent == lane && row.address == addr+lane,"Bulk-read destination lane mismatch");
-    }
-    printf("record guest=%zu rows=%zu retained=%zu input=%zu writes=%zu edges=%zu\n",s.history.guest_rows,s.history.rows.length,native_retained_bytes(&s),length,s.effects.length,s.history.edges.length);
+    var owner = tw_native_open();
+    check(owner != null && tw_native_trap_results(owner), "Cannot open the temporal session");
+    defer tw_native_close(owner);
+    var r: Revisions = {accepted:1, latest:1, ..default};
+    check(tw_native_record(owner, r.accepted, input, length), tw_native_problem(owner) ?? "Recording failed");
+    verify_output(owner, input);
+    var metrics: GenGuestMetrics = default;
+    check(tw_native_metrics(owner, &metrics) && metrics.reads == 1, "Expected one bulk read of both coordinates");
+    printf("record occurrences=%zu retained=%zu input=%zu\n", metrics.occurrences, gen_retained_bytes(&owner.run), length, 0, 0, 0);
     var revision: usize = 1;
-    edit(&s,input,revision++,0,true);
+    edit(owner, &r, input, revision++, 0, true);
     for (var lane: usize = 0; lane < length; ++lane) {
         input[lane] ^= 128;
-        edit(&s,input,revision++,lane,false);
-        edit(&s,input,revision++,lane,true);
+        edit(owner, &r, input, revision++, lane, false);
+        edit(owner, &r, input, revision++, lane, true);
         input[lane] ^= 128;
-        edit(&s,input,revision++,lane,false);
+        edit(owner, &r, input, revision++, lane, false);
     }
-    var pending: NativeCandidate = default;
-    defer native_candidate_close(&pending);
+    // One candidate at a time: a second edit waits for the first to be
+    // accepted or discarded, and a discarded candidate cannot be accepted.
     input[0] ^= 1;
-    check(native_prepare(&s,&pending,input,length),"Could not stage superseded edit");
+    r.latest++;
+    var pending = r.latest;
+    check(tw_native_image(owner, r.accepted, pending, input, length), tw_native_problem(owner) ?? "Could not stage an edit");
     input[0] ^= 1;
-    var short_read: NativeCandidate = default;
-    defer native_candidate_close(&short_read);
-    check(!native_prepare(&s,&short_read,input,length-1) && short_read.problem!=null,"Changed read extent silently accepted");
-    check(!native_accept(&s,&short_read) && !native_accept(&s,&pending),"Stale candidate accepted");
-    verify_output(&s,input);
-    edit(&s,input,revision++,0,true);
+    check(!tw_native_image(owner, r.accepted, r.latest+1, input, length-1), "Prepared a second candidate over a pending one");
+    check(tw_native_discard(owner, pending) && !tw_native_accept(owner, pending), "Stale candidate accepted");
+    verify_output(owner, input);
+    // A shorter read is repaired like any edit: the program traps, as a fresh run does.
+    r.latest++;
+    check(tw_native_image(owner, r.accepted, r.latest, input, length-1), tw_native_problem(owner) ?? "Cannot shorten the read");
+    var shorter: GenGuestTrap = default;
+    check(tw_native_trap(owner, &shorter) && strcmp(shorter.message, "Expected two signed coordinates") == 0, "A short read did not trap");
+    check(tw_native_discard(owner, r.latest), tw_native_problem(owner) ?? "Cannot discard the short read");
+    verify_output(owner, input);
+    edit(owner, &r, input, revision++, 0, true);
     return 0;
 }

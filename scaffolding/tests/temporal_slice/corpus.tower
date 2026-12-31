@@ -1,5 +1,6 @@
 import tower;
 import ..library.testing;
+import ..library.vector;
 import ..library.bytes_types;
 import ..library.bytes_interface;
 
@@ -12,12 +13,97 @@ fn digits(data: ByteBuffer*, n: usize, width: usize): void {
     if width > 1 { digits(data,n/10,width-1); }
     assert(bytes_push(data,convert(u8,48+n%10)));
 }
+fn random_step(seed: u64): u64 {
+    return seed * 6364136223846793005 + 1442695040888963407;
+}
+// Reduce the 40-bit sample before converting it to a Wasm32 index.
+fn random_below(seed: u64*, bound: usize): usize {
+    *seed = random_step(*seed);
+    return convert(usize, (*seed >> 24) % convert(u64, bound));
+}
 fn random(seed: usize*): usize {
-    *seed = *seed * 6364136223846793005 + 1442695040888963407;
+    var next = random_step(convert(u64,*seed));
+    *seed = convert(usize,next);
     return *seed >> 24;
 }
+// Keep compute_c untouched. The resize series undoes each isolated
+// change, combines all four, repeats the combined image and undoes it.
+var MixedResizeEdits: usize = 11;
+enum MixedSeries: u32 { Fixed, Resize, Splices }
+fn mixed_source(out: ByteBuffer*, step: usize, series: MixedSeries): void {
+    var resize = series == MixedSeries.Resize;
+    var revision: usize = resize ? 0 : step;
+    var a: usize = 22222222;
+    var width: usize = 8;
+    var tag: usize = 100000;
+    var name: usize = 1000;
+    var b: usize = 44444444;
+    if series == MixedSeries.Splices {
+        // Append and delete a digit, grow the literal, then add and remove a comment.
+        var group = step/5;
+        a = 200+group;
+        width = 3;
+        if step%5 == 1 { a = a*10+7; width = 4; }
+        if step%5 >= 3 { a = 81009+group*10; width = 5; }
+    }
+    else if revision <= 100 { a += revision*7919; }
+    else if revision <= 200 { tag += (revision-100)*1009; }
+    else if revision <= 250 { name += revision-200; }
+    else if revision <= 300 { b += (revision-250)*3571; }
+    else {
+        var i = revision-300;
+        a += i*1237;
+        tag += i*431;
+        name += i;
+        b += i*911;
+    }
+    if series != MixedSeries.Fixed { append(out,"// café\n"); }
+    var combined = step == 9 || step == 10;
+    var rename = resize && (step == 5 || combined);
+    append(out,"import tower;\nfn compute_a(x: i32): i32 {\n    var loc_");
+    digits(out,name,4);
+    if rename { append(out,"_new"); }
+    append(out,": i32 = x + ");
+    if resize && (step == 3 || combined) { append(out,"17"); }
+    else { digits(out,a,width); }
+    append(out,";\n    var tag = \"msg_");
+    if resize && (step == 1 || combined) { append(out,"X"); }
+    digits(out,tag,6);
+    append(out,"\";\n    return loc_");
+    digits(out,name,4);
+    if rename { append(out,"_new"); }
+    append(out," + convert(i32, tag[4]);\n}\nfn compute_b(y: i32): i32 {\n    var mid: i32 = y * 3 + ");
+    digits(out,b,resize && (step == 7 || combined) ? 5 : 8);
+    append(out,";\n    return mid ^ 17;\n}\nfn compute_c(z: i32): i32 {\n    return (z + 101) * 7 - 19;\n}\n");
+    append(out,"print(compute_a(11) + compute_b(13) + compute_c(17));\n");
+    if series == MixedSeries.Splices && step%5 == 4 { append(out,"// end\n"); }
+}
+fn alias_consumer(entry: ByteBuffer*): void {
+    append(entry,"import tower;\nimport dep as origin;\n");
+    append(entry,"fn consume(): i32 { return comptime(origin.plus(7)); }\n");
+    append(entry,"fn later(x: i32): i32 { return x + 86543217; }\n");
+    append(entry,"print(consume());\nprint(later(2));\n");
+}
+fn alias_producer(out: ByteBuffer*, revision: usize): void {
+    alias_body(out,revision,false);
+}
+
+// Keep the caller fixed. Shorten the operand, grow it, insert a forward
+// call and its producer, then undo both changes. The third cycle discards
+// the new function at proposal eleven.
+fn alias_body(out: ByteBuffer*, revision: usize, resize: bool): void {
+    var step: usize = resize ? revision%4 : 0;
+    if resize { append(out,"// café\n"); }
+    append(out,"import tower;\nfn plus(x: i32): i32 { return ");
+    append(out,step == 3 ? "twice(x) + " : "x + ");
+    if step == 1 || step == 3 { digits(out,10+revision%90,2); }
+    else { digits(out,resize && step == 0 ? 33333333 : 33333333+revision,8); }
+    append(out,"; }\n");
+    if step == 3 { append(out,"fn twice(x: i32): i32 { return x + x; }\n"); }
+}
+
 fn source_operand(out: ByteBuffer*, revision: usize, form: u8*): void {
-    var seed: usize = 14419+revision;
+    var seed: u64 = 14419+convert(u64, revision);
     var print_only = strcmp(form,"print") == 0;
     var many = strcmp(form,"many") == 0;
     var decimal = strcmp(form,"decimal") == 0;
@@ -34,7 +120,7 @@ fn source_operand(out: ByteBuffer*, revision: usize, form: u8*): void {
     if revision == 0 { append(out,"33333333"); }
     else {
         for (var j: usize = 0; j < 8; j++) {
-            var digit = decimal ? (j == 0 ? 49+random(&seed)%9 : 48+random(&seed)%10) : 50+random(&seed)%8;
+            var digit = decimal ? (j == 0 ? 49+random_below(&seed, 9) : 48+random_below(&seed, 10)) : 50+random_below(&seed, 8);
             assert(bytes_push(out,convert(u8,digit)));
         }
     }
@@ -49,11 +135,15 @@ fn source_operand(out: ByteBuffer*, revision: usize, form: u8*): void {
     }
 }
 fn program(out: ByteBuffer*, text: bool, large: bool, revision: usize, distinct: bool): void {
-    var seed: usize = 14419+revision;
-    var count: usize = large ? 24 : 1;
-    var changed = random(&seed)%count;
+    program_functions(out, text, 0, large ? 24 : 1, revision, distinct);
+}
+
+// Keep the same names and bodies when exercising just one of the 24 functions.
+fn program_functions(out: ByteBuffer*, text: bool, first: usize, count: usize, revision: usize, distinct: bool): void {
+    var seed: u64 = 14419+convert(u64, revision);
+    var changed = first+random_below(&seed, count);
     append(out,"import tower;\n\n");
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = first .. first+count) {
         var edit = changed == i && revision != 0;
         append(out,"// Coefficient ");
         digits(out,edit && text ? revision : 0,4);
@@ -65,7 +155,7 @@ fn program(out: ByteBuffer*, text: bool, large: bool, revision: usize, distinct:
         append(out,"    return value + ");
         if edit && !text {
             for (var j: usize = 0; j < 8; j++) {
-                assert(bytes_push(out,convert(u8,50+random(&seed)%8)));
+                assert(bytes_push(out,convert(u8,50+random_below(&seed, 8))));
             }
         } else if distinct {
             var value: usize = i;
@@ -76,7 +166,79 @@ fn program(out: ByteBuffer*, text: bool, large: bool, revision: usize, distinct:
         } else { append(out,"33333333"); }
         append(out,";\n}\n\n");
     }
-    for (var i: usize = 0; i < count; i++) {
+    for (var i = first .. first+count) {
         append(out,"print(step"); digits(out,i,2); append(out,"(7));\n");
     }
+}
+
+// The growth series compiles a small bare program and the same program
+// with generated functions. Each has a counted loop and a branch, so the
+// added work checks and lowers control flow, not only declarations.
+// Both counts come from one calibration of fresh occurrences on the
+// Windows x64 compiler lane, guest.bc 3f525177. The small program took
+// 967,506 and each function about 2,014,000 more (2,981,674, 4,997,482
+// and 9,024,693 for one, two and four). Six give about 13.05 million,
+// 13.5 times the small program and below the 16,777,216-row limit.
+// Thirteen give about 27.1 million, past the limit.
+var GrowthFunctions: usize = 6;
+var GrowthLimitFunctions: usize = 13;
+enum GrowthVariant: u32 { Grow, Rise }
+fn growth_function(out: ByteBuffer*, variant: GrowthVariant, index: usize): void {
+    var grow = variant == GrowthVariant.Grow;
+    append(out, grow ? "fn grow" : "fn rise");
+    digits(out, index, 3);
+    append(out, grow ? "(x: i32): i32 {\n    var total: i32 = x;\n    var i: i32 = 0;\n    loop {\n        var done = i >= "
+        : "(y: i32): i32 {\n    var sum: i32 = y;\n    var j: i32 = 1;\n    loop {\n        var stop = j > ");
+    digits(out, 2+index%5, 1);
+    append(out, grow ? ";\n        if done { break; }\n        total = total + i;\n        i = i + 1;\n    }\n    var low = total < 0;\n    if low { total = 0; }\n    return total;\n}\n"
+        : ";\n        if stop { break; }\n        sum = sum ^ j;\n        j = j + 1;\n    }\n    var big = sum > 100;\n    if big { sum = sum - 100; }\n    return sum;\n}\n");
+}
+
+// An inserted function comes before every other declaration that uses
+// i32, so all later functions and calls move.
+fn growth_source(out: ByteBuffer*, functions: usize, variant: GrowthVariant, inserted: bool): void {
+    append(out, "// café\nimport foundation_syntax;\nvar i32: type = integer_type(32, 1);\n");
+    if inserted { growth_function(out, variant == GrowthVariant.Grow ? GrowthVariant.Rise : GrowthVariant.Grow, 999); }
+    append(out, "fn step(): i32 { return 7; }\n");
+    for (var i: usize = 0 .. functions) { growth_function(out, variant, i); }
+    append(out, "print(step());\n");
+    for (var i: usize = 0 .. functions) {
+        append(out, variant == GrowthVariant.Grow ? "print(grow" : "print(rise");
+        digits(out, i, 3);
+        append(out, "(7));\n");
+    }
+}
+
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+// The caller supplies an existing source and a fixed-width decimal field.
+// Capture matching offsets once so publication cannot change later inputs.
+fn decimal_offsets(initial: ByteBuffer*, field: u8*, offsets: vector(usize)*): usize {
+    var width = strlen(field);
+    assert(width > 0 && width <= 9 && field[0] != 48);
+    var limit: usize = 1;
+    for (var j: usize = 0; j < width; j++) {
+        assert(field[j] >= 48 && field[j] <= 57);
+        limit *= 10;
+    }
+    for (var j: usize = 0; j+width <= initial.length; j++) {
+        if j > 0 && initial.data[j-1] >= 48 && initial.data[j-1] <= 57 { continue; }
+        if j+width < initial.length && initial.data[j+width] >= 48 && initial.data[j+width] <= 57 { continue; }
+        if memcmp(initial.data+j,field,width) == 0 { assert(vector_push(offsets,j)); }
+    }
+    assert(offsets.length != 0);
+    return limit;
+}
+
+// Decimal sweep proposals are numbered from one, including discards.
+fn sweep_cancel(k: usize): bool { return k%11 == 0; }
+
+fn decimal_source(out: ByteBuffer*, initial: ByteBuffer*, offsets: vector(usize)*, width: usize, value: usize): void {
+    var start = out.length;
+    var at: usize = 0;
+    foreach (var offset in offsets) {
+        assert(bytes_append(out,initial.data+at,offset-at));
+        digits(out,value,width);
+        at = offset+width;
+    }
+    assert(bytes_append(out,initial.data+at,initial.length-at) && out.length-start == initial.length);
 }

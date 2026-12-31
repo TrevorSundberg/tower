@@ -1,28 +1,15 @@
 #!/usr/bin/env bash
-# Foreign compiler invocations and timing. All edited sources and assertions are Tower-owned.
+# Run named corpora on the linked compiler without rebuilding the guest.
 set -euo pipefail
-p=$(realpath "${1:?private build}")
-tc=$(realpath "${2:?ordinary tower}")
-d=$(realpath -ms "${3:?new output directory}")
-mkdir "$d"
-export tc BATCH_SLICE=1
-export LC_ALL=C
-for name in "${@:4}"; do
-    group=$d/$name
-    mkdir "$group"
-    "$p/generate" "$group" "${name%-*}" "${name#*-}"
-    printf '%s\0' "$group"/*.tower | xargs -0 -P "${TOWER_BUILD_JOBS:-4}" -n 1 bash -c '
-        file=$1
-        /usr/bin/time -f "%e %U %M" -o "${file%.tower}.time" "$tc" "$file" --jobs 1 --emit foundation -o "${file%.tower}.cold"
-    ' --
-    args=()
-    for file in "$group"/*.tower; do
-        args+=("$file" "${file%.tower}.cold")
-    done
-    /usr/bin/time -v -o "$group/session.time" "$p/session" "$group/0000.tower" "$group/guest.foundation" \
-        "${args[@]}" > "$group/session.log" || { tail -8 "$group/session.log"; exit 1; }
-    cmp "$group/0000.cold" "$group/guest.foundation"
-    head -4 "$group/session.log"
-    tail -3 "$group/session.log"
+if [[ ${1:-} != --compiler || $# -lt 3 ]]; then
+    echo 'Usage: run.sh --compiler BUILD CORPUS [CORPUS ...]' >&2
+    exit 2
+fi
+p=$(realpath -e -- "$2")
+[[ -x $p/compiler/check ]] || { echo 'Build with --compiler first' >&2; exit 2; }
+measure=--check-time
+if [[ -f $p/compiler/peak.ll ]]; then measure=--check-peak; fi
+cd "$(dirname "$0")/../../.."
+for corpus in "${@:3}"; do
+    "$p/compiler/check" "$measure" "$corpus" --compiler
 done
-if [[ $# -lt 4 ]]; then echo 'Select text-small, text-large, number-small or number-large.' >&2; exit 2; fi

@@ -1,0 +1,61 @@
+import tower;
+import library.platform;
+
+// Each statement below runs outside every decision, and its allocator call
+// or platform effect changes shape with the input. Temporal repairs once
+// recorded the whole program again for these; they now repair in place.
+// The bytes are read once, so an edit reaches each site directly:
+//   byte 0  a digit gives the reallocated size (0 frees the block)
+//   byte 1  'X' frees the second block instead of the first
+//   byte 2  '#' writes the summary to an unknown stream, which fails
+//   byte 3  'a' reads from an unknown stream, which fails
+//   byte 4  '0' reallocates through an address inside a block, which faults
+fn digit(bytes: u8*, n: usize, at: usize): usize {
+    if at >= n || bytes[at] < 48 || bytes[at] > 57 { return 3; }
+    return convert(usize, bytes[at]-48);
+}
+
+fn sites(bytes: u8*, n: usize): void {
+    var line: u8[4];
+    line[3] = 10;
+    var first = alloc(u8, 8);
+    var second = alloc(u8, 8);
+    first[0] = 70;
+    second[0] = 83;
+    var size = digit(bytes, n, 0);
+    var resized = realloc(u8, first, size);
+    line[0] = resized == null ? 48 : convert(u8, 48+size);
+    var other = n > 1 && bytes[1] == 88 ? resized : second;
+    var kept = n > 1 && bytes[1] == 88 ? second : resized;
+    free(other);
+    // A later allocation takes whichever block the free released.
+    var third = alloc(u8, 8);
+    third[0] = 84;
+    line[1] = kept == null ? 45 : kept[0];
+    line[2] = third[0];
+    var stream = n > 2 && bytes[2] == 35 ? convert(u32, 9) : convert(u32, 1);
+    var wrote = platform_write(stream, &line[0], 4);
+    var status: u8[2];
+    status[0] = wrote < 0 ? 33 : 46;
+    status[1] = 10;
+    platform_write(1, &status[0], 2);
+    var source = n > 3 && bytes[3] == 97 ? convert(u32, 7) : convert(u32, 0);
+    var more: u8[2];
+    var got = platform_read(source, &more[0], 2);
+    status[0] = got < 0 ? 63 : convert(u8, 48+got);
+    platform_write(1, &status[0], 2);
+    var offset = n > 4 && bytes[4] == 48 ? convert(usize, 1) : convert(usize, 0);
+    var moved = realloc(u8, &third[offset], 16);
+    status[0] = moved == null ? 110 : moved[0];
+    platform_write(1, &status[0], 2);
+    if kept != null { free(kept); }
+    if moved != null { free(moved); }
+}
+
+fn run(): void {
+    var bytes: u8[24];
+    var size = platform_read(0, &bytes[0], countof(bytes));
+    sites(&bytes[0], size < 1 ? 0 : convert(usize, size));
+}
+
+run();

@@ -275,7 +275,7 @@ fn flex_record_sample(history: FlexHistory*, owner: FlexSize, limit: FlexSize,
 fn flex_leaf_cache(tree: FlexTree*, node: FlexNode*): void {
     if node.history.retained != 0 { flex_revisit(tree, node); }
     var cache = &node.measurement;
-    var version = flex_version(node);
+    var version = flex_cache_version(tree, node);
     if cache.valid && !cache.container && cache.version == version && cache.fused == tree.fused_sizes &&
         cache.direction == node.owner_direction && cache.scale == flex_scale(tree, node) &&
         cache.errata == flex_errata(tree, node) { return; }
@@ -286,6 +286,14 @@ fn flex_leaf_cache(tree: FlexTree*, node: FlexNode*): void {
     node.history.count = 0;
     *cache = { valid: true, version: version, fused: tree.fused_sizes, direction: node.owner_direction,
         scale: flex_scale(tree, node), errata: flex_errata(tree, node), ..default };
+}
+
+// A later sibling may throw before placement. Remember the containing
+// width of the latest query that missed the cache, even on a dirty node.
+fn flex_measure_edges(tree: FlexTree*, node: FlexNode*, width: f32): void {
+    if !tree.retain_completed { return; }
+    node.measured_edges = true;
+    node.history.edge_width = width;
 }
 
 // Keep empty queries even before a listener attaches. Later resizes
@@ -307,6 +315,7 @@ fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available
         flex_observe(tree, id, FlexVisit.CachedMeasure, 0);
         return hit.result;
     }
+    flex_measure_edges(tree, node, owner.width);
     var result: FlexSize = {
         width: flex_bound(node, true, flex_or(size.width, flex_frame(node, true)), owner.width),
         height: flex_bound(node, false, flex_or(size.height, flex_frame(node, false)), owner.height)
@@ -379,7 +388,7 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
             space.height = outer.height - margin.height;
         }
     }
-    if layout && node.item.loose {
+    if layout && reason != FlexReason.Initial && node.item.loose {
         if size.width != size.width { space.width = FlexUndefined; outer.width = node.item.offered + margin.width; }
         if size.height != size.height { space.height = FlexUndefined; outer.height = node.item.offered + margin.height; }
     }
@@ -412,18 +421,14 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
             return hit;
         }
     }
+    if !layout { flex_measure_edges(tree, node, owner.width); }
     var content: FlexSize = default;
     if measured && (size.width != size.width || size.height != size.height) {
         if tree.events != null {
             flex_send(tree.events, { kind: FlexEventKind.MeasureBegin, id: flex_event_id(tree, node), ..default });
         }
         tree.measuring = node;
-        if !layout && tree.retain_completed {
-            node.previewing = true;
-            history.edge_width = owner.width;
-        }
         content = node.measure(node.context, x, y);
-        if !layout && tree.retain_completed { node.previewing = false; }
         tree.measuring = null;
         // The warning sees the original callback output. Observers see
         // the usable dimensions, including zero for an invalid axis.
@@ -435,8 +440,15 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
         if tree.events != null { flex_observe_measure(tree, node, x, y, content, reason); }
     }
     if measured {
-        result = { width: flex_bound(node, true, flex_or(size.width, content.width + w), owner.width),
-            height: flex_bound(node, false, flex_or(size.height, content.height + h), owner.height) };
+        var width = flex_or(size.width, content.width + w);
+        var height = flex_or(size.height, content.height + h);
+        result = { width: flex_bound(node, true, width, owner.width), height: flex_bound(node, false, height, owner.height) };
+        // The measured root publishes the first exceeded bound. Equality
+        // with the maximum still allows a larger minimum to apply.
+        if reason == FlexReason.Initial {
+            if max_w >= 0 && width > max_w { result.width = flex_max(max_w, flex_frame(node, true)); }
+            if max_h >= 0 && height > max_h { result.height = flex_max(max_h, flex_frame(node, false)); }
+        }
     }
     history.edge_width = owner.width;
     if history.count == 8 {
@@ -465,7 +477,7 @@ struct FlexFlow {
     direction: FlexDirection; owner_direction: FlexDirection;
     measure_limit: FlexSize;
     row: bool; reverse: bool; cross_reverse: bool; wrap: FlexWrap; wrap_overflow: bool;
-    content_main: bool; preview: bool; intrinsic_main: bool; refit: bool; unbounded_lane: bool;
+    content_main: bool; preview: bool; intrinsic_main: bool; refit: bool; unbounded_lane: bool; has_baseline: bool;
     inner: FlexSize; main: f32; cross: f32; gap: f32; line_gap: f32;
     first: usize; last: usize; limit_owner: f32; limit_width: f32; exact_cross: bool; intrinsic_basis: bool;
 }
@@ -487,6 +499,7 @@ fn flex_flow(node: FlexNode*, inner: FlexSize): FlexFlow {
 // walk past ties to preserve document order.
 fn flex_insert(tree: FlexTree*, flow: FlexFlow*, id: usize): void {
     var node = flex_node(tree, id);
+    if node.item.align == FlexAlign.Baseline { flow.has_baseline = true; }
     node.item.next = 0;
     if flow.first == 0 { flow.first = id; flow.last = id; return; }
     var last = flex_node(tree, flow.last);

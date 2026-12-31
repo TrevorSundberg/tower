@@ -1192,6 +1192,9 @@ on the linked module so it can see calls across compilation units.
 The default command below generates the general recording interface used
 by `native_opcode_entry.tower`. Only use `--serial` with
 `native_opcode_serial.tower`, as in the complete tick example below.
+With `--generic` it runs the generic temporal lowering
+(`tower.temporal.opcodes.v2`) instead; see
+[the generic temporal host](#the-generic-temporal-host-towertemporalopcodesv2).
 
 Both Linux recording entries import `work_ticket_portable` and
 `work_callbacks_portable` alongside the linked worker. The former keeps
@@ -1676,6 +1679,94 @@ OS resources, inputs, shared assets and external effect delivery outside
 the copied heap. Use the same allocator for each block's entire lifetime.
 The isolated retained match enforces these boundaries during registration,
 play and teardown. The generic test is [rewind_check.tower](rewind_check.tower).
+
+### The generic temporal host (`tower.temporal.opcodes.v2`)
+
+The generic lowering records every function of the linked module,
+including the archive's worker bodies, and its hosts implement the same
+`tw_native_*` calls. To use it in the recorded example above, pass
+`--generic` to `instrument-recovery`, compile
+`scaffolding/host/native_generic_entry.tower` in place of
+`native_opcode_entry.tower`, and keep `tower_generic_*` in place of
+`tower_native_*` when extracting the host runtime. For several input
+intervals over one live heap, use
+`scaffolding/host/native_generic_intervals.tower` as the host library
+entry. Call `tw_native_read_heap` inside the observation callback to
+copy a component from the projected interval into a private buffer.
+
+The generic host records the guest's workers as cooperative fibers in a
+deterministic schedule. The coordinator owns the streams, and the tick
+starts and joins its workers inside the interval. Jobs must be data-race
+free. A correction can change a job's data, its control flow and the
+schedule itself; the repair starts at the first changed decision. See
+[a changed thread schedule](../../../../docs/temporal-opcode.md#a-changed-thread-schedule).
+The fibers take turns on the recording thread, so a recorded tick does
+not use extra cores. This path has no performance qualification.
+
+The input-window check with the generic interval host:
+
+```sh
+src=scaffolding/benchmarks/intgine/crude_port
+TOWER_BUILD_JOBS=4 bash playground/scripts/build_linux_x64.sh "$out/compiler"
+tc="$out/compiler/tower"
+printf 'tower.temporal.opcodes.v2\n' > "$out/profile"
+flags=(--target x86_64-pc-linux-gnu --emit object --foundation scaffolding/foundation.tower)
+"$tc" "$src/match_interval_guest.tower" "${flags[@]}" --numeric-semantics deterministic \
+  --execution-profile "$out/profile" -o "$out/guest-all.o"
+llvm-objcopy-19 --wildcard '--keep-global-symbol=tower_generic_*' '--keep-global-symbol=tower_native_*' \
+  "$out/guest-all.o" "$out/guest.o"
+"$tc" scaffolding/host/native_generic_intervals.tower --library "${flags[@]}" -o "$out/host-all.o"
+llvm-objcopy-19 --wildcard '--keep-global-symbol=tw_native_*' '--keep-global-symbol=tower_generic_*' \
+  "$out/host-all.o" "$out/interval-host.o"
+"$tc" "$src/match_interval_scene.tower" --target x86_64-pc-linux-gnu \
+  --cc clang-19 --link "$out/guest.o" --link "$out/interval-host.o" \
+  --link "$out/libintgine.a" --link /lib/x86_64-linux-gnu/libm.so.6 \
+  -o "$out/interval-scene"
+"$out/interval-scene"
+```
+
+A complete gameplay tick with the generic interval host, from the same
+starting point as the serial example above:
+
+```sh
+"$out/instrument-recovery" "$out/intgine-interval.bc" "$out/tick.bc" --generic
+opt-19 -passes=verify -disable-output "$out/tick.bc"
+llc-19 -O0 -relocation-model=pic -filetype=asm -asm-verbose=false "$out/tick.bc" -o "$out/tick.s"
+/usr/bin/as --64 -o "$out/tick-all.o" "$out/tick.s"
+llvm-objcopy-19 --localize-symbol=work_thread_entry "$out/tick-all.o" "$out/tick.o"
+ld.lld-19 -shared -soname interval-tick.so "$out/tick.o" -o "$out/interval-tick.so"
+"$tc" scaffolding/host/native_generic_intervals.tower --library --emit object \
+  --target x86_64-pc-linux-gnu --cc clang-19 -o "$out/intervals.o"
+llvm-objcopy-19 --wildcard '--keep-global-symbol=tw_native_*' \
+  '--keep-global-symbol=tower_generic_*' "$out/intervals.o" "$out/interval-host.o"
+"$tc" "$src/match_interval_game.tower" --target x86_64-pc-linux-gnu \
+  --cc clang-19 --emit object -o "$out/game.o"
+exports=main,platform_read,platform_write,tower_allocate,tower_print,tower_trap
+exports=$exports,tower_reallocate,tower_deallocate,runtime_format_value
+opt-19 "-internalize-public-api-list=$exports" -passes='internalize,globaldce' \
+  "$kit/runtime-host-linux-x64.ll" -o "$out/game-runtime.bc"
+llc-19 -filetype=obj -relocation-model=pic "$out/game-runtime.bc" -o "$out/game-runtime.o"
+clang-19 -fuse-ld=lld-19 -Wl,-E \
+  -Wl,--wrap=tower_allocate,--wrap=tower_reallocate,--wrap=tower_deallocate \
+  "$out/game.o" "$out/interval-host.o" "$out/game-runtime.o" "$out/libintgine.a" \
+  -Wl,-rpath,'$ORIGIN' "$out/interval-tick.so" -lm -lpthread -ldl -o "$out/interval-game"
+(ulimit -s 131072 && exec "$out/interval-game")
+```
+
+The allocation wrappers in `match_interval_loans` are for an isolated
+loader. They collect all live Tower allocations made during setup into
+the caller's fixed region buffer. Open the input stream before collection.
+Call `begin_match_loans` before allocating the world and its assets. Keep
+unrelated allocators and jobs out of the process during collection.
+Call `release_interval_workers` after setup, then `prepare_match_intervals`
+and `finish_match_loans`. The recorded tick starts and joins its own
+workers. No thread handle survives the tick. Callers that already own a
+complete list of regions can provide it directly without the wrappers.
+
+Join the scheduled job and close the interval window before calling
+`resume_match_workers` to return to ordinary ticks. Keep the borrowed
+world alive until the last job and recording have closed. The example
+requires at least two available CPUs and the Linux worker transport.
 
 ### Linking worker symbols
 

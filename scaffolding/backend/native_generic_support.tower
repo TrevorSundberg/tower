@@ -1,0 +1,212 @@
+import tower;
+import bindings;
+import import_bindings;
+import context;
+import text;
+import temporal_scalar;
+import .library.vector;
+import .library.work_budget_types;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+
+// Lowering support for the generic temporal profile (tower.temporal.opcodes.v2)
+// that runs before or beside native_generic_lower: write pairs that keep each
+// stream's source span through optimization, the refusal diagnostic, and
+// strlen folding.
+
+extern fn strlen(text: u8*): usize;
+extern fn LLVMGetNumOperandBundles(call: void*): u32;
+extern fn LLVMGetInstructionCallConv(call: void*): u32;
+extern fn LLVMSetVolatile(access: void*, flag: i32): void;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
+extern fn LLVMGetOperandUse(value: void*, index: u32): void*;
+extern fn LLVMInstructionClone(inst: void*): void*;
+extern fn LLVMGetNamedGlobal(module: void*, name: u8*): void*;
+extern fn LLVMIsAGlobalVariable(value: void*): void*;
+extern fn LLVMInstructionRemoveFromParent(i: void*): void;
+extern fn LLVMGetPreviousInstruction(inst: void*): void*;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMSetOperand(i: void*, idx: u32, v: void*): void;
+extern fn LLVMInsertIntoBuilder(b: void*, i: void*): void;
+extern fn LLVMDeleteFunction(func: void*): void;
+extern fn LLVMPrintValueToString(value: void*): u8*;
+extern fn LLVMBuildPhi(b: void*, ty: void*, name: u8*): void*;
+extern fn LLVMAddIncoming(phi: void*, vs: void**, bs: void**, n: u32): void;
+extern fn LLVMBasicBlockAsValue(block: void*): void*;
+extern fn LLVMSetSuccessor(term: void*, idx: u32, dest: void*): void;
+extern fn LLVMIsGlobalConstant(global: void*): i32;
+extern fn LLVMGetIntrinsicID(function: void*): u32;
+extern fn LLVMConstArray2(element: void*, values: void**, count: u64): void*;
+extern fn LLVMBuildSwitch(b: void*, v: void*, fallback: void*, n: u32): void*;
+extern fn LLVMAddCase(inst: void*, value: void*, block: void*): void;
+extern fn LLVMGetTailCallKind(call: void*): u32;
+extern fn LLVMGetCallSiteEnumAttribute(call: void*, index: u32, kind: u32): void*;
+extern fn LLVMGetEnumAttributeAtIndex(function: void*, index: u32, kind: u32): void*;
+
+// O2 can sink the two trailing writes of a diamond into one call with
+// a selected stream. Use a distinct declaration per pair during O2 so
+// neither instruction order nor guessed source coordinates identify it.
+struct NativeWritePair { stdout: void*; stderr: void*; }
+
+fn native_pair_name(name: vector(u8)*, index: usize): bool {
+    name.length = 0;
+    return backend_text(name,"tower.private.write.pair.") && backend_decimal(name,convert(u64,index));
+}
+
+fn native_only_entry(block: void*, branch: void*): bool {
+    var use = LLVMGetFirstUse(LLVMBasicBlockAsValue(block));
+    return use != null && LLVMGetNextUse(use) == null && LLVMGetUser(use) == branch;
+}
+
+fn native_pair_writes(b: Backend*, pairs: vector(NativeWritePair)*): bool {
+    var write = LLVMGetNamedFunction(b.module,"platform_write");
+    if write == null || LLVMIsDeclaration(write) == 0 { return true; }
+    var name: vector(u8) = default; defer vector_dispose(&name);
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        for (var block = LLVMGetFirstBasicBlock(f); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var branch = LLVMGetBasicBlockTerminator(block);
+            if LLVMGetInstructionOpcode(branch) != TemporalBranch || LLVMGetNumSuccessors(branch) != 2 { continue; }
+            var calls: void*[2] = default;
+            var spans: void*[2] = default;
+            var join: void* = null;
+            for (var arm: u32 = 0; arm < 2; arm++) {
+                var child = LLVMGetSuccessor(branch,arm);
+                var term = LLVMGetBasicBlockTerminator(child);
+                if !native_only_entry(child,branch) || LLVMGetInstructionOpcode(term) != TemporalBranch
+                    || LLVMGetNumSuccessors(term) != 1 || (arm != 0 && LLVMGetSuccessor(term,0) != join) { break; }
+                join = LLVMGetSuccessor(term,0);
+                var call = LLVMGetPreviousInstruction(term);
+                if call == null || LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != write
+                    || LLVMGetNumArgOperands(call) != 3 || LLVMGetNumOperands(call) != 4
+                    || LLVMIsAConstantInt(LLVMGetOperand(call,0)) == null { break; }
+                var stream = LLVMConstIntGetZExtValue(LLVMGetOperand(call,0));
+                if stream != 1 && stream != 2 { break; }
+                calls[stream-1] = call;
+                spans[stream-1] = LLVMGetMetadata(call,temporal_source_key(b));
+            }
+            if spans[0] == null || spans[1] == null { continue; }
+            if !native_pair_name(&name,pairs.length) || !vector_push(pairs,init(NativeWritePair){spans[0],spans[1]}) {
+                backend_resource_fail(b,WorkBudgetError.Memory); return false;
+            }
+            if LLVMGetNamedFunction(b.module,name.data) != null || LLVMGetNamedGlobal(b.module,name.data) != null {
+                backend_fail(b,"Reserved temporal write pair symbol"); return false;
+            }
+            var pair = LLVMAddFunction(b.module,name.data,LLVMGlobalGetValueType(write));
+            LLVMSetOperand(calls[0],3,pair);
+            LLVMSetOperand(calls[1],3,pair);
+        }
+    }
+    return true;
+}
+
+fn native_stderr_key(b: Backend*): u32 {
+    var key = "tower.temporal.stderr";
+    return LLVMGetMDKindIDInContext(b.context,key,convert(u32,strlen(key)));
+}
+
+fn native_restore_writes(b: Backend*, pairs: vector(NativeWritePair)*): bool {
+    var name: vector(u8) = default; defer vector_dispose(&name);
+    for (var i: usize = 0; i < pairs.length; i++) {
+        if !native_pair_name(&name,i) { backend_resource_fail(b,WorkBudgetError.Memory); return false; }
+        var pair = LLVMGetNamedFunction(b.module,name.data);
+        if pair == null { continue; }
+        var write = LLVMGetNamedFunction(b.module,"platform_write") ?? LLVMAddFunction(b.module,"platform_write",LLVMGlobalGetValueType(pair));
+        while LLVMGetFirstUse(pair) != null {
+            var call = LLVMGetUser(LLVMGetFirstUse(pair));
+            if LLVMIsACallInst(call) == null || LLVMGetCalledValue(call) != pair { return native_refuse(b,call); }
+            LLVMSetOperand(call,3,write);
+            var stream = LLVMIsAConstantInt(LLVMGetOperand(call,0));
+            var span = &pairs.data[i];
+            LLVMSetMetadata(call,temporal_source_key(b),stream != null && LLVMConstIntGetZExtValue(stream) == 2 ? span.stderr : span.stdout);
+            if stream == null { LLVMSetMetadata(call,native_stderr_key(b),span.stderr); }
+        }
+        LLVMDeleteFunction(pair);
+    }
+    return true;
+}
+
+fn native_refuse(b: Backend*, inst: void*): bool {
+    if backend_failed(b) { return false; }
+    var text = LLVMPrintValueToString(inst);
+    backend_fail(b, "Unsupported temporal instruction: ");
+    var span = LLVMGetMetadata(inst,temporal_source_key(b));
+    if span != null && LLVMGetMDNodeNumOperands(span) == 2 {
+        var coordinates: void*[2];
+        LLVMGetMDNodeOperands(span,&coordinates[0]);
+        if LLVMIsAConstantInt(coordinates[0]) != null {
+            b.error_offset = convert(usize,LLVMConstIntGetZExtValue(coordinates[0]));
+        }
+    }
+    backend_text(&b.error,text);
+    LLVMDisposeMessage(text);
+    return false;
+}
+
+fn native_strlen_calls(b: Backend*): bool {
+    var callee = LLVMGetNamedFunction(b.module,"strlen");
+    var signature = LLVMFunctionType(b.size_type,&b.pointer_type,1,0);
+    if callee == null || LLVMIsDeclaration(callee) == 0 || LLVMGlobalGetValueType(callee) != signature
+        || LLVMGetFunctionCallConv(callee) != 0 { return true; }
+    var nobuiltin = LLVMGetEnumAttributeKindForName("nobuiltin",9);
+    if LLVMGetEnumAttributeAtIndex(callee,BackendFunctionAttributeIndex,nobuiltin) != null { return true; }
+    var calls: vector(void*) = default; defer vector_dispose(&calls);
+    for (var use = LLVMGetFirstUse(callee); use != null; use = LLVMGetNextUse(use)) {
+        var call = LLVMGetUser(use);
+        if LLVMIsACallInst(call) != null && LLVMGetCalledValue(call) == callee && LLVMGetCalledFunctionType(call) == signature
+            && LLVMGetInstructionCallConv(call) == 0 && LLVMGetNumOperandBundles(call) == 0 && LLVMGetTailCallKind(call) <= 1
+            && LLVMGetOperandUse(call,1) == use && LLVMGetCallSiteEnumAttribute(call,BackendFunctionAttributeIndex,nobuiltin) == null
+            && !vector_push(&calls,call) {
+            backend_resource_fail(b,WorkBudgetError.Memory); return false;
+        }
+    }
+    var scan: void* = null;
+    foreach (var call in &calls) {
+        var text = LLVMGetOperand(call,0);
+        if LLVMIsAGlobalVariable(text) != null && LLVMIsGlobalConstant(text) != 0
+            && (LLVMGetLinkage(text) == TemporalInternalLinkage || LLVMGetLinkage(text) == 9) {
+            var data = LLVMGetInitializer(text);
+            if data != null && LLVMIsConstantString(data) != 0 {
+                var count: usize = 0;
+                var bytes = LLVMGetAsString(data,&count);
+                var length: usize = 0;
+                while length < count && bytes[length] != 0 { ++length; }
+                if length < count {
+                    LLVMReplaceAllUsesWith(call,LLVMConstInt(b.size_type,convert(u64,length),0));
+                    LLVMInstructionEraseFromParent(call);
+                    continue;
+                }
+            }
+        }
+        if scan == null { scan = native_strlen_body(b,signature); }
+        LLVMSetOperand(call,1,scan);
+    }
+    return true;
+}
+
+fn native_strlen_body(b: Backend*, signature: void*): void* {
+    var scan = LLVMAddFunction(b.module,"tower.native.strlen",signature);
+    LLVMSetLinkage(scan,TemporalInternalLinkage);
+    var first = LLVMAppendBasicBlockInContext(b.context,scan,"entry");
+    var read = LLVMAppendBasicBlockInContext(b.context,scan,"read");
+    var advance = LLVMAppendBasicBlockInContext(b.context,scan,"advance");
+    var done = LLVMAppendBasicBlockInContext(b.context,scan,"done");
+    var builder = b.builder;
+    LLVMPositionBuilderAtEnd(builder,first);
+    LLVMBuildBr(builder,read);
+    LLVMPositionBuilderAtEnd(builder,read);
+    var index = LLVMBuildPhi(builder,b.size_type,"length");
+    var zero = LLVMConstNull(b.size_type);
+    LLVMAddIncoming(index,&zero,&first,1);
+    var address = LLVMBuildGEP2(builder,b.i8,LLVMGetParam(scan,0),&index,1,"");
+    var byte = LLVMBuildLoad2(builder,b.i8,address,"");
+    LLVMBuildCondBr(builder,LLVMBuildICmp(builder,32,byte,LLVMConstNull(b.i8),""),done,advance);
+    LLVMPositionBuilderAtEnd(builder,advance);
+    var next = LLVMBuildAdd(builder,index,LLVMConstInt(b.size_type,1,0),"");
+    LLVMBuildBr(builder,read);
+    LLVMAddIncoming(index,&next,&advance,1);
+    LLVMPositionBuilderAtEnd(builder,done);
+    LLVMBuildRet(builder,index);
+    return scan;
+}

@@ -334,7 +334,7 @@ export fn tw_native_display_effects(owner:NativeGuestSession*, dest:NativeDispla
 
 export fn tw_native_dispatch(owner: NativeGuestSession*, index: usize): usize {
     if owner == null || owner.receipt == 0 || index >= owner.preview.repair.dispatched.length { return 0; }
-    return owner.preview.repair.dispatched.data[index];
+    return owner.preview.repair.dispatched.at(index);
 }
 
 // A cold caller advances from the last returned occurrence. Recorder rows

@@ -1,13 +1,15 @@
 import tower;
 import execution_support;
 import execution_graph;
-import execution_semantic_cases;
 import .compiler.execution_session;
 import .compiler.semantic_program_types;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .compiler.foundation_tags;
 
+extern fn execution_semantic_valid(index: usize): u8*;
+extern fn execution_semantic_integer_hash(index: usize, width: u32): u64;
+extern fn execution_semantic_float_hash(index: usize, width: u32): u64;
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 
 fn floating_oracle_number(value: u64): void {

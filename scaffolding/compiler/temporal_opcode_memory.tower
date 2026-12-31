@@ -113,11 +113,12 @@ fn opcode_selected_byte(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*,
     var bytes = opcode_moved_bytes(h,memory);
     var at = opcode_next_byte_slot(bytes,address,&memory.next_read_slot,&memory.probes.addresses);
     if at < bytes.length && bytes.data[at].address == address {
-        var version = opcode_writer_start(h,&memory.sample_activity,address,id,opcode_moved_head(h,memory,at),&memory.probes.samples);
+        var position = opcode_position(h,id);
+        var version = opcode_writer_start_at(h,&memory.sample_activity,address,position,opcode_moved_head(h,memory,at),&memory.probes.samples);
         while version != 0 {
             memory.probes.reaching++;
             var source = opcode_unpack_operand(h.versions.data[version-1].packed_source);
-            if opcode_position(h,source.producer) < opcode_position(h,id) { return source; }
+            if opcode_position(h,source.producer) < position { return source; }
             version = opcode_moved_previous(h,memory,version);
         }
     }
@@ -182,6 +183,21 @@ fn opcode_unlink_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
     return 0;
 }
 
+// Whether a lane of id is a version of the byte at old.
+fn opcode_has_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, old: usize, id: usize, lane: usize): bool {
+    var bytes = opcode_moved_bytes(h,memory);
+    var at = opcode_next_byte_slot(bytes,old,&memory.next_unlink_slot,&memory.probes.addresses);
+    if at == bytes.length || bytes.data[at].address != old { return false; }
+    var source = opcode_pack_operand(init(TemporalOperand){producer:id,lane:lane});
+    var version = opcode_writer_start(h,&memory.sample_activity,old,id,opcode_moved_head(h,memory,at),&memory.probes.samples);
+    while version != 0 {
+        memory.relocation_writer_probes++;
+        if h.versions.data[version-1].packed_source == source { return true; }
+        version = opcode_moved_previous(h,memory,version);
+    }
+    return false;
+}
+
 fn opcode_insert_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, address: usize, version: usize): bool {
     var id = opcode_unpack_operand(h.versions.data[version-1].packed_source).producer;
     var bytes = opcode_moved_bytes(h,memory);
@@ -195,8 +211,8 @@ fn opcode_insert_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
         memory.bytes.data[at] = init(TemporalByteVersion){address:address,..default};
     }
     var newer: usize = 0;
-    var previous = opcode_writer_start(h,&memory.sample_activity,address,id,opcode_moved_head(h,memory,at),&memory.probes.samples);
     var position = opcode_position(h,id);
+    var previous = opcode_writer_start_at(h,&memory.sample_activity,address,position,opcode_moved_head(h,memory,at),&memory.probes.samples);
     while previous != 0 {
         memory.relocation_writer_probes++;
         if opcode_position(h,opcode_unpack_operand(h.versions.data[previous-1].packed_source).producer) <= position { break; }
@@ -205,6 +221,31 @@ fn opcode_insert_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
     }
     return opcode_set_previous(h,memory,version,previous) && opcode_link_version(h,memory,at,newer,version)
         && opcode_sample_activity(h,memory,address,version,true);
+}
+
+// Link a byte's versions that a bulk region already chained in execution
+// order: the oldest follows the last writer at or before position, and the
+// first writer after it follows the newest. New versions have no samples.
+fn opcode_link_chain(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, address: usize, oldest: usize, newest: usize, position: usize): bool {
+    var bytes = opcode_moved_bytes(h,memory);
+    var at = opcode_next_byte_slot(bytes,address,&memory.next_insert_slot,&memory.probes.addresses);
+    if at == bytes.length || bytes.data[at].address != address {
+        if !opcode_expand_byte_map(h,memory) || !work_vector_reserve(&memory.bytes,h.budget,memory.bytes.length+1) { return false; }
+        if at < memory.bytes.length {
+            copy(memory.bytes.data+at+1,memory.bytes.data+at,(memory.bytes.length-at)*sizeof(TemporalByteVersion));
+        }
+        memory.bytes.length++;
+        memory.bytes.data[at] = init(TemporalByteVersion){address:address,..default};
+    }
+    var newer: usize = 0;
+    var previous = opcode_writer_start_at(h,&memory.sample_activity,address,position,opcode_moved_head(h,memory,at),&memory.probes.samples);
+    while previous != 0 {
+        memory.relocation_writer_probes++;
+        if opcode_position(h,opcode_unpack_operand(h.versions.data[previous-1].packed_source).producer) <= position { break; }
+        newer = previous;
+        previous = opcode_moved_previous(h,memory,previous);
+    }
+    return opcode_set_previous(h,memory,oldest,previous) && opcode_link_version(h,memory,at,newer,newest);
 }
 
 fn opcode_move_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, old: usize, address: usize,

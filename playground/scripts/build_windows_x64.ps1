@@ -9,8 +9,8 @@
 #   bin\LLVM-C.dll (+ its DLLs), lib\LLVM-C.lib and include\llvm\Config (see
 #   bootstrap\README.md (Windows x64)). TOWER_BOOTSTRAP_COMPILER overrides the
 #   checked-in predecessor. TOWER_BUILD_JOBS sets the parallel unit compiles.
-# The MSVC runtime and Windows SDK import libraries come from Visual Studio
-# Build Tools; lld-link finds them itself.
+# Use Visual Studio Build Tools and the Windows SDK by default. An LLVM
+# installed with -UcrtArchive includes its own startup and import libraries.
 param([Parameter(Position = 0)][string]$Output)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
@@ -51,15 +51,23 @@ foreach ($path in @($clang, $linker, $library, (Join-Path $config 'Targets.def')
 $lanes = if ($env:TOWER_BUILD_JOBS) { $env:TOWER_BUILD_JOBS } else { '4' }
 if ($lanes -notmatch '^[1-9][0-9]?$' -or [int]$lanes -gt 64) { Fail 'Expected TOWER_BUILD_JOBS in 1..64' }
 
-# The builder itself imports kernel32 and UCRT functions beyond the compiler's
-# fixed runtime imports, so it links with the Windows SDK import libraries.
-$kits = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots' -Name KitsRoot10).KitsRoot10
-$sdk = Get-ChildItem -LiteralPath (Join-Path $kits 'Lib') -Directory |
-    Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'um\x64\kernel32.lib') } |
-    Sort-Object { [version]$_.Name } | Select-Object -Last 1
-if (-not $sdk) { Fail "No Windows SDK with x64 import libraries under $kits" }
-$kernel32 = Join-Path $sdk.FullName 'um\x64\kernel32.lib'
-$ucrt = Join-Path $sdk.FullName 'ucrt\x64\ucrt.lib'
+# The builder needs UCRT imports in addition to the predecessor's kernel32.
+$portable = Join-Path $llvm 'lib\llvm-mingw'
+$env:TOWER_WINDOWS_UCRT_PATH = $null
+if (Test-Path -LiteralPath $portable -PathType Container) {
+    Write-Host "Using LLVM-MinGW startup and UCRT libraries from $portable"
+    $kernel32 = Join-Path $pin 'lib\kernel32.lib'
+    $ucrt = Join-Path $portable 'libucrt.a'
+    $env:TOWER_WINDOWS_UCRT_PATH = '/libpath:' + $portable.Replace('\', '/')
+} else {
+    $kits = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots' -Name KitsRoot10).KitsRoot10
+    $sdk = Get-ChildItem -LiteralPath (Join-Path $kits 'Lib') -Directory |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'um\x64\kernel32.lib') } |
+        Sort-Object { [version]$_.Name } | Select-Object -Last 1
+    if (-not $sdk) { Fail "No Windows SDK with x64 import libraries under $kits" }
+    $kernel32 = Join-Path $sdk.FullName 'um\x64\kernel32.lib'
+    $ucrt = Join-Path $sdk.FullName 'ucrt\x64\ucrt.lib'
+}
 
 $src = Join-Path $root 'scaffolding'
 $parent = Split-Path -Parent $Output

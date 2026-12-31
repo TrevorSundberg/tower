@@ -76,9 +76,8 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
     await input.fill(stdin);
     const start = await page.evaluate(() => window.executionReplies.length);
     await page.locator('#execute').click();
-    await page.waitForFunction(start => window.executionReplies.length >= start + 3, start);
+    await expect.poll(() => page.evaluate(start => window.executionReplies.length - start, start)).toBe(3);
     const replies = await page.evaluate(start => window.executionReplies.slice(start), start);
-    expect(replies).toHaveLength(3);
     evidence.push({stdin, stdout, replies});
     expect(new Set(replies.map(reply => reply.backend))).toEqual(new Set(Object.keys(panes)));
     expect(new Set(replies.map(reply => reply.id)).size).toBe(1);
@@ -370,7 +369,76 @@ test('blank project attributes short and clipped Base64 removals to the previous
     [original.slice(0,-12),'repair'], [original,'repair'], [prefix,'repair'], [prefix,'noop'],
   ];
   const evidence = {};
-  let previousOutput = '';
+  // A receipt reports its output edit as splices, like an input edit. A
+  // removal deletes previous display bytes at its seam in the new output. A
+  // changed run replaces previous bytes or is inserted, and unmarked bytes are
+  // copied in order. A replaced byte must differ from the byte it replaces, so
+  // an in-place repair marks exactly the bytes that changed. Returns the
+  // previous offset of each new byte, or -1 for a changed byte.
+  function spliceOrigins(before, after, receipt) {
+    const changed = new Uint8Array(after.length);
+    for (const {outputStart,outputEnd} of receipt.outputChanges) changed.fill(1,outputStart,outputEnd);
+    const anchors = (receipt.outputRemovals ?? []).map(r => ({at:r.outputPosition,start:r.displayStart,end:r.displayEnd}));
+    anchors.push({at:after.length,start:before.length,end:before.length});
+    const origins = new Int32Array(after.length).fill(-1);
+    let at = 0, old = 0;
+    for (const anchor of anchors) {
+      expect(anchor.at).toBeGreaterThanOrEqual(at);
+      expect(anchor.start).toBeGreaterThanOrEqual(old);
+      let replace = anchor.start-old;
+      for (let i = at; i < anchor.at; i++) replace -= 1-changed[i];
+      expect(replace,'previous bytes left for changed runs before '+anchor.at).toBeGreaterThanOrEqual(0);
+      for (let i = at; i < anchor.at;) {
+        if (!changed[i]) {
+          if (after[i] !== before[old]) expect(after[i],`unmarked byte ${i} (previous ${old})`).toBe(before[old]);
+          origins[i++] = old++;
+          continue;
+        }
+        let end = i, kept;
+        while (end < anchor.at && changed[end]) end++;
+        for (kept = end; kept < anchor.at && !changed[kept];) kept++;
+        const matches = r => after.subarray(end,kept).every((byte,k) => byte === before[old+r+k]);
+        const most = Math.min(end-i,replace);
+        const candidates = kept === anchor.at ? [replace] : [most,...Array.from({length:most},(_,k) => k)];
+        const r = candidates.find(r => r <= end-i && matches(r));
+        expect(r,`previous bytes replaced by changed run [${i}, ${end})`).toBeDefined();
+        for (let k = 0; k < r; k++)
+          if (after[i+k] === before[old+k]) expect(after[i+k],`replaced byte ${i+k}`).not.toBe(before[old+k]);
+        old += r; replace -= r; i = end;
+      }
+      expect(old).toBe(anchor.start);
+      old = anchor.end; at = anchor.at;
+    }
+    return origins;
+  }
+  // Display layout of a stdout-only write table, and the write behind each byte.
+  function layout(effects, length) {
+    let at = 0;
+    const writes = effects.map((write,index) => ({...write,index,start:(at += write.length)-write.length,end:at}));
+    expect(writes.every(write => write.stream === 1)).toBe(true);
+    expect(at).toBe(length);
+    const owner = new Int32Array(length);
+    for (const write of writes) owner.fill(write.index,write.start,write.end);
+    return {writes,owner};
+  }
+  // Every unmarked byte comes from a live write occurrence: the occurrence
+  // that wrote its previous byte, still live at a shifted offset, or a write
+  // the repair re-executed whose byte did not change.
+  function provenance(origins, now, before) {
+    const kept = [], reexecuted = [], wrong = [];
+    const old = new Set(before.writes.map(write => write.occurrence));
+    origins.forEach((j,i) => {
+      if (j < 0) return;
+      const write = now.writes[now.owner[i]], prior = before.writes[before.owner[j]];
+      if (write.occurrence === prior.occurrence && i-write.start === j-prior.start) kept.push(i);
+      else if (!old.has(write.occurrence)) reexecuted.push(i);
+      else wrong.push([i,write.occurrence,j,prior.occurrence]);
+    });
+    expect(wrong).toEqual([]);
+    return {kept,reexecuted};
+  }
+  const shortStart = 138/3*4, shortEnd = 150/3*4;
+  let previousOutput = '', previousInput;
   for (const [input,executionMode] of versions) {
     await page.locator('#program-input').fill(input);
     const previous = evidence.interpreter?.at(-1)?.revision ?? 0;
@@ -388,14 +456,19 @@ test('blank project attributes short and clipped Base64 removals to the previous
         return JSON.parse(await pane.getAttribute('data-stream'))?.revision ?? 0;
       }).toBeGreaterThan(previous);
       const receipt = JSON.parse(await pane.getAttribute('data-stream'));
+      const prior = evidence[backend]?.at(-1);
       (evidence[backend] ??= []).push(receipt);
       expect(receipt).toMatchObject({mode,executionMode});
+      const now = layout(receipt.effects,output.length);
       checkWriteSites(receipt.outputChanges);
+      for (const change of receipt.outputChanges) {
+        expect(change.occurrence).toBe(now.writes[now.owner[change.outputStart]].occurrence);
+      }
       if (previous) expect(receipt.previousRevision).toBe(previous);
       await page.getByLabel('Trace backend').selectOption(backend);
       // Read the worker trace and the visible editor in one turn. Only
       // distinct source ranges need to cross the browser boundary.
-      const {revision,executed,painted} = await page.locator('#editor .cm-content').evaluate((element,key) => {
+      const {revision,executed,painted,rowCount} = await page.locator('#editor .cm-content').evaluate((element,key) => {
         const trace = window.quartetTraces[key];
         const executed = new Set();
         for (const {span} of trace.rows) {
@@ -411,54 +484,101 @@ test('blank project attributes short and clipped Base64 removals to the previous
             spans.push(attrs['data-trace-start']+'-'+attrs['data-trace-end']);
           }
         }
-        return {revision:trace.revision,executed:[...executed],painted:spans};
+        return {revision:trace.revision,executed:[...executed],painted:spans,rowCount:trace.rows.length};
       },backend);
       expect(revision).toBe(receipt.revision);
-      expect(executed.length === 0).toBe(executionMode === 'noop');
+      expect(executed.length === 0).toBe(receipt.newSteps === 0);
+      if (receipt.newSteps === 0) expect(rowCount).toBe(0);
+      if (executionMode === 'fresh') expect(receipt.newSteps).toBeGreaterThan(0);
       expect(new Set(painted)).toEqual(new Set(executed));
       await expect(pane).toHaveJSProperty('textContent',output);
       const badges = pane.locator('..').locator('.stdout-removal');
+      const seams = pane.locator('.stdout-removal-seam');
       const removals = receipt.stdoutRemovals ?? [];
       await expect(badges).toHaveCount(removals.length);
+      if (executionMode === 'fresh') continue;
+      expect(receipt.outputRemovals ?? []).toEqual(removals);
+      await expect(pane.locator('mark')).toHaveText(receipt.outputChanges.map(c => output.slice(c.outputStart,c.outputEnd)));
+      const before = layout(prior.effects,previousOutput.length);
+      const origins = spliceOrigins(Buffer.from(previousOutput),Buffer.from(output),receipt);
+      const {kept,reexecuted} = provenance(origins,now,before);
+      // At an aligned tail deletion LLVM can rejoin directly at the old EOF.
+      // Every remaining byte must then still belong to its original write.
+      if (executionMode === 'repair' && receipt.newSteps === 0) {
+        expect(backend).toBe('llvm');
+        expect(previousInput.startsWith(input)).toBe(true);
+        expect(input.length).toBeLessThan(previousInput.length);
+        expect(receipt.reusedSteps).toBeGreaterThan(0);
+        expect(removals).toHaveLength(1);
+        expect(kept).toHaveLength(output.length);
+      }
       if (executionMode === 'noop') {
         expect(receipt.newSteps).toBe(0);
         expect(receipt.outputChanges).toEqual([]);
-        await expect(pane.locator('mark')).toHaveCount(0);
-      }
-      if (executionMode === 'repair') {
-        const changedBytes = [...output].flatMap((byte,i) => byte === previousOutput[i] ? [] : [i]);
-        const ranges = receipt.outputChanges.flatMap(({outputStart,outputEnd}) =>
-          Array.from({length:outputEnd-outputStart},(_,i) => outputStart+i));
-        expect(ranges).toEqual(changedBytes);
-        expect((await pane.locator('mark').allTextContents()).join('')).toBe(changedBytes.map(i => output[i]).join(''));
-      }
-      if (executionMode !== 'repair' || input === original) {
         expect(removals).toEqual([]);
+        expect(kept).toHaveLength(output.length);
         continue;
       }
-      const start = output.length, end = previousOutput.length;
-      const preview = previousOutput.slice(start,start+32);
-      const clipped = end-start > 32;
-      expect(removals).toMatchObject([{start,end,preview,clipped}]);
-      await expect(badges).toHaveText([`${end-start} bytes removed · "${preview}"${clipped ? '…' : ''}`]);
-      await expect(badges).toHaveAttribute('title',`Previous stdout bytes [${start}, ${end})`);
-      const oldWrites = evidence[backend][0].outputChanges.filter(change => change.outputStart >= output.length);
-      const count = input === prefix ? 115 : 4;
-      expect(oldWrites).toHaveLength(count);
-      expect(new Set(oldWrites.map(write => write.occurrence)).size).toBe(count);
-      expect(oldWrites.filter(({occurrence}) => !Number.isSafeInteger(occurrence) || occurrence <= 0)).toEqual([]);
-      const retired = removals[0].effects;
-      expect(retired.map(effect => effect.ordinal)).toEqual(oldWrites.map(w => w.outputStart/4));
+      // Every removal lists the previous writes it retired, in order, and
+      // none of them is live afterwards.
+      const live = new Set(now.writes.map(write => write.occurrence));
+      for (const [i,removal] of removals.entries()) {
+        const {start,end,displayStart,displayEnd,outputPosition} = removal;
+        expect([displayStart,displayEnd]).toEqual([start,end]);
+        const preview = previousOutput.slice(start,Math.min(end,start+32)), clipped = end-start > 32;
+        expect(removal).toMatchObject({preview,clipped});
+        const oldWrites = before.writes.filter(write => write.start >= start && write.end <= end);
+        expect(oldWrites.at(0)?.start).toBe(start);
+        expect(oldWrites.at(-1)?.end).toBe(end);
+        expect(new Set(oldWrites.map(write => write.occurrence)).size).toBe(oldWrites.length);
+        expect(oldWrites.filter(({occurrence}) => !Number.isSafeInteger(occurrence) || occurrence <= 0)).toEqual([]);
+        const retired = removal.effects;
+        expect(retired.map(({start,end,occurrence,ordinal}) => [start,end,occurrence,ordinal])).toEqual(
+          oldWrites.map(({start,end,occurrence,index}) => [start,end,occurrence,index]));
+        checkWriteSites(retired);
+        for (const effect of retired) expect(live.has(effect.occurrence)).toBe(false);
+        const badge = badges.nth(i);
+        await expect(badge).toHaveText(`${end-start} bytes removed${removals.length > 1 ? ` [${start}, ${end})` : ''} · "${preview}"${clipped ? '…' : ''}`);
+        await expect(badge).toHaveAttribute('title',`Previous stdout bytes [${start}, ${end})`);
+        await expect(badge).toHaveAttribute('data-occurrences',oldWrites.map(write => write.occurrence).join(' '));
+      }
+      // A removal inside the output marks its seam there without adding text.
+      const inside = removals.filter(removal => removal.outputPosition < output.length);
+      await expect(seams).toHaveCount(inside.length);
+      expect(await seams.evaluateAll(nodes => nodes.map(node => {
+        const range = document.createRange();
+        range.setStart(node.closest('pre'),0);
+        range.setEndBefore(node);
+        return [range.toString().length,node.dataset.bytes,node.textContent];
+      }))).toEqual(inside.map(r => [r.outputPosition,String(r.end-r.start),'']));
+      if (input === original.slice(0,-12) || input === prefix) {
+        // A tail removal is the same in every pane.
+        expect(receipt.outputChanges).toEqual([]);
+        expect(removals).toHaveLength(1);
+        expect(removals[0]).toMatchObject({start:output.length,end:previousOutput.length,outputPosition:output.length});
+        expect(removals[0].effects).toHaveLength(input === prefix ? 115 : 4);
+      }
       if (input === prefix) {
         expect(removals[0]).toMatchObject({start:568,end:1028,displayStart:568,displayEnd:1028,
           preview:'ZXJpZW9ybm1vd2Vpcm5nbDthc2pudmRx',clipped:true});
       }
-      checkWriteSites(retired);
-      expect(retired.map(({start,end,occurrence}) => [start,end,occurrence])).toEqual(
-        oldWrites.map(({outputStart,outputEnd,occurrence}) => [outputStart,outputEnd,occurrence]));
-      await expect(badges).toHaveAttribute('data-occurrences',oldWrites.map(write => write.occurrence).join(' '));
+      if (backend === 'llvm' && (input === shortened || previousInput === shortened)) {
+        // P4 on LLVM: the middle edit reruns as a splice and rejoins the old
+        // run. Removing 12 input bytes removes the 4 writes at the seam and
+        // changes nothing else; inserting them back adds 4 new writes.
+        const removed = input === shortened;
+        expect(receipt.outputChanges.map(c => [c.outputStart,c.outputEnd])).toEqual(
+          removed ? [] : [[184,188],[188,192],[192,196],[196,200]]);
+        expect(removals.map(r => [r.start,r.end,r.outputPosition,r.effects.length])).toEqual(
+          removed ? [[shortStart,shortEnd,shortStart,4]] : []);
+        expect(reexecuted).toEqual([]);
+        expect(kept).toHaveLength(output.length-(removed ? 0 : shortEnd-shortStart));
+        const added = now.writes.filter(write => !before.writes.some(old => old.occurrence === write.occurrence));
+        expect(added.map(write => [write.start,write.end])).toEqual(removed ? [] : [[184,188],[188,192],[192,196],[196,200]]);
+      }
     }
     previousOutput = output;
+    previousInput = input;
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   }
   await info.attach('quartet-writes.json',{body:JSON.stringify(evidence),contentType:'application/json'});

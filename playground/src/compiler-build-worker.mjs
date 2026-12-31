@@ -2,11 +2,10 @@ import {compilerObjectTransfers} from './compiler-selection.mjs';
 import {getCompiler, loadCompilerWithBuiltins, useCompiler} from './compiler-runtime.mjs';
 import {fetchBytes, sha256} from './fetch-bytes.mjs';
 import {compilerResources, compileUnits, linkCompiler} from './compiler-build.mjs';
-import {compilerUnitMessages, loadUnitCompiler, objectHost} from './compiler-unit.mjs';
+import {compilerUnitMessages, loadUnitCompiler, maxReceiptBytes, objectHost} from './compiler-unit.mjs';
 import {receiptIndex, shippedObjectKey, downloadSparedObjects, objectsFitTransferBudget} from './compiler-object-download.mjs';
 // A single transferred object set. The page owns it only between Builds.
 const maxObjectCount = 64;
-const maxReceiptBytes = 32 * 1024 * 1024;
 const unitMessages = compilerUnitMessages((data,transfer) => postMessage(data,transfer ?? []));
 function reportOptionalFailure(id, error) {
   const phase = 'Optional compiler objects unavailable: ' + error.message + '. Running full build.';

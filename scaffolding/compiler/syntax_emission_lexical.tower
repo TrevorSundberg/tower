@@ -19,26 +19,6 @@ import format_api;
 
 var SyntaxSuffixCapacity: usize = 24;
 
-// Revision-owned derived views. Source entities remain authoritative and pinned.
-// Construction is exclusive; published queries never insert or change refs.
-struct SyntaxEmissionLexical {
-    literals: SyntaxEmissionLiteral*;
-    literal_count: usize;
-    ids: vector(u32);
-    by_id: vector(SyntaxEmissionEntry*);
-    reserved: vector(u8*);
-    keywords: vector(u8*);
-    starts: vector(SyntaxEmissionEntry*);
-    tokens: vector(LexiconToken);
-    token_names: vector(u8*);
-    holes: vector(u8*);
-    identifier: u8*;
-    string: u8*;
-    number: u32;
-    syntax_receiver: u32;
-    keyword_starts: bool;
-}
-
 fn emission_entry_before(left: SyntaxEmissionEntry*, right: SyntaxEmissionEntry*, numeric: bool): bool {
     if numeric {
         return left.literal != right.literal ? left.literal < right.literal: left.ordinal < right.ordinal;

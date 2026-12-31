@@ -1,0 +1,51 @@
+import tower;
+import guest_output;
+import library.platform;
+import ..compiler.format_types;
+import ..compiler.syntax_types;
+import ..library.bytes_interface;
+import ..library.bytes_types;
+import ..library.work_budget_types;
+extern fn compiler_world_create_workers(limit: usize): void*;
+extern fn compiler_world_dispose(world: void*): bool;
+extern fn frontend_world_clear(world: void*): bool;
+extern fn frontend_world_pattern_result(world: void*, source: u8*, length: usize, error: FormatResult*, resource: WorkBudgetError*): SyntaxPattern*;
+extern fn syntax_pattern_release(pattern: SyntaxPattern*): void;
+extern fn format_dispose(result: FormatResult*): void;
+extern fn lex_table_match(table: LexerTable*, source: u8*, length: usize, start: usize): usize;
+extern fn strlen(text: u8*): usize;
+
+fn emit(data: u8*, length: usize): void {
+    if platform_write(1, data, length) != convert(i64, length) { trap("Cannot write result", 0); }
+}
+
+fn compile_pattern(): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var bytes: u8[128];
+    loop {
+        var count = platform_read(0, &bytes[0], countof(bytes));
+        if count < 0 { trap("Cannot read pattern", 0); }
+        if count == 0 { break; }
+        if !bytes_append(&source, &bytes[0], convert(usize, count)) { trap("Cannot allocate pattern", 0); }
+    }
+    if !bytes_push(&source, 0) { trap("Cannot terminate pattern", 0); }
+    var world = compiler_world_create_workers(1);
+    if world == null { trap("Cannot create compiler world", 0); }
+    defer { if !frontend_world_clear(world) || !compiler_world_dispose(world) { trap("World cleanup failed", 0); } }
+    var diagnostic: FormatResult = default;
+    defer format_dispose(&diagnostic);
+    var resource = WorkBudgetError.None;
+    var pattern = frontend_world_pattern_result(world, source.data, source.length - 1, &diagnostic, &resource);
+    if resource != WorkBudgetError.None || diagnostic.failed { trap("Pattern resource failure", 0); }
+    if pattern == null {
+        if diagnostic.text.length == 0 { trap("Missing diagnostic", 0); }
+        emit(diagnostic.text.data, diagnostic.text.length);
+        return;
+    }
+    defer syntax_pattern_release(pattern);
+    var sample = "12345abc_65";
+    var count = lex_table_match(pattern.table, sample, strlen(sample), 0);
+    emit(bits(u8*, &count), sizeof(usize));
+}
+compile_pattern();

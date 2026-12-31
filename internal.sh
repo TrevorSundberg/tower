@@ -9,6 +9,13 @@ repo="$(cd "$(dirname "$0")" && pwd)"
 cd "$repo"
 # An arm64 host runs this x64 recipe emulated, which is too slow for all of it.
 reduced=false
+# Only the tracked local monitor watches the stream for stalled tests.
+# The normal Jenkins entry and --core keep the original ten-minute ceiling.
+core_budget=595
+if [[ "$*" == '--local-progress' && $# == 1 ]]; then
+  core_budget=$((4 * 600 - 5))
+  shift
+fi
 if [[ "$*" == '--set reduced' ]]; then reduced=true; shift 2; fi
 if [[ "$*" == '--set full' ]]; then shift 2; fi
 if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --core ]]; }; then
@@ -16,7 +23,6 @@ if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --core ]]; }; then
   exit 2
 fi
 started=$SECONDS
-core_budget=595  # Reserve the final five seconds for process-group termination.
 printf 'Starting native, ASan and TSan core checks\n'
 # Verify the normal pin once. An explicit predecessor override still passes through.
 bootstrap="$(timeout --kill-after=5s "${core_budget}s" bash playground/scripts/build-bootstrap.sh)" || {
@@ -83,7 +89,7 @@ if (( lanes > 1 )); then
   printf '%d' "$available" >"$TOWER_CORE_CTEST_JOBS_FILE"
 fi
 # Include the preceding pin verification in the budget and allow five seconds
-# for the whole process group to stop before enforcing the ten-minute ceiling.
+# for the whole process group to stop before enforcing the core ceiling.
 remaining=$((core_budget - (SECONDS - started)))
 if (( remaining < 1 )); then echo 'Core time budget exhausted during bootstrap verification' >&2; exit 124; fi
 core_deadline=$(( $(date +%s) + remaining ))
@@ -245,6 +251,8 @@ check_browser_release() {
 # The CLI and device checks read the finished site and use private outputs.
 check_cli() (
   release_phase_boundary 'Tower release CLI'
+  "$native/tower" --test "$repo/scaffolding/library/browser_output_test.tower" --test-suffix _ci_test.tower --jobs 1
+  "$native/tower" --test "$repo/scaffolding/library/javascript_package_test.tower" --test-suffix _ci_test.tower --jobs 1
   "$native/tower" distribution/package.tower --library --emit object -o "$core_state/package.o"
   "$native/tower" --link-executable "$core_state/package.o" "$native/guest-host-library.o" -o "$core_state/tower-package"
   "$core_state/tower-package" "$native/tower" "$sdk/bin/wasm-ld" "$repo/playground/dist" "$core_state/cli" "$(git rev-parse HEAD)"
@@ -306,14 +314,23 @@ check_opcode_targets() {
   PATH="$llvm_bin:$PATH" "$native/tower" scaffolding/tests/native_opcodes/configured/project.tower --target x86_64-pc-linux-gnu --cc clang -o "$configured"
   for target in x86_64-pc-linux-gnu wasm32-unknown-unknown; do
     release_phase_boundary "temporal opcode differential tests for $target"
-    TOWER_BUILD_JOBS="$target_compile_jobs" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
-      bash scaffolding/tests/native_opcodes/run.sh "$native/tower" "$repo/build/native-opcodes/$target" "$target" "$configured" --time-after-join
+    TOWER_BUILD_JOBS="$recorder_jobs" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
+      nice -n 5 bash scaffolding/tests/native_opcodes/run.sh "$native/tower" "$repo/build/native-opcodes/$target" "$target" "$configured" --time-after-join
+  done
+  release_phase_boundary
+}
+check_generic_targets() {
+  local target
+  for target in x86_64-pc-linux-gnu wasm32-unknown-unknown; do
+    release_phase_boundary "generic temporal opcode differential and interval tests for $target"
+    TOWER_BUILD_JOBS="$((budget < 4 ? budget : 4))" PATH="$llvm_bin:$PATH" WASI_LIBC="$sdk/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" \
+      bash scaffolding/tests/native_generic/run.sh "$native/tower" "$repo/build/native-generic/$target" "$target"
   done
   release_phase_boundary
 }
 check_platforms() {
-  release_phase_boundary 'language checks'
-  bash playground/scripts/check-language-ci.sh
+  release_phase_boundary "language checks${1:+ $1}"
+  bash playground/scripts/check-language-ci.sh "$@"
   release_phase_boundary
   if [[ $early_reactors == false ]]; then check_hosted_elf; check_wasi; check_package_handoffs; fi
 }
@@ -374,6 +391,7 @@ check_node_exports() {
   (cd build/cross && "$native/tower-driver-tests" --browser-exports "$(command -v qemu-aarch64 || true)")
   release_phase_boundary
 }
+export recorder_jobs=1
 export target_compile_jobs=1
 if (( budget >= 12 )); then
   # Bound Node worker discovery on machines whose CPU quota is smaller than their affinity mask.
@@ -385,7 +403,7 @@ if (( budget >= 12 )); then
   comparison_jobs=4
   node_jobs=5
   node_deps="site comparison"
-  release_goals=(platforms browser node-exports opcode-targets)
+  release_goals=(platforms browser node-exports opcode-targets generic-targets)
   browser_dep=comparison
   if [[ $early_reactors == true ]]; then
     # Leave a release lane for site packaging as soon as its reactors are built.
@@ -405,9 +423,9 @@ if (( budget >= 12 )); then
     # None of those fixtures are produced by CTest or the sanitizer lanes.
     node_jobs=6
     node_deps='site-inputs compiler-project script-image threaded'
-    # Start both serial opcode targets in the first slot after browser and handoffs.
-    # The shorter bootstrap comparison can take the later slot.
-    release_goals=(reactors browser native-language handoffs core opcode-targets node-exports platforms ide-tests linkers wasi comparison)
+    # Keep the browser and handoffs ahead of both differential suites.
+    # The recorder only needs native inputs.
+    release_goals=(reactors browser native-language handoffs core opcode-targets node-exports platforms generic-targets ide-tests)
     browser_dep=
     # The Node compiler matrices and Chromium first-edit tests together
     # exceeded 20 GiB before counting the native lanes and the host.
@@ -418,18 +436,29 @@ if (( budget >= 12 )); then
     if (( memory_bytes < 32 * 1024 ** 3 )); then
       echo "Running browser checks after Node exports ($memory_bytes bytes available to the build host)"
       browser_dep=node-exports
-    else
-      # Bound each of the WASI and opcode builds to three compilers.
-      # A cold serial WASI build can hold the slot needed by platforms.
-      # The two opcode targets still run one after the other.
-      target_compile_jobs=3
+    elif (( release_lanes == 6 )); then
+      # Leave the site boundary's first slots to the browser, handoffs
+      # and Node. The recorder can already use native inputs.
+      node_deps=site
     fi
+    # One recorder compiler peaked at 1.2 GiB. Allow three on hosts
+    # with room for the concurrent lanes, at lower priority than core
+    # tests. The native and Wasm matrices still run one after the other.
+    if (( memory_bytes >= 20 * 1024 ** 3 )); then recorder_jobs=3; fi
+    # A cold WASI build can hold the slot needed by platform tests.
+    if (( memory_bytes >= 32 * 1024 ** 3 )); then target_compile_jobs=$recorder_jobs; fi
   fi
   verification_cpus=$(python3 -c 'import os,sys; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:int(sys.argv[1])])))' "$node_jobs")
   export verification_cpus repo sdk llvm_bin llvm_lib native core_state bootstrap budget early_reactors lanes remaining core_deadline core_budget
-  release_goals+=(devices cli)
+  if (( release_lanes == 8 )); then
+    # Start both device and CLI checks before linkers can take their slots.
+    release_goals+=(devices cli linkers wasi comparison language-projects)
+  else
+    if [[ $early_reactors == true ]]; then release_goals+=(linkers wasi comparison); fi
+    release_goals+=(devices cli)
+  fi
   export -f run_core_lane check_cli check_devices check_hosted_elf
-  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi build_program_pages check_browser_release check_platforms check_opcode_targets check_package_handoffs check_native_link check_target_links check_node_exports release_phase_boundary release_failure
+  export -f check_core prepare_ide install_playground_packages check_ide prepare_reactors prepare_threaded_reactor check_linkers check_bootstrap prepare_site_inputs package_site check_wasi build_program_pages check_browser_release check_platforms check_opcode_targets check_generic_targets check_package_handoffs check_native_link check_target_links check_node_exports release_phase_boundary release_failure
   export release_phase phase_started
   # GNU timeout owns a separate process group. Forward a signal addressed to
   # this script as well as one sent to the enclosing Jenkins process group.
@@ -454,7 +483,7 @@ if (( budget >= 12 )); then
     timeout --kill-after=5s 0 make -rR -j"$release_lanes" -f - "${release_goals[@]}" release_lanes="$release_lanes" browser_dep="$browser_dep" comparison_deps="$comparison_deps" comparison_jobs="$comparison_jobs" native_jobs="${lane_args[1]}" address_jobs="${lane_args[3]}" thread_jobs="${lane_args[5]}" site_deps="$site_deps" core_dep="$core_dep" node_jobs="$node_jobs" node_deps="$node_deps" <<'MAKE' &
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site program-pages platforms opcode-targets handoffs browser node-exports linkers
+.PHONY: native-inputs native-check native-language address thread core packages ide ide-tests reactors llvm-reactors compiler-project script-image threaded wasi comparison site-inputs site program-pages platforms opcode-targets generic-targets handoffs browser node-exports linkers
 packages:
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; install_playground_packages
 native-inputs:
@@ -490,9 +519,11 @@ threaded:
 wasi: $(if $(filter node-exports,$(browser_dep)),site,program-pages)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" wasi "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS="$$target_compile_jobs" check_wasi
 # With six slots and independent browser checks, let Chromium start
-# during WASI. Bootstrap comparison can use a later slot.
+# during WASI. Keep the generic suite from taking a slot while the
+# browser waits for program pages. Comparison can use a later slot.
 ifeq ($(release_lanes),6)
 ifeq ($(browser_dep),)
+generic-targets: | program-pages
 comparison: | wasi
 endif
 endif
@@ -502,12 +533,19 @@ site-inputs: $(site_deps)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) prepare_site_inputs
 site: site-inputs $(if $(strip $(site_deps)),compiler-project script-image threaded)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" site "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget - 6)) package_site
-# Release the packaged browser suite before starting the independent opcode matrices.
-opcode-targets: $(if $(strip $(site_deps)),site)
+opcode-targets: $(if $(strip $(site_deps)),native-inputs)
 	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" opcode-targets "$$LINENO" "$$BASH_COMMAND"' ERR; check_opcode_targets
-# Independent fixture builds can use more of the executor after native-check joins.
+generic-targets: $(if $(strip $(site_deps)),site)
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" generic-targets "$$LINENO" "$$BASH_COMMAND"' ERR; check_generic_targets
+# Large hosts can start the standalone checks with the four jobs returned
+# by generic-targets. The selected tests run in their original slot.
+ifeq ($(release_lanes),8)
+.PHONY: language-projects
+language-projects: native-check generic-targets
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" $@ "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=4 check_platforms --standalone
+endif
 platforms: $(core_dep)
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget >= 14 ? 4 : 2)) check_platforms
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" platforms "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$$((budget >= 14 ? 4 : 2)) check_platforms $(if $(filter 8,$(release_lanes)),--selected)
 # Windows consumes tower, runtime_bind and the differential driver from the
 # native build. Apple uses private source checkouts and neither reads the site.
 handoffs: site
@@ -532,8 +570,7 @@ target-link-checks: site-inputs node-link-fixture
 handoffs: | target-link-checks
 endif
 node-exports: $(node_deps)
-	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports
-	@: > "$${core_state}/node-exports.$(node_jobs)"
+	@unset MAKEFLAGS MFLAGS MAKELEVEL; set -E; trap 'release_failure "$$?" node "$$LINENO" "$$BASH_COMMAND"' ERR; TOWER_BUILD_JOBS=$(node_jobs) check_node_exports; : > "$${core_state}/node-exports.$(node_jobs)"
 # When Chromium waits for Node, let the remaining verification jobs
 # follow language checks so they cannot claim the browser's slot.
 linkers devices cli: | $(if $(filter node-exports,$(browser_dep)),platforms)
@@ -556,6 +593,7 @@ else
   package_site
   check_platforms
   check_opcode_targets
+  check_generic_targets
   check_node_exports
   build_program_pages
   check_browser_release

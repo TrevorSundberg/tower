@@ -52,7 +52,19 @@ run is useful for development and never qualifies a commit.
 
 The hook runs the independent host checks alongside the recipe. It then
 uses the site and test assets from the matching recipe for the remaining
-host checks. The recipe and host checks have 15 minutes each. With
+host checks. The local Linux recipe, including Docker on Windows, has a
+progress monitor. Five minutes of silence stops the process group. During
+the core build a passing CTest must appear within 595 seconds and at
+least that often until all the core lanes finish. The entire run must
+show a passing CTest or Playwright case, a successful core join or a
+completed release phase at least every 15 minutes. Printing unrelated lines cannot extend these
+progress windows. A busy loop also faces absolute limits of 40 minutes
+for the core and 60 minutes for the whole local recipe. The original
+test timeouts, the 20-minute Jenkins deadline and the separate 15 minutes
+for direct host checks still apply. The local monitor never supplies a
+passing result for a failed command or an incomplete core run.
+
+With
 `git config --local tower.reuseLocalQualification true` the push can
 reuse checks from the same tree, main, computer and hook. Run
 `bash .githooks/pre-commit` to check the staged tree without committing.
@@ -61,11 +73,34 @@ had no matching artifacts. Only the complete recipe supplies the Linux
 sanitizer, ELF, bootstrap, reactor, opcode and release packaging evidence.
 Real macOS and arm64 hosts still need verification.
 
+When Docker is unavailable on Windows, the hook uses the Python launcher
+or Python on PATH to check the Jenkins receipt before the host checks.
+
 ## Windows and software graphics
 
-Run from Git Bash with Node 22 or later and Visual Studio 2022 Build Tools
-with a Windows SDK. The first run installs the pinned LLVM and Playwright
-Chromium shell. `TOWER_LLVM_ROOT` selects a local LLVM installation.
+Run from Git Bash with Node 22 or later. By default the native build uses
+Visual Studio 2022 Build Tools and a Windows SDK. The first run installs
+the pinned LLVM and Playwright Chromium shell. `TOWER_LLVM_ROOT` selects
+a local LLVM installation.
+
+Without Visual Studio or the SDK, download the
+[LLVM-MinGW x64 UCRT archive](https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip)
+to the Downloads folder. Run these commands from the repository root
+in PowerShell with a new destination directory.
+
+```powershell
+$env:TOWER_LLVM_ROOT = "$HOME\.cache\tower\llvm-19.1.1-ucrt"
+.\playground\scripts\install_windows_llvm.ps1 $env:TOWER_LLVM_ROOT -UcrtArchive "$HOME\Downloads\llvm-mingw-20261215-ucrt-x86_64.zip"
+git hook run pre-commit
+```
+
+Keep the same `TOWER_LLVM_ROOT` for the commit and push. The installer
+checks the archive SHA-256 before extracting only the x64 startup,
+builtins and import libraries into `lib/llvm-mingw`. The Windows build
+still uses LLVM 19.1.1, the pinned predecessor, the
+`x86_64-pc-windows-msvc` target and Tower's kernel32 imports. Both
+configurations run the same native, Vulkan and browser checks.
+
 `TOWER_DOCKER_VOLUME` selects the cache volume (default `tower-precommit`).
 The checks prefer installed Chrome when available.
 

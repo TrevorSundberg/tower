@@ -1,0 +1,61 @@
+import tower;
+import .compiler.execution_session;
+import .compiler.interpreter_types;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import .host.dynamic_plan;
+import execution_support;
+
+fn execution_host_signal(session: ExecutionSession*, node: void*, args: u64*, count: usize, result: u64*): bool {
+    var name = &sem_get(node).name;
+    var calls = bits(usize*, session.machine.host.context);
+    var handle = convert(u64, bits(usize, calls));
+    if *calls == 0 {
+        execution_check(count == 0 && execution_bytes_equal(name.data, name.length, "work_signal_open", 16), "host signal open");
+        *result = handle;
+    } else {
+        execution_check(*calls == 1 && count == 1 && args[0] == handle
+            && execution_bytes_equal(name.data, name.length, "work_signal_close", 17), "host signal close");
+    }
+    *calls += 1;
+    return true;
+}
+
+// The caller owns the stack and the signal handle through session close.
+fn execution_host_case(modules: void*, fast: bool, small: bool): void {
+    var stack: u64[64] = default;
+    var base = bits(usize, &stack[0]);
+    var calls: usize = 0;
+    var host: IMHostMemory = { context: bits(void*, &calls), stack_end: base + (small ? 16 : sizeof(stack)), ..default };
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    var source = "import tower; extern fn work_signal_open(): void*; extern fn work_signal_close(s: void*): void; fn test(): void { work_signal_close(work_signal_open()); var a: u8[4] = {111,107,33,0}; var b: u8[32] = default; copy(&b[0], &a[0], 4); trap(&b[0], 17); } test();";
+    execution_compile(&session, source, convert(u32, sizeof(usize)), modules);
+    session.foreign_call = execution_host_signal;
+    session.machine.stack = base;
+    session.machine.host = &host;
+    execution_check(fast ? execution_session_fast(&session) : execution_session_start(&session), "host entry");
+    execution_drive(&session, 16, 4096);
+    execution_check(session.machine.done && session.machine.failed && session.output.length == 0, "host frame terminal");
+    execution_check(session.machine.memory.length == 0 && session.machine.fibers == null, "host uses no guest memory or fibers");
+    if small {
+        execution_check(calls == 0 && execution_text(&session.error, "Tower call stack limit exceeded"), "host frame byte limit");
+    } else {
+        execution_check(calls == 2 && execution_text(&session.error, "ok!") && session.machine.error_offset == 17,
+            "host signal round trip and copied trap message");
+    }
+}
+
+fn execution_host_memory_tests(modules: void*): void {
+    for (var engine: usize = 0 .. 2) {
+        execution_host_case(modules, engine != 0, false);
+        execution_host_case(modules, engine != 0, true);
+    }
+    var t: FoundationType = { scalar: SFunction, pointer_bytes: convert(u32, sizeof(usize)), ..default };
+    execution_check(!dynamic_fast_type(&t) && !dynamic_fast_storage(&t), "Fast function indexes require a native bridge");
+    t.pointers = 1;
+    execution_check(dynamic_fast_type(&t), "a raw pointer retains its ABI");
+    t.pointers = 0;
+    t.scalar = SUSize;
+    execution_check(dynamic_fast_type(&t), "ordinary machine word retains its ABI");
+}

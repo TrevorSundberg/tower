@@ -93,11 +93,13 @@ var EditorQueryProperties: u32 = 7;
 // explicit budget through semantic_compile_budget.
 // The compiler semantic provider and its 26-file companion test graph reach the
 // former 192 MiB allowance after adding syntax check hooks and checked-tree
-// queries. Allow 224 MiB with bounded headroom; this is not an up-front
-// allocation, and the provider's peak RSS is unchanged. Hosts with tighter
-// policies still use semantic_compile_budget explicitly. Physical world/storage
-// grants and generic expansion quotas remain separate limits.
-var SemanticComponentBudgetBytes: usize = 234881024;
+// queries. The native opcode extension receipt, which imports the whole LLVM
+// temporal host, reaches the former 224 MiB allowance once that host runs new
+// paths. Allow 256 MiB with bounded headroom; this is not an up-front
+// allocation. Hosts with tighter policies still use semantic_compile_budget
+// explicitly. Physical world/storage grants and generic expansion quotas
+// remain separate limits.
+var SemanticComponentBudgetBytes: usize = 268435456;
 // For a program that its host allows to be large.
 var SemanticLargeComponentBudgetBytes: usize = 1073741824;
 
@@ -151,6 +153,7 @@ struct SemanticContext {
     source: u8*;
     source_environment: void*;
     source_appendices: vector(FrontendSourceAppendix)*;
+    imported_vocabulary: SemanticVocabulary*;
     functions: SemanticTable*;
     // Derived once during header registration, keyed by grammar alternative.
     run_definitions: SemanticTable*;

@@ -1,0 +1,21 @@
+// One GLSL module with application bindings and the ordinary vertex-index entry.
+import tower;
+import library.float_vectors;
+import library.graphics.shader_modules;
+import vertex;
+
+[vertex_attribute] var location: vec(f32, 4);
+[vertex_output] var recorded: vec(f32, 4);
+[vertex_output] var sequence: u32;
+[point_size] var diameter: f32;
+
+fn capture(value: vec(f32, 4)): void {
+    recorded = value;
+    diameter = 7.0;
+}
+
+[vertex] fn points(input: VertexInput): vec(f32, 4) {
+    capture(location);
+    sequence = input.vertex_index;
+    return recorded;
+}

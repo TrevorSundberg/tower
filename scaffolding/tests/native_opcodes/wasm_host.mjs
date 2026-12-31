@@ -50,4 +50,11 @@ const argv = [file, ...args].map(arg => {
 const address = instance.exports.malloc(4 * (argv.length + 1));
 if (!address) throw Error('Wasm argv vector allocation failed');
 new Uint32Array(instance.exports.memory.buffer, address, argv.length + 1).set([...argv, 0]);
-process.exitCode = instance.exports.main(argv.length, address);
+try {
+  process.exitCode = instance.exports.main(argv.length, address);
+} catch (error) {
+  // The checker's memory survives a trap. Keep its pending diagnostics.
+  try { instance.exports.flush_check_report?.(); }
+  catch (failure) { console.error("Cannot flush the check report", failure); }
+  throw error;
+}

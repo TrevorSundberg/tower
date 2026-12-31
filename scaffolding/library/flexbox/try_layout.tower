@@ -4,6 +4,7 @@
 // further calls and restore the entire arena, including cache entries.
 import .flexbox;
 import model;
+import sizing;
 
 enum FlexFaultKind: u8 { None, InvalidInput, Measure, Minimum, Baseline, UndefinedBaseline }
 struct FlexFault { kind: FlexFaultKind; id: usize; cause: usize; }
@@ -74,14 +75,18 @@ fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
         var before = &storage[i].original;
         // A visit resolves direction and edges before entering children.
         // Until placement finishes, its old rectangle remains visible.
-        var entering = node.previewing || (node.visited && !node.cached);
-        if entering {
+        var entering = node.measured_edges || (node.visited && !node.cached);
+        if node.measured_edges {
+            // Measurement may have returned and restored its scratch
+            // layout by the time a different child's callback fails.
+            flex_prepare(before, node.history.edge_width, node.measurement.direction);
+        } else if entering {
             before.layout.direction = node.layout.direction;
             before.layout.margin = node.layout.margin;
             before.layout.border = node.layout.border;
             before.layout.padding = node.layout.padding;
-            before.layout.overflow = node.layout.overflow;
         }
+        if entering { before.layout.overflow = node.layout.overflow; }
         if node.dirty { continue; }
         // Clearing a hidden subtree completes its root without filling
         // a normal layout cache entry.
@@ -90,7 +95,7 @@ fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
             // Descendants can finish with the new direction or scale.
             // Returning to the old settings must visit this parent again.
             if entering && !flex_current_layout(before, node.owner_direction, flex_errata(tree, node),
-                flex_version(node), flex_scale(tree, node), flex_web_basis(tree, node),
+                flex_cache_version(tree, node), flex_scale(tree, node), flex_web_basis(tree, node),
                 flex_uses_lanes(tree, node), tree.fused_sizes) {
                 before.cached = false;
                 before.measurement.valid = false;
@@ -121,7 +126,7 @@ fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
             // A resize can fail without retiring the last layout. A hit
             // at the old width keeps the edges from the failed attempt.
             if entering && before.cached {
-                var width = node.previewing ? node.history.edge_width : node.last_owner.width;
+                var width = node.measured_edges ? node.history.edge_width : node.last_owner.width;
                 before.history.edge_width = width;
                 before.rejected_edges = !flex_same(width, before.last_owner.width);
             }
@@ -221,8 +226,15 @@ fn flex_try_layout_mode(tree: FlexTree*, id: usize, width: f32, height: f32, dir
     events: FlexEvents*, retain: bool): FlexFault {
     if tree == null || id == 0 || id > tree.count || storage == null || capacity < tree.count ||
         tree.nodes == null || tree.nodes[id - 1].released || tree.measuring != null ||
-        tree.link_count != 0 || tree.events != null || check.inspect == null {
+        tree.events != null || check.inspect == null {
         return { kind: FlexFaultKind.InvalidInput, ..default };
+    }
+    // The link pool keeps its high-water mark after the last copy
+    // is released. Only a live list can change outside the backup.
+    if tree.link_count != 0 {
+        for (var i: usize = 0; i < tree.count; i++) {
+            if tree.nodes[i].links != null { return { kind: FlexFaultKind.InvalidInput, ..default }; }
+        }
     }
     var prior = tree.retain_completed;
     if retain { tree.retain_completed = true; }
@@ -259,6 +271,7 @@ fn flex_try_layout_mode(tree: FlexTree*, id: usize, width: f32, height: f32, dir
         var saved = &storage[i];
         if result.kind != FlexFaultKind.None { *node = saved.original; }
         else {
+            node.measured_edges = false;
             node.context = saved.original.context;
             node.measure = saved.original.measure;
             node.measure_min = saved.original.measure_min;

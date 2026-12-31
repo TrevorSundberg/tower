@@ -1,0 +1,66 @@
+import tower;
+import library.platform;
+
+// The first phase reads one byte at a time and echoes lower-case letters
+// shifted by a running sum. An A allocates a buffer and releases it. A Z
+// switches to groups of four bytes. A group starting with ! ends input
+// early. Both phases contribute to the totals before the final newline.
+var Block: usize = 4;
+
+fn put(stream: u32, c: u8): void {
+    var b = c;
+    platform_write(stream, &b, 1);
+}
+
+fn put_number(value: u32): void {
+    var digits: u8[10];
+    var start = sizeof(decltype(digits));
+    var rest = value;
+    loop {
+        start -= 1;
+        digits[start] = convert(u8, rest % 10) + b'0';
+        rest /= 10;
+        if rest == 0 { break; }
+    }
+    platform_write(1, &digits[start], sizeof(decltype(digits)) - start);
+}
+
+fn first_phase(): u32 {
+    var byte: u8 = 0;
+    var sum: u32 = 0;
+    var count: u32 = 0;
+    loop {
+        if platform_read(0, &byte, 1) != 1 { break; }
+        if byte == b'Z' { break; }
+        if byte == b'A' {
+            var buffer = alloc(u8, convert(usize, count) + 1);
+            buffer[0] = byte;
+            sum += convert(u32, buffer[0]);
+            free(buffer);
+        } else if byte >= b'a' && byte <= b'z' {
+            sum += convert(u32, byte - b'a');
+            put(1, b'a' + convert(u8, sum % 26));
+        }
+        count++;
+    }
+    put(1, b'|');
+    put_number(count);
+    put(1, b'|');
+    return sum;
+}
+
+var sum = first_phase();
+var block: u8[4];
+var echoed: u32 = 0;
+loop {
+    var received = platform_read(0, &block[0], Block);
+    if received <= 0 { break; }
+    if block[0] == b'!' { break; }
+    platform_write(1, &block[0], convert(usize, received));
+    echoed += convert(u32, received);
+}
+put(1, b'|');
+put_number(sum);
+put(1, b'|');
+put_number(echoed);
+put(1, 10);

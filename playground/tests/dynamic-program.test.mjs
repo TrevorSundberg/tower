@@ -49,9 +49,10 @@ const reports = lines => lines.filter(line => line.stream === 2).map(line => lin
 
 for (const tier of ['all', 'fast']) {
   test(`a dynamic program reloads an edited module in the browser runtime, ${tier} tiers`, async () => {
-    const lines = await run({100:version('return calls * 1000 + 2;'), 200:version('return calls * 1000 + 3'),
-      300:version('return calls * 1000 + 4;'), 400:version(original).replace('fn score(frame: i32)', 'fn score(frame: i64)'), 500:deep},
-      tier === 'fast' ? {TOWER_DYNAMIC_TIER:'fast'} : {});
+    const edits = {100:version('return calls * 1000 + 2;'), 200:version('return calls * 1000 + 3'),
+      300:version('return calls * 1000 + 4;'), 400:version(original).replace('fn score(frame: i32)', 'fn score(frame: i64)'), 500:deep};
+    if (tier === 'fast') edits[600] = version('if frame == 607 { trap("Invalid score", 607); } return calls * 1000 + 7;');
+    const lines = await run(edits, tier === 'fast' ? {TOWER_DYNAMIC_TIER:'fast'} : {});
     const log = reports(lines);
     assert.match(log[0], /^\[tower\] rules\.tower: watching for changes; startup compile in \d+ ms$/);
     assert.deepEqual(scores(lines, 0, 100), Array.from({length:100}, (_, i) => (i + 1) * 1000 + 1));
@@ -68,7 +69,12 @@ for (const tier of ['all', 'fast']) {
       // The version with data and deep frames also ran as native code.
       assert.equal(log.filter(line => line.includes(': optimized in ')).length, 3, log.join('\n'));
     }
-    else assert.equal(at('native code'), -1);
+    else {
+      assert.equal(at('native code'), -1);
+      // A Fast trap reports the guest string, returns zero and leaves the next call runnable.
+      assert.equal(reports(lines.filter(line => line.sleeps === 607)).join(''), 'Dynamic import failed in Fast: Invalid score');
+      assert.deepEqual(scores(lines, 606, 609), [607007, 0, 609007]);
+    }
     assert.ok(at('compile error') > at('reloaded'));
     assert.ok(log.some(line => /^\/?rules\.tower:\d+:\d+: /.test(line)), 'no file:line:col for the compile error');
     assert.ok(at('Restart needed') > at('compile error'));

@@ -1,0 +1,311 @@
+import tower;
+import library.platform;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(thread: void*): void;
+
+// The heap rule that every engine shares (docs/temporal-opcode.md, "Heap
+// placement"). Each input byte is a command on sixteen slots: allocate,
+// release, grow, shrink, reallocate in place, release everything, churn a
+// mebibyte, allocate zero bytes or 100 MiB (held apart, the third is null),
+// or run a worker thread that allocates and releases. The program keeps its own model of the rule and
+// traps when an allocation lands anywhere else, so a recording or repair
+// that places one allocation differently fails. It prints each placement
+// as an offset from the first allocation ('n' for null), so engines can
+// compare their output byte for byte. Inserting or removing an allocation
+// and its release changes the placements after it only as the rule does.
+// No string literal runs before the output: on the interpreters a
+// literal's first use took heap space (llvm-generic, 2026-12-21).
+struct Span { base: u64; size: u64; }
+struct Slot { pointer: u8*; offset: u64; capacity: u64; size: u64; }
+struct Job { first: u8*; second: u8*; third: u8*; }
+
+// GenHeapAlign and GenHeapEnd - GenHeapStart in the LLVM host.
+var Align: u64 = 16;
+var HeapStart: u64 = 4194304;
+var HeapBytes: u64 = 264241152;
+var NoFit: u64 = 18446744073709551615;
+var Mebi: u64 = 1048576;
+var Huge: u64 = 104857600;
+// A reallocation copies its old span byte by byte into the history, so
+// slots grow only up to this size, and the 100 MiB blocks stay out of the
+// slots: they are kept until X and never reallocated.
+var GrowLimit: u64 = 65536;
+var Sizes: u64[8] = default;
+var ThreadSizes: u64[3] = default;
+
+var slots: Slot[16] = default;
+var bigs: Slot[4] = default;
+var live: Span[64] = default;
+var live_count: usize = 0;
+var top: u64 = 0;
+var extend = false;
+var origin: u64 = 0;
+var out: u8[16384] = default;
+var out_length: usize = 0;
+
+// Write what was placed so far, then stop.
+fn fail(message: u8*): void {
+    platform_write(1, &out[0], out_length);
+    trap(message, 0);
+}
+
+fn emit(b: u8): void {
+    if out_length == countof(out) { trap("Heap fixture output is full", 0); }
+    out[out_length] = b;
+    out_length++;
+}
+
+fn emit_number(value: u64): void {
+    var digits: u8[20] = default;
+    var count: usize = 0;
+    var rest = value;
+    loop {
+        digits[count] = convert(u8, rest % 10) + b'0';
+        count++;
+        rest /= 10;
+        if rest == 0 { break; }
+    }
+    while count > 0 { count--; emit(digits[count]); }
+    emit(b' ');
+}
+
+fn span_of(size: u64): u64 {
+    var n = size;
+    if n == 0 { n = 1; }
+    return (n + Align - 1) / Align * Align;
+}
+
+// First fit among the gaps between live spans below the top, else the top.
+fn model_place(span: u64): u64 {
+    var end: u64 = 0;
+    for (var i: usize = 0; i < live_count; i++) {
+        if live[i].base - end >= span { return end; }
+        end = live[i].base + live[i].size;
+    }
+    if top - end >= span { return end; }
+    var at = top;
+    if extend && end < top { at = end; }
+    if at > HeapBytes || HeapBytes - at < span { return NoFit; }
+    return at;
+}
+
+fn model_take(at: u64, span: u64): void {
+    if live_count == countof(live) { fail("Heap fixture model is full"); }
+    var i = live_count;
+    while i > 0 && live[i-1].base > at { live[i] = live[i-1]; i--; }
+    live[i] = init(Span){base: at, size: span};
+    live_count++;
+    if at + span > top { top = at + span; }
+}
+
+fn model_release(at: u64): void {
+    for (var i: usize = 0; i < live_count; i++) {
+        if live[i].base != at { continue; }
+        for (var j = i; j + 1 < live_count; j++) { live[j] = live[j+1]; }
+        live_count--;
+        return;
+    }
+    fail("Heap fixture released a span its model does not hold");
+}
+
+fn offset_of(pointer: u8*): u64 { return convert(u64, bits(usize, pointer)) - origin; }
+
+// Check a new allocation of size bytes against the model and take its span.
+fn placed(pointer: u8*, size: u64): u64 {
+    var span = span_of(size);
+    var at = model_place(span);
+    if at == NoFit {
+        if pointer != null { fail("An allocation succeeded where the heap rule has no room"); }
+        emit(b'n'); emit(b' ');
+        return NoFit;
+    }
+    if pointer == null { emit(b'!'); emit_number(at); fail("An allocation returned null where the heap rule has room"); }
+    if offset_of(pointer) != at { emit(b'!'); emit_number(at); emit_number(offset_of(pointer)); fail("An allocation is not where the heap rule places it"); }
+    model_take(at, span);
+    emit_number(at);
+    return at;
+}
+
+fn mark(slot: Slot*): void {
+    if slot.size == 0 { return; }
+    slot.pointer[0] = convert(u8, slot.offset % 251);
+    slot.pointer[slot.size - 1] = convert(u8, slot.size % 241);
+}
+
+fn empty_slot(): usize {
+    for (var i: usize = 0; i < countof(slots); i++) { if slots[i].pointer == null { return i; } }
+    return countof(slots);
+}
+
+// Put an allocation placed at at into the first empty slot, or release it.
+fn adopt(pointer: u8*, at: u64, size: u64): void {
+    if at == NoFit { return; }
+    var i = empty_slot();
+    if i == countof(slots) {
+        model_release(at);
+        free(pointer);
+        return;
+    }
+    slots[i] = init(Slot){pointer: pointer, offset: at, capacity: span_of(size), size: size};
+    mark(&slots[i]);
+}
+
+fn keep(pointer: u8*, size: u64): void { adopt(pointer, placed(pointer, size), size); }
+
+// A 100 MiB block, held apart from the slots, or released when all are taken.
+fn keep_big(pointer: u8*): void {
+    var at = placed(pointer, Huge);
+    if at == NoFit { return; }
+    for (var i: usize = 0; i < countof(bigs); i++) {
+        if bigs[i].pointer != null { continue; }
+        bigs[i] = init(Slot){pointer: pointer, offset: at, capacity: span_of(Huge), size: Huge};
+        mark(&bigs[i]);
+        return;
+    }
+    model_release(at);
+    free(pointer);
+}
+
+fn release(i: usize): void {
+    if slots[i].pointer == null { return; }
+    model_release(slots[i].offset);
+    free(slots[i].pointer);
+    slots[i] = default;
+}
+
+// realloc by the rule: null allocates, zero releases, a size within the
+// recorded span stays, any other moves to a first fit placed while the old
+// span is live, keeping the bytes of the smaller size.
+fn resize(i: usize, size: u64): void {
+    var slot = slots[i];
+    var first: u8 = 0;
+    var last: u8 = 0;
+    var kept = slot.size;
+    if size < kept { kept = size; }
+    if kept != 0 { first = slot.pointer[0]; last = slot.pointer[kept - 1]; }
+    var pointer = realloc(u8, slot.pointer, convert(usize, size));
+    if slot.pointer == null { keep(pointer, size); return; }
+    if size == 0 {
+        if pointer != null { fail("A reallocation to zero bytes returned an allocation"); }
+        model_release(slot.offset);
+        slots[i] = default;
+        emit(b'z'); emit(b' ');
+        return;
+    }
+    if size <= slot.capacity {
+        if pointer != slot.pointer { fail("A reallocation within its span moved"); }
+        emit(b'=');
+        emit_number(slot.offset);
+        slots[i].size = size;
+    } else {
+        var at = placed(pointer, size);
+        if at == NoFit { return; }
+        model_release(slot.offset);
+        slots[i] = init(Slot){pointer: pointer, offset: at, capacity: span_of(size), size: size};
+    }
+    if kept != 0 && (slots[i].pointer[0] != first || slots[i].pointer[kept - 1] != last) { fail("A reallocation lost its bytes"); }
+    mark(&slots[i]);
+}
+
+fn churn(): void {
+    var block = alloc(u8, convert(usize, Mebi));
+    var at = placed(block, Mebi);
+    if at == NoFit { return; }
+    block[0] = 1;
+    block[Mebi - 1] = 2;
+    model_release(at);
+    free(block);
+}
+
+fn work(argument: void*): void* {
+    var job = bits(Job*, argument);
+    job.first = alloc(u8, convert(usize, ThreadSizes[0]));
+    job.second = alloc(u8, convert(usize, ThreadSizes[1]));
+    if job.first != null { job.first[0] = 3; }
+    free(job.first);
+    job.third = alloc(u8, convert(usize, ThreadSizes[2]));
+    return null;
+}
+
+// A worker allocates two blocks, releases the first and allocates a third
+// that takes its range. Nothing else allocates until it is joined.
+fn worker(): void {
+    var job: Job = default;
+    var thread = work_thread_start(bits(void*, &job), work);
+    if thread == null { fail("Cannot start a heap worker"); }
+    work_thread_close(thread);
+    var first = placed(job.first, ThreadSizes[0]);
+    var second = placed(job.second, ThreadSizes[1]);
+    if first != NoFit { model_release(first); }
+    var third = placed(job.third, ThreadSizes[2]);
+    adopt(job.second, second, ThreadSizes[1]);
+    adopt(job.third, third, ThreadSizes[2]);
+}
+
+fn command(c: u8): void {
+    var count = countof(slots);
+    if c >= b'a' && c <= b'z' {
+        var size = Sizes[convert(usize, c - b'a') % countof(Sizes)];
+        if c == b't' { worker(); return; }
+        if c == b'z' { size = 0; }
+        keep(alloc(u8, convert(usize, size)), size);
+    } else if c >= b'0' && c <= b'9' {
+        release(convert(usize, c - b'0'));
+    } else if c >= b'A' && c <= b'H' {
+        var i = convert(usize, c - b'A');
+        if slots[i].size * 2 + 5 <= GrowLimit { resize(i, slots[i].size * 2 + 5); }
+    } else if c >= b'I' && c <= b'P' {
+        var i = convert(usize, c - b'I');
+        if slots[i].pointer != null { resize(i, slots[i].size / 2); }
+    } else if c >= b'Q' && c <= b'W' {
+        var i = convert(usize, c - b'Q');
+        if slots[i].pointer != null && slots[i].size < GrowLimit { resize(i, slots[i].size + 1); }
+    } else if c == b'X' {
+        for (var i: usize = 0; i < count; i++) { release(i); }
+        for (var i: usize = 0; i < countof(bigs); i++) {
+            if bigs[i].pointer == null { continue; }
+            model_release(bigs[i].offset);
+            free(bigs[i].pointer);
+            bigs[i] = default;
+        }
+    } else if c == b'Y' {
+        churn();
+    } else if c == b'#' {
+        keep_big(alloc(u8, convert(usize, Huge)));
+    }
+}
+
+fn run(): void {
+    Sizes[0] = 1; Sizes[1] = 16; Sizes[2] = 17; Sizes[3] = 40;
+    Sizes[4] = 100; Sizes[5] = 256; Sizes[6] = 1000; Sizes[7] = 4096;
+    ThreadSizes[0] = 48; ThreadSizes[1] = 16; ThreadSizes[2] = 32;
+    // The first allocation is the origin; the next two find the rule's
+    // variant: whether a span that fits no gap starts at a free range that
+    // ends at the top.
+    var base = alloc(u8, 16);
+    if base == null { fail("Cannot allocate the heap origin"); }
+    origin = convert(u64, bits(usize, base));
+    if origin != HeapStart { fail("Unexpected absolute heap address"); }
+    model_take(0, 16);
+    var probe = alloc(u8, 32);
+    var probe_at = offset_of(probe);
+    free(probe);
+    var grown = alloc(u8, 48);
+    extend = offset_of(grown) == probe_at;
+    if !extend && offset_of(grown) != probe_at + 32 { fail("The heap rule variant is unknown"); }
+    top = offset_of(grown) + 48;
+    free(grown);
+    emit(b'r');
+    emit(extend ? b'1' : b'0');
+    emit(b' ');
+    loop {
+        var b: u8 = 0;
+        if platform_read(0, &b, 1) != 1 { break; }
+        command(b);
+    }
+    emit(b'\n');
+    platform_write(1, &out[0], out_length);
+}
+
+run();

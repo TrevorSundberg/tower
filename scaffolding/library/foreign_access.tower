@@ -1,0 +1,54 @@
+import tower;
+
+// Declared guest-memory access of a foreign function, for the generic
+// temporal profile (tower.temporal.opcodes.v2). Guest memory is virtual in
+// that profile, so the host copies the declared ranges into host buffers,
+// calls the function on them and records what it wrote as the call's effect.
+// A call to a foreign function that passes a pointer or returns one compiles
+// only when its declaration carries one of these attributes:
+//
+//     [foreign_reads(foreign_counted(0, 1, 1))]
+//     extern fn checksum(data: u8*, length: usize): u32;
+//
+// A range names its pointer parameter and how far it extends. A written range
+// is read as well: bytes the function leaves alone keep their values. Ranges
+// of different parameters must not overlap. A pointer result must be null or
+// lie within (or one past) the range of the parameter named by
+// foreign_returning_within.
+
+// How far a range extends from its pointer.
+var ForeignFixed: u32 = 0;      // `unit` bytes
+var ForeignCounted: u32 = 1;    // parameter `count` holds the number of `unit`-byte elements
+var ForeignTerminated: u32 = 2; // `unit`-byte elements through the first all-zero element
+
+// `pointer` is the parameter index plus one; zero means no range.
+struct ForeignRange { pointer: u32; extent: u32; count: u32; unit: u32; }
+
+fn foreign_none(): ForeignRange { return {pointer: 0, extent: ForeignFixed, count: 0, unit: 0}; }
+fn foreign_bytes(pointer: u32, bytes: u32): ForeignRange { return {pointer: pointer+1, extent: ForeignFixed, count: 0, unit: bytes}; }
+fn foreign_counted(pointer: u32, count: u32, unit: u32): ForeignRange { return {pointer: pointer+1, extent: ForeignCounted, count: count, unit: unit}; }
+fn foreign_text(pointer: u32): ForeignRange { return {pointer: pointer+1, extent: ForeignTerminated, count: 0, unit: 1}; }
+
+// The attribute: one read range, one write range and the parameter (plus
+// one, or zero) whose range holds a returned pointer.
+struct ForeignAccess {
+    read_pointer: u32; read_extent: u32; read_count: u32; read_unit: u32;
+    write_pointer: u32; write_extent: u32; write_count: u32; write_unit: u32;
+    result_within: u32;
+}
+
+fn foreign_access(read: ForeignRange, write: ForeignRange): ForeignAccess {
+    return {read_pointer: read.pointer, read_extent: read.extent, read_count: read.count, read_unit: read.unit,
+        write_pointer: write.pointer, write_extent: write.extent, write_count: write.count, write_unit: write.unit,
+        result_within: 0};
+}
+fn foreign_reads(read: ForeignRange): ForeignAccess { return foreign_access(read, foreign_none()); }
+fn foreign_writes(write: ForeignRange): ForeignAccess { return foreign_access(foreign_none(), write); }
+fn foreign_returning_within(access: ForeignAccess, pointer: u32): ForeignAccess {
+    var result = access;
+    result.result_within = pointer+1;
+    return result;
+}
+
+// Its bound parameter identifies the nominal attribute type for the backend.
+extern fn tower_foreign_access_v1(value: ForeignAccess*): void;

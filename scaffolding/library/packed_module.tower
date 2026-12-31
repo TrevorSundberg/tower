@@ -1,0 +1,78 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+//
+// Encode binary assets as JavaScript-safe strings. Check every result with the runtime decoder.
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.byte_span as spans;
+import library.gzip;
+import library.deflate;
+import library.embedded_text;
+import library.build_text;
+
+// h264-mp4-encoder 2.0.0 scripts/build/compression.tower compress_best
+fn compress_best(data: u8*, length: usize, out: ByteBuffer*): void {
+    if !gzip_best(data, length, out) { out_of_memory(); }
+}
+
+// The character of a base91 digit (0 to 90): printable ASCII from 33 to 126 without " < and \.
+// h264-mp4-encoder 2.0.0 scripts/build/compression.tower base91_character
+fn base91_character(digit: u32): u8 {
+    var c = digit + 33;
+    if c >= 34 { c++; }
+    if c >= 60 { c++; }
+    if c >= 92 { c++; }
+    return convert(u8, c);
+}
+
+// base91 as embedded_text.tower reads it: every 13 bits (least significant first) as two digits, the low one first;
+// the last 13 padded with zeros.
+// h264-mp4-encoder 2.0.0 scripts/build/compression.tower base91_encode
+fn base91_encode(data: u8*, length: usize, out: ByteBuffer*): void {
+    out.length = 0;
+    if !bytes_reserve(out, (length * 8 + 12) / 13 * 2 + 1) { out_of_memory(); }
+    var bits: u32 = 0;
+    var count: u32 = 0;
+    for (var i: usize = 0; i <= length; i++) {
+        if i < length {
+            bits |= convert(u32, data[i]) << count;
+            count += 8;
+            if count < 13 { continue; }
+        } else if count == 0 {
+            break;
+        }
+        var value = bits & 8191;
+        bits >>= 13;
+        count = count >= 13 ? count - 13 : 0;
+        out.data[out.length] = base91_character(value % 91);
+        out.data[out.length + 1] = base91_character(value / 91);
+        out.length += 2;
+    }
+    out.data[out.length] = 0;
+}
+
+// The text that an entry point embeds for these bytes: base91 of their size (4 bytes, little-endian) and their DEFLATE
+// data. Decoded again and compared, so that a package never carries a text that does not give the module back.
+// h264-mp4-encoder 2.0.0 scripts/build/compression.tower embedded_text
+fn embedded_text(data: u8*, length: usize, out: ByteBuffer*): void {
+    if length > EmbeddedSizeLimit { fail("embedded module exceeds size limit", null); }
+    var packed: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    var size: u8[4] = {convert(u8, length & 255), convert(u8, (length >> 8) & 255), convert(u8, (length >> 16) & 255), convert(u8, (length >> 24) & 255)};
+    if !bytes_append(&packed, &size[0], 4) || !deflate_best_append(data, length, &packed) { out_of_memory(); }
+    base91_encode(packed.data, packed.length, out);
+    var unpacked: ByteBuffer = default;
+    defer bytes_dispose(&unpacked);
+    if !bytes_append(&unpacked, out.data, out.length) { out_of_memory(); }
+    var count: usize = 0;
+    var decoded_size = embedded_text_open(unpacked.data, unpacked.length, &count);
+    var back: ByteBuffer = default;
+    defer bytes_dispose(&back);
+    if !bytes_reserve(&back, length + 1) { out_of_memory(); }
+    // The final pair of digits can add one zero byte.
+    if decoded_size != convert(i64, length) || count < packed.length || count > packed.length + 1
+        || !spans.bytes_equal(unpacked.data, packed.data, packed.length) || (count != packed.length && unpacked.data[packed.length] != 0)
+        || !embedded_text_inflate(unpacked.data, count, back.data, length) || (length != 0 && !spans.bytes_equal(back.data, data, length)) {
+        fail("the DEFLATE text of a module does not decode to it", null);
+    }
+}

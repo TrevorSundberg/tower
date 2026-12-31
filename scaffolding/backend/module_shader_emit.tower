@@ -341,7 +341,8 @@ fn sm_check_writes(m: SmModule*, block: SmBlock*): bool {
         if s.kind == SmStmtKind.Assign {
             var root = sm_place_root(s.target);
             if root != null && (root.space == SmSpace.Uniform || root.space == SmSpace.Constant
-                || root.space == SmSpace.Override || root.space == SmSpace.Texture || root.space == SmSpace.Input) {
+                || root.space == SmSpace.Override || root.space == SmSpace.Texture || root.space == SmSpace.Input
+                || root.space == SmSpace.VertexAttribute) {
                 sm_fail(m, root.declaration, "Shader code cannot write a uniform, constant, override or input");
                 return false;
             }
@@ -409,6 +410,18 @@ fn sm_entry_closure(m: SmModule*, entry: SmFunction*, closure: SmClosure*): bool
         foreach (var &p in &f.parameters) { if p.role != SmParameterRole.Invocation { sm_closure_type(closure, p.variable.type); } }
         sm_closure_type(closure, f.result);
         if !sm_check_writes(m, f.body) { return false; }
+    }
+    // Helpers can share these variables. Check each entry's reachable set.
+    var point_size = false;
+    foreach (var v in &closure.globals) {
+        if !sm_vertex_port(v.space) && v.space != SmSpace.PointSize { continue; }
+        if m.dialect != SmDialect.GLSL || entry.entry != SmEntry.Vertex {
+            sm_fail(m, v.declaration, "Vertex attributes, outputs and point size require a GLSL vertex entry"); return false;
+        }
+        if v.space == SmSpace.PointSize {
+            if point_size { sm_fail(m, v.declaration, "A vertex entry has only one point size"); return false; }
+            point_size = true;
+        }
     }
     for (var i: usize = 0; i < 8; i++) { entry.input_names[i] = 0; }
     sm_inputs_block(entry, entry.body);
@@ -520,10 +533,11 @@ fn sm_write_manifest_entry(m: SmModule*, entry: SmFunction*, closure: SmClosure*
     var first = true;
     foreach (var v in &closure.globals) {
         var s = v.space;
-        if s != SmSpace.Storage && s != SmSpace.Uniform && s != SmSpace.Texture { continue; }
+        if !sm_reflected_binding(s) { continue; }
         if !first { ok &&= bytes_push(out, 44); }
         first = false;
-        var kind = s == SmSpace.Texture ? "texture" : s == SmSpace.Uniform ? (v.dynamic_offset ? "dynamic-uniform" : "uniform")
+        var kind = s == SmSpace.VertexAttribute ? "vertex-attribute" : s == SmSpace.VertexOutput ? "vertex-output"
+            : s == SmSpace.Texture ? "texture" : s == SmSpace.Uniform ? (v.dynamic_offset ? "dynamic-uniform" : "uniform")
             : (v.written_by_entry || v.atomic) ? "storage" : "read-only-storage";
         var id: u8[8];
         sm_short_name(v.name - 1, true, &id[0]);
@@ -570,7 +584,13 @@ fn sm_tower_cstring(out: ByteBuffer*, text: u8*): bool {
     return sm_tower_string(out, text, n);
 }
 
+fn sm_reflected_binding(space: SmSpace): bool {
+    return space == SmSpace.Storage || space == SmSpace.Uniform || space == SmSpace.Texture || sm_vertex_port(space);
+}
+
 fn sm_binding_kind(v: SmVariable*): u8* {
+    if v.space == SmSpace.VertexAttribute { return "ShaderBindingKind.VertexAttribute"; }
+    if v.space == SmSpace.VertexOutput { return "ShaderBindingKind.VertexOutput"; }
     if v.space == SmSpace.Texture { return "ShaderBindingKind.Texture"; }
     if v.space == SmSpace.Uniform { return v.dynamic_offset ? "ShaderBindingKind.DynamicUniform" : "ShaderBindingKind.Uniform"; }
     return (v.written_by_entry || v.atomic) ? "ShaderBindingKind.Storage" : "ShaderBindingKind.ReadOnlyStorage";
@@ -588,7 +608,7 @@ fn sm_write_tower_entry(entry: SmFunction*, closure: SmClosure*, code: ByteBuffe
     var bindings: u64 = 0;
     var overrides: u64 = 0;
     foreach (var v in &closure.globals) {
-        if v.space == SmSpace.Storage || v.space == SmSpace.Uniform || v.space == SmSpace.Texture { bindings++; }
+        if sm_reflected_binding(v.space) { bindings++; }
         if v.space == SmSpace.Override { overrides++; }
     }
     var ok = sm_json_raw(out, "\nfn shader_") && sm_json_raw(out, name) && sm_json_raw(out, "(): ShaderModuleInfo {\n    return {entry: ")
@@ -605,7 +625,7 @@ fn sm_write_tower_entry(entry: SmFunction*, closure: SmClosure*, code: ByteBuffe
     ok &&= sm_json_raw(out, "fn shader_") && sm_json_raw(out, name) && sm_json_raw(out, "_binding(index: usize): ShaderBindingInfo {\n");
     var index: u64 = 0;
     foreach (var v in &closure.globals) {
-        if v.space != SmSpace.Storage && v.space != SmSpace.Uniform && v.space != SmSpace.Texture { continue; }
+        if !sm_reflected_binding(v.space) { continue; }
         var id: u8[8];
         sm_short_name(v.name - 1, true, &id[0]);
         ok &&= sm_json_raw(out, "    if index == ") && host_json_unsigned(out, index) && sm_json_raw(out, " { return {name: ")

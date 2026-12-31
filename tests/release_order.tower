@@ -1,6 +1,6 @@
 import tower;
 
-// Stand in for Make's shell on the six-slot #1410 graph. Only the goal
+// Stand in for Make's shell on the six- and eight-slot release graphs. Only the goal
 // name is used. The real build commands must never run in this test.
 extern fn strcmp(left: u8*, right: u8*): i32;
 extern fn usleep(micros: u32): i32;
@@ -9,21 +9,24 @@ extern fn fflush(file: void*): i32;
 extern fn scanf(format: u8*, event: u8*, goal: u8*): i32;
 extern fn puts(text: u8*): i32;
 
-var goal_count: usize = 28;
+var goal_count: usize = 30;
 
 fn simulate(goal: u8*, cold: bool, names: u8*[goal_count]*): i32 {
     // Three milliseconds per second. Use the last complete language
     // interval (#1408) because Jenkins interrupted that goal in #1410.
     // Deployment takes 31 s from #1414 and CLI 76 s from #1443.
+    // Use the two generic target intervals from KinmenB 292a (196 + 155 s).
+    // The eight-slot graph adds the standalone checks. Allow 209 s
+    // from 320b (503 s less the 294 s of selected language tests).
     var seconds: u32[countof(*names)] = {
         115, 356, 409, 390, 272, 0, 69, 4, 35, 66, 24, 5, 93,
-        131, 644, 27, 87, 30, 784, 702, 781, 726, 79, 873, 121, 187, 31, 76};
+        131, 644, 27, 87, 30, 784, 702, 781, 726, 79, 873, 121, 187, 31, 76, 351, 209};
     // #1443 rebuilt the platform packages and every native fixture. Use
     // 78 s for the interrupted device goal (14 s linked entries, #1440
     // bridge and atlas, then #1441 offscreen). CLI is a separate 76 s.
     if cold {
         seconds = {7, 403, 342, 256, 68, 0, 65, 17, 34, 5, 12, 4, 89,
-            40, 752, 16, 68, 30, 912, 848, 854, 923, 78, 748, 87, 112, 42, 76};
+            40, 752, 16, 68, 30, 912, 848, 854, 923, 78, 748, 87, 112, 42, 76, 351, 209};
     }
     for (var i: usize = 0; i < countof(*names); ++i) {
         if strcmp((*names)[i], goal) != 0 { continue; }
@@ -37,11 +40,14 @@ fn simulate(goal: u8*, cold: bool, names: u8*[goal_count]*): i32 {
 }
 
 // Check actual dispatch order, without relying on exact sleep durations.
-fn verify(names: u8*[goal_count]*): i32 {
+fn verify(names: u8*[goal_count]*, eight: bool): i32 {
     var event: u8[16];
     var target: u8[64];
     var goal = &target[0];
     var ready = false;
+    var generic_done = false;
+    var required = countof(*names);
+    if !eight { --required; }
     var site_done = false;
     var cli = false;
     var devices = false;
@@ -50,6 +56,8 @@ fn verify(names: u8*[goal_count]*): i32 {
     var browser = false;
     var browser_done = false;
     var language_done = false;
+    var projects = false;
+    var language_overlap = false;
     var wrong = false;
     var state: u8[countof(*names)] = default;
     var finished: usize = 0;
@@ -58,18 +66,20 @@ fn verify(names: u8*[goal_count]*): i32 {
         if fields < 0 { break; }
         if fields != 2 { return 2; }
         var i: usize = 0;
-        while i < countof(*names) && strcmp((*names)[i], goal) != 0 { ++i; }
-        if i == countof(*names) { puts("Unknown goal in trace"); return 2; }
+        while i < required && strcmp((*names)[i], goal) != 0 { ++i; }
+        if i == required { puts("Unknown goal in trace"); return 2; }
         if strcmp(&event[0], "done") == 0 {
             if state[i] != 1 { puts("Unexpected completion"); return 2; }
             state[i] = 2;
             ++finished;
             if strcmp(goal, "native-check") == 0 { ready = true; }
+            if strcmp(goal, "generic-targets") == 0 { generic_done = true; }
             if strcmp(goal, "site") == 0 { site_done = true; }
             if strcmp(goal, "cli") == 0 { cli = false; }
             if strcmp(goal, "devices") == 0 { devices = false; }
             if strcmp(goal, "browser") == 0 { browser_done = true; }
             if strcmp(goal, "platforms") == 0 { language_done = true; }
+            if strcmp(goal, "language-projects") == 0 { projects = false; }
             continue;
         }
         if strcmp(&event[0], "start") != 0 || state[i] != 0 { return 2; }
@@ -83,10 +93,18 @@ fn verify(names: u8*[goal_count]*): i32 {
             if !browser_done { puts("Deployment overlapped Playwright"); return 1; }
             if language_done { puts("Deployment waited for the language suite"); return 1; }
         }
+        if strcmp(goal, "language-projects") == 0 {
+            if !ready || !generic_done {
+                puts("Standalone checks started without the native tools or the generic test workers");
+                return 1;
+            }
+            projects = true;
+        }
         if strcmp(goal, "platforms") == 0 {
             if !ready { puts("Language tests started before native checks finished"); return 1; }
             language = true;
         }
+        if projects && language && !language_done { language_overlap = true; }
         if strcmp(goal, "comparison") == 0 {
             if !browser { puts("Bootstrap comparison took the browser slot"); wrong = true; }
         }
@@ -94,8 +112,9 @@ fn verify(names: u8*[goal_count]*): i32 {
             if !language { puts("IDE tests took the language slot"); wrong = true; }
         }
     }
-    if finished != countof(*names) { puts("Missing release goal"); return 2; }
+    if finished != required { puts("Missing release goal"); return 2; }
     if wrong { return 1; }
+    if eight && !language_overlap { puts("Standalone and selected language checks ran serially"); return 1; }
     if !overlap { puts("CLI and device checks ran serially"); return 1; }
     puts("Browser and language checks received their slots, deployment followed Playwright, CLI and devices overlapped");
     return 0;
@@ -107,8 +126,9 @@ export fn main(argc: i32, argv: u8**): i32 {
         "ide", "packages", "reactors", "llvm-reactors", "compiler-project", "script-image",
         "threaded", "wasi", "comparison", "site-inputs", "site", "program-pages", "browser",
         "opcode-targets", "handoffs", "node-exports", "devices", "platforms", "linkers", "ide-tests",
-        "deployment", "cli"};
-    if argc == 1 { return verify(&names); }
+        "deployment", "cli", "generic-targets", "language-projects"};
+    if argc == 1 { return verify(&names, false); }
+    if argc == 2 && strcmp(argv[1], "--verify-eight") == 0 { return verify(&names, true); }
     if argc >= 4 && strcmp(argv[1], "--simulate") == 0 { return simulate(argv[2], false, &names); }
     if argc >= 4 && strcmp(argv[1], "--simulate-cold") == 0 { return simulate(argv[2], true, &names); }
     return 2;

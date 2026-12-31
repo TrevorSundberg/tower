@@ -15,8 +15,13 @@ fn area_execution(check: Check*): void {
         run: "{check} do write {build}/execution/suites.tower '{driver} import tests.execution_main;'", ..default});
     unit(check, "execution/suites", "{build}/execution/suites.tower");
     unit(check, "execution/meaning", "tests/execution_meaning.tower");
-    program(check, "execution/suites", "execution/suites execution/meaning core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
+    // Isolate the oracles from the execution driver and export just their entry.
+    bound_unit(check, "execution/temporal", "tests/execution_temporal.tower", "--entry-only execution_temporal_tests");
+    unit(check, "execution/attributes", "tests/syntax_live_attributes.tower");
+    unit(check, "execution/filter", "tests/temporal_filter_edits.tower");
+    program(check, "execution/suites", "execution/suites execution/meaning execution/temporal execution/attributes execution/filter core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
 
+    native_tests(check, "execution/guest memory model", "tests/guest_memory_model_test.tower", 1, "");
     both_sizes(check, "core", "78 trials: both engines and an independent Foundation transcript agree\nTower execution, Foundation round trips and package contracts passed");
     both_sizes(check, "body-type-queries", "workers=1 checked\nworkers=4 checked");
     suite(check, "editor", "Editor observations: typed document and retained completion scopes agree at workers 1/2/4/8.");

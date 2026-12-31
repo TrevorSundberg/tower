@@ -33,7 +33,8 @@ fn fm_prepare_joins(f: FMState*): bool {
     if !control_join_open(&graph,f.budget,exit_pc) { return false; }
     for (var pc: usize = 0; pc < exit_pc;) {
         var i = fm_decode(f,pc);
-        var first = i.op == FMReturn || i.op == FMTrap ? exit_pc : (i.op == FMJump ? i.a : i.next);
+        // Keep the structural successor for joins even when a trap stops this run.
+        var first = i.op == FMReturn ? exit_pc : (i.op == FMJump ? i.a : i.next);
         if !control_join_link(&graph,f.budget,pc,first,i.op == FMBranch ? i.b : first) { return false; }
         pc = i.next;
     }
@@ -51,6 +52,50 @@ fn fm_reads_slot(f: FMState*, i: FMInstruction, slot: usize): bool {
     if i.op == FMBranch || i.op == FMPrint || i.op == FMFree || i.op == FMReturn || i.op == FMCheckFunction || i.op == FMSignExtend { return i.a == slot; }
     // The indirect-call signature and opaque operations can read a live slot.
     return i.op == FMIndirectCall;
+}
+
+// Whether an instruction sets a slot without reading it first.
+fn fm_sets_slot(f: FMState*, i: FMInstruction, slot: usize): bool {
+    if i.a != slot || fm_reads_slot(f, i, slot) { return false; }
+    return i.op >= FMIntegerBinaryBase || i.op == FMConstant || i.op == FMMove || i.op == FMLocalAddress
+        || i.op == FMGlobalAddress || i.op == FMLoad || i.op == FMLocalLoad || i.op == FMGlobalLoad
+        || i.op == FMConvert || i.op == FMString || i.op == FMAllocate;
+}
+
+// Whether a saved activation can read a register again. The register
+// belongs to the frame whose slots hold it, and that frame resumes at its
+// saved place. A path that reads the slot makes it live; a path that sets it
+// first or returns does not. Calls and the other operations that may write
+// it count only as reads, so the answer errs toward live.
+fn fm_register_live(f: FMState*, run: FMActivation*, register: usize): bool {
+    var pc = run.pc;
+    var base = run.register_base;
+    if register < base {
+        var k = run.frames.length;
+        while k != 0 && run.frames.data[k-1].registers > register { k--; }
+        if k == 0 { return true; }
+        pc = run.frames.data[k-1].pc;
+        base = run.frames.data[k-1].registers;
+    }
+    var slot = register-base;
+    var seen: work_vector(u8) = default; defer seen.dispose();
+    var work: work_vector(usize) = default; defer work.dispose();
+    if !seen.reserve(f.budget, f.words.length) || !work.push(f.budget, pc) { return true; }
+    seen.length = f.words.length;
+    fill(seen.data, 0, seen.length);
+    while work.length != 0 {
+        work.length--;
+        var cursor = work.data[work.length];
+        while cursor < f.words.length && seen.data[cursor] == 0 {
+            seen.data[cursor] = 1;
+            var i = fm_decode(f, cursor);
+            if fm_reads_slot(f, i, slot) { return true; }
+            if i.op == FMReturn || fm_sets_slot(f, i, slot) { break; }
+            if i.op == FMBranch && !work.push(f.budget, i.b) { return true; }
+            cursor = i.op == FMJump ? i.a : i.next;
+        }
+    }
+    return false;
 }
 
 fn fm_prepare_register_joins(f: FMState*): bool {
@@ -81,7 +126,7 @@ fn fm_prepare_register_joins(f: FMState*): bool {
                     if pos == join || pos == pc || arm_visits.data[pos] == pc+1 { continue; }
                     arm_visits.data[pos] = pc+1;
                     var word = fm_decode(f, pos);
-                    if word.op == FMTrap || word.op == FMReturn { continue; }
+                    if word.op == FMReturn { continue; }
                     if word.op == FMBranch && !work_vector_push(&pending,f.budget,word.b) { return false; }
                     if !work_vector_push(&pending,f.budget,word.op == FMJump ? word.a : word.next) { return false; }
                     if word.op != FMMove || word.a >= owner.pinned { continue; }
@@ -106,7 +151,7 @@ fn fm_prepare_register_joins(f: FMState*): bool {
                                 if !slots.push(f.budget, init(FMJoinSlot){pc: pc, slot: word.a}) { return false; }
                                 work.length = 0; break;
                             }
-                            if i.op == FMReturn || i.op == FMTrap || (i.op == FMMove && i.a == word.a) { break; }
+                            if i.op == FMReturn || (i.op == FMMove && i.a == word.a) { break; }
                             if i.op == FMBranch && !work.push(f.budget, i.b) { return false; }
                             cursor = i.op == FMJump ? i.a : i.next;
                         }

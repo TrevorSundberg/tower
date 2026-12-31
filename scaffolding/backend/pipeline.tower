@@ -5,7 +5,11 @@ import context;
 import codegen_types;
 import constant_dispatch;
 import range_switch;
-import native_opcodes;
+import native_generic_support;
+import native_generic;
+// Aliased: the recorded-shape lowering keeps its own copies of the shared
+// write-pair helpers that native_generic_support provides here.
+import native_opcodes as recorded;
 import .library.vector;
 import counted_shift;
 import affine_scan;
@@ -158,7 +162,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
                     vectorize_float_triples(b.context, b.module);
                 }
             }
-            if error == null { error = LLVMRunPasses(b.module, "default<O2>", b.machine, options); }
+            if error == null { error = LLVMRunPasses(b.module, b.size_pipeline ? "default<Os>" : "default<O2>", b.machine, options); }
             if error == null && pairs.length != 0 && !native_restore_writes(b,&pairs) {
                 LLVMDisposePassBuilderOptions(options); return false;
             }
@@ -297,7 +301,12 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
             return false;
         }
     }
-    if backend_opcode_profile(b.execution_profile) && !native_opcode_lower(b) { return false; }
+    // Temporal opcode objects: the generic lowering (tower.temporal.opcodes.v2)
+    // or a recorded-shape profile, including isolated heap addresses.
+    if backend_opcode_profile(b.execution_profile) {
+        if b.execution_profile == BackendExecutionProfile.TemporalOpcodesV2 { if !native_generic_lower(b) { return false; } }
+        else if !recorded.native_opcode_lower(b) { return false; }
+    }
     // Wasm shuffles of library.simd128 whose lanes are now known.
     if !simd_finish_shuffles(b, optimize) { return false; }
     backend_mark_definitions(b);

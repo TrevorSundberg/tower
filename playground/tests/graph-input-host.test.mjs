@@ -83,8 +83,16 @@ for (const pointerBytes of [4,8]) {
       const initial = run(1,'(2+3)*(7-4)');
       assert.equal(initial.result.output,'15\n');
       assert.equal(page(1,'rows').items[0].id,1);
+      // An out-of-range page stays empty. Wrapping its first offset to
+      // 32 bits would instead return the first live row.
+      const wide = first => session.inspectCandidate({sourceRevision:17,inputId:1,table:'rows',first,count:1});
+      for (const first of [2**32,Number.MAX_SAFE_INTEGER,2n**53n,'18446744073709551615'])
+        assert.deepEqual(wide(first).items,[]);
+      for (const first of [2**53,1.5,-1n,'1e3','18446744073709551616'])
+        assert.throws(() => wide(first), /Invalid opcode page/);
       assert.deepEqual(page(1,'dispatches').items,[]);
       const edited = run(2,'(2+8)*(7-4)',1);
+      assert.deepEqual(session.inspect({sourceRevision:17,displayedStreamId:1,table:'rows',first:2**32,count:1}).items,[]);
       const candidates = page(2,'dispatches',512);
       assert.equal(candidates.items.length,edited.opcodeReceipt.reexecuted);
       assert.ok(candidates.items.length > 0);
@@ -98,10 +106,18 @@ for (const pointerBytes of [4,8]) {
       assert.equal(repeated.opcodeReceipt.reexecuted,0);
       assert.deepEqual(repeated.trace.rows,[]);
       assert.throws(() => page(2,'rows'), /matching prepared/);
-      assert.throws(() => run(4,'(2+3)/(7-4)',3), error =>
-        error.graphInputRejected?.acceptedRevision === 3 && error.message.length > 0);
-      assert.throws(() => page(4,'rows'), /matching prepared/);
+      // A trap is a program result. The repaired revision reports it, keeps
+      // its pages and is the base for the next edit.
+      const trapped = run(4,'(2+3)/(7-4)',3);
+      assert.equal(trapped.result.status,'error');
+      assert.match(trapped.result.error,/Unexpected expression token/);
+      assert.equal(trapped.opcodeReceipt.mode,'repair');
+      assert.equal(trapped.opcodeReceipt.trap?.message,'Unexpected expression token');
+      assert.ok(page(4,'rows').items.length > 0);
       assert.deepEqual(session.inspect({sourceRevision:17,displayedStreamId:3,table:'dispatches',first:0,count:1}).items,[]);
+      const fixed = run(5,'(2+3)*(7-4)',4);
+      assert.equal(fixed.result.output,'15\n');
+      assert.equal(fixed.opcodeReceipt.mode,'repair');
     } finally { host.destroyExecution(handle); host.close(); }
   });
 

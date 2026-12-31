@@ -1,0 +1,83 @@
+import tower;
+import library.platform;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(thread: void*): void;
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+extern fn work_signal_try(signal: void*): bool;
+extern fn work_gate_open(): void*;
+extern fn work_gate_close(gate: void*): void;
+extern fn work_gate_enter(gate: void*): void;
+extern fn work_gate_leave(gate: void*): void;
+
+// Each digit starts a worker that waits for its job and adds its weighted
+// digit to a shared total under a gate. The first worker reports that it
+// holds the gate and waits for a release before it adds, so the others queue
+// on the gate. The total does not depend on the order of the workers.
+// Changing a digit keeps the thread schedule; adding or removing one changes it.
+struct Job { start: void*; entered: void*; release: void*; done: void*; gate: void*; total: u32*; weight: u32; digit: u8; first: bool; }
+
+fn work(argument: void*): void* {
+    var job = bits(Job*, argument);
+    work_signal_wait(job.start);
+    work_gate_enter(job.gate);
+    if job.first {
+        work_signal_post(job.entered);
+        work_signal_wait(job.release);
+    }
+    *job.total += convert(u32, job.digit) * job.weight;
+    work_gate_leave(job.gate);
+    work_signal_post(job.done);
+    return null;
+}
+
+fn run(): void {
+    var input: u8[8];
+    var n = platform_read(0, &input[0], sizeof(decltype(input)));
+    var total: u32 = 0;
+    var gate = work_gate_open();
+    var done = work_signal_open();
+    var entered = work_signal_open();
+    var release = work_signal_open();
+    var jobs: Job[8] = default;
+    var threads: void*[8] = default;
+    var started: usize = 0;
+    var weight: u32 = 1;
+    for (var i: i64 = 0; i < n; ++i) {
+        if input[i] < 48 || input[i] > 57 { continue; }
+        jobs[started] = {start: work_signal_open(), entered: entered, release: release, done: done, gate: gate, total: &total,
+            weight: weight, digit: input[i] - 48, first: started == 0};
+        threads[started] = work_thread_start(bits(void*, &jobs[started]), work);
+        if threads[started] == null { trap("Cannot start a worker", 1); }
+        started++;
+        weight *= 10;
+    }
+    for (var k: usize = 0; k < started; k++) { work_signal_post(jobs[k].start); }
+    if started != 0 { work_signal_wait(entered); }
+    var early = work_signal_try(done);
+    work_signal_post(release);
+    var waits: usize = 0;
+    if early { waits = 1; }
+    while waits < started { work_signal_wait(done); waits++; }
+    for (var k: usize = 0; k < started; k++) {
+        work_thread_close(threads[k]);
+        work_signal_close(jobs[k].start);
+    }
+    work_signal_close(release);
+    work_signal_close(entered);
+    work_signal_close(done);
+    work_gate_close(gate);
+    var text: u8[9] = default;
+    var digits = countof(text) - 1;
+    var value = total;
+    for (var k: usize = 0; k < digits; k++) {
+        text[digits-1-k] = convert(u8, 48 + value % 10);
+        value /= 10;
+    }
+    text[digits] = 10;
+    platform_write(1, &text[0], sizeof(decltype(text)));
+}
+run();

@@ -55,6 +55,22 @@ struct IMSelectiveMemory {
     access: function(bool, IMSelectiveMemory*, u64, usize, bool, u64*);
 }
 
+// Rebuilds a recorded frame suspended inside a statement. The statement's
+// evaluation is scheduled as a recording schedules it, and each completed
+// operand takes its recorded value and producer from value instead of being
+// evaluated: 0 continues, 1 reached target (a call stays suspended, another
+// node takes the value), 2 fails, 3 reached a completed call target with
+// its value. Nothing records while it replays. With again, a call target
+// runs again once the replay ends instead of waiting for a result.
+struct IMReplay {
+    owner: void*;
+    value: function(u8, IMState*, void*, void*, bool, u64*, usize*);
+    target: void*;
+    control: usize;
+    reached: bool;
+    again: bool;
+}
+
 // Optional observer for a controller-owned Graph continuation.
 struct IMGraphObserver {
     owner: void*;
@@ -65,7 +81,28 @@ struct IMGraphObserver {
     backend: void*;
     scalar: function(u64, IMState*, void*, usize, u64, u64);
     arguments: usize*; // borrowed for one synchronous external call
-
+    // A recording owner can take an executed trap as the revision's result
+    // and keep recording after it. Returning false raises it normally.
+    trap: function(bool, IMState*, u8*, u64);
+    // A recording or repairing owner can take a guest fault (an address
+    // outside memory, an invalid conversion, division or free) as the
+    // revision's result. The interpreter then continues with the value it
+    // returns after the failure. The owner binds the pending fault to the
+    // occurrence that executed it.
+    fault: function(bool, IMState*, u8*, u64);
+    faulted: function(void, IMState*, usize);
+    // A repair region supplies guest bytes as of its decision on first touch.
+    // A returned range can move if another touch joins adjacent spans.
+    memory: function(u8*, IMState*, u64, usize);
+    memory_size: usize;
+    // Before a guest thread operation. Returning false stops the machine
+    // (a region that would change the schedule, or one that rejoins).
+    sync: function(bool, IMState*, IMTask*);
+    // A fiber derived from history runs again (IMFiber.place). The owner
+    // rebuilds its state after its last thread operation: Graph frames in
+    // the machine, or the fiber's saved Fast region, with its stack and
+    // recorder state.
+    resume: function(bool, IMState*, usize);
 }
 
 var InterpreterAlignment: usize = 16;
@@ -75,7 +112,42 @@ fn im_align(n: usize): usize {
 
 var InterpreterCallDepth: usize = 128;
 var InterpreterStackBytes: usize = 4194304;
+// Runtime string literals take this range at the top of the stack bytes, so
+// heap addresses follow only from alloc, free and realloc. A literal takes
+// the next 16-byte span at its first evaluation and keeps it for the run.
+var InterpreterLiteralBytes: usize = 262144;
 var InterpreterHeapBytes: usize = 268435456;
+
+// Fixed worker stack addresses, outside runtime literals and heap.
+// The main stack no longer loses space when a guest worker starts.
+var InterpreterFiberBase: usize = 2282749952;
+var InterpreterFiberStackBytes: usize = 1048576;
+var InterpreterFiberSlots: usize = 127;
+
+fn im_heap_address(address: usize): bool {
+    return address >= InterpreterStackBytes && address < InterpreterHeapBytes;
+}
+
+fn im_worker_address(address: u64): bool {
+    return address >= convert(u64, InterpreterFiberBase)
+        && address < convert(u64, InterpreterFiberBase+InterpreterFiberSlots*InterpreterFiberStackBytes);
+}
+
+// The entry frame lives at the floor for the entire use of the slot.
+fn im_worker_floor(address: u64): usize {
+    var at = convert(usize, address);
+    return at-at%InterpreterFiberStackBytes;
+}
+
+fn im_memory_end(bound: u64, address: u64): u64 {
+    if !im_worker_address(address) { return bound; }
+    return convert(u64, im_worker_floor(address)+InterpreterFiberStackBytes);
+}
+
+fn im_outside(bound: u64, address: u64, count: u64): bool {
+    if address > bound { bound = im_memory_end(bound, address); }
+    return address > bound || count > bound-address;
+}
 
 // Shared by Tower execution sessions and engines; Tower owns all arrays.
 // Host memory: guest addresses are the process's own, as native code sees
@@ -99,6 +171,8 @@ struct IMHostMemory {
 struct IMState {
     stack: usize;
     heap: usize;
+    // Bytes the runtime literals hold from im_stack_top().
+    literals: usize;
     error_offset: usize;
     output_bytes: usize;
     steps: u64;
@@ -132,6 +206,100 @@ struct IMState {
     entry_result: u64;
     checked_indexing: bool; // A run-time fixed-array index outside its array fails (--array-bounds checked).
     host: IMHostMemory*; // Null: the interpreter's own memory.
+    // A guest fault accepted by the graph observer and not yet bound to
+    // its occurrence.
+    fault: u8*;
+    fault_offset: u64;
+    // A recording that continues past its displayed stop ends at this
+    // occurrence count. Zero records to the end.
+    record_until: usize;
+    // Set only while a recorded frame is rebuilt (interpreter_region_resume).
+    replay: IMReplay*;
+    // Guest threads, created by the program's first thread operation.
+    fibers: IMFibers*;
+    // One past the running fiber's last stack byte. Zero is the whole stack.
+    stack_limit: usize;
+}
+
+// Guest threads run as cooperative fibers (interpreter_fibers.tower). The
+// work_* thread, signal and gate imports are scheduler operations.
+enum IMSyncOp: u8 { None, ThreadStart, ThreadJoin, SignalOpen, SignalClose, SignalPost, SignalWait, SignalTry,
+    GateOpen, GateClose, GateEnter, GateLeave }
+// A thread operation's status: done, blocked, a guest fault or a host
+// allocation failure.
+var IMSyncDone: u8 = 0;
+var IMSyncBlocked: u8 = 1;
+var IMSyncFault: u8 = 2;
+var IMSyncFailed: u8 = 3;
+enum IMSyncKind: u8 { Thread, Signal, Gate }
+enum IMFiberState: u8 { Ready, Running, Blocked, Done }
+// A fiber's machine state while another fiber runs: Graph frames or a Fast
+// activation (an FMRegion), its stack range and its recorder state. A fiber
+// that has not run yet enters entry with argument. A fiber of a schedule
+// derived from history (execution_graph_temporal.tower) has no saved state
+// until it runs again: place is its last thread operation's row, after
+// which it resumes, and its spawn row is its root invocation.
+struct IMFiber {
+    frames: work_vector(IMFrame);
+    fast: void*;
+    calls: work_vector(usize);
+    place: usize;
+    spawn: usize;
+    control: usize;
+    last_control: usize;
+    last_result: usize;
+    stack: usize;
+    floor: usize;
+    limit: usize;
+    slot: usize;
+    thread: usize;
+    entry: void*;
+    argument: u64;
+    // The start call and the producer of its argument.
+    site: void*;
+    producer: usize;
+    // The Fast entry, one-based, and the start call's source offset.
+    function: usize;
+    offset: usize;
+    started: bool;
+    state: IMFiberState;
+}
+// A thread handle, signal or gate. Waiters are fibers in arrival order.
+struct IMSyncObject { kind: IMSyncKind; handle: u64; count: u64; holder: usize; fiber: usize; done: bool; waiters: work_vector(usize); }
+struct IMFibers {
+    // Indexed by stack slot, not by thread. Only touched bytes grow storage.
+    storage: work_vector(work_vector(u8));
+    fibers: work_vector(IMFiber);
+    objects: work_vector(IMSyncObject);
+    ready: work_vector(usize);
+    // Fibers on the machine's stack of start calls, innermost (running) last.
+    nested: work_vector(usize);
+    // The fiber whose state the machine holds.
+    loaded: usize;
+    // The running fiber changed; the machine switches before its next step.
+    pending: bool;
+    main_done: bool;
+    // Stack slots in use, one bit each (InterpreterFiberSlots of them).
+    slots: u64[2];
+    // The recorder's call stack below every fiber's calls.
+    calls_base: usize;
+    // The source offset of the last thread operation.
+    offset: usize;
+}
+
+fn im_live_worker(m: IMState*, address: u64): bool {
+    if !im_worker_address(address) || m.fibers == null || m.done || m.fibers.main_done { return false; }
+    var slot = (convert(usize, address)-InterpreterFiberBase)/InterpreterFiberStackBytes;
+    return (m.fibers.slots[slot/64] & (convert(u64, 1) << convert(u64, slot%64))) != 0;
+}
+
+// A non-scheduling region resumes a recorded call without loading the fiber.
+// Recover its bound from the recorded frame base, just as a fresh start does.
+fn im_region_frame(m: IMState*, base: usize, size: usize): bool {
+    if m.stack_limit == 0 {
+        m.stack_limit = convert(usize, im_memory_end(convert(u64, InterpreterStackBytes-InterpreterLiteralBytes), convert(u64, base)));
+    }
+    return base <= m.stack_limit && size <= m.stack_limit-base;
 }
 
 fn im_copy_vector(T: type, out: work_vector(T)*, input: work_vector(T)*,
