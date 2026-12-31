@@ -283,7 +283,7 @@ struct CompilerSuite { name: u8*; words: u8*; shows: u8*; fails: bool; no_files:
 fn compiler_tests(check: Check*): void {
     step(check, {name: "workers/code that LLVM makes for several systems", run: "{build}/workers/backend{exe}",
         shows: "Tower backend API checks passed", ..default});
-    var suites: CompilerSuite[21] = {
+    var suites: CompilerSuite[23] = {
         {name: "parser tables", words: "lr", no_files: true, shows: "Native production worker policy: serial/threaded LR graph and lifetime comparisons passed.", ..default},
         {name: "parser tables in little memory", words: "lr-bounded", no_files: true, ..default},
         {name: "modules", words: "units", shows: "Native ECS units: independent worlds, nested budgets, decltype/comptime, deterministic failures and cancellation passed.\nDependency units: imported helpers, forward decltype/comptime, executed branches, canonical output and error order passed.", ..default},
@@ -296,7 +296,9 @@ fn compiler_tests(check: Check*): void {
         {name: "admission of modules", words: "unit-admission", shows: "Nested lane release refills outer work, preserves canonical output and drains cancellation.", ..default},
         {name: "retained instructions", words: "backend-ir", shows: "Backend IR retention: exact serial/parallel objects, references/types/globals, optimization, errors and cancellation passed.", ..default},
         {name: "requests of an editor", words: "editor", shows: "Tower editor units: mixed native jobs, deterministic inspection and cancellation passed.", ..default},
-        {name: "function bodies", words: "bodies", shows: "Resumable bodies: 1/2/4/8-worker canonical/execution and serial/parallel diagnostic order passed.", ..default},
+        {name: "function bodies", words: "bodies programs", shows: "Programs with function bodies passed.", ..default},
+        {name: "errors in function bodies, 1 worker", words: "bodies errors-1", shows: "Errors in function bodies passed with 1 worker.", ..default},
+        {name: "errors in function bodies, 4 workers", words: "bodies errors-4", shows: "Errors in function bodies passed with 4 workers.", ..default},
         {name: "queries", words: "query-smoke", shows: "Query smoke: serial/threaded 32/64-bit staging, lazy dependencies and resumable phase readiness passed.", ..default},
         {name: "limit of generic code", words: "generic-quota", shows: "Generic quota: 32/64 workers1/4 exact limit, call trace, retained/fresh execution and zero owners passed.", ..default},
         {name: "wrong types in function bodies", words: "body-type-errors", shows: "Type query errors: body continuation, canonical reparse and focused failures/cycles passed.", ..default},

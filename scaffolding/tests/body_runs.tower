@@ -7,6 +7,7 @@ import .compiler.format_types;
 import .compiler.interpreter_context_types;
 
 extern fn ix_init(execution: IMExecution*): void;
+extern fn work_thread_available(): bool;
 
 fn body_runs_trial(source: u8*, budget: usize, width: u32, bedrock: u8*, foundation: u8*, root: u8*, canonical: vector(u8)*): void {
     body_runs_trial_output(source, budget, width, bedrock, foundation, root, canonical, "0\n");
@@ -560,7 +561,22 @@ fn body_runs_smoke_select(root: u8*, kind: BodySmokeKind): void {
     puts("Body smoke: serial/worker canonical output, execution and ordered diagnostics/cycles passed.");
 }
 
-fn body_runs_tests(root: u8*): void {
+// One part of the tests, or all of them without a name. The errors take minutes, so a check
+// runs the parts side by side.
+fn body_runs_tests(root: u8*, part: u8*): void {
+    var all = part == null;
+    var programs = all || strcmp(part, "programs") == 0;
+    var alone = all || strcmp(part, "errors-1") == 0;
+    // Without threads every batch has one worker, however many it asks for. The errors would
+    // only come out of the same run again.
+    var together = all ? work_thread_available() : strcmp(part, "errors-4") == 0;
+    units_check(programs || alone || together, "Name of a part of the tests of bodies");
+    if programs { body_runs_programs(root); puts("Programs with function bodies passed."); }
+    if alone { body_runs_errors(root, 1); puts("Errors in function bodies passed with 1 worker."); }
+    if together { body_runs_errors(root, 4); puts("Errors in function bodies passed with 4 workers."); }
+}
+
+fn body_runs_programs(root: u8*): void {
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     var source: vector(u8) = default;
@@ -570,12 +586,13 @@ fn body_runs_tests(root: u8*): void {
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
     units_read(root, "/tests/body_continuation.tower", &source);
+    var widest: usize = work_thread_available() ? 8 : 1;
     for(var width: u32 = 4; width <= 8; width += 4) {
         puts(width == 4 ? "Body continuation matrix: 32-bit target" : "Body continuation matrix: 64-bit target");
         body_runs_statements(root, bedrock.data, foundation.data, width);
         var canonical: vector(u8) = default;
         defer vector_dispose(&canonical);
-        for(var budget: usize = 1; budget <= 8; budget *= 2) {
+        for(var budget: usize = 1; budget <= widest; budget *= 2) {
             body_runs_trial(source.data, budget, width, bedrock.data, foundation.data, root, &canonical);
             puts("Body source execution/canonical trial passed.");
         }
@@ -590,56 +607,61 @@ fn body_runs_tests(root: u8*): void {
         // Foundation root operands can create an array after declaration
         // layouts, even when the only function needs no structural preparation.
         var root_source: u8* = "import foundation; struct Item { value:i32; } var size:usize=sizeof(Item[2]); fn result():i32 { return 0; } print(result());";
-        for(var budget: usize = 1; budget <= 8; budget *= 2) {
+        for(var budget: usize = 1; budget <= widest; budget *= 2) {
             body_runs_trial(root_source, budget, width, bedrock.data, foundation.data, root, &root_layout);
         }
     }
-    puts("Body continuation matrix: diagnostic ordering and cycles");
-    body_runs_defer_depth(root, bedrock.data, foundation.data);
-    // These small error fixtures need serial versus concurrent admission. The
-    // successful/canonical matrix above retains every 1/2/4/8-worker setting;
-    // avoid rebuilding each diagnostic's module graph at all four widths too.
-    for(var budget: usize = 1; budget <= 4; budget *= 4) {
-        body_runs_binding_errors(budget, bedrock.data, foundation.data, root);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.SharedSignature);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.NestedFunctionSignature);
-        body_runs_iteration_errors(budget, bedrock.data, foundation.data, root);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ModuleInitializer);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ModuleStatement);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ArrayExtent);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ArrayCycle);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ModuleArrayExtent);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ArrayFields);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ComputedArrayExtent);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ConstructorCycle);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.StructuralTypeFailure);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.VoidReturn);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.DeferredReturn);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.AssignmentTarget);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.AssignmentStore);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.EnumNames);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.EnumOverflow);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.SharedInitializer);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.SharedTypeInitializer);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.SharedTypeAlias);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.SharedNestedType);
-        body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.DeferredSignature);
-        for(var mode: u32 = 0; mode < convert(u32, BodyArmFailure.Count); mode++) {
-            body_runs_arm_error(budget, bedrock.data, foundation.data, root, convert(BodyArmFailure, mode));
-        }
-        for(var mode: u32 = 0; mode < convert(u32, BodyLoopFailure.Count); mode++) {
-            body_runs_surface_error(budget, bedrock.data, foundation.data, root, convert(BodyLoopFailure, mode));
-        }
-        body_runs_header_error(budget, bedrock.data, foundation.data, root);
-        body_runs_header_cycle(budget, bedrock.data, foundation.data, root, false);
-        body_runs_header_cycle(budget, bedrock.data, foundation.data, root, true);
-        body_runs_control_error(budget, bedrock.data, foundation.data, root);
-        body_runs_nested_error(budget, bedrock.data, foundation.data, root);
-        body_runs_diagnostic(budget, bedrock.data, foundation.data, root, false);
-        body_runs_diagnostic(budget, bedrock.data, foundation.data, root, true);
-        body_runs_cycle(budget, bedrock.data, foundation.data, root, false);
-        body_runs_cycle(budget, bedrock.data, foundation.data, root, true);
-        puts("Body diagnostic worker-width group passed.");
+}
+
+// These small error fixtures need serial versus concurrent admission. The
+// successful/canonical matrix above retains every 1/2/4/8-worker setting;
+// avoid rebuilding each diagnostic's module graph at all four widths too.
+fn body_runs_errors(root: u8*, budget: usize): void {
+    var bedrock: vector(u8) = default;
+    var foundation: vector(u8) = default;
+    defer vector_dispose(&foundation);
+    defer vector_dispose(&bedrock);
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    // It compares 1 and 4 workers by itself.
+    if budget == 1 { body_runs_defer_depth(root, bedrock.data, foundation.data); }
+    body_runs_binding_errors(budget, bedrock.data, foundation.data, root);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.SharedSignature);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.NestedFunctionSignature);
+    body_runs_iteration_errors(budget, bedrock.data, foundation.data, root);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ModuleInitializer);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ModuleStatement);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ArrayExtent);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ArrayCycle);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ModuleArrayExtent);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ArrayFields);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ComputedArrayExtent);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.ConstructorCycle);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.StructuralTypeFailure);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.VoidReturn);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.DeferredReturn);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.AssignmentTarget);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.AssignmentStore);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.EnumNames);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.EnumOverflow);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.SharedInitializer);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.SharedTypeInitializer);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.SharedTypeAlias);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.SharedNestedType);
+    body_runs_declaration_error(budget, bedrock.data, foundation.data, root, BodyDeclarationFailure.DeferredSignature);
+    for(var mode: u32 = 0; mode < convert(u32, BodyArmFailure.Count); mode++) {
+        body_runs_arm_error(budget, bedrock.data, foundation.data, root, convert(BodyArmFailure, mode));
     }
-    puts("Resumable bodies: 1/2/4/8-worker canonical/execution and serial/parallel diagnostic order passed.");
+    for(var mode: u32 = 0; mode < convert(u32, BodyLoopFailure.Count); mode++) {
+        body_runs_surface_error(budget, bedrock.data, foundation.data, root, convert(BodyLoopFailure, mode));
+    }
+    body_runs_header_error(budget, bedrock.data, foundation.data, root);
+    body_runs_header_cycle(budget, bedrock.data, foundation.data, root, false);
+    body_runs_header_cycle(budget, bedrock.data, foundation.data, root, true);
+    body_runs_control_error(budget, bedrock.data, foundation.data, root);
+    body_runs_nested_error(budget, bedrock.data, foundation.data, root);
+    body_runs_diagnostic(budget, bedrock.data, foundation.data, root, false);
+    body_runs_diagnostic(budget, bedrock.data, foundation.data, root, true);
+    body_runs_cycle(budget, bedrock.data, foundation.data, root, false);
+    body_runs_cycle(budget, bedrock.data, foundation.data, root, true);
 }

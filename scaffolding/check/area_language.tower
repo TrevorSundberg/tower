@@ -21,6 +21,7 @@ fn area_language(check: Check*): void {
     parser_programs(check);
     parser_tests(check);
     frontend_programs(check);
+    printed_values(check);
 }
 
 fn text_tests(check: Check*): void {
@@ -133,9 +134,13 @@ fn parser_test(check: Check*, file: u8*, count: u32, parts: u8*): void {
 // back, the worlds of sessions and of the editor, bodies that several threads check.
 fn frontend_programs(check: Check*): void {
     unit(check, "language/frontend-main", "tests/frontend_main.tower");
-    program(check, "language/frontend-tests", "language/frontend-main {counted} core/parser-fixtures core/compiler-checks core/evaluation-checks {posix} core/files-read core/memory");
+    program(check, "language/frontend-tests", "language/frontend-main {counted} core/parser-fixtures core/frontend-checks core/evaluation-checks {posix} core/files-read core/memory");
     set(check, "frontend-tests", "{build}/language/frontend-tests{exe}");
-    reading_step(check, {name: "language/all tests of the frontend", run: "{frontend-tests} {scaffolding}", shows: "frontend: syntax_lexer_tests", ..default});
+    reading_step(check, {name: "language/all tests of the frontend but bodies", run: "{frontend-tests} {scaffolding} without-bodies", shows: "frontend: syntax_lexer_tests", ..default});
+    reading_step(check, {name: "language/bodies without threads", run: "{frontend-tests} {scaffolding} bodies programs",
+        shows: "Programs with function bodies passed.", ..default});
+    reading_step(check, {name: "language/errors in bodies without threads", run: "{frontend-tests} {scaffolding} bodies errors-1",
+        shows: "Errors in function bodies passed with 1 worker.", ..default});
     // These need no files. The program's other parts are in the run above or in rows of their own files.
     step(check, {name: "language/memory of the table builder", run: "{frontend-tests} none lr-scratch-budget",
         shows: "LR scratch budget, literal and transaction checks passed.", ..default});
@@ -145,4 +150,16 @@ fn frontend_programs(check: Check*): void {
         shows: "SCC property seed=0 shape=", ..default});
     step(check, {name: "language/a lost mark is noticed", run: "{frontend-tests} none parser-trace-leak-negative", status: abort_status(check),
         shows: "Injected retained trace marker rejected after cleanup", ..default});
+}
+
+// Small programs with their output beside them. playground/tests/operators.test.mjs runs the
+// same ones in the compiler for browsers, where they also become WebAssembly.
+fn printed_values(check: Check*): void {
+    var names: u8*[9] = {"operators", "null_operators", "byte_literals", "implicit_conversions", "statement_forms",
+        "text_equality", "method_calls", "number_literals", "array_copies"};
+    foreach (var name in &names) {
+        set(check, "example", name);
+        step(check, {name: "language/{example}", prints_file: "{scaffolding}/tests/{example}.expected", depfile: "{build}/language/{example}.d",
+            run: "{tower} {scaffolding}/tests/{example}.tower --jobs 1 --foundation {scaffolding}/foundation.tower --interpret-fast --depfile {build}/language/{example}.d", ..default});
+    }
 }

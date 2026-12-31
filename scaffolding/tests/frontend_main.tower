@@ -29,13 +29,21 @@ import .library.graph_components_test;
 import syntax_emission_entry;
 
 extern fn parser_tests(): void;
-extern fn syntax_tests(): void;
 
 extern fn lr_work_tests(): u32;
 
 extern fn tower_test_buffer_count(): usize;
 
 extern fn puts(text: u8*): i32;
+
+// The tests of bodies, or one part of them. They have to give back everything.
+fn frontend_bodies(root: u8*, part: u8*): i32 {
+    var buffers = tower_test_buffer_count();
+    body_runs_tests(root, part);
+    if tower_test_buffer_count() == buffers { return 0; }
+    puts("Body continuation scratch cleanup failed");
+    return 2;
+}
 
 // Focused production-API checks, including allocation-failure cleanup.
 // This entry does not walk or reformat the repository's source files.
@@ -97,12 +105,6 @@ export fn main(argc: i32, argv: u8**): i32 {
         frontend_session_format_tests();
         return 0;
     }
-    if argc == 3 && strcmp(argv[2], "grammar-equivalence") == 0 {
-        parser_tests();
-        syntax_tests();
-        frontend_session_scan_tests();
-        return 0;
-    }
     if argc == 3 && (strcmp(argv[2], "iteration-installed") == 0 || strcmp(argv[2], "iteration-cold") == 0) {
         frontend_iteration_profile(argv[1], strcmp(argv[2], "iteration-installed") == 0);
         return 0;
@@ -142,7 +144,10 @@ export fn main(argc: i32, argv: u8**): i32 {
         frontend_diagnostic_revision_tests();
         return 0;
     }
-    if argc != 2 {
+    if argc == 4 && strcmp(argv[2], "bodies") == 0 { return frontend_bodies(argv[1], argv[3]); }
+    // Bodies take longer than everything else together.
+    var others = argc == 3 && strcmp(argv[2], "without-bodies") == 0;
+    if argc != 2 && !others {
         return 1;
     }
     if graph_component_property_tests(false) != 0 { return 1; }
@@ -160,12 +165,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     backend_execution_index_tests(argv[1]);
     puts("frontend: editor_world_tests");
     editor_world_tests(argv[1]);
-    var body_buffers = tower_test_buffer_count();
-    puts("frontend: body_runs_tests");
-    body_runs_tests(argv[1]);
-    if tower_test_buffer_count() != body_buffers {
-        puts("Body continuation scratch cleanup failed");
-        return 2;
+    if !others {
+        puts("frontend: body_runs_tests");
+        var failed = frontend_bodies(argv[1], null);
+        if failed != 0 { return failed; }
     }
     puts("frontend: lr_work_tests");
     var lr_buffers = tower_test_buffer_count();
