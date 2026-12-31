@@ -7,14 +7,14 @@ import driver_stat_libc;
 extern fn inotify_init1(flags: i32): i32;
 extern fn inotify_add_watch(fd: i32, path: u8*, mask: u32): i32;
 extern fn open(path: u8*, flags: i32): i32;
-extern fn openat(directory: i32, name: u8*, flags: i32): i32;
+extern fn openat(directory: i32, name: u8*, flags: i32, mode: u32): i32;
 extern fn read(fd: i32, data: u8*, count: usize): i64;
 extern fn close(fd: i32): i32;
 extern fn __errno_location(): i32*;
 extern fn strlen(text: u8*): usize;
 extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
 struct WatchPoll { fd: i32; events: i16; returned: i16; }
-extern fn poll(fds: WatchPoll*, count: usize, milliseconds: i32): i32;
+extern fn poll(fds: void*, count: usize, milliseconds: i32): i32;
 
 var watch_cloexec: i32 = 524288;
 var watch_nonblock: i32 = 2048;
@@ -128,7 +128,7 @@ fn watch_wait(w: FileWatch*, milliseconds: i32): WatchStatus {
     var readable: i16 = 1;
     if !w.pending {
         var p = init(WatchPoll) { fd: w.fd, events: readable, ..default };
-        var ready = poll(&p, 1, milliseconds);
+        var ready = poll(bits(void*, &p), 1, milliseconds);
         if ready < 0 && *__errno_location() == watch_eintr { return WatchStatus.Again; }
         if ready == 0 { return WatchStatus.Idle; }
         if ready < 0 || p.returned != readable { return WatchStatus.Error; }
@@ -164,7 +164,7 @@ fn watch_source_error(): WatchStatus {
 // A failed read or non-regular object cannot replace an accepted snapshot.
 fn watch_snapshot_presence(directory: i32, name: u8*, data: u8*, room: usize, size: usize*): WatchStatus {
     if name == null || room == 0 { return WatchStatus.Error; }
-    var fd = openat(directory, name, driver_fixture_open_flags());
+    var fd = openat(directory, name, driver_fixture_open_flags(), 0);
     if fd < 0 {
         return *__errno_location() == watch_no_entry ? WatchStatus.Missing : watch_source_error();
     }

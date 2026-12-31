@@ -1,0 +1,14 @@
+import tower;
+import .host.target_linux;
+import .host.computer_linux;
+import .host.driver_stat_libc;
+import .host.driver_map_posix;
+import .host.driver_paths_posix;
+import .host.file_watch_linux;
+import .host.module_path_posix;
+import .tools.tool_file_identity_linux;
+import .tools.tool_files_linux;
+
+// Every module here can meet the others in one program. That compiles only if all of them
+// declare a function of the system in the same way, with void* for a struct of their own.
+export fn main(): i32 { return 0; }

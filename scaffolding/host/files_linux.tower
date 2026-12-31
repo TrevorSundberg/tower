@@ -15,8 +15,8 @@ struct LinuxDisk { block: u64; fragment: u64; blocks: u64; unused: u64; availabl
 
 extern fn __errno_location(): i32*;
 extern fn openat(directory: i32, path: u8*, flags: i32, mode: u32): i32;
-extern fn statx(directory: i32, path: u8*, flags: i32, mask: u32, file: LinuxFile*): i32;
-extern fn readdir(directory: void*): u8*;
+extern fn statx(directory: i32, path: u8*, flags: i32, mask: u32, file: void*): i32;
+extern fn readdir(directory: void*): void*;
 extern fn utimensat(directory: i32, path: u8*, times: LinuxTime*, flags: i32): i32;
 extern fn statvfs(path: u8*, disk: LinuxDisk*): i32;
 extern fn readlink(path: u8*, data: u8*, count: usize): i64;
@@ -27,7 +27,7 @@ export fn posix_errno(): i32* { return __errno_location(); }
 fn linux_look(directory: i32, path: u8*, flags: i32, out: PosixFile*): bool {
     var file: LinuxFile = default;
     // STATX_TYPE, STATX_MODE, STATX_MTIME and STATX_SIZE
-    if statx(directory, path, flags, 579, &file) != 0 { return false; }
+    if statx(directory, path, flags, 579, bits(void*, &file)) != 0 { return false; }
     *out = {size: file.size, modified: file.modified.seconds * 1000000000 + convert(i64, file.modified.nanos), mode: convert(u32, file.mode)};
     return true;
 }
@@ -39,7 +39,7 @@ export fn posix_open(path: u8*, how: PosixOpen): i32 {
     return openat(LinuxFolder, path, flags[convert(usize, convert(u32, how))] | LinuxCloseOnExec, 420);
 }
 export fn posix_next(directory: void*): u8* {
-    var entry = readdir(directory);
+    var entry = bits(u8*, readdir(directory));
     return entry == null ? null : entry + 19;
 }
 export fn posix_set_modified(path: u8*, seconds: i64, nanos: i64): bool {

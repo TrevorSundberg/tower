@@ -12,7 +12,7 @@ extern fn listen(socket: i32, waiting: i32): i32;
 extern fn getsockname(socket: i32, address: u8*, length: u32*): i32;
 extern fn accept(socket: i32, address: u8*, length: u32*): i32;
 extern fn connect(socket: i32, address: u8*, length: u32): i32;
-extern fn poll(files: PosixPoll*, count: usize, milliseconds: i32): i32;
+extern fn poll(files: void*, count: usize, milliseconds: i32): i32;
 extern fn send(socket: i32, data: u8*, count: usize, flags: i32): i64;
 extern fn recv(socket: i32, data: u8*, count: usize, flags: i32): i64;
 extern fn close(file: i32): i32;
@@ -57,7 +57,7 @@ export fn loopback_listen(port: u32*): i64 {
 }
 export fn loopback_accept(listener: i64, milliseconds: i32): i64 {
     var files: PosixPoll = {file: convert(i32, listener), wanted: 1, ready: 0}; // POLLIN
-    if poll(&files, 1, milliseconds) <= 0 { return -1; }
+    if poll(bits(void*, &files), 1, milliseconds) <= 0 { return -1; }
     return posix_stream(accept(convert(i32, listener), null, null));
 }
 export fn loopback_connect(port: u32): i64 {

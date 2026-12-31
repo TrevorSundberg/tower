@@ -13,7 +13,7 @@ struct DriverTimespec {
     nanoseconds: i64;
 }
 
-extern fn clock_gettime(clock: i32, time: DriverTimespec*): i32;
+extern fn clock_gettime(clock: i32, time: void*): i32;
 
 extern fn write(fd: i32, data: u8*, length: usize): i64;
 extern fn read(fd: i32, data: u8*, length: usize): i64;
@@ -48,7 +48,7 @@ fn driver_error_code(): i32 {
 
 export fn driver_clock(): u64 {
     var time: DriverTimespec;
-    if clock_gettime(driver_monotonic_clock(), &time) != 0 {
+    if clock_gettime(driver_monotonic_clock(), bits(void*, &time)) != 0 {
         return 0;
     }
     var seconds = convert(u64, time.seconds) *1000000000;

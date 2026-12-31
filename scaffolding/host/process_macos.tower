@@ -37,7 +37,7 @@ extern fn setsid(): i32;
 extern fn getsid(id: i32): i32;
 extern fn signal(number: i32, handler: void*): void*;
 extern fn kqueue(): i32;
-extern fn kevent(queue: i32, changes: MacosEvent*, change_count: i32, events: MacosEvent*, event_count: i32, limit: MacosWait*): i32;
+extern fn kevent(queue: i32, changes: void*, change_count: i32, events: void*, event_count: i32, limit: void*): i32;
 extern fn proc_listpids(kind: u32, info: u32, out: i32*, size: i32): i32;
 extern fn proc_pidinfo(id: i32, kind: i32, argument: u64, out: void*, size: i32): i32;
 extern fn proc_pid_rusage(id: i32, kind: i32, out: MacosUsage*): i32;
@@ -98,7 +98,7 @@ fn macos_look(): void {
             tree.ids[tree.count++] = id;
             more = true;
             var event: MacosEvent = {id: convert(usize, id), filter: MacosProcessEvent, flags: 33, details: MacosFork, ..default}; // EV_ADD | EV_CLEAR
-            kevent(tree.queue, &event, 1, null, 0, null);
+            kevent(tree.queue, bits(void*, &event), 1, null, 0, null);
         }
     }
 }
@@ -116,13 +116,13 @@ fn macos_supervise(arguments: u8**, file: u8*, actions: void**, attributes: void
     var events: MacosEvent[2] = {
         {id: convert(usize, PosixEndSignal), filter: MacosSignalEvent, flags: 1, ..default},
         {id: convert(usize, parent), filter: MacosProcessEvent, flags: 1, details: MacosExit, ..default}};
-    if tree.queue < 0 || kevent(tree.queue, &events[0], 2, null, 0, null) != 0 || getppid() != parent { _exit(128 + PosixKillSignal); }
+    if tree.queue < 0 || kevent(tree.queue, bits(void*, &events[0]), 2, null, 0, null) != 0 || getppid() != parent { _exit(128 + PosixKillSignal); }
     // The queue tells about a signal that is ignored. Before it did, the signal ended this copy.
     for (var number = 1 .. 32) { if number != 20 { signal(number, bits(void*, convert(usize, 1))); } }
     var program: i32 = 0;
     if posix_spawnp(&program, file, actions, attributes, arguments, environment) != 0 { _exit(MacosNotRun); }
     var ending: MacosEvent = {id: convert(usize, program), filter: MacosProcessEvent, flags: 1, details: MacosExit | MacosFork, ..default};
-    kevent(tree.queue, &ending, 1, null, 0, null);
+    kevent(tree.queue, bits(void*, &ending), 1, null, 0, null);
     var result: i32 = 128 + PosixKillSignal;
     loop {
         var status: i32 = 0;
@@ -130,7 +130,7 @@ fn macos_supervise(arguments: u8**, file: u8*, actions: void**, attributes: void
         var event: MacosEvent = default;
         // Once a second even if nothing happens: an event can be lost when a program is replaced.
         var second: MacosWait = {seconds: 1, nanos: 0};
-        if kevent(tree.queue, null, 0, &event, 1, &second) < 0 && *__error() != 4 { break; }
+        if kevent(tree.queue, null, 0, bits(void*, &event), 1, bits(void*, &second)) < 0 && *__error() != 4 { break; }
         if event.filter == MacosSignalEvent || (event.id == convert(usize, parent) && (event.details & MacosExit) != 0) { break; }
         if event.filter == MacosProcessEvent && (event.details & MacosFork) != 0 { macos_look(); }
     }

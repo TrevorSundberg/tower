@@ -15,7 +15,7 @@ extern fn read(fd: i32, data: u8*, count: usize): i64;
 extern fn close(fd: i32): i32;
 extern fn __errno_location(): i32*;
 struct FileWatchDescriptor { fd: i32; events: i16; returned: i16; }
-extern fn poll(fds: FileWatchDescriptor*, count: usize, milliseconds: i32): i32;
+extern fn poll(fds: void*, count: usize, milliseconds: i32): i32;
 extern fn bytes_assign_text(out: ByteBuffer*, data: u8*, size: usize): bool;
 extern fn host_text_terminate(out: ByteBuffer*): bool;
 extern fn strlen(text: u8*): usize;
@@ -41,7 +41,7 @@ var FileWatchWouldBlock: i32 = 11;
 
 export fn file_watch_sleep(milliseconds: i32): void {
     var none: FileWatchDescriptor = default;
-    poll(&none, 0, milliseconds);
+    poll(bits(void*, &none), 0, milliseconds);
 }
 
 export fn file_watch_open_polling(): void* {
@@ -181,7 +181,7 @@ export fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult {
     var w = bits(FileWatchInotify*, watch);
     if w.poll != null { return file_watch_poll_wait(w.poll, timeout_ms); }
     var p: FileWatchDescriptor = { fd: w.fd, events: FileWatchReadable, ..default };
-    var ready = poll(&p, 1, timeout_ms);
+    var ready = poll(bits(void*, &p), 1, timeout_ms);
     if ready < 0 { return *__errno_location() == FileWatchInterrupted ? FileWatchResult.Timeout : FileWatchResult.Failed; }
     if ready == 0 { return FileWatchResult.Timeout; }
     // Kernel records start on aligned boundaries; the name is NUL-padded.

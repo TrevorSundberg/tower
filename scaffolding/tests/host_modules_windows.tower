@@ -1,0 +1,14 @@
+import tower;
+import .host.target_windows;
+import .host.computer_windows;
+import .host.driver_map_windows;
+import .host.driver_paths_windows;
+import .host.driver_windows;
+import .host.file_watch_windows;
+import .host.memory_output_windows;
+import .host.module_path_windows;
+import .host.native_test_windows;
+import .host.stdin_windows;
+
+// See host_modules_linux.tower.
+export fn main(): i32 { return 0; }

@@ -13,7 +13,7 @@ import file_watch_poll;
 struct KEvent { ident: usize; filter: i16; flags: u16; fflags: u32; data: i64; udata: void*; }
 struct KTime { seconds: i64; nanoseconds: i64; }
 extern fn kqueue(): i32;
-extern fn kevent(kq: i32, changes: KEvent*, change_count: i32, events: KEvent*, event_count: i32, timeout: KTime*): i32;
+extern fn kevent(kq: i32, changes: void*, change_count: i32, events: void*, event_count: i32, timeout: void*): i32;
 extern fn open(path: u8*, flags: i32): i32;
 extern fn close(fd: i32): i32;
 extern fn usleep(microseconds: u32): i32;
@@ -74,7 +74,7 @@ fn file_watch_node(w: FileWatchKqueue*, path: u8*): bool {
     // Closing the descriptor removes its filter from the kqueue.
     var change: KEvent = { ident: convert(usize, fd), filter: FileWatchVnode, flags: FileWatchAdd, fflags: FileWatchNotes, ..default };
     var node: FileWatchNode = { fd: fd, used: true, ..default };
-    if kevent(w.kq, &change, 1, null, 0, null) < 0 || !bytes_assign_text(&node.path, path, strlen(path)) || !host_text_terminate(&node.path)
+    if kevent(w.kq, bits(void*, &change), 1, null, 0, null) < 0 || !bytes_assign_text(&node.path, path, strlen(path)) || !host_text_terminate(&node.path)
         || !vector_push(&w.nodes, node) {
         close(fd);
         bytes_dispose(&node.path);
@@ -119,7 +119,7 @@ export fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult {
     if w.poll != null { return file_watch_poll_wait(w.poll, timeout_ms); }
     var events: KEvent[64];
     var time: KTime = { seconds: convert(i64, timeout_ms / 1000), nanoseconds: convert(i64, timeout_ms % 1000) * 1000000 };
-    var count = kevent(w.kq, null, 0, &events[0], FileWatchBatch, timeout_ms < 0 ? null : &time);
+    var count = kevent(w.kq, null, 0, bits(void*, &events[0]), FileWatchBatch, timeout_ms < 0 ? null : bits(void*, &time));
     if count < 0 { return FileWatchResult.Failed; }
     if count == 0 { return FileWatchResult.Timeout; }
     for (var i: usize = 0; i < convert(usize, count); i++) {
