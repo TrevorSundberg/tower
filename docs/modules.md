@@ -232,8 +232,10 @@ index prevents repeated traversal through shared diamond dependencies. Grammar
 declarations are immutable; ordinary roots and import syntax are copied before
 acquiring program-specific semantic components. The environment also reuses its
 bounded parser-table cache. These caches belong to that environment/world and are
-not cross-unit semantic caches. Source inputs and dependency paths are available
-independently of CLI or browser transport.
+not cross-unit semantic caches. A compilation that a test starts for a fixture
+uses the snapshots and the parser tables of the request that it belongs to, and
+checks them with its own paths and sources. Source inputs and dependency paths
+are available independently of CLI or browser transport.
 
 `tower entry.tower --depfile output.o.d --library -o output.o` writes the
 transitive source dependencies. Build fragments generate small import manifests

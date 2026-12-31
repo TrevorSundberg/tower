@@ -1071,13 +1071,13 @@ fn module_generated_input(environment: ModuleEnvironment*, path: u8*): u8* {
     return alias == null ? null : alias.dependency.data;
 }
 
-fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vector(u8)*, text: vector(u8)*): u32 {
+fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name: u8*, literal: bool, path: vector(u8)*, text: vector(u8)*): u32 {
     var selected: bool = false;
     if !literal {
-        selected = module_alias(parent.graph.environment, name, path);
+        selected = module_alias(environment, name, path);
     }
     if selected {
-        return module_read(parent.graph.environment, path.data, text);
+        return module_read(environment, path.data, text);
     }
     var base: vector(u8);
     vector_init(&base);
@@ -1096,12 +1096,12 @@ fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vecto
     module_require(bytes_assign_text(&base, parent.source.name.data, length));
     // Virtual files have no disk siblings. In particular, a resource named
     // tower must never satisfy the wrapper's own import of the language.
-    var root = parent.graph.environment.project_root;
-    var ok = module_generated_input(parent.graph.environment, parent.source.name.data) == null
+    var root = environment.project_root;
+    var ok = module_generated_input(environment, parent.source.name.data) == null
         && module_candidate(base.data, name, literal, path, root);
     var status = ModuleMissing;
     if ok {
-        status = module_read(parent.graph.environment, path.data, text);
+        status = module_read(environment, path.data, text);
     }
     // Explicit relative paths stay relative to their importing file. A missing
     // ../ dependency must not silently select an unrelated library file.
@@ -1132,10 +1132,10 @@ fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vecto
         if done {
             break;
         }
-        var directory = module_text(&parent.graph.environment.library);
+        var directory = module_text(&environment.library);
         var last = search == 1;
         if last {
-            directory = module_text(&parent.graph.environment.fallback);
+            directory = module_text(&environment.fallback);
         }
         search++;
         if directory[0] == 0 {
@@ -1148,7 +1148,7 @@ fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vecto
         base.length--;
         ok = module_candidate(base.data, name, literal, path, root);
         if ok {
-            status = module_read(parent.graph.environment, path.data, text);
+            status = module_read(environment, path.data, text);
         }
     }
     var missing = status == ModuleMissing;
@@ -1183,7 +1183,7 @@ fn module_load(parent: FrontendModule*, name: u8*, literal: bool, property: u8*)
     var text: vector(u8) = default;
     defer path.dispose();
     defer text.dispose();
-    var status = module_resolve(parent, name, literal, &path, &text);
+    var status = module_resolve(parent.graph.environment, parent, name, literal, &path, &text);
     var instance: vector(u8) = default;
     defer instance.dispose();
     if status == ModuleReady && property != null {
@@ -1317,6 +1317,7 @@ export fn frontend_fixture_child(parent: ModuleEnvironment*, entry: u8*): Module
     frontend_modules_fallback(child, module_text(&parent.fallback));
     child.large_programs = parent.large_programs;
     child.fixture_parent = parent;
+    module_session_lend(parent, child);
     return child;
 }
 
@@ -2226,6 +2227,15 @@ fn module_session_release(module: FrontendModule*): void {
     }
 }
 
+// A nested fixture compilation is like the next request of its owner. It takes the idle parser
+// tables, and gives them back when it ends.
+fn module_session_lend(from: ModuleEnvironment*, to: ModuleEnvironment*): void {
+    if from.compilation_session == null || to.compilation_session != null { return; }
+    bits(SyntaxSession*, from.compilation_session).inputs.environment = bits(void*, to);
+    to.compilation_session = from.compilation_session;
+    from.compilation_session = null;
+}
+
 // The caller owns the environment and must drain requests before disposing it.
 // This check is coordinator-owned, not a concurrent reference count.
 export fn frontend_modules_try_destroy(environment: ModuleEnvironment*): bool {
@@ -2239,6 +2249,7 @@ export fn frontend_modules_try_destroy(environment: ModuleEnvironment*): bool {
 export fn frontend_modules_destroy(environment: ModuleEnvironment*): void {
     var drained = environment.active_graphs == 0;
     module_require(drained);
+    if environment.fixture_parent != null { module_session_lend(environment, environment.fixture_parent); }
     frontend_modules_reset_compilation(environment);
     var i: usize = 0;
     for(; i != environment.cache.length; i++) {
@@ -2281,7 +2292,7 @@ fn module_cacheable(module: FrontendModule*): bool {
     return !module.graph.cycles && module.state == ModuleLoaded;
 }
 
-fn module_cache_valid(module: FrontendModule*): bool {
+fn module_cache_valid(environment: ModuleEnvironment*, module: FrontendModule*): bool {
     // A cache entry owns a complete cloned dependency graph. Its ordered index
     // visits each module once, even when many import paths reach the same node.
     // The root's bytes were checked by module_cached. Check every import edge's
@@ -2291,7 +2302,6 @@ fn module_cache_valid(module: FrontendModule*): bool {
     var text: vector(u8) = default;
     defer path.dispose();
     defer text.dispose();
-    var environment = module.graph.environment;
     var mark = environment.read_mark == null ? 0 : environment.read_mark(environment.disk_context);
     foreach(var current in &module.graph.order) {
         for (var i: usize = 0 .. current.dependencies.length) {
@@ -2299,7 +2309,7 @@ fn module_cache_valid(module: FrontendModule*): bool {
             text.length = 0;
             var declaration = bits(SyntaxNode*, compiler_node_get(current.imports.data[i], CompilerSyntax));
             var dependency = current.dependencies.data[i];
-            if module_resolve(current, declaration.name.data, declaration.literal, &path, &text) != ModuleReady
+            if module_resolve(environment, current, declaration.name.data, declaration.literal, &path, &text) != ModuleReady
                 || !module_equal(path.data, dependency.source.name.data)
                 || !module_equal(text.data, dependency.source.text.data) {
                 if environment.read_rewind != null { environment.read_rewind(environment.disk_context, mark); }
@@ -2310,21 +2320,17 @@ fn module_cache_valid(module: FrontendModule*): bool {
     return true;
 }
 
+// A nested fixture compilation shares the world of its owner, so it starts from the language
+// that the owner has read already. Its own resolver decides whether an entry fits.
 fn module_cached(environment: ModuleEnvironment*, instance: u8*, text: u8*): FrontendModule* {
-    var i: usize = 0;
-    loop {
-        if i == environment.cache.length {
-            return null;
+    for (var owner = environment; owner != null; owner = owner.fixture_parent) {
+        foreach (var candidate in &owner.cache) {
+            if module_equal(frontend_module_instance(candidate), instance)
+                && module_equal(candidate.source.text.data, text)
+                && module_cache_valid(environment, candidate) { return candidate; }
         }
-        var candidate = environment.cache.data[i];
-        var same = module_equal(frontend_module_instance(candidate), instance);
-        same &&= module_equal(candidate.source.text.data, text);
-        same &&= module_cache_valid(candidate);
-        if same {
-            return candidate;
-        }
-        i++;
     }
+    return null;
 }
 
 fn module_clone(graph: ModuleGraph*, source: FrontendModule*): FrontendModule* {
