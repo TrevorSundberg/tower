@@ -34,8 +34,8 @@ fn linux_look(directory: i32, path: u8*, flags: i32, out: PosixFile*): bool {
 export fn posix_look(path: u8*, file: PosixFile*): bool { return linux_look(LinuxFolder, path, 0, file); }
 export fn posix_look_at(fd: i32, file: PosixFile*): bool { return linux_look(fd, "", 4096, file); }     // AT_EMPTY_PATH
 export fn posix_open(path: u8*, how: PosixOpen): i32 {
-    // O_RDONLY, O_WRONLY | O_CREAT | O_TRUNC, O_WRONLY | O_CREAT | O_EXCL, O_RDONLY | O_CREAT
-    var flags: i32[4] = {0, 577, 193, 64};
+    // O_RDONLY | O_NONBLOCK, O_WRONLY | O_CREAT | O_TRUNC, O_WRONLY | O_CREAT | O_EXCL, O_RDONLY | O_CREAT
+    var flags: i32[4] = {2048, 577, 193, 64};
     return openat(LinuxFolder, path, flags[convert(usize, convert(u32, how))] | LinuxCloseOnExec, 420);
 }
 export fn posix_next(directory: void*): u8* {

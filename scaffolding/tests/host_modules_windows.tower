@@ -8,6 +8,8 @@ import .host.file_watch_windows;
 import .host.memory_output_windows;
 import .host.module_path_windows;
 import .host.native_test_windows;
+import .host.realpath_windows;
+import .host.script_files_windows;
 import .host.stdin_windows;
 
 // See host_modules_linux.tower.

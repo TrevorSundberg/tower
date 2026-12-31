@@ -5,6 +5,7 @@ import .host.driver_map_posix;
 import .host.driver_paths_posix;
 import .host.file_watch_kqueue;
 import .host.module_path_posix;
+import .host.script_files_macos;
 
 // See host_modules_linux.tower.
 export fn main(): i32 { return 0; }

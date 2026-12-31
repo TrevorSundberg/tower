@@ -1,5 +1,5 @@
 import temporal_file_pair_sample;
-import .host.file_watch_linux;
+import .library.libc;
 import .library.temporal_history;
 import .library.temporal_file_pair;
 import .library.temporal_source_diff;

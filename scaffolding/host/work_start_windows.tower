@@ -1,0 +1,22 @@
+import tower;
+
+// work_thread_start of Windows, for programs that pass the function of a thread themselves.
+extern fn CreateThread(attributes: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void*;
+
+struct ThreadStart { entry: function(void*, void*); argument: void*; }
+
+fn thread_start_entry(start: void*): u32 {
+    var copy = *bits(ThreadStart*, start);
+    free(start);
+    copy.entry(copy.argument);
+    return 0;
+}
+
+export fn work_thread_start(argument: void*, entry: function(void*, void*)): void* {
+    var start = alloc(ThreadStart, 1);
+    if start == null { return null; }
+    *start = {entry: entry, argument: argument};
+    var thread = CreateThread(null, 0, thread_start_entry, bits(void*, start), 0, null);
+    if thread == null { free(start); }
+    return thread;
+}

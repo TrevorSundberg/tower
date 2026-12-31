@@ -64,7 +64,7 @@ fn compile_unit(check: Check*, unit: BuildPart, emit: u8*, file: u8*): void {
 fn unit(check: Check*, name: u8*, source: u8*): void { module_unit(check, {name: name, source: source, ..default}); }
 
 // The same for a module with statements outside of functions. They run when the program
-// starts, and only then may its variables change.
+// starts, if core/statements is among its parts, and only then may its variables change.
 fn main_unit(check: Check*, name: u8*, source: u8*): void {
     module_unit(check, {name: name, source: source, main: true, ..default});
 }

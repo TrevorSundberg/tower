@@ -1,9 +1,11 @@
 import temporal_file_watch;
 import temporal_file_sample;
-import .host.file_watch_linux;
+import temporal_watched_file;
 import .library.temporal_history;
 import .library.temporal_file;
 import .library.testing;
+// Brings the files of this system. See README.md.
+import .library.program;
 
 extern fn getenv(name: u8*): u8*;
 extern fn printf(format: u8*, a: usize, b: usize, c: usize): i32;
@@ -17,7 +19,7 @@ fn follow(): void {
     loop {
         var report: FileRepair = default;
         var status = sample_watch_step(&w, &file, 1, 1000, &report);
-        if status == WatchStatus.Idle || status == WatchStatus.Again { continue; }
+        if status == WatchStatus.Idle { continue; }
         if status == WatchStatus.Lost { break; }
         if status == WatchStatus.Ready {
             printf("revision=%zu reruns=%zu result=%zu\n", convert(usize, file.revision),
@@ -34,6 +36,6 @@ fn follow(): void {
     }
     assert(watch_close(&w));
     if file.history != null { assert(temporal_file_close(&file)); }
-    trap("Watched parent moved, was removed, or lost its watch", source_offset());
+    trap("The watched folder is gone", source_offset());
 }
 follow();

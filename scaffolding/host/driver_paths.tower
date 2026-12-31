@@ -52,7 +52,8 @@ fn driver_path_normalize(path: u8*, out: ByteBuffer*): bool {
     var ok = true;
     var protected_parts: usize = 0;
     if path[0] != 0 && path[1] == 58 {
-        ok = bytes_append(out, path, 2);
+        // Both letters of a drive mean the same. module_path takes the large one too.
+        ok = bytes_push(out, path[0] >= b'a' && path[0] <= b'z' ? path[0] - 32 : path[0]) && bytes_push(out, b':');
         i = 2;
     } else {
         if path[0] == 92 && path[1] == 92 {

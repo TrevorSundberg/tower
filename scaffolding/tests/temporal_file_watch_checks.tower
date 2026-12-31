@@ -1,37 +1,40 @@
-import temporal_file_watch_fixture;
-import temporal_file_profile_inputs;
-import temporal_file_watch;
+import tower;
+import temporal_file_actions;
 import temporal_file_sample;
-import .host.file_watch_linux;
-import .host.driver_files;
-import .library.temporal_file;
-import .library.temporal_source_diff;
-import .library.temporal_history;
+import temporal_file_watch;
+import temporal_watched_file;
 import .library.bytes;
 import .library.bytes_types;
+import .library.child_process;
+import .library.clock;
+import .library.file_system;
+import .library.libc;
+import .library.program;
+import .library.temporal_file;
+import .library.temporal_history;
+import .library.temporal_source_diff;
 import .library.testing;
+import .library.text_builder;
+import .library.threads;
 
-extern fn pipe2(fds: i32*, flags: i32): i32;
-extern fn fork(): i32;
-extern fn _exit(code: i32): void;
-extern fn waitpid(pid: i32, status: i32*, options: i32): i32;
-extern fn write(fd: i32, data: u8*, length: usize): i64;
-extern fn geteuid(): u32;
-extern fn rename(old: u8*, next: u8*): i32;
-extern fn mkfifo(path: u8*, mode: u32): i32;
-extern fn mkdir(path: u8*, mode: u32): i32;
-extern fn chmod(path: u8*, mode: u32): i32;
-extern fn fcntl(fd: i32, command: i32): i32;
-extern fn atoi(text: u8*): i32;
-extern fn getenv(name: u8*): u8*;
-extern fn printf(format: u8*, name: u8*, revision: usize, status: usize, entries: u8*): i32;
+// A history follows a file while somebody edits it, in the current folder. The first argument
+// is the path of this program, because one check starts it a second time as the editor.
+//
+// A system may tell about one change several times, and about other files of the folder too.
+// So the checks wait for each change, without a time limit, and accept a notice for nothing.
+
+// How many files, folders and the like this program has open.
+extern fn open_handles(): usize;
+// False on a system without such files.
+extern fn file_forbid(path: u8*): bool;
+extern fn file_allow(path: u8*): bool;
+extern fn pipe_make(path: u8*): bool;
 
 var selected = "input";
 var sibling = "input-copy";
 var original = "A1234567B";
 var changed = "B1234567B";
 var unread = "Bx234567B";
-var wait_ms: i32 = 500;
 var trace: u8[7];
 var traced: usize = 0;
 var replace_during_replay = false;
@@ -45,15 +48,16 @@ fn trace_entry(frame: TemporalFrame*, args: u8*): usize {
     traced++;
     if replace_during_replay {
         replace_during_replay = false;
-        assert(rename(sibling, selected) == 0);
+        replace_file(sibling, selected);
     }
     return entries[frame.region](frame, args);
 }
 
+fn text_image(text: u8*): SourceSnapshot { return { data: text, size: strlen(text) }; }
 fn disk_check(file: TemporalFile*): void {
     var disk: ByteBuffer = default;
     defer bytes_dispose(&disk);
-    assert(driver_read_file(selected, &disk));
+    assert(file_read_all(selected, 1000, &disk) == 0);
     var image = init(SourceSnapshot) { data: disk.data, size: disk.length };
     sample_check(file, image);
     var cold: TemporalFile = default;
@@ -63,32 +67,49 @@ fn disk_check(file: TemporalFile*): void {
     assert(temporal_file_close(&cold));
 }
 
-fn write_text(path: u8*, text: u8*): void {
-    assert(driver_write_file(path, text, strlen(text)));
+fn report(label: u8*, file: TemporalFile*, status: WatchStatus): void {
+    trace[traced] = 0;
+    var line: TextBuilder = default; defer line.dispose();
+    line.format("{} revision={} status={} entries=[{}]").text(label).value(file.revision).value(convert(u64, status)).text(&trace[0]);
+    program_print(line.c_text());
 }
-
+// The change is there already. `ids` are the callbacks that it repeats.
 fn check_event(w: FileWatch*, file: TemporalFile*, label: u8*, wanted: WatchStatus, ids: u8*): void {
     var revision = file.revision;
     var repair: FileRepair = default;
     traced = 0;
-    var status = sample_watch_step(w, file, 1, wait_ms, &repair);
-    trace[traced] = 0;
-    printf("%s revision=%zu status=%zu entries=[%s]\n", label, convert(usize, file.revision),
-        convert(usize, status), &trace[0]);
-    fflush(null);
-    assert(status == wanted, "Unexpected watch result or notification timeout (500ms); see case above");
+    var status = sample_watch_step(w, file, 1, -1, &repair);
+    report(label, file, status);
+    assert(status == wanted, "Unexpected watch result; see case above");
     assert(file.revision == revision + convert(u64, status == WatchStatus.Ready));
     assert(traced == strlen(ids) && memcmp(&trace[0], ids, traced) == 0 && repair.repaired_regions == traced);
 }
-
-fn require_quiet(w: FileWatch*): void {
-    assert(watch_wait(w, 0) == WatchStatus.Idle, "Unexpected pending target event after quiescence");
+// Linux tells how many changes it keeps for a reader. Windows keeps 64 KiB of them, and each
+// takes more than 32 bytes. macOS keeps only that something happened.
+fn kept_changes(): usize {
+    var file: void* = null; var size: u64 = 0;
+    if file_open("/proc/sys/fs/inotify/max_queued_events", &file, &size) != 0 { return 2048; }
+    defer file_close(file);
+    var count: usize = 0; var digit: u8 = 0;
+    for (var at: u64 = 0; file_read_at(file, at, &digit, 1) == 0 && digit >= b'0' && digit <= b'9'; at++) {
+        count = count * 10 + convert(usize, digit - b'0');
+    }
+    return count;
+}
+// Nothing changed that belongs to this file.
+fn check_nothing(w: FileWatch*, file: TemporalFile*, label: u8*): void {
+    var repair: FileRepair = default;
+    traced = 0;
+    var status = sample_watch_step(w, file, 1, 200, &repair);
+    report(label, file, status);
+    assert((status == WatchStatus.Idle || status == WatchStatus.Ready) && traced == 0);
 }
 
 fn watch_checks(): void {
     var w: FileWatch = default;
     var file: TemporalFile = default;
     assert(!watch_open(&w, ".", "../input") && !watch_open(&w, ".", ".") && !watch_open(&w, ".", ""));
+    assert(!watch_open(&w, "no such folder", selected) && !watch_close(&w));
     write_text(selected, original);
     assert(watch_open(&w, ".", selected));
     check_event(&w, &file, "initial", WatchStatus.Ready, "");
@@ -98,179 +119,193 @@ fn watch_checks(): void {
         file.history.calls.data[i].entry = trace_entry;
     }
     write_text(selected, original);
-    check_event(&w, &file, "unchanged close", WatchStatus.Ready, "");
+    check_event(&w, &file, "written again without a change", WatchStatus.Ready, "");
     disk_check(&file);
     write_text(sibling, changed);
-    check_event(&w, &file, "sibling prefix", WatchStatus.Idle, "");
+    check_nothing(&w, &file, "a file whose name starts the same");
     disk_check(&file);
-    assert(rename(sibling, selected) == 0);
-    check_event(&w, &file, "atomic replacement of read byte", WatchStatus.Ready, "045");
+    replace_file(sibling, selected);
+    check_event(&w, &file, "another file takes its place", WatchStatus.Ready, "045");
     disk_check(&file);
     write_text(selected, unread);
-    check_event(&w, &file, "unread byte", WatchStatus.Ready, "");
+    check_event(&w, &file, "a byte that nobody read", WatchStatus.Ready, "");
     disk_check(&file);
     for (var i: usize = 0; i < 12; i++) {
         write_text(selected, original); write_text(sibling, unread);
-        assert(rename(sibling, selected) == 0);
+        replace_file(sibling, selected);
     }
-    check_event(&w, &file, "batch ends unchanged", WatchStatus.Ready, "");
-    require_quiet(&w);
+    check_event(&w, &file, "many changes that end where they began", WatchStatus.Ready, "");
     disk_check(&file);
-    if geteuid() != 0 {
-        assert(chmod(selected, 0) == 0);
-        check_event(&w, &file, "permission denied", WatchStatus.Unavailable, "");
-        sample_check(&file, init(SourceSnapshot) { data: unread, size: strlen(unread) });
-        assert(chmod(selected, 384) == 0);
-        check_event(&w, &file, "permission restored", WatchStatus.Ready, "");
+
+    // Windows lets nobody read the file while somebody writes it, the others show the first half.
+    var writer: void* = null;
+    while held_for_a_moment(file_open_write(selected, &writer)) {}
+    assert(file_write_at(writer, 0, unread, 1) == 0);
+    var repair: FileRepair = default;
+    var half = sample_file_snapshot(selected, &file, 1, &repair);
+    assert(half == WatchStatus.Unavailable || (half == WatchStatus.Ready && file.length == 1));
+    sample_check(&file, half == WatchStatus.Ready ? text_image("B") : text_image(unread));
+    assert(file_write_at(writer, 1, unread + 1, strlen(unread) - 1) == 0 && file_finish(writer) == 0);
+    traced = 0;
+    var status = sample_watch_step(&w, &file, 1, -1, &repair);
+    report("the rest of the file", &file, status);
+    assert(status == WatchStatus.Ready);
+    disk_check(&file);
+
+    var prior = text_image(unread);
+    if file_forbid(selected) {
+        check_event(&w, &file, "a file that nobody may read", WatchStatus.Unavailable, "");
+        sample_check(&file, prior);
+        assert(file_allow(selected));
+        check_event(&w, &file, "and may read again", WatchStatus.Ready, "");
         disk_check(&file);
     }
-    assert(unlink(selected) == 0);
-    check_event(&w, &file, "absent", WatchStatus.Unavailable, "");
-    var prior = init(SourceSnapshot) { data: unread, size: strlen(unread) };
+    remove_file(selected);
+    check_event(&w, &file, "no file", WatchStatus.Unavailable, "");
     sample_check(&file, prior);
-    assert(mkfifo(selected, 384) == 0);
-    check_event(&w, &file, "unreadable as a regular file", WatchStatus.Unavailable, "");
+    if pipe_make(selected) {
+        check_event(&w, &file, "a pipe with its name", WatchStatus.Unavailable, "");
+        sample_check(&file, prior);
+        remove_file(selected);
+    }
+    make_folder(selected);
+    check_event(&w, &file, "a folder with its name", WatchStatus.Unavailable, "");
     sample_check(&file, prior);
-    assert(unlink(selected) == 0);
+    remove_folder(selected);
     write_text(selected, "012345678901234567890123456789012");
-    check_event(&w, &file, "oversize", WatchStatus.TooLarge, "");
+    check_event(&w, &file, "too large", WatchStatus.TooLarge, "");
     sample_check(&file, prior);
     write_text(sibling, original);
-    assert(rename(sibling, selected) == 0);
-    check_event(&w, &file, "recreated", WatchStatus.Ready, "045");
+    replace_file(sibling, selected);
+    check_event(&w, &file, "a file again", WatchStatus.Ready, "045");
     disk_check(&file);
     write_text(sibling, original);
     write_text(selected, changed);
     replace_during_replay = true;
-    check_event(&w, &file, "rename during repair", WatchStatus.Ready, "045");
-    sample_check(&file, init(SourceSnapshot) { data: changed, size: strlen(changed) });
-    check_event(&w, &file, "queued followup", WatchStatus.Ready, "045");
-    disk_check(&file);
-    require_quiet(&w);
-
-    // Lose the selected event, then deliver exactly the kernel overflow record.
-    write_text(selected, changed);
-    assert(watch_wait(&w, wait_ms) == WatchStatus.Ready);
-    require_quiet(&w);
-    var overflow = init(WatchEvent) { wd: -1, mask: watch_overflow, ..default };
-    assert(watch_collect(&w, bits(u8*, &overflow), sizeof(WatchEvent)) == WatchStatus.Ready);
-    check_event(&w, &file, "overflow only", WatchStatus.Ready, "045");
-    assert(w.overflows == 1);
+    check_event(&w, &file, "another file takes its place during the repair", WatchStatus.Ready, "045");
+    sample_check(&file, text_image(changed));
+    check_event(&w, &file, "which is the next change", WatchStatus.Ready, "045");
     disk_check(&file);
 
-    if getenv("TEMPORAL_WATCH_NORMAL") == null {
-        // Fill the real kernel queue with alternating unrelated names (consecutive
-        // identical events can coalesce). The final selected close is then lost.
-        var limit_text: ByteBuffer = default;
-        assert(driver_read_file("/proc/sys/fs/inotify/max_queued_events", &limit_text));
-        var limit = atoi(limit_text.data);
-        bytes_dispose(&limit_text);
-        assert(limit > 0 && limit <= 65536, "Real overflow fixture requires queue limit in 1..65536");
-        write_text(sibling, unread); write_text("other", unread);
-        for (var i: i32 = 0; i <= limit; i++) {
-            assert(chmod(i % 2 == 0 ? sibling : "other", 384) == 0);
-        }
-        write_text(selected, original);
-        var prior_revision = file.revision;
-        traced = 0;
-        var r: FileRepair = default;
-        var result = WatchStatus.Idle;
-        // Two short names, fixed-size event records. Even one record per read
-        // gives this many nonblocking steps a finite upper bound.
-        for (var i: i32 = 0; i <= limit + 2 && (result == WatchStatus.Idle || result == WatchStatus.Again); i++) {
-            result = sample_watch_step(&w, &file, 1, 0, &r);
-        }
-        assert(result == WatchStatus.Ready && file.revision == prior_revision + 1, "Kernel queue overflow did not rescan");
-        assert(w.overflows == 2, "Kernel did not deliver IN_Q_OVERFLOW after queue saturation");
-        assert(traced == 3 && memcmp(&trace[0], "045", traced) == 0 && r.repaired_regions == traced);
-        disk_check(&file);
-        require_quiet(&w);
-        assert(unlink("other") == 0);
-        puts("passed real kernel queue overflow");
-    } else {
-        write_text(selected, original);
-        check_event(&w, &file, "restored", WatchStatus.Ready, "045");
-        disk_check(&file);
+    // More changes of other files than the system keeps for its reader. It then says only that
+    // something happened.
+    write_text(sibling, unread);
+    var kept = kept_changes();
+    for (var i: usize = 0; i <= kept / 2; i++) {
+        replace_file(sibling, "other");
+        replace_file("other", sibling);
     }
+    write_text(selected, changed);
+    check_event(&w, &file, "more changes than the system keeps", WatchStatus.Ready, "045");
+    disk_check(&file);
+    write_text(selected, original);
+    check_event(&w, &file, "and one after them", WatchStatus.Ready, "045");
+    disk_check(&file);
+    remove_file(sibling);
 
-    var fd = w.fd; var directory = w.directory;
     write_text(selected, changed);
     assert(watch_close(&w) && !watch_close(&w) && watch_wait(&w, 0) == WatchStatus.Error);
-    var get_fd: i32 = 1; var bad_fd: i32 = 9;
-    assert(fcntl(fd, get_fd) == -1 && *__errno_location() == bad_fd);
-    assert(fcntl(directory, get_fd) == -1 && *__errno_location() == bad_fd);
-    sample_check(&file, init(SourceSnapshot) { data: original, size: strlen(original) });
+    sample_check(&file, text_image(original));
     assert(temporal_file_close(&file));
-
-    assert(mkdir("parent", 448) == 0 && watch_open(&w, "parent", selected));
-    assert(rename("parent", "moved") == 0);
-    assert(watch_wait(&w, wait_ms) == WatchStatus.Lost && watch_close(&w));
 }
-// A separate editor publishes complete inodes. The pipe holds the writer
-// after its first rename until the controller has observed that revision.
-fn concurrent_writer_check(): void {
+
+// The folder goes away and comes back.
+fn folder_checks(): void {
+    var w: FileWatch = default;
+    make_folder("parent");
+    write_text("parent/input", original);
+    assert(watch_open(&w, "parent", selected) && watch_wait(&w, -1) == WatchStatus.Ready);
+    remove_file("parent/input"); remove_folder("parent");
+    var status = watch_wait(&w, -1);
+    // The first notice can be about the file.
+    while status == WatchStatus.Ready { status = watch_wait(&w, -1); }
+    assert(status == WatchStatus.Lost && !watch_again(&w));
+    make_folder("parent");
+    assert(watch_again(&w));
+    write_text("parent/input", changed);
+    assert(watch_wait(&w, -1) == WatchStatus.Ready);
+    // Another folder gets its name.
+    replace_file("parent", "moved");
+    assert(!watch_again(&w));
+    make_folder("parent");
+    assert(watch_again(&w));
+    write_text("parent/input", original);
+    assert(watch_wait(&w, -1) == WatchStatus.Ready && watch_close(&w));
+    remove_file("parent/input"); remove_folder("parent");
+    remove_file("moved/input"); remove_folder("moved");
+}
+
+fn handle_checks(): void {
+    var before = open_handles();
+    for (var i: usize = 0; i < 100; i++) {
+        var w: FileWatch = default;
+        assert(watch_open(&w, ".", selected) && watch_wait(&w, 0) == WatchStatus.Ready && watch_close(&w));
+    }
+    // Windows opens a few of its own now and then.
+    assert(open_handles() < before + 50, "Closing a watch gives everything back");
+}
+
+// ---- An editor in another program ----
+
+fn version_text(index: usize): u8* {
+    if index == 256 { return "finished"; }
+    return index % 2 == 0 ? "11111111111111111111111111111111" : "2222222";
+}
+// Waits after its first version until the reader has seen it.
+fn editor(): void {
+    for (var i: usize = 0; i <= 256; i++) {
+        write_text(sibling, version_text(i));
+        replace_file(sibling, selected);
+        var seen: FileStatus = default;
+        while i == 0 && file_status("seen", &seen) != 0 { thread_sleep_until(clock_now() + 1000000); }
+    }
+}
+fn concurrent_editor_check(program_path: u8*): void {
     var w: FileWatch = default;
     var file: TemporalFile = default;
     var r: FileRepair = default;
-    var versions: u8*[3];
-    versions[0] = "11111111111111111111111111111111";
-    versions[1] = "2222222";
-    versions[2] = "finished";
     write_text(selected, original);
     assert(watch_open(&w, ".", selected));
-    assert(sample_watch_step(&w, &file, 2, wait_ms, &r) == WatchStatus.Ready);
-    var gate: i32[2];
-    assert(pipe2(&gate[0], watch_cloexec) == 0);
-    var pid = fork();
-    assert(pid >= 0);
-    if pid == 0 {
-        close(gate[1]);
-        assert(watch_close(&w));
-        for (var i: usize = 0; i < 257; i++) {
-            write_text(sibling, i == 256 ? versions[2] : versions[i % 2]);
-            assert(rename(sibling, selected) == 0);
-            if i == 0 {
-                var p = init(WatchPoll) { fd: gate[0], events: 1, ..default };
-                var ack: u8;
-                assert(poll(&p, 1, 3000) == 1 && read(gate[0], &ack, 1) == 1,
-                    "Writer timed out waiting for first accepted replacement");
-            }
-        }
-        close(gate[0]);
-        _exit(0);
-    }
-    close(gate[0]);
+    assert(sample_watch_step(&w, &file, 2, -1, &r) == WatchStatus.Ready);
+    var words: u8*[4] = {program_path, program_path, "editor", null};
+    var options: ProcessOptions = {tree: true, ..default};
+    var process: ChildProcess = default;
+    assert(process_open(&process, &words[0], &options), "Starts the editor");
     var first = true;
-    var deadline = profile_now() + 5000000000;
     loop {
-        assert(profile_now() < deadline, "Editor did not reach final atomic rename within 5 seconds");
-        var result = sample_watch_step(&w, &file, 2, wait_ms, &r);
-        if result == WatchStatus.Idle || result == WatchStatus.Again { continue; } // Temporary sibling may arrive first.
+        var result = sample_watch_step(&w, &file, 2, -1, &r);
+        // Windows refuses to open a file while another one takes its place.
+        if result == WatchStatus.Unavailable { w.pending = true; continue; }
         assert(result == WatchStatus.Ready);
-        var image = file.length == strlen(versions[0]) ? versions[0] : versions[1];
-        if file.length == strlen(versions[2]) { image = versions[2]; }
-        sample_check(&file, init(SourceSnapshot) { data: image, size: strlen(image) });
+        if file.length == strlen(original) { sample_check(&file, text_image(original)); continue; }
+        var which: usize = file.length == strlen(version_text(0)) ? 0 : file.length == strlen(version_text(1)) ? 1 : 256;
+        sample_check(&file, text_image(version_text(which)));
         if first {
-            assert(image == versions[0] && write(gate[1], "!", 1) == 1);
+            assert(which == 0);
+            write_text("seen", "");
             first = false;
         }
-        if image == versions[2] { break; }
+        if which == 256 { break; }
     }
-    close(gate[1]);
-    var child_status: i32 = -1;
-    assert(waitpid(pid, &child_status, 0) == pid && child_status == 0);
-    // A snapshot can see the final inode just before its rename notification.
-    var last = sample_watch_step(&w, &file, 2, 0, &r);
-    assert(last == WatchStatus.Idle || last == WatchStatus.Ready);
-    require_quiet(&w);
+    assert(process_wait(&process) && process.status == 0, "The editor ends well");
     disk_check(&file);
     assert(watch_close(&w) && temporal_file_close(&file));
+    remove_file("seen");
 }
 
-fn run_checks(): void {
+fn run(): void {
+    var path: ByteBuffer = default; var word: ByteBuffer = default;
+    defer { bytes_dispose(&path); bytes_dispose(&word); }
+    assert(program_argument(0, &path), "Usage: PROGRAM PATH-OF-PROGRAM");
+    if program_argument(1, &word) { editor(); return; }
+    // What an earlier run left behind.
+    remove_file(selected); remove_file(sibling); remove_file("seen");
     watch_checks();
-    concurrent_writer_check();
-    assert(unlink(selected) == 0 && rmdir("moved") == 0);
-    puts("passed notification repair, descriptor retirement and concurrent writer checks");
+    folder_checks();
+    handle_checks();
+    concurrent_editor_check(path.data);
+    remove_file(selected);
+    program_print("A history followed every change of its file");
 }
-watch_fixture(run_checks);
+run();
+program_exit(0);

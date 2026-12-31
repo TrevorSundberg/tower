@@ -1,0 +1,11 @@
+import tower;
+import dynamic "../examples/dynamic_reload/rules.tower";
+
+extern fn usleep(microseconds: u32): i32;
+
+// examples/dynamic_reload/main.tower without an end. dynamic_reload_driver.tower edits the
+// installed module and stops this program when it has seen enough.
+for (var frame: i32 = 0; ; frame++) {
+    print(rules.score(frame));
+    usleep(20000);
+}

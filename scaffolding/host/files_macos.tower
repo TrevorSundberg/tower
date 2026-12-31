@@ -35,7 +35,8 @@ fn macos_file(file: MacosFile*, out: PosixFile*): bool {
 export fn posix_look(path: u8*, out: PosixFile*): bool { var file: MacosFile = default; return stat(path, bits(void*, &file)) == 0 && macos_file(&file, out); }
 export fn posix_look_at(fd: i32, out: PosixFile*): bool { var file: MacosFile = default; return fstat(fd, bits(void*, &file)) == 0 && macos_file(&file, out); }
 export fn posix_open(path: u8*, how: PosixOpen): i32 {
-    if how == PosixOpen.Read { return open(path, MacosCloseOnExec); }
+    var no_wait: i32 = 4;               // O_NONBLOCK
+    if how == PosixOpen.Read { return open(path, no_wait | MacosCloseOnExec); }
     // O_WRONLY | O_CREAT | O_TRUNC, O_WRONLY | O_CREAT | O_EXCL, O_RDONLY | O_CREAT
     var flags: i32[4] = {0, 1537, 2561, 512};
     return openat(MacosFolder, path, flags[convert(usize, convert(u32, how))] | MacosCloseOnExec, 0, 0, 0, 0, 0, 420);

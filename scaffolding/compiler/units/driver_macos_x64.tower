@@ -8,6 +8,7 @@ import host.driver_link;
 import host.driver_prepare;
 import host.driver_paths_posix;
 import host.driver_stat_macos_x64;
-import host.script_package_unsupported;
+import host.script_package_install;
+import host.script_files_macos;
 import host.dynamic_triple_macos_x64;
 import host.driver_entry;

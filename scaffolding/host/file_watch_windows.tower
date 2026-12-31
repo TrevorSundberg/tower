@@ -21,6 +21,7 @@ extern fn GetOverlappedResult(file: void*, overlapped: void*, transferred: u32*,
 extern fn CancelIoEx(file: void*, overlapped: void*): i32;
 extern fn WaitForMultipleObjects(count: u32, handles: void**, all: i32, milliseconds: u32): u32;
 extern fn CloseHandle(handle: void*): i32;
+extern fn GetFileInformationByHandle(file: void*, information: u32*): i32;
 extern fn Sleep(milliseconds: u32): void;
 extern fn bytes_assign_text(out: ByteBuffer*, data: u8*, size: usize): bool;
 extern fn host_text_terminate(out: ByteBuffer*): bool;
@@ -39,10 +40,13 @@ var FileWatchWaitLimit: usize = 64;
 var FileWatchBufferWords: usize = 16384;
 
 struct FileWatchOverlapped { internal: usize; internal_high: usize; offset: u32; offset_high: u32; event: void*; }
+// Which folder of which disk it is, no matter what its name is now.
+struct FileWatchIdentity { disk: u32; high: u32; low: u32; }
 // Separately allocated: the kernel writes the buffer and the OVERLAPPED
 // while a read is pending, so neither may move.
 struct FileWatchFolder {
     handle: void*;
+    identity: FileWatchIdentity;
     overlapped: FileWatchOverlapped;
     path: ByteBuffer;
     used: bool;
@@ -96,14 +100,32 @@ fn file_watch_same(a: u8*, b: u8*): bool {
     return a[i] == b[i];
 }
 
+fn file_watch_identity(handle: void*): FileWatchIdentity {
+    // BY_HANDLE_FILE_INFORMATION: 13 numbers, of which 7, 11 and 12 are these.
+    var words: u32[13] = default;
+    if GetFileInformationByHandle(handle, &words[0]) == 0 { return default; }
+    return {disk: words[7], high: words[11], low: words[12]};
+}
+
 // The folder for a directory, opening it once. Null if it cannot be watched.
 fn file_watch_folder(w: FileWatchWindows*, parent: u8*): FileWatchFolder* {
     foreach (var entry in &w.folders) {
         var folder = bits(FileWatchFolder*, entry);
-        if file_watch_same(folder.path.data, parent) { folder.used = true; return folder; }
+        if folder.used && file_watch_same(folder.path.data, parent) { return folder; }
     }
     var handle = CreateFileA(parent, FileWatchListDirectory, FileWatchShareAll, null, FileWatchOpenExisting, FileWatchDirectoryFlags, null);
     if bits(i64, handle) == -1 { return null; }
+    var identity = file_watch_identity(handle);
+    foreach (var entry in &w.folders) {
+        // Windows tells nobody that a folder got another name. So the one of an earlier set
+        // counts only if this is still its path.
+        var folder = bits(FileWatchFolder*, entry);
+        if !folder.pending || !file_watch_same(folder.path.data, parent) || folder.identity.disk != identity.disk
+            || folder.identity.high != identity.high || folder.identity.low != identity.low { continue; }
+        CloseHandle(handle);
+        folder.used = true;
+        return folder;
+    }
     var folder = alloc(FileWatchFolder, 1);
     var event = CreateEventA(null, 1, 0, null);
     if folder == null || event == null {
@@ -113,6 +135,7 @@ fn file_watch_folder(w: FileWatchWindows*, parent: u8*): FileWatchFolder* {
         return null;
     }
     folder.handle = handle;
+    folder.identity = identity;
     folder.overlapped = { event: event, ..default };
     folder.path = default;
     folder.used = true;

@@ -4,9 +4,10 @@ import .library.bytes_types;
 extern fn bytes_assign_text(out: ByteBuffer*, data: u8*, size: usize): bool;
 extern fn host_text_terminate(out: ByteBuffer*): bool;
 
-// Native Linux/POSIX tooling only. File handles and path resolution are explicit
-// runtime capabilities, never strict compile-time effects. realpath follows
-// symlinks for output protection; this is not Tower module-identity resolution.
+// File handles and path resolution are explicit runtime capabilities, never
+// strict compile-time effects. realpath follows symlinks for output protection;
+// this is not Tower module-identity resolution. Windows has it from
+// realpath_windows.tower, with forward slashes, so all paths here have them.
 extern fn realpath(path: u8*, result: u8*): u8*;
 extern fn strlen(text: u8*): usize;
 extern fn strcmp(left: u8*, right: u8*): i32;
@@ -19,8 +20,9 @@ fn tool_path_identity(out: ByteBuffer*, path: u8*): bool {
 }
 fn tool_path_inside(path: u8*, root: u8*): bool {
     var length = strlen(root);
-    if length == 1 && root[0] == *"/" { return path[0] == *"/" && path[1] != 0; }
-    return strlen(path) > length && strncmp(path, root, length) == 0 && path[length] == *"/";
+    if strlen(path) <= length || strncmp(path, root, length) != 0 { return false; }
+    // Only "/" and "C:/" end with a slash.
+    return path[length] == b'/' || (length != 0 && root[length - 1] == b'/');
 }
 extern fn strncmp(left: u8*, right: u8*, length: usize): i32;
 fn tool_path_relative(out: ByteBuffer*, path: u8*, root: u8*): bool {
@@ -31,11 +33,12 @@ fn tool_path_relative(out: ByteBuffer*, path: u8*, root: u8*): bool {
     // root is the caller's physical identity. Its direct spelling needs no
     // prefix filesystem walk; an outside alias must find the FIRST anchor.
     var anchor: usize = 0;
-    if tool_path_inside(path, root) { anchor = root[1] == 0 ? 1 : strlen(root) + 1; }
+    if tool_path_inside(path, root) { anchor = path[strlen(root)] == b'/' ? strlen(root) + 1 : strlen(root); }
     else {
         if !bytes_assign_text(&prefix, path, strlen(path)) { return false; }
         for(var at: usize = 1; at < prefix.length; at++) {
-            if prefix.data[at] != *"/" { continue; }
+            // "C:" alone would be the current folder of that drive.
+            if prefix.data[at] != *"/" || prefix.data[at - 1] == b':' { continue; }
             prefix.data[at] = 0;
             var resolved = realpath(prefix.data, null);
             var matches = resolved != null && strcmp(resolved, root) == 0;

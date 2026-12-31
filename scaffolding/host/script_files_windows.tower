@@ -1,0 +1,23 @@
+import tower;
+import .library.bytes_types;
+import .library.bytes_interface;
+import driver_support;
+import realpath_windows;
+
+// How the files of a program with dynamic imports get their places. See script_package_install.tower.
+extern fn CreateDirectoryA(path: u8*, security: void*): i32;
+extern fn MoveFileExA(source: u8*, output: u8*, flags: u32): i32;
+extern fn ReplaceFileA(replaced: u8*, replacement: u8*, backup: u8*, flags: u32, exclude: void*, reserved: void*): i32;
+
+export fn script_files_make_directory(path: u8*): bool { return CreateDirectoryA(path, null) != 0; }
+export fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool): bool {
+    if !replaces { return MoveFileExA(temporary, destination, 0) != 0; }
+    // Windows wants another name for the earlier file. It then gets the one that became free.
+    var earlier: ByteBuffer = default; defer bytes_dispose(&earlier);
+    if !driver_text(&earlier, temporary) || !driver_text(&earlier, ".earlier") || !host_text_terminate(&earlier)
+        || ReplaceFileA(destination, temporary, earlier.data, 0, null, null) == 0 { return false; }
+    if MoveFileExA(earlier.data, temporary, 0) != 0 { return true; }
+    var replace_existing: u32 = 1;
+    MoveFileExA(earlier.data, destination, replace_existing);
+    return false;
+}

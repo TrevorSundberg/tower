@@ -1,0 +1,78 @@
+import tower;
+import library.text_builder;
+import build;
+import steps;
+
+// Programs that compile their own modules again while they run. The compiler puts the source of
+// these modules beside the program, and the LLVM that compiles it.
+
+fn area_dynamic(check: Check*): void {
+    set(check, "own-llvm", check.system == CheckSystem.Windows ? "LLVM-C.dll" : check.system == CheckSystem.Linux ? "libLLVM.so.19.1" : "libLLVM.dylib");
+    // The same modules once as they are, and once compiled into the program for good.
+    installed(check, "example", "{scaffolding}/examples/script_import/host.tower", "dynamic/example/scripts");
+    step(check, {name: "dynamic/example", run: "{build}/dynamic/example/program{exe}", reads: "{build}/dynamic/example", input: "P0\nQ0\n",
+        with: "TOWER_DYNAMIC=quiet", prints: "42\n44", ..default});
+    step(check, {name: "dynamic/static-example (program)", makes: "dynamic/static-example{exe}", depfile: "{build}/dynamic/static-example.d",
+        run: "{tower} {scaffolding}/examples/script_import/static_host.tower -o {build}/dynamic/static-example{exe} --depfile {build}/dynamic/static-example.d", ..default});
+    step(check, {name: "dynamic/static example", run: "{build}/dynamic/static-example{exe}", prints: "42", ..default});
+    installed(check, "editable", "{scaffolding}/examples/editable_program/main.tower", "dynamic/editable/scripts");
+    step(check, {name: "dynamic/editable program", run: "{build}/dynamic/editable/program{exe}", reads: "{build}/dynamic/editable",
+        prints: "1\n20\n4\n99", ..default});
+    installed(check, "meter", "{scaffolding}/examples/script_meter/main.tower", "dynamic/meter/meter.tower dynamic/meter/left dynamic/meter/right");
+    step(check, {name: "dynamic/script meter", run: "{build}/dynamic/meter/program{exe}", reads: "{build}/dynamic/meter", prints: "22", ..default});
+    reloads(check);
+    packages(check);
+    macos_module(check);
+}
+// {build}/dynamic/NAME is the folder that the compiler fills. `modules` lists the sources that it puts there.
+fn installed(check: Check*, name: u8*, source: u8*, modules: u8*): void {
+    set(check, "installed", name); set(check, "source", source);
+    var makes: TextBuilder = default; defer makes.dispose();
+    makes.text("dynamic/{installed}/program{exe} dynamic/{installed}/{own-llvm} dynamic/{installed}/share ").text(modules);
+    step(check, {name: "dynamic/{installed} (program)", depfile: "{build}/dynamic/{installed}.d", makes: line_text(&makes),
+        run: "{tower} {source} -o {build}/dynamic/{installed}/program{exe} --depfile {build}/dynamic/{installed}.d", ..default});
+}
+
+// Edits that reach a program while it runs.
+fn reloads(check: Check*): void {
+    installed(check, "reload", "{scaffolding}/tests/dynamic_reload_host.tower", "dynamic/reload/examples");
+    tool(check, "dynamic/reload-checks", "tests/dynamic_reload_driver.tower");
+    var modes: u8*[4] = {"all", "fast", "native", "poll"};
+    foreach (var mode in &modes) {
+        set(check, "mode", mode);
+        step(check, {name: "dynamic/reload, {mode}", run: "{build}/dynamic/reload-checks{exe} {build}/dynamic/reload program{exe} {mode}",
+            shows: "All edits reached the running program.", ..default});
+    }
+    step(check, {name: "dynamic/reload, off", run: "{build}/dynamic/reload-checks{exe} {build}/dynamic/reload program{exe} off",
+        shows: "An edit left the running program alone", ..default});
+}
+
+// What the compiler installs, and what stays if it fails.
+fn packages(check: Check*): void {
+    tool(check, "dynamic/package-checks", "tests/dynamic_package_publication.tower");
+    var cases: u8*[10] = {"rollback", "A failed link leaves the installed program as it was",
+        "numbers", "An edit follows the number rules of its program",
+        "shared", "Two modules with the same names keep their own variables",
+        "indexing", "An edit is checked like its program",
+        "path", "The whole path of a source is the same with both letters of its drive"};
+    for (var i: usize = 0; i < countof(cases); i += 2) {
+        set(check, "case", cases[i]);
+        step(check, {name: "dynamic/package, {case}", shows: cases[i + 1],
+            run: "{build}/dynamic/package-checks{exe} {case} {tower} {build}/dynamic/package-checks{exe}", ..default});
+    }
+}
+
+// What a program on macOS loads after an edit. Every system links it here and looks into the
+// file. dynamic/reload runs one on macOS itself.
+fn macos_module(check: Check*): void {
+    step(check, {name: "dynamic/macos-module.o", makes: "dynamic/macos-module.o", depfile: "{build}/dynamic/macos-module.d",
+        run: "{tower} {scaffolding}/tests/dynamic_macos_module.tower --library --target arm64-apple-macos11 -o {build}/dynamic/macos-module.o --depfile {build}/dynamic/macos-module.d", ..default});
+    step(check, {name: "dynamic/macos-link source", makes: "dynamic/macos-link.tower",
+        run: "{check} do write {build}/dynamic/macos-link.tower '{driver} import host.driver_execution; import tests.dynamic_macos_link;'", ..default});
+    unit(check, "dynamic/macos-link", "{build}/dynamic/macos-link.tower");
+    program(check, "dynamic/macos-link", "dynamic/macos-link {posix} core/compiler core/interpreter core/memory core/threads");
+    step(check, {name: "dynamic/macos-module.dylib", makes: "dynamic/macos-module.dylib", shows: "Tower macOS reload dylib checked",
+        run: "{build}/dynamic/macos-link{exe} {build}/dynamic/macos-module.o {build}/dynamic/macos-module.dylib dynamic_macos_score", ..default});
+    step(check, {name: "dynamic/LLVM reads the macOS module", shows: "tower-dynamic.dylib\n_dynamic_macos_score",
+        run: "{llvm}/bin/llvm-objdump{exe} --macho --dylib-id --exports-trie {build}/dynamic/macos-module.dylib", ..default});
+}

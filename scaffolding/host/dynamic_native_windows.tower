@@ -1,5 +1,7 @@
 import tower;
 import driver_support;
+import realpath_windows;
+import work_start_windows;
 import .backend.link_types;
 import .library.vector;
 import .library.bytes_types;
@@ -25,9 +27,6 @@ extern fn GetCurrentProcessId(): u32;
 extern fn K32EnumProcessModules(process: void*, modules: void**, size: u32, needed: u32*): i32;
 extern fn GetTempPathA(length: u32, buffer: u8*): u32;
 extern fn GetTempFileNameA(folder: u8*, prefix: u8*, unique: u32, name: u8*): u32;
-extern fn GetFullPathNameA(path: u8*, length: u32, buffer: u8*, part: u8**): u32;
-extern fn GetFileAttributesA(path: u8*): u32;
-extern fn CreateThread(attributes: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void*;
 extern fn Sleep(milliseconds: u32): void;
 extern fn dynamic_native_target(): u8*;
 
@@ -41,7 +40,6 @@ var DynamicCoffExternal: u8 = 2;
 var DynamicCoffFunction: u32 = 32;
 // One slot per generated symbol: jmp qword ptr [rip+0], then the address.
 var DynamicThunkBytes: usize = 16;
-var DynamicInvalidAttributes: u32 = 4294967295;
 var DynamicModuleLimit: usize = 1024;
 
 fn dynamic_read16(p: u8*): u32 { return convert(u32, p[0]) | convert(u32, p[1]) << 8; }
@@ -223,42 +221,6 @@ export fn dynamic_native_thread(): usize { return convert(usize, GetCurrentThrea
 // Windows ends every other thread before libraries shut down, so a build in
 // progress never meets LLVM's teardown.
 export fn dynamic_native_at_exit(handler: function(void, void*), argument: void*): bool { return true; }
-
-// The full path of an existing file with forward slashes, which is what the
-// runtime compares and installs module keys with on every platform.
-export fn realpath(path: u8*, resolved: u8*): u8* {
-    if GetFileAttributesA(path) == DynamicInvalidAttributes { return null; }
-    var size = GetFullPathNameA(path, 0, null, null);
-    if size == 0 { return null; }
-    var out = resolved ?? alloc(u8, convert(usize, size));
-    if out == null { return null; }
-    var written = GetFullPathNameA(path, size, out, null);
-    if written == 0 || written >= size {
-        if resolved == null { free(out); }
-        return null;
-    }
-    for (var i: usize = 0; out[i] != 0; i++) { if out[i] == 92 { out[i] = 47; } }
-    return out;
-}
-
-// One worker thread running entry(argument), as on the other platforms.
-struct DynamicThreadStart { entry: function(void*, void*); argument: void*; }
-
-fn dynamic_thread_entry(start: void*): u32 {
-    var s = *bits(DynamicThreadStart*, start);
-    free(start);
-    s.entry(s.argument);
-    return 0;
-}
-
-export fn work_thread_start(argument: void*, entry: function(void*, void*)): void* {
-    var start = alloc(DynamicThreadStart, 1);
-    if start == null { return null; }
-    *start = { entry: entry, argument: argument };
-    var thread = CreateThread(null, 0, dynamic_thread_entry, bits(void*, start), 0, null);
-    if thread == null { free(start); }
-    return thread;
-}
 
 // POSIX usleep for programs that pace themselves with it, such as
 // examples/dynamic_reload; Windows sleeps in whole milliseconds.

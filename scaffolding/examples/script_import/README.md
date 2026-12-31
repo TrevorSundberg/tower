@@ -1,4 +1,4 @@
-# Reload a Tower module in a running Linux program
+# Reload a Tower module in a running program
 
 `import dynamic` compiles a module into the program like any import, installs
 its sources beside the executable and reloads them while the program runs.
@@ -30,7 +30,7 @@ The score of a line is twice the sum of its first byte's low five bits and five.
 
 ## Build and edit
 
-Use the native Linux x64 development compiler for this example.
+Use a native development compiler for this example.
 
 ```sh
 mkdir -p build/script_import

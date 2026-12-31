@@ -1,0 +1,63 @@
+import tower;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_watch;
+import .library.libc;
+
+// One or two watched files. library.file_watch says that something in their folders may have
+// changed, and the reader finds out what. So a notice can find nothing new, but no change goes
+// unnoticed.
+struct FileWatch { watch: void*; paths: ByteBuffer[2]; count: usize; pending: bool; }
+enum WatchStatus: u8 { Idle, Ready, Unavailable, TooLarge, Lost, Error }
+
+// `name` has no folder, and is not "." or "..". A second call adds a second file.
+fn watch_open(w: FileWatch*, folder: u8*, name: u8*): bool {
+    if w.count == countof(w.paths) || folder == null || name == null || name[0] == 0 { return false; }
+    if name[0] == b'.' && (name[1] == 0 || (name[1] == b'.' && name[2] == 0)) { return false; }
+    for (var at: usize = 0; name[at] != 0; at++) { if name[at] == b'/' || name[at] == b'\\' { return false; } }
+    var path = &w.paths[w.count];
+    if w.watch == null { w.watch = file_watch_open(); }
+    w.count++;
+    if w.watch == null || !bytes_append(path, folder, strlen(folder)) || !bytes_push(path, b'/')
+        || !bytes_append(path, name, strlen(name) + 1) || !watch_again(w) { watch_close(w); return false; }
+    // The files as they are now count as the first change.
+    w.pending = true;
+    return true;
+}
+fn watch_close(w: FileWatch*): bool {
+    var open = w.watch != null;
+    file_watch_close(w.watch);
+    foreach (var &path in &w.paths) { bytes_dispose(path); }
+    *w = default;
+    return open;
+}
+// Looks for the folders and the files again. False if none of the folders is there.
+fn watch_again(w: FileWatch*): bool {
+    var paths: u8*[2];
+    for (var i: usize = 0; i < w.count; i++) { paths[i] = w.paths[i].data; }
+    return file_watch_set(w.watch, &paths[0], w.count);
+}
+
+// Waits for a change, at most so many milliseconds, or without end if they are -1.
+fn watch_wait(w: FileWatch*, milliseconds: i32): WatchStatus {
+    if w.watch == null { return WatchStatus.Error; }
+    var result = file_watch_wait(w.watch, w.pending ? 0 : milliseconds);
+    if result == FileWatchResult.Failed { return WatchStatus.Error; }
+    if result == FileWatchResult.Timeout && !w.pending { return WatchStatus.Idle; }
+    w.pending = false;
+    return watch_again(w) ? WatchStatus.Ready : WatchStatus.Lost;
+}
+
+// Reads the whole file. The last byte of `room` is there to notice one that is too large.
+fn watch_snapshot(path: u8*, data: u8*, room: usize, size: usize*): WatchStatus {
+    if path == null || room == 0 { return WatchStatus.Error; }
+    var file: void* = null; var length: u64 = 0;
+    if file_open(path, &file, &length) != 0 { return WatchStatus.Unavailable; }
+    defer file_close(file);
+    if length >= convert(u64, room) { return WatchStatus.TooLarge; }
+    // Somebody may have made it shorter since. Then another notice follows.
+    if file_read_at(file, 0, data, convert(usize, length)) != 0 { return WatchStatus.Unavailable; }
+    *size = convert(usize, length);
+    return WatchStatus.Ready;
+}

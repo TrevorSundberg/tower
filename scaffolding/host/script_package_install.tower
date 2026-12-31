@@ -9,15 +9,18 @@ import driver_types;
 import driver_platform;
 import package_paths_posix;
 import driver_linux_libraries;
-import .tools.tool_file_identity_linux;
 import .compiler.module_read_status;
 import .compiler.syntax_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 import .library.vector;
 
+// Installs the source of the dynamic imports beside a program, and what it needs to compile them
+// again. script_files_windows.tower and its siblings give these their places.
 extern fn strstr(text: u8*, part: u8*): u8*;
-extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn script_files_make_directory(path: u8*): bool;
+// A finished file gets its place. An earlier file there gets the name of the temporary one.
+extern fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool): bool;
 
 // The install root is a resolved directory. Reject a redirected child before
 // creating any files in it. Build directory names are frozen during packaging.
@@ -31,7 +34,7 @@ fn script_asset_parents(root: u8*, path: u8*, directories: DriverArguments*): bo
         else {
             driver_argument(directories, "", path);
             if directories.ok {
-                ok = mkdir(path, 511) == 0;
+                ok = script_files_make_directory(path);
                 if !ok {
                     directories.values.length--;
                     free(directories.values.data[directories.values.length]);
@@ -42,6 +45,12 @@ fn script_asset_parents(root: u8*, path: u8*, directories: DriverArguments*): bo
         if !ok { return false; }
     }
     return true;
+}
+// Two spellings of the path of one file.
+fn script_same_file(left: u8*, right: u8*): bool {
+    var first: ByteBuffer = default; defer bytes_dispose(&first);
+    var second: ByteBuffer = default; defer bytes_dispose(&second);
+    return tool_path_identity(&first, left) && tool_path_identity(&second, right) && driver_same(first.data, second.data);
 }
 struct ScriptAsset { input: u8*; destination: ByteBuffer; data: ByteBuffer; }
 fn collect_asset(assets: vector(ScriptAsset)*, file: ScriptProbe*, project: u8*, resources: u8*, install: u8*): bool {
@@ -68,6 +77,16 @@ fn collect_asset(assets: vector(ScriptAsset)*, file: ScriptProbe*, project: u8*,
 extern fn frontend_modules_script_file_count(modules: void*): usize;
 extern fn frontend_modules_script_file(modules: void*, index: usize): SyntaxSource*;
 
+// Takes the last name off a path. False if it has none, like "/" and "C:/".
+fn script_directory_up(path: ByteBuffer*): bool {
+    var end = path.length;
+    while end != 0 && path.data[end - 1] != b'/' { end--; }
+    if end == 0 || end == path.length { return false; }
+    var root: usize = path.data[0] == b'/' ? 1 : 3;
+    path.length = end > root ? end - 1 : end;
+    path.data[path.length] = 0;
+    return true;
+}
 // Place a parent-relative import and its siblings under their common source
 // directory. Compute this prefix lexically before the physical containment
 // check in collect_asset. A symlink cannot widen the accepted source root.
@@ -77,11 +96,7 @@ fn script_source_directory(modules: void*, entry: u8*, resources: u8*, out: Byte
     for (var i: usize = 0; i < frontend_modules_script_file_count(modules); i++) {
         var path = frontend_modules_script_file(modules, i).name.data;
         if tool_path_inside(path, resources) { continue; }
-        while out.length > 1 && !tool_path_inside(path, out.data) {
-            while out.length > 1 && out.data[out.length - 1] != *"/" { out.length--; }
-            if out.length > 1 { out.length--; }
-            out.data[out.length] = 0;
-        }
+        while !tool_path_inside(path, out.data) { if !script_directory_up(out) { return false; } }
     }
     return tool_path_identity(out, out.data);
 }
@@ -186,8 +201,8 @@ export fn driver_platform_package_scripts(request: DriverRequest*, output: u8*, 
         if !inputs.ok || !driver_output_safe(asset.destination.data, output)
             || (request.options.depfile[0] != 0 && !driver_output_safe(asset.destination.data, request.options.depfile)) { return false; }
         if !driver_output_safe(asset.input, output) || (request.options.depfile[0] != 0 && !driver_output_safe(asset.input, request.options.depfile)) { return false; }
-        if driver_same(asset.input, asset.destination.data) { continue; }
-        if !tool_output_distinct(asset.input, asset.destination.data) || !script_asset_parents(install.data, asset.destination.data, &package.directories) {
+        if script_same_file(asset.input, asset.destination.data) { continue; }
+        if !driver_platform_spirv_distinct(asset.input, asset.destination.data) || !script_asset_parents(install.data, asset.destination.data, &package.directories) {
             driver_error("Cannot install script asset: ", asset.destination.data); return false;
         }
         var temporary = script_stage_output(package, asset.destination.data);
@@ -198,34 +213,27 @@ export fn driver_platform_package_scripts(request: DriverRequest*, output: u8*, 
     return true;
 }
 
-extern fn unlink(path: u8*): i32;
-extern fn rename(source: u8*, output: u8*): i32;
-extern fn renameat2(old_dir: i32, old_path: u8*, new_dir: i32, new_path: u8*, flags: u32): i32;
-
-// For a replacement the staged name becomes the recovery copy, including
-// the original inode and mode. New names have no predecessor to restore.
+// For a replacement the staged name becomes the recovery copy. New names have no predecessor
+// to restore.
 export fn driver_platform_publish_scripts(package: ScriptPackage*): bool {
-    var current_directory: i32 = -100;
-    var no_replace: u32 = 1;
-    var exchange: u32 = 2;
     var count: usize = 0;
     foreach (var &file in &package.outputs) {
         var kind = driver_platform_file_kind(file.destination.data);
         file.replaced = kind == DriverFileKind.Regular;
-        if kind == DriverFileKind.Unavailable || renameat2(current_directory, file.temporary.data,
-            current_directory, file.destination.data, file.replaced ? exchange : no_replace) != 0 {
+        if kind == DriverFileKind.Unavailable || !script_files_publish(file.temporary.data, file.destination.data, file.replaced) {
             driver_error("Cannot publish application file: ", file.destination.data);
             while count != 0 {
                 count--;
                 var prior = &package.outputs.data[count];
                 if prior.replaced {
-                    if rename(prior.temporary.data, prior.destination.data) != 0 {
+                    if !driver_platform_replace(prior.temporary.data, prior.destination.data) {
                         driver_error("Cannot restore application file: ", prior.destination.data);
                         driver_error("Previous file retained at: ", prior.temporary.data);
                         prior.temporary.length = 0;
                     }
                 } else {
-                    if unlink(prior.destination.data) != 0 { driver_error("Cannot withdraw new application file: ", prior.destination.data); }
+                    driver_platform_remove(prior.destination.data);
+                    if driver_platform_exists(prior.destination.data) { driver_error("Cannot withdraw new application file: ", prior.destination.data); }
                 }
             }
             return false;

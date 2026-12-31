@@ -1,0 +1,18 @@
+import tower;
+
+// What a test of watched files asks of Linux and macOS: how many of the first thousand
+// descriptors are open, and files that cannot be read.
+extern fn fcntl(descriptor: i32, command: i32): i32;
+extern fn chmod(path: u8*, mode: u32): i32;
+extern fn mkfifo(path: u8*, mode: u32): i32;
+extern fn geteuid(): u32;
+export fn open_handles(): usize {
+    var count: usize = 0;
+    // F_GETFD
+    for (var descriptor: i32 = 0; descriptor < 1000; descriptor++) { if fcntl(descriptor, 1) != -1 { count++; } }
+    return count;
+}
+// The administrator may read everything.
+export fn file_forbid(path: u8*): bool { return geteuid() != 0 && chmod(path, 0) == 0; }
+export fn file_allow(path: u8*): bool { return chmod(path, 384) == 0; }
+export fn pipe_make(path: u8*): bool { return mkfifo(path, 384) == 0; }

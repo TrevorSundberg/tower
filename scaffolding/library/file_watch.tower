@@ -11,7 +11,9 @@ extern fn file_watch_open(): void*;
 // Compare file contents on an interval instead of using change notifications,
 // for file systems that do not deliver them, such as network shares.
 extern fn file_watch_open_polling(): void*;
-// Replace the watched set. Returns false when no path could be watched.
+// Replace the watched set. Returns false when no path could be watched. Call it again after
+// every change: a directory or file may have been removed and made again. Windows does not
+// tell when a directory itself gets another name, so only the next call notices that.
 extern fn file_watch_set(watch: void*, paths: u8**, count: usize): bool;
 // Wait up to timeout_ms for a change to a watched path; -1 waits indefinitely.
 extern fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult;

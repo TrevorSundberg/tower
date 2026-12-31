@@ -4,8 +4,9 @@ import .host.computer_linux;
 import .host.driver_stat_libc;
 import .host.driver_map_posix;
 import .host.driver_paths_posix;
-import .host.file_watch_linux;
+import .host.file_watch_inotify;
 import .host.module_path_posix;
+import .host.script_files_linux;
 import .tools.tool_file_identity_linux;
 import .tools.tool_files_linux;
 

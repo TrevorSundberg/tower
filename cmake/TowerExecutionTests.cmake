@@ -112,26 +112,6 @@ function(tower_execution_tests)
     set_tests_properties(tower-temporal-fare-receipts PROPERTIES FIXTURES_REQUIRED temporal_fare)
     set_tests_properties(tower-temporal-fare-compile tower-temporal-fare-receipts PROPERTIES
       LABELS "native;focused;temporal" TIMEOUT 120)
-    add_test(NAME tower-temporal-file-watch-compile COMMAND tower
-      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_file_watch_checks.tower" --jobs 1
-      --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
-      --cc "${CMAKE_C_COMPILER}" --emit exe -o "${file_dir}/watch-checks")
-    set_tests_properties(tower-temporal-file-watch-compile PROPERTIES FIXTURES_SETUP temporal_file_watch)
-    add_test(NAME tower-temporal-file-watch COMMAND "${file_dir}/watch-checks")
-    set_tests_properties(tower-temporal-file-watch PROPERTIES FIXTURES_REQUIRED temporal_file_watch
-      WORKING_DIRECTORY "${file_dir}" ENVIRONMENT "TEMPORAL_WATCH_NORMAL=1")
-    set_tests_properties(tower-temporal-file-watch-compile tower-temporal-file-watch PROPERTIES
-      LABELS "native;focused;temporal" TIMEOUT 120)
-    add_test(NAME tower-temporal-file-pair-compile COMMAND tower
-      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_file_pair_checks.tower" --jobs 1
-      --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
-      --cc "${CMAKE_C_COMPILER}" --emit exe -o "${file_dir}/pair-checks")
-    set_tests_properties(tower-temporal-file-pair-compile PROPERTIES FIXTURES_SETUP temporal_file_pair)
-    add_test(NAME tower-temporal-file-pair COMMAND "${file_dir}/pair-checks")
-    set_tests_properties(tower-temporal-file-pair PROPERTIES FIXTURES_REQUIRED temporal_file_pair
-      WORKING_DIRECTORY "${file_dir}")
-    set_tests_properties(tower-temporal-file-pair-compile tower-temporal-file-pair PROPERTIES
-      LABELS "native;focused;temporal" TIMEOUT 120)
     add_test(NAME tower-temporal-property-inspector-compile COMMAND tower
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_property_inspector.tower" --jobs 1
       --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"

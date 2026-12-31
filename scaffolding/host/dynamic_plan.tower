@@ -125,8 +125,8 @@ fn dynamic_module_key(out: ByteBuffer*, path: u8*, project: u8*, resources: u8*)
     defer bytes_dispose(&relative);
     out.length = 0;
     if path == null || path[0] == 0 { return false; }
-    if path[0] != *"/" { return dynamic_lexical_key(out, path, project, resources); }
     // The browser compiler has no filesystem root. Its inputs are lexical.
+    if path[0] != b'/' && path[1] != b':' { return dynamic_lexical_key(out, path, project, resources); }
     if project == null { return false; }
     if tool_path_relative(&relative, path, resources) {
         return dynamic_append_text(out, "share/tower/") && dynamic_append_text(out, relative.data) && host_text_terminate(out);

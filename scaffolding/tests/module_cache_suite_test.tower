@@ -13,6 +13,12 @@ import module_cache_cases.admission_test;
 import module_cache_cases.leases_test;
 
 fn module_test_parse(environment: ModuleEnvironment*, source: u8*, count: usize, succeeds: bool): bool {
+    return module_test_read(environment, source, count, succeeds, false);
+}
+
+// `place` gives the sources their positions, as the pass after the parser does. Only then can
+// a program see them that a test compiles.
+fn module_test_read(environment: ModuleEnvironment*, source: u8*, count: usize, succeeds: bool, place: bool): bool {
     var module = frontend_module_root(source, environment);
     var session = syntax_create(source, module);
     loop {
@@ -28,6 +34,7 @@ fn module_test_parse(environment: ModuleEnvironment*, source: u8*, count: usize,
     if clean {
         frontend_module_finish(module);
         ok = frontend_module_count(module) == count;
+        for (var i: usize = 0 .. place ? frontend_module_count(module) : 0) { frontend_module_position(frontend_module_at(module, i), 0); }
     }
     syntax_destroy(session);
     frontend_module_destroy(module);
@@ -103,6 +110,28 @@ fn module_generated_source_checks(): void {
     frontend_modules_clear(environment);
     frontend_modules_observe_disk(environment, null, module_unexpected_disk_read);
     assert(module_test_parse(environment, "import embedded.note;", 0, false), "Clearing the overlay retires the generated source");
+}
+
+// A program that a test compiles finds the generated modules that the outer compilation has read,
+// and takes over their grammar instead of reading it again.
+fn module_nested_generated_checks(): void {
+    var environment = frontend_modules_create();
+    defer frontend_modules_destroy(environment);
+    frontend_modules_configure(environment, "main.tower", "lib");
+    var note = "import words;";
+    assert(frontend_modules_generated_source(environment, "embedded/note", note, syntax_text_length(note), "note.txt"),
+        "Register a generated module with an import");
+    module_test_source(environment, "lib/words.tower", "parse Statement = 'library';");
+    module_test_source(environment, "embedded/words.tower", "parse Statement = 'neighbour';");
+    var program = "import embedded.note; library";
+    assert(module_test_read(environment, "import './embedded/words.tower'; import embedded.note; library", 4, true, true),
+        "Embedded text has no neighbours, so its import means the library");
+    var nested = frontend_fixture_child(environment, "nested.tower");
+    defer frontend_modules_destroy(nested);
+    assert(module_test_parse(nested, program, 3, true) && nested.cache.length == 0,
+        "A nested compilation takes over the generated module");
+    assert(module_equal(frontend_modules_used_name(nested, 1), "note.txt"), "It knows where the generated text comes from");
+    assert(module_test_parse(nested, "import './embedded/note';", 0, false), "The private name of the generated text is no file");
 }
 
 fn module_resolution_checks(): usize {
@@ -342,6 +371,7 @@ test() { module_first_import_leases(); }
 test() {
     assert(module_resolution_checks() == 0, "Module resolution, edits and cache isolation");
     module_generated_source_checks();
+    module_nested_generated_checks();
 }
 test() { assert(module_session_tests() == 0, "Module session reuse and retirement"); }
 test() { module_clone_budget_test(false); }

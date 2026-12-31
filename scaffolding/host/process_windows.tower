@@ -147,6 +147,9 @@ export fn process_open(process: ChildProcess*, arguments: u8**, given: ProcessOp
     for (var i: usize = 0; arguments[i] != null; i++) {
         if i != 0 && !bytes_push(&command, 32) { return false; }
         if !windows_append_quoted(&command, arguments[i]) { return false; }
+        if i != 0 || arguments[0][1] == b':' { continue; }
+        // Without a drive, Windows finds "folder/program" only with the other slash.
+        for (var at: usize = 0 .. command.length) { if command.data[at] == b'/' { command.data[at] = b'\\'; } }
     }
     var wide: u16[32768];
     if !bytes_push(&command, 0) || !windows_wide(command.data, &wide[0], 32767) { return false; }

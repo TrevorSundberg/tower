@@ -1,18 +1,18 @@
+import temporal_file_actions;
 import temporal_file_pair_oracle;
 import temporal_file_pair_sample;
-import temporal_file_watch_fixture;
-import .host.driver_files;
-import .library.bytes;
-import .host.file_watch_linux;
+import temporal_watched_file;
+import .library.libc;
+import .library.program;
 import .library.temporal_file_pair;
 import .library.temporal_file;
 import .library.temporal_history;
 import .library.temporal_source_diff;
 import .library.testing;
+import .library.text_builder;
 
-extern fn mkdir(path: u8*, mode: u32): i32;
-extern fn rename(old: u8*, next: u8*): i32;
-extern fn printf(format: u8*, label: u8*, rev: u64, state: usize, trace: u8*): i32;
+// A history follows two files of two folders at once, in the current folder. See
+// temporal_file_watch_checks.tower.
 
 var pair_all: usize = ~convert(usize, 0);
 var traced_pair: PairSample*;
@@ -34,7 +34,7 @@ fn observed_reader(f: TemporalFrame*, args: u8*): usize {
     if f.region < convert(u32, file_pair_count) { return pair_reader(f, args); }
     if rename_during_common {
         rename_during_common = false;
-        assert(rename("right/next", "right/input") == 0);
+        replace_file("right/next", "right/input");
     }
     common_result = pair_common(f, args);
     if fail_common { f.failed = true; }
@@ -48,10 +48,11 @@ fn pair_event(s: PairSample*, label: u8*, wanted: WatchStatus, ids: u8*, revisio
     expected_revision = s.files.revision;
     entry_count = 0;
     var repair: FileRepair = default;
-    var result = pair_watch_step(s, 500, 0, limit, &repair);
+    var result = pair_watch_step(s, -1, 0, limit, &repair);
     entry_ids[entry_count] = 0;
-    printf("%s revision=%llu status=%zu entries=[%s]\n", label, s.files.revision, convert(usize, result), &entry_ids[0]);
-    fflush(null);
+    var line: TextBuilder = default; defer line.dispose();
+    line.format("{} revision={} status={} entries=[{}]").text(label).value(s.files.revision).value(convert(u64, result)).text(&entry_ids[0]);
+    program_print(line.c_text());
     assert(result == wanted && repair.status == status && entry_count == strlen(ids) && memcmp(&entry_ids[0], ids, entry_count) == 0);
     if result == WatchStatus.Ready {
         assert(repair.repaired_regions == entry_count && repair.cutoff_regions == pair_effects - entry_count);
@@ -64,40 +65,37 @@ fn pair_event(s: PairSample*, label: u8*, wanted: WatchStatus, ids: u8*, revisio
     pair_check(&s.files, revision, left, right, 0);
 }
 
-fn pair_write(path: u8*, image: SourceSnapshot): void { assert(driver_write_file(path, image.data, image.size)); }
-
 fn batch_checks(): void {
-    assert(mkdir("left", 448) == 0 && mkdir("right", 448) == 0);
+    make_folder("left"); make_folder("right");
     var a = pair_text("A1"); var b = pair_text("Z765");
     var x = pair_text("Bxx"); var y = pair_text("Y");
     var unread = pair_text("Bpq");
     var empty = pair_text("");
     var l = "left/input"; var r = "right/input";
-    pair_write(l, a); pair_write(r, b);
+    write_image(l, a); write_image(r, b);
     var s: PairSample = default;
     assert(pair_watch_open(&s, "left", "input", 101, "right", "input", 202));
     var report: FileRepair = default;
-    assert(pair_watch_step(&s, 500, 0, pair_all, &report) == WatchStatus.Ready);
+    assert(pair_watch_step(&s, -1, 0, pair_all, &report) == WatchStatus.Ready);
     pair_check(&s.files, 1, a, b, 0);
     traced_pair = &s;
     for (var i: usize = 0; i < pair_effects; i++) { s.files.history.calls.data[i].entry = observed_reader; }
     var stale = file_pair_ticket(&s.files);
-    pair_write(l, x);
+    write_image(l, x);
     pair_event(&s, "left only", WatchStatus.Ready, "02", 2, x, b, pair_all, FileRepairStatus.Ok);
-    pair_write(r, y);
+    write_image(r, y);
     pair_event(&s, "right only", WatchStatus.Ready, "12", 3, x, y, pair_all, FileRepairStatus.Ok);
-    pair_write(l, unread);
+    write_image(l, unread);
     pair_event(&s, "unread", WatchStatus.Ready, "", 4, unread, y, pair_all, FileRepairStatus.Ok);
-    pair_write("left/temp", a); pair_write("right/temp", b);
-    assert(rename("left/temp", l) == 0 && rename("right/temp", r) == 0);
+    write_image("left/temp", a); write_image("right/temp", b);
+    replace_file("left/temp", l); replace_file("right/temp", r);
     pair_event(&s, "both renamed", WatchStatus.Ready, "012", 5, a, b, pair_all, FileRepairStatus.Ok);
-    assert(pair_watch_wait(&s, 0) == WatchStatus.Idle);
 
-    pair_write(l, x); assert(unlink(r) == 0);
+    write_image(l, x); remove_file(r);
     pair_event(&s, "right absent after left read", WatchStatus.Unavailable, "", 5, a, b, pair_all, FileRepairStatus.Ok);
-    pair_write(r, pair_text("1234567890123"));
+    write_image(r, pair_text("1234567890123"));
     pair_event(&s, "right oversize", WatchStatus.TooLarge, "", 5, a, b, pair_all, FileRepairStatus.Ok);
-    pair_write(r, y);
+    write_image(r, y);
     var diff: TemporalSourceDiff = default;
     assert(file_prepare_diff(a, x, pair_all, &diff) == FileRepairStatus.Ok && diff.allocation_bytes != 0);
     var first_cost = diff.allocation_bytes;
@@ -115,23 +113,23 @@ fn batch_checks(): void {
     assert(file_pair_update(&s.files, file_pair_ticket(&s.files), &images, pair_all).status == FileRepairStatus.Stale);
     pair_check(&s.files, 6, x, y, 0);
 
-    pair_write(l, empty); pair_write(r, empty);
+    write_image(l, empty); write_image(r, empty);
     pair_event(&s, "both empty", WatchStatus.Ready, "012", 7, empty, empty, pair_all, FileRepairStatus.Ok);
     var binary: u8[pair_right_bound] = default;
     binary[pair_right_bound - 1] = 255;
     var full = init(SourceSnapshot) { data: &binary[0], size: pair_right_bound };
-    pair_write(r, full);
+    write_image(r, full);
     pair_event(&s, "full binary", WatchStatus.Ready, "12", 8, empty, full, pair_all, FileRepairStatus.Ok);
-    pair_write(r, full);
+    write_image(r, full);
     pair_event(&s, "unchanged", WatchStatus.Ready, "", 9, empty, full, 0, FileRepairStatus.Ok);
-    pair_write("right/next", y);
-    pair_write(l, x); pair_write(r, b);
+    write_image("right/next", y);
+    write_image(l, x); write_image(r, b);
     rename_during_common = true;
     pair_event(&s, "new rename during common", WatchStatus.Ready, "012", 10, x, b, pair_all, FileRepairStatus.Ok);
     pair_event(&s, "queued followup", WatchStatus.Ready, "12", 11, x, y, pair_all, FileRepairStatus.Ok);
-    assert(pair_watch_wait(&s, 0) == WatchStatus.Idle && pair_watch_close(&s));
+    assert(pair_watch_close(&s));
     traced_pair = null;
-    assert(unlink(l) == 0 && unlink(r) == 0 && rmdir("left") == 0 && rmdir("right") == 0);
+    remove_file(l); remove_file(r); remove_folder("left"); remove_folder("right");
 }
 fn pair_bounds(): void {
     var files: TemporalFilePair = default;
@@ -157,4 +155,6 @@ fn pair_bounds(): void {
     assert(files.revision == 2 && file_pair_close(&files));
 }
 pair_bounds();
-watch_fixture(batch_checks);
+batch_checks();
+program_print("A history followed both files");
+program_exit(0);

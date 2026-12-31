@@ -2751,51 +2751,40 @@ use `guest-wasm32.o`. All three start at 128 KiB. The fixed heap has a 128 KiB
 maximum, and both growing heaps have a 512 KiB maximum. The Linux GNU native
 ABI and main declarations use the hosted test runtime and compare guest stdout.
 
-### Watching the temporal file sample on Linux x86-64
+### Watching the temporal file sample
 
-Build the native entry with the checked-in bootstrap. It follows one local
-regular file in a stable parent directory. The sample accepts 0–32 bytes.
-Supply the directory and one basename through the environment. The entry
+The rows `temporal/watched-file` and `temporal/watched-pair` of the check build
+and run the tests on every system. To follow a file by hand, compile an entry
+that imports the watcher of this system, which is `file_watch_windows`,
+`file_watch_inotify` or `file_watch_kqueue`. The sample accepts 0–32 bytes.
+Supply the directory and one file name through the environment. The entry
 prints the revision, replay count and final guest word after each acceptance.
 
 ```sh
-c=$(env -u TOWER_BOOTSTRAP_COMPILER bash playground/scripts/build-bootstrap.sh)
-"$c" scaffolding/tests/temporal_file_watch_main.tower --foundation scaffolding/foundation.tower --jobs 1 -o /tmp/temporal-watch
+echo 'import host.file_watch_inotify; import compiler.host_text; import tests.temporal_file_watch_main;' > scaffolding/watch_sample.tower
+tower scaffolding/watch_sample.tower --providers scaffolding/host/tool_targets.tower --jobs 1 -o /tmp/temporal-watch
 TEMPORAL_DIRECTORY="$PWD" TEMPORAL_NAME=sample.bin /tmp/temporal-watch
 ```
 
-The entry installs its directory watch before the initial scan. It groups
-close-write, attribute and directory-entry events for the exact basename.
-Each step reads at most sixteen 4 KiB event buffers. A queue overflow also
-requests a scan. Each accepted batch samples one open descriptor through EOF
-and lends that complete counted buffer to the existing temporal file adapter.
-The initial recording takes revision 1. Every subsequent acceptance consumes
-one revision, including a byte-identical batch. A missing, inaccessible,
-nonregular, symlink or oversized input leaves the last accepted state intact.
-A subsequent event for the name or an overflow retries the scan.
+The entry watches the directory before the initial scan. `library.file_watch`
+says only that something may have changed, so each notice reads the whole file
+once and lends that image to the temporal file adapter. The initial recording
+takes revision 1. Every subsequent acceptance consumes one revision, including
+an image with the same bytes. A missing, unreadable or oversized input leaves
+the last accepted state intact, and the next notice tries again.
 
 For coherent concurrent publication, finish writing a temporary regular file,
-close it, then rename it over the selected name. Keep each published inode
-immutable. The snapshot belongs to the inode opened for that revision. A rename
-can become visible during sampling or repair, and its notification stays
-queued for a subsequent step. Multiple edits can collapse into one revision.
-In-place truncation and writes give a coherent image when they finish before
-sampling and the inode stays unchanged through EOF. During an overlapping
-in-place write a sample can observe intermediate bytes. Once the writer closes
-and events drain, the next accepted state agrees with the quiescent file.
-Changes made via other hard-link names, mmap, or remote filesystems are outside
-this contract.
+close it, then rename it over the selected name. A rename can become visible
+during sampling or repair, and its notification stays queued for a subsequent
+step. Multiple edits can collapse into one revision. A file that is written in
+place can be seen half written. Windows refuses to open it until the writer
+closes it. Once the writer has closed it, the next accepted state agrees with
+the file. Changes made via other hard-link names, mmap, or remote filesystems
+are outside this contract.
 
-One controller owns the descriptors and borrows the immutable basename until
-close. Keep the parent path stable from open through close. Parent loss ends
-the session with a diagnostic. To drain after writers stop, call
-`sample_watch_step` with zero timeout until `Idle`, handling `Again` by
-continuing and reporting any source or terminal errors. Closing drops queued
-events and releases both descriptors synchronously. The caller closes the
-history separately.
+One controller owns the watch until close. If the folder goes away, a step
+returns `Lost`, and `watch_again` finds a folder that has its name again.
+Closing drops queued notices. The caller closes the history separately.
 
-Build `temporal_file_watch_checks.tower` with the same flags and run the binary
-from a writable local directory. It creates a private temporary directory.
-The focused CTest sets `TEMPORAL_WATCH_NORMAL=1` and injects a queue overflow record. Running the binary with this variable unset additionally saturates a real kernel queue with a limit from 1 to 65,536.
 `temporal_file_watch_profile.tower` accepts `MODE=notify` or `MODE=snapshot`.
 Both modes check the same eight edit images over 2,000 cycles.

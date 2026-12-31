@@ -1,345 +1,310 @@
 import tower;
-import library.platform;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.process_environment;
+import library.program;
+import library.text_builder;
+import library.threads;
+import temporal_file_actions;
 
-// End-to-end test of `import dynamic` against the running example
-// scaffolding/examples/dynamic_reload. Run it in the example's install
-// directory. It starts the program, saves edits to the installed rules.tower
-// the way an editor does, and reads the program's scores and its reports
-// through one pipe. TOWER_DYNAMIC and TOWER_DYNAMIC_TIER pass through to the
-// program and select what to expect. DYNAMIC_RELOAD_LAUNCHER prefixes the
-// program's command, for example "qemu-aarch64 -E LD_LIBRARY_PATH=..." for a
-// cross-built program, and DYNAMIC_RELOAD_PROGRAM replaces ./dynamic_reload,
-// for example with dynamic_reload.exe under "wine64". Without a binfmt
-// registration, DYNAMIC_RELOAD_INTERPRETER names the program's ELF interpreter
-// in a private sysroot.
-extern fn popen(command: u8*, mode: u8*): void*;
-extern fn pclose(file: void*): i32;
-extern fn fgets(data: u8*, size: i32, file: void*): u8*;
-extern fn fileno(file: void*): i32;
-extern fn close(fd: i32): i32;
-extern fn fopen(path: u8*, mode: u8*): void*;
-extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
-extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
-extern fn fclose(file: void*): i32;
-extern fn rename(from: u8*, to: u8*): i32;
-extern fn getenv(name: u8*): u8*;
-extern fn exit(code: i32): void;
-extern fn strlen(text: u8*): usize;
-extern fn strstr(text: u8*, part: u8*): u8*;
-extern fn memcpy(destination: u8*, source: u8*, size: usize): u8*;
-// C11 wall clock; enough for millisecond intervals. The nanoseconds field is
-// 32 or 64 bits wide depending on the C library; either way the value fits
-// in its low 32 bits.
-struct DriverTime { seconds: i64; nanoseconds: i32; padding: i32; }
-extern fn timespec_get(time: DriverTime*, base: i32): i32;
+// `import dynamic` from end to end. dynamic_reload_host.tower prints a score every 20 ms, and
+// this program saves edits to the module that computes it, as an editor does. It reads the
+// scores, and what the runtime says about each edit.
+//
+//     checks FOLDER PROGRAM MODE
+//
+// FOLDER is where the compiler put PROGRAM and the source beside it. A copy runs in the current
+// folder, so FOLDER stays as it is. MODE is one of
+//     all      an edit runs in the Fast interpreter, then as native code, then optimized
+//     fast     only in the Fast interpreter
+//     native   only as native code
+//     poll     like all, but the runtime compares its files instead of waiting for the system
+//     off      an edit never reaches the program
 
-var DriverUtc: i32 = 1;
-var DriverSourceBytes: usize = 4096;
-var DriverLineBytes: usize = 4096;
-var DriverReloadMilliseconds: u64 = 1000;
-var DriverStepMilliseconds: u64 = 15000;
-var DriverQuietMilliseconds: u64 = 800;
-var DriverContextLines: usize = 40;
+var module_file = "live/examples/dynamic_reload/rules.tower";
+var saving_file = "live/examples/dynamic_reload/rules.tower.saving";
+var output_file = "printed";
 
-var command: u8[1024];
-var original: u8[4096];
-var original_size: usize = 0;
-var edited: u8[4096];
-var line: u8[4096];
-// The last lines read, printed when a check fails: 40 lines of 160 bytes.
-var context: u8[160][40];
-var context_count: usize = 0;
-var program: void* = null;
-// Each score is calls * 1000 + the edited constant; calls must grow by one.
-var last_calls: i32 = 0;
-var last_suffix: i32 = 0;
-// Reports seen so far, in order.
-var reloaded: u32 = 0;
-var native_code: u32 = 0;
-var optimized: u32 = 0;
-var compile_errors: u32 = 0;
-var located: u32 = 0;
-var restarts: u32 = 0;
-var missing_score: u32 = 0;
-var missing_storage: u32 = 0;
-var fast_reloads: u32 = 0;
-var reports: u32 = 0;
-var unexpected: u32 = 0;
-var optimized_before_reload = false;
+enum ReloadMode: u8 { All, Fast, Native, Poll, Off }
 
-fn now_ms(): u64 {
-    var time: DriverTime = default;
-    timespec_get(&time, DriverUtc);
-    return convert(u64, time.seconds) * 1000 + convert(u64, time.nanoseconds) / 1000000;
+// What the runtime said so far, in numbers.
+struct Reports {
+    all: u32; unknown: u32;
+    watching: u32; polling: u32;
+    reloaded: u32; reloaded_fast: u32;
+    native_code: u32; optimized: u32; optimized_first: bool;
+    compile_errors: u32; places: u32;
+    restarts: u32; missing_function: u32; missing_storage: u32;
+}
+struct Trial {
+    program: ChildProcess;
+    original: ByteBuffer;       // the module as it was installed
+    printed: ByteBuffer;        // everything that the program wrote
+    read: usize;                // how much of it is read
+    calls: u64;                 // each score is calls * 1000 + the edited number
+    number: u64;
+    said: Reports;
+}
+var trial: Trial;
+
+// Shows the end of what the program wrote.
+fn fail(what: u8*): void {
+    program_print("The program and its edits do not agree. Its last output:");
+    var start = trial.printed.length;
+    var lines = 0;
+    while start != 0 && lines <= 40 { start--; if trial.printed.data[start] == b'\n' { lines++; } }
+    var text: TextBuilder = default; defer text.dispose();
+    program_print(text.text({data: trial.printed.data + start, length: trial.printed.length - start}).c_text());
+    program_print(what);
+    process_stop(&trial.program);
+    program_exit(1);
+}
+fn require(ok: bool, what: u8*): void { if !ok { fail(what); } }
+
+// Milliseconds that this program waited. If the computer sleeps meanwhile, it counts little.
+struct Stopwatch { last: u64; total: u64; }
+fn stopwatch(): Stopwatch { return {last: clock_now(), total: 0}; }
+fn Stopwatch_elapsed(watch: Stopwatch*): u64 {
+    var now = clock_now();
+    var step = now - watch.last;
+    var most: u64 = 100000000;
+    watch.last = now;
+    watch.total += step < most ? step : most;
+    return watch.total / 1000000;
 }
 
-fn write_text(fd: u32, text: u8*): void { platform_write(fd, text, strlen(text)); }
-
-fn write_number(value: u64): void {
-    var digits: u8[20];
+// Writes the whole file and puts it in the place of the installed one, as editors do.
+fn save(text: ByteBuffer*): void {
+    write_image(saving_file, {data: text.data, size: text.length});
+    replace_file(saving_file, module_file);
+}
+// The module as it was, with one piece of it replaced.
+fn edited(text: ByteBuffer*, before: u8*, after: u8*): void {
     var count: usize = 0;
-    loop {
-        digits[19 - count] = *"0" + convert(u8, value % 10);
-        count++;
-        value /= 10;
-        if value == 0 { break; }
-    }
-    platform_write(1, &digits[20 - count], count);
+    require(bytes_append(text, trial.original.data, trial.original.length) && bytes_replace_all(text, before, after, &count),
+        "No memory for the edited module");
+    require(count == 1, "The module does not contain the text to edit once");
+}
+fn save_with(before: u8*, after: u8*): void {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    edited(&text, before, after);
+    save(&text);
 }
 
-var failing = false;
-
-fn fail(step: u8*): void {
-    // Leave the installed module as the build installed it.
-    if !failing && original_size != 0 {
-        failing = true;
-        save(&original[0], original_size);
-    }
-    write_text(2, "dynamic_reload driver failed: ");
-    write_text(2, step);
-    write_text(2, "\nlast output of the program:\n");
-    var first = context_count > DriverContextLines ? context_count - DriverContextLines : 0;
-    for (var i = first; i < context_count; i++) {
-        write_text(2, "  | ");
-        write_text(2, &context[i % DriverContextLines][0]);
-        write_text(2, "\n");
-    }
-    exit(1);
-}
-
-// Write the whole file and replace the installed one, as editors do.
-fn save(text: u8*, size: usize): void {
-    var file = fopen("rules.tower.saving", "wb");
-    if file == null || fwrite(text, 1, size, file) != size || fclose(file) != 0 || rename("rules.tower.saving", "rules.tower") != 0 {
-        fail("cannot save rules.tower");
-    }
-}
-
-// The original source with its first `before` replaced by `after`.
-fn save_variant(before: u8*, after: u8*): void {
-    original[original_size] = 0;
-    var at = strstr(&original[0], before);
-    if at == null { fail("rules.tower no longer contains the edited text"); }
-    var prefix = convert(usize, bits(u64, at) - bits(u64, &original[0]));
-    var removed = strlen(before);
-    var added = strlen(after);
-    var size = original_size - removed + added;
-    if size >= DriverSourceBytes { fail("edited rules.tower is too large"); }
-    memcpy(&edited[0], &original[0], prefix);
-    memcpy(&edited[prefix], after, added);
-    memcpy(&edited[prefix + added], &original[prefix + removed], original_size - prefix - removed);
-    save(&edited[0], size);
-}
-
-fn contains(part: u8*): bool { return strstr(&line[0], part) != null; }
-
-// Rewrite the program's PT_INTERP path. The new path must fit in place.
-var DriverImageBytes: usize = 67108864;
-
-fn set_interpreter(path: u8*): void {
-    var image = alloc(u8, DriverImageBytes);
-    if image == null { fail("cannot allocate the program image"); }
-    defer free(image);
-    var file = fopen("dynamic_reload", "rb");
-    if file == null { fail("cannot read ./dynamic_reload"); }
-    var size = fread(image, 1, DriverImageBytes, file);
-    if size == DriverImageBytes { fail("./dynamic_reload is too large to rewrite"); }
-    fclose(file);
-    var headers = convert(usize, *bits(u64*, &image[32]));
-    var entry_size = convert(usize, *bits(u16*, &image[54]));
-    var count = convert(usize, *bits(u16*, &image[56]));
-    var length = strlen(path);
-    var done = false;
-    for (var i: usize = 0; i < count && headers + (i + 1) * entry_size <= size; i++) {
-        var header = &image[headers + i * entry_size];
-        if *bits(u32*, header) != 3 { continue; }
-        var at = convert(usize, *bits(u64*, header + 8));
-        var room = convert(usize, *bits(u64*, header + 32));
-        if length + 1 > room || at + room > size { fail("DYNAMIC_RELOAD_INTERPRETER does not fit the program's interpreter field"); }
-        memcpy(&image[at], path, length);
-        for (var j = length; j < room; j++) { image[at + j] = 0; }
-        done = true;
-    }
-    if !done { fail("./dynamic_reload has no interpreter"); }
-    file = fopen("dynamic_reload", "wb");
-    if file == null || fwrite(image, 1, size, file) != size || fclose(file) != 0 { fail("cannot rewrite ./dynamic_reload"); }
-}
-
-fn digit(c: u8): bool { return c >= *"0" && c <= *"9"; }
-
-// A diagnostic for the installed module: ".../rules.tower:LINE:COLUMN: ".
-fn located_diagnostic(): bool {
-    var at = strstr(&line[0], "rules.tower:");
-    if at == null { return false; }
-    var i = strlen("rules.tower:");
+// "FILE:LINE:COLUMN: " in the module
+fn names_place(line: ByteSpan): bool {
+    var at: usize = 0;
+    var file = "rules.tower:";
+    if !span_find(line, file, 0, &at) { return false; }
+    at += text_length(file);
     for (var field = 0; field < 2; field++) {
-        if !digit(at[i]) { return false; }
-        while digit(at[i]) { i++; }
-        if at[i] != *":" { return false; }
-        i++;
+        var first = at;
+        while at < line.length && line.data[at] >= b'0' && line.data[at] <= b'9' { at++; }
+        if at == first || at == line.length || line.data[at] != b':' { return false; }
+        at++;
     }
     return true;
 }
+fn count_if(ok: bool, counter: u32*): bool { if ok { *counter += 1; } return ok; }
 
-// Read one line of the program's output. A score updates the counter check;
-// a report is counted. False at the end of the output.
-fn read_line(): bool {
-    if fgets(&line[0], convert(i32, DriverLineBytes), program) == null { return false; }
-    var length = strlen(&line[0]);
-    while length != 0 && (line[length - 1] == *"\n" || line[length - 1] == *"\r") { length--; line[length] = 0; }
-    var slot = &context[context_count % DriverContextLines][0];
-    var kept = length < 159 ? length : 159;
-    memcpy(slot, &line[0], kept);
-    slot[kept] = 0;
-    context_count++;
-    if length != 0 && digit(line[0]) {
-        var value: i32 = 0;
-        for (var i: usize = 0; i < length; i++) {
-            if !digit(line[i]) { fail("unexpected output from the program"); }
-            value = value * 10 + convert(i32, line[i] - *"0");
+// A line is a score, a report of the runtime or a message of the compiler.
+fn read_line(line: ByteSpan): void {
+    if line.length != 0 && line.data[0] >= b'0' && line.data[0] <= b'9' {
+        var value: u64 = 0;
+        for (var i: usize = 0 .. line.length) {
+            var digit = line.data[i];
+            require(digit >= b'0' && digit <= b'9', "The program printed something else than a score");
+            value = value * 10 + convert(u64, digit - b'0');
         }
-        var calls = value / 1000;
-        if calls != last_calls + 1 { fail("the calls counter restarted or skipped across a reload"); }
-        last_calls = calls;
-        last_suffix = value % 1000;
-        return true;
+        require(value / 1000 == trial.calls + 1, "The program lost its count of calls when an edit came");
+        trial.calls = value / 1000;
+        trial.number = value % 1000;
+        return;
     }
-    // Every report the runtime makes for the module, and nothing else.
-    if contains("[tower]") {
-        reports++;
-        var known = contains("[tower] rules.tower: watching for changes") || contains("[tower] rules.tower: reloaded")
-            || contains("[tower] rules.tower: native code") || contains("[tower] rules.tower: optimized")
-            || contains("[tower] rules.tower: compile error") || contains("[tower] rules.tower: Restart needed");
-        if !known { unexpected++; }
+    var said = &trial.said;
+    if span_contains(line, "[tower]") {
+        said.all++;
+        var known = count_if(span_contains(line, "rules.tower: watching for changes"), &said.watching);
+        count_if(span_contains(line, "watching for changes by polling"), &said.polling);
+        known = count_if(span_contains(line, "rules.tower: reloaded"), &said.reloaded) || known;
+        known = count_if(span_contains(line, "rules.tower: native code"), &said.native_code) || known;
+        known = count_if(span_contains(line, "rules.tower: compile error"), &said.compile_errors) || known;
+        known = count_if(span_contains(line, "rules.tower: Restart needed"), &said.restarts) || known;
+        if count_if(span_contains(line, "rules.tower: optimized"), &said.optimized) {
+            known = true;
+            said.optimized_first ||= said.reloaded == 0;
+        }
+        count_if(span_contains(line, "rules.tower: reloaded") && span_contains(line, "(Fast interpreter"), &said.reloaded_fast);
+        count_if(!known, &said.unknown);
     }
-    if contains("Dynamic import") || contains("dynamic import") { unexpected++; }
-    if contains("[tower] rules.tower: reloaded") { reloaded++; }
-    if contains("[tower] rules.tower: reloaded") && contains("(Fast interpreter") { fast_reloads++; }
-    if contains("[tower] rules.tower: native code") { native_code++; }
-    if contains("[tower] rules.tower: optimized") {
-        if reloaded == 0 { optimized_before_reload = true; }
-        optimized++;
-    }
-    if contains("[tower] rules.tower: compile error") { compile_errors++; }
-    if located_diagnostic() { located++; }
-    if contains("Restart needed") { restarts++; }
-    if contains("Restart needed: 'score' no longer identifies a unique function") { missing_score++; }
-    if contains("Restart needed: module variable 'added' has no storage in the running program") { missing_storage++; }
-    return true;
+    // Somebody else holds the file, such as a virus scanner. The edit has to arrive all the same.
+    var held = span_contains(line, "Cannot read dynamic import input") || span_contains(line, "Cannot compare the");
+    count_if(!held && (span_contains(line, "Dynamic import") || span_contains(line, "dynamic import")), &said.unknown);
+    count_if(names_place(line), &said.places);
+    count_if(span_contains(line, "Restart needed: 'score' no longer identifies a unique function"), &said.missing_function);
+    count_if(span_contains(line, "Restart needed: module variable 'added' has no storage in the running program"), &said.missing_storage);
 }
-
-fn read_or_fail(what: u8*): void {
-    if !read_line() { fail(what); }
-    if unexpected != 0 { fail("the program reported an unexpected failure"); }
-}
-
-// Milliseconds from now until a score ends in suffix.
-fn wait_score(suffix: i32, started: u64, what: u8*): u64 {
+// Reads the lines that are complete since the last time, up to the first score. False if there
+// is none yet.
+fn read_score(what: u8*): bool {
     loop {
-        read_or_fail(what);
-        if last_suffix == suffix && last_calls != 0 { return now_ms() - started; }
-        if now_ms() - started > DriverReloadMilliseconds { fail(what); }
+        var from = trial.printed.data + trial.read;
+        var rest = trial.printed.length - trial.read;
+        var end: usize = 0;
+        while end < rest && from[end] != b'\n' { end++; }
+        if end == rest { break; }
+        trial.read += end + 1;
+        if end != 0 && from[end - 1] == b'\r' { end--; }
+        var calls = trial.calls;
+        read_line({data: from, length: end});
+        require(trial.said.unknown == 0, "The runtime reported a failure that no edit explains");
+        if trial.calls != calls { return true; }
+    }
+    // Only the end of the output says whether the program still runs.
+    var ended = process_ended(&trial.program);
+    var file: void* = null; var size: u64 = 0;
+    require(file_open(output_file, &file, &size) == 0, "Cannot read the output of the program");
+    defer file_close(file);
+    var before = trial.printed.length;
+    var count = convert(usize, size) - before;
+    if count != 0 {
+        require(bytes_reserve(&trial.printed, before + count) && file_read_at(file, convert(u64, before), trial.printed.data + before, count) == 0,
+            "Cannot read the output of the program");
+        trial.printed.length += count;
+        return false;
+    }
+    require(!ended, what);
+    thread_sleep_until(clock_now() + 1000000);
+    return false;
+}
+fn next_score(what: u8*): void { while !read_score(what) {} }
+
+// Milliseconds until a score shows the edited number.
+fn wait_number(number: u64, limit: u64, what: u8*): u64 {
+    var watch = stopwatch();
+    loop {
+        var score = read_score(what);
+        var elapsed = watch.elapsed();
+        if score && trial.number == number { return elapsed; }
+        require(elapsed <= limit, what);
     }
     return 0;
 }
-
-// Read until a report counter reaches minimum; scores keep their suffix.
-fn wait_count(counter: u32*, minimum: u32, suffix: i32, what: u8*): void {
-    var started = now_ms();
-    while *counter < minimum {
-        read_or_fail(what);
-        if last_calls != 0 && last_suffix != suffix { fail("the running code changed while it should stay in use"); }
-        if now_ms() - started > DriverStepMilliseconds { fail(what); }
+// An edit while somebody holds the file. Windows lets nobody read it then, and nobody tells the
+// runtime when that is over. On other systems it arrives at once.
+fn held_edit(before: u8*, after: u8*, number: u64, limit: u64): void {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var lock: void* = null;
+    edited(&text, before, after);
+    write_image(saving_file, {data: text.data, size: text.length});
+    require(file_lock(saving_file, true, &lock) == 0, "Cannot hold the edited module");
+    replace_file(saving_file, module_file);
+    for (var i = 0; i < 10; i++) { next_score("The program ended when somebody held its module"); }
+    file_unlock(lock);
+    wait_number(number, limit, "An edit got lost because somebody held the file for a moment");
+}
+// Until the runtime said something. The scores keep their number meanwhile.
+fn wait_report(counter: u32*, number: u64, limit: u64, what: u8*): void {
+    var watch = stopwatch();
+    while *counter == 0 {
+        if read_score(what) { require(trial.number == number, "The program went on with other code than it should"); }
+        require(watch.elapsed() <= limit, what);
     }
 }
 
+fn reload_program(folder: u8*, name: u8*, mode: ReloadMode): void {
+    require(directory_copy(folder, "live", true) == 0, "Cannot copy the installed program");
+    require(file_read_all(module_file, 65536, &trial.original) == 0, "The module does not lie beside the program");
+    var program: TextBuilder = default; defer program.dispose();
+    var environment: Environment = default; defer environment.dispose();
+    var switches: u8*[5] = {"TOWER_DYNAMIC=1", "TOWER_DYNAMIC_TIER=fast", "TOWER_DYNAMIC_TIER=native", "TOWER_DYNAMIC_WATCH=poll", "TOWER_DYNAMIC=0"};
+    require(environment.inherit() && environment.change("TOWER_DYNAMIC*") && environment.change(switches[convert(usize, convert(u8, mode))]),
+        "No memory for the environment");
+    var arguments: u8*[2] = {program.text("live/").text(name).c_text(), null};
+    var options: ProcessOptions = {environment: environment.list(), output: output_file, tree: true, ..default};
+    require(process_open(&trial.program, &arguments[0], &options), "Cannot start the program");
+}
 
-var file = fopen("rules.tower", "rb");
-if file == null { fail("run the driver in the example's install directory"); }
-original_size = fread(&original[0], 1, DriverSourceBytes - 1, file);
-fclose(file);
-var mode = getenv("TOWER_DYNAMIC");
-var off = mode != null && mode[0] == *"0";
-var tier = getenv("TOWER_DYNAMIC_TIER");
-var fast_only = tier != null && tier[0] == *"f";
-var native_only = tier != null && tier[0] == *"n";
-var interpreter = getenv("DYNAMIC_RELOAD_INTERPRETER");
-if interpreter != null { set_interpreter(interpreter); }
-var launcher = getenv("DYNAMIC_RELOAD_LAUNCHER");
-var parts: u8*[5] = { "exec ", launcher ?? "", launcher == null ? "" : " ", getenv("DYNAMIC_RELOAD_PROGRAM") ?? "./dynamic_reload", " 2>&1" };
-var used: usize = 0;
-foreach (var part in &parts) {
-    var length = strlen(part);
-    if used + length >= 1024 { fail("DYNAMIC_RELOAD_LAUNCHER is too long"); }
-    memcpy(&command[used], part, length);
-    used += length;
+fn check_off(): void {
+    for (var i = 0; i < 5; i++) { next_score("The program ended"); }
+    save_with("+ 1;", "+ 2;");
+    // Longer than an edit takes to arrive in the other modes.
+    for (var i = 0; i < 100; i++) {
+        next_score("The program ended");
+        require(trial.number == 1, "An edit arrived although the runtime is off");
+    }
+    require(trial.said.all == 0, "The runtime says something although it is off");
+    program_print("An edit left the running program alone");
 }
-command[used] = 0;
-program = popen(&command[0], "r");
-if program == null { fail("cannot start ./dynamic_reload"); }
-if off {
-    // Watching is off: an edit never reaches the running program.
-    for (var i = 0; i < 5; i++) { read_or_fail("the program stopped"); }
-    save_variant("+ 1;", "+ 2;");
-    var started = now_ms();
-    while now_ms() - started < DriverQuietMilliseconds {
-        read_or_fail("the program stopped");
-        if last_suffix != 1 { fail("an edit reloaded with TOWER_DYNAMIC=0"); }
+
+fn check_edits(mode: ReloadMode): void {
+    var said = &trial.said;
+    // The compile at the start reads everything for the first time, so it tells how fast this
+    // computer is. An edit has to arrive sooner than that took, or within a second.
+    var watch = stopwatch();
+    var ten_minutes: u64 = 600000;
+    while said.watching == 0 {
+        if read_score("The program ended before it watched its module") { require(trial.number == 1, "The program begins with a wrong score"); }
+        require(watch.elapsed() <= ten_minutes, "The compile at the start does not end");
     }
-    if reports != 0 { fail("TOWER_DYNAMIC=0 still reported"); }
-    save(&original[0], original_size);
-    write_text(1, "dynamic_reload: TOWER_DYNAMIC=0 kept the running code\n");
-} else {
-    var ready = false;
-    var started = now_ms();
-    while !ready {
-        read_or_fail("the program stopped before watching");
-        ready = contains("[tower] rules.tower: watching for changes");
-        if last_calls != 0 && last_suffix != 1 { fail("unexpected starting score"); }
-        if now_ms() - started > DriverStepMilliseconds { fail("the startup compile did not finish"); }
+    require((said.polling != 0) == (mode == ReloadMode.Poll), "The runtime watches the files in another way than it should");
+    var start = watch.elapsed();
+    var soon: u64 = start > 1000 ? start : 1000;
+    var hangs = 60000 + 20 * start;
+
+    save_with("+ 1;", "+ 2;");
+    var first = wait_number(2, soon, "The first edit did not arrive in time");
+    if mode == ReloadMode.Fast { wait_report(&said.reloaded, 2, hangs, "The runtime does not say that the edit runs"); }
+    else {
+        wait_report(&said.optimized, 2, hangs, "The edit was never optimized");
+        require(!said.optimized_first && said.reloaded != 0, "The runtime optimized before it said that the edit runs");
+        if mode != ReloadMode.Native {
+            require(said.reloaded_fast != 0 && said.native_code != 0, "The edit did not run in the Fast interpreter and then as native code");
+        }
     }
-    save_variant("+ 1;", "+ 2;");
-    var first_ms = wait_score(2, now_ms(), "the edit did not reach the running program within 1000 ms");
-    if !fast_only {
-        wait_count(&optimized, 1, 2, "the edit was never optimized");
-        if optimized_before_reload || reloaded == 0 { fail("\"reloaded\" was not reported before \"optimized\""); }
-        // Fast first, then unoptimized native code, unless native was asked for.
-        if !native_only && (fast_reloads == 0 || native_code == 0) { fail("the edit did not run in Fast and then as native code"); }
-    } else {
-        wait_count(&reloaded, 1, 2, "the edit was not reported");
-    }
-    save_variant("+ 1;", "+ ;");
-    wait_count(&located, 1, 2, "a syntax error was not reported at file:line:col");
-    wait_count(&compile_errors, 1, 2, "a syntax error was not reported as a compile error");
-    save_variant("+ 1;", "+ 3;");
-    var fix_ms = wait_score(3, now_ms(), "the fix did not reach the running program within 1000 ms");
-    save_variant("frame: i32", "frame: i64");
-    wait_count(&restarts, 1, 3, "a parameter type change did not report \"Restart needed\"");
-    // The edited module still compiles, but the host still calls score.
-    save_variant("fn score(", "fn renamed_score(");
-    wait_count(&missing_score, 1, 3, "renaming score did not identify the missing function and request a restart");
-    // A constant-only read can fold away without allocating storage.
-    save_variant("fn score(frame: i32): i32 {", "var added: i32 = 42;\nfn score(frame: i32): i32 {\n    added++;");
-    wait_count(&missing_storage, 1, 3, "new module storage did not request a restart");
-    save(&original[0], original_size);
-    var restore_ms = wait_score(1, now_ms(), "restoring the original did not reach the running program within 1000 ms");
-    if fast_only && (optimized != 0 || native_code != 0) { fail("TOWER_DYNAMIC_TIER=fast loaded native code"); }
-    if native_only && fast_reloads != 0 { fail("TOWER_DYNAMIC_TIER=native ran Fast code"); }
-    // The median of three edits.
-    var low = first_ms < fix_ms ? first_ms : fix_ms;
-    var high = first_ms < fix_ms ? fix_ms : first_ms;
-    var median = restore_ms < low ? low : (restore_ms > high ? high : restore_ms);
-    write_text(1, fast_only ? "dynamic_reload, Fast tier: " : (native_only ? "dynamic_reload, native tier: " : "dynamic_reload, all tiers: "));
-    write_text(1, "save-to-output latency ");
-    write_number(first_ms);
-    write_text(1, ", ");
-    write_number(fix_ms);
-    write_text(1, ", ");
-    write_number(restore_ms);
-    write_text(1, " ms; median ");
-    write_number(median);
-    write_text(1, " ms\n");
+    save_with("+ 1;", "+ ;");
+    wait_report(&said.places, 2, hangs, "A syntax error came without its file, line and column");
+    wait_report(&said.compile_errors, 2, hangs, "A syntax error was not called a compile error");
+    save_with("+ 1;", "+ 3;");
+    var repaired = wait_number(3, soon, "The edit that repairs the syntax error did not arrive in time");
+    held_edit("+ 1;", "+ 4;", 4, hangs);
+    save_with("frame: i32", "frame: i64");
+    wait_report(&said.restarts, 4, hangs, "Another type of a parameter did not ask for a restart");
+    // The module still compiles, but the program calls the old name.
+    save_with("fn score(", "fn renamed_score(");
+    wait_report(&said.missing_function, 4, hangs, "The runtime does not say that the program misses the function 'score'");
+    // The new variable is written too. One that is only read needs no storage.
+    save_with("fn score(frame: i32): i32 {", "var added: i32 = 42;\nfn score(frame: i32): i32 {\n    added++;");
+    wait_report(&said.missing_storage, 4, hangs, "The runtime does not say that the program has no place for the variable 'added'");
+    save(&trial.original);
+    var restored = wait_number(1, soon, "The original did not come back in time");
+    require(mode != ReloadMode.Fast || (said.optimized == 0 && said.native_code == 0), "Native code ran where only the Fast interpreter should");
+    require(mode != ReloadMode.Native || said.reloaded_fast == 0, "The Fast interpreter ran where only native code should");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("All edits reached the running program. ").value(first).text(", ").value(repaired).text(" and ").value(restored);
+    program_print(line.text(" ms after they were saved. The compile at the start took ").value(start).text(" ms.").c_text());
 }
-// Closing the pipe ends the program at its next write.
-close(fileno(program));
-pclose(program);
+
+fn dynamic_reload_checks(): i32 {
+    var names: u8*[5] = {"all", "fast", "native", "poll", "off"};
+    var words: ByteBuffer[3];
+    for (var i: usize = 0 .. countof(words)) {
+        words[i] = default;
+        if !program_argument(i, &words[i]) { program_print("Usage: checks FOLDER PROGRAM all|fast|native|poll|off"); return 2; }
+    }
+    var mode: usize = 0;
+    while mode < countof(names) && !span_equal(words[2].data, names[mode]) { mode++; }
+    if mode == countof(names) { program_print("There is no such mode"); return 2; }
+    trial = default;
+    reload_program(words[0].data, words[1].data, convert(ReloadMode, convert(u8, mode)));
+    if convert(ReloadMode, convert(u8, mode)) == ReloadMode.Off { check_off(); } else { check_edits(convert(ReloadMode, convert(u8, mode))); }
+    process_stop(&trial.program);
+    process_wait(&trial.program);
+    return 0;
+}
+program_exit(dynamic_reload_checks());

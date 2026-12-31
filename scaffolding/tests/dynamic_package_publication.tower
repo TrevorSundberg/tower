@@ -1,152 +1,184 @@
 import tower;
-import library.testing;
+import library.byte_span;
+import library.bytes;
 import library.bytes_types;
-import library.bytes_interface;
-import host.driver_platform;
-import host.driver_support;
-import host.file_watch_inotify;
-import library.file_watch;
-import .tools.tool_process_linux;
+import library.child_process;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.process_environment;
+import library.program;
+import library.testing;
+import library.text_builder;
 
-extern fn driver_platform_run_status(args: u8**): i32;
-extern fn mkdtemp(path: u8*): u8*;
-extern fn chdir(path: u8*): i32;
-extern fn mkdir(path: u8*, mode: u32): i32;
-extern fn symlink(target: u8*, path: u8*): i32;
-extern fn unlink(path: u8*): i32;
-extern fn rename(old: u8*, next: u8*): i32;
-extern fn rmdir(path: u8*): i32;
-extern fn strrchr(text: u8*, ch: i32): u8*;
-extern fn strstr(text: u8*, part: u8*): u8*;
-extern fn strncmp(a: u8*, b: u8*, size: usize): i32;
-extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
-extern fn fopen(path: u8*, mode: u8*): void*;
-extern fn fclose(file: void*): i32;
-extern fn fileno(file: void*): i32;
+// What the compiler puts beside a program with dynamic imports, and what the program makes of it.
+//
+//     checks CASE COMPILER SELF
+//
+// The current folder is empty, and SELF is the path of this program.
+var tower: u8*;
+var self: u8*;
+var app: u8*;           // install/app or install/app.exe
 
-// Only the private test linker's name selects this fault. Removing the staged
-// executable forces the last rename to fail after the real depfile was replaced.
-fn package_test_linker(argc: i32, argv: u8**): bool {
-    var name = strrchr(argv[0], 47);
-    if name == null || !driver_same(name, "/discard-staged-executable") { return false; }
-    for (var i: i32 = 1; i + 1 < argc; i++) {
-        if driver_same(argv[i], "-o") {
-            var stage = strrchr(argv[i + 1], 47);
-            assert(stage != null && strncmp(stage, "/app.", 5) == 0 && strlen(stage) == 11);
-            assert(unlink(argv[i + 1]) == 0);
-            assert(driver_write_file("fault-reached", "", 0));
-            return true;
-        }
+fn write_source(path: u8*, text: u8*): void { assert(file_write_atomic(path, text, strlen(text)) == 0); }
+
+// Runs a program to its end and returns its status. "printed" has what it wrote. Each change is
+// one of its environment, or null.
+fn run(arguments: u8**, first: u8*, second: u8*): i32 {
+    var environment: Environment = default; defer environment.dispose();
+    assert(environment.inherit() && environment.change("TOWER_DYNAMIC*"));
+    assert((first == null || environment.change(first)) && (second == null || environment.change(second)));
+    var options: ProcessOptions = {environment: environment.list(), output: "printed", ..default};
+    var process: ChildProcess = default;
+    assert(process_open(&process, arguments, &options) && process_wait(&process));
+    return process.status;
+}
+fn run_app(first: u8*, second: u8*): i32 {
+    var arguments: u8*[2] = {app, null};
+    return run(&arguments[0], first, second);
+}
+fn printed(text: u8*): bool {
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    assert(file_read_all("printed", 1048576, &output) == 0);
+    return span_contains({data: output.data, length: output.length}, text);
+}
+fn compile(source: u8*, option: u8*, value: u8*): i32 {
+    var arguments: u8*[11] = {tower, source, "--jobs", "1", "--depfile", "install/app.d", "-o", app, option, value, null};
+    return run(&arguments[0], null, null);
+}
+fn require_compile(source: u8*, option: u8*, value: u8*): void {
+    if compile(source, option, value) == 0 { return; }
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    assert(file_read_all("printed", 1048576, &output) == 0);
+    program_print(output.data);
+    trap("The compiler refuses this program", 0);
+}
+
+var one_module = "import tower; import dynamic score; extern fn exit(code: i32): void; var seed: u8 = 0; exit(convert(i32, score.script_entry(&seed)));";
+var with_bonus = "import tower; import nested.bonus; export fn script_entry(bytes: u8*): usize { return extra(); }";
+var bonus = "import tower; fn extra(): usize { return 30; }";
+
+// The linker takes away the program that it should write. So the last file cannot get its place
+// after all the others did, and they have to go back.
+fn discard_program(): i32 {
+    var word: ByteBuffer = default; defer bytes_dispose(&word);
+    var program: u8* = null;
+    for (var i: usize = 0; program == null && program_argument(i, &word); i++) {
+        if text_starts_with(word.data, "/out:") { program = word.data + text_length("/out:"); }
+        if span_equal(word.data, "-o") && program_argument(i + 1, &word) { program = word.data; }
     }
-    trap("Missing staged executable argument", 0);
-    return false;
+    assert(program != null && file_exists(program), "The linker gets a place for the program");
+    assert(!path_ends_with(program, "/app") && !path_ends_with(program, "app.exe"), "and not the final one");
+    assert(file_remove(program) == 0);
+    write_source("discarded", "");
+    return 0;
+}
+fn check_rollback(): void {
+    write_source("main.tower", one_module);
+    write_source("score.tower", "import tower; fn unused(): usize { return 4; } export fn script_entry(bytes: u8*): usize { return 22; }");
+    require_compile("main.tower", null, null);
+    assert(run_app(null, null) == 22);
+    var before: ByteBuffer = default; defer bytes_dispose(&before);
+    var after: ByteBuffer = default; defer bytes_dispose(&after);
+    assert(file_read_all("install/app.d", 1048576, &before) == 0);
+    write_source("score.tower", with_bonus);
+    write_source("nested/bonus.tower", bonus);
+    var arguments: u8*[11] = {tower, "main.tower", "--jobs", "1", "--depfile", "install/app.d", "-o", app, "--linker", self, null};
+    assert(run(&arguments[0], "DISCARD_PROGRAM=1", null) == 1 && file_exists("discarded"));
+    assert(printed("Cannot publish application file: "));
+    assert(file_read_all("install/app.d", 1048576, &after) == 0);
+    assert(span_equal({data: before.data, length: before.length}, {data: after.data, length: after.length}), "The list of files is the earlier one");
+    assert(!directory_exists("install/nested") && run_app(null, null) == 22);
+    // Nothing that was only meant for the way there stays behind.
+    var files: FileList = default; defer file_list_dispose(&files);
+    assert(directory_list("install", true, &files) == 0);
+    for (var i: usize = 0 .. files.count) {
+        var name = file_list_name(&files, i);
+        assert(files.entries[i].directory || path_ends_with(name, ".tower") || path_ends_with(name, "app.d")
+            || path_ends_with(app, name) || span_contains(name, "LLVM"), "A temporary file is still there");
+    }
+    require_compile("main.tower", null, null);
+    assert(directory_exists("install/nested") && run_app(null, null) == 30);
 }
 
-// A package upgrade may replace a directory, leaving its old inode alive.
-// Also drain a child deletion and the lost directory watch in one batch.
-fn package_watch_rebind(): void {
-    var watch = file_watch_open();
-    assert(watch != null);
-    defer file_watch_close(watch);
-    var path = "live/rules.tower";
-    assert(mkdir("live", 448) == 0 && driver_write_file(path, "a", 1));
-    assert(file_watch_set(watch, &path, 1));
-    assert(rename("live", "retired") == 0 && mkdir("live", 448) == 0);
-    assert(driver_write_file(path, "b", 1) && file_watch_wait(watch, 500) == FileWatchResult.Changed);
-    assert(file_watch_set(watch, &path, 1));
-    assert(driver_write_file(path, "c", 1) && file_watch_wait(watch, 500) == FileWatchResult.Changed, "Follow the replacement directory");
-    assert(unlink(path) == 0 && rmdir("live") == 0 && mkdir("live", 448) == 0);
-    assert(file_watch_wait(watch, 500) == FileWatchResult.Changed && file_watch_set(watch, &path, 1));
-    assert(driver_write_file(path, "d", 1) && file_watch_wait(watch, 500) == FileWatchResult.Changed, "Rearm after a batch of deletions");
+// An edit gets the same numbers as the program itself. Native code keeps the lowest byte of a
+// NaN, 32, and the deterministic conversion clears it.
+fn check_numbers(): void {
+    var numeric = "import tower; export fn script_entry(bytes: u8*): usize { var n = bits(f32, convert(u32, *bytes) + 0x7fc00020); return convert(usize, bits(u32, convert(f32, n)) & 255) + 10; }";
+    write_source("main.tower", one_module);
+    write_source("score.tower", with_bonus);
+    write_source("nested/bonus.tower", bonus);
+    require_compile("main.tower", null, null);
+    write_source("install/score.tower", numeric);
+    assert(run_app("TOWER_DYNAMIC=1", "TOWER_DYNAMIC_TIER=native") == 42);
+    require_compile("main.tower", "--numeric-semantics", "deterministic");
+    assert(run_app(null, null) == 30);
+    write_source("install/score.tower", numeric);
+    assert(run_app("TOWER_DYNAMIC=1", "TOWER_DYNAMIC_TIER=native") == 10);
 }
 
-fn package_publication_check(compiler: u8*, cc: u8*, sysroot: u8*): void {
-    var dir: ByteBuffer = default; defer bytes_dispose(&dir);
-    assert(driver_text(&dir, "package_trial_XXXXXX") && host_text_terminate(&dir) && mkdtemp(dir.data) != null);
-    var self: ByteBuffer = default; defer bytes_dispose(&self);
-    assert(driver_platform_executable(&self));
-    assert(chdir(dir.data) == 0);
-    package_watch_rebind();
-    assert(mkdir("install", 448) == 0 && symlink(self.data, "discard-staged-executable") == 0);
-    var host = "import tower; import dynamic score; extern fn exit(code:i32):void; var seed:u8=0; exit(convert(i32,score.script_entry(&seed)));";
-    var old = "import tower; fn unused():usize { return 4; } export fn script_entry(bytes:u8*):usize { return 22; }";
-    var edit = "import tower; import nested.bonus; export fn script_entry(bytes:u8*):usize { return extra(); }";
-    var bonus = "import tower; fn extra():usize { return 30; }";
-    assert(driver_write_file("main.tower", host, strlen(host)) && driver_write_file("score.tower", old, strlen(old)));
-    var args: u8*[16] = {compiler,"main.tower","--cc",cc,"--sysroot",sysroot,"--jobs","1","--depfile","install/app.d","-o","install/app",null,null,null,null};
-    var app: u8*[2] = {"./install/app",null};
-    assert(driver_platform_run(&args[0]) == 0 && driver_platform_run_status(&app[0]) == 22);
-    var dep: ByteBuffer = default; var restored: ByteBuffer = default;
-    defer bytes_dispose(&dep); defer bytes_dispose(&restored);
-    assert(driver_read_file("install/app.d", &dep));
-    assert(driver_write_file("score.tower", edit, strlen(edit)) && mkdir("nested", 448) == 0 && driver_write_file("nested/bonus.tower", bonus, strlen(bonus)));
-    args[12] = "--linker"; args[13] = "./discard-staged-executable";
-    assert(driver_platform_run_status(&args[0]) == 1 && driver_platform_exists("fault-reached"));
-    assert(driver_read_file("install/app.d", &restored) && dep.length == restored.length
-        && memcmp(dep.data, restored.data, dep.length) == 0);
-    assert(!driver_platform_exists("install/nested") && driver_platform_run_status(&app[0]) == 22);
-
-    // Reload the same conversion in both executables. Native preserves the
-    // low NaN payload byte (32), deterministic conversion clears it.
-    var numeric = "import tower; export fn script_entry(bytes:u8*):usize { var n = bits(f32, convert(u32,*bytes) + 0x7fc00020); return convert(usize, bits(u32,convert(f32,n)) & 255) + 10; }";
-    var reload: u8*[5] = {"/usr/bin/env", "TOWER_DYNAMIC=1", "TOWER_DYNAMIC_TIER=native", app[0], null};
-    assert(driver_write_file("install/score.tower", numeric, strlen(numeric)) && driver_platform_run_status(&reload[0]) == 42);
-    args[12] = "--numeric-semantics"; args[13] = "deterministic";
-    assert(driver_platform_run(&args[0]) == 0 && driver_platform_run_status(&app[0]) == 30);
-    assert(driver_write_file("install/score.tower", numeric, strlen(numeric)) && driver_platform_run_status(&reload[0]) == 10);
-    args[12] = null;
-
-    // Two dynamic roots share a helper but own independent functions and
-    // counters with identical names. Both calls must advance the right state.
-    var shared = "import tower; import dynamic \"../score.tower\"; import dynamic \"../peer.tower\"; extern fn exit(code:i32):void;\nvar a=score.points(); var b=peer.points();\nif b!=a+10 || score.points()!=a+1 || peer.points()!=b+1 { exit(2); } exit(convert(i32,a)-1);";
-    var score = "import tower; import nested.bonus; var calls:usize=0; fn points():usize { calls+=1; return extra()+calls; }";
-    var peer = "import tower; import nested.bonus; var calls:usize=10; fn points():usize { calls+=1; return extra()+calls; }";
-    assert(mkdir("host", 448) == 0 && mkdir("ordinary", 448) == 0);
-    assert(driver_write_file("host/entry.tower", shared, strlen(shared))
-        && driver_write_file("score.tower", score, strlen(score)) && driver_write_file("peer.tower", peer, strlen(peer)));
-    args[1] = "host/entry.tower"; args[9] = "ordinary/app.d"; args[11] = "ordinary/app";
-    app[0] = "./ordinary/app";
-    assert(driver_platform_run(&args[0]) == 0 && driver_platform_run_status(&app[0]) == 30);
-    assert(driver_platform_exists("ordinary/score.tower") && driver_platform_exists("ordinary/peer.tower")
-        && driver_platform_exists("ordinary/nested/bonus.tower"));
-    assert(unlink("nested/bonus.tower") == 0 && driver_platform_run_status(&args[0]) == 1);
-    assert(driver_platform_run_status(&app[0]) == 30);
-    var revised = "import tower; fn extra():usize { return 37; }";
-    var run: u8*[5] = {"/usr/bin/env", "TOWER_DYNAMIC=1", "TOWER_DYNAMIC_TIER=fast", app[0], null};
-    assert(driver_write_file("ordinary/nested/bonus.tower", revised, strlen(revised)) && driver_platform_run_status(&run[0]) == 37);
-
-    var ordinary = "import tower; import dynamic \"../score.tower\"; extern fn exit(code:i32):void; var seed:u8=0; exit(convert(i32,score.script_entry(&seed)));";
-    assert(driver_write_file("host/entry.tower", ordinary, strlen(ordinary)));
-    var renamed = "import tower; import nested.updated; fn offset():usize { return 4; } export fn script_entry(bytes:u8*):usize { return extra(); }";
-    assert(driver_write_file("score.tower", renamed, strlen(renamed)) && driver_write_file("nested/updated.tower", bonus, strlen(bonus)));
-    args[12] = "--array-bounds"; args[13] = "checked";
-    assert(driver_platform_run(&args[0]) == 0 && driver_platform_exists("ordinary/nested/updated.tower"));
-    assert(driver_platform_run_status(&app[0]) == 30);
-
-    // An unused private helper can change signature and become reachable
-    // on reload. Editing before launch exercises the first call without
-    // waiting for a watcher. Unchanged code exits 30, unchecked code exits 7.
-    var changed = "import tower; import nested.updated; struct Holder { small:u8[4]; after:u8[4]; }\nfn offset(seed:u8):usize { return convert(usize,seed) + 5; }\nexport fn script_entry(bytes:u8*):usize { var h:Holder=default; h.small[offset(*bytes)] = 7; return convert(usize,h.after[1]); }";
-    assert(driver_write_file("ordinary/score.tower", changed, strlen(changed)));
-    var log = fopen("checked.txt", "wb");
-    assert(log != null);
-    var result = tool_process_streams(run[0], &run[0], -1, fileno(log));
-    assert(fclose(log) == 0 && result.kind == ToolProcessKind.Exited && result.exit_code == 1);
-    var diagnostic: ByteBuffer = default;
-    defer bytes_dispose(&diagnostic);
-    assert(driver_read_file("checked.txt", &diagnostic) && host_text_terminate(&diagnostic));
-    assert(strstr(diagnostic.data, "Ignoring TOWER_DYNAMIC_TIER=fast.") != null);
-    assert(strstr(diagnostic.data, "Array index is out of bounds") != null);
-    assert(chdir("..") == 0);
-    var clean: u8*[5] = {"/bin/rm","-r","--",dir.data,null};
-    assert(driver_platform_run(&clean[0]) == 0);
+// Two modules share a helper, and have functions and counters with the same names. Each call
+// must count in its own.
+fn check_shared(): void {
+    write_source("host/entry.tower", "import tower; import dynamic \"../score.tower\"; import dynamic \"../peer.tower\"; extern fn exit(code: i32): void;\nvar a = score.points(); var b = peer.points();\nif b != a + 10 || score.points() != a + 1 || peer.points() != b + 1 { exit(2); } exit(convert(i32, a) - 1);");
+    write_source("score.tower", "import tower; import nested.bonus; var calls: usize = 0; fn points(): usize { calls += 1; return extra() + calls; }");
+    write_source("peer.tower", "import tower; import nested.bonus; var calls: usize = 10; fn points(): usize { calls += 1; return extra() + calls; }");
+    write_source("nested/bonus.tower", bonus);
+    require_compile("host/entry.tower", null, null);
+    assert(run_app(null, null) == 30);
+    assert(file_exists("install/score.tower") && file_exists("install/peer.tower") && file_exists("install/nested/bonus.tower"));
+    assert(file_remove("nested/bonus.tower") == 0 && compile("host/entry.tower", null, null) == 1);
+    assert(run_app(null, null) == 30, "A compile that fails leaves the program alone");
+    write_source("install/nested/bonus.tower", "import tower; fn extra(): usize { return 37; }");
+    assert(run_app("TOWER_DYNAMIC=1", "TOWER_DYNAMIC_TIER=fast") == 37);
 }
 
-// Publication of an executable with dynamic imports: a failed link keeps the
-// previous installation, and the installed closure follows the imports.
-export fn main(argc: i32, argv: u8**): i32 {
-    if package_test_linker(argc, argv) { return 0; }
-    if argc == 5 && driver_same(argv[1], "--package") { package_publication_check(argv[2], argv[3], argv[4]); return 0; }
-    driver_error("Usage: tower-dynamic-package-checks --package tower cc sysroot", "");
+// A helper that nobody called can get other parameters and be called after an edit. The program
+// was compiled with checked indexing, so the edit is too: 30 is the earlier code, and 7 the new
+// one without the check. The edit comes before the start, so that the first call has it.
+fn check_indexing(): void {
+    write_source("host/entry.tower", "import tower; import dynamic \"../score.tower\"; extern fn exit(code: i32): void; var seed: u8 = 0; exit(convert(i32, score.script_entry(&seed)));");
+    write_source("score.tower", "import tower; import nested.updated; fn offset(): usize { return 4; } export fn script_entry(bytes: u8*): usize { return extra(); }");
+    write_source("nested/updated.tower", bonus);
+    require_compile("host/entry.tower", "--array-bounds", "checked");
+    assert(file_exists("install/nested/updated.tower") && run_app(null, null) == 30);
+    write_source("install/score.tower", "import tower; import nested.updated; struct Holder { small: u8[4]; after: u8[4]; }\nfn offset(seed: u8): usize { return convert(usize, seed) + 5; }\nexport fn script_entry(bytes: u8*): usize { var h: Holder = default; h.small[offset(*bytes)] = 7; return convert(usize, h.after[1]); }");
+    var status = run_app("TOWER_DYNAMIC=1", "TOWER_DYNAMIC_TIER=fast");
+    assert(printed("Ignoring TOWER_DYNAMIC_TIER=fast.") && printed("Array index is out of bounds"));
+    assert(status == 1);
+}
+
+// The source by its whole path. Windows has two letters for the same drive, and here it gets the
+// one that the current folder doesn't have.
+fn check_whole_path(): void {
+    var main: TextBuilder = default; var score: TextBuilder = default;
+    defer { main.dispose(); score.dispose(); }
+    var source = main.text(getenv("TEMP")).text("/main.tower").c_text();
+    if source[1] == b':' { source[0] = source[0] ^ 32; }
+    write_source(source, one_module);
+    write_source(score.text(getenv("TEMP")).text("/score.tower").c_text(), "import tower; export fn script_entry(bytes: u8*): usize { return 22; }");
+    require_compile(source, null, null);
+    assert(file_exists("install/score.tower") && run_app(null, null) == 22);
+}
+
+fn dynamic_package_checks(): i32 {
+    if getenv("DISCARD_PROGRAM") != null { return discard_program(); }
+    var words: ByteBuffer[3];
+    for (var i: usize = 0 .. countof(words)) {
+        words[i] = default;
+        if !program_argument(i, &words[i]) { program_print("Usage: checks rollback|numbers|shared|indexing|path COMPILER SELF"); return 2; }
+    }
+    tower = words[1].data;
+    self = words[2].data;
+    app = path_ends_with(self, ".exe") ? "install/app.exe" : "install/app";
+    assert(directory_create("install") == 0 && directory_create("nested") == 0 && directory_create("host") == 0);
+    var name: ByteSpan = words[0].data;
+    if span_equal(name, "rollback") { check_rollback(); program_print("A failed link leaves the installed program as it was"); return 0; }
+    if span_equal(name, "numbers") { check_numbers(); program_print("An edit follows the number rules of its program"); return 0; }
+    if span_equal(name, "shared") { check_shared(); program_print("Two modules with the same names keep their own variables"); return 0; }
+    if span_equal(name, "indexing") { check_indexing(); program_print("An edit is checked like its program"); return 0; }
+    if span_equal(name, "path") { check_whole_path(); program_print("The whole path of a source is the same with both letters of its drive"); return 0; }
+    program_print("There is no such case");
     return 2;
 }
+program_exit(dynamic_package_checks());

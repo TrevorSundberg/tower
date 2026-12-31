@@ -1,0 +1,12 @@
+import tower;
+
+// How the files of a program with dynamic imports get their places. See script_package_install.tower.
+extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn renameat2(old_folder: i32, old_path: u8*, new_folder: i32, new_path: u8*, flags: u32): i32;
+
+export fn script_files_make_directory(path: u8*): bool { return mkdir(path, 511) == 0; }
+export fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool): bool {
+    var current_directory: i32 = -100;
+    var no_replace: u32 = 1; var exchange: u32 = 2;
+    return renameat2(current_directory, temporary, current_directory, destination, replaces ? exchange : no_replace) == 0;
+}

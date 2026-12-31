@@ -20,6 +20,7 @@ EXPORTS
   GetFileAttributesA
   GetFileInformationByHandleEx
   GetFileType
+  GetFinalPathNameByHandleA
   GetFullPathNameA
   GetLastError
   GetModuleFileNameA

@@ -556,12 +556,10 @@ dylib, or a WebAssembly module). The rest of the runtime is shared. A Windows
 program ships `LLVM-C.dll` from the LLVM Windows release, built into the
 runtime with `-DTOWER_WINDOWS_LLVM=`. A macOS program ships `libLLVM.dylib`
 from an LLVM 19 installation such as Homebrew `llvm@19`, built in with
-`-DTOWER_MACOS_LLVM=`. Given the arm64 runtime (`-DTOWER_DYNAMIC_ARM64_ARCHIVE=`)
-or a Windows build's resources (`-DTOWER_DYNAMIC_WINDOWS=`), the Linux tests
-also run the reload example under QEMU or Wine. On Linux, the macOS checks
-link the example with Tower's Mach-O linker, compare imports against the
-macOS libraries and run `tower-dynamic-macos-link` on a reloadable dylib.
-Running on macOS requires a separate check on a Mac.
+`-DTOWER_MACOS_LLVM=`. `sh .githooks/check dynamic/` builds such programs with
+the compiler of the computer it runs on, edits their modules while they run and
+makes a build fail halfway to see that the installed files stay. It also links
+the module that a program on macOS would load, on every system.
 
 The Playground links the same runtime as WebAssembly. The compiler
 front end and the Fast interpreter run inside the program, and an

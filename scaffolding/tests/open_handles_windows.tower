@@ -1,0 +1,14 @@
+import tower;
+
+// What a test of watched files asks of Windows. See open_handles_posix.tower.
+extern fn GetCurrentProcess(): void*;
+extern fn GetProcessHandleCount(process: void*, count: u32*): i32;
+export fn open_handles(): usize {
+    var count: u32 = 0;
+    if GetProcessHandleCount(GetCurrentProcess(), &count) == 0 { trap("Windows does not tell how many handles are open", 0); }
+    return convert(usize, count);
+}
+// A file that another program writes is the one that nobody may read here, and pipes are no files.
+export fn file_forbid(path: u8*): bool { return false; }
+export fn file_allow(path: u8*): bool { return false; }
+export fn pipe_make(path: u8*): bool { return false; }

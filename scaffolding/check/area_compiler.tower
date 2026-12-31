@@ -14,6 +14,7 @@ import steps;
 //                           program gets them. One unit, so nothing in it can be replaced
 //     core/native-test      the same without memory, for a process that runs test blocks.
 //                           native_tests in build.tower uses it
+//     core/statements       the main function of a main_unit: it runs the statements
 //     core/memory           the same in pieces, and what the compiler wants from a system
 //     core/threads          threads for library.work_pool
 //     core/clock            library.clock and library.threads
@@ -94,6 +95,8 @@ fn runtime_libraries(check: Check*): void {
         set(check, "all-memory", "{all-memory} guest_runtime_copy memcpy guest_runtime_move memmove guest_runtime_fill memset");
     }
     runtime_unit(check, "core/runtime", "compiler/units/runtime_{os-family}_library.tower", "{all-memory} {printing} --exports private");
+    bound_unit(check, "core/statements", "host/guest_entry.tower",
+        "guest_runtime_main main --declare guest_program_main tower_main --exports bound");
 
     set(check, "test-start", check.system == CheckSystem.Windows ? "guest_native_test_start mainCRTStartup" : "guest_native_test_main main");
     runtime_unit(check, "core/native-test", "compiler/units/runtime_{os}_tests.tower",

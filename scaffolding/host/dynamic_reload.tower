@@ -56,6 +56,12 @@ extern fn semantic_aggregate(type: FoundationType*): bool;
 
 // Editors often save in steps; wait this long for the files to settle.
 var DynamicSettleMilliseconds: i32 = 15;
+// Windows does not open a file that is being replaced, locked or scanned, and nobody tells when
+// that is over. So the worker looks at refused files again without a notice. Each wait is twice
+// the one before. A file that still cannot be read after the one in the middle is reported.
+var DynamicFirstLookMilliseconds: i32 = 20;
+var DynamicReportLookMilliseconds: i32 = 160;
+var DynamicLastLookMilliseconds: i32 = 5120;
 var DynamicNanosecondsPerMillisecond: u64 = 1000000;
 // Each nested Fast call on a thread gets its own frame stack. Calls nest as
 // deep as it holds, up to 65,536 calls as native code roughly does, not only
@@ -102,6 +108,7 @@ struct DynamicRoot {
     load: DynamicLoad;
     rejected: DynamicRejection; // The last refused edit; an equal save repeats nothing.
     failed_reads: ScriptInputs; // What a failed compile read, so its fix is noticed.
+    reported: bool; // The program said that its files cannot be used, and that is still so.
     compilations: usize;
     native: bool; optimized: bool; startup_ms: u64;
     building: DynamicGeneration*; // The generation a pending native build is for.
@@ -135,6 +142,7 @@ struct DynamicRuntime {
     install: ByteBuffer;
     resources: ByteBuffer;
     pending: bool; // A change arrived during the optimizing build.
+    look: i32; // Milliseconds until the worker looks at refused files again. 0: it does not.
     quiet: bool;
     tier: DynamicTier;
     checked_indexing: bool;
@@ -680,13 +688,15 @@ export fn tower_dynamic_fast_call(runtime: void*, index: u32, arguments: u64*, r
 fn dynamic_refresh(rt: DynamicRuntime*, root: DynamicRoot*, first: bool): void {
     var r = root;
     var started = driver_clock();
-    r.load = { frontend: r.active == null ? null : r.active.frontend, path: r.source.data, resources: rt.resources.data, ..default };
+    r.load = { frontend: r.active == null ? null : r.active.frontend, path: r.source.data, resources: rt.resources.data,
+        quiet: rt.look != 0 && (root.reported || rt.look != DynamicReportLookMilliseconds), ..default };
     if r.active != null { r.load.previous = &r.active.inputs; }
     if r.rejected.diagnostic.length != 0 { r.load.rejected = &r.rejected; }
     dynamic_lock(rt);
     dynamic_resolve(&r.load);
     dynamic_unlock(rt);
     if r.load.compiled { r.compilations++; }
+    root.reported = !r.load.ready && (root.reported || !r.load.quiet);
     var g = r.load.candidate;
     r.load.candidate = null;
     defer script_inputs_close(&r.load.offered);
@@ -858,6 +868,12 @@ fn dynamic_service(rt: DynamicRuntime*): void {
     dynamic_optimize(rt);
 }
 
+// Whether the files of a module, as they are now, do not compile or cannot be read.
+fn dynamic_refused(rt: DynamicRuntime*): bool {
+    foreach (var entry in &rt.roots) { if !bits(DynamicRoot*, entry).load.ready { return true; } }
+    return false;
+}
+
 // A native platform's worker thread: the startup compile, then each edit.
 fn dynamic_worker(context: void*): void* {
     var rt = bits(DynamicRuntime*, context);
@@ -865,19 +881,25 @@ fn dynamic_worker(context: void*): void* {
     if !dynamic_startup(rt) { return null; }
     var widened = false;
     loop {
+        var look = DynamicFirstLookMilliseconds;
         if !rt.pending {
             if !dynamic_watch_inputs(rt, &widened) {
                 driver_error("Dynamic imports stopped: cannot watch the installed files", "");
                 return null;
             }
-            var result = widened ? FileWatchResult.Changed : file_watch_wait(rt.watch, -1);
+            var refused = dynamic_refused(rt);
+            var result = widened ? FileWatchResult.Changed : file_watch_wait(rt.watch, refused ? rt.look : -1);
             if result == FileWatchResult.Failed {
                 driver_error("Dynamic imports stopped: file watching failed", "");
                 return null;
             }
-            if result == FileWatchResult.Timeout { continue; }
+            if result == FileWatchResult.Timeout {
+                if !refused { continue; }
+                look = rt.look < DynamicLastLookMilliseconds ? rt.look * 2 : rt.look;
+            }
         }
         rt.pending = false;
+        rt.look = look;
         while file_watch_wait(rt.watch, DynamicSettleMilliseconds) == FileWatchResult.Changed {}
         dynamic_service(rt);
     }

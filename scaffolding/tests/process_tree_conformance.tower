@@ -154,6 +154,15 @@ fn check_all(name: u8*): i32 {
     assert(silent_now("beat") || silent_now("beat"), "its tree ended with it");
     file_remove("beat");
 
+    // A path from the current folder, with the same slash on every system.
+    var program: ByteBuffer = default; defer bytes_dispose(&program);
+    var copy = "place 雪/copy.exe";
+    assert(file_read_all(name, 100000000, &program) == 0 && file_write_new(copy, program.data, program.length) == 0
+        && file_set_executable(copy) == 0, "copy this program");
+    words[0] = copy;
+    words[2] = "nothing";
+    assert(process_start(&process, &words[0], null) && process_wait(&process) && process.status == 12, "a relative path");
+
     // A program that does not exist.
     var missing: u8*[2] = {"./no such program", null};
     assert(process_open(&process, &missing[0], &options) && process_wait(&process) && process.status == 127, "missing program");

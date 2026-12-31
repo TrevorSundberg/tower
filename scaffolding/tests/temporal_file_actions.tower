@@ -1,0 +1,29 @@
+import tower;
+import .library.clock;
+import .library.file_system;
+import .library.libc;
+import .library.temporal_source_diff;
+import .library.testing;
+import .library.threads;
+
+// What an editor does to the files that a test watches.
+
+// On Windows a virus scanner may hold a file for a moment.
+fn held_for_a_moment(error: u32): bool {
+    if error != convert(u32, FileError.Denied) { assert(error == 0); return false; }
+    thread_sleep_until(clock_now() + 5000000);
+    return true;
+}
+// Writes the file in place. A reader can see it half written.
+fn write_image(path: u8*, image: SourceSnapshot): void {
+    var file: void* = null;
+    while held_for_a_moment(file_open_write(path, &file)) {}
+    assert(file_write_at(file, 0, image.data, image.size) == 0 && file_finish(file) == 0);
+}
+fn write_text(path: u8*, text: u8*): void { write_image(path, init(SourceSnapshot) { data: text, size: strlen(text) }); }
+// Takes the place of another file in one step.
+fn replace_file(from: u8*, to: u8*): void { while held_for_a_moment(file_replace(from, to)) {} }
+fn remove_file(path: u8*): void { while held_for_a_moment(file_remove(path)) {} }
+// An earlier run may have left it behind.
+fn make_folder(path: u8*): void { if !directory_present(path) { while held_for_a_moment(directory_make(path)) {} } }
+fn remove_folder(path: u8*): void { while held_for_a_moment(directory_remove(path)) {} }

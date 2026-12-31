@@ -9,7 +9,7 @@ import library.file_system;
 
 struct PosixFile { size: u64; modified: i64; mode: u32; }
 enum PosixOpen: u32 {
-    Read,
+    Read,       // a pipe opens at once too, and doesn't wait for somebody who writes into it
     Write,      // replaces what the file has, or creates it
     Create,     // the file must not exist
     Lock        // to read it, and creates it if it does not exist
@@ -47,6 +47,7 @@ var PosixExists: i32 = 17;
 var PosixNotDirectory: i32 = 20;
 var PosixKindMask: u32 = 61440;
 var PosixDirectoryKind: u32 = 16384;
+var PosixPipeKind: u32 = 4096;
 var PosixReadBits: u32 = 292;       // for the owner, the group and everyone else
 var PosixRunBits: u32 = 73;
 var PosixLock: i32 = 2;
@@ -137,7 +138,8 @@ export fn file_open(path: u8*, file: void**, size: u64*): u32 {
     var fd = posix_open(&name[0], PosixOpen.Read);
     if fd < 0 { return posix_error(); }
     var native: PosixFile = default;
-    if !posix_look_at(fd, &native) || (native.mode & PosixKindMask) == PosixDirectoryKind { close(fd); return FileError.Denied; }
+    var kind = posix_look_at(fd, &native) ? native.mode & PosixKindMask : PosixPipeKind;
+    if kind == PosixDirectoryKind || kind == PosixPipeKind { close(fd); return FileError.Denied; }
     *size = native.size;
     *file = bits(void*, convert(usize, fd) + 1);
     return FileError.None;
