@@ -20,11 +20,10 @@ programs link any kernel32 function without the Windows SDK. The compiler loads
 `LLVM-C.dll` 19.1.1: `playground/scripts/install_windows_llvm.ps1` installs it,
 with clang, lld and their DLLs, from the conda-forge packages pinned in
 `windows-x64/llvm.json` and checks every archive and extracted file.
-`playground/scripts/build_windows_x64.ps1` checks `windows-x64/SHA256SUMS`
-before it uses the pin as the predecessor of a native build. See
+The [check](../docs/ci/check.md) uses the pin as the predecessor of a native build. See
 [the Windows x64 native compiler](../docs/platform-target-matrix.md#windows-x64-native-compiler).
 
-The pin was built natively on Windows 11 by `build_windows_x64.ps1` from the
+The pin was built natively on Windows 11 by the former `build_windows_x64.ps1` from the
 `scaffolding` tree `dea5b56d4a5654dcaeb26137171aa60542669c96` of the commit that carries it (parent: main
 `5972f6c64`), LLVM 19.1.1 from conda-forge, MSVC 14.44 and Windows SDK
 10.0.26100. Two further native generations, a build from a fresh clone and the

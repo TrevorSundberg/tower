@@ -262,21 +262,19 @@ the runtime's ten imports link with `--link bootstrap\windows-x64\lib\kernel32.l
 the 1,697 export names of Windows 11's `kernel32.dll` from `scaffolding/targets/kernel32_exports.def`,
 so no Windows SDK is needed. The SDK's own import libraries also work with `--link`.
 
-To rebuild the compiler natively, also install Visual Studio Build Tools 2022 with the MSVC x64 tools
-and a Windows 10/11 SDK: the compiler links the MSVC runtime and UCRT import libraries, which
-`lld-link` locates by itself. From a new output directory's parent:
+To rebuild the compiler natively, start its part of [the check](ci/check.md) in Git Bash:
 
-```bat
-set "TOWER_LLVM_ROOT=%LOCALAPPDATA%\Tower\llvm-19.1.1"
-powershell -NoProfile -ExecutionPolicy Bypass -File playground\scripts\build_windows_x64.ps1 build\windows_x64
+```sh
+sh .githooks/check compiler/
 ```
 
-The script verifies the pin's `SHA256SUMS`, compiles `scaffolding/tools/build_windows_x64.tower`
-with the pin and runs it in a fresh directory. `TOWER_BOOTSTRAP_COMPILER` selects another predecessor
-and `TOWER_BUILD_JOBS` the parallel unit compiles. With 12 jobs on a Ryzen AI Max+ 395 a build takes
-about a minute. The first Windows compiler, before any Windows predecessor existed, came from the
-CMake cross build described under [Windows x64 compiler under Wine](#windows-x64-compiler-under-wine),
-with the registry generated from conda-forge's `include/llvm/Config`.
+It needs nothing but Git. LLVM is installed if it is missing. Tower's own linker takes the functions
+that a program calls from the DLLs of Windows, so neither Visual C++ nor a Windows SDK is involved.
+The new compiler with its `share` and `lib` folders is then in `build/compiler` of the check's folder.
+The rows are in [area_compiler.tower](../scaffolding/check/area_compiler.tower). The first Windows
+compiler, before any Windows predecessor existed, came from the CMake cross build described under
+[Windows x64 compiler under Wine](#windows-x64-compiler-under-wine), with the registry generated from
+conda-forge's `include/llvm/Config`.
 
 On Windows 11 Pro 10.0.26200 the following held for the tree that the pin records:
 
