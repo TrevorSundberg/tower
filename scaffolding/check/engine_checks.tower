@@ -16,6 +16,7 @@ import library.text_builder;
 import library.threads;
 import library.vector;
 import digests;
+import emulated;
 import engine;
 import order;
 import programs;
@@ -560,6 +561,45 @@ fn check_order(tester: Tester*, base: u8*): void {
     assert(!has_room(&engine, &more), "too much memory");
     engine.running.length = 0;
     assert(has_room(&engine, &more), "alone it always runs");
+    check_machines(&engine, &more, tester.me);
+}
+// One machine for each system. It starts when the computer has memory to spare, or after minutes.
+fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
+    var check: Check = {system: CheckSystem.Windows, ..default};
+    engine.check = &check;
+    step.job.system = "linux-x64";
+    engine.computer.memory = 32768 * Megabyte;
+    engine.computer.free_memory = MachineRoom - 1;
+    assert(!has_room(engine, step), "too little memory for a machine");
+    engine.machines.short -= MachinePatience;
+    assert(has_room(engine, step), "it has waited long enough");
+    engine.computer.free_memory = MachineRoom;
+    assert(has_room(engine, step) && engine.machines.short == 0, "enough memory for a machine");
+    engine.computer.memory = 8192 * Megabyte;
+    engine.computer.free_memory = 2048 * Megabyte;
+    assert(has_room(engine, step), "a small computer has room too");
+
+    var machine: Machine = {system: "linux-x64", busy: true, ..default};
+    assert(vector_push(&engine.machines.all, &machine), "a machine");
+    assert(!has_room(engine, step), "its step has not ended");
+    step.job.system = "linux-arm64";
+    assert(has_room(engine, step), "that is another machine");
+    step.job.system = "linux-x64";
+    machine.busy = false;
+    machine.emulator.running = true;
+    engine.computer.free_memory = 0;
+    assert(has_room(engine, step), "it has its memory already");
+
+    var words: u8*[4] = {me, "child", "sleep", null};
+    var options: ProcessOptions = {tree: true, ..default};
+    machine.emulator.stream = -1; machine.emulator.listener = -1;
+    assert(process_open(&machine.emulator.process, &words[0], &options), "a process");
+    machine.rested = clock_now();
+    engine.machines.tidy();
+    assert(machine.emulator.running, "the next step can come soon");
+    machine.rested -= MachineRest + 1;
+    engine.machines.tidy();
+    assert(!machine.emulator.running, "no step needs it any more");
 }
 fn check_surroundings(tester: Tester*, base: u8*): void {
     tester.open(base, "/surroundings");

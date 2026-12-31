@@ -88,6 +88,8 @@ The check runs as many steps at once as there are threads and free memory. `TOWE
 
 A row with `machine: "linux-x64"` or `"linux-arm64"` has a program for that system. On another computer it runs in [an emulator](../../scaffolding/check/emulator.tower), with only the files that the row names.
 
+Outside of Linux that is a whole small machine. There is one for each system, and its steps take turns. It takes 0.6 GB of memory for x64 and 1.1 GB for arm64, so it starts only when 3 GB are free, or a quarter of the memory of a small computer. It ends after ten seconds without a step. On Linux, QEMU translates only the program, and nothing waits.
+
 ## Where everything is
 
 `~/.cache/tower/check/NAME-ID/` belongs to one clone, and `common/` next to it has what all clones share. `TOWER_CHECK` names another folder for all of them. Each can be deleted when no check runs. Then the next check runs everything again, except for what `common/` still has.

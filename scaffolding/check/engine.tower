@@ -326,7 +326,7 @@ fn count_notes(engine: Engine*, notes: u8*): void {
 
 // Whether there are threads and memory for one more step. One step always runs.
 fn has_room(engine: Engine*, work: Work*): bool {
-    if work.job.system != null && !engine.machines.is_free(work.job.system) { return false; }
+    if work.job.system != null && !engine.machines.is_free(engine.check, &engine.computer, work.job.system) { return false; }
     if engine.running.length == 0 { return true; }
     var threads: u32 = work.threads;
     var memory = work.memory + engine.computer.memory / 32;
@@ -705,6 +705,7 @@ fn say_progress(engine: Engine*): void {
     var line: TextBuilder = default; defer line.dispose();
     line.format("{} of {} done. ").value(convert(u64, done)).value(convert(u64, engine.wanted));
     if waits { line.text("Another clone runs ").text(engine.work.data[engine.queue.data[0]].plan.row.name).text(" now."); }
+    else if engine.running.length == 0 { line.text("Waiting until the computer has memory for an emulator "); }
     else { line.text("Running:"); }
     foreach (var index in &engine.running) { line.text(" ").text(engine.work.data[index].plan.row.name).text(","); }
     if !waits { line.buffer.length--; }
@@ -854,6 +855,7 @@ fn run_queue(engine: Engine*): i32 {
             var pause = (clock_now() - changed) / 32;
             thread_sleep_until(clock_now() + (pause < Second / 500 ? Second / 500 : pause > Second / 5 ? Second / 5 : pause));
         }
+        engine.machines.tidy();
         offer_passed(engine, false);
         say_progress(engine);
     }
