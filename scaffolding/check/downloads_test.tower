@@ -22,11 +22,14 @@ fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
             assert(text_length(words[at]) == 64, words[at]);
             for (var i: usize = 0 .. 64) { assert((words[at][i] >= b'0' && words[at][i] <= b'9') || (words[at][i] >= b'a' && words[at][i] <= b'f')); }
             archives++;
-            for (at++; at < step.words.length && !span_equal(words[at], "--"); at++) { assert(!keep_word_wrong(words[at]), words[at]); }
+            for (at++; at < step.words.length && !span_equal(words[at], "--"); at++) {
+                var renamed = words[at][0] == b'=' && words[at][1] != 0;  // one file that is no archive
+                assert(renamed || !keep_word_wrong(words[at]), words[at]);
+            }
         }
     }
     assert(archives > 5, "archives");
-    var names: u8*[9] = {"llvm", "clang", "node", "npm", "chromium", "spirv", "wasi-sysroot", "wasi-builtins", "llvm-wasm"};
+    var names: u8*[11] = {"llvm", "clang", "node", "npm", "chromium", "spirv", "wasi-sysroot", "wasi-builtins", "llvm-wasm", "qemu", "linux-libc"};
     foreach (var name in &names) { assert(text_starts_with(value_of(&check, name), "/tools/"), name); }
 }
 // A folder that is there already is used as it is.
