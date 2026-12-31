@@ -19,7 +19,9 @@ fn area_intgine(check: Check*): void {
     fixtures(check, "matches", "", "20\n7\n25769803776\n630\n2112\n1\n2705\n1\n33\n360\n1026\n1\n192\n30\n41\n4\n2\n20");
     fixtures(check, "data", "", "6\n4\n83\n1\n9\n1\n1\n1\n6\n2048\n1\n1\n1\n1\n1\n1\n1\n8");
     fixtures(check, "entities", "", "3\n5\n1\n2\n3\n1\n1\n1\n1\n1\n1\n-17\n1025\n64");
-    fixtures(check, "threads", "core/threads core/clock", "1\n128\n1\n1400\n1\n1\n32\n1025\n1\n1");
+    // workers/threads has eight processors, whatever this computer has: some checks want to see four
+    // workers at once.
+    fixtures(check, "threads", "workers/threads core/clock", "1\n128\n1\n1400\n1\n1\n32\n1025\n1\n1");
     fixtures(check, "recovery", "core/threads core/clock", "1");
     fixtures(check, "counted", "", "1");
     tool(check, "intgine/forgotten-checks", "benchmarks/intgine/forgotten_checks.tower");
