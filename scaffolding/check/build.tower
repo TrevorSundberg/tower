@@ -197,14 +197,6 @@ fn windows_linker(check: Check*): void {
     tool(check, "core/link", "tools/link_windows.tower");
 }
 
-// Runs the test blocks of a module that needs nothing from the system, in the checked-in compiler.
-// `file` is its path below {scaffolding}, `shows` what this has to print.
-fn module_tests(check: Check*, name: u8*, file: u8*, shows: u8*): void {
-    set(check, "test-file", file);
-    step(check, {name: name, run: "{first} --test {scaffolding}/{test-file} --foundation {scaffolding}/foundation.tower --bedrock {scaffolding}/bedrock.tower",
-        reads: with_used(check, name, "scaffolding/{test-file} scaffolding/bedrock.tower"), shows: shows, ..default});
-}
-
 // LLVM's library for Tower's linker, which gets the text `before` in front of every word. On
 // macOS it only learns where the library lies when the program starts. The program then looks
 // there for every name that no module has.
@@ -214,11 +206,20 @@ fn posix_llvm(check: Check*, linked: LinkedParts*, line: TextBuilder*, before: u
         if !linked.no_folder { line.text(before).text("-Wl,-rpath,{llvm}/lib"); }
         return;
     }
-    line.text(before).text("{build}/core/libLLVM.tbd");
+    set(check, "names-llvm", linked.no_folder ? "core/libLLVM-anywhere.tbd" : "core/libLLVM.tbd");
+    line.text(before).text("{build}/{names-llvm}");
     var file: TextBuilder = default; defer file.dispose();
-    file.text("{check} do write {build}/core/libLLVM.tbd '--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\n");
-    file.text("install-name: {llvm}/lib/libLLVM.dylib\n...\n'");
-    step(check, {name: "core/libLLVM.tbd", run: line_text(&file), makes: "core/libLLVM.tbd", ..default});
+    file.text("{check} do write {build}/{names-llvm} '--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\n");
+    file.text("install-name: ").text(linked.no_folder ? "@rpath" : "{llvm}/lib").text("/libLLVM.dylib\n...\n'");
+    step(check, {name: "{names-llvm}", run: line_text(&file), makes: "{names-llvm}", ..default});
+}
+
+// Runs the test blocks of a module that needs nothing from the system, in the checked-in compiler.
+// `file` is its path below {scaffolding}, `shows` what this has to print.
+fn module_tests(check: Check*, name: u8*, file: u8*, shows: u8*): void {
+    set(check, "test-file", file);
+    step(check, {name: name, run: "{first} --test {scaffolding}/{test-file} --foundation {scaffolding}/foundation.tower --bedrock {scaffolding}/bedrock.tower",
+        reads: with_used(check, name, "scaffolding/{test-file} scaffolding/bedrock.tower"), shows: shows, ..default});
 }
 
 // A program without a window and without the C library, as {build}/NAME{exe}. The statements
