@@ -1,0 +1,59 @@
+import library.testing;
+import .library.byte_span;
+import .library.byte_stream;
+import .library.bytes;
+import .library.bytes_types;
+import .library.format_error;
+import .library.text_builder;
+import .library.zip_read;
+import roku_package;
+
+// What a Roku player finds in the archive: every name, and what is in the file.
+fn roku_test_read(context: void*, at: u64, out: u8*, count: usize): FormatError {
+    copy(out, bits(ByteBuffer*, context).data + convert(usize, at), count);
+    return FormatError.None;
+}
+fn roku_test_add(context: void*, data: u8*, length: usize): FormatError {
+    bits(TextBuilder*, context).text({data: data, length: length});
+    return FormatError.None;
+}
+fn roku_test_files(archive: ByteBuffer*, out: TextBuilder*): FormatError {
+    var storage: ByteStorage = {context: archive, size: convert(u64, archive.length), read: roku_test_read};
+    var zip: ZipReader = default; defer zip.dispose();
+    try zip.open(&storage);
+    while zip.left != 0 {
+        try zip.next();
+        out.text("== ").text(zip.entry.path).text("\n");
+        try zip.read({context: out, write: roku_test_add});
+    }
+    return FormatError.None;
+}
+
+// The three files, and any kind of line end as one LF.
+test() {
+    var archive: ByteBuffer = default; var other: ByteBuffer = default; var files: TextBuilder = default;
+    defer { bytes_dispose(&archive); bytes_dispose(&other); files.dispose(); }
+    var source = "function TowerRun()\n    print \"hello\"\nend function\n";
+    var mixed = "function TowerRun()\r\n    print \"hello\"\rend function\r\n";
+    assert(roku_package(source, text_length(source), &archive) == RokuPackageResult.Ok);
+    assert(roku_package(mixed, text_length(mixed), &other) == RokuPackageResult.Ok);
+    assert(archive.length == other.length && bytes_equal(archive.data, other.data, archive.length), "the same bytes");
+    assert(roku_test_files(&archive, &files) == FormatError.None);
+    var manifest = "== manifest\ntitle=Tower Roku program\nmajor_version=1\nminor_version=0\nbuild_version=0\n";
+    var main = "== source/Main.brs\nsub Main()\n    print \"TOWER_ROKU_BEGIN\"\n    TowerRun()\n    print \"TOWER_ROKU_END\"\nend sub\n";
+    var wanted: TextBuilder = default; defer wanted.dispose();
+    wanted.text(manifest).text(main).text("== source/program.brs\n").text(source);
+    assert(span_equal(files.span(), wanted.span()), files.c_text());
+}
+
+// Something else than the compiler's output is refused, and the last archive stays.
+test() {
+    var archive: ByteBuffer = default; defer bytes_dispose(&archive);
+    var source = "function TowerRun()\nend function\n";
+    assert(roku_package(source, text_length(source), &archive) == RokuPackageResult.Ok);
+    var data = archive.data; var length = archive.length;
+    assert(roku_package("not a program", 13, &archive) == RokuPackageResult.InvalidProgram);
+    var wrong: u8 = 255;
+    assert(roku_package(&wrong, 1, &archive) == RokuPackageResult.InvalidText);
+    assert(archive.data == data && archive.length == length);
+}

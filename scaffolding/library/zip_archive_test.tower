@@ -1,0 +1,80 @@
+import tower;
+import library.testing;
+import byte_span;
+import bytes;
+import bytes_types;
+import deflate;
+import zip_archive;
+
+fn zip_test_entry(name: u8*): ZipEntry {
+    return {name: name, name_length: text_length(name), content: "123456789", length: 9,
+        method: ZipMethod.Stored, made_by: 20, dos_date: 33, ..default};
+}
+
+fn zip_test_same(left: ByteBuffer*, right: ByteBuffer*): bool {
+    return left.length == right.length && bytes_equal(left.data, right.data, left.length);
+}
+
+// The same input gives the same bytes, and the limit counts all of them.
+test() {
+    var entry = zip_test_entry("fixture.txt");
+    var out: ByteBuffer = default; var again: ByteBuffer = default;
+    defer { bytes_dispose(&out); bytes_dispose(&again); }
+    assert(zip32_write(&entry, 1, 4096, &out) == ZipResult.Ok);
+    assert(zip32_write(&entry, 1, out.length, &again) == ZipResult.Ok, "exactly the limit");
+    assert(zip_test_same(&out, &again), "the same bytes");
+    var before = out.data;
+    assert(zip32_write(&entry, 1, out.length - 1, &out) == ZipResult.Limit, "one byte less");
+    assert(out.data == before && zip_test_same(&out, &again), "a refusal changes nothing");
+}
+
+// Names that could leave the folder into which somebody unpacks the archive.
+test() {
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    var names: u8*[9] = {"../fixture.txt", "source/../fixture.txt", "./fixture.txt", "source//fixture.txt", "/fixture.txt",
+        "C:fixture.txt", "source\\fixture.txt", "source/", ""};
+    foreach (var name in &names) {
+        var entry = zip_test_entry(name);
+        assert(zip32_write(&entry, 1, 4096, &out) == ZipResult.InvalidName, name);
+    }
+    var twice: ZipEntry[2];
+    twice[0] = zip_test_entry("fixture.txt"); twice[1] = twice[0];
+    assert(zip32_write(&twice[0], 2, 4096, &out) == ZipResult.DuplicateName);
+}
+
+// What does not fit into the fields of a ZIP file without its extensions. The writer sees this
+// before it reads the contents, which are not there.
+test() {
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    assert(zip32_write(null, 65536, 4096, &out) == ZipResult.Limit, "too many files");
+    var entry = zip_test_entry("fixture.txt");
+    entry.flags = 1;
+    assert(zip32_write(&entry, 1, 4096, &out) == ZipResult.Unsupported, "encrypted");
+    entry.flags = 0; entry.dos_date = 65536;
+    assert(zip32_write(&entry, 1, 4096, &out) == ZipResult.Limit, "a date of more than 16 bits");
+    if sizeof(usize) == 8 {
+        entry.dos_date = 33; entry.content = null; entry.length = convert(usize, maxof(u32)) + 1;
+        assert(zip32_write(&entry, 1, maxof(usize), &out) == ZipResult.Limit, "a file of 4 GB");
+    }
+}
+
+// An archive can be the contents of the next one in the same buffer. One without files is valid.
+test() {
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    var entry = zip_test_entry("fixture.txt");
+    assert(zip32_write(&entry, 1, 4096, &out) == ZipResult.Ok);
+    var length = out.length;
+    entry.content = out.data; entry.length = out.length;
+    assert(zip32_write(&entry, 1, 4096, &out) == ZipResult.Ok && out.length == length * 2 - 9);
+    assert(zip32_write(null, 0, 22, &out) == ZipResult.Ok && out.length == 22);
+    assert(zip32_write(null, 0, 21, &out) == ZipResult.Limit);
+}
+
+// The compressor for the contents does not touch them either when it refuses them.
+test() {
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    assert(bytes_assign_text(&out, "kept", 4));
+    var before = out.data;
+    assert(!deflate_compress(null, 1, &out) && !deflate_compress("123456789", maxof(usize), &out));
+    assert(out.data == before && out.length == 4 && bytes_equal(out.data, "kept", 4));
+}

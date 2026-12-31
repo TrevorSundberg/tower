@@ -11,11 +11,11 @@ The production CLI supports:
 ```sh
 tower program.tower --target roku -o program.brs
 tower program.tower --emit brightscript --no-optimize -o program-o0.brs
-tools="$(bash playground/scripts/build-bootstrap.sh --tools)"
-"$tools/package_roku" program.brs program-roku.zip
+tower scaffolding/tools/package_roku.tower --providers scaffolding/host/tool_targets.tower -o package_roku
+./package_roku program.brs program-roku.zip
 ```
 
-Build the packager in the documented Linux x64/WSL/Docker bootstrap environment.
+The packager is an ordinary Tower program for every computer.
 Its in-house Tower ZIP/CRC/DEFLATE implementation normalizes source to LF and
 fixes member metadata for reproducible archives. The initial compressor uses
 fixed Huffman codes with a stored-block fallback; it does not yet provide a
@@ -82,10 +82,11 @@ With the current parser/LLVM reactors built and Node.js 22 or newer:
 ```sh
 npm ci --prefix playground
 npm run test:roku --prefix playground
-tools="$(bash playground/scripts/build-bootstrap.sh --tools)"
-"$tools/package_roku" build/roku-device/source/program.brs build/roku-conformance.zip
-"$tools/package_roku" build/roku-device/integers.brs build/roku-integers.zip
+./package_roku build/roku-device/source/program.brs build/roku-conformance.zip
+./package_roku build/roku-device/integers.brs build/roku-integers.zip
 ```
+
+The complete check does the same on every computer: `check node/roku`.
 
 Tests compile generated source with BrighterScript and execute it using
 `brs-node`. They compare O0/O2 programs with Tower's graph interpreter, including

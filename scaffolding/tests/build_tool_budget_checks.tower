@@ -14,7 +14,7 @@ fn budget_build(builder: u8*, compiler: u8*, repository: u8*, output: u8*, runti
     utility_check(tool_process_argument(&args, builder) && tool_process_argument(&args, compiler)
         && tool_process_argument(&args, repository) && tool_process_argument(&args, output)
         && tool_process_argument(&args, runtime) && tool_process_argument(&args, jobs)
-        && tool_process_argument(&args, "package_roku") && tool_process_argument(&args, null), "budget command arguments");
+        && tool_process_argument(&args, "verify_compiler") && tool_process_argument(&args, null), "budget command arguments");
     return tool_process_status(tool_process(builder, args.data));
 }
 
@@ -39,8 +39,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     for(var at: usize = 0; at < invalid_count; at++) {
         utility_check(budget_build(argv[1], argv[2], argv[3], path.data, argv[4], invalid[at]) == 1,
             "compiler rejects invalid forwarded budget");
-        utility_check(budget_product(root, "invalid", "package_roku.o", &object)
-            && budget_product(root, "invalid", "package_roku", &binary)
+        utility_check(budget_product(root, "invalid", "verify_compiler.o", &object)
+            && budget_product(root, "invalid", "verify_compiler", &binary)
             && tool_file_kind(object.data, false) == ToolFileKind.Missing
             && tool_file_kind(binary.data, false) == ToolFileKind.Missing, "invalid budget publishes no product");
     }
@@ -51,8 +51,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var serial: ByteBuffer = default; var parallel: ByteBuffer = default;
     defer bytes_dispose(&serial); defer bytes_dispose(&parallel);
     var product_limit: usize = 16777216;
-    utility_check(budget_product(root, "serial", "package_roku.o", &object)
-        && budget_product(root, "parallel", "package_roku.o", &binary)
+    utility_check(budget_product(root, "serial", "verify_compiler.o", &object)
+        && budget_product(root, "parallel", "verify_compiler.o", &binary)
         && tool_read_file(object.data, product_limit, &serial) && tool_read_file(binary.data, product_limit, &parallel)
         && serial.length != 0 && serial.length == parallel.length
         && utility_equal(serial.data, parallel.data, serial.length), "worker budgets preserve object bytes");

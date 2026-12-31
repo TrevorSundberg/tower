@@ -1,12 +1,10 @@
 import tower;
+import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
 import .library.zip_archive;
 import .library.deflate;
 import .compiler.utf8;
-
-extern fn strlen(text: u8*): usize;
-extern fn memcmp(left: u8*, right: u8*, length: usize): i32;
 
 enum RokuPackageResult: i32 { Ok, InvalidText, InvalidProgram, AllocationFailure, CompressionFailure, ArchiveFailure }
 enum RokuTextByte: u8 { LF = 10, CR = 13 }
@@ -19,11 +17,11 @@ fn roku_package(data: u8*, length: usize, out: ByteBuffer*): RokuPackageResult {
     var permit_nul: u32 = 0;
     if tower_utf8_validate(data, length, permit_nul) == 0 { return RokuPackageResult.InvalidText; }
     var marker = "function TowerRun(";
-    var marker_length = strlen(marker);
+    var marker_length = text_length(marker);
     var found = false;
     if length >= marker_length {
         for (var at: usize = 0; at <= length - marker_length; at++) {
-            if memcmp(data + at, marker, marker_length) == 0 { found = true; break; }
+            if bytes_equal(data + at, marker, marker_length) { found = true; break; }
         }
     }
     if !found { return RokuPackageResult.InvalidProgram; }
@@ -52,8 +50,8 @@ fn roku_package(data: u8*, length: usize, out: ByteBuffer*): RokuPackageResult {
     }
     var manifest = "title=Tower Roku program\nmajor_version=1\nminor_version=0\nbuild_version=0\n";
     var main = "sub Main()\n    print \"TOWER_ROKU_BEGIN\"\n    TowerRun()\n    print \"TOWER_ROKU_END\"\nend sub\n";
-    entries[convert(usize, PackageFile.Manifest)] = { name: "manifest", content: manifest, length: strlen(manifest), ..default };
-    entries[convert(usize, PackageFile.Main)] = { name: "source/Main.brs", content: main, length: strlen(main), ..default };
+    entries[convert(usize, PackageFile.Manifest)] = { name: "manifest", content: manifest, length: text_length(manifest), ..default };
+    entries[convert(usize, PackageFile.Main)] = { name: "source/Main.brs", content: main, length: text_length(main), ..default };
     entries[convert(usize, PackageFile.Program)] = { name: "source/program.brs", content: source.data, length: source.length, ..default };
     var zip_version: u32 = 20;
     var unix_host: u32 = 3;
@@ -65,7 +63,7 @@ fn roku_package(data: u8*, length: usize, out: ByteBuffer*): RokuPackageResult {
     for (var index: usize = 0; index < file_count; index++) {
         var entry = &entries[index];
         if !deflate_compress(entry.content, entry.length, &compressed[index]) { return RokuPackageResult.CompressionFailure; }
-        entry.name_length = strlen(entry.name);
+        entry.name_length = text_length(entry.name);
         entry.compressed = compressed[index].data;
         entry.compressed_length = compressed[index].length;
         entry.method = ZipMethod.Deflate;

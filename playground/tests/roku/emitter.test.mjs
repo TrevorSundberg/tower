@@ -55,12 +55,12 @@ async function check(entry) {
 }
 
 for (const mode of ['O0', 'O2']) test(`optimized foundation to Roku (${mode}) executes shared semantics`,
-  {timeout:180000}, () => check('shared_' + mode.toLowerCase()));
-test('narrow integer operations and output survive scalar reconstruction', {timeout:180000}, () => check('narrow'));
+  () => check('shared_' + mode.toLowerCase()));
+test('narrow integer operations and output survive scalar reconstruction', () => check('narrow'));
 test('Roku source uses selected layout, preserves comments, is deterministic and rejects foreign ABIs', () => check('layout'));
 test('recursion, simultaneous phi copies, many arguments, unsigned arithmetic and text output', () => check('recursion'));
 test('runtime traps unwind instead of continuing with a fabricated result', () => check('traps'));
-test('LLVM scalar idioms retain high-bit semantics after reconstruction', {timeout:180000}, () => check('idioms'));
-test('LLVM population count retains bounded full-width patterns after reconstruction', {timeout:180000}, () => check('population'));
+test('LLVM scalar idioms retain high-bit semantics after reconstruction', () => check('idioms'));
+test('LLVM population count retains bounded full-width patterns after reconstruction', () => check('population'));
 
 test('build a sideloadable conformance package for later device validation', () => check('package'));

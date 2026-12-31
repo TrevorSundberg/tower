@@ -1,41 +1,43 @@
 import tower;
 import roku_package;
-import tool_files_posix;
-import .host.driver_files;
+import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.program;
 
-extern fn puts(text: u8*): i32;
-extern fn strlen(text: u8*): usize;
-extern fn write(stream: i32, text: u8*, length: usize): i64;
+// package_roku SOURCE.brs OUTPUT.zip
+//
+// Makes the archive that a Roku player installs from a program that the compiler wrote.
 
 enum RokuExit: i32 { Ok = 0, Failure = 1, Usage = 2 }
 
-fn roku_error(message: u8*): i32 {
-    var stderr_stream: i32 = 2;
-    write(stderr_stream, message, strlen(message));
-    write(stderr_stream, "\n", 1);
-    return convert(i32, RokuExit.Failure);
-}
+fn roku_error(message: u8*): RokuExit { program_print(message); return RokuExit.Failure; }
 
-export fn main(argc: i32, argv: u8**): i32 {
-    var argument_count: i32 = 3;
-    if argc != argument_count {
-        roku_error("Usage: package_roku SOURCE.brs OUTPUT.zip");
-        return convert(i32, RokuExit.Usage);
+fn package_roku(): RokuExit {
+    var arguments: ByteBuffer[3] = default; var source: ByteBuffer = default;
+    var archive: ByteBuffer = default; var path: ByteBuffer = default; var earlier: ByteBuffer = default;
+    defer {
+        foreach (var &argument in &arguments) { bytes_dispose(argument); }
+        bytes_dispose(&source); bytes_dispose(&archive); bytes_dispose(&path); bytes_dispose(&earlier);
     }
-    var source: ByteBuffer = default;
-    var archive: ByteBuffer = default;
-    defer bytes_dispose(&source);
-    defer bytes_dispose(&archive);
-    if !driver_read_file(argv[1], &source) { return roku_error("Cannot read Roku source"); }
+    var count: usize = 0;
+    while count < countof(arguments) && program_argument(count, &arguments[count]) { count++; }
+    if count != 2 { program_print("Usage: package_roku SOURCE.brs OUTPUT.zip"); return RokuExit.Usage; }
+    var output = arguments[1].data;
+    if file_read_all(arguments[0].data, maxof(usize) - 1, &source) != 0 { return roku_error("Cannot read Roku source"); }
     var result = roku_package(source.data, source.length, &archive);
     if result == RokuPackageResult.InvalidProgram { return roku_error("Input must be Tower-generated Roku BrightScript"); }
     if result == RokuPackageResult.InvalidText { return roku_error("Roku source is not valid UTF-8"); }
     if result != RokuPackageResult.Ok { return roku_error("Cannot construct Roku archive"); }
-    if !tool_output_distinct(argv[1], argv[2]) { return roku_error("Output must differ from source"); }
-    if !tool_output_parents(argv[2]) { return roku_error("Cannot create output directory"); }
-    if !driver_write_file(argv[2], archive.data, archive.length) { return roku_error("Cannot write Roku archive"); }
-    puts("Wrote Roku archive; physical Roku execution remains to be tested.");
-    return convert(i32, RokuExit.Ok);
+    // A file has several names. No archive has the bytes of a program, so this one is the source.
+    if file_read_all(output, source.length, &earlier) == 0 && earlier.length == source.length
+        && bytes_equal(earlier.data, source.data, source.length) { return roku_error("Output must differ from source"); }
+    if !path_append(&path, output) || (path_parent(&path) && directory_create(path.data) != 0) { return roku_error("Cannot create output directory"); }
+    if file_write_atomic(output, archive.data, archive.length) != 0 { return roku_error("Cannot write Roku archive"); }
+    program_print("Wrote Roku archive; physical Roku execution remains to be tested.");
+    return RokuExit.Ok;
 }
+
+program_exit(convert(i32, package_roku()));

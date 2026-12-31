@@ -16,7 +16,11 @@ export async function runBrightScript(source, main='sub Main()\nTowerRun()\nend 
     ['manifest',new Blob(['title=Tower Roku tests\nmajor_version=1\nminor_version=0\nbuild_version=0\n'])],
   ]));
   let output='',errorsText='';
-  const result=await brs.executeFile(payload,{stdout:{write:s=>{output+=s;}},stderr:{write:s=>{errorsText+=s;}},post:false,stopOnCrash:false});
+  // The simulator returns from each function with an exception. Without the stack in it, programs take half the time.
+  const depth=Error.stackTraceLimit;
+  Error.stackTraceLimit=0;
+  const result=await brs.executeFile(payload,{stdout:{write:s=>{output+=s;}},stderr:{write:s=>{errorsText+=s;}},post:false,stopOnCrash:false})
+    .finally(()=>{Error.stackTraceLimit=depth;});
   assert.equal(errorsText,'',errorsText);
   assert.equal(result.exitReason,'EXIT_USER_NAV',JSON.stringify(result));
   return output.replaceAll('\r\n','\n');

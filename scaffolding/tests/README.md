@@ -690,10 +690,11 @@ The obsolete LLD Wasm compatibility patcher and its fixtures are retired with
 the lldWasm dependency. Earlier journal entries and Git history retain the
 SDK34 first-page backport evidence. Tower handles that ABI directly.
 
-`tool_archive_checks.tower` covers the Tower CRC/ZIP/Roku tools and POSIX path
-protection. `deflate_checks.tower` writes a 161-member ZIP corpus plus independent
+[zip_archive_test](../library/zip_archive_test.tower) and
+[roku_package_test](../tools/roku_package_test.tower) cover the Tower ZIP and Roku
+tools on every computer. `deflate_checks.tower` writes a 161-member ZIP corpus plus independent
 expected files; validate/extract it with a standard ZIP reader, then compare the
-directories byte for byte. Both build as library objects linked with the existing
+directories byte for byte. It builds as a library object linked with the existing
 `guest-host-library.o`, with no zlib dependency. The journal's in-house archive
 entry records the Docker/WSL commands, codec scope and compression tradeoff.
 The DEFLATE suite also checks a specified lookahead token sequence against the
