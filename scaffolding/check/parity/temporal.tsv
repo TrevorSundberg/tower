@@ -8,6 +8,7 @@ tower-unwritten-module-variables-optimized-compile	execution/unwritten (program)
 tower-unwritten-module-variables-optimized	execution/unwritten variables, optimized
 tower-unwritten-module-variables-unoptimized-compile	execution/unwritten-plain (program)
 tower-unwritten-module-variables-unoptimized	execution/unwritten variables, not optimized
+tower-driver-guest-memory-model	execution/guest memory model with 1 thread
 verify_release: development package, help	execution/development package: help
 verify_release: development package, version	execution/development package: version
 verify_release: development package, invalid_option	execution/development package: an unknown option
@@ -103,8 +104,8 @@ native_opcodes/run.sh: x64, stack_phi	opcodes/native/stack_phi
 native_opcodes/run.sh: x64, wide_phi	opcodes/native/wide_phi
 native_opcodes/run.sh: x64, scalar_after	opcodes/native/scalar_after
 native_opcodes/run.sh: x64, heap_move	opcodes/native/heap_move
-native_opcodes/run.sh: x64, slot_growth	opcodes/native/slot_growth
-native_opcodes/run.sh: x64, local_release	opcodes/native/local_release
+native_opcodes/run.sh: x64, slot_growth	opcodes/native/slot_worker
+native_opcodes/run.sh: x64, local_release	opcodes/native/local_release_worker
 native_opcodes/run.sh: x64, advanced_release	opcodes/native/advanced_release
 native_opcodes/run.sh: x64, heap_entry	opcodes/native/heap_entry
 native_opcodes/run.sh: x64, incoming_slot	opcodes/native/incoming_slot
@@ -153,10 +154,10 @@ native_opcodes/run.sh: x64, conditional_read	opcodes/native/conditional_read
 native_opcodes/run.sh: x64, jump_arm	opcodes/native/jump_arm
 native_opcodes/run.sh: x64, struct_return	opcodes/native/struct_return
 native_opcodes/run.sh: x64, float_return	opcodes/native/float_return
-native_opcodes/run.sh: x64, framed_stream	opcodes/native/framed_stream
+native_opcodes/run.sh: x64, framed_stream	opcodes/native/framed_worker
 native_opcodes/run.sh: x64, framed_cleanup	opcodes/native/framed_cleanup
 native_opcodes/run.sh: x64, framed_worker_exit	opcodes/native/framed_worker_exit
-native_opcodes/run.sh: x64, fill_suffix	opcodes/native/fill_suffix
+native_opcodes/run.sh: x64, fill_suffix	opcodes/native/fill_worker
 native_opcodes/run.sh: x64, repair_regions	opcodes/native/repair_regions
 native_opcodes/run.sh: x64, dynamic	opcodes/native/dynamic
 native_opcodes/run.sh: x64, borrowed_span, serial	opcodes/native/borrowed_span, serial
@@ -257,6 +258,355 @@ native_opcodes/run.sh: wasm32, serial_trap, with its time limit	opcodes/wasm32/s
 native_opcodes/run.sh: wasm32, callback, with its time limit	opcodes/wasm32/callback
 native_opcodes/run.sh: wasm32, bulk_expression, serial, with its time limit	opcodes/wasm32/bulk_expression, serial
 native_opcodes/run.sh: wasm32, parity, serial, with its time limit	opcodes/wasm32/parity, serial
+native_generic/run.sh: x64, foreign_refused	generic/native/foreign function without a contract
+native_generic/run.sh: x64, compiler_enum	generic/native/compiler_join
+native_generic/run.sh: x64, source_resize	generic/native/source_scan
+native_generic/run.sh: x64, import_resize	generic/native/import_scan
+native_generic/run.sh: x64, recursion	generic/native/generic_recursion
+native_generic/run.sh: x64, recursion_unoptimized	generic/native/recursion_unoptimized
+native_generic/run.sh: x64, recursion_unoptimized-mixed	generic/native/recursion_unoptimized, an early end
+native_generic/run.sh: x64, callee	generic/native/generic_callee
+native_generic/run.sh: x64, callee-resume	generic/native/generic_callee, unoptimized machine code
+native_generic/run.sh: x64, heap_arm	generic/native/generic_heap_arm
+native_generic/run.sh: x64, relocated_globals	generic/native/relocated_globals
+native_generic/run.sh: x64, loop_count	generic/native/generic_loop_count
+native_generic/run.sh: x64, loop_count-limit-145	generic/native/generic_loop_count, decision_limit 145
+native_generic/run.sh: x64, loop_count-limit-165	generic/native/generic_loop_count, operation_limit 165
+native_generic/run.sh: x64, loop_count-limit-175	generic/native/generic_loop_count, limit 175
+native_generic/run.sh: x64, group_phi	generic/native/group_phi
+native_generic/run.sh: x64, group_params	generic/native/group_params
+native_generic/run.sh: x64, group_params-result	generic/native/group_params, a result
+native_generic/run.sh: x64, fault_fix	generic/native/generic_fault_fix
+native_generic/run.sh: x64, trap_tail	generic/native/generic_trap_tail
+native_generic/run.sh: x64, trap_tail_phi	generic/native/generic_trap_tail, phi
+native_generic/run.sh: x64, trap_text	generic/native/trap_text
+native_generic/run.sh: x64, move	generic/native/generic_move
+native_generic/run.sh: x64, foreign	generic/native/foreign
+native_generic/run.sh: x64, copy_write_order	generic/native/copy_write_order
+native_generic/run.sh: x64, heap_move	generic/native/heap_move
+native_generic/run.sh: x64, new_path	generic/native/new_path
+native_generic/run.sh: x64, nested_return	generic/native/nested_return
+native_generic/run.sh: x64, jump_arm	generic/native/jump_arm
+native_generic/run.sh: x64, repair_regions	generic/native/repair_regions
+native_generic/run.sh: x64, fruit_stand	generic/native/fruit_stand
+native_generic/run.sh: x64, stdin_echo	generic/native/stdin_echo
+native_generic/run.sh: x64, splice	generic/native/generic_splice
+native_generic/run.sh: x64, splice-limit	generic/native/generic_splice, limit
+native_generic/run.sh: x64, splice-stopped-80	generic/native/generic_splice, 80 letters before the end
+native_generic/run.sh: x64, splice-stopped-512	generic/native/generic_splice, 512 letters before the end
+native_generic/run.sh: x64, splice-mixed	generic/native/generic_splice, an early end
+native_generic/run.sh: x64, splice_trap	generic/native/splice_trap
+native_generic/run.sh: x64, splice_calls	generic/native/splice_calls, old operations go by their places
+native_generic/run.sh: x64, mixed_reads	generic/native/mixed_reads
+native_generic/run.sh: x64, mixed_reads-display	generic/native/mixed_reads, display
+native_generic/run.sh: x64, mixed_reads-failed-tail	generic/native/mixed_reads, an error at the end
+native_generic/run.sh: x64, mixed_reads-rebind	generic/native/mixed_reads, other reads
+native_generic/run.sh: x64, mixed_reads-divergent-640	generic/native/mixed_reads, 640 other rounds
+native_generic/run.sh: x64, mixed_reads-divergent-4090	generic/native/mixed_reads, 4090 other rounds
+native_generic/run.sh: x64, mixed_reads-divergent-4096	generic/native/mixed_reads, 4096 other rounds
+native_generic/run.sh: x64, mixed_reads-divergent-8192	generic/native/mixed_reads, 8192 other rounds
+native_generic/run.sh: x64, mixed_reads, clean work, 1	generic/native/mixed_reads, clean-short
+native_generic/run.sh: x64, mixed_reads, removed work, 1	generic/native/mixed_reads, removed-short
+native_generic/run.sh: x64, mixed_reads, equal clean and removed work, 1	generic/native/mixed_reads, the same work after a removed signal, short
+native_generic/run.sh: x64, mixed_reads-ab-1	generic/native/mixed_reads, ab, short
+native_generic/run.sh: x64, mixed_reads-PP-1	generic/native/mixed_reads, PP, short
+native_generic/run.sh: x64, mixed_reads-DD-1	generic/native/mixed_reads, DD, short
+native_generic/run.sh: x64, mixed_reads-width-DD-1	generic/native/mixed_reads, width at the edit, short
+native_generic/run.sh: x64, mixed_reads-width-DL-1	generic/native/mixed_reads, width behind the edit, short
+native_generic/run.sh: x64, mixed_reads, clean work, 16	generic/native/mixed_reads, clean-long
+native_generic/run.sh: x64, mixed_reads, removed work, 16	generic/native/mixed_reads, removed-long
+native_generic/run.sh: x64, mixed_reads, equal clean and removed work, 16	generic/native/mixed_reads, the same work after a removed signal, long
+native_generic/run.sh: x64, mixed_reads-ab-16	generic/native/mixed_reads, ab, long
+native_generic/run.sh: x64, mixed_reads-PP-16	generic/native/mixed_reads, PP, long
+native_generic/run.sh: x64, mixed_reads-DD-16	generic/native/mixed_reads, DD, long
+native_generic/run.sh: x64, mixed_reads-width-DD-16	generic/native/mixed_reads, width at the edit, long
+native_generic/run.sh: x64, mixed_reads-width-DL-16	generic/native/mixed_reads, width behind the edit, long
+native_generic/run.sh: x64, failed_write	generic/native/generic_failed_write
+native_generic/run.sh: x64, failed_read	generic/native/failed_read
+native_generic/run.sh: x64, failed_read-sparse-320	generic/native/failed_read, sparse-320
+native_generic/run.sh: x64, failed_read-sparse-1280	generic/native/failed_read, sparse-1280
+native_generic/run.sh: x64, failed_read-sparse, equal read_probes	generic/native/failed_read, the same search in a longer input
+native_generic/run.sh: x64, release_moves	generic/native/generic_release_moves
+native_generic/run.sh: x64, numeric	generic/native/numeric
+native_generic/run.sh: x64, guards	generic/native/generic_guards
+native_generic/run.sh: x64, guards-limit-31	generic/native/generic_guards, limit 31
+native_generic/run.sh: x64, guards-limit-32	generic/native/generic_guards, guard_limit 32
+native_generic/run.sh: x64, base64	generic/native/base64
+native_generic/run.sh: x64, base64_unoptimized	generic/native/base64_unoptimized
+native_generic/run.sh: x64, fruit_stand_unoptimized	generic/native/fruit_stand_unoptimized
+native_generic/run.sh: x64, schedule_relabel	generic/native/generic_schedule_relabel
+native_generic/run.sh: x64, schedule_relabel-11	generic/native/generic_schedule_relabel, one round less
+native_generic/run.sh: x64, schedule_relabel-12	generic/native/generic_schedule_relabel, two rounds less
+native_generic/run.sh: x64, schedule_permits	generic/native/generic_schedule_permits
+native_generic/run.sh: x64, schedule_permits-max	generic/native/generic_schedule_permits, most permits
+native_generic/run.sh: x64, multiple_signals	generic/native/generic_multiple_signals
+native_generic/run.sh: x64, multiple_signals-limit-23	generic/native/generic_multiple_signals, limit 23
+native_generic/run.sh: x64, multiple_signals-limit-41	generic/native/generic_multiple_signals, limit 41
+native_generic/run.sh: x64, multiple_signals-limit-100	generic/native/generic_multiple_signals, limit 100
+native_generic/run.sh: x64, multiple_signals-limit-108	generic/native/generic_multiple_signals, limit 108
+native_generic/run.sh: x64, multiple_signals-limit-109	generic/native/generic_multiple_signals, limit 109
+native_generic/run.sh: x64, signal_reader	generic/native/generic_signal_reader
+native_generic/run.sh: x64, threads	generic/native/generic_threads
+native_generic/run.sh: x64, permit_wait	generic/native/generic_permit_wait
+native_generic/run.sh: x64, thread_fault	generic/native/generic_thread_fault
+native_generic/run.sh: x64, thread_reuse	generic/native/generic_thread_reuse
+native_generic/run.sh: x64, thread_limit	generic/native/generic_thread_limit
+native_generic/run.sh: x64, heap	generic/native/generic_heap
+native_generic/run.sh: x64, copied_block	generic/native/copied_block
+native_generic/run.sh: x64, typed_copies	generic/native/typed_copies
+native_generic/run.sh: x64, deleted_middle	generic/native/deleted_middle
+native_generic/run.sh: x64, storage_mix	generic/native/storage_mix
+native_generic/run.sh: x64, live_heap	generic/native/live_heap
+native_generic/run.sh: x64, quotient	generic/native/quotient
+native_generic/run.sh: x64, range_scan	generic/native/range_scan
+native_generic/run.sh: x64, local_resize	generic/native/local_resize
+native_generic/run.sh: x64, bulk_expression	generic/native/bulk_expression
+native_generic/run.sh: x64, bulk_expression-diagnostics	generic/native/bulk_expression, numbers
+native_generic/run.sh: x64, parity	generic/native/parity
+native_generic/run.sh: x64, parity-diagnostics	generic/native/parity, numbers
+native_generic/run.sh: x64, branch_arms	generic/native/branch_arms
+native_generic/run.sh: x64, typed_blocks	generic/native/typed_blocks
+native_generic/run.sh: x64, loop_exit	generic/native/loop_exit
+native_generic/run.sh: x64, loop_store	generic/native/loop_store
+native_generic/run.sh: x64, store_value	generic/native/store_value
+native_generic/run.sh: x64, inactive_stack	generic/native/inactive_stack
+native_generic/run.sh: x64, loop_decision	generic/native/loop_decision
+native_generic/run.sh: x64, literal_exit	generic/native/literal_exit
+native_generic/run.sh: x64, path_length	generic/native/path_length
+native_generic/run.sh: x64, final_iteration	generic/native/final_iteration
+native_generic/run.sh: x64, nested_loop	generic/native/nested_loop
+native_generic/run.sh: x64, inserted_visit	generic/native/inserted_visit
+native_generic/run.sh: x64, growing_write	generic/native/growing_write
+native_generic/run.sh: x64, conditional_marker	generic/native/conditional_marker
+native_generic/run.sh: x64, edited_pool	generic/native/edited_pool
+native_generic/run.sh: x64, frame_task	generic/native/frame_task
+native_generic/run.sh: x64, nested_inputs	generic/native/nested_inputs
+native_generic/run.sh: x64, serial_frames	generic/native/serial_frames
+native_generic/run.sh: x64, last_visit	generic/native/last_visit
+native_generic/run.sh: x64, carried_results	generic/native/carried_results
+native_generic/run.sh: x64, unrolled_results	generic/native/unrolled_results
+native_generic/run.sh: x64, last_phi	generic/native/last_phi
+native_generic/run.sh: x64, loop_cleanup	generic/native/loop_cleanup
+native_generic/run.sh: x64, stack_phi	generic/native/stack_phi
+native_generic/run.sh: x64, wide_phi	generic/native/wide_phi
+native_generic/run.sh: x64, scalar_after	generic/native/scalar_after
+native_generic/run.sh: x64, slot_growth	generic/native/slot_growth
+native_generic/run.sh: x64, slot_worker	generic/native/slot_worker
+native_generic/run.sh: x64, local_release	generic/native/local_release
+native_generic/run.sh: x64, local_release_worker	generic/native/local_release_worker
+native_generic/run.sh: x64, advanced_release	generic/native/advanced_release
+native_generic/run.sh: x64, heap_entry	generic/native/heap_entry
+native_generic/run.sh: x64, incoming_slot	generic/native/incoming_slot
+native_generic/run.sh: x64, grown_loop	generic/native/grown_loop
+native_generic/run.sh: x64, fill_exit	generic/native/fill_exit
+native_generic/run.sh: x64, retained_resize	generic/native/retained_resize
+native_generic/run.sh: x64, heap_regions	generic/native/heap_regions
+native_generic/run.sh: x64, heap_branches	generic/native/heap_branches
+native_generic/run.sh: x64, bypass	generic/native/bypass
+native_generic/run.sh: x64, bypass_worker	generic/native/bypass_worker
+native_generic/run.sh: x64, shifted_release	generic/native/shifted_release
+native_generic/run.sh: x64, switch_release	generic/native/switch_release
+native_generic/run.sh: x64, conditional_release	generic/native/conditional_release
+native_generic/run.sh: x64, null_loop	generic/native/null_loop
+native_generic/run.sh: x64, local_phi	generic/native/local_phi
+native_generic/run.sh: x64, scalar_arm	generic/native/scalar_arm
+native_generic/run.sh: x64, worker_select	generic/native/worker_select
+native_generic/run.sh: x64, worker_phi	generic/native/worker_phi
+native_generic/run.sh: x64, worker_result	generic/native/worker_result
+native_generic/run.sh: x64, worker_quotient	generic/native/worker_quotient
+native_generic/run.sh: x64, worker_loop_exit	generic/native/worker_loop_exit
+native_generic/run.sh: x64, worker_parallel	generic/native/worker_parallel
+native_generic/run.sh: x64, worker_posts	generic/native/worker_posts
+native_generic/run.sh: x64, worker_return	generic/native/worker_return
+native_generic/run.sh: x64, worker_nested_return	generic/native/worker_nested_return
+native_generic/run.sh: x64, paired_phi	generic/native/paired_phi
+native_generic/run.sh: x64, store_phi	generic/native/store_phi
+native_generic/run.sh: x64, direct_store	generic/native/direct_store
+native_generic/run.sh: x64, literal_store	generic/native/literal_store
+native_generic/run.sh: x64, store_exit	generic/native/store_exit
+native_generic/run.sh: x64, subtree	generic/native/subtree
+native_generic/run.sh: x64, frame_guard	generic/native/frame_guard
+native_generic/run.sh: x64, command_join	generic/native/command_join
+native_generic/run.sh: x64, duplicate trap	generic/native/command_join, an error twice
+native_generic/run.sh: x64, stream_exit	generic/native/stream_exit
+native_generic/run.sh: x64, rot13	generic/native/rot13
+native_generic/run.sh: x64, repeated	generic/native/rot13, repeated
+native_generic/run.sh: x64, prefixes	generic/native/rot13, prefixes
+native_generic/run.sh: x64, boundaries	generic/native/rot13, boundaries
+native_generic/run.sh: x64, rot13_unoptimized	generic/native/rot13_unoptimized
+native_generic/run.sh: x64, rot13_unoptimized-sparse-320	generic/native/rot13_unoptimized, sparse-320
+native_generic/run.sh: x64, rot13_unoptimized-sparse-1280	generic/native/rot13_unoptimized, sparse-1280
+native_generic/run.sh: x64, rot13_unoptimized-sparse, equal read_probes	generic/native/rot13_unoptimized, the same search in a longer input
+native_generic/run.sh: x64, rolling_hash	generic/native/rolling_hash
+native_generic/run.sh: x64, bulk_hash	generic/native/bulk_hash
+native_generic/run.sh: x64, bulk_hash_unoptimized	generic/native/bulk_hash_unoptimized
+native_generic/run.sh: x64, conditional_copy	generic/native/conditional_copy
+native_generic/run.sh: x64, conditional_read	generic/native/conditional_read
+native_generic/run.sh: x64, jump_arm_inputs	generic/native/jump_arm, short inputs
+native_generic/run.sh: x64, struct_return	generic/native/struct_return
+native_generic/run.sh: x64, struct_return-limit	generic/native/struct_return, limit 28
+native_generic/run.sh: x64, float_return	generic/native/float_return
+native_generic/run.sh: x64, framed_stream	generic/native/framed_stream
+native_generic/run.sh: x64, framed_worker	generic/native/framed_worker
+native_generic/run.sh: x64, framed_cleanup	generic/native/framed_cleanup
+native_generic/run.sh: x64, framed_worker_exit	generic/native/framed_worker_exit
+native_generic/run.sh: x64, fill_suffix	generic/native/fill_suffix
+native_generic/run.sh: x64, fill_worker	generic/native/fill_worker
+native_generic/run.sh: x64, live_heap intervals	generic/native/live_heap, intervals
+native_generic/run.sh: x64, borrowed_span intervals	generic/native/borrowed_span, intervals
+native_generic/run.sh: wasm32, foreign_refused	generic/wasm32/foreign function without a contract
+native_generic/run.sh: wasm32, compiler_enum	generic/wasm32/compiler_join
+native_generic/run.sh: wasm32, source_resize	generic/wasm32/source_scan
+native_generic/run.sh: wasm32, import_resize	generic/wasm32/import_scan
+native_generic/run.sh: wasm32, recursion	generic/wasm32/generic_recursion
+native_generic/run.sh: wasm32, recursion_unoptimized	generic/wasm32/recursion_unoptimized
+native_generic/run.sh: wasm32, recursion_unoptimized-mixed	generic/wasm32/recursion_unoptimized, an early end
+native_generic/run.sh: wasm32, callee	generic/wasm32/generic_callee
+native_generic/run.sh: wasm32, heap_arm	generic/wasm32/generic_heap_arm
+native_generic/run.sh: wasm32, relocated_globals	generic/wasm32/relocated_globals
+native_generic/run.sh: wasm32, loop_count	generic/wasm32/generic_loop_count
+native_generic/run.sh: wasm32, loop_count-limit-151	generic/wasm32/generic_loop_count, decision_limit 151
+native_generic/run.sh: wasm32, loop_count-limit-145	generic/wasm32/generic_loop_count, operation_limit 145
+native_generic/run.sh: wasm32, loop_count-limit-175	generic/wasm32/generic_loop_count, limit 175
+native_generic/run.sh: wasm32, group_phi	generic/wasm32/group_phi
+native_generic/run.sh: wasm32, group_params	generic/wasm32/group_params
+native_generic/run.sh: wasm32, group_params-result	generic/wasm32/group_params, a result
+native_generic/run.sh: wasm32, fault_fix	generic/wasm32/generic_fault_fix
+native_generic/run.sh: wasm32, trap_tail	generic/wasm32/generic_trap_tail
+native_generic/run.sh: wasm32, trap_tail_phi	generic/wasm32/generic_trap_tail, phi
+native_generic/run.sh: wasm32, trap_text	generic/wasm32/trap_text
+native_generic/run.sh: wasm32, move	generic/wasm32/generic_move
+native_generic/run.sh: wasm32, foreign	generic/wasm32/foreign
+native_generic/run.sh: wasm32, copy_write_order	generic/wasm32/copy_write_order
+native_generic/run.sh: wasm32, heap_move	generic/wasm32/heap_move
+native_generic/run.sh: wasm32, new_path	generic/wasm32/new_path
+native_generic/run.sh: wasm32, nested_return	generic/wasm32/nested_return
+native_generic/run.sh: wasm32, jump_arm	generic/wasm32/jump_arm
+native_generic/run.sh: wasm32, repair_regions	generic/wasm32/repair_regions
+native_generic/run.sh: wasm32, fruit_stand	generic/wasm32/fruit_stand
+native_generic/run.sh: wasm32, stdin_echo	generic/wasm32/stdin_echo
+native_generic/run.sh: wasm32, splice	generic/wasm32/generic_splice
+native_generic/run.sh: wasm32, splice-limit	generic/wasm32/generic_splice, limit
+native_generic/run.sh: wasm32, splice-stopped-80	generic/wasm32/generic_splice, 80 letters before the end
+native_generic/run.sh: wasm32, splice-stopped-512	generic/wasm32/generic_splice, 512 letters before the end
+native_generic/run.sh: wasm32, splice-mixed	generic/wasm32/generic_splice, an early end
+native_generic/run.sh: wasm32, splice_trap	generic/wasm32/splice_trap
+native_generic/run.sh: wasm32, splice_calls	generic/wasm32/splice_calls, old operations go by their places
+native_generic/run.sh: wasm32, mixed_reads	generic/wasm32/mixed_reads
+native_generic/run.sh: wasm32, mixed_reads-display	generic/wasm32/mixed_reads, display
+native_generic/run.sh: wasm32, mixed_reads-failed-tail	generic/wasm32/mixed_reads, an error at the end
+native_generic/run.sh: wasm32, mixed_reads-rebind	generic/wasm32/mixed_reads, other reads
+native_generic/run.sh: wasm32, mixed_reads-divergent-640	generic/wasm32/mixed_reads, 640 other rounds
+native_generic/run.sh: wasm32, mixed_reads-divergent-4090	generic/wasm32/mixed_reads, 4090 other rounds
+native_generic/run.sh: wasm32, mixed_reads-divergent-4096	generic/wasm32/mixed_reads, 4096 other rounds
+native_generic/run.sh: wasm32, mixed_reads-divergent-8192	generic/wasm32/mixed_reads, 8192 other rounds
+native_generic/run.sh: wasm32, mixed_reads, clean work, 1	generic/wasm32/mixed_reads, clean-short
+native_generic/run.sh: wasm32, mixed_reads, removed work, 1	generic/wasm32/mixed_reads, removed-short
+native_generic/run.sh: wasm32, mixed_reads, equal clean and removed work, 1	generic/wasm32/mixed_reads, the same work after a removed signal, short
+native_generic/run.sh: wasm32, mixed_reads-ab-1	generic/wasm32/mixed_reads, ab, short
+native_generic/run.sh: wasm32, mixed_reads-PP-1	generic/wasm32/mixed_reads, PP, short
+native_generic/run.sh: wasm32, mixed_reads-DD-1	generic/wasm32/mixed_reads, DD, short
+native_generic/run.sh: wasm32, mixed_reads-width-DD-1	generic/wasm32/mixed_reads, width at the edit, short
+native_generic/run.sh: wasm32, mixed_reads-width-DL-1	generic/wasm32/mixed_reads, width behind the edit, short
+native_generic/run.sh: wasm32, mixed_reads, clean work, 16	generic/wasm32/mixed_reads, clean-long
+native_generic/run.sh: wasm32, mixed_reads, removed work, 16	generic/wasm32/mixed_reads, removed-long
+native_generic/run.sh: wasm32, mixed_reads, equal clean and removed work, 16	generic/wasm32/mixed_reads, the same work after a removed signal, long
+native_generic/run.sh: wasm32, mixed_reads-ab-16	generic/wasm32/mixed_reads, ab, long
+native_generic/run.sh: wasm32, mixed_reads-PP-16	generic/wasm32/mixed_reads, PP, long
+native_generic/run.sh: wasm32, mixed_reads-DD-16	generic/wasm32/mixed_reads, DD, long
+native_generic/run.sh: wasm32, mixed_reads-width-DD-16	generic/wasm32/mixed_reads, width at the edit, long
+native_generic/run.sh: wasm32, mixed_reads-width-DL-16	generic/wasm32/mixed_reads, width behind the edit, long
+native_generic/run.sh: wasm32, failed_write	generic/wasm32/generic_failed_write
+native_generic/run.sh: wasm32, failed_read	generic/wasm32/failed_read
+native_generic/run.sh: wasm32, failed_read-sparse-320	generic/wasm32/failed_read, sparse-320
+native_generic/run.sh: wasm32, failed_read-sparse-1280	generic/wasm32/failed_read, sparse-1280
+native_generic/run.sh: wasm32, failed_read-sparse, equal read_probes	generic/wasm32/failed_read, the same search in a longer input
+native_generic/run.sh: wasm32, release_moves	generic/wasm32/generic_release_moves
+native_generic/run.sh: wasm32, numeric	generic/wasm32/numeric
+native_generic/run.sh: wasm32, guards	generic/wasm32/generic_guards
+native_generic/run.sh: wasm32, guards-limit-37	generic/wasm32/generic_guards, limit 37
+native_generic/run.sh: wasm32, guards-limit-38	generic/wasm32/generic_guards, guard_limit 38
+native_generic/run.sh: wasm32, base64	generic/wasm32/base64
+native_generic/run.sh: wasm32, base64_unoptimized	generic/wasm32/base64_unoptimized
+native_generic/run.sh: wasm32, fruit_stand_unoptimized	generic/wasm32/fruit_stand_unoptimized
+native_generic/run.sh: wasm32, schedule_relabel	generic/wasm32/generic_schedule_relabel
+native_generic/run.sh: wasm32, schedule_relabel-11	generic/wasm32/generic_schedule_relabel, one round less
+native_generic/run.sh: wasm32, schedule_relabel-12	generic/wasm32/generic_schedule_relabel, two rounds less
+native_generic/run.sh: wasm32, schedule_permits	generic/wasm32/generic_schedule_permits
+native_generic/run.sh: wasm32, schedule_permits-max	generic/wasm32/generic_schedule_permits, most permits
+native_generic/run.sh: wasm32, multiple_signals	generic/wasm32/generic_multiple_signals
+native_generic/run.sh: wasm32, multiple_signals-limit-23	generic/wasm32/generic_multiple_signals, limit 23
+native_generic/run.sh: wasm32, multiple_signals-limit-41	generic/wasm32/generic_multiple_signals, limit 41
+native_generic/run.sh: wasm32, multiple_signals-limit-100	generic/wasm32/generic_multiple_signals, limit 100
+native_generic/run.sh: wasm32, multiple_signals-limit-108	generic/wasm32/generic_multiple_signals, limit 108
+native_generic/run.sh: wasm32, multiple_signals-limit-109	generic/wasm32/generic_multiple_signals, limit 109
+native_generic/run.sh: wasm32, signal_reader	generic/wasm32/generic_signal_reader
+native_generic/run.sh: wasm32, copied_block	generic/wasm32/copied_block
+native_generic/run.sh: wasm32, typed_copies	generic/wasm32/typed_copies
+native_generic/run.sh: wasm32, deleted_middle	generic/wasm32/deleted_middle
+native_generic/run.sh: wasm32, storage_mix	generic/wasm32/storage_mix
+native_generic/run.sh: wasm32, live_heap	generic/wasm32/live_heap
+native_generic/run.sh: wasm32, quotient	generic/wasm32/quotient
+native_generic/run.sh: wasm32, range_scan	generic/wasm32/range_scan
+native_generic/run.sh: wasm32, local_resize	generic/wasm32/local_resize
+native_generic/run.sh: wasm32, bulk_expression	generic/wasm32/bulk_expression
+native_generic/run.sh: wasm32, bulk_expression-diagnostics	generic/wasm32/bulk_expression, numbers
+native_generic/run.sh: wasm32, parity	generic/wasm32/parity
+native_generic/run.sh: wasm32, parity-diagnostics	generic/wasm32/parity, numbers
+native_generic/run.sh: wasm32, branch_arms	generic/wasm32/branch_arms
+native_generic/run.sh: wasm32, typed_blocks	generic/wasm32/typed_blocks
+native_generic/run.sh: wasm32, loop_exit	generic/wasm32/loop_exit
+native_generic/run.sh: wasm32, loop_store	generic/wasm32/loop_store
+native_generic/run.sh: wasm32, store_value	generic/wasm32/store_value
+native_generic/run.sh: wasm32, inactive_stack	generic/wasm32/inactive_stack
+native_generic/run.sh: wasm32, loop_decision	generic/wasm32/loop_decision
+native_generic/run.sh: wasm32, literal_exit	generic/wasm32/literal_exit
+native_generic/run.sh: wasm32, path_length	generic/wasm32/path_length
+native_generic/run.sh: wasm32, final_iteration	generic/wasm32/final_iteration
+native_generic/run.sh: wasm32, nested_loop	generic/wasm32/nested_loop
+native_generic/run.sh: wasm32, inserted_visit	generic/wasm32/inserted_visit
+native_generic/run.sh: wasm32, growing_write	generic/wasm32/growing_write
+native_generic/run.sh: wasm32, conditional_marker	generic/wasm32/conditional_marker
+native_generic/run.sh: wasm32, nested_inputs	generic/wasm32/nested_inputs
+native_generic/run.sh: wasm32, serial_frames	generic/wasm32/serial_frames
+native_generic/run.sh: wasm32, last_visit	generic/wasm32/last_visit
+native_generic/run.sh: wasm32, carried_results	generic/wasm32/carried_results
+native_generic/run.sh: wasm32, unrolled_results	generic/wasm32/unrolled_results
+native_generic/run.sh: wasm32, slot_growth	generic/wasm32/slot_growth
+native_generic/run.sh: wasm32, local_release	generic/wasm32/local_release
+native_generic/run.sh: wasm32, advanced_release	generic/wasm32/advanced_release
+native_generic/run.sh: wasm32, heap_entry	generic/wasm32/heap_entry
+native_generic/run.sh: wasm32, incoming_slot	generic/wasm32/incoming_slot
+native_generic/run.sh: wasm32, grown_loop	generic/wasm32/grown_loop
+native_generic/run.sh: wasm32, fill_exit	generic/wasm32/fill_exit
+native_generic/run.sh: wasm32, retained_resize	generic/wasm32/retained_resize
+native_generic/run.sh: wasm32, heap_regions	generic/wasm32/heap_regions
+native_generic/run.sh: wasm32, heap_branches	generic/wasm32/heap_branches
+native_generic/run.sh: wasm32, bypass	generic/wasm32/bypass
+native_generic/run.sh: wasm32, shifted_release	generic/wasm32/shifted_release
+native_generic/run.sh: wasm32, subtree	generic/wasm32/subtree
+native_generic/run.sh: wasm32, rot13	generic/wasm32/rot13
+native_generic/run.sh: wasm32, repeated	generic/wasm32/rot13, repeated
+native_generic/run.sh: wasm32, prefixes	generic/wasm32/rot13, prefixes
+native_generic/run.sh: wasm32, boundaries	generic/wasm32/rot13, boundaries
+native_generic/run.sh: wasm32, rot13_unoptimized	generic/wasm32/rot13_unoptimized
+native_generic/run.sh: wasm32, rot13_unoptimized-sparse-320	generic/wasm32/rot13_unoptimized, sparse-320
+native_generic/run.sh: wasm32, rot13_unoptimized-sparse-1280	generic/wasm32/rot13_unoptimized, sparse-1280
+native_generic/run.sh: wasm32, rot13_unoptimized-sparse, equal read_probes	generic/wasm32/rot13_unoptimized, the same search in a longer input
+native_generic/run.sh: wasm32, rolling_hash	generic/wasm32/rolling_hash
+native_generic/run.sh: wasm32, bulk_hash	generic/wasm32/bulk_hash
+native_generic/run.sh: wasm32, bulk_hash_unoptimized	generic/wasm32/bulk_hash_unoptimized
+native_generic/run.sh: wasm32, conditional_copy	generic/wasm32/conditional_copy
+native_generic/run.sh: wasm32, conditional_read	generic/wasm32/conditional_read
+native_generic/run.sh: wasm32, jump_arm_inputs	generic/wasm32/jump_arm, short inputs
+native_generic/run.sh: wasm32, struct_return	generic/wasm32/struct_return
+native_generic/run.sh: wasm32, struct_return-limit	generic/wasm32/struct_return, limit 28
+native_generic/run.sh: wasm32, float_return	generic/wasm32/float_return
+native_generic/run.sh: wasm32, framed_stream	generic/wasm32/framed_stream
+native_generic/run.sh: wasm32, framed_cleanup	generic/wasm32/framed_cleanup
+native_generic/run.sh: wasm32, fill_suffix	generic/wasm32/fill_suffix
+native_generic/run.sh: wasm32, live_heap intervals	generic/wasm32/live_heap, intervals
+native_generic/run.sh: wasm32, borrowed_span intervals	generic/wasm32/borrowed_span, intervals
 verify_release --compare: utf8-x86_64-pc-linux-gnu, both compilers write the same object and IR	generations/utf8 for linux-x64
 verify_release --compare: utf8-x86_64-pc-linux-gnu, only allowed foreign names	generations/utf8 for linux-x64: functions from elsewhere
 verify_release --compare: utf8-wasm32-unknown-unknown, both compilers write the same object and IR	generations/utf8 for wasm32

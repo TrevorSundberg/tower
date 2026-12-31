@@ -1,0 +1,84 @@
+import tower;
+import runtime_platform;
+
+extern fn malloc(size: usize): void*;
+extern fn LLVMTypeOf(value: void*): void*;
+extern fn LLVMGetLinkage(value: void*): u32;
+extern fn LLVMGetFirstGlobal(module: void*): void*;
+extern fn LLVMGetNextGlobal(global: void*): void*;
+extern fn LLVMIsGlobalConstant(global: void*): i32;
+extern fn LLVMGetAlignment(global: void*): u32;
+extern fn LLVMGetInitializer(global: void*): void*;
+extern fn LLVMDeleteGlobal(global: void*): void;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMABISizeOfType(layout: void*, type: void*): u64;
+extern fn LLVMABIAlignmentOfType(layout: void*, type: void*): u32;
+extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
+extern fn LLVMConstInBoundsGEP2(type: void*, value: void*, indices: void**, count: u32): void*;
+
+var RuntimeInternalLinkage: u32 = 8;
+
+fn runtime_own_variable(global: void*): bool {
+    var linkage = LLVMGetLinkage(global);
+    return LLVMIsDeclaration(global) == 0 && LLVMIsGlobalConstant(global) == 0
+        && (linkage == RuntimeInternalLinkage || linkage == RuntimePrivateLinkage);
+}
+
+fn runtime_place(context: void*, block: void*, field: u32, start: u32): void* {
+    var integer = LLVMInt32TypeInContext(context);
+    var path: void*[2] = {LLVMConstInt(integer, convert(u64, start), 0), LLVMConstInt(integer, convert(u64, field), 0)};
+    return LLVMConstInBoundsGEP2(LLVMGlobalGetValueType(block), block, &path[0], start == 0 ? 2 : 1);
+}
+
+// Puts the module's own variables next to each other, each where its alignment wants it.
+fn runtime_variable_block(context: void*, module: void*, name: u8*): void* {
+    var layout = LLVMGetModuleDataLayout(module);
+    var count: usize = 0;
+    for (var global = LLVMGetFirstGlobal(module); global != null; global = LLVMGetNextGlobal(global)) { count++; }
+    // The program ends soon, so nobody gives this back.
+    var fields = bits(void**, malloc((2 * count + 1) * sizeof(void*)));
+    if fields == null { puts("No memory for the module's variables"); return null; }
+    var filled: u32 = 0;
+    var size: u64 = 0;
+    var largest: u32 = 1;
+    for (var global = LLVMGetFirstGlobal(module); global != null; global = LLVMGetNextGlobal(global)) {
+        if !runtime_own_variable(global) { continue; }
+        var type = LLVMGlobalGetValueType(global);
+        var alignment = LLVMGetAlignment(global);
+        if alignment == 0 { alignment = LLVMABIAlignmentOfType(layout, type); }
+        var gap = (0 - size) & (convert(u64, alignment) - 1);
+        fields[filled++] = LLVMConstNull(LLVMArrayType2(LLVMInt8TypeInContext(context), gap));
+        fields[filled++] = LLVMGetInitializer(global);
+        size += gap + LLVMABISizeOfType(layout, type);
+        if alignment > largest { largest = alignment; }
+    }
+    var whole = LLVMConstStructInContext(context, fields, filled, 1);
+    var block = LLVMAddGlobal(module, LLVMTypeOf(whole), name);
+    LLVMSetLinkage(block, RuntimeInternalLinkage);
+    LLVMSetAlignment(block, largest);
+    LLVMSetInitializer(block, whole);
+    var field: u32 = 1;
+    var next = LLVMGetFirstGlobal(module);
+    while next != block {
+        var global = next;
+        next = LLVMGetNextGlobal(global);
+        if !runtime_own_variable(global) { continue; }
+        LLVMReplaceAllUsesWith(global, runtime_place(context, block, field, 0));
+        LLVMDeleteGlobal(global);
+        field += 2;
+    }
+    return block;
+}
+
+// Defines a function that returns where the module's own variables begin or end in memory. A
+// test that runs a program again and again in one process puts back their first values with it.
+export fn runtime_variables(context: void*, module: void*, function: u8*, end: bool): bool {
+    var name = "tower.runtime.variables";
+    var block = LLVMGetNamedGlobal(module, name);
+    if block == null { block = runtime_variable_block(context, module, name); }
+    if block == null { return false; }
+    if LLVMGetNamedFunction(module, function) != null { puts("This function exists already"); puts(function); return false; }
+    var signature = LLVMFunctionType(LLVMPointerTypeInContext(context, 0), null, 0, 0);
+    runtime_platform_return(context, LLVMAddFunction(module, function, signature), end ? runtime_place(context, block, 0, 1) : block);
+    return true;
+}

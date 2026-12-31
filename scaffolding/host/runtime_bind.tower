@@ -1,5 +1,6 @@
 import tower;
 import runtime_platform;
+import runtime_variables;
 
 // Private build tool: connect Tower implementations to reserved runtime symbols
 // in emitted target LLVM output. This is object production, not Tower storage.
@@ -251,6 +252,12 @@ export fn main(argc: i32, argv: u8**): i32 {
         }
         if strcmp(argv[i], "--windows") == 0 {
             ok = runtime_windows_function(module, argv[next]);
+            i += 2;
+            continue;
+        }
+        var last = strcmp(argv[i], "--variables-end") == 0;
+        if last || strcmp(argv[i], "--variables-start") == 0 {
+            ok = runtime_variables(context, module, argv[next], last);
             i += 2;
             continue;
         }

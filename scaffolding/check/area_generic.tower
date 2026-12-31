@@ -1,0 +1,541 @@
+import tower;
+import library.byte_span;
+import library.text_builder;
+import library.vector;
+import build;
+import opcode_guests;
+import steps;
+
+// Programs that write down every operation that they do, with one profile for all of them. A
+// repair does again what an edit touches, whatever it is, and never refuses one.
+//
+// tests/native_generic/check.tower edits the input of each guest again and again. After every
+// edit the repaired run must have written the same as a fresh run of the usual program, and its
+// history must be that of a fresh recording. It tries some edits first and takes them back. An
+// input that stays the same must do nothing.
+//
+// Its first argument says what else to look at. The others are inputs, one edit after the other.
+// "hex:" has the bytes as digits. "sweep:" stands for many edits around one input, and "splice:"
+// for bytes that come and go in front of the same end.
+
+struct GenericGuest {
+    name: u8*;      // tests/whole_program_NAME_fixture.tower, if there is no source. The same
+                    // in area_opcodes.tower, which uses the same objects
+    words: u8*;     // the arguments of the program
+    also: u8*;      // other guests, whose inputs it gets as well
+    more: u8*;      // and these inputs at last
+    source: u8*;
+    options: u8*;   // of the compiler
+    with: u8*;      // another part of the program
+    only: u8*;      // "native" or "wasm32". Null is both
+}
+
+fn area_generic(check: Check*): void {
+    tool(check, "generic/same_work", "tests/native_generic/same_work.tower");
+    opcode_system(check, "wasm32");
+    generic_system(check);
+    opcode_system(check, "native");
+    generic_system(check);
+}
+
+fn generic_system(check: Check*): void {
+    unit(check, "generic/{opcode-system}/check", "tests/native_generic/check.tower");
+    unit(check, "generic/{opcode-system}/no-probe", "tests/native_generic/process_probe_none.tower");
+    unit(check, "generic/{opcode-system}/foreign", "tests/native_generic/foreign_callee.tower");
+    set(check, "generic-library", "opcodes/threads {opcode-library}");
+    if wasm_guests(check) {
+        // The signals of a program without threads. They are those of the C library.
+        bound_unit(check, "generic/wasm32/signals", "host/work_wasi.tower",
+            "--keep work_signal_open --keep work_signal_close --keep work_signal_post --keep work_signal_try --exports bound");
+        set(check, "generic-library", "generic/wasm32/signals {opcode-library} file:{wasi-libc}");
+    }
+    generic_guests(check);
+    generic_more(check);
+    generic_intervals(check);
+    step(check, {name: "generic/{opcode-system}/foreign function without a contract", status: 1,
+        run: "{tower} {scaffolding}/tests/native_generic/foreign_refused.tower --target {triple} --jobs 1 --emit object --foundation {scaffolding}/foundation.tower --execution-profile {scaffolding}/tests/native_generic/execution.profile -o refused.o",
+        shows: "cannot track foreign call foreign_peek: it receives guest memory", ..default});
+}
+
+fn generic_guests(check: Check*): void {
+    // Most guests get these inputs too: another byte, longer, shorter, empty and several lines.
+    var edits = "AB#X12aZ XB#X12aZ AB#X12aZ9876543210 A '' hex:41422358310a0a425a A#X12aZ AB#X12aZ";
+    // The usual program of some reads what nobody wrote if its input is shorter than this.
+    var full = "AB#X12aZ9876543210 XB#X12aZ9876543210 AB#X12aZ98765432109 AZ#X12aZ98765432109 AB#X12aZ9876543210";
+    var stores = "revisions GDDEH ADDEH EDDEH ADDEH FDDEH DDDEH EEFEH EDDEH GDDEH GDDEH";
+    var results = "revisions 7ABCDEFGHI 4ABCDEFGHI 0ABCDEFGHI 4ABCDEFGHI 7ABCDEFGHI 0ABCDEFGHI 7ABCDEFGHI 5ABCDEFGHI 7ABCDEFGHI 1ABCDEFGHI 4ABCDEFGHI 0ABCDEFGHI 7ABCDEFGHI 3ABCDEFGHI 0ABCDEFGHI 4BCDEFGHIJ 1CDEFGHIJK 3DEFGHIJKL 7EFGHIJKLM";
+    var slots = "revisions ADE AAE AAF ADF AAG ADG ADE HAE DAE DAF HAF HAG DAG HAE sweep:ADE";
+    var releases = "revisions ABCDE BBCDE BBCDF ABCDF ABCDE BDCGH ADCGH BBCDE ABCDE ABADE BBADE BDADF ADADF ABADF BBADE ABADE sweep:ABCDE";
+    var hashed = "revisions AAAAAAAAAAAAA AAAAAAAAA AAAAAAAAA AAAAA '' AAAAA AAAAAAAAA AAAAAAAAAAAAA AAAAAAAAA AAAAAAAAA abcdefghij ab ab abcdefg abcdefghij abcdefghij BB '' CCCCCC sweep:AAAAAAAAAAAAA sweep:AAAAAA sweep:AB";
+    var phi = "revisions sweep:hex:00031111";
+    var exits = "revisions sweep:hex:01044d14";
+    // Stop between two Phis that swap their values, or after the first argument. Shorten the
+    // input, then change the two producers one at a time and let them change places.
+    var group = "54aq 14aq 14bq 14br 14ar 54ar 14ar 14aa 14bb 14ab 14ba 54ba 14ba 14ca 14ba 14bb 14ba";
+    var framed = "revisions hex:{quiet} hex:{loud}{frame} hex:{loud}{frame}{second-frame} hex:{loud}{edited-frame}{second-frame} hex:{loud}{edited-frame} hex:{loud}{edited-frame}{second-frame} hex:{loud}{frame}{second-frame} hex:{quiet}{frame}{second-frame} hex:{loud}{frame}{short-query} hex:{quiet}{query} hex:{quiet}{frame}{query} hex:{quiet} sweep:hex:{loud}{frame}";
+    // A stream has four bytes that say whether it is quiet, 192 bytes of a header, and frames of 57
+    // bytes. One of 48 bytes at its end is a question.
+    set_repeated(check, "quiet", "4947523101", "00", 191, "");
+    set_repeated(check, "loud", "4947433101", "00", 191, "");
+    set_repeated(check, "frame", "02", "0b", 55, "08");
+    set_repeated(check, "edited-frame", "08", "0b", 55, "08");
+    set_repeated(check, "second-frame", "07", "11", 55, "04");
+    set_repeated(check, "short-query", "", "2a", 20, "");
+    set_repeated(check, "query", "", "2a", 48, "");
+    set(check, "alphabet", "abcdefghijklmnopqrstuvwxyz");
+    set(check, "records", "abcdefghijklmnopqrstuvwxyz0123456789");
+    set(check, "copied", "m{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}{records}");
+    set(check, "fields", "C123C456C789CabcCdefCghiCjklCmnoCpqrCstu");
+    var guards: TextBuilder = default; var copies: TextBuilder = default;
+    defer { guards.dispose(); copies.dispose(); }
+    guard_inputs(&guards);
+    copy_inputs(&copies);
+
+    var guests: GenericGuest[134] = {
+        {name: "compiler_join", words: "compiler_enum", source: "compiler_source_repair/enum_scan.tower", ..default},
+        {name: "source_scan", words: "compiler_resize", source: "compiler_source_repair/source_scan.tower", ..default},
+        {name: "import_scan", words: "compiler_resize", source: "compiler_source_repair/import_scan.tower", ..default},
+        {name: "generic_recursion", words: "revisions 3a 5a 2a 2b 0b 9z 3a 3a 4a", ..default},
+        {name: "recursion_unoptimized", words: "revisions 3a 5a 2a 0b 9z 3a", source: "whole_program_generic_recursion_fixture.tower", options: "--no-optimize", ..default},
+        {name: "generic_callee", words: "balanced uhello rhello whello whallo shallo uhallo u uhello uhello", ..default},
+        {name: "generic_heap_arm", words: "revisions ab+cdef-g ab-cdef-g ab+cdef+g +abc abc -+x- '' ab+cdef-g", ..default},
+        {name: "relocated_globals", words: "recorded '' A E D C B E A ''", source: "native_generic/relocated_globals.tower", ..default},
+        {name: "generic_loop_count", words: "revisions 3abcdef 5abcdef 1abcdef 1xbcdef 9abcdef 0abcdef 3abcdef 3abXdef 0ab 0az 2az", ..default},
+        {name: "group_phi", words: "phi_limit 55", more: group, source: "native_generic/resume_group.tower", ..default},
+        {name: "group_params", words: "param_limit 212", more: group, source: "native_generic/resume_group.tower", options: "--no-optimize", ..default},
+        {name: "generic_fault_fix", words: "fault_fix 123 193 123 1!3 1!9 113 9 0 '' 123 Rabcdefghijklmnoab Rabcdefghijklmnoa Rabcdefghijklmno RZbcdefghijklmno Rabcdefghijklmnoab Rabcdefghijklmnoac RZbcdefghijklmnoac Rabcdefghijklmnoa MNBdefghijklmnoPxy MNAdefghijklmnoPxy MYAdefghijklmnoPxy MNBdefghijklmnoP MNAdefghijklmnoP MYAdefghijklmnoP MNAdefghijklmnoP MNAdefghijklmnoPx MYAdefghijklmnoPx MNAdefghijklmnoPx MNBdefghijklmnoPx MNWdefghijklmnoPx MNWdefghijklmnoP MNVdefghijklmnoP MNJdefghijklmnoP MNIdefghijklmnoP MNJdefghijklmnoP MNBdefghijklmnoP 123", ..default},
+        // A run and its history end where the program stops with an error. Without the error it goes
+        // on from the changed decision. From 0~ to 1~ the error stays and only its number changes.
+        // AA1~ takes an equal byte from another place. Change that byte, then the one before.
+        {name: "generic_trap_tail", words: "trap_tail axb a!b axb L!x Lax L!! La! La? Lab ?ab '' axb 0~ 1~ 0~ AA0~ AA1~ AB1~ CB1~ CB0~ CD0~ axb @AA0 @AA1 @AB1 @CB1 @CB1x hex:4043423100 @CB1y @CB0y @CD0y @CD0 @CD1 hex:40430031 hex:4043003178 hex:4043003078 @CD0x @CD axb a%b axb", ..default},
+        {name: "trap_text", words: "trap_text U '' X Y '' U Z O ''", ..default},
+        {name: "generic_move", words: "revisions 35X 36X 05X 95X 9fX 25 25Y 3 '' 35X", ..default},
+        // Functions with a ForeignAccess contract work on copies of the memory that it names.
+        {name: "foreign", words: "foreign_text ab#cd ab#cD abc#d abcd # '' hello#world hello#world# Ab#cd sweep:xy#z ab#cd @abc hex:40616200 @abc hex:40610063 @abd hex:40006264 hex:40236200 abcd",
+            source: "native_generic/foreign_fixture.tower", with: "generic/{opcode-system}/foreign", ..default},
+        // A move reads a byte that it also writes, and a block that grows elsewhere gives the old one
+        // back. Both edits must repeat the move, but not the growth. Then a move of no bytes grows
+        // again, and only what it reads changes.
+        {name: "copy_write_order", words: "revisions #A00aaA #A0#aaA hex:2341580a61616161 #AXAaaaa #A00aaA @A00aaA #A00aaA #B00aaA #A00aaA", ..default},
+        // Without its last byte it stops before both copies. Go on through the moves, then change
+        // and restore each end of what the two moves read.
+        {name: "heap_move", words: "revisions AB#X12aZ AAB#X12aZ AB#X12aZ AB#X1Xa! AB#X12aZ AB#X12a AB#X12aZ CB#X12aZ AB#X12aZ AB#X13aZ AB#X12aZ AC#X12aZ AB#X12aZ AB#X22aZ AB#X12aZ", ..default},
+        {name: "new_path", words: "revisions ab1 ab9 ab19 ab1 axb1 ab1 a!b1 ab1 a?b ab1 a?b a?c abc 99999 9x!? x9", ..default},
+        {name: "nested_return", words: "revisions ABA#X12aZ AB#X12aZ ABX#X12aZ A#X12aZ AX#X12aZ ABA#X12aZ", ..default},
+        {name: "jump_arm", words: "revisions hex:2030230a2341 hex:0a58 'AX A' AB#X12aZ A#! A##! hex:2030230a2341", options: "--no-optimize", ..default},
+        {name: "repair_regions", words: "revisions ABC XBC XDC XDE XDE ABC 'A0 a' '' a", options: "--no-optimize", ..default},
+        {name: "fruit_stand", words: "revisions hex:30330a30340a hex:30340a30340a hex:30350a30340a hex:30340a30340a hex:30780a30340a hex:30350a30340a hex:39390a39390a hex:30390a30340a hex:303f0a303f0a hex:30330a30340a", source: "../examples/fruit_stand/main.tower", ..default},
+        {name: "stdin_echo", words: "revisions hex:48656c6c6f2c20546f776572210a hex:4a656c6c6f2c20546f776572210a hex:48690a '' hex:48656c6c6f2c20e4b896e7958c20f09f918b0a hex:6d6f7265207468616e20656967687420627974657320686572650a hex:48656c6c6f2c20546f776572210a", ..default},
+        // An edit can move the rest of the reads by whole groups. If it changes what is asked for or
+        // where the program goes, it has to go through all of them.
+        {name: "generic_splice", words: "revisions abcdefgh xabcdefgh abcxdefgh abcdefghx bcdefgh abcefgh abAcdefgh abAAcdefgh abcdZ1234abcd abcdZ1234xabcd abcdZ1234WXYZabcd abcdZ234abcd '' a sweep:abcAdZ12345 abcdefgh", ..default},
+        // New operations wait beside the lists of their places until the old ones go. Let such a run
+        // stop with an error, and take that back past its end.
+        {name: "splice_trap", words: "revisions {records}{records}.!..{records}{records} {records}{records}+++.!..{records}{records} {records}{records}.!..{records}{records} {records}+{records}.!..{records}{records} {records}{records}+++.!..{records}{records} {records}{records}+++{records}{records} {records}{records}.!..{records}{records}",
+            source: "native_generic/splice_trap.tower", ..default},
+        {name: "mixed_reads", words: "revisions ab0123456789 Pab0123456789 PP0123456789 PP012345678 ab0123456789 abcdef Xabcdef abcdef aYbcdef XYaYbcdef aYbcdef '' ab FBxyz FAxyz FBxyz splice:DDC012C..AC.G.{fields}{fields}", source: "native_generic/mixed_reads.tower", ..default},
+        // Nobody sees a write that fails. Without the error before it, it is recorded anew while it
+        // still fails, and an edit after that shows it when it succeeds.
+        {name: "generic_failed_write", words: "revisions !# A# AA A# !# !A '' sweep:!#", ..default},
+        {name: "failed_read", words: "revisions '' a ab '' xyz", source: "native_generic/failed_read.tower", ..default},
+        // A plus sign adds or removes an element of a list. That moves every later one, while the
+        // program gives back the same addresses.
+        {name: "generic_release_moves", words: "balanced hex:610a620a630a640a650a660a hex:2b0a620a630a640a650a660a hex:610a620a630a640a650a660a hex:610a620a2b0a640a650a660a hex:610a620a630a640a650a660a hex:2b0a620a2b0a640a2b0a660a hex:610a2b0a630a640a650a660a hex:610a620a630a640a650a660a hex:2b0a620a2b0a640a2b0a660a hex:610a620a630a640a650a660a sweep:hex:2b0a620a630a", ..default},
+        // Conversions from a fraction to a whole number that does not fit are errors of the program.
+        {name: "numeric", words: "revisions XA# hex:58c3a923 XA# hex:c3a942 A hex:c3a9 XA# X~# hex:58e282ac23 XA# sweep:XA#", ..default},
+        {name: "generic_guards", words: line_text(&guards), ..default},
+        {name: "base64", words: "revisions catdogx catdigx catdigx catdogx cat '' catdogx", source: "../examples/base64/main.tower", ..default},
+        {name: "base64_unoptimized", words: "revisions catdogx catdigx catdigx catdogx", source: "../examples/base64/main.tower", options: "--no-optimize", ..default},
+        {name: "fruit_stand_unoptimized", words: "revisions hex:30330a30340a hex:30340a30340a hex:30340a30340a hex:30340a30330a hex:30330a30340a", source: "../examples/fruit_stand/main.tower", options: "--no-optimize", ..default},
+        // The second edit gives an old join another number before the last look at a signal.
+        {name: "generic_schedule_relabel", words: "revisions hex:00 hex:01 hex:20", ..default},
+        // Without two posts in each round, every place that they share has permits of its own left.
+        {name: "generic_schedule_permits", words: "revisions hex:5880 hex:5980 hex:5880 hex:587f hex:5981 hex:5901 hex:5801 hex:5800 '' hex:5880 hex:59802b hex:58802b hex:59802b", ..default},
+        {name: "generic_multiple_signals", words: "signal_rejoin hex:0180 hex:0080 hex:0180 hex:0003 hex:0107 sweep:hex:0001 sweep:hex:0101", ..default},
+        // A look at a signal goes back into the old run after a new visit to what made the signal.
+        // Change the new one and the old one by themselves, then the length.
+        {name: "generic_signal_reader", words: "revisions 00 10 00 10 11 10 00 01 00 100 10 110 10 00", ..default},
+
+        // Guests with threads of their own are only for native code: the usual program would need them in
+        // WebAssembly too.
+        // Another digit keeps the order of the threads. One more worker or one less changes it, until the
+        // old order comes back. The first one waits while it holds a gate, so the others queue.
+        {name: "generic_threads", words: "revisions 123 124 1234 12 x12 '' 9 123 923 1203 123", only: "native", ..default},
+        // Y2 and X2 wait forever, on different visits to the same place. X1 does not.
+        {name: "generic_permit_wait", words: "revisions Y- X- Y- X+ Y- Y+ X- X+ X- Y+ Y2 X2 Y2 X1 Y-", only: "native", ..default},
+        // An error after a wait. Without it the worker goes on behind its wait.
+        {name: "generic_thread_fault", words: "revisions 12 17 16 71 61 19 15 91 51 177 167 '' 7 12", only: "native", ..default},
+        // At least 128 workers, one after the other. Each takes over the stack of the one before.
+        {name: "generic_thread_reuse", words: "revisions abc abd abcd ab '' xbc abc", only: "native", ..default},
+        // 130 workers at once: the last three cannot start, and the guest looks at that itself. Each
+        // plus sign at the start ends one worker before that.
+        {name: "generic_thread_limit", words: "recorded abc abd +bc abc ++c +++ '' +bc abc", only: "native", ..default},
+        // All engines give memory in the same way: the first free place that is large enough, in steps of
+        // 16 bytes, up to 256 MiB. The guest compares every address with its own model of that.
+        // The usual program has the memory of the system. Edits add and remove pairs of
+        // allocation and release at the start, in the middle and at the end.
+        {name: "generic_heap", words: "recorded abcdA0eBt1fYgC2hIJt3QzRY4Xab Yabcde5A0eBt1fYgC2hIJt3QzRY4Xab abcdA0eBt1fYgC2hYIJt3QzRY4XabY abcdA0eBt1fYgC2hIJt3QzRY4Xab tatbt0t1Yt tatbtaX0t1Yt tatbt0t1Yt a#b#c#dYe aXa#b#c#dYe aAAAAAbBBBBB0AAAcCCC hhhIJKQRS0IIJJ '' abcdA0eBt1fYgC2hIJt3QzRY4Xab", only: "native", ..default},
+
+        // What an edit leaves behind must stay small: blocks in pages of old groups, the pages of many
+        // small edits, and the rest of blocks that lose a part. The last guest has them all.
+        {name: "copied_block", words: "revisions 100 60 100 65 130 128 30 100 128 30 0 128", ..default},
+        {name: "typed_copies", words: line_text(&copies), ..default},
+        {name: "deleted_middle", words: "revisions {alphabet}{alphabet}{alphabet}{alphabet}{alphabet} {alphabet}abcdefgtuvwxyz{alphabet} {alphabet}{alphabet}{alphabet}{alphabet}{alphabet} {alphabet}abcduvwxyz{alphabet} {alphabet}{alphabet}{alphabet}{alphabet}{alphabet}{alphabet}{alphabet}{alphabet}{alphabet}{alphabet} {alphabet}{alphabet}{alphabet}{alphabet}{alphabet}", ..default},
+        {name: "storage_mix", words: "revisions hex:464673595e58 hex:466d73595e58 hex:466d73595e5877475d hex:595e5877475d hex:595e585d hex:59 hex:5979 hex:596b hex:4c596b hex:7c594b hex:4c594b hex:404c594b46 hex:404c59446f67526b hex:404c594453586f67526b hex:404c445358556f67526b hex:404c58556f67526b hex:406f67526b40 hex:406f676b40 hex:404c445358556f67526b737e7f hex:6f67526b737e7f hex:7a7b7c7d hex:7d7a hex:404c445358556f67526b hex:404c445358556f67526b737e7f hex:737e7f hex:4c594b hex:4c59 hex:404c59446f67526b hex:4c59", ..default},
+
+        {name: "live_heap", words: "revisions", more: edits, ..default},
+        {name: "quotient", words: "revisions CBAB DBAB EBAB BBAB IBAB CBAB EBAB DBAB CBAB DBAB EBAB sweep:CBAB", more: edits, ..default},
+        {name: "range_scan", words: "revisions CAABCDEFGHI DAABCDEFGHI DAABCDEFGHI CAABCDEFGHI DAABCDEFGHI DIBDCAFEEG FIBDCAFEEG FIBDCAFEEG DIBDCAFEEG FIBDCAFEEG sweep:CAABCDEFGHI", more: edits, ..default},
+        {name: "local_resize", words: "revisions BBCDE ABCDE ABCDF BBCDF BBCDG ABCDG ABCDE BBCDE sweep:BBCDE", more: edits, ..default},
+        {name: "bulk_expression", words: "revisions", more: edits, ..default},
+        {name: "parity", words: "revisions", more: edits, ..default},
+        {name: "branch_arms", words: "revisions", more: full, ..default},
+        {name: "typed_blocks", words: "revisions", more: full, ..default},
+        {name: "loop_exit", words: "revisions ABC AXC A ABC ABC", more: edits, ..default},
+        {name: "loop_store", words: stores, more: edits, ..default},
+        {name: "store_value", words: stores, more: edits, ..default},
+        {name: "inactive_stack", words: "revisions GABCDEFGHI GBBCDEFGHI CBBCDEFGHI CABCDEFGHI GABCDEFGHI GABCDEFGHJ CABCDEFGHJ CABCDEFGHI GABCDEFGHI GBBCDEFGHJ CBBCDEFGHJ GBBCDEFGHI GABCDEFGHI", more: edits, ..default},
+        {name: "loop_decision", words: "revisions GABEH DABEH DDBEH DABEH GABEH GABFH DABFH DDBFH DABFH GABFH sweep:GABEH", more: edits, ..default},
+        {name: "literal_exit", words: "revisions D_ABCDEFG Z_ABCDEFG Y_ABCDEFG Y_ABCXEFG D_ABCXEFG Z_ABCXEFG D_ABCXEFG D_ABCDEFG DCABCDEFG ZCABCDEFG YCABCDEFG YCABCXEFG DCABCXEFG ZCABCXEFG DCABCXEFG DCABCDEFG sweep:D_ABCDEFG", more: edits, ..default},
+        {name: "path_length", words: "revisions AFAABCDE BFAABCDE BFFABCDE AFFABCDE BFFABCDE BFAABCDE AFAABCDE AFAABCDEA BFAABCDEA BFFABCDEA AFFABCDEA BFFABCDEA BFAABCDEA AFAABCDEA AHAABCDEFG BHAABCDEFG BHHABCDEFG AHHABCDEFG BHHABCDEFG BHAABCDEFG AHAABCDEFG sweep:AFAABCDE", more: edits, ..default},
+        {name: "final_iteration", words: "revisions 7ABECBEDFHFH 7ABCCBEDFHFH 7ABECBEDFHFH 7ABCCBEDFHFH 7ABECBEDFHFH 2CFEECACBDDD 2CFDECACBDDD 2ZFDECACBDDD 2ZFEECACBDDD 2CFEECACBDDD 6BBBBBBBEEDA 6BBBBBBBDEDA 6BBBBBBBBEDA 6BBBBBBBEEDA 4BBBBFCBAECC 4BBBBBCBACCC 4BBBBCCBAECC 4BBBBFCBAECC 4BBBBBCBEAFD 4BBBBECBDAFD 4BBBBCCBEAFD 4BBBBBCBEAFD 4BBFBBFBCCAC 4BBDBBABCCAC 4BBFBBDBCCAC 4BBFBBFBCCAC 3FDEAACDAAAD 3FDDAACDAAAD 3FDBAACDAAAD 3FDDAACDAAAD 3FDEAACDAAAD 5FDECEAFAFFC 5FDEBEAFAFFC 5FDEAEAFAFFC 5FDFBEAFAFFC 5FDECEAFAFFC 7DABBCEBCEDE 7DAEBCEBCEDE 7DABBCEBCEDE 7DACBCEBCEDE 7DABBCEBCEDE 3AFEAAEBDABD 3AFEABEBDABD 3AFEEBEBDABD 3AFEAAEBDABD sweep:7ABECBEDFHFH", more: edits, ..default},
+        {name: "nested_loop", words: "revisions 7BCABCDEFG 7BCCBCDEFG 0BCCBCDEFG 7BCABCDEFG 0BCABCDEFG 7BCCBCDEFG 7BCBCBBBAA 0LGBCABABC 0KLABBBCAA 6GEBBACABA 3HBABBACBB 7BCBCBBBAA 7BCACAABCA 7GCAAACABB 3KHABBBBCC 7GCAAACABB 7BCACAABCA sweep:7BCABCDEFG", more: edits, ..default},
+        {name: "inserted_visit", words: "revisions AHDEJ DBDEJ DBDEJ DBDFJ ABDFJ AHDEJ DBDEJ DHDEJ AHDEJ AHDEJ EEDEJ ADDGJ AHDEJ EEDEJ AHDEJ AHDEJ ABDEJ DBDEJ AHDEJ AHDEJ CBDEJ DHDEJ AHDEJ sweep:AHDEJ", more: edits, ..default},
+        {name: "growing_write", words: "revisions A AB AC A AB ABC AB ABB ABC A AB A ABCD ABCDEF ABCDEFGH A ABCD sweep:A", more: edits, ..default},
+        {name: "conditional_marker", words: "revisions AA A AA A BB B BB A AA A sweep:AA", more: edits, ..default},
+        {name: "edited_pool", words: "revisions AA A A B C A B A BB AA BB AA BB A AAB AAA AAB sweep:AA", more: edits, only: "native", ..default},
+        {name: "frame_task", words: "revisions", more: edits, only: "native", ..default},
+        {name: "nested_inputs", words: "revisions B A B A C B C B C AD C AD AC BA AC BA B A C B C A C B A C B A CC BA CA AC CB CA AA CB CCB CBC CCA BAC ACA CAB ABB BA B BC BA B BC AB AC C AB AC C B CC AA C CC AA AA CC AA CC C CA BB BBB BBC CAC CC BBB sweep:B", more: edits, ..default},
+        {name: "serial_frames", words: framed, more: edits, ..default},
+        {name: "last_visit", words: "revisions AAACEG ZZACEG BBACEG AAACEG ZZACEG ZZACEG ZAACEG AZACEG AAACEG GGACEG AAACEG", more: edits, ..default},
+        {name: "carried_results", words: results, more: edits, ..default},
+        {name: "unrolled_results", words: results, more: edits, ..default},
+        {name: "last_phi", words: "revisions A4BDFHGDDEH G4BDFHGDDEH H4BDFHGDDEH A4BDFHGDDEH E4BDFHGDDEH A4BDFHGDDEH G4BDFHGDDEH G4BEFHGDDEH H4BEFHGDDEH A4BEFHGDDEH A4BEFHGDDEH A4BDFHGDDEH A4BDFHADDEH G4BDFHADDEH A4BDFHADDEH G4BDFHADDEH G4BDFHADDEH G4BDFHGDDEH A4BDFHGDDEH", more: edits, only: "native", ..default},
+        {name: "loop_cleanup", words: "revisions ABCDE AB ABCDE ABCDE A ABCDE BCDEF B BCDEF", more: edits, only: "native", ..default},
+        {name: "stack_phi", words: phi, more: edits, only: "native", ..default},
+        {name: "wide_phi", words: phi, more: edits, only: "native", ..default},
+        {name: "scalar_after", words: phi, more: edits, only: "native", ..default},
+        {name: "slot_growth", words: slots, more: edits, ..default},
+        {name: "slot_worker", words: slots, more: edits, only: "native", ..default},
+        {name: "local_release", words: releases, more: edits, ..default},
+        {name: "local_release_worker", words: releases, more: edits, only: "native", ..default},
+        {name: "advanced_release", words: "revisions sweep:hex:0009", more: edits, ..default},
+        {name: "heap_entry", words: "revisions", more: edits, ..default},
+        {name: "incoming_slot", words: "revisions", more: edits, ..default},
+        {name: "grown_loop", words: "revisions sweep:hex:0d152237", more: edits, ..default},
+        {name: "fill_exit", words: "revisions sweep:ACEGIKMO", more: edits, ..default},
+        {name: "retained_resize", words: "revisions sweep:hex:0d152237", more: edits, ..default},
+        {name: "heap_regions", words: "revisions sweep:hex:0000", more: edits, ..default},
+        {name: "heap_branches", words: "revisions sweep:hex:0000", more: edits, ..default},
+        {name: "bypass", words: "revisions sweep:hex:01020011", more: edits, ..default},
+        {name: "bypass_worker", words: "revisions", more: edits, only: "native", ..default},
+        {name: "shifted_release", words: "revisions sweep:hex:0000", more: edits, ..default},
+        {name: "switch_release", words: "revisions sweep:hex:0308", more: edits, only: "native", ..default},
+        {name: "conditional_release", words: "revisions sweep:hex:0308", more: edits, only: "native", ..default},
+        {name: "null_loop", words: exits, more: edits, only: "native", ..default},
+        {name: "local_phi", words: phi, more: edits, only: "native", ..default},
+        {name: "scalar_arm", words: phi, more: edits, only: "native", ..default},
+        {name: "worker_select", words: "revisions", more: edits, only: "native", ..default},
+        {name: "worker_phi", words: "revisions", more: edits, only: "native", ..default},
+        {name: "worker_result", words: "revisions", more: edits, only: "native", ..default},
+        {name: "worker_quotient", words: "revisions", more: edits, only: "native", ..default},
+        {name: "worker_loop_exit", words: "revisions", more: edits, only: "native", ..default},
+        {name: "worker_parallel", words: "revisions", more: edits, only: "native", ..default},
+        {name: "worker_posts", words: "revisions", more: edits, only: "native", ..default},
+        {name: "worker_return", words: "revisions", more: edits, only: "native", ..default},
+        {name: "worker_nested_return", words: "revisions", more: edits, only: "native", ..default},
+        {name: "paired_phi", words: phi, more: edits, only: "native", ..default},
+        {name: "store_phi", words: phi, more: edits, only: "native", ..default},
+        {name: "direct_store", words: phi, more: edits, only: "native", ..default},
+        {name: "literal_store", words: phi, more: edits, only: "native", ..default},
+        {name: "store_exit", words: exits, more: edits, only: "native", ..default},
+        {name: "subtree", words: "revisions sweep:hex:00000000", more: edits, ..default},
+        {name: "frame_guard", words: "revisions sweep:A", more: edits, only: "native", ..default},
+        {name: "command_join", words: "revisions sweep:hex:0c0301", more: edits, only: "native", ..default},
+        {name: "stream_exit", words: exits, more: edits, only: "native", ..default},
+        {name: "rot13", words: "revisions", more: edits, ..default},
+        {name: "rot13_unoptimized", words: "revisions sweep:!", more: edits, source: "whole_program_rot13_fixture.tower", options: "--no-optimize", ..default},
+        {name: "rolling_hash", words: "revisions abc ab abc abc abd ab! '' '' ab! abc abcdef ab a abc abcd 1Za 1?3 1Za 1Za 1Za 1?3 1Za 1Za",
+            also: "path_length literal_exit loop_decision final_iteration nested_loop quotient range_scan local_resize local_release slot_growth nested_inputs conditional_marker edited_pool growing_write inserted_visit", more: "sweep:abc sweep:car sweep:", ..default},
+        {name: "bulk_hash", words: hashed, more: edits, ..default},
+        {name: "bulk_hash_unoptimized", words: hashed, more: edits, source: "whole_program_bulk_hash_fixture.tower", options: "--no-optimize", ..default},
+        {name: "conditional_copy", words: "revisions !BC !BZ aBZ !BZ !BZ sweep:!BC sweep:aBC sweep:aBC-", more: edits, ..default},
+        {name: "conditional_read", words: "revisions !BC !BC !DC aBC !BC ! !B !BC !BC ! a ! bX !X !XY aX bX sweep:!BC sweep:aBC sweep:a", more: edits, ..default},
+        {name: "struct_return", words: "revisions LabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNOPQRSTUVWX LabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNiPQRSTUVWX RabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNiPQRSTUVWX RabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNiPQRSTUVWj LabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNOPQRSTUVWX", more: full, options: "--no-optimize", ..default},
+        {name: "float_return", words: "revisions LabcdWXYZ LabcdWX!Z RabcdWX!Z RabcdWX!? LabcdWXYZ", more: full, options: "--no-optimize", ..default},
+        {name: "framed_stream", words: framed, more: edits, ..default},
+        {name: "framed_worker", words: framed, more: edits, only: "native", ..default},
+        {name: "framed_cleanup", words: framed, more: edits, ..default},
+        {name: "framed_worker_exit", words: framed, more: edits, only: "native", ..default},
+        {name: "fill_suffix", words: "revisions sweep:hex:004128", more: edits, ..default},
+        {name: "fill_worker", words: "revisions sweep:hex:004128", more: edits, only: "native", ..default}
+    };
+    foreach (var &guest in &guests) {
+        if guest.only != null && !span_equal(guest.only, value_of(check, "opcode-system")) { continue; }
+        var words: TextBuilder = default; defer words.dispose();
+        words.text(guest.words);
+        if guest.also != null {
+            var names = span_split(guest.also, " ");
+            foreach (var &name in &names) {
+                foreach (var &other in &guests) { if span_equal(other.name, name) { other_inputs(&words, other.words); } }
+            }
+        }
+        if guest.more != null { words.text(" ").text(guest.more); }
+        generic_guest(check, guest.name, guest.source, guest.options ?? "", guest.with ?? "");
+        generic_run(check, "{place}", line_text(&words), "");
+    }
+}
+// Appends the inputs in the words of another guest, but not those of a sweep.
+fn other_inputs(line: TextBuilder*, words: ByteSpan): void {
+    var inputs = span_split(words, " ");
+    foreach (var &input in &inputs) {
+        if !span_equal(input, "revisions") && !span_starts_with(input, "sweep:") { line.text(" ").text(input); }
+    }
+}
+// Nine operations with their operands. Each of them stops the program with an error after an edit
+// and then works again: a quotient by zero, one that does not fit, and conversions of a fraction just
+// inside and just outside of what a type can hold.
+fn guard_inputs(line: TextBuilder*): void {
+    line.text("revisions");
+    // The first digit says which of the nine is another one. A minus sign is an input with all of them.
+    var changes = span_split("- 0643930 - 1723930 - 26f80ff 26f8002 375ff80 375ff7f 3750000 3750001 - 473007f 4730080 473ff82 473ff81 - 577007f 5770080 577ffff 577ff80 - 6663630 6663030 - 7673630 7673030 7670031 869ffff 8690000 -", " ");
+    foreach (var &change in &changes) { guard_input(line.text(" hex:"), *change); }
+    guard_input(line.text(" sweep:hex:"), "-");
+}
+fn guard_input(line: TextBuilder*, change: ByteSpan): void {
+    var usual: u8*[9] = {"643933", "723935", "6f8002", "758040", "738080", "778080", "663631", "673631", "698005"};
+    for (var i: usize = 0; i < countof(usual); i++) {
+        var other = change.length > 1 && convert(usize, change.data[0] - b'0') == i;
+        line.text(other ? span_slice(change, 1, change.length) : usual[i]);
+    }
+}
+// 1 to 24 equal letters, then 24 bytes of which 3, 6 and more are other ones.
+fn copy_inputs(line: TextBuilder*): void {
+    line.text("revisions");
+    for (var count: usize = 1; count <= 24; count++) { repeated(line.text(" "), "F", count); }
+    for (var count: usize = 3; count <= 24; count += 3) { repeated(repeated(line.text(" "), "<", count), "F", 24 - count); }
+}
+fn repeated(line: TextBuilder*, part: u8*, count: usize): TextBuilder* {
+    for (var i: usize = 0; i < count; i++) { line.text(part); }
+    return line;
+}
+// Sets a value to a text in which one part comes several times.
+fn set_repeated(check: Check*, name: u8*, before: u8*, part: u8*, count: usize, after: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    repeated(line.text(before), part, count).text(after);
+    set(check, name, line_text(&line));
+}
+
+// Makes {place}/program with the guest {guest}.
+fn generic_guest(check: Check*, name: u8*, source: u8*, options: u8*, with: u8*): void {
+    set(check, "guest", name);
+    set(check, "place", "generic/{opcode-system}/{guest}");
+    opcode_objects(check, source, options, "{scaffolding}/tests/native_generic/execution.profile");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("generic/{opcode-system}/check generic/{opcode-system}/no-probe {place}/recorded {usual}/fresh ").text(with).text(" {generic-library}");
+    generic_program(check, "{place}/program", line_text(&line));
+}
+fn generic_program(check: Check*, name: u8*, parts: u8*): void {
+    opcode_program(check, name, parts, "-z stack-size=1048576 --initial-memory=67108864 --max-memory=1073741824 --export=flush_check_report");
+}
+// Runs {place}/program. `shows` is what it must print beside its last word.
+fn generic_run(check: Check*, name: u8*, words: u8*, shows: u8*): void {
+    var line: TextBuilder = default; var texts: TextBuilder = default;
+    defer { line.dispose(); texts.dispose(); }
+    opcode_command(check, &line, "{place}/program");
+    texts.text(shows).text(shows[0] == 0 ? "" : "\n").text(" differential passed");
+    step(check, {name: name, run: line_text(line.text(words)), shows: line_text(&texts), ..default});
+}
+// The same for a guest from above. `what` says which run it is.
+fn generic_again(check: Check*, guest: u8*, what: u8*, words: u8*, shows: u8*): void {
+    set(check, "guest", guest);
+    set(check, "place", "generic/{opcode-system}/{guest}");
+    set(check, "run", what);
+    generic_run(check, "{place}, {run}", words, shows);
+}
+
+// More runs of some programs, which look at something of their own. Where they say after how many
+// edits it ends, it must not end before that.
+fn generic_more(check: Check*): void {
+    var wasm = wasm_guests(check);
+    // Numbers in a text with more and fewer digits. One valid edit is also replaced by a wrong one.
+    generic_again(check, "bulk_expression", "numbers", "bulk_expression", "generic revisions=79 \n discarded=80 ");
+    generic_again(check, "parity", "numbers", "parity", "generic revisions=16 \n discarded=17 ");
+    if !wasm { generic_again(check, "command_join", "an error twice", "duplicate_trap", "generic revisions=3 dispatched=0 \n discarded=2 "); }
+    generic_again(check, "jump_arm", "short inputs", "revisions aBB !BB !DB aDB !?C !?C aBB aBBx aBBxy aBB aBBxy aBBxy sweep:aBB AB#X12aZ XB#X12aZ AB#X12aZ9876543210 A '' hex:41422358310a0a425a A#X12aZ AB#X12aZ", "");
+    // An error inside of a function, where the code that calls it begins with Phis.
+    generic_again(check, "generic_trap_tail", "phi", "trap_tail L?A LxA L?A L0#X", "");
+    generic_again(check, "group_params", "a result", "result_limit 500 54aq 14aq 54aq 14aq", "generic revisions=3 ");
+
+    // Long inputs whose bytes are all the same, and checks of the parts of the recorder.
+    generic_again(check, "rot13", "prefixes", "prefixes 128", "generic revisions=117 \nproposals=128 accepted=117 cancelled=11");
+    generic_again(check, "rot13", "boundaries", "boundaries", "generic revisions=80 \n discarded=52 ");
+    printed_run(check, "rot13", "repeated", "'4generic revisions=3 * differential passed$'", "repeated");
+
+    // Only the last two letters of rot13 go another way. What a repair looks at must not grow with
+    // the letters before them. The same if every write fails.
+    sparse_reads(check, "rot13_unoptimized");
+    sparse_reads(check, "failed_read");
+
+    // Places of a loop change with and without an old one that went away before.
+    generic_again(check, "generic_schedule_relabel", "one round less", "revisions 90 11 90 11", "generic revisions=3 \n discarded=2 ");
+    generic_again(check, "generic_schedule_relabel", "two rounds less", "revisions 90 12 90 12", "generic revisions=3 \n discarded=2 ");
+    // The most that one byte can count. The way back to the first input leaves two tried edits as
+    // they were. The last edit opens a second signal and keeps two permits, so that nearly all runs again.
+    generic_again(check, "generic_schedule_permits", "most permits", "revisions hex:58ff hex:59ff hex:58ff hex:58fe hex:59fe hex:5901 hex:5801 hex:5800 '' hex:58ff hex:59ff2b hex:58ff2b hex:59ff2b hex:58ff hex:58022b", "generic revisions=14 ");
+
+    // Stop after so many operations, change the input there and go on: at a signal, inside of a
+    // region, before a write, at the last operation and after the end.
+    var limits = "23 41 100 108 109";
+    var numbers = span_split(limits, " ");
+    foreach (var &number in &numbers) { limited_run(check, "generic_multiple_signals", "limit", *number, "hex:0102 hex:0002 hex:0102 hex:0002"); }
+    // At a decision, an operation and an effect. The two systems have other numbers of operations.
+    limited_run(check, "generic_loop_count", "decision_limit", wasm ? "151" : "145", "5abcdef 3abcdef 5abcdef 3abcdef");
+    limited_run(check, "generic_loop_count", "operation_limit", wasm ? "145" : "165", "5abcdef 3abcdef 5abcdef 3abcdef");
+    limited_run(check, "generic_loop_count", "limit", "175", "5abcdef 3abcdef 5abcdef 3abcdef");
+    // Just before a quotient by zero, and with it.
+    limited_run(check, "generic_guards", "limit", wasm ? "37" : "31", "d93 d90 d93 d90");
+    limited_run(check, "generic_guards", "guard_limit", wasm ? "38" : "32", "d93 d90 d93 d90");
+    // Before the second read. A byte more at the front moves the first one.
+    set(check, "packet", "LabcdefghijklmnopqrstuvwxABCDEFGHIJKLMNOPQRSTUVWX");
+    limited_run(check, "struct_return", "limit", "28", "{packet} R{packet} {packet} R{packet}");
+
+    splice_runs(check);
+    mixed_runs(check);
+    generic_callee_unoptimized(check);
+}
+fn limited_run(check: Check*, guest: u8*, mode: u8*, limit: ByteSpan, inputs: u8*): void {
+    var what: TextBuilder = default; var words: TextBuilder = default;
+    defer { what.dispose(); words.dispose(); }
+    what.text(mode).text(" ").text(limit);
+    words.text(mode).text(" ").text(limit).text(" ").text(inputs);
+    generic_again(check, guest, line_text(&what), line_text(&words), "generic revisions=3 ");
+}
+// A run whose lines must fit the patterns of check/lines.tower.
+fn printed_run(check: Check*, guest: u8*, what: u8*, patterns: u8*, words: u8*): void {
+    set(check, "guest", guest);
+    set(check, "place", "generic/{opcode-system}/{guest}");
+    set(check, "run", what);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{check} do output ").text(patterns).text(" -- ");
+    opcode_command(check, &line, "{place}/program");
+    step(check, {name: "{place}, {run}", run: line_text(line.text(words)), silent: true, ..default});
+}
+// Writes what a run prints to {build}/{place}/{file}.txt.
+fn saved_run(check: Check*, file: u8*, words: u8*): void {
+    set(check, "file", file);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{check} do save {build}/{place}/{file}.txt ");
+    opcode_command(check, &line, "{place}/program");
+    step(check, {name: "{place}, {file}", run: line_text(line.text(words)), makes: "{place}/{file}.txt", ..default});
+}
+fn sparse_reads(check: Check*, guest: u8*): void {
+    set(check, "guest", guest);
+    set(check, "place", "generic/{opcode-system}/{guest}");
+    set_repeated(check, "letters", "", "a", 320, "AB");
+    saved_run(check, "sparse-320", "sparse_reads {letters} X{letters} {letters}");
+    set_repeated(check, "letters", "", "a", 1280, "AB");
+    saved_run(check, "sparse-1280", "sparse_reads {letters} X{letters} {letters}");
+    step(check, {name: "{place}, the same search in a longer input", silent: true,
+        run: "{build}/generic/same_work{exe} {build}/{place}/sparse-320.txt 'generic revisions=2 * differential passed$' read_probes= -- {build}/{place}/sparse-1280.txt 'generic revisions=2 * differential passed$' read_probes=", ..default});
+}
+
+fn splice_runs(check: Check*): void {
+    // One activation instead of many calls, and back. The old operations can then go by the range
+    // of their numbers while those of the calls wait. Both of the first edits have to do that.
+    printed_guest(check);
+    generic_again(check, "generic_splice", "limit", "splice_limit abcdefgh aAbcdefgh abcdefgh aAbcdefgh", "generic revisions=3 ");
+    // The last read stops at '!' and leaves four bytes. In the longer input even the bytes at the old
+    // end stay the same.
+    set_repeated(check, "text", "", "a", 80, "Z!ENDtail");
+    generic_again(check, "generic_splice", "80 letters before the end", "stopped_prefix {text} a{text} a{text} {text}", "generic revisions=3 ");
+    set_repeated(check, "text", "", "a", 512, "Zabc!!!!!tail");
+    generic_again(check, "generic_splice", "512 letters before the end", "stopped_prefix {text} a{text} a{text} {text}", "generic revisions=3 ");
+    // An end that comes early moves the reads of four bytes against each other. A new first group
+    // stops before the old input ended.
+    generic_again(check, "generic_splice", "an early end", "keep_last abcdeZ0123456789abcdef0123456789abcdef ZabcdeZ0123456789abcdef0123456789abcdef abcdeZ0123456789abcdef0123456789abcdef ZabcdeZ0123456789abcdef0123456789abcdef abcdeZ0123456789abcdef0123456789abcdef abcdeZ!XYZ0123456789abcdef0123456789abcdef abcdeZ0123456789abcdef0123456789abcdef", "generic revisions=6 ");
+    // A function and the one that calls it look at one place with the same position in the input.
+    generic_again(check, "recursion_unoptimized", "an early end", "keep_last Recursesabcdefghijklmnop RecursesXabcdefghijklmnop Recursesabcdefghijklmnop RecursesXabcdefghijklmnop", "generic revisions=3 ");
+}
+fn printed_guest(check: Check*): void {
+    generic_guest(check, "splice_calls", "native_generic/splice_calls.tower", "--no-optimize", "");
+    printed_run(check, "splice_calls", "old operations go by their places",
+        "'1generic revisions=* differential passed$' '1repair_costs kind=publish edit=1 ' '1repair_costs kind=publish edit=2 ' '-repair_costs kind=publish edit=1 memo_hits=0 ' '-repair_costs kind=publish edit=2 memo_hits=0 ' '-repair_costs kind=publish edit=1 memo_hits=* site_retirements=0 ' '-repair_costs kind=publish edit=2 memo_hits=* site_retirements=0 '",
+        "revisions {copied} c{copied} {copied} cc{copied} m{copied} c{copied}");
+}
+
+// Records that begin with their length, so that a byte more at the front moves all of them.
+fn mixed_runs(check: Check*): void {
+    var hop = "@DHLPTdhlt";
+    generic_again(check, "mixed_reads", "display", "mixed_display", "generic revisions=12 \n discarded=8 ");
+    generic_again(check, "mixed_reads", "an error at the end", "keep_last T0abcdef T0Xabcdef T0abcdef T0Xabcdef T0abcdef", "generic revisions=4 \n discarded=2 ");
+    // A read that moves can also ask for something else. X is inside of a record until the longer
+    // input makes it the start of one.
+    set_repeated(check, "same", "", hop, 4, "");
+    generic_again(check, "mixed_reads", "other reads", "revisions D23A456{same} DDC123A456{same} D23A456{same} DDC123A456{same} DDC123@@X@{same} DDC123A456@@X@{same} DDC123@@X@{same}", "generic revisions=6 \n discarded=4 ");
+    // One byte more changes every round of the loop. Look at the index of the reads with 640 bytes, and at
+    // both sides of where the table of the writes grows.
+    var widths: usize[4] = {640, 4090, 4096, 8192};
+    foreach (var width in &widths) {
+        set_number(check, "width", convert(u64, width));
+        set_repeated(check, "text", "DDC123", "@", width, "");
+        set(check, "mode", width == 640 ? "divergent_reads" : "revisions");
+        // Only the first two are different.
+        generic_again(check, "mixed_reads", "{width} other rounds", "{mode} {text} z{text} same:1 same:2 same:1", "generic revisions=4 \n discarded=2 ");
+    }
+    for (var times: usize = 1; times <= 16; times *= 16) {
+        set(check, "length", times == 1 ? "short" : "long");
+        set_repeated(check, "same", "", hop, 8 * times, "");
+        set_repeated(check, "tail", "", "abcdefghijklmnopqrstuvwxyz0123456789ABCD", times, "");
+        set_repeated(check, "many", "", "{fields}", times, "");
+        // Show a signal and take that back, then remove the X that nobody sees. The next edits must do
+        // the same work as in a new program.
+        saved_run(check, "clean-{length}", "revisions DDC123@@@@{same} DDC123A456@@@@{same} DDC123@@@@{same}");
+        saved_run(check, "removed-{length}", "revisions DDC123@@X@{same} DDC123A456@@X@{same} DDC123@@X@{same} DDC123@@@@{same} DDC123A456@@@@{same} DDC123@@@@{same}");
+        step(check, {name: "{place}, the same work after a removed signal, {length}", silent: true,
+            run: "{build}/generic/same_work{exe} {build}/{place}/clean-{length}.txt 'generic revisions=2 * differential passed$' 'revision=1 ' 'revision=2 ' -- {build}/{place}/removed-{length}.txt 'generic revisions=5 * discarded=2 * differential passed$' 'revision=4 ' 'revision=5 '", ..default});
+        // The work must not grow with what follows. After the header of the third the next starts are 4, 8, 11
+        // and 13, and only the last one was a start before, behind the edit.
+        generic_again(check, "mixed_reads", "ab, {length}", "mixed_reads ab{tail} Xab{tail} ab{tail} Xab{tail} ab{tail}", "generic revisions=4 ");
+        generic_again(check, "mixed_reads", "PP, {length}", "mixed_reads PP{tail} PP12345{tail} PP{tail} PP12345{tail} PP{tail}", "generic revisions=4 ");
+        generic_again(check, "mixed_reads", "DD, {length}", "mixed_reads DDC012C..AC.G.{many} DDC012BC..AC.G.{many} DDC012C..AC.G.{many} DDC012BC..AC.G.{many} DDC012C..AC.G.{many}", "generic revisions=4 ");
+        // Another width at the place of the edit, or one read later. Two reads of one byte bring them
+        // together again.
+        generic_again(check, "mixed_reads", "width at the edit, {length}", "mixed_reads DDC123{same} DDC123A456{same} DDC123{same} DDC123A456{same} DDC123{same}", "generic revisions=4 \n discarded=2 ");
+        generic_again(check, "mixed_reads", "width behind the edit, {length}", "mixed_reads DLC123{same} DLC123A456{same} DLC123{same} DLC123A456{same} DLC123{same}", "generic revisions=4 \n discarded=2 ");
+    }
+}
+
+// The recorded program again, made without optimizing its machine code. LLVM's fast way to do that
+// must not leave out the call that goes on in a function.
+fn generic_callee_unoptimized(check: Check*): void {
+    if wasm_guests(check) { return; }
+    set(check, "guest", "generic_callee");
+    set(check, "usual", "opcodes/{opcode-system}/{guest}");
+    set(check, "place", "generic/{opcode-system}/{guest}");
+    step(check, {name: "{place}/resumed/recorded.o", makes: "{place}/resumed/recorded.o",
+        run: "{clang} -target {triple} -Xclang -triple -Xclang {triple} -O0 -c {build}/{place}/recorded.ll -o {build}/{place}/resumed/recorded.o", ..default});
+    add_part(check, {name: "{place}/resumed/recorded", source: "whole_program_generic_callee_fixture.tower", ..default});
+    set(check, "place", "generic/{opcode-system}/{guest}/resumed");
+    generic_program(check, "{place}/program", "generic/{opcode-system}/check generic/{opcode-system}/no-probe {place}/recorded {usual}/fresh {generic-library}");
+    generic_run(check, "generic/{opcode-system}/{guest}, unoptimized machine code", "balanced rhello rHello rhello", "");
+}
+
+// Several recordings over one heap, which pass corrections on to each other: tried edits, recordings
+// that fail, and memory that a guest got from another program and lets grow or gives back.
+fn generic_intervals(check: Check*): void {
+    unit(check, "generic/{opcode-system}/intervals", "tests/native_generic/intervals.tower");
+    interval_run(check, "live_heap");
+    set(check, "guest", "borrowed_span");
+    set(check, "place", "generic/{opcode-system}/{guest}");
+    opcode_objects(check, null, "", "{scaffolding}/tests/native_generic/execution.profile");
+    interval_run(check, "borrowed_span");
+}
+fn interval_run(check: Check*, guest: u8*): void {
+    set(check, "guest", guest);
+    set(check, "place", "generic/{opcode-system}/{guest}");
+    generic_program(check, "{place}/intervals", "generic/{opcode-system}/intervals {place}/recorded {generic-library}");
+    var line: TextBuilder = default; defer line.dispose();
+    opcode_command(check, &line, "{place}/intervals");
+    step(check, {name: "{place}, intervals", run: line_text(line.text(guest)), silent: true, ..default});
+}

@@ -37,7 +37,9 @@ extern fn process_finish(): void;
 // a zero byte. "sweep:" followed by an image stands for a series of edits
 // around it: each of its first bytes raised by one, its first bytes set to 0
 // and to 1, then the image shortened, lengthened and emptied. "splice:"
-// varies insertion and deletion widths before a retained tail.
+// varies insertion and deletion widths before a retained tail. "same:"
+// followed by a number is that image again, counted from 1: a command of
+// Windows holds 32,767 characters.
 //
 // "recorded" in place of "revisions" checks a fixture whose behavior is the
 // temporal engines' own, such as their live-thread limit (SCHED rule 12),
@@ -1767,8 +1769,16 @@ fn check_revisions(argument_count: i32, arguments: u8**): i32 {
     }
     var sweep = "sweep:";
     var splice = "splice:";
+    var same = "same:";
     for (var i: i32 = 0; i < argument_count; i++) {
         var image: ByteBuffer = default;
+        if has_prefix(arguments[i], same) {
+            var number = convert(usize, atoi(arguments[i] + strlen(same)));
+            require(number >= 1 && number <= images.length, "There is no such image before it");
+            var earlier = images.data[number-1];
+            push_image(&images, earlier.data, earlier.length);
+            continue;
+        }
         if has_prefix(arguments[i], splice) {
             decode_image(arguments[i] + strlen(splice), &image);
             splice_images(&images, image.data, image.length);

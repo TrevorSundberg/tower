@@ -5,6 +5,7 @@
 # These parts ran in a Linux machine, at 50ba098dc: native, native language, address, thread, bootstrap comparison, IDE reactor
 # tests, linker handoffs, hosted ELF, WASI tests, commit hook checks. The names of the others come from the scripts and test files.
 # "check.sh on Windows" is what check.sh ran on Windows x64, as of 4b025fc72. Its browser suite was the part Playwright once more.
+# The tests that came with ad37d6509 of 1 January 2027 have no time.
 tower-temporal-scalar-project	native	2.35
 tower-shader-spirv-filter_pixel	native	3.56
 tower-temporal-scalar-recorder	native	1.39
@@ -16,6 +17,7 @@ tower-shader-spirv-library-sprite_pixel	native	4.27
 tower-temporal-scalar-bulk-ordinary	native	1.11
 tower-temporal-scalar-tracked-link	native	2.12
 tower-temporal-scalar-ordinary-link	native	2.2
+tower-driver-guest-memory-model	native			1
 tower-driver-signed-shift-ir	native	0.93
 tower-driver-dynamic-shift-ir	native	1.03
 tower-driver-float-reduction-ir	native	0.9
@@ -1055,6 +1057,355 @@ native_opcodes/run.sh: wasm32, dynamic	temporal opcode differential tests
 native_opcodes/run.sh: wasm32, borrowed_span, serial	temporal opcode differential tests
 native_opcodes/run.sh: wasm32, borrowed_span, interval	temporal opcode differential tests
 native_opcodes/run.sh: wasm32, serial_preview	temporal opcode differential tests
+native_generic/run.sh: x64, foreign_refused	generic temporal opcode tests
+native_generic/run.sh: x64, compiler_enum	generic temporal opcode tests
+native_generic/run.sh: x64, source_resize	generic temporal opcode tests
+native_generic/run.sh: x64, import_resize	generic temporal opcode tests
+native_generic/run.sh: x64, recursion	generic temporal opcode tests
+native_generic/run.sh: x64, recursion_unoptimized	generic temporal opcode tests
+native_generic/run.sh: x64, recursion_unoptimized-mixed	generic temporal opcode tests
+native_generic/run.sh: x64, callee	generic temporal opcode tests
+native_generic/run.sh: x64, callee-resume	generic temporal opcode tests
+native_generic/run.sh: x64, heap_arm	generic temporal opcode tests
+native_generic/run.sh: x64, relocated_globals	generic temporal opcode tests
+native_generic/run.sh: x64, loop_count	generic temporal opcode tests
+native_generic/run.sh: x64, loop_count-limit-145	generic temporal opcode tests
+native_generic/run.sh: x64, loop_count-limit-165	generic temporal opcode tests
+native_generic/run.sh: x64, loop_count-limit-175	generic temporal opcode tests
+native_generic/run.sh: x64, group_phi	generic temporal opcode tests
+native_generic/run.sh: x64, group_params	generic temporal opcode tests
+native_generic/run.sh: x64, group_params-result	generic temporal opcode tests
+native_generic/run.sh: x64, fault_fix	generic temporal opcode tests
+native_generic/run.sh: x64, trap_tail	generic temporal opcode tests
+native_generic/run.sh: x64, trap_tail_phi	generic temporal opcode tests
+native_generic/run.sh: x64, trap_text	generic temporal opcode tests
+native_generic/run.sh: x64, move	generic temporal opcode tests
+native_generic/run.sh: x64, foreign	generic temporal opcode tests
+native_generic/run.sh: x64, copy_write_order	generic temporal opcode tests
+native_generic/run.sh: x64, heap_move	generic temporal opcode tests
+native_generic/run.sh: x64, new_path	generic temporal opcode tests
+native_generic/run.sh: x64, nested_return	generic temporal opcode tests
+native_generic/run.sh: x64, jump_arm	generic temporal opcode tests
+native_generic/run.sh: x64, repair_regions	generic temporal opcode tests
+native_generic/run.sh: x64, fruit_stand	generic temporal opcode tests
+native_generic/run.sh: x64, stdin_echo	generic temporal opcode tests
+native_generic/run.sh: x64, splice	generic temporal opcode tests
+native_generic/run.sh: x64, splice-limit	generic temporal opcode tests
+native_generic/run.sh: x64, splice-stopped-80	generic temporal opcode tests
+native_generic/run.sh: x64, splice-stopped-512	generic temporal opcode tests
+native_generic/run.sh: x64, splice-mixed	generic temporal opcode tests
+native_generic/run.sh: x64, splice_trap	generic temporal opcode tests
+native_generic/run.sh: x64, splice_calls	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-display	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-failed-tail	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-rebind	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-divergent-640	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-divergent-4090	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-divergent-4096	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-divergent-8192	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads, clean work, 1	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads, removed work, 1	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads, equal clean and removed work, 1	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-ab-1	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-PP-1	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-DD-1	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-width-DD-1	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-width-DL-1	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads, clean work, 16	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads, removed work, 16	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads, equal clean and removed work, 16	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-ab-16	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-PP-16	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-DD-16	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-width-DD-16	generic temporal opcode tests
+native_generic/run.sh: x64, mixed_reads-width-DL-16	generic temporal opcode tests
+native_generic/run.sh: x64, failed_write	generic temporal opcode tests
+native_generic/run.sh: x64, failed_read	generic temporal opcode tests
+native_generic/run.sh: x64, failed_read-sparse-320	generic temporal opcode tests
+native_generic/run.sh: x64, failed_read-sparse-1280	generic temporal opcode tests
+native_generic/run.sh: x64, failed_read-sparse, equal read_probes	generic temporal opcode tests
+native_generic/run.sh: x64, release_moves	generic temporal opcode tests
+native_generic/run.sh: x64, numeric	generic temporal opcode tests
+native_generic/run.sh: x64, guards	generic temporal opcode tests
+native_generic/run.sh: x64, guards-limit-31	generic temporal opcode tests
+native_generic/run.sh: x64, guards-limit-32	generic temporal opcode tests
+native_generic/run.sh: x64, base64	generic temporal opcode tests
+native_generic/run.sh: x64, base64_unoptimized	generic temporal opcode tests
+native_generic/run.sh: x64, fruit_stand_unoptimized	generic temporal opcode tests
+native_generic/run.sh: x64, schedule_relabel	generic temporal opcode tests
+native_generic/run.sh: x64, schedule_relabel-11	generic temporal opcode tests
+native_generic/run.sh: x64, schedule_relabel-12	generic temporal opcode tests
+native_generic/run.sh: x64, schedule_permits	generic temporal opcode tests
+native_generic/run.sh: x64, schedule_permits-max	generic temporal opcode tests
+native_generic/run.sh: x64, multiple_signals	generic temporal opcode tests
+native_generic/run.sh: x64, multiple_signals-limit-23	generic temporal opcode tests
+native_generic/run.sh: x64, multiple_signals-limit-41	generic temporal opcode tests
+native_generic/run.sh: x64, multiple_signals-limit-100	generic temporal opcode tests
+native_generic/run.sh: x64, multiple_signals-limit-108	generic temporal opcode tests
+native_generic/run.sh: x64, multiple_signals-limit-109	generic temporal opcode tests
+native_generic/run.sh: x64, signal_reader	generic temporal opcode tests
+native_generic/run.sh: x64, threads	generic temporal opcode tests
+native_generic/run.sh: x64, permit_wait	generic temporal opcode tests
+native_generic/run.sh: x64, thread_fault	generic temporal opcode tests
+native_generic/run.sh: x64, thread_reuse	generic temporal opcode tests
+native_generic/run.sh: x64, thread_limit	generic temporal opcode tests
+native_generic/run.sh: x64, heap	generic temporal opcode tests
+native_generic/run.sh: x64, copied_block	generic temporal opcode tests
+native_generic/run.sh: x64, typed_copies	generic temporal opcode tests
+native_generic/run.sh: x64, deleted_middle	generic temporal opcode tests
+native_generic/run.sh: x64, storage_mix	generic temporal opcode tests
+native_generic/run.sh: x64, live_heap	generic temporal opcode tests
+native_generic/run.sh: x64, quotient	generic temporal opcode tests
+native_generic/run.sh: x64, range_scan	generic temporal opcode tests
+native_generic/run.sh: x64, local_resize	generic temporal opcode tests
+native_generic/run.sh: x64, bulk_expression	generic temporal opcode tests
+native_generic/run.sh: x64, bulk_expression-diagnostics	generic temporal opcode tests
+native_generic/run.sh: x64, parity	generic temporal opcode tests
+native_generic/run.sh: x64, parity-diagnostics	generic temporal opcode tests
+native_generic/run.sh: x64, branch_arms	generic temporal opcode tests
+native_generic/run.sh: x64, typed_blocks	generic temporal opcode tests
+native_generic/run.sh: x64, loop_exit	generic temporal opcode tests
+native_generic/run.sh: x64, loop_store	generic temporal opcode tests
+native_generic/run.sh: x64, store_value	generic temporal opcode tests
+native_generic/run.sh: x64, inactive_stack	generic temporal opcode tests
+native_generic/run.sh: x64, loop_decision	generic temporal opcode tests
+native_generic/run.sh: x64, literal_exit	generic temporal opcode tests
+native_generic/run.sh: x64, path_length	generic temporal opcode tests
+native_generic/run.sh: x64, final_iteration	generic temporal opcode tests
+native_generic/run.sh: x64, nested_loop	generic temporal opcode tests
+native_generic/run.sh: x64, inserted_visit	generic temporal opcode tests
+native_generic/run.sh: x64, growing_write	generic temporal opcode tests
+native_generic/run.sh: x64, conditional_marker	generic temporal opcode tests
+native_generic/run.sh: x64, edited_pool	generic temporal opcode tests
+native_generic/run.sh: x64, frame_task	generic temporal opcode tests
+native_generic/run.sh: x64, nested_inputs	generic temporal opcode tests
+native_generic/run.sh: x64, serial_frames	generic temporal opcode tests
+native_generic/run.sh: x64, last_visit	generic temporal opcode tests
+native_generic/run.sh: x64, carried_results	generic temporal opcode tests
+native_generic/run.sh: x64, unrolled_results	generic temporal opcode tests
+native_generic/run.sh: x64, last_phi	generic temporal opcode tests
+native_generic/run.sh: x64, loop_cleanup	generic temporal opcode tests
+native_generic/run.sh: x64, stack_phi	generic temporal opcode tests
+native_generic/run.sh: x64, wide_phi	generic temporal opcode tests
+native_generic/run.sh: x64, scalar_after	generic temporal opcode tests
+native_generic/run.sh: x64, slot_growth	generic temporal opcode tests
+native_generic/run.sh: x64, slot_worker	generic temporal opcode tests
+native_generic/run.sh: x64, local_release	generic temporal opcode tests
+native_generic/run.sh: x64, local_release_worker	generic temporal opcode tests
+native_generic/run.sh: x64, advanced_release	generic temporal opcode tests
+native_generic/run.sh: x64, heap_entry	generic temporal opcode tests
+native_generic/run.sh: x64, incoming_slot	generic temporal opcode tests
+native_generic/run.sh: x64, grown_loop	generic temporal opcode tests
+native_generic/run.sh: x64, fill_exit	generic temporal opcode tests
+native_generic/run.sh: x64, retained_resize	generic temporal opcode tests
+native_generic/run.sh: x64, heap_regions	generic temporal opcode tests
+native_generic/run.sh: x64, heap_branches	generic temporal opcode tests
+native_generic/run.sh: x64, bypass	generic temporal opcode tests
+native_generic/run.sh: x64, bypass_worker	generic temporal opcode tests
+native_generic/run.sh: x64, shifted_release	generic temporal opcode tests
+native_generic/run.sh: x64, switch_release	generic temporal opcode tests
+native_generic/run.sh: x64, conditional_release	generic temporal opcode tests
+native_generic/run.sh: x64, null_loop	generic temporal opcode tests
+native_generic/run.sh: x64, local_phi	generic temporal opcode tests
+native_generic/run.sh: x64, scalar_arm	generic temporal opcode tests
+native_generic/run.sh: x64, worker_select	generic temporal opcode tests
+native_generic/run.sh: x64, worker_phi	generic temporal opcode tests
+native_generic/run.sh: x64, worker_result	generic temporal opcode tests
+native_generic/run.sh: x64, worker_quotient	generic temporal opcode tests
+native_generic/run.sh: x64, worker_loop_exit	generic temporal opcode tests
+native_generic/run.sh: x64, worker_parallel	generic temporal opcode tests
+native_generic/run.sh: x64, worker_posts	generic temporal opcode tests
+native_generic/run.sh: x64, worker_return	generic temporal opcode tests
+native_generic/run.sh: x64, worker_nested_return	generic temporal opcode tests
+native_generic/run.sh: x64, paired_phi	generic temporal opcode tests
+native_generic/run.sh: x64, store_phi	generic temporal opcode tests
+native_generic/run.sh: x64, direct_store	generic temporal opcode tests
+native_generic/run.sh: x64, literal_store	generic temporal opcode tests
+native_generic/run.sh: x64, store_exit	generic temporal opcode tests
+native_generic/run.sh: x64, subtree	generic temporal opcode tests
+native_generic/run.sh: x64, frame_guard	generic temporal opcode tests
+native_generic/run.sh: x64, command_join	generic temporal opcode tests
+native_generic/run.sh: x64, duplicate trap	generic temporal opcode tests
+native_generic/run.sh: x64, stream_exit	generic temporal opcode tests
+native_generic/run.sh: x64, rot13	generic temporal opcode tests
+native_generic/run.sh: x64, repeated	generic temporal opcode tests
+native_generic/run.sh: x64, prefixes	generic temporal opcode tests
+native_generic/run.sh: x64, boundaries	generic temporal opcode tests
+native_generic/run.sh: x64, rot13_unoptimized	generic temporal opcode tests
+native_generic/run.sh: x64, rot13_unoptimized-sparse-320	generic temporal opcode tests
+native_generic/run.sh: x64, rot13_unoptimized-sparse-1280	generic temporal opcode tests
+native_generic/run.sh: x64, rot13_unoptimized-sparse, equal read_probes	generic temporal opcode tests
+native_generic/run.sh: x64, rolling_hash	generic temporal opcode tests
+native_generic/run.sh: x64, bulk_hash	generic temporal opcode tests
+native_generic/run.sh: x64, bulk_hash_unoptimized	generic temporal opcode tests
+native_generic/run.sh: x64, conditional_copy	generic temporal opcode tests
+native_generic/run.sh: x64, conditional_read	generic temporal opcode tests
+native_generic/run.sh: x64, jump_arm_inputs	generic temporal opcode tests
+native_generic/run.sh: x64, struct_return	generic temporal opcode tests
+native_generic/run.sh: x64, struct_return-limit	generic temporal opcode tests
+native_generic/run.sh: x64, float_return	generic temporal opcode tests
+native_generic/run.sh: x64, framed_stream	generic temporal opcode tests
+native_generic/run.sh: x64, framed_worker	generic temporal opcode tests
+native_generic/run.sh: x64, framed_cleanup	generic temporal opcode tests
+native_generic/run.sh: x64, framed_worker_exit	generic temporal opcode tests
+native_generic/run.sh: x64, fill_suffix	generic temporal opcode tests
+native_generic/run.sh: x64, fill_worker	generic temporal opcode tests
+native_generic/run.sh: x64, live_heap intervals	generic temporal opcode tests
+native_generic/run.sh: x64, borrowed_span intervals	generic temporal opcode tests
+native_generic/run.sh: wasm32, foreign_refused	generic temporal opcode tests
+native_generic/run.sh: wasm32, compiler_enum	generic temporal opcode tests
+native_generic/run.sh: wasm32, source_resize	generic temporal opcode tests
+native_generic/run.sh: wasm32, import_resize	generic temporal opcode tests
+native_generic/run.sh: wasm32, recursion	generic temporal opcode tests
+native_generic/run.sh: wasm32, recursion_unoptimized	generic temporal opcode tests
+native_generic/run.sh: wasm32, recursion_unoptimized-mixed	generic temporal opcode tests
+native_generic/run.sh: wasm32, callee	generic temporal opcode tests
+native_generic/run.sh: wasm32, heap_arm	generic temporal opcode tests
+native_generic/run.sh: wasm32, relocated_globals	generic temporal opcode tests
+native_generic/run.sh: wasm32, loop_count	generic temporal opcode tests
+native_generic/run.sh: wasm32, loop_count-limit-151	generic temporal opcode tests
+native_generic/run.sh: wasm32, loop_count-limit-145	generic temporal opcode tests
+native_generic/run.sh: wasm32, loop_count-limit-175	generic temporal opcode tests
+native_generic/run.sh: wasm32, group_phi	generic temporal opcode tests
+native_generic/run.sh: wasm32, group_params	generic temporal opcode tests
+native_generic/run.sh: wasm32, group_params-result	generic temporal opcode tests
+native_generic/run.sh: wasm32, fault_fix	generic temporal opcode tests
+native_generic/run.sh: wasm32, trap_tail	generic temporal opcode tests
+native_generic/run.sh: wasm32, trap_tail_phi	generic temporal opcode tests
+native_generic/run.sh: wasm32, trap_text	generic temporal opcode tests
+native_generic/run.sh: wasm32, move	generic temporal opcode tests
+native_generic/run.sh: wasm32, foreign	generic temporal opcode tests
+native_generic/run.sh: wasm32, copy_write_order	generic temporal opcode tests
+native_generic/run.sh: wasm32, heap_move	generic temporal opcode tests
+native_generic/run.sh: wasm32, new_path	generic temporal opcode tests
+native_generic/run.sh: wasm32, nested_return	generic temporal opcode tests
+native_generic/run.sh: wasm32, jump_arm	generic temporal opcode tests
+native_generic/run.sh: wasm32, repair_regions	generic temporal opcode tests
+native_generic/run.sh: wasm32, fruit_stand	generic temporal opcode tests
+native_generic/run.sh: wasm32, stdin_echo	generic temporal opcode tests
+native_generic/run.sh: wasm32, splice	generic temporal opcode tests
+native_generic/run.sh: wasm32, splice-limit	generic temporal opcode tests
+native_generic/run.sh: wasm32, splice-stopped-80	generic temporal opcode tests
+native_generic/run.sh: wasm32, splice-stopped-512	generic temporal opcode tests
+native_generic/run.sh: wasm32, splice-mixed	generic temporal opcode tests
+native_generic/run.sh: wasm32, splice_trap	generic temporal opcode tests
+native_generic/run.sh: wasm32, splice_calls	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-display	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-failed-tail	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-rebind	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-divergent-640	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-divergent-4090	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-divergent-4096	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-divergent-8192	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads, clean work, 1	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads, removed work, 1	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads, equal clean and removed work, 1	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-ab-1	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-PP-1	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-DD-1	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-width-DD-1	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-width-DL-1	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads, clean work, 16	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads, removed work, 16	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads, equal clean and removed work, 16	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-ab-16	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-PP-16	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-DD-16	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-width-DD-16	generic temporal opcode tests
+native_generic/run.sh: wasm32, mixed_reads-width-DL-16	generic temporal opcode tests
+native_generic/run.sh: wasm32, failed_write	generic temporal opcode tests
+native_generic/run.sh: wasm32, failed_read	generic temporal opcode tests
+native_generic/run.sh: wasm32, failed_read-sparse-320	generic temporal opcode tests
+native_generic/run.sh: wasm32, failed_read-sparse-1280	generic temporal opcode tests
+native_generic/run.sh: wasm32, failed_read-sparse, equal read_probes	generic temporal opcode tests
+native_generic/run.sh: wasm32, release_moves	generic temporal opcode tests
+native_generic/run.sh: wasm32, numeric	generic temporal opcode tests
+native_generic/run.sh: wasm32, guards	generic temporal opcode tests
+native_generic/run.sh: wasm32, guards-limit-37	generic temporal opcode tests
+native_generic/run.sh: wasm32, guards-limit-38	generic temporal opcode tests
+native_generic/run.sh: wasm32, base64	generic temporal opcode tests
+native_generic/run.sh: wasm32, base64_unoptimized	generic temporal opcode tests
+native_generic/run.sh: wasm32, fruit_stand_unoptimized	generic temporal opcode tests
+native_generic/run.sh: wasm32, schedule_relabel	generic temporal opcode tests
+native_generic/run.sh: wasm32, schedule_relabel-11	generic temporal opcode tests
+native_generic/run.sh: wasm32, schedule_relabel-12	generic temporal opcode tests
+native_generic/run.sh: wasm32, schedule_permits	generic temporal opcode tests
+native_generic/run.sh: wasm32, schedule_permits-max	generic temporal opcode tests
+native_generic/run.sh: wasm32, multiple_signals	generic temporal opcode tests
+native_generic/run.sh: wasm32, multiple_signals-limit-23	generic temporal opcode tests
+native_generic/run.sh: wasm32, multiple_signals-limit-41	generic temporal opcode tests
+native_generic/run.sh: wasm32, multiple_signals-limit-100	generic temporal opcode tests
+native_generic/run.sh: wasm32, multiple_signals-limit-108	generic temporal opcode tests
+native_generic/run.sh: wasm32, multiple_signals-limit-109	generic temporal opcode tests
+native_generic/run.sh: wasm32, signal_reader	generic temporal opcode tests
+native_generic/run.sh: wasm32, copied_block	generic temporal opcode tests
+native_generic/run.sh: wasm32, typed_copies	generic temporal opcode tests
+native_generic/run.sh: wasm32, deleted_middle	generic temporal opcode tests
+native_generic/run.sh: wasm32, storage_mix	generic temporal opcode tests
+native_generic/run.sh: wasm32, live_heap	generic temporal opcode tests
+native_generic/run.sh: wasm32, quotient	generic temporal opcode tests
+native_generic/run.sh: wasm32, range_scan	generic temporal opcode tests
+native_generic/run.sh: wasm32, local_resize	generic temporal opcode tests
+native_generic/run.sh: wasm32, bulk_expression	generic temporal opcode tests
+native_generic/run.sh: wasm32, bulk_expression-diagnostics	generic temporal opcode tests
+native_generic/run.sh: wasm32, parity	generic temporal opcode tests
+native_generic/run.sh: wasm32, parity-diagnostics	generic temporal opcode tests
+native_generic/run.sh: wasm32, branch_arms	generic temporal opcode tests
+native_generic/run.sh: wasm32, typed_blocks	generic temporal opcode tests
+native_generic/run.sh: wasm32, loop_exit	generic temporal opcode tests
+native_generic/run.sh: wasm32, loop_store	generic temporal opcode tests
+native_generic/run.sh: wasm32, store_value	generic temporal opcode tests
+native_generic/run.sh: wasm32, inactive_stack	generic temporal opcode tests
+native_generic/run.sh: wasm32, loop_decision	generic temporal opcode tests
+native_generic/run.sh: wasm32, literal_exit	generic temporal opcode tests
+native_generic/run.sh: wasm32, path_length	generic temporal opcode tests
+native_generic/run.sh: wasm32, final_iteration	generic temporal opcode tests
+native_generic/run.sh: wasm32, nested_loop	generic temporal opcode tests
+native_generic/run.sh: wasm32, inserted_visit	generic temporal opcode tests
+native_generic/run.sh: wasm32, growing_write	generic temporal opcode tests
+native_generic/run.sh: wasm32, conditional_marker	generic temporal opcode tests
+native_generic/run.sh: wasm32, nested_inputs	generic temporal opcode tests
+native_generic/run.sh: wasm32, serial_frames	generic temporal opcode tests
+native_generic/run.sh: wasm32, last_visit	generic temporal opcode tests
+native_generic/run.sh: wasm32, carried_results	generic temporal opcode tests
+native_generic/run.sh: wasm32, unrolled_results	generic temporal opcode tests
+native_generic/run.sh: wasm32, slot_growth	generic temporal opcode tests
+native_generic/run.sh: wasm32, local_release	generic temporal opcode tests
+native_generic/run.sh: wasm32, advanced_release	generic temporal opcode tests
+native_generic/run.sh: wasm32, heap_entry	generic temporal opcode tests
+native_generic/run.sh: wasm32, incoming_slot	generic temporal opcode tests
+native_generic/run.sh: wasm32, grown_loop	generic temporal opcode tests
+native_generic/run.sh: wasm32, fill_exit	generic temporal opcode tests
+native_generic/run.sh: wasm32, retained_resize	generic temporal opcode tests
+native_generic/run.sh: wasm32, heap_regions	generic temporal opcode tests
+native_generic/run.sh: wasm32, heap_branches	generic temporal opcode tests
+native_generic/run.sh: wasm32, bypass	generic temporal opcode tests
+native_generic/run.sh: wasm32, shifted_release	generic temporal opcode tests
+native_generic/run.sh: wasm32, subtree	generic temporal opcode tests
+native_generic/run.sh: wasm32, rot13	generic temporal opcode tests
+native_generic/run.sh: wasm32, repeated	generic temporal opcode tests
+native_generic/run.sh: wasm32, prefixes	generic temporal opcode tests
+native_generic/run.sh: wasm32, boundaries	generic temporal opcode tests
+native_generic/run.sh: wasm32, rot13_unoptimized	generic temporal opcode tests
+native_generic/run.sh: wasm32, rot13_unoptimized-sparse-320	generic temporal opcode tests
+native_generic/run.sh: wasm32, rot13_unoptimized-sparse-1280	generic temporal opcode tests
+native_generic/run.sh: wasm32, rot13_unoptimized-sparse, equal read_probes	generic temporal opcode tests
+native_generic/run.sh: wasm32, rolling_hash	generic temporal opcode tests
+native_generic/run.sh: wasm32, bulk_hash	generic temporal opcode tests
+native_generic/run.sh: wasm32, bulk_hash_unoptimized	generic temporal opcode tests
+native_generic/run.sh: wasm32, conditional_copy	generic temporal opcode tests
+native_generic/run.sh: wasm32, conditional_read	generic temporal opcode tests
+native_generic/run.sh: wasm32, jump_arm_inputs	generic temporal opcode tests
+native_generic/run.sh: wasm32, struct_return	generic temporal opcode tests
+native_generic/run.sh: wasm32, struct_return-limit	generic temporal opcode tests
+native_generic/run.sh: wasm32, float_return	generic temporal opcode tests
+native_generic/run.sh: wasm32, framed_stream	generic temporal opcode tests
+native_generic/run.sh: wasm32, framed_cleanup	generic temporal opcode tests
+native_generic/run.sh: wasm32, fill_suffix	generic temporal opcode tests
+native_generic/run.sh: wasm32, live_heap intervals	generic temporal opcode tests
+native_generic/run.sh: wasm32, borrowed_span intervals	generic temporal opcode tests
 tower-driver-tests --linking: a native archive with an exported callback	native link checks
 tower-driver-tests --linking: a WebAssembly archive with the built-in linker, twice the same bytes	native link checks
 tower-driver-tests --linking: WASI commands with the packaged library	native link checks

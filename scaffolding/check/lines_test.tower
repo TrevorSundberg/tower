@@ -37,12 +37,12 @@ test() {
 // All faults of a text, one per line.
 test() {
     var words: vector(u8*) = default;
-    var patterns: u8*[8] = {"+ret *1$", "-udiv", "1define", "+ashr", "1ashr", "-define", "1i32", "ret"};
+    var patterns: u8*[9] = {"+ret *1$", "-udiv", "1define", "2i32", "+ashr", "1ashr", "-define", "1i32", "ret"};
     foreach (var pattern in &patterns) { assert(vector_push(&words, pattern)); }
     var text = "define i32 @f()\n  ret i32 1\n";
     var faults: TextBuilder = default; defer faults.dispose();
-    lines_check("f.ll", text, &words, 0, 3, &faults);
+    lines_check("f.ll", text, &words, 0, 4, &faults);
     assert(span_equal(faults.span(), ""));
     lines_check("f.ll", text, &words, 0, words.length, &faults);
-    assert(span_equal(faults.span(), "f.ll has no line like ashr\nf.ll has no line like ashr\nf.ll must not have define i32 @f()\nf.ll has 2 lines like i32\nf.ll: a pattern begins with +, 1 or -, not like ret"));
+    assert(span_equal(faults.span(), "f.ll has no line like ashr\nf.ll has no line like ashr\nf.ll must not have define i32 @f()\nf.ll has 2 lines like i32\nf.ll: a pattern begins with +, a digit or -, not like ret"));
 }

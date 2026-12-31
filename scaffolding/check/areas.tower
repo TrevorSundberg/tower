@@ -29,6 +29,7 @@ import area_workers;
 import area_browser;
 import area_temporal;
 import area_opcodes;
+import area_generic;
 import area_dynamic;
 import area_generations;
 import area_download;
@@ -65,6 +66,7 @@ fn areas(check: Check*): void {
     area_browser(check);
     area_temporal(check);
     area_opcodes(check);
+    area_generic(check);
     area_dynamic(check);
     area_generations(check);
     area_download(check);

@@ -1,0 +1,88 @@
+import tower;
+import library.byte_span;
+import library.text_builder;
+import build;
+import steps;
+
+// Guests: programs that are compiled twice, as usual and so that their machine code writes down
+// every operation that it does. A program with both of them edits the input, repairs the
+// recorded one, and compares it with a fresh run of the usual one. The rows are in
+// area_opcodes.tower and area_generic.tower, one area for each way of recording.
+
+// Where the next guests run: "native" is machine code of this computer, "wasm32" is WebAssembly
+// in {node}. {opcode-library} is what every program with a guest needs.
+fn opcode_system(check: Check*, system: u8*): void {
+    set(check, "opcode-system", system);
+    if wasm_guests(check) {
+        set(check, "triple", "wasm32-unknown-unknown");
+        set(check, "opcode-library", "opcodes/wasm32/library opcodes/wasm32/runtime");
+        if has_part(check, "opcodes/wasm32/library") { return; }
+        unit(check, "opcodes/wasm32/library", "tests/native_opcodes/wasm_library.tower");
+        step(check, {name: "opcodes/wasm32/runtime.o", makes: "opcodes/wasm32/runtime.o",
+            run: "{clang} -target {triple} -O2 -ffreestanding -fno-builtin -mllvm -disable-loop-idiom-all -c {build}/compiler/share/tower/runtime-wasm32.ll -o {build}/opcodes/wasm32/runtime.o", ..default});
+        add_part(check, {name: "opcodes/wasm32/runtime", source: "compiler/units/runtime_browser.tower", ..default});
+        return;
+    }
+    set(check, "triple", "{own-triple}");
+    set(check, "opcode-library", "{posix} core/memory");
+    if has_part(check, "opcodes/threads") { return; }
+    if check.system == CheckSystem.Windows {
+        step(check, {name: "opcodes/threads source", makes: "opcodes/threads.tower",
+            run: "{check} do write {build}/opcodes/threads.tower 'import compiler.units.work_windows; import host.work_start_windows;'", ..default});
+        unit(check, "opcodes/threads", "{build}/opcodes/threads.tower");
+    } else { unit(check, "opcodes/threads", "host/work_{os}.tower"); }
+}
+fn wasm_guests(check: Check*): bool { return span_equal(value_of(check, "opcode-system"), "wasm32"); }
+
+// Makes {place}/recorded for the guest {guest}, and {usual}/fresh, which is the same for every
+// way of recording. A profile is a file that says how to record.
+fn opcode_objects(check: Check*, source: u8*, options: u8*, profile: u8*): void {
+    set(check, "guest-source", source ?? "whole_program_{guest}_fixture.tower");
+    set(check, "usual", "opcodes/{opcode-system}/{guest}");
+    var line: TextBuilder = default; defer line.dispose();
+    guest_compiler(&line, options);
+    line.text(" --execution-profile ").text(profile);
+    line.text(" --optimized-ir {build}/{place}/recorded.ll -o {build}/{place}/recorded.o --depfile {build}/{place}/recorded.d");
+    step(check, {name: "{place}/recorded.o", run: line_text(&line), makes: "{place}/recorded.o {place}/recorded.ll", depfile: "{build}/{place}/recorded.d", ..default});
+    add_part(check, {name: "{place}/recorded", source: "{guest-source}", ..default});
+
+    var fresh = filled(check, null, "{usual}/fresh"); defer free(fresh);
+    if has_part(check, fresh) { return; }
+    add_part(check, {name: fresh, source: "{guest-source}", ..default});
+    line.clear();
+    guest_compiler(&line, options);
+    line.text(" --optimized-ir {build}/{usual}/plain.ll -o {build}/{usual}/plain.o --depfile {build}/{usual}/plain.d");
+    step(check, {name: "{usual}/plain.o", run: line_text(&line), makes: "{usual}/plain.o {usual}/plain.ll", depfile: "{build}/{usual}/plain.d", ..default});
+    // The usual program gets other names for its start and for what it calls, so that both fit
+    // into one program and the comparing one sees what it reads and writes. That one can also
+    // find its variables and put back their first values, to run it again.
+    step(check, {name: "{usual}/fresh.ll", makes: "{usual}/fresh.ll",
+        run: "{build}/core/runtime-bind{exe} {build}/{usual}/plain.ll {build}/{usual}/fresh.ll tower_main fresh_root --if-declared platform_read fresh_read --if-declared platform_write fresh_write --if-declared clock_gettime fresh_clock_gettime --if-declared tower_print fresh_print --variables-start fresh_globals_start --variables-end fresh_globals_end --exports bound", ..default});
+    step(check, {name: "{usual}/fresh.o", makes: "{usual}/fresh.o",
+        run: "{clang} -target {triple} -Xclang -triple -Xclang {triple} -O2 -c {build}/{usual}/fresh.ll -o {build}/{usual}/fresh.o", ..default});
+}
+fn guest_compiler(line: TextBuilder*, options: u8*): void {
+    line.text("{tower} {scaffolding}/tests/{guest-source} --target {triple} --jobs 1 --emit object --foundation {scaffolding}/foundation.tower --numeric-semantics deterministic ").text(options);
+}
+
+// Makes {build}/NAME{exe} or {build}/NAME.wasm. `memory` are the words for the linker about the
+// memory of WebAssembly.
+fn opcode_program(check: Check*, name: u8*, parts: u8*, memory: u8*): void {
+    if !wasm_guests(check) { program(check, name, parts); return; }
+    set(check, "program", name);
+    var linked: LinkedParts = default; defer linked_parts_close(&linked);
+    link_parts(check, name, parts, &linked);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{llvm}/bin/wasm-ld{exe} --no-entry --stack-first ").text(memory);
+    line.text(" --export=main --export=malloc --allow-undefined");
+    linked_files(&linked, &line);
+    line.text(" -o {build}/{program}.wasm");
+    step(check, {name: "{program}.wasm", run: line_text(&line), makes: "{program}.wasm", ..default});
+}
+// Appends the command that starts such a program.
+fn opcode_command(check: Check*, line: TextBuilder*, name: u8*): void {
+    if !wasm_guests(check) { line.text("{build}/").text(name).text("{exe} "); return; }
+    // Node compiles everything before the clock starts, because the first repair would pay for
+    // code that the fresh run uses after it.
+    line.text("{node} --no-wasm-lazy-compilation --no-wasm-async-compilation {scaffolding}/tests/native_opcodes/wasm_host.mjs {build}/").text(name).text(".wasm ");
+}
