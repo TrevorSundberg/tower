@@ -10,13 +10,32 @@ import .library.work_budget_types;
 
 // Disposable revision analysis over shared grammar entities. Only lookup and
 // dependency indexes live here; declarations remain the authoritative nodes.
-struct SyntaxDependent {
-    owner: usize;
-    term: void*;
+// Every declaration is checked with all others, so each term looks up its name
+// once, before the first check.
+struct SyntaxValidationName {
+    text: u8*;
+    length: usize;
+    hash: usize;
+    rule: usize;    // or lr_none()
+    terminal: bool; // A token that rules can use has this name.
+    lexical: bool;  // This also counts skip rules.
 }
 
+struct SyntaxValidationTerm {
+    node: SyntaxNode*;
+    entity: void*;
+    owner: usize;
+    target: usize;  // the rule that it names, or lr_none()
+    terminal: bool;
+}
+
+struct SyntaxValidationSequence { node: SyntaxNode*; first: usize; count: usize; }
+
 struct SyntaxRuleState {
-    dependents: vector(SyntaxDependent);
+    first: usize;   // of its alternatives in `sequences`
+    edges: usize;   // of the terms that name it in `edges`
+    edge_count: usize;
+    lexical: bool;
     nullable: bool;
     productive: bool;
 }
@@ -28,6 +47,11 @@ struct SyntaxValidation {
     token_count: usize;
     kind: void*;
     states: vector(SyntaxRuleState);
+    sequences: vector(SyntaxValidationSequence);
+    terms: vector(SyntaxValidationTerm);
+    names: vector(SyntaxValidationName);
+    slots: vector(usize); // names by their hash, plus one
+    edges: vector(usize);
     pending: void**;
     queue: vector(usize);
     captures: vector(SyntaxNode*);
@@ -66,29 +90,94 @@ fn syntax_rule_find(rules: SyntaxRuleView*, count: usize, name: u8*, length: usi
     }
 }
 
-fn syntax_validation_find(value: SyntaxValidation*, name: u8*, length: usize): usize {
-    return syntax_rule_find(value.rules, value.count, name, length);
+// The slot of a name: an entry's number plus one, or zero where it can go.
+fn syntax_validation_slot(value: SyntaxValidation*, text: u8*, length: usize, hash: usize): usize* {
+    var mask = value.slots.length - 1;
+    var at = hash & mask;
+    loop {
+        var slot = &value.slots.data[at];
+        if *slot == 0 { return slot; }
+        var entry = &value.names.data[*slot - 1];
+        if entry.hash == hash && entry.length == length && bytes_compare(entry.text, length, text, length) == 0 { return slot; }
+        at = (at + 1) & mask;
+    }
 }
 
-fn syntax_validation_token(value: SyntaxValidation*, text: u8*, length: usize, skipped: bool): bool {
-    var index: usize = 0;
-    loop {
-        if index == value.token_count {
-            return false;
+fn syntax_validation_hash(text: u8*, length: usize): usize {
+    var hash: u32 = 2166136261;
+    for (var i = 0 .. length) { hash = (hash ^ convert(u32, text[i])) * 16777619; }
+    return convert(usize, hash ^ hash >> 15);
+}
+
+fn syntax_validation_entry(value: SyntaxValidation*, text: u8*, length: usize): SyntaxValidationName* {
+    var hash = syntax_validation_hash(text, length);
+    var slot = syntax_validation_slot(value, text, length, hash);
+    if *slot == 0 {
+        value.names.data[value.names.length++] = {text: text, length: length, hash: hash, rule: lr_none(), ..default};
+        *slot = value.names.length;
+    }
+    return &value.names.data[*slot - 1];
+}
+
+fn syntax_validation_name(value: SyntaxValidation*, text: u8*, length: usize): SyntaxValidationName* {
+    var slot = syntax_validation_slot(value, text, length, syntax_validation_hash(text, length));
+    return *slot == 0 ? null : &value.names.data[*slot - 1];
+}
+
+fn syntax_validation_find(value: SyntaxValidation*, name: u8*, length: usize): usize {
+    return syntax_validation_name(value, name, length) ?. rule ?? lr_none();
+}
+
+fn syntax_validation_index(value: SyntaxValidation*): bool {
+    var alternatives: usize = 0;
+    for (var i = 0 .. value.count) { alternatives += value.rules[i].count; }
+    var size: usize = 64;
+    while size < (value.count + value.token_count) * 2 { size *= 2; }
+    value.allocated = value.states.reserve(value.count) && value.sequences.reserve(alternatives)
+        && value.names.reserve(value.count + value.token_count) && value.slots.reserve(size) && value.queue.reserve(value.count);
+    if !value.allocated { return false; }
+    fill(value.states.data, 0, value.count * sizeof(SyntaxRuleState));
+    fill(value.slots.data, 0, size * sizeof(usize));
+    value.states.length = value.count;
+    value.slots.length = size;
+    for (var i = 0 .. value.token_count) {
+        var node = syntax_validation_node(value, value.tokens[i]);
+        var entry = syntax_validation_entry(value, node.name.data, node.name.length);
+        entry.lexical = true;
+        entry.terminal ||= node.kind != 3;
+    }
+    var terms: usize = 0;
+    for (var i = 0 .. value.count) {
+        var rule = &value.rules[i];
+        var entry = syntax_validation_entry(value, rule.name, rule.name_length);
+        entry.rule = i;
+        var state = &value.states.data[i];
+        state.lexical = entry.lexical;
+        state.first = value.sequences.length;
+        for (var alternative = 0 .. rule.count) {
+            var node = syntax_validation_node(value, rule.alternatives[alternative]);
+            value.sequences.data[value.sequences.length++] = {node: node, first: terms, count: node.items.length};
+            terms += node.items.length;
         }
-        var node = syntax_validation_node(value, value.tokens[index]);
-        var eligible = node.kind != 3;
-        if skipped {
-            eligible = true;
-        }
-        if eligible {
-            var order = bytes_compare(text, length, node.name.data, node.name.length);
-            if order == 0 {
-                return true;
+    }
+    value.allocated = value.terms.reserve(terms) && value.edges.reserve(terms);
+    if !value.allocated { return false; }
+    for (var i = 0 .. value.count) {
+        for (var alternative = 0 .. value.rules[i].count) {
+            var sequence = &value.sequences.data[value.states.data[i].first + alternative];
+            foreach (var entity in &sequence.node.items) {
+                var node = syntax_validation_node(value, entity);
+                var name = node.literal ? null : syntax_validation_name(value, node.text.data, node.text.length);
+                value.terms.data[value.terms.length++] = {node: node, entity: entity, owner: i,
+                    target: name ?. rule ?? lr_none(), terminal: name ?. terminal ?? false};
             }
         }
-        index++;
     }
+    return true;
+}
+
+fn syntax_validation_is(text: vector(u8)*, name: u8*, length: usize): bool {
+    return text.length == length && bytes_compare(text.data, length, name, length) == 0;
 }
 
 fn syntax_validation_append(value: SyntaxValidation*, text: u8*, length: usize): void {
@@ -165,34 +254,17 @@ fn syntax_validation_capture(value: SyntaxValidation*, term: SyntaxNode*): bool 
 }
 
 fn syntax_validation_terms(value: SyntaxValidation*): bool {
-    var index: usize = 0;
-    loop {
-        var done = index == value.count;
-        if done {
-            return true;
-        }
+    for (var index = 0 .. value.count) {
         var rule = &value.rules[index];
-        if syntax_validation_token(value, rule.name, rule.name_length, true) {
+        var state = &value.states.data[index];
+        if state.lexical {
             return syntax_validation_error(value, "Name already defines a token or skip rule: ", rule.name, rule.name_length);
         }
-        var alternative: usize = 0;
-        loop {
-            done = alternative == rule.count;
-            if done {
-                break;
-            }
-            var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
-            var ok = syntax_validation_captures(value, sequence.items.length);
-            if !ok {
-                return false;
-            }
-            var item: usize = 0;
-            loop {
-                done = item == sequence.items.length;
-                if done {
-                    break;
-                }
-                var term = syntax_validation_node(value, sequence.items.data[item]);
+        for (var alternative = 0 .. rule.count) {
+            var sequence = &value.sequences.data[state.first + alternative];
+            if !syntax_validation_captures(value, sequence.count) { return false; }
+            for (var item = 0 .. sequence.count) {
+                var term = value.terms.data[sequence.first + item].node;
                 if term.literal {
                     var status = syntax_literal_check(term.text.data, term.text.length);
                     if status != 0 {
@@ -204,39 +276,26 @@ fn syntax_validation_terms(value: SyntaxValidation*): bool {
                         return syntax_validation_error(value, "Unsupported token literal: ", term.text.data, term.text.length);
                     }
                 }
-                ok = syntax_validation_capture(value, term);
-                if !ok {
-                    return false;
-                }
-                item++;
+                if !syntax_validation_capture(value, term) { return false; }
             }
-            alternative++;
         }
-        index++;
     }
+    return true;
 }
 
-fn syntax_validation_has_capture(value: SyntaxValidation*, sequence: SyntaxNode*, capture: u8*): bool {
+fn syntax_validation_has_capture(value: SyntaxValidation*, sequence: SyntaxValidationSequence*, capture: u8*): bool {
     var length = syntax_text_length(capture);
-    var index: usize = 0;
-    loop {
-        if index == sequence.items.length {
-            return false;
-        }
-        var term = syntax_validation_node(value, sequence.items.data[index]);
-        var order = bytes_compare(term.capture.data, term.capture.length, capture, length);
-        if order == 0 {
-            return true;
-        }
-        index++;
+    for (var index = 0 .. sequence.count) {
+        if syntax_validation_is(&value.terms.data[sequence.first + index].node.capture, capture, length) { return true; }
     }
+    return false;
 }
 
-fn syntax_validation_required(value: SyntaxValidation*, sequence: SyntaxNode*, name: u8*, capture: u8*): bool {
+fn syntax_validation_required(value: SyntaxValidation*, sequence: SyntaxValidationSequence*, name: u8*, capture: u8*): bool {
     if syntax_validation_has_capture(value, sequence, capture) {
         return true;
     }
-    syntax_validation_location(value, sequence);
+    syntax_validation_location(value, sequence.node);
     syntax_validation_text(value, "Declaration rule ");
     syntax_validation_text(value, name);
     syntax_validation_text(value, " must preserve capture '");
@@ -259,10 +318,10 @@ fn syntax_validation_declaration(value: SyntaxValidation*, name: u8*, empty: boo
         if alternative == rule.count {
             return true;
         }
-        var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
+        var sequence = &value.sequences.data[value.states.data[index].first + alternative];
         alternative++;
         if empty {
-            if sequence.items.length == 0 {
+            if sequence.count == 0 {
                 continue;
             }
         }
@@ -302,108 +361,61 @@ fn syntax_validation_declaration(value: SyntaxValidation*, name: u8*, empty: boo
 fn syntax_validation_imports(value: SyntaxValidation*): bool {
     // Older editable declaration grammars may still capture Identifier directly.
     var index = syntax_validation_find(value, "ImportDeclaration", 17);
-    var present = index != lr_none();
-    if present {
-        var ok = syntax_validation_declaration(value, "ImportDeclaration", false, "name", null, null, null, false);
-        if !ok {
-            return false;
-        }
-        var rule = &value.rules[index];
-        for (var alternative = 0 .. rule.count) {
-            var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
-            var item: usize = 0;
+    if index != lr_none() {
+        if !syntax_validation_declaration(value, "ImportDeclaration", false, "name", null, null, null, false) { return false; }
+        for (var alternative = 0 .. value.rules[index].count) {
+            var sequence = &value.sequences.data[value.states.data[index].first + alternative];
             var aliased = false;
             var selected = false;
-            for(; item < sequence.items.length; item++) {
-                var term = syntax_validation_node(value, sequence.items.data[item]);
+            for (var item = 0 .. sequence.count) {
+                var term = value.terms.data[sequence.first + item].node;
                 // Editable grammars may also use braces around ordinary paths.
-                selected ||= !term.literal && bytes_compare(term.text.data, term.text.length, "ImportFrom", 10) == 0;
-                if term.literal {
-                    if bytes_compare(term.text.data, term.text.length, "as", 2) == 0 {
-                        aliased = true;
-                    }
-                }
+                selected ||= !term.literal && syntax_validation_is(&term.text, "ImportFrom", 10);
+                aliased ||= term.literal && syntax_validation_is(&term.text, "as", 2);
             }
             if selected && !syntax_validation_required(value, sequence, "ImportDeclaration", "selected") { return false; }
-            if aliased {
-                ok = syntax_validation_required(value, sequence, "ImportDeclaration", "alias");
-                if !ok {
-                    return false;
-                }
-            }
+            if aliased && !syntax_validation_required(value, sequence, "ImportDeclaration", "alias") { return false; }
         }
     }
     index = syntax_validation_find(value, "ImportName", 10);
-    present = index != lr_none();
-    if present {
-        var rule = &value.rules[index];
-        var alternative: usize = 0;
-        while alternative < rule.count {
-            var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
+    if index != lr_none() {
+        for (var alternative = 0 .. value.rules[index].count) {
+            var sequence = &value.sequences.data[value.states.data[index].first + alternative];
             var parent = syntax_validation_has_capture(value, sequence, "parent");
             var segments = syntax_validation_has_capture(value, sequence, "segments");
-            var valid = parent != segments;
-            if !valid {
-                syntax_validation_location(value, sequence);
+            if parent == segments {
+                syntax_validation_location(value, sequence.node);
                 syntax_validation_text(value, "ImportName must preserve exactly one capture: 'parent' or 'segments'");
                 return false;
             }
-            var item: usize = 0;
-            while item < sequence.items.length {
-                var term = syntax_validation_node(value, sequence.items.data[item]);
-                if !term.literal {
-                    var recursive = bytes_compare(term.text.data, term.text.length, "ImportName", 10) == 0;
-                    if recursive {
-                        valid = bytes_compare(term.capture.data, term.capture.length, "parent", 6) == 0;
-                        if !valid {
-                            syntax_validation_location(value, term);
-                            syntax_validation_text(value, "Recursive ImportName must preserve capture 'parent'");
-                            return false;
-                        }
-                    }
-                }
-                item = item + 1;
-            }
-            alternative = alternative + 1;
+            if !syntax_validation_recursive(value, sequence, "ImportName", "parent") { return false; }
         }
     }
     index = syntax_validation_find(value, "ImportPath", 10);
-    if index == lr_none() {
-        return true;
+    if index == lr_none() { return true; }
+    if !syntax_validation_declaration(value, "ImportPath", false, "segment", null, null, null, false) { return false; }
+    for (var alternative = 0 .. value.rules[index].count) {
+        var sequence = &value.sequences.data[value.states.data[index].first + alternative];
+        if !syntax_validation_recursive(value, sequence, "ImportPath", "previous") { return false; }
     }
-    var ok = syntax_validation_declaration(value, "ImportPath", false, "segment", null, null, null, false);
-    if !ok {
+    return true;
+}
+
+// Where one of these rules uses itself, the reader needs that part by its capture.
+fn syntax_validation_recursive(value: SyntaxValidation*, sequence: SyntaxValidationSequence*, name: u8*, capture: u8*): bool {
+    for (var item = 0 .. sequence.count) {
+        var term = value.terms.data[sequence.first + item].node;
+        if term.literal || !syntax_validation_is(&term.text, name, syntax_text_length(name))
+            || syntax_validation_is(&term.capture, capture, syntax_text_length(capture)) { continue; }
+        syntax_validation_location(value, term);
+        syntax_validation_text(value, "Recursive ");
+        syntax_validation_text(value, name);
+        syntax_validation_text(value, " must preserve capture '");
+        syntax_validation_text(value, capture);
+        syntax_validation_text(value, "'");
         return false;
     }
-    var rule = &value.rules[index];
-    var alternative: usize = 0;
-    loop {
-        var done = alternative == rule.count;
-        if done {
-            return true;
-        }
-        var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
-        var item: usize = 0;
-        loop {
-            done = item == sequence.items.length;
-            if done {
-                break;
-            }
-            var term = syntax_validation_node(value, sequence.items.data[item]);
-            var recursive = !term.literal;
-            recursive &&= bytes_compare(term.text.data, term.text.length, "ImportPath", 10) == 0;
-            if recursive {
-                ok = bytes_compare(term.capture.data, term.capture.length, "previous", 8) == 0;
-                if !ok {
-                    syntax_validation_location(value, term);
-                    syntax_validation_text(value, "Recursive ImportPath must preserve capture 'previous'");
-                    return false;
-                }
-            }
-            item++;
-        }
-        alternative++;
-    }
+    return true;
 }
 
 fn syntax_validation_declarations(value: SyntaxValidation*): bool {
@@ -422,86 +434,35 @@ fn syntax_validation_declarations(value: SyntaxValidation*): bool {
     return ok;
 }
 
-fn syntax_validation_wait(value: SyntaxValidation*, owner: usize, term: void*): bool {
-    if value.pending[owner] == null {
-        value.allocated = value.queue.push(owner);
-        if value.allocated {
-            value.pending[owner] = term;
-        }
-    }
-    return value.allocated;
+// Each rule waits once, so `queue` has room for all of them.
+fn syntax_validation_wait(value: SyntaxValidation*, owner: usize, term: void*): void {
+    if value.pending[owner] != null { return; }
+    value.pending[owner] = term;
+    value.queue.data[value.queue.length++] = owner;
 }
 
-fn syntax_validation_dependencies(value: SyntaxValidation*): bool {
-    var index: usize = 0;
-    loop {
-        var done = index == value.count;
-        if done {
-            break;
-        }
-        var rule = &value.rules[index];
-        var alternative: usize = 0;
-        loop {
-            done = alternative == rule.count;
-            if done {
-                break;
-            }
-            var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
-            var item: usize = 0;
-            loop {
-                done = item == sequence.items.length;
-                if done {
-                    break;
-                }
-                var entity = sequence.items.data[item];
-                var term = syntax_validation_node(value, entity);
-                item++;
-                if term.literal {
-                    continue;
-                }
-                if term.terminal_set {
-                    continue;
-                }
-                if syntax_validation_token(value, term.text.data, term.text.length, false) {
-                    continue;
-                }
-                var target = syntax_validation_find(value, term.text.data, term.text.length);
-                if target == lr_none() {
-                    syntax_validation_wait(value, index, entity);
-                } else {
-                    var edge: SyntaxDependent;
-                    edge.owner = index;
-                    edge.term = entity;
-                    value.allocated = lr_append(SyntaxDependent, &value.states.data[target].dependents, &edge);
-                }
-                if !value.allocated {
-                    return false;
-                }
-            }
-            alternative++;
-        }
-        index++;
+// A rule waits when a term names nothing, or a rule that waits.
+fn syntax_validation_dependencies(value: SyntaxValidation*): void {
+    foreach (var &term in &value.terms) {
+        if term.node.literal || term.node.terminal_set || term.terminal { continue; }
+        if term.target == lr_none() { syntax_validation_wait(value, term.owner, term.entity); }
+        else { value.states.data[term.target].edge_count++; }
     }
-    index = 0;
-    loop {
-        var done = index == value.queue.length;
-        if done {
-            return true;
+    if value.queue.length == 0 { return; }
+    var next: usize = 0;
+    foreach (var &state in &value.states) { state.edges = next; next += state.edge_count; state.edge_count = 0; }
+    for (var i = 0 .. value.terms.length) {
+        var term = &value.terms.data[i];
+        if term.node.literal || term.node.terminal_set || term.terminal || term.target == lr_none() { continue; }
+        var state = &value.states.data[term.target];
+        value.edges.data[state.edges + state.edge_count++] = i;
+    }
+    for (var at: usize = 0; at != value.queue.length; at++) {
+        var state = &value.states.data[value.queue.data[at]];
+        for (var i = 0 .. state.edge_count) {
+            var term = &value.terms.data[value.edges.data[state.edges + i]];
+            syntax_validation_wait(value, term.owner, term.entity);
         }
-        var owner = value.queue.data[index];
-        var edges = &value.states.data[owner].dependents;
-        var edge: usize = 0;
-        loop {
-            done = edge == edges.length;
-            if done {
-                break;
-            }
-            if !syntax_validation_wait(value, edges.data[edge].owner, edges.data[edge].term) {
-                return false;
-            }
-            edge++;
-        }
-        index++;
     }
 }
 
@@ -536,95 +497,29 @@ fn syntax_validation_root(value: SyntaxValidation*, name: u8*): bool {
     return false;
 }
 
-fn syntax_validation_optional(term: SyntaxNode*): bool {
-    var optional = term.repetition == 42;
-    if optional {
-        return true;
-    }
-    optional = term.repetition == 63;
-    return optional;
-}
-
 fn syntax_validation_properties(value: SyntaxValidation*): void {
-    loop {
-        var changed = false;
-        var index: usize = 0;
-        loop {
-            var done = index == value.count;
-            if done {
-                break;
-            }
-            var owner = index;
-            index++;
-            if value.pending[owner] != null {
-                continue;
-            }
-            var rule = &value.rules[owner];
+    var changed = true;
+    while changed {
+        changed = false;
+        for (var owner = 0 .. value.count) {
             var state = &value.states.data[owner];
-            var alternative: usize = 0;
-            loop {
-                done = alternative == rule.count;
-                if done {
-                    break;
-                }
-                var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
+            if value.pending[owner] != null || state.nullable && state.productive { continue; }
+            for (var alternative = 0 .. value.rules[owner].count) {
+                var sequence = &value.sequences.data[state.first + alternative];
                 var nullable = true;
                 var productive = true;
-                var item: usize = 0;
-                loop {
-                    done = item == sequence.items.length;
-                    if done {
-                        break;
-                    }
-                    var term = syntax_validation_node(value, sequence.items.data[item]);
-                    item++;
-                    if syntax_validation_optional(term) {
-                        continue;
-                    }
-                    var terminal = term.literal;
-                    if term.terminal_set {
-                        terminal = true;
-                    }
-                    if terminal {
-                        nullable = false;
-                        continue;
-                    }
-                    var target = syntax_validation_find(value, term.text.data, term.text.length);
-                    var found = target != lr_none();
-                    var empty = false;
-                    var produces = false;
-                    if found {
-                        empty = value.states.data[target].nullable;
-                        produces = value.states.data[target].productive;
-                    } else {
-                        produces = syntax_validation_token(value, term.text.data, term.text.length, false);
-                    }
-                    if !empty {
-                        nullable = false;
-                    }
-                    if !produces {
-                        productive = false;
-                    }
+                for (var item = 0 .. sequence.count) {
+                    var term = &value.terms.data[sequence.first + item];
+                    if term.node.repetition == b'*' || term.node.repetition == b'?' { continue; }
+                    if term.node.literal || term.node.terminal_set { nullable = false; continue; }
+                    var target = term.target == lr_none() ? null : &value.states.data[term.target];
+                    nullable &&= target ?. nullable ?? false;
+                    productive &&= target ?. productive ?? term.terminal;
                 }
-                if nullable {
-                    var fresh = !state.nullable;
-                    if fresh {
-                        state.nullable = true;
-                        changed = true;
-                    }
-                }
-                if productive {
-                    var fresh = !state.productive;
-                    if fresh {
-                        state.productive = true;
-                        changed = true;
-                    }
-                }
-                alternative++;
+                changed ||= nullable && !state.nullable || productive && !state.productive;
+                state.nullable ||= nullable;
+                state.productive ||= productive;
             }
-        }
-        if !changed {
-            return;
         }
     }
 }
@@ -637,56 +532,23 @@ fn syntax_validation_productive(value: SyntaxValidation*): bool {
             return false;
         }
     }
-    var index: usize = 0;
-    loop {
-        var done = index == value.count;
-        if done {
-            return true;
-        }
-        var owner = index;
-        index++;
-        if value.pending[owner] != null {
-            continue;
-        }
+    for (var owner = 0 .. value.count) {
+        if value.pending[owner] != null { continue; }
         var rule = &value.rules[owner];
-        var productive = value.states.data[owner].productive;
-        if !productive {
-            return syntax_validation_error(value, "Unproductive grammar rule: ", rule.name, rule.name_length);
-        }
-        var alternative: usize = 0;
-        loop {
-            done = alternative == rule.count;
-            if done {
-                break;
-            }
-            var sequence = syntax_validation_node(value, rule.alternatives[alternative]);
-            var item: usize = 0;
-            loop {
-                done = item == sequence.items.length;
-                if done {
-                    break;
-                }
-                var term = syntax_validation_node(value, sequence.items.data[item]);
-                item++;
-                if term.literal {
-                    continue;
-                }
-                var repeated = term.repetition == 42;
-                if term.repetition == 43 {
-                    repeated = true;
-                }
-                if repeated {
-                    var target = syntax_validation_find(value, term.text.data, term.text.length);
-                    if target != lr_none() {
-                        if value.states.data[target].nullable {
-                            return syntax_validation_error(value, "Cannot repeat nullable rule: ", term.text.data, term.text.length);
-                        }
-                    }
+        var state = &value.states.data[owner];
+        if !state.productive { return syntax_validation_error(value, "Unproductive grammar rule: ", rule.name, rule.name_length); }
+        for (var alternative = 0 .. rule.count) {
+            var sequence = &value.sequences.data[state.first + alternative];
+            for (var item = 0 .. sequence.count) {
+                var term = &value.terms.data[sequence.first + item];
+                if term.node.repetition != b'*' && term.node.repetition != b'+' || term.target == lr_none() { continue; }
+                if value.states.data[term.target].nullable {
+                    return syntax_validation_error(value, "Cannot repeat nullable rule: ", term.node.text.data, term.node.text.length);
                 }
             }
-            alternative++;
         }
     }
+    return true;
 }
 
 export fn syntax_validate(rules: SyntaxRuleView*, count: usize, tokens: void**, token_count: usize, kind: void*, error: vector(u8)*, offset: usize*, pending: void**): bool {
@@ -700,43 +562,30 @@ export fn syntax_validate_result(rules: SyntaxRuleView*, count: usize, tokens: v
         rules: rules, count: count, tokens: tokens, token_count: token_count, kind: kind,
         error: error, offset: offset, pending: pending, allocated: true, ..default
     };
-    var index: usize = 0;
-    for(; index != count; index++) {
-        pending[index] = null;
-    }
-    value.allocated = value.states.reserve(count);
-    var ok = value.allocated;
+    for (var i = 0 .. count) { pending[i] = null; }
+    var ok = syntax_validation_index(&value) && syntax_validation_terms(&value) && syntax_validation_declarations(&value);
     if ok {
-        var bytes = count *sizeof(SyntaxRuleState);
-        fill(value.states.data, 0, bytes);
-        value.states.length = count;
-        ok = syntax_validation_terms(&value);
+        syntax_validation_dependencies(&value);
+        ok = syntax_validation_root(&value, "GrammarDeclaration") && syntax_validation_root(&value, "GrammarTokenDeclaration")
+            && syntax_validation_root(&value, "GrammarSkipDeclaration") && syntax_validation_root(&value, "ImportDeclaration")
+            && syntax_validation_root(&value, "Statement");
     }
-    ok &&= syntax_validation_declarations(&value);
-    ok &&= syntax_validation_dependencies(&value);
-    ok &&= syntax_validation_root(&value, "GrammarDeclaration");
-    ok &&= syntax_validation_root(&value, "GrammarTokenDeclaration");
-    ok &&= syntax_validation_root(&value, "GrammarSkipDeclaration");
-    ok &&= syntax_validation_root(&value, "ImportDeclaration");
-    ok &&= syntax_validation_root(&value, "Statement");
     if ok {
         syntax_validation_properties(&value);
         ok = syntax_validation_productive(&value);
     }
-    index = 0;
-    for(; index != value.states.length; index++) {
-        vector_dispose(&value.states.data[index].dependents);
-    }
     value.states.dispose();
+    value.sequences.dispose();
+    value.terms.dispose();
+    value.names.dispose();
+    value.slots.dispose();
+    value.edges.dispose();
     value.queue.dispose();
     value.captures.dispose();
     if !value.allocated {
         *resource_error = WorkBudgetError.Memory;
         error.dispose();
-        index = 0;
-        for(; index != count; index++) {
-            pending[index] = null;
-        }
+        for (var i = 0 .. count) { pending[i] = null; }
         return false;
     }
     return ok;
