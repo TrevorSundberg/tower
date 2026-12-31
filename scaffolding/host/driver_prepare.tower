@@ -471,8 +471,8 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
                 options.profile = BackendExecutionProfile.TemporalFrameV1;
             }
         }
-        if !backend_x64_gnu_target(options.target) && !(backend_opcode_profile(options.profile)
-            && driver_same(options.target,"wasm32-unknown-unknown")) {
+        if !backend_x64_gnu_target(options.target) && !backend_x64_windows_target(options.target)
+            && !(backend_opcode_profile(options.profile) && driver_same(options.target,"wasm32-unknown-unknown")) {
             driver_error("Unsupported target for the requested temporal profile: ",options.target); return 1;
         }
         if backend_opcode_profile(options.profile) {

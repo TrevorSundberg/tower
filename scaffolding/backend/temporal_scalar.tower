@@ -9,6 +9,8 @@ import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import import_bindings;
 
+extern fn LLVMGetTarget(module: void*): u8*;
+
 // LLVM 19 C ABI. This pass consumes only the native backend's own verified IR.
 extern fn LLVMIsAInstruction(value: void*): void*;
 extern fn LLVMIsAConstantInt(value: void*): void*;
@@ -613,6 +615,13 @@ fn temporal_scalar_lower(b: Backend*): bool {
     LLVMSetInitializer(marker, identity);
     LLVMSetGlobalConstant(marker, 1);
     LLVMSetLinkage(marker, TemporalWeakODR);
-    LLVMSetSection(marker, ".tower.execution");
+    if backend_x64_windows_target(LLVMGetTarget(b.module)) {
+        // Several objects of a program may define the marker. Windows needs a COMDAT for that,
+        // because a weak symbol is only a second name there. Its programs have no room for a
+        // section name of more than 8 bytes, so the marker lies with the other constants.
+        LLVMSetComdat(marker, LLVMGetOrInsertComdat(b.module, marker_name));
+    } else {
+        LLVMSetSection(marker, ".tower.execution");
+    }
     return true;
 }

@@ -1,7 +1,7 @@
 # Native guest with a borrowed history frame
 
-The x86-64 GNU/Linux driver accepts `tower.temporal.frame.v1` followed by LF in
-an execution profile file. Each retained guest definition has one extra
+The compiler accepts `tower.temporal.frame.v1` followed by LF in an execution
+profile file, for x86-64 Linux and Windows. Each retained guest definition has one extra
 trailing pointer argument. The entry symbol is `tower_history_v1_` followed by
 its lowered public symbol name. Source argument positions, narrow integer
 extension attributes and the result ABI are preserved. Direct private calls

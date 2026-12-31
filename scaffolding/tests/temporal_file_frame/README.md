@@ -1,6 +1,6 @@
 # File-backed properties on a borrowed history frame
 
-Build the guest twice with the Linux x64 driver that supports
+Build the guest twice with a compiler for x64 Linux or Windows that supports
 `tower.temporal.frame.v1`. From the checkout root, using a scratch directory
 for the file that the fixture overwrites, run
 

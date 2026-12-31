@@ -111,8 +111,7 @@ export fn backend_open_codegen_cpu(triple: u8*, codegen: BackendCodegen, cpu: u8
     LLVMSetModuleDataLayout(b.module, b.layout);
     b.builder = LLVMCreateBuilderInContext(b.context);
     b.x64_gnu = backend_x64_gnu_target(triple);
-    b.scoped_x64_float = b.x64_gnu || backend_equal(triple, "x86_64-pc-windows-msvc")
-        || backend_equal(triple, "x86_64-w64-windows-gnu");
+    b.scoped_x64_float = b.x64_gnu || backend_x64_windows_target(triple);
     return b;
 }
 
@@ -158,8 +157,8 @@ export fn backend_enable_temporal_scalar(b: Backend*): bool {
 export fn backend_enable_temporal_profile(b: Backend*, profile: BackendExecutionProfile): bool {
     if profile != BackendExecutionProfile.TemporalScalarV1 && profile != BackendExecutionProfile.TemporalFrameV1 && !backend_opcode_profile(profile) { return false; }
     if b == null || backend_failed(b) || b.source_root != null || b.raw != null || b.optimized != null || b.object != null { return false; }
-    if !b.x64_gnu && !(backend_opcode_profile(profile) && b.wasm && b.pointer_bytes == 4) {
-        backend_fail(b, "Temporal scalar lowering requires an x86-64 GNU/Linux target");
+    if !b.scoped_x64_float && !(backend_opcode_profile(profile) && b.wasm && b.pointer_bytes == 4) {
+        backend_fail(b, "Temporal lowering requires x86-64 Linux or Windows, or WebAssembly for recorded opcodes");
         return false;
     }
     if b.float_lowering == FloatLowering.Native || b.float_lowering == FloatLowering.Automatic {

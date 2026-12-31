@@ -2847,6 +2847,6 @@ fn native_emit_recording(t: NativeLowering*, blocks: vector(NativeControlBlock)*
     // Repair descriptors describe guest edges before cancellation polls split their blocks.
     if !native_emit_call_entries(b.context,b.module,&t.calls.entries) { backend_fail(b,"Cannot emit temporal repair entries"); return false; }
     if (t.worker_step != null || t.poll_after.length != 0) && !native_polls(t,blocks) { return false; }
-    if b.x64_gnu { scalar_float_finish_scopes(b); }
+    if b.scoped_x64_float { scalar_float_finish_scopes(b); }
     return true;
 }

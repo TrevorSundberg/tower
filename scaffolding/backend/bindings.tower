@@ -41,6 +41,10 @@ extern fn LLVMSetLinkage(value: void*, linkage: u32): void;
 
 extern fn LLVMSetSection(value: void*, section: u8*): void;
 
+extern fn LLVMGetOrInsertComdat(module: void*, name: u8*): void*;
+
+extern fn LLVMSetComdat(value: void*, comdat: void*): void;
+
 extern fn LLVMAddGlobal(module: void*, type: void*, name: u8*): void*;
 
 extern fn LLVMSetInitializer(global: void*, value: void*): void;
