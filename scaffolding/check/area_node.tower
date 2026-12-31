@@ -16,6 +16,7 @@ import used_files;
 
 struct NodeTest {
     name: u8*;      // playground/tests/NAME.test.mjs
+    row: u8*;       // what its step is called after "node/", if that is not NAME
     count: u32;     // its tests. All of them have to pass
     images: u8*;    // what it loads from {build}, by the names in node_image
     sources: u8*;   // what it reads by names that it puts together: below {scaffolding}, or from
@@ -200,6 +201,7 @@ fn product_tests(tests: NodeTests*): void {
     node_test(tests, {name: "cross-compilation", count: 7, images: "tower cross", makes: "cross",
         sources: "tests/cross_target_program playground/tests/fixtures/cross_compilation/",
         with: "TOWER_CROSS_BUILD={build}/cross/..", reads: "{build}/targets", ..default});
+    published_compiler(tests);
     node_test(tests, {name: "dynamic-program", count: 3, images: "llvm dynamic", sources: "examples/dynamic_reload/", ..default});
     sources(tests, "playground/tests/roku/fixtures/ examples: collections functions match memory structs");
     sources(tests, "tests: backend_semantics narrow_output narrow_scalar llvm-scalar-idioms.json");
@@ -210,6 +212,18 @@ fn product_tests(tests: NodeTests*): void {
         sources: "playground/tests/roku/fixtures/ tests/backend_popcount", ..default});
     node_test(tests, {name: "roku/integers", count: 4, images: "tower packages", makes: "node/roku-integers",
         sources: "playground/tests/roku/fixtures/", with: "TOWER_TEST_ROKU_DEVICE={build}/node/roku-integers", ..default});
+}
+
+// The same with the compiler that the website had on 22 November, which brings its own language
+// and files for the systems. It still makes the same bytes, and today's page can still load it.
+fn published_compiler(tests: NodeTests*): void {
+    var check = tests.check;
+    step(check, {name: "node/published/targets", run: "{check} do copy {published-compiler}/targets {build}/node/published/targets", makes: "node/published/targets", ..default});
+    node_test(tests, {name: "cross-compilation", row: "cross-compilation-published", count: 7, images: "tower", makes: "node/published/cross",
+        sources: "tests/cross_target_program playground/tests/fixtures/cross_compilation/", reads: "{published-compiler} {build}/node/published/targets",
+        with: "TOWER_TEST_CROSS_WASM={published-compiler}/tower-cross.wasm.gz TOWER_CROSS_PRELUDE={published-compiler} TOWER_CROSS_BUILD={build}/node/published", ..default});
+    step(check, {name: "node/programs of the published compiler have their known bytes", silent: true,
+        run: "{check} do digests {repo}/playground/tests/fixtures/linker_handoff/published-target-executables.sha256 {build}/node/published/cross", ..default});
 }
 
 fn other_tests(check: Check*): void {
@@ -267,7 +281,7 @@ fn node_test(tests: NodeTests*, test: NodeTest): void {
     var check = tests.check; var used = &tests.used;
     set(check, "test", test.name);
     set(check, "part", test.only ?? "");
-    set(check, "row", filled(check, null, test.only == null ? "{test}" : "{test}-{part}"));
+    set(check, "row", test.row ?? filled(check, null, test.only == null ? "{test}" : "{test}-{part}"));
     var name = filled(check, null, "node/{row}");
     var with: TextBuilder = default; var reads: TextBuilder = default; var shows: TextBuilder = default;
     var words: vector(u8*) = default; var found: vector(u32) = default;

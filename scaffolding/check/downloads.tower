@@ -28,6 +28,8 @@ import steps;
 //                         qemu-aarch64, elsewhere qemu-system-x86_64{exe} and its like, and share
 //     {linux-kernels}     vmlinuz-virt-x86_64 and vmlinuz-virt-aarch64 for it. Not on Linux
 //     {linux-libc}        Debian's C library for programs that run there: x64 and arm64, with lib
+//     {published-compiler}    the website's compiler for other systems of 22 November, with its
+//                         language and targets. For the tests in area_node.tower
 //
 // fetch.tower does the work, once for all clones on a computer. Nothing has to be installed.
 // Where a program is there already, TOWER_FIRST_ROOT, TOWER_LLVM_ROOT, TOWER_NODE_ROOT,
@@ -103,6 +105,9 @@ fn tools(check: Check*): void {
     llvm_wasm(check);
     qemu(check);
     linux_libc(check);
+    var published: Archive = {"https://github.com/TrevorSundberg/tower/releases/download/linker_tower_production_8c51600f/f7545d65b019fdbb1e42d28da5b013f1abaceae8-prelude.tar",
+        "1416240cb26d81ec55f284d8db6bc21ddcef52987dc31501c4bbc0faf1977e43", ""};
+    download(check, "published-compiler", &published, 1);
 }
 
 // One archive has the first compiler and the program that starts the check. bootstrap/first.txt

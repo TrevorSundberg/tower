@@ -3,6 +3,7 @@ import {mkdir, readFile, readdir} from 'node:fs/promises';
 import {writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {gunzipSync} from 'node:zlib';
 import {backendTextPaths, testDataPaths, builtins, executeWasm, files, loadLLVM} from './compiler-fixtures.mjs';
 import {loadTower} from '../src/tower-host.mjs';
 import {targets, targetInputs} from '../src/targets.mjs';
@@ -21,6 +22,7 @@ await mkdir(output, {recursive:true});
 let bytes;
 try {
   bytes = await readFile(process.env.TOWER_TEST_CROSS_WASM ?? new URL('browser-wasi-llvm/tower-cross.wasm', build));
+  if (process.env.TOWER_TEST_CROSS_WASM?.endsWith('.gz')) bytes = gunzipSync(bytes);
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }

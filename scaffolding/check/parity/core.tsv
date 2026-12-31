@@ -82,3 +82,24 @@ tower-row-pool	language/rows shared by several threads
 tower-parser-tests: *	language/all tests of the parser	the same program, all in one step
 tower-live-syntax: *	language/suite live	the same program, all in one step
 tower-lr-analysis: *	language/suite lr-analysis	the same program, all in one step
+# The compiler for other systems that the website had on 22 November 2026, with today's page and tests. See published_compiler
+# in area_node.tower. Its twelve programs have pinned bytes, so they need not run each time.
+check-published-linker.sh: browser cross compiler: WebAssembly	node/cross-compilation-published
+check-published-linker.sh: browser cross compiler: Windows x64	node/cross-compilation-published
+check-published-linker.sh: browser cross compiler: Linux x64	node/cross-compilation-published
+check-published-linker.sh: browser cross compiler: Linux ARM64	node/cross-compilation-published
+check-published-linker.sh: browser cross compiler: macOS x64	node/cross-compilation-published
+check-published-linker.sh: browser cross compiler: macOS ARM64	node/cross-compilation-published
+check-published-linker.sh: native linker errors are recoverable and unknown targets are diagnosed	node/cross-compilation-published
+check-published-linker.sh: library-wasm.wasm has the pinned digest	node/programs of the published compiler have their known bytes	the test above runs it
+check-published-linker.sh: wasm.wasm has the pinned digest	node/programs of the published compiler have their known bytes	the test above runs it
+check-published-linker.sh: library-windows.exe has the pinned digest	node/programs of the published compiler have their known bytes	these bytes ran on Windows on 1 January 2027
+check-published-linker.sh: windows.exe has the pinned digest	node/programs of the published compiler have their known bytes	these bytes ran on Windows on 1 January 2027
+check-published-linker.sh: library-linux-arm.elf has the pinned digest	node/programs of the published compiler have their known bytes	these bytes ran in the small machine of the check on 1 January 2027
+check-published-linker.sh: library-linux.elf has the pinned digest	node/programs of the published compiler have their known bytes	these bytes ran in the small machine of the check on 1 January 2027
+check-published-linker.sh: linux-arm.elf has the pinned digest	node/programs of the published compiler have their known bytes	these bytes ran in the small machine of the check on 1 January 2027
+check-published-linker.sh: linux.elf has the pinned digest	node/programs of the published compiler have their known bytes	these bytes ran in the small machine of the check on 1 January 2027
+check-published-linker.sh: library-mac-arm.macho has the pinned digest	node/programs of the published compiler have their known bytes	the old check could not run it either
+check-published-linker.sh: library-mac.macho has the pinned digest	node/programs of the published compiler have their known bytes	the old check could not run it either
+check-published-linker.sh: mac-arm.macho has the pinned digest	node/programs of the published compiler have their known bytes	the old check could not run it either
+check-published-linker.sh: mac.macho has the pinned digest	node/programs of the published compiler have their known bytes	the old check could not run it either
