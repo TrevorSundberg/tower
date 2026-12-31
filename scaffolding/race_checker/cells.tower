@@ -1,0 +1,149 @@
+import tower;
+import .library.atomics;
+import clocks;
+import system;
+
+// What the checker remembers of 8 bytes of the program's memory: every access that a later
+// one can still race with. Each of them is a cell of 64 bits:
+//
+//     bits  0 to 7    which of the 8 bytes
+//     bit   8         a write
+//     bit   9         an ordinary access. Without it the access was atomic
+//     bit  10         in the first cell: a thread is changing the cells of these 8 bytes
+//                     in the last cell: the rest of it is the address of a group of more cells
+//     bits 11 to 31   when: the time of the thread, see clocks.tower
+//     bits 32 to 39   who: the slot of the thread, see threads.tower
+//     bits 40 to 63   where: the path of calls to the access, see paths.tower
+//
+// Zero is an empty cell. Memory that few threads use needs at most WordCells of them.
+//
+// LLVM has room for four accesses, and a fifth one replaces any of them by chance, so it can
+// miss a race. This checker keeps all that matter, as FastTrack does, and one thread at a time
+// changes them. So it finds the same race in every run in which the same things happen first.
+var CellBytes: u64 = 0xff;
+var CellWrite: u64 = 0x100;
+var CellPlain: u64 = 0x200;
+var CellMark: u64 = 0x400;
+var CellWhen: u64 = 0xfffff800;
+var CellWhoAndWhen: u64 = 0xfffffff800;
+var CellWhenShift: u64 = 11;
+var CellWhoShift: u64 = 32;
+var CellWhereShift: u64 = 40;
+var CellWhoMask: u64 = 0xff;
+var WordCells: usize = 4;
+var GroupCells: usize = 8;
+
+fn cell_when(cell: u64): u32 { return convert(u32, (cell & CellWhen) >>> CellWhenShift); }
+fn cell_who(cell: u64): usize { return convert(usize, (cell >>> CellWhoShift) & CellWhoMask); }
+fn cell_where(cell: u64): u32 { return convert(u32, cell >>> CellWhereShift); }
+
+// The thread has already recorded this access or a stronger one, and has published nothing
+// since then. Whatever races with the new one races with the recorded one too.
+//
+// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java read, write (the "same epoch" tests) adapted
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp ContainsSameAccess adapted
+//   Differs: FastTrack compares one variable, and this compares bytes and kinds as LLVM does
+fn cell_covers(cell: u64, access: u64): bool {
+    return ((cell ^ access) & (CellWhoAndWhen | CellMark)) == 0
+        && (access & ~cell & (CellBytes | CellWrite | CellPlain)) == 0;
+}
+
+// Common bytes, a write among the two, and not both atomic.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_shadow.h Shadow::IsBothReadsOrAtomic adapted
+fn cells_conflict(cell: u64, access: u64): bool {
+    return (cell & access & CellBytes) != 0 && ((cell | access) & (CellWrite | CellPlain)) == (CellWrite | CellPlain);
+}
+
+fn group_of(link: u64): u64* { return bits(u64*, link >>> CellWhenShift); }
+fn has_group(cell: u64): bool { return (cell & CellMark) != 0; }
+
+// Looks for an access that covers this one, without waiting for anybody. A group stays with
+// its 8 bytes for good, so another thread that works on them does no harm.
+fn cells_know(cells: u64*, access: u64): bool {
+    var last = WordCells - 1;
+    loop {
+        for (var i: usize = 0; i <= last; i++) { if cell_covers(cells[i], access) { return true; } }
+        if !has_group(cells[last]) { return false; }
+        cells = group_of(cells[last]);
+        last = GroupCells - 1;
+    }
+}
+
+fn word_enter(cells: u64*): u64 {
+    var low = bits(u32*, cells);
+    for (var round: u32 = 0; (tower_atomic_fetch_or_acq_rel_u32(low, CellMark) & CellMark) != 0; round++) { spin_wait(round); }
+    return cells[0] & ~CellMark;
+}
+// Writes the first cell and lets others in. The mark goes last, together with the time, so a
+// thread that only looks never takes half of a cell for a whole one.
+fn word_leave(cells: u64*, first: u64): void {
+    var halves = bits(u32*, cells);
+    halves[1] = convert(u32, first >>> CellWhoShift);
+    tower_atomic_store_release_u32(halves, convert(u32, first & 0xffffffff));
+}
+
+// Records an access. Returns zero, or an earlier access that races with it.
+//
+// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java read, write adapted
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp CheckRaces adapted
+//   Differs: FastTrack keeps the last write and the reads since then. Here an access stays
+//   until a later one covers its bytes and its kind. LLVM drops accesses by chance.
+fn cells_record(cells: u64*, access: u64, clock: Clock*): u64 {
+    var first = word_enter(cells);
+    var free: u64* = null;
+    var group = cells;
+    var last = WordCells - 1;
+    loop {
+        for (var i: usize = 0; i <= last; i++) {
+            var at = &group[i];
+            var cell = at == cells ? first : *at;
+            if i == last && has_group(cell) { break; }
+            if cell == 0 {
+                if free == null { free = at; }
+                continue;
+            }
+            if cell_covers(cell, access) { word_leave(cells, first); return 0; }
+            if cell_when(cell) > clock.times[cell_who(cell)] {
+                if cells_conflict(cell, access) { word_leave(cells, first); return cell; }
+                continue;
+            }
+            // It happened before this access. What this one covers has nothing more to say.
+            if (cell & ~access & (CellWrite | CellPlain)) != 0 { continue; }
+            var rest = cell & ~(access & CellBytes);
+            if (rest & CellBytes) == 0 {
+                rest = 0;
+                if free == null { free = at; }
+            }
+            if at == cells { first = rest; } else { *at = rest; }
+        }
+        if !has_group(group[last]) { break; }
+        group = group_of(group[last]);
+        last = GroupCells - 1;
+    }
+    if free == null {
+        // The last cell moves into a new group and makes room for its address.
+        var more = bits(u64*, race_memory(GroupCells * sizeof(u64)));
+        more[0] = group[last];
+        free = &more[1];
+        *free = access;
+        group[last] = (bits(u64, more) << CellWhenShift) | CellMark;
+    } else if free == cells { first = access; } else { *free = access; }
+    word_leave(cells, first);
+    return 0;
+}
+
+// Forgets what happened to the 8 bytes. `first` is zero, or the access that starts their new life.
+fn cells_reset(cells: u64*, first: u64): void {
+    var more = cells[WordCells - 1];
+    cells[0] = first;
+    for (var i: usize = 1; i < WordCells; i++) { cells[i] = 0; }
+    if !has_group(more) { return; }
+    cells[WordCells - 1] = more;
+    while has_group(more) {
+        var group = group_of(more);
+        more = group[GroupCells - 1];
+        for (var i: usize = 0; i < GroupCells - 1; i++) { group[i] = 0; }
+        if !has_group(more) { group[GroupCells - 1] = 0; }
+    }
+}

@@ -1,0 +1,172 @@
+import tower;
+import cells;
+import clocks;
+import paths;
+import system;
+
+// The threads of the checked program.
+//
+// A clock has SlotCount places, and a program may start many more threads, one after the
+// other. A thread takes the slot of an earlier one and goes on with its time, but only if
+// whoever starts it knows the end of the earlier one. Then everybody who learns something
+// from the new thread knows the earlier one as well, so the two are like a single thread.
+struct RaceThread {
+    // Read on every access.
+    stack_low: u64;
+    stack_size: u64;
+    now: u64;               // slot and time, as in a cell
+    top: Frame*;            // the function that it is in
+    frames_end: Frame*;
+
+    frames: Frame*;
+    next: RaceThread*;      // among all
+    next_ended: RaceThread*;
+    number: u32;            // 0 is the main thread
+    record: u32;
+    slot: usize;
+    clock: Clock;
+    cache: PathCache;
+}
+var FramesPerThread: usize = 65536;
+
+// What a report wants to know about a thread, also long after its end. A thread that runs
+// out of time gets another slot and another record.
+struct ThreadRecord {
+    number: u32;
+    starter: u32;           // number of the thread that started it
+    path: u32;              // where that was
+    slot: u32;
+    first: u32;             // the times in which the slot was its own
+    last: u32;
+}
+var RecordsAtOnce: u32 = 4096;
+var LastTime: u32 = 2097151; // 21 bits
+
+struct Slot { taken: bool; last: u32; }
+struct Threads {
+    busy: u32;
+    count: u32;             // threads so far
+    record_count: u32;
+    slot_count: usize;
+    all: RaceThread*;
+    ended: RaceThread*;
+    slots: Slot[SlotCount];
+    records: ThreadRecord*[4096];
+}
+var threads: Threads;
+
+fn record_at(record: u32): ThreadRecord* { return &threads.records[record / RecordsAtOnce][record % RecordsAtOnce]; }
+// The record of whoever had the slot at that time.
+fn record_of(slot: usize, time: u32): ThreadRecord* {
+    for (var i: u32 = 0; i < threads.record_count; i++) {
+        var record = record_at(i);
+        if record.slot == slot && record.first <= time && time <= record.last { return record; }
+    }
+    return null;
+}
+
+// Gives the thread a slot whose earlier users all ended before anything that it does.
+//
+// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java create (maxEpochPerTid) adapted
+//   Differs: a thread takes over a slot only when its starter knows the end of the earlier
+//   one. FastTrack leaves the choice to its host. LLVM hands slots out in turns, and when
+//   they are used up it forgets all accesses so far
+fn slot_take(thread: RaceThread*, starter: u32, path: u32): void {
+    var clock = &thread.clock;
+    var slot: usize = 0;
+    while slot < threads.slot_count {
+        var at = &threads.slots[slot];
+        if !at.taken && at.last < LastTime && at.last <= clock.times[slot] { break; }
+        slot++;
+    }
+    if slot == threads.slot_count {
+        if slot == SlotCount { race_refuse("the program has more than 256 threads that nothing orders"); }
+        threads.slot_count++;
+    }
+    threads.slots[slot].taken = true;
+    var time = threads.slots[slot].last + 1;
+    thread.slot = slot;
+    thread.now = (convert(u64, slot) << CellWhoShift) | (convert(u64, time) << CellWhenShift);
+    clock.times[slot] = time;
+    if clock.length <= slot { clock.length = slot + 1; }
+
+    thread.record = threads.record_count;
+    var piece = thread.record / RecordsAtOnce;
+    if convert(usize, piece) == countof(threads.records) { race_refuse("the program starts too many threads"); }
+    if thread.record % RecordsAtOnce == 0 {
+        threads.records[piece] = bits(ThreadRecord*, race_memory(RecordsAtOnce * sizeof(ThreadRecord)));
+    }
+    *record_at(thread.record) = {number: thread.number, starter: starter, path: path,
+        slot: convert(u32, slot), first: time, last: LastTime};
+    threads.record_count++;
+}
+fn slot_leave(thread: RaceThread*): void {
+    var time = cell_when(thread.now);
+    threads.slots[thread.slot] = {taken: false, last: time};
+    record_at(thread.record).last = time;
+}
+
+// What the thread does from now on is not part of what it has published so far.
+fn thread_tick(thread: RaceThread*): void {
+    var time = cell_when(thread.now) + 1;
+    if time < LastTime {
+        thread.now += convert(u64, 1) << CellWhenShift;
+        thread.clock.times[thread.slot] = time;
+        return;
+    }
+    spin_enter(&threads.busy);
+    var record = *record_at(thread.record);
+    slot_leave(thread);
+    threads.slots[thread.slot].last = LastTime;
+    slot_take(thread, record.starter, record.path);
+    spin_leave(&threads.busy);
+}
+
+// A thread that `starter` is about to start at `path`, or one that nobody has announced.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadCreate, ThreadStart adapted
+fn thread_open(starter: RaceThread*, path: u32): RaceThread* {
+    spin_enter(&threads.busy);
+    if threads.count == 0 { paths_start(); }
+    var thread = threads.ended;
+    if thread != null { threads.ended = thread.next_ended; }
+    else {
+        thread = bits(RaceThread*, race_memory(sizeof(RaceThread)));
+        thread.frames = bits(Frame*, race_memory(FramesPerThread * sizeof(Frame)));
+        thread.frames[0].path = PathStart;
+        thread.frames_end = thread.frames + FramesPerThread;
+        thread.next = threads.all;
+        threads.all = thread;
+    }
+    thread.top = thread.frames;
+    thread.number = threads.count++;
+    if starter != null { clock_copy(&thread.clock, &starter.clock); } else { clock_clear(&thread.clock); }
+    slot_take(thread, starter == null ? 0 : starter.number, path);
+    spin_leave(&threads.busy);
+    if starter != null { thread_tick(starter); }
+    return thread;
+}
+
+// The thread ends. `end` gets its clock for whoever waits for it, unless that is null.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadFinish adapted
+fn thread_close(thread: RaceThread*, end: Clock*): void {
+    if end != null { clock_copy(end, &thread.clock); }
+    spin_enter(&threads.busy);
+    slot_leave(thread);
+    thread.stack_size = 0;
+    thread.next_ended = threads.ended;
+    threads.ended = thread;
+    spin_leave(&threads.busy);
+}
+fn thread_of_stack(position: u64): RaceThread* {
+    spin_enter(&threads.busy);
+    defer spin_leave(&threads.busy);
+    for (var thread = threads.all; thread != null; thread = thread.next) {
+        if position - thread.stack_low < thread.stack_size { return thread; }
+    }
+    return null;
+}
+
+// The path to the instruction at `address` in the function that the thread is in.
+fn thread_path(thread: RaceThread*, address: u64): u32 { return instruction_path(&thread.cache, thread.top, address); }

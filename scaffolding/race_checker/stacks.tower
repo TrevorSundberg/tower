@@ -1,0 +1,54 @@
+import tower;
+import .library.link_name;
+import .library.optimization;
+import clocks;
+import paths;
+import shadow;
+import syncs;
+import system;
+import threads;
+
+// The checker finds the current thread by the stack that it runs on. That needs no storage
+// of the system for each thread, which Tower cannot name yet, and it is as quick.
+[llvm_intrinsic("llvm.stacksave.p0")] fn stack_position(): void* { var here: u8 = 0; return &here; }
+
+// A chunk remembers which thread's stack it was last. That may be out of date, or null.
+fn thread_known(): RaceThread* {
+    var here = bits(u64, stack_position());
+    var chunk = chunk_at(here);
+    if chunk == null { return null; }
+    var thread = chunk.owner;
+    return thread != null && here - thread.stack_low < thread.stack_size ? thread : null;
+}
+fn thread_now(): RaceThread* { return thread_known() ?? thread_found(); }
+
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn thread_found(): RaceThread* {
+    var here = bits(u64, stack_position());
+    var thread = thread_of_stack(here);
+    if thread == null {
+        // The program did not start this one. It is the main thread, or the system keeps it
+        // for work.
+        thread = thread_open(null, PathNone);
+        stack_enter(thread);
+        if thread.number != 0 { race_system_watch(bits(void*, thread)); }
+    }
+    chunk_open(here).owner = thread;
+    return thread;
+}
+
+// The thread runs on this stack from now on. Another one may have used that memory before.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadStart adapted
+//   Differs: LLVM lets the new thread write its whole stack. Here the stack starts empty
+fn stack_enter(thread: RaceThread*): void {
+    var low: u64 = 0;
+    var high: u64 = 0;
+    race_system_stack(&low, &high);
+    memory_forget(low, high - low);
+    syncs_forget(low, high - low);
+    thread.stack_low = low;
+    thread.stack_size = high - low;
+}
+// The thread ends. Its stack may soon belong to another one.
+export fn stack_leave(thread: void*): void { thread_close(bits(RaceThread*, thread), null); }

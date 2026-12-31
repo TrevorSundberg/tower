@@ -1,0 +1,105 @@
+import tower;
+import .library.atomics;
+import clocks;
+import shadow;
+import system;
+import threads;
+
+// Places in memory by which threads order each other: locks, semaphores and atomic values.
+// Each has the clock of those who published something there.
+struct Sync {
+    address: u64;
+    busy: u32;
+    next: u32;              // another one that starts in the same 8 bytes, or that is free
+    clock: Clock;
+}
+var SyncsAtOnce: u32 = 64;
+struct Syncs { busy: u32; count: u32; unused: u32; pieces: Sync*[16384]; }
+var syncs: Syncs;
+
+fn sync_at(number: u32): Sync* { return &syncs.pieces[number / SyncsAtOnce][number % SyncsAtOnce]; }
+fn sync_place(chunk: Chunk*, address: u64): u32* { return &chunk.syncs[convert(usize, (address & 0xffff) >>> 3)]; }
+fn sync_in(chunk: Chunk*, address: u64): Sync* {
+    if chunk == null || chunk.syncs == null { return null; }
+    var number = tower_atomic_load_acquire_u32(sync_place(chunk, address));
+    while number != 0 {
+        var sync = sync_at(number);
+        if sync.address == address { return sync; }
+        number = sync.next;
+    }
+    return null;
+}
+// Null if no thread has published anything there.
+fn sync_known(address: u64): Sync* { return sync_in(chunk_at(address), address); }
+fn sync_open(address: u64): Sync* {
+    var chunk = chunk_open(address);
+    var sync = sync_in(chunk, address);
+    if sync != null { return sync; }
+    spin_enter(&syncs.busy);
+    defer spin_leave(&syncs.busy);
+    if chunk.syncs == null { chunk.syncs = bits(u32*, race_memory(convert(usize, ChunkBytes) / 8 * sizeof(u32))); }
+    sync = sync_in(chunk, address);
+    if sync != null { return sync; }
+    var number = syncs.unused;
+    if number != 0 { syncs.unused = sync_at(number).next; }
+    else {
+        number = ++syncs.count;     // zero stands for none
+        var piece = convert(usize, number / SyncsAtOnce);
+        if piece == countof(syncs.pieces) { race_refuse("the program has too many locks and atomic values"); }
+        if syncs.pieces[piece] == null { syncs.pieces[piece] = bits(Sync*, race_memory(SyncsAtOnce * sizeof(Sync))); }
+    }
+    sync = sync_at(number);
+    var place = sync_place(chunk, address);
+    sync.address = address;
+    sync.next = *place;
+    clock_clear(&sync.clock);
+    tower_atomic_store_release_u32(place, number);
+    return sync;
+}
+// The memory gets a new owner, so nobody orders himself by what was there.
+fn syncs_forget(address: u64, size: u64): void {
+    var end = address + size;
+    while address < end {
+        var chunk = chunk_at(address);
+        var next = chunk_end(address, end);
+        if chunk != null && chunk.syncs != null {
+            for (var at = address; at < next; at = (at | 7) + 1) { sync_remove(sync_place(chunk, at)); }
+        }
+        address = next;
+    }
+}
+fn sync_remove(place: u32*): void {
+    if *place == 0 { return; }
+    spin_enter(&syncs.busy);
+    while *place != 0 {
+        var number = *place;
+        var sync = sync_at(number);
+        *place = sync.next;
+        sync.next = syncs.unused;
+        syncs.unused = number;
+    }
+    spin_leave(&syncs.busy);
+}
+
+// The thread learns what others have published there: it got the lock, or read the value.
+//
+// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java acquire adapted
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp Acquire, MutexPostLock adapted
+fn sync_learn(thread: RaceThread*, address: u64): void {
+    var sync = sync_known(address);
+    if sync == null { return; }
+    spin_enter(&sync.busy);
+    clock_join(&thread.clock, &sync.clock);
+    spin_leave(&sync.busy);
+}
+// The thread publishes what it knows, next to what others have published there.
+//
+// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java release adapted
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp Release, MutexUnlock adapted
+fn sync_publish(thread: RaceThread*, address: u64): void {
+    var sync = sync_open(address);
+    spin_enter(&sync.busy);
+    clock_join(&sync.clock, &thread.clock);
+    spin_leave(&sync.busy);
+    thread_tick(thread);
+}

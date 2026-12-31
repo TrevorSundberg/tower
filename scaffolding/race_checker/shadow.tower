@@ -1,0 +1,71 @@
+import tower;
+import cells;
+import system;
+import threads;
+
+// Where the checker keeps what it knows about an address. The program's memory is divided
+// into chunks of 64 KiB, and each that is in use has a chunk here with four cells for every
+// 8 bytes. Two tables lead from an address to its chunk, so nothing depends on where a
+// system puts programs, heaps and stacks.
+var ChunkBytes: u64 = 65536;
+var ChunkShift: u64 = 16;
+var RowShift: u64 = 32;
+var RowLength: usize = 65536;
+var ChunkHeader: usize = 4096;
+
+struct Chunk {
+    owner: RaceThread*;     // the thread whose stack is here
+    syncs: u32*;            // for every 8 bytes the first number of syncs.tower, or null
+    blocks: u32[128];       // a bit for every 16 bytes where a block of the heap starts
+}
+struct Shadow { busy: u32; rows: Chunk**[RowLength]; }
+var shadow: Shadow;
+
+fn chunk_at(address: u64): Chunk* {
+    var row = shadow.rows[convert(usize, (address >>> RowShift) & 0xffff)];
+    return row == null ? null : row[convert(usize, (address >>> ChunkShift) & 0xffff)];
+}
+fn chunk_open(address: u64): Chunk* {
+    var chunk = chunk_at(address);
+    if chunk != null { return chunk; }
+    spin_enter(&shadow.busy);
+    var row = &shadow.rows[convert(usize, (address >>> RowShift) & 0xffff)];
+    if *row == null { *row = bits(Chunk**, race_memory(RowLength * sizeof(usize))); }
+    var place = &(*row)[convert(usize, (address >>> ChunkShift) & 0xffff)];
+    if *place == null {
+        *place = bits(Chunk*, race_memory(ChunkHeader + convert(usize, ChunkBytes) / 8 * WordCells * sizeof(u64)));
+    }
+    chunk = *place;
+    spin_leave(&shadow.busy);
+    return chunk;
+}
+fn chunk_cells(chunk: Chunk*, address: u64): u64* {
+    return bits(u64*, bits(u8*, chunk) + ChunkHeader + convert(usize, address & 0xfff8) * WordCells);
+}
+
+// The bytes from address up to end that lie in the same 8 bytes as address, as in a cell.
+fn word_bytes(address: u64, end: u64): u64 {
+    var bytes = (CellBytes << (address & 7)) & CellBytes;
+    var next = (address | 7) + 1;
+    return next > end ? bytes & (CellBytes >>> (next - end)) : bytes;
+}
+
+// Forgets everything about memory that gets a new owner. Memory that no thread has used
+// needs nothing.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryResetRange adapted
+fn memory_forget(address: u64, size: u64): void {
+    var end = address + size;
+    while address < end {
+        var chunk = chunk_at(address);
+        var next = chunk_end(address, end);
+        if chunk != null { for (var at = address; at < next; at = (at | 7) + 1) { cells_reset(chunk_cells(chunk, at), 0); } }
+        address = next;
+    }
+}
+// Where the next chunk starts. Where no chunk of 4 GiB exists, those are skipped at once.
+fn chunk_end(address: u64, end: u64): u64 {
+    var row = shadow.rows[convert(usize, (address >>> RowShift) & 0xffff)];
+    var next = (address | ((convert(u64, 1) << (row == null ? RowShift : ChunkShift)) - 1)) + 1;
+    return next < end ? next : end;
+}

@@ -1,0 +1,30 @@
+import tower;
+import calls_posix;
+import stacks;
+import syncs;
+import system_macos;
+
+// The functions of macOS by which threads order each other.
+// tools/instrument_llvm.tower sends the calls of a checked program here.
+extern fn dispatch_semaphore_wait(signal: void*, timeout: u64): i64;
+extern fn dispatch_semaphore_signal(signal: void*): i64;
+extern fn os_unfair_lock_lock(gate: void*): void;
+extern fn os_unfair_lock_unlock(gate: void*): void;
+
+export fn race_call_os_unfair_lock_lock(gate: void*): void {
+    os_unfair_lock_lock(gate);
+    sync_learn(thread_now(), bits(u64, gate));
+}
+export fn race_call_os_unfair_lock_unlock(gate: void*): void {
+    sync_publish(thread_now(), bits(u64, gate));
+    os_unfair_lock_unlock(gate);
+}
+export fn race_call_dispatch_semaphore_signal(signal: void*): i64 {
+    sync_publish(thread_now(), bits(u64, signal));
+    return dispatch_semaphore_signal(signal);
+}
+export fn race_call_dispatch_semaphore_wait(signal: void*, timeout: u64): i64 {
+    var status = dispatch_semaphore_wait(signal, timeout);
+    if status == 0 { sync_learn(thread_now(), bits(u64, signal)); }
+    return status;
+}

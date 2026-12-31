@@ -1,0 +1,52 @@
+import tower;
+import .library.testing;
+import cells;
+import clocks;
+import paths;
+import scripted_system;
+import threads;
+
+// A thread takes over the place of an earlier one only if its starter knows that one's end.
+test() {
+    var main = thread_open(null, PathNone);
+    var end: Clock = default;
+    var first = thread_open(main, PathNone);
+    var slot = first.slot;
+    assert(main.number == 0 && first.number == 1 && slot != main.slot, "every thread that runs has its own place");
+    thread_close(first, &end);
+
+    var second = thread_open(main, PathNone);
+    assert(second.slot != slot, "the main thread has not waited for the first one");
+    clock_join(&main.clock, &end);
+    var third = thread_open(main, PathNone);
+    assert(third.slot == slot, "now it has");
+    assert(cell_when(third.now) > end.times[slot], "time goes on in the same place");
+
+    // Reports name the thread that was there at the time in question.
+    assert(record_of(slot, end.times[slot]).number == 1 && record_of(slot, cell_when(third.now)).number == 3, "both have a record");
+    assert(record_of(slot, cell_when(third.now)).starter == 0 && threads.count == 4, "who started it, and how many there were");
+}
+
+// What a thread did before it started another one happened before everything the other one does.
+test() {
+    var parent = thread_open(null, PathNone);
+    var before = cell_when(parent.now);
+    var child = thread_open(parent, PathNone);
+    assert(child.clock.times[parent.slot] == before, "the child knows its parent up to the start");
+    assert(cell_when(parent.now) == before + 1 && parent.clock.times[parent.slot] == before + 1, "and nothing after it");
+    assert(parent.clock.times[child.slot] == 0 || parent.clock.times[child.slot] < cell_when(child.now), "the parent knows nothing about the child");
+}
+
+// A thread that has used up the time of its place goes on in another one and still knows itself.
+test() {
+    var thread = thread_open(null, PathNone);
+    var slot = thread.slot;
+    thread.now = (convert(u64, slot) << CellWhoShift) | (convert(u64, LastTime - 1) << CellWhenShift);
+    thread.clock.times[slot] = LastTime - 1;
+    var record = thread.record;
+    thread_tick(thread);
+    assert(thread.slot != slot && cell_who(thread.now) == thread.slot, "another place");
+    assert(thread.clock.times[slot] == LastTime - 1, "it knows all that it did in the old one");
+    assert(record_of(slot, LastTime - 1).number == thread.number && record_at(thread.record).number == thread.number, "it is the same thread");
+    assert(thread.record != record && threads.slots[slot].last == LastTime, "nobody gets the old place");
+}

@@ -1,0 +1,46 @@
+import tower;
+import system;
+
+// Implements system.tower on Windows x64 and arm64.
+extern fn VirtualAlloc(address: void*, bytes: usize, kind: u32, access: u32): void*;
+extern fn SwitchToThread(): i32;
+extern fn GetStdHandle(which: u32): void*;
+extern fn WriteFile(file: void*, text: u8*, length: u32, written: u32*, overlapped: void*): i32;
+extern fn GetCurrentProcess(): void*;
+extern fn TerminateProcess(process: void*, status: u32): i32;
+extern fn GetCurrentThreadStackLimits(low: u64*, high: u64*): void;
+extern fn GetModuleHandleExW(flags: u32, address: u64, module: u64*): i32;
+extern fn FlsAlloc(callback: function(void, void*)): u32;
+extern fn FlsSetValue(index: u32, value: void*): i32;
+extern fn stack_leave(thread: void*): void;
+
+var ReserveAndCommit: u32 = 0x3000;
+var ReadAndWrite: u32 = 4;
+var StandardError: u32 = 4294967284;    // -12
+var ModuleOfAddress: u32 = 6;           // and do not count it as used
+
+export fn race_system_memory(bytes: usize): void* { return VirtualAlloc(null, bytes, ReserveAndCommit, ReadAndWrite); }
+export fn race_system_pause(): void { SwitchToThread(); }
+export fn race_system_write(text: u8*, length: usize): void {
+    var written: u32 = 0;
+    WriteFile(GetStdHandle(StandardError), text, convert(u32, length), &written, null);
+}
+export fn race_system_stop(status: i32): void { TerminateProcess(GetCurrentProcess(), convert(u32, status)); }
+export fn race_system_stack(low: u64*, high: u64*): void { GetCurrentThreadStackLimits(low, high); }
+export fn race_system_program(address: u64): u64 {
+    var module: u64 = 0;
+    return GetModuleHandleExW(ModuleOfAddress, address, &module) == 0 ? 0 : module;
+}
+
+// Windows calls stack_leave with the value of every thread that ends.
+struct WatchedThreads { busy: u32; known: bool; index: u32; }
+var watched_threads: WatchedThreads;
+export fn race_system_watch(thread: void*): void {
+    spin_enter(&watched_threads.busy);
+    if !watched_threads.known {
+        watched_threads.index = FlsAlloc(stack_leave);
+        watched_threads.known = true;
+    }
+    spin_leave(&watched_threads.busy);
+    if FlsSetValue(watched_threads.index, thread) == 0 { race_refuse("Windows cannot tell when a thread ends"); }
+}

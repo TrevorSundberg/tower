@@ -1,0 +1,52 @@
+import tower;
+import .library.link_name;
+import system;
+
+// The part of system.tower that Linux and macOS share, for x64 and arm64.
+extern fn mmap(address: void*, bytes: usize, access: i32, kind: i32, file: i32, offset: i64): void*;
+extern fn sched_yield(): i32;
+extern fn write(file: i32, text: u8*, length: usize): i64;
+[link_name("_exit")] extern fn exit_now(status: i32): void;
+extern fn pthread_key_create(key: usize*, destructor: function(void, void*)): i32;
+extern fn pthread_setspecific(key: usize, value: void*): i32;
+extern fn dladdr(address: u64, found: AddressPlace*): i32;
+extern fn stack_leave(thread: void*): void;
+
+struct AddressPlace { file: u8*; start: u64; name: u8*; address: u64; }
+var ReadAndWrite: i32 = 3;
+var NoMemory: u64 = 0xffffffffffffffff;
+var StandardError: i32 = 2;
+
+// `kind` differs between the two systems.
+fn posix_memory(bytes: usize, kind: i32): void* {
+    var memory = mmap(null, bytes, ReadAndWrite, kind, -1, 0);
+    return bits(u64, memory) == NoMemory ? null : memory;
+}
+export fn race_system_pause(): void { sched_yield(); }
+export fn race_system_write(text: u8*, length: usize): void {
+    while length != 0 {
+        var written = write(StandardError, text, length);
+        if written <= 0 { return; }
+        text += convert(usize, written);
+        length -= convert(usize, written);
+    }
+}
+export fn race_system_stop(status: i32): void { exit_now(status); }
+export fn race_system_program(address: u64): u64 {
+    var found: AddressPlace = default;
+    return dladdr(address, &found) == 0 ? 0 : found.start;
+}
+
+// The system calls stack_leave with the value of every thread that ends. The key has 4 bytes
+// on Linux and 8 on macOS, and both take it by value.
+struct WatchedThreads { busy: u32; known: bool; key: usize; }
+var watched_threads: WatchedThreads;
+export fn race_system_watch(thread: void*): void {
+    spin_enter(&watched_threads.busy);
+    if !watched_threads.known {
+        if pthread_key_create(&watched_threads.key, stack_leave) != 0 { race_refuse("the system cannot tell when a thread ends"); }
+        watched_threads.known = true;
+    }
+    spin_leave(&watched_threads.busy);
+    if pthread_setspecific(watched_threads.key, thread) != 0 { race_refuse("the system cannot tell when a thread ends"); }
+}

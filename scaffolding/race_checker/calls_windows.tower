@@ -1,0 +1,114 @@
+import tower;
+import blocks;
+import calls;
+import clocks;
+import heap;
+import stacks;
+import started;
+import syncs;
+import system;
+import system_windows;
+
+// The functions of Windows by which threads start, end and order each other, and its heap.
+// tools/instrument_llvm.tower sends the calls of a checked program here.
+extern fn CreateThread(security: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void*;
+extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
+extern fn CloseHandle(handle: void*): i32;
+extern fn AcquireSRWLockExclusive(gate: void*): void;
+extern fn ReleaseSRWLockExclusive(gate: void*): void;
+extern fn SleepConditionVariableSRW(condition: void*, gate: void*, milliseconds: u32, flags: u32): i32;
+extern fn CreateThreadpoolWork(callback: function(void, void*, void*, void*), argument: void*, environment: void*): void*;
+extern fn SubmitThreadpoolWork(work: void*): void;
+extern fn WaitForThreadpoolWorkCallbacks(work: void*, cancel: i32): void;
+extern fn CloseThreadpoolWork(work: void*): void;
+extern fn HeapAlloc(heap: void*, flags: u32, size: usize): void*;
+extern fn HeapFree(heap: void*, flags: u32, pointer: void*): i32;
+
+export fn race_call_CreateThread(security: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void* {
+    var start = started_open(bits(void*, entry), argument, *return_place());
+    var handle = CreateThread(security, stack, race_thread_entry, bits(void*, start), flags, id);
+    if handle == null { started_failed(start); } else { started_name(start, handle); }
+    return handle;
+}
+fn race_thread_entry(argument: void*): u32 {
+    var start = bits(Started*, argument);
+    stack_enter(start.thread);
+    var status = bits(function(u32, void*), start.entry)(start.argument);
+    started_end(start);
+    return status;
+}
+// Zero: the thread has ended, so whoever asked knows all that it did.
+export fn race_call_WaitForSingleObject(handle: void*, milliseconds: u32): u32 {
+    var status = WaitForSingleObject(handle, milliseconds);
+    var start = status == 0 ? started_at(handle) : null;
+    if start != null { clock_join(&thread_now().clock, &start.end); }
+    return status;
+}
+export fn race_call_CloseHandle(handle: void*): i32 {
+    // Afterwards Windows may give the same number to something else.
+    var start = started_take(handle);
+    if start != null { started_leave(start); }
+    return CloseHandle(handle);
+}
+
+export fn race_call_AcquireSRWLockExclusive(gate: void*): void {
+    AcquireSRWLockExclusive(gate);
+    sync_learn(thread_now(), bits(u64, gate));
+}
+export fn race_call_ReleaseSRWLockExclusive(gate: void*): void {
+    sync_publish(thread_now(), bits(u64, gate));
+    ReleaseSRWLockExclusive(gate);
+}
+// Leaves the gate while it sleeps. Waking somebody up orders nothing, only the gate does.
+export fn race_call_SleepConditionVariableSRW(condition: void*, gate: void*, milliseconds: u32, flags: u32): i32 {
+    sync_publish(thread_now(), bits(u64, gate));
+    var status = SleepConditionVariableSRW(condition, gate, milliseconds, flags);
+    sync_learn(thread_now(), bits(u64, gate));
+    return status;
+}
+
+// Work for the threads that Windows keeps. Whoever hands it in publishes at its address, and
+// the end of each call publishes just behind that.
+struct GivenWork { callback: function(void, void*, void*, void*); argument: void*; }
+var WorkEnd: u64 = 8;
+export fn race_call_CreateThreadpoolWork(callback: function(void, void*, void*, void*), argument: void*, environment: void*): void* {
+    var given = bits(GivenWork*, race_memory(sizeof(GivenWork)));
+    *given = {callback: callback, argument: argument};
+    return CreateThreadpoolWork(race_work_entry, bits(void*, given), environment);
+}
+fn race_work_entry(instance: void*, argument: void*, work: void*): void {
+    var given = bits(GivenWork*, argument);
+    sync_learn(thread_now(), bits(u64, work));
+    given.callback(instance, given.argument, work);
+    sync_publish(thread_now(), bits(u64, work) + WorkEnd);
+}
+export fn race_call_SubmitThreadpoolWork(work: void*): void {
+    sync_publish(thread_now(), bits(u64, work));
+    SubmitThreadpoolWork(work);
+}
+export fn race_call_WaitForThreadpoolWorkCallbacks(work: void*, cancel: i32): void {
+    WaitForThreadpoolWorkCallbacks(work, cancel);
+    sync_learn(thread_now(), bits(u64, work) + WorkEnd);
+}
+export fn race_call_CloseThreadpoolWork(work: void*): void {
+    syncs_forget(bits(u64, work), WorkEnd + 1);
+    CloseThreadpoolWork(work);
+}
+
+export fn race_call_HeapAlloc(heap: void*, flags: u32, size: usize): void* {
+    if size > LargestBlock { return null; }
+    return heap_open(thread_now(), HeapAlloc(heap, flags, size + sizeof(Block)), size, *return_place());
+}
+export fn race_call_HeapFree(heap: void*, flags: u32, pointer: void*): i32 {
+    return HeapFree(heap, flags, pointer == null ? null : heap_close(thread_now(), pointer, *return_place()));
+}
+// A new block for every size, so whoever still uses the old one is found.
+export fn race_call_HeapReAlloc(heap: void*, flags: u32, pointer: void*, size: usize): void* {
+    var thread = thread_now();
+    if size > LargestBlock { return null; }
+    var memory = heap_open(thread, HeapAlloc(heap, flags, size + sizeof(Block)), size, *return_place());
+    if memory == null { return null; }
+    heap_carry(pointer, memory, size);
+    HeapFree(heap, flags, heap_close(thread, pointer, *return_place()));
+    return memory;
+}

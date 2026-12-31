@@ -1,0 +1,122 @@
+import tower;
+import .library.atomics;
+import .library.decimal_text;
+import .library.hex_text;
+import .library.optimization;
+import blocks;
+import cells;
+import paths;
+import system;
+import threads;
+
+// The text about a race. The first one ends the program, because everything after it may
+// already work with wrong values.
+//
+//     ==================
+//     DATA RACE: two threads use the same memory, at least one of them writes, and nothing orders them.
+//
+//     This access: write of 4 bytes at 0x1f2a5c10 by thread 2
+//         #0 count (program+0x1a2b)
+//         #1 work
+//
+//     Earlier access: read of 8 bytes at 0x1f2a5c10 by the main thread
+//         ...
+//
+// "program+0x1a2b" is the place behind the instruction, counted from where the program's file
+// starts in memory. llvm-objdump and debuggers find it.
+struct Report { busy: u32; length: usize; text: u8[65536]; }
+var report: Report;
+var PathLines: usize = 64;
+
+fn put_bytes(text: u8*, length: usize): void {
+    if report.length + length > countof(report.text) { return; }
+    copy(&report.text[report.length], text, length);
+    report.length += length;
+}
+fn put(text: u8*): void {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    put_bytes(text, length);
+}
+fn put_number(value: u64): void {
+    var digits: DecimalText;
+    put_bytes(&digits[0], decimal_unsigned(&digits[0], value));
+}
+fn put_address(address: u64): void {
+    var digits: HexDigits;
+    var count: usize = 1;
+    while count < HexDigitCapacity && (address >>> convert(u64, count * 4)) != 0 { count++; }
+    put("0x");
+    put_bytes(&digits[0], hex_unsigned(&digits[0], address, count));
+}
+fn put_place(address: u64): void { put("program+"); put_address(address - race_system_program(address)); }
+fn put_thread(number: u32): void {
+    if number == 0 { put("the main thread"); } else { put("thread "); put_number(number); }
+}
+
+// One line for each function, the innermost first.
+fn put_path(path: u32): void {
+    var instruction: u64 = 0;
+    for (var line: usize = 0; path > PathCut && line < PathLines; ) {
+        var step = path_at(path);
+        path = step.before & ~PathInstruction;
+        if (step.before & PathInstruction) != 0 { instruction = step.value; continue; }
+        put("    #"); put_number(line++); put(" "); put(bits(u8*, step.value));
+        if instruction != 0 { put(" ("); put_place(instruction); put(")"); instruction = 0; }
+        put("\n");
+    }
+    if instruction != 0 { put("    "); put_place(instruction); put("\n"); }
+    if path != PathStart { put("    ...\n"); }
+    put("\n");
+}
+fn put_access(which: u8*, cell: u64, address: u64, size: u64, number: u32): void {
+    put(which);
+    if (cell & CellPlain) == 0 { put("atomic "); }
+    put((cell & CellWrite) != 0 ? "write of " : "read of ");
+    put_number(size); put(" bytes at "); put_address(address); put(" by "); put_thread(number); put("\n");
+    put_path(cell_where(cell));
+}
+fn put_memory(address: u64): void {
+    var block = block_around(address);
+    var thread = thread_of_stack(address);
+    if block != null {
+        put("The memory is in a block of "); put_number(block.size); put(" bytes at "); put_address(bits(u64, block + 1));
+        put(". It was allocated by "); put_thread(record_at(block.record).number); put("\n");
+        put_path(block.path);
+    } else if thread != null {
+        put("The memory is on the stack of "); put_thread(thread.number); put(".\n\n");
+    } else if race_system_program(address) != 0 {
+        put("The memory is a global variable at "); put_place(address); put(".\n\n");
+    }
+}
+fn put_start(record: ThreadRecord*): void {
+    if record.number == 0 { return; }
+    put("Thread "); put_number(record.number);
+    if record.path == PathNone { put(" belongs to the system.\n\n"); return; }
+    put(" was started by "); put_thread(record.starter); put("\n");
+    put_path(record.path);
+}
+
+// `word` is the address of the 8 bytes that both cells are about. `access` came last and has
+// this address and size.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_report.cpp PrintReport, PrintMop, PrintLocation adapted
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn report_race(thread: RaceThread*, word: u64, access: u64, earlier: u64, address: u64, size: u64): void {
+    // One report is enough. Other threads that find something wait here for the end.
+    while tower_atomic_exchange_acq_rel_u32(&report.busy, 1) != 0 { race_system_pause(); }
+    var other = record_of(cell_who(earlier), cell_when(earlier));
+    var first = word;
+    while (earlier & (convert(u64, 1) << (first & 7))) == 0 { first++; }
+    var last = word | 7;
+    while (earlier & (convert(u64, 1) << (last & 7))) == 0 { last--; }
+    put("==================\nDATA RACE: two threads use the same memory, at least one of them writes, and nothing orders them.\n\n");
+    put_access("This access: ", access, address, size, thread.number);
+    put_access("Earlier access: ", earlier, first, last - first + 1, other.number);
+    put_memory(first);
+    put_start(record_at(thread.record));
+    put_start(other);
+    put("==================\n");
+    race_system_write(&report.text[0], report.length);
+    race_system_stop(RaceFound);
+}

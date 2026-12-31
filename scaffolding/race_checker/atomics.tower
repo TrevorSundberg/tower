@@ -1,0 +1,82 @@
+import tower;
+import .library.atomics;
+import accesses;
+import cells;
+import clocks;
+import syncs;
+import system;
+import threads;
+
+// Atomic operations of the program. The checker carries them out itself, one at a time for
+// each address, so it knows for certain which store a load has read.
+enum AtomicKind: u8 { Load, Store, Exchange, Add, Or, Compare }
+struct AtomicCall {
+    kind: AtomicKind;
+    address: void*;
+    size: u64;
+    value: u64;
+    wanted: u64;        // Compare: stores only if it finds this
+    order: i32;         // as C++ counts them: relaxed, consume, acquire, release, both, both in one order for all
+    failure: i32;       // Compare: the order if it stores nothing
+}
+fn order_learns(order: i32): bool { return order == 1 || order == 2 || order >= 4; }
+fn order_publishes(order: i32): bool { return order >= 3; }
+
+fn atomic_load(address: void*, size: u64): u64 {
+    match size {
+        1 => { return *bits(u8*, address); }
+        2 => { return *bits(u16*, address); }
+        4 => { return tower_atomic_load_acquire_u32(bits(u32*, address)); }
+        _ => { return *bits(u64*, address); }
+    }
+}
+fn atomic_store(address: void*, size: u64, value: u64): void {
+    match size {
+        1 => { *bits(u8*, address) = convert(u8, value & 0xff); }
+        2 => { *bits(u16*, address) = convert(u16, value & 0xffff); }
+        4 => { tower_atomic_store_release_u32(bits(u32*, address), convert(u32, value & 0xffffffff)); }
+        _ => { *bits(u64*, address) = value; }
+    }
+}
+
+// Where threads publish at an address, or null if this load has nothing to learn. A store
+// first opens the place and then stores, so a load that reads its value finds the place too.
+// Only words of 4 bytes have loads that keep this order on every processor.
+fn atomic_place(call: AtomicCall*, address: u64): Sync* {
+    if call.kind != AtomicKind.Load { return sync_open(address); }
+    if !order_learns(call.order) { return null; }
+    if call.size != 4 { return sync_open(address); }
+    atomic_load(call.address, call.size);
+    return sync_known(address);
+}
+
+// Returns the value from before the operation.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_interface_atomic.cpp AtomicLoad, AtomicStore, AtomicRMW, AtomicCAS adapted
+//   Differs: a relaxed store takes away what earlier stores have published, because a load
+//   that reads it learns nothing from them. LLVM leaves that out and says so. A comparison
+//   that fails counts as a read
+fn atomic_call(thread: RaceThread*, call: AtomicCall*, where: u64): u64 {
+    var address = bits(u64, call.address);
+    var sync = atomic_place(call, address);
+    if sync != null { spin_enter(&sync.busy); }
+    var before = atomic_load(call.address, call.size);
+    var stores = call.kind != AtomicKind.Load && (call.kind != AtomicKind.Compare || before == call.wanted);
+    var order = call.kind == AtomicKind.Compare && !stores ? call.failure : call.order;
+    if sync != null && call.kind != AtomicKind.Store && order_learns(order) { clock_join(&thread.clock, &sync.clock); }
+    access_record(thread, address, call.size, stores ? CellWrite : 0, where, 0);
+    var publishes = stores && order_publishes(order);
+    if stores {
+        var after = call.value;
+        if call.kind == AtomicKind.Add { after += before; }
+        if call.kind == AtomicKind.Or { after |= before; }
+        // Operations that read and store at once carry on with what earlier stores have
+        // published there. A plain store begins anew.
+        if call.kind == AtomicKind.Store { clock_clear(&sync.clock); }
+        if publishes { clock_join(&sync.clock, &thread.clock); }
+        atomic_store(call.address, call.size, after);
+    }
+    if sync != null { spin_leave(&sync.busy); }
+    if publishes { thread_tick(thread); }
+    return before;
+}

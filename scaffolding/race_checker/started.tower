@@ -1,0 +1,77 @@
+import tower;
+import clocks;
+import paths;
+import stacks;
+import system;
+import threads;
+
+// The threads that the program has started. Each is needed until the thread has ended and
+// the program has let go of its handle.
+struct Started {
+    entry: void*;       // what the program wants to run, a function
+    argument: void*;
+    thread: RaceThread*;
+    end: Clock;         // what the thread knew when it ended
+    handle: void*;      // the system's name for it
+    holders: u32;
+    next: Started*;
+}
+struct StartedThreads { busy: u32; first: Started*; unused: Started*; }
+var started: StartedThreads;
+
+// Before the system starts it. `where` is the instruction behind the call.
+fn started_open(entry: void*, argument: void*, where: u64): Started* {
+    var thread = thread_now();
+    spin_enter(&started.busy);
+    var start = started.unused;
+    if start != null { started.unused = start.next; }
+    spin_leave(&started.busy);
+    if start == null { start = bits(Started*, race_memory(sizeof(Started))); }
+    start.entry = entry;
+    start.argument = argument;
+    start.thread = thread_open(thread, thread_path(thread, where));
+    start.holders = 2;
+    return start;
+}
+// The system has started it.
+fn started_name(start: Started*, handle: void*): void {
+    spin_enter(&started.busy);
+    start.handle = handle;
+    start.next = started.first;
+    started.first = start;
+    spin_leave(&started.busy);
+}
+// The system has not started it.
+fn started_failed(start: Started*): void {
+    thread_close(start.thread, null);
+    start.holders = 1;
+    started_leave(start);
+}
+// The last thing that the thread does.
+fn started_end(start: Started*): void {
+    thread_close(start.thread, &start.end);
+    started_leave(start);
+}
+fn started_leave(start: Started*): void {
+    spin_enter(&started.busy);
+    if --start.holders == 0 { start.next = started.unused; started.unused = start; }
+    spin_leave(&started.busy);
+}
+
+// Null if the handle belongs to something else.
+fn started_at(handle: void*): Started* {
+    spin_enter(&started.busy);
+    defer spin_leave(&started.busy);
+    for (var start = started.first; start != null; start = start.next) { if start.handle == handle { return start; } }
+    return null;
+}
+// The program is about to let go of the handle. The caller calls started_leave when it is done.
+fn started_take(handle: void*): Started* {
+    spin_enter(&started.busy);
+    defer spin_leave(&started.busy);
+    for (var place = &started.first; *place != null; place = &(*place).next) {
+        var start = *place;
+        if start.handle == handle { *place = start.next; return start; }
+    }
+    return null;
+}

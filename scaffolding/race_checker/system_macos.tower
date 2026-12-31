@@ -1,0 +1,14 @@
+import tower;
+import system_posix;
+
+// The part of system.tower that only macOS has.
+extern fn pthread_self(): usize;
+extern fn pthread_get_stackaddr_np(thread: usize): u64; // its upper end
+extern fn pthread_get_stacksize_np(thread: usize): u64;
+
+// MAP_PRIVATE and MAP_ANON.
+export fn race_system_memory(bytes: usize): void* { return posix_memory(bytes, 0x1002); }
+export fn race_system_stack(low: u64*, high: u64*): void {
+    *high = pthread_get_stackaddr_np(pthread_self());
+    *low = *high - pthread_get_stacksize_np(pthread_self());
+}

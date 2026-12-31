@@ -1,0 +1,59 @@
+import tower;
+import .library.optimization;
+import cells;
+import report;
+import shadow;
+import stacks;
+import threads;
+
+// Every access of the program to its memory comes here.
+
+// Checks and records an access of any size. `where` is the address of the instruction
+// behind it, and `path` is its path if somebody knows it already, otherwise zero.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp UnalignedMemoryAccess, MemoryAccessRangeT adapted
+fn access_record(thread: RaceThread*, address: u64, size: u64, kind: u64, where: u64, path: u32): void {
+    var end = address + size;
+    for (var at = address; at < end; at = (at | 7) + 1) {
+        var cells = chunk_cells(chunk_open(at), at);
+        var access = thread.now | kind | word_bytes(at, end);
+        if cells_know(cells, access) { continue; }
+        if path == 0 { path = thread_path(thread, where); }
+        access |= convert(u64, path) << CellWhereShift;
+        var earlier = cells_record(cells, access, &thread.clock);
+        if earlier != 0 { report_race(thread, at & ~convert(u64, 7), access, earlier, address, size); }
+    }
+}
+[optimize(OptimizeNoInline)]
+fn access_slowly(address: u64, size: u64, kind: u64, where: u64): void {
+    access_record(thread_now(), address, size, kind, where, 0);
+}
+
+// Almost all accesses repeat one that is in the first cells already.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryAccess adapted
+[optimize(OptimizeAlwaysInline)]
+fn access(address: u64, size: u64, kind: u64, where: u64): void {
+    var thread = thread_known();
+    var chunk = chunk_at(address);
+    var offset = address & 7;
+    if thread != null && chunk != null && offset + size <= 8 {
+        var wanted = thread.now | kind | (((convert(u64, 1) << size) - 1) << offset);
+        var cells = chunk_cells(chunk, address);
+        if cell_covers(cells[0], wanted) || cell_covers(cells[1], wanted) || cell_covers(cells[2], wanted)
+            || cell_covers(cells[3], wanted) { return; }
+    }
+    access_slowly(address, size, kind, where);
+}
+
+// Memory gets a new owner. That counts as a write, so whoever uses it by an old address
+// without order is found. Large blocks only start empty, because a cell for each of their
+// words would need more memory than the program itself.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryRangeImitateWrite adapted
+var LargeBlock: u64 = 65536;
+fn memory_renew(thread: RaceThread*, address: u64, size: u64, path: u32): void {
+    if size > LargeBlock { memory_forget(address, size); return; }
+    var access = thread.now | CellWrite | CellPlain | CellBytes | (convert(u64, path) << CellWhereShift);
+    for (var at = address; at < address + size; at += 8) { cells_reset(chunk_cells(chunk_open(at), at), access); }
+}

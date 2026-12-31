@@ -1,0 +1,21 @@
+import tower;
+import library.byte_span;
+import steps;
+
+// Data races between threads, found by our own checker in scaffolding/race_checker.
+fn area_threads(check: Check*): void {
+    checker_tests(check);
+}
+
+// The parts of the checker that need no system, in the interpreter.
+fn checker_tests(check: Check*): void {
+    var tests = span_split("cells threads accesses", " ");
+    foreach (var &test in &tests) {
+        var name = check_copy(*test);
+        set(check, "module", name);
+        free(name);
+        step(check, {name: "threads/checker {module}", run: "{first} --test {scaffolding}/race_checker/{module}_test.tower --foundation {scaffolding}/foundation.tower",
+            reads: "{scaffolding}/race_checker {scaffolding}/library {scaffolding}/host {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
+            shows: "passed for", ..default});
+    }
+}

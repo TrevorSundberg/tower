@@ -1,0 +1,35 @@
+import tower;
+import calls;
+import clocks;
+import stacks;
+import started;
+import threads;
+
+// The start and the end of threads on Linux and macOS.
+// tools/instrument_llvm.tower sends the calls of a checked program here.
+extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+
+export fn race_call_pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32 {
+    var start = started_open(bits(void*, entry), argument, *return_place());
+    var status = pthread_create(thread, attributes, race_thread_entry, bits(void*, start));
+    if status != 0 { started_failed(start); } else { started_name(start, bits(void*, *thread)); }
+    return status;
+}
+fn race_thread_entry(argument: void*): void* {
+    var start = bits(Started*, argument);
+    stack_enter(start.thread);
+    var result = bits(function(void*, void*), start.entry)(start.argument);
+    started_end(start);
+    return result;
+}
+export fn race_call_pthread_join(thread: usize, result: void**): i32 {
+    // Afterwards another thread may get the same number.
+    var start = started_take(bits(void*, thread));
+    var status = pthread_join(thread, result);
+    if start != null {
+        if status == 0 { clock_join(&thread_now().clock, &start.end); }
+        started_leave(start);
+    }
+    return status;
+}

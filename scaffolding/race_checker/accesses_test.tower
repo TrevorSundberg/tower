@@ -1,0 +1,105 @@
+import tower;
+import .library.byte_span;
+import .library.testing;
+import accesses;
+import blocks;
+import cells;
+import heap;
+import paths;
+import report;
+import scripted_system;
+import shadow;
+import stacks;
+import syncs;
+import system;
+import threads;
+
+// The function `name` starts, as in calls.tower.
+fn enter(thread: RaceThread*, name: u8*): void {
+    thread.top++;
+    *thread.top = {name: name, ..default};
+}
+// Blocks of the system start at multiples of 16.
+fn aligned(memory: u64*): void* { return bits(void*, (bits(u64, memory) + 15) & ~convert(u64, 15)); }
+fn said(): ByteSpan { return {data: &scripted_system.text[0], length: scripted_system.length}; }
+fn say_nothing(): void { scripted_system.length = 0; scripted_system.status = 0; report.busy = 0; report.length = 0; }
+
+// The complete text about a race on the heap.
+test() {
+    say_nothing();
+    var main = thread_open(null, PathNone);
+    enter(main, "main");
+    enter(main, "prepare");
+    var memory: u64[16];
+    var block = bits(u64, heap_open(main, aligned(&memory[0]), 40, 0x123450011));
+    main.top--;
+    enter(main, "start");
+    var worker = thread_open(main, thread_path(main, 0x123450022));
+    main.top--;
+    enter(worker, "work");
+    enter(worker, "count");
+    access_record(worker, block + 4, 8, CellPlain, 0x123450033, 0);
+    assert(scripted_system.length == 0, "the block was there before the thread");
+    access_record(main, block + 8, 2, CellPlain | CellWrite, 0x123450044, 0);
+    assert(scripted_system.status == RaceFound, "the write races with the read");
+    // The address of the block is a new one in every run.
+    var text = said();
+    assert(span_contains(text, "DATA RACE: two threads use the same memory, at least one of them writes, and nothing orders them.\n\nThis access: write of 2 bytes at 0x"), "what it is");
+    assert(span_contains(text, " by the main thread\n    #0 main (program+0x44)\n\nEarlier access: read of 4 bytes at 0x"), "the write, and the part of the read in the same word");
+    assert(span_contains(text, " by thread 1\n    #0 count (program+0x33)\n    #1 work\n\nThe memory is in a block of 40 bytes at 0x"), "the read");
+    assert(span_contains(text, ". It was allocated by the main thread\n    #0 prepare (program+0x11)\n    #1 main\n\n"), "the block");
+    assert(span_contains(text, "Thread 1 was started by the main thread\n    #0 start (program+0x22)\n    #1 main\n\n=================="), "the start");
+}
+
+// Memory on a stack, and a thread of the system.
+test() {
+    say_nothing();
+    var first = thread_open(null, PathNone);
+    first.stack_low = 0x40000;
+    first.stack_size = 0x10000;
+    enter(first, "first");
+    var second = thread_open(null, PathNone);
+    enter(second, "second");
+    access_record(first, 0x48000, 4, CellPlain | CellWrite, 0x123450011, 0);
+    access_record(second, 0x48000, 4, 0, 0x123450022, 0);
+    assert(span_contains(said(), "This access: atomic read of 4 bytes at 0x48000 by thread "), "an atomic access");
+    assert(span_contains(said(), "The memory is on the stack of "), "a stack");
+    assert(span_contains(said(), " belongs to the system.\n"), "nobody has started it");
+    first.stack_size = 0;
+}
+
+// Every piece of a large access counts, up to the last byte.
+test() {
+    var start: u64 = 0x5fffd;   // from the last three bytes of a chunk to the first two of a word far behind
+    var size: u64 = 0x10005;
+    for (var at: u64 = 0; at < 4; at++) {
+        say_nothing();
+        var one = thread_open(null, PathNone);
+        var other = thread_open(null, PathNone);
+        memory_forget(0x50000, 0x30000);
+        access_record(one, start, size, CellPlain, 0x123450011, 0);
+        access_record(other, start - 1, 1, CellPlain | CellWrite, 0x123450022, 0);
+        access_record(other, start + size, 1, CellPlain | CellWrite, 0x123450022, 0);
+        assert(scripted_system.status == 0, "the bytes beside it are free");
+        var places: u64[4] = {start, start + 3, start + 0x8000, start + size - 1};
+        access_record(other, places[at], 1, CellPlain | CellWrite, 0x123450022, 0);
+        assert(scripted_system.status == RaceFound, "each of its bytes is not");
+    }
+}
+
+// Memory that was given back belongs to nobody. Whoever still uses it races with that.
+test() {
+    say_nothing();
+    var main = thread_open(null, PathNone);
+    var worker = thread_open(main, PathNone);
+    var memory: u64[40];
+    var system_block = aligned(&memory[0]);
+    var pointer = heap_open(main, system_block, 200, 0x123450011);
+    var address = bits(u64, pointer);
+    assert(block_known(address) && !block_known(address + 16), "one block");
+    assert(bits(void*, block_around(address + 199)) == system_block && block_around(address + 200) == null, "it ends after its last byte");
+    assert(heap_close(main, pointer, 0x123450022) == system_block, "the system gets its own address back");
+    assert(!block_known(address) && scripted_system.status == 0, "the block is gone");
+    access_record(worker, address + 192, 8, CellPlain, 0x123450033, 0);
+    assert(scripted_system.status == RaceFound, "the worker reads memory that was given back");
+}

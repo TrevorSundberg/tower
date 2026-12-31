@@ -1,0 +1,44 @@
+import tower;
+import .library.atomics;
+import shadow;
+
+// Blocks of the heap. The checker puts a header in front of each, so that a report can say
+// who allocated the memory.
+struct Block {
+    size: u64;
+    path: u32;
+    record: u32;    // of the thread, see threads.tower
+    unused: u64[2]; // blocks start at multiples of 16 bytes, like those of the system
+}
+
+fn block_bit(address: u64): u32 { return convert(u32, 1) << convert(u32, (address >>> 4) & 31); }
+fn block_bits(chunk: Chunk*, address: u64): u32* { return &chunk.blocks[convert(usize, (address & 0xffff) >>> 9)]; }
+fn block_known(address: u64): bool {
+    var chunk = chunk_at(address);
+    return chunk != null && (address & 15) == 0 && (*block_bits(chunk, address) & block_bit(address)) != 0;
+}
+fn block_mark(address: u64): void {
+    tower_atomic_fetch_or_acq_rel_u32(block_bits(chunk_open(address), address), block_bit(address));
+}
+// Only for a marked block: the subtraction then clears its bit and touches no other.
+fn block_unmark(address: u64): void {
+    tower_atomic_fetch_add_acq_rel_u32(block_bits(chunk_at(address), address), 0 - block_bit(address));
+}
+
+// The block that an address lies in, or null.
+var BlockSearch: u32 = 4096; // chunks, so 256 MiB
+fn block_around(address: u64): Block* {
+    var start = address & ~convert(u64, 15);
+    for (var chunks: u32 = 0; chunks < BlockSearch; chunks++) {
+        if chunk_at(start) == null { return null; }
+        loop {
+            if block_known(start) {
+                var block = bits(Block*, start) - 1;
+                return address - start < block.size ? block : null;
+            }
+            start -= 16;
+            if (start & (ChunkBytes - 1)) == ChunkBytes - 16 { break; }
+        }
+    }
+    return null;
+}

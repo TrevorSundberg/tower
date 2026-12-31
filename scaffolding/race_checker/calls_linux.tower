@@ -1,0 +1,45 @@
+import tower;
+import calls_posix;
+import stacks;
+import syncs;
+import system_linux;
+
+// The functions of glibc by which threads order each other.
+// tools/instrument_llvm.tower sends the calls of a checked program here.
+extern fn pthread_mutex_lock(mutex: void*): i32;
+extern fn pthread_mutex_unlock(mutex: void*): i32;
+extern fn pthread_barrier_wait(barrier: void*): i32;
+extern fn sem_post(signal: void*): i32;
+extern fn sem_wait(signal: void*): i32;
+extern fn sem_trywait(signal: void*): i32;
+
+export fn race_call_pthread_mutex_lock(mutex: void*): i32 {
+    var status = pthread_mutex_lock(mutex);
+    if status == 0 { sync_learn(thread_now(), bits(u64, mutex)); }
+    return status;
+}
+export fn race_call_pthread_mutex_unlock(mutex: void*): i32 {
+    sync_publish(thread_now(), bits(u64, mutex));
+    return pthread_mutex_unlock(mutex);
+}
+export fn race_call_sem_post(signal: void*): i32 {
+    sync_publish(thread_now(), bits(u64, signal));
+    return sem_post(signal);
+}
+export fn race_call_sem_wait(signal: void*): i32 {
+    var status = sem_wait(signal);
+    if status == 0 { sync_learn(thread_now(), bits(u64, signal)); }
+    return status;
+}
+export fn race_call_sem_trywait(signal: void*): i32 {
+    var status = sem_trywait(signal);
+    if status == 0 { sync_learn(thread_now(), bits(u64, signal)); }
+    return status;
+}
+// Nobody leaves before all have arrived, so each learns from all others.
+export fn race_call_pthread_barrier_wait(barrier: void*): i32 {
+    sync_publish(thread_now(), bits(u64, barrier));
+    var status = pthread_barrier_wait(barrier);
+    sync_learn(thread_now(), bits(u64, barrier));
+    return status;
+}

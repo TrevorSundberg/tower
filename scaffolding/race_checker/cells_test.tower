@@ -1,0 +1,93 @@
+import tower;
+import .library.testing;
+import cells;
+import clocks;
+import scripted_system;
+
+// An access by the thread in `slot` at `time`, without a path.
+fn seen(slot: u64, time: u64, kind: u64, bytes: u64): u64 {
+    return (slot << CellWhoShift) | (time << CellWhenShift) | kind | bytes;
+}
+var Read: u64 = 0x200;
+var Write: u64 = 0x300;
+var AtomicRead: u64 = 0;
+var AtomicWrite: u64 = 0x100;
+
+// Two accesses conflict if they share a byte, one of them writes and one is not atomic.
+test() {
+    assert(cells_conflict(seen(0, 1, Write, 0x0f), seen(1, 1, Read, 0x08)), "a write and a read of the same byte");
+    assert(cells_conflict(seen(0, 1, Read, 0x0f), seen(1, 1, Write, 0x08)), "a read and a write of the same byte");
+    assert(cells_conflict(seen(0, 1, AtomicWrite, 0x0f), seen(1, 1, Read, 0x0f)), "an atomic write and an ordinary read");
+    assert(cells_conflict(seen(0, 1, AtomicRead, 0x0f), seen(1, 1, Write, 0x0f)), "an atomic read and an ordinary write");
+    assert(!cells_conflict(seen(0, 1, Write, 0x0f), seen(1, 1, Write, 0xf0)), "different bytes");
+    assert(!cells_conflict(seen(0, 1, Read, 0xff), seen(1, 1, Read, 0xff)), "two reads");
+    assert(!cells_conflict(seen(0, 1, AtomicWrite, 0xff), seen(1, 1, AtomicWrite, 0xff)), "two atomic writes");
+    assert(!cells_conflict(seen(0, 1, AtomicRead, 0xff), seen(1, 1, Read, 0xff)), "an atomic and an ordinary read");
+}
+
+// An access is known if the same thread did as much at the same time.
+test() {
+    var write = seen(3, 9, Write, 0x0f);
+    assert(cell_covers(write, seen(3, 9, Write, 0x0f)) && cell_covers(write, seen(3, 9, Read, 0x03)), "the same or less");
+    assert(!cell_covers(write, seen(3, 9, Write, 0x1f)), "another byte");
+    assert(!cell_covers(write, seen(3, 10, Read, 0x0f)), "another time");
+    assert(!cell_covers(write, seen(4, 9, Read, 0x0f)), "another thread");
+    assert(!cell_covers(seen(3, 9, Read, 0xff), write), "a write after a read");
+    assert(!cell_covers(write | CellMark, write), "a cell that is being changed");
+}
+
+// An access that the clock does not know races, and one that it knows does not.
+test() {
+    var cells: u64[WordCells] = default;
+    var clock: Clock = default;
+    clock.length = 2;
+    clock.times[1] = 1;
+    var write = seen(0, 5, Write, 0x0f) | (convert(u64, 77) << CellWhereShift);
+    assert(cells_record(&cells[0], write, &clock) == 0, "the first access");
+    clock.times[0] = 4;
+    var earlier = cells_record(&cells[0], seen(1, 1, Read, 0x04), &clock);
+    assert(earlier == write && cell_who(earlier) == 0 && cell_when(earlier) == 5 && cell_where(earlier) == 77, "who, when and where");
+    assert(cells_record(&cells[0], seen(1, 1, Read, 0x10), &clock) == 0, "the next byte");
+    clock.times[0] = 5;
+    assert(cells_record(&cells[0], seen(1, 1, Read, 0x04), &clock) == 0, "after the clock has learned it");
+}
+
+// Every one of many threads that read a word is found by a later write.
+test() {
+    for (var missing: u64 = 1; missing <= 40; missing++) {
+        var cells: u64[WordCells] = default;
+        var none: Clock = default;
+        for (var slot: u64 = 1; slot <= 40; slot++) {
+            assert(cells_record(&cells[0], seen(slot, 1, Read, 0xff), &none) == 0, "reads do not race");
+        }
+        for (var slot: u64 = 1; slot <= 40; slot++) { assert(cells_know(&cells[0], seen(slot, 1, Read, 0xff)), "all are kept"); }
+        // The writer waited for all of them but one.
+        var clock: Clock = {length: 41, ..default};
+        for (var slot: usize = 1; slot <= 40; slot++) { if slot != missing { clock.times[slot] = 1; } }
+        assert(cell_who(cells_record(&cells[0], seen(0, 1, Write, 0x80), &clock)) == missing, "the one it did not wait for");
+    }
+}
+
+// A word used by the same threads again and again needs no more cells.
+test() {
+    var cells: u64[WordCells] = default;
+    var clock: Clock = {length: 2, ..default};
+    for (var time: u32 = 1; time < 1000; time++) {
+        var slot = convert(u64, time % 2);
+        clock.times[convert(usize, slot)] = time;
+        assert(cells_record(&cells[0], seen(slot, time, Write, 0xff), &clock) == 0, "ordered writes");
+        assert(cells_record(&cells[0], seen(slot, time, Read, 0x01), &clock) == 0, "ordered reads");
+    }
+    assert(!has_group(cells[WordCells - 1]), "the word's own cells are enough");
+}
+
+// New memory starts empty, however many cells it had.
+test() {
+    var cells: u64[WordCells] = default;
+    var none: Clock = default;
+    for (var slot: u64 = 1; slot <= 40; slot++) { cells_record(&cells[0], seen(slot, 1, Read, 0xff), &none); }
+    cells_reset(&cells[0], 0);
+    assert(cells_record(&cells[0], seen(50, 1, Write, 0xff), &none) == 0, "nobody is left");
+    cells_reset(&cells[0], seen(51, 1, Write, 0x0f));
+    assert(cell_who(cells_record(&cells[0], seen(50, 1, Read, 0xff), &none)) == 51, "only the first access of the new life");
+}

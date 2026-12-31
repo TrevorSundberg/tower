@@ -1,0 +1,34 @@
+import tower;
+
+// How far every thread had come at some moment. Each thread counts its own time, which goes
+// on when the thread publishes something: when it leaves a lock, starts a thread or stores
+// with release. What another thread did at time T happened before a moment if the clock of
+// that moment holds T or more for that thread.
+//
+// Threads share SlotCount places in a clock, see threads.tower.
+var SlotCount: usize = 256;
+struct Clock { length: usize; times: u32[SlotCount]; }
+
+// The owner of `clock` learns everything that `other` knows.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_vector_clock.cpp VectorClock::Acquire adapted
+// Upstream: roadrunner@0.5 src/tools/util/VectorClock.java max adapted
+//   Differs: a length limits the work to the slots that threads have used so far
+fn clock_join(clock: Clock*, other: Clock*): void {
+    for (var i: usize = 0; i < other.length; i++) {
+        if other.times[i] > clock.times[i] { clock.times[i] = other.times[i]; }
+    }
+    if other.length > clock.length { clock.length = other.length; }
+}
+
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_vector_clock.cpp VectorClock::ReleaseStore adapted
+fn clock_copy(clock: Clock*, other: Clock*): void {
+    for (var i: usize = 0; i < other.length; i++) { clock.times[i] = other.times[i]; }
+    for (var i = other.length; i < clock.length; i++) { clock.times[i] = 0; }
+    clock.length = other.length;
+}
+
+fn clock_clear(clock: Clock*): void {
+    for (var i: usize = 0; i < clock.length; i++) { clock.times[i] = 0; }
+    clock.length = 0;
+}

@@ -1,0 +1,43 @@
+import tower;
+import accesses;
+import blocks;
+import cells;
+import syncs;
+import system;
+import threads;
+
+var LargestBlock: usize = 1099511627776; // 1 TiB. More is a mistake, and the header still fits
+
+// `memory` is what the system gave for size + sizeof(Block) bytes. Returns what the program gets.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserAlloc adapted
+fn heap_open(thread: RaceThread*, memory: void*, size: usize, where: u64): void* {
+    if memory == null { return null; }
+    var block = bits(Block*, memory);
+    *block = {size: size, path: thread_path(thread, where), record: thread.record, ..default};
+    var address = bits(u64, block + 1);
+    memory_renew(thread, address, size, block.path);
+    block_mark(address);
+    return bits(void*, address);
+}
+
+// The program gives a block back. That counts as a write of all of it. Returns what the
+// system has to free.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserFree adapted
+//   Differs: the whole block is checked, and LLVM checks its first 1024 bytes
+fn heap_close(thread: RaceThread*, pointer: void*, where: u64): void* {
+    var address = bits(u64, pointer);
+    if !block_known(address) { return pointer; }    // it comes from code that is not checked
+    var block = bits(Block*, pointer) - 1;
+    access_record(thread, address, block.size, CellWrite | CellPlain, where, 0);
+    syncs_forget(address, block.size);
+    block_unmark(address);
+    return bits(void*, block);
+}
+// Copies what a block holds to the one that takes its place.
+fn heap_carry(from: void*, to: void*, size: usize): void {
+    if !block_known(bits(u64, from)) { race_refuse("a block grows that comes from code without checks"); }
+    var before = convert(usize, (bits(Block*, from) - 1).size);
+    copy(to, from, before < size ? before : size);
+}

@@ -1,0 +1,100 @@
+import tower;
+import .library.atomics;
+import system;
+
+// How the program came to an access: the functions that it entered and did not leave yet,
+// and last the instruction behind the access. A path is a number, because a cell has only 24
+// bits for it. Paths that begin alike share their steps.
+//
+// LLVM records all calls and accesses of a thread in a buffer and plays them again when it
+// needs the earlier stack of a race. That buffer ends somewhere. Here a path costs
+// something only when it is new, and no report lacks one.
+
+struct PathStep {
+    value: u64;     // the name of a function, as tools/instrument_llvm.tower stores it, or
+                    // the address of an instruction
+    before: u32;    // the path without this step
+    next: u32;      // another path in the same bucket
+}
+var PathNone: u32 = 0;              // nobody knows
+var PathStart: u32 = 1;             // the first function of a thread follows
+var PathCut: u32 = 2;               // there is no room for what was here
+var PathInstruction: u32 = 0x80000000;  // in `before`: the step is an instruction
+var PathMost: u32 = 16777216;       // 24 bits
+var PathReserve: u32 = 1048576;     // the last ones have only one function
+var PathBuckets: usize = 1048576;
+var PathsAtOnce: u32 = 65536;
+
+struct Paths { busy: u32; count: u32; buckets: u32*; steps: PathStep*[256]; }
+var paths: Paths;
+
+fn path_at(path: u32): PathStep* { return &paths.steps[path / PathsAtOnce][path % PathsAtOnce]; }
+fn paths_start(): void {
+    paths.buckets = bits(u32*, race_memory(PathBuckets * sizeof(u32)));
+    paths.steps[0] = bits(PathStep*, race_memory(PathsAtOnce * sizeof(PathStep)));
+    paths.count = PathCut + 1;
+}
+
+fn path_hash(before: u32, value: u64): u64 {
+    var mixed = (value ^ (convert(u64, before) << 32)) * 0x9e3779b97f4a7c15;
+    return mixed ^ (mixed >>> 32);
+}
+fn path_find(path: u32, before: u32, value: u64): u32 {
+    while path != PathNone {
+        var step = path_at(path);
+        if step.value == value && step.before == before { return path; }
+        path = step.next;
+    }
+    return PathNone;
+}
+// The path one step after `before`. PathNone if there is no more room.
+fn path_step(before: u32, value: u64): u32 {
+    var bucket = &paths.buckets[convert(usize, path_hash(before, value) % PathBuckets)];
+    var path = path_find(tower_atomic_load_acquire_u32(bucket), before, value);
+    if path != PathNone { return path; }
+    spin_enter(&paths.busy);
+    defer spin_leave(&paths.busy);
+    path = path_find(*bucket, before, value);
+    if path != PathNone || paths.count == PathMost { return path; }
+    path = paths.count;
+    if path % PathsAtOnce == 0 {
+        paths.steps[path / PathsAtOnce] = bits(PathStep*, race_memory(PathsAtOnce * sizeof(PathStep)));
+    }
+    *path_at(path) = {value: value, before: before, next: *bucket};
+    paths.count++;
+    tower_atomic_store_release_u32(bucket, path);
+    return path;
+}
+
+// The functions that a thread is in, the first one lowest. Below it is PathStart.
+struct Frame { name: u8*; path: u32; }
+
+// Each thread remembers steps that it looked up, because it takes most of them again and again.
+var CacheSize: usize = 1024;
+struct PathCache { steps: CachedStep[CacheSize]; }
+struct CachedStep { value: u64; before: u32; path: u32; }
+
+fn cached_step(cache: PathCache*, before: u32, value: u64): u32 {
+    var known = &cache.steps[convert(usize, path_hash(before, value) % CacheSize)];
+    if known.value != value || known.before != before || known.path == PathNone {
+        *known = {value: value, before: before, path: path_step(before, value)};
+    }
+    return known.path;
+}
+
+// The path to a function that the thread is in. Most functions end before anybody asks for it.
+fn frame_path(cache: PathCache*, frame: Frame*): u32 {
+    if frame.path != PathNone { return frame.path; }
+    if paths.count > PathMost - PathReserve { return path_step(PathCut, bits(u64, frame.name)); }
+    var at = frame;
+    while at.path == PathNone { at--; }
+    while at != frame {
+        var before = at.path;
+        at++;
+        at.path = cached_step(cache, before, bits(u64, at.name));
+    }
+    return frame.path;
+}
+fn instruction_path(cache: PathCache*, frame: Frame*, address: u64): u32 {
+    return cached_step(cache, frame_path(cache, frame) | PathInstruction, address);
+}

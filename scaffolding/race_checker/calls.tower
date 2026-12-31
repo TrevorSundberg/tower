@@ -1,0 +1,150 @@
+import tower;
+import .library.link_name;
+import accesses;
+import atomics;
+import blocks;
+import heap;
+import paths;
+import stacks;
+import system;
+
+// The functions that LLVM's pass puts into a checked program, in place of LLVM's runtime,
+// and those of the C library that tools/instrument_llvm.tower sends here.
+//
+// Upstream: llvm@19.1.1 llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp initialize (names and parameters) ported
+
+// Where the current function goes on after its return: just behind the call in the program.
+[llvm_intrinsic("llvm.addressofreturnaddress.p0")] fn return_place(): u64* { var none: u64 = 0; return &none; }
+
+// Every function of the program calls the first one when it starts and the second one when it ends.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl.h FuncEntry, FuncExit adapted
+export fn __tsan_func_entry(name: u8*): void {
+    var thread = thread_now();
+    var frame = thread.top + 1;
+    if frame == thread.frames_end { race_refuse("a thread is in too many functions at once"); }
+    frame.name = name;
+    frame.path = PathNone;
+    thread.top = frame;
+}
+export fn __tsan_func_exit(): void { thread_now().top--; }
+
+var PlainRead: u64 = 0x200;     // CellPlain
+var PlainWrite: u64 = 0x300;    // CellPlain | CellWrite
+export fn __tsan_read1(address: u64): void { access(address, 1, PlainRead, *return_place()); }
+export fn __tsan_read2(address: u64): void { access(address, 2, PlainRead, *return_place()); }
+export fn __tsan_read4(address: u64): void { access(address, 4, PlainRead, *return_place()); }
+export fn __tsan_read8(address: u64): void { access(address, 8, PlainRead, *return_place()); }
+export fn __tsan_read16(address: u64): void { access_slowly(address, 16, PlainRead, *return_place()); }
+export fn __tsan_write1(address: u64): void { access(address, 1, PlainWrite, *return_place()); }
+export fn __tsan_write2(address: u64): void { access(address, 2, PlainWrite, *return_place()); }
+export fn __tsan_write4(address: u64): void { access(address, 4, PlainWrite, *return_place()); }
+export fn __tsan_write8(address: u64): void { access(address, 8, PlainWrite, *return_place()); }
+export fn __tsan_write16(address: u64): void { access_slowly(address, 16, PlainWrite, *return_place()); }
+export fn __tsan_unaligned_read2(address: u64): void { access(address, 2, PlainRead, *return_place()); }
+export fn __tsan_unaligned_read4(address: u64): void { access(address, 4, PlainRead, *return_place()); }
+export fn __tsan_unaligned_read8(address: u64): void { access(address, 8, PlainRead, *return_place()); }
+export fn __tsan_unaligned_read16(address: u64): void { access_slowly(address, 16, PlainRead, *return_place()); }
+export fn __tsan_unaligned_write2(address: u64): void { access(address, 2, PlainWrite, *return_place()); }
+export fn __tsan_unaligned_write4(address: u64): void { access(address, 4, PlainWrite, *return_place()); }
+export fn __tsan_unaligned_write8(address: u64): void { access(address, 8, PlainWrite, *return_place()); }
+export fn __tsan_unaligned_write16(address: u64): void { access_slowly(address, 16, PlainWrite, *return_place()); }
+export fn __tsan_vptr_read(address: u64): void { access(address, 8, PlainRead, *return_place()); }
+export fn __tsan_vptr_update(address: u64, value: u64): void { access(address, 8, PlainWrite, *return_place()); }
+
+fn range(address: void*, size: usize, kind: u64, where: u64): void {
+    if size != 0 { access_slowly(bits(u64, address), size, kind, where); }
+}
+export fn __tsan_memcpy(target: void*, source: void*, size: usize): void* {
+    range(source, size, PlainRead, *return_place());
+    range(target, size, PlainWrite, *return_place());
+    copy(target, source, size);
+    return target;
+}
+export fn __tsan_memmove(target: void*, source: void*, size: usize): void* {
+    range(source, size, PlainRead, *return_place());
+    range(target, size, PlainWrite, *return_place());
+    copy(target, source, size);
+    return target;
+}
+export fn __tsan_memset(target: void*, value: i32, size: usize): void* {
+    range(target, size, PlainWrite, *return_place());
+    fill(target, convert(u8, value & 255), size);
+    return target;
+}
+
+export fn __tsan_atomic8_load(address: void*, order: i32): u8 { return convert(u8, value_of(address, 1, order, *return_place())); }
+export fn __tsan_atomic16_load(address: void*, order: i32): u16 { return convert(u16, value_of(address, 2, order, *return_place())); }
+export fn __tsan_atomic32_load(address: void*, order: i32): u32 { return convert(u32, value_of(address, 4, order, *return_place())); }
+export fn __tsan_atomic64_load(address: void*, order: i32): u64 { return value_of(address, 8, order, *return_place()); }
+fn value_of(address: void*, size: u64, order: i32, where: u64): u64 {
+    var call: AtomicCall = {kind: AtomicKind.Load, address: address, size: size, order: order, ..default};
+    return atomic_call(thread_now(), &call, where);
+}
+fn change(kind: AtomicKind, address: void*, size: u64, value: u64, order: i32, where: u64): u64 {
+    var call: AtomicCall = {kind: kind, address: address, size: size, value: value, order: order, ..default};
+    return atomic_call(thread_now(), &call, where);
+}
+export fn __tsan_atomic8_store(address: void*, value: u8, order: i32): void { change(AtomicKind.Store, address, 1, value, order, *return_place()); }
+export fn __tsan_atomic16_store(address: void*, value: u16, order: i32): void { change(AtomicKind.Store, address, 2, value, order, *return_place()); }
+export fn __tsan_atomic32_store(address: void*, value: u32, order: i32): void { change(AtomicKind.Store, address, 4, value, order, *return_place()); }
+export fn __tsan_atomic64_store(address: void*, value: u64, order: i32): void { change(AtomicKind.Store, address, 8, value, order, *return_place()); }
+export fn __tsan_atomic32_exchange(address: void*, value: u32, order: i32): u32 {
+    return convert(u32, change(AtomicKind.Exchange, address, 4, value, order, *return_place()));
+}
+export fn __tsan_atomic32_fetch_add(address: void*, value: u32, order: i32): u32 {
+    return convert(u32, change(AtomicKind.Add, address, 4, value, order, *return_place()));
+}
+export fn __tsan_atomic32_fetch_or(address: void*, value: u32, order: i32): u32 {
+    return convert(u32, change(AtomicKind.Or, address, 4, value, order, *return_place()));
+}
+export fn __tsan_atomic32_compare_exchange_val(address: void*, wanted: u32, value: u32, order: i32, failure: i32): u32 {
+    var call: AtomicCall = {kind: AtomicKind.Compare, address: address, size: 4, value: value, wanted: wanted,
+        order: order, failure: failure};
+    return convert(u32, atomic_call(thread_now(), &call, *return_place()));
+}
+
+// The C library's own allocator and memory functions, for code that uses them directly.
+extern fn malloc(size: usize): void*;
+[link_name("free")] extern fn system_free(pointer: void*): void;
+fn opened(size: usize, where: u64): void* {
+    if size > LargestBlock { return null; }
+    return heap_open(thread_now(), malloc(size + sizeof(Block)), size, where);
+}
+export fn race_call_malloc(size: usize): void* { return opened(size, *return_place()); }
+export fn race_call_calloc(count: usize, size: usize): void* {
+    if size != 0 && count > LargestBlock / size { return null; }
+    var memory = opened(count * size, *return_place());
+    if memory != null { fill(memory, 0, count * size); }
+    return memory;
+}
+// A new block for every size, so whoever still uses the old one is found.
+export fn race_call_realloc(pointer: void*, size: usize): void* {
+    if pointer == null { return opened(size, *return_place()); }
+    if size == 0 { system_free(heap_close(thread_now(), pointer, *return_place())); return null; }
+    var memory = opened(size, *return_place());
+    if memory == null { return null; }
+    heap_carry(pointer, memory, size);
+    system_free(heap_close(thread_now(), pointer, *return_place()));
+    return memory;
+}
+export fn race_call_free(pointer: void*): void {
+    if pointer != null { system_free(heap_close(thread_now(), pointer, *return_place())); }
+}
+export fn race_call_memcpy(target: void*, source: void*, size: usize): void* {
+    range(source, size, PlainRead, *return_place());
+    range(target, size, PlainWrite, *return_place());
+    copy(target, source, size);
+    return target;
+}
+export fn race_call_memmove(target: void*, source: void*, size: usize): void* {
+    range(source, size, PlainRead, *return_place());
+    range(target, size, PlainWrite, *return_place());
+    copy(target, source, size);
+    return target;
+}
+export fn race_call_memset(target: void*, value: i32, size: usize): void* {
+    range(target, size, PlainWrite, *return_place());
+    fill(target, convert(u8, value & 255), size);
+    return target;
+}
