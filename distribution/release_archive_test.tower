@@ -1,0 +1,18 @@
+import library.testing;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import release_archive;
+
+// Every entry has less than 512 bytes, so its header and contents are one block or two.
+test() {
+    var names: u8*[6] = {"tower", "tower/lib", "tower/tower", "tower/lib/node", "tower/lib/driver.wasm", "tower/lib/host.mjs"};
+    var archive: ByteBuffer = default; defer bytes_dispose(&archive);
+    for (var i: usize = 0 .. countof(names)) {
+        var folder = i < 2;
+        var at = archive.length;
+        assert(release_entry(&archive, names[i], folder, folder ? null : "contents", folder ? 0 : 8));
+        assert(archive.length == at + (folder ? 512 : 1024));
+        assert(span_equal({data: archive.data + at + 100, length: 8}, {data: i < 4 ? "0000755" : "0000644", length: 8}), "permissions");
+    }
+}

@@ -244,6 +244,7 @@ library/syntax_selectors.tower
 library/syntax_snapshot.tower
 library/target_artifact.tower
 library/tar_read.tower
+library/tar_write.tower
 library/temporal_file.tower
 library/temporal_file_pair.tower
 library/temporal_guest.tower

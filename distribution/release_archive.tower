@@ -1,0 +1,13 @@
+import tower;
+import library.archive_entry;
+import library.byte_span;
+import library.bytes_types;
+import library.tar_write;
+
+// Adds a file or a folder of the download for Linux and macOS to its archive. Everyone may read
+// everything and run the launcher and Node. The permissions that the files have on the computer
+// that writes the archive don't count, because the publisher keeps them private.
+fn release_entry(archive: ByteBuffer*, path: u8*, folder: bool, data: u8*, length: usize): bool {
+    var runs = span_equal(path, "tower/tower") || span_equal(path, "tower/lib/node");
+    return tar_add(archive, {path: path, size: convert(u64, length), kind: folder ? ArchiveKind.Folder : ArchiveKind.File, executable: runs, ..default}, data);
+}

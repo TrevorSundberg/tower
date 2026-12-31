@@ -16,6 +16,7 @@ import area_site;
 import area_proofs;
 import area_stronghold;
 import area_workers;
+import area_download;
 import steps;
 
 // Every area of the project adds its rows here.
@@ -37,4 +38,5 @@ fn areas(check: Check*): void {
     area_site(check);
     area_proofs(check);
     area_stronghold(check);
+    area_download(check);
 }

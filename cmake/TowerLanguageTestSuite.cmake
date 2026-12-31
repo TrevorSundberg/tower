@@ -64,7 +64,7 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   scaffolding/library/libc_test.tower scaffolding/library/range_test.tower
   scaffolding/library/crc32_test.tower scaffolding/library/zip_archive_crc_test.tower
   scaffolding/library/archive_cases.tower scaffolding/library/archive_keep_test.tower
-  scaffolding/library/tar_read_test.tower scaffolding/library/zip_read_test.tower
+  scaffolding/library/tar_read_test.tower scaffolding/library/tar_write_test.tower scaffolding/library/zip_read_test.tower
   scaffolding/library/byte_stream_cases.tower scaffolding/library/gzip_decode_test.tower
   scaffolding/library/xz_decode_test.tower scaffolding/library/zstd_decode_test.tower
   scaffolding/library/gzip_test.tower scaffolding/library/gzip_test_data.tower

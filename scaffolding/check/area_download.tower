@@ -1,0 +1,12 @@
+import tower;
+import build;
+import steps;
+
+// The download: the command line for people who only want to use Tower.
+
+fn area_download(check: Check*): void {
+    // Archives for Linux and macOS: that anybody may read the files and run the launcher.
+    native_tests(check, "download/tar-writer", "library/tar_write_test.tower", 2, "");
+    native_test_rows(check, {name: "download/archive-modes", reads: "{repo}/distribution/release_archive.tower", ..default},
+        "{repo}/distribution/release_archive_test.tower", "", 1, "");
+}
