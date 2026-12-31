@@ -1,0 +1,49 @@
+import tower;
+import library.testing;
+import computer;
+
+var Gigabyte: u64 = 1024 * 1024 * 1024;
+fn sixteen_processors(): Computer { return {threads: 16, memory: 12 * Gigabyte, free_memory: 9 * Gigabyte, ..default}; }
+
+// Without a container there are no such files, and one without limits says so.
+test() {
+    var computer = sixteen_processors();
+    computer_limits(&computer, "", "", "", "");
+    assert(computer.threads == 16 && computer.memory == 12 * Gigabyte && computer.free_memory == 9 * Gigabyte);
+    computer_limits(&computer, "max 100000\n", "max\n", "5368709120\n", "anon 1\n");
+    assert(computer.threads == 16 && computer.memory == 12 * Gigabyte && computer.free_memory == 9 * Gigabyte);
+}
+test() {
+    var texts: u8*[5] = {"600000 100000\n", "250000 100000\n", "50000 100000\n", "100 0\n", "6400000 100000\n"};
+    var threads: u32[5] = {6, 3, 1, 16, 16};
+    for (var i: usize = 0 .. countof(texts)) {
+        var computer = sixteen_processors();
+        computer_limits(&computer, texts[i], "", "", "");
+        assert(computer.threads == threads[i], texts[i]);
+    }
+}
+// The system gives up the files that it keeps in memory. Everything else is taken.
+test() {
+    var computer = sixteen_processors();
+    var parts = "anon 536870912\nfile 5368709120\ninactive_file 4294967296\nactive_file 1073741824\nunevictable 0\nslab_reclaimable 7\nslab_unreclaimable 9\n";
+    computer_limits(&computer, "max 100000\n", "6442450944\n", "5905580039\n", parts);
+    assert(computer.threads == 16 && computer.memory == 6 * Gigabyte);
+    assert(computer.free_memory == 6 * Gigabyte - 512 * 1024 * 1024, "only 512 MB are taken");
+    // Without the parts everything counts as taken. The computer itself can have less left than the container may use.
+    computer = sixteen_processors();
+    computer_limits(&computer, "", "6442450944\n", "5905580032\n", "");
+    assert(computer.free_memory == 512 * 1024 * 1024);
+    computer = sixteen_processors();
+    computer.free_memory = Gigabyte;
+    computer_limits(&computer, "", "6442450944\n", "1\n", "");
+    assert(computer.memory == 6 * Gigabyte && computer.free_memory == Gigabyte);
+    // More than is allowed, for a moment.
+    computer_limits(&computer, "", "1048576\n", "2097152\n", "inactive_file 4096\n");
+    assert(computer.memory == 1048576 && computer.free_memory == 0);
+}
+test() {
+    var number: u64 = 5;
+    assert(computer_number("MemTotal:       12246688 kB\nMemFree: 7 kB\n", "MemFree:", &number) && number == 7);
+    assert(!computer_number("inactive_file 3\n", "active_file", &number) && !computer_number("max\n", "", &number) && !computer_number("", "", &number));
+    assert(number == 7, "it stays when there is no number");
+}

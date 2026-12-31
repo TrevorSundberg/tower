@@ -20,3 +20,45 @@ fn computer_name(computer: Computer*): u8* {
         _ => { return computer.arm64 ? "macOS arm64" : "macOS x64"; }
     }
 }
+
+// The number after a name at the start of a line, such as "MemAvailable:   123 kB". `value` stays
+// as it is if there is none.
+fn computer_number(text: u8*, name: u8*, value: u64*): bool {
+    for (var at: usize = 0; text[at] != 0; at++) {
+        var i: usize = 0;
+        while name[i] != 0 && text[at + i] == name[i] { i++; }
+        if name[i] != 0 || (at != 0 && text[at - 1] != b'\n') { continue; }
+        at += i;
+        while text[at] == b' ' { at++; }
+        if text[at] < b'0' || text[at] > b'9' { return false; }
+        *value = 0;
+        while text[at] >= b'0' && text[at] <= b'9' { *value = *value * 10 + convert(u64, text[at] - b'0'); at++; }
+        return true;
+    }
+    return false;
+}
+// Linux can give a container fewer processors and less memory than the computer has. The texts are
+// the files cpu.max, memory.max, memory.current and memory.stat of its control group, or empty.
+fn computer_limits(computer: Computer*, processors: u8*, memory: u8*, used: u8*, parts: u8*): void {
+    var limit: u64 = 0; var period: u64 = 0; var taken: u64 = 0;
+    // How many microseconds of processor time in how many, such as "250000 100000".
+    if computer_number(processors, "", &limit) {
+        var at: usize = 0;
+        while processors[at] != 0 && processors[at] != b' ' { at++; }
+        if computer_number(processors + at, "", &period) && period != 0 {
+            var threads = (limit + period - 1) / period;
+            if threads < computer.threads { computer.threads = threads == 0 ? 1 : convert(u32, threads); }
+        }
+    }
+    if !computer_number(memory, "", &limit) || limit == 0 || limit >= computer.memory { return; }
+    computer.memory = limit;
+    if !computer_number(used, "", &taken) { return; }
+    // That counts the files too that the system keeps in memory only as long as nobody needs it.
+    var names: u8*[3] = {"inactive_file", "active_file", "slab_reclaimable"};
+    foreach (var name in &names) {
+        var part: u64 = 0;
+        if computer_number(parts, name, &part) { taken -= part < taken ? part : taken; }
+    }
+    var left = taken < limit ? limit - taken : 0;
+    if left < computer.free_memory { computer.free_memory = left; }
+}

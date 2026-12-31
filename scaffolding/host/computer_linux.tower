@@ -8,22 +8,11 @@ extern fn open(path: u8*, flags: i32): i32;
 extern fn close(fd: i32): i32;
 extern fn pread(fd: i32, data: u8*, count: usize, offset: i64): i64;
 extern fn uname(names: u8*): i32;
+extern fn sched_getaffinity(pid: i32, bytes: usize, mask: usize*): i32;
 
-// The number after a name in a text such as "MemAvailable:   123 kB".
-fn linux_number(text: u8*, name: u8*, value: u64*): bool {
-    for (var at: usize = 0; text[at] != 0; at++) {
-        var i: usize = 0;
-        while name[i] != 0 && text[at + i] == name[i] { i++; }
-        if name[i] != 0 || (at != 0 && text[at - 1] != b'\n') { continue; }
-        at += i;
-        while text[at] == b' ' { at++; }
-        *value = 0;
-        while text[at] >= b'0' && text[at] <= b'9' { *value = *value * 10 + convert(u64, text[at] - b'0'); at++; }
-        return true;
-    }
-    return false;
-}
+// The start of a file. It is empty if there is no such file.
 fn linux_text(path: u8*, out: u8*, size: usize): bool {
+    out[0] = 0;
     var file = open(path, 524288);
     if file < 0 { return false; }
     var got = pread(file, out, size - 1, 0);
@@ -32,25 +21,32 @@ fn linux_text(path: u8*, out: u8*, size: usize): bool {
     return got > 0;
 }
 
+// The processors that this program may use. A container or taskset can leave it only some of them.
+fn linux_processors(): u32 {
+    var mask: usize[128] = default; var count: u32 = 0;
+    if sched_getaffinity(0, sizeof(mask), &mask[0]) == 0 {
+        foreach (var word in &mask) { for (var left = word; left != 0; left &= left - 1) { count++; } }
+        return count;
+    }
+    var all = sysconf(84);                         // _SC_NPROCESSORS_ONLN
+    return all < 1 ? 1 : convert(u32, all);
+}
+
 export fn computer_look(computer: Computer*): bool {
-    var threads = sysconf(84);                     // _SC_NPROCESSORS_ONLN
-    *computer = {system: ComputerSystem.Linux, threads: threads < 1 ? 1 : convert(u32, threads), ..default};
+    *computer = {system: ComputerSystem.Linux, threads: linux_processors(), ..default};
     var names: u8[390];                            // six texts of 65 bytes
     computer.arm64 = uname(&names[0]) == 0 && names[260] == b'a';    // "aarch64", not "x86_64"
     var text: u8[4096];
     var kilobytes: u64 = 0;
-    if !linux_text("/proc/meminfo", &text[0], 4096) || !linux_number(&text[0], "MemTotal:", &kilobytes) { return false; }
+    if !linux_text("/proc/meminfo", &text[0], 4096) || !computer_number(&text[0], "MemTotal:", &kilobytes) { return false; }
     computer.memory = kilobytes * 1024;
-    if !linux_number(&text[0], "MemAvailable:", &kilobytes) && !linux_number(&text[0], "MemFree:", &kilobytes) { return false; }
+    if !computer_number(&text[0], "MemAvailable:", &kilobytes) && !computer_number(&text[0], "MemFree:", &kilobytes) { return false; }
     computer.free_memory = kilobytes * 1024;
-    // A container can have less than the computer.
-    var limit: u64 = 0; var used: u64 = 0;
-    if linux_text("/sys/fs/cgroup/memory.max", &text[0], 4096) && linux_number(&text[0], "", &limit) && limit != 0 && limit < computer.memory {
-        computer.memory = limit;
-        if linux_text("/sys/fs/cgroup/memory.current", &text[0], 4096) && linux_number(&text[0], "", &used) {
-            var left = used < limit ? limit - used : 0;
-            if left < computer.free_memory { computer.free_memory = left; }
-        }
-    }
+    var processors: u8[64]; var memory: u8[64]; var used: u8[64]; var parts: u8[8192];
+    linux_text("/sys/fs/cgroup/cpu.max", &processors[0], 64);
+    linux_text("/sys/fs/cgroup/memory.max", &memory[0], 64);
+    linux_text("/sys/fs/cgroup/memory.current", &used[0], 64);
+    linux_text("/sys/fs/cgroup/memory.stat", &parts[0], 8192);
+    computer_limits(computer, &processors[0], &memory[0], &used[0], &parts[0]);
     return true;
 }

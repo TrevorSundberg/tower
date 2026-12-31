@@ -38,7 +38,7 @@ fn native_libraries(check: Check*): void {
     var suite = "--test-suffix _ci_test.tower";
     unit(check, "library/narrow-foreign", "tests/narrow_foreign_library.tower");
     unit(check, "library/work-owner", "tests/compiler_work_owner_provider.tower");
-    var files: NativeFile[40] = {
+    var files: NativeFile[41] = {
         {"library/stack", null, "{texts}"},
         {"library/queue", null, "{texts}"},
         {"library/sha256", null, null},
@@ -56,6 +56,7 @@ fn native_libraries(check: Check*): void {
         {"library/simd128_test", null, null},
         {"library/sse2_test", null, null},
         {"library/crc32", null, null},
+        {"library/computer", null, null},
         {"library/zip_archive", "--test-suffix _crc_test.tower", "core/utf8"},
         {"library/gzip", null, "core/utf8"},
         {"library/graph_components", null, "core/allocate-counted {texts}"},
