@@ -45,8 +45,9 @@ fn starting_program(check: Check*, os: u8*, processor: u8*, triple: u8*): void {
     line.text("{tower} {repo}/distribution/checks/process.tower --target {triple} --jobs 1 --link {build}/targets/{triple}-process.o -o {folder}/process{ending} --depfile {folder}/process.d").text(with_clang());
     if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
     if windows { line.text(" --link {build}/targets/bytes.lib"); }
-    // Without this list the compiler knows only the few functions of macOS that its own runtime calls.
-    if !linux && !windows { line.text(" --link {build}/targets/libSystem.tbd"); }
+    // Only a compiler on Windows can look into Windows' own libraries. Elsewhere it knows just the few
+    // functions that Tower's runtime calls, and so it does for macOS.
+    if !linux { line.text(windows ? " --link {build}/targets/kernel32.lib" : " --link {build}/targets/libSystem.tbd"); }
     step(check, {name: "packages/{place}/process", run: line_text(&line), reads: linux ? "{linux-libc}/{processor}" : null,
         makes: "packages/{place}/process{ending}", depfile: "{folder}/process.d", ..default});
     starts_another(check, "process");
