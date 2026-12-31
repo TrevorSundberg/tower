@@ -33,9 +33,15 @@ foreach(entry IN LISTS sources)
   list(APPEND binaries "${binary}" "${binary}.ready")
   list(APPEND cases "${entry}" "${binary}")
 endforeach()
-# Four rounds of four compilers. Each fixture has a binary and a ready file.
+# Compile-only prefixes for the Tower runner. Each fixture has a binary and a ready file.
 list(SUBLIST binaries 0 32 first_batch)
 add_custom_target(intgine-first-batch DEPENDS ${first_batch})
+list(SUBLIST binaries 0 96 through_48)
+list(SUBLIST binaries 0 160 through_80)
+list(SUBLIST binaries 0 224 through_112)
+add_custom_target(intgine-through-48 DEPENDS ${through_48})
+add_custom_target(intgine-through-80 DEPENDS ${through_80})
+add_custom_target(intgine-through-112 DEPENDS ${through_112})
 add_custom_target(check-intgine
   COMMAND "${TOWER_FIXTURE_RUNNER}" --run-built ${cases}
   DEPENDS ${binaries} WORKING_DIRECTORY "${repo}" VERBATIM)

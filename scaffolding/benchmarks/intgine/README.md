@@ -49,7 +49,7 @@ selected program even when no compilation is needed.
 
 The four-job release checks for completion of the six-job Node suite
 when it holds the fixture lock. If the suite is still running, Ninja
-builds the first 16 fixtures at four jobs and the runner checks again.
+works at four jobs. The runner rechecks after 16, 48, 80 and 112 fixtures.
 Once completion is observed, Ninja can compile eight fixtures at a time.
 The full target reuses any up-to-date binaries and runs every fixture
 once in the original order. Other grants keep their original size.
