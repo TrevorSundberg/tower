@@ -1,5 +1,6 @@
 import tower;
 import library.byte_span;
+import library.file_tree;
 import build;
 import steps;
 
@@ -57,4 +58,23 @@ fn area_check(check: Check*): void {
     step(check, {name: "check/lines that a file lacks", run: "{check} do lines {scaffolding}/check/lines.tower '+fn no_such_function('", status: 1,
         shows: "lines.tower has no line like fn no_such_function(", ..default});
     step(check, {name: "check/lines of a command", run: "{check} do output +42$ -43 -- {first} {scaffolding}/tests/driver_inputs/statement.tower --interpret", silent: true, ..default});
+    first_compiler_files(check);
+}
+
+// The compilers in Git are as they were published: every file has its digest in the list beside it.
+// Once bootstrap/first.txt names archives instead, their digests are there and "tools/first"
+// compares them.
+fn first_compiler_files(check: Check*): void {
+    var list = filled(check, null, "{repo}/bootstrap/first.txt"); defer free(list);
+    if file_exists(list) { return; }
+    var compilers = span_split("linux-x64 windows-x64", " ");
+    foreach (var &compiler in &compilers) {
+        set(check, "compiler", check_copy(*compiler));
+        step(check, {name: "check/first compiler for {compiler}", run: "{check} do digests {repo}/bootstrap/{compiler}/SHA256SUMS {repo}/bootstrap/{compiler}", silent: true, ..default});
+    }
+    // The digest of "the first compiler", and a file that differs in one byte.
+    step(check, {name: "check/list with a digest", run: "{check} do write {build}/check/changed/SHA256SUMS 'd3fd391f56c718d93b3cddf28046a3f00c8290c815f8a292ee71beedde8faf7c  tower'", makes: "check/changed/SHA256SUMS", ..default});
+    step(check, {name: "check/file with a changed byte", run: "{check} do write {build}/check/changed/tower 'the first compileR'", makes: "check/changed/tower", ..default});
+    step(check, {name: "check/first compiler with a changed byte", run: "{check} do digests {build}/check/changed/SHA256SUMS {build}/check/changed", status: 1,
+        shows: "These files have other digests than", ..default});
 }
