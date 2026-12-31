@@ -1,81 +1,107 @@
 import tower;
-import .compiler.utf8;
-import wasi_link_recipe;
+import tool_failure;
 import tool_words;
-import tool_files_posix;
+import wasi_link_recipe;
 import .backend.wasm_bytes;
-import .backend.wasm_object_types;
-import .backend.wasm_link_types;
-import .backend.wasm_link_prepare;
-import .backend.wasm_link_options;
 import .backend.wasm_link;
-import .library.entities;
-import .library.entity_types;
-import .library.vector;
+import .backend.wasm_link_options;
+import .backend.wasm_link_prepare;
+import .backend.wasm_link_types;
+import .backend.wasm_object_types;
+import .compiler.utf8;
+import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
-import .host.driver_files;
-import .host.memory;
-import .host.driver_mapped_file;
-import .host.driver_map_posix;
-import .host.work_linux;
-import .host.work_dispatch;
+import .library.entities;
+import .library.entity_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.program;
+import .library.text_builder;
+import .library.vector;
 
-extern fn puts(text: u8*): i32;
-extern fn abort(): void;
-export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { abort(); }
-export fn work_kernel_execute(job: void*): void { abort(); }
+// Links the compiler as WebAssembly with Tower's own linker:
+//
+//     link_wasi LIBRARY_FOLDER BUILTINS_ARCHIVE arguments... -o NAME.wasm
+//     link_wasi --freestanding arguments... -o NAME.wasm
+//
+// The first form adds what wasi_link_recipe.tower says: startup, memory and the C and C++
+// libraries of the folder. NAME.link lists the arguments that the linker then got, one per
+// line. package_compiler_project repeats this link for the browser from that list.
+//
+// Build it with --providers scaffolding/host/tool_targets.tower.
 
-fn wasi_link_command(argc: i32, argv: u8**): bool {
-    var mappings: vector(DriverMappedFile) = default;
-    defer { foreach (var & mapping in &mappings) { driver_platform_unmap(mapping); } vector_dispose(&mappings); }
-    var filenames: vector(u8*) = default; defer vector_dispose(&filenames);
-    var arguments: vector(ByteBuffer) = default; defer tool_words_close(&arguments);
-    var link: WasmLink = default; defer wasm_link_close(&link);
-    var options: WasmLinkOptions = default;
-    var first_argument: i32 = 3;
-    var raw = argc > 1 && strcmp(argv[1], "--freestanding") == 0;
-    if raw { first_argument = 2; }
-    if argc <= first_argument || !wasm_link_init(&link) {
-        puts("Usage: link_wasi SDK_LIBRARY_DIRECTORY BUILTINS_ARCHIVE link-arguments... | --freestanding link-arguments..."); return false;
-    }
-    var count = convert(usize, argc - first_argument);
-    var prepared = raw ? wasi_link_raw_recipe(".", argv + first_argument, count, &arguments)
-        : wasi_link_recipe(".", argv[1], argv[2], argv + first_argument, count, &arguments);
-    if !prepared { puts("Invalid WASI link recipe or response file"); return false; }
-    for (var at: usize = 1; at < arguments.length; at++) {
-        var item: WasmLinkOption = default;
-        if !wasm_link_option(&link, &options, wasm_text_bytes(arguments.data[at].data), &item) { break; }
-        if item.action == WasmOptionAction.None { continue; }
-        var mapping: DriverMappedFile = default;
-        if !driver_platform_map(item.name.data, &mapping) {
-            wasm_link_fail(&link, WasmLinkError.Input, item.name); break;
-        }
-        if !vector_push(&mappings, mapping) {
-            driver_platform_unmap(&mapping); wasm_link_fail(&link, WasmLinkError.Allocation, item.name); break;
-        }
-        if !vector_push(&filenames, item.name.data) { wasm_link_fail(&link, WasmLinkError.Allocation, item.name); break; }
-        var input: WasmBytes = { data: mapping.data, length: mapping.length };
-        if !wasm_link_option_bytes(&link, &item, input) { break; }
-    }
-    if options.output.length == 0 { wasm_link_fail(&link, WasmLinkError.Input, wasm_text_bytes("provide -o output.wasm")); }
-    if link.error == WasmLinkError.None {
-        // Protect every explicit file before opening the output. Keep the
-        // mapped owners alive until the linker has drained all workers.
-        foreach (var name in &filenames) {
-            if !tool_output_distinct(name, options.output.data) {
-                wasm_link_fail(&link, WasmLinkError.Input, wasm_text_bytes("output aliases a link input")); break;
-            }
-        }
-    }
-    if !wasm_link_options_finish(&link, &options) || !wasm_link_run(&link) {
-        puts(wasm_link_message(link.error));
-        var name: ByteBuffer = default; defer bytes_dispose(&name);
-        if bytes_assign_text(&name, link.error_name.data, link.error_name.length) { puts(name.data); }
-        if link.world.error != WasmReadError.None { puts(wasm_read_message(link.world.error)); print(link.world.error_offset); }
-        return false;
-    }
-    return driver_write_file(options.output.data, link.output.data, link.output.length);
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
+    trap("The linker keeps nothing that needs an end", 0);
 }
 
-export fn main(argc: i32, argv: u8**): i32 { return wasi_link_command(argc, argv) ? 0 : 1; }
+fn read_response(path: u8*, limit: usize, out: ByteBuffer*): bool { return file_read_all(path, limit, out) == 0; }
+
+fn link_error(link: WasmLink*): bool {
+    var why = link.world.error == WasmReadError.None ? "" : wasm_read_message(link.world.error);
+    return tool_failed(wasm_link_message(link.error), {data: link.error_name.data, length: link.error_name.length}, why);
+}
+
+fn write_output(path: u8*, data: u8*, length: usize): bool {
+    var error = file_write_atomic(path, data, length);
+    return error == 0 || tool_failed("Cannot write", path, file_error_text(error));
+}
+// NAME.link beside NAME.wasm.
+fn write_arguments(output: u8*, arguments: vector(ByteBuffer)*): bool {
+    var path: TextBuilder = default; defer path.dispose();
+    var lines: TextBuilder = default; defer lines.dispose();
+    var name = text_length(output);
+    if path_ends_with(output, ".wasm") { name -= text_length(".wasm"); }
+    path.text({data: output, length: name}).text(".link");
+    for (var at: usize = 1; at < arguments.length; at++) { lines.text(arguments.data[at].data).text("\n"); }
+    if !path.ok() || !lines.ok() { return tool_failed("No memory left", "", ""); }
+    return write_output(path.c_text(), lines.span().data, lines.span().length);
+}
+
+fn link_command(): bool {
+    var words: vector(ByteBuffer) = default; defer tool_words_close(&words);
+    var given: vector(u8*) = default; defer vector_dispose(&given);
+    loop {
+        var word: ByteBuffer = default;
+        if !program_argument(words.length, &word) { break; }
+        if !vector_push(&words, word) { bytes_dispose(&word); return tool_failed("No memory left", "", ""); }
+        if !vector_push(&given, word.data) { return tool_failed("No memory left", "", ""); }
+    }
+    var freestanding = given.length != 0 && span_equal(given.data[0], "--freestanding");
+    var first: usize = freestanding ? 1 : 2;
+    if given.length <= first {
+        program_print("usage: link_wasi LIBRARY_FOLDER BUILTINS_ARCHIVE arguments... | link_wasi --freestanding arguments...");
+        return false;
+    }
+    var arguments: vector(ByteBuffer) = default; defer tool_words_close(&arguments);
+    var prepared = freestanding ? wasi_link_raw_recipe(read_response, given.data + first, given.length - first, &arguments)
+        : wasi_link_recipe(read_response, given.data[0], given.data[1], given.data + first, given.length - first, &arguments);
+    if !prepared { return tool_failed("Invalid link arguments or response file", "", ""); }
+
+    // The linker borrows the bytes of its files until it is closed.
+    var files: vector(ByteBuffer) = default; defer tool_words_close(&files);
+    var link: WasmLink = default; defer wasm_link_close(&link);
+    var options: WasmLinkOptions = default;
+    if !wasm_link_init(&link) { return link_error(&link); }
+    for (var at: usize = 1; at < arguments.length; at++) {
+        var item: WasmLinkOption = default;
+        if !wasm_link_option(&link, &options, wasm_text_bytes(arguments.data[at].data), &item) { return link_error(&link); }
+        if item.action == WasmOptionAction.None { continue; }
+        var file: ByteBuffer = default;
+        var error = file_read_all(item.name.data, maxof(usize) - 1, &file);
+        if error != 0 || !vector_push(&files, file) {
+            bytes_dispose(&file);
+            return tool_failed("Cannot read", item.name.data, error == 0 ? "out of memory" : file_error_text(error));
+        }
+        if !wasm_link_option_bytes(&link, &item, {data: file.data, length: file.length}) { return link_error(&link); }
+    }
+    if options.output.length == 0 { return tool_failed("The output is missing: -o NAME.wasm", "", ""); }
+    var output = options.output.data;
+    var mentions: u32 = 0;
+    foreach (var &argument in &arguments) { if span_equal(argument.data, output) { mentions++; } }
+    if mentions != 1 { return tool_failed("The output is one of the inputs:", output, ""); }
+    if !wasm_link_options_finish(&link, &options) || !wasm_link_run(&link) { return link_error(&link); }
+    return write_output(output, link.output.data, link.output.length) && write_arguments(output, &arguments);
+}
+
+program_exit(link_command() ? 0 : 1);

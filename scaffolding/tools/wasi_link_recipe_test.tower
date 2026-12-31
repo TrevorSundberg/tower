@@ -1,0 +1,78 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.testing;
+import library.vector;
+import tool_words;
+import wasi_link_recipe;
+
+// The only response files here. "again" names itself.
+fn read_one(path: u8*, limit: usize, out: ByteBuffer*): bool {
+    var text = span_equal(path, "again") ? "@again" : "'--wrap=callback' --undefined=retained\n";
+    return (span_equal(path, "again") || span_equal(path, "more words")) && bytes_assign_text(out, text, text_length(text));
+}
+
+fn plan(arguments: u8**, count: usize, out: vector(ByteBuffer)*): bool {
+    return wasi_link_recipe(read_one, "/sdk folder", "/builtins.a", arguments, count, out);
+}
+
+// The whole list is startup, own and libraries one after the other. Each ends its words with |.
+fn is_plan(words: vector(ByteBuffer)*, startup: u8*, own: u8*, libraries: u8*): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var wanted: ByteBuffer = default; defer bytes_dispose(&wanted);
+    foreach (var &word in words) { assert(bytes_append(&text, word.data, word.length) && bytes_push(&text, b'|')); }
+    var parts: u8*[3] = {startup, own, libraries};
+    foreach (var &part in &parts) { assert(bytes_append(&wanted, *part, text_length(*part))); }
+    return span_equal({data: text.data, length: text.length}, {data: wanted.data, length: wanted.length});
+}
+var Reactor: u8* = "tower-wasm-ld|--export=_initialize|/sdk folder/crt1-reactor.o|";
+var Command: u8* = "tower-wasm-ld|--export=_start|/sdk folder/crt1-command.o|";
+var Libraries: u8* = "/sdk folder/noeh/libc++.a|/sdk folder/noeh/libc++abi.a|/sdk folder/libc.a|/builtins.a|";
+
+// Startup and libraries of the SDK go around what is given, and response files are unfolded.
+test() {
+    var words: vector(ByteBuffer) = default; defer tool_words_close(&words);
+    var given: u8*[7] = {"-mexec-model=reactor", "-Wl,-z,stack-size=65536", "-Wl,@more words", "a unit.o", "-lrt", "-o", "a program.wasm"};
+    assert(plan(&given[0], 7, &words));
+    assert(is_plan(&words, Reactor, "-z|stack-size=65536|--wrap=callback|--undefined=retained|a unit.o|/sdk folder/librt.a|-o|a program.wasm|", Libraries));
+    given[2] = "@again";
+    assert(!plan(&given[0], 7, &words) && words.length == 15);
+    given[2] = "@missing";
+    assert(!plan(&given[0], 7, &words) && words.length == 15);
+    given[0] = "-mexec-model=command";
+    assert(plan(&given[0], 1, &words));
+    assert(is_plan(&words, Command, "", Libraries));
+}
+
+// Each reactor has its own memory, exports and stack. Only shared memory brings the workers.
+test() {
+    var words: vector(ByteBuffer) = default; defer tool_words_close(&words);
+    var given: u8*[2] = {"--tower-reactor=browser", "--shared-memory"};
+    assert(plan(&given[0], 1, &words));
+    assert(is_plan(&words, Reactor, "--export=tw_abi_version|--export=tw_alloc|--export=tw_free|-z|stack-size=2097152|--initial-memory=8388608|--max-memory=2147483648|", Libraries));
+    given[0] = "--tower-reactor=llvm";
+    assert(plan(&given[0], 1, &words));
+    assert(is_plan(&words, Reactor, "--export=malloc|--export=free|-z|stack-size=8388608|--initial-memory=33554432|--max-memory=2147483648|", Libraries));
+    given[0] = "--tower-reactor=work-tests";
+    assert(plan(&given[0], 2, &words));
+    var wrapped = "tower-wasm-ld|--export=_initialize|/sdk folder/crt1-reactor.o|--import-memory|--export-memory|--wrap=malloc|--wrap=calloc|--wrap=realloc|--wrap=free|--wrap=aligned_alloc|--wrap=posix_memalign|";
+    assert(is_plan(&words, wrapped, "--initial-memory=8388608|--max-memory=2147483648|--export=work_thread_entry|--export-table|--growable-table|--shared-memory|", Libraries));
+}
+
+// What contradicts itself is refused, and the list from before stays.
+test() {
+    var words: vector(ByteBuffer) = default; defer tool_words_close(&words);
+    var good = "--tower-reactor=browser";
+    assert(plan(&good, 1, &words) && words.length == 14);
+    var twice: u8*[2] = {"--tower-reactor=browser", "--tower-reactor=llvm"};
+    var startup: u8*[2] = {"--tower-reactor=browser", "-mexec-model=command"};
+    var unknown = "--tower-reactor=other"; var serial = "--tower-reactor=work-tests";
+    assert(!plan(&twice[0], 2, &words) && !plan(&startup[0], 2, &words) && !plan(&unknown, 1, &words) && !plan(&serial, 1, &words));
+    assert(!wasi_link_recipe(read_one, "", "/builtins.a", &good, 1, &words) && !wasi_link_recipe(read_one, "/sdk", null, &good, 1, &words));
+    assert(words.length == 14);
+    // Without an SDK nothing is added.
+    var given: u8*[2] = {"@more words", "a.o"};
+    assert(wasi_link_raw_recipe(read_one, &given[0], 2, &words));
+    assert(is_plan(&words, "tower-wasm-ld|", "--wrap=callback|--undefined=retained|a.o|", ""));
+}

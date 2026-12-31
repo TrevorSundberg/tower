@@ -2,6 +2,7 @@ import tower;
 import tool_words;
 import tool_capture_linux;
 import tool_process_linux;
+import tool_streams_posix;
 import wasi_link_recipe;
 import .library.vector;
 import .library.bytes;
@@ -75,6 +76,6 @@ fn compiler_project_linker(build: u8*, binary: u8*, out: vector(ByteBuffer)*): b
     for (var at = first + recipe_prefix; at < last; at++) {
         if !vector_push(&arguments, driver.data[at].data) { return false; }
     }
-    return wasi_link_recipe(build, driver.data[first + 1].data, driver.data[first + 2].data,
+    return wasi_link_recipe(tool_read_file, driver.data[first + 1].data, driver.data[first + 2].data,
         arguments.data, arguments.length, out);
 }

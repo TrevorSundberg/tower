@@ -15,19 +15,14 @@ function(tower_wasi_link_tool)
     return()
   endif()
   tower_runtime_tools()
-  execute_process(COMMAND "${TOWER_RUNTIME_HOST_CC}" -print-target-triple
-    OUTPUT_VARIABLE host_triple OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-  tower_guest_runtime(host-library "${host_triple}" posix OFF UNINSTRUMENTED)
-  get_property(runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
-  set(object "${CMAKE_CURRENT_BINARY_DIR}/link_wasi.o")
   set(program "${CMAKE_CURRENT_BINARY_DIR}/link_wasi")
-  add_custom_command(OUTPUT "${object}" "${program}"
+  add_custom_command(OUTPUT "${program}"
     COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tools/link_wasi.tower"
-      --jobs "${TOWER_COMPILER_JOBS}" --library --target "${host_triple}" -o "${object}" --depfile "${object}.d"
-    COMMAND "${TOWER_BOOTSTRAP_COMPILER}" --jobs "${TOWER_COMPILER_JOBS}" --link-executable "${object}" "${runtime}" -o "${program}"
-      -ldl -Wl,--export-dynamic-symbol=work_thread_entry
-    DEPFILE "${object}.d"
-    DEPENDS scaffolding/tools/link_wasi.tower "${runtime}" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
+      --jobs "${TOWER_COMPILER_JOBS}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+      --providers "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/tool_targets.tower"
+      --cc "${TOWER_RUNTIME_HOST_CC}" -o "${program}" --depfile "${program}.d"
+    DEPFILE "${program}.d"
+    DEPENDS scaffolding/tools/link_wasi.tower "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
   add_custom_target(tower-wasi-link DEPENDS "${program}")
   set_property(GLOBAL PROPERTY TOWER_WASI_LINK_TOOL "${program}")
 endfunction()

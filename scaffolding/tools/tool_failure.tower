@@ -1,0 +1,12 @@
+import tower;
+import .library.byte_span;
+import .library.program;
+import .library.text_builder;
+
+// Prints "WHAT NAME: WHY" and returns false. NAME and WHY may be empty.
+fn tool_failed(what: u8*, name: ByteSpan, why: u8*): bool {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(what).text(name.length == 0 ? "" : " ").text(name).text(why[0] == 0 ? "" : ": ").text(why);
+    program_print(line.ok() ? line.c_text() : what);
+    return false;
+}

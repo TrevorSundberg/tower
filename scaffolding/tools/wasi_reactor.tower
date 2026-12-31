@@ -1,11 +1,10 @@
 import tower;
 import tool_words;
+import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
 import .library.decimal_text;
 import .library.vector;
-
-extern fn strlen(text: u8*): usize;
 
 enum WasiReactor: u32 { Browser, Llvm, WorkTests, Simulation }
 struct WasiMemory { stack: u64; initial: u64; maximum: u64; }
@@ -22,12 +21,12 @@ fn wasi_memory(kind: WasiReactor): WasiMemory {
 var WasiRecipeArgumentLimit: usize = 65536;
 fn wasi_recipe_text(out: vector(ByteBuffer)*, text: u8*): bool {
     var word: ByteBuffer = default; defer bytes_dispose(&word);
-    return out.length < WasiRecipeArgumentLimit && bytes_append(&word, text, strlen(text)) && tool_word_end(out, &word);
+    return out.length < WasiRecipeArgumentLimit && bytes_append(&word, text, text_length(text)) && tool_word_end(out, &word);
 }
 fn wasi_recipe_number(out: vector(ByteBuffer)*, prefix: u8*, value: u64): bool {
     var word: ByteBuffer = default; defer bytes_dispose(&word);
     var digits: DecimalDigits;
-    return out.length < WasiRecipeArgumentLimit && bytes_append(&word, prefix, strlen(prefix))
+    return out.length < WasiRecipeArgumentLimit && bytes_append(&word, prefix, text_length(prefix))
         && bytes_append(&word, &digits[0], decimal_unsigned(&digits[0], value)) && tool_word_end(out, &word);
 }
 fn wasi_memory_options(out: vector(ByteBuffer)*, plan: WasiMemory): bool {
