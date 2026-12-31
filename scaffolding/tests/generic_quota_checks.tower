@@ -100,7 +100,7 @@ fn generic_quota_trial(root: u8*, bedrock: u8*, foundation: u8*, source: u8*,
     generic_instance_checks(world, environment, width);
     var failed: SemanticProgram = default;
     var failed_owner = malformed_call_compile(world, environment, source, width, &failed);
-    var expected_diagnostic = "Template expansion exceeds 65536 nodes (cumulative GenericNodeLimit)\nInstantiated by large(S15) at line 8, column 64.";
+    var expected_diagnostic = "Template expansion exceeds 65536 nodes (cumulative GenericNodeLimit)\nInstantiated by large(S15) in generic_quota.tower at line 8, column 64.";
     if failed.error.length == 0 || strcmp(failed.error.data, expected_diagnostic) != 0 {
         puts(failed.error.length == 0 ? sem_resource_message(failed.resource.error) : failed.error.data);
     }
