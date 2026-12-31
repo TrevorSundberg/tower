@@ -1,0 +1,50 @@
+import tower;
+import module_path;
+import .library.testing;
+import .library.vector;
+
+// Stands in for a disk that has these names. /gone itself is not there, so a path below it
+// shows which of its parts were looked at.
+export fn module_path_component(path: u8*, start: usize): bool {
+    var names: u8*[6] = {"/Disk", "/Disk/Case", "/Disk/Case/Exact", "C:/Disk", "/gone/Exact", "/gone/Case2/Exact"};
+    foreach (var name in &names) { if same_text(path, name) { return true; } }
+    return false;
+}
+
+fn same_text(left: u8*, right: u8*): bool {
+    var i: usize = 0;
+    while left[i] == right[i] && left[i] != 0 { i++; }
+    return left[i] == right[i];
+}
+
+fn set_last(last: vector(u8)*, path: u8*): void {
+    last.length = 0;
+    for (var i: usize = 0; path[i] != 0; i++) { assert(last.push(path[i])); }
+}
+
+fn is_last(last: vector(u8)*, path: u8*): bool {
+    var i: usize = 0;
+    while i < last.length && path[i] == last.data[i] { i++; }
+    return i == last.length && path[i] == 0;
+}
+
+test() {
+    assert(module_file_case_matches("/Disk/Case/Exact") && module_file_case_matches("C:/Disk"));
+    assert(!module_file_case_matches("/disk/Case/Exact") && !module_file_case_matches("/Disk/case/Exact")
+        && !module_file_case_matches("/Disk/Case/exact") && !module_file_case_matches("/gone/Exact"));
+}
+
+// The directories of the last path get no second look. Everything else gets one.
+test() {
+    var last: vector(u8) = default;
+    defer last.dispose();
+    assert(module_next_case_matches("/Disk/Case/Exact", &last) && is_last(&last, "/Disk/Case/Exact"));
+    set_last(&last, "/gone/other");
+    assert(module_next_case_matches("/gone/Exact", &last) && is_last(&last, "/gone/Exact"));
+    assert(!module_next_case_matches("/gone/exact", &last) && !module_next_case_matches("/Gone/Exact", &last)
+        && is_last(&last, "/gone/Exact"), "A wrong name leaves the last path as it is");
+    set_last(&last, "/gone/Case/Exact");
+    assert(!module_next_case_matches("/gone/Case2/Exact", &last), "Another directory that begins with the same letters");
+    set_last(&last, "/gone");
+    assert(!module_next_case_matches("/gone/Exact", &last), "The last path was a file");
+}

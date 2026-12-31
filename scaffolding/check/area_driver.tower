@@ -119,6 +119,7 @@ fn driver_program(check: Check*): void {
     driver_mode(check, "native test runtime", "--native-test-link {tower} {build}/core/native-test.o");
     driver_mode(check, "code generation policies", "--codegen-policies {tower}");
     driver_mode(check, "module paths", "--module-paths {tower} {build}/driver/inputs");
+    native_tests(check, "driver/case of paths", "host/module_path_test.tower", 2, "");
     driver_mode(check, "formatting", "--formatting {tower} {build}/driver/inputs");
     driver_mode(check, "programs against the interpreter", "--native-differential {tower} {build}/driver/inputs");
     driver_mode(check, "packages for wasm32 against the interpreter", "--package-differential {tower} {build}/driver/inputs wasm32-unknown-unknown");

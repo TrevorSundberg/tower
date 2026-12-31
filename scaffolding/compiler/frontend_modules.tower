@@ -62,7 +62,7 @@ extern fn entity_register_stage_result(type: void*, size: usize, alignment: usiz
 
 extern fn fopen(path: u8*, mode: u8*): void*;
 
-extern fn module_file_case_matches(path: u8*): bool;
+extern fn module_next_case_matches(path: u8*, last: vector(u8)*): bool;
 
 extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
 
@@ -124,6 +124,8 @@ struct ModuleEnvironment {
     compilation_session: void*;
     session_generation: usize;
     active_graphs: usize;
+    // The last file from the disk whose path had the right case, for one graph.
+    case_path: vector(u8);
     active: FrontendModule*;
     test_discovery: TestFileDiscovery*;
     // A synchronous nested fixture compilation borrows the finished selection's source map.
@@ -553,7 +555,7 @@ fn module_read(environment: ModuleEnvironment*, path: u8*, text: vector(u8)*): u
     }
     // Clearing the source overlays must not redirect a generated alias to disk.
     if path[0] == b'.' && path[1] == b'/' && module_generated_input(environment, path) != null { return ModuleMissing; }
-    var status = environment.read_input == null ? frontend_module_read_disk(path, text)
+    var status = environment.read_input == null ? module_read_disk(path, &environment.case_path, text)
         : environment.read_input(environment.read_context, path, text);
     if environment.observe_disk != null {
         var ready = status == ModuleReady;
@@ -605,13 +607,19 @@ export fn frontend_modules_cache_observer(environment: ModuleEnvironment*,
 // Revalidation uses the resolver's case, UTF-8, size and missing-file rules.
 // Supply an empty buffer. The caller owns any storage, including on failure.
 export fn frontend_module_read_disk(path: u8*, text: vector(u8)*): u32 {
-    var file = fopen(path, "rb");
-    if file == null { return ModuleMissing; }
-    return module_read_stream(file, path, text);
+    var case_path: vector(u8) = default;
+    defer case_path.dispose();
+    return module_read_disk(path, &case_path, text);
 }
 
-fn module_read_stream(file: void*, path: u8*, text: vector(u8)*): u32 {
-    if !module_file_case_matches(path) {
+fn module_read_disk(path: u8*, case_path: vector(u8)*, text: vector(u8)*): u32 {
+    var file = fopen(path, "rb");
+    if file == null { return ModuleMissing; }
+    return module_read_stream(file, path, case_path, text);
+}
+
+fn module_read_stream(file: void*, path: u8*, case_path: vector(u8)*, text: vector(u8)*): u32 {
+    if !module_next_case_matches(path, case_path) {
         fclose(file);
         return ModulePathCase;
     }
@@ -863,6 +871,7 @@ fn module_root_named_result(world: void*, source: u8*, length: usize, environmen
         anchor = null;
     }
     environment.active_graphs++;
+    environment.case_path.length = 0;
     graph.tracked = true;
     frontend_modules_used_clear(environment);
     frontend_modules_sources_clear(environment);
@@ -1452,7 +1461,7 @@ fn module_fixture_snapshot(owner: FrontendModule*, selection: TestFileSelection*
         if found != null && bytes_assign_text(&input.text, found.text.data, found.text.length) { status = ModuleReady; }
     } else if selection.open_sibling != null {
         var file = selection.open_sibling(path.data);
-        if file != null { status = module_read_stream(file, path.data, &input.text); }
+        if file != null { status = module_read_stream(file, path.data, &env.case_path, &input.text); }
     }
     if status != ModuleReady { module_fail(owner, "Cannot read declared fixture: ", path.data); return false; }
     if env.observe_source != null { env.observe_source(env.observe_context, path.data, input.text.data, input.text.length); }
@@ -2295,6 +2304,7 @@ export fn frontend_modules_destroy(environment: ModuleEnvironment*): void {
     environment.entry.dispose();
     environment.library.dispose();
     environment.fallback.dispose();
+    environment.case_path.dispose();
     environment.used.dispose();
     environment.missing.dispose();
     environment.script_roots.dispose();
