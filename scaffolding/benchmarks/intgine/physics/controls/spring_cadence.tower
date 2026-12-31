@@ -11,9 +11,11 @@
 // Expect 8,128 data rows. The actual gap includes checks, setup and a spin
 // to the requested minimum. Entry and finish are QPC ticks from call start,
 // including scheduling delay. Untraced callback fields are zero-filled.
+// INTGINE_SPRING_CYCLES=1 reports per-block thread counters on stderr.
 // A zero span is unresolved. Overlap measures intersecting callback times.
 import tower;
 import library.decimal_text;
+import library.platform;
 import .fixture;
 import .physics;
 import .spring_workers;
@@ -23,6 +25,8 @@ import .fixed.spring_library;
 import ....host.work_windows;
 
 extern fn QueryPerformanceFrequency(hz: i64*): i32;
+extern fn GetCurrentThread(): void*;
+extern fn QueryThreadCycleTime(thread: void*, cycles: u64*): i32;
 extern fn GetThreadId(thread: void*): u32;
 export fn work_kernel_execute(raw: void*): void { spring_job(raw); }
 
@@ -80,8 +84,42 @@ fn inverted(v: Body): Body {
     return {p: {x: ~v.p.x,y: ~v.p.y},v: {x: ~v.v.x,y: ~v.v.y}};
 }
 
+// Read live handles only at block boundaries. The caller always occupies
+// the final counter even when a short job omits the third peer.
+fn cycle_snapshot(group: FixedGroup*, counters: u64*, reverse: bool): void {
+    for (var i: i32 = 0; i < 4; ++i) {
+        var slot = reverse ? 3-i : i;
+        var handle = slot == 3 ? GetCurrentThread() : group.slots[slot].thread;
+        if QueryThreadCycleTime(handle,&counters[slot]) == 0 { trap("Missing thread cycle count",1); }
+    }
+}
+
+fn cycle_output(bytes: u8*, size: usize): void {
+    while size > 0 {
+        var sent = platform_write(2,bytes,size);
+        if sent <= 0 { trap("Cannot write spring cycle report",1); }
+        var n = convert(usize,sent);
+        bytes += n;
+        size -= n;
+    }
+}
+
+fn write_cycles(mask: usize, hz: i64, size: i32, us: i32, sweep: i32, trace: bool, calls: i32,
+    before: u64*, after: u64*, start: i64, stop: i64, ids: usize*): void {
+    if stop < start { trap("Spring clock went backwards",1); }
+    var fields: u64[16] = {convert(u64,mask),convert(u64,hz),convert(u64,size),convert(u64,us),
+        convert(u64,sweep),trace ? 1 : 0,convert(u64,calls),convert(u64,stop-start),0,0,0,0,0,0,0,0};
+    for (var i: i32 = 0; i < 4; ++i) {
+        if after[i] < before[i] { trap("Thread cycle count decreased",1); }
+        fields[8+i] = after[i]-before[i];
+        fields[12+i] = convert(u64,ids[i]);
+    }
+    var text: u8[336];
+    cycle_output(&text[0],csv_line(&text[0],&fields[0],countof(fields)));
+}
+
 fn measure(rows: Observation*, size: i32, us: i32, sweep: i32, trace: bool, hz: i64,
-    mask: usize, constrained: bool, mixed: bool): void {
+    mask: usize, constrained: bool, mixed: bool, cycles: bool): void {
     var group = spring_pool_open(4);
     if group == null { trap("Cannot open fixed spring pool",1); }
     defer spring_pool_close(group);
@@ -111,8 +149,15 @@ fn measure(rows: Observation*, size: i32, us: i32, sweep: i32, trace: bool, hz: 
     // Round up without assuming a particular QPC frequency.
     var delay = convert(i64,us);
     var pause = (hz/1000000)*delay + ((hz%1000000)*delay+999999)/1000000;
+    var before: u64[4];
+    var begin: i64 = 0;
     var last = spring_worker_clock();
     for (var k: i32 = -16; k < 127; ++k) {
+        if cycles && k == 0 {
+            cycle_snapshot(group,&before[0],sweep != 0);
+            // Retain the entire gap since the preceding warmup returned.
+            begin = last;
+        }
         for (var step: i32 = 0; step < steps; ++step) {
             var n = sizes[step];
             var lanes = n < 4 ? n : 4;
@@ -144,6 +189,11 @@ fn measure(rows: Observation*, size: i32, us: i32, sweep: i32, trace: bool, hz: 
             last = stop;
         }
     }
+    if cycles {
+        var after: u64[4];
+        cycle_snapshot(group,&after[0],sweep != 0);
+        write_cycles(mask,hz,size,us,sweep,trace,127*steps,&before[0],&after[0],begin,last,&ids[0]);
+    }
     if affinity() != mask { trap("Process affinity changed",1); }
 }
 
@@ -152,14 +202,19 @@ fn write_row(r: Observation*, hz: i64, mask: usize, constrained: bool): void {
         convert(u64,r.bodies),convert(u64,r.requested),convert(u64,r.pass),r.traced ? 1 : 0,
         convert(u64,r.sample),convert(u64,r.gap),convert(u64,r.total),convert(u64,r.caller),
         convert(u64,r.latest),convert(u64,r.finish),convert(u64,r.overlap),convert(u64,r.zero)};
-    var text: u8[315]; // Fifteen unsigned 64-bit integers and their delimiters.
+    var text: u8[315];
+    send(&text[0],csv_line(&text[0],&values[0],countof(values)));
+}
+
+// Both callers reserve 21 bytes per unsigned 64-bit field including its delimiter.
+fn csv_line(text: u8*, values: u64*, fields: usize): usize {
     var pos: usize = 0;
-    for (var i: usize = 0; i < countof(values); ++i) {
+    for (var i: usize = 0; i < fields; ++i) {
         pos += decimal_unsigned(&text[pos],values[i]);
-        text[pos] = i+1 == countof(values) ? 10 : 44;
+        text[pos] = i+1 == fields ? 10 : 44;
         ++pos;
     }
-    send(&text[0],pos);
+    return pos;
 }
 
 var hz: i64;
@@ -169,6 +224,13 @@ var constrained = windows_short_wait(3);
 var sizes: i32[4] = {3,17,65,129};
 var gaps: i32[4] = {0,35,150,300};
 var mixed = enabled("INTGINE_SPRING_TRANSITIONS");
+var cycles = enabled("INTGINE_SPRING_CYCLES");
+if cycles {
+    var columns: u8* = "mask,hz,bodies,requested_us,sweep,traced,calls,wall_ticks,peer0_cycles,peer1_cycles,peer2_cycles,caller_cycles,peer0_id,peer1_id,peer2_id,caller_id\n";
+    var n: usize = 0;
+    while columns[n] != 0 { ++n; }
+    cycle_output(columns,n);
+}
 var cells = mixed ? countof(gaps) : countof(sizes)*countof(gaps);
 var rows = alloc(Observation,8128);
 if rows == null { trap("Cannot allocate observations",1); }
@@ -179,7 +241,7 @@ for (var pass: i32 = 0; pass < 2; ++pass) {
         for (var mode: i32 = 0; mode < 2; ++mode) {
             var size = mixed ? 65 : sizes[index%countof(sizes)];
             var gap = gaps[mixed ? index : index/countof(sizes)];
-            measure(rows+used,size,gap,pass,mode != pass,hz,mask,constrained,mixed);
+            measure(rows+used,size,gap,pass,mode != pass,hz,mask,constrained,mixed,cycles);
             used += mixed ? 4*127 : 127;
         }
     }

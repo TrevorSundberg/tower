@@ -611,3 +611,41 @@ INTGINE_SPRING_TRANSITIONS=1 "$out/read_spring_cadence" < transitions.csv > tran
 
 Keep each sweep paired with its own process and compiler profile.
 The two sweeps share a process. This measures Tower dispatch only.
+
+### Measure caller and worker cycles separately
+
+Set `INTGINE_SPRING_CYCLES=1` for a diagnostic run of the same Windows
+probe. Redirect standard error separately and check the exit status.
+For example, from Command Prompt on a host with CPUs 0 through 2 available
+
+```bat
+setlocal
+set INTGINE_SPRING_CYCLES=1
+set INTGINE_SPRING_TRANSITIONS=
+start "" /b /wait /affinity 7 check.exe > ordinary.csv 2> ordinary-cycles.csv
+if errorlevel 1 exit /b 1
+set INTGINE_SPRING_TRANSITIONS=1
+start "" /b /wait /affinity 7 check.exe > mixed.csv 2> mixed-cycles.csv
+if errorlevel 1 exit /b 1
+endlocal
+```
+
+The usual cadence CSV stays on standard output. The second stream has a
+header and one row per live group, 64 for steady sizes or 16 for mixed.
+Use the mask, frequency, requested gap, sweep and trace flag to match
+the streams. For steady work match the body count and `pass = sweep`.
+Each row covers 127 measured calls. A mixed row has `bodies=65` and
+covers 508 calls across all four steps at passes `4*sweep` through
+`4*sweep+3`. It cannot separate the cost of one transition.
+
+`wall_ticks` runs from the final warmup's return through the final
+measured return. It equals the sum of the matching `gap_ticks` and
+`dispatch_ticks`. QueryThreadCycleTime samples the three peer handles
+and the caller before the measured block and after its last validation.
+The second sweep reverses the counter read order. The cycle windows are
+slightly staggered and the caller includes validation and gap spinning.
+The third peer has no job in a steady three-body group. Its counter may
+include delayed thread startup. Zero means no charged cycles observed.
+Use the thread IDs within one group only. Compare cycle counts separately
+from elapsed ticks. Neither counter proves simultaneous execution.
+Leave the option unset for regular timing runs.
