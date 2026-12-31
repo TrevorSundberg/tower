@@ -173,4 +173,31 @@ function(tower_guest_native_resources triple)
     add_custom_target(tower-runtime-resource-${name} DEPENDS "${resource}")
     add_dependencies(tower tower-runtime-resource-${name})
   endforeach()
+
+  # Bind the Tower resource plan to the bootstrap host's target compiler.
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env TOWER_PROCESS_UNITS=1 "${builtin_host}"
+    OUTPUT_FILE "${builtin_inventory}.process" COMMAND_ERROR_IS_FATAL ANY)
+  file(STRINGS "${builtin_inventory}.process" process_units)
+  configure_file(scaffolding/targets/libSystem.tbd share/tower/targets/libSystem.tbd COPYONLY)
+  foreach(spec IN LISTS process_units)
+    string(REPLACE "|" ";" fields "${spec}")
+    list(GET fields 0 object)
+    list(GET fields 1 target)
+    list(GET fields 2 source)
+    get_filename_component(source_name "${source}" NAME_WE)
+    add_custom_command(OUTPUT "${object}"
+      COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/${source}"
+        --library --emit object --jobs 1 --target "${target}"
+        --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
+        --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+        -o "${object}" --depfile "process-${target}-${source_name}.d"
+      DEPFILE "process-${target}-${source_name}.d" DEPENDS "scaffolding/${source}" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
+    list(APPEND process_objects "${object}")
+  endforeach()
+  set(definition "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/targets/kernel32_exports.def")
+  add_custom_command(OUTPUT share/tower/targets/bytes.lib share/tower/targets/kernel32.lib
+    COMMAND "${CMAKE_COMMAND}" -E env "TOWER_PROCESS_ARCHIVES=${definition}" "${builtin_host}"
+    DEPENDS "${definition}" "${builtin_host}" bytes.obj VERBATIM)
+  add_custom_target(tower-process-resources DEPENDS ${process_objects} share/tower/targets/bytes.lib share/tower/targets/kernel32.lib)
+  add_dependencies(tower tower-process-resources)
 endfunction()

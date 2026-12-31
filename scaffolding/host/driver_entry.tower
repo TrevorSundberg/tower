@@ -90,6 +90,24 @@ fn driver_cli_output_safe(options: DriverOptions*, compiler: u8*, output: u8*, p
     return true;
 }
 
+// Append the packaged provider after explicit inputs. Both executable paths
+// use this list for output protection, dependencies and linking.
+fn driver_process_links(links: DriverArguments*, options: DriverOptions*, root: u8*): bool {
+    var triple = driver_desktop_triple(options.target);
+    var file: ByteBuffer = default;
+    defer bytes_dispose(&file);
+    if !driver_text(&file, "/targets/") || !driver_text(&file, triple) || !driver_text(&file, "-process.o")
+        || !host_text_terminate(&file) { return false; }
+    for (var i = 0 .. options.link_count) { driver_argument(links, "", options.links[i]); }
+    driver_argument(links, root, file.data);
+    if strstr(triple, "windows") != null {
+        driver_argument(links, root, "/targets/bytes.lib");
+        driver_argument(links, root, "/targets/kernel32.lib");
+    }
+    if strstr(triple, "apple") != null { driver_argument(links, root, "/targets/libSystem.tbd"); }
+    return links.ok;
+}
+
 // One invocation owns argv-derived options and all host buffers until compilation
 // returns. No process-global request state is introduced by the entry point.
 // Compiler services are synchronous and may only borrow these pinned views.
@@ -102,6 +120,26 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
     located &&= driver_resource_root(&resources, executable.data);
     defer bytes_dispose(&resources);
     defer bytes_dispose(&executable);
+    var links: DriverArguments = {ok: true, ..default};
+    var caller_links = options.links;
+    var caller_link_count = options.link_count;
+    defer {
+        options.links = caller_links;
+        options.link_count = caller_link_count;
+        driver_arguments_dispose(&links);
+    }
+    if located && options.process {
+        if !driver_process_links(&links, options, resources.data) {
+            driver_error("Cannot allocate --process link inputs", ""); return 1;
+        }
+        for (var i = caller_link_count .. links.values.length) {
+            if !driver_platform_regular(links.values.data[i]) {
+                driver_error("Missing --process input: ", links.values.data[i]); return 1;
+            }
+        }
+        options.links = links.values.data;
+        options.link_count = links.values.length;
+    }
     var directory: ByteBuffer = default;
     var name: ByteBuffer = default;
     var temporary = false;

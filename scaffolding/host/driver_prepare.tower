@@ -21,13 +21,18 @@ fn driver_object_link_target(target: u8*): bool {
     return (strstr(target, "linux") != null && strstr(target, "gnu") != null) || driver_same(target, "x86_64-pc-windows-msvc");
 }
 
-// Each spelling selects a bundled runtime and a Tower linker. Other
-// triples can send ordinary executables through the host compiler driver.
+// The SDK names its resources by one triple per desktop ABI. Keep the
+// caller's GNU/Linux vendor for host sysroot selection.
+fn driver_desktop_triple(target: u8*): u8* {
+    if backend_x64_gnu_target(target) { return "x86_64-unknown-linux-gnu"; }
+    if backend_arm64_gnu_target(target) { return "aarch64-unknown-linux-gnu"; }
+    if driver_same(target, "x86_64-pc-windows-msvc") || driver_same(target, "x86_64-apple-macos11")
+        || driver_same(target, "arm64-apple-macos11") { return target; }
+    return null;
+}
+
 fn driver_stronghold_executable(target: u8*): bool {
-    return backend_x64_gnu_target(target) || backend_arm64_gnu_target(target)
-        || driver_same(target, "x86_64-pc-windows-msvc") || driver_same(target, "x86_64-apple-macos11")
-        || driver_same(target, "arm64-apple-macos11") || driver_same(target, "wasm32-unknown-unknown")
-        || driver_wasi_command(target);
+    return driver_desktop_triple(target) != null || driver_same(target, "wasm32-unknown-unknown") || driver_wasi_command(target);
 }
 
 // Opt-in code generation policies describe one compiled object. Each names
@@ -173,6 +178,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             DriverOptionError.Unexpected => {
                 driver_error("Unexpected argument: ", options.argument);
             }
+            DriverOptionError.DuplicateProcess => {
+                driver_error("Only one --process is allowed", "");
+            }
             DriverOptionError.DuplicateProjectRoot => {
                 driver_error("Only one --project-root is allowed", "");
             }
@@ -263,6 +271,27 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             || options.depfile[0] != 0 || !driver_same(options.emit, "exe") {
             driver_error("--run requires an executable .tower source without test, interpreter or depfile options", "");
             return 1;
+        }
+    }
+    if options.process {
+        // LLVM can include a system version in its host triple. Select the
+        // same SDK as the short target name for a default host build.
+        if !options.target_explicit {
+            if strstr(target, "x86_64-pc-windows-msvc") == target { options.target = "x86_64-pc-windows-msvc"; }
+            if strstr(target, "x86_64-apple-darwin") == target { options.target = "x86_64-apple-macos11"; }
+            if strstr(target, "arm64-apple-darwin") == target || strstr(target, "aarch64-apple-darwin") == target {
+                options.target = "arm64-apple-macos11";
+            }
+        }
+        if driver_desktop_triple(options.target) == null {
+            driver_error("--process requires a native target", ""); return 1;
+        }
+        if !driver_tower_source_output(options.source) || !driver_same(options.emit, "exe") || options.library
+            || options.interpret || options.link_executable || options.test_mode != DriverTestMode.None || options.check_format {
+            driver_error("--process requires an executable .tower source", ""); return 1;
+        }
+        if options.providers != null || options.stronghold {
+            driver_error("--process cannot be combined with --providers or --profile stronghold", ""); return 1;
         }
     }
     if !driver_prepare_browser(options) { return 1; }
