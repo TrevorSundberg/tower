@@ -2,7 +2,7 @@ import tower;
 
 // Preserve the compiler's resource order, including the prelude and the
 // foreign grammar. Browser clients use the export from list_builtin_modules.
-struct BuiltinModuleSources { paths: u8*[287]; }
+struct BuiltinModuleSources { paths: u8*[296]; }
 
 fn builtin_module_sources(): BuiltinModuleSources {
     var modules: BuiltinModuleSources = {{
@@ -14,6 +14,8 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/adler32.tower",
         "library/angle.tower",
         "library/ar_archive.tower",
+        "library/archive_entry.tower",
+        "library/archive_keep.tower",
         "library/arithmetic.tower",
         "library/assertions.tower",
         "library/atan2f.tower",
@@ -31,6 +33,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/browser_objects.tower",
         "library/browser_output.tower",
         "library/byte_span.tower",
+        "library/byte_stream.tower",
         "library/bytes.tower",
         "library/bytes_interface.tower",
         "library/bytes_types.tower",
@@ -45,6 +48,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/computer.tower",
         "library/control_flow_joins.tower",
         "library/crc32.tower",
+        "library/crc64.tower",
         "library/decimal_text.tower",
         "library/deflate.tower",
         "library/easing.tower",
@@ -207,6 +211,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/graphics/workgroup_tile.tower",
         "library/graphics/webgpu/raw_device.tower",
         "library/gzip.tower",
+        "library/gzip_decode.tower",
         "library/platform.tower",
         "library/platform_input.tower",
         "library/png.tower",
@@ -245,6 +250,7 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/syntax_selectors.tower",
         "library/syntax_snapshot.tower",
         "library/target_artifact.tower",
+        "library/tar_read.tower",
         "library/temporal_file.tower",
         "library/temporal_file_pair.tower",
         "library/temporal_guest.tower",
@@ -290,8 +296,11 @@ fn builtin_module_sources(): BuiltinModuleSources {
         "library/work_vector_types.tower",
         "library/work_view_types.tower",
         "library/xxhash.tower",
+        "library/xz_decode.tower",
         "library/zip_archive.tower",
+        "library/zip_read.tower",
         "library/zlib.tower",
+        "library/zstd_decode.tower",
         "backend/foreign_grammar.tower"
     }};
     return modules;

@@ -83,6 +83,13 @@ fn driver_target_pack(context: DriverLinking*, tools: u8*, packs: u8*, triple: u
         }
     }
     driver_argument(&args, "", object.data); driver_argument(&args, "", runtime.data);
+    // The process provider needs additional libSystem imports even when the example uses none.
+    if format == DriverTargetFormat.MachO {
+        var name = driver_target_path(triple, "-process.o"); defer bytes_dispose(&name);
+        var provider = driver_target_path(packs, "/"); defer bytes_dispose(&provider);
+        driver_check(driver_text(&provider, name.data) && host_text_terminate(&provider), "macOS process provider path");
+        driver_argument(&args, "", provider.data);
+    }
     if format != DriverTargetFormat.Elf { driver_argument(&args, "", imports.data); }
     if format == DriverTargetFormat.Coff { driver_argument(&args, "/out:", output.data); }
     else { driver_argument(&args, "", "-o"); driver_argument(&args, "", output.data); }

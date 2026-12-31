@@ -1721,9 +1721,18 @@ fn check_saved_reads(nodes: void**, i: usize, length: usize, owner: void*, guard
                     return array_read_constant();
                 }
                 var index: u64 = 0;
-                if !array_alias(row, owner, w, layout)
-                    || !array_address(nodes[i+1], row, w, layout, &index)
-                    || !array_alias(nodes[i+2], nodes[i+1], w, layout) {
+                var addressed = array_alias(row, owner, w, layout)
+                    && array_address(nodes[i+1], row, w, layout, &index);
+                if !addressed || !array_alias(nodes[i+2], nodes[i+1], w, layout) {
+                    // A literal store shares the first two rows with a saved address.
+                    if addressed && array_store(nodes[i+2], nodes[i+1], w)
+                        && array_literal(sem_get(nodes[i+2]).value, w, SUSize) {
+                        *at = sem_get(sem_get(row).value).start;
+                        if index >= result.count {
+                            return "Stronghold cannot write past the array. Choose an index smaller than its length.";
+                        }
+                        return "Stronghold cannot check a literal write to an initialized array element here. Copy from another element or use a value saved from this array.";
+                    }
                     return "Stronghold needs the saved reference to point directly to an initialized array element. Take its address after initialization.";
                 }
                 *at = sem_get(nodes[i+1]).start;

@@ -611,6 +611,11 @@ fn profile_element_reads(compiler: u8*): void {
     profile_indexed_transfers(compiler);
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=24; a[1]=24; var p=&a[0]; a[0]=a[1]; print(a[0]); print(*p);}", conflict);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", conflict);
+    // The last read of view precedes the literal write. Point to the store itself.
+    var literal = "Stronghold cannot check a literal write to an initialized array element here.";
+    profile_reject(compiler, "import tower;\n\nvar prices = alloc(usize, 2);\nif prices != null {\n    defer free(prices);\n    prices[0] = 17;\n    prices[1] = 8;\n    var view = &prices[0];\n    print(*view);\n    prices[0] = 21;\n    print(prices[0]);\n}\n", literal);
+    driver_test_read("driver stderr.txt", "unsafe.tower:10:5:", false);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", literal);
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; print(a[0]); print(a[2]);}", "read past the array");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=24; var p=&a[1]; print(p[0]);}", "indexing that reference");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=1; a[1]=24; print(a[1]); print(a[a[0]]);}", "constant index");

@@ -26871,3 +26871,345 @@ typed projection, model and kernels. Profile admission does not run
 the proof command. General borrow inference, arbitrary argument
 expressions, concurrency, native lowering and runtime behavior remain
 outside this result.
+
+### 2026-12-31 · What does the build prove about a borrow?
+
+**Decision.** Keep the automatic check and the optional replay distinct.
+The broader goal's second check remains open. A successful profile build
+does not imply preservation, progress, memory safety and race freedom for
+every admitted Foundation program under every allowed schedule.
+
+**Paired experiment.** I rebuilt native Tower from `151a8391b` and
+compared it with the qualified compiler from `f68e3e581`. The workspace
+audit `stronghold-resume-results/audit-1231` records 49 inputs. Each
+compiler used Graph with one worker and Fast with four. Their exit codes,
+output and diagnostics matched within each revision. On the older build
+19 exited zero, two passed admission and reached a checked conversion
+failure, and 28 were rejected. On the newer build the counts were 24,
+two and 23. One of the zero exits was a declaration-only library.
+Ordinary Graph ran 43 of the inputs and matched every admitted case.
+In each compiler, source and ordinary printed Foundation agreed on
+admission for each input at both Wasm32 and Linux x64 widths. This checks
+emission, without executing the Wasm target.
+
+All five changed inputs used one unchanged local across the saved-price
+call. An equal-valued swap between two declarations still falls outside
+the profile. In a second check, all 27 Linux x64 compiler source entries
+emitted under ordinary Tower and none under Stronghold. Four entries
+emit optimized LLVM before binding. This measures the input stage only.
+The first errors were 19 pointer parameters, six pointer results, one
+ownership check and one external body. No Stronghold self-build follows.
+
+**A misleading rejection.** Copying a second element over a first one
+works once the first element's last reader finishes. Moving the copy
+before that read fails even for equal numbers. Replacing the copy with
+a literal write after the read also fails. The latter is a restriction
+on the supported store form. Both the store and a saved address start
+with an alias and the address of an element. The next instruction
+distinguishes an immediate assignment from a pointer declaration. Report
+that store and its location without changing which programs pass. The
+focused `tower-driver-stronghold-references` run took 193.52 s. It
+checks the diagnostic at line 10, column 5 of the source and the reason
+on printed Foundation. It retains the checks for overlapping loans,
+stale names, bounds and restoration.
+
+**Separate research evidence.** In workspace experiment
+`stronghold-resume-results/projection-1109`, the Tower emitters
+`prefix/{Retire,Complete,Both}.tower` connect a checked list of
+initializers and reads to retirement of every issued identity from
+the initial modeled machine. The joint root `Dynamic.checkedCleanup`
+also checks 12 projections of three two-local callers, with both
+allocation choices at the inner call and no call on outer denial.
+The outer price read, output and cleanup use the same returned state.
+Lean reported no axiom dependencies. Lean replay and the Tower checker
+at one and four workers accepted 1,441,944 records, 5,431 declarations
+and 38 required names. Substituting the type for the final proof term
+failed in all three replays. Export SHA-256
+`ece4485126eed72d177e98e97e1d6077852f9d80529857bc78e37033abb2c269`.
+
+This is an experiment outside the public command. It trusts the typed
+observer, the sequential machine definitions and the checked kernels.
+The next step is to reconstruct the entire caller from a shared
+description of declaration order and argument origins. Keep checking
+the actual loads in each view. Equal numeric answers cannot substitute
+for that evidence.
+
+**Qualification.** The first local attempt on the preceding revision
+timed out after all 234 browser checks. The unchanged recipe passed in
+815.954 seconds on tree `cda2b4615f7e03e3339be19615551c6a3a6f1a01`
+against `151a8391b259ba65fd1c522aa3f4da61234cf060`. The receipt and
+archive checksum matched before the push. Jenkins queued that revision
+as item 5796. The earlier job for `71989c7bc` hit the executor limit
+during CLI checks despite passing its browser suite. Keep the CLI and
+different compiler generation and activation cases. Share preparation
+where it is identical. No coverage was removed.
+
+**A check for more than one supplier.** The subsequent local experiment
+in `projection-1109/prefix` uses `Normalized.accept` in the Tower
+emitters `Normalized`, `Exact`, `Family` and `Twelve`. For one proposed
+caller, reconstruct the slots from ordered literal initializers and
+the ordinal of every local use, then compare the actual declaration,
+copy, call and cleanup rows. Check all four typed views against that
+one proposal. The first four directory entries must also identify the
+allocation, owner, alias and condition in the branch. Reversing the
+two declarations can change the proof even if both values are 3.
+
+`Closed`, `Every`, `Peers`, `Recovery` and `Independent` derive the
+result from this check. For either allocation choice at each site
+the model starting from the initial machine produces a result. Every
+returned machine has the expected typed output and no live blocks.
+Every issued identity is retired. Outer denial leaves the skipped
+local, copy and reply slots unreadable. With outer success the
+callee returns before the permitted price read. Two independently
+checked clients starting with 17 can obtain different inventory
+answers, 7 and 23, and must each recover their own 17.
+
+The export of `Normalized.Batch.independent` covers 12 callers in
+48 views, including repeated reads and reordered declarations.
+Lean 4.37.0 reported no axiom dependencies. Lean and Tower with one and
+four workers accepted the same 1,474,864 records with 7,177 declarations.
+Both Tower runs required 40 theorem names. They and Lean rejected a
+single change to the final proof term after the first 7,176 declarations.
+Export SHA-256
+`74694f29c86bfcb2fc9132d9b1a78952ae1278272426c6aea649d1a07af02036`.
+These are local experiments on projected observations. Public admission
+and `--held-entry` still limit this caller to at most one named argument.
+The next integration must preserve the literal and one-local checks and
+reject a single inconsistent supplier among four equal-output views.
+
+**Qualification status.** Jenkins cancelled queue item 5796 without
+allocating an executor. Local diagnostic runs based on `f68e3e581` and
+`f4de452ef` became obsolete when main advanced. I stopped them after 77
+and 230 browser passes respectively. No passing receipt was used.
+The latter completed core in 368 s and bootstrap in 534 s. Local logs
+`stronghold-live-results/qualify/live{814,815}-checkpoints.log` retain
+the partial timings. Keep compiler generation and activation separate.
+Investigate shared setup before reducing any fixtures.
+
+**Public command replay.** The separate low-priority command
+`tower-prove length.tower active_inventory --held-entry` completed in
+22m07.23s alongside the build. The workspace audit records its tools,
+source and exact invocation in `audit-1231/replay`. The input is
+`held.tower` with a fresh local `var chosen: usize = 3;` immediately
+before `print(active_inventory(chosen, 3, 0));` in place of the literal
+call. Keep the guard and final dereference. The client and export match
+the earlier focused replay byte for byte. Lean and both Tower replays
+accepted 1,628,987 records with 5,323 declarations. All 3,643 axiom
+queries reported no dependencies. Export SHA-256
+`60a3d178779690d5e19b90ee69d087e61a57763244dcd926b0ae1b5eb40fa757`.
+Replacing the dereference with 17, omitting cleanup, reassigning the
+local and supplying two locals in either order failed both admission
+and the proof command before kernel replay. Only the cleanup case
+was omitted from ordinary execution. The other four edits still printed
+7 and 17. Equal output is insufficient evidence for the required load.
+
+**Native follow-up.** On `f68e3e581` all 25 admitted executable inputs
+ran in ordinary and Stronghold builds targeting x86_64-pc-linux-gnu.
+The 50 runs matched interpreter exit status and stdout. Both native
+builds omit the location from the same two checked conversion errors.
+Object code and text relocations agreed in 25 pairs. Whole executables
+matched in ten. Prefixed exports can move linked instructions. See
+`audit-1231/native/{trials,pairs}.tsv`. No speed comparison follows.
+
+**Local retry.** On `70012937e`, qualification 816 failed the Windows
+target check with a Wine boot timeout. Two residual Wine processes held
+the earlier 815 log open. Closing that test session and repeating the
+five-pack check passed in 12.26s, including Windows under Wine and ARM64
+Linux under QEMU. The 140 browser passes and partial timings are retained
+in `live816-checkpoints.log`. No receipt. Rerun the complete recipe.
+
+**Check against ordinary examples.** On f68e3e581 I compiled every
+top-level example without a Stronghold prefix from 151a8391b. For each,
+use `--jobs 1 --target x86_64-pc-linux-gnu --emit foundation` with the
+snapshot's explicit `--bedrock` and `--foundation` paths, then add
+`--profile stronghold`. Of 33 files, 30 emitted in ordinary Tower. The
+three missing execution semantics are excluded. All 12 test files
+failed the profile. Of the other 18 files, six emitted identical
+Foundation. Five have startup actions and row_operations contains
+declarations only. Among the other 12, the first diagnostic concerned
+initialization in seven, a local loan in two, keeping an address in its
+function in two and a missing checked body in one. A refusal alone
+establishes no safety property of the rejected program.
+
+One smaller counterexample separates the public proof coverage from
+profile coverage. Duplicate `print(count);` in
+`stronghold_access/dependent.tower`. Both checked interpreters print
+3, 3, 19 on this host. Public `active_inventory --active-entry` reports
+that each call result must print once and emits no proof record.
+The experimental argument check separately characterizes all references
+to up to three locals. Of 100 ordinal triples over zero through three
+declarations, 26 use every declaration. Twelve measured callers exercise
+only eight distinct triples. These counts concern the proposed operand
+description. The general checker-to-program theorem remains open.
+
+**Bootstrap and test inputs.** Run 817 passed target checks, then the
+base changed. On df2577529, run 818 passed 180 native language tests
+but the pinned bootstrap rejected six library string pointer globals
+in replaced_calls and pe_types. Both sanitizers and the native and
+Wasm backends depend on those files. Kept the pin and library mode,
+returned the same literals from functions and rebuilt instrument_llvm,
+the native CLI linker and both Wasm backend objects. All four compiled.
+The formats suite also gained 17 cases. Include their modules in the
+compiler inventories and their fixtures in the test kit. The focused
+native run with four workers passed 71 cases in 15.79s. These are
+separate from full qualification. See the local live818.log,
+live818-checkpoints.log and live818-focused command and timing files.
+
+Run 819 passed both sanitizers, all 180 native language tests and
+the native artifact lane. The stage for site target packs failed on a
+stale macOS collector call. Pass a platform collector to wait-any,
+record the final usage and use the byte unit for Darwin. The focused
+target pack command took 10.56s. Both macOS process objects then exposed
+five absent stub exports at link time. Adding the five imports to
+libSystem.tbd let ld64.lld link each against the same example and
+runtime. Include the provider in both target-pack tests so a missing
+import fails the check. The live819-focused logs record both negative
+links and both successful Mach-O headers. These are cross-links,
+with no execution on macOS. Live usage and descendant accounting on
+macOS remain outside this check.
+
+**Equal argument values with different suppliers.** On f68e3e581 all
+26 combinations above ran in ordinary Tower. Four ran in the profile.
+These were three literals, or one local supplying any one argument.
+The other 22 stopped before execution. All 30 executions printed 7
+then 17. Each count, source and destination evaluated to 3. All grants
+in the stock call therefore skipped the copy. This isolates selection
+of argument suppliers, leaving the earlier changing-value cases necessary.
+
+The separate experiment now uses each combination in 32- and 64-bit
+source and printed Foundation. From 104 observed inputs the scanner
+recovered all 26 proposals. Only 13 incoming call records are distinct.
+Lean checked the aggregate theorem `Normalized.Audit.audited` without
+reported axioms. It includes agreement with the decoded suppliers,
+the exhaustive list check, the saved read and cleanup for all modeled
+allocation choices, and rejection of 264 substitutions across 33
+equal-call pairs. Relabeling 012 as 021 failed the equality for 021.
+The exported records have SHA-256
+`a2bcce0e1ed39398ede3f0f0058950341511951a099962a445c0f39c3a12103f`.
+See the local projection-1109/all26 emitters, commands and logs.
+This experiment neither changes profile admission nor certifies the
+frontend. Still connect its root to the public source request.
+
+Run 820 passed both sanitizers, the 180 native language checks and
+both new Mach-O links. The base moved before qualification completed.
+At 0da253187 retain the newer 81-test formats registration, package
+the added archive modules and test-only inputs, and use the new
+instrumentation prefix within its function. On this base the focused
+formats run passed all 81 in 19.10s, and the checked-in bootstrap
+built the instrumentation object and Mach-O link helper.
+
+**Replaying exact caller pairs.** Lean and Tower at one and four workers
+checked the combined root above with 9,757 declarations. A stronger
+root, `Normalized.Audit.complete`, also counts the 13 distinct calls
+and compares the entire list of 33 pairs including the four actual
+observations on each side. This rules out selecting other observations
+with the same argument descriptions. Reproduce from the workspace
+`projection-1109/all26/proof/CallerPairs.tower`. The first module name
+collided with an imported Complete module and the exporter repeatedly
+loaded the same chain. Renaming just the module resolved it. The Lean
+source was byte-identical across that rename. Lean reported no axiom
+dependencies. Lean and Tower replayed the 1,492,554 records and 9,766
+declarations. Tower required 75 theorem names. Export SHA-256
+`3283fc14db6f4a157a107c191a325b6af944f717d257b6f849bd2bda46a24364`.
+Using the proof for 012 where 021 was required at record 1,490,134
+failed in Lean and in both Tower configurations. Tower reported the
+argument mismatch at 1,490,609. These receipts certify the measured
+sequential cases. They do not extend the public checker.
+
+**Run 821.** Tree `22584ca748b3edb410e20ee6ba31a7c2f50fad68` on
+0da253187 passed 234 browser checks, bootstrap comparison and both
+sanitizers. Both platform suite configurations failed to resolve
+test_waiting from clock_test. The helper ships next to the test in
+the test kit. Import it as a sibling so no test helper becomes a
+required public compiler resource. With the same compiled runner the
+53 platform checks passed with one and four workers in 5.32s and
+5.76s. No test removed. See live821-focused for the commands and
+live821-slowest.log for the slow compiler-generation and first-edit
+checks. Jenkins 1462 on the base failed at pe_types.tower line 54.
+The additional Linux cross-link in audit-1231/pe found the same DLL
+import for direct and prefixed function references. A misspelling
+failed. In audit-1231/instrumentation all 32 race wrapper redirects
+matched the exports and retained the unmodified user definitions.
+These are link and IR checks, with no Windows or thread execution
+claim from the focused checks.
+
+**What if the copy really executes?** In the workspace experiment
+`projection-1109/write26`, repeat the 26 layouts with 4, 3 and 0 at
+the argument positions. A reused local keeps the value from its first
+use. In ordinary Tower at f68e3e581, 16 callers copied 23 to shelf zero
+and ten kept 7. Every one then printed 17. The profile admitted the
+same four layouts as before. Among 16 layouts with the very same
+incoming call descriptions as in the equal-value experiment, eight
+changed the first output. Check the initialization and copies too.
+
+The new root `WriteAudit.result` covers all 104 measured views and all
+modeled allocation outcomes. On a grant the history places the guard's
+read and write, or its empty movement, between initialization and exit.
+The saved pointer is reloaded, the price read is permitted and the
+same execution releases the allocations. Lean reported no axioms.
+The Lean kernel and Tower checked 9,674 declarations. Substituting
+match102 for match112 at record 1,502,039 failed in both kernels.
+The positive export has SHA-256
+`f9b609a4358a24ca2c00cf0d7f4ab37e22b4941e065b9ae5737ebe66c62d7ce0`.
+
+**Recover the caller from rows.** The Tower emitter
+`write26/proof/ReadSuppliers.tower` defines a reader and proves a left
+inverse for every observation accepted by this research check.
+Read the price, the ordered initializers, the declaration ordinals
+behind copies and the three literal or temporary arguments. For a
+fixed source or printed form, equal accepted instruction rows imply
+equal caller descriptions, even across different widths. A proposed
+caller may be inferred from just the narrow source and checked against
+all four observations. This succeeds exactly when some shared caller
+passes. Reading alone cannot authorize a program. The theorem leaves
+faithful Foundation projection, the sequential model and kernels
+trusted. Production admission and the public proof command still
+need this relation.
+
+Lean reported no axiom dependencies for `RowReader.output`. Its
+1,507,207 records replayed in the Lean default kernel and in Tower with
+one and four workers. Both Tower runs required 50 theorem names and
+checked 9,700 declarations. Export SHA-256
+`79ea0ad2cf5c098650638808112f51c103d18499fe12523df2a87691bb054421`.
+The recovery theorem is for the checked row language. It cannot infer
+lifetimes of arbitrary returned references or certify a backend.
+
+**Integration.** Run 822 reached the 900 second limit in platform
+checks after 234 browser passes. Inspect live822-checkpoints.log and
+live822-slowest.log for shared setup in the compiler generation,
+project reset and first-edit checks. Keep their distinct assertions.
+Run 823 used verified build inputs but fc70e663e superseded its base.
+That commit independently supplied the bootstrap fixes, Darwin
+adapter, stub exports and platform test import. Keep its implementation,
+including the existing process_usage behavior, and its release CLI
+parallelism. Retain the additional packaged format sources and both
+Mach-O regression links. Neither run qualified a commit.
+
+Using the single-observation theorem readStream at record 1,507,163
+where uniqueness is required failed replay. Both Tower configurations
+detected the mismatch at record 1,507,207 after 9,699 declarations.
+The default Lean kernel rejected it in RowReader.output.
+
+**Check the premise on every caller.** The preceding result gives a
+general implication and a separate execution certificate. The latter
+did not retain an explicit equation for inference on each observation.
+In the same experiment, `ApplyReader.tower` now requires it. For every
+entry in allRows, `RowReader.linked` proves the reader accepts the four
+observations, each yields the expected caller, any other successful
+description is equal to it and the same entry has the safety evidence
+above. It also proves disagreement between any of the four recovered
+descriptions rules out every common witness. Lean reported no axiom
+dependencies. Lean and Tower at both worker counts replayed 1,509,629
+records with 9,762 declarations. The Tower runs required 81 names.
+Export SHA-256
+`16f757f392a8b390fb99dd18ffe91801672a17bf0ed5ef88bf4e30a7759213c1`.
+Substituting use102 for use112 at record 1,509,099 failed in casesRead.
+This proves inference for the checked row language, conditional on
+the projection. Next give the public command the measured rows and
+make this equation part of its source-specific theorem.
+
+Run 824 included both additional process providers in the five-pack
+link test. Both Darwin links passed. The new base 8ef05698f arrived
+after 390 seconds. The run stopped and its thread lane could not
+return slots to the interrupted coordinator. No full result or
+thread check claimed for that run.
