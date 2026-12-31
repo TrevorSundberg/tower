@@ -313,6 +313,70 @@ fn event_empty(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
 }
 fn event_baseline(context: usize, w: f32, h: f32): f32 { return 0; }
 
+fn event_capped_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: x.mode == FlexMode.Exactly || x.value < 63 ? x.value : 63,
+        height: y.mode == FlexMode.Exactly || y.value < 28 ? y.value : 28 };
+}
+
+// A stretched label gets an exact measurement even when it supplies no
+// content. The layout visit reuses that sample without calling the label.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    tree.scale = 0;
+    flex_edit(tree, flex_add(tree, 0)).axis = FlexAxis.Row;
+    var label = flex_edit(tree, flex_add(tree, 1));
+    label.width = flex_points(29);
+    label.max_width = flex_points(34);
+    label.max_height = flex_points(18);
+    flex_set_measure(tree, 2, 0, event_capped_label);
+    var peer = flex_edit(tree, flex_add(tree, 1));
+    peer.width = flex_points(18);
+    peer.height = flex_points(13);
+    r.log.count = 0;
+    var stats = event_layout(&r, 120, 80);
+    assert(r.nodes[1].layout.raw.width == 29 && r.nodes[1].layout.raw.height == 18);
+    assert(stats.callbacks == 0 && stats.measures == 1);
+    assert(stats.layouts == 2 && stats.cached_layouts == 1);
+    expect_flex(&r.log, 3, 2, FlexEventKind.Visit);
+    assert(r.log.entries[3].visit == FlexVisit.Layout);
+}
+
+// Filling a label's cache uses two measurement slots per resize. On
+// returning to the smallest size after removing its callback, only a
+// measurement still in that cache can supply the old seven-point width.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    tree.scale = 0;
+    var root = flex_add(tree, 0);
+    flex_edit(tree, root).axis = FlexAxis.Row;
+    var panel = flex_add(tree, root);
+    flex_edit(tree, panel).axis = FlexAxis.Row;
+    var label = flex_add(tree, panel);
+    flex_edit(tree, label).max_height = flex_points(23);
+    flex_set_measure(tree, label, 0, event_capped_label);
+    var peer = flex_edit(tree, flex_add(tree, root));
+    peer.width = flex_points(4);
+    peer.height = flex_points(7);
+    var heights: f32[6] = { 50, 40, 30, 10, 20, 10 };
+    for (var pass: usize = 0; pass < countof(heights); pass++) {
+        if pass == 4 { flex_set_measure(tree, label, 0, null); }
+        var h = heights[pass];
+        r.log.count = 0;
+        var stats = event_layout(&r, 2 + h / 2, h);
+        if pass == 0 {
+            assert(stats.layouts == 3 && stats.measures == 3 && stats.max_cache == 3);
+            assert(stats.cached_layouts == 1 && stats.cached_measures == 2);
+        }
+        if pass >= 4 { assert(stats.callbacks == 0); }
+        if pass == 5 {
+            assert(stats.max_cache == 9 && stats.cached_measures == 2);
+            assert(r.nodes[label - 1].layout.size.width == 7);
+        }
+    }
+}
+
 // The row reuses its old basis after removing a measure function. A
 // measurement cache hit is insufficient for an unmeasured final layout.
 test() {

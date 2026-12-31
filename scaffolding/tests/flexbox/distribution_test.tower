@@ -863,3 +863,32 @@ test() {
         assert(nodes[2].layout.size.width == sample.result.width && nodes[2].layout.size.height == sample.result.height);
     }
 }
+
+// The nested row's 80% height sets the wrapping limit. At 82 points
+// the two children would fit together under the outer 100-point offer.
+test() {
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.End;
+    flex_edit(&tree, flex_add(&tree, 1)).axis = FlexAxis.RowReverse;
+    var row = flex_edit(&tree, flex_add(&tree, 2));
+    row.axis = FlexAxis.RowReverse;
+    row.height = flex_percent(80);
+    row.items = FlexAlign.End;
+    flex_edit(&tree, flex_add(&tree, 3)).wrap = FlexWrap.Reverse;
+    var first = flex_edit(&tree, flex_add(&tree, 4));
+    first.width = flex_points(15);
+    first.height = flex_points(12);
+    var second = flex_edit(&tree, flex_add(&tree, 4));
+    second.width = flex_points(10);
+    second.height = flex_points(70);
+    flex_layout(&tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.top == 20 && nodes[1].layout.size.height == 80);
+    assert(nodes[2].layout.size.height == 80);
+    assert(nodes[3].layout.size.width == 25 && nodes[3].layout.size.height == 80);
+    assert(nodes[4].layout.position.left == 10 && nodes[4].layout.position.top == 0);
+    assert(nodes[5].layout.position.left == 0 && nodes[5].layout.position.top == 0);
+}

@@ -269,6 +269,7 @@ struct FlexInspection {
     context: usize;
     accept: function(bool, usize, usize, FlexFaultKind);
     claim: function(void, usize, usize);
+    checkpoint: function(void, usize, usize);
     missing: usize; width: bool;
 }
 

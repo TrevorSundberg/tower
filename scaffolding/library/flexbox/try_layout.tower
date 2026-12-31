@@ -93,6 +93,21 @@ fn flex_saved_minimum(memo: FlexIntrinsic, prior: FlexNode*, generation: u32): F
     return result;
 }
 
+fn flex_save_box(before: FlexNode*, node: FlexNode*): void {
+    *before = *node;
+    before.visited = false;
+    before.layout.position = node.origin;
+    before.layout.size = node.layout.raw;
+}
+
+// Row sizing can finish a panel before placement asks for another size.
+// Save just this box. Its descendants may be in different stages of layout.
+fn flex_checkpoint_box(context: usize, id: usize): void {
+    var retry = bits(FlexRetry*, context);
+    if retry.fault.kind != FlexFaultKind.None { return; }
+    flex_save_box(&retry.storage[id - 1].original, flex_node(retry.tree, id));
+}
+
 // Save completed work at the first fault. The private traversal can
 // then finish without exposing any further changes to the caller.
 fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
@@ -172,11 +187,7 @@ fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
             before.intrinsic_height = flex_saved_minimum(node.intrinsic_height, before, tree.generation);
             continue;
         }
-        var child = *node;
-        child.visited = false;
-        child.layout.position = child.origin;
-        child.layout.size = child.layout.raw;
-        *before = child;
+        flex_save_box(before, node);
     }
 }
 
@@ -266,7 +277,10 @@ fn flex_try_layout_mode(tree: FlexTree*, id: usize, width: f32, height: f32, dir
         if retry.temporary { free(retry.storage); }
     }
     var check_layout: FlexInspection = { context: bits(usize, &retry), accept: flex_accept_result, ..default };
-    if retain { check_layout.claim = flex_save_claim; }
+    if retain {
+        check_layout.claim = flex_save_claim;
+        check_layout.checkpoint = flex_checkpoint_box;
+    }
     var prior = tree.retain_completed;
     tree.inspection = &check_layout;
     tree.retain_completed = retain;

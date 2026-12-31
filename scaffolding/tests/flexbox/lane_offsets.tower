@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+// Root leading padding and one start margin or alignment contribution
+// straddle a half pixel. Change the track origin, axis and nesting.
+import tower;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import oracle;
+import trees;
+
+fn offsets(seed: u32, visits: usize*): u32 {
+    var mode = seed - 1;
+    var vertical = (mode & 1) != 0;
+    var rtl = (mode & 2) != 0;
+    var nested = (mode & 4) != 0;
+    var mixed = (mode & 8) != 0;
+    var how = mode / 16;
+    var stack = how == 4;
+    var columns = stack == vertical;
+    var mirrored = rtl && !vertical;
+    var dir = rtl ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var edge = vertical ? FlexEdge.Top : FlexEdge.Start;
+    var end = vertical ? FlexEdge.Bottom : FlexEdge.End;
+    var leading: f32 = mirrored ? 0.24951171875 : 0.25048828125;
+    var gap: f32 = mixed ? 0.125 : 0;
+    var inset: f32 = mixed ? 0.125 : 0;
+    var delta: f32 = (mirrored ? 0.2509765625 : 0.2490234375) - inset;
+    var size: FlexSize = { width: vertical ? 2 : 8195, height: vertical ? 8195 : 2 };
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5] = default;
+    var tree = flex_tree(&nodes[0], 4);
+    tree.grid_lanes = true;
+    tree.scale = 0;
+    var parent: usize = 0;
+    if nested {
+        parent = flex_add(&tree, 0);
+        var base = flex_edit(&tree, parent);
+        base.direction = dir;
+        base.items = FlexAlign.Start;
+    }
+    var panel = flex_add(&tree, parent);
+    var root = flex_edit(&tree, panel);
+    if nested {
+        root.width = flex_points(size.width);
+        root.height = flex_points(size.height);
+        flex_set(&root.inset, edge, flex_points(0.000244140625));
+    }
+    root.direction = dir;
+    root.display_lanes = true;
+    flex_set(&root.padding, edge, flex_points(leading));
+    if mixed { root.gap = flex_points(gap); }
+    var tracks: FlexTrack[2] = default;
+    tracks[0].min = { unit: FlexTrackUnit.Points, value: stack ? 2 : 8192 - gap };
+    tracks[1].min = { unit: FlexTrackUnit.Points, value: 2 };
+    var grid: FlexGrid = default;
+    root.grid = &grid;
+    var axis = columns ? &grid.columns : &grid.rows;
+    axis.tracks = { data: &tracks[0], count: stack ? 1 : 2 };
+    if stack {
+        var prior = flex_edit(&tree, flex_add(&tree, panel));
+        if vertical { prior.height = flex_points(8192 - gap); }
+        else { prior.width = flex_points(8192 - gap); }
+    }
+    var id = flex_add(&tree, panel);
+    var item = flex_edit(&tree, id);
+    item.width = flex_points(1);
+    item.height = flex_points(1);
+    var placement: FlexGrid = default;
+    if !stack {
+        item.grid = &placement;
+        var target = columns ? &placement.columns : &placement.rows;
+        target.start.value = 2;
+    }
+    if mixed { flex_set(&item.inset, edge, flex_points(inset)); }
+    if how == 0 || stack {
+        flex_set(&item.margin, edge, flex_points(delta));
+    } else {
+        if how == 1 { flex_set(&item.margin, edge, flex_auto()); }
+        else {
+            var align = how == 2 ? FlexAlign.End : FlexAlign.Center;
+            if vertical { item.align = align; }
+            else { placement.justify_self = align; }
+        }
+        flex_set(&item.margin, end, flex_points(1 - (how == 3 ? delta * 2 : delta)));
+    }
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "lane-offset", seed: convert(usize, seed), verbose: true, ..default };
+    var mask: u32 = 0;
+    for (var pass: usize = 0; pass < 2; pass++) {
+        if pass != 0 {
+            tree.scale = 1;
+            YGConfigSetPointScaleFactor(cfg, 1);
+        }
+        var previous = c.errors;
+        compare_tree(&tree, &refs[0], &c, size, dir);
+        var box = &flex_node(&tree, id).layout;
+        var actual = vertical ? box.position.top : box.position.left;
+        var native_value = vertical ? YGNodeLayoutGetTop(refs[id]) : YGNodeLayoutGetLeft(refs[id]);
+        printf("READ %s seed=%zu scale=%zu node=%zu %s tower=%08x yoga=%08x\n",
+            c.name, c.seed, pass, id, vertical ? "top" : "left", bits(u32,actual), bits(u32,native_value));
+        if previous != c.errors { mask |= pass == 0 ? 1 : 2; }
+    }
+    *visits += c.visits;
+    return mask;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var low: u32 = argc == 2 ? seed_value(argv[1]) : 1;
+    var high: u32 = argc == 2 ? low : 80;
+    if low < 1 || high > 80 { return 2; }
+    var raw: u32 = 0;
+    var snap: u32 = 0;
+    var count: usize = 0;
+    var visits: usize = 0;
+    for (var seed = low; seed <= high; seed++) {
+        var failures = offsets(seed, &visits);
+        if (failures & 1) != 0 { raw++; }
+        if (failures & 2) != 0 { snap++; }
+        count++;
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu visits=%zu %s raw=%u snap=%u\n", "lane-offset",
+        count, count*2, visits, "failures", raw, snap);
+    return raw == 0 && snap == 0 ? 0 : 1;
+}

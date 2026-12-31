@@ -417,9 +417,12 @@ be replaced with a detached copy. The swap keeps a clean parent clean.
 The displaced child retains its owner for notifications but no longer
 participates in layout. To undo a swap, pass the displaced child back
 to the same owner while the two children are still equivalent. The
-replacement then becomes the displaced child. A displaced child cannot
-move to another owner by a swap. Freeing it dirties the parent and leaves
-the active child in place. Release displaced children before their owners.
+replacement then becomes the displaced child. Swapping a displaced
+child into another owner transfers future notifications to that owner.
+This requires no storage for links because the former owner has already
+replaced the child in its list. Freeing a displaced child dirties its
+current owner and leaves the active child in place. Release displaced
+children before their owners.
 
 A swap can also take a child still listed by a different owner.
 The old owner keeps its list and borrows the child. The new owner
@@ -1111,6 +1114,14 @@ in the owner suite. `open` has no credited equivalent.
   last are too far apart to tie. Select in cursor order relative to
   the global minimum. Both x64 modes matched 768 histories, 3,840
   layouts and 28,800 node checks on rows and columns.
+- [x] Add padding and border to the lane origin before resolving the
+  [item offset](../scaffolding/tests/flexbox/lane_offsets.tower).
+  With a first track 8,192 points wide, start padding 0.25048828125
+  and item margin 0.2490234375, the left edge is 8192.4990234375.
+  Adding padding last changed it to 8192.5 and moved it one pixel.
+  Check seed 1 for tracks and 65 for the stacking axis. Both x64
+  modes match all 80 histories at scales zero and one, with 160
+  layouts and 432 node observations per mode.
 - [x] Compare [signed lane positions](../scaffolding/tests/flexbox/lane_margins.tower)
   across two to five tracks with gaps, leading and trailing margins,
   automatic and fixed items, spans, edits, replays and RTL. A ten-point
@@ -1645,6 +1656,10 @@ in the owner suite. `open` has no credited equivalent.
   new-layout flags. With enough links the original list borrows
   the child. A subsequent edit dirties only the new owner. Without
   enough links both lists remain intact.
+- [x] Transfer a [displaced child](../scaffolding/tests/flexbox/children_test.tower)
+  to an equivalent slot of another owner. Editing its height from
+  10 to 23 updates only the receiving branch and root. Check both
+  the transfer and undo when the list already uses all its links.
 - [ ] Extend the shallow copy comparison to more sibling groups,
   cross-only constraints, mixed callbacks and deeper shared ancestors.
 - [x] Use `clone_display --row` to check the same panel beside a
@@ -1927,7 +1942,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 612 unit tests.
+  run separately from the 618 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2211,6 +2226,12 @@ in the owner suite. `open` has no credited equivalent.
   rejected labels matched 876 observations and 127 measurements in
   each x64 sizing mode. The [two portable regressions](../scaffolding/library/flexbox/errors_test.tower)
   check the intermediate position and padding inside callbacks.
+- [x] Keep the last completed [nested grid](../scaffolding/library/flexbox/errors_test.tower)
+  when a second visit rejects the fourth baseline. Before retry the
+  clean panel is 60 by 18. Two more calls place it at 60 by 20.
+  Also match 24 histories with two failures, sibling edits and
+  replacement callbacks. Check 4,992 node states, 348 baseline
+  and 102 measurement calls including intermediate observations.
 - [ ] Extend shared retries to deeper mixed grids and arbitrary clone
   policies, including changes to callback state across multiple failures.
   Validate exception handling on additional hosts.
@@ -2495,6 +2516,21 @@ in the owner suite. `open` has no credited equivalent.
   [small wrap histories](../scaffolding/tests/flexbox/small_wrap.tower)
   are resolved. A single mask can miss a defect that only occurs
   with one feature turned off.
+- [x] Use the resolved height of a [percentage row](../scaffolding/tests/flexbox/distribution_test.tower)
+  when measuring and placing a wrapping column. In an 80-point
+  row the two children need separate columns even though their
+  combined height of 82 fits the outer 100-point limit. After a
+  later change to nested offers, mask 1023 failed 17 of the first
+  4,096 histories, six with layout differences. Recheck masks
+  644, 1019, 1021 and 1023 with listeners. All 16,384 histories
+  and 1,918,728 node checks per x64 mode match. The larger result
+  above predates this correction.
+- [x] Fit a [scrolling column](../scaffolding/tests/flexbox/scroll_nested.tower)
+  in a row of 50% height. With wrapping enabled, two children 48
+  points tall need separate columns under a 100-point root limit.
+  At 220, they fit together unless a 72-point cap intervenes. Four
+  more histories disable wrapping. Match all eight histories in both
+  x64 modes with 40 paired layouts and 200 node reads per mode.
 - [x] Compare [stretch measurements](../scaffolding/tests/flexbox/constraint_visits.tower)
   across 2,496 histories, 80,896 node checks and 19,968 streams per
   x64 mode. Include a resolved flex basis with a definite cross size.
@@ -2579,6 +2615,15 @@ in the owner suite. `open` has no credited equivalent.
   with both overrides present. Clear each in turn and compare the
   three getters, dirty state and resulting layout. The 512 histories
   exercise 35,840 node checks per x64 mode.
+- [x] Alternate size changes, removal and reattachment of a callback
+  across [measurement cache rollover](../scaffolding/tests/flexbox/rollover.tower).
+  Reuse one tree across 25 passes. Seed 2180 retained a 22-point
+  panel after removal where Yoga used zero. Initially 576 of 4,096
+  histories differed. Each x64 mode now matches 102,400 layouts,
+  716,800 before and after node reads, 605,696 visits and 84,480
+  measurements. The cache peak reaches nine on 14,472 passes.
+  Run `rollover --wrong 1 8` to check that changing only the
+  reported peak fails all eight histories.
 - [x] Change [callback identity](../scaffolding/tests/flexbox/callback_changes.tower)
   during cached layouts. Repeat assignments, remove and reattach
   functions, then invalidate independently. Each x64 mode matched
@@ -2586,6 +2631,10 @@ in the owner suite. `open` has no credited equivalent.
   28,512 measure calls, 55,296 baseline calls and 78,848 dirty calls.
   Repeat with equal answers. Deliberate misrouting must fail all
   3,648 histories that actually use the second function.
+  A later change sent a capped label through the container preview.
+  All 32 affected histories now match. Seed 1551 checks that a
+  stretched 29 by 18 label reuses a measurement and publishes a
+  layout visit even though the callback never ran on that pass.
 - [x] Compare a [transfer from a second parent](../scaffolding/tests/flexbox/clone_display.tower)
   to a shallow copy with a retained child. Resize the three parents
   after editing the incoming child. Compare 52 node observations for
@@ -2768,23 +2817,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 305 library tests, the 242 checks in the
+Run the 306 library tests, the 246 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 54 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
-seven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
+eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-71 lifecycle tests, 32 distribution tests, 88 event tests, 46 style tests
+72 lifecycle tests, 33 distribution tests, 90 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 612 declarations with one and
+compiler's semantic memory budget. CI runs these 618 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 112 layout checks
-  and 245 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 138 style, configuration and event checks
-  and 117 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 246 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 142 style, configuration and event checks
+  and 118 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -2831,13 +2880,13 @@ requires the pinned Linux C++ ABI.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/host.o"
-for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular alignment_values grid_direction containing_blocks overlay_edits grid_copy copy_release line_range share_limits track_responses callback_changes shared_order finalize_group lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs grid_baseline_edits resize_axes event_minimum span_intrinsic width_minimums finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels default_warnings absolute_events nested_visits grid_visits clone_visits measurement_payloads logger_warnings rollback workloads ui_changes baselines properties column_ceiling registered_children registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers native_placement release_state inventory; do
+for name in differential measure cache_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits rollover scroll_nested extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular alignment_values grid_direction containing_blocks overlay_edits grid_copy copy_release line_range share_limits track_responses callback_changes shared_order finalize_group lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs grid_baseline_edits resize_axes event_minimum span_intrinsic width_minimums finite_inputs repeat_precision lane_ties lane_offsets lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels default_warnings absolute_events nested_visits grid_visits clone_visits measurement_payloads logger_warnings rollback workloads ui_changes baselines properties column_ceiling registered_children registered_minimum native_baselines measure_pairs measure_controls registered_basis rounded_pairs pixel_edits intrinsic_peers native_placement release_state inventory; do
   "$tc" "$src/$name.tower" --library --emit object --jobs 4 -o "$out/$name.o" || exit 1
 done
 for name in differential measure cache_cases mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position logger_warnings rollback workloads ui_changes baselines column_ceiling properties; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
-for name in fixtures bindings alignment_values grid_direction containing_blocks overlay_edits grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
+for name in fixtures bindings alignment_values grid_direction containing_blocks overlay_edits grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_offsets lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
   clang++-19 "$out/$name.o" "$out/host.o" "$base/CMakeFiles/yogatests.dir/util/TestUtil.cpp.o" \
     "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
 done
@@ -2954,12 +3003,12 @@ for name in registered_minimum native_baselines measure_pairs measure_controls r
     -Wl,--wrap="$event" "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
   "$out/$name" || exit 1
 done
-for name in absolute_events nested_visits grid_visits grid_baseline_edits resize_axes track_responses callback_changes shared_order finalize_group lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs event_minimum span_intrinsic width_minimums clone_visits measurement_payloads root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular release_state; do
+for name in absolute_events nested_visits grid_visits grid_baseline_edits resize_axes track_responses callback_changes shared_order finalize_group lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs event_minimum span_intrinsic width_minimums clone_visits measurement_payloads root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits rollover scroll_nested extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular release_state; do
   clang++-19 -fuse-ld=lld "$out/$name.o" "$out/host.o" -Wl,--wrap="$event" \
     "$base/yoga/libyogacore.a" -o "$out/$name" || exit 1
   if [ "$name" != deep_visits ]; then "$out/$name" || exit 1; fi
 done
-for name in alignment_values containing_blocks overlay_edits grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
+for name in alignment_values containing_blocks overlay_edits grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_offsets lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
   "$out/$name" || exit 1
 done
 "$out/finite_inputs" --negative || exit 1
@@ -3443,7 +3492,7 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in grid_bidi shared_grids auto_lines differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position logger_warnings rollback workloads ui_changes properties baselines cache_cases measure alignment_values grid_direction containing_blocks overlay_edits grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels column_ceiling; do
+  for name in grid_bidi shared_grids auto_lines differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position logger_warnings rollback workloads ui_changes properties baselines cache_cases measure alignment_values grid_direction containing_blocks overlay_edits grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_offsets lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels column_ceiling; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done
   clang++-19 -fuse-ld=lld "${flags[@]}" "$out"/{default_warnings,guest-writer,precision-host}.o \
@@ -3468,7 +3517,7 @@ for mode in 0 1; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out/precision-host.o" \
       "${extra[@]}" -Wl,--wrap="$event" "$lib" -o "$out/$name-$mode" || exit 1
   done
-  for name in absolute_events nested_visits grid_visits grid_baseline_edits resize_axes track_responses callback_changes shared_order finalize_group lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs event_minimum span_intrinsic width_minimums clone_visits measurement_payloads root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular release_state; do
+  for name in absolute_events nested_visits grid_visits grid_baseline_edits resize_axes track_responses callback_changes shared_order finalize_group lifetime clone_edges weighted_spans grid_cascade grid_single_fraction track_residual registered_ratios registered_deficit fitted_cursor relayout_pairs native_grid grid_offers baseline_pairs event_minimum span_intrinsic width_minimums clone_visits measurement_payloads root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits rollover scroll_nested extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch deep_visits absolute_deep irregular release_state; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out/precision-host.o" \
       -Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE "$lib" -o "$out/$name-$mode" || exit 1
   done
@@ -3481,12 +3530,12 @@ for mode in 0 1; do
     "$out/cache_cases-$mode" && "$out/measure-$mode" || exit 1
     "$out/ui_changes-$mode" 65536 || exit 1
     "$out/workloads-$mode" > "$out/workloads-$mode.log" || exit 1
-    for name in root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch implicit trailing wrap_controls wrap_percent small_wrap nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position; do
+    for name in root_limits root_responses resize_trace nested_sharing constraint_visits cached_stretch eviction_visits rollover scroll_nested extent_overflow replay_wrap line_limits narrow_row release_panel second_stretch implicit trailing wrap_controls wrap_percent small_wrap nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position; do
       "$out/$name-$mode" || exit 1
     done
     "$out/wrap_width-$mode" --columns || exit 1
     "$out/absolute_deep-$mode" || exit 1
-    for name in alignment_values containing_blocks overlay_edits grid_copy copy_release finite_inputs repeat_precision lane_ties lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
+    for name in alignment_values containing_blocks overlay_edits grid_copy copy_release finite_inputs repeat_precision lane_ties lane_offsets lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels; do
       "$out/$name-$mode" || exit 1
     done
     "$out/grid_bidi-$mode" --from-flex || exit 1

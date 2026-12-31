@@ -995,3 +995,55 @@ test() {
     flex_layout(&tree, 1, 70, FlexUndefined, FlexDirection.Ltr);
     assert(text.calls == 2 && nodes[1].new_layout);
 }
+
+// The baseline query completed the panel at its intrinsic height. Its
+// next visit uses the resolved percentage height and fails in placement.
+fn checked_placement_line(context: usize, width: f32, height: f32): f32 {
+    var label = bits(CheckedLabel*, context);
+    label.calls++;
+    return label.calls == 4 ? FlexUndefined : height * 0.5;
+}
+
+test() {
+    var nodes: FlexNode[3];
+    var backup: FlexBackup[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var column: FlexTrack = { min: { unit: FlexTrackUnit.Fr, value: 1 }, ..default };
+    var rows: FlexTrack[2] = default;
+    rows[0].min = { unit: FlexTrackUnit.Points, value: 40 };
+    rows[1].min = { unit: FlexTrackUnit.Points, value: 18 };
+    var grids: FlexGrid[2] = default;
+    for (var i: usize = 0; i < 2; i++) {
+        grids[i].columns.tracks = { data: &column, count: 1 };
+        grids[i].rows.tracks = { data: &rows[i], count: 1 };
+        var style = flex_edit(&tree, flex_add(&tree, i));
+        style.display_grid = true;
+        style.grid = &grids[i];
+        style.items = FlexAlign.Baseline;
+    }
+    var panel = &nodes[1];
+    panel.style.height = flex_percent(50);
+    var label: CheckedLabel = default;
+    var check: FlexCheck = { context: bits(usize, &label), inspect: checked_cause };
+    var text = flex_node(&tree, flex_add(&tree, 2));
+    text.style.height = flex_points(8);
+    text.context = check.context;
+    text.baseline = checked_placement_line;
+    for (var i: usize = 0; i < tree.count; i++) { nodes[i].new_layout = false; }
+
+    var fault = flex_try_layout_keep_completed(&tree, 1, 60, 40, FlexDirection.Ltr, check,
+        &backup[0], countof(backup), null);
+    assert(fault.kind == FlexFaultKind.UndefinedBaseline && fault.id == 3 && label.calls == 4);
+    assert(!panel.dirty && panel.new_layout);
+    assert(panel.layout.size.width == 60 && panel.layout.size.height == 18);
+    assert(panel.layout.raw.width == 60 && panel.layout.raw.height == 18);
+
+    for (var i = 0; i < 2; i++) {
+        fault = flex_try_layout_keep_completed(&tree, 1, 60, 40, FlexDirection.Ltr, check,
+            &backup[0], countof(backup), null);
+        assert(fault.kind == FlexFaultKind.None && label.calls == 6);
+        assert(!panel.dirty && panel.new_layout);
+        assert(panel.layout.size.width == 60 && panel.layout.size.height == 20);
+    }
+}

@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+// A loose nested row sizes its scrolling column at two height ceilings.
+import tower;
+import oracle;
+import visit_trace;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.events;
+import ..library.flexbox.style;
+
+fn scroll_case(key: usize): i32 {
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = 0;
+    var flip = (key & 1) != 0;
+    var wrap = (key & 2) != 0;
+    var capped = (key & 4) != 0;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = FlexAxis.Row;
+    root.wrap = FlexWrap.Wrap;
+    root.items = FlexAlign.Start;
+    root.max_height = flex_points(100);
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.axis = flip ? FlexAxis.RowReverse : FlexAxis.Row;
+    panel.items = FlexAlign.End;
+    panel.height = flex_percent(50);
+    var column = flex_edit(&tree, flex_add(&tree, 2));
+    column.axis = flip ? FlexAxis.ColumnReverse : FlexAxis.Column;
+    column.overflow = FlexOverflow.Scroll;
+    column.wrap = wrap ? FlexWrap.Wrap : FlexWrap.NoWrap;
+    column.items = FlexAlign.Start;
+    if capped { column.max_height = flex_points(72); }
+    for (var i: usize = 0; i < 2; i++) {
+        var leaf = flex_edit(&tree, flex_add(&tree, 3));
+        leaf.height = flex_points(48);
+        leaf.width = flex_points(15);
+    }
+    var cfg = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "scroll", seed: key, verbose: true, ..default };
+    var stream = c;
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    var a: Observed = default;
+    var b: Observed = default;
+    if !flex_listen(&events, bits(usize, &a), capture) { trap("Missing listener", 0); }
+    tree.events = &events;
+    var hook: VisitHook = { log: &b, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var failures: VisitFailures = default;
+    for (var pass: usize = 0; pass < 5; pass++) {
+        if pass == 2 || pass == 3 {
+            var cap: f32 = pass == 2 ? 220 : 100;
+            flex_set_dimension(&tree, 1, FlexDimension.MaxHeight, flex_points(cap));
+            YGNodeStyleSetMaxHeight(refs[1], cap);
+        }
+        a = default;
+        b = { refs: &refs[0], nodes: tree.count, ..default };
+        stream.pass = c.pass;
+        var dir = flip ? FlexDirection.Rtl : FlexDirection.Ltr;
+        compare_tree(&tree, &refs[0], &c, { width: 100, height: FlexUndefined }, dir);
+        inspect_events(&stream, &a, &b, &failures, false);
+        printf("COLUMN %s seed=%zu pass=%zu visits=%zu %s height=%08x ref=%08x\n", "scroll", key, pass, c.visits,
+            "raw", bits(u32, nodes[2].layout.raw.height), bits(u32, YGNodeLayoutGetRawHeight(refs[3])));
+    }
+    printf("TOTAL %s seed=%zu observed=%zu fields=%zu %s errors=%u\n", "scroll", key, c.visits, c.errors,
+        "stream", convert(u32, stream.errors), 0);
+    return c.errors == 0 && stream.errors == 0 && c.visits == 25 ? 0 : 1;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var failed = 0;
+    for (var key: usize = 0; key < 8; key++) { failed += scroll_case(key); }
+    return failed == 0 ? 0 : 1;
+}

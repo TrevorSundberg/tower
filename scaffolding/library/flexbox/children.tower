@@ -532,7 +532,6 @@ fn flex_live_baseline(tree: FlexTree*, owner: FlexNode*): usize {
 fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): bool {
     var owner = flex_node(tree, parent);
     var node = flex_node(tree, child);
-    if node.displaced && node.parent != parent { return false; }
     // A displaced ancestor need not occur in the visible child lists.
     for (var above = parent; above != 0; above = flex_node(tree, above).parent) {
         if above == child { return false; }
@@ -546,7 +545,9 @@ fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): 
     }
     if pos.id == 0 || (pos.id != child && flex_listed(tree, owner, child)) { return false; }
     if pos.id == child && node.parent == parent { return true; }
-    if node.parent != 0 && node.parent != parent {
+    // A displaced child retains an owner for notifications but has no
+    // slot in that owner's list. Only an active slot needs a snapshot.
+    if !node.displaced && node.parent != 0 && node.parent != parent {
         // The old parent still lists this child. Preserve its order before
         // the new parent can reuse the child's sibling field.
         var source = flex_node(tree, node.parent);
