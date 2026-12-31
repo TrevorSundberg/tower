@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0
+// Contains code translated to Tower and changed. The Upstream lines name each source.
+//   Copyright (c) 2015-2020 The Khronos Group Inc.
+//   Copyright (c) 2016 Google Inc.
+//   Copyright (c) 2020 Advanced Micro Devices, Inc.
+import tower;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.float_bits;
+import .library.text_builder;
+import .library.unaligned;
+import .library.vector;
+import spirv_module;
+
+// Reads a SPIR-V module, for the text below and for whoever has to know what is in it. It refuses
+// a module that ends too early, and what spirv_table.tower doesn't have.
+
+var SpirvIdLimit: u32 = 4194303;          // no module may have more ids
+var SpirvNameColumns: usize = 15;         // in front of an instruction, for its result
+
+struct SpirvReader {
+    module: SpirvModule;
+    row: SpirvRow*;        // what the table says about the current instruction
+    words: usize;          // of the current instruction
+}
+
+// Upstream: spirv-tools@2026.5 source/binary.cpp Parser::parseModule adapted
+fn spirv_open(r: SpirvReader*, module: ByteBuffer*): bool {
+    var m = &r.module;
+    m.bytes = module;
+    r.words = SpirvHeaderWords;
+    if module.length % sizeof(u32) != 0 || module.length / sizeof(u32) < SpirvHeaderWords || spirv_written(m, 0) != SpirvMagic { return spirv_refuse(m, "This is not a SPIR-V module"); }
+    var bound = spirv_written(m, SpirvBoundWord);
+    if bound == 0 || bound > SpirvIdLimit { return spirv_refuse(m, "SPIR-V allows no such number of ids"); }
+    if !spirv_table_read(&m.table) || !vector_reserve(&m.known, convert(usize, bound)) { return spirv_refuse(m, "Out of memory"); }
+    while m.known.length < convert(usize, bound) { vector_push(&m.known, default); }
+    return true;
+}
+// Moves on to the next instruction. False at the end, or if module.fault says what is wrong.
+//
+// Upstream: spirv-tools@2026.5 source/binary.cpp Parser::parseInstruction adapted
+fn spirv_read(r: SpirvReader*): bool {
+    var m = &r.module;
+    m.start += r.words * sizeof(u32);
+    if m.start == m.bytes.length { return false; }
+    r.words = convert(usize, spirv_written(m, 0) >> 16);
+    m.used = 1;
+    m.operands.length = 0;
+    if r.words == 0 || r.words > (m.bytes.length - m.start) / sizeof(u32) { return spirv_refuse(m, "The length of this instruction is wrong"); }
+    r.row = spirv_instruction_row(&m.table, spirv_written(m, 0) & 0xFFFF);
+    if r.row == null { return spirv_refuse(m, "SPIR-V has no such instruction"); }
+    if !spirv_operands(SpirvReader, r, r.row.operands) { return false; }
+    if m.used != r.words { return spirv_refuse(m, "This instruction has too many operands"); }
+    spirv_remember(m, r.row);
+    return true;
+}
+
+fn SpirvReader_next(r: SpirvReader*, kind: ByteSpan): bool { return r.module.used < r.words; }
+// Upstream: spirv-tools@2026.5 source/binary.cpp Parser::parseOperand adapted
+fn SpirvReader_take(r: SpirvReader*, kind: ByteSpan, names: SpirvRow*): bool {
+    var m = &r.module;
+    var words: usize = 1;
+    if span_starts_with(kind, "Id") {
+        var id = spirv_written(m, m.used);
+        if id == 0 || convert(usize, id) >= m.known.length { return spirv_refuse(m, "The module has no such id"); }
+    } else if span_equal(kind, "LiteralString") {
+        var text = m.bytes.data + m.start + m.used * sizeof(u32);
+        var length: usize = 0;
+        while length < (r.words - m.used) * sizeof(u32) && text[length] != 0 { length++; }
+        words = length / sizeof(u32) + 1;
+    } else if names == null && !span_equal(kind, "LiteralSpecConstantOpInteger") {
+        var type = spirv_number_type(m, kind);
+        if type.number == SpirvNumber.None { return spirv_refuse(m, "The type here has no numbers"); }
+        words = type.width > 32 ? 2 : 1;
+    }
+    m.used += words;
+    return m.used <= r.words || spirv_refuse(m, "An operand is cut off");
+}
+
+// Upstream: spirv-tools@2026.5 source/parsed_operand.cpp EmitNumericLiteral adapted
+//   Differs: the shortest decimals that mean the same, and infinities and the like as bits
+fn spirv_number_text(m: SpirvModule*, at: usize, type: SpirvId, out: TextBuilder*): void {
+    var low = spirv_written(m, at);
+    var raw = type.width > 32 ? convert(u64, low) | convert(u64, spirv_written(m, at + 1)) << 32 : convert(u64, low);
+    if type.number == SpirvNumber.Unsigned { out.value(raw); }
+    else if type.number == SpirvNumber.Signed { if type.width > 32 { out.value(bits(i64, raw)); } else { out.value(bits(i32, low)); } }
+    else if type.width == Float32Width && (low & 0x7F800000) != 0x7F800000 { out.value(bits(f32, low)); }
+    else if type.width == Float64Width && (raw & 0x7FF0000000000000) != 0x7FF0000000000000 { out.value(bits(f64, raw)); }
+    else {
+        out.text("!0x").hex(convert(u64, low), 0);
+        if type.width > 32 { out.text(" !0x").hex(raw >> 32, 0); }
+    }
+}
+// Upstream: spirv-tools@2026.5 source/disassemble.cpp InstructionDisassembler::EmitOperand, InstructionDisassembler::EmitMaskOperand adapted
+fn spirv_operand_text(m: SpirvModule*, operand: SpirvOperand*, out: TextBuilder*): void {
+    var value = spirv_written(m, operand.at);
+    if span_starts_with(operand.kind, "Id") { out.text("%").value(value); }
+    else if operand.names != null {
+        // For a mask one name for each bit, and for 0 the name of 0.
+        var mask = value != 0 && span_equal(operand.names.operands, "Mask"); var first = true;
+        for (var i: u32 = 1; i <= operand.names.value; i++) {
+            var name = &operand.names[i];
+            if mask ? (value & name.value) == 0 : value != name.value { continue; }
+            out.text(first ? "" : "|").text(name.name);
+            first = false;
+        }
+    } else if span_equal(operand.kind, "LiteralString") {
+        var text: ByteSpan = bits(u8*, m.bytes.data + m.start + operand.at * sizeof(u32));
+        out.text("\"");
+        for (var i: usize = 0 .. text.length) {
+            if text.data[i] == b'"' || text.data[i] == b'\\' { out.text("\\"); }
+            out.byte(text.data[i]);
+        }
+        out.text("\"");
+    } else if span_equal(operand.kind, "LiteralSpecConstantOpInteger") {
+        var name = spirv_instruction_row(&m.table, value).name;
+        out.text(span_slice(name, 2, name.length));
+    } else { spirv_number_text(m, operand.at, spirv_number_type(m, operand.kind), out); }
+}
+
+// Adds the text of a module to `out`, in the way of Khronos' spirv-dis --raw-id. Returns null, or
+// what is wrong with the module at the byte `at`. The text then has everything before that.
+//
+// Upstream: spirv-tools@2026.5 source/disassemble.cpp InstructionDisassembler::EmitInstructionImpl adapted
+fn spirv_disassemble(module: ByteBuffer*, out: TextBuilder*, at: usize*): u8* {
+    var r: SpirvReader = default; defer spirv_module_dispose(&r.module);
+    var m = &r.module; var id: TextBuilder = default; defer id.dispose();
+    if spirv_open(&r, module) {
+        var version = spirv_written(m, 1);
+        out.format("; SPIR-V {}.{}, ids below {}\n").value(version >> 16 & 0xFF).value(version >> 8 & 0xFF).value(spirv_written(m, SpirvBoundWord));
+    }
+    while m.fault == null && spirv_read(&r) {
+        id.clear();
+        foreach (var &operand in &m.operands) {
+            if span_equal(operand.kind, "IdResult") { spirv_operand_text(m, operand, &id); id.text(" = "); }
+        }
+        out.repeat(b' ', id.span().length < SpirvNameColumns ? SpirvNameColumns - id.span().length : 0).text(id.span()).text(r.row.name);
+        foreach (var &operand in &m.operands) {
+            if !span_equal(operand.kind, "IdResult") { out.text(" "); spirv_operand_text(m, operand, out); }
+        }
+        out.text("\n");
+    }
+    *at = m.start;
+    return m.fault ?? (out.ok() ? null : "Out of memory");
+}

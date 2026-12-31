@@ -154,10 +154,18 @@ spirv-headers	include/spirv/unified1/spirv.core.grammar.json	*	vulkan-sdk-1.4.37
 spirv-tools	source/binary.cpp	(c)	2026.5	2015-2020 The Khronos Group Inc
 spirv-tools	source/binary.cpp	(c)	2026.5	2020 Advanced Micro Devices, Inc
 spirv-tools	source/binary.cpp	Parser::parseInstruction	2026.5	d473fc98de6f0179
+spirv-tools	source/binary.cpp	Parser::parseModule	2026.5	812654f617be82c2
 spirv-tools	source/binary.cpp	Parser::parseOperand	2026.5	806bb8a7ede789e5
+spirv-tools	source/disassemble.cpp	(c)	2026.5	2015-2020 The Khronos Group Inc
+spirv-tools	source/disassemble.cpp	(c)	2026.5	2020 Advanced Micro Devices, Inc
+spirv-tools	source/disassemble.cpp	InstructionDisassembler::EmitInstructionImpl	2026.5	2601b8150cdf7cf1
+spirv-tools	source/disassemble.cpp	InstructionDisassembler::EmitMaskOperand	2026.5	d8ca71cd0b629557
+spirv-tools	source/disassemble.cpp	InstructionDisassembler::EmitOperand	2026.5	d786b92570a1db0d
 spirv-tools	source/operand.cpp	(c)	2026.5	2015-2020 The Khronos Group Inc
 spirv-tools	source/operand.cpp	(c)	2026.5	2020 Advanced Micro Devices, Inc
 spirv-tools	source/operand.cpp	spvPushOperandTypesForMask	2026.5	b5b55c2180914968
+spirv-tools	source/parsed_operand.cpp	(c)	2026.5	2016 Google Inc
+spirv-tools	source/parsed_operand.cpp	EmitNumericLiteral	2026.5	3570a9be9a24fbde
 spirv-tools	source/text.cpp	(c)	2026.5	2015-2016 The Khronos Group Inc
 spirv-tools	source/text.cpp	SetHeader	2026.5	7ef9c044b291e604
 spirv-tools	source/text.cpp	encodeImmediate	2026.5	2eaf6b65732ea17d

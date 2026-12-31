@@ -1,0 +1,49 @@
+import tower;
+import .backend.spirv_assembler;
+import .backend.spirv_module;
+import .backend.spirv_reader;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.program;
+import .library.text_builder;
+import .library.unaligned;
+
+// spirv text MODULE                     prints the text of a SPIR-V module, a line for each instruction
+// spirv module TEXT MODULE [VERSION]    makes the module from such a text. Without a version, such
+//                                       as 1.6, it is 1.3, which every Vulkan 1.1 takes
+//
+// Khronos' spirv-as takes the texts of this program, and this program takes those of spirv-dis.
+
+fn spirv_failed(path: ByteBuffer*, place: u8*, at: usize, fault: u8*): i32 {
+    var line: TextBuilder = default;
+    program_print(line.format("{}: {} {}: {}").text(path.data).text(place).value(at).text(fault).c_text());
+    return 1;
+}
+fn spirv_tool(): i32 {
+    var word: ByteBuffer = default; var from: ByteBuffer = default; var to: ByteBuffer = default; var input: ByteBuffer = default;
+    var reads = program_argument(0, &word) && span_equal(word.data, "text");
+    if !reads && (word.length == 0 || !span_equal(word.data, "module") || !program_argument(2, &to)) || !program_argument(1, &from) {
+        program_print("Usage: spirv text MODULE, or spirv module TEXT MODULE [VERSION]");
+        return 2;
+    }
+    var version: ByteBuffer = default; var minor: u64;
+    var chosen = !reads && program_argument(3, &version);
+    if chosen && (!span_starts_with(version.data, "1.") || !spirv_digits({version.data + 2, version.length - 2}, &minor) || minor > 6) { program_print("SPIR-V has the versions 1.0 to 1.6"); return 2; }
+    var error = file_read_all(from.data, maxof(usize) - 1, &input);
+    if error != 0 { return spirv_failed(&from, "system error", convert(usize, error), "Cannot read this file"); }
+    if reads {
+        var text: TextBuilder = default; var at: usize;
+        var fault = spirv_disassemble(&input, &text, &at);
+        program_print(text.c_text());
+        return fault == null ? 0 : spirv_failed(&from, "byte", at, fault);
+    }
+    var module: ByteBuffer = default; var at_word: ByteSpan; var line: usize;
+    var fault = spirv_assemble({input.data, input.length}, &module, &at_word, &line);
+    if fault != null { return spirv_failed(&from, "line", line, fault); }
+    if chosen { store_u32(module.data + sizeof(u32), 0x00010000 | convert(u32, minor) << 8); }
+    error = file_write_atomic(to.data, module.data, module.length);
+    return error == 0 ? 0 : spirv_failed(&to, "system error", convert(usize, error), "Cannot write this file");
+}
+program_exit(spirv_tool());

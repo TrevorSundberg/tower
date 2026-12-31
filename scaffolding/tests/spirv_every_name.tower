@@ -1,11 +1,13 @@
 import tower;
 import .backend.spirv_assembler;
 import .backend.spirv_module;
+import .backend.spirv_reader;
 import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
 import .library.file_system;
 import .library.program;
+import .library.sha256;
 import .library.text_builder;
 import .library.text_map;
 import .library.unaligned;
@@ -13,8 +15,10 @@ import .library.vector;
 
 // spirv_every_name TEXT BINARY
 //
-// Writes a text with every instruction and every name that the table has, and what Tower's
-// assembler makes of it. area_spirv.tower gives the text to Khronos' assembler too and compares.
+// Writes a text with every instruction and every name that the table has, and the module that
+// Tower's assembler makes of it. The text that Tower's disassembler makes of this module has to
+// give the same module again. Prints the digest of the module. "check compare/spirv" gives both
+// texts to Khronos' programs, so run that before you change the digest in area_spirv.tower.
 
 var NewestVersion: u32 = 0x00010600;     // some of the names are newer than the modules of Tower
 
@@ -123,7 +127,7 @@ fn every(): i32 {
     if !spirv_table_read(&e.table) { return 1; }
     e.text.text("; An instruction may take several lines, and a line may have several instructions.\n")
         .text("%functions = OpExtInstImport \"GLSL.std.450\" %word = OpTypeInt 32 0;the rest \"is a comment\n\t%x\n  = OpConstant %word;\n7\r\n")
-        .text("%s0 = OpString \"\" %s1 = OpString \"a\" %s3 = OpString \"abc\" %s4 = OpString \"abcd\"\n%s5 = OpString \"\\\"two\\\" ; \\\\ %a = OpNop\nlines\"\n");
+        .text("%s0 = OpString \"\" %s1 = OpString \"a\" %s3 = OpString \"abc\" %s4 = OpString \"abcd\"\n%s5 = OpString \"\\\"two\\\" ; \\\\ %a = OpNop\"\n");
     every_number(&e);
     foreach (var &row in &e.table.rows) {
         if !spirv_is_instruction(row.name) { continue; }
@@ -133,16 +137,29 @@ fn every(): i32 {
         var rest: Rest = {operands: row.operands, next: null};
         every_line(&e, &rest);
     }
-    var out: ByteBuffer = default; var word: ByteSpan; var line: usize;
+    var out: ByteBuffer = default; var again: ByteBuffer = default; var text: TextBuilder = default; var at: usize;
     if !e.text.ok() || file_write_atomic(arguments[0].data, e.text.buffer.data, e.text.buffer.length) != 0 { program_print("Cannot write the text"); return 1; }
-    var fault = spirv_assemble(e.text.span(), &out, &word, &line);
+    if !every_module(e.text.span(), &out) { return 1; }
+    if file_write_atomic(arguments[1].data, out.data, out.length) != 0 { program_print("Cannot write the module"); return 1; }
+    var fault = spirv_disassemble(&out, &text, &at);
+    if fault != null { program_print(fault); return 1; }
+    if !every_module(text.span(), &again) { return 1; }
+    if !span_equal({out.data, out.length}, {again.data, again.length}) { program_print("The text of the module gives another module"); return 1; }
+    var hash: Sha256; sha256_init(&hash); sha256_update(&hash, out.data, out.length);
+    var digest = sha256_finish(&hash); var hex: u8[65] = default;
+    sha256_hex(&digest, &hex[0]);
+    program_print(&hex[0]);
+    return 0;
+}
+fn every_module(text: ByteSpan, out: ByteBuffer*): bool {
+    var word: ByteSpan; var line: usize;
+    var fault = spirv_assemble(text, out, &word, &line);
     if fault != null {
         var message: TextBuilder = default;
         program_print(message.format("Line {}: {}: {}").value(line).text(fault).text(word).c_text());
-        return 1;
+        return false;
     }
     store_u32(out.data + sizeof(u32), NewestVersion);
-    if file_write_atomic(arguments[1].data, out.data, out.length) != 0 { program_print("Cannot write the module"); return 1; }
-    return 0;
+    return true;
 }
 program_exit(every());

@@ -3,8 +3,7 @@ import build;
 import steps;
 
 // SPIR-V, the form in which Vulkan takes shaders. backend/spirv_table.tower has its names and
-// numbers, and backend/spirv_assembler.tower makes a module from its text. Khronos' own files and
-// programs are the referee.
+// numbers, spirv_assembler.tower makes a module from its text, and spirv_reader.tower reads one.
 
 fn area_spirv(check: Check*): void {
     // For another version change its name in downloads.tower and in the assembler's comments. Then
@@ -16,11 +15,34 @@ fn area_spirv(check: Check*): void {
         run: "{check} do same {build}/spirv/table.tower {scaffolding}/backend/spirv_table.tower", ..default});
 
     native_tests(check, "spirv/assembler", "backend/spirv_assembler_test.tower", 3, "");
+    native_tests(check, "spirv/reader", "backend/spirv_reader_test.tower", 2, "");
     tool(check, "spirv/every_name", "tests/spirv_every_name.tower");
-    step(check, {name: "spirv/every name", makes: "spirv/every_name.spvasm spirv/every_name.spv",
+    step(check, {name: "spirv/every name", makes: "spirv/every_name.spvasm spirv/every_name.spv", shows: "7afd880fe4f2f52a5c5f48366ad439a77c0a374d4a83d52dd154fe8956d49dff",
         run: "{build}/spirv/every_name{exe} {build}/spirv/every_name.spvasm {build}/spirv/every_name.spv", ..default});
-    step(check, {name: "spirv/every name with spirv-as", makes: "spirv/every_name_referee.spv",
-        run: "{spirv}/bin/spirv-as{exe} --target-env spv1.6 {build}/spirv/every_name.spvasm -o {build}/spirv/every_name_referee.spv", ..default});
-    step(check, {name: "spirv/every name has the bytes of spirv-as", silent: true,
-        run: "{check} do same {build}/spirv/every_name.spv {build}/spirv/every_name_referee.spv", ..default});
+    tool(check, "spirv/spirv", "tools/spirv.tower");
+    step(check, {name: "spirv/module of every name", makes: "spirv/every_name_tool.spv",
+        run: "{build}/spirv/spirv{exe} module {build}/spirv/every_name.spvasm {build}/spirv/every_name_tool.spv 1.6", ..default});
+    step(check, {name: "spirv/module of every name is the same", silent: true,
+        run: "{check} do same {build}/spirv/every_name.spv {build}/spirv/every_name_tool.spv", ..default});
+    spirv_referees(check);
+}
+
+// Khronos' programs make the same module from both texts, and Tower makes it from theirs.
+fn spirv_referees(check: Check*): void {
+    step(check, {name: "compare/spirv/spirv-as", makes: "compare/spirv/every_name.spv",
+        run: "{spirv}/bin/spirv-as{exe} --target-env spv1.6 {build}/spirv/every_name.spvasm -o {build}/compare/spirv/every_name.spv", ..default});
+    step(check, {name: "compare/spirv/spirv-as makes the same module", silent: true,
+        run: "{check} do same {build}/spirv/every_name.spv {build}/compare/spirv/every_name.spv", ..default});
+    step(check, {name: "compare/spirv/text", makes: "compare/spirv/text.spvasm",
+        run: "{check} do save {build}/compare/spirv/text.spvasm {build}/spirv/spirv{exe} text {build}/spirv/every_name.spv", ..default});
+    step(check, {name: "compare/spirv/spirv-as with our text", makes: "compare/spirv/text.spv",
+        run: "{spirv}/bin/spirv-as{exe} --target-env spv1.6 --preserve-numeric-ids {build}/compare/spirv/text.spvasm -o {build}/compare/spirv/text.spv", ..default});
+    step(check, {name: "compare/spirv/spirv-as makes the same module from our text", silent: true,
+        run: "{check} do same {build}/spirv/every_name.spv {build}/compare/spirv/text.spv", ..default});
+    step(check, {name: "compare/spirv/spirv-dis", makes: "compare/spirv/their_text.spvasm",
+        run: "{spirv}/bin/spirv-dis{exe} {build}/spirv/every_name.spv -o {build}/compare/spirv/their_text.spvasm", ..default});
+    step(check, {name: "compare/spirv/module of the text of spirv-dis", makes: "compare/spirv/their_text.spv",
+        run: "{build}/spirv/spirv{exe} module {build}/compare/spirv/their_text.spvasm {build}/compare/spirv/their_text.spv 1.6", ..default});
+    step(check, {name: "compare/spirv/we make the same module from the text of spirv-dis", silent: true,
+        run: "{check} do same {build}/spirv/every_name.spv {build}/compare/spirv/their_text.spv", ..default});
 }

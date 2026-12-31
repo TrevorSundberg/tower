@@ -27,6 +27,7 @@ test() {
     var out: TextBuilder = default; defer out.dispose();
     assert(span_equal(assembled(&out, ""), "7230203 10300 70000 1 0"), "an empty module has only the header");
     assert(span_equal(assembled(&out, "OpCapability Shader\n%a = OpTypeVoid\n%b = OpTypeFunction %a %c"), "7230203 10300 70000 4 0 20011 1 20013 1 40021 2 1 3"));
+    assert(span_equal(assembled(&out, "%a = OpString \"a\nb\" %c = OpTypeVoid"), "7230203 10300 70000 3 0 30007 1 620a61 20013 2"), "a string over two lines");
 }
 
 // Behind other bytes

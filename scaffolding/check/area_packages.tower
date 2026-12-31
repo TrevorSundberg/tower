@@ -140,7 +140,7 @@ fn indexed_words(check: Check*, group: u8*, binding: u8*): void {
     step(check, {name: "packages/shaders/{shader}.spv", run: line_text(&line), makes: "packages/shaders/{shader}.spv packages/shaders/{shader}.spv.manifest",
         depfile: "{build}/packages/shaders/{shader}.spv.d", ..default});
     step(check, {name: "packages/shaders/{shader}.spv has its place", silent: true,
-        run: "{check} do output '1OpDecorate * DescriptorSet {group}$' '1OpDecorate * Binding {binding}$' -- {spirv}/bin/spirv-dis{exe} {build}/packages/shaders/{shader}.spv", ..default});
+        run: "{check} do output '1OpDecorate * DescriptorSet {group}$' '1OpDecorate * Binding {binding}$' -- {build}/spirv/spirv{exe} text {build}/packages/shaders/{shader}.spv", ..default});
     step(check, {name: "packages/shaders/{shader}.spv has its manifest", silent: true,
         run: "{check} do lines {build}/packages/shaders/{shader}.spv.manifest '1layout=storage-rw-u32,group{group},binding{binding},stride4$' '1entry=scatter_words$' '1deviceEntry=main$' '1addressing=indexed$'", ..default});
     metal_text(check, "main", "kernel void tower_stage(device *& * [[buffer({binding})]])$");

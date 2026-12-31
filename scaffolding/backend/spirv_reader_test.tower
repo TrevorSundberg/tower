@@ -1,0 +1,79 @@
+import tower;
+import spirv_assembler;
+import spirv_module;
+import spirv_reader;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.inferred_arrays;
+import .library.testing;
+import .library.text_builder;
+import .library.unaligned;
+
+// area_spirv.tower gives the texts of the reader back to Khronos' assembler. Here are the form of
+// a text and modules with faults.
+
+fn assembled(module: ByteBuffer*, text: u8*): void {
+    var word: ByteSpan; var line: usize;
+    module.length = 0;
+    assert(spirv_assemble(text, module, &word, &line) == null);
+}
+
+test() {
+    var module: ByteBuffer = default; defer bytes_dispose(&module);
+    var out: TextBuilder = default; defer out.dispose();
+    var at: usize;
+    assembled(&module, "OpCapability Shader\n%f = OpTypeFloat 32\n%d = OpTypeFloat 64\n%a = OpConstant %f 0.1\n%b = OpConstant %f 0x1p+128\n%c = OpConstant %d -0x1.8p+1024\nOpName %a \"the \\\"first\\\"\"\n");
+    assert(spirv_disassemble(&module, &out, &at) == null && at == module.length);
+    assert(span_equal(out.span(), "; SPIR-V 1.3, ids below 6\n               OpCapability Shader\n          %1 = OpTypeFloat 32\n          %2 = OpTypeFloat 64\n          %3 = OpConstant %1 0.1\n          %4 = OpConstant %1 !0x7f800000\n          %5 = OpConstant %2 !0x0 !0xfff80000\n               OpName %3 \"the \\\"first\\\"\"\n"), out.c_text());
+}
+
+// Another value for one word of the module, what is wrong then, and where.
+struct Fault { word: usize; value: u32; fault: u8*; at: usize; }
+test() {
+    // The words are 5 of the header, 5 6, 7 8, 9 10 11 12, 13 14 15 16 and 17 18 19.
+    var text = "OpCapability Shader %void = OpTypeVoid %word = OpTypeInt 32 0 %x = OpConstant %word 7 OpName %x \"abc\"";
+    var faults: Fault[_] = {
+        {0, 0, "This is not a SPIR-V module", 0},
+        {3, 0, "SPIR-V allows no such number of ids", 0},
+        {3, 0xFFFFFFFF, "SPIR-V allows no such number of ids", 0},
+        {3, 3, "The module has no such id", 52},
+        {5, 0, "The length of this instruction is wrong", 20},
+        {5, 0x2270F, "SPIR-V has no such instruction", 20},
+        {6, 4999, "SPIR-V has no such name here", 20},
+        {7, 0x10013, "An operand is missing", 28},
+        {9, 0x30015, "An operand is missing", 36},
+        {11, 64, "An operand is cut off", 52},
+        {14, 1, "The type here has no numbers", 52},
+        {17, 0x40005, "The length of this instruction is wrong", 68},
+        {17, 0x30011, "This instruction has too many operands", 68},
+        {18, 0, "The module has no such id", 68},
+        {19, 0x64636261, "An operand is cut off", 68}
+    };
+    var module: ByteBuffer = default; defer bytes_dispose(&module);
+    var out: TextBuilder = default; defer out.dispose();
+    var at: usize;
+    assembled(&module, text);
+    assert(module.length == 80);
+    foreach (var &fault in &faults) {
+        var word = module.data + fault.word * sizeof(u32);
+        var before = load_u32(word);
+        store_u32(word, fault.value);
+        out.clear();
+        var found = spirv_disassemble(&module, &out, &at);
+        assert(found != null && span_equal(found, fault.fault) && at == fault.at, fault.fault);
+        store_u32(word, before);
+    }
+    // Whatever else a word is, and wherever the module ends, the reader comes back.
+    var values: u32[_] = {0, 1, 2, 0xFFFF, 0x10000, 0x2002B, 0x4000B, 0x4000C, 0x500FB, 0x7FFFFFFF, 0xFFFFFFFF};
+    for (var i: usize = 0; i < module.length; i += sizeof(u32)) {
+        var before = load_u32(module.data + i);
+        foreach (var value in &values) { store_u32(module.data + i, value); out.clear(); spirv_disassemble(&module, &out, &at); }
+        store_u32(module.data + i, before);
+    }
+    for (; module.length != 0; module.length--) {
+        out.clear();
+        var ends = module.length == 80 || module.length == 68 || module.length == 52 || module.length == 36 || module.length == 28 || module.length == 20;
+        assert((spirv_disassemble(&module, &out, &at) == null) == ends);
+    }
+}
