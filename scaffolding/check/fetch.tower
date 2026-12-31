@@ -190,12 +190,8 @@ fn fetch_replace(fetch: Fetch*, place: u8*, names: FileList*): bool {
         if error != 0 { return fetch_failed(fetch, "Cannot read ", from.data, error); }
         if fetch_digest(to.data, &found[0]) == 0 && bytes_equal(&right[0], &found[0], 64) { continue; }
         error = directory_create(parent.data);
+        // Windows refuses this while a program runs from the file.
         if error == 0 { error = file_replace(from.data, to.data); }
-        // Windows refuses while a program runs from this file, or a virus scanner reads it.
-        for (var tries = 0; error == convert(u32, FileError.Denied) && tries < 100; tries++) {
-            thread_sleep_until(clock_now() + 100000000);
-            error = file_replace(from.data, to.data);
-        }
         if error != 0 { return fetch_failed(fetch, "Cannot replace ", to.data, error); }
     }
     return true;
