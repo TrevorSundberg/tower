@@ -20,6 +20,9 @@ extern fn lean_owner_slots(frame: FoundationNode*, name: u8*, size: u8*): void;
 extern fn lean_shapes(ids: vector(void*)*, name: u8*, physical: bool): void;
 extern fn lean_export_tests(clock_case: bool): void;
 extern fn lean_conversion_tests(): void;
+extern fn lean_scope_rules(): void;
+extern fn lean_flow_rules(): void;
+extern fn lean_history_rules(): void;
 extern fn lean_reader_rules(): void;
 extern fn lean_tally(): void;
 

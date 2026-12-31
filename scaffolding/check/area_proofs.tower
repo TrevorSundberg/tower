@@ -22,7 +22,8 @@ fn area_proofs(check: Check*): void {
     unit(check, "proofs/exports", "tests/proof_lean_exported_execution.tower");
     unit(check, "proofs/capacity", "tests/proof_lean_capacity.tower");
     unit(check, "proofs/held", "tests/proof_lean_saved_loan.tower");
-    set(check, "parts", "proofs/check proofs/calls proofs/decisions proofs/copies proofs/exports proofs/capacity proofs/held");
+    unit(check, "proofs/returned", "tests/proof_lean_return_input.tower");
+    set(check, "parts", "proofs/check proofs/calls proofs/decisions proofs/copies proofs/exports proofs/capacity proofs/held proofs/returned");
     program(check, "proofs/check", "{parts} core/frontend core/evaluation core/memory core/threads");
     unit(check, "proofs/runs", "tests/proof_runs.tower");
     program(check, "proofs/runs", "proofs/runs core/frontend core/interpreter core/memory core/threads");
@@ -99,7 +100,7 @@ fn refused_proof(check: Check*, name: u8*, message: u8*, files: u8*): void {
 
 // Control flow, calls, integer ranges and output.
 fn proofs_of_programs(check: Check*): void {
-    var cases: u8*[38] = {
+    var cases: u8*[41] = {
         "slots --mutations --slots examples/stronghold_counter.tower counter",
         "control-slots --mutations --slots examples/stronghold_control.tower control",
         "void-progress --mutations --progress examples/stronghold_void.tower",
@@ -137,7 +138,10 @@ fn proofs_of_programs(check: Check*): void {
         "seats-export --mutations --all-roots examples/stronghold_seats.tower seats",
         "tickets-export --mutations --all-roots examples/stronghold_tickets.tower tickets",
         "admission-export --mutations --all-roots examples/stronghold_admission.tower admission",
-        "fees-export --mutations --all-roots examples/stronghold_fees.tower fees"};
+        "fees-export --mutations --all-roots examples/stronghold_fees.tower fees",
+        "returned-export --returned-entry examples/stronghold_apples.tower",
+        "returned-sale-export --returned-entry examples/proofs/stronghold_returned_sale.tower",
+        "returned-loop-export --returned-entry examples/proofs/stronghold_returned_loop.tower"};
     proof_group(check, "programs", &cases[0], countof(cases));
 }
 
@@ -237,7 +241,7 @@ fn proofs_of_functions(check: Check*): void {
 // refuses an array whose owner it cannot follow, and "initial" one of the message about a
 // variable without a value.
 fn examples_run(check: Check*): void {
-    var cases: u8*[42] = {
+    var cases: u8*[44] = {
         "admission examples/stronghold_admission.tower 24 6",
         "aliases examples/stronghold_aliases.tower 42",
         "apples examples/stronghold_apples.tower 12 9",
@@ -277,6 +281,8 @@ fn examples_run(check: Check*): void {
         "update-heap examples/proofs/update_heap.tower refused owns 55 37 81",
         "reuse-heap examples/proofs/reuse_heap.tower refused owns 17 4/8",
         "recursive examples/proofs/stronghold_recursive.tower 45",
+        "returned-sale examples/proofs/stronghold_returned_sale.tower 21 8",
+        "returned-loop examples/proofs/stronghold_returned_loop.tower 42",
         "generated examples/proofs/stronghold_generated/generated.tower 42",
         "checked-capacity examples/checked_capacity.tower refused initial 1 2",
         "checked-successor examples/checked_successor.tower 2 255"};

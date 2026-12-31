@@ -39,7 +39,7 @@ extern fn entity_create_related_result(node: void*, error: WorkBudgetError*): vo
 extern fn entity_release(node: void*): usize;
 extern fn sem_attach_result(node: void*, kind: u32, error: WorkBudgetError*): FoundationNode*;
 
-fn lean_scope_rules(): void {
+export fn lean_scope_rules(): void {
     puts("structure Region where");
     puts("  base : Nat");
     puts("  offset : Nat");

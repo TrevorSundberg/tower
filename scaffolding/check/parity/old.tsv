@@ -333,6 +333,9 @@ tower-proof-active-delayed-entry	native language	7.19
 tower-proof-active-saved-entry	native language	7.1
 tower-proof-active-entry	native language	7.18
 tower-proof-held-entry	native language	28.31
+tower-proof-returned-export	native language
+tower-proof-returned-sale-export	native language
+tower-proof-returned-loop-export	native language
 tower-proof-heap-reuse	native language	7.14
 build-bootstrap.sh: SHA-256 of the checked-in compiler and its files	inputs
 setup-wasi.sh: SHA-256 of the WASI SDK	inputs

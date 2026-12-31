@@ -1,10 +1,9 @@
 import tower;
 import frontend_units;
 import utility_checks;
+import proof_program;
 import proof_lean_nat;
-import proof_lean_slots;
-import proof_lean_flow;
-import proof_lean_history;
+import proof_lean_calls_interface;
 import proof_lean_held_entry;
 import proof_lean_heap;
 import .stronghold.profile;
@@ -22,7 +21,7 @@ extern fn emit_return_code(p: SemanticProgram*): bool;
 extern fn lean_return_rules(): void;
 
 struct ReturnedView {
-    batch: void*;
+    batch: ProofProgram*;
     program: SemanticProgram*;
     printed: vector(u64);
     failed: bool;
@@ -30,22 +29,16 @@ struct ReturnedView {
 
 fn close_returned_view(v: ReturnedView*): void {
     v.printed.dispose();
-    if v.batch != null { frontend_units_close(v.batch); }
+    if v.batch != null { proof_release(v.batch); }
 }
 
 fn admit_returned(v: ReturnedView*, request: HeldEntryRequest*, w: u32, bytes: u8*, length: usize): bool {
-    v.batch = frontend_units_create(1, 1, w, 1, convert(u64, w), request.bedrock.data,
-        request.foundation.data, request.root);
-    if v.batch == null || !frontend_units_source(v.batch, 1, request.path, bytes, length) {
-        return heap_problem("Cannot start a new frontend for this returned address proof.");
-    }
-    while !frontend_units_step(v.batch, true) {}
-    v.program = frontend_units_program(v.batch, 1);
-    if v.program == null || v.program.pointer_bytes != w {
-        return heap_problem(frontend_units_error(v.batch) ?? "Cannot type this Foundation program.");
-    }
+    v.batch = proof_compile(request.root, request.path, bytes, length, w);
+    if v.batch == null { return heap_problem("Cannot start a new frontend for this returned address proof."); }
+    if v.batch.error != null { return heap_problem(v.batch.error); }
+    v.program = &v.batch.program;
     var at: usize = 0;
-    var problem = stronghold_check_program(v.program, w, frontend_units_work_budget(v.batch), &at, null);
+    var problem = stronghold_check_program(v.program, w, &v.batch.budget, &at, null);
     if problem != null { return heap_problem(problem); }
     return true;
 }
@@ -137,16 +130,11 @@ fn emit_returned_view(v: ReturnedView*, name: u8*, original: ReturnedView*): boo
     return true;
 }
 
-fn lean_returned_entry(root: u8*, path: u8*): bool {
+fn lean_returned_entry(root: ProofRoot*, path: u8*): bool {
     var request: HeldEntryRequest = {root: root, path: path, ..default};
     var text: ByteBuffer = default;
     defer bytes_dispose(&text);
-    defer bytes_dispose(&request.bedrock);
-    defer bytes_dispose(&request.foundation);
-    if !held_snapshot("", path, &text) || !held_snapshot(root, "/bedrock.tower", &request.bedrock)
-        || !held_snapshot(root, "/foundation.tower", &request.foundation) {
-        return heap_problem("Cannot read the program and compiler inputs for the returned address proof.");
-    }
+    if !held_snapshot(path, &text) { return heap_problem("Cannot read the program for the returned address proof."); }
     var views: ReturnedView[4] = default;
     defer { for (var i: usize = 0 .. 4) { close_returned_view(&views[i]); } }
     if !admit_returned_pair(&request, 4, &text, &views[0], &views[1])

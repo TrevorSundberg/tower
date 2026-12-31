@@ -27,7 +27,7 @@ export fn stronghold_check(program: SemanticProgram*, budget: WorkBudget*, at: u
 // Project the admitted Foundation tree independently of the scope trace.
 // Branch conditions are unconstrained and each sequence may exit early.
 // A binding encloses only the statements after its initializer.
-fn lean_flow_rules(): void {
+export fn lean_flow_rules(): void {
     puts("def clearRange (s : Slot) : List Slot → Bool");
     puts("  | [] => true");
     puts("  | t :: ts => apart s.region t.region && clearRange s ts");

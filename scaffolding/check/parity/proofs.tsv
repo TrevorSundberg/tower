@@ -92,4 +92,7 @@ tower-proof-active-delayed-entry	proofs/functions	case active-delayed-entry
 tower-proof-active-entry	proofs/functions	case active-entry
 tower-proof-active-saved-entry	proofs/functions	case active-saved-entry
 tower-proof-held-entry	proofs/functions	case held-entry
+tower-proof-returned-export	proofs/programs	case returned-export
+tower-proof-returned-sale-export	proofs/programs	case returned-sale-export
+tower-proof-returned-loop-export	proofs/programs	case returned-loop-export
 tower-proof-heap-reuse	proofs/arrays	case heap-reuse

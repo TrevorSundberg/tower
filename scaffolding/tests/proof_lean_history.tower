@@ -3,7 +3,7 @@ import utility_checks;
 
 // These rules depend on the executable Flow and byte-memory semantics.
 // Only the entry replay audit supplies an observed Foundation history.
-fn lean_history_rules(): void {
+export fn lean_history_rules(): void {
     // Replay the executed operations from empty storage, without
     // consulting the projected program or its final bytes.
     puts("def replaySeen (m : Memory) : Seen → Option Memory");
