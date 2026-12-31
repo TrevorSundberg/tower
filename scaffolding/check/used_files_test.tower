@@ -1,0 +1,58 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.testing;
+import library.text_builder;
+import library.vector;
+import order;
+import steps;
+import used_files;
+
+// Every name in a text, one per line.
+fn names_in(tower: bool, text: u8*): u8* {
+    var name: ByteBuffer = default; var lines: TextBuilder = default;
+    for (var at: usize = 0; tower ? next_import(text, &at, &name) : next_relative(text, &at, &name);) { lines.text(name.data).byte(b'\n'); }
+    return lines.c_text();
+}
+
+test() {
+    var modules = names_in(true, "import tower;\nimport .library.bytes; import ..a.b as c;\nimport {x, y} from d.e;\nimport dynamic scripts.score;\nimport \"f/g-h.tower\";\nvar reimport = 1;\n");
+    assert(span_equal(modules, "tower.tower\n../library/bytes.tower\n../../a/b.tower\nd/e.tower\nscripts/score.tower\nf/g-h.tower\n"));
+}
+test() {
+    var paths = names_in(false, "import {a} from './a.mjs'; // don't\nimport fs from 'node:fs';\nconst u = new URL('cases/', import.meta.url), v = \"../b.js\";\nread('cases/x.tower'); read(`./${name}`);\n");
+    assert(span_equal(paths, "./a.mjs\ncases/\n../b.js\n"));
+}
+
+// The path of a name that a file of this folder uses.
+fn joined(folder: u8*, name: u8*): u8* {
+    var path: ByteBuffer = default;
+    return relative_path(folder, name, &path) ? path.data : null;
+}
+test() {
+    assert(span_equal(joined("playground/tests/", "../src/./a.mjs"), "playground/src/a.mjs"));
+    assert(span_equal(joined("playground/tests/", "./cases//inputs/"), "playground/tests/cases/inputs/"));
+    assert(span_equal(joined("a/", "../b.tower"), "b.tower"));
+    assert(joined("a/", "../../b.tower") == null && joined("a/", "..") == null);
+    assert(deep_folder("playground/tests/cases/") && !deep_folder("scaffolding/tests/"));
+}
+
+// Follows files in both directions, also around a circle, and takes each one once.
+test() {
+    var used: UsedFiles = default; var found: vector(u32) = default;
+    var paths: u8*[5] = {"t/a.tower", "t/b.tower", "t/cases/", "t/cases/c.tower", "t/unused.tower"};
+    foreach (var path in &paths) {
+        var file = alloc(UsedFile, 1);
+        *file = {path: path, ..default};
+        vector_push(&used.files, file);
+    }
+    add_number(&used.files.data[0].uses, 1);
+    add_number(&used.files.data[1].uses, 0); add_number(&used.files.data[1].uses, 2);
+    add_number(&used.files.data[2].uses, 3);
+    add_number(&found, 0);
+    add_used(&used, &found);
+    assert(found.length == 4);
+    foreach (var number in &found) { assert(number != 4); }
+    assert(in_found_folder(&used, &found, "t/cases/c.tower") && !in_found_folder(&used, &found, "t/cases/") && !in_found_folder(&used, &found, "t/a.tower"));
+}

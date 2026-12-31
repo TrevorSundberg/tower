@@ -1,0 +1,199 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.text_map;
+import library.vector;
+import order;
+import steps;
+
+// Follows what the files of this repository use, so that a row names only where to start.
+// A Tower module uses what it imports. A script uses the files and folders that it names
+// relative to itself: './guest_text.mjs', or new URL('fixtures/scanners/', import.meta.url).
+// builtin_modules.txt uses the modules that it lists.
+//
+// A name that a program puts together while it runs is not found. It belongs into the row.
+// A file too many is possible, such as one that only a comment names.
+
+struct UsedFile {
+    path: u8*;                  // below the repository. A folder ends with "/" and uses all its files
+    uses: vector(u32);          // numbers of others
+}
+struct UsedFiles {
+    root: u8*;                  // the repository, with "/" at the end
+    files: vector(UsedFile*);
+    numbers: TextMap;           // path to its index in files, or NoFile
+}
+var NoFile: u32 = 0xffffffff;
+
+// The number of a file or folder below the repository, or NoFile if it is not there.
+fn used_file(used: UsedFiles*, path: ByteSpan): u32 {
+    var number: u32;
+    if used.numbers.get(path.data, path.length, &number) { return number; }
+    var place: ByteBuffer = default; defer bytes_dispose(&place);
+    var name = check_copy(path);
+    if !path_append(&place, used.root) || !path_append(&place, name) { no_memory(); }
+    var folder = span_ends_with(path, "/");
+    var there = folder ? directory_exists(place.data) : file_exists(place.data);
+    number = there ? convert(u32, used.files.length) : NoFile;
+    if !used.numbers.put(name, path.length, number) { no_memory(); }
+    if !there { return NoFile; }
+    var file = alloc(UsedFile, 1);
+    if file == null { no_memory(); }
+    *file = {path: name, ..default};
+    if !vector_push(&used.files, file) { no_memory(); }
+    if folder { use_folder(used, file, place.data); }
+    else if span_ends_with(path, "/builtin_modules.txt") { use_listed(used, file, place.data); }
+    else if span_ends_with(path, ".tower") || span_ends_with(path, ".mjs") || span_ends_with(path, ".js") { use_named(used, file, place.data); }
+    return number;
+}
+
+fn use_folder(used: UsedFiles*, folder: UsedFile*, place: u8*): void {
+    var list: FileList = default; defer file_list_dispose(&list);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if directory_list(place, true, &list) != 0 { trap("The check cannot list a folder of the repository", 0); }
+    for (var i: usize = 0 .. list.count) {
+        if list.entries[i].directory { continue; }
+        path.length = 0;
+        if !path_append(&path, folder.path) || !path_append(&path, file_list_name(&list, i)) { no_memory(); }
+        add_number(&folder.uses, used_file(used, path.data));
+    }
+}
+
+// The folder of a file, with "/" at its end.
+fn folder_of(path: u8*): ByteSpan {
+    var folder: ByteSpan = path;
+    while folder.length != 0 && folder.data[folder.length - 1] != b'/' { folder.length--; }
+    return folder;
+}
+fn use_listed(used: UsedFiles*, list: UsedFile*, place: u8*): void {
+    var text: ByteBuffer = default; var path: ByteBuffer = default;
+    defer { bytes_dispose(&text); bytes_dispose(&path); }
+    if file_read_all(place, 1 << 24, &text) != 0 { trap("The check cannot read a source file", 0); }
+    var content: ByteSpan = {data: text.data, length: text.length};
+    var lines = span_split(content, "\n");
+    foreach (var &line in &lines) {
+        if line.length != 0 && line.data[line.length - 1] == b'\r' { line.length--; }
+        if line.length == 0 { continue; }
+        var name = check_copy(*line); defer free(name);
+        var number = relative_path(folder_of(list.path), name, &path) ? used_file(used, path.data) : NoFile;
+        if number == NoFile { trap("The check does not find a module of builtin_modules.txt", 0); }
+        add_number(&list.uses, number);
+    }
+}
+
+fn use_named(used: UsedFiles*, file: UsedFile*, place: u8*): void {
+    var text: ByteBuffer = default; var name: ByteBuffer = default; var path: ByteBuffer = default;
+    defer { bytes_dispose(&text); bytes_dispose(&name); bytes_dispose(&path); }
+    if file_read_all(place, 1 << 24, &text) != 0 { trap("The check cannot read a source file", 0); }
+    var tower = span_ends_with(file.path, ".tower");
+    var content: ByteSpan = {data: text.data, length: text.length};
+    var folder = folder_of(file.path);
+    for (var at: usize = 0; tower ? next_import(content, &at, &name) : next_relative(content, &at, &name);) {
+        var found = NoFile;
+        if relative_path(folder, name.data, &path) && (path.data[path.length - 1] != b'/' || deep_folder(path.data)) { found = used_file(used, path.data); }
+        // The library folder comes second, but only for a name that does not say where to look.
+        if found == NoFile && tower && name.data[0] != b'.' && relative_path("scaffolding/", name.data, &path) { found = used_file(used, path.data); }
+        if found != NoFile { add_number(&file.uses, found); }
+    }
+}
+// A script often names a large folder such as '../../scaffolding/' and adds the rest itself.
+fn deep_folder(path: u8*): bool {
+    var parts = span_split(path, "/");
+    var depth: u32 = 0;
+    foreach (var &part in &parts) { depth++; }
+    return depth > 3;
+}
+
+// The next module that a text imports, as a path: "../a/b.tower" for .a.b.
+fn next_import(text: ByteSpan, at: usize*, name: ByteBuffer*): bool {
+    while span_find(text, "import ", *at, at) {
+        var start = *at;
+        *at += 7;
+        if start != 0 && !span_contains(" \n;}", {data: text.data + start - 1, length: 1}) { continue; }
+        var end: usize;
+        if !span_find(text, ";", *at, &end) { return false; }
+        var words = span_slice(text, *at, end);
+        if span_find(words, " from ", 0, &start) { words = span_slice(words, start + 6, words.length); }
+        if span_starts_with(words, "dynamic ") { words = span_slice(words, 8, words.length); }
+        name.length = 0;
+        var i: usize = 0;
+        if words.length != 0 && words.data[0] == b'"' {
+            for (i = 1; i < words.length && words.data[i] != b'"'; i++) { if !bytes_push(name, words.data[i]) { no_memory(); } }
+        } else {
+            for (; i < words.length && words.data[i] == b'.'; i++) { if !bytes_append(name, "../", 3) { no_memory(); } }
+            var from = i;
+            for (; i < words.length && (words.data[i] == b'.' || word_byte(words.data[i])); i++) {
+                if !bytes_push(name, words.data[i] == b'.' ? b'/' : words.data[i]) { no_memory(); }
+            }
+            if i == from { continue; }
+            if !bytes_append(name, ".tower", 6) { no_memory(); }
+        }
+        if name.length == 0 { continue; }
+        if !bytes_push(name, 0) { no_memory(); }
+        name.length--;
+        *at = end;
+        return true;
+    }
+    return false;
+}
+fn word_byte(c: u8): bool { return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'_'; }
+
+// The next path in quotes that a script names relative to itself.
+fn next_relative(text: ByteSpan, at: usize*, name: ByteBuffer*): bool {
+    for (; *at < text.length; *at += 1) {
+        var quote = text.data[*at];
+        if quote != b'\'' && quote != b'"' && quote != b'`' { continue; }
+        var end = *at + 1;
+        while end < text.length && text.data[end] != quote && text.data[end] != b'\n' && text.data[end] != b'$' { end++; }
+        if end == text.length || text.data[end] != quote || end == *at + 1 { continue; }
+        var word = span_slice(text, *at + 1, end);
+        if !span_starts_with(word, "./") && !span_starts_with(word, "../") && !span_ends_with(span_slice(text, 0, *at), "new URL(") { continue; }
+        name.length = 0;
+        if !bytes_append(name, word.data, word.length) || !bytes_push(name, 0) { no_memory(); }
+        name.length--;
+        *at = end + 1;
+        return true;
+    }
+    return false;
+}
+
+// Joins a folder and a name in one of its files, without "." and "..". False if the name
+// leads out of the repository.
+fn relative_path(folder: ByteSpan, name: u8*, out: ByteBuffer*): bool {
+    out.length = 0;
+    if !bytes_append(out, folder.data, folder.length) { no_memory(); }
+    var parts = span_split(name, "/");
+    foreach (var &part in &parts) {
+        if part.length == 0 || span_equal(part, ".") { continue; }
+        if span_equal(part, "..") {
+            if out.length == 0 { return false; }
+            out.length--;
+            while out.length != 0 && out.data[out.length - 1] != b'/' { out.length--; }
+            continue;
+        }
+        if !bytes_append(out, part.data, part.length) { no_memory(); }
+        if part.data[part.length] != 0 && !bytes_push(out, b'/') { no_memory(); }
+    }
+    if out.length == 0 || !bytes_push(out, 0) { return false; }
+    out.length--;
+    return true;
+}
+
+// Adds to a list of files everything that they use, directly or through others.
+fn add_used(used: UsedFiles*, found: vector(u32)*): void {
+    for (var i: usize = 0; i < found.length; i++) {
+        foreach (var number in &used.files.data[found.data[i]].uses) { add_number(found, number); }
+    }
+}
+// True if a folder in the list holds this file.
+fn in_found_folder(used: UsedFiles*, found: vector(u32)*, path: u8*): bool {
+    foreach (var number in found) {
+        var folder = used.files.data[number].path;
+        if span_ends_with(folder, "/") && !span_equal(folder, path) && text_starts_with(path, folder) { return true; }
+    }
+    return false;
+}

@@ -34,7 +34,7 @@ fn area_check(check: Check*): void {
         step(check, {name: "check/compiles for {for}", run: "{tower} {scaffolding}/check/check.tower --target {for} --emit object -o {build}/check/{for}.o --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --depfile {build}/check/{for}.d",
             makes: "check/{for}.o", depfile: "{build}/check/{for}.d", ..default});
     }
-    var modules = span_split("steps build digests order depfile downloads", " ");
+    var modules = span_split("steps build digests order depfile downloads used_files", " ");
     foreach (var &module in &modules) {
         set(check, "module", check_copy(*module));
         step(check, {name: "check/{module}", run: "{first} --test {scaffolding}/check/{module}_test.tower --foundation {scaffolding}/foundation.tower",
