@@ -1,0 +1,280 @@
+import tower;
+import compiler_support;
+import editable_compiler_files;
+import tool_words;
+import wasi_reactor;
+import .backend.wasm_bytes;
+import .backend.wasm_object;
+import .backend.wasm_object_types;
+import .library.ar_archive;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.gzip;
+import .library.json_types;
+import .library.json_writer;
+import .library.libc;
+import .library.program;
+import .library.text_builder;
+import .library.vector;
+
+// package_editable_compiler scaffolding/builtin_modules.txt OUTPUT TOWER.link LLVM.link CROSS.link
+//
+// The page can change its own compiler and build it again. This writes what that needs into
+// the folder OUTPUT: project.json with the sources, the units and the way each of the three
+// WebAssembly compilers is linked, and beside it the finished objects that they link as well.
+//
+// X.link has the arguments that the linker of the compiler X.wasm beside it got, one in each
+// line, with files of the same folder by their names. An object with a list of its sources beside it, OBJECT.d, is a unit
+// that the page compiles. Every other object, and of each library only what is needed, goes
+// along as it is.
+
+var LinkInputLimit: usize = 1073741824;
+var ProjectEntry: u8* = "units/compiler_parser_nodes.tower";    // what the page opens first
+var ProjectHeading: u8* = "// Tower Compiler: editable compiler, interpreter, host and LLVM backend source.\n// import tower resolves the project file tower.tower, not the compiler binary.\n// Its ordinary imports load foundation.tower and then bedrock.tower.\n// The running compiler builds the next compiler generation from these files.\n// Rebuild compiler compiles each import unit and links fresh Wasm reactors.\n// New compiler generations are tested before use; Reset compiler recovers the original.\n\n";
+
+// A file that the linker read. The selected objects point into it.
+struct LinkInput { path: ByteBuffer; data: ByteBuffer; }
+struct Reactor {
+    link: ByteBuffer;               // the lines of X.link, each with a zero at its end
+    lines: vector(u8*);
+    inputs: vector(LinkInput*);
+    support: CompilerSupport;
+    units: vector(ProjectUnit*);
+    files: vector(ByteBuffer);      // the names of the finished files, without ".gz"
+    size: u64;                      // and their bytes before compression
+}
+fn reactor_close(reactor: Reactor*): void {
+    compiler_support_close(&reactor.support);
+    foreach (var input in &reactor.inputs) { bytes_dispose(&input.path); bytes_dispose(&input.data); free(input); }
+    vector_dispose(&reactor.inputs); vector_dispose(&reactor.lines); vector_dispose(&reactor.units);
+    tool_words_close(&reactor.files); bytes_dispose(&reactor.link);
+}
+
+fn reactor_lines(reactor: Reactor*, path: u8*): bool {
+    if !project_read(path, ProjectFileLimit, &reactor.link) { return false; }
+    var text = reactor.link.data; var from: usize = 0;
+    for (var at: usize = 0; at <= reactor.link.length; at++) {
+        if text[at] == b'\r' && text[at + 1] == b'\n' { text[at] = 0; }
+        if at != reactor.link.length && text[at] != b'\n' { continue; }
+        text[at] = 0;
+        if text[from] != 0 && !vector_push(&reactor.lines, text + from) { return false; }
+        from = at + 1;
+    }
+    return reactor.lines.length != 0 || project_fault("No arguments of a linker:", path);
+}
+
+// `name` is a line of the list `link`.
+fn reactor_input(sources: ProjectSources*, reactor: Reactor*, link: u8*, name: u8*): bool {
+    var input = alloc(LinkInput, 1);
+    if input == null { return false; }
+    *input = default;
+    if !vector_push(&reactor.inputs, input) { free(input); return false; }
+    if name[0] != b'/' && name[1] != b':' {
+        if !path_append(&input.path, link) { return false; }
+        if !path_parent(&input.path) { input.path.length = 0; }
+        else if !path_append(&input.path, "/") { return false; }
+    }
+    if !path_append(&input.path, name) { return false; }
+    var path = input.path.data;
+    if !project_read(path, LinkInputLimit, &input.data) { return false; }
+    var bytes: WasmBytes = {data: input.data.data, length: input.data.length};
+    var support = &reactor.support; var taken: bool;
+    if span_ends_with(path, ".a") { taken = compiler_support_read_archive(support, wasm_text_bytes(path), bytes); }
+    else {
+        var list: TextBuilder = default; defer list.dispose();
+        list.text(path).text(".d");
+        var compiled = file_exists(list.c_text());
+        if compiled {
+            var unit = project_unit(sources, path);
+            if unit == null || !vector_push(&reactor.units, unit) { return project_fault("Cannot collect the sources of", path); }
+        }
+        taken = compiler_support_object(support, wasm_text_bytes(path), default, bytes, false, compiled);
+    }
+    if !taken { project_fault("Cannot read this file of the link:", path); print(support.input_error); print(support.offset); }
+    return taken;
+}
+
+// Compresses a file into the output folder and notes its name.
+fn reactor_file(reactor: Reactor*, output: u8*, name: TextBuilder*, data: ByteBuffer*): bool {
+    var kept: ByteBuffer = default; var path: ByteBuffer = default; var packed: ByteBuffer = default;
+    defer { bytes_dispose(&kept); bytes_dispose(&path); bytes_dispose(&packed); }
+    reactor.size += convert(u64, data.length);
+    if !name.ok() || !path_append(&kept, name.c_text()) || !path_join(&path, output, name.c_text()) || !path_append(&path, ".gz")
+        || !gzip_compress(data.data, data.length, &packed) { return false; }
+    var error = file_write_atomic(path.data, packed.data, packed.length);
+    if error != 0 { return project_fault(file_error_text(error), path.data); }
+    if !vector_push(&reactor.files, kept) { return false; }
+    kept = default;
+    return true;
+}
+
+fn json_put_joined(json: JsonWriter*, first: u8*, second: ByteSpan): bool {
+    var text: TextBuilder = default; defer text.dispose();
+    text.text(first).text(second);
+    json_put_text(json, {data: text.span().data, length: text.span().length});
+    return text.ok();
+}
+
+// The functions that a compiler gives to the page. The new one has to have all of them.
+fn reactor_exports(json: JsonWriter*, module: ByteBuffer*, prefix: u8*): bool {
+    var object: WasmObject = {start: WasmNoIndex, data_count: WasmNoIndex, code_section: WasmNoIndex, data_section: WasmNoIndex, ..default};
+    defer wasm_object_dispose(&object);
+    var reader: WasmReader = {bytes: {data: module.data, length: module.length}, ..default};
+    wasm_object_sections(&object, &reader);
+    var count: usize = 0;
+    foreach (var &entry in &object.exports) {
+        if entry.kind != convert(u8, WasmExternal.Function) { continue; }
+        if !json_put_joined(json, prefix, {data: entry.name.data, length: entry.name.length}) { return false; }
+        count++;
+    }
+    return reader.error == WasmReadError.None && count != 0;
+}
+
+fn package_reactor(sources: ProjectSources*, json: JsonWriter*, output: u8*, name: u8*, link: u8*): bool {
+    var reactor: Reactor = default; defer reactor_close(&reactor);
+    var file: TextBuilder = default; var data: ByteBuffer = default; var module: ByteBuffer = default;
+    var order: vector(CompilerSupportMember*) = default; var memory: vector(ByteBuffer) = default;
+    defer { file.dispose(); bytes_dispose(&data); bytes_dispose(&module); vector_dispose(&order); tool_words_close(&memory); }
+    var ending = ".link";
+    if !span_ends_with(link, ending) { return project_fault("Not the arguments of a linker:", link); }
+    file.text({data: link, length: text_length(link) - text_length(ending)}).text(".wasm");
+    if !reactor_lines(&reactor, link) || !project_read(file.c_text(), LinkInputLimit, &module) { return false; }
+    foreach (var line in &reactor.lines) {
+        if text_starts_with(line, "-l") || text_starts_with(line, "-L") || line[0] == b'@' {
+            return project_fault("The arguments of a linker must name its files:", line);
+        }
+        if line[0] != b'-' && (span_ends_with(line, ".o") || span_ends_with(line, ".a"))
+            && !reactor_input(sources, &reactor, link, line) { return false; }
+    }
+    if !compiler_support_select(&reactor.support) || !compiler_support_order(&reactor.support, &order) { return false; }
+    var number: usize = 0;
+    for (var from: usize = 0; from < order.length; ) {
+        var end = compiler_support_chunk(&order, from);
+        if compiler_support_write(&order, from, end, &data) != ArResult.Ok { return false; }
+        file.clear();
+        if !reactor_file(&reactor, output, file.format("support-{}-{}.a").text(name).value(number++), &data) { return false; }
+        from = end;
+    }
+    var archives = reactor.files.length;
+
+    json_put_name(json, name);
+    json_begin_object(json, JsonLayout.Compact);
+    json_put_name(json, "arguments");
+    json_begin_array(json, JsonLayout.Compact);
+    var start = "tower-wasm-ld --no-entry --export-memory --stack-first --threads=1";
+    if !tool_shell_words(start, text_length(start), &memory)
+        || !wasi_memory_options(&memory, wasi_memory(WasiReactor.Llvm)) { return false; }
+    foreach (var &word in &memory) { json_put(json, word.data); }
+    json_put(json, "--strip-all");
+    if !reactor_exports(json, &module, "--export-if-defined=") { return project_fault("Cannot read the exports of the compiler of", link); }
+    foreach (var line in &reactor.lines) {
+        if text_starts_with(line, "--wrap=") || text_starts_with(line, "--undefined=") || text_starts_with(line, "--allow-undefined-symbol=") {
+            json_put(json, line);
+        }
+    }
+    foreach (var unit in &reactor.units) { json_put(json, unit.object.data); }
+    foreach (var &archive in &reactor.files) { json_put(json, archive.data); }
+    json_put(json, "-o"); json_put(json, "tower-output.bin");
+    // The names that the linker must leave open are a text file of the build.
+    var open = "--allow-undefined-file=";
+    foreach (var line in &reactor.lines) {
+        if !text_starts_with(line, open) { continue; }
+        file.clear();
+        if !project_read(line + text_length(open), ProjectFileLimit, &data)
+            || !reactor_file(&reactor, output, file.format("imports-{}-{}.txt").text(name).value(reactor.files.length - archives), &data)
+            || !json_put_joined(json, open, reactor.files.data[reactor.files.length - 1].data) { return false; }
+    }
+    json_end(json);
+    json_put_name(json, "units");
+    json_begin_array(json, JsonLayout.Compact);
+    foreach (var unit in &reactor.units) { json_put_text(json, {data: unit.object.data, length: unit.object.length - 2}); }
+    json_end(json);
+    json_put_name(json, "support");
+    json_begin_array(json, JsonLayout.Compact);
+    foreach (var &kept in &reactor.files) { if !json_put_joined(json, kept.data, ".gz") { return false; } }
+    json_end(json);
+    json_put_name(json, "supportBytes"); json_put(json, reactor.size);
+    json_put_name(json, "exports");
+    json_begin_array(json, JsonLayout.Compact);
+    if !reactor_exports(json, &module, "") { return false; }
+    json_end(json);
+    json_end(json);
+    file.clear();
+    file.format("{}: {} units, {} bytes of finished objects").text(name).value(reactor.units.length).value(reactor.size);
+    program_print(file.c_text());
+    return true;
+}
+
+fn json_put_file(json: JsonWriter*, file: ProjectFile*, heading: u8*): bool {
+    json_begin_object(json, JsonLayout.Compact);
+    json_put_name(json, "path"); json_put(json, file.name.data);
+    json_put_name(json, "text");
+    var ok = json_put_joined(json, heading, {data: file.text.data, length: file.text.length});
+    json_end(json);
+    return ok;
+}
+fn put_files(sources: ProjectSources*, json: JsonWriter*): bool {
+    var order: vector(ProjectFile*) = default; defer vector_dispose(&order);
+    foreach (var file in &sources.files) {
+        if span_equal(file.name.data, ProjectEntry) { if !json_put_file(json, file, ProjectHeading) { return false; } continue; }
+        if !vector_push(&order, file) { return false; }
+        for (var at = order.length - 1; at != 0 && strcmp(file.name.data, order.data[at - 1].name.data) < 0; at--) {
+            order.data[at] = order.data[at - 1]; order.data[at - 1] = file;
+        }
+    }
+    if order.length + 1 != sources.files.length { return project_fault("The compilers don't have the unit", ProjectEntry); }
+    foreach (var file in &order) { if !json_put_file(json, file, "") { return false; } }
+    return true;
+}
+
+fn package_editable_compiler(): i32 {
+    var arguments: ByteBuffer[6] = default;
+    defer { foreach (var &argument in &arguments) { bytes_dispose(argument); } }
+    var count: usize = 0;
+    while count < countof(arguments) && program_argument(count, &arguments[count]) { count++; }
+    if count != 5 { program_print("Usage: package_editable_compiler scaffolding/builtin_modules.txt OUTPUT TOWER.link LLVM.link CROSS.link"); return 2; }
+    if !project_root(&arguments[0]) { return 1; }
+    var output = arguments[1].data;
+    var sources: ProjectSources = {root: arguments[0].data, ..default}; defer project_sources_close(&sources);
+    var text: ByteBuffer = default; var path: ByteBuffer = default; defer { bytes_dispose(&text); bytes_dispose(&path); }
+    var error = directory_create(output);
+    if error != 0 { project_fault(file_error_text(error), output); return 1; }
+    if !project_sources(&sources) { return 1; }
+
+    var writer: JsonWriter = default; var json = &writer;
+    json_writer_open(json, &text, JsonLayout.Compact);
+    json_begin_object(json, JsonLayout.Compact);
+    json_put_name(json, "version"); json_put(json, 1);
+    json_put_name(json, "entry"); json_put(json, ProjectEntry);
+    json_put_name(json, "reactors");
+    json_begin_object(json, JsonLayout.Compact);
+    var ok = package_reactor(&sources, json, output, "tower", arguments[2].data)
+        && package_reactor(&sources, json, output, "llvm", arguments[3].data)
+        && package_reactor(&sources, json, output, "cross", arguments[4].data);
+    if !ok { program_print("The compiler project is not complete"); return 1; }
+    json_end(json);
+    json_put_name(json, "units");
+    json_begin_array(json, JsonLayout.Compact);
+    foreach (var unit in &sources.units) {
+        json_begin_object(json, JsonLayout.Compact);
+        json_put_name(json, "entry"); json_put(json, unit.entry.data);
+        json_put_name(json, "object"); json_put(json, unit.object.data);
+        json_end(json);
+    }
+    json_end(json);
+    json_put_name(json, "files");
+    json_begin_array(json, JsonLayout.Compact);
+    if !put_files(&sources, json) { return 1; }
+    json_end(json);
+    json_end(json);
+    if !json_writer_close(json) { program_print(writer.error); return 1; }
+    if !path_join(&path, output, "project.json") { return 1; }
+    error = file_write_atomic(path.data, text.data, text.length);
+    if error != 0 { project_fault(file_error_text(error), path.data); return 1; }
+    return 0;
+}
+
+program_exit(package_editable_compiler());

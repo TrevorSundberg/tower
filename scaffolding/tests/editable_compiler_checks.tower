@@ -1,0 +1,178 @@
+import tower;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.libc;
+import .library.program;
+import .library.testing;
+import .library.text_builder;
+import .library.vector;
+import .tools.builtin_module_inventory;
+import .tools.compiler_project_test_sources;
+import .tools.editable_compiler_files;
+
+// What the page gets to build its own compiler. Run it in an empty folder:
+//
+//     editable_compiler_checks scaffolding/builtin_modules.txt                    the selection of the sources, and units
+//     editable_compiler_checks scaffolding/builtin_modules.txt FOLDER OBJECT...   writes the sources of these objects
+
+fn file_of(sources: ProjectSources*, name: u8*): ProjectFile* {
+    var index: u32;
+    return sources.names.get(name, strlen(name), &index) ? sources.files.data[index] : null;
+}
+fn has_file(sources: ProjectSources*, name: u8*, text: u8*): bool {
+    var file = file_of(sources, name);
+    return file != null && file.text.length == strlen(text) && bytes_equal(file.text.data, text, file.text.length);
+}
+fn put(path: u8*, text: u8*, length: usize): void {
+    var folder: ByteBuffer = default; defer bytes_dispose(&folder);
+    assert(bytes_assign_text(&folder, path, strlen(path)), path);
+    assert(!path_parent(&folder) || directory_create(folder.data) == 0, path);
+    assert(file_write_atomic(path, text, length) == 0, path);
+}
+fn put_text(path: u8*, text: u8*): void { put(path, text, strlen(text)); }
+
+// The real sources.
+
+fn check_builtins(sources: ProjectSources*): void {
+    var list: ByteBuffer = default; var path: ByteBuffer = default; var modules: vector(u8*) = default;
+    defer { bytes_dispose(&list); bytes_dispose(&path); vector_dispose(&modules); }
+    assert(path_join(&path, sources.root, "builtin_modules.txt") && file_read_all(path.data, 1000000, &list) == 0, "the list of the modules");
+    assert(builtin_modules_checked(&list, &modules) && modules.length == sources.builtins, "the list differs from the compiler");
+    for (var i: usize = 0 .. modules.length) {
+        var index: u32;
+        assert(sources.names.get(modules.data[i], strlen(modules.data[i]), &index) && index == i, modules.data[i]);
+    }
+    // A consumer may change its own list.
+    modules.data[0] = null;
+    var again: vector(u8*) = default; defer vector_dispose(&again);
+    assert(builtin_modules(&again) && again.data[0] != null, "two lists share their entries");
+    again.length = 2;
+    again.data[0] = "a"; again.data[1] = "b";
+    assert(exported("a\nb\n", &again) && exported("a\r\nb\r\n", &again), "line ends");
+    assert(!exported("a\nb", &again) && !exported("b\na\n", &again) && !exported("a\nb\nc\n", &again), "a wrong list was accepted");
+}
+fn exported(text: u8*, modules: vector(u8*)*): bool {
+    var list: ByteBuffer = {data: text, length: strlen(text), ..default};
+    return builtin_export_matches(&list, modules);
+}
+
+fn check_fixture(sources: ProjectSources*, name: u8*): void {
+    var index: u32;
+    assert(sources.names.get(name, strlen(name), &index) && index >= sources.builtins, name);
+}
+fn check_sources(root: u8*): void {
+    var sources: ProjectSources = {root: root, ..default}; defer project_sources_close(&sources);
+    assert(project_sources(&sources), "the sources of the compiler");
+    check_builtins(&sources);
+    var tests = compiler_project_test_sources();
+    foreach (var name in &tests.formatter.paths) { check_fixture(&sources, name); }
+    foreach (var name in &tests.companions) { check_fixture(&sources, name); }
+    check_fixture(&sources, "compiler/syntax_session_format_inputs/range_for.expected");
+    check_fixture(&sources, "examples/increment.tower");
+    check_fixture(&sources, "tests/increment_builtin.tower");
+    check_fixture(&sources, "library/bytes_test.tower");
+    assert(file_of(&sources, "tests/editable_compiler_checks.tower") == null, "a test that the page cannot run");
+    assert(!project_test_source("tests/../tower.tower") && !project_test_source("library/graphics/bytes.tower")
+        && !project_test_source("compiler/other.expected") && !project_test_source("tests/bytes.expected"), "wrong test files");
+}
+
+// Units, with files of its own. The compiler writes such lists.
+
+fn write_list(object: u8*, files: u8**, count: usize): void {
+    var text: TextBuilder = default; var path: TextBuilder = default;
+    defer { text.dispose(); path.dispose(); }
+    text.text("ignored.o:");
+    for (var i: usize = 0 .. count) {
+        text.text(i % 2 == 0 ? " " : " \\\n  ");
+        for (var at: usize = 0; files[i][at] != 0; at++) {
+            var byte = files[i][at];
+            if byte == b' ' || byte == b'#' || byte == b'\\' || byte == b':' { text.byte(b'\\'); }
+            if byte == b'$' { text.byte(b'$'); }
+            text.byte(byte);
+        }
+    }
+    text.text("\n");
+    put_text(path.text(object).text(".d").c_text(), text.c_text());
+}
+fn refused(files: u8**, count: usize): bool {
+    var sources: ProjectSources = {root: "case/source", ..default}; defer project_sources_close(&sources);
+    write_list("case/build/refused.o", files, count);
+    return project_unit(&sources, "case/build/refused.o") == null;
+}
+fn check_units(): void {
+    var heading = "// Compiler build unit. Imports define its complete source closure.\n// Edit the owning Tower unit or remaining platform manifest;\n// the published project follows it. Browser edits to these imports also rebuild.\n";
+    put_text("case/source/leaf # $.tower", "import tower;\r\n");
+    put_text("case/source/deep/one.tower", "import .leaf;\n");
+    put_text("case/source/library/unknown.tower", "import tower;\n");
+    put_text("case/build/gen/beside.tower", "var marker: i32 = 42;\n");
+    put_text("case/build/gen/whole.tower", "import beside;\n");
+    put_text("case/outside.tower", "import tower;\n");
+
+    var sources: ProjectSources = {root: "case/source", ..default}; defer project_sources_close(&sources);
+    // The module itself comes last. Both separators are the same, and other files don't matter.
+    var files: u8*[3] = {"case/source/leaf # $.tower", "case/source/picture.png", "case\\source\\deep\\one.tower"};
+    write_list("case/build/tower-first-unit.o", &files[0], 3);
+    var unit = project_unit(&sources, "case/build/tower-first-unit.o");
+    assert(unit != null && unit.entry.data == "units/first_unit.tower" && unit.object.data == "first-unit.o", "the names of a unit");
+    var text: TextBuilder = default; defer text.dispose();
+    assert(has_file(&sources, "units/first_unit.tower", text.text(heading).text("import tower;\nimport .deep.one;\n").c_text()), "a unit imports its module");
+    assert(has_file(&sources, "leaf # $.tower", "import tower;\n") && has_file(&sources, "deep/one.tower", "import .leaf;\n")
+        && sources.files.length == 3, "exactly the files that the unit needs");
+    assert(project_unit(&sources, "case/build/tower-first-unit.o") == unit && sources.units.length == 1 && sources.files.length == 3, "twice the same unit");
+
+    // A module that was made during the build, and one beside it.
+    files[1] = "case/build/gen/beside.tower"; files[2] = "case/build/gen/whole.tower";
+    write_list("case/build/second.o", &files[0], 3);
+    text.clear();
+    unit = project_unit(&sources, "case/build/second.o");
+    assert(unit != null && has_file(&sources, "units/second.tower", text.text(heading).text("import beside;\n").c_text())
+        && has_file(&sources, "units/beside.tower", "var marker: i32 = 42;\n") && sources.files.length == 5, "a unit with text of its own");
+
+    // What has no place in the project stops the packager.
+    files[2] = "case/source/deep/one.tower";
+    files[1] = "case/outside.tower";
+    assert(refused(&files[0], 3), "a file outside of the sources");
+    files[1] = "case/build/gen/beside.tower";
+    assert(refused(&files[0], 3), "a made file, but the module is a source");
+    files[1] = "case/source/missing.tower";
+    assert(refused(&files[0], 3), "a missing file");
+    files[1] = "case/source/library/unknown.tower";
+    assert(refused(&files[0], 3), "a library module that the compiler doesn't have");
+    files[1] = "case/source/leaf # $.tower";
+    assert(!refused(&files[0], 3) && refused(&files[0], 0), "nothing in the list");
+    assert(project_unit(&sources, "case/build/unknown.o") == null, "no list");
+    assert(project_add(&sources, "units/beside.tower", "var marker: i32 = 42;\r\n", 23)
+        && !project_add(&sources, "units/beside.tower", "changed", 7) && has_file(&sources, "units/beside.tower", "var marker: i32 = 42;\n"), "two texts for one path");
+    var broken: u8[1] = {255};
+    assert(!project_add(&sources, "../up.tower", "", 0) && !project_add(&sources, "bad.tower", &broken[0], 1), "a wrong path or text");
+}
+
+// Every source of some objects, to compile them from there and compare.
+fn write_units(root: u8*, folder: u8*): bool {
+    var sources: ProjectSources = {root: root, ..default}; defer project_sources_close(&sources);
+    var object: ByteBuffer = default; var path: ByteBuffer = default;
+    defer { bytes_dispose(&object); bytes_dispose(&path); }
+    if !project_sources(&sources) { return false; }
+    for (var at: usize = 2; program_argument(at, &object); at++) { if project_unit(&sources, object.data) == null { return false; } }
+    foreach (var file in &sources.files) {
+        if !path_join(&path, folder, file.name.data) { return false; }
+        put(path.data, file.text.data, file.text.length);
+    }
+    return sources.units.length != 0;
+}
+
+fn editable_compiler_checks(): i32 {
+    var root: ByteBuffer = default; var folder: ByteBuffer = default;
+    defer { bytes_dispose(&root); bytes_dispose(&folder); }
+    if !program_argument(0, &root) { program_print("Usage: editable_compiler_checks scaffolding/builtin_modules.txt [FOLDER OBJECT...]"); return 2; }
+    if !project_root(&root) { return 1; }
+    if program_argument(1, &folder) { return write_units(root.data, folder.data) ? 0 : 1; }
+    check_sources(root.data);
+    check_units();
+    program_print("PASS sources and units of the editable compiler");
+    return 0;
+}
+program_exit(editable_compiler_checks());

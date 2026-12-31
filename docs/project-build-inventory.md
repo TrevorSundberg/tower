@@ -158,6 +158,11 @@ bootstrap/linux-x64/tower scaffolding/tests/compiler_project_sources.tower -o bu
 build/check-project-sources
 ```
 
+That packager reads the build files of Ninja and goes together with `build-llvm.sh`. The complete check uses
+[package_editable_compiler](../scaffolding/tools/package_editable_compiler.tower), which reads the arguments of the
+three links and the depfiles of their objects. `check "site/editable compiler"` packages the project and tests it
+on every computer.
+
 An audit from `c619402e2` through `6c7751202` found changes to six external
 recipes since the previous inventory. This includes the later branch-local
 borrow and Lean last-write checks in the proof recipes.
