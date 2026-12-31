@@ -64,7 +64,7 @@ fn stand_in(request: TreeRequest*): TreeVerdict {
 // ---- in place of the compiler
 
 // Counts its runs in the file `compiled` beside the output. With a file `error` beside itself it
-// fails. With a file `edit` there, somebody changes a source meanwhile.
+// fails. With a file `edit` there, somebody changes a source and the launcher meanwhile.
 fn compile(words: vector(u8*)*, output: u8*): i32 {
     var own: ByteBuffer = default; defer bytes_dispose(&own);
     var folder: ByteBuffer = default; defer bytes_dispose(&folder);
@@ -79,7 +79,9 @@ fn compile(words: vector(u8*)*, output: u8*): i32 {
         file_remove(join(own.data, "edit"));
         // The time of a file may have only 64 steps in a second.
         thread_sleep_until(clock_now() + 20000000);
-        write_text("scaffolding/library", "x", "edited");
+        var git: Git = default;
+        if !git_open(&git, own.data) || !git.words("edit").run() { return 1; }
+        git_close(&git);
     }
     var list: TextBuilder = default; defer list.dispose();
     list.text(output).text(".d");
@@ -621,6 +623,8 @@ fn landings(): void {
     run_case("land what main changed too", false, land_conflict);
     run_case("land a bad commit", false, land_bad);
     run_case("land a merge", false, land_merge);
+}
+fn surprises(): void {
     run_case("land what main has already", false, land_known);
     run_case("land beside an edited file", false, land_beside_edit);
     run_case("land while somebody commits here", false, land_during_commit);
@@ -743,6 +747,11 @@ fn land_known(): void {
     must(Land);
     says("Nothing to land. main has every commit");
     same(head(), remote_main(), "HEAD");
+    // Nobody makes a commit without a change by mistake.
+    must("commit -q --no-verify --allow-empty -m note");
+    move_main("2");
+    must(Land);
+    same(must("log --format=%s -2"), "note\n2", "The history");
 }
 fn land_beside_edit(): void {
     code("mine", "8");
@@ -769,9 +778,8 @@ fn land_during_commit(): void {
     says("git pull --rebase origin main");
     same(must("log --format=%s -3"), "two\none\nbase", "The history");
     same(must("log --format=%s -2 origin/main"), "one\n1", "main");
-
-    // A computer that slept has no network for a moment, so a landing tries again.
 }
+// A computer that slept has no network for a moment, so a landing tries again.
 fn land_refused(): void {
     code("mine", "8");
     sneak("one");
@@ -784,7 +792,7 @@ fn land_refused(): void {
     checked(4, tree_of("HEAD"));
     must("--git-dir=../remote.git config --unset receive.hideRefs");
     // This remote fails once. It also refuses a push that could ask somebody for a password.
-    remote_hook("[ -f slept ] || { touch slept; exit 1; }\n[ \"$GIT_TERMINAL_PROMPT $GCM_INTERACTIVE\" = '0 never' ]\n");
+    remote_hook("[ -f slept ] || { touch slept; exit 1; }\nprintf '#!/bin/sh\\ntouch asked\\n' > ask; chmod +x ask\necho url=https://example.invalid | SSH_ASKPASS=$PWD/ask git -c credential.helper= credential fill\n[ ! -f asked ] && [ \"$GIT_TERMINAL_PROMPT $GCM_INTERACTIVE $GIT_SSH_COMMAND\" = '0 never ssh -oBatchMode=yes' ]\n");
     must(Land);
     says("Git can't push:");
     says("Landed ");
@@ -859,10 +867,10 @@ fn start(): void {
     var list: FileList = default;
     fact(directory_list(beside(), false, &list) == 0, "no folder");
     for (var i: usize = 0 .. list.count) { fact(!text_starts_with(file_list_name(&list, i), "old."), "an old program is still there"); }
-    // What a killed program leaves goes after a day: its files for Git, and what it compiled.
-    directory_create(join(beside(), "git-left"));
+    // What a killed program leaves goes after a week: its files for Git, and what it compiled.
+    directory_create(join(beside(), "tower-git-left"));
     write_text(beside(), "new.left", "x");
-    killed("git-left", git_remove_old);
+    killed("tower-git-left", git_remove_old);
     killed("new.left", way.remove_left);
 }
 fn killed(name: u8*, remove: function(void, void*, u8*, FileStatus*)): void {
@@ -870,7 +878,7 @@ fn killed(name: u8*, remove: function(void, void*, u8*, FileStatus*)): void {
     fact(file_status(path, &status) == 0, "nothing is left");
     remove(beside(), name, &status);
     fact(file_status(path, &now) == 0, "what is new is gone");
-    status.modified -= 86401 * 1000000000;
+    status.modified -= 604801 * 1000000000;
     remove(beside(), name, &status);
     fact(file_status(path, &now) != 0, "what is old is still there");
 }
@@ -901,6 +909,8 @@ fn cases(group: u8*, program: u8*, hooks: u8*, only: u8*): i32 {
     var config: TextBuilder = default; defer config.dispose();
     config.text("[user]\nname = Tester\nemail = tester@example.invalid\n[gc]\nauto = 0\n[maintenance]\nauto = false\n[alias]\n");
     config.text("land = !sh .githooks/check --land\nagain = !echo new > scaffolding/library/x && git hook run pre-commit\n");
+    // An editor writes into the same file. The shell that started the compiler still reads from it.
+    config.text("edit = \"!echo edited > scaffolding/library/x && (echo '# edited'; cat .githooks/check) > .git/edited && cat .git/edited > .githooks/check\"\n");
     write_text(test.root, "gitconfig", config.span());
     config.clear();
     config.text("GIT_CONFIG_GLOBAL=").text(test.root).text("/gitconfig");
@@ -911,6 +921,7 @@ fn cases(group: u8*, program: u8*, hooks: u8*, only: u8*): i32 {
     else if group == "replays" { replays(); }
     else if group == "pushes" { pushes(); }
     else if group == "landings" { landings(); }
+    else if group == "surprises" { surprises(); }
     else if group == "starts" { starts(); }
     else { fail("there is no such group"); }
     if test.count == 0 { fail("there is no such case"); }

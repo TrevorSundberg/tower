@@ -1,9 +1,10 @@
 #!/bin/sh
 # Starts the complete check (scaffolding/check/check.tower) for Git's hooks, and for
 # "sh .githooks/check --land". Compiles it first when it is missing or its sources are newer.
+{ # The shell reads up to the last line before it starts, so nobody can change this file under it.
 cd "${0%/*}/.." || exit
-system=$(uname -sm)
-case $system in MINGW* | MSYS*) system='Windows x86_64' ;; esac
+# Windows sets OS. Its uname is slow, and names the shell.
+[ "${OS-}" = Windows_NT ] && system='Windows x86_64' || system=$(uname -sm)
 folder=.git
 [ -d .git ] || folder=$(git rev-parse --git-dir) || exit
 # Windows and Linux can use the same clone, so each has a program of its own.
@@ -41,3 +42,4 @@ if [ ! -f "$program" ] || ! "$program" --current; then
   rm -f "$new" "$new.d" "$new.time"
 fi
 exec "$program" "$@"
+}

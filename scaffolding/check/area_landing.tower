@@ -11,7 +11,8 @@ fn area_landing(check: Check*): void {
     landing_cases(check, "commits", "5");
     landing_cases(check, "replays", "4");
     landing_cases(check, "pushes", "3");
-    landing_cases(check, "landings", "9");
+    landing_cases(check, "landings", "5");
+    landing_cases(check, "surprises", "4");
     landing_cases(check, "starts", "1");
 }
 fn landing_cases(check: Check*, group: u8*, count: u8*): void {

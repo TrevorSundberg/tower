@@ -10,6 +10,7 @@ import library.clock;
 import library.computer;
 import library.file_system;
 import library.file_tree;
+import library.libc;
 import library.process_environment;
 import library.program_types;
 import library.text_builder;
@@ -81,25 +82,33 @@ fn landing(words: vector(u8*)*, check: function(TreeVerdict, TreeRequest*)): i32
 }
 fn landing_open(l: Landing*): bool {
     var own: ByteBuffer = default; defer bytes_dispose(&own);
-    if !executable_directory(&own) || !git_open(&l.git, own.data) { say("Can't write next to this program"); return false; }
-    directory_scan(own.data, own.data, remove_left);
-    // Perhaps nobody is there to type a password, so Git and its login window fail instead of waiting.
-    if !l.environment.inherit() || !l.environment.change("GIT_TERMINAL_PROMPT=0") || !l.environment.change("GCM_INTERACTIVE=never") {
-        trap("No memory left", 0);
-    }
-    l.git.environment = l.environment.list();
+    if executable_directory(&own) { directory_scan(own.data, own.data, remove_left); }
+    if !git_open(&l.git, getenv_or("TEMP", getenv_or("TMPDIR", "/tmp"))) { say("Can't write into the folder for temporary files"); return false; }
+    // Perhaps nobody is there to type a password. So whatever would ask for one fails instead of
+    // waiting: Git itself, its credential manager, and the windows that Git Bash has for Git and ssh.
+    if !l.environment.inherit() { trap("No memory left", 0); }
+    set_for_git(l, "GIT_TERMINAL_PROMPT=0"); set_for_git(l, "GCM_INTERACTIVE=never");
+    set_for_git(l, "GIT_ASKPASS="); set_for_git(l, "SSH_ASKPASS_REQUIRE=never");
     if !l.git.words("rev-parse --absolute-git-dir HEAD").run() { return git_failed(l, "This is no Git checkout with a commit"); }
     var lines = span_lines(l.git.text());
     foreach (var &line in &lines) { if l.repository == null { l.repository = kept(line); } else { l.head = kept(line); } }
-    l.git.words("config --get-regexp ^(remote\\.(kinmen|origin)\\.url|tower\\.owner)$").run();
+    l.git.words("config --get-regexp ^(remote\\.(kinmen|origin)\\.url|tower\\.owner|core\\.sshcommand)$").run();
     lines = span_lines(l.git.text());
+    var own_ssh = getenv("GIT_SSH_COMMAND") != null || getenv("GIT_SSH") != null;
     foreach (var &line in &lines) {
         if span_starts_with(line, "remote.kinmen.") { l.remote = "kinmen"; }
         if span_starts_with(line, "remote.origin.") && l.remote == null { l.remote = "origin"; }
         if span_equal(line, "tower.owner true") { l.owner = true; }
+        if span_starts_with(line, "core.sshcommand ") { own_ssh = true; }
     }
+    if !own_ssh { set_for_git(l, "GIT_SSH_COMMAND=ssh -oBatchMode=yes"); }
     if l.remote == null { say("There is no remote named origin here, so nobody knows where main is"); return false; }
     return true;
+}
+
+fn set_for_git(l: Landing*, setting: u8*): void {
+    if !l.environment.change(setting) { trap("No memory left", 0); }
+    l.git.environment = l.environment.list();
 }
 
 // .githooks/check puts the compiler's list of sources beside this program.
@@ -119,11 +128,11 @@ fn look_at_source(context: void*, path: ByteSpan): void {
 }
 
 // .githooks/check compiles to new.NUMBER and renames a program that still runs to old.NUMBER.
-// If somebody killed it, what it was compiling goes after a day.
+// If somebody killed it, what it was compiling goes after a week.
 fn remove_left(folder: void*, name: u8*, status: FileStatus*): void {
     var path: ByteBuffer = default; defer bytes_dispose(&path);
-    var day: i64 = 86400;
-    var left = text_starts_with(name, "new.") && clock_unix_seconds() - status.modified / 1000000000 >= day;
+    var week: i64 = 604800;
+    var left = text_starts_with(name, "new.") && clock_unix_seconds() - status.modified / 1000000000 >= week;
     if (left || text_starts_with(name, "old.")) && path_join(&path, bits(u8*, folder), name) { file_remove(path.data); }
 }
 
@@ -507,6 +516,10 @@ fn say_land_conflict(l: Landing*, what: u8*): void {
         .format("Run \"git pull --rebase {} main\", resolve that, and land again.").text(l.remote);
     say_line(&line);
 }
+fn is_empty(l: Landing*, item: Outgoing*): bool {
+    var before = resolve(l, item.parents, "^{tree}");
+    return before != null && span_equal(before, item.tree);
+}
 // The commits of this checkout on top of main. Null if that is impossible, which is said here.
 fn on_main(l: Landing*): u8* {
     l.moved.length = 0;
@@ -534,7 +547,7 @@ fn on_main(l: Landing*): u8* {
             say_land_conflict(l, what.c_text());
         }
         if tree == null { return null; }
-        if span_equal(tree, files) { continue; }      // main has it already
+        if span_equal(tree, files) && !is_empty(l, item) { continue; }      // main has it already
         tip = moved_commit(l, item.commit, tree, tip) ?? return null;
         vector_push(&l.moved, {before: item.commit, commit: tip});
         files = tree;

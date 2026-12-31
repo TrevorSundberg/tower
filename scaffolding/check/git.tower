@@ -30,19 +30,19 @@ struct Git {
 
 fn git_no_memory(): void { trap("No memory left to run Git", 0); }
 
-// `scratch` is an existing folder. What a killed program left there goes away after a day.
+// `scratch` is an existing folder. What a killed program left there goes away after a week.
 fn git_open(git: Git*, scratch: u8*): bool {
     directory_scan(scratch, scratch, git_remove_old);
     for (var attempt = 0 .. 100) {
         git.files.clear();
-        git.files.text(scratch).text("/git-").hex(clock_now(), 0);
+        git.files.text(scratch).text("/tower-git-").hex(clock_now(), 0);
         if directory_make(git.files.c_text()) == 0 { return true; }
     }
     return false;
 }
 fn git_remove_old(scratch: void*, name: u8*, status: FileStatus*): void {
-    var day: i64 = 86400;
-    if !text_starts_with(name, "git-") || clock_unix_seconds() - status.modified / 1000000000 < day { return; }
+    var week: i64 = 604800;
+    if !text_starts_with(name, "tower-git-") || clock_unix_seconds() - status.modified / 1000000000 < week { return; }
     var folder: TextBuilder = default; defer folder.dispose();
     folder.text(bits(u8*, scratch)).text("/").text(name);
     tree_remove(folder.c_text());
