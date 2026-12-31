@@ -246,8 +246,6 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_work_native_selections(work-schedule-budget work_schedule_budget_fixture "19 tests" "6 tests" ${work_guest_args} ${work_transport})
     # The attachment owner also discovers the five work-budget tests.
     tower_work_native_selections(entity-attach-leases entity_attach_leases "7 tests" "2 tests" ${work_guest_args})
-    tower_work_native_selections(work-linux-affinity work_linux_affinity "6 tests" "1 test"
-      ${work_guest_args} --link "-Wl,--export-dynamic-symbol=work_thread_entry")
     set(affinity_oracle "${CMAKE_CURRENT_BINARY_DIR}/work_linux_affinity_faults.stdout")
     file(GENERATE OUTPUT "${affinity_oracle}" CONTENT "412\n544\n0\n")
     add_custom_target(tower-affinity-test-support DEPENDS tower-work-native-test-support)

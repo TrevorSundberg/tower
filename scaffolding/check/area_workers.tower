@@ -69,8 +69,6 @@ fn pool_tests(check: Check*): void {
     step(check, {name: "workers/buffers across threads", run: "{build}/workers/buffer-shared{exe}", prints: "0", threads: 4, ..default});
     worker_program(check, "arena", "tests/work_arena_main.tower", "");
     step(check, {name: "workers/arenas", run: "{build}/workers/arena{exe}", prints: "0", ..default});
-    worker_program(check, "arena-shared", "tests/work_arena_shared.tower", "workers/threads");
-    step(check, {name: "workers/arenas across threads", run: "{build}/workers/arena-shared{exe}", prints: "0", threads: 4, ..default});
     unit(check, "workers/arena-library", "library/work_arena.tower");
     worker_program(check, "arena-linked", "tests/work_arena_linkage_main.tower", "workers/arena-library");
     step(check, {name: "workers/arena from another module", run: "{build}/workers/arena-linked{exe}", prints: "0", ..default});
@@ -114,7 +112,7 @@ fn system_tests(check: Check*): void {
     var arm = check.system == CheckSystem.Linux && check.arm64;
     set(check, "processor", arm ? "arm64" : "x64"); set(check, "linux-cpu", arm ? "aarch64" : "x86_64");
     step(check, {name: "workers/linux-affinity source", makes: "workers/linux-affinity.tower",
-        run: "{check} do write {build}/workers/linux-affinity.tower 'import tower; import tests.work_linux_affinity_test; print(linux_affinity_trial(false));'", ..default});
+        run: "{check} do write {build}/workers/linux-affinity.tower 'import tower; import tests.work_linux_affinity; print(linux_affinity_trial(false));'", ..default});
     step(check, {name: "workers/linux-affinity", makes: "workers/linux-affinity", depfile: "{build}/workers/linux-affinity.d", reads: "{linux-libc}/{processor}",
         run: "{tower} {build}/workers/linux-affinity.tower --target {linux-cpu}-unknown-linux-gnu --sysroot {linux-libc}/{processor} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/workers/linux-affinity --depfile {build}/workers/linux-affinity.d", ..default});
     step(check, {name: "workers/processors of threads on Linux", run: "{build}/workers/linux-affinity", machine: "linux-{processor}",
@@ -220,7 +218,7 @@ fn compiled_tests(check: Check*): void {
     set(check, "counted", "core/allocate-counted core/work-serial");
     step(check, {name: "workers/expected processors", makes: "workers/affinity.expected",
         run: "{check} do write {build}/workers/affinity.expected '412\n544\n0\n'", ..default});
-    var rows: CompiledTests[31] = {
+    var rows: CompiledTests[32] = {
         {"work_order", 1, "", null},
         {"work_pool_fixture", 3, "workers/threads", null},
         {"work_ready", 5, "", null},
@@ -228,6 +226,7 @@ fn compiled_tests(check: Check*): void {
         {"work_buffer_shared_fixture", 3, "workers/threads", null},
         {"work_budget_shared_fixture", 3, "workers/threads", null},
         {"work_arena", 2, "", null},
+        {"work_arena_shared_fixture", 3, "workers/threads", null},
         {"work_arena_linkage", 1, "workers/arena-library", null},
         {"work_signal_observe", 2, "workers/threads find:signal_observer_entry", null},
         {"work_kernel_admission_fixture", 1, "workers/barrier workers/threads find:admission_named_entry", null},
