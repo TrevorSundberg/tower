@@ -30,7 +30,7 @@ It works on a copy of the files, so you can go on editing. A second check of the
 
 ## A step
 
-[steps.tower](../../scaffolding/check/steps.tower) explains all fields. Each area of the project adds its rows in an `area_NAME.tower` next to it:
+[steps.tower](../../scaffolding/check/steps.tower) explains all fields. Each area of the project adds its rows in an `area_NAME.tower` next to it. A new `*.test.mjs` or `*.spec.mjs` in `playground/tests/` needs a row too:
 
 ```tower
 step(check, {name: "regex/suite", run: "{build}/core/parser-tests{exe} --suite regex", shows: "42 passed", ..default});
@@ -43,7 +43,7 @@ step(check, {name: "regex/suite", run: "{build}/core/parser-tests{exe} --suite r
 
 The rows are a program of their own, [table.tower](../../scaffolding/check/table.tower), so a changed row does not compile the rest of the check again.
 
-Each system has its own table. A mistake can stop the check on one of them alone, for example a program and a folder of the same name, because only Windows adds `.exe`. So the step `check/tables of every system` makes the tables of all five without running anything. It reports what the check would refuse there, files that a row names but that do not exist, and steps that only the lists in `parity/` know.
+Each system has its own table. A mistake can stop the check on one of them alone, for example a program and a folder of the same name, because only Windows adds `.exe`. So the step `check/tables of every system` makes the tables of all five without running anything. It reports what the check would refuse there, files that a row names but that do not exist, steps that only the lists in `parity/` know, and tests in JavaScript that no row runs.
 
 ## When a result still counts
 
@@ -59,7 +59,7 @@ So a step that reads a file without saying so is wrong: it would pass although t
 
 A program that looks through a folder ("every test below `tests/`") needs that folder in `reads`, or nobody notices a new file. `check --strict` finds this too, with a file `no_row_names_this_test` in each folder that the row does not name as a whole. A row with a `depfile` can give `{repo}` or `{scaffolding}` to its program without depending on all of it, because the depfile names what was read.
 
-For a Tower test, `module_tests` in [build.tower](../../scaffolding/check/build.tower) names all of that by itself, and `with_used` in [used_files.tower](../../scaffolding/check/used_files.tower) finds what a module or a script uses.
+For a Tower test, `module_tests` in [build.tower](../../scaffolding/check/build.tower) names all of that by itself, and `with_used` in [used_files.tower](../../scaffolding/check/used_files.tower) finds what a module or a script uses. If a row without a `depfile` starts a compiler or Node and forgets a file that another one imports, `check/tables of every system` names both.
 
 A test in Node that gives Tower modules to a compiler would need all of `scaffolding/` that way, and any change there would repeat it. `test_with_files`, beside `with_used`, names only what it uses. The test gets the list in `TOWER_TEST_SOURCES` and gives its compiler nothing else, so it fails if a module is missing there.
 

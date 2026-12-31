@@ -8,6 +8,7 @@ import library.text_builder;
 import library.vector;
 import digests;
 import downloads;
+import forgotten;
 import machines;
 import order;
 import parity;
@@ -56,6 +57,7 @@ fn every_system(state: u8*, lists: u8*, rows: function(void, Check*), report: Te
         if !ready { check.faults.length = 0; set(&check, "given-first", "{tools}/first"); }
         rows(&check);
         table_faults(&check, &tree);
+        forgotten(&check);
         here.used = check.used;
         var said: TextBuilder = default; defer said.dispose();
         var listed = parity_check(&check, lists, {unfinished: true, ..default}, &said);

@@ -1,0 +1,101 @@
+import tower;
+import library.byte_span;
+import library.file_system;
+import library.file_tree;
+import library.text_builder;
+import library.text_map;
+import library.vector;
+import order;
+import steps;
+import used_files;
+
+// What nobody notices if a table lacks it: a file of tests that no step runs, and a file that a
+// step uses without saying so. "{table} do systems" looks for both.
+
+// Adds them to check.faults.
+fn forgotten(check: Check*): void {
+    var folder = filled(check, null, "{repo}/playground/tests"); defer free(folder);
+    var files: FileList = default; var tests: vector(u8*) = default;
+    defer { file_list_dispose(&files); vector_dispose(&tests); }
+    if directory_list(folder, true, &files) != 0 { check_fault(check, "tests in JavaScript", "cannot list", folder); }
+    for (var i: usize = 0 .. files.count) {
+        if is_test_file(file_list_name(&files, i)) { add_text(&tests, file_list_name(&files, i)); }
+    }
+    tests_without_step(check, folder, &tests);
+    unnamed_files(check);
+}
+
+// Every file of tests in a folder has to be a word in the command of a step: with its whole path,
+// or as seen from the folder, which is how Playwright knows it.
+fn tests_without_step(check: Check*, folder: u8*, tests: vector(u8*)*): void {
+    var named: TextMap = default; defer named.dispose();
+    foreach (var &planned in &check.steps) {
+        foreach (var word in &planned.words) {
+            if !is_test_file(word) { continue; }
+            put_text(&named, text_starts_with(word, folder) ? word + text_length(folder) + 1 : word);
+        }
+    }
+    foreach (var name in tests) { if !has_text(&named, name) { check_fault(check, name, "no step runs this file of tests", null); } }
+}
+fn is_test_file(name: ByteSpan): bool { return span_ends_with(name, ".test.mjs") || span_ends_with(name, ".spec.mjs"); }
+
+// The compilers and Node follow the imports of the files in their command. A step without a depfile
+// has to name every file that is used this way, or its result would stay valid when one changes.
+// with_used and module_tests find them all. "check --strict" does not see this for a module that
+// the compiler has in its own folder: it takes that one.
+fn unnamed_files(check: Check*): void {
+    var tower = value_of(check, "tower");
+    var programs: u8*[4] = {value_of(check, "node"), value_of(check, "node-26"), value_of(check, "first"), tower};
+    var used = files_of(check);
+    var copies: TextMap = default; var here: vector(u32) = default; var found: vector(u32) = default;
+    defer { copies.dispose(); vector_dispose(&here); vector_dispose(&found); }
+    copied_modules(check, &copies);
+    foreach (var &planned in &check.steps) {
+        var program = planned.words.data[0];
+        var follows = false;
+        foreach (var known in &programs) { if known != null && same_text(program, known) { follows = true; } }
+        if planned.row.depfile != null || !follows { continue; }
+        here.length = 0; found.length = 0;
+        foreach (var word in &planned.words) { add_named(used, word, &here); add_named(used, word, &found); }
+        foreach (var word in &planned.reads) { add_named(used, word, &here); }
+        add_used(used, &found);
+        foreach (var number in &found) {
+            var path = used.files.data[number].path;
+            if has_number(&here, number) || in_found_folder(used, &here, path) || (same_text(program, tower) && has_text(&copies, path)) { continue; }
+            check_fault(check, planned.row.name, "it reads and does not name", path.data);
+        }
+    }
+}
+// {tower} counts with everything in its folder. There a step has put copies of the language and
+// its library. The folder of {first} has older ones.
+fn copied_modules(check: Check*, copies: TextMap*): void {
+    var folder = filled(check, null, "{build}/compiler/share/tower/"); defer free(folder);
+    foreach (var &planned in &check.steps) {
+        foreach (var path in &planned.makes) {
+            if !text_starts_with(path, folder) { continue; }
+            var module: u8* = path + text_length(folder);
+            var name: TextBuilder = default; defer name.dispose();
+            put_text(copies, check_copy(name.text("scaffolding/").text(module).span()));
+        }
+    }
+}
+fn put_text(map: TextMap*, text: u8*): void { if !map.put(text, text_length(text), 0) { no_memory(); } }
+fn has_text(map: TextMap*, text: ByteSpan): bool {
+    var number: u32;
+    return map.get(text.data, text.length, &number);
+}
+fn has_number(list: vector(u32)*, number: u32): bool {
+    foreach (var other in list) { if other == number { return true; } }
+    return false;
+}
+// Adds the file or folder of the repository whose whole path this is.
+fn add_named(used: UsedFiles*, path: u8*, list: vector(u32)*): void {
+    if !text_starts_with(path, used.root) { return; }
+    var name = path + text_length(used.root);
+    var number = used_file(used, name);
+    if number == NoFile {
+        var folder: TextBuilder = default; defer folder.dispose();
+        number = used_file(used, folder.text(name).byte(b'/').span());
+    }
+    if number != NoFile { add_number(list, number); }
+}

@@ -1,6 +1,5 @@
 import tower;
 import library.byte_span;
-import library.file_tree;
 import library.text_builder;
 import library.vector;
 import build;
@@ -111,7 +110,7 @@ fn linked_entries(check: Check*): void {
     web_program(check, "webgpu/linked_entries", "tests/webgpu/linked_entries/check.tower",
         "--webidl --providers {scaffolding}/library/graphics/providers/catalog.tower");
     step(check, {name: "webgpu/linked entries", run: "{node} {scaffolding}/tests/webgpu/linked_entries/run.mjs {build}/webgpu/linked_entries.wasm",
-        reads: "{repo}/playground/tests/guest_text.mjs", prints: "Linked WebGPU package entries passed", ..default});
+        reads: "{repo}/playground/tests/guest_text.mjs {repo}/playground/src/host-bytes.mjs", prints: "Linked WebGPU package entries passed", ..default});
 }
 
 // ---- What library/graphics/providers/webgpu_browser.tower does with a real device ----
@@ -215,19 +214,6 @@ fn website(check: Check*): void {
     website_tests(check, {name: "retained-execution", uses: "scaffolding/examples/byte_inspector/", ..default});
     website_tests(check, {name: "script-compute", draws: true, ..default});
     website_tests(check, {name: "temporal_receipt", uses: "scaffolding/examples/temporal_receipt/", memory: 2500, ..default});
-    // A new file needs a row too. Without a copy of the repository only the names are wanted.
-    var files: FileList = default; defer file_list_dispose(&files);
-    if !directory_exists(value_of(check, "pages")) { return; }
-    if directory_list(value_of(check, "pages"), false, &files) != 0 { check_fault(check, "website", "cannot list the browser tests", null); }
-    for (var i: usize = 0 .. files.count) {
-        var file: ByteSpan = file_list_name(&files, i);
-        if !span_ends_with(file, ".spec.mjs") || span_equal(file, "program-pages.spec.mjs") { continue; }
-        set(check, "page-tests", check_copy(span_slice(file, 0, file.length - text_length(".spec.mjs"))));
-        var name = filled(check, null, "website/{page-tests}"); var drawing = filled(check, null, "website/{page-tests} on SwiftShader");
-        var found = false;
-        foreach (var &step in &check.steps) { if span_equal(step.row.name, name) || span_equal(step.row.name, drawing) { found = true; break; } }
-        if !found { check_fault(check, name, "area_browser.tower has no row for", check_copy(file)); }
-    }
 }
 fn website_tests(check: Check*, tests: PageTests): void {
     set(check, "page-tests", tests.name);

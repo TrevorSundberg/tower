@@ -1,0 +1,54 @@
+import tower;
+import library.testing;
+import library.byte_span;
+import library.vector;
+import order;
+import steps;
+import forgotten;
+import used_files;
+
+// The faults of a check, without the names of its steps.
+fn faults_of(check: Check*): ByteSpan { return {data: check.faults.data, length: check.faults.length}; }
+
+// A step names a file of tests with its whole path, or as Playwright does. Nothing else counts:
+// neither what it reads, nor a file with the same end.
+test() {
+    var check: Check = default; var tests: vector(u8*) = default;
+    set(&check, "build", "/build"); set(&check, "tests", "/repo/tests");
+    var names: u8*[6] = {"a.test.mjs", "b.test.mjs", "deep/a.test.mjs", "deep/c.test.mjs", "browser/d.spec.mjs", "browser/e.spec.mjs"};
+    foreach (var name in &names) { vector_push(&tests, name); }
+    step(&check, {name: "t/a", run: "node --test {tests}/a.test.mjs {tests}/helper.mjs", silent: true, ..default});
+    step(&check, {name: "t/c", run: "node {tests}/deep/c.test.mjs", reads: "{tests}/b.test.mjs", silent: true, ..default});
+    step(&check, {name: "t/d", run: "playwright browser/d.spec.mjs", silent: true, ..default});
+    assert(check.faults.length == 0 && check.steps.length == 3);
+    tests_without_step(&check, "/repo/tests", &tests);
+    assert(span_equal(faults_of(&check), "b.test.mjs: no step runs this file of tests\ndeep/a.test.mjs: no step runs this file of tests\nbrowser/e.spec.mjs: no step runs this file of tests\n"));
+}
+
+// foundation.tower imports syntax.tower. {first} may not forget it, {tower} has a copy.
+test() {
+    var check: Check = default; var used: UsedFiles = {root: "/repo/", ..default};
+    set(&check, "build", "/build"); set(&check, "repo", "/repo"); set(&check, "first", "/first/tower"); set(&check, "tower", "/build/compiler/tower"); set(&check, "node", "/node");
+    var paths: u8*[5] = {"scaffolding/foundation.tower", "scaffolding/syntax.tower", "a_test.tower", "library/", "library/b.tower"};
+    for (var i: usize = 0 .. countof(paths)) {
+        var file = alloc(UsedFile, 1);
+        *file = {path: paths[i], ..default};
+        vector_push(&used.files, file);
+        used.numbers.put(paths[i], text_length(paths[i]), convert(u32, i));
+    }
+    used.numbers.put("library", 7, NoFile);
+    add_number(&used.files.data[0].uses, 1); add_number(&used.files.data[2].uses, 4); add_number(&used.files.data[3].uses, 4);
+    check.used = &used;
+    step(&check, {name: "t/copy", run: "/bin/cp a b", makes: "compiler/share/tower/syntax.tower", ..default});
+    step(&check, {name: "t/fine", run: "{first} --test {repo}/a_test.tower --foundation {repo}/scaffolding/foundation.tower", reads: "{repo}/library {repo}/scaffolding/syntax.tower", silent: true, ..default});
+    step(&check, {name: "t/tower", run: "{tower} {repo}/scaffolding/foundation.tower", silent: true, ..default});
+    step(&check, {name: "t/depfile", run: "{first} {repo}/a_test.tower", depfile: "{build}/a.d", silent: true, ..default});
+    step(&check, {name: "t/other", run: "/bin/cat {repo}/a_test.tower", silent: true, ..default});
+    unnamed_files(&check);
+    assert(check.faults.length == 0 && check.steps.length == 5);
+    step(&check, {name: "t/one", run: "{first} --test {repo}/a_test.tower --foundation {repo}/scaffolding/foundation.tower", reads: "{repo}/library", silent: true, ..default});
+    step(&check, {name: "t/two", run: "{node} {repo}/a_test.tower", reads: "{repo}/scaffolding/foundation.tower", silent: true, ..default});
+    step(&check, {name: "t/three", run: "{tower} {repo}/a_test.tower", silent: true, ..default});
+    unnamed_files(&check);
+    assert(span_equal(faults_of(&check), "t/one: it reads and does not name scaffolding/syntax.tower\nt/two: it reads and does not name library/b.tower\nt/three: it reads and does not name library/b.tower\n"));
+}
