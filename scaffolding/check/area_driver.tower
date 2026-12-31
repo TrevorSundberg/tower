@@ -7,10 +7,20 @@ import steps;
 
 fn area_driver(check: Check*): void {
     set(check, "inputs", "{scaffolding}/tests/driver_inputs");
+    own_system(check);
     exported_main(check);
     system_functions(check);
     test_lists(check);
     shader_tools(check);
+}
+
+// Without --target the compiler makes a program for the system that it runs on. It knows that by
+// itself. LLVM would name the system that somebody configured it for.
+fn own_system(check: Check*): void {
+    step(check, {name: "driver/statement.ll", makes: "driver/statement.ll", depfile: "{build}/driver/statement.d",
+        run: "{tower} {inputs}/statement.tower --emit llvm -o {build}/driver/statement.ll --depfile {build}/driver/statement.d", ..default});
+    step(check, {name: "driver/own system without --target", silent: true,
+        run: "{check} do lines {build}/driver/statement.ll '1target triple = \"{triple}\"$'", ..default});
 }
 
 // An executable starts at its statements outside of functions. Windows would never call an
@@ -39,10 +49,10 @@ fn system_functions(check: Check*): void {
 fn test_lists(check: Check*): void {
     step(check, {name: "driver/list of tests", makes: "driver/lists/counted", depfile: "{build}/driver/lists/counted.d",
         run: "{tower} --test {inputs}/counted.tower -o {build}/driver/lists/counted --depfile {build}/driver/lists/counted.d", ..default});
-    step(check, {name: "driver/finds no forgotten test", run: "{check} do tested {build}/driver/lists {inputs} forgotten_test.tower",
+    step(check, {name: "driver/finds no forgotten test", run: "{check} do tested {build}/driver/lists {inputs} forgotten_test.tower forgotten_file_test.tower",
         shows: "All 2 test blocks ran.", ..default});
     step(check, {name: "driver/finds a forgotten test", run: "{check} do tested {build}/driver/lists {inputs}", status: 1,
-        shows: "forgotten_test.tower:5: nobody runs this test", ..default});
+        shows: "forgotten_test.tower:5: nobody runs this test\nforgotten_file_test.tower:4: nobody runs this test\n2 of 4 test blocks did not run.", ..default});
 }
 
 // area_shaders.tower compiles real shaders with these tools.

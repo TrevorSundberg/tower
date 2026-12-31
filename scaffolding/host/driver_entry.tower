@@ -8,12 +8,12 @@ import driver_support;
 import driver_request;
 import driver_compile;
 import driver_link_objects;
+import .backend.codegen_types;
 import .library.bytes_types;
 import .library.bytes_interface;
 
-extern fn LLVMGetDefaultTargetTriple(): u8*;
-
-extern fn LLVMDisposeMessage(message: u8*): void;
+// The system that this compiler runs on. It makes programs for that one without --target.
+extern fn dynamic_native_target(): u8*;
 
 extern fn driver_dispose(options: DriverOptions*): void;
 
@@ -169,10 +169,10 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
     var caller_sysroot = options.sysroot;
     defer options.sysroot = caller_sysroot;
     var host_sdk_compiler: u8* = null;
-    // A native GNU/Linux package can carry its host SDK alongside the grammars.
-    // Cross targets and explicit sysroots retain their own SDK selection.
-    if located && options.sysroot[0] == 0 && driver_same(options.target, host_target)
-        && strstr(host_target, "-linux-gnu") != null {
+    // A native GNU/Linux package can carry its host SDK alongside the grammars. x64 has several
+    // names for it. Cross targets and explicit sysroots retain their own SDK selection.
+    if located && options.sysroot[0] == 0 && strstr(host_target, "-linux-gnu") != null
+        && (driver_same(options.target, host_target) || (backend_x64_gnu_target(options.target) && backend_x64_gnu_target(host_target))) {
         if !driver_text(&sdk, resources.data) || !driver_text(&sdk, "/host-sysroot") || !host_text_terminate(&sdk) {
             driver_error("Cannot construct packaged host sysroot path", ""); return 1;
         }
@@ -214,12 +214,7 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
 
 export fn main(argc: i32, argv: u8**): i32 {
     var timing = driver_timing_open();
-    var target = LLVMGetDefaultTargetTriple();
-    if target == null {
-        driver_error("Cannot determine default target", "");
-        driver_timing_close(timing, false);
-        return 1;
-    }
+    var target = dynamic_native_target();
     var options: DriverOptions;
     var parsed = driver_prepare(&options, convert(usize, argc), argv, target);
     var status: i32 = 1;
@@ -231,7 +226,6 @@ export fn main(argc: i32, argv: u8**): i32 {
         }
     }
     driver_dispose(&options);
-    LLVMDisposeMessage(target);
     driver_timing_close(timing, options.timings);
     return status;
 }

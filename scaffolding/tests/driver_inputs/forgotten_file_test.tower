@@ -1,0 +1,4 @@
+import tower;
+
+// See area_driver.tower. The whole file is one test, and nobody runs it.
+print("never");

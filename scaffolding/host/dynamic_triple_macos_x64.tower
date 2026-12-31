@@ -1,0 +1,5 @@
+import tower;
+
+// The system that this program runs on. The compiler makes programs for it, and code that is
+// loaded again while a program runs is made for it.
+export fn dynamic_native_target(): u8* { return "x86_64-apple-macos11"; }

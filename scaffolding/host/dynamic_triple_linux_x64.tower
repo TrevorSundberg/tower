@@ -1,4 +1,5 @@
 import tower;
 
-// The target reloaded code is generated for: the running program's own.
-export fn dynamic_native_target(): u8* { return "x86_64-pc-linux-gnu"; }
+// The system that this program runs on. The compiler makes programs for it, and code that is
+// loaded again while a program runs is made for it.
+export fn dynamic_native_target(): u8* { return "x86_64-unknown-linux-gnu"; }

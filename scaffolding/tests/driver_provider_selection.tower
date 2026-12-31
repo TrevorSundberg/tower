@@ -55,6 +55,15 @@ fn driver_test_provider_selection(compiler: u8*): void {
     provider_trial(compiler, linux, "beta", false, "Import selected_provider");
     provider_fixture("provider_masks.tower", "import library.provider_constraint; var first: u32 = 0; var second: u32 = ProviderLinuxX64Gnu;");
     provider_trial(compiler, linux, "beta", false, "Invalid target mask");
+    // Each computer that the compiler itself runs on has a bit of its own.
+    provider_fixture("provider_app.tower", "import tower; import selected_provider; export fn query(): i32 { return value(); }");
+    provider_fixture("provider_masks.tower", "import library.provider_constraint; var first: u32 = ProviderLinuxArm64Gnu; var second: u32 = ProviderMacX64;");
+    provider_trial(compiler, "aarch64-unknown-linux-gnu", null, false, null);
+    driver_test_read("provider.ll", "ret i32 17", false);
+    provider_trial(compiler, "x86_64-apple-macos11", null, false, null);
+    driver_test_read("provider.ll", "ret i32 34", false);
+    provider_trial(compiler, "arm64-apple-macos11", null, false, "No applicable provider");
+    provider_trial(compiler, linux, null, false, "No applicable provider");
     provider_fixture("provider_catalog.tower", "import tower; struct ProviderConstraint { targets: u32; } extern fn tower_provider_constraint_v1(value: ProviderConstraint*): void;");
     provider_trial(compiler, linux, null, false, "requires the library.provider_constraint");
 }

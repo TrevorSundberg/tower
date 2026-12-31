@@ -1,15 +1,16 @@
 # Package Tower shader stages
 
-The Linux x64 development compiler builds each checked shader entry for an
-application triple and graphics provider. The default compute project uses logical module
+The compiler builds each checked shader entry for an application triple and
+graphics provider, on Windows, Linux and macOS. The default compute project uses logical module
 `count`, Tower export `vertex_count` and device entry `main` throughout.
 The function transforms one u32 in group 0, binding 0 per invocation.
 Each stage has a raw device artifact and a sibling manifest.
 
 ## Build a stage
 
-Run from the repository root with the Linux development toolchain. Build the
-host compiler once. Keep its adjacent resources with it.
+Run from the repository root. The commands below are for Linux. On another
+system, `TC` is the compiler for that system. Keep its adjacent resources
+with it.
 
 ```sh
 bash playground/scripts/build_linux_x64.sh build/shader-compiler
@@ -28,8 +29,9 @@ VK=build/stages/x86_64-pc-linux-gnu/vulkan/count.spv
 /usr/bin/spirv-val --target-env vulkan1.1 "$VK"
 ```
 
-`--shader-tools` names the host SDK root. The Vulkan command expects
-`bin/spirv-as` and `bin/spirv-val` there. The compiler uses its browser
+`--shader-tools` names the root of an SDK for the computer that compiles. The
+Vulkan command expects `bin/spirv-as` and `bin/spirv-val` there, with `.exe`
+on Windows. The compiler uses its browser
 WGSL writer directly for WebIDL. Both paths require a `.tower` source.
 The depfile records resolved shader and catalog imports, the selected provider,
 the compiler and the tools used. Supply the full invocation and the contents
@@ -40,7 +42,7 @@ Ninja tracks recipe changes and uses the depfile for file dependencies.
 | --- | --- |
 | Wasm32 WebIDL, `webgpu_browser` | `.wgsl`, profile `tw_llvm_wgsl-v1`. The checked body goes to the same writer as the browser reactor. |
 | Desktop, `vulkan` | `.spv`, SPIR-V 1.3. Both SPIRV-Tools commands use `--target-env vulkan1.1`. |
-| Windows x64, `d3d12` | `.dxil`, shader model 6.0. SPIRV-Cross translates validated Vulkan output with HLSL model 50 for scalar words and 51 for indexed register spaces. DXC runs `-T cs_6_0 -E main` for compute, `vs_6_0` for vertices and `ps_6_0` for fragments. DXV validates each container. Graphics packages also require `lib/libdxil.so`. The loader checks the DXIL program part and compute profile, plus the single raw UAV range in PSV0 for indexed packages. The SDK additionally supplies `bin/spirv-cross`, `bin/dxc`, `bin/dxv` and `lib/libdxcompiler.so`. The existing Windows FXC sample has its own SM5 DXBC contract. |
+| Windows x64, `d3d12` | `.dxil`, shader model 6.0. SPIRV-Cross translates validated Vulkan output with HLSL model 50 for scalar words and 51 for indexed register spaces. DXC runs `-T cs_6_0 -E main` for compute, `vs_6_0` for vertices and `ps_6_0` for fragments. DXV validates each container. Graphics packages also require `lib/libdxil.so`. The loader checks the DXIL program part and compute profile, plus the single raw UAV range in PSV0 for indexed packages. The SDK additionally supplies `bin/spirv-cross`, `bin/dxc`, `bin/dxv` and `lib/libdxcompiler.so`. On Windows Microsoft's libraries are `bin/dxcompiler.dll` and `bin/dxil.dll`. Microsoft publishes DXC for Windows and for Linux x64 only. The existing Windows FXC sample has its own SM5 DXBC contract. |
 | Apple arm64, `metal` | Scalar compute for `arm64-apple-macos11` prepares `.metal` with `--metal-translator` and the SPIRV-Tools SDK. The prepared-source receipt identifies the expected metallib. Requesting `.metallib` on Linux reports the missing Apple SDK finalizer. [Two-host recipe](../shader_compute/static_metal/README.md) |
 
 Vulkan and WebIDL WebGPU also accept `--workgroup-size 8x8x1` for the checked word transform. The indexed and D3D12 compute profiles require a scalar workgroup. Both smooth and flat graphics stages use `workgroup=none`. The existing

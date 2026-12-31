@@ -90,6 +90,29 @@ fn driver_path_normalize(path: u8*, out: ByteBuffer*): bool {
     return ok && host_text_terminate(out);
 }
 
+fn driver_path_full(path: u8*, out: ByteBuffer*): bool {
+    var absolute: ByteBuffer = default; defer bytes_dispose(&absolute);
+    return driver_platform_absolute(path, &absolute) && driver_path_normalize(absolute.data, out);
+}
+
+// The name of a file for the folder that `other` lies in, such as "../tests/a.tower". It stays
+// right when both move together. A file on another drive keeps its full name.
+fn driver_path_from(other: u8*, file: u8*, out: ByteBuffer*): bool {
+    var from: ByteBuffer = default; defer bytes_dispose(&from);
+    var to: ByteBuffer = default; defer bytes_dispose(&to);
+    if !driver_path_full(other, &from) || !driver_path_full(file, &to) { return false; }
+    var shared: usize = 0;
+    for (var i: usize = 0; to.data[i] != 0 && to.data[i] == from.data[i]; i++) {
+        if to.data[i] == b'/' { shared = i + 1; }
+    }
+    if shared != 0 {
+        for (var i = shared .. from.length) {
+            if from.data[i] == b'/' && !driver_text(out, "../") { return false; }
+        }
+    }
+    return driver_text(out, to.data + shared) && host_text_terminate(out);
+}
+
 fn driver_paths_differ(source: u8*, output: u8*, input: bool): bool {
     var input_path: ByteBuffer;
     var output_path: ByteBuffer;

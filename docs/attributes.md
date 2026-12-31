@@ -143,9 +143,11 @@ An explicit choice still has to support the requested target.
 | Catalog bit | Accepted target |
 | --- | --- |
 | `ProviderLinuxX64Gnu` | `x86_64-linux-gnu`, `x86_64-pc-linux-gnu`, `x86_64-unknown-linux-gnu` |
+| `ProviderLinuxArm64Gnu` | `aarch64-linux-gnu`, `aarch64-pc-linux-gnu`, `aarch64-unknown-linux-gnu` |
 | `ProviderWindowsX64Msvc` | `x86_64-pc-windows-msvc` |
 | `ProviderWindowsX64Gnu` | `x86_64-w64-windows-gnu` |
 | `ProviderMacArm64` | `arm64-apple-macos11`, `arm64-apple-darwin`, `aarch64-apple-darwin` |
+| `ProviderMacX64` | `x86_64-apple-macos11`, `x86_64-apple-darwin` |
 | `ProviderBrowserWebIDL` | `wasm32-unknown-unknown` with `--webidl` |
 
 The compiler binds the selected file before application import resolution.

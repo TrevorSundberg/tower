@@ -88,17 +88,24 @@ extern fn driver_source_position(source: u8*, length: usize, offset: usize, line
 
 // Module provenance is supplied by the existing frontend API. UTF-8 positions,
 // fallback filenames and diagnostic composition all belong to the Tower host.
-fn driver_format_diagnostic(out: ByteBuffer*, error: u8*, offset: usize, text: u8*, length: usize, source: u8*, modules: void*): bool {
-    var line: usize = 1;
-    var column: usize = 1;
-    driver_source_position(text, length, offset, &line, &column);
-    var file = frontend_modules_location(modules, offset, &line, &column);
-    if file[0] == 0 {
-        file = source;
-    }
+fn driver_source_place(offset: usize, text: u8*, length: usize, source: u8*, modules: void*, line: usize*, column: usize*): u8* {
+    *line = 1;
+    *column = 1;
+    driver_source_position(text, length, offset, line, column);
+    var file = frontend_modules_location(modules, offset, line, column);
+    return file[0] == 0 ? source : file;
+}
+
+fn driver_write_diagnostic(out: ByteBuffer*, file: u8*, line: usize, column: usize, error: u8*): bool {
     return driver_text(out, file) && driver_text(out, ":") && host_json_unsigned(out, convert(u64, line))
         && driver_text(out, ":") && host_json_unsigned(out, convert(u64, column))
         && driver_text(out, ": ") && driver_text(out, error) && driver_text(out, "\n");
+}
+
+fn driver_format_diagnostic(out: ByteBuffer*, error: u8*, offset: usize, text: u8*, length: usize, source: u8*, modules: void*): bool {
+    var line: usize; var column: usize;
+    var file = driver_source_place(offset, text, length, source, modules, &line, &column);
+    return driver_write_diagnostic(out, file, line, column, error);
 }
 
 export fn driver_report(error: u8*, offset: usize, text: u8*, length: usize, source: u8*, modules: void*): void {

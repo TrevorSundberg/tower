@@ -364,7 +364,7 @@ The packager follows the ELF dependencies of Tower and Clang, copies the Debian 
 
 On December 11, two builds using the native compiler from `9b30164a7` produced the same archive with SHA-256 `33fb571b79b97e5a4e4b0674c645450a8bca81162dabcbdada0f8973ecc8db41`. UID 1001 verified the archive and its members, moved the compiler to a path with spaces and compiled the memory example with an empty tool path. The native executable matched the expected output. The direct object link printed `42`. Removing the packaged `crti.o` produced the missing-SDK-input diagnostic and no executable.
 
-The driver loads a packaged host SDK from `share/tower/host-sysroot` when the requested triple equals the compiler's GNU/Linux host triple. An explicit `--sysroot` takes precedence. The development package omits this directory and uses the system SDK.
+The driver loads a packaged host SDK from `share/tower/host-sysroot` when the requested triple names the compiler's own GNU/Linux system. An explicit `--sysroot` takes precedence. The development package omits this directory and uses the system SDK.
 
 For `import dynamic`, the native Debian 12 compiler looks for `libLLVM.so.19.1` in the SDK first. Only the automatically selected host SDK can also use the compiler's own `lib/` directory. An explicit `--sysroot` must supply LLVM itself, even when it names the packaged SDK. The driver records the selected library in the executable's depfile and copies it beside the program.
 

@@ -112,13 +112,10 @@ fn driver_windows_resolve(source: u8*, path: ByteBuffer*, project: bool): bool {
     var file = driver_windows_open_path(source, project);
     if bits(i64, file) == -1 { return !project; }
     defer CloseHandle(file);
+    // The size comes without the zero byte at the end, unlike that of the function for u16.
     var capacity = GetFinalPathNameByHandleA(file, null, 0, 0);
-    if capacity == 0 { return !project; }
-    // Wine 8 omits the trailing NUL from the size query. Reserve room for it.
-    if project {
-        if capacity == ~convert(u32, 0) { return false; }
-        capacity++;
-    }
+    if capacity == 0 || capacity == ~convert(u32, 0) { return !project; }
+    capacity++;
     var resolved: ByteBuffer = default; defer bytes_dispose(&resolved);
     if !bytes_reserve(&resolved, convert(usize, capacity)) { return false; }
     var length = GetFinalPathNameByHandleA(file, resolved.data, capacity, 0);

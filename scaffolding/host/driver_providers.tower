@@ -29,6 +29,9 @@ fn driver_provider_target(options: DriverOptions*): u32 {
     if driver_same(target, "x86_64-w64-windows-gnu") { return ProviderWindowsX64Gnu; }
     if driver_same(target, "arm64-apple-macos11") || driver_same(target, "arm64-apple-darwin")
         || driver_same(target, "aarch64-apple-darwin") { return ProviderMacArm64; }
+    if driver_same(target, "x86_64-apple-macos11") || driver_same(target, "x86_64-apple-darwin") { return ProviderMacX64; }
+    if driver_same(target, "aarch64-linux-gnu") || driver_same(target, "aarch64-pc-linux-gnu")
+        || driver_same(target, "aarch64-unknown-linux-gnu") { return ProviderLinuxArm64Gnu; }
     if options.webidl && driver_same(target, "wasm32-unknown-unknown") { return ProviderBrowserWebIDL; }
     return 0;
 }
@@ -68,7 +71,8 @@ fn driver_select_provider(catalog: DriverRequest*, program: SemanticProgram*, ta
     var constraint = driver_constraint_type(catalog, program);
     if constraint == null { return false; }
     var match_node: FoundationNode* = null;
-    var known = ProviderLinuxX64Gnu | ProviderWindowsX64Msvc | ProviderWindowsX64Gnu | ProviderMacArm64 | ProviderBrowserWebIDL;
+    var known = ProviderLinuxX64Gnu | ProviderLinuxArm64Gnu | ProviderWindowsX64Msvc | ProviderWindowsX64Gnu
+        | ProviderMacArm64 | ProviderMacX64 | ProviderBrowserWebIDL;
     foreach (var item in &sem_get(program.root).items) {
         var declaration = sem_get(item);
         var value = foundation_attribute_get(declaration, constraint);

@@ -345,10 +345,14 @@ fn driver_test_results(state: DriverCompilation*, watched: DriverArguments*, out
     var input = &request.text[DriverSourceText];
     var lines: ByteBuffer = default;
     defer bytes_dispose(&lines);
+    // The names are for the folder of the list, so that it is the same in every copy of a project.
     foreach (var node in &state.execution.program.functions) {
-        if semantic_is_test_declaration(node) && !driver_format_diagnostic(&lines, outcome, sem_get(node).start,
-            input.data, input.length, options.source, request.modules) {
-            driver_error("Cannot allocate the test list of ", request.tests.entry); return false;
+        if !semantic_is_test_declaration(node) { continue; }
+        var line: usize; var column: usize;
+        var file = driver_source_place(sem_get(node).start, input.data, input.length, options.source, request.modules, &line, &column);
+        var name: ByteBuffer = default; defer bytes_dispose(&name);
+        if !driver_path_from(options.output, file, &name) || !driver_write_diagnostic(&lines, name.data, line, column, outcome) {
+            driver_error("Cannot make the test list of ", request.tests.entry); return false;
         }
     }
     if options.test_runtime != null { driver_argument(watched, "", options.test_runtime); }
