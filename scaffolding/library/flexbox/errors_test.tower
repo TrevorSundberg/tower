@@ -5,6 +5,7 @@ import checked;
 import children;
 import config;
 import errors;
+import grid;
 import logging;
 import model;
 import pixels;
@@ -151,6 +152,19 @@ test() {
             }
         }
     }
+    // An oversized count must fail before either pass reads the first
+    // entry, which would produce the nested-minmax diagnostic above.
+    var oversized: FlexTracks = { data: &tracks[1], count: convert(usize, FlexTrackLimit) + 1 };
+    for (var axis = 0; axis < 4; axis++) {
+        var columns = axis < 2;
+        var automatic = axis % 2 != 0;
+        assert(!flex_resize_tracks(&tree, 1, &replacement, columns, automatic, oversized));
+        assert(!flex_replace_tracks(&tree, 1, &replacement, columns, automatic, oversized));
+        var rejected = flex_try_replace_tracks(&tree, 1, &replacement, columns, automatic, oversized);
+        assert(rejected.kind == FlexErrorKind.Argument && checked_message(rejected.message, "Invalid grid tracks"));
+        assert(!node.dirty && node.style.grid == &old && replacement.dense);
+        assert(old.columns.tracks.data == &point && old.columns.tracks.count == 1);
+    }
     tracks[1].max.unit = FlexTrackUnit.Points;
     assert(flex_try_replace_tracks(&tree, 1, &replacement, true, false,
         { data: &tracks[0], count: 2 }).kind == FlexErrorKind.None);
@@ -272,7 +286,7 @@ test() {
         FlexDirection.Rtl, check, &backup[0], 2);
     assert(failure.kind == FlexFaultKind.Measure && failure.cause == 77 && failure.id == id);
     assert(nodes[0].dirty && nodes[0].layout.size.width == 10 && nodes[0].layout.direction == FlexDirection.Ltr);
-    assert(nodes[0].context == check.context && label.calls == 2 && backup[0].fault == null);
+    assert(nodes[0].context == check.context && label.calls == 2 && tree.inspection == null);
     label.failure = 0;
     for (var i = 0; i < 2; i++) {
         var result = flex_try_layout(&tree, id, FlexUndefined, FlexUndefined,
@@ -572,8 +586,8 @@ test() {
     }
 }
 
-// Releasing just one snapshot must keep the guard active. Once both
-// copies are gone the original tree can retry with the same link pool.
+// A snapshot under a separate root must survive a callback failure.
+// Releasing the last copy leaves the pool ready for further retries.
 test() {
     var nodes: FlexNode[4];
     var backup: FlexBackup[4];
@@ -589,17 +603,260 @@ test() {
     var last = flex_clone(&tree, root);
     flex_release(&tree, first, false);
     var fault = flex_try_layout(&tree, root, 120, 40, FlexDirection.Ltr, check, &backup[0], countof(backup));
-    assert(fault.kind == FlexFaultKind.InvalidInput && label.calls == 0);
+    assert(fault.kind == FlexFaultKind.Measure && fault.id == text && label.calls == 1);
     assert(flex_child_at(&tree, last, 0) == text);
     flex_release(&tree, last, false);
     fault = flex_try_layout_keep_completed(&tree, root, 120, 40, FlexDirection.Ltr, check,
         &backup[0], countof(backup), null);
     assert(fault.kind == FlexFaultKind.Measure && fault.cause == 17 && fault.id == text);
-    assert(label.calls == 1 && nodes[1].context == check.context);
+    assert(label.calls == 2 && nodes[1].context == check.context);
     label.failure = 0;
     fault = flex_try_layout(&tree, root, 120, 40, FlexDirection.Ltr, check, &backup[0], countof(backup));
     assert(fault.kind == FlexFaultKind.None && nodes[1].layout.size.height == 8);
     assert(nodes[1].parent == root && tree.released == 2);
+}
+
+// A failure in the second label has already consumed the recycled
+// links and replaced the panel's borrowed list. The full rollback
+// restores even the free list. The other mode keeps the new children.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var nodes: FlexNode[9];
+        var links: FlexLink[3];
+        var backup: FlexBackup[6];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        flex_share_storage(&tree, &links[0], countof(links));
+        var source = flex_add(&tree, 0);
+        var panel = flex_add(&tree, source);
+        var first: CheckedLabel = { width: 14, ..default };
+        var second: CheckedLabel = { width: 11, failure: 8, ..default };
+        flex_set_measure(&tree, flex_add(&tree, panel), bits(usize, &first), checked_label);
+        flex_set_measure(&tree, flex_add(&tree, panel), bits(usize, &second), checked_label);
+        var copy = flex_clone(&tree, source);
+        flex_release(&tree, flex_clone(&tree, panel), false);
+        var old = tree.spare;
+        assert(old != null && old.next != null && old.next.next == null);
+        var next = old.next;
+        var check: FlexCheck = { context: bits(usize, &second), inspect: reject_second };
+        var fault = mode == 0 ? flex_try_layout(&tree, copy, 80, 40, FlexDirection.Ltr, check,
+            &backup[0], countof(backup)) : flex_try_layout_keep_completed(&tree, copy, 80, 40,
+            FlexDirection.Ltr, check, &backup[0], countof(backup), null);
+        assert(fault.kind == FlexFaultKind.Measure && fault.id == 9 && fault.cause == 8);
+        assert(first.calls > 0 && second.calls == 1 && tree.released == 1);
+        assert(nodes[5].released && nodes[1].parent == source && nodes[2].sibling == 4);
+        assert(nodes[2].parent == panel && nodes[3].parent == panel && tree.inspection == null);
+        if mode == 0 {
+            assert(tree.count == 6 && tree.link_count == 3 && tree.spare == old);
+            assert(old.next == next && next.next == null && nodes[4].links == &links[0]);
+            assert(links[0].id == panel && links[0].next == null && nodes[4].first == panel);
+        } else {
+            assert(tree.count == 9 && nodes[4].links == null && nodes[4].first == 7);
+            assert(nodes[6].first == 8 && nodes[7].sibling == 9 && nodes[8].parent == 7);
+        }
+        second.failure = 0;
+        var retry: FlexBackup[9];
+        fault = flex_try_layout(&tree, copy, 80, 40, FlexDirection.Ltr, check, &retry[0], countof(retry));
+        assert(fault.kind == FlexFaultKind.None && tree.count == 9 && tree.inspection == null);
+        assert(nodes[8].layout.size.height == 8 && nodes[8].context == bits(usize, &second));
+        assert(nodes[7].parent == 7 && nodes[7].sibling == 9 && nodes[6].parent == copy);
+    }
+}
+
+fn reject_second(context: usize): usize {
+    var label = bits(CheckedLabel*, context);
+    return label.calls == 0 ? 0 : label.failure;
+}
+
+struct BorrowedCheck {
+    reject: bool; pending: bool;
+    calls: usize; late: usize; minimums: usize;
+}
+
+fn borrowed_clone(context: usize, source: usize, owner: usize, index: usize): usize {
+    var log = bits(BorrowedCheck*, context);
+    log.calls++;
+    if log.pending { log.late++; }
+    return 0;
+}
+
+fn borrowed_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 30, height: 12 };
+}
+
+fn borrowed_min(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var log = bits(BorrowedCheck*, context);
+    log.minimums++;
+    log.pending = log.reject;
+    return { width: 10, height: 12 };
+}
+
+fn borrowed_check(context: usize): usize {
+    return bits(BorrowedCheck*, context).pending ? 91 : 0;
+}
+
+// A failed minimum on the first copy leaves the other slot borrowed.
+// Even an absolute or hidden sibling must not reach the clone policy
+// until the next attempt.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var nodes: FlexNode[12];
+        var links: FlexLink[6];
+        var backup: FlexBackup[12];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        flex_share_storage(&tree, &links[0], countof(links));
+        var log: BorrowedCheck = { reject: true, ..default };
+        var policy = flex_config();
+        flex_config_errata(&policy, 0);
+        policy.context = bits(usize, &log);
+        policy.clone = borrowed_clone;
+        var root = flex_add_configured(&tree, 0, &policy);
+        var row = flex_edit(&tree, root);
+        row.axis = FlexAxis.Row;
+        row.width = flex_points(40);
+        row.height = flex_points(50);
+        var other = flex_add_configured(&tree, 0, &policy);
+        var original = flex_add_configured(&tree, other, &policy);
+        var panel = flex_edit(&tree, original);
+        panel.axis = FlexAxis.Row;
+        panel.width = flex_points(200);
+        panel.shrink = 1;
+        var label = flex_add_configured(&tree, original, &policy);
+        flex_set_measure(&tree, label, policy.context, borrowed_measure);
+        flex_set_min_measure(&tree, label, borrowed_min);
+        var later = flex_add_configured(&tree, original, &policy);
+        if mode == 1 { flex_edit(&tree, later).position = FlexPosition.Absolute; }
+        if mode == 2 { flex_edit(&tree, later).hidden = true; }
+        var inner = flex_add_configured(&tree, later, &policy);
+        flex_set_measure(&tree, inner, policy.context, borrowed_measure);
+        var copy = flex_clone(&tree, original);
+        assert(flex_insert_child(&tree, root, copy, 0));
+        var check: FlexCheck = { context: policy.context, inspect: borrowed_check };
+        var fault = flex_try_layout_keep_completed(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr,
+            check, &backup[0], tree.count, null);
+        assert(fault.kind == FlexFaultKind.Minimum && fault.cause == 91);
+        assert(fault.id == flex_child_at(&tree, copy, 0) && fault.id != label);
+        assert(log.pending && log.minimums == 1 && log.late == 0);
+        assert(log.calls == 1 && flex_child_at(&tree, copy, 1) == later);
+        assert(flex_node(&tree, later).parent == original && flex_node(&tree, label).parent == original);
+        log.reject = false;
+        log.pending = false;
+        var retry = flex_try_layout_keep_completed(&tree, root, FlexUndefined, FlexUndefined, FlexDirection.Ltr,
+            check, &backup[0], tree.count, null);
+        assert(retry.kind == FlexFaultKind.None && log.minimums >= 2);
+        assert(flex_child_at(&tree, copy, 0) == fault.id && flex_child_at(&tree, copy, 1) != later);
+        assert(flex_child_at(&tree, original, 0) == label && flex_child_at(&tree, original, 1) == later);
+        assert(flex_node(&tree, inner).parent == later && log.late == 0);
+    }
+}
+
+struct RetryPolicy {
+    tree: FlexTree*; config: FlexConfig; label: CheckedLabel;
+    spare: usize; requests: usize;
+}
+
+fn prepare_label(context: usize, source: usize, owner: usize, index: usize): usize {
+    var policy = bits(RetryPolicy*, context);
+    assert(source == 2 && owner == 3 && index == 0);
+    policy.requests++;
+    var id = policy.spare == 0 ? flex_clone(policy.tree, source) : policy.spare;
+    assert(flex_set_config(policy.tree, id, &policy.config));
+    flex_set_measure(policy.tree, id, bits(usize, &policy.label), checked_label);
+    return id;
+}
+
+// A clone policy can prepare either a fresh or an existing detached label.
+test() {
+    for (var mode = 0; mode < 4; mode++) {
+        var keep = mode >= 2;
+        var nodes: FlexNode[4];
+        var links: FlexLink[1];
+        var backup: FlexBackup[4];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        flex_share_storage(&tree, &links[0], countof(links));
+        var policy: RetryPolicy = { tree: &tree, config: flex_config(), ..default };
+        var config = flex_config();
+        config.context = bits(usize, &policy);
+        config.clone = prepare_label;
+        var root = flex_add_configured(&tree, 0, &config);
+        var old: CheckedLabel = { width: 7, ..default };
+        flex_set_measure(&tree, flex_add(&tree, root), bits(usize, &old), checked_label);
+        var copy = flex_clone(&tree, root);
+        if mode % 2 != 0 { policy.spare = flex_clone(&tree, 2); }
+        var initial = tree.count;
+        policy.label.failure = 27;
+        var check: FlexCheck = { context: bits(usize, &policy.label), inspect: checked_cause };
+        for (var pass = 0; pass < 2; pass++) {
+            var fault = keep ? flex_try_layout_keep_completed(&tree, copy, 80, 40, FlexDirection.Ltr,
+                check, &backup[0], tree.count, null) : flex_try_layout(&tree, copy, 80, 40,
+                FlexDirection.Ltr, check, &backup[0], tree.count);
+            var claimed = keep || pass == 1;
+            assert(tree.inspection == null && tree.measuring == null && tree.events == null);
+            assert(nodes[1].parent == root && nodes[1].context == bits(usize, &old) && old.calls == 0);
+            assert(tree.count == (claimed ? 4 : initial) && flex_child_at(&tree, copy, 0) == (claimed ? 4 : 2));
+            if claimed {
+                assert(nodes[3].parent == copy && nodes[3].context == check.context && nodes[3].config == &policy.config);
+            } else if policy.spare != 0 {
+                assert(nodes[3].parent == 0 && nodes[3].context == bits(usize, &old) && nodes[3].config == null);
+            }
+            if pass == 0 {
+                assert(fault.kind == FlexFaultKind.Measure && fault.id == 4 && fault.cause == 27);
+                assert(policy.label.calls == 1 && policy.requests == 1);
+                policy.label.failure = 0;
+            } else {
+                assert(fault.kind == FlexFaultKind.None && nodes[3].layout.size.height == 8);
+                assert(policy.label.calls == 2 && policy.requests == (keep ? 1 : 2));
+            }
+        }
+    }
+}
+
+struct RetryPanel { tree: FlexTree*; label: CheckedLabel; claims: usize; }
+
+fn prepare_panel(context: usize, source: usize, owner: usize, index: usize): usize {
+    var panel = bits(RetryPanel*, context);
+    assert(source == 2 && owner == 4 && index == 0);
+    panel.claims++;
+    var label = flex_child_at(panel.tree, 5, 0);
+    flex_set_measure(panel.tree, label, bits(usize, &panel.label), checked_label);
+    assert(flex_mark_dirty(panel.tree, label));
+    return 5;
+}
+
+// The replacement already owns a label. Its callback is prepared while
+// the replacement is detached, before the layout claims the panel.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var nodes: FlexNode[6];
+        var links: FlexLink[1];
+        var backup: FlexBackup[6];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        flex_share_storage(&tree, &links[0], countof(links));
+        var panel: RetryPanel = { tree: &tree, ..default };
+        var policy = flex_config();
+        policy.clone = prepare_panel;
+        policy.context = bits(usize, &panel);
+        var root = flex_add_configured(&tree, 0, &policy);
+        var old: CheckedLabel = default;
+        var group = flex_add(&tree, root);
+        flex_set_measure(&tree, flex_add(&tree, group), bits(usize, &old), checked_label);
+        var copy = flex_clone(&tree, root);
+        var spare = flex_add(&tree, 0);
+        flex_set_measure(&tree, flex_add(&tree, spare), bits(usize, &old), checked_label);
+        panel.label.failure = 27;
+        var check: FlexCheck = { context: bits(usize, &panel.label), inspect: checked_cause };
+        var fault = mode == 0 ? flex_try_layout(&tree, copy, 80, 40, FlexDirection.Ltr,
+            check, &backup[0], 6) : flex_try_layout_keep_completed(&tree, copy, 80, 40,
+            FlexDirection.Ltr, check, &backup[0], 6, null);
+        assert(fault.kind == FlexFaultKind.Measure && fault.id == 6 && fault.cause == 27);
+        assert(panel.label.calls == 1 && old.calls == 0 && panel.claims == 1);
+        assert(nodes[4].parent == (mode == 0 ? 0 : copy));
+        assert(nodes[5].parent == spare);
+        assert(nodes[5].context == (mode == 0 ? bits(usize, &old) : check.context),
+            "The retained panel must keep its prepared label callback context");
+        panel.label.failure = 0;
+        flex_layout(&tree, copy, 80, 40, FlexDirection.Ltr);
+        assert(panel.label.calls == 2 && old.calls == 0 && panel.claims == (mode == 0 ? 2 : 1));
+    }
 }
 
 // A fresh measurement can be followed by a layout hit before the

@@ -151,7 +151,7 @@ with the copy of TypeScript installed in the reference workspace.
   cd ../tower
   src=scaffolding/tests/flexbox
   "$tc" scaffolding/host/guest_posix.tower --library --emit object -o "$out/posix.o"
-  for name in checked_errors logger_output node_errors node_layout java_errors generator_host java_values java_getters measure_transport; do
+  for name in checked_errors logger_output node_errors node_layout java_errors generator_host java_values java_getters measure_transport kotlin_authored; do
     "$tc" "$src/$name.tower" --library --emit object -o "$out/$name.o"
   done
   for name in checked_errors logger_output; do
@@ -182,6 +182,22 @@ with the copy of TypeScript installed in the reference workspace.
     -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/java_getters"
   "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" 2> "$out/getters.err"
   test ! -s "$out/getters.err"
+  clang-19 -fuse-ld=lld -Wl,--wrap=main "$out/kotlin_authored.o" "$out/host.o" "$out/posix.o" \
+    -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/kotlin_authored"
+  opts=("-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native")
+  "$out/kotlin_authored" "${opts[@]}" > "$out/authored.log" 2> "$out/authored.err"
+  test ! -s "$out/authored.err"
+  grep -E '^[A-Za-z_][A-Za-z_0-9]*$' "$out/authored.log" | sort > "$out/authored.names"
+  test "$(sort -u "$out/authored.names" | wc -l)" = 113
+  for pair in order:testOrderAssignment copy:testCopyStyle index:testPositionTypeAffectsLayout \
+    baseline:test_align_baseline_parent_using_child_in_row_as_reference; do
+    rc=0
+    key="$out/authored-${pair%:*}"
+    "$out/kotlin_authored" "${opts[@]}" "--wrong-${pair%:*}" > "$key.log" 2> "$key.err" || rc=$?
+    test "$rc" = 1 && test ! -s "$key.err"
+    grep -Fxv "${pair#*:}" "$out/authored.names" > "$key.expected"
+    grep -xFf "$out/authored.names" "$key.log" | sort | cmp - "$key.expected"
+  done
   for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels inner-grid minimum-retry nested-minimum logger; do
     "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" \
       "--$group" > "$out/getters-$group.log" 2> "$out/getters-$group.err" || exit 1
@@ -203,7 +219,7 @@ with the copy of TypeScript installed in the reference workspace.
     "$jvm/native/CMakeFiles/yoga.dir/jni/"*.cpp.o "$jvm/native/yoga/libyogacore.a" \
     -o "$checks/libyoga.so"
   "$tc" "$src/shared_retry.tower" --library --emit object --jobs 1 -o "$checks/retry.o"
-  clang++-19 -fuse-ld=lld "$checks/retry.o" "$out/host.o" \
+  clang++-19 -fuse-ld=lld "$checks/retry.o" "$out/host.o" "$out/posix.o" \
     -L"$checks" -L"$vm" -Wl,-rpath,"$vm:$checks" -lyoga -ljvm -o "$checks/retry"
   for mode in 0 1; do
     for way in ltr rtl; do
@@ -212,6 +228,8 @@ with the copy of TypeScript installed in the reference workspace.
       key="$checks/$mode-$way"
       FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" > "$key.log"
       tail -1 "$key.log"
+      FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" --with-backup > "$key-backup.log"
+      cmp "$key.log" "$key-backup.log"
       rc=0
       FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" --wrong-retry > "$key-control.log" || rc=$?
       test "$rc" = 1
@@ -222,13 +240,15 @@ with the copy of TypeScript installed in the reference workspace.
     opts=("-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$checks" --grid-baseline)
     key="$checks/$mode-grid"
     FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" > "$key.log" 2> "$key.err"
-    grep -Fx "CATCH grid cases=52 rejected=52 observed=896 baselines calls=172 failed=0" "$key.log"
-    test "$(grep -c '^Expect custom baseline function to not return NaN$' "$key.err")" = 52
+    grep -Fx "CATCH grid cases=84 rejected=84 observed=1768 baselines calls=248 failed=0" "$key.log"
+    grep -Fx "MEASURE grid calls=54" "$key.log"
+    test "$(grep -c '^Expect custom baseline function to not return NaN$' "$key.err")" = 84
     rc=0
     FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" --wrong-retry > "$key-control.log" 2> "$key-control.err" || rc=$?
     test "$rc" = 1
-    test "$(grep -c '^DIFF' "$key-control.log")" = 1
+    test "$(grep -c '^DIFF' "$key-control.log")" = 2
     grep '^DIFF line seed=13 pass=1 node=4 baseline-height ' "$key-control.log"
+    grep '^DIFF line seed=61 pass=1 node=8 baseline-receiver ' "$key-control.log"
     opts=("-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$checks" --grid-measure)
     key="$checks/$mode-panels"
     FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" > "$key.log" 2> "$key.err"
@@ -239,6 +259,17 @@ with the copy of TypeScript installed in the reference workspace.
     test "$rc" = 1
     test "$(grep -c '^DIFF' "$key-control.log")" = 1
     grep '^DIFF nested seed=3 pass=1 node=3 offer-x ' "$key-control.log"
+    cmp "$key.err" "$key-control.err"
+    opts=("-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$checks" --shared-measure)
+    key="$checks/$mode-copies"
+    FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" > "$key.log" 2> "$key.err"
+    grep -Fx "CATCH copies cases=64 rejected=64 observed=2436 measure calls=428 failed=0" "$key.log"
+    test "$(grep -c '^Scale factor should not be less than zero$' "$key.err")" = 64
+    rc=0
+    FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" --wrong-retry > "$key-control.log" 2> "$key-control.err" || rc=$?
+    test "$rc" = 1
+    test "$(grep -c '^DIFF' "$key-control.log")" = 1
+    grep '^DIFF shared seed=3 pass=1 node=3 offer-x ' "$key-control.log"
     cmp "$key.err" "$key-control.err"
   done
   event=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
@@ -292,10 +323,13 @@ uses the pinned C++ library for layout and all node reads. Yoga's
 allows the caller to inspect the tree after a logic error. An empty
 mapping leaves publication flags untouched. Both Tower arithmetic
 modes use the same native reference. The portable library and its unit
-tests run independently of this comparison.
+tests run independently of this comparison. With `--with-backup` the
+Tower side handles the same missing offers through
+`flex_java_layout_keep_completed`. Check the actual exception class and
+message, one diagnostic and the same recovery state as the direct call.
 
 With `--grid-baseline`, the same driver invokes C++ directly on every
-successful layout. Only the 52 deliberately invalid baselines use the
+successful layout. Only the 84 deliberately invalid baselines use the
 exception handler. Each emits the expected diagnostic on standard error.
 The driver compares the callback arguments, then reads every node after
 the failure, the retry and the repeat. Some retries return to the previous
@@ -303,7 +337,12 @@ width. Histories 20 through 35 change scale before failure or retry.
 Histories 36 through 51 measure an auto-width grid before placement.
 Compare its padding and overflow as soon as the baseline fails. A
 retry at the old width must revisit the children if the scale changed.
-The control adds one point to a recorded callback height in history 13.
+Histories 52 through 83 use shallow copies with direct or nested labels,
+with and without measurement. Check the actual callback receiver,
+including when the source and copy share a context. These 84 histories
+cover 316 attempts, 1,768 node observations, 248 baselines and 54
+measurements. The control changes the height in history 13 and
+substitutes the source ID for the clone in history 61.
 
 With `--grid-measure`, either label in a two-column grid can fail.
 A negative scale passed inside the native callback raises a logic error
@@ -314,6 +353,11 @@ one or two levels of panels, two retry widths, both directions and
 constant or changing scales. Each mode checks 224 layout attempts,
 1,344 node observations and 428 calls. The control replaces the first
 width offer in history 3 with 99 and must report exactly one difference.
+With `--shared-measure` repeat the same inputs on a shallow copy.
+Pair the owners and descendants after each call, check which node
+received each query and read both source and destination. This gives
+2,436 node observations over 224 attempts. Half of the histories supply
+exactly one backup per occupied slot before the layout adds clones.
 
 The [layout getter comparison](../scaffolding/tests/flexbox/java_getters.tower)
 uses the original native library through OpenJDK with `-Xcheck:jni`.
@@ -411,6 +455,28 @@ measurements and 1,680 baselines include 584 throws and 17 returns of
 NaN that are rejected after the callback.
 
 ### Kotlin layout getters on fresh nodes
+
+The [authored case driver](../scaffolding/tests/flexbox/kotlin_authored.tower)
+checks all 113 methods from the style, node and reference baseline
+classes on Linux x64. Each name appears on its own output line after
+the corresponding check passes. The seven other Kotlin registrations
+cover exceptions, loggers and equality. Keep the broad getter histories
+for comparisons of other inputs and callback order.
+
+| Module | Names | Coverage |
+|---|---:|---|
+| [Scalars](../scaffolding/tests/flexbox/kotlin_scalars.tower) | 28 | Defaults, assignment, negative order, aspect ratio and web defaults |
+| [Lengths](../scaffolding/tests/flexbox/kotlin_lengths.tower) | 25 | 195 pairs of dimension, edge, style copy and default reads |
+| [Nodes](../scaffolding/tests/flexbox/kotlin_nodes.tower) | 22 | Construction, geometry, rounding, publication, reset, baseline and measure calls |
+| [Public values](../scaffolding/tests/flexbox/kotlin_values.tower) | 29 | 26 indexed child lookups and three two-float measurement results |
+| [Existing modes](../scaffolding/tests/flexbox/java_getters.tower) | 9 | Two child lookups, direction, computed edges and seen-state transitions |
+
+The nested JVM baselines now compute half of the actual height using
+a method handle for `Math.scalb`. Compare all 16 authored coordinates.
+The wrong-index check selects a different child with the same Y value,
+so identity has to be checked independently. The three other controls
+change the order write, the expected copied height and the final
+baseline position. Each control removes exactly one passing name.
 
 Six `java_getters` modes compare nine existing Kotlin cases with Tower
 through OpenJDK 17 and `-Xcheck:jni`. The first two cases belong to

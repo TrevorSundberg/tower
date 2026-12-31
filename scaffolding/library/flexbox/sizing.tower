@@ -427,9 +427,12 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
         if tree.events != null {
             flex_send(tree.events, { kind: FlexEventKind.MeasureBegin, id: flex_event_id(tree, node), ..default });
         }
+        if tree.offer_status != FlexOfferStatus.Normal { return default; }
         tree.measuring = node;
         content = node.measure(node.context, x, y);
+        var accepted = flex_accept_callback(tree, node, FlexFaultKind.Measure);
         tree.measuring = null;
+        if !accepted { return default; }
         // The warning sees the original callback output. Observers see
         // the usable dimensions, including zero for an invalid axis.
         if !(content.width >= 0 && content.height >= 0) {

@@ -569,11 +569,14 @@ fn flex_own_child(tree: FlexTree*, parent: usize, pos: FlexCursor): usize {
 }
 
 fn flex_own_branch(tree: FlexTree*, parent: usize, pos: FlexCursor, flattened: bool): usize {
-    if pos.link == null || flex_node(tree, pos.id).parent == parent { return pos.id; }
+    if pos.link == null || flex_node(tree, pos.id).parent == parent ||
+        tree.offer_status != FlexOfferStatus.Normal { return pos.id; }
     var owner = flex_node(tree, parent);
     var id = flex_config_clone(tree, owner.config, pos.id, parent, pos.index);
     var node = flex_node(tree, id);
     if id == pos.id || node.parent != 0 || id == parent { trap("Invalid flexbox clone", 0); }
+    var check = tree.inspection;
+    if check != null && check.claim != null { check.claim(check.context, id); }
     // Claiming a slot keeps the parent's snapshot. A callback can
     // already have changed the detached replacement's display.
     pos.link.id = id;
@@ -595,7 +598,7 @@ fn flex_own_branch(tree: FlexTree*, parent: usize, pos: FlexCursor, flattened: b
 
 fn flex_own_children(tree: FlexTree*, parent: usize): void {
     var owner = flex_node(tree, parent);
-    if owner.links == null { return; }
+    if owner.links == null || tree.offer_status != FlexOfferStatus.Normal { return; }
     flex_finish_display_edit(tree);
     for (var pos = flex_front(owner); pos.id != 0; pos = flex_next(tree, pos)) {
         flex_own_child(tree, parent, pos);

@@ -29,6 +29,13 @@ fn flex_event_id(tree: FlexTree*, node: FlexNode*): usize {
     return 1 + (bits(usize, node) - bits(usize, tree.nodes)) / sizeof(FlexNode);
 }
 
+fn flex_accept_callback(tree: FlexTree*, node: FlexNode*, kind: FlexFaultKind): bool {
+    var check = tree.inspection;
+    if check == null || check.accept(check.context, flex_event_id(tree, node), kind) { return true; }
+    tree.offer_status = FlexOfferStatus.Interrupted;
+    return false;
+}
+
 fn flex_observe(tree: FlexTree*, id: usize, work: FlexVisit, slots: u32): void {
     var events = tree.events;
     if events == null { return; }

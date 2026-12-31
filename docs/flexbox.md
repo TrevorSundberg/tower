@@ -266,18 +266,28 @@ For fallible measurement, minimum and baseline callbacks, import
 inspector returns zero on success or a cause code after each callback.
 After the first failure the wrapper suppresses further sizing callbacks,
 restores the previous nodes and caches, and returns the kind, node ID and
-cause. Retry after correcting the input. Use a private tree with no shared
-lists or event stream. Once all shared lists have been released, the
-same link pool can remain installed. Keep callbacks non-reentrant.
-They must not edit
-the tree or depend on temporary node contexts. External callback effects
-survive rollback. The ordinary layout path requires no backup array.
+cause. Leave `tree.events` unset and exclude other callers during layout.
+Keep callbacks non-reentrant. Only a clone policy may prepare its detached
+replacement. The advance of the layout generation and external callback
+effects survive rollback. Ordinary layout needs no backup array.
+
+Shared lists can remain live. The full rollback also restores child links,
+recycled links and the occupied node count. The ID in a fault identifies
+the receiver at the instant it failed. A full rollback can remove a newly
+created copy. Reacquire children before reading them. A missing exact
+offer returns `MissingWidth` or `MissingHeight` with the receiving child
+and a zero cause. Reserve node and link space as for ordinary cloning.
 
 Use `flex_try_layout_keep_completed` for retries that must see the work
 Yoga completed before a failure. Pass the same arguments as
 `flex_try_layout` followed by a separate event stream or `null`.
-The same private tree and backup requirements apply. Completed children
-keep their layout. An unfinished parent can expose its new direction
+The same exclusive access and backup requirements apply. Completed
+children keep their layout. A claimed copy stays attached and a later
+sibling can still be borrowed. Use the current node count when allocating
+backups for the next attempt. The retained path grows its temporary
+backup if cloning exceeds the supplied slots. The full path copies the
+used link pool at entry. The retained path copies it on callback failure.
+An unfinished parent can expose its new direction
 and resolved edges alongside its previous rectangle. On a cache hit at
 the previous width, those edges can still reflect the failed resize.
 Keep a separate copy of the last successful result for display.
@@ -289,8 +299,8 @@ receives each event synchronously up to the first fault. Earlier calls
 and their counters remain visible even after rollback. A thrown callback
 has no end event. A callback returning an invalid baseline has already
 finished when validation fails. Neither fault ends the layout pass
-normally. Read the event payload and the listener's own context only.
-The checked call temporarily replaces the nodes' callback contexts.
+normally. The caller's node contexts stay in place. The receiver of
+a failed callback can be a newly acquired private copy.
 
 When a JVM caller keeps a separate published view of the last good
 layout, use `flex_java_layout_keep_completed` from `flexbox.jvm_layout`.
@@ -509,8 +519,12 @@ for both modes, dense packing, repetition, spans, absolute overlays and RTL.
 
 Grid uses a local array for up to 16 total tracks and one temporary
 allocation per larger grid pass. The current implementation caps each
-axis at 1,048,576 tracks and auto-repetition at 10,000 groups. The
-comparison reader accepts at most 256 nodes per tree and 32 authored
+axis at 1,048,576 tracks and auto-repetition at 10,000 groups.
+Resize and replacement reject a larger list before reading any entry,
+dirtying the node or changing its grid. The checked replacement returns
+`FlexErrorKind.Argument`. Keep the expanded grid within the same limit.
+Repetition and implicit placement can still exceed it during layout.
+The comparison reader accepts at most 256 nodes per tree and 32 authored
 tracks per node. The library and fixture reader both have gaps below.
 
 The optional `flexbox.batch` module uses Tower's worker pool. Call
@@ -677,6 +691,12 @@ in the owner suite. `open` has no credited equivalent.
   callbacks and reset. Check 10 JavaScript cases for notifications and
   new layouts, plus JVM construction and reset. The reset test separately
   checks native undefined sizes and the JVM fallback to zero.
+- [x] Check [all 113 Kotlin getter registrations](flexbox-bindings.md#kotlin-layout-getters-on-fresh-nodes)
+  by name, with fresh input trees, against the original public methods
+  and authored outcomes. This includes a construction-only case.
+  The nested reference baselines use the received height and check
+  all 16 positions. Deliberate mistakes in order, copy, baseline and
+  child identity each reject exactly one name.
 - [x] Compare [JVM layout getters](../scaffolding/tests/flexbox/java_getters.tower)
   on original Kotlin nodes against separate caller-owned Tower snapshots.
   Check reset, missing results, style copies, the last published direction
@@ -1894,7 +1914,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 604 unit tests.
+  run separately from the 608 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2151,10 +2171,19 @@ in the owner suite. `open` has no credited equivalent.
   the first failure prevented the second panel from being visited.
 - [x] Preserve the [new layout flag](../scaffolding/library/flexbox/errors_test.tower)
   if a measurement is followed by a layout hit before a sibling's
-  baseline fails. Reject checked retries while a shared list is live
-  and allow them after the last copy is released.
-- [ ] Extend the grid retry to other hosts, more deeply nested grids
-  and callbacks that fail while live shared branches need cloning.
+  baseline fails. Keep an unrelated shared list intact on rollback.
+- [x] Compare [retries on a live shallow copy](flexbox-bindings.md#tower-host-checks).
+  The 32 additional baseline histories exercise 112 attempts, 872 node
+  observations, 76 baseline queries and 54 measurements. The copied
+  two-column grid adds 64 histories with 224 attempts, 2,436 node
+  observations and 428 queries. Check actual clone receivers.
+  Replaying the 1,024 offer histories in both directions through the JVM
+  backup path gives the same node and diagnostic logs as direct layout.
+  The portable tests cover policy replacements, link recycling and
+  failure during minimum measurement before another branch is cloned.
+- [ ] Extend shared retries to deeper mixed grids and arbitrary clone
+  policies, including changes to callback state across multiple failures.
+  Validate exception handling on additional hosts.
 - [x] Replay [43 automatic minimum tests](../scaffolding/tests/flexbox/registered_minimum.tower)
   against C++ at 183 checkpoints, including 58 layouts, 595 node
   observations and 75 callbacks. Distinguish ordinary measurements,
@@ -2709,7 +2738,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 299 library tests, the 241 checks in the
+Run the 303 library tests, the 241 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 54 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
@@ -2717,14 +2746,14 @@ six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 70 lifecycle tests, 32 distribution tests, 88 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 604 declarations with one and
+compiler's semantic memory budget. CI runs these 608 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 112 layout checks
   and 245 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 131 style, configuration and event checks
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 135 style, configuration and event checks
   and 116 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.

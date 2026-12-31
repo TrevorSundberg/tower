@@ -49,10 +49,13 @@ fn flex_baseline(tree: FlexTree*, node: FlexNode*): f32 {
 
 fn flex_sized_baseline(tree: FlexTree*, node: FlexNode*, size: FlexSize): f32 {
     if node.baseline != null {
+        if flex_invalid_offer(tree) { return 0; }
         if tree.events != null {
             flex_send(tree.events, { kind: FlexEventKind.BaselineBegin, id: flex_event_id(tree, node), ..default });
         }
         var y = node.baseline(node.context, size.width, size.height);
+        if tree.inspection != null && !flex_accept_callback(tree, node,
+            y == y ? FlexFaultKind.Baseline : FlexFaultKind.UndefinedBaseline) { y = 0; }
         if tree.events != null {
             flex_send(tree.events, { kind: FlexEventKind.BaselineEnd, id: flex_event_id(tree, node), ..default });
         }
@@ -4593,6 +4596,7 @@ fn flex_layout_checked(tree: FlexTree*, id: usize, width: f32, height: f32, dire
     if tree.generations != null { *tree.generations = tree.generation; }
     flex_sync_inherited(tree);
     flex_layout_root(tree, id, width, height, direction);
+    if tree.offer_status == FlexOfferStatus.Interrupted { return default; }
     if flex_invalid_offer(tree) { return flex_logic_error(flex_missing_message(tree.offer_status)); }
     if events != null {
         flex_send(events, { kind: FlexEventKind.End, id: id, summary: events.current, ..default });
@@ -4696,6 +4700,7 @@ fn flex_snapshot_ratio(tree: FlexTree*, child: FlexNode*, flow: FlexFlow*): void
 }
 
 fn flex_check_allocation(tree: FlexTree*, id: usize, flow: FlexFlow*): bool {
+    if flex_invalid_offer(tree) { return false; }
     var child = flex_node(tree, id);
     var item = &child.item;
     var missing = item.main != item.main;
@@ -4704,6 +4709,7 @@ fn flex_check_allocation(tree: FlexTree*, id: usize, flow: FlexFlow*): bool {
     // Check width first if both modes require a definite offer.
     var width = flow.row ? missing : transferred;
     tree.offer_status = width ? FlexOfferStatus.MissingWidth : FlexOfferStatus.MissingHeight;
+    if tree.inspection != null { tree.inspection.missing = id; tree.inspection.width = width; }
     var config = flex_config_view(child.config);
     var logger = config.logger;
     if logger == null { logger = tree.warning_fallback; }

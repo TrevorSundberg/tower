@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: MIT
+// Linux JVM comparison. Every named method gets a fresh pair of nodes.
+import tower;
+import java_getters;
+import ..library.flexbox;
+import ..library.flexbox.config;
+import ..library.flexbox.jvm;
+import ..library.flexbox.jvm_getters;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn puts(text: u8*): i32;
+
+enum ScalarProperty: u8 {
+    Direction, Axis, Justify, JustifyItems, JustifySelf, Items, Self, Content,
+    Position, Overflow, Display, Grow, Shrink, Order, Ratio, WebDefaults
+}
+
+struct ScalarInputs {
+    factory: void*;
+    keys: MethodKeys;
+    axes: void*[4];
+    justify: void*[10];
+    wrong: bool;
+}
+
+// Test the Kotlin enum against its own constant even if Tower's read failed.
+fn scalar_enum(p: Probe*, ref: void*, getter: u8*, signature: u8*, wanted: void*, local: bool): bool {
+    var value = call_object(p, p.klass, ref, getter, signature, null);
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), p.env.slots[24]);
+    return same(p.env, value, wanted) != 0 && local;
+}
+
+fn scalar_web_node(p: Probe*, factory: void*): void* {
+    var configs = find_class(p, "com/facebook/yoga/YogaConfigFactory");
+    var config = call_object(p, configs, null, "create", "()Lcom/facebook/yoga/YogaConfig;", null);
+    var klass = find_class(p, "com/facebook/yoga/YogaConfig");
+    var apply = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    var yes: u64 = 1;
+    apply(p.env, config, member(p, klass, "setUseWebDefaults", "(Z)V"), &yes);
+    require_result(p, !flex_java_pending(p.env), "setUseWebDefaults");
+    return call_object(p, factory, null, "create", "(Lcom/facebook/yoga/YogaConfig;)Lcom/facebook/yoga/YogaNode;", &config);
+}
+
+fn scalar_matches(p: Probe*, inputs: ScalarInputs*, property: ScalarProperty, assign: bool): bool {
+    var node: FlexNode;
+    var tree = flex_tree(&node, 1);
+    var config = flex_config();
+    var web = property == ScalarProperty.WebDefaults;
+    config.web_defaults = web;
+    var id = flex_add_configured(&tree, 0, web ? &config : null);
+    var ref = web ? scalar_web_node(p, inputs.factory) :
+        call_object(p, inputs.factory, null, "create", "()Lcom/facebook/yoga/YogaNode;", null);
+    var style = &node.style;
+    var keys = &inputs.keys;
+    if property == ScalarProperty.Direction {
+        var view: FlexJavaLayout = default;
+        if assign {
+            set_direction(p, ref, &tree, id, FlexDirection.Ltr);
+            var dimensions: u64[2] = { convert(u64, bits(u32, FlexUndefined)), convert(u64, bits(u32, FlexUndefined)) };
+            send(p, ref, "calculateLayout", "(FF)V", &dimensions[0]);
+            flex_layout(&tree, id, FlexUndefined, FlexUndefined, style.direction);
+            if !flex_java_publish(&tree, id, &view, 1) { return false; }
+        }
+        var wanted = assign ? FlexDirection.Ltr : FlexDirection.Inherit;
+        var constant = assign ? p.direction[1] : p.direction[0];
+        var authored = scalar_enum(p, ref, "getStyleDirection", "()Lcom/facebook/yoga/YogaDirection;",
+            constant, style.direction == wanted);
+        var published = scalar_enum(p, ref, "getLayoutDirection", "()Lcom/facebook/yoga/YogaDirection;",
+            constant, view.direction == wanted);
+        return authored && published;
+    }
+    if property == ScalarProperty.Axis || web {
+        if assign {
+            send(p, ref, "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &inputs.axes[1]);
+            flex_edit(&tree, id).axis = FlexAxis.ColumnReverse;
+        }
+        var wanted = web ? FlexAxis.Row : (assign ? FlexAxis.ColumnReverse : FlexAxis.Column);
+        return scalar_enum(p, ref, "getFlexDirection", "()Lcom/facebook/yoga/YogaFlexDirection;",
+            inputs.axes[web ? 2 : (assign ? 1 : 0)], style.axis == wanted);
+    }
+    if property == ScalarProperty.Justify {
+        if assign {
+            send(p, ref, "setJustifyContent", "(Lcom/facebook/yoga/YogaJustify;)V", &inputs.justify[6]);
+            flex_edit(&tree, id).justify = FlexAlign.Evenly;
+        }
+        return scalar_enum(p, ref, "getJustifyContent", "()Lcom/facebook/yoga/YogaJustify;",
+            inputs.justify[assign ? 6 : 0], style.justify == (assign ? FlexAlign.Evenly : FlexAlign.Auto));
+    }
+    if property == ScalarProperty.JustifyItems || property == ScalarProperty.JustifySelf {
+        var grid: FlexGrid = default;
+        flex_edit(&tree, id).grid = &grid;
+        if property == ScalarProperty.JustifyItems {
+            // YogaJustify.END (9) is distinct from FLEX_END (3).
+            send(p, ref, "setJustifyItems", "(Lcom/facebook/yoga/YogaJustify;)V", &inputs.justify[9]);
+            flex_grid_set_items(style.grid, FlexAlign.LogicalEnd);
+            return scalar_enum(p, ref, "getJustifyItems", "()Lcom/facebook/yoga/YogaJustify;",
+                inputs.justify[9], flex_grid_items(style.grid) == FlexAlign.LogicalEnd);
+        }
+        send(p, ref, "setJustifySelf", "(Lcom/facebook/yoga/YogaJustify;)V", &inputs.justify[2]);
+        style.grid.justify_self = FlexAlign.Center;
+        return scalar_enum(p, ref, "getJustifySelf", "()Lcom/facebook/yoga/YogaJustify;",
+            inputs.justify[2], style.grid.justify_self == FlexAlign.Center);
+    }
+    if property == ScalarProperty.Items {
+        if assign {
+            send(p, ref, "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[7]);
+            flex_edit(&tree, id).items = FlexAlign.Around;
+        }
+        return scalar_enum(p, ref, "getAlignItems", "()Lcom/facebook/yoga/YogaAlign;",
+            keys.align[assign ? 7 : 4], style.items == (assign ? FlexAlign.Around : FlexAlign.Stretch));
+    }
+    if property == ScalarProperty.Self {
+        if assign {
+            send(p, ref, "setAlignSelf", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[3]);
+            flex_edit(&tree, id).align = FlexAlign.End;
+        }
+        return scalar_enum(p, ref, "getAlignSelf", "()Lcom/facebook/yoga/YogaAlign;",
+            keys.align[assign ? 3 : 0], style.align == (assign ? FlexAlign.End : FlexAlign.Auto));
+    }
+    if property == ScalarProperty.Content {
+        if assign {
+            send(p, ref, "setAlignContent", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[5]);
+            flex_edit(&tree, id).content = FlexAlign.Baseline;
+        }
+        return scalar_enum(p, ref, "getAlignContent", "()Lcom/facebook/yoga/YogaAlign;",
+            keys.align[assign ? 5 : 0], style.content == (assign ? FlexAlign.Baseline : FlexAlign.Auto));
+    }
+    if property == ScalarProperty.Position {
+        if assign {
+            send(p, ref, "setPositionType", "(Lcom/facebook/yoga/YogaPositionType;)V", &keys.position[2]);
+            flex_edit(&tree, id).position = FlexPosition.Absolute;
+        }
+        return scalar_enum(p, ref, "getPositionType", "()Lcom/facebook/yoga/YogaPositionType;",
+            keys.position[assign ? 2 : 1], style.position == (assign ? FlexPosition.Absolute : FlexPosition.Relative));
+    }
+    if property == ScalarProperty.Overflow {
+        if assign {
+            send(p, ref, "setOverflow", "(Lcom/facebook/yoga/YogaOverflow;)V", &keys.overflow[2]);
+            flex_edit(&tree, id).overflow = FlexOverflow.Scroll;
+        }
+        return scalar_enum(p, ref, "getOverflow", "()Lcom/facebook/yoga/YogaOverflow;",
+            keys.overflow[assign ? 2 : 0], style.overflow == (assign ? FlexOverflow.Scroll : FlexOverflow.Visible));
+    }
+    if property == ScalarProperty.Display {
+        if assign {
+            send(p, ref, "setDisplay", "(Lcom/facebook/yoga/YogaDisplay;)V", &keys.display[1]);
+            flex_set_display(&tree, id, FlexDisplay.None);
+        }
+        return scalar_enum(p, ref, "getDisplay", "()Lcom/facebook/yoga/YogaDisplay;",
+            keys.display[assign ? 1 : 0], flex_display(&tree, id) == (assign ? FlexDisplay.None : FlexDisplay.Flex));
+    }
+    if property == ScalarProperty.Order {
+        var read = bits(function(i32, FlexJavaEnv*, void*, void*, void*), p.env.slots[51]);
+        var getter = member(p, p.klass, "getOrder", "()I");
+        var before = read(p.env, ref, getter, null);
+        if flex_java_pending(p.env) || before != 0 || style.order != 0 { return false; }
+        var argument = convert(u64, bits(u32, convert(i32, -2)));
+        send(p, ref, "setOrder", "(I)V", &argument);
+        flex_set_order(&tree, id, inputs.wrong ? 2 : -2);
+        var after = read(p.env, ref, getter, null);
+        return !flex_java_pending(p.env) && after == -2 && style.order == -2;
+    }
+    var grow = property == ScalarProperty.Grow;
+    var ratio = property == ScalarProperty.Ratio;
+    if assign {
+        if ratio {
+            send_number(p, ref, "setAspectRatio", 2.75);
+            flex_set_aspect_ratio(&tree, id, 2.75);
+        } else if grow {
+            send_number(p, ref, "setFlexGrow", 2.5);
+            flex_set_grow(&tree, id, 2.5);
+        } else {
+            send_number(p, ref, "setFlexShrink", 2.5);
+            flex_set_shrink(&tree, id, 2.5);
+        }
+    }
+    var number = bits(function(f32, FlexJavaEnv*, void*, void*, void*), p.env.slots[57]);
+    var getter = ratio ? "getAspectRatio" : (grow ? "getFlexGrow" : "getFlexShrink");
+    var native = number(p.env, ref, member(p, p.klass, getter, "()F"), null);
+    var local = ratio ? flex_aspect_ratio(style) : (grow ? style.grow : style.shrink);
+    var wanted: f32 = ratio ? (assign ? 2.75 : FlexUndefined) : (assign ? 2.5 : 0);
+    return !flex_java_pending(p.env) && flex_same(native, wanted) && flex_same(local, wanted);
+}
+
+fn scalar_case(p: Probe*, inputs: ScalarInputs*, name: u8*, property: ScalarProperty, assign: bool): i32 {
+    push_frame(p);
+    defer pop_frame(p);
+    if !scalar_matches(p, inputs, property, assign) { return 1; }
+    puts(name);
+    return 0;
+}
+
+fn kotlin_scalars(p: Probe*, wrong: bool): i32 {
+    push_frame(p);
+    defer pop_frame(p);
+    var inputs: ScalarInputs = { factory: find_class(p, "com/facebook/yoga/YogaNodeFactory"), wrong: wrong, ..default };
+    method_keys(p, &inputs.keys);
+    constants(p, "com/facebook/yoga/YogaFlexDirection", "(I)Lcom/facebook/yoga/YogaFlexDirection;", &inputs.axes[0], 4);
+    constants(p, "com/facebook/yoga/YogaJustify", "(I)Lcom/facebook/yoga/YogaJustify;", &inputs.justify[0], 10);
+    var failures: i32 = 0;
+    failures += scalar_case(p, &inputs, "testDirectionDefault", ScalarProperty.Direction, false);
+    failures += scalar_case(p, &inputs, "testDirectionAssignment", ScalarProperty.Direction, true);
+    failures += scalar_case(p, &inputs, "testFlexDirectionDefault", ScalarProperty.Axis, false);
+    failures += scalar_case(p, &inputs, "testFlexDirectionAssignment", ScalarProperty.Axis, true);
+    failures += scalar_case(p, &inputs, "testJustifyContentDefault", ScalarProperty.Justify, false);
+    failures += scalar_case(p, &inputs, "testJustifyContentAssignment", ScalarProperty.Justify, true);
+    failures += scalar_case(p, &inputs, "testJustifyItemsAssignment", ScalarProperty.JustifyItems, true);
+    failures += scalar_case(p, &inputs, "testJustifySelfAssignment", ScalarProperty.JustifySelf, true);
+    failures += scalar_case(p, &inputs, "testAlignItemsDefault", ScalarProperty.Items, false);
+    failures += scalar_case(p, &inputs, "testAlignItemsAssignment", ScalarProperty.Items, true);
+    failures += scalar_case(p, &inputs, "testAlignSelfDefault", ScalarProperty.Self, false);
+    failures += scalar_case(p, &inputs, "testAlignSelfAssignment", ScalarProperty.Self, true);
+    failures += scalar_case(p, &inputs, "testAlignContentDefault", ScalarProperty.Content, false);
+    failures += scalar_case(p, &inputs, "testAlignContentAssignment", ScalarProperty.Content, true);
+    failures += scalar_case(p, &inputs, "testPositionTypeDefault", ScalarProperty.Position, false);
+    failures += scalar_case(p, &inputs, "testPositionTypeAssignment", ScalarProperty.Position, true);
+    failures += scalar_case(p, &inputs, "testOverflowDefault", ScalarProperty.Overflow, false);
+    failures += scalar_case(p, &inputs, "testOverflowAssignment", ScalarProperty.Overflow, true);
+    failures += scalar_case(p, &inputs, "testDisplayDefault", ScalarProperty.Display, false);
+    failures += scalar_case(p, &inputs, "testDisplayAssignment", ScalarProperty.Display, true);
+    failures += scalar_case(p, &inputs, "testFlexGrowDefault", ScalarProperty.Grow, false);
+    failures += scalar_case(p, &inputs, "testFlexGrowAssignment", ScalarProperty.Grow, true);
+    failures += scalar_case(p, &inputs, "testFlexShrinkDefault", ScalarProperty.Shrink, false);
+    failures += scalar_case(p, &inputs, "testFlexShrinkAssignment", ScalarProperty.Shrink, true);
+    failures += scalar_case(p, &inputs, "testOrderAssignment", ScalarProperty.Order, true);
+    failures += scalar_case(p, &inputs, "testAspectRatioDefault", ScalarProperty.Ratio, false);
+    failures += scalar_case(p, &inputs, "testAspectRatioAssignment", ScalarProperty.Ratio, true);
+    failures += scalar_case(p, &inputs, "testUseWebDefaults", ScalarProperty.WebDefaults, false);
+    return failures;
+}

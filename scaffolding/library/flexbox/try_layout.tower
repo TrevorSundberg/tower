@@ -1,60 +1,86 @@
 // SPDX-License-Identifier: MIT
-// Optional checked layout for foreign and fallible callbacks. Keep the
-// backup array disjoint from the nodes. On the first failure suppress
-// further calls and restore the entire arena, including cache entries.
+// A checked layout saves the nodes before entry. Only arenas with
+// shallow copies also need a snapshot of the link pool.
+import tower;
 import .flexbox;
 import model;
 import sizing;
+import errors;
 
-enum FlexFaultKind: u8 { None, InvalidInput, Measure, Minimum, Baseline, UndefinedBaseline }
 struct FlexFault { kind: FlexFaultKind; id: usize; cause: usize; }
 struct FlexCheck {
     context: usize;
     // Called immediately after each callback. Zero means success.
     inspect: function(usize, usize);
 }
-struct FlexBackup {
-    original: FlexNode;
+struct FlexBackup { original: FlexNode; }
+
+struct FlexRetry {
+    tree: FlexTree*;
     check: FlexCheck;
-    fault: FlexFault*;
-    id: usize;
+    fault: FlexFault;
     undefined_baseline: function(void, usize);
+    storage: FlexBackup*;
+    capacity: usize;
+    count: usize;
+    temporary: bool;
+    retain: bool;
+    links: FlexLink*;
+    link_count: usize;
+    spare: FlexLink*;
+    released: usize;
 }
 
-fn flex_check_result(saved: FlexBackup*, kind: FlexFaultKind): bool {
-    var cause = saved.check.inspect(saved.check.context);
-    if cause == 0 { return true; }
-    *saved.fault = { kind: kind, id: saved.id, cause: cause };
-    return false;
+// Links contain pointers into the stationary caller pool. Copy the used
+// prefix back to the same addresses, including the recycle list. A full
+// rollback captures it at entry. A retained retry captures it on failure.
+fn flex_save_links(retry: FlexRetry*): void {
+    var tree = retry.tree;
+    retry.link_count = tree.link_count;
+    retry.spare = tree.spare;
+    retry.released = tree.released;
+    if tree.link_count == 0 { return; }
+    retry.links = alloc(FlexLink, tree.link_count);
+    for (var i: usize = 0; i < tree.link_count; i++) { retry.links[i] = tree.links[i]; }
 }
 
-fn flex_checked_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
-    var saved = bits(FlexBackup*, context);
-    if saved.fault.kind != FlexFaultKind.None { return default; }
-    var size = saved.original.measure(saved.original.context, x, y);
-    if !flex_check_result(saved, FlexFaultKind.Measure) { return default; }
-    return size;
-}
-
-fn flex_checked_minimum(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
-    var saved = bits(FlexBackup*, context);
-    if saved.fault.kind != FlexFaultKind.None { return default; }
-    var size = saved.original.measure_min(saved.original.context, x, y);
-    if !flex_check_result(saved, FlexFaultKind.Minimum) { return default; }
-    return size;
-}
-
-fn flex_checked_baseline(context: usize, width: f32, height: f32): f32 {
-    var saved = bits(FlexBackup*, context);
-    if saved.fault.kind != FlexFaultKind.None { return 0; }
-    var result = saved.original.baseline(saved.original.context, width, height);
-    if !flex_check_result(saved, FlexFaultKind.Baseline) { return 0; }
-    if result != result {
-        *saved.fault = { kind: FlexFaultKind.UndefinedBaseline, id: saved.id, cause: 0 };
-        if saved.undefined_baseline != null { saved.undefined_baseline(saved.check.context); }
-        return 0;
+// Existing callers can supply one backup per occupied slot. Reserve
+// additional space only if a clone actually outgrows that buffer.
+fn flex_save_growth(retry: FlexRetry*): void {
+    var tree = retry.tree;
+    if tree.count > retry.capacity {
+        var n = retry.capacity * 2;
+        if n > tree.capacity { n = tree.capacity; }
+        if n < tree.count { n = tree.count; }
+        var expanded = alloc(FlexBackup, n);
+        for (var i: usize = 0; i < retry.count; i++) { expanded[i] = retry.storage[i]; }
+        if retry.temporary { free(retry.storage); }
+        retry.storage = expanded;
+        retry.temporary = true;
+        retry.capacity = n;
     }
-    return result;
+    while retry.count < tree.count {
+        var i = retry.count++;
+        retry.storage[i].original = tree.nodes[i];
+    }
+}
+
+// A policy can prepare an existing detached subtree. Its newly installed
+// callbacks and styles belong to the retry. Stop at borrowed links to
+// preserve the original snapshot of each other owner's descendants.
+fn flex_save_replacement(retry: FlexRetry*, id: usize): void {
+    var tree = retry.tree;
+    var node = flex_node(tree, id);
+    retry.storage[id - 1].original = *node;
+    for (var pos = flex_front(node); pos.id != 0; pos = flex_next(tree, pos)) {
+        if flex_node(tree, pos.id).parent == id { flex_save_replacement(retry, pos.id); }
+    }
+}
+
+fn flex_save_claim(context: usize, id: usize): void {
+    var retry = bits(FlexRetry*, context);
+    flex_save_growth(retry);
+    flex_save_replacement(retry, id);
 }
 
 // A completed minimum is visible immediately. After an interrupted layout,
@@ -73,6 +99,18 @@ fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
     for (var i: usize = 0; i < tree.count; i++) {
         var node = &tree.nodes[i];
         var before = &storage[i].original;
+        // Yoga's unwinding keeps clones already claimed. Even a dirty
+        // ancestor may now use sibling links instead of a snapshot.
+        if tree.link_count != 0 {
+            before.parent = node.parent;
+            before.first = node.first;
+            before.last = node.last;
+            before.sibling = node.sibling;
+            before.links = node.links;
+            before.contents_mode = node.contents_mode;
+            before.contents_count = node.contents_count;
+            before.baseline_child = node.baseline_child;
+        }
         // A visit resolves direction and edges before entering children.
         // Until placement finishes, its old rectangle remains visible.
         var entering = node.measured_edges || (node.visited && !node.cached);
@@ -138,46 +176,35 @@ fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
         child.visited = false;
         child.layout.position = child.origin;
         child.layout.size = child.layout.raw;
-        child.context = before.context;
-        child.measure = before.measure;
-        child.measure_min = before.measure_min;
-        child.baseline = before.baseline;
         *before = child;
     }
 }
 
-struct FlexRetry {
-    tree: FlexTree*;
-    storage: FlexBackup*;
-    check: FlexCheck;
-}
-
-fn flex_retry_inspect(context: usize): usize {
+fn flex_accept_result(context: usize, id: usize, kind: FlexFaultKind): bool {
     var retry = bits(FlexRetry*, context);
     var cause = retry.check.inspect(retry.check.context);
-    if cause != 0 { flex_keep_completed(retry.tree, retry.storage); }
-    return cause;
+    if cause == 0 && kind != FlexFaultKind.UndefinedBaseline { return true; }
+    if cause != 0 && kind == FlexFaultKind.UndefinedBaseline { kind = FlexFaultKind.Baseline; }
+    retry.fault = { kind: kind, id: id, cause: cause };
+    if retry.retain {
+        flex_save_links(retry);
+        flex_keep_completed(retry.tree, retry.storage);
+    }
+    if kind == FlexFaultKind.UndefinedBaseline && retry.undefined_baseline != null {
+        retry.undefined_baseline(retry.check.context);
+    }
+    return false;
 }
 
-fn flex_retry_undefined(context: usize): void {
-    var retry = bits(FlexRetry*, context);
-    flex_keep_completed(retry.tree, retry.storage);
-}
-
-// Use on a private tree when a retry must see work completed before
-// the fault. The ordinary checked entry points still restore all nodes.
+// Keep the layout and measurements completed before the first fault.
+// The caller must exclude other readers for the duration of the pass.
 fn flex_try_layout_keep_completed(tree: FlexTree*, id: usize, width: f32, height: f32, direction: FlexDirection,
     check: FlexCheck, storage: FlexBackup*, capacity: usize, events: FlexEvents*): FlexFault {
-    if tree == null || check.inspect == null { return { kind: FlexFaultKind.InvalidInput, ..default }; }
-    var retry: FlexRetry = { tree: tree, storage: storage, check: check };
-    var inspect: FlexCheck = { context: bits(usize, &retry), inspect: flex_retry_inspect };
-    return flex_try_layout_mode(tree, id, width, height, direction, inspect, storage, capacity,
-        flex_retry_undefined, events, true);
+    return flex_try_layout_mode(tree, id, width, height, direction, check, storage, capacity, null, events, true);
 }
 
-// Use between edits on a private tree. Shared-list cloning and event
-// delivery can expose intermediate changes outside the rollback buffer.
-// Only caller callbacks and their inspector may have external effects.
+// A full rollback restores the original nodes and links. External
+// callback effects and the advance of the layout generation survive.
 fn flex_try_layout(tree: FlexTree*, id: usize, width: f32, height: f32, direction: FlexDirection,
     check: FlexCheck, storage: FlexBackup*, capacity: usize): FlexFault {
     return flex_try_layout_observed(tree, id, width, height, direction, check, storage, capacity, null);
@@ -226,60 +253,48 @@ fn flex_try_layout_mode(tree: FlexTree*, id: usize, width: f32, height: f32, dir
     events: FlexEvents*, retain: bool): FlexFault {
     if tree == null || id == 0 || id > tree.count || storage == null || capacity < tree.count ||
         tree.nodes == null || tree.nodes[id - 1].released || tree.measuring != null ||
-        tree.events != null || check.inspect == null {
+        tree.events != null || tree.inspection != null || check.inspect == null {
         return { kind: FlexFaultKind.InvalidInput, ..default };
     }
-    // The link pool keeps its high-water mark after the last copy
-    // is released. Only a live list can change outside the backup.
-    if tree.link_count != 0 {
-        for (var i: usize = 0; i < tree.count; i++) {
-            if tree.nodes[i].links != null { return { kind: FlexFaultKind.InvalidInput, ..default }; }
-        }
+    flex_finish_display_edit(tree);
+    var retry: FlexRetry = { tree: tree, check: check, storage: storage, capacity: capacity,
+        retain: retain, undefined_baseline: undefined_baseline, ..default };
+    flex_save_growth(&retry);
+    if !retain { flex_save_links(&retry); }
+    defer {
+        if retry.links != null { free(retry.links); }
+        if retry.temporary { free(retry.storage); }
     }
+    var check_layout: FlexInspection = { context: bits(usize, &retry), accept: flex_accept_result, ..default };
+    if retain { check_layout.claim = flex_save_claim; }
     var prior = tree.retain_completed;
-    if retain { tree.retain_completed = true; }
-    defer { tree.retain_completed = prior; }
-    var result: FlexFault = default;
-    for (var i: usize = 0; i < tree.count; i++) {
-        var node = &tree.nodes[i];
-        var saved = &storage[i];
-        saved.original = *node;
-        if node.measure == null && node.measure_min == null && node.baseline == null { continue; }
-        saved.id = i + 1;
-        saved.check = check;
-        saved.fault = &result;
-        node.context = bits(usize, saved);
-        if node.measure != null { node.measure = flex_checked_measure; }
-        if node.measure_min != null { node.measure_min = flex_checked_minimum; }
-        if node.baseline != null {
-            saved.undefined_baseline = undefined_baseline;
-            node.baseline = flex_checked_baseline;
-        }
-    }
-    if events == null {
-        flex_layout(tree, id, width, height, direction);
-    } else {
-        var attempt: FlexAttemptEvents = { output: events, fault: &result, ..default };
-        var listener: FlexListener = { context: bits(usize, &attempt), call: flex_attempt_event };
+    tree.inspection = &check_layout;
+    tree.retain_completed = retain;
+    defer { tree.inspection = null; tree.retain_completed = prior; }
+    var attempt: FlexAttemptEvents = { output: events, fault: &retry.fault, ..default };
+    var listener: FlexListener = { context: bits(usize, &attempt), call: flex_attempt_event };
+    if events != null {
         attempt.local = { listeners: &listener, capacity: 1, count: 1, ..default };
         tree.events = &attempt.local;
-        flex_layout(tree, id, width, height, direction);
-        tree.events = null;
     }
-    for (var i: usize = 0; i < tree.count; i++) {
-        var node = &tree.nodes[i];
-        var saved = &storage[i];
-        if result.kind != FlexFaultKind.None { *node = saved.original; }
-        else {
-            node.measured_edges = false;
-            node.context = saved.original.context;
-            node.measure = saved.original.measure;
-            node.measure_min = saved.original.measure_min;
-            node.baseline = saved.original.baseline;
-        }
-        saved.fault = null;
-        saved.undefined_baseline = null;
-        saved.check = default;
+    var error = flex_layout_checked(tree, id, width, height, direction);
+    tree.events = null;
+    if error.kind != FlexErrorKind.None {
+        // The ordinary checked layout already stopped at the invalid
+        // offer. Its visible state is the retained result.
+        var kind = check_layout.width ? FlexFaultKind.MissingWidth : FlexFaultKind.MissingHeight;
+        retry.fault = { kind: kind, id: check_layout.missing, cause: 0 };
     }
-    return result;
+    if retry.fault.kind != FlexFaultKind.None && (!retain || error.kind == FlexErrorKind.None) {
+        tree.count = retry.count;
+        tree.editing_display = 0;
+        tree.released = retry.released;
+        tree.link_count = retry.link_count;
+        tree.spare = retry.spare;
+        for (var i: usize = 0; i < tree.link_count; i++) { tree.links[i] = retry.links[i]; }
+        for (var i: usize = 0; i < tree.count; i++) { tree.nodes[i] = retry.storage[i].original; }
+    } else {
+        for (var i: usize = 0; i < tree.count; i++) { tree.nodes[i].measured_edges = false; }
+    }
+    return retry.fault;
 }

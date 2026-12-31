@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: MIT
+// Host JVM replays of YogaNodeStylePropertiesTest and YogaNodeTest.
+// Each name starts with fresh nodes. Only the public setters are shared
+// with the broader histories in java_getters.
+import java_getters;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.style;
+import ..library.flexbox.jvm;
+import ..library.flexbox.jvm_values;
+
+extern fn puts(text: u8*): i32;
+
+struct LengthSuite {
+    p: Probe*; keys: MethodKeys; values: void*; constants: void*;
+    automatic: void*; undefined: void*; passed: usize; reads: usize;
+}
+
+fn length_keyword(s: LengthSuite*, name: u8*): void* {
+    var env = s.p.env;
+    var field = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[144]);
+    var read = bits(function(void*, FlexJavaEnv*, void*, void*), env.slots[145]);
+    var key = field(env, s.values, name, "Lcom/facebook/yoga/YogaValue;");
+    require_result(s.p, key != null, name);
+    var value = read(env, s.values, key);
+    require_result(s.p, !flex_java_pending(env) && value != null, name);
+    return value;
+}
+
+fn length_pass(s: LengthSuite*, name: u8*): void {
+    puts(name);
+    s.passed++;
+}
+
+// Use Kotlin equality for the public getter and the Tower equivalent
+// separately. The expected unit and payload come from the test inputs.
+fn length_matches(s: LengthSuite*, c: MethodPanel*, getter: u8*, edge: void**, length: FlexLength,
+    unit: FlexJavaUnit, value: f32): bool {
+    var p = s.p;
+    var signature = edge == null ? "()Lcom/facebook/yoga/YogaValue;" :
+        "(Lcom/facebook/yoga/YogaEdge;)Lcom/facebook/yoga/YogaValue;";
+    var actual = call_object(p, p.klass, c.refs[0], getter, signature, edge);
+    var target = s.undefined;
+    if unit == FlexJavaUnit.Auto { target = s.automatic; }
+    else if unit != FlexJavaUnit.Undefined {
+        var args: u64[2] = { convert(u64, bits(u32, value)), bits(u64, s.keys.units[convert(usize, unit)]) };
+        target = java_object(p, s.values, "(FLcom/facebook/yoga/YogaUnit;)V", &args[0]);
+    }
+    var equals = bits(function(u8, FlexJavaEnv*, void*, void*, void*), p.env.slots[39]);
+    var java = equals(p.env, target, member(p, s.values, "equals", "(Ljava/lang/Object;)Z"), &actual);
+    require_result(p, !flex_java_pending(p.env), getter);
+    var local: FlexJavaValue;
+    var want: FlexJavaValue = { unit: unit, value: value };
+    var ok = flex_java_value(length, &local) && flex_java_value_equal(want, local);
+    s.reads++;
+    return ok && java != 0;
+}
+
+fn length_dimension(s: LengthSuite*, key: FlexDimension, getter: u8*, initial: u8*, assignment: u8*): void {
+    var basis = key == FlexDimension.Basis;
+    var automatic = basis || key == FlexDimension.Width || key == FlexDimension.Height;
+    for (var i = 0; i < 2; i++) {
+        push_frame(s.p);
+        defer pop_frame(s.p);
+        var c: MethodPanel = default;
+        panel_begin(&c, s.p, 1);
+        var style = &c.nodes[0].style;
+        if i == 0 {
+            var unit = automatic ? FlexJavaUnit.Auto : FlexJavaUnit.Undefined;
+            if length_matches(s, &c, getter, null, flex_dimension(style, key), unit, FlexUndefined) {
+                length_pass(s, initial);
+            }
+            continue;
+        }
+        var points: f32 = basis ? 50 : 123;
+        var percent: f32 = basis ? 20 : 45;
+        panel_size(&c, 0, key, flex_points(points));
+        if !length_matches(s, &c, getter, null, flex_dimension(style, key), FlexJavaUnit.Point, points) { continue; }
+        panel_size(&c, 0, key, flex_percent(percent));
+        if !length_matches(s, &c, getter, null, flex_dimension(style, key), FlexJavaUnit.Percent, percent) { continue; }
+        if basis {
+            panel_size(&c, 0, key, flex_auto());
+            if !length_matches(s, &c, getter, null, flex_dimension(style, key), FlexJavaUnit.Auto, FlexUndefined) { continue; }
+        }
+        length_pass(s, assignment);
+    }
+}
+
+fn length_undefined(s: LengthSuite*, signature: u8*, input: void*): bool {
+    var env = s.p.env;
+    var lookup = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[113]);
+    var check = bits(function(u8, FlexJavaEnv*, void*, void*, void*), env.slots[119]);
+    var id = lookup(env, s.constants, "isUndefined", signature);
+    require_result(s.p, id != null, signature);
+    var result = check(env, s.constants, id, input);
+    require_result(s.p, !flex_java_pending(env), signature);
+    return result != 0;
+}
+
+fn length_border(s: LengthSuite*, c: MethodPanel*, i: usize, target: f32, predicate: bool): bool {
+    var p = s.p;
+    var read = bits(function(f32, FlexJavaEnv*, void*, void*, void*), p.env.slots[57]);
+    var getter = member(p, p.klass, "getBorder", "(Lcom/facebook/yoga/YogaEdge;)F");
+    var value = read(p.env, c.refs[0], getter, &p.edge[i]);
+    require_result(p, !flex_java_pending(p.env), "getBorder");
+    var local = flex_resolve(flex_get(&c.nodes[0].style.border, convert(FlexEdge, i)), 0);
+    s.reads++;
+    if predicate {
+        var arg = convert(u64, bits(u32, value));
+        return length_undefined(s, "(F)Z", &arg) && local != local;
+    }
+    return flex_same(value, target) && flex_same(local, target);
+}
+
+// Sign zero selects the untouched getter. Each assignment walks all nine
+// edges on one node, including the horizontal, vertical and all shorthands.
+fn length_edges(s: LengthSuite*, name: u8*, key: FlexEdgeProperty, sign: f32): void {
+    push_frame(s.p);
+    defer pop_frame(s.p);
+    var c: MethodPanel = default;
+    panel_begin(&c, s.p, 1);
+    var names: u8*[4] = { "getMargin", "getPadding", "getBorder", "getPosition" };
+    var getter = names[convert(usize, key)];
+    var list = flex_edges(&c.nodes[0].style, key);
+    for (var i: usize = 0; i < countof(s.p.edge); i++) {
+        var side = convert(FlexEdge, i);
+        var label = &s.p.edge[i];
+        if key == FlexEdgeProperty.Border {
+            if sign != 0 { panel_edge(&c, 0, key, side, flex_points(2.5)); }
+            if !length_border(s, &c, i, sign == 0 ? FlexUndefined : 2.5, false) { return; }
+        } else if sign == 0 {
+            if !length_matches(s, &c, getter, label, flex_get(list, side), FlexJavaUnit.Undefined, FlexUndefined) { return; }
+        } else {
+            panel_edge(&c, 0, key, side, flex_points(sign * 25));
+            if !length_matches(s, &c, getter, label, flex_get(list, side), FlexJavaUnit.Point, sign * 25) { return; }
+            panel_edge(&c, 0, key, side, flex_percent(sign * 5));
+            if !length_matches(s, &c, getter, label, flex_get(list, side), FlexJavaUnit.Percent, sign * 5) { return; }
+            if key == FlexEdgeProperty.Margin {
+                panel_edge(&c, 0, key, side, flex_auto());
+                if !length_matches(s, &c, getter, label, flex_get(list, side), FlexJavaUnit.Auto, FlexUndefined) { return; }
+            }
+        }
+    }
+    length_pass(s, name);
+}
+
+fn length_copy(s: LengthSuite*, wrong: bool): void {
+    var p = s.p;
+    push_frame(p);
+    defer pop_frame(p);
+    var c: MethodPanel = default;
+    panel_begin(&c, p, 1);
+    var signature = "()Lcom/facebook/yoga/YogaValue;";
+    var before = call_object(p, p.klass, c.refs[0], "getMaxHeight", signature, null);
+    var local: FlexJavaValue;
+    s.reads++;
+    if !length_undefined(s, "(Lcom/facebook/yoga/YogaValue;)Z", &before) ||
+        !flex_java_value(c.nodes[0].style.max_height, &local) || local.unit != FlexJavaUnit.Undefined { return; }
+    c.refs[1] = make_node(p);
+    flex_add(&c.tree, 0);
+    panel_size(&c, 1, FlexDimension.MaxHeight, flex_points(100));
+    send(p, c.refs[0], "copyStyle", "(Lcom/facebook/yoga/YogaNode;)V", &c.refs[1]);
+    if !flex_copy_style(&c.tree, 1, &c.nodes[1].style, null) { return; }
+    var after = call_object(p, p.klass, c.refs[0], "getMaxHeight", signature, null);
+    var number = bits(function(f32, FlexJavaEnv*, void*, void*), p.env.slots[102]);
+    var value = number(p.env, after, s.keys.number);
+    if !flex_java_value(c.nodes[0].style.max_height, &local) { return; }
+    // For a positive integer the interval below is exactly Kotlin's toInt check.
+    var target: f32 = wrong ? 101 : 100;
+    s.reads++;
+    if value >= target && value < target + 1 && local.value >= target && local.value < target + 1 {
+        length_pass(s, "testCopyStyle");
+    }
+}
+
+fn length_default_edges(s: LengthSuite*): void {
+    var p = s.p;
+    push_frame(p);
+    defer pop_frame(p);
+    var c: MethodPanel = default;
+    panel_begin(&c, p, 1);
+    var names: u8*[3] = { "getMargin", "getPadding", "getPosition" };
+    var keys: FlexEdgeProperty[3] = { FlexEdgeProperty.Margin, FlexEdgeProperty.Padding, FlexEdgeProperty.Inset };
+    var read = bits(function(void*, FlexJavaEnv*, void*, void*), p.env.slots[95]);
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), p.env.slots[24]);
+    for (var i: usize = 0; i < countof(p.edge); i++) {
+        for (var k: usize = 0; k < countof(keys); k++) {
+            var value = call_object(p, p.klass, c.refs[0], names[k],
+                "(Lcom/facebook/yoga/YogaEdge;)Lcom/facebook/yoga/YogaValue;", &p.edge[i]);
+            var unit = read(p.env, value, s.keys.unit);
+            var list = flex_edges(&c.nodes[0].style, keys[k]);
+            var local: FlexJavaValue;
+            s.reads++;
+            if same(p.env, unit, s.keys.units[0]) == 0 ||
+                !flex_java_value(flex_get(list, convert(FlexEdge, i)), &local) || local.unit != FlexJavaUnit.Undefined { return; }
+        }
+        if !length_border(s, &c, i, FlexUndefined, true) { return; }
+    }
+    length_pass(s, "testDefaultEdgeValues");
+}
+
+fn kotlin_lengths(p: Probe*, wrong: bool): i32 {
+    push_frame(p);
+    defer pop_frame(p);
+    var s: LengthSuite = { p: p, ..default };
+    method_keys(p, &s.keys);
+    s.values = find_class(p, "com/facebook/yoga/YogaValue");
+    s.constants = find_class(p, "com/facebook/yoga/YogaConstants");
+    s.undefined = length_keyword(&s, "UNDEFINED");
+    s.automatic = length_keyword(&s, "AUTO");
+    length_dimension(&s, FlexDimension.Basis, "getFlexBasis", "testFlexBasisDefault", "testFlexBasisAssignment");
+    length_edges(&s, "testMarginDefault", FlexEdgeProperty.Margin, 0);
+    length_edges(&s, "testMarginAssignment", FlexEdgeProperty.Margin, 1);
+    length_edges(&s, "testNegativeMarginAssignment", FlexEdgeProperty.Margin, -1);
+    length_edges(&s, "testPaddingDefault", FlexEdgeProperty.Padding, 0);
+    length_edges(&s, "testPaddingAssignment", FlexEdgeProperty.Padding, 1);
+    length_edges(&s, "testBorderDefault", FlexEdgeProperty.Border, 0);
+    length_edges(&s, "testBorderAssignment", FlexEdgeProperty.Border, 1);
+    length_edges(&s, "testPositionDefault", FlexEdgeProperty.Inset, 0);
+    length_edges(&s, "testPositionAssignment", FlexEdgeProperty.Inset, 1);
+    length_dimension(&s, FlexDimension.Width, "getWidth", "testWidthDefault", "testWidthAssignment");
+    length_dimension(&s, FlexDimension.Height, "getHeight", "testHeightDefault", "testHeightAssignment");
+    length_dimension(&s, FlexDimension.MinWidth, "getMinWidth", "testMinWidthDefault", "testMinWidthAssignment");
+    length_dimension(&s, FlexDimension.MinHeight, "getMinHeight", "testMinHeightDefault", "testMinHeightAssignment");
+    length_dimension(&s, FlexDimension.MaxWidth, "getMaxWidth", "testMaxWidthDefault", "testMaxWidthAssignment");
+    length_dimension(&s, FlexDimension.MaxHeight, "getMaxHeight", "testMaxHeightDefault", "testMaxHeightAssignment");
+    length_copy(&s, wrong);
+    length_default_edges(&s);
+    return s.passed == 25 && s.reads == 195 ? 0 : 1;
+}

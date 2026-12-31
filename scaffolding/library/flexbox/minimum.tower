@@ -4,6 +4,7 @@ import children;
 import pixels;
 import sizing;
 import logging;
+import events;
 
 fn flex_ratio_content(tree: FlexTree*, node: FlexNode*): bool {
     return node.style.content_box && (flex_errata(tree, node) & FlexBorderRatio) == 0;
@@ -126,7 +127,12 @@ fn flex_min_sample(tree: FlexTree*, node: FlexNode*, x: FlexConstraint, y: FlexC
     tree.measuring = node;
     tree.measuring_minimum = true;
     defer { tree.measuring_minimum = false; tree.measuring = null; }
-    return measure(node.context, x, y);
+    if tree.offer_status != FlexOfferStatus.Normal { return default; }
+    var value = measure(node.context, x, y);
+    if !flex_accept_callback(tree, node, node.measure_min != null ? FlexFaultKind.Minimum : FlexFaultKind.Measure) {
+        return default;
+    }
+    return value;
 }
 
 fn flex_probe_min(tree: FlexTree*, id: usize, row: bool, width: f32, direction: FlexDirection): FlexIntrinsic {

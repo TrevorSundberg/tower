@@ -6,7 +6,6 @@ import ..library.flexbox.config;
 import ..library.flexbox.children;
 import ..library.flexbox.events;
 import ..library.flexbox.try_layout;
-import ..library.flexbox.jvm_layout;
 import ..library.flexbox.pixels;
 
 struct FlexLog { count: usize; entries: FlexEvent[48]; }
@@ -1786,7 +1785,6 @@ test() {
 }
 
 fn interrupt_grid_measure(context: usize): usize {
-    flex_java_keep_completed(context);
     return 17;
 }
 
@@ -1798,7 +1796,6 @@ test() {
         var r: EventRun = default;
         var tree = event_tree(&r);
         tree.events = null;
-        tree.retain_completed = true;
         var column: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
         var grid: FlexGrid = default;
         grid.columns.tracks = { data: &column, count: 1 };
@@ -1813,11 +1810,10 @@ test() {
         flex_layout(tree, 1, 70, FlexUndefined, FlexDirection.Ltr);
 
         var backup: FlexBackup[3];
-        var call: FlexJavaCall = { tree: tree, storage: &backup[0], ..default };
-        var check: FlexCheck = { context: bits(usize, &call), inspect: interrupt_grid_measure };
+        var check: FlexCheck = { context: bits(usize, tree), inspect: interrupt_grid_measure };
         flex_edit(tree, 1).direction = FlexDirection.Rtl;
-        var fault = flex_try_layout_with_events(tree, 1, 70, FlexUndefined,
-            FlexDirection.Rtl, check, &backup[0], 3, null, &r.events);
+        var fault = flex_try_layout_keep_completed(tree, 1, 70, FlexUndefined,
+            FlexDirection.Rtl, check, &backup[0], 3, &r.events);
         assert(fault.kind == FlexFaultKind.Measure && fault.id == 3 && tree.events == null);
         expect_flex(&r.log, r.log.count - 1, 3, FlexEventKind.MeasureBegin);
 
@@ -1860,7 +1856,7 @@ test() {
     assert(r.nodes[1].dirty && r.nodes[2].dirty);
 }
 
-struct MinimumAttempt { call: FlexJavaCall; minimum: usize; stop: bool; }
+struct MinimumAttempt { tree: FlexTree*; minimum: usize; stop: bool; }
 
 fn retry_minimum(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     var current = bits(MinimumAttempt*, context);
@@ -1870,8 +1866,7 @@ fn retry_minimum(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize
 
 fn interrupt_minimum(context: usize): usize {
     var current = bits(MinimumAttempt*, context);
-    if !current.stop && current.call.tree.measuring_minimum { return 0; }
-    flex_java_keep_completed(bits(usize, &current.call));
+    if !current.stop && current.tree.measuring_minimum { return 0; }
     return 5;
 }
 
@@ -1883,10 +1878,8 @@ test() {
         var tree = event_tree(&r);
         tree.events = null;
         tree.errata = 0;
-        tree.retain_completed = true;
         var backup: FlexBackup[2];
-        var current: MinimumAttempt = { call: { tree: tree, storage: &backup[0], ..default },
-            stop: first != 0, ..default };
+        var current: MinimumAttempt = { tree: tree, stop: first != 0, ..default };
         flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
         var child = flex_add(tree, 1);
         flex_set_measure(tree, child, bits(usize, &current), event_measure);
@@ -1896,8 +1889,8 @@ test() {
         flex_layout(tree, 1, 42, 10, FlexDirection.Ltr);
         assert(current.minimum == 1);
         var check: FlexCheck = { context: bits(usize, &current), inspect: interrupt_minimum };
-        var fault = flex_try_layout_with_events(tree, 1, 8, 10,
-            FlexDirection.Ltr, check, &backup[0], 2, null, &r.events);
+        var fault = flex_try_layout_keep_completed(tree, 1, 8, 10,
+            FlexDirection.Ltr, check, &backup[0], 2, &r.events);
         assert(fault.kind == (current.stop ? FlexFaultKind.Minimum : FlexFaultKind.Measure));
         assert(fault.id == child && current.minimum == 2 && tree.events == null);
         assert(r.log.count == (current.stop ? 1 : 2));
@@ -2627,8 +2620,8 @@ fn event_track_label(context: usize, x: FlexConstraint, y: FlexConstraint): Flex
 }
 
 fn interrupt_track_layout(context: usize): usize {
-    var call = bits(FlexJavaCall*, context);
-    if call.tree.events.current.callbacks == 0 { return 0; }
+    var tree = bits(FlexTree*, context);
+    if tree.events.current.callbacks == 0 { return 0; }
     return interrupt_grid_measure(context);
 }
 
@@ -2639,7 +2632,6 @@ test() {
         var r: EventRun = default;
         var tree = event_tree(&r);
         tree.events = null;
-        tree.retain_completed = true;
         tree.grid_lanes = true;
         tree.scale = 0;
         var tracks: FlexTrack[2] = default;
@@ -2658,11 +2650,10 @@ test() {
         flex_layout(tree, 1, 80, FlexUndefined, FlexDirection.Ltr);
 
         var backup: FlexBackup[3];
-        var call: FlexJavaCall = { tree: tree, storage: &backup[0], ..default };
-        var check: FlexCheck = { context: bits(usize, &call), inspect: interrupt_track_layout };
+        var check: FlexCheck = { context: bits(usize, tree), inspect: interrupt_track_layout };
         flex_edit(tree, 1).direction = FlexDirection.Rtl;
-        var fault = flex_try_layout_with_events(tree, 1, 80, FlexUndefined,
-            FlexDirection.Rtl, check, &backup[0], 3, null, &r.events);
+        var fault = flex_try_layout_keep_completed(tree, 1, 80, FlexUndefined,
+            FlexDirection.Rtl, check, &backup[0], 3, &r.events);
         assert(fault.kind == FlexFaultKind.Measure && fault.id == 3 && tree.events == null);
         expect_flex(&r.log, 9, 2, FlexEventKind.Visit);
         assert(r.log.entries[9].visit == FlexVisit.Measure);
