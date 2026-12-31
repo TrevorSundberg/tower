@@ -188,11 +188,12 @@ fn page_modules(check: Check*): void {
     wasm_unit(check, "foreign-fixture", "tests/foreign_fixture.tower");
     objects(check, "foreign-fixture", "foreign-fixture", "");
 }
-// A module without WASI, which a page starts by itself.
+// A module without WASI, which a page starts by itself. The compiler links its own runtime into
+// it. {first} would take an older one, and on each system another.
 fn page_module(check: Check*, name: u8*, source: u8*): void {
     set(check, "module", name);
     set(check, "module-source", source);
-    step(check, {name: "wasm/{module}.wasm", run: "{first} {scaffolding}/{module-source} --jobs 1 --target wasm32-unknown-unknown --cc {clang} --emit exe --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/wasm/{module}.wasm --depfile {build}/wasm/{module}.wasm.d",
+    step(check, {name: "wasm/{module}.wasm", run: "{tower} {scaffolding}/{module-source} --jobs 1 --target wasm32-unknown-unknown --cc {clang} --emit exe --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/wasm/{module}.wasm --depfile {build}/wasm/{module}.wasm.d",
         makes: "wasm/{module}.wasm", depfile: "{build}/wasm/{module}.wasm.d", memory: 900, ..default});
 }
 
