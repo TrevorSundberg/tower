@@ -30,7 +30,7 @@ import store;
 struct Shared {
     folder: u8*;                // ".../check/common", or null if nothing is shared
     clone: u8*;                 // NAME-ID. It is in every path of this clone, however that is written
-    engine: Digest;             // of the files that judges() names
+    engine: Digest;             // of the files that judges() and judges_on() name
     machines: Digest;           // those that run a step for another system
     repo: u8*;                  // {repo}, or null
     look: Digest;               // of {repo} before the check. See FolderLook
@@ -44,7 +44,7 @@ struct SharedResult {
 fn any_clone(): u8* { return "{clone}"; }
 
 // Opens the common folder for the check in `state`. `sources` is {scaffolding}.
-fn shared_open(shared: Shared*, files: Files*, state: u8*, sources: u8*): void {
+fn shared_open(shared: Shared*, files: Files*, system: CheckSystem, state: u8*, sources: u8*): void {
     var start = text_length(state);
     while start > 0 && state[start - 1] != b'/' { start--; }
     var line: TextBuilder = default; defer line.dispose();
@@ -52,7 +52,8 @@ fn shared_open(shared: Shared*, files: Files*, state: u8*, sources: u8*): void {
     shared.folder = check_copy(line.span());
     var own = state + start;
     shared.clone = check_copy(own);
-    shared.engine = sources_digest(files, sources, judges());
+    line.clear();
+    shared.engine = sources_digest(files, sources, check_copy(line.text(judges()).text(" ").text(judges_on(system)).span()));
     shared.machines = sources_digest(files, sources, "check/emulated check/machines check/emulator check/emulator_protocol");
 }
 fn sources_digest(files: Files*, folder: u8*, modules: u8*): Digest {

@@ -431,7 +431,7 @@ fn run_table(words: vector(u8*)*): i32 {
     results.files = &files;
     results.folder = state;
     if words.data[1] == "short" { results.limit = 1; results.keep = 2; }
-    if words.data[1] == "clones" || words.data[1] == "busy" || words.data[1] == "always" { shared_open(&engine.shared, &files, state, state); }
+    if words.data[1] == "clones" || words.data[1] == "busy" || words.data[1] == "always" { shared_open(&engine.shared, &files, check.system, state, state); }
     var message: TextBuilder = default; defer message.dispose();
     if !results_open(&results, &message) { print_text(message.c_text()); return 9; }
     engine.check = &check;

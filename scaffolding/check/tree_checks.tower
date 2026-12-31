@@ -307,9 +307,16 @@ fn check_edits(tester: Tester*): void {
     tester.run("--strict", null, 0, "Strictly passed: 2 steps ran");
     // What runs and judges the steps is a part of every result. For the check program of these files
     // that is the program which somebody has started, and for all others these files say it.
-    tester.put("/scaffolding/library/child_process.tower", "other");
-    tester.run(null, null, 0, "Passed: 2 steps ran, 0 results were still valid");
-    assert(file_remove(plain_text(tester.clone, "/scaffolding/library/child_process.tower")) == 0, "remove a file");
+    // Files of another system have no part in results that count only here.
+    var judging: u8*[3] = {"/scaffolding/library/child_process.tower",
+        on_windows() ? "/scaffolding/host/process_windows.tower" : "/scaffolding/host/process_posix.tower",
+        on_windows() ? "/scaffolding/host/process_posix.tower" : "/scaffolding/host/process_windows.tower"};
+    for (var i = 0 .. 3) {
+        tester.put(judging[i], "other");
+        tester.run(null, null, 0, i != 2 ? "Passed: 2 steps ran, 0 results were still valid" : "Passed: 0 steps ran, 2 results were still valid");
+        assert(file_remove(plain_text(tester.clone, judging[i])) == 0, "remove a file");
+        tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
+    }
     var inner = tester.kept(on_windows() ? "/program/check.exe" : "/program/check"); var me = tester.me;
     for (var i = 0 .. 2) {
         if i == 1 { tester.program(plain_text(tester.base, "/other/check.exe"), "other"); tester.me = plain_text(tester.base, "/other/check.exe"); }

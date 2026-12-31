@@ -87,8 +87,8 @@ fn look_at_helpers(check: Check*): void {
     }
 }
 
-// The files of judges(), so that one which is gone is a fault of the table. Another fault is a
-// module that the engine uses and that is in none of these two lists.
+// The files of judges() and judges_on(), so that one which is gone is a fault of the table. Another
+// fault is a module that the engine imports and that is neither in the first list nor in `others`.
 fn judging_files(check: Check*): u8* {
     // These decide the words and files of a step, which its key has, or what is printed and how fast.
     var others = "bedrock foundation foundation_syntax tower types check/emulated check/emulator check/emulator_protocol check/machines check/programs check/steps library/atomics library/bytes_types library/clock library/computer library/decimal_text library/fixed_decimal library/float_bits library/float_decimal library/float_text library/hex_text library/integer_bits library/json library/json_types library/json_writer library/libc library/loopback library/platform library/stable_sort library/text_builder library/threads";
@@ -99,8 +99,11 @@ fn judging_files(check: Check*): u8* {
         if !in_words(judges(), name) && !in_words(others, name) { check_fault(check, "check/engine", "judges() in digests.tower lacks", name); }
     }
     var reads: TextBuilder = default; defer reads.dispose();
-    var names = span_split(judges(), " ");
-    foreach (var &name in &names) { reads.text("{scaffolding}/").text(*name).text(".tower "); }
+    var lists: u8*[2] = {judges(), judges_on(check.system)};
+    foreach (var list in &lists) {
+        var names = span_split(list, " ");
+        foreach (var &name in &names) { reads.text("{scaffolding}/").text(*name).text(".tower "); }
+    }
     return check_copy(reads.span());
 }
 fn in_words(words: u8*, name: u8*): bool {

@@ -63,7 +63,16 @@ fn finish_digest(state: Sha256*): Digest {
 // gives a step other words or files, and so another key. area_check.tower compares this list with
 // what the engine uses.
 fn judges(): u8* {
-    return "check/engine check/digests check/unpacked check/order check/results check/store check/shared check/depfile library/byte_span library/bytes library/child_process library/file_system library/file_tree library/process_environment library/sha256 library/text_map library/utf8 library/vector host/files_linux host/files_macos host/files_posix host/files_windows host/process_linux host/process_macos host/process_posix host/process_windows";
+    return "check/engine check/digests check/unpacked check/order check/results check/store check/shared check/depfile library/byte_span library/bytes library/child_process library/file_system library/file_tree library/process_environment library/sha256 library/text_map library/utf8 library/vector";
+}
+// The same for one system. Results count only on the system where a step has passed, so a change for
+// another one repeats nothing.
+fn judges_on(system: CheckSystem): u8* {
+    match system {
+        CheckSystem.Windows => { return "host/files_windows host/process_windows"; }
+        CheckSystem.Linux => { return "host/files_linux host/files_posix host/process_linux host/process_posix"; }
+        _ => { return "host/files_macos host/files_posix host/process_macos host/process_posix"; }
+    }
 }
 
 struct KnownFile {

@@ -443,7 +443,7 @@ fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
     var place: Place = {state: state, ..default};
     var mark: FilesMark = default; defer bytes_dispose(&mark.text);
     read_mark(&place, &mark);
-    shared_open(&opened.engine.shared, &opened.files, state, filled(check, null, "{repo}/scaffolding"));
+    shared_open(&opened.engine.shared, &opened.files, check.system, state, filled(check, null, "{repo}/scaffolding"));
     opened.engine.shared.repo = filled(check, null, "{repo}");
     opened.engine.shared.look = mark.look;
     return true;
