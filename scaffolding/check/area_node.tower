@@ -97,6 +97,15 @@ fn compiler_tests(tests: NodeTests*): void {
         sources: "playground/tests/fixtures/c_source/ examples/increment", ..default});
     node_test(tests, {name: "compiler-bytes", count: 3, images: "tower llvm", threads: 2,
         sources: "library/bytes_cases/ library/bytes", ..default});
+    sources(tests, "tests: entities entities.expected entity_engine_outputs entity_store_test entity_views");
+    sources(tests, "entity_views.expected generic_registry generic_registry.expected");
+    node_test(tests, {name: "compiler-entities", count: 3, images: "tower llvm", threads: 2, memory: 2600, limit: 1800, ..default});
+    sources(tests, "tests/semantic_invalid/ tests: backend_import_constants backend_popcount backend_stack compiler_batch");
+    sources(tests, "language_collections language_control language_enums layout_depth_source semantics work_schedule_matrix");
+    sources(tests, "tests/syntax_invalid: match_default.expected while_braces.expected");
+    node_test(tests, {name: "compiler-semantics", count: 12, images: "tower llvm", threads: 2, memory: 3300, limit: 3000, ..default});
+    node_test(tests, {name: "compiler-entity-matrix", count: 1, images: "tower llvm", sources: "tests/entity_storage_matrix",
+        threads: 2, memory: 3300, limit: 3000, ..default});
     node_test(tests, {name: "compiler-utf8", count: 3, images: "tower llvm", threads: 2,
         sources: "tests: utf8_roundtrip utf8_roundtrip.expected utf8_wasm_cases", ..default});
     sources(tests, "tests/stress/ tests/semantic_invalid/ tests/generic_body_browser/ tests/compiletime_browser/ tests:");

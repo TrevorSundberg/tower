@@ -1600,6 +1600,7 @@ build-packaging.test.mjs: deployment bundles remove stale backends, require comp
 compiler-entities.test.mjs: the shared entity library runs under both interpreter layouts and LLVM	Node tests
 compiler-entities.test.mjs: world views defer reclamation and registries reclaim program-owned types	Node tests
 compiler-entities.test.mjs: the browser compiler exposes its real Tower entity store and component query index	Node tests
+compiler-entity-matrix.test.mjs: Tower entity_storage_matrix agrees across graph, fast, LLVM and Foundation text	Node tests
 dynamic-program.test.mjs: a dynamic program reloads an edited module in the browser runtime, all tiers	Node tests
 dynamic-program.test.mjs: a dynamic program reloads an edited module in the browser runtime, fast tiers	Node tests
 dynamic-program.test.mjs: TOWER_DYNAMIC=0 keeps the built module	Node tests

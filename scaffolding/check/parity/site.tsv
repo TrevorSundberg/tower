@@ -6,6 +6,9 @@ bytecode.test.mjs: *	node/bytecode
 c-source.test.mjs: *	node/c-source
 comparison.test.mjs: *	node/comparison
 compiler-bytes.test.mjs: *	node/compiler-bytes
+compiler-entities.test.mjs: *	node/compiler-entities
+compiler-entity-matrix.test.mjs: *	node/compiler-entity-matrix
+compiler-semantics.test.mjs: *	node/compiler-semantics
 compiler-threads.test.mjs: *	node/compiler-threads
 compiler-utf8.test.mjs: *	node/compiler-utf8
 compiler-workers.test.mjs: *	node/compiler-workers
