@@ -233,11 +233,12 @@ fn rename_for_races(module: void*): void {
 }
 fn refuses_races(module: void*): bool {
     // Nothing in Tower needs these so far. A checker that does not know them would report
-    // races that are none.
+    // races that are none. WaitOnAddress is no such function: it only sleeps, and whoever
+    // calls it orders himself by the atomic value there.
     var unknown = "Threads order each other by this function, and scaffolding/race_checker does not know it yet:";
     return refuses(module, "AcquireSRWLockShared TryAcquireSRWLockExclusive TryAcquireSRWLockShared", false, unknown)
         || refuses(module, "EnterCriticalSection TryEnterCriticalSection SleepConditionVariableCS InitOnceExecuteOnce", false, unknown)
-        || refuses(module, "SetEvent ReleaseSemaphore ReleaseMutex WaitOnAddress ExitThread", false, unknown)
+        || refuses(module, "SetEvent ReleaseSemaphore ReleaseMutex ExitThread", false, unknown)
         || refuses(module, "pthread_mutex_trylock pthread_mutex_timedlock pthread_cond_wait pthread_cond_timedwait", false, unknown)
         || refuses(module, "pthread_rwlock_rdlock pthread_rwlock_wrlock pthread_spin_lock pthread_once pthread_exit sem_timedwait", false, unknown)
         || refuses(module, "os_unfair_lock_trylock dispatch_async dispatch_sync dispatch_once", false, unknown)
