@@ -201,8 +201,9 @@ fn backend_link_module(b: Backend*, n: FoundationNode*, records: FunctionAttribu
 }
 
 // Generic x64 predates SSE4.1. These scalar intrinsics can become calls to
-// libm, which the standalone ELF and COFF linkers do not have. Their Tower
-// bodies already implement the same rounding rules for the interpreter.
+// libm, which the standalone linkers do not have, and macOS 11 lacks roundeven
+// altogether. Their Tower bodies already implement the same rounding rules for
+// the interpreter.
 fn backend_portable_rounding(name: u8*, function: void*, signature: void*): bool {
     if LLVMCountParams(function) != 1 { return false; }
     var result = LLVMGetReturnType(signature);

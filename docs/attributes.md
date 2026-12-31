@@ -407,9 +407,9 @@ import library.link_name;
 }
 ```
 
-When the standalone compiler links a generic Linux x64 or Windows x64
-executable, scalar `llvm.floor`, `llvm.ceil`, `llvm.trunc` and `llvm.roundeven`
-on `f32` and `f64` use the inline Tower bodies. These targets have no math
+When the standalone compiler links a generic x64 executable for Linux,
+Windows or macOS, scalar `llvm.floor`, `llvm.ceil`, `llvm.trunc` and `llvm.roundeven`
+on `f32` and `f64` use the inline Tower bodies. These programs have no math
 library to provide the calls LLVM can generate without SSE4.1. Object
 and library output keep the intrinsics. This fallback requires a body.
 A plain `extern fn floorf` still needs a provider.

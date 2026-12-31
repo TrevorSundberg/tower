@@ -131,7 +131,7 @@ struct Backend {
     simd_records: vector(void*); // 16-byte vector records whose locals receive the SROA hint.
     simd_fields: vector(void*); // Field addresses of those records (simd_coalesce_fields).
     simd_round: bool; // Vector ceil/floor/trunc/nearest have instructions (SSE4.1, NEON, wasm simd128); otherwise reference bodies.
-    x64_without_libm: bool; // A standalone session links a generic x64 executable without the system math library.
+    x64_without_libm: bool; // A standalone session links a generic x64 executable, on every system without a math library.
     reload: BackendReloadPlan*; // Borrowed through lowering; see backend_enable_reload.
     reload_slots: vector(BackendAssociation); // Host: dynamic function -> slot global.
 }
