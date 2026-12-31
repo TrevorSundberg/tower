@@ -1,0 +1,82 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.file_tree;
+import library.program;
+import library.text_builder;
+import library.text_map;
+import library.vector;
+import programs;
+import steps;
+
+// Does a program for Linux find its libraries on a computer that has only glibc?
+//
+//     needed_libraries LLVM_READOBJ PROGRAM FOLDER
+//
+// FOLDER has the libraries that come with the program. Says which others the program or one of
+// these needs. A computer with a desktop has them all, so there nobody would notice.
+
+fn in_glibc(name: ByteSpan): bool {
+    var names = span_split("libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libresolv.so.2 libutil.so.1", " ");
+    foreach (var &own in &names) { if span_equal(name, *own) { return true; } }
+    return span_starts_with(name, "ld-linux-");
+}
+
+fn needed_libraries(): i32 {
+    var given: ByteBuffer[3];   // stay until the program ends
+    for (var i: usize = 0 .. 3) {
+        given[i] = default;
+        if !program_argument(i, &given[i]) { program_print("Usage: needed_libraries LLVM_READOBJ PROGRAM FOLDER"); return 2; }
+    }
+    var folder = given[2].data;
+    var files: FileList = default;
+    var error = directory_list(folder, true, &files);
+    if error != 0 { program_print(problem(folder, file_error_text(error))); return 1; }
+    var words: vector(u8*) = default; var there: TextMap = default;
+    var first: u8*[3] = {given[0].data, "--needed-libs", given[1].data};
+    foreach (var word in &first) { if !vector_push(&words, word) { no_memory(); } }
+    for (var i: usize = 0 .. files.count) {
+        if files.entries[i].directory { continue; }
+        var path: ByteBuffer = default;
+        if !path_join(&path, folder, file_list_name(&files, i)) || !vector_push(&words, path.data) { no_memory(); }
+        var name = last_name(path.data);
+        if !there.put(name.data, name.length, 1) { no_memory(); }
+    }
+    var count = words.length - 3;
+    if !vector_push(&words, null) { no_memory(); }
+
+    var options: ProcessOptions = default; var out: ByteBuffer = default;
+    var status = run_captured(words.data, &options, "needed.txt", &out);
+    var read: usize = 0; var missing: usize = 0;
+    var file: ByteSpan = default; var in_list = false;
+    var lines = span_lines({data: out.data, length: out.length});
+    foreach (var &line in &lines) {
+        if span_starts_with(line, "File: ") { file = last_name(line); continue; }
+        if span_starts_with(line, "NeededLibraries [") { in_list = true; read++; continue; }
+        if span_equal(line, "]") { in_list = false; }
+        if !in_list { continue; }
+        var name = span_slice(line, 2, line.length);
+        var known: u32;
+        if in_glibc(name) || there.get(name.data, name.length, &known) { continue; }
+        missing++;
+        var text: TextBuilder = default; defer text.dispose();
+        program_print(text.text(file).text(" needs ").text(name).text(", which nobody has").c_text());
+    }
+    if status != 0 || read != count + 1 || count == 0 { say_bytes(out.data, out.length); program_print("LLVM did not read every file"); return 1; }
+    if missing != 0 { return 1; }
+    var text: TextBuilder = default; defer text.dispose();
+    program_print(text.text("Nothing is missing in ").value(count).text(" libraries").c_text());
+    return 0;
+}
+fn problem(path: u8*, why: u8*): u8* {
+    var text: TextBuilder = default; defer text.dispose();
+    return check_copy(text.text(path).text(": ").text(why).span());
+}
+fn last_name(path: ByteSpan): ByteSpan {
+    var at = path.length;
+    while at > 0 && !path_separator(path.data[at - 1]) { at--; }
+    return span_slice(path, at, path.length);
+}
+program_exit(needed_libraries());

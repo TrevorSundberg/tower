@@ -4,6 +4,7 @@ import library.file_tree;
 import library.text_builder;
 import library.vector;
 import build;
+import downloads;
 import order;
 import steps;
 import used_files;
@@ -19,11 +20,29 @@ fn area_browser(check: Check*): void {
     set(check, "browser", "{chromium}/chrome-headless-shell{exe}");
     set(check, "pages", "{repo}/playground/tests/browser");
     tool(check, "browser/cards", "tests/platform/browser_cards.tower");
+    without_desktop(check);
     bridge(check);
     linked_entries(check);
     browser_provider(check);
     program_pages(check);
     website(check);
+}
+
+// On Linux the browser takes from its download what a computer without a desktop lacks. Here it
+// gets only that, so a computer with a desktop shows as well that it is enough.
+fn without_desktop(check: Check*): void {
+    if value_of(check, "chrome-libraries") == null { return; }
+    tool(check, "browser/needed-libraries", "check/needed_libraries.tower");
+    step(check, {name: "browser/libraries", run: "{build}/browser/needed-libraries {llvm}/bin/llvm-readobj {chrome} {chromium}/lib",
+        shows: "Nothing is missing", ..default});
+    step(check, {name: "browser/a missing library", run: "{build}/browser/needed-libraries {llvm}/bin/llvm-readobj {chrome} {chromium}/lib/nss",
+        status: 1, shows: "chrome-headless-shell needs libX11.so.6, which nobody has", ..default});
+    font_list(check, "browser/own-fonts.conf", "");
+    step(check, {name: "browser/without a desktop", with: "LD_LIBRARY_PATH={chromium}/lib FONTCONFIG_FILE={build}/browser/own-fonts.conf", memory: 900,
+        run: line_of("{chrome} --no-sandbox --disable-gpu --dump-dom 'data:text/html,<body style=font-size:50px>",
+            "<span style=font-family:Arial>iii</span> <span style=font-family:serif>iii</span> <span style=font-family:monospace>iii</span>",
+            "<script>var x=[...document.querySelectorAll(\"span\")].map(s=>s.offsetWidth);document.body.textContent=(0<x[0]&&x[0]<x[1]&&x[1]<x[2]?\"Three fonts \":\"Wrong widths \")+x</script>'"),
+        shows: ">Three fonts ", ..default});
 }
 
 fn line_of(first: u8*, second: u8*, third: u8*): u8* {

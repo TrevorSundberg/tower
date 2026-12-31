@@ -88,6 +88,8 @@ New checked-in compilers have the change in them. Then the first of the two fail
 
 Nothing has to be installed. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already.
 
+Linux has to have glibc 2.34 or later, so Ubuntu 22.04, Debian 12 or RHEL 9. The first compiler and Microsoft's shader compiler need that. The browser's folder also has the libraries and fonts of a desktop that it needs, so it runs on a server and in a container too. What the computer has itself comes first, because the driver of a graphics card needs that.
+
 When the network goes away, a download tries again for three minutes. npm gives up sooner, so its rows start it with `{check} do again`, see [helpers.tower](../../scaffolding/check/helpers.tower).
 
 We made one of them ourselves. `{llvm-wasm}` is LLVM as libraries for WebAssembly, which the compiler in web pages contains:

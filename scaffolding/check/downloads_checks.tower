@@ -2,11 +2,12 @@ import tower;
 import library.testing;
 import library.archive_keep;
 import library.byte_span;
+import library.text_builder;
 import downloads;
 import steps;
 
 fn set_places(check: Check*, exe: u8*): void {
-    set(check, "tools", "/tools"); set(check, "build", "/build"); set(check, "self", "/check"); set(check, "exe", exe);
+    set(check, "tools", "/tools"); set(check, "build", "/build"); set(check, "self", "/check"); set(check, "check", "/helpers"); set(check, "exe", exe);
     set(check, "repo", "/no files"); set(check, "system", check.system == CheckSystem.Windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos");
 }
 // The rows for every system, not only for this one: whole addresses, whole checksums, and
@@ -81,9 +82,39 @@ fn first_compilers(): void {
     assert(old.faults.length == 0 && old.steps.length == 2 && span_equal(value_of(&old, "first"), "/no files/bootstrap/linux-x64/tower"));
     assert(old.steps.data[0].environment.length == 0);
 }
+// A Linux without a desktop has neither the libraries nor the fonts that the browser needs.
+fn browser_case(system: CheckSystem, given: u8*, wanted: usize): void {
+    var check: Check = {system: system, ..default};
+    set_places(&check, "");
+    set(&check, "given-first", "/first");
+    if given != null { set(&check, "given-chromium", given); }
+    tools(&check);
+    var before = check.steps.length;
+    step(&check, {name: "a page", run: "node page.mjs", with: "TOWER_BROWSER={chromium}/chrome-headless-shell A=1", silent: true, ..default});
+    step(&check, {name: "its version", run: "{chrome} --version", silent: true, ..default});
+    step(&check, {name: "another program", run: "{chromium}/other", with: "TOWER_BROWSER=/mine/chrome-headless-shell", silent: true, ..default});
+    assert(check.faults.length == 0, check.faults.data);
+    var steps = check.steps.data + before;
+    assert(steps[0].environment.length == 2 + wanted && steps[1].environment.length == wanted && steps[2].environment.length == 1, "what the browser gets");
+    if wanted == 0 { return; }
+    // The system's own libraries come first.
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("LD_LIBRARY_PATH=/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu:/lib64:/usr/lib64:").text(value_of(&check, "chromium")).text("/lib");
+    assert(span_equal(steps[1].environment.data[0], line.span()), steps[1].environment.data[0]);
+    assert(span_equal(steps[0].environment.data[3], "FONTCONFIG_FILE=/build/browser/fonts.conf"), "its fonts");
+    // A step that sets one of the two itself keeps its own.
+    step(&check, {name: "own libraries", run: "{chrome} --version", with: "LD_LIBRARY_PATH=/mine", silent: true, ..default});
+    var own = &check.steps.data[check.steps.length - 1];
+    assert(own.environment.length == 2 && span_equal(own.environment.data[0], "LD_LIBRARY_PATH=/mine"), "its own libraries");
+}
+
 fn downloads_checks(): void {
     given_folder();
     first_compilers();
+    browser_case(CheckSystem.Linux, null, 2);
+    browser_case(CheckSystem.Linux, "/mine", 0);
+    browser_case(CheckSystem.Windows, null, 0);
+    browser_case(CheckSystem.MacOS, null, 0);
     downloads_case(CheckSystem.Windows, false, ".exe");
     downloads_case(CheckSystem.Windows, true, ".exe");
     downloads_case(CheckSystem.Linux, false, "");

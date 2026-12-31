@@ -15,7 +15,8 @@ import steps;
 //     {first}             the compiler that everything starts with. {first-folder} is its folder
 //     {llvm} {clang}      LLVM's folder with bin, lib and include, and its compiler
 //     {node} {npm}        Node 22, and npm's script: "{node} {npm} ci"
-//     {chromium}          chrome-headless-shell{exe}, Vulkan's loader and SwiftShader
+//     {chromium} {chrome} the folder of the browser, with Vulkan's loader and SwiftShader, and
+//                         the browser itself. On Linux also libraries and a font that it needs
 //     {spirv}             shader tools: bin/spirv-val, spirv-as, spirv-dis and spirv-cross, and
 //                         dxc and dxv where Microsoft has them: Windows and Linux x64.
 //                         SPIRV-Cross is also there as a C library, in bin or lib
@@ -101,6 +102,7 @@ fn tools(check: Check*): void {
     first_compiler(check);
     version(check, "llvm", "{clang} --version", "clang version 19.1.1");
     node(check);
+    set(check, "debian", "https://snapshot.debian.org/archive/debian/20230701T000000Z/pool/main");
     chromium(check);
     spirv(check);
     vulkan_layers(check);
@@ -363,15 +365,94 @@ fn chromium(check: Check*): void {
         {"mac-x64", "89c56fb080ab4e9ba76656d5669af2b2dfc313c11434871e8f4e351c08a5ffca", ""},
         {"mac-arm64", "b08e7beaf02a19e2ee5ed6955f9c3853ab9176cd5bb57ba87afbb82e9f81cc29", ""}
     };
+    var windows = check.system == CheckSystem.Windows; var linux = check.system == CheckSystem.Linux;
+    var files: Archive[64] = default;
+    files[0] = systems[windows ? 0 : (linux ? 1 : 3) + (check.arm64 ? 1 : 0)];
+    var count: usize = 1;
     // Chrome uses Microsoft's shader compiler when a page draws on a graphics card, and looks for it
     // beside itself. The archives for Windows leave it out.
-    var files: Archive[2] = {systems[check.system == CheckSystem.Windows ? 0 : (check.system == CheckSystem.Linux ? 1 : 3) + (check.arm64 ? 1 : 0)],
-        windows_dxc("bin/x64/dxcompiler.dll=dxcompiler.dll")};
+    if windows { files[1] = windows_dxc("bin/x64/dxcompiler.dll=dxcompiler.dll"); count = 2; }
+    if linux { count += linux_desktop(check, &files[1]); }
     set(check, "chromium-system", files[0].url);
     files[0].url = "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/{chromium-system}/chrome-headless-shell-{chromium-system}.zip";
     files[0].keep = "chrome-headless-shell-{chromium-system}/=";
-    download(check, "chromium", &files[0], check.system == CheckSystem.Windows ? 2 : 1);
-    version(check, "chromium", "{chromium}/chrome-headless-shell{exe} --version", " 159.0.8154.6");
+    download(check, "chromium", &files[0], count);
+    set(check, "chrome", "{chromium}/chrome-headless-shell{exe}");
+    if linux && value_of(check, "given-chromium") == null {
+        // What the computer has itself comes first. The driver of a graphics card needs it.
+        set(check, "chrome-libraries", "LD_LIBRARY_PATH=/lib/{desktop-cpu}:/usr/lib/{desktop-cpu}:/lib64:/usr/lib64:{chromium}/lib");
+        set(check, "chrome-fonts", "FONTCONFIG_FILE={build}/browser/fonts.conf");
+        font_list(check, "browser/fonts.conf", "<include ignore_missing=\"yes\">/etc/fonts/fonts.conf</include>");
+    }
+    version(check, "chromium", "{chrome} --version", " 159.0.8154.6");
+}
+// The fonts for the browser on Linux: what `first` says, and those of the download for what is not there.
+fn font_list(check: Check*, file: u8*, first: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{check} do write {build}/").text(file).text(" '<fontconfig>").text(first).text("<dir>{chromium}/fonts</dir>");
+    var names: u8*[6] = {"Arial", "Sans", "Times New Roman", "Serif", "monospace", "Mono"};
+    for (var i: usize = 0; i < countof(names); i += 2) {
+        line.text("<alias><family>").text(names[i]).text("</family><default><family>Liberation ").text(names[i + 1]).text("</family></default></alias>");
+    }
+    step(check, {name: file, run: line.text("</fontconfig>'").c_text(), makes: file, ..default});
+}
+
+// What the browser needs from a desktop: libraries, and a font with the measures of Arial, Times New
+// Roman and Courier New. A server or a container for Linux has none of it. These are Debian 10's
+// packages, whose libraries work with glibc 2.28 and later. area_browser.tower checks that they are all.
+struct DebianLibrary { package: u8*; folder: u8*; x64: u8*; arm64: u8*; }
+fn linux_desktop(check: Check*, out: Archive*): usize {
+    set(check, "desktop-cpu", check.arm64 ? "aarch64-linux-gnu" : "x86_64-linux-gnu");
+    var libraries: DebianLibrary[39] = {
+        {"a/alsa-lib/libasound2_1.1.8-1", "usr/lib", "6cc281b4a6d1faffe4fc6d83ec71365c1af0ee6d7806fa122fef00f85a0dde62", "af663d07d10b085f590c539772dbf70b279df187210ea818446dfd896487adee"},
+        {"a/at-spi2-atk/libatk-bridge2.0-0_2.30.0-5", "usr/lib", "52ed3333fd0e1430b573343fc65d594a075ee5f493b8cbff0f64d5f41f6f3f8f", "452ffe377b95e2036fa2239223cc351b1a1f3ef1e6800e0fb254ff24f0883409"},
+        {"a/atk1.0/libatk1.0-0_2.30.0-2", "usr/lib", "51603cc054baa82cee4cd50ac41578266e1321ef1c74bccbb78a3dcf1729d168", "ec26f968cbe2bad9e39890a1ba8a7f4716994fc824186c29352e9a0a4755d27e"},
+        {"a/at-spi2-core/libatspi2.0-0_2.30.0-7", "usr/lib", "8ff1ab1508799679e3209188c5f4765c3da16a7876e220c49d805ef03cced397", "7b608a590700de1bfb432a2e103d6bdedcd140c6a3a2c42983f4d78187394f6b"},
+        {"u/util-linux/libblkid1_2.33.1-0.1", "lib", "0b15f3eb3cf2fbe540f99ae1c9fd5ec1730f2245b99e31c91755de71b967343a", "c2b8da51e4150020c38dbbdd4c072eaff2dc8ba86bb1ea750777e643833b3e76"},
+        {"libb/libbsd/libbsd0_0.9.1-2+deb10u1", "usr/lib", "cb94f17522cf81be0c9c69ab7ca52745c70bdbfb4c2ba00d2062c2e9dcfe9c6f", "38a16bfa67657ba928b4ff880a93769d729fde1bb1d46d87a7bbca5e85634f20"},
+        {"d/dbus/libdbus-1-3_1.12.20-0+deb10u1", "lib", "e394bd35626e3ccf437e1e7776e6573636e6413b0ebe2483bd54ac243eed1007", "8d1c11bd21a668894ac9b9a392c10521b77b3ab57b51ec14ca2db7f4f5a45de8"},
+        {"libd/libdrm/libdrm2_2.4.97-1", "usr/lib", "759caef1fbf885c515ae7273cdf969d185cf7276b432a813c46651e468c57489", "c1521eb6b63dc794e9487e6fd6956201b97fc230d514ccf5bf767111e0f86efb"},
+        {"e/expat/libexpat1_2.2.6-2+deb10u4", "lib", "57487f376fd22c3f104355f9febb8ff2f52f3c1b02aaaca63a2248fec68c9a74", "35469262108a91a75d38fefb46e4bdf3f3b99351792a2c0f73339d2d53adb93d"},
+        {"libf/libffi/libffi6_3.2.1-9", "usr/lib", "d4d748d897e8e53aa239ead23a18724a1a30085cc6ca41a8c31b3b1e1b3452f4", "c5f7f4158dc6821bf37dd44ce0fe4399b5798d4ae7e821ad85b63059a2b31c0f"},
+        {"m/mesa/libgbm1_18.3.6-2+deb10u1", "usr/lib", "74c468c77990d871243ae31c108b7b770f5a0ff02fd36316f70affe52bce1999", "c9c9a3fbc0c7187f28f0ad71f459a3a364803326d2e9175e458b043aa392478c"},
+        {"g/gcc-8/libgcc1_8.3.0-6", "lib", "b1bb7611f3372732889d502cb1d09fe572b5fbb5288a4a8b1ed0363fecc3555a", "2851ac25d12958586c035de5ec4f2fc17272dec48f776dd0dd24c62f62674fd9"},
+        {"libg/libgcrypt20/libgcrypt20_1.8.4-5+deb10u1", "lib", "b29220a4042423b5466869c27bc4b10115e2e3a4c43eda80569b7a98ab35af93", "189ee02caba07d348840f016c141c51557fcc933fbe43039cacea8319dc419ad"},
+        {"g/glib2.0/libglib2.0-0_2.58.3-2+deb10u3", "usr/lib", "566e664cc69e23fade34be92711f359ec02a9854222244f3603fdf640cc6688a", "011943577b494c84a0fcdfc97c86847a67cf626131a45789e80792d33dc834fb"},
+        {"libg/libgpg-error/libgpg-error0_1.35-1", "lib", "996b67baf6b5c6fda0db2df27cce15701b122403d0a7f30e9a1f50d07205450a", "94dd06fac945a74eecdbaff67dec72e4261d995e7519814c569fba424cdca508"},
+        {"l/lz4/liblz4-1_1.8.3-1+deb10u1", "usr/lib", "557d5f046945714745b02465cb6e718b0dc3ce11298f9722694a10d1498d083d", "86b6c6e8ac0631f92b27160dea304d35ca6ee9a388d7eb9b3056a217d81880cf"},
+        {"x/xz-utils/liblzma5_5.2.4-1+deb10u1", "lib", "c054750abd5b2c5b2b023329d04e4a8b432df11cd4a64bf842478a4b60a8e140", "dc81fe6c195f0d2498b2043bbc1443d881d7196dbc445f052dd58f574b3ab95a"},
+        {"u/util-linux/libmount1_2.33.1-0.1", "lib", "b8b28669dc4995a7a48d47d9199d1806d4fce9c4051277279d4dcc514c086ba3", "0477554f98742ec2a93d3812e5eee8126d39b99a3fe3f252190180945f47f9b7"},
+        {"n/nspr/libnspr4_4.20-1", "usr/lib", "e6188fdd91ec215d12d4eca5211c2406874eb17f5b1c09d6355641a349adcec0", "52c11e240b31e67fb5d505699ec0b739b69b1c73d8a924ea449f355ba8233c58"},
+        {"n/nss/libnss3_3.42.1-1+deb10u5", "usr/lib", "665a09fc51d273fc71abcda80abcae1c50f380b2d5e660c908b729aeaf6fb6c1", "cfb593203b033c8784a74654cf4c18f52b530c68594b2c3a3047c9edbe7f5b25"},
+        {"p/pcre3/libpcre3_8.39-12", "lib", "5496ea46b812b1a00104fc97b30e13fc5f8f6e9ec128a8ff4fd2d66a80cc6bee", "cf959aa722666827ec498a255ec14d20dd4ec3859446bb33de5332417588ff9f"},
+        {"libs/libselinux/libselinux1_2.8-1+b1", "lib", "05238a8c13c32418511a965e7b756ab031c140ef154ca0b3b2a1bb7a14e2faab", "95148ff53d7604e4f61f6a37c1d6768b3b55cd68a057b0cf8d14812f91bb7504"},
+        {"s/sqlite3/libsqlite3-0_3.27.2-3+deb10u1", "usr/lib", "19268b796e62f754400c67c69cb759220089cf10aaa5dfd72a84ab1a818caa08", "986a89ba0b20c24925c7dbeeafeb1fdc6d696971e060a15fb1abd150821d9cf0"},
+        {"s/systemd/libsystemd0_241-7~deb10u8", "lib", "fadce8dbc36955ac93ece6ab2516f927c85480df9419a578c95c388834b4980e", "13d2b97bbabd76b99df815c9e73c3502ab9081fa3bb885eae59370b0e290efd5"},
+        {"s/systemd/libudev1_241-7~deb10u8", "lib", "18a81cef276a3af9f5ff61fef4771518b78f3738a051195dafd301bfb7815b29", "4a673e524d3d83d33be9488d972e608404fc9e4638b4d867fc42ccff5ddb195d"},
+        {"u/util-linux/libuuid1_2.33.1-0.1", "lib", "90b90bef4593d4f347fb1e74a63c5609daa86d4c5003b14e85f58628d6c118b2", "28d3a69bae1bdc9185e70d97214773a563a7f8a72682b2deef394a4f7c9c79b8"},
+        {"w/wayland/libwayland-server0_1.16.0-1", "usr/lib", "93c7bb9dfd107f1e7d2b3e0a9af6efc653d75cc5e58f653cfd14afc12d125655", "26b0676cc7471ec928b8ee5104543908ba7a8826687ba3c620457a0af128bc7d"},
+        {"libx/libx11/libx11-6_1.6.7-1+deb10u2", "usr/lib", "423d2cfea0a0c19613a5c053cc88b1bf75e6a4b2782ee615a4e6516e0b50a5b6", "a264c65fa5f52d7b35baa0938436d96f4db3dacdd263315525238e0ae838c6e5"},
+        {"libx/libxau/libxau6_1.0.8-1+b2", "usr/lib", "a7857b726c3e0d16cda2fbb9020d42e024a3160d54ef858f58578612276683e8", "8cd53255084f15705a998ee199d01b5b44568a53f01a0822919f6cccb56e6703"},
+        {"libx/libxcb/libxcb1_1.13.1-2", "usr/lib", "87d9ed9340dc3cb6d7ce024d2e046a659d91356863083715d2c428a32e908833", "3af53969325fb8613b9a01b5cb481efb017fd8c0a3d01ec1bc4b8e8f77732a54"},
+        {"libx/libxcomposite/libxcomposite1_0.4.4-2", "usr/lib", "043c878356954f4521c401b160d554809115c472ca384d9f793c1c7542316eb9", "4ab9c85ddc1df62eb4507776f4cdeaf27994a1f955394d00ab5b6f0175fb7a6a"},
+        {"libx/libxdamage/libxdamage1_1.1.4-3+b3", "usr/lib", "e9539838d47cb10b4273c320f8e885ef85df7bd3a95f0ea9bcbc144db82c03ae", "2e3dd1cf98918e017a29ccb0c4c38d87224edc1db23179da536f4204998e9039"},
+        {"libx/libxdmcp/libxdmcp6_1.1.2-3", "usr/lib", "ecb8536f5fb34543b55bb9dc5f5b14c9dbb4150a7bddb3f2287b7cab6e9d25ef", "e92569ac33247261aa09adfadc34ced3994ac301cf8b58de415a2d5dbf15ccfc"},
+        {"libx/libxext/libxext6_1.3.3-1+b2", "usr/lib", "724901105792e983bd0e7c2b46960cd925dd6a2b33b5ee999b4e80aaf624b082", "6e5ae8986e15f1c2b05bbea57da5a25f0649646dd002b1be0ac0301980afd7ec"},
+        {"libx/libxfixes/libxfixes3_5.0.3-1", "usr/lib", "3b307490c669accd52dc627ad4dc269a03632ca512fbc7b185b572f76608ff4e", "e77373efa08e0c550b979a233adbb31c8d9a01682428d58605a4019c1c798926"},
+        {"libx/libxkbcommon/libxkbcommon0_0.8.2-1", "usr/lib", "a93729f1d325598ad9c6a7ffe00c464fbe276181a3a124855041c1e303175f0c", "1565915758fbef4f34be3ca19c3cee1447ac3848c1ae84ebd5bf139001f94604"},
+        {"libx/libxrandr/libxrandr2_1.5.1-1", "usr/lib", "8fdd8ba4a8ad819731d6bbd903b52851a2ec2f9ef4139d880e9be421ea61338c", "04c9c59ba1e9648e0ec80d66fa34bab7bf039822f32eb31f706656968052e915"},
+        {"libx/libxrender/libxrender1_0.9.10-1", "usr/lib", "3ea17d07b5aa89012130e2acd92f0fc0ea67314e2f5eab6e33930ef688f48294", "fcae69900b599e7b31b31eafa203a184e00376ade1d2f74f9b3d7b24991573a0"},
+        {"z/zlib/zlib1g_1.2.11.dfsg-1+deb10u1", "lib", "a14bcffc39528f422625715cb8c05a921b283bc4d37e27c6db8d77106cd7d8a9", "efb684b7738ccbe3bce2a72c18f124224b1afe1d724011f21f2295b5afbf74b2"}
+    };
+    for (var i: usize = 0 .. countof(libraries)) {
+        var from = &libraries[i];
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("{debian}/").text(from.package).text(check.arm64 ? "_arm64.deb" : "_amd64.deb");
+        out[i] = {check_copy(line.span()), check.arm64 ? from.arm64 : from.x64, joined(from.folder, "/{desktop-cpu}/=lib/")};
+    }
+    out[countof(libraries)] = {"{debian}/f/fonts-liberation/fonts-liberation_1.07.4-9_all.deb",
+        "c936aebbfd0af7851399ae5ab08bb01744f5e3381f7678fb87cc77114f95ef53", "usr/share/fonts/truetype/liberation/=fonts/"};
+    return countof(libraries) + 1;
 }
 
 // spirv-val checks the shaders for Vulkan. SPIRV-Cross and DXC turn them into those for D3D12,
@@ -538,7 +619,6 @@ fn qemu(check: Check*): void {
 // The C library of Debian 12 for both processors, to link with and to run with. These packages
 // are the same on every computer.
 fn linux_libc(check: Check*): void {
-    set(check, "debian", "https://snapshot.debian.org/archive/debian/20230701T000000Z/pool/main");
     set(check, "libc-package", "{debian}/c/cross-toolchain-base");
     set(check, "gcc-package", "{debian}/g/gcc-12-cross");
     var libraries = "libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0";

@@ -229,12 +229,9 @@ fn step(check: Check*, row: Step): void {
     filled_words(check, name, row.reads, "", &planned.reads);
     filled_words(check, name, row.makes, prefix.data, &planned.makes);
     filled_words(check, name, row.with, "", &planned.environment);
-    if value_of(check, "first-needs") != null {
-        var first = value_of(check, "first");
-        foreach (var word in &planned.words) {
-            if same_text(word, first) { filled_words(check, name, "{first-needs}", "", &planned.environment); break; }
-        }
-    }
+    add_needs(check, &planned, "first", "first-needs");
+    add_needs(check, &planned, "chrome", "chrome-libraries");
+    add_needs(check, &planned, "chrome", "chrome-fonts");
     if planned.words.length == 0 { check_fault(check, name, "it has no command", null); return; }
     var prints = row.prints != null || row.prints_file != null;
     var proves = row.makes != null || row.shows != null || prints || row.status != 0 || row.fails;
@@ -250,6 +247,23 @@ fn step(check: Check*, row: Step): void {
         return;
     }
     if !vector_push(&check.steps, planned) || !check.names.put(name, length, place) { no_memory(); }
+}
+
+// A downloaded program can need something in the environment, "NAME=value", such as the folder of
+// its libraries. Then each step gets it that names the program, unless the step sets NAME itself.
+// downloads.tower has these values.
+fn add_needs(check: Check*, planned: PlannedStep*, program: u8*, needs: u8*): void {
+    var need = value_of(check, needs); var path = value_of(check, program);
+    if need == null || path == null { return; }
+    var length: usize = 0;
+    while need[length] != b'=' { length++; }
+    var named = false;
+    foreach (var word in &planned.words) { named ||= span_ends_with(word, path); }
+    foreach (var word in &planned.environment) {
+        if span_starts_with(word, {data: need, length: length + 1}) { return; }
+        named ||= span_ends_with(word, path);
+    }
+    if named && !vector_push(&planned.environment, check_copy(need)) { no_memory(); }
 }
 
 fn same_text(left: u8*, right: u8*): bool {
