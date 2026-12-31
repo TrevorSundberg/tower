@@ -80,6 +80,7 @@ extern fn LLVMGetIntrinsicID(function: void*): u32;
 extern fn LLVMParseCommandLineOptions(count: i32, options: u8**, overview: u8*): void;
 extern fn LLVMGetNamedGlobal(module: void*, name: u8*): void*;
 extern fn LLVMDeleteGlobal(global: void*): void;
+extern fn LLVMSetComdat(value: void*, comdat: void*): void;
 extern fn LLVMInt32TypeInContext(context: void*): void*;
 extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
 extern fn LLVMGetBasicBlockTerminator(block: void*): void*;
@@ -320,6 +321,11 @@ fn choose_memory_calls(): void {
 fn call_for_functions(context: void*, module: void*): void {
     var globals = LLVMGetNamedFunction(module, "asan.module_ctor");
     LLVMDeleteGlobal(LLVMGetNamedGlobal(module, "llvm.global_ctors"));
+    // For Linux, the pass also asks the linker to keep that function, with a flag that ours
+    // doesn't know. And without global variables in the module, a program would keep the
+    // function of only one such module. But all functions name the one of their own module.
+    LLVMDeleteGlobal(LLVMGetNamedGlobal(module, "llvm.used"));
+    LLVMSetComdat(globals, null);
     var state: void*[2] = {LLVMConstInt(LLVMInt32TypeInContext(context), 0, 0), globals};
     var part = private_global(module, LLVMConstStructInContext(context, &state[0], 2, 0), "checker.module", 0);
     var types: void*[2] = {LLVMTypeOf(part), LLVMTypeOf(part)};

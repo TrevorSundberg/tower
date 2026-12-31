@@ -1,14 +1,15 @@
 import tower;
-import .library.byte_span;
-import .library.bytes;
-import .library.bytes_types;
-import .library.child_process;
-import .library.file_system;
-import .library.libc;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.file_system;
+import library.program;
+import library.text_builder;
 
 // Our memory checker beside LLVM's, as long as LLVM's runs on this system:
 //
-//     memory_comparison OURS LLVMS     both are tests/memory_programs.tower with a checker
+//     memory_comparison OURS LLVMS     both are the same test program, each with one checker
 //
 // Each program makes every mistake. What LLVM's checker finds has to be found by ours, too.
 var OurStatus: i32 = 23;        // MemoryFault in scaffolding/memory_checker/report.tower
@@ -21,27 +22,30 @@ fn run(program: u8*, name: u8*): i32 {
     return process.status;
 }
 
-export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 3 { puts("usage: memory_comparison OURS LLVMS"); return 2; }
+fn memory_comparison(): i32 {
+    var ours: ByteBuffer = default; defer bytes_dispose(&ours);
+    var llvms: ByteBuffer = default; defer bytes_dispose(&llvms);
+    if !program_argument(0, &ours) || !program_argument(1, &llvms) { program_print("usage: memory_comparison OURS LLVMS"); return 2; }
+    if run(ours.data, "correct") != 0 || run(llvms.data, "correct") != 0 { program_print("A checker does not accept the correct programs"); return 1; }
     var list: ByteBuffer = default; defer bytes_dispose(&list);
-    if run(argv[1], "correct") != 0 || run(argv[2], "correct") != 0 { puts("A checker does not accept the correct programs"); return 1; }
-    if run(argv[1], "list") != 0 || file_read_all("output.txt", 65536, &list) != FileError.None { puts("Cannot read the list of mistakes"); return 1; }
-    var only_llvm: u32 = 0; var only_ours: u32 = 0; var both: u32 = 0;
-    var start: usize = 0;
-    for (var at: usize = 0 .. list.length) {
-        if list.data[at] != b'\n' { continue; }
-        list.data[at] = 0;
-        if at > start && list.data[at - 1] == b'\r' { list.data[at - 1] = 0; }
-        var name = &list.data[start];
-        start = at + 1;
-        var status = run(argv[2], name);
-        var ours = run(argv[1], name) == OurStatus;
-        var llvms = status == LlvmStatus || status == OurStatus;
-        if ours && llvms { both++; continue; }
-        puts(ours ? "Only our checker finds:" : llvms ? "ONLY LLVM'S CHECKER FINDS:" : "NOBODY FINDS:");
-        puts(name);
-        if ours { only_ours++; } else { only_llvm++; }
+    if run(ours.data, "list") != 0 || file_read_all("output.txt", 65536, &list) != FileError.None { program_print("Cannot read the list of mistakes"); return 1; }
+    var only_llvms: u32 = 0; var only_ours: u32 = 0; var both: u32 = 0;
+    var text: TextBuilder = default; defer text.dispose();
+    var lines = span_lines({data: list.data, length: list.length});
+    foreach (var &line in &lines) {
+        if line.length == 0 { continue; }
+        text.clear();
+        var name = text.text(*line).c_text();
+        var status = run(llvms.data, name);
+        var our = run(ours.data, name) == OurStatus;
+        var llvm = status == LlvmStatus || status == OurStatus;
+        if our && llvm { both++; continue; }
+        program_print(our ? "Only our checker finds:" : llvm ? "ONLY LLVM'S CHECKER FINDS:" : "NOBODY FINDS:");
+        program_print(name);
+        if our { only_ours++; } else { only_llvms++; }
     }
-    puts("Mistakes that both checkers find:"); print(both);
-    return only_llvm == 0 && both != 0 ? 0 : 1;
+    text.clear();
+    program_print(text.text("Mistakes that both checkers find: ").value(both).text(", only ours: ").value(only_ours).c_text());
+    return only_llvms == 0 && both != 0 ? 0 : 1;
 }
+program_exit(memory_comparison());

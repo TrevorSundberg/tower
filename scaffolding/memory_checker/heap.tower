@@ -58,7 +58,7 @@ fn unused_take(bytes: usize): Block* {
 // Whoever reads a new block before writing to it should not find zeros there by luck.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/asan/asan_flags.inc max_malloc_fill_size, malloc_fill_byte ported
-var FreshByte: u8 = 0xbe;
+var FreshByte: u8 = 190;
 var FreshBytes: usize = 4096;
 
 // Null if the system has no more memory.
