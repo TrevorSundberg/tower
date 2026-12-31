@@ -1,4 +1,5 @@
 import tower;
+import library.atomics;
 import linux_calls;
 
 // Runs a program for Windows on Linux x64, so that every computer can try what Tower's linker
@@ -8,14 +9,17 @@ import linux_calls;
 //
 // It loads the image as Windows does: not at the address that it was linked for, and each
 // section with only the rights that it asks for. The program gets the functions of
-// kernel32.dll at the end of this file, made of calls to Linux. If it wants others, it does
-// not start. area_linkers.tower starts programs with it.
+// kernel32.dll and of the C library at the end of this file, made of calls to Linux. If it wants
+// others, it does not start. area_linkers.tower starts programs with it.
 
 // Numbers of calls on x64.
 var SysSeek: i64 = 8;
 var SysMap: i64 = 9;
 var SysProtect: i64 = 10;
 var SysUnmap: i64 = 11;
+var SysEndThread: i64 = 60;
+var SysThread: i64 = 186;
+var SysWord: i64 = 202;               // futex: waits until a word changes, or tells who waits
 var Page: usize = 4096;
 
 fn quit(status: i64): void { call(SysExit, status, 0, 0); }
@@ -92,7 +96,7 @@ fn load_image(): usize {
     if (field(header + 22, 2) & 1) != 0 { refuse("it can only run at its own address", ""); }
     relocate(directory(optional, 5), directory_size(optional, 5), address(image) - bits(i64, field(optional + 24, 8)));
     if directory(optional, 1) != 0 { bind_imports(directory(optional, 1)); }
-    // Threads with variables of their own and what they need to start are not here.
+    // Threads have no variables of their own here.
     if directory(optional, 9) != 0 { refuse("it has variables for each thread", ""); }
     protect(0, headers, 1);
     for (var i: usize = 0 .. count) {
@@ -126,12 +130,27 @@ fn relocate(table: usize, bytes: usize, distance: i64): void {
 
 struct Function { name: u8*; code: function(void); }
 fn bind_imports(table: usize): void {
-    var functions: Function[10] = {
+    var functions: Function[40] = {
         {"__chkstk", bits(function(void), windows_check_stack)}, {"ExitProcess", bits(function(void), ExitProcess)},
         {"GetLastError", bits(function(void), GetLastError)}, {"GetProcessHeap", bits(function(void), GetProcessHeap)},
         {"GetStdHandle", bits(function(void), GetStdHandle)}, {"HeapAlloc", bits(function(void), HeapAlloc)},
         {"HeapFree", bits(function(void), HeapFree)}, {"HeapReAlloc", bits(function(void), HeapReAlloc)},
-        {"ReadFile", bits(function(void), ReadFile)}, {"WriteFile", bits(function(void), WriteFile)}
+        {"ReadFile", bits(function(void), ReadFile)}, {"WriteFile", bits(function(void), WriteFile)},
+        {"malloc", bits(function(void), windows_malloc)}, {"realloc", bits(function(void), windows_realloc)},
+        {"free", bits(function(void), windows_free)}, {"abort", bits(function(void), windows_abort)},
+        {"CreateThread", bits(function(void), CreateThread)}, {"GetCurrentThreadId", bits(function(void), GetCurrentThreadId)},
+        {"SetThreadPriority", bits(function(void), SetThreadPriority)}, {"WaitForSingleObject", bits(function(void), WaitForSingleObject)},
+        {"CloseHandle", bits(function(void), CloseHandle)}, {"InitializeSRWLock", bits(function(void), InitializeSRWLock)},
+        {"AcquireSRWLockExclusive", bits(function(void), AcquireSRWLockExclusive)}, {"ReleaseSRWLockExclusive", bits(function(void), ReleaseSRWLockExclusive)},
+        {"InitializeConditionVariable", bits(function(void), InitializeConditionVariable)}, {"WakeConditionVariable", bits(function(void), WakeConditionVariable)},
+        {"SleepConditionVariableSRW", bits(function(void), SleepConditionVariableSRW)}, {"CreateThreadpoolWork", bits(function(void), CreateThreadpoolWork)},
+        {"SubmitThreadpoolWork", bits(function(void), SubmitThreadpoolWork)}, {"WaitForThreadpoolWorkCallbacks", bits(function(void), WaitForThreadpoolWorkCallbacks)},
+        {"CloseThreadpoolWork", bits(function(void), CloseThreadpoolWork)}, {"GetActiveProcessorCount", bits(function(void), GetActiveProcessorCount)},
+        {"GetActiveProcessorGroupCount", bits(function(void), GetActiveProcessorGroupCount)}, {"GetCurrentProcess", bits(function(void), GetCurrentProcess)},
+        {"GetProcessAffinityMask", bits(function(void), GetProcessAffinityMask)}, {"QueryPerformanceFrequency", bits(function(void), QueryPerformanceFrequency)},
+        {"QueryPerformanceCounter", bits(function(void), QueryPerformanceCounter)}, {"GetSystemTimeAsFileTime", bits(function(void), GetSystemTimeAsFileTime)},
+        {"CreateWaitableTimerExW", bits(function(void), windows_nothing)}, {"GetModuleHandleW", bits(function(void), windows_nothing)},
+        {"SetWaitableTimer", bits(function(void), windows_nothing)}, {"GetProcAddress", bits(function(void), windows_nothing)}
     };
     for (var at = table; ; at += 20) {
         var dll = number(in_image(at + 12, 4), 4);
@@ -139,7 +158,7 @@ fn bind_imports(table: usize): void {
         var library = in_image(dll, 13);
         // Our linker takes one function from there.
         var base = same_name(library, "kernelbase.dll");
-        if !base && !same_name(library, "kernel32.dll") { refuse("there is no library ", library); }
+        if !base && !same_name(library, "kernel32.dll") && !same_name(library, "ucrtbase.dll") { refuse("there is no library ", library); }
         var names = number(in_image(at, 4), 4); var places = number(in_image(at + 16, 4), 4);
         for (var i: usize = 0; ; i += 8) {
             var name = number(in_image(names + i, 8), 8);
@@ -150,7 +169,7 @@ fn bind_imports(table: usize): void {
             foreach (var &known in &functions) {
                 if same(known.name, wanted) { *bits(function(void)*, in_image(places + i, 8)) = known.code; found = true; }
             }
-            if !found || base && !same(wanted, "__chkstk") { refuse(base ? "kernelbase.dll has here no function " : "kernel32.dll has here no function ", wanted); }
+            if !found || base && !same(wanted, "__chkstk") { refuse("Windows has here no function ", wanted); }
         }
     }
 }
@@ -228,6 +247,145 @@ fn transfer(number: i64, handle: usize, data: u8*, count: u32, done: u32*): i32 
 // it by itself.
 export fn windows_check_stack(): void {}
 
+// Those of the C library.
+export fn windows_malloc(bytes: usize): u8* { return HeapAlloc(1, 0, bytes); }
+export fn windows_realloc(data: u8*, bytes: usize): u8* { return data == null ? HeapAlloc(1, 0, bytes) : HeapReAlloc(1, 0, data, bytes); }
+export fn windows_free(data: u8*): void { HeapFree(1, 0, data); }
+export fn windows_abort(): void { refuse("the program has called abort", ""); }
+
+// There are no timers, and nobody finds a function by its name.
+export fn windows_nothing(): usize { return 0; }
+
+// ---- Threads ----
+
+// A thread starts with its stack pointer at this, which lies at the end of its stack.
+struct Thread {
+    starts: function(void, i64, Thread*);
+    code: void*; argument: void*;
+    work: Work*;     // for a pool: its function is the code
+    open: bool;      // the program has its handle
+    id: u32;         // 0 after its end. Linux does that, and tells those who wait for it
+    next: Thread*;
+}
+struct Work { code: void*; argument: void*; running: u32; }
+var ThreadRoom: usize = 1048576;
+// They have the same memory, files and process, and Linux keeps the number in Thread.id.
+var ThreadFlags: i64 = 3477248;
+var threads: Thread*; var threads_gate: u32;
+
+fn wait_while(word: u32*, value: u32): void { call(SysWord, address(word), 0, convert(i64, value)); }
+fn tell_one(word: u32*): void { call(SysWord, address(word), 1, 1); }
+
+// Windows takes the first two values from rcx and rdx, where Linux puts the fourth and the third.
+// The last four are the room on the stack that a function for Windows may use as it likes.
+fn call_windows(code: void*, first: void*, second: void*, third: void*): void {
+    var like_linux = bits(function(u32, i64, i64, void*, void*, void*, i64, i64, i64, i64, i64), code);
+    like_linux(0, 0, second, first, third, 0, 0, 0, 0, 0);
+}
+fn thread_starts(flags: i64, thread: Thread*): void {
+    var work = thread.work;
+    if work == null { call_windows(thread.code, thread.argument, null, null); }
+    else {
+        call_windows(work.code, null, work.argument, bits(void*, work));
+        if tower_atomic_fetch_add_acq_rel_u32(&work.running, maxof(u32)) == 1 { tell_one(&work.running); }
+    }
+    call(SysEndThread, 0, 0, 0);
+}
+// Takes the stack of a thread that has ended, or a new one.
+fn thread_open(code: void*, argument: void*, work: Work*): Thread* {
+    AcquireSRWLockExclusive(&threads_gate);
+    var thread = threads;
+    while thread != null && (thread.open || tower_atomic_load_acquire_u32(&thread.id) != 0) { thread = thread.next; }
+    if thread == null {
+        var stack = memory(ThreadRoom);
+        if stack == null { refuse("no memory for a thread", ""); }
+        call(SysProtect, address(stack), bits(i64, Page), 0);
+        thread = bits(Thread*, stack + ThreadRoom - 64);
+        thread.next = threads; threads = thread;
+    }
+    thread.starts = thread_starts; thread.code = code; thread.argument = argument; thread.work = work; thread.open = work == null;
+    // The new thread comes back from this call with its own stack pointer. system_call has nothing on the
+    // stack, so its return leads to what lies there: thread.starts. That finds the flags and the
+    // stack pointer in the registers of its two values, because Linux leaves them as they are.
+    var id = system_call(SysClone, ThreadFlags, address(thread), address(&thread.id), address(&thread.id), 0, 0);
+    if id < 0 { refuse("cannot start a thread", ""); }
+    ReleaseSRWLockExclusive(&threads_gate);
+    return thread;
+}
+export fn CreateThread(attributes: void*, stack: usize, code: void*, argument: void*, flags: u32, id: u32*): Thread* {
+    if attributes != null || (flags & 4) != 0 || id != null { refuse("such a thread is not here", ""); }
+    return thread_open(code, argument, null);
+}
+export fn GetCurrentThreadId(): u32 { return convert(u32, call(SysThread, 0, 0, 0)); }
+export fn SetThreadPriority(thread: Thread*, priority: i32): i32 { return 1; }
+export fn WaitForSingleObject(thread: Thread*, milliseconds: u32): u32 {
+    loop {
+        var id = tower_atomic_load_acquire_u32(&thread.id);
+        if id == 0 { return 0; }
+        if milliseconds == 0 { return 258; } // WAIT_TIMEOUT
+        only_forever(milliseconds);
+        wait_while(&thread.id, id);
+    }
+}
+export fn CloseHandle(thread: Thread*): i32 { thread.open = false; return 1; }
+fn only_forever(milliseconds: u32): void { if milliseconds != maxof(u32) { refuse("nothing waits for some time here", ""); } }
+
+// 1 while somebody has the lock, and 2 if others may wait for it.
+export fn InitializeSRWLock(gate: usize*): void { *gate = 0; }
+export fn AcquireSRWLockExclusive(gate: u32*): void {
+    if tower_atomic_compare_exchange_acq_rel_u32(gate, 0, 1) == 0 { return; }
+    while tower_atomic_exchange_acq_rel_u32(gate, 2) != 0 { wait_while(gate, 2); }
+}
+export fn ReleaseSRWLockExclusive(gate: u32*): void { if tower_atomic_exchange_acq_rel_u32(gate, 0) == 2 { tell_one(gate); } }
+// Counts how often somebody has been told. Windows may wake a program for nothing too.
+export fn InitializeConditionVariable(condition: usize*): void { *condition = 0; }
+export fn WakeConditionVariable(condition: u32*): void { tower_atomic_fetch_add_acq_rel_u32(condition, 1); tell_one(condition); }
+export fn SleepConditionVariableSRW(condition: u32*, gate: u32*, milliseconds: u32, flags: u32): i32 {
+    only_forever(milliseconds);
+    var told = tower_atomic_load_acquire_u32(condition);
+    ReleaseSRWLockExclusive(gate);
+    wait_while(condition, told);
+    AcquireSRWLockExclusive(gate);
+    return 1;
+}
+
+// Every call gets a thread at once, so there is nothing that could be cancelled.
+export fn CreateThreadpoolWork(code: void*, argument: void*, surroundings: void*): Work* {
+    var work = bits(Work*, HeapAlloc(1, 0, sizeof(Work)));
+    if work != null { *work = {code: code, argument: argument, running: 0}; }
+    return work;
+}
+export fn SubmitThreadpoolWork(work: Work*): void {
+    tower_atomic_fetch_add_acq_rel_u32(&work.running, 1);
+    thread_open(null, null, work);
+}
+export fn WaitForThreadpoolWorkCallbacks(work: Work*, cancel: i32): void {
+    loop {
+        var running = tower_atomic_load_acquire_u32(&work.running);
+        if running == 0 { return; }
+        wait_while(&work.running, running);
+    }
+}
+export fn CloseThreadpoolWork(work: Work*): void { HeapFree(1, 0, bits(u8*, work)); }
+
+// Four processors, however many there are, so that a program really uses several threads.
+export fn GetActiveProcessorCount(group: u32): u32 { return 4; }
+export fn GetActiveProcessorGroupCount(): u16 { return 1; }
+export fn GetCurrentProcess(): usize { return maxof(usize); }
+export fn GetProcessAffinityMask(process: usize, allowed: usize*, all: usize*): i32 { *allowed = 15; *all = 15; return 1; }
+
+// ---- Time ----
+
+// In steps of 100 nanoseconds.
+fn clock(which: i64): i64 {
+    var time: i64[2] = default;
+    call(SysClock, which, address(&time[0]), 0);
+    return time[0] * 10000000 + time[1] / 100;
+}
+export fn QueryPerformanceFrequency(value: i64*): i32 { *value = 10000000; return 1; }
+export fn QueryPerformanceCounter(value: i64*): i32 { *value = clock(1); return 1; }
+export fn GetSystemTimeAsFileTime(time: i64*): void { *time = clock(0) + 116444736000000000; } // since 1601
+
 // ---- The start ----
 
 fn windows_loader(): void {
@@ -239,8 +397,10 @@ fn windows_loader(): void {
     if length > 0 { words[length] = 0; first = length_of(&words[0]) + 1; }
     if length <= 0 || first >= convert(usize, length) { refuse("which program?", ""); }
     read_file(&words[first]);
-    var start = bits(function(u32), image_start());
-    quit(convert(i64, start()));
+    // Without the room on the stack that Windows gives every function, this one would write into
+    // what lies there.
+    var start = bits(function(u32, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64), image_start());
+    quit(convert(i64, start(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)));
 }
 fn image_start(): u8* { var at = load_image(); return in_image(at, 1); }
 windows_loader();

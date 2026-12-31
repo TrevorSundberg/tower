@@ -11,10 +11,10 @@ intgine/standalone: Linux arm64 under QEMU, ABI	intgine/states, Linux arm64
 intgine/standalone: Linux arm64 under QEMU, math	intgine/states, Linux arm64
 intgine/standalone: Linux arm64 under QEMU, serial scenes	intgine/states, Linux arm64
 intgine/standalone: Linux arm64 under QEMU, workers	intgine/states, Linux arm64
-intgine/standalone: Windows x64 under Wine, ABI	intgine/states	on the computer's own system
-intgine/standalone: Windows x64 under Wine, math	intgine/states	on the computer's own system
-intgine/standalone: Windows x64 under Wine, serial scenes	intgine/states	on the computer's own system
-intgine/standalone: Windows x64 under Wine, workers	intgine/states	on the computer's own system
+intgine/standalone: Windows x64 under Wine, ABI	intgine/states, Windows x64 without Windows
+intgine/standalone: Windows x64 under Wine, math	intgine/states, Windows x64 without Windows
+intgine/standalone: Windows x64 under Wine, serial scenes	intgine/states, Windows x64 without Windows
+intgine/standalone: Windows x64 under Wine, workers	intgine/states, Windows x64 without Windows
 intgine/standalone: WASI without threads, ABI	intgine/states without threads, wasi
 intgine/standalone: WASI without threads, math	intgine/states without threads, wasi
 intgine/standalone: WASI without threads, serial scenes	intgine/states without threads, wasi

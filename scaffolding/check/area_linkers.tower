@@ -89,9 +89,12 @@ fn linux_machine(check: Check*): void {
 // Runs programs for Windows on any computer. They call its functions like those of Windows.
 fn windows_loader(check: Check*): void {
     set(check, "triple", "x86_64-unknown-linux-gnu");
+    var functions = span_split("ExitProcess GetLastError GetProcessHeap GetStdHandle HeapAlloc HeapFree HeapReAlloc ReadFile WriteFile windows_check_stack windows_malloc windows_realloc windows_free windows_abort windows_nothing CreateThread GetCurrentThreadId SetThreadPriority WaitForSingleObject CloseHandle InitializeSRWLock AcquireSRWLockExclusive ReleaseSRWLockExclusive InitializeConditionVariable WakeConditionVariable SleepConditionVariableSRW CreateThreadpoolWork SubmitThreadpoolWork WaitForThreadpoolWorkCallbacks CloseThreadpoolWork GetActiveProcessorCount GetActiveProcessorGroupCount GetCurrentProcess GetProcessAffinityMask QueryPerformanceFrequency QueryPerformanceCounter GetSystemTimeAsFileTime", " ");
+    var line: TextBuilder = default; defer line.dispose();
+    foreach (var &function in &functions) { line.text(" --windows ").text(*function); }
     // Not bound_unit, because it is a program and no library.
     module_unit(check, {name: "check/windows-loader", source: "check/windows_loader.tower", main: true,
-        names: "--windows ExitProcess --windows GetLastError --windows GetProcessHeap --windows GetStdHandle --windows HeapAlloc --windows HeapFree --windows HeapReAlloc --windows ReadFile --windows WriteFile --windows windows_check_stack", ..default});
+        names: line_text(&line), ..default});
     step(check, {name: "check/windows-loader", makes: "check/windows-loader", shows: "Tower ELF image linked",
         run: "{build}/linkers/elf-link{exe} {build}/check/windows-loader x64 1 {build}/check/windows-loader.o {build}/targets/{triple}-runtime.o", ..default});
     set(check, "triple", "{own-triple}");

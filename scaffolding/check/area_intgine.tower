@@ -1,5 +1,6 @@
 import tower;
 import .benchmarks.intgine.prediction.cases;
+import area_compiler;
 import area_wasm;
 import build;
 import library.byte_span;
@@ -214,8 +215,8 @@ fn new_run_row(check: Check*, ticks: u8*): void {
         shows: "input,wall_ns,guest_steps,clock_min_delta_ns\n{cases}/{ticks}-clamped.in,", ..default});
 }
 
-// The same scenes and commands on Arm, which every computer runs. For macOS they only have to
-// link, because nothing but a Mac can run them.
+// The same scenes on Windows and Arm and the same commands on Arm, which every computer runs. For
+// macOS they only have to link, because nothing but a Mac can run them.
 fn other_systems(check: Check*): void {
     var scene = " --unit {intgine}/standalone/scene_abi.tower";
     var arm: Step = {machine: "linux-arm64", with: "QEMU_LD_PREFIX={linux-libc}/arm64", reads: "{linux-libc}/arm64", ..default};
@@ -233,6 +234,19 @@ fn other_systems(check: Check*): void {
     line.text(scene).text(" --unit {scaffolding}/compiler/units/work_macos.tower --unit {scaffolding}/host/clock_macos.tower --link {scaffolding}/targets/libSystem.tbd");
     other_program(check, "macos-x64", "x86_64-apple-macos11", "states", "standalone/states_main", line_text(&line));
     other_program(check, "macos-arm64", "arm64-apple-macos11", "states", "standalone/states_main", line_text(&line));
+
+    import_library(check, "dynamic_windows_kernel32", "intgine/kernel32.lib");
+    import_library(check, "dynamic_windows_ucrtbase", "intgine/ucrtbase.lib");
+    line.clear();
+    line.text(scene).text(" --unit {scaffolding}/compiler/units/work_windows.tower --unit {scaffolding}/host/clock_windows.tower --link {build}/intgine/kernel32.lib --link {build}/intgine/ucrtbase.lib");
+    other_program(check, "windows-x64", "x86_64-pc-windows-msvc", "states.exe", "standalone/states_main", line_text(&line));
+    states = {name: "intgine/states, Windows x64 without Windows", run: "{build}/check/windows-loader {build}/intgine/windows-x64/states.exe",
+        machine: "linux-x64", prints_file: "{intgine}/standalone/states.sha256", ..default};
+    step(check, states);
+    // The same file on Windows itself, so that both have to agree.
+    if check.system != CheckSystem.Windows { return; }
+    states.name = "intgine/states, Windows x64"; states.run = "{build}/intgine/windows-x64/states.exe"; states.machine = null;
+    step(check, states);
 }
 // {build}/intgine/SYSTEM/NAME, which the compiler links all by itself.
 fn other_program(check: Check*, system: u8*, target: u8*, name: u8*, source: u8*, options: u8*): void {
