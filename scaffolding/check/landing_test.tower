@@ -256,6 +256,8 @@ fn run_case(name: u8*, shared: bool, body: function(void)): void {
     copy_program(test.program, join(beside(), "check.exe"));
     write_text(beside(), "check.d", "check.exe:\n");
     body();
+    // Only a case that fails leaves something to look at.
+    fact(tree_remove(folder) == 0, "its folder stays");
 }
 
 // The project of the tests, and what others will push to it: refs/next/1 to 6 one after the
@@ -934,6 +936,7 @@ fn cases(group: u8*, program: u8*, hooks: u8*, only: u8*): i32 {
     else { fail("there is no such group"); }
     if test.count == 0 { fail("there is no such case"); }
     git_close(&test.git);
+    fact(tree_remove("all cases") == 0, "the folder of all cases stays");
     var line: TextBuilder = default;
     line.value(test.count).text(" cases passed");
     program_print(line.c_text());
