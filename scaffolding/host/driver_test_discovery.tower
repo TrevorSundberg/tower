@@ -6,6 +6,7 @@ import driver_request;
 import driver_support;
 import driver_paths;
 import driver_format;
+import .library.byte_span;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .library.vector;
@@ -32,7 +33,8 @@ extern fn driver_open_fixture_sibling(path: u8*): void*;
 
 struct DriverTestProbe {
     options: DriverOptions*;
-    directories: DriverArguments*;
+    watched: DriverArguments*; // For the depfile. A run names each missing companion, a list its directory.
+    installed: u8*;            // The folder with the modules of the compiler itself.
     affected: DriverAffectedTest*;
 }
 
@@ -55,10 +57,19 @@ fn driver_test_output_safe(options: DriverOptions*, path: u8*): bool {
         && (options.depfile[0] == 0 || driver_output_safe(path, options.depfile));
 }
 
+// The modules of the compiler itself come without tests, and nobody adds one there.
+fn driver_test_installed(root: u8*, path: u8*): bool {
+    var folder: ByteBuffer = default; defer bytes_dispose(&folder);
+    var file: ByteBuffer = default; defer bytes_dispose(&file);
+    return driver_path_normalize(root, &folder) && driver_path_normalize(path, &file)
+        && text_starts_with(file.data, folder.data) && file.data[strlen(folder.data)] == b'/';
+}
+
 fn driver_test_probe(opaque: void*, candidate: vector(u8)*): TestFilePresence {
     var probe = bits(DriverTestProbe*, opaque);
     if !driver_test_output_safe(probe.options, candidate.data) { return TestFilePresence.Failed; }
-    if probe.options.depfile[0] != 0 && !driver_test_watch_directory(probe.directories, candidate) {
+    var watched = probe.options.depfile[0] != 0;
+    if watched && probe.options.test_mode == DriverTestMode.ListFiles && !driver_test_watch_directory(probe.watched, candidate) {
         driver_error("Cannot track companion directory for ", candidate.data); return TestFilePresence.Failed;
     }
     var kind = driver_platform_file_kind(candidate.data);
@@ -67,8 +78,31 @@ fn driver_test_probe(opaque: void*, candidate: vector(u8)*): TestFilePresence {
         driver_affected_field(probe.affected, candidate.data, candidate.length);
         driver_affected_field(probe.affected, bits(u8*, &kind), sizeof(DriverFileKind));
     }
-    if kind == DriverFileKind.Missing { return TestFilePresence.Missing; }
+    if kind == DriverFileKind.Missing {
+        if watched && probe.options.test_mode == DriverTestMode.Run && !driver_test_installed(probe.installed, candidate.data) {
+            driver_argument(probe.watched, "", candidate.data);
+        }
+        return TestFilePresence.Missing;
+    }
     return kind == DriverFileKind.Regular ? TestFilePresence.Present : TestFilePresence.Failed;
+}
+
+// Files that the selected tests read themselves.
+fn driver_test_fixtures(request: DriverRequest*, watched: DriverArguments*): bool {
+    var options = request.options;
+    foreach (var &grant in &request.tests.fixtures) {
+        if grant.inputs.length != 0 {
+            foreach (var &input in &grant.inputs) {
+                if !driver_test_output_safe(options, input.name.data) { return false; }
+                if options.depfile[0] != 0 { driver_argument(watched, "", input.name.data); }
+            }
+            continue;
+        }
+        if !driver_test_output_safe(options, grant.oracle.data) { return false; }
+        if options.depfile[0] != 0 { driver_argument(watched, "", grant.oracle.data); }
+    }
+    if !watched.ok { driver_error("Cannot retain test dependencies for ", request.tests.entry); }
+    return watched.ok;
 }
 
 fn driver_test_inventory(request: DriverRequest*): i32 {
@@ -103,7 +137,7 @@ fn driver_test_inventory(request: DriverRequest*): i32 {
     var directories: DriverArguments;
     driver_arguments_init(&directories);
     defer driver_arguments_dispose(&directories);
-    var probe: DriverTestProbe = {options: options, directories: &directories, ..default};
+    var probe: DriverTestProbe = {options: options, watched: &directories, ..default};
     request.tests.open_sibling = driver_open_fixture_sibling;
     if !frontend_module_discover_tests(root, &request.tests, bits(void*, &probe), driver_test_probe, &companions) {
         driver_report(frontend_module_error(root), 0, input.data, input.length, entry, request.modules); return 1;
@@ -113,18 +147,7 @@ fn driver_test_inventory(request: DriverRequest*): i32 {
             if !driver_test_output_safe(options, frontend_module_name(frontend_module_at(root, i))) { return 1; }
         }
     }
-    foreach (var &grant in &request.tests.fixtures) {
-        if grant.inputs.length != 0 {
-            foreach (var &input in &grant.inputs) {
-                if !driver_test_output_safe(options, input.name.data) { return 1; }
-                if options.depfile[0] != 0 { driver_argument(&directories, "", input.name.data); }
-            }
-            continue;
-        }
-        if !driver_test_output_safe(options, grant.oracle.data) { return 1; }
-        if options.depfile[0] != 0 { driver_argument(&directories, "", grant.oracle.data); }
-    }
-    if !directories.ok { driver_error("Cannot retain fixture dependencies for ", entry); return 1; }
+    if !driver_test_fixtures(request, &directories) { return 1; }
     var list: ByteBuffer = default;
     defer bytes_dispose(&list);
     foreach (var &pair in &companions) {

@@ -18,7 +18,6 @@ extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
 extern fn frontend_modules_used_count(modules: void*): usize;
 extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
 extern fn frontend_modules_depfile_inputs(modules: void*, output: u8*, path: u8*, append: bool, inputs: u8**, count: usize): bool;
-extern fn driver_platform_replace(source: u8*, output: u8*): bool;
 
 fn driver_spirv_stage(output: u8*, path: ByteBuffer*): bool {
     if driver_platform_file_kind(output) == DriverFileKind.Unavailable || !driver_platform_temporary_beside(output, path) {
@@ -38,6 +37,37 @@ fn driver_spirv_preserves_inputs(modules: void*, output: u8*): bool {
         }
     }
     return true;
+}
+
+// A program of the shader SDK whose root is `sdk`. The list keeps its path.
+fn shader_sdk_tool(inputs: DriverArguments*, sdk: u8*, name: u8*): u8* {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    if !driver_text(&path, "/bin/") || !driver_text(&path, name)
+        || (driver_platform_separator(b'\\') && !driver_text(&path, ".exe")) || !host_text_terminate(&path) { return null; }
+    return shader_sdk_input(inputs, sdk, path.data);
+}
+
+fn shader_sdk_input(inputs: DriverArguments*, sdk: u8*, suffix: u8*): u8* {
+    driver_argument(inputs, sdk, suffix);
+    if !inputs.ok { return null; }
+    var path = inputs.values.data[inputs.values.length - 1];
+    if driver_platform_regular(path) { return path; }
+    driver_error("Missing shader SDK input: ", path); return null;
+}
+
+// --shader-tools names the SDK with spirv-as and spirv-val. Without it they come from PATH.
+fn driver_spirv_request(request: DriverRequest*, program: SemanticProgram*): i32 {
+    var root = request.options.shader_tools;
+    if root == null { return driver_spirv_output(request, program, "spirv-as", "spirv-val"); }
+    var sdk: ByteBuffer = default;
+    defer bytes_dispose(&sdk);
+    var tools: DriverArguments = {ok: true, ..default};
+    defer driver_arguments_dispose(&tools);
+    if root[0] == 0 || !driver_platform_absolute(root, &sdk) { driver_error("Supply --shader-tools SDK_ROOT for ", request.options.target); return 1; }
+    var assembler = shader_sdk_tool(&tools, sdk.data, "spirv-as");
+    var validator = assembler == null ? null : shader_sdk_tool(&tools, sdk.data, "spirv-val");
+    return validator == null ? 1 : driver_spirv_output(request, program, assembler, validator);
 }
 
 fn driver_assemble_spirv(inputs: DriverArguments*, assembly: ByteBuffer*, source: u8*, output: u8*, binary: u8*, assembler: u8*, validator: u8*): i32 {

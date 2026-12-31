@@ -1,0 +1,4 @@
+import tower;
+
+// C's start code calls this function in a program that links the file as a library.
+export fn main(count: i32, words: u8**): i32 { print(count); return count; }

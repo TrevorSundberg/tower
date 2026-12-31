@@ -1,0 +1,6 @@
+import tower;
+import library.testing;
+
+fn twice(value: i32): i32 { return value * 2; }
+
+test() { assert(twice(21) == 42); }

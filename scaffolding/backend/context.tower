@@ -46,6 +46,7 @@ struct BackendLoop {
 // Independently owned name and the two declaration bits needed by the linker.
 struct BackendSymbol {
     name: u8*;
+    start: usize; // of its declaration
     external: bool;
     exported: bool;
 }
@@ -335,3 +336,5 @@ export fn backend_link_symbol(b: Backend*, index: usize, external: bool*, export
     *exported = symbol.exported;
     return backend_function_name(b, index);
 }
+// A unit's program is gone by the time its object is linked.
+export fn backend_symbol_start(b: Backend*, index: usize): usize { return b.symbols.data[index].start; }

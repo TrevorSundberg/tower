@@ -192,3 +192,18 @@ export fn driver_platform_run_with_input(argv: u8**, inputs: DriverArguments*): 
 
 extern fn rename(source: u8*, output: u8*): i32;
 export fn driver_platform_replace(source: u8*, output: u8*): bool { return rename(source, output) == 0; }
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fileno(file: void*): i32;
+extern fn flock(fd: i32, operation: i32): i32;
+
+// The caller owns the FILE until it finishes publishing the matching outputs.
+export fn driver_platform_lock_directory(path: u8*, wait: bool): void* {
+    var directory = fopen(path, "re");
+    if directory == null { return null; }
+    var exclusive: i32 = 2; var nonblocking: i32 = 4;
+    if flock(fileno(directory), wait ? exclusive : exclusive | nonblocking) == 0 { return directory; }
+    fclose(directory); return null;
+}
+export fn driver_platform_unlock_directory(lock: void*): void { fclose(lock); }

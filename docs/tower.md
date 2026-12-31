@@ -45,7 +45,9 @@ same rules. `--test-details` locates an implicit test at its first statement.
 
 From a native source build, run `build/native/tower --test module.tower
 --test-details` to see each passing block's file, line and column. Guest output
-goes to stdout and the test report goes to stderr. To pair `module.tower` with
+goes to stdout and the test report goes to stderr. When all tests passed, `-o LIST`
+keeps these lines in a file, and `--depfile FILE` names every file that decides which
+tests there are and what they do. To pair `module.tower` with
 `module_spec.tower`, add `--test-suffix _spec.tower`. This changes discovery
 for that request. An ordinary build does not probe either companion.
 

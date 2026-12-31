@@ -1,0 +1,136 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.program;
+import library.text_builder;
+import library.text_map;
+import library.vector;
+import steps;
+
+// Finds the test blocks that nobody runs. `tower --test FILE -o LIST` writes a line
+// "FILE:LINE:COLUMN: test passed" for each block that ran.
+//
+//     {check} do tested LISTS SOURCES INPUT...
+//
+// LISTS is a folder with such files, SOURCES the folder with all modules. An INPUT is a file or
+// folder in SOURCES whose blocks are read by another test, which wants to see them fail.
+
+struct Tested {
+    ran: TextMap;               // "library/queue_test.tower:5"
+    copies: vector(ByteSpan);   // the files that ran somewhere else, because a test had to lie beside
+                                // a file that a step made. Such a copy counts for its original
+    blocks: usize;
+    missed: usize;
+}
+
+fn tested(words: vector(u8*)*): i32 {
+    var result: Tested = default;
+    var sources = words.data[2];
+    var files: FileList = default; defer file_list_dispose(&files);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if directory_list(words.data[1], true, &files) != 0 { return tested_fault("Cannot read the folder", words.data[1]); }
+    for (var i: usize = 0 .. files.count) {
+        var name = file_list_name(&files, i);
+        if files.entries[i].directory || path_ends_with(name, ".d") { continue; }
+        // Its lines stay in memory as the names of the blocks.
+        var list: ByteBuffer = default;
+        if !path_join(&path, words.data[1], name) { no_memory(); }
+        if file_read_all(path.data, maxof(usize) - 1, &list) != 0 { return tested_fault("Cannot read", path.data); }
+        tested_list(&result, sources, {data: list.data, length: list.length});
+    }
+    if directory_list(sources, true, &files) != 0 { return tested_fault("Cannot read the folder", sources); }
+    for (var i: usize = 0 .. files.count) {
+        var name = file_list_name(&files, i);
+        if files.entries[i].directory || !path_ends_with(name, ".tower") || tested_input(words, name) { continue; }
+        var source: ByteBuffer = default; defer bytes_dispose(&source);
+        if !path_join(&path, sources, name) { no_memory(); }
+        if file_read_all(path.data, maxof(usize) - 1, &source) != 0 { return tested_fault("Cannot read", path.data); }
+        tested_module(&result, name, {data: source.data, length: source.length});
+    }
+    var line: TextBuilder = default; defer line.dispose();
+    if result.missed == 0 { line.format("All {} test blocks ran.").value(convert(u64, result.blocks)); }
+    else {
+        line.format("{} of {} test blocks did not run. Add a row for them, or name their file as an input of another test.")
+            .value(convert(u64, result.missed)).value(convert(u64, result.blocks));
+    }
+    program_print(line.c_text());
+    return result.missed == 0 ? 0 : 1;
+}
+fn tested_fault(what: u8*, path: u8*): i32 {
+    var line: TextBuilder = default; defer line.dispose();
+    program_print(line.text(what).text(" ").text(path).c_text());
+    return 1;
+}
+fn tested_input(words: vector(u8*)*, name: u8*): bool {
+    for (var i: usize = 3 .. words.length) {
+        var length = strlen(words.data[i]);
+        if text_starts_with(name, words.data[i]) && (name[length] == 0 || name[length] == b'/') { return true; }
+    }
+    return false;
+}
+
+fn tested_list(result: Tested*, sources: ByteSpan, text: ByteSpan): void {
+    for (var i: usize = 0 .. text.length) { if text.data[i] == b'\\' { text.data[i] = b'/'; } }
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        if !span_ends_with(line, ": test passed") { continue; }
+        // Without the text and the column
+        var end = line.length - text_length(": test passed");
+        while end != 0 && line.data[end - 1] != b':' { end--; }
+        if end < 2 { continue; }
+        var block = span_slice(line, 0, end - 1);
+        if span_starts_with(block, sources) { block = span_slice(block, sources.length + 1, block.length); }
+        else {
+            var number = block.length;
+            while number != 0 && block.data[number - 1] != b':' { number--; }
+            var file = span_slice(block, 0, number - 1);
+            var known = false;
+            foreach (var &copy in &result.copies) { known ||= span_equal(copy, file); }
+            if !known && !vector_push(&result.copies, file) { no_memory(); }
+        }
+        if !result.ran.put(block.data, block.length, 1) { no_memory(); }
+    }
+}
+
+// A block begins with "test(" at the start of a line. A file may also be one test as a whole,
+// with statements outside of functions. Then the line of the first one is in a list.
+fn tested_module(result: Tested*, name: u8*, source: ByteSpan): void {
+    var lines = span_lines(source);
+    var number: u64 = 0;
+    foreach (var &line in &lines) {
+        number++;
+        var at: usize = 0;
+        while at < line.length && line.data[at] == b' ' { at++; }
+        var rest = span_slice(line, at, line.length);
+        if !span_starts_with(rest, "test(") && !span_starts_with(rest, "test (") { continue; }
+        result.blocks++;
+        if tested_ran(result, name, number) || tested_copy_ran(result, name, source, number) { continue; }
+        result.missed++;
+        var message: TextBuilder = default; defer message.dispose();
+        program_print(message.text(name).text(":").value(number).text(": nobody runs this test").c_text());
+    }
+}
+fn tested_ran(result: Tested*, path: ByteSpan, number: u64): bool {
+    var key: TextBuilder = default; defer key.dispose();
+    key.text(path).text(":").value(number);
+    var found: u32 = 0;
+    if key.failed { no_memory(); }
+    return result.ran.get(key.span().data, key.span().length, &found);
+}
+fn tested_copy_ran(result: Tested*, name: u8*, source: ByteSpan, number: u64): bool {
+    var start = strlen(name);
+    while start != 0 && name[start - 1] != b'/' { start--; }
+    var file = name + start;
+    foreach (var &copy in &result.copies) {
+        if !span_ends_with(copy, file) || copy.data[copy.length - strlen(file) - 1] != b'/' { continue; }
+        var path = check_copy(copy); defer free(path);
+        var data: ByteBuffer = default; defer bytes_dispose(&data);
+        if file_read_all(path, maxof(usize) - 1, &data) == 0 && span_equal({data: data.data, length: data.length}, source)
+            && tested_ran(result, copy, number) { return true; }
+    }
+    return false;
+}

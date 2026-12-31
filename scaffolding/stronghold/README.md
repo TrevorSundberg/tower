@@ -249,7 +249,7 @@ conflicting uses and the safe change that would make the operation admissible.
 
 ## Link two checked source files
 
-On Linux x64, build the [caller](../examples/stronghold_units/main.tower)
+On Linux, Windows or macOS, build the [caller](../examples/stronghold_units/main.tower)
 and [definition](../examples/stronghold_units/numbers.tower) together.
 
 ```sh

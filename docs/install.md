@@ -106,6 +106,12 @@ tower shaders.tower --emit glsl-module -o gl.tower
   Linux programs using it need the target glibc and its startup object
   (`libc6-dev` on Debian or Ubuntu). Other Linux commands still use the
   freestanding runtime. The Windows and macOS import files are bundled.
+- A program that declares C functions with `extern fn` is linked with the C
+  library of the system. A Windows computer has it as `ucrtbase.dll`, beside
+  `kernel32.dll`. On other computers, name an import library with `--link`
+  when you build such a program for Windows.
+- An executable runs its top-level statements. The compiler refuses an
+  exported function with the name `main`, because nothing would call it.
 - Use `--library` to compile exported functions and static data without a
   program entry point. The default output for a library is an object.
   Repeat `--unit` for source units or `--link` for object files. Units

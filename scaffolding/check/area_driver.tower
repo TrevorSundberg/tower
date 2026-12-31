@@ -1,0 +1,52 @@
+import tower;
+import build;
+import steps;
+
+// The compiler as a program: its options, the files that it reads and writes, what it says,
+// and what the programs do that it makes.
+
+fn area_driver(check: Check*): void {
+    set(check, "inputs", "{scaffolding}/tests/driver_inputs");
+    exported_main(check);
+    system_functions(check);
+    test_lists(check);
+    shader_tools(check);
+}
+
+// An executable starts at its statements outside of functions. Windows would never call an
+// exported main, and Linux would find two, so the compiler refuses it for every system.
+// C's start code calls the main of a library.
+fn exported_main(check: Check*): void {
+    var refused = "exported_main.tower:4:1: An executable starts at its top-level statements, so this 'main' would never run.";
+    step(check, {name: "driver/refuses an exported main", status: 1, shows: refused,
+        run: "{check} do keep old{exe} -- {tower} {inputs}/exported_main.tower -o old{exe}", ..default});
+    step(check, {name: "driver/refuses an exported main in a second unit", status: 1, shows: refused,
+        run: "{check} do keep old{exe} -- {tower} {inputs}/statement.tower --unit {inputs}/exported_main.tower -o old{exe}", ..default});
+    unit(check, "driver/exported-main", "tests/driver_inputs/exported_main.tower");
+    program(check, "driver/exported-main", "driver/exported-main core/memory");
+    step(check, {name: "driver/main of a library", run: "{build}/driver/exported-main{exe} one two", prints: "3", status: 3, ..default});
+}
+
+// A program may call the C library of the system without naming it.
+fn system_functions(check: Check*): void {
+    step(check, {name: "driver/system-functions (program)", makes: "driver/system-functions{exe}", depfile: "{build}/driver/system-functions.d",
+        run: "{tower} {inputs}/system_functions.tower -o {build}/driver/system-functions{exe} --depfile {build}/driver/system-functions.d", ..default});
+    step(check, {name: "driver/functions of the system", run: "{build}/driver/system-functions{exe}", prints: "9", status: 23, ..default});
+    step(check, {name: "driver/--run ends like the program", run: "{tower} --run {inputs}/system_functions.tower", prints: "9", status: 23, ..default});
+}
+
+// The list of the tests that ran, and the search for tests that are in no list.
+fn test_lists(check: Check*): void {
+    step(check, {name: "driver/list of tests", makes: "driver/lists/counted", depfile: "{build}/driver/lists/counted.d",
+        run: "{tower} --test {inputs}/counted.tower -o {build}/driver/lists/counted --depfile {build}/driver/lists/counted.d", ..default});
+    step(check, {name: "driver/finds no forgotten test", run: "{check} do tested {build}/driver/lists {inputs} forgotten_test.tower",
+        shows: "All 2 test blocks ran.", ..default});
+    step(check, {name: "driver/finds a forgotten test", run: "{check} do tested {build}/driver/lists {inputs}", status: 1,
+        shows: "forgotten_test.tower:5: nobody runs this test", ..default});
+}
+
+// area_shaders.tower compiles real shaders with these tools.
+fn shader_tools(check: Check*): void {
+    step(check, {name: "driver/names a missing shader tool", status: 1, shows: "Missing shader SDK input:\nnowhere/bin/spirv-as",
+        run: "{tower} {scaffolding}/tests/shader_entries/edges.tower --target vulkan1.1 --entry edges --shader-tools nowhere -o edges.spv", ..default});
+}

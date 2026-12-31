@@ -20,8 +20,16 @@ extern fn driver_platform_test_stdout(argv: u8**, file: void*): i32;
 // Resolved running executable, independent of cwd, PATH and argv[0].
 extern fn driver_platform_executable(out: ByteBuffer*): bool;
 
+// Only one process at a time holds the lock of a folder. The others wait or get null.
 extern fn driver_platform_lock_directory(path: u8*, wait: bool): void*;
+extern fn driver_platform_unlock_directory(lock: void*): void;
+
+// Renames a finished file over an existing one.
+extern fn driver_platform_replace(source: u8*, output: u8*): bool;
 
 extern fn driver_platform_exists(path: u8*): bool;
 
 extern fn driver_platform_separator(byte: u8): bool;
+
+// The path of a DLL that every Windows has. False on other systems.
+extern fn driver_platform_system_library(name: u8*, out: ByteBuffer*): bool;

@@ -1,0 +1,8 @@
+import tower;
+
+// Nothing names a library here. These two are in the C library of every system.
+extern fn strlen(text: u8*): usize;
+extern fn exit(status: i32): void;
+
+print(strlen("forty-two"));
+exit(23);

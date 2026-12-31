@@ -36,7 +36,9 @@ imports without probing for siblings. The inventory command lists files.
 to stdout, and reports the passing count or an empty selection on stderr.
 Compilation and execution errors return a nonzero status at the source location.
 Add `--test-details` to report each passed declaration's file, line and column
-after the selection finishes successfully.
+after the selection finishes successfully. `-o LIST` writes the same lines to a
+file. `--depfile FILE` beside it also names each companion that does not exist
+yet, because a new one adds tests.
 An explicit companion runs its own tests with the owner's declarations available
 through ordinary imports. Its executable top-level statements form one implicit
 test. The first such statement determines the test's position among explicit

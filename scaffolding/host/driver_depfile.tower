@@ -65,10 +65,12 @@ fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, ru
     defer driver_arguments_dispose(&inputs);
     foreach (var input in &request.provider_inputs.values) { driver_argument(&inputs, "", input); }
     if options.execution_profile != null { driver_argument(&inputs, "", options.execution_profile); }
+    if extra != null { foreach (var input in &extra.values) { driver_argument(&inputs, "", input); } }
+    // With another Foundation but no other Bedrock, the seed is still the compiler's own.
+    if options.foundation[0] != 0 && options.bedrock[0] == 0 { driver_argument(&inputs, "", request.bedrock_path.data); }
     if rule == DriverDepfileRule.Executable {
         for (var i: usize = 0; i < options.link_count; i++) { driver_argument(&inputs, "", options.links[i]); }
-        if extra != null { foreach (var input in &extra.values) { driver_argument(&inputs, "", input); } }
-        if !driver_linux_system_inputs(&inputs, options.target, options.sysroot, options.linker) { return false; }
+        if !driver_system_inputs(&inputs, options.target, options.sysroot, options.linker) { return false; }
         driver_runtime_argument(&inputs, request.root, options.target);
     }
     if existing {

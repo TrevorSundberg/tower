@@ -17,7 +17,6 @@ import driver_symbol;
 import .library.bytes_interface;
 import .library.bytes_types;
 
-extern fn rename(from: u8*, to: u8*): i32;
 extern fn driver_platform_run_status(argv: u8**): i32;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
@@ -73,14 +72,6 @@ struct ShaderTools {
     library_env: ByteBuffer;
 }
 
-fn shader_sdk_input(inputs: DriverArguments*, sdk: u8*, suffix: u8*): u8* {
-    driver_argument(inputs, sdk, suffix);
-    if !inputs.ok { return null; }
-    var path = inputs.values.data[inputs.values.length - 1];
-    if driver_platform_regular(path) { return path; }
-    driver_error("Missing shader SDK input: ", path); return null;
-}
-
 fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, stage: WordShaderStage, tools: ShaderTools*): bool {
     var inputs = &request.provider_inputs;
     var compiler: ByteBuffer = default;
@@ -113,18 +104,20 @@ fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, stage: W
     if root == null || root[0] == 0 || !driver_platform_absolute(root, &sdk) {
         driver_error("Supply --shader-tools SDK_ROOT for ", request.options.target); return false;
     }
-    tools.assembler = shader_sdk_input(inputs, sdk.data, "/bin/spirv-as");
-    tools.validator = shader_sdk_input(inputs, sdk.data, "/bin/spirv-val");
+    tools.assembler = shader_sdk_tool(inputs, sdk.data, "spirv-as");
+    tools.validator = shader_sdk_tool(inputs, sdk.data, "spirv-val");
     if tools.assembler == null || tools.validator == null { return false; }
     if format == ShaderArtifact.D3D12Dxil {
-        tools.cross = shader_sdk_input(inputs, sdk.data, "/bin/spirv-cross");
-        tools.dxc = shader_sdk_input(inputs, sdk.data, "/bin/dxc");
-        tools.dxv = shader_sdk_input(inputs, sdk.data, "/bin/dxv");
+        tools.cross = shader_sdk_tool(inputs, sdk.data, "spirv-cross");
+        tools.dxc = shader_sdk_tool(inputs, sdk.data, "dxc");
+        tools.dxv = shader_sdk_tool(inputs, sdk.data, "dxv");
+        // Windows finds the libraries beside the program.
+        var windows = driver_platform_separator(b'\\');
         if tools.cross == null || tools.dxc == null || tools.dxv == null
-            || shader_sdk_input(inputs, sdk.data, "/lib/libdxcompiler.so") == null { return false; }
+            || shader_sdk_input(inputs, sdk.data, windows ? "/bin/dxcompiler.dll" : "/lib/libdxcompiler.so") == null { return false; }
         // The pinned SDK loads a separate validator. Compute also supports
-        // SDKs with an integrated validator and no libdxil.so.
-        driver_argument(inputs, sdk.data, "/lib/libdxil.so");
+        // SDKs with an integrated validator and no second library.
+        driver_argument(inputs, sdk.data, windows ? "/bin/dxil.dll" : "/lib/libdxil.so");
         if !inputs.ok { return false; }
         var validator_library = inputs.values.data[inputs.values.length - 1];
         if !driver_platform_regular(validator_library) {
@@ -132,6 +125,7 @@ fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, stage: W
             inputs.values.length--;
             free(validator_library);
         }
+        if windows { return true; }
         // Run DXC with the library from the same declared SDK.
         driver_argument(inputs, "", "/usr/bin/env");
         if !inputs.ok || strstr(sdk.data, ":") != null || strstr(sdk.data, ";") != null
@@ -189,10 +183,11 @@ fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, stage: 
     status = driver_platform_run_status(&cross[0]);
     if status != 0 { driver_error("SPIRV-Cross failed for ", source); return status; }
     var compile: u8*[11] = {"/usr/bin/env", tools.library_env.data, tools.dxc, "-T", shader_dxil_profile(stage), "-E", "main", "-Fo", binary, hlsl.data, null};
-    status = driver_platform_run_status(&compile[0]);
+    var first: usize = tools.library_env.length == 0 ? 2 : 0; // without "env LD_LIBRARY_PATH=..."
+    status = driver_platform_run_status(&compile[first]);
     if status != 0 { driver_error("DXC failed for ", source); return status; }
     var validate: u8*[5] = {"/usr/bin/env", tools.library_env.data, tools.dxv, binary, null};
-    status = driver_platform_run_status(&validate[0]);
+    status = driver_platform_run_status(&validate[first]);
     if status != 0 { driver_error("DXIL validation failed for ", source); }
     return status;
 }
@@ -287,9 +282,9 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     }
     var lock = driver_platform_lock_directory(parent.data, true);
     if lock == null { driver_error("Cannot lock shader package directory: ", parent.data); return 1; }
-    defer fclose(lock);
-    if deps.data != null && rename(deps.data, options.depfile) != 0 { driver_error("Cannot publish shader depfile: ", options.depfile); return 1; }
-    if rename(binary.data, options.output) != 0 || rename(manifest.data, receipt.data) != 0 {
+    defer driver_platform_unlock_directory(lock);
+    if deps.data != null && !driver_platform_replace(deps.data, options.depfile) { driver_error("Cannot publish shader depfile: ", options.depfile); return 1; }
+    if !driver_platform_replace(binary.data, options.output) || !driver_platform_replace(manifest.data, receipt.data) {
         driver_error("Cannot publish shader asset and manifest: ", options.output); return 1;
     }
     return 0;

@@ -48,6 +48,7 @@ extern fn frontend_units_close(batch: void*): void;
 extern fn backend_units_create(frontend: void*, count: usize, budget: usize, target: u8*, library: bool, optimize: bool): void*;
 extern fn backend_units_library(batch: void*, ordinal: usize, library: bool): bool;
 extern fn backend_link_symbol(backend: void*, index: usize, external: bool*, exported: bool*): u8*;
+extern fn backend_symbol_start(backend: void*, index: usize): usize;
 extern fn backend_units_link_only(batch: void*): bool;
 extern fn backend_units_set_numeric_semantics(batch: void*, mode: NumericSemantics): bool;
 extern fn backend_units_set_cpu(batch: void*, cpu: u8*): bool;
@@ -180,6 +181,23 @@ fn driver_units_symbols(batch: DriverUnits*, request: DriverRequest*, count: usi
     return true;
 }
 
+fn driver_units_main(batch: DriverUnits*, request: DriverRequest*, count: usize): bool {
+    for (var ordinal: usize = 1; ordinal <= count; ordinal++) {
+        var backend = backend_units_result(batch.backend, ordinal);
+        for (var i: usize = 1; ; i++) {
+            var external = false;
+            var exported = false;
+            var name = backend_link_symbol(backend, i, &external, &exported);
+            if name == null { break; }
+            var problem = exported && !external ? driver_main_unused(request.options.target, name) : null;
+            if problem == null { continue; }
+            driver_units_report(batch, request, ordinal, problem, backend_symbol_start(backend, i));
+            return false;
+        }
+    }
+    return true;
+}
+
 fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     var options = request.options;
     var count = options.unit_count + 1;
@@ -293,6 +311,7 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
         return 1;
     }
     if options.stronghold && !driver_units_symbols(&batch, request, count) { return 1; }
+    if !driver_units_main(&batch, request, count) { return 1; }
     driver_timing_mark(timing, options.timings, "compile");
     // Check the entire batch before the entry unit opens the depfile. A later
     // unit can import that same file under a different name.

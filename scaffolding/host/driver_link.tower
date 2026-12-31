@@ -135,6 +135,13 @@ fn driver_link_compile_arguments(link: DriverLink*, args: DriverArguments*): voi
 
 extern fn strstr(text: u8*, part: u8*): u8*;
 
+// The runtime of an executable has the only main that can run. Linux and macOS would report a
+// second one as a duplicate symbol. Windows starts at another symbol and would drop it silently.
+fn driver_main_unused(target: u8*, name: u8*): u8* {
+    if strstr(target, "wasm") == target || !driver_same(name, "main") { return null; }
+    return "An executable starts at its top-level statements, so this 'main' would never run. Rename it and call it from there, or compile with --library and link it yourself";
+}
+
 fn driver_runtime_resource(target: u8*): u8* {
     if driver_wasi_command(target) { return "/runtime-wasip1.ll"; }
     if strstr(target, "wasm32") == target {
@@ -248,15 +255,27 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
     for(var i: usize = 0; i < link.inputs.values.length; i++) {
         driver_argument(args, "", link.inputs.values.data[i]);
     }
-    if !link.windows {
+    if link.windows {
+        foreach (var input in &link.system_inputs.values) { driver_argument(args, "", input); }
+    } else {
         driver_argument(args, "", "-o");
         driver_argument(args, "", link.output);
     }
 }
 
-fn driver_linux_system_inputs(inputs: DriverArguments*, target: u8*, sysroot: u8*, linker: u8*): bool {
-    if strstr(target, "linux") == null || (linker[0] != 0 && !driver_same(linker, "tower-elf-link")) { return true; }
+// What a program still misses comes from the system: from the C library of the target on Linux,
+// and on Windows from the libraries that every Windows has. Another system cannot offer those,
+// so a program for Windows that is built there has to name an import library.
+fn driver_system_inputs(inputs: DriverArguments*, target: u8*, sysroot: u8*, linker: u8*): bool {
     var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if strstr(target, "windows") != null && (linker[0] == 0 || driver_same(linker, "tower-pe-link")) {
+        var libraries: u8*[2] = {"ucrtbase.dll", "kernel32.dll"};
+        foreach (var name in &libraries) {
+            path.length = 0;
+            if driver_platform_system_library(name, &path) { driver_argument(inputs, "", path.data); }
+        }
+    }
+    if strstr(target, "linux") == null || (linker[0] != 0 && !driver_same(linker, "tower-elf-link")) { return inputs.ok; }
     var names: u8*[2] = {"Scrt1.o", "libc.so.6"};
     foreach (var name in &names) {
         if !driver_linux_library(target, sysroot, name, &path) { return false; }
@@ -279,7 +298,7 @@ fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
         return false;
     }
     var internal = driver_link_uses_tower(link);
-    if !driver_linux_system_inputs(&link.system_inputs, link.target, link.sysroot, link.linker) { return false; }
+    if !driver_system_inputs(&link.system_inputs, link.target, link.sysroot, link.linker) { return false; }
     if internal {
         if !driver_link_generated_name(link, &link.program, "tower-input.o")
             || !driver_link_generated_name(link, &link.allowed, "tower-allowed.txt") { return false; }

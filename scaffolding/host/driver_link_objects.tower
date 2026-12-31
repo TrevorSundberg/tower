@@ -16,8 +16,6 @@ import .library.bytes_interface;
 import .library.vector;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
-// The path of a DLL that every Windows has.
-extern fn driver_platform_system_library(name: u8*, out: ByteBuffer*): bool;
 
 // Links objects and libraries without a compiler or linker from outside, for --link-executable
 // and for the programs that run test blocks.

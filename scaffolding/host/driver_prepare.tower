@@ -297,8 +297,8 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             driver_error("Stronghold Fast executes checked Foundation directly. Remove output and IR options.", "");
             return 1;
         }
-        if options.unit_count != 0 && !backend_x64_gnu_target(options.target) {
-            driver_error("Stronghold can link source units only on Linux x64 for now. Import the source directly on this target.", "");
+        if options.unit_count != 0 && strstr(options.target, "wasm") == options.target {
+            driver_error("Stronghold cannot link source units for WebAssembly yet. Import the source directly on this target.", "");
             return 1;
         }
         if !supported || options.test_mode != DriverTestMode.None || options.link_executable
@@ -367,8 +367,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     if !package && options.shader_asset != null {
         driver_error("--shader-asset requires --emit shader", ""); return 1;
     }
-    if !package && options.shader_tools != null && (options.providers == null || driver_same(options.emit, "foundation")) {
-        driver_error("--shader-tools requires a shader package or an application provider catalog", ""); return 1;
+    if !package && !driver_same(options.emit, "spirv") && options.shader_tools != null
+        && (options.providers == null || driver_same(options.emit, "foundation")) {
+        driver_error("--shader-tools requires SPIR-V output, a shader package or an application provider catalog", ""); return 1;
     }
     if options.providers != null {
         var output = package || driver_same(options.emit, "object") || driver_same(options.emit, "exe")
@@ -417,10 +418,6 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         if options.shader_stage != null && !driver_same(options.shader_stage, "compute") && !driver_same(options.shader_stage, "vertex")
             && !driver_same(options.shader_stage, "fragment") {
             driver_error(package ? "Unknown package shader stage: " : webgpu ? "Unknown WebGPU shader stage: " : "Unknown Vulkan shader stage: ", options.shader_stage); return 1;
-        }
-        var windows_vulkan = !package && !webgpu && driver_same(target, "x86_64-pc-windows-msvc");
-        if !wgsl && !windows_vulkan && strstr(target, "linux") == null {
-            driver_error(options.target, !package && !webgpu ? " requires a Linux or Windows x64 host" : " requires a Linux host"); return 1;
         }
         if options.symbol == null && (options.entry == null || options.entry[0] == 0) {
             driver_error(options.target, package ? " requires --entry or --symbol" : " requires --entry exported_function"); return 1;
@@ -534,9 +531,8 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             || options.sysroot[0] != 0 || options.linker[0] != 0 || !driver_same(options.cc, "clang") {
             driver_error("Test discovery requires one native Tower source without compile or link options", ""); return 1;
         }
-        if (options.test_mode == DriverTestMode.Run && options.output[0] != 0)
-            || (options.depfile[0] != 0 && options.output[0] == 0) {
-            driver_error("Use --list-test-files -o inventory for a dependency-tracked file list", ""); return 1;
+        if options.depfile[0] != 0 && options.output[0] == 0 {
+            driver_error("--depfile needs -o LIST for a test run or a list of test files", ""); return 1;
         }
         return 0;
     }

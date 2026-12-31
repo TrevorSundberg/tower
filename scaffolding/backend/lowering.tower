@@ -1606,7 +1606,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         var entry = i == 0;
         var omit = (entry && library) || retained.data[i] == 0;
         backend_require(b, vector_push(&b.source_functions, functions[i]));
-        var symbol: BackendSymbol = default;
+        var symbol: BackendSymbol = {start: n.start, ..default};
         var imported = functions[i] != implementation && backend_has_pointer(bindings, functions[i]);
         if !entry { symbol.external = n.external || imported; symbol.exported = n.exported && !imported; }
         if omit {

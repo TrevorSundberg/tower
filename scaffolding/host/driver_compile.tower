@@ -296,7 +296,8 @@ fn driver_compile_interpret(state: DriverCompilation*): i32 {
         return 1;
     }
     var options = state.request.options;
-    if !driver_depfile(state.request, state.request.modules, options.output, DriverDepfileRule.Source) {
+    if options.test_mode == DriverTestMode.None
+        && !driver_depfile(state.request, state.request.modules, options.output, DriverDepfileRule.Source) {
         return 1;
     }
     driver_timing_mark(state.timing, options.timings, "compile");
@@ -336,6 +337,29 @@ fn driver_compile_interpret(state: DriverCompilation*): i32 {
     return 0;
 }
 
+// The lines of --test-details for -o, and for --depfile every file that decides which tests
+// there are and what they do. Companions that do not exist yet are among them.
+fn driver_test_results(state: DriverCompilation*, watched: DriverArguments*, outcome: u8*): bool {
+    var request = state.request;
+    var options = request.options;
+    var input = &request.text[DriverSourceText];
+    var lines: ByteBuffer = default;
+    defer bytes_dispose(&lines);
+    foreach (var node in &state.execution.program.functions) {
+        if semantic_is_test_declaration(node) && !driver_format_diagnostic(&lines, outcome, sem_get(node).start,
+            input.data, input.length, options.source, request.modules) {
+            driver_error("Cannot allocate the test list of ", request.tests.entry); return false;
+        }
+    }
+    if options.test_runtime != null { driver_argument(watched, "", options.test_runtime); }
+    if options.test_oracle != null { driver_argument(watched, "", options.test_oracle); }
+    if !driver_test_fixtures(request, watched) || !driver_depfile_extra(request, request.modules, options.output,
+        options.test_runtime == null ? DriverDepfileRule.Source : DriverDepfileRule.Executable, options.depfile, watched) { return false; }
+    if driver_write_file(options.output, lines.data, lines.length) { return true; }
+    driver_error("Cannot write the test list ", options.output);
+    return false;
+}
+
 fn driver_compile_tests(state: DriverCompilation*): i32 {
     var request = state.request;
     var input = &request.text[DriverSourceText];
@@ -344,7 +368,10 @@ fn driver_compile_tests(state: DriverCompilation*): i32 {
     }
     var modules = driver_request_modules(request);
     var affected = state.affected;
-    var probe: DriverTestProbe = { options: request.options, affected: affected, ..default };
+    var watched: DriverArguments;
+    driver_arguments_init(&watched);
+    defer driver_arguments_dispose(&watched);
+    var probe: DriverTestProbe = { options: request.options, watched: &watched, installed: request.root, affected: affected };
     request.tests.open_sibling = driver_open_fixture_sibling;
     var discovery: TestFileDiscovery = { selection: &request.tests, context: bits(void*, &probe), probe: driver_test_probe };
     {
@@ -396,11 +423,13 @@ fn driver_compile_tests(state: DriverCompilation*): i32 {
         }
         if checking && !driver_oracle_valid(&oracle, request.tests.entry, state.execution.machine.output_truncated) { return 1; }
     }
+    var outcome = reused ? "test skipped" : "test passed";
     if count != 0 && request.options.test_details {
         foreach (var node in &state.execution.program.functions) {
-            if semantic_is_test_declaration(node) { driver_compile_report(state, reused ? "test skipped" : "test passed", sem_get(node).start); }
+            if semantic_is_test_declaration(node) { driver_compile_report(state, outcome, sem_get(node).start); }
         }
     }
+    if request.options.output[0] != 0 && !driver_test_results(state, &watched, outcome) { return 1; }
     var summary: ByteBuffer = default;
     defer bytes_dispose(&summary);
     var ok = host_json_unsigned(&summary, convert(u64, count))
@@ -535,6 +564,14 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         if unverified != null {
             driver_compile_report(state, "Stronghold cannot verify the lowered function symbol.", unverified.start);
             return 1;
+        }
+    }
+    if (driver_same(options.emit, "exe") && !options.library) || options.test_runtime != null {
+        for (var i: usize = 1; i < program.functions.length; ++i) {
+            var function = sem_get(program.functions.data[i]);
+            if !function.exported || function.external { continue; }
+            var problem = driver_main_unused(options.target, backend_function_name(state.backend, i));
+            if problem != null { driver_compile_report(state, problem, function.start); return 1; }
         }
     }
     if options.test_runtime != null {
@@ -689,7 +726,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     if options.browser_kind != null { link.image = &browser.wasm; }
     var status = driver_link_run(link, backend_bytes(state.backend), backend_size(state.backend));
     if status == 0 && options.browser_kind != null && !driver_browser_write(&browser, options) { return 1; }
-    if status == 0 && artifact_image.data != null && rename(artifact_image.data, output) != 0 {
+    if status == 0 && artifact_image.data != null && !driver_platform_replace(artifact_image.data, output) {
         driver_error("Cannot publish linked target artifacts in ", output); return 1;
     }
     if status == 0 && package.outputs.length != 0 && !driver_platform_publish_scripts(&package) { return 1; }
@@ -773,7 +810,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
             if !driver_compile_program(state) { return 1; }
             if package_shader { return driver_package_shader(state.request, &state.execution.program); }
             if module_shader { return driver_shader_module_output(state); }
-            return driver_spirv_output(state.request, &state.execution.program, "spirv-as", "spirv-val");
+            return driver_spirv_request(state.request, &state.execution.program);
         }
         if !driver_compile_backend(state, options.object_target ?? options.target, options.optimize ? BackendCodegen.Default : BackendCodegen.None, options.cpu) {
             return 1;
