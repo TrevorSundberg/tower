@@ -111,6 +111,10 @@ Nothing has to be installed, except for the libraries that the browser needs on 
 
 Linux has to have glibc 2.34 or later, so Ubuntu 22.04, Debian 12 or RHEL 9. The first compiler and Microsoft's shader compiler need that. The browser's folder also has the libraries and fonts of a desktop that it needs, so it runs on a server and in a container too. What the computer has itself comes first, because the driver of a graphics card needs that.
 
+Behind a proxy, set `HTTPS_PROXY` as for curl. The steps that download get it, and also `ALL_PROXY`, `NO_PROXY`, `CURL_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and `NODE_EXTRA_CA_CERTS`. Files in your home folder, such as `.curlrc` and `.npmrc`, don't count.
+
+Beside each download, `.files` lists the size and the time of all its files. If one of them has changed or is gone, its step says which, loads everything again and replaces only that file. A finished folder is never removed, because programs of other clones may run from it.
+
 When the network goes away, a download tries again for three minutes. npm gives up sooner, so its rows start it with `{check} do again`, see [helpers.tower](../../scaffolding/check/helpers.tower). npm also ends with 0 when it could not get an optional package, such as the program of esbuild. [packages_main.tower](../../scaffolding/check/packages_main.tower) looks for all of them.
 
 Node and esbuild look for a package in every folder above a script, so also in your home folder. The row `site/imported packages` therefore fails if a script imports a package that `playground/package-lock.json` does not have.

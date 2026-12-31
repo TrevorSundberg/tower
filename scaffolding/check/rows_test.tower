@@ -10,7 +10,7 @@ fn full_table(check: Check*): void {
     set(check, "build", "/work/build");
     set(check, "empty", "");
     step(check, {name: "a/all", run: "{build}/run{empty} 'one word' ''", reads: "/x /y", makes: "out one", depfile: "/d", folder: "/f", with: "A=1 B",
-        input: "in\n", shows: "s", prints: "p", prints_file: "/pf", status: -2147483647, fails: true, together: true, threads: 3, memory: 4000000000, limit: 7,
+        input: "in\n", shows: "s", prints: "p", prints_file: "/pf", status: -2147483647, fails: true, together: true, network: true, threads: 3, memory: 4000000000, limit: 7,
         alone: "screen", machine: "linux-x64", ..default});
     step(check, {name: "a/few", run: "x", silent: true, ..default});
     step(check, {name: "a/cards", run: "x", makes: "cards", always: true, ..default});

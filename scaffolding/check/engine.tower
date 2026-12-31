@@ -190,6 +190,19 @@ fn open_environment(engine: Engine*): void {
     if !engine.environment.change(line.span()) { no_memory(); }
 }
 
+// What curl and npm need to know about the network of this computer. Windows takes names in small
+// letters for the same.
+fn add_network(engine: Engine*, environment: Environment*): void {
+    var names: u8*[10] = {"HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+        "https_proxy", "all_proxy", "no_proxy"};
+    for (var i: usize = 0 .. engine.check.system == CheckSystem.Windows ? 7 : countof(names)) {
+        var value = getenv(names[i]);
+        if value == null { continue; }
+        var line: TextBuilder = default; defer line.dispose();
+        if !environment.change(line.text(names[i]).text("=").text(value).span()) { no_memory(); }
+    }
+}
+
 // What a step is, without the contents of its files.
 fn step_key(engine: Engine*, work: Work*): Digest {
     var row = &work.plan.row;
@@ -431,6 +444,7 @@ fn start_step(engine: Engine*, work: Work*): u8* {
         line.text(names[i]).text("=").text(temporary);
         if !environment.change(line.span()) { no_memory(); }
     }
+    if row.network { add_network(engine, &environment); }
     foreach (var text in &work.plan.environment) { if !environment.change(text) { no_memory(); } }
     options.environment = environment.list();
 

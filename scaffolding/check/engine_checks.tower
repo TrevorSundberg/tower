@@ -302,6 +302,8 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
     if name == "memory" { add(check, {name: "t/memory", run: "{me} child memory 200", shows: "enough", ..default}); return true; }
     if name == "surroundings" {
         add(check, {name: "t/secret", run: "{me} child env TOWER_CHECK_SECRET", prints: "(none)", ..default});
+        add(check, {name: "t/no-proxy", run: "{me} child env HTTPS_PROXY", prints: "(none)", ..default});
+        add(check, {name: "t/proxy", run: "{me} child env HTTPS_PROXY", prints: "http://proxy:1", network: true, ..default});
         add(check, {name: "t/given", run: "{me} child env GIVEN", with: "GIVEN='two words'", prints: "two words", ..default});
         add(check, {name: "t/input", run: "{me} child echo", input: "typed {word}", prints: "typed {word}", ..default});
         add(check, {name: "t/no-input", run: "{me} child echo", silent: true, ..default});
@@ -463,7 +465,7 @@ fn run_table(words: vector(u8*)*): i32 {
 
 // ---- The checks
 
-struct Tester { me: u8*; state: u8*; program: u8*; word: u8*; text: ByteBuffer; status: i32; }
+struct Tester { me: u8*; state: u8*; program: u8*; word: u8*; proxy: u8*; text: ByteBuffer; status: i32; }
 fn Tester_open(tester: Tester*, base: u8*, name: u8*): void {
     tester.state = plain_text(base, name);
     tester.program = tester.me;
@@ -475,7 +477,7 @@ fn Tester_put(tester: Tester*, name: u8*, text: u8*): void { assert(put_file(tes
 fn Tester_start(tester: Tester*, table: u8*, option: u8*, process: ChildProcess*): void {
     var words: u8*[8] = {tester.me, "table", table, tester.state, tester.program, tester.word, option, null};
     var environment: Environment = default; defer environment.dispose();
-    assert(environment.inherit() && environment.change("TOWER_CHECK_SECRET=1"), "an environment");
+    assert(environment.inherit() && environment.change("TOWER_CHECK_SECRET=1") && environment.change("HTTPS_PROXY=http://proxy:1") && (tester.proxy == null || environment.change(tester.proxy)), "an environment");
     var options: ProcessOptions = {environment: environment.list(), output: tester.path(".txt"), tree: true, ..default};
     assert(process_open(process, &words[0], &options), "start a table");
 }
@@ -779,8 +781,13 @@ fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
 }
 fn check_surroundings(tester: Tester*, base: u8*): void {
     tester.open(base, "/surroundings");
-    tester.run("surroundings", null, 0, "uses: a pretend card\nPassed: 8 steps ran");
+    tester.run("surroundings", null, 0, "uses: a pretend card\nPassed: 10 steps ran");
     tester.run("surroundings", null, 0, "uses: a pretend card\nPassed: 0 steps ran");
+    // Only a step that downloads gets the settings for the network, and they are no reason to run it again.
+    tester.proxy = "HTTPS_PROXY=http://other:2";
+    tester.run("surroundings", null, 0, "uses: a pretend card\nPassed: 0 steps ran");
+    tester.run("surroundings", "--fresh", 1, "FAILED t/proxy: its output differs from what it must be, first in line 1\n    must be: http://proxy:1\n    printed: http://other:2");
+    tester.proxy = null;
     // Other clones use {tools}, too. So nobody but the step empties what it makes there.
     tester.open(base, "/shared");
     tester.put("/tools/one/here.txt", "for all");

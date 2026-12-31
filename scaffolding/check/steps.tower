@@ -59,6 +59,8 @@ struct Step {
     silent: bool;   // prints nothing when it passes. If it does print something, it failed. With
                     // prints or prints_file, that is about its error output
     together: bool; // prints and prints_file are about both outputs, in the order in which they came
+    network: bool;  // it downloads something, and compares that with a SHA-256 or the like. So it
+                    // gets your settings for a proxy and certificates, which don't count
     always: bool;   // runs in every check, because it looks at the computer itself, such as at its
                     // graphics cards. Its users run again when what it makes has changed
     threads: u32;   // threads that it keeps busy. 0 is one
@@ -331,5 +333,5 @@ fn same_step(left: PlannedStep*, right: PlannedStep*): bool {
         && same_text(a.shows, b.shows) && same_text(a.prints, b.prints) && same_text(a.prints_file, b.prints_file)
         && same_text(a.alone, b.alone)
         && same_text(a.machine, b.machine) && a.status == b.status && a.fails == b.fails && a.silent == b.silent
-        && a.together == b.together && a.always == b.always && a.limit == b.limit;
+        && a.together == b.together && a.network == b.network && a.always == b.always && a.limit == b.limit;
 }

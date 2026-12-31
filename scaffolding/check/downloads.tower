@@ -75,7 +75,7 @@ fn download_to(check: Check*, name: u8*, id: ByteSpan, list: u8*): void {
     set(check, name, line.c_text());
     line.clear();
     line.text("{self} do download {").text(name).text("} ").text(list);
-    step(check, {name: "tools/{download}", run: check_copy(line.span()), makes: joined(joined("{", name), "}"), threads: 1, memory: 700, limit: 1200, ..default});
+    step(check, {name: "tools/{download}", run: check_copy(line.span()), makes: joined(joined("{", name), "}"), network: true, threads: 1, memory: 700, limit: 1200, ..default});
 }
 // The steps that use a program need not look at its version themselves.
 fn version(check: Check*, name: u8*, command: u8*, shows: u8*): void {

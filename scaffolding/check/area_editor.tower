@@ -9,7 +9,7 @@ fn area_editor(check: Check*): void {
     step(check, {name: "editor/package lists", run: "{check} do copy-files {editor} {state}/editor package.json package-lock.json",
         makes: "{state}/editor/package.json {state}/editor/package-lock.json", ..default});
     step(check, {name: "editor/packages", run: "{check} do again 10 50 120 -- {build}/check/packages{exe} installed {state}/editor/package-lock.json {state}/editor -- {node} {npm} ci --prefix {state}/editor --cache {cache}/npm --ignore-scripts --no-audit --no-fund --no-update-notifier",
-        reads: "{state}/editor/package.json {state}/editor/package-lock.json", makes: "{state}/editor/node_modules", ..default});
+        reads: "{state}/editor/package.json {state}/editor/package-lock.json", makes: "{state}/editor/node_modules", network: true, ..default});
     step(check, {name: "editor/highlighting", run: "{node} {state}/editor/node_modules/vscode-tmgrammar-test/dist/unit.js --config {editor}/package.json {editor}/tests/*.tower",
         reads: "{state}/editor/node_modules {editor}", shows: "grammar.tower run successfuly.\nhighlighting.tower run successfuly.", ..default});
 }

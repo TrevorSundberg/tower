@@ -60,7 +60,7 @@ fn site_packages(check: Check*): void {
     step(check, {name: "site/package lists", run: "{check} do copy-files {repo}/playground {state} package.json package-lock.json",
         makes: "{state}/package.json {state}/package-lock.json", ..default});
     step(check, {name: "site/packages", run: "{check} do again 10 50 120 -- {build}/check/packages{exe} installed {state}/package-lock.json {state} -- {node} {npm} ci --prefix {state} --cache {cache}/npm --ignore-scripts --no-audit --no-fund --no-update-notifier",
-        reads: "{state}/package.json {state}/package-lock.json", makes: "{state}/node_modules", ..default});
+        reads: "{state}/package.json {state}/package-lock.json", makes: "{state}/node_modules", network: true, ..default});
     step(check, {name: "site/imported packages", run: "{build}/check/packages{exe} imports {repo}/playground/package-lock.json {repo}/playground {scaffolding}", silent: true, ..default});
 }
 
