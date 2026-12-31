@@ -1,0 +1,27 @@
+import tower;
+import embedded.transformed as object;
+import library.ar_archive;
+import library.base64;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.program;
+
+// package-anywhere OUT.a: package.tower for every system. It holds the Arm object as text and
+// needs no assembler, so nothing in it depends on the format of its own file.
+fn package_object(): i32 {
+    var to: ByteBuffer = default; var bytes: ByteBuffer = default; var archive: ByteBuffer = default;
+    if !program_argument(0, &to) { program_print("Usage: package-anywhere OUT.a"); return 2; }
+    var size = base64_decoded_bound(object.data(), object.length());
+    if !bytes_reserve(&bytes, size) || !base64_decode(bytes.data, size, object.data(), object.length(), &bytes.length) {
+        program_print("The object in this program is damaged"); return 1;
+    }
+    var name = "transformed.o"; var entry = "transformed";
+    var member: ArMember = {name: name, name_length: text_length(name), data: bytes.data, length: bytes.length};
+    var symbol: ArSymbol = {name: entry, length: text_length(entry), member: 0};
+    if ar32_write(&member, 1, &symbol, 1, ArMaximumOffset, &archive) != ArResult.Ok
+        || file_write_atomic(to.data, archive.data, archive.length) != 0 { program_print("Cannot write the archive"); return 1; }
+    return 0;
+}
+program_exit(package_object());

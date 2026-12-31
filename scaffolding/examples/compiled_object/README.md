@@ -9,6 +9,21 @@ count. The caller can read the range until process exit. The packager passes
 it directly to the indexed GNU archive writer and writes the result to
 `ARCHIVE`. Only the output path is required at runtime.
 
+## Run it on any computer
+
+```sh
+sh .githooks/check examples/transformed examples/package examples/libtransformed.a
+```
+
+This compiles the function for Arm, writes the object as text with
+[object_text.tower](object_text.tower), and puts that into
+[package_anywhere.tower](package_anywhere.tower) with `--embed-text`. The
+program needs no assembler and no section names, so it builds for every
+system. It writes the library, and LLVM's tools take the object out of it
+again, which must have the same bytes.
+
+## Run the older way on Linux x86-64
+
 The executable Tower entry selects the inputs, host and object targets, compiler
 options, archive member and static link. It finds the ARM64 runtime in the
 selected compiler's distribution. With LLVM 19, LLD and QEMU user-mode

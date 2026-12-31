@@ -1,0 +1,16 @@
+// The small examples that take no input, one after the other in one program. The output of
+// each is in examples/, or in the row of area_examples.tower that runs this.
+import .examples.checked_capacity;
+import .examples.checked_successor;
+import .examples.collections;
+import .examples.execution;
+import .examples.functions;
+import .examples.inference;
+import .examples.match;
+import .examples.memory;
+import .examples.row_access;
+import .examples.sort_contract;
+import .examples.structs;
+import .examples.sum_contract;
+import .examples.templates;
+import .examples.tests.main;

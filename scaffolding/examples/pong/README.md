@@ -133,8 +133,8 @@ The **Build** selector exercises two paths through the editor.
 
 The catalog seeds the ordinary and script command modules from the same
 source bytes. They are separate editable files in a project ZIP or browser
-save. Their initial relationship in Git is the relative symlink
-`live_commands.tower`. Three former examples live in
+save. In Git `live_commands.tower` is a copy of `commands.tower`, and the
+check compares the two. Three former examples live in
 `archived-examples.json` for saved projects and regression runs.
 `examples.json` contains the current picker seeds.
 

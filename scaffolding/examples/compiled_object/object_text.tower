@@ -1,0 +1,22 @@
+import tower;
+import library.base64;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.program;
+
+var MaximumObjectBytes: usize = 1000000;
+
+// object-text FILE.o OUT.txt: the object as Base64 text, so that --embed-text can put it into
+// a program for any system.
+fn object_text(): i32 {
+    var from: ByteBuffer = default; var to: ByteBuffer = default;
+    var object: ByteBuffer = default; var text: ByteBuffer = default;
+    if !program_argument(0, &from) || !program_argument(1, &to) { program_print("Usage: object-text FILE.o OUT.txt"); return 2; }
+    if file_read_all(from.data, MaximumObjectBytes, &object) != 0 { program_print("Cannot read the object"); return 1; }
+    if !bytes_reserve(&text, base64_encoded_length(object.length)) { program_print("No memory for the text"); return 1; }
+    text.length = base64_encode(text.data, object.data, object.length);
+    if file_write_atomic(to.data, text.data, text.length) != 0 { program_print("Cannot write the text"); return 1; }
+    return 0;
+}
+program_exit(object_text());

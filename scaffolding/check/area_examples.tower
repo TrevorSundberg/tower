@@ -1,0 +1,64 @@
+import tower;
+import area_execution;
+import build;
+import library.text_builder;
+import steps;
+
+// The programs in scaffolding/examples that no other area runs.
+fn area_examples(check: Check*): void {
+    set(check, "examples", "{scaffolding}/examples");
+    example(check, "small programs", "tests/example_programs", null,
+        "1\n2\n2\n255\n30\n20\n10\n10\n20\n30\n15\n16\n720\n721\n42\ntrue\n43\n42\n10\n20\n20\n30\n5\n84\n42\n12\n24\n36\n3\n4\n1\n2\n-5\n-1\n1\n1\n4\n42\n22\n7\n0\n1\n55\n20\n10\n42");
+    // Has rules for ++ of its own, so it can't share a program with others.
+    example(check, "increment", "examples/increment", null, "5\n6\n7\n7\n9");
+    example(check, "fruit stand", "examples/fruit_stand/main", "03\n04\n",
+        "apples cost 6\npears cost  12\ntotal       18");
+    // Compiled, these two bring modules that somebody can edit, which area_dynamic checks.
+    interpreted(check, "examples/editable program in the interpreter", "{examples}/editable_program/main.tower", "--interpret-fast", {prints: "1\n20\n4\n99", ..default});
+    interpreted(check, "examples/script meter in the interpreter", "{examples}/script_meter/main.tower", "--interpret-fast", {prints: "22", ..default});
+    example(check, "script meter for good", "examples/script_meter/static_control", null, "22");
+    // What they read ends in the middle of a character, of a group of three bytes, and of a pair.
+    example(check, "stdin", "examples/stdin/main", "Hello, 世界", "Hello, 世界");
+    example(check, "base64", "examples/base64/main", "catdogx", "Y2F0ZG9neA==");
+    example(check, "running total", "examples/temporal_input/running_total", "ab0c", "TNV");
+    // Not a link, because Git writes one as a small text file on Windows.
+    step(check, {name: "examples/the live commands of Pong are the commands", silent: true,
+        run: "{check} do same {examples}/pong/commands.tower {examples}/pong/live_commands.tower", ..default});
+    compiled_object(check);
+}
+
+// Compiles and runs one, and then runs it in the interpreter too.
+fn example(check: Check*, name: u8*, source: u8*, input: u8*, prints: u8*): void {
+    set(check, "example", name);
+    set(check, "example-source", source);
+    set(check, "example-file", name);
+    var file = value_of(check, "example-file");
+    for (var i: usize = 0; file[i] != 0; i++) { if file[i] == b' ' { file[i] = b'-'; } }
+    step(check, {name: "examples/{example} (program)", makes: "examples/{example-file}{exe}", depfile: "{build}/examples/{example-file}.d",
+        run: "{tower} {scaffolding}/{example-source}.tower --target {triple} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --cc {clang} -o {build}/examples/{example-file}{exe} --depfile {build}/examples/{example-file}.d", ..default});
+    step(check, {name: "examples/{example}", run: "{build}/examples/{example-file}{exe}", input: input, prints: prints, ..default});
+    interpreted(check, "examples/{example} in the interpreter", "{scaffolding}/{example-source}.tower", "--interpret-fast", {input: input, prints: prints, ..default});
+}
+
+// A function for Arm that a program for this computer holds and writes into a library.
+fn compiled_object(check: Check*): void {
+    set(check, "object", "{build}/examples/compiled-object");
+    set(check, "object-sources", "{examples}/compiled_object");
+    // --target is the system of a program that would take the function. The compiler knows no other for it yet.
+    step(check, {name: "examples/transformed.o", makes: "examples/compiled-object/transformed.o", depfile: "{object}/transformed.d",
+        run: "{tower} {object-sources}/select.tower --target x86_64-pc-linux-gnu --emit object --symbol selected --object-target aarch64-unknown-linux-gnu --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {object}/transformed.o --depfile {object}/transformed.d", ..default});
+    tool(check, "examples/object-text", "examples/compiled_object/object_text.tower");
+    step(check, {name: "examples/transformed.txt", run: "{build}/examples/object-text{exe} {object}/transformed.o {object}/transformed.txt",
+        makes: "examples/compiled-object/transformed.txt", ..default});
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {object-sources}/package_anywhere.tower --embed-text transformed={object}/transformed.txt --jobs 1");
+    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang}");
+    if check.system == CheckSystem.Windows { line.text(" --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"); }
+    line.text(" -o {object}/package{exe} --depfile {object}/package.d");
+    step(check, {name: "examples/package (program)", run: line_text(&line), makes: "examples/compiled-object/package{exe}", depfile: "{object}/package.d", ..default});
+    step(check, {name: "examples/libtransformed.a", run: "{object}/package{exe} {object}/libtransformed.a", makes: "examples/compiled-object/libtransformed.a", ..default});
+    step(check, {name: "examples/libtransformed.a offers the function", run: "{llvm}/bin/llvm-nm{exe} --print-armap {object}/libtransformed.a",
+        shows: "transformed in transformed.o\n0000000000000000 T transformed", ..default});
+    step(check, {name: "examples/out of libtransformed.a", run: "{llvm}/bin/llvm-ar{exe} x {object}/libtransformed.a", folder: "{object}/out", makes: "examples/compiled-object/out/transformed.o", ..default});
+    step(check, {name: "examples/libtransformed.a has the object", run: "{check} do same {object}/transformed.o {object}/out/transformed.o", silent: true, ..default});
+}
