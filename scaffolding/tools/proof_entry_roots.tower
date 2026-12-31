@@ -228,7 +228,7 @@ fn requested_returned(source: ByteBuffer*, roots: vector(u8*)*): bool {
     var cursor = strstr(source.data, "\nnamespace Returned\n");
     var input = "\ndef input : Program := ⟨⟨⟨0,[";
     var printed = "\ndef printed : List Nat := [";
-    var claim_tail = "\n    out ≠ [] ∧ xs.any sharedUse = true ∧ LastUse xs ∧ CheckedHistory empty (xs.map event) ∧\n    Live.Licensed xs\ntheorem sound ";
+    var claim_tail = "\n    out ≠ [] ∧ xs.any sharedUse = true ∧ LastUse xs ∧ CheckedHistory empty (xs.map event) ∧\n    Continuous.All xs ∧\n    LifetimeOrder xs ∧\n    Live.Licensed xs\ntheorem sound ";
     if cursor == null || occurrences(cursor, input) != 4 || occurrences(cursor, printed) != 4
         || occurrences(cursor, claim_tail) != 1 { return false; }
     var labels: u8*[4] = {"\nnamespace Narrow\n", "\nnamespace Printed.Narrow\n",

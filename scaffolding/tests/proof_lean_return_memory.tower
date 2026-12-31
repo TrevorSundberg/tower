@@ -23,7 +23,8 @@ fn lean_return_memory(): void {
     puts("    | [] => none");
     puts("    | t :: rest => if lookupSlot s [t] then some ⟨rest,b.word⟩ else none");
     puts("  | .print k x => if fitsScalar k x then some b else none");
-    puts("  | .test _ | .fault _ _ _ => none");
+    puts("  | .test x => if fitsScalar 2 x then some b else none");
+    puts("  | .fault _ _ _ => none");
     puts("def run : List Seen → Store → Bool");
     puts("  | [], b => b.live.isEmpty");
     puts("  | op :: rest, b => match step b op with");
@@ -152,7 +153,14 @@ fn lean_return_memory(): void {
     puts("      cases hit");
     puts("      exact ⟨m,by rw [replaySeen,ite_eq_left fit],ok⟩");
     puts("    · contradiction");
-    puts("  | test | fault => contradiction");
+    puts("  | test x =>");
+    puts("    rw [step] at hit");
+    puts("    split at hit");
+    puts("    · rename_i fit");
+    puts("      cases hit");
+    puts("      exact ⟨m,by rw [replaySeen,ite_eq_left fit],ok⟩");
+    puts("    · contradiction");
+    puts("  | fault => contradiction");
     puts("");
     puts("theorem matchesBytes {xs b m} (ok : Agrees b m) (pass : run xs b = true) :");
     puts("    memoryMatches xs m = true := by");

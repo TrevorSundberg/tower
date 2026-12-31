@@ -712,16 +712,35 @@ and the proof should give 12 and 7. Change only the final
 `print(apples);` to `print(*label);` and admission should stop at a
 stale read. Both versions would print the same numbers in ordinary Tower.
 
+Try [the same loan on two visits](stronghold_returned_loop.tower)
+and [a conditional sale](stronghold_returned_sale.tower).
+
+```bash
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_returned_loop.tower \
+  --returned-entry --lean-bin "$LEAN_BIN"
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_returned_sale.tower \
+  --returned-entry --lean-bin "$LEAN_BIN"
+```
+
+The loop copies a shared address and reads 21 on each visit. It checks
+the guard three times and prints 42. Change 21 to 7 to get a proof for 14.
+Restore 21 and uncomment `n = 21;`. Even though the bits stay the same,
+the second copy would use an expired loan. The profile refuses that edit.
+In the sale, 21 takes the branch and prints 21 then 8. With 20, the
+caller skips the load and prints 8. Request a new proof after each edit.
+
 The command asks the native profile to admit the expanded, typed
 program, then prints and rechecks its Foundation independently at
-pointer widths 4 and 8. It supports straight-line calls to private
-functions taking one argument, local `i32` values and addresses, copies,
-loads, stores, integer addition, subtraction, multiplication and prints.
+pointer widths 4 and 8. It handles private one-argument calls, local
+`i32` values and addresses, copies, loads, stores, integer addition,
+subtraction, multiplication, signed comparisons, Boolean guards, blocks,
+branches, loops, `continue`, `break`, early returns and prints.
 A pointer result must forward the incoming pointer unchanged through
 zero or more copies. The closed run must use a returned name and print.
-No branches, loops, heap operations, callbacks, exported or external
-interfaces are covered by this mode. The executable Foundation observer
-has a budget of 10,000 steps.
+Heap operations, callbacks, exported and external interfaces are outside
+this mode. The Foundation observer has 10,000 steps. Replay allows 127
+nested calls below the entry and bounds each frame walk by a recursion
+depth of 20,001. Exhaustion prevents a certificate.
 
 Inspect the four `input` and `printed` definitions and the final
 `Returned.verified` theorem in the evidence directory. It checks the
@@ -729,13 +748,16 @@ following properties together.
 
 * Each list of operations agrees with the others after numbering
   locals in declaration order. Function names, call targets, kinds,
-  literals and operand sources are preserved. Offsets and frame sizes
-  may differ. Each layout is checked independently.
-* The [execution](../../tests/proof_lean_return_run.tower) reserves
-  fresh identities on each call. Evidence includes parameter writes
-  tagged by callee, preparation, initialization, operand reads,
-  dereferences, assignments and words sent to print. These observations
-  must match the Foundation interpreter in order.
+  literals and operand sources are preserved, including untaken arms.
+  Offsets and frame sizes may differ. Each layout is checked independently.
+* The [execution](../../tests/proof_lean_return_run.tower) assigns a fresh
+  identity at each parameter entry and initialization. [LifetimeOrder](../../tests/proof_lean_return_lifetime.tower)
+  proves these identities strictly increase, including when two visits
+  reuse the same address. Every block retires its own bindings on exit.
+  Evidence includes parameter writes tagged by callee, preparation,
+  initialization, operand reads, dereferences, assignments, branch
+  decisions and words sent to print. These observations must match the
+  Foundation interpreter in order.
 * Every modeled shared use, including a copy, has an earlier issue of
   its permission on that same live object. No intervening write or
   retirement of that object is allowed. Stores require an ordinary
@@ -745,6 +767,10 @@ following properties together.
   matching object ID, scalar type and width. Other readers can still
   share that slot. [Replay](../../tests/proof_lean_return_memory.tower) reduces
   word checks to typed byte operations and ends with no live stack slots.
+* [Continuous.All](../../tests/proof_lean_return_interval.tower) locates
+  the unique issue for each use. At every step from just before that
+  issue up to the use, the same initialized target stays live and every
+  byte of that object is unchanged.
 
 The tool requires an axiom-free result, Lean's default kernel and
 matching Tower checks at one and four workers. It trusts resolution of
@@ -754,6 +780,56 @@ operation meanings and the proof kernels. The theorem covers these
 four modeled executions. It gives no guarantee about other inputs to
 a helper, unreachable bodies, every profile admission, output formatting,
 threads or the emitted native code.
+
+### Check every price in the sale model
+
+For this particular example we can prove both branches for **every**
+32-bit argument. The [Tower generator](../../tests/proof_lean_sale.tower)
+imports the public proof for the unmodified sale. It varies the argument
+of the entry call while leaving both callees and their layouts fixed.
+At 21 all four images coincide with the observed originals. Every
+other bit pattern skips the load. Even then, copying the returned label
+requires the owner to stay live. The theorem requires a successful
+execution, the exact prints, permission through the last use, continuous
+lifetime and typed memory replay ending with no live slots. It also
+requires agreement of the four normalized programs for each argument.
+
+Run the sale command above first. Set `proof` to the absolute directory
+printed after “Proof evidence”. In Bash, from the repository root with
+the same tools, run the following. Elaboration can take several minutes.
+
+```bash
+(
+  set -euo pipefail
+  root="$PWD"
+  cd "${proof:?set proof to the directory printed for the sale}"
+  export LEAN_PATH="$PWD" LEAN_NUM_THREADS=1
+  lean -j1 -o Proof.olean Proof.lean
+  for name in Branch Price Together Views Joined
+  do
+    printf '%s' "${name:0:1}" | "$root/bootstrap/linux-x64/tower" \
+      "$root/scaffolding/tests/proof_lean_sale.tower" --jobs 1 --interpret > "$name.lean"
+    lean -j1 -o "$name.olean" "$name.lean" | tee "$name.log"
+  done
+  grep -Fx "'Returned.Sale.checkedSale' does not depend on any axioms" Joined.log
+  roots=(Returned.{verified,Continuous.allUses,lastUseSafe,replaySafe,lifetimeOrder}
+         Returned.Sale.{anchored,sameCode,everyPrice,Reprinted.everyPrice}
+         Returned.Sale.{WideView.everyPrice,ReprintedWide.everyPrice,allPrices,checkedSale})
+  leanexport Joined -- "${roots[@]}" > Joined.ndjson
+  leanchecker --from-export Joined.ndjson
+  for jobs in 1 4
+  do
+    IN=Joined.ndjson TOWER_LEAN_JOBS="$jobs" \
+      "$root/build/proofs/tower-check-lean" --require-theorems "${roots[@]}"
+  done
+)
+```
+
+Read `Returned.Sale.checkedSale` in `Joined.lean` and `Safety` in
+`Branch.lean`. For arguments other than 21 the proof concerns edits to
+the model. It makes no claim about compiler admission, extraction or
+observations of those edited sources. The public command alone checks
+the supplied closed run. The additional theorem is specific to this sale.
 
 ## Three proofs from Bedrock
 

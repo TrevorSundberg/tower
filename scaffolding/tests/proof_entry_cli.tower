@@ -195,14 +195,35 @@ fn proof_file(folder: u8*, file: u8*, out: ByteBuffer*): bool {
         && host_text_terminate(out) && strlen(out.data) == out.length;
 }
 
-// Use one full replay. Check that neither a missing observation nor
-// proving the source twice can stand in for printed Foundation.
-fn returned_receipt(folder: u8*): bool {
+// The same output can hide a missing load or a different path. Pin all
+// prints (3), target loads (5) and guard decisions (6) in each view.
+fn returned_events(source: u8*, events: u8**, count: usize): bool {
+    var next = strstr(source, "\nnamespace Narrow\n");
+    if next == null || occurrences(next, "(3,") + occurrences(next, "(5,")
+        + occurrences(next, "(6,") != 4 * count { return false; }
+    for (var view: usize = 0 .. 4) {
+        var end = strstr(next, "\ndef printed : List Nat := [");
+        if end == null { return false; }
+        for (var i: usize = 0 .. count) {
+            next = strstr(next, events[i]);
+            if next == null || bits(usize, next) >= bits(usize, end) { return false; }
+            next += strlen(events[i]);
+        }
+        next = end + 1;
+    }
+    return true;
+}
+
+// One full replay per example. Reuse its files for the report controls.
+fn returned_receipt(args: u8**, work: u8*, printed: u8*, events: u8**, count: usize): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var folder = proof_folder(args, work, &text, "\nBoth kernels verified the returned shared addresses for this closed entry in source and printed Foundation on 32-bit and 64-bit layouts.\nStronghold build admission, I/O formatting and the runtime remain outside the proof.\n");
+    if folder == null { return false; }
     var source: ByteBuffer = default; defer bytes_dispose(&source);
     var report: ByteBuffer = default; defer bytes_dispose(&report);
     var names: vector(u8*) = default; defer tool_paths_dispose(&names);
     if !proof_file(folder, "Proof.lean", &source) || !proof_file(folder, "Proof.log", &report)
-        || occurrences(source.data, "\ndef printed : List Nat := [12,9,]\n") != 4
+        || occurrences(source.data, printed) != 4 || !returned_events(source.data, events, count)
         || !requested_returned(&source, &names) || names.length != 1 || names.data[0] != "Returned.verified"
         || !audited_report(&source, &report, &names) { return false; }
     var start = strstr(source.data, "\nnamespace Printed.Wide\n");
@@ -218,6 +239,16 @@ fn returned_receipt(folder: u8*): bool {
     edited.length = 0;
     if !edited_program(&edited, source.data, "    Live.Licensed xs\ntheorem sound ",
         "    True\ntheorem sound ") || requested_returned(&edited, &unused) || unused.length != 0 { return false; }
+    edited.length = 0;
+    if !edited_program(&edited, source.data, "    LifetimeOrder xs ∧\n",
+        "    True ∧\n") || requested_returned(&edited, &unused) || unused.length != 0 { return false; }
+    edited.length = 0;
+    if !edited_program(&edited, source.data, "    Continuous.All xs ∧\n",
+        "    True ∧\n") || requested_returned(&edited, &unused) || unused.length != 0 { return false; }
+    // All four executions still appear, but agreement omits a printed view.
+    edited.length = 0;
+    if !edited_program(&edited, source.data, "SameEntry Narrow.input Printed.Narrow.input",
+        "SameEntry Narrow.input Narrow.input") || requested_returned(&edited, &unused) || unused.length != 0 { return false; }
     // Same short name and axiom status under a different namespace.
     var name = strstr(report.data, "'Returned.verified'");
     if name == null { return false; }
@@ -225,7 +256,7 @@ fn returned_receipt(folder: u8*): bool {
     return !audited_report(&source, &report, &names);
 }
 
-fn returned_request(args: u8**, work: u8*, lean_bin: u8*): bool {
+fn returned_request(args: u8**, root: u8*, work: u8*, lean_bin: u8*): bool {
     var batch: u8*[9] = {args[0], args[1], args[2], "--also", args[1], "forward", "--lean-bin", lean_bin, null};
     var named: u8*[7] = {args[0], args[1], "sell_apples", args[2], "--lean-bin", lean_bin, null};
     if !preflight_failure(&batch[0], "Usage: tower-prove ", null)
@@ -237,15 +268,31 @@ fn returned_request(args: u8**, work: u8*, lean_bin: u8*): bool {
     var stale: ByteBuffer = default; defer bytes_dispose(&stale);
     if !tool_read_file(args[1], 65536, &source) || !host_text_terminate(&source)
         || !tool_join(&stale, work, "late.tower") { return false; }
+    var loop_path: ByteBuffer = default; defer bytes_dispose(&loop_path);
+    var sale_path: ByteBuffer = default; defer bytes_dispose(&sale_path);
+    if !tool_join(&loop_path, root, "examples/proofs/stronghold_returned_loop.tower")
+        || !tool_join(&sale_path, root, "examples/proofs/stronghold_returned_sale.tower") { return false; }
     var original = args[1];
+    defer { args[1] = original; }
     args[1] = stale.data;
-    var rejected = saved_edit_rejected(args, source.data, "print(apples);", "print(*label);",
-        "Stronghold found a variable changed before the last use of this returned address. Finish reading before writing or borrow the updated variable again.\n");
+    var diagnostic = "Stronghold found a variable changed before the last use of this returned address. Finish reading before writing or borrow the updated variable again.\n";
+    if !saved_edit_rejected(args, source.data, "print(apples);", "print(*label);", diagnostic)
+        || !tool_read_file(loop_path.data, 65536, &source) || !host_text_terminate(&source) { return false; }
+    // Both edits still print 42 in ordinary Tower. In the second edit only
+    // copying selected on the next visit uses the old address.
+    var read = "sum = sum + *saved;";
+    if !saved_edit_rejected(args, source.data, read, "sum = sum + *saved;\n        n = 21;", diagnostic)
+        || !saved_edit_rejected(args, source.data, read, "sum = sum + n;\n        n = 21;", diagnostic) { return false; }
+
     args[1] = original;
-    if !rejected { return false; }
-    var text: ByteBuffer = default; defer bytes_dispose(&text);
-    var folder = proof_folder(args, work, &text, "\nBoth kernels verified the returned shared addresses for this closed entry in source and printed Foundation on 32-bit and 64-bit layouts.\nStronghold build admission, I/O formatting and the runtime remain outside the proof.\n");
-    return folder != null && returned_receipt(folder);
+    var apples: u8*[3] = {"(5,20,4,12)", "(3,0,0,12)", "(3,0,0,9)"};
+    if !returned_receipt(args, work, "\ndef printed : List Nat := [12,9,]\n", &apples[0], countof(apples)) { return false; }
+    args[1] = sale_path.data;
+    var sale: u8*[4] = {"(6,0,1,1)", "(5,16,4,21)", "(3,0,0,21)", "(3,0,0,8)"};
+    if !returned_receipt(args, work, "\ndef printed : List Nat := [21,8,]\n", &sale[0], countof(sale)) { return false; }
+    args[1] = loop_path.data;
+    var visits: u8*[6] = {"(6,0,1,1)", "(5,32,4,21)", "(6,0,1,1)", "(5,32,4,21)", "(6,0,1,0)", "(3,0,0,42)"};
+    return returned_receipt(args, work, "\ndef printed : List Nat := [42,]\n", &visits[0], countof(visits));
 }
 
 // Pin the teaching example only here. The generic report reader accepts
@@ -641,7 +688,7 @@ fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
     if prepared {
         if held { passed = held_request(&args[0], work.data, argv[4]); }
         else if literal { passed = held_rejections(&args[0], fixture.data); }
-        else if returned { passed = returned_request(&args[0], work.data, argv[4]); }
+        else if returned { passed = returned_request(&args[0], argv[2], work.data, argv[4]); }
         else if shelves { passed = five_shelves_request(argv, runner.data, source.data, work.data); }
         else if reuse { passed = heap_reuse_request(&args[0], work.data); }
         else { passed = rejected_request(&args[0], diagnostic); }

@@ -1,0 +1,412 @@
+// Quantify over the entry argument of stronghold_returned_sale.tower.
+// Emit a module selected by its initial on stdin. See examples/proofs/README.md.
+// Layout numbers describe this fixture. Each execution proof must reduce the
+// actual projected instructions on that layout, including the slot numbers
+// that change when reading Foundation back.
+import tower;
+extern fn platform_read(stream: u32, data: u8*, length: usize): i64;
+extern fn platform_write(fd: i32, text: u8*, bytes: usize): usize;
+fn part(s: u8*): void {
+    var len: usize = 0;
+    while s[len] != 0 { len++; }
+    if platform_write(1, s, len) != len { trap("write", 0); }
+}
+
+fn line(s: u8*): void { part(s); part("\n"); }
+
+fn layout(execution: bool, memory: bool, program: u8*, width: u8*, size: u8*, base: u8*, pair: u8*,
+          p2: u8*, p3: u8*, p1: u8*, amount: u8*, flag: u8*, write: u8*, price: u8*,
+          i1: u8*, i2: u8*, i3: u8*): void {
+    if execution {
+        line("theorem start (n : Nat) (h : n < 4294967296) :");
+        part("    execute (sale "); part(program); part(".input n) "); part(width); line(" =");
+        part("      entry "); part(program); part(".input "); part(width); part(" n (hand "); part(program); part(".input "); part(width); line(" n (some (.number n,[]))) := by");
+        line("  have call_eq :");
+        part("      stepRow (invoke (sale "); part(program); part(".input n) "); part(width); part(" 127) (Main "); part(program); part(".input "); part(width); line(" n) ⟨0,[]⟩ (.invoke 4 (.literal n)) =");
+        part("        hand "); part(program); part(".input "); part(width); line(" n (some (.number n,[])) := by");
+        part("    have top : (Main "); part(program); part(".input "); part(width); line(" n).top = 16 := by rfl'");
+        line("    rw [stepRow,call,operand,fits h,top]");
+        line("    rfl'");
+        line("  have walk_eq :");
+        part("      walk (invoke (sale "); part(program); part(".input n) "); part(width); part(" 127) (Main "); part(program); part(".input "); part(width); line(" n) 20001 [.invoke 4 (.literal n)] ⟨0,[]⟩ =");
+        part("        outer "); part(program); part(".input "); part(width); part(" n (hand "); part(program); part(".input "); part(width); line(" n (some (.number n,[]))) := by");
+        line("    change (do");
+        part("      let (k,ys) ← stepRow (invoke (sale "); part(program); part(".input n) "); part(width); part(" 127) (Main "); part(program); part(".input "); part(width); line(" n) ⟨0,[]⟩ (.invoke 4 (.literal n))");
+        part("      let next ← walk (invoke (sale "); part(program); part(".input n) "); part(width); part(" 127) (Main "); part(program); part(".input "); part(width); line(" n) 20000 [] k");
+        line("      pure {next with trace := ys ++ next.trace}) = _");
+        line("    rw [call_eq]");
+        part("    cases hand "); part(program); part(".input "); part(width); line(" n (some (.number n,[])) with");
+        line("    | none => rfl");
+        line("    | some pair => cases pair; rfl");
+        line("  unfold entry");
+        line("  rw [← walk_eq]");
+        line("  rfl'");
+        line("");
+        part("def owner : Slot := ⟨0,0,0,"); part(width); part(",⟨16,0,4,4,"); part(size); line("⟩,none⟩");
+        part("def addrCell (id off : Nat) : Slot := ⟨id,0,1,"); part(width); part(",⟨16,off,"); part(width); part(","); part(width); part(","); part(size); line("⟩,some (0,16)⟩");
+        part("def ptr2 := addrCell 1 "); part(p2); line("");
+        part("def ptr3 := addrCell 4 "); part(p3); line("");
+        part("def ptr1 := addrCell 5 "); part(p1); line("");
+        part("def amount : Slot := ⟨6,0,0,"); part(width); part(",⟨16,"); part(amount); part(",4,4,"); part(size); line("⟩,none⟩");
+        part("def decision : Slot := ⟨7,2,0,"); part(width); part(",⟨16,"); part(flag); part(",1,1,"); part(size); line("⟩,none⟩");
+        line("def atGuard (n x : Nat) : World :=");
+        part("  ⟨8,[⟨decision,.flag x,0,5⟩,⟨amount,.number n,0,4⟩,⟨ptr1,.pointer owner (some 4),0,"); part(i1); line("⟩,");
+        part("      ⟨ptr3,.pointer owner (some 4),0,"); part(i3); part("⟩,⟨ptr2,.pointer owner none,0,"); part(i2); line("⟩,⟨owner,.number n,0,0⟩]⟩");
+        part("def param : Slot := ⟨2,0,1,"); part(width); part(",⟨"); part(base); part(",0,"); part(width); part(","); part(width); part(","); part(pair); line("⟩,some (0,16)⟩");
+        part("def copySlot : Slot := ⟨3,0,1,"); part(width); part(",⟨"); part(base); part(","); part(width); part(","); part(width); part(","); part(width); part(","); part(pair); line("⟩,some (0,16)⟩");
+        line("def before (n x : Nat) : List Mark :=");
+        line("  [.enter 4 owner n,.plain (.prepare ptr2),.plain (.init ptr2 16),");
+        line("   .plain (.prepare ptr3),.plain (.read ptr2 16),.enter 3 param 16,");
+        line("   .plain (.prepare copySlot),.plain (.read param 16),.plain (.init copySlot 16),");
+        line("   .plain (.read copySlot 16),.plain (.retire copySlot),.plain (.retire param),");
+        line("   .issue ptr3 owner,.plain (.prepare ptr1),.shared ptr3 owner 4,.plain (.init ptr1 16),");
+        line("   .plain (.prepare amount),.plain (.read owner n),.plain (.init amount n),");
+        line("   .plain (.prepare decision),.plain (.read amount n),.plain (.init decision x)]");
+        part("def writer := addrCell 8 "); part(write); line("");
+        part("def price : Slot := ⟨9,0,0,"); part(width); part(",⟨16,"); part(price); part(",4,4,"); part(size); line("⟩,none⟩");
+        line("def skipped (n : Nat) : List Mark :=");
+        line("  before n 0 ++ [.plain (.read decision 0),.plain (.test 0),.plain (.prepare writer),");
+        line("    .plain (.init writer 16),.plain (.read writer 16),.plain (.write owner 8),");
+        line("    .plain (.prepare price),.plain (.read owner 8),.plain (.init price 8),");
+        line("    .plain (.read price 8),.plain (.print 0 8)] ++");
+        line("  [price,writer,decision,amount,ptr1,ptr3,ptr2,owner].map fun s => .plain (.retire s)");
+        line("");
+        part("def visit : Frame := "); part(program); line(".input.code.defs[1]");
+        part("def act : Activation := ⟨visit,"); part(width); line(",16,0⟩");
+        part("def rootInvoke (n : Nat) := invoke (sale "); part(program); part(".input n) "); part(width); line(" 126");
+        line("def inputWorld (n : Nat) : World := ⟨1,[⟨owner,.number n,0,0⟩]⟩");
+        line("def rowsAfter := visit.rows.drop 5");
+        line("def prepend (t : List Mark) (r : Option Course) : Option Course := do");
+        line("  let z ← r");
+        line("  return {z with trace := t ++ z.trace}");
+        line("def tailStep (n x : Nat) : Option Course :=");
+        line("  let whole := before n x");
+        line("  prepend ((whole.drop 1).take 2) <|");
+        line("    prepend ((whole.drop 3).take 10) <|");
+        line("    prepend ((whole.drop 13).take 3) <|");
+        line("    prepend ((whole.drop 16).take 3) <|");
+        line("    prepend ((whole.drop 19).take 3) <|");
+        line("    walk (rootInvoke n) act 19996 rowsAfter (atGuard n x)");
+        line("");
+        line("theorem toTest (n : Nat) :");
+        line("    walk (rootInvoke n) act 20001 visit.rows (inputWorld n) =");
+        line("      tailStep n (applyScalar .eq 0 n 21) := by");
+        line("  rfl'");
+        line("theorem skippedRun (n : Nat) (h : n < 4294967296) (other : n ≠ 21) :");
+        part("    execute (sale "); part(program); part(".input n) "); part(width); line(" = some (skipped n) := by");
+        line("  rw [start n h]");
+        line("  have g : applyScalar .eq 0 n 21 = 0 := by");
+        line("    change truth (decide (n = 21)) = 0");
+        line("    rw [decide_eq_false other]");
+        line("    rfl");
+        line("  have w := toTest n");
+        line("  rw [g] at w");
+        part("  have finish : invoke (sale "); part(program); part(".input n) "); part(width); line(" 127 4 16 ⟨0,[]⟩ (.number n) =");
+        line("      some ⟨.unit,⟨10,[]⟩,skipped n⟩ := by");
+        line("    change (do");
+        line("      let r ← walk (rootInvoke n) act 20001 visit.rows (inputWorld n)");
+        line("      let done ← close act 0 r");
+        line("      let v ← match done.jump with");
+        line("        | .ret v => some v");
+        line("        | .fall => some Value.unit");
+        line("        | _ => none");
+        line("      guard (2 == v.kind && transfer act (.number n) v)");
+        line("      pure (Result.mk v done.world (.enter 4 owner n :: done.trace))) = _");
+        line("    rw [w]");
+        line("    rfl'");
+        line("  unfold hand");
+        part("  change entry "); part(program); part(".input "); part(width); line(" n (do");
+        line("    let res ← (do");
+        part("      let v ← invoke (sale "); part(program); part(".input n) "); part(width); line(" 127 4 16 ⟨0,[]⟩ (.number n)");
+        line("      pure {v with trace := [] ++ v.trace})");
+        line("    guard (res.value.kind == 2)");
+        line("    pure (res.world,res.trace)) = _");
+        line("  rw [finish]");
+        line("  rfl'");
+        line("#print axioms start");
+        line("#print axioms toTest");
+        line("#print axioms skippedRun");
+    }
+    if memory {
+        line("-- Explicit states at the two symbolic initializations and two reads.");
+        line("def startWords : Words.Store := ⟨[],fun _ => 0⟩");
+        line("def update (b : Words.Store) (s : Slot) (n : Nat) : Words.Store :=");
+        line("  ⟨s :: b.live,Words.put b s n⟩");
+        line("def firstWords (n : Nat) := update startWords owner n");
+        line("def beforeRead (n : Nat) : Words.Store :=");
+        line("  let a := update (firstWords n) ptr2 16");
+        line("  let helper := update (update a param 16) copySlot 16");
+        line("  let back := { helper with live := [ptr2,owner] }");
+        line("  update (update back ptr3 16) ptr1 16");
+        line("def rest (n start : Nat) := ((skipped n).map event).drop start");
+        line("");
+        line("theorem replayNext {b row tail u}");
+        line("   (ok : Words.step b row = some u) (next : Words.run tail u = true) :");
+        line("    Words.run (row :: tail) b = true := by rw [Words.run,ok]; exact next");
+        line("theorem readBack {b : Words.Store} {s : Slot} {x : Nat} (h : b.word s = x)");
+        line("    (k : lookupSlot s b.live = true) : Words.step b (.read s x) = some b := by");
+        line("  rw [Words.step,k,decide_eq_true h]");
+        line("  rfl");
+        line("theorem spend (n : Nat) (h : n < 4294967296) :");
+        line("   replay ((skipped n).map event) = true := by");
+        line("  have f := fits h");
+        line("  have aa : inputOK (.init owner) n = true := scalarFits (by decide) f");
+        line("  have bb : inputOK (.init amount) n = true := scalarFits (by decide) f");
+        line("  have beginOk : Words.step startWords (.param owner n) = some (firstWords n) := by");
+        line("    rw [Words.step, aa]");
+        line("    rfl'");
+        line("  change Words.run (.param owner n :: rest n 1) startWords = true");
+        line("  apply replayNext beginOk");
+        line("  change Words.run (.read owner n :: rest n 18) (beforeRead n) = true");
+        line("  apply replayNext (readBack (by rfl') (by rfl'))");
+        line("  let b := update (beforeRead n) amount n");
+        line("  have nextOk : Words.step (beforeRead n) (.init amount n) = some b := by");
+        line("    rw [Words.step, bb]");
+        line("    rfl'");
+        line("  change Words.run (.init amount n :: rest n 19) (beforeRead n) = true");
+        line("  apply replayNext nextOk");
+        line("  change Words.run (.read amount n :: rest n 21) b = true");
+        line("  apply replayNext (readBack (by rfl') (by rfl'))");
+        line("  rfl'");
+        line("");
+        line("theorem spends (n : Nat) (h : n < 4294967296) (other : n ≠ 21) :");
+        line("    passed (some (skipped n)) n = true := by");
+        line("  change (decide (prints (skipped n) = (if n = 21 then [21,8] else [8])) &&");
+        line("    (skipped n).any sharedUse) && (ordered (skipped n) &&");
+        line("      (audit (skipped n) [] && replay ((skipped n).map event))) = true");
+        line("  rw [ite_eq_right other, spend n h]");
+        line("  rfl'");
+        part("theorem sold : Safety "); part(program); part(".input "); part(width); line(" 21 := by");
+        line("  apply soundRun");
+        line("  decide +kernel");
+        line("-- Every possible i32 bit pattern. Existence of an execution is part of Safety.");
+        line("theorem everyPrice (n : Nat) (h : n < 4294967296) :");
+        part("    Safety "); part(program); part(".input "); part(width); line(" n := by");
+        line("  by_cases k : n = 21");
+        line("  · rw [k]");
+        line("    exact sold");
+        line("  · apply soundRun");
+        line("    rw [skippedRun n h k]");
+        line("    exact spends n h k");
+        line("#print axioms spend");
+        line("#print axioms spends");
+        line("#print axioms sold");
+        line("#print axioms everyPrice");
+    }
+}
+
+fn emitBranch(): void {
+    line("import Proof");
+    line("namespace Returned.Sale");
+    line("set_option maxHeartbeats 2200000");
+    line("set_option maxRecDepth 20480");
+    line("set_option backward.match.sparseCases false");
+    line("");
+    line("-- Only vary the caller's word. Leave both callees and their layouts intact.");
+    line("def sale (p : Program) (n : Nat) : Code :=");
+    line("  { p.code with root := { p.code.root with rows := [.invoke 4 (.literal n)] } }");
+    line("def Safety (p : Program) (w n : Nat) : Prop :=");
+    line("  ∃ xs, execute (sale p n) w = some xs ∧ prints xs = (if n = 21 then [21,8] else [8]) ∧");
+    line("    xs.any sharedUse = true ∧ LastUse xs ∧ LifetimeOrder xs ∧");
+    line("    Continuous.All xs ∧ CheckedHistory empty (xs.map event) ∧ Live.Licensed xs");
+    line("");
+    line("theorem fits {n : Nat} (h : n < 4294967296) : fitsScalar 0 n = true :=");
+    line("  decide_eq_true (.inl ⟨Or.inl rfl,h⟩)");
+    line("");
+    line("");
+    line("def passed (run : Option (List Mark)) (n : Nat) : Bool :=");
+    line("  match run with");
+    line("  | none => false");
+    line("  | some xs => (decide (prints xs = (if n = 21 then [21,8] else [8])) &&");
+    line("        xs.any sharedUse) && (ordered xs && (audit xs [] && replay (xs.map event)))");
+    line("theorem soundRun {p w n} (ok : passed (execute (sale p n) w) n = true) : Safety p w n := by");
+    line("  unfold passed at ok");
+    line("  cases step : execute (sale p n) w with");
+    line("  | none => rw [step] at ok; contradiction");
+    line("  | some xs =>");
+    line("    rw [step] at ok");
+    line("    obtain ⟨first,rest⟩ := splitBool _ _ ok");
+    line("    obtain ⟨result,used⟩ := splitBool _ _ first");
+    line("    obtain ⟨fresh,both⟩ := splitBool _ _ rest");
+    line("    obtain ⟨rights,bytes⟩ := splitBool _ _ both");
+    line("    have allowed := lastUseSafe rights");
+    line("    have checked := replaySafe bytes");
+    line("    have born := lifetimeOrder fresh");
+    line("    exact ⟨xs,step,of_decide_eq_true result,used,allowed,born,Continuous.allUses born allowed checked,");
+    line("      checked,Live.allUses allowed checked⟩");
+    line("");
+    line("def Main (p : Program) (w n : Nat) : Activation := ⟨(sale p n).root,w,16,0⟩");
+    line("def outer (p : Program) (w n : Nat) (res : Option (World × List Mark)) : Option Course := do");
+    line("  let c ← (do let (kk,tt) ← res; pure (Course.mk .fall kk tt))");
+    line("  match c.jump with");
+    line("  | .fall => do");
+    line("    let next ← walk (invoke (sale p n) w 127) (Main p w n) 20000 [] c.world");
+    line("    pure { next with trace := c.trace ++ next.trace }");
+    line("  | _ => pure c");
+    line("def entry (p : Program) (w n : Nat) (res : Option (World × List Mark)) : Option (List Mark) := do");
+    line("  let a := Main p w n");
+    line("  let r ← (do");
+    line("    let z ← outer p w n res");
+    line("    let done ← close a 0 z");
+    line("    let v ← match done.jump with");
+    line("      | .ret v => some v");
+    line("      | .fall => some Value.unit");
+    line("      | _ => none");
+    line("    guard (2 == v.kind && transfer a .unit v)");
+    line("    pure (Result.mk v done.world done.trace))");
+    line("  guard r.world.cells.isEmpty");
+    line("  return r.trace");
+    line("def hand (p : Program) (w n : Nat) (x : Option (Value × List Mark)) : Option (World × List Mark) := do");
+    line("  let res ← (do");
+    line("    let (arg,reads) ← x");
+    line("    let v ← invoke (sale p n) w 127 4 16 ⟨0,[]⟩ arg");
+    line("    pure { v with trace := reads ++ v.trace })");
+    line("  guard (res.value.kind == 2)");
+    line("  return (res.world,res.trace)");
+    layout(true, false, "Narrow", "4", "40", "64", "8", "8", "12", "4", "16", "20", "32", "36", "1", "2", "3");
+    line("end Returned.Sale");
+}
+
+fn emitPrice(): void {
+    line("import Branch");
+    line("namespace Returned.Sale");
+    line("set_option maxHeartbeats 2200000");
+    line("set_option maxRecDepth 20480");
+    line("set_option backward.match.sparseCases false");
+    line("");
+    layout(false, true, "Narrow", "4", "40", "64", "8", "8", "12", "4", "16", "20", "32", "36", "1", "2", "3");
+    line("end Returned.Sale");
+}
+
+fn emitViews(): void {
+    line("import Price");
+    line("namespace Returned.Sale");
+    line("set_option maxHeartbeats 2200000");
+    line("set_option maxRecDepth 20480");
+    line("set_option backward.match.sparseCases false");
+    line("namespace Reprinted");
+    layout(true, true, "Printed.Narrow", "4", "40", "64", "8", "4", "8", "12", "16", "20", "32", "36", "3", "1", "2");
+    line("end Reprinted");
+    line("namespace WideView");
+    layout(true, true, "Wide", "8", "68", "96", "16", "16", "24", "8", "32", "36", "56", "64", "1", "2", "3");
+    line("end WideView");
+    line("namespace ReprintedWide");
+    layout(true, true, "Printed.Wide", "8", "68", "96", "16", "8", "16", "24", "32", "36", "56", "64", "3", "1", "2");
+    line("end ReprintedWide");
+    line("theorem allPrices (n : Nat) (h : n < 4294967296) :");
+    line("    Safety Narrow.input 4 n ∧ Safety Printed.Narrow.input 4 n ∧");
+    line("    Safety Wide.input 8 n ∧ Safety Printed.Wide.input 8 n :=");
+    line("  ⟨everyPrice n h, Reprinted.everyPrice n h, WideView.everyPrice n h, ReprintedWide.everyPrice n h⟩");
+    line("#print axioms allPrices");
+    line("end Returned.Sale");
+}
+
+fn emitTogether(): void {
+    line("import Price");
+    line("namespace Returned.Sale");
+    line("set_option maxHeartbeats 2200000");
+    line("set_option maxRecDepth 20480");
+    line("set_option backward.match.sparseCases false");
+    line("");
+    line("-- Encoding [5,4,1,n] means invoke function 4 on a literal whose word is n.");
+    line("def image (n : Nat) : List Logical := ⟨0,[],2,2,[[5,4,1,n]]⟩ ::");
+    line("  ((Logical.functions Narrow.input.code.defs Narrow.input.code.defs).getD [])");
+    line("theorem encode (f : Frame) (n : Nat) (h : n < 4294967296) :");
+    line("    Logical.argument f ⟨[],[],[]⟩ 0 (.literal n) = some [1,n] := by");
+    line("  rw [Logical.argument]");
+    line("  have yes : ((0:Nat) == 0 && decide (n < 4294967296)) = true := by");
+    line("    rw [decide_eq_true h]; rfl");
+    line("  rw [yes]");
+    line("  rfl");
+    line("def normalized (p : Program) (arg : Option (List Nat)) : Option (List Logical) := do");
+    line("  let head ← (do");
+    line("    let done ← (do");
+    line("      let step ← (do");
+    line("        let x ← arg");
+    line("        pure (Logical.Scan.mk [] [] [5 :: 4 :: x]))");
+    line("      some step)");
+    line("    guard (done.keys.length == 0)");
+    line("    pure (Logical.mk 0 [] 2 2 done.rows.reverse))");
+    line("  let tail ← Logical.functions p.code.defs p.code.defs");
+    line("  pure (head :: tail)");
+    line("");
+    line("theorem shape (n : Nat) (h : n < 4294967296) :");
+    line("    normalize (sale Narrow.input n) = some (image n) := by");
+    line("  let arg := Logical.actual (sale Narrow.input n).defs (sale Narrow.input n).root ⟨[],[],[]⟩ 2 4 (.literal n)");
+    line("  have e : arg = some [1,n] := by exact encode (sale Narrow.input n).root n h");
+    line("  have defeq : normalize (sale Narrow.input n) = normalized Narrow.input arg := by rfl'");
+    line("  rw [defeq,e]");
+    line("  rfl'");
+    line("theorem shape2 (n : Nat) (h : n < 4294967296) :");
+    line("    normalize (sale Printed.Narrow.input n) = some (image n) := by");
+    line("  let arg := Logical.actual (sale Printed.Narrow.input n).defs (sale Printed.Narrow.input n).root ⟨[],[],[]⟩ 2 4 (.literal n)");
+    line("  have e : arg = some [1,n] := by exact encode (sale Printed.Narrow.input n).root n h");
+    line("  have defeq : normalize (sale Printed.Narrow.input n) = normalized Printed.Narrow.input arg := by rfl'");
+    line("  rw [defeq,e]");
+    line("  rfl'");
+    line("theorem shape3 (n : Nat) (h : n < 4294967296) :");
+    line("    normalize (sale Wide.input n) = some (image n) := by");
+    line("  let arg := Logical.actual (sale Wide.input n).defs (sale Wide.input n).root ⟨[],[],[]⟩ 2 4 (.literal n)");
+    line("  have e : arg = some [1,n] := by exact encode (sale Wide.input n).root n h");
+    line("  have defeq : normalize (sale Wide.input n) = normalized Wide.input arg := by rfl'");
+    line("  rw [defeq,e]");
+    line("  rfl'");
+    line("theorem shape4 (n : Nat) (h : n < 4294967296) :");
+    line("    normalize (sale Printed.Wide.input n) = some (image n) := by");
+    line("  let arg := Logical.actual (sale Printed.Wide.input n).defs (sale Printed.Wide.input n).root ⟨[],[],[]⟩ 2 4 (.literal n)");
+    line("  have e : arg = some [1,n] := by exact encode (sale Printed.Wide.input n).root n h");
+    line("  have defeq : normalize (sale Printed.Wide.input n) = normalized Printed.Wide.input arg := by rfl'");
+    line("  rw [defeq,e]");
+    line("  rfl'");
+    line("");
+    line("def edited (p : Program) (n : Nat) : Program := ⟨sale p n,[]⟩");
+    line("theorem sameCode (n : Nat) (h : n < 4294967296) :");
+    line("    SameEntry (edited Narrow.input n) (edited Printed.Narrow.input n)");
+    line("      (edited Wide.input n) (edited Printed.Wide.input n) :=");
+    line("  ⟨image n,shape n h,shape2 n h,shape3 n h,shape4 n h⟩");
+    line("theorem anchored : sale Narrow.input 21 = Narrow.input.code ∧");
+    line("    sale Printed.Narrow.input 21 = Printed.Narrow.input.code ∧");
+    line("    sale Wide.input 21 = Wide.input.code ∧");
+    line("    sale Printed.Wide.input 21 = Printed.Wide.input.code :=");
+    line("  ⟨rfl,rfl,rfl,rfl⟩");
+    line("#print axioms anchored");
+    line("#print axioms sameCode");
+    line("end Returned.Sale");
+}
+
+fn emitJoined(): void {
+    line("import Views");
+    line("import Together");
+    line("namespace Returned.Sale");
+    line("set_option maxRecDepth 20480");
+    line("");
+    line("-- The original 21 argument is the actual checked program in each view.");
+    line("-- SameEntry compares code, and needs no fabricated observations for new prices.");
+    line("def SameSale (n : Nat) : Prop :=");
+    line("  SameEntry (edited Narrow.input n) (edited Printed.Narrow.input n)");
+    line("    (edited Wide.input n) (edited Printed.Wide.input n)");
+    line("theorem checkedSale :");
+    line("    (sale Narrow.input 21 = Narrow.input.code ∧");
+    line("      sale Printed.Narrow.input 21 = Printed.Narrow.input.code ∧");
+    line("      sale Wide.input 21 = Wide.input.code ∧");
+    line("      sale Printed.Wide.input 21 = Printed.Wide.input.code) ∧");
+    line("    (Certified Narrow.input 4 [21,8] ∧ Certified Printed.Narrow.input 4 [21,8] ∧");
+    line("      Certified Wide.input 8 [21,8] ∧ Certified Printed.Wide.input 8 [21,8]) ∧");
+    line("    (∀ n : Nat, n < 4294967296 →");
+    line("      SameSale n ∧ Safety Narrow.input 4 n ∧ Safety Printed.Narrow.input 4 n ∧");
+    line("      Safety Wide.input 8 n ∧ Safety Printed.Wide.input 8 n) := by");
+    line("  obtain ⟨a,b,c,d,_⟩ := Returned.verified");
+    line("  exact ⟨anchored,⟨a,b,c,d⟩,fun n h => ⟨sameCode n h,allPrices n h⟩⟩");
+    line("#print axioms checkedSale");
+    line("end Returned.Sale");
+}
+
+var choices = "BPVTJ";
+var initial: u8 = 0;
+if platform_read(0, &initial, 1) != 1 { trap("Supply B, P, V, T or J", 0); }
+if initial == choices[0] { emitBranch(); }
+else if initial == choices[1] { emitPrice(); }
+else if initial == choices[2] { emitViews(); }
+else if initial == choices[3] { emitTogether(); }
+else if initial == choices[4] { emitJoined(); }
+else { trap("Unknown proof module", 0); }

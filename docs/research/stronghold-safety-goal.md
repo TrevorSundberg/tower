@@ -35,10 +35,18 @@ The theorem gives the permission and the live initialized target
 at each modeled use of a returned address, including pointer copies.
 The [December 31 journal](../journal/2026-12-31.md#stronghold--certify-a-returned-shared-address-through-caller-cleanup)
 records the proof boundary, tests and remaining obligations.
-The universal claim above is open. In particular the build can admit
-a loop whose returned address the proof command cannot yet certify.
-The next check must cover repeated reads, writes on exits and stale
-copies reached on a later iteration.
+The [loop extension](../journal/2026-12-31.md#stronghold--keep-one-live-object-through-a-returned-loan)
+covers a chosen execution with [repeated reads](../../scaffolding/examples/proofs/stronghold_returned_loop.tower),
+writes on exits and controls for a stale copy on the next visit.
+The target must remain live with unchanged bytes at every step from
+issue to use. A [separate theorem](../../scaffolding/examples/proofs/README.md#check-every-price-in-the-sale-model)
+quantifies over the 32-bit argument to a fixed projected sale on all
+four combinations of layout and source form. Only its original call
+has observations in that theorem. The universal claim above is open.
+The next check is
+to derive permission on every reachable path of an admitted caller
+from its typed code and the admission rule, without assuming a
+previously successful execution or its recorded checks.
 
 ## Acceptance order
 

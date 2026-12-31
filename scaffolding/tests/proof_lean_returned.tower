@@ -97,6 +97,11 @@ fn returned_write(m: Meaning*, node: void*, address: u64, size: usize, value: u6
     if kind != KDeclare && kind != KAssign { view.failed = true; return; }
     returned_sample(kind == KDeclare ? 4 : 2, address, size, value);
 }
+// A condition is observed after evaluating its operand. Tags 7 and up
+// identify actual private call targets, whose indices start at one.
+fn returned_condition(m: Meaning*, node: void*, taken: bool): void {
+    returned_sample(6, 0, 1, taken ? 1 : 0);
+}
 fn returned_print(m: Meaning*, node: void*, value: u64): void {
     var v = bits(ReturnedView*, m.context);
     if !v.printed.push(value) { v.failed = true; }
@@ -107,12 +112,13 @@ fn emit_returned_view(v: ReturnedView*, name: u8*, original: ReturnedView*): boo
     lean_text("namespace "); puts(name);
     lean_text("def input : Program := ⟨");
     if !emit_return_code(v.program) {
-        return heap_problem("The returned address proof needs straight-line i32 code and private direct calls with one argument.");
+        return heap_problem("The returned address proof supports local i32 values, shared addresses, Boolean conditions, blocks, loops and private one-argument calls. Check the types, call signatures and unsupported operations.");
     }
     lean_text(",[");
     var m: Meaning = {
         context: bits(void*, v), after_print: returned_print, after_prepare: returned_prepare,
-        after_scalar_read: returned_read, after_scalar_write: returned_write, ..default
+        after_scalar_read: returned_read, after_scalar_write: returned_write,
+        after_condition: returned_condition, ..default
     };
     defer meaning_close(&m);
     foundation_meaning(&m, v.program.root, convert(usize, v.program.pointer_bytes), 10000);

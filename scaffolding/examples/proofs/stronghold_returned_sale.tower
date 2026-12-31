@@ -1,0 +1,18 @@
+import tower;
+
+fn forward(value: i32*): i32* {
+    return value;
+}
+
+fn sale(n: i32): void {
+    var label = forward(&n);
+    if n == 21 {
+        print(*label);
+    }
+    // Both paths can update n because no later step uses label.
+    n = 8;
+    print(n);
+}
+
+// This prints 21 then 8. Try 20 to skip the first print.
+sale(21);

@@ -302,10 +302,15 @@ write before a later use even if the count stays 12. It verifies the
 loads, stores, values sent to print and release of the stack slots
 in the sequential Foundation model.
 
-This command checks one closed program with direct, private,
-one-argument calls and straight-line code. The entry must use a
-returned shared address and print at least one integer. For example,
-a loop can pass the automatic check and still be outside this proof.
+The same command works on [a conditional sale](../examples/proofs/stronghold_returned_sale.tower)
+and [a loan read in a loop](../examples/proofs/stronghold_returned_loop.tower).
+The loop prints 42. Uncomment the assignment to 21. An equal-value
+write still expires the old loan before the next copy.
+
+The certificate covers one closed program with direct, private,
+one-argument calls. The entry must use a returned shared address
+and print at least one integer. The proof checks the path taken for
+these inputs. Another input requires a new certificate.
 See [the proof boundary](../examples/proofs/README.md#prove-a-returned-shared-address)
 before relying on the result.
 

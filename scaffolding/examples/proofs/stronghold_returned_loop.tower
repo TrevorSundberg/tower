@@ -1,0 +1,25 @@
+import tower;
+
+// Return the address of the caller's number.
+fn forward(value: i32*): i32* {
+    return value;
+}
+
+fn total(n: i32): i32 {
+    var selected = forward(&n);
+    var sum: i32 = 0;
+    var i: i32 = 0;
+    while i < 2 {
+        // Copy the address, then read the number at that address.
+        var saved = selected;
+        sum = sum + *saved;
+        // Try uncommenting the next line.
+        // n = 21;
+        // Stronghold rejects the next copy even though the number stays 21.
+        i = i + 1;
+    }
+    return sum;
+}
+
+// Both reads see 21, so this prints 42. Try changing the argument to 7.
+print(total(21));

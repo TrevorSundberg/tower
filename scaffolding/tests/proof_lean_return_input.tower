@@ -11,16 +11,22 @@ import .stronghold.call_arguments;
 import .stronghold.profile;
 import .library.vector;
 
-// The caller first admits this typed program. Project the whole straight-line
-// fragment here, without predicting a pointer's origin or a call's effect.
+// The caller first admits this typed program. Project both arms and every
+// loop body without predicting a pointer's origin or a call's effect.
 // Physical slot numbers are local to a frame. Declaration order in the block
 // can differ both from those numbers and from the order of block membership.
-enum ReturnInputState: u8 { Absent, Pending, Ready }
+enum ReturnInputState: u8 { Absent, Pending, Ready, Retired }
+
+struct ReturnInputSlot {
+    state: ReturnInputState;
+    block: FoundationNode*;
+}
 
 struct ReturnInput {
     program: SemanticProgram*;
     frame: FoundationNode*;
-    slots: vector(ReturnInputState);
+    result: u32;
+    slots: vector(ReturnInputSlot);
 }
 
 fn return_input_kind(n: FoundationNode*, w: u32): u32 {
@@ -28,19 +34,24 @@ fn return_input_kind(n: FoundationNode*, w: u32): u32 {
         return n.type.pointers;
     }
     if n != null && owned_element_type(&n.type, w, SVoid, 0) { return 2; }
-    return 3;
+    if n != null && owned_element_type(&n.type, w, SBool, 0) { return 3; }
+    return 4;
 }
 
 fn return_input_node(x: void*): FoundationNode* {
     if x == null { return null; }
     var n = sem_get(x);
     if n == null || n.staged_initializer || n.static_initializer || n.external || n.exported
-        || n.indirect || n.script_call || (n.constant && n.kind != KOperand) { return null; }
-    // A bare return has no value edge. All other statements and expressions
-    // use the same closed set of executable edges as the array projection.
-    if n.kind == KReturn && n.value == null {
+        || n.indirect || n.script_call || n.index_limit != 0 || (n.constant && n.kind != KOperand) { return null; }
+    // A loop has only its body edge. A bare return has no value edge.
+    // An optional else branch is consumed only by the conditional rule.
+    if n.kind == KLoop {
+        if n.body == null || n.left != null || n.right != null || n.third != null || n.value != null
+            || n.target != null || n.otherwise != null || n.binding != null || n.parameters.length != 0
+            || n.locals.length != 0 || n.items.length != 0 { return null; }
+    } else if n.kind == KReturn && n.value == null {
         if n.binding != null || !stronghold_reader_node(n, KReturn, 0) { return null; }
-    } else if !array_edges(n, n.kind, false, n.kind == KCall ? 1 : 0) { return null; }
+    } else if !array_edges_with_else(n, n.kind, false, n.kind == KCall ? 1 : 0, true) { return null; }
     return n;
 }
 
@@ -53,17 +64,19 @@ fn return_input_member(view: ReturnInput*, x: void*): bool {
 // Address, load and store carry a raw slot index. Other operands are atoms.
 fn emit_return_operand(view: ReturnInput*, x: void*, kind: u32, atom: bool): bool {
     var n = return_input_node(x);
-    if n == null || n.kind != KOperand || kind > 1 || return_input_kind(n, view.program.pointer_bytes) != kind {
+    if n == null || n.kind != KOperand || kind == 2 || kind > 3
+        || return_input_kind(n, view.program.pointer_bytes) != kind {
         return false;
     }
     if n.constant {
-        if !atom || kind != 0 || n.binding != null || n.bits > 4294967295 { return false; }
-        lean_text("(.literal "); lean_decimal(n.bits); lean_text(")");
+        if !atom || n.binding != null || kind == 1 || n.bits > 4294967295
+            || (kind == 3 && n.bits > 1) { return false; }
+        lean_text(kind == 3 ? "(.flag " : "(.literal "); lean_decimal(n.bits); lean_text(")");
         return true;
     }
     if !return_input_member(view, n.binding) { return false; }
     var local = sem_get(n.binding);
-    if view.slots.data[local.index] != ReturnInputState.Ready
+    if view.slots.data[local.index].state != ReturnInputState.Ready
         || !semantic_type_equal(&n.type, &local.type) { return false; }
     if atom { lean_text("(.local "); }
     lean_index(local.index);
@@ -73,19 +86,20 @@ fn emit_return_operand(view: ReturnInput*, x: void*, kind: u32, atom: bool): boo
 
 fn emit_return_call(view: ReturnInput*, n: FoundationNode*, kind: u32): bool {
     var p = view.program;
-    if n.binding == null || return_input_kind(n, p.pointer_bytes) != kind { return false; }
+    if kind > 2 || n.binding == null || return_input_kind(n, p.pointer_bytes) != kind { return false; }
     var f = return_input_node(n.binding);
     if f == null || f.kind != KFunction || f.index == 0 || f.index >= p.functions.length
         || p.functions.data[f.index] != n.binding || f.parameters.length != 1
         || return_input_kind(f, p.pointer_bytes) != kind || stronghold_call(n, f, &f.type) != null { return false; }
     var arg = return_input_kind(sem_get(f.parameters.data[0]), p.pointer_bytes);
+    if arg > 1 { return false; }
     lean_text(kind == 2 ? ".invoke " : ".call "); lean_index(f.index); lean_text(" ");
     return emit_return_operand(view, n.items.data[0], arg, true);
 }
 
 fn emit_return_expr(view: ReturnInput*, x: void*, kind: u32): bool {
     var n = return_input_node(x);
-    if n == null || kind > 1 || return_input_kind(n, view.program.pointer_bytes) != kind { return false; }
+    if n == null || kind == 2 || kind > 3 || return_input_kind(n, view.program.pointer_bytes) != kind { return false; }
     if n.kind == KOperand {
         lean_text(".value ");
         return emit_return_operand(view, x, kind, true);
@@ -99,24 +113,33 @@ fn emit_return_expr(view: ReturnInput*, x: void*, kind: u32): bool {
         return emit_return_operand(view, n.value, 1, false);
     }
     if n.kind == KCall { return emit_return_call(view, n, kind); }
-    if n.kind != KBinary || kind != 0 { return false; }
-    if n.op == OAdd { lean_text(".binary .add "); }
-    else if n.op == OSub { lean_text(".binary .sub "); }
-    else if n.op == OMul { lean_text(".binary .mul "); }
+    if n.kind != KBinary { return false; }
+    if kind == 0 && n.op == OAdd { lean_text(".binary .add "); }
+    else if kind == 0 && n.op == OSub { lean_text(".binary .sub "); }
+    else if kind == 0 && n.op == OMul { lean_text(".binary .mul "); }
+    else if kind == 3 && n.op == OLt { lean_text(".binary .lt "); }
+    else if kind == 3 && n.op == OLe { lean_text(".binary .le "); }
+    else if kind == 3 && n.op == OGt { lean_text(".binary .gt "); }
+    else if kind == 3 && n.op == OGe { lean_text(".binary .ge "); }
+    else if kind == 3 && n.op == OEq { lean_text(".binary .eq "); }
+    else if kind == 3 && n.op == ONe { lean_text(".binary .ne "); }
     else { return false; }
     if !emit_return_operand(view, n.left, 0, true) { return false; }
     lean_text(" ");
     return emit_return_operand(view, n.right, 0, true);
 }
 
-fn emit_return_row(view: ReturnInput*, x: void*, n: FoundationNode*, result: u32): bool {
+fn emit_return_row(view: ReturnInput*, block: FoundationNode*, x: void*, n: FoundationNode*,
+    depth: usize, in_loop: bool): bool {
     var w = view.program.pointer_bytes;
     if n.kind == KDeclare {
-        if !return_input_member(view, x) || view.slots.data[n.index] != ReturnInputState.Pending { return false; }
+        if !return_input_member(view, x) { return false; }
+        var slot = &view.slots.data[n.index];
+        if slot.state != ReturnInputState.Pending || slot.block != block { return false; }
         lean_text(".bind "); lean_index(n.index); lean_text(" (");
         if !emit_return_expr(view, n.value, return_input_kind(n, w)) { return false; }
         lean_text(")");
-        view.slots.data[n.index] = ReturnInputState.Ready;
+        slot.state = ReturnInputState.Ready;
         return true;
     }
     if n.kind == KAssign {
@@ -132,29 +155,86 @@ fn emit_return_row(view: ReturnInput*, x: void*, n: FoundationNode*, result: u32
         return emit_return_operand(view, n.value, 0, true);
     }
     if n.kind == KCall { return emit_return_call(view, n, 2); }
+    if n.kind == KIf {
+        lean_text(".branch ");
+        if !emit_return_operand(view, n.value, 3, true) { return false; }
+        lean_text(" (");
+        if !emit_return_block(view, n.body, depth + 1, in_loop) { return false; }
+        if n.otherwise == null { lean_text(") none"); return true; }
+        lean_text(") (some (");
+        if !emit_return_block(view, n.otherwise, depth + 1, in_loop) { return false; }
+        lean_text("))");
+        return true;
+    }
+    if n.kind == KLoop {
+        lean_text(".loop (");
+        if !emit_return_block(view, n.body, depth + 1, true) { return false; }
+        lean_text(")");
+        return true;
+    }
+    if n.kind == KBlock { return emit_return_block(view, x, depth + 1, in_loop); }
+    if n.kind == KBreak || n.kind == KContinue {
+        if !in_loop { return false; }
+        lean_text(n.kind == KBreak ? ".leave" : ".again");
+        return true;
+    }
     if n.kind != KReturn { return false; }
-    if result == 2 { lean_text(".finish"); return n.value == null; }
+    if view.result == 2 { lean_text(".finish"); return n.value == null; }
     lean_text(".give ");
-    return emit_return_operand(view, n.value, result, true);
+    return emit_return_operand(view, n.value, view.result, true);
+}
+
+// A frame indexes all its slots. Each block separately lists its own
+// declarations. The program root shares the frame table, so only globals
+// belong directly to it. A nested block retires exactly its own locals.
+fn emit_return_block(view: ReturnInput*, x: void*, depth: usize, in_loop: bool): bool {
+    if depth > 128 { return false; }
+    var entry = depth == 0 && view.frame.kind == KProgram;
+    var block = return_input_node(x);
+    if block == null || block.kind != (entry ? KProgram : KBlock) { return false; }
+    foreach (var member in &block.locals) {
+        if !return_input_member(view, member) { return false; }
+        var local = sem_get(member);
+        if entry && !local.global { continue; }
+        var slot = &view.slots.data[local.index];
+        if local.global != entry || slot.state != ReturnInputState.Absent { return false; }
+        slot.state = ReturnInputState.Pending;
+        slot.block = block;
+    }
+    lean_text(depth == 0 ? "[" : ".block [");
+    var terminal = false;
+    foreach (var item in &block.items) {
+        if item == null || sem_get(item) == null { return false; }
+        var kind = sem_get(item).kind;
+        if entry && (kind == KType || kind == KFunction) { continue; }
+        var n = return_input_node(item);
+        if terminal || n == null || !emit_return_row(view, block, item, n, depth, in_loop) { return false; }
+        terminal = kind == KReturn || kind == KBreak || kind == KContinue;
+        lean_text(",");
+    }
+    foreach (var member in &block.locals) {
+        var local = sem_get(member);
+        if entry && !local.global { continue; }
+        var slot = &view.slots.data[local.index];
+        if slot.state != ReturnInputState.Ready || slot.block != block { return false; }
+        slot.state = ReturnInputState.Retired;
+    }
+    lean_text("]");
+    return true;
 }
 
 fn emit_return_frame(p: SemanticProgram*, f: FoundationNode*): bool {
     var entry = f.kind == KProgram;
     var w = p.pointer_bytes;
     var result: u32 = entry ? 2 : return_input_kind(f, w);
-    var body = f;
     if entry {
         // KProgram has no signature. Its void marker can use the frontend's
         // default width. Declarations and operands must use this target's.
         if f.type.scalar != SVoid || f.type.pointers != 0 || f.type.record != null
             || f.type.denied_arithmetic != 0 { return false; }
-    } else {
-        body = return_input_node(f.body);
-        if body == null || body.kind != KBlock || result > 2 || f.parameters.length != 1
-            || f.locals.length == 0 || f.parameters.data[0] != f.locals.data[0]
-            || body.locals.length != f.locals.length - 1 { return false; }
-    }
-    var view: ReturnInput = {program:p, frame:f, ..default};
+    } else if result > 2 || f.parameters.length != 1 || f.locals.length == 0
+        || f.parameters.data[0] != f.locals.data[0] { return false; }
+    var view: ReturnInput = {program:p, frame:f, result:result, ..default};
     defer view.slots.dispose();
     lean_text("⟨"); lean_index(f.index); lean_text(",[");
     foreach (var byte in &f.name) {
@@ -167,36 +247,32 @@ fn emit_return_frame(p: SemanticProgram*, f: FoundationNode*): bool {
         var n = return_input_node(f.locals.data[i]);
         var parameter = !entry && i == 0;
         var kind = return_input_kind(n, w);
-        if n == null || kind > 1 || n.index != i || n.global != entry
+        if n == null || kind == 2 || kind > 3 || (parameter && kind > 1)
+            || n.index != i || (!entry && n.global)
             || n.kind != (parameter ? KParameter : KDeclare) { return false; }
-        var size: usize = kind == 0 ? 4 : convert(usize, w);
+        var size: usize = kind == 0 ? 4 : (kind == 3 ? 1 : convert(usize, w));
         if semantic_size(&n.type) != size || semantic_alignment(&n.type) != size
             || n.byte_offset < end || n.byte_offset - end >= size || n.byte_offset % size != 0
             || n.byte_offset > f.frame_size || size > f.frame_size - n.byte_offset { return false; }
         end = n.byte_offset + size;
-        if !view.slots.push(parameter ? ReturnInputState.Ready : ReturnInputState.Absent) { return false; }
+        var slot = view.slots.extend();
+        if slot == null { return false; }
+        if parameter { slot.state = ReturnInputState.Ready; }
         lean_text("⟨"); lean_index(n.byte_offset); lean_text(","); lean_decimal(kind); lean_text("⟩,");
     }
     if end != f.frame_size { return false; }
-    foreach (var slot in &body.locals) {
-        if !return_input_member(&view, slot) { return false; }
-        var id = sem_get(slot).index;
-        if view.slots.data[id] != ReturnInputState.Absent { return false; }
-        view.slots.data[id] = ReturnInputState.Pending;
+    lean_text("],"); lean_decimal(result); lean_text(",");
+    if !emit_return_block(&view, entry ? p.root : f.body, 0, false) { return false; }
+    for (var i: usize = 0 .. view.slots.length) {
+        var parameter = !entry && i == 0;
+        if view.slots.data[i].state != (parameter ? ReturnInputState.Ready : ReturnInputState.Retired) { return false; }
     }
-    lean_text("],"); lean_decimal(result); lean_text(",[");
-    var returned = false;
-    foreach (var x in &body.items) {
-        if x == null || sem_get(x) == null { return false; }
-        if entry && (sem_get(x).kind == KType || sem_get(x).kind == KFunction) { continue; }
-        var n = return_input_node(x);
-        if returned || n == null || !emit_return_row(&view, x, n, result) { return false; }
-        returned = n.kind == KReturn;
-        lean_text(",");
+    if result != 2 {
+        var exits = stronghold_exits(f.body, 0);
+        if exits.invalid || exits.next || exits.breaks { return false; }
     }
-    foreach (var state in &view.slots) { if state != ReturnInputState.Ready { return false; } }
-    lean_text("]⟩");
-    return returned || result == 2;
+    lean_text("⟩");
+    return true;
 }
 
 // The producer must discard the partial term on any projection failure.

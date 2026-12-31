@@ -290,9 +290,11 @@ fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
     }
     // These lemmas must be reachable from Returned.verified itself.
     if p.mode == ProofMode.Returned {
-        var support: u8*[8] = {"Returned.agreement", "Returned.sound", "Returned.lastUseSafe",
+        var support: u8*[13] = {"Returned.agreement", "Returned.sound", "Returned.lastUseSafe",
             "Returned.currentSafe", "Returned.replaySafe", "Returned.Live.allUses",
-            "Returned.Live.cut", "Returned.Live.target"};
+            "Returned.Live.cut", "Returned.Live.target", "Returned.lifetimeOrder",
+            "Returned.Continuous.allUses", "Returned.Continuous.position",
+            "Returned.Continuous.interval", "Returned.Continuous.stable"};
         foreach (var theorem in &support) { if !tool_path_keep(names, theorem) { return false; } }
     }
     if p.mode == ProofMode.Held && !require_held_support(names) { return false; }

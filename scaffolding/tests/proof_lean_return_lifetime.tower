@@ -1,0 +1,64 @@
+import tower;
+import utility_checks;
+
+// Initialization creates the identity. Preparing a destination before a
+// nested call does not give it precedence over that call's parameters.
+fn lean_return_lifetime(): void {
+    puts("namespace Lifetime");
+    puts("def birth (e : Mark) : Option Slot :=");
+    puts("  match event e with");
+    puts("  | .init s _ | .param s _ => some s");
+    puts("  | _ => none");
+    puts("def scan : List Mark → Nat → Bool");
+    puts("  | [], _ => true");
+    puts("  | e :: es, n => match birth e with");
+    puts("    | none => scan es n");
+    puts("    | some s => decide (s.id = n) && scan es (n+1)");
+    puts("");
+    puts("-- At any chosen birth, recover its exact ordinal and a checked suffix.");
+    puts("theorem cut {before e after s n} (ok : scan (before ++ e :: after) n = true)");
+    puts("    (atBirth : birth e = some s) :");
+    puts("    s.id = n + (before.filterMap birth).length ∧ scan after (s.id+1) = true := by");
+    puts("  induction before generalizing n with");
+    puts("  | nil =>");
+    puts("    change scan (e :: after) n = true at ok");
+    puts("    rw [scan,atBirth] at ok");
+    puts("    obtain ⟨same,rest⟩ := splitBool _ _ ok");
+    puts("    have id := of_decide_eq_true same");
+    puts("    subst n");
+    puts("    exact ⟨rfl,rest⟩");
+    puts("  | cons x xs ih =>");
+    puts("    change scan (x :: (xs ++ e :: after)) n = true at ok");
+    puts("    rw [scan] at ok");
+    puts("    rw [List.filterMap_cons]");
+    puts("    cases h : birth x with");
+    puts("    | none => rw [h] at ok; exact ih ok");
+    puts("    | some t =>");
+    puts("      rw [h] at ok");
+    puts("      obtain ⟨eq,rest⟩ := ih (splitBool _ _ ok).2");
+    puts("      rw [Nat.succ_add] at eq");
+    puts("      exact ⟨eq,rest⟩");
+    puts("end Lifetime");
+    puts("def ordered (xs : List Mark) : Bool := Lifetime.scan xs 0");
+    puts("def LifetimeOrder (xs : List Mark) : Prop :=");
+    puts("  (∀ a e b s, xs = a ++ e :: b → Lifetime.birth e = some s →");
+    puts("    s.id = (a.filterMap Lifetime.birth).length) ∧");
+    puts("  (∀ a e b f c s t, xs = a ++ e :: (b ++ f :: c) →");
+    puts("    Lifetime.birth e = some s → Lifetime.birth f = some t → s.id < t.id) ∧");
+    puts("  (∀ a p x b q y c, xs = a ++ .issue p x :: (b ++ .issue q y :: c) → p.id ≠ q.id)");
+    puts("theorem lifetimeOrder {xs} (ok : ordered xs = true) : LifetimeOrder xs := by");
+    puts("  have strict : ∀ a e b f c s t, xs = a ++ e :: (b ++ f :: c) →");
+    puts("      Lifetime.birth e = some s → Lifetime.birth f = some t → s.id < t.id := by");
+    puts("    intro a e b f c s t eq first second");
+    puts("    subst xs");
+    puts("    have rest := (Lifetime.cut ok first).2");
+    puts("    have next := (Lifetime.cut rest second).1");
+    puts("    rw [next]");
+    puts("    exact Nat.le_add_right (s.id+1) _");
+    puts("  refine ⟨?_,strict,?_⟩");
+    puts("  · intro a e b s eq born");
+    puts("    subst xs");
+    puts("    exact (Lifetime.cut ok born).1.trans (Nat.zero_add _)");
+    puts("  · intro a p x b q y c eq");
+    puts("    exact Nat.ne_of_lt (strict a (.issue p x) b (.issue q y) c p q eq rfl rfl)");
+}
