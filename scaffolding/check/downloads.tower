@@ -347,9 +347,9 @@ fn spirv(check: Check*): void {
     } else if check.arm64 { download(check, "spirv", &macos_arm64[0], countof(macos_arm64)); }
     else { download(check, "spirv", &macos_x64[0], countof(macos_x64)); }
     version(check, "spirv", "{spirv}/bin/spirv-val{exe} --version", "SPIRV-Tools");
-    if check.system == CheckSystem.Windows || check.system == CheckSystem.Linux && !check.arm64 {
-        version(check, "dxc", "{spirv}/bin/dxc{exe} --version", "1.8.2505");
-    }
+    // Its two builds of 1.8.2505.1 say it in different ways.
+    if check.system == CheckSystem.Windows { version(check, "dxc", "{spirv}/bin/dxc{exe} --version", "1.8.2505"); }
+    if check.system == CheckSystem.Linux && !check.arm64 { version(check, "dxc", "{spirv}/bin/dxc --version", "1.9(dev;4950-b106a961)"); }
 }
 
 // The C library of WASI SDK 34 and the functions that Clang calls. The bytes are the same on
