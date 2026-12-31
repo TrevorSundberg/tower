@@ -196,6 +196,32 @@ fn backend_feature_known(triple: u8*, name: u8*, length: usize): bool {
 
 extern fn strncmp(left: u8*, right: u8*, count: usize): i32;
 
+fn backend_feature_end(features: u8*, start: usize): usize {
+    while features[start] != 0 && features[start] != *"," { start++; }
+    return start;
+}
+
+// The features without those that a later entry replaces. LLVM 19.1.1 turns a WebAssembly
+// feature off when "-name" stands anywhere in the list, also before "+name".
+fn backend_last_features(out: vector(u8)*, features: u8*): bool {
+    var start: usize = 0;
+    loop {
+        var end = backend_feature_end(features, start);
+        var last = true;
+        var next = end;
+        while features[next] != 0 && last {
+            var name = next + 1;
+            next = backend_feature_end(features, name);
+            // The sign isn't part of the name.
+            last = next - name != end - start || strncmp(features + name + 1, features + start + 1, end - start - 1) != 0;
+        }
+        if last && !backend_text_append(out, features + start, end - start) { return false; }
+        if features[end] == 0 { return true; }
+        if last && !backend_text(out, ",") { return false; }
+        start = end + 1;
+    }
+}
+
 // Rebuild the target machine with an explicit, comma-separated LLVM feature
 // list such as "+simd128,+bulk-memory" and choose the library.simd128
 // lowering. The default (empty) list keeps the original machine, so ordinary
@@ -269,13 +295,13 @@ export fn backend_set_target_features(b: Backend*, features: u8*): bool {
         defer LLVMDisposeMessage(initial);
         var combined: vector(u8) = default;
         defer combined.dispose();
-        if initial[0] != 0 {
-            if !backend_text(&combined, initial) || !backend_text(&combined, ",") || !backend_text(&combined, features) {
-                backend_fail(b, "Unable to combine CPU and target features");
-                return false;
-            }
-            features = combined.data;
+        var written = initial[0] == 0 || (backend_text(&combined, initial) && backend_text(&combined, ","));
+        written &&= b.wasm ? backend_last_features(&combined, features) : backend_text(&combined, features);
+        if !written {
+            backend_fail(b, "Unable to combine CPU and target features");
+            return false;
         }
+        features = combined.data;
         var machine = LLVMCreateTargetMachine(target, triple, cpu, features, convert(u32, b.codegen), relocation_pic, code_model_default);
         if machine == null {
             backend_fail(b, "Unable to create LLVM target with the requested features");

@@ -90,6 +90,29 @@ fn backend_test_codegen(triple: u8*, width: u32, optimize: bool): bool {
 
 extern fn LLVMVectorType(element: void*, count: u32): void*;
 
+fn backend_test_add_lanes(b: Backend*, count: u32): bool {
+    var lanes = LLVMVectorType(b.i32, count);
+    var args: void*[2] = {lanes, lanes};
+    var f = LLVMAddFunction(b.module, "add_lanes", LLVMFunctionType(lanes, &args[0], 2, 0));
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, f, "entry"));
+    LLVMBuildRet(b.builder, LLVMBuildAdd(b.builder, LLVMGetParam(f, 0), LLVMGetParam(f, 1), ""));
+    return backend_optimize(b, true) && backend_emit(b);
+}
+
+// The last entry for a feature decides, whatever stands before it.
+fn backend_test_feature_order(features: u8*, wide: bool): bool {
+    var b = backend_open("wasm32-unknown-unknown");
+    defer backend_close(b);
+    if b == null || b.error.length != 0 || !backend_set_target_features(b, features) || !backend_test_add_lanes(b, 4) { return false; }
+    var bytes = backend_bytes(b);
+    var found = false;
+    for (var at: usize = 2; at < backend_size(b); at++) {
+        // i32x4.add is 0xfd followed by the unsigned LEB128 encoding of 174.
+        found ||= bytes[at - 2] == 0xfd && bytes[at - 1] == 174 && bytes[at] == 1;
+    }
+    return found == wide;
+}
+
 // Both targets receive identical IR. The portable target must split the
 // eight-lane add, while a target with AVX2 can use a single YMM instruction.
 fn backend_test_cpu_add(cpu: u8*, wide: bool, features: u8*): bool {
@@ -98,12 +121,7 @@ fn backend_test_cpu_add(cpu: u8*, wide: bool, features: u8*): bool {
     defer backend_close(b);
     if b == null || b.error.length != 0 || b.pointer_bytes != 8 { return false; }
     if features != null && !backend_set_target_features(b, features) { return false; }
-    var lanes = LLVMVectorType(b.i32, 8);
-    var args: void*[2] = {lanes, lanes};
-    var f = LLVMAddFunction(b.module, "add_lanes", LLVMFunctionType(lanes, &args[0], 2, 0));
-    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, f, "entry"));
-    LLVMBuildRet(b.builder, LLVMBuildAdd(b.builder, LLVMGetParam(f, 0), LLVMGetParam(f, 1), ""));
-    if !backend_optimize(b, true) || !backend_emit(b) { return false; }
+    if !backend_test_add_lanes(b, 8) { return false; }
     var decoded = backend_disassemble(backend_bytes(b), backend_size(b), triple);
     defer backend_disassembly_close(decoded);
     if decoded == null || decoded.failed { return false; }
@@ -126,7 +144,10 @@ fn backend_test_cpu_profile(): bool {
         && backend_cpu_profile("thumbv7m-none-eabi","armv7-neon") == null
         && backend_cpu_profile("x86_64-pc-windows-msvc","x86-sse2") == null
         && backend_test_cpu_add("generic", false, null) && backend_test_cpu_add("skylake", true, null)
-        && backend_test_cpu_add("skylake", true, "+popcnt");
+        && backend_test_cpu_add("skylake", true, "+popcnt")
+        && backend_test_feature_order("+simd128", true) && backend_test_feature_order("-simd128,+simd128", true)
+        && backend_test_feature_order("+simd128,-simd128", false)
+        && backend_test_feature_order("-simd128,+bulk-memory,-simd128,+simd128", true);
 }
 
 fn backend_test_link_argument(link: BackendLink*, wanted: u8*): bool {
