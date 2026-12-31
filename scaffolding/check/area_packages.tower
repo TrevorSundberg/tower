@@ -290,7 +290,8 @@ fn one_message(check: Check*, function_name: u8*, calls: u8*): void {
 // ---- The compiler ----
 
 // The compiler works wherever somebody puts it, also below a folder with a space in its name. On
-// Linux it can bring Clang and the files of the C library along. Then it needs nothing else.
+// Linux it can bring Clang and the files of the C library along. Then it needs nothing else. This
+// Clang has its libraries in the folder where the check has put it.
 fn moved_compiler(check: Check*): void {
     var linux = check.system == CheckSystem.Linux;
     set(check, "moved", "{build}/packages/moved compiler");
@@ -312,7 +313,7 @@ fn moved_compiler(check: Check*): void {
     line.clear();
     line.text("'{moved}/tower{exe}' {scaffolding}/examples/memory.tower -o {build}/packages/moved{exe} --depfile {build}/packages/moved.d");
     if !linux { line.text(with_clang()); }
-    step(check, {name: "packages/moved compiler makes a program", run: line_text(&line), reads: "'{moved}'", with: linux ? "PATH=/dev/null" : null,
+    step(check, {name: "packages/moved compiler makes a program", run: line_text(&line), reads: "'{moved}'", with: linux ? "PATH=/dev/null LD_LIBRARY_PATH={llvm}/lib" : null,
         makes: "packages/moved{exe}", depfile: "{build}/packages/moved.d", ..default});
     // Whoever names Clang means the one in PATH, and not the one beside the compiler.
     step(check, {name: "packages/moved compiler takes --cc clang from PATH", run: "'{moved}/tower{exe}' {scaffolding}/examples/memory.tower --cc clang -o memory{exe}",
