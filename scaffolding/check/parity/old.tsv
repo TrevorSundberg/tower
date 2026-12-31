@@ -1,7 +1,9 @@
-# Every test of the old complete check (internal.sh), as it ran on Linux x64 on 31 December 2026. parity.tower compares it
-# with the AREA.tsv files beside it. The columns, with a tab between them:
+# Every test of the old complete check (internal.sh) on Linux x64, as of 3ce33ce96 of 31 December 2026. parity.tower
+# compares it with the AREA.tsv files beside it. The columns, with a tab between them:
 #   name | part of the old check | seconds | why it only seemed to run, or nothing | how many test blocks it ran, if it is a Tower test file
 # CTest tests have their plain name. Others are "FILE: TITLE" or "PROGRAM: NAME", with outer titles first, joined by " > ".
+# These parts ran in a Linux machine, at 50ba098dc: native, native language, address, thread, bootstrap comparison, IDE reactor
+# tests, linker handoffs, hosted ELF, WASI tests, commit hook checks. The names of the others come from the scripts and test files.
 tower-temporal-scalar-project	native	2.35
 tower-shader-spirv-filter_pixel	native	3.56
 tower-temporal-scalar-recorder	native	1.39
@@ -125,6 +127,7 @@ verify_release: package without Clang, compile_2	native
 verify_release: package without Clang, library	native
 verify_release: package without Clang, foreign_library	native
 verify_release: package without Clang, link	native
+tower-platform-wide-products	native
 tower-utf8-tests	native language	0.39
 tower-bytes-tests	native language	0.67
 tower-utility-utf8-jobs-1	native language	4.41		1
@@ -323,6 +326,14 @@ tower-lr-analysis: LR comparison	native language
 tower-lr-analysis-direct-tree-jobs-4	native language	2.77		3
 tower-lr-analysis-owner-jobs-4	native language	7.56		29
 tower-row-pool	native language	0.01
+tower-proof-active-capacity	native language	6.78
+tower-proof-active-starts	native language	7.1
+tower-proof-active-width-stock	native language	7.09
+tower-proof-active-delayed-entry	native language	7.19
+tower-proof-active-saved-entry	native language	7.1
+tower-proof-active-entry	native language	7.18
+tower-proof-held-entry	native language	28.31
+tower-proof-heap-reuse	native language	7.14
 build-bootstrap.sh: SHA-256 of the checked-in compiler and its files	inputs
 setup-wasi.sh: SHA-256 of the WASI SDK	inputs
 npm ci: the locked packages of the Playground	inputs
@@ -432,16 +443,608 @@ test-ide.mjs: hover: repeated inspection releases temporary entities	IDE reactor
 test-ide.mjs: hover: attached local and imported documentation	IDE reactor tests
 test-ide.mjs: hover: Templates docs and symbolic metadata survive errors	IDE reactor tests
 test-ide.mjs: hover: failed named layouts remain unavailable	IDE reactor tests
-not listed yet: linker handoffs	linker handoffs
-not listed yet: site packaging	site packaging
-not listed yet: language checks	language checks
-not listed yet: hosted ELF	hosted ELF
-not listed yet: WASI tests	WASI tests
-not listed yet: Windows and Apple package handoffs	Windows and Apple package handoffs
-not listed yet: temporal opcode differential tests	temporal opcode differential tests
-not listed yet: native link checks	native link checks
-not listed yet: target link checks	target link checks
-backend-worlds.test.mjs: backend source requests retain their explicit ECS world	Node tests
+check-linux-linkers.sh: the compiler and the editor module are the ones that were tested	linker handoffs
+check-macho-linker.sh: x64 raw, archives, workers, overlap, cancellation, signatures and failures	linker handoffs
+check-macho-linker.sh: x64 raw, the image says the same as the one of ld64.lld	linker handoffs
+check-macho-linker.sh: x64 raw, the image has the pinned digest	linker handoffs
+check-macho-linker.sh: x64 optimized, archives, workers, overlap, cancellation, signatures and failures	linker handoffs
+check-macho-linker.sh: x64 optimized, the image says the same as the one of ld64.lld	linker handoffs
+check-macho-linker.sh: x64 optimized, the image has the pinned digest	linker handoffs
+check-macho-linker.sh: arm64 raw, archives, workers, overlap, cancellation, signatures and failures	linker handoffs
+check-macho-linker.sh: arm64 raw, the image says the same as the one of ld64.lld	linker handoffs
+check-macho-linker.sh: arm64 raw, the image has the pinned digest	linker handoffs
+check-macho-linker.sh: arm64 optimized, archives, workers, overlap, cancellation, signatures and failures	linker handoffs
+check-macho-linker.sh: arm64 optimized, the image says the same as the one of ld64.lld	linker handoffs
+check-macho-linker.sh: arm64 optimized, the image has the pinned digest	linker handoffs
+check-macho-linker.sh: cli-arm64-optimized of the command line, its format and its pinned digest	linker handoffs
+check-macho-linker.sh: cli-arm64-raw of the command line, its format and its pinned digest	linker handoffs
+check-macho-linker.sh: cli-windows-optimized.exe of the command line, its format and its pinned digest	linker handoffs
+check-macho-linker.sh: cli-windows-raw.exe of the command line, its format and its pinned digest	linker handoffs
+check-macho-linker.sh: cli-x64-optimized of the command line, its format and its pinned digest	linker handoffs
+check-macho-linker.sh: cli-x64-raw of the command line, its format and its pinned digest	linker handoffs
+check-published-linker.sh: browser cross compiler: WebAssembly	linker handoffs
+check-published-linker.sh: browser cross compiler: Windows x64	linker handoffs
+check-published-linker.sh: browser cross compiler: Linux x64	linker handoffs
+check-published-linker.sh: browser cross compiler: Linux ARM64	linker handoffs
+check-published-linker.sh: browser cross compiler: macOS x64	linker handoffs
+check-published-linker.sh: browser cross compiler: macOS ARM64	linker handoffs
+check-published-linker.sh: native linker errors are recoverable and unknown targets are diagnosed	linker handoffs
+check-published-linker.sh: library-wasm.wasm has the pinned digest	linker handoffs
+check-published-linker.sh: wasm.wasm has the pinned digest	linker handoffs
+check-published-linker.sh: library-windows.exe has the pinned digest	linker handoffs
+check-published-linker.sh: windows.exe has the pinned digest	linker handoffs
+check-published-linker.sh: library-linux-arm.elf has the pinned digest	linker handoffs
+check-published-linker.sh: library-linux.elf has the pinned digest	linker handoffs
+check-published-linker.sh: linux-arm.elf has the pinned digest	linker handoffs
+check-published-linker.sh: linux.elf has the pinned digest	linker handoffs
+check-published-linker.sh: library-mac-arm.macho has the pinned digest	linker handoffs
+check-published-linker.sh: library-mac.macho has the pinned digest	linker handoffs
+check-published-linker.sh: mac-arm.macho has the pinned digest	linker handoffs
+check-published-linker.sh: mac.macho has the pinned digest	linker handoffs
+build.mjs: the worker module carries the stamp of the compiler host	site packaging
+build.mjs: the demos of the first page belong to this tower.wasm	site packaging
+build.mjs: the threaded compiler is there, because TOWER_REQUIRE_THREADS=1 asks for it	site packaging
+build.mjs: both compilers with LLVM and the target packs are there, because TOWER_REQUIRE_BACKENDS=1 asks for them	site packaging
+build.mjs: the script image belongs to these compilers and has their runtime files	site packaging
+build.mjs: the compiler project is there	site packaging
+package_targets: the packs for Linux, Windows and macOS	site packaging
+browser.tower: the module that writes browser programs without a network	site packaging
+tower-selected-sha256-jobs-1	language checks	2.35
+tower-selected-sha256-jobs-4	language checks	2.5
+tower-selected-arithmetic-jobs-1	language checks	1.96
+tower-selected-arithmetic-jobs-4	language checks	2.09
+tower-selected-ar-archive-jobs-1	language checks	2.59
+tower-selected-ar-archive-jobs-4	language checks	3.81
+tower-selected-base64-jobs-1	language checks	2.39
+tower-selected-base64-jobs-4	language checks	2.69
+tower-selected-decimal-text-jobs-1	language checks	2.65
+tower-selected-decimal-text-jobs-4	language checks	2.28
+tower-selected-flexbox-layout-jobs-1	language checks	32.98
+tower-selected-flexbox-layout-jobs-4	language checks	32.03
+tower-selected-flexbox-components-jobs-1	language checks	29.38
+tower-selected-flexbox-components-jobs-4	language checks	25.07
+tower-selected-flexbox-sizing-jobs-1	language checks	33.02
+tower-selected-flexbox-sizing-jobs-4	language checks	27
+tower-selected-flexbox-style-jobs-1	language checks	34.87
+tower-selected-flexbox-style-jobs-4	language checks	35.25
+tower-selected-integer-bits-jobs-1	language checks	3.59
+tower-selected-integer-bits-jobs-4	language checks	4.82
+tower-selected-float-text-jobs-1	language checks	3.68
+tower-selected-float-text-jobs-4	language checks	4.05
+tower-selected-float-text-direct-jobs-1	language checks	3.23
+tower-selected-float-text-direct-jobs-4	language checks	3.13
+tower-selected-float-text-round-trips-jobs-1	language checks	3.71
+tower-selected-float-text-round-trips-jobs-4	language checks	4.12
+tower-selected-float-text-round-trips-direct-jobs-1	language checks	3.01
+tower-selected-float-text-round-trips-direct-jobs-4	language checks	2.59
+tower-selected-crc32-jobs-1	language checks	1.87
+tower-selected-crc32-jobs-4	language checks	3.4
+tower-selected-zip-crc32-jobs-1	language checks	2.76
+tower-selected-zip-crc32-jobs-4	language checks	2.84
+tower-selected-library-formats-jobs-1	language checks	30.55
+tower-selected-library-formats-jobs-4	language checks	32.37
+tower-selected-library-values-jobs-1	language checks	22.56
+tower-selected-library-values-jobs-4	language checks	21.31
+tower-selected-library-jobs-jobs-1	language checks	3.49
+tower-selected-library-jobs-jobs-4	language checks	3.71
+tower-selected-library-json-jobs-1	language checks	16.68
+tower-selected-library-json-jobs-4	language checks	17.48
+tower-selected-library-scene-jobs-1	language checks	14.28
+tower-selected-library-scene-jobs-4	language checks	13.84
+tower-selected-library-platform-jobs-1	language checks	8.34
+tower-selected-library-platform-jobs-4	language checks	9.34
+editors/tower: tests/grammar.tower, the colors of the TextMate grammar	language checks
+editors/tower: tests/highlighting.tower, the colors of the TextMate grammar	language checks
+compiled_object/project.tower: a C object in a Tower program, as object and as stripped archive, for x64 and arm64 under QEMU	language checks
+intgine/standalone: Linux x64, ABI	language checks
+intgine/standalone: Linux x64, math	language checks
+intgine/standalone: Linux x64, serial scenes	language checks
+intgine/standalone: Linux x64, workers	language checks
+intgine/standalone: Linux arm64 under QEMU, ABI	language checks
+intgine/standalone: Linux arm64 under QEMU, math	language checks
+intgine/standalone: Linux arm64 under QEMU, serial scenes	language checks
+intgine/standalone: Linux arm64 under QEMU, workers	language checks
+intgine/standalone: Windows x64 under Wine, ABI	language checks
+intgine/standalone: Windows x64 under Wine, math	language checks
+intgine/standalone: Windows x64 under Wine, serial scenes	language checks
+intgine/standalone: Windows x64 under Wine, workers	language checks
+intgine/standalone: WASI without threads, ABI	language checks
+intgine/standalone: WASI without threads, math	language checks
+intgine/standalone: WASI without threads, serial scenes	language checks
+intgine/standalone: WASI without threads, workers	language checks
+intgine/standalone: browser without threads, ABI	language checks
+intgine/standalone: browser without threads, math	language checks
+intgine/standalone: browser without threads, serial scenes	language checks
+intgine/standalone: browser without threads, workers	language checks
+intgine/standalone: WASI with threads, the largest scene on four workers	language checks
+intgine/standalone: browser with threads, the largest scene on four workers	language checks
+intgine/standalone: the programs for macOS x64 and arm64 link	language checks
+intgine/standalone: the gameplay world compiles as one unit	language checks
+intgine/standalone: tower.math has the pinned digest	language checks
+intgine/standalone: clamped.out has the pinned digest	language checks
+intgine/standalone: 1.out has the pinned digest	language checks
+intgine/standalone: 17.out has the pinned digest	language checks
+intgine/standalone: 1025.out has the pinned digest	language checks
+intgine/standalone: 21845.out has the pinned digest	language checks
+intgine/standalone: 21846.out has the pinned digest	language checks
+intgine/standalone: 65535.out has the pinned digest	language checks
+intgine/standalone: corrected.out has the pinned digest	language checks
+intgine/standalone: deleted.out has the pinned digest	language checks
+intgine/standalone: inserted.out has the pinned digest	language checks
+intgine/standalone: converged.out has the pinned digest	language checks
+intgine/standalone: ring_positive.out has the pinned digest	language checks
+intgine/standalone: ring_negative.out has the pinned digest	language checks
+intgine/standalone: workers-1.serial has the pinned digest	language checks
+intgine/standalone: workers-15.serial has the pinned digest	language checks
+intgine/standalone: workers-16.serial has the pinned digest	language checks
+intgine/standalone: workers-17.serial has the pinned digest	language checks
+intgine/standalone: workers-1025.serial has the pinned digest	language checks
+intgine/standalone: workers-16385.serial has the pinned digest	language checks
+intgine/standalone: workers-65535.serial has the pinned digest	language checks
+intgine/prediction: x64, scenes	language checks
+intgine/prediction: x64, latency scenes of 8 and 64 ticks	language checks
+intgine/prediction: x64, boundaries	language checks
+intgine/prediction: x64, order and destination of streams	language checks
+intgine/prediction: arm64 under QEMU, scenes	language checks
+intgine/prediction: arm64 under QEMU, latency scenes of 8 and 64 ticks	language checks
+intgine/prediction: arm64 under QEMU, boundaries	language checks
+intgine/prediction: arm64 under QEMU, order and destination of streams	language checks
+intgine/prediction: a kept recording is repaired, graph-effects	language checks
+intgine/prediction: a kept recording is repaired, fast-effects	language checks
+intgine/prediction: scenario scene-stable	language checks
+intgine/prediction: scenario boundary-stable	language checks
+intgine/prediction: scenario effects-retire	language checks
+intgine/prediction: scenario scene-delete	language checks
+intgine/prediction: scenario scene-insert	language checks
+intgine/prediction: scenario boundary-delete	language checks
+intgine/prediction: scenario boundary-flip	language checks
+intgine/prediction: scenario scene-stress	language checks
+intgine/prediction: latency sequences of 8 and 64 ticks	language checks
+check_intgine --run-built: crude_port/abstractions_check.tower	language checks
+check_intgine --run-built: crude_port/allocator_check.tower	language checks
+check_intgine --run-built: crude_port/animation_asset_check.tower	language checks
+check_intgine --run-built: crude_port/animation_curve_check.tower	language checks
+check_intgine --run-built: crude_port/animation_playback_check.tower	language checks
+check_intgine --run-built: crude_port/animation_property_check.tower	language checks
+check_intgine --run-built: crude_port/animation_rotation_check.tower	language checks
+check_intgine --run-built: crude_port/animation_runner_check.tower	language checks
+check_intgine --run-built: crude_port/animation_sampling_check.tower	language checks
+check_intgine --run-built: crude_port/asset_bytes_check.tower	language checks
+check_intgine --run-built: crude_port/authored_slots_check.tower	language checks
+check_intgine --run-built: crude_port/bake_polygon_check.tower	language checks
+check_intgine --run-built: crude_port/bake_visibility_check.tower	language checks
+check_intgine --run-built: crude_port/bot_axis_check.tower	language checks
+check_intgine --run-built: crude_port/bot_controller_check.tower	language checks
+check_intgine --run-built: crude_port/bot_setup_check.tower	language checks
+check_intgine --run-built: crude_port/bot_targets_check.tower	language checks
+check_intgine --run-built: crude_port/bot_walls_check.tower	language checks
+check_intgine --run-built: crude_port/capture_round_check.tower	language checks
+check_intgine --run-built: crude_port/circle_pairs_check.tower	language checks
+check_intgine --run-built: crude_port/circle_workers_check.tower	language checks
+check_intgine --run-built: crude_port/circle_world_check.tower	language checks
+check_intgine --run-built: crude_port/clock_sync_check.tower	language checks
+check_intgine --run-built: crude_port/collider_check.tower	language checks
+check_intgine --run-built: crude_port/collision_world_check.tower	language checks
+check_intgine --run-built: crude_port/component_array_api_check.tower	language checks
+check_intgine --run-built: crude_port/component_array_compat_check.tower	language checks
+check_intgine --run-built: crude_port/component_array_reference_check.tower	language checks
+check_intgine --run-built: crude_port/component_metadata_check.tower	language checks
+check_intgine --run-built: crude_port/component_metadata_compat_check.tower	language checks
+check_intgine --run-built: crude_port/component_reference_remapper_check.tower	language checks
+check_intgine --run-built: crude_port/component_schema_library_check.tower	language checks
+check_intgine --run-built: crude_port/containers_check.tower	language checks
+check_intgine --run-built: crude_port/customizations_compat_check.tower	language checks
+check_intgine --run-built: crude_port/dynamic_array6_library_check.tower	language checks
+check_intgine --run-built: crude_port/entity_enable_check.tower	language checks
+check_intgine --run-built: crude_port/entity_lifecycle_compat_check.tower	language checks
+check_intgine --run-built: crude_port/entity_origins_check.tower	language checks
+check_intgine --run-built: crude_port/entity_store_check.tower	language checks
+check_intgine --run-built: crude_port/event_data_compat_check.tower	language checks
+check_intgine --run-built: crude_port/event_data_library_check.tower	language checks
+check_intgine --run-built: crude_port/event_dispatch_check.tower	language checks
+check_intgine --run-built: crude_port/event_store_check.tower	language checks
+check_intgine --run-built: crude_port/event_store_library_check.tower	language checks
+check_intgine --run-built: crude_port/external_timeline_compat_check.tower	language checks
+check_intgine --run-built: crude_port/filter_definition_library_check.tower	language checks
+check_intgine --run-built: crude_port/fixed_allocator_compat_check.tower	language checks
+check_intgine --run-built: crude_port/ghost_circle_filter_check.tower	language checks
+check_intgine --run-built: crude_port/ghost_state_check.tower	language checks
+check_intgine --run-built: crude_port/health_check.tower	language checks
+check_intgine --run-built: crude_port/hierarchy_pose_check.tower	language checks
+check_intgine --run-built: crude_port/hill_occupancy_check.tower	language checks
+check_intgine --run-built: crude_port/hill_scoring_check.tower	language checks
+check_intgine --run-built: crude_port/immutable_asset_compat_check.tower	language checks
+check_intgine --run-built: crude_port/inputs_check.tower	language checks
+check_intgine --run-built: crude_port/inputs_compat_check.tower	language checks
+check_intgine --run-built: crude_port/item_pickup_check.tower	language checks
+check_intgine --run-built: crude_port/layout_compat_check.tower	language checks
+check_intgine --run-built: crude_port/map_components_check.tower	language checks
+check_intgine --run-built: crude_port/match_clock_check.tower	language checks
+check_intgine --run-built: crude_port/match_echo_check.tower	language checks
+check_intgine --run-built: crude_port/match_objectives_check.tower	language checks
+check_intgine --run-built: crude_port/match_parameters_check.tower	language checks
+check_intgine --run-built: crude_port/match_preparation_check.tower	language checks
+check_intgine --run-built: crude_port/match_roster_check.tower	language checks
+check_intgine --run-built: crude_port/match_scoring_check.tower	language checks
+check_intgine --run-built: crude_port/match_session_check.tower	language checks
+check_intgine --run-built: crude_port/match_spawn_points_check.tower	language checks
+check_intgine --run-built: crude_port/match_start_check.tower	language checks
+check_intgine --run-built: crude_port/metadata_check.tower	language checks
+check_intgine --run-built: crude_port/native_metadata_compat_check.tower	language checks
+check_intgine --run-built: crude_port/navigation_bundle_check.tower	language checks
+check_intgine --run-built: crude_port/navigation_mesh_check.tower	language checks
+check_intgine --run-built: crude_port/navigation_path_check.tower	language checks
+check_intgine --run-built: crude_port/navigation_projection_check.tower	language checks
+check_intgine --run-built: crude_port/navigation_routes_check.tower	language checks
+check_intgine --run-built: crude_port/navigation_visibility_check.tower	language checks
+check_intgine --run-built: crude_port/platform_motion_check.tower	language checks
+check_intgine --run-built: crude_port/platform_support_check.tower	language checks
+check_intgine --run-built: crude_port/player_contacts_check.tower	language checks
+check_intgine --run-built: crude_port/player_equipment_check.tower	language checks
+check_intgine --run-built: crude_port/player_facing_check.tower	language checks
+check_intgine --run-built: crude_port/player_flag_check.tower	language checks
+check_intgine --run-built: crude_port/player_lifecycle_check.tower	language checks
+check_intgine --run-built: crude_port/player_motion_check.tower	language checks
+check_intgine --run-built: crude_port/player_motion_stage_check.tower	language checks
+check_intgine --run-built: crude_port/player_owner_check.tower	language checks
+check_intgine --run-built: crude_port/player_pickup_data_check.tower	language checks
+check_intgine --run-built: crude_port/player_prefab_spawn_check.tower	language checks
+check_intgine --run-built: crude_port/portal_check.tower	language checks
+check_intgine --run-built: crude_port/portal_prefab_check.tower	language checks
+check_intgine --run-built: crude_port/projectile_check.tower	language checks
+check_intgine --run-built: crude_port/protocols_compat_check.tower	language checks
+check_intgine --run-built: crude_port/quaternion_check.tower	language checks
+check_intgine --run-built: crude_port/random_check.tower	language checks
+check_intgine --run-built: crude_port/rectangle_contact_check.tower	language checks
+check_intgine --run-built: crude_port/reflection_data_check.tower	language checks
+check_intgine --run-built: crude_port/replay_recovery_compat_check.tower	language checks
+check_intgine --run-built: crude_port/rotation_motion_check.tower	language checks
+check_intgine --run-built: crude_port/runtime_bridge_compat_check.tower	language checks
+check_intgine --run-built: crude_port/runtime_compat_check.tower	language checks
+check_intgine --run-built: crude_port/selection_catalog_check.tower	language checks
+check_intgine --run-built: crude_port/selection_check.tower	language checks
+check_intgine --run-built: crude_port/serializer_compat_check.tower	language checks
+check_intgine --run-built: crude_port/shared_data_check.tower	language checks
+check_intgine --run-built: crude_port/simulation_check.tower	language checks
+check_intgine --run-built: crude_port/simulation_compat_check.tower	language checks
+check_intgine --run-built: crude_port/simulation_schedule_check.tower	language checks
+check_intgine --run-built: crude_port/simulation_workers_check.tower	language checks
+check_intgine --run-built: crude_port/simulation_workers_stage_check.tower	language checks
+check_intgine --run-built: crude_port/spawn_identity_check.tower	language checks
+check_intgine --run-built: crude_port/static_sweep_bounds_check.tower	language checks
+check_intgine --run-built: crude_port/sweep_broadphase_check.tower	language checks
+check_intgine --run-built: crude_port/sweep_policy_check.tower	language checks
+check_intgine --run-built: crude_port/sweep_query_check.tower	language checks
+check_intgine --run-built: crude_port/sweep_workers_check.tower	language checks
+check_intgine --run-built: crude_port/timeline_check.tower	language checks
+check_intgine --run-built: crude_port/transform_store_check.tower	language checks
+check_intgine --run-built: crude_port/vector_interpolation_check.tower	language checks
+check_intgine --run-built: crude_port/vector_normalization_check.tower	language checks
+check_intgine --run-built: crude_port/vector_projection_check.tower	language checks
+check_intgine --run-built: crude_port/world_operations_compat_check.tower	language checks
+check_intgine --run-built: crude_port/world_reflection_compat_check.tower	language checks
+check_intgine --run-built: fixed_point/check_sqrt.tower	language checks
+check_intgine --run-built: prediction/buffer_check.tower	language checks
+check_intgine --run-built: prediction/stream_check.tower	language checks
+tower-selected-library-media-jobs-1	language checks
+tower-selected-library-media-jobs-4	language checks
+elf_hosted_driver.tower: ownership, determinism and malformed input	hosted ELF
+check-hosted-elf.sh: x64 raw, linked by Tower and by ld.lld	hosted ELF
+check-hosted-elf.sh: x64 optimized, linked by Tower and by ld.lld	hosted ELF
+check-hosted-elf.sh: arm64 raw, linked by Tower and by ld.lld	hosted ELF
+check-hosted-elf.sh: arm64 optimized, linked by Tower and by ld.lld	hosted ELF
+check-hosted-elf.sh: x64 tower-raw runs	hosted ELF
+check-hosted-elf.sh: x64 tower-optimized runs	hosted ELF
+check-hosted-elf.sh: x64 reference-raw runs	hosted ELF
+check-hosted-elf.sh: x64 reference-optimized runs	hosted ELF
+check-hosted-elf.sh: arm64 tower-raw runs	hosted ELF		only linked here, it runs only on an arm64 computer
+check-hosted-elf.sh: arm64 tower-optimized runs	hosted ELF		only linked here, it runs only on an arm64 computer
+check-hosted-elf.sh: arm64 reference-raw runs	hosted ELF		only linked here, it runs only on an arm64 computer
+check-hosted-elf.sh: arm64 reference-optimized runs	hosted ELF		only linked here, it runs only on an arm64 computer
+tower-parser-tests, WASI: Tower parser integration	WASI tests
+tower-parser-tests, WASI: Grammar attributes	WASI tests
+tower-parser-tests, WASI: Live syntax	WASI tests
+tower-parser-tests, WASI: Formatter	WASI tests
+tower-parser-tests, WASI: Tower compiler storage	WASI tests
+tower-parser-tests, WASI: Tower regex	WASI tests
+tower-parser-tests, WASI: Tower contextual lexer	WASI tests
+tower-parser-tests, WASI: Syntax nodes	WASI tests
+tower-parser-tests, WASI: Syntax reader	WASI tests
+tower-parser-tests, WASI: Syntax validation	WASI tests
+tower-parser-tests, WASI: LR grammar	WASI tests
+tower-parser-tests, WASI: LR tree	WASI tests
+tower-parser-tests, WASI: LR failures	WASI tests
+tower-parser-tests, WASI: LR precedence	WASI tests
+tower-parser-tests, WASI: LR comparison	WASI tests
+tower-parser-tests, WASI: Shared entity worlds	WASI tests
+tower-parser-tests, WASI: Shared entity provenance	WASI tests
+tower-parser-tests, WASI: Shared entity metadata	WASI tests
+tower-parser-tests, WASI: Tower and parser	WASI tests
+tower-interpreter-tests: Stronghold scalar heap lifetimes	WASI tests
+tower-interpreter-tests: program 1, import tower; print(1); print(true); print(false);	WASI tests
+tower-interpreter-tests: program 2, import tower; var p: u8* = "Tower"; print(p[0]); print(p[4]); print(p[5]); var q = p; var same = p == q; pr...	WASI tests
+tower-interpreter-tests: program 3, import tower; var p = alloc(u8, 16); p[0] = 1; p[1] = 2; p[2] = 3; var q = p + 1; copy(q, p, 3); print(p[3]...	WASI tests
+tower-interpreter-tests: program 4, import tower; var x: i32 = f(7); print(x); fn f(n: i32): i32 { var b = n <= 1; if b { return 1; } var p = n...	WASI tests
+tower-interpreter-tests: program 5, import tower; var n: i32 = 0; fn next(): i32 { n = n + 1; return n; } fn add(a: i32, b: i32): i32 { var res...	WASI tests
+tower-interpreter-tests: program 6, import tower; var a: i32[3]; var index: i32 = 0; fn change(): i32 { index = 1; return 42; } a[index] = chan...	WASI tests
+tower-interpreter-tests: program 7, import tower; var n: i32 = 0; loop { n = n + 1; var omitted = n < 3; if omitted { continue; } loop { print(...	WASI tests
+tower-interpreter-tests: program 8, import tower; struct Pair { a: u8; b: i32; p: void*; } var pair: Pair; print(sizeof(Pair)); print(alignof(P...	WASI tests
+tower-interpreter-tests: program 9, import tower; var a: i32[4]; a[2] = 31; var p = &a[2]; p = p - 1; p = p + 1; print(*p); var raw = bits(usiz...	WASI tests
+tower-interpreter-tests: program 10, import tower; var p = alloc(u8, 1); fill(p, 9, 1); p = realloc(u8, p, 80); print(p[0]); var q = alloc(u8, 8...	WASI tests
+tower-interpreter-tests: program 11, import tower; extern fn increment(p: i32*): i32; extern fn relocate(): i32; var a: i32 = 40; var sum = incr...	WASI tests
+tower-interpreter-tests: program 12, import tower; extern fn failure(): i32; print(failure());	WASI tests
+tower-interpreter-tests: program 13, import tower; var x: u32 = 4294967295; x = x + 1; print(x); var y: i32 = -2147483648; y = y - 1; print(y); ...	WASI tests
+tower-interpreter-tests: program 14, import tower; var x: i64 = -9223372036854775808; var y: i64 = -1; var r = x / y; print(r);	WASI tests
+tower-interpreter-tests: program 15, import tower; var x: i32 = -2147483648; var r = x % -1; print(r);	WASI tests
+tower-interpreter-tests: program 16, import tower; var x: u32 = 1; var r = x / 0; print(r);	WASI tests
+tower-interpreter-tests: program 17, import tower; var x: i32 = -1; print(convert(u32, x));	WASI tests
+tower-interpreter-tests: program 18, import tower; var x: u64 = 18446744073709551615; print(convert(i64, x));	WASI tests
+tower-interpreter-tests: program 19, import tower; var x: i64 = -9223372036854775808; print(convert(i64, x)); print(convert(bool, x));	WASI tests
+tower-interpreter-tests: program 20, import tower; fn recurse(): void { recurse(); } recurse();	WASI tests
+tower-interpreter-tests: program 21, import tower; var p = bits(u8*, convert(usize, 268435456)); print(*p);	WASI tests
+tower-interpreter-tests: program 22, import tower; free(bits(u8*, convert(usize, 17)));	WASI tests
+tower-interpreter-tests: program 23, import tower; var p = realloc(u8, bits(u8*, convert(usize, 17)), 32);	WASI tests
+tower-interpreter-tests: program 24, import tower; var count: usize = 0; count = count - 1; var p = alloc(u64, count); print(p);	WASI tests
+tower-interpreter-tests: program 25, import tower; loop { print(1234567890); }	WASI tests
+tower-interpreter-tests: program 26, import tower; loop { continue; }	WASI tests
+tower-interpreter-tests: program 27, import tower; print(1); print(true); print(false);	WASI tests
+tower-interpreter-tests: program 28, import tower; var p: u8* = "Tower"; print(p[0]); print(p[4]); print(p[5]); var q = p; var same = p == q; pr...	WASI tests
+tower-interpreter-tests: program 29, import tower; var p = alloc(u8, 16); p[0] = 1; p[1] = 2; p[2] = 3; var q = p + 1; copy(q, p, 3); print(p[3]...	WASI tests
+tower-interpreter-tests: program 30, import tower; var x: i32 = f(7); print(x); fn f(n: i32): i32 { var b = n <= 1; if b { return 1; } var p = n...	WASI tests
+tower-interpreter-tests: program 31, import tower; var n: i32 = 0; fn next(): i32 { n = n + 1; return n; } fn add(a: i32, b: i32): i32 { var res...	WASI tests
+tower-interpreter-tests: program 32, import tower; var a: i32[3]; var index: i32 = 0; fn change(): i32 { index = 1; return 42; } a[index] = chan...	WASI tests
+tower-interpreter-tests: program 33, import tower; var n: i32 = 0; loop { n = n + 1; var omitted = n < 3; if omitted { continue; } loop { print(...	WASI tests
+tower-interpreter-tests: program 34, import tower; struct Pair { a: u8; b: i32; p: void*; } var pair: Pair; print(sizeof(Pair)); print(alignof(P...	WASI tests
+tower-interpreter-tests: program 35, import tower; var a: i32[4]; a[2] = 31; var p = &a[2]; p = p - 1; p = p + 1; print(*p); var raw = bits(usiz...	WASI tests
+tower-interpreter-tests: program 36, import tower; var p = alloc(u8, 1); fill(p, 9, 1); p = realloc(u8, p, 80); print(p[0]); var q = alloc(u8, 8...	WASI tests
+tower-interpreter-tests: program 37, import tower; extern fn increment(p: i32*): i32; extern fn relocate(): i32; var a: i32 = 40; var sum = incr...	WASI tests
+tower-interpreter-tests: program 38, import tower; extern fn failure(): i32; print(failure());	WASI tests
+tower-interpreter-tests: program 39, import tower; var x: u32 = 4294967295; x = x + 1; print(x); var y: i32 = -2147483648; y = y - 1; print(y); ...	WASI tests
+tower-interpreter-tests: program 40, import tower; var x: i64 = -9223372036854775808; var y: i64 = -1; var r = x / y; print(r);	WASI tests
+tower-interpreter-tests: program 41, import tower; var x: i32 = -2147483648; var r = x % -1; print(r);	WASI tests
+tower-interpreter-tests: program 42, import tower; var x: u32 = 1; var r = x / 0; print(r);	WASI tests
+tower-interpreter-tests: program 43, import tower; var x: i32 = -1; print(convert(u32, x));	WASI tests
+tower-interpreter-tests: program 44, import tower; var x: u64 = 18446744073709551615; print(convert(i64, x));	WASI tests
+tower-interpreter-tests: program 45, import tower; var x: i64 = -9223372036854775808; print(convert(i64, x)); print(convert(bool, x));	WASI tests
+tower-interpreter-tests: program 46, import tower; fn recurse(): void { recurse(); } recurse();	WASI tests
+tower-interpreter-tests: program 47, import tower; var p = bits(u8*, convert(usize, 268435456)); print(*p);	WASI tests
+tower-interpreter-tests: program 48, import tower; free(bits(u8*, convert(usize, 17)));	WASI tests
+tower-interpreter-tests: program 49, import tower; var p = realloc(u8, bits(u8*, convert(usize, 17)), 32);	WASI tests
+tower-interpreter-tests: program 50, import tower; var count: usize = 0; count = count - 1; var p = alloc(u64, count); print(p);	WASI tests
+tower-interpreter-tests: program 51, import tower; loop { print(1234567890); }	WASI tests
+tower-interpreter-tests: program 52, import tower; loop { continue; }	WASI tests
+tower-interpreter-tests: 156 graph/fast execution trials	WASI tests
+tower-interpreter-tests: 156 independent Foundation transcripts matched	WASI tests
+tower-interpreter-tests: Allocation ordering, coalescing, realloc failure	WASI tests
+tower-interpreter-tests: Canonical .towerbc reconstruction	WASI tests
+tower-interpreter-tests: program 53, import tower; print(1);	WASI tests
+tower-interpreter-tests: program 54, import tower; var a: i32; var b: i32; a = 1; b = a + 2; print(b);	WASI tests
+tower-interpreter-tests: program 55, import tower; var a: i32; var p: i32*; var q: i32*; p = &a; q = p; *q = 42; print(a);	WASI tests
+tower-interpreter-tests: program 56, import tower; var a: i32; var b: f64; a = b;	WASI tests
+tower-interpreter-tests: program 57, import tower; var a: i32; var stop: bool; a = 0; loop { a = a + 1; stop = a == 4; if stop { break; } } prin...	WASI tests
+tower-interpreter-tests: program 58, import tower; loop {}	WASI tests
+tower-interpreter-tests: program 59, import tower; loop { print(1); break; loop { print(99); break; } print(2); } print(3);	WASI tests
+tower-interpreter-tests: program 60, import tower; var x: i32; x = f(6); print(x); fn f(n: i32): i32 { var b: bool; b = n <= 1; if b { return 1;...	WASI tests
+tower-interpreter-tests: program 61, import tower; fn f(b: bool): i32 { if b { return 1; } }	WASI tests
+tower-interpreter-tests: program 62, import tower; fn f(n: i32): void {} f(true);	WASI tests
+tower-interpreter-tests: program 63, import tower; fn call(value: i32): i32 { return value; } var call: i32 = call(4); print(call);	WASI tests
+tower-interpreter-tests: program 64, import foundation; fn next(p: i32*): i32 { var old: i32 = *p; *p = old + 1; return old; } parse CoreCall |=...	WASI tests
+tower-interpreter-tests: program 65, import tower; fn field(): i32 { return state.value; } fn index(): i32 { return values[1]; } var state: Late...	WASI tests
+tower-interpreter-tests: program 66, import tower; var i32: i32 = 4; { var i32: i32 = 9; print(i32); } print(i32);	WASI tests
+tower-interpreter-tests: program 67, import tower; later = 40; var early = later + 2; var later = seed(); var p = &early; print(*p); print(later...	WASI tests
+tower-interpreter-tests: program 68, import tower; print(99); var a = b; var b = a;	WASI tests
+tower-interpreter-tests: program 69, import tower; var x: Unknown;	WASI tests
+tower-interpreter-tests: program 70, import tower; struct Pair { x: i32; y: i32; } var p: Pair; p.x = 20; p.y = 22; var ref: Pair* = &p; add(ref...	WASI tests
+tower-interpreter-tests: program 71, import tower; struct Inner { flag: bool; value: i32; } struct Outer { lead: bool; nested: Inner; tail: bool...	WASI tests
+tower-interpreter-tests: program 72, import tower; var a: i32[3]; a[1] = 42; var p: i32* = &a[1]; var raw_address: usize = bits(usize, p); var q...	WASI tests
+tower-interpreter-tests: program 73, import tower; struct A { a: A; }	WASI tests
+tower-interpreter-tests: program 74, import foundation; parse CoreIf = 'broken'; broken	WASI tests
+tower-interpreter-tests: Explicit target round trips	WASI tests
+tower-interpreter-tests: Quoted identifier round trip	WASI tests
+tower-interpreter-tests: Foreign declaration round trip	WASI tests
+tower-interpreter-tests: Semantic oracle fixtures	WASI tests
+tower-interpreter-tests: Tower execution, Foundation round trips and package contracts	WASI tests
+handoff_objects.tower: a nested checkout from a partial Git clone	Windows and Apple package handoffs
+handoff_objects.tower: which source files count for a package	Windows and Apple package handoffs
+handoff_objects.tower: a pinned window compiler is used again, but not after a change or damage	Windows and Apple package handoffs
+handoff_objects.tower: alternating packages keep three slots	Windows and Apple package handoffs
+check-platform-handoffs.sh: windows-tooling, build and checksums	Windows and Apple package handoffs
+check-platform-handoffs.sh: metal, build and checksums	Windows and Apple package handoffs
+check-platform-handoffs.sh: window, build and checksums	Windows and Apple package handoffs
+check-platform-handoffs.sh: bound-vertex, build and checksums	Windows and Apple package handoffs
+check-platform-handoffs.sh: display, build and checksums	Windows and Apple package handoffs
+native_opcodes/run.sh: x64, live_heap	temporal opcode differential tests
+native_opcodes/run.sh: x64, live_heap, interval	temporal opcode differential tests
+native_opcodes/run.sh: x64, live_heap, serial	temporal opcode differential tests
+native_opcodes/run.sh: x64, compiler_join	temporal opcode differential tests
+native_opcodes/run.sh: x64, compiler_join, serial	temporal opcode differential tests
+native_opcodes/run.sh: x64, quotient	temporal opcode differential tests
+native_opcodes/run.sh: x64, range_scan	temporal opcode differential tests
+native_opcodes/run.sh: x64, local_resize	temporal opcode differential tests
+native_opcodes/run.sh: x64, local_resize, serial	temporal opcode differential tests
+native_opcodes/run.sh: x64, bulk_expression	temporal opcode differential tests
+native_opcodes/run.sh: x64, parity	temporal opcode differential tests
+native_opcodes/run.sh: x64, branch_arms	temporal opcode differential tests
+native_opcodes/run.sh: x64, typed_blocks	temporal opcode differential tests
+native_opcodes/run.sh: x64, typed_blocks, serial	temporal opcode differential tests
+native_opcodes/run.sh: x64, loop_exit	temporal opcode differential tests
+native_opcodes/run.sh: x64, loop_store	temporal opcode differential tests
+native_opcodes/run.sh: x64, store_value	temporal opcode differential tests
+native_opcodes/run.sh: x64, inactive_stack	temporal opcode differential tests
+native_opcodes/run.sh: x64, loop_decision	temporal opcode differential tests
+native_opcodes/run.sh: x64, literal_exit	temporal opcode differential tests
+native_opcodes/run.sh: x64, path_length	temporal opcode differential tests
+native_opcodes/run.sh: x64, final_iteration	temporal opcode differential tests
+native_opcodes/run.sh: x64, final_iteration, serial	temporal opcode differential tests
+native_opcodes/run.sh: x64, nested_loop	temporal opcode differential tests
+native_opcodes/run.sh: x64, inserted_visit	temporal opcode differential tests
+native_opcodes/run.sh: x64, growing_write	temporal opcode differential tests
+native_opcodes/run.sh: x64, conditional_marker	temporal opcode differential tests
+native_opcodes/run.sh: x64, edited_pool	temporal opcode differential tests
+native_opcodes/run.sh: x64, edited_pool, serial	temporal opcode differential tests
+native_opcodes/run.sh: x64, frame_task	temporal opcode differential tests
+native_opcodes/run.sh: x64, nested_inputs	temporal opcode differential tests
+native_opcodes/run.sh: x64, serial_frames	temporal opcode differential tests
+native_opcodes/run.sh: x64, serial_frames, serial	temporal opcode differential tests
+native_opcodes/run.sh: x64, last_visit	temporal opcode differential tests
+native_opcodes/run.sh: x64, carried_results	temporal opcode differential tests
+native_opcodes/run.sh: x64, unrolled_results	temporal opcode differential tests
+native_opcodes/run.sh: x64, last_phi	temporal opcode differential tests
+native_opcodes/run.sh: x64, loop_cleanup	temporal opcode differential tests
+native_opcodes/run.sh: x64, stack_phi	temporal opcode differential tests
+native_opcodes/run.sh: x64, wide_phi	temporal opcode differential tests
+native_opcodes/run.sh: x64, scalar_after	temporal opcode differential tests
+native_opcodes/run.sh: x64, heap_move	temporal opcode differential tests
+native_opcodes/run.sh: x64, slot_growth	temporal opcode differential tests
+native_opcodes/run.sh: x64, local_release	temporal opcode differential tests
+native_opcodes/run.sh: x64, advanced_release	temporal opcode differential tests
+native_opcodes/run.sh: x64, heap_entry	temporal opcode differential tests
+native_opcodes/run.sh: x64, incoming_slot	temporal opcode differential tests
+native_opcodes/run.sh: x64, grown_loop	temporal opcode differential tests
+native_opcodes/run.sh: x64, fill_exit	temporal opcode differential tests
+native_opcodes/run.sh: x64, retained_resize	temporal opcode differential tests
+native_opcodes/run.sh: x64, heap_regions	temporal opcode differential tests
+native_opcodes/run.sh: x64, heap_branches	temporal opcode differential tests
+native_opcodes/run.sh: x64, bypass	temporal opcode differential tests
+native_opcodes/run.sh: x64, bypass_worker	temporal opcode differential tests
+native_opcodes/run.sh: x64, shifted_release	temporal opcode differential tests
+native_opcodes/run.sh: x64, switch_release	temporal opcode differential tests
+native_opcodes/run.sh: x64, conditional_release	temporal opcode differential tests
+native_opcodes/run.sh: x64, null_loop	temporal opcode differential tests
+native_opcodes/run.sh: x64, local_phi	temporal opcode differential tests
+native_opcodes/run.sh: x64, scalar_arm	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_select	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_phi	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_result	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_quotient	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_loop_exit	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_parallel	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_parallel, serial	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_posts	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_posts, serial	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_return	temporal opcode differential tests
+native_opcodes/run.sh: x64, worker_nested_return	temporal opcode differential tests
+native_opcodes/run.sh: x64, paired_phi	temporal opcode differential tests
+native_opcodes/run.sh: x64, store_phi	temporal opcode differential tests
+native_opcodes/run.sh: x64, direct_store	temporal opcode differential tests
+native_opcodes/run.sh: x64, literal_store	temporal opcode differential tests
+native_opcodes/run.sh: x64, store_exit	temporal opcode differential tests
+native_opcodes/run.sh: x64, subtree	temporal opcode differential tests
+native_opcodes/run.sh: x64, frame_guard	temporal opcode differential tests
+native_opcodes/run.sh: x64, command_join	temporal opcode differential tests
+native_opcodes/run.sh: x64, stream_exit	temporal opcode differential tests
+native_opcodes/run.sh: x64, base64	temporal opcode differential tests
+native_opcodes/run.sh: x64, base64_unoptimized	temporal opcode differential tests
+native_opcodes/run.sh: x64, rot13	temporal opcode differential tests
+native_opcodes/run.sh: x64, rot13_unoptimized	temporal opcode differential tests
+native_opcodes/run.sh: x64, rolling_hash	temporal opcode differential tests
+native_opcodes/run.sh: x64, bulk_hash	temporal opcode differential tests
+native_opcodes/run.sh: x64, bulk_hash_unoptimized	temporal opcode differential tests
+native_opcodes/run.sh: x64, conditional_copy	temporal opcode differential tests
+native_opcodes/run.sh: x64, conditional_read	temporal opcode differential tests
+native_opcodes/run.sh: x64, jump_arm	temporal opcode differential tests
+native_opcodes/run.sh: x64, struct_return	temporal opcode differential tests
+native_opcodes/run.sh: x64, float_return	temporal opcode differential tests
+native_opcodes/run.sh: x64, framed_stream	temporal opcode differential tests
+native_opcodes/run.sh: x64, framed_cleanup	temporal opcode differential tests
+native_opcodes/run.sh: x64, framed_worker_exit	temporal opcode differential tests
+native_opcodes/run.sh: x64, fill_suffix	temporal opcode differential tests
+native_opcodes/run.sh: x64, repair_regions	temporal opcode differential tests
+native_opcodes/run.sh: x64, dynamic	temporal opcode differential tests
+native_opcodes/run.sh: x64, borrowed_span, serial	temporal opcode differential tests
+native_opcodes/run.sh: x64, borrowed_span, interval	temporal opcode differential tests
+native_opcodes/run.sh: x64, serial_preview	temporal opcode differential tests
+native_opcodes/run.sh: x64, swapped dispatch sites are noticed	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, clock_growth	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, live_heap	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, live_heap, interval	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, live_heap, serial	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, compiler_join	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, compiler_join, serial	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, quotient	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, range_scan	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, local_resize	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, local_resize, serial	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, bulk_expression	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, parity	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, branch_arms	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, typed_blocks	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, typed_blocks, serial	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, loop_exit	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, loop_store	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, store_value	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, inactive_stack	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, loop_decision	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, literal_exit	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, path_length	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, final_iteration	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, final_iteration, serial	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, nested_loop	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, inserted_visit	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, growing_write	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, conditional_marker	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, nested_inputs	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, serial_frames	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, serial_frames, serial	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, last_visit	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, carried_results	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, unrolled_results	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, heap_move	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, slot_growth	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, local_release	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, advanced_release	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, heap_entry	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, incoming_slot	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, grown_loop	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, fill_exit	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, retained_resize	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, heap_regions	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, heap_branches	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, bypass	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, shifted_release	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, subtree	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, base64	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, base64_unoptimized	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, rot13	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, rot13_unoptimized	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, rolling_hash	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, bulk_hash	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, bulk_hash_unoptimized	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, conditional_copy	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, conditional_read	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, jump_arm	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, struct_return	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, float_return	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, framed_stream	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, framed_cleanup	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, fill_suffix	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, repair_regions	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, dynamic	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, borrowed_span, serial	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, borrowed_span, interval	temporal opcode differential tests
+native_opcodes/run.sh: wasm32, serial_preview	temporal opcode differential tests
+tower-driver-tests --linking: a native archive with an exported callback	native link checks
+tower-driver-tests --linking: a WebAssembly archive with the built-in linker, twice the same bytes	native link checks
+tower-driver-tests --linking: WASI commands with the packaged library	native link checks
+tower-driver-tests --linking: an object linked with Clang and our runtime by hand	native link checks
+tower-driver-tests --linking: memory.tower with a moved compiler, its own Clang and its own system files, and interpreted	native link checks
+tower-driver-tests --linking: storage.tower, compiled and interpreted	native link checks
+tower-driver-tests --linking: llvm_c.tower with the LLVM library	native link checks
+tower-driver-tests --linking: platform.tower, compiled and interpreted	native link checks
+tower-driver-tests --linking: forward.tower	native link checks
+tower-driver-tests --target-packs: x86_64-unknown-linux-gnu links	target link checks
+tower-driver-tests --target-packs: aarch64-unknown-linux-gnu links	target link checks
+tower-driver-tests --target-packs: x86_64-pc-windows-msvc links	target link checks
+tower-driver-tests --target-packs: x86_64-apple-macos11 links	target link checks
+tower-driver-tests --target-packs: arm64-apple-macos11 links	target link checks
+tower-driver-tests --target-packs: Linux x64 runs memory.tower	target link checks
+tower-driver-tests --target-packs: Windows x64 runs memory.tower under Wine	target link checks
+tower-driver-tests --target-packs: Windows x64 runs collections.tower under Wine	target link checks
+tower-driver-tests --target-packs: Linux arm64 runs memory.tower under QEMU	target link checks
+tower-driver-tests --target-packs: Linux arm64 runs collections.tower under QEMU	target link checks
+tower-driver-tests --windows-linking: linking.tower with a library of its own, under Wine	target link checks
+tower-driver-tests --windows-linking: memory.tower under Wine	target link checks
+backend-worlds.test.mjs: backend source requests retain their explicit ECS world	Node tests		skipped every time: it needs a browser compiler built with TOWER_BACKEND_TESTS=ON
 bedrock.test.mjs: foundation inherits bedrock without redeclaring any of its definitions	Node tests
 bedrock.test.mjs: shared bedrock whitespace, comments and identifiers affect declarations and ordinary code	Node tests
 bedrock.test.mjs: shared grammar rules can be referenced, extended and replaced without a reserved prefix	Node tests
@@ -456,7 +1059,7 @@ bedrock.test.mjs: every file installs token, trivia and declaration-reader edits
 bedrock.test.mjs: bedrock installation is atomic, validates semantic captures and is idempotent	Node tests
 bedrock.test.mjs: import grammar edits must preserve path segments, prefixes and declaration names	Node tests
 bedrock.test.mjs: parent import grammar cannot drop the parent/segments roles	Node tests
-bytecode.test.mjs: Tower package preparation owns independent verified execution sessions	Node tests
+bytecode.test.mjs: Tower package preparation owns independent verified execution sessions	Node tests		skipped every time: it needs a compiler built with TOWER_IDE_PACKAGE_TESTS=ON
 bytecode.test.mjs: prepared and loaded package handles retain their own diagnostic source map	Node tests
 bytecode.test.mjs: .towerbc v1 round trip, target layout and deterministic cache 4	Node tests
 bytecode.test.mjs: .towerbc v1 round trip, target layout and deterministic cache 8	Node tests
@@ -1000,9 +1603,18 @@ compiler-entities.test.mjs: the browser compiler exposes its real Tower entity s
 dynamic-program.test.mjs: a dynamic program reloads an edited module in the browser runtime, all tiers	Node tests
 dynamic-program.test.mjs: a dynamic program reloads an edited module in the browser runtime, fast tiers	Node tests
 dynamic-program.test.mjs: TOWER_DYNAMIC=0 keeps the built module	Node tests
-not run yet: Node tests	Node tests
-not listed yet: browser exports	browser exports
-not listed yet: program pages	program pages
+tower-driver-tests --browser-exports: linux.elf from the browser runs	browser exports
+tower-driver-tests --browser-exports: library-linux.elf from the browser runs	browser exports
+tower-driver-tests --browser-exports: linux-arm.elf from the browser runs under QEMU	browser exports
+tower-driver-tests --browser-exports: library-linux-arm.elf from the browser runs under QEMU	browser exports
+build_pages.tower: window_conformance builds as a web page	program pages
+build_pages.tower: audio_conformance builds as a web page	program pages
+build_pages.tower: requests_conformance builds as a web page	program pages
+build_pages.tower: closing_conformance builds as a web page	program pages
+build_pages.tower: gpu_device_conformance builds as a web page	program pages
+build_pages.tower: window_report builds as a web page	program pages
+build_pages.tower: screen_picture builds as a web page	program pages
+build_pages.tower: page.html, the page that loads them	program pages
 base64-late-reply.spec.mjs: desktop > bundled late Graph reply after a Base64 deletion	Playwright
 bedrock.spec.mjs: desktop > Bedrock and Foundation show their own source and distinguish syntax from execution	Playwright
 bedrock.spec.mjs: desktop > editing bedrock updates its next declarations and downstream modules while undo histories remain independent	Playwright
@@ -1237,11 +1849,79 @@ target-defaults.spec.mjs: mobile > unknown browser falls back to Windows x64 and
 target-defaults.spec.mjs: mobile > pre-update saved selections cannot override Windows plus Wasm defaults	Playwright
 ui_stability.spec.mjs: mobile > a numeric edit keeps the editor and output viewport stable	Playwright
 ui_stability.spec.mjs: mobile > a numeric recompile keeps the editor and output viewport stable	Playwright
-not run yet: Playwright	Playwright
-not listed yet: Tower release CLI	Tower release CLI
-not listed yet: linked WebGPU entries	linked WebGPU entries
-not listed yet: JavaScript bridge	JavaScript bridge
-not listed yet: atlas receiver	atlas receiver
-not listed yet: offscreen drawing and sprites	offscreen drawing and sprites
-not listed yet: splice timings	splice timings
-not listed yet: deployment verification	deployment verification
+version.tower: release lines, patches and history	Tower release CLI
+publish.tower: rules of a release and what a second try does	Tower release CLI
+package.tower: distribution/VERSION fits the source	Tower release CLI
+tower-package: the example with two files compiles and runs	Tower release CLI
+tower-package: an error in an imported file names file, line and column	Tower release CLI
+tower-package: import dynamic is refused with an explanation	Tower release CLI
+tower-package: a browser module is made and loads without a network, a signed entry is refused	Tower release CLI
+tower-package: child processes run on Linux x64 and link for Windows x64, macOS x64 and macOS arm64	Tower release CLI
+tower-package: libraries, Wasm and WASI IR, native objects and shader modules	Tower release CLI
+tower-package: wrong shader options are refused and the earlier output stays	Tower release CLI
+tower-package: the archive for Unix has the right permissions	Tower release CLI
+tower-package: a source file, the compiler and its libraries are never overwritten	Tower release CLI
+tower-package: a file whose name begins with a dash runs	Tower release CLI
+tower-package: rounding runs on Linux x64 and links for Windows x64	Tower release CLI
+tower-package: Windows events link	Tower release CLI
+webgpu/linked_entries: two packages in one program, on a pretended device	linked WebGPU entries
+webgpu/linked_entries: check-selection, which entries the build picks	linked WebGPU entries
+js_bridge/run.mjs: bridge_checks in Node, ES module, with a worker	JavaScript bridge
+js_bridge/run.cjs: bridge_checks in Node, CommonJS	JavaScript bridge
+js_bridge/await_run.mjs: await_checks in Node	JavaScript bridge
+js_bridge/browsers.mjs: bridge_checks in Chromium with a strict content policy	JavaScript bridge
+js_bridge/await_run.mjs: mixed_checks, fibers and await together	JavaScript bridge		only where Node has JavaScript Promise Integration or wasm-opt is installed. Otherwise it prints "skipped"
+js_bridge/fiber_run.mjs: fiber_checks	JavaScript bridge		only where Node has JavaScript Promise Integration or wasm-opt is installed. Otherwise it prints "skipped"
+atlas_mip/build.sh: the shader is valid for Vulkan 1.1	atlas receiver
+atlas_mip/device.sh: case 0 on SwiftShader has the bytes of the oracle and no validation message	atlas receiver
+atlas_mip/device.sh: case 1 on SwiftShader has the bytes of the oracle and no validation message	atlas receiver
+atlas_mip/device.sh: case 2 on SwiftShader has the bytes of the oracle and no validation message	atlas receiver
+atlas_mip/device.sh: case 3 on SwiftShader has the bytes of the oracle and no validation message	atlas receiver
+check_vertex: the shader is valid for Vulkan 1.1	offscreen drawing and sprites
+check_fragment: the shader is valid for Vulkan 1.1	offscreen drawing and sprites
+check_words: the shader is valid for Vulkan 1.1	offscreen drawing and sprites
+check_image: the shader is valid for Vulkan 1.1	offscreen drawing and sprites
+sprite_vertex: the shader is valid for Vulkan 1.1	offscreen drawing and sprites
+sprite_pixel: the shader is valid for Vulkan 1.1	offscreen drawing and sprites
+platform/programs.tower: gpu-draw on SwiftShader	offscreen drawing and sprites
+platform/programs.tower: sprites on SwiftShader	offscreen drawing and sprites
+verify-local.mjs: every file of the site is served as it was built, with its type	deployment verification
+verify-local.mjs: the built-in modules and the shader registry belong to the published compiler	deployment verification
+verify-local.mjs: every shader project has verified output for each of its stages	deployment verification
+verify-local.mjs: desktop, a project of an older version is taken over, with every output of the compiler and its download	deployment verification
+verify-local.mjs: desktop, a project comes back unchanged after a reload and from a ZIP file	deployment verification
+verify-local.mjs: desktop, cached compilers load within 20 ms, and all engines agree	deployment verification
+verify-local.mjs: desktop, the native programs of every target can be downloaded	deployment verification
+verify-local.mjs: desktop, the target of the visitor is selected at first	deployment verification
+verify-local.mjs: mobile, a project of an older version is taken over, with every output of the compiler and its download	deployment verification
+verify-local.mjs: mobile, a project comes back unchanged after a reload and from a ZIP file	deployment verification
+verify-local.mjs: mobile, cached compilers load within 20 ms, and all engines agree	deployment verification
+verify-local.mjs: mobile, the native programs of every target can be downloaded	deployment verification
+verify-local.mjs: mobile, the target of the visitor is selected at first	deployment verification
+verify-local.mjs: Chromium itself on Linux selects Wasm and Linux	deployment verification
+native_opcodes/run.sh: x64, source_scan, with its time limit	splice timings
+native_opcodes/run.sh: x64, import_scan, with its time limit	splice timings
+native_opcodes/run.sh: x64, literal_scan, with its time limit	splice timings
+native_opcodes/run.sh: x64, name_scan, with its time limit	splice timings
+native_opcodes/run.sh: x64, isolated_heap, with its time limit	splice timings
+native_opcodes/run.sh: x64, driver_arguments, with its time limit	splice timings
+native_opcodes/run.sh: x64, clock_samples, with its time limit	splice timings
+native_opcodes/run.sh: x64, recursive, with its time limit	splice timings
+native_opcodes/run.sh: x64, recursive_slots, with its time limit	splice timings
+native_opcodes/run.sh: x64, serial_trap, with its time limit	splice timings
+native_opcodes/run.sh: x64, callback, with its time limit	splice timings
+native_opcodes/run.sh: x64, bulk_expression, serial, with its time limit	splice timings
+native_opcodes/run.sh: x64, parity, serial, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, source_scan, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, import_scan, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, literal_scan, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, name_scan, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, isolated_heap, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, driver_arguments, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, clock_samples, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, recursive, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, recursive_slots, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, serial_trap, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, callback, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, bulk_expression, serial, with its time limit	splice timings
+native_opcodes/run.sh: wasm32, parity, serial, with its time limit	splice timings

@@ -1,2 +1,4 @@
 # The old tests of the compiler as WebAssembly. See parity.tower.
 test-ide.mjs: *	wasm/language service	the module runs them all and names the first one that fails
+tower-parser-tests, WASI: *	wasm/parser tests	the same program, all in one step
+tower-interpreter-tests: *	wasm/interpreter tests	the same program, all in one step
