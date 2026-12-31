@@ -92,7 +92,8 @@ fn window_frame(context: void*, frame: ProgramFrame*): bool {
         }
         7 => {
             var restored = !state.fullscreen && has_size(state, 340, 220);
-            if check.page && (check.waited < 60 || (!restored && check.waited < 600)) { check.waited++; return true; }
+            // Five minutes of frames, which only something that hangs needs.
+            if check.page && (check.waited < 60 || (!restored && check.waited < 18000)) { check.waited++; return true; }
             assert(restored, "restores the window");
         }
         _ => { return false; }

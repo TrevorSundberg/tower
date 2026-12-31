@@ -1,0 +1,58 @@
+import tower;
+import library.libc;
+import library.graphics.win32.frame_loop;
+
+// Takes the place of user32's clipboard functions in a check program. They reach the real
+// clipboard, unless a check sets clipboard.scripted. Then they follow the same rules on a
+// clipboard of their own, which another program can seem to hold. Windows denies every
+// program the real one while the computer is locked, so only this one is always there.
+
+extern fn LoadLibraryA(name: u8*): void*;
+extern fn GetProcAddress(module: void*, name: u8*): void*;
+extern fn GlobalFree(memory: void*): void*;
+
+struct ScriptedClipboard {
+    scripted: bool;
+    held: u32;            // how many more times opening it fails
+    open: bool;
+    text: void*;          // what CF_UNICODETEXT holds
+    mistakes: u32;        // calls that Windows would refuse
+}
+var clipboard: ScriptedClipboard = default;
+
+fn clipboard_function(name: u8*): void* { return GetProcAddress(LoadLibraryA("user32.dll"), name); }
+fn clipboard_owned(): bool {
+    if !clipboard.open { clipboard.mistakes++; }
+    return clipboard.open;
+}
+export fn OpenClipboard(window: FrameWindow*): i32 {
+    if !clipboard.scripted { return bits(function(i32, FrameWindow*), clipboard_function("OpenClipboard"))(window); }
+    if clipboard.open { clipboard.mistakes++; }
+    if clipboard.held != 0 { clipboard.held--; return 0; }
+    clipboard.open = true;
+    return 1;
+}
+export fn CloseClipboard(): i32 {
+    if !clipboard.scripted { return bits(function(i32), clipboard_function("CloseClipboard"))(); }
+    if !clipboard_owned() { return 0; }
+    clipboard.open = false;
+    return 1;
+}
+export fn EmptyClipboard(): i32 {
+    if !clipboard.scripted { return bits(function(i32), clipboard_function("EmptyClipboard"))(); }
+    if !clipboard_owned() { return 0; }
+    if clipboard.text != null { GlobalFree(clipboard.text); }
+    clipboard.text = null;
+    return 1;
+}
+export fn GetClipboardData(format: u32): void* {
+    if !clipboard.scripted { return bits(function(void*, u32), clipboard_function("GetClipboardData"))(format); }
+    return clipboard_owned() && format == 13 ? clipboard.text : null;
+}
+// The clipboard owns the memory from now on.
+export fn SetClipboardData(format: u32, memory: void*): void* {
+    if !clipboard.scripted { return bits(function(void*, u32, void*), clipboard_function("SetClipboardData"))(format, memory); }
+    if !clipboard_owned() || format != 13 || memory == null || clipboard.text != null { clipboard.mistakes++; return null; }
+    clipboard.text = memory;
+    return memory;
+}

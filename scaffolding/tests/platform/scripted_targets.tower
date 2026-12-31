@@ -1,0 +1,10 @@
+import library.provider_constraint;
+
+// The backends for programs.tower: this computer's files, clock, threads and processes, and a
+// window, sound and alert without the desktop, which the checks control:
+//     tower programs.tower --providers scaffolding/tests/platform/scripted_targets.tower
+
+[provider_for(ProviderLinuxX64Gnu)]
+struct scripted_linux {}
+[provider_for(ProviderWindowsX64Gnu | ProviderWindowsX64Msvc)]
+struct scripted_windows {}

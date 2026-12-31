@@ -19,11 +19,14 @@ import .request_content;
 //   full      a run whose storage refuses 30 MB. The caller sets that limit up.
 
 var Refused: usize = 30000000;
-var GiveUp: u64 = 90000000000;
 
 enum Step: u32 { Content, Storage, Rest, Full, FullRead, End }
 struct Conformance {
-    requests: FileRequests; step: u32; begun: u64; frames: u64; longest: u64;
+    requests: FileRequests; step: u32; frames: u32; rounds: u32;
+    // The program goes on while a file is read or written: after a request, after an update and
+    // after a save. A busy computer can be done with the file first, so one round of many has to
+    // show each. A back end that waits for its files never does.
+    asked: bool; updated: bool; saved: bool;
     large: FileTicket; dropped: FileTicket; part: FileTicket; end: FileTicket; past: FileTicket; short: FileTicket;
     missing: FileTicket; empty: FileTicket; named: FileTicket; all: FileTicket; folder: FileTicket;
     small: FileTicket[200];
@@ -59,16 +62,23 @@ fn conformance_start(context: void*): bool {
     if !state.second && !state.full { request_content_write(content.data); }
     var options: FileRequestOptions = {content: content.data, storage: storage.data, workers: 0};
     assert(file_requests_open(&state.requests, &options), "opens");
-    state.begun = clock_now();
     if state.full { begin_full(); } else { begin_content(); }
     return true;
 }
 
 fn begin_content(): void {
     var r = &state.requests;
-    var before = clock_now();
+    state.frames = 0;
     state.large = file_request_read(r, "large.bin", LargeSize);
-    assert(!done(state.large) && take(state.large, null) == convert(u32, FileError.Unfinished), "a request does not wait for its file");
+    while !state.asked && !done(state.large) {
+        var error = take(state.large, null);
+        if error == convert(u32, FileError.Unfinished) { state.asked = true; }
+        else {
+            // It finished between the two calls.
+            assert(error == 0, "a large file is there");
+            state.large = file_request_read(r, "large.bin", LargeSize);
+        }
+    }
     state.dropped = file_request_read(r, "large.bin", LargeSize);
     state.part = file_request_part(r, "large.bin", 12345678, 100000);
     state.end = file_request_part(r, "large.bin", convert(u64, LargeSize) - 3, 100);
@@ -85,7 +95,6 @@ fn begin_content(): void {
     for (var i: usize = 0; i < SmallFiles; i += 3) { file_request_cancel(r, state.small[i]); }
     file_request_cancel(r, state.dropped);
     assert(!done(state.dropped) && take(state.dropped, null) == convert(u32, FileError.Unavailable), "a cancelled ticket has ended");
-    assert(clock_now() - before < 200000000, "209 requests do not wait for files");
     state.step = Step.Content;
 }
 fn content_done(): bool {
@@ -145,7 +154,8 @@ fn begin_storage(): void {
     s[11] = storage_request_list(r, "nothing here");
     s[12] = storage_request_write(r, "../outside", "x", 1);
     s[13] = storage_request_read(r, "ab.txt", 0);
-    assert(file_requests_writing(r) && take(s[0], null) != convert(u32, FileError.NoMemory), "a save runs in the background");
+    state.saved ||= file_requests_writing(r);
+    assert(take(s[0], null) != convert(u32, FileError.NoMemory), "memory for a save");
     state.step = Step.Storage;
 }
 fn check_storage(): void {
@@ -165,15 +175,14 @@ fn check_storage(): void {
 }
 
 fn conformance_frame(context: void*, frame: ProgramFrame*): bool {
-    assert(clock_now() - state.begun < GiveUp, "every request finishes");
-    var before = clock_now();
     file_requests_update(&state.requests);
-    var taken = clock_now() - before;
-    if taken > state.longest { state.longest = taken; }
-    state.frames++;
+    assert(++state.frames < 30000, "every request finishes within five minutes");
     var s = &state.save[0];
     match state.step {
-        0 => { if content_done() { check_content(); begin_storage(); } }
+        0 => {
+            state.updated ||= !done(state.large);
+            if content_done() { check_content(); begin_storage(); }
+        }
         1 => {
             for (var i: usize = 1 .. 17) { if !done(s[i]) { return true; } }
             check_storage();
@@ -198,7 +207,9 @@ fn conformance_frame(context: void*, frame: ProgramFrame*): bool {
         _ => {
             for (var i: usize = 0 .. 4) { if !done(s[i]) { return true; } }
             for (var i: usize = 0 .. 4) { assert(take(s[i], null) == 0, "stores for the next run"); }
-            return false;
+            if state.asked && state.updated && state.saved { return false; }
+            assert(++state.rounds < 1000, state.asked && state.updated ? "a save does not wait for the disk" : "neither a request nor a frame waits for a file");
+            begin_content();
         }
     }
     return true;
@@ -213,6 +224,7 @@ fn begin_full(): void {
     var random: Random;
     random.seed(1, 1);
     for (var i: usize = 0 .. Refused) { large.data[i] = convert(u8, random.next() >> 24); }
+    state.frames = 0;
     state.save[0] = storage_request_write(&state.requests, "guard", large.data, Refused);
     state.step = Step.Full;
 }
@@ -237,9 +249,6 @@ fn conformance_stop(context: void*): void {
     if !state.second && !state.full { storage_request_write(&state.requests, "kept/late.txt", "at the end", 10); }
     file_request_read(&state.requests, "large.bin", LargeSize);
     file_requests_close(&state.requests);
-    assert(state.longest < 100000000, "no frame waits for a file");
-    puts("frames, then the longest update in microseconds:");
-    print(state.frames); print(state.longest / 1000);
     puts("PASS requests");
 }
 

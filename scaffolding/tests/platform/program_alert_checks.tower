@@ -2,9 +2,9 @@ import tower;
 import library.testing;
 import library.libc;
 import library.program;
-import ..host.program_linux;
+import ..host.alert_headless;
 
-// Linux only, because it reads what the headless backend keeps.
+// Reads what the headless backend keeps.
 
 fn alert_cases(): i32 {
     assert(headless_alert.length == 0, "nothing is shown by itself");

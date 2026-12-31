@@ -1,0 +1,47 @@
+import tower;
+import own_copy;
+import library.program;
+import program_checks;
+import files_checks;
+import process_checks;
+import requests_checks;
+import window_checks;
+import closing_checks;
+import audio_checks;
+import audio_policy_checks;
+import audio_stress_checks;
+import program_alert_checks;
+import screen_checks;
+import wide_product_checks;
+import gpu_device_checks;
+import gpu_screen_checks;
+import gpu_draw_checks;
+import sprite_checks;
+
+// The checks of the platform modules, in one program, so that the library compiles once. The
+// first argument names a check, and those of program, requests, closing and process take the
+// arguments after it. An unknown name ends with 2. "alone" before the path of this program and
+// a name runs the check in a folder of its own, see own_copy.tower.
+//
+// scripted_targets.tower builds it with a window, sound and alert that the checks control.
+// desktop_programs.tower has the checks of a system's own ones.
+
+fn run_checks(name: u8*): void {
+    if name == "program" { program_conformance(1); }
+    if name == "files" { program_exit(files_conformance()); }
+    if name == "process" { process_conformance(); }
+    if name == "requests" { requests_conformance(1); }
+    if name == "window" { window_conformance(); }
+    if name == "closing" { closing_conformance(1); }
+    if name == "audio" { audio_conformance(); }
+    if name == "audio-policy" { program_exit(audio_policy()); }
+    if name == "audio-stress" { program_exit(audio_stress()); }
+    if name == "program-alert" { program_exit(alert_cases()); }
+    if name == "screen" { program_exit(screen_cases()); }
+    if name == "wide-products" { program_exit(wide_products()); }
+    if name == "gpu-device" { gpu_device_conformance(1); }
+    if name == "gpu-screen" { gpu_screen_conformance(); }
+    if name == "gpu-draw" { gpu_draw_conformance(); }
+    if name == "sprites" { sprite_conformance(); }
+}
+run_named(run_checks);

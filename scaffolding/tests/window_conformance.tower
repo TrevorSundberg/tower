@@ -1,5 +1,5 @@
 import tower;
 import platform.window_checks;
 
-// The checks are a module, so that platform/linux_programs.tower can run them too.
+// The checks are a module, so that platform/programs.tower can run them too.
 window_conformance();

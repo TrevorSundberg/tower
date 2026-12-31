@@ -1,5 +1,6 @@
 import tower;
 import library.testing;
+import library.test_waiting;
 import library.program;
 import library.atomics;
 import library.clock;
@@ -61,9 +62,9 @@ fn audio_stress(): i32 {
     var voices: AudioVoice[64] = default;
     var stream: AudioStream* = null; var stream_voice: AudioVoice = 0; var stopping = false;
     var plays = 0; var replaced = 0; var streams = 0;
-    var end = clock_now() + 60000000000;
+    var rounds = 0;
     while plays < 2000 || replaced < 1000 || streams < 4 || tower_atomic_load_acquire_u32(&device.blocks) < 1500 {
-        assert(clock_now() < end, "the threads make progress");
+        assert(++rounds < 1000000, "the threads make progress");
         for (var n = 0 .. 20) {
             var place = Random_below(&random, 64);
             match Random_below(&random, 8) {
@@ -106,14 +107,13 @@ fn audio_stress(): i32 {
     }
     for (var i: usize = 0 .. 64) { mixer_stop(&mixer, voices[i], 0.0); }
     mixer_stop(&mixer, stream_voice, 0.0);
-    var give_up = clock_now() + 10000000000;
+    var looks: u32 = 0;
     loop {
         mixer_update(&mixer);
         var left = 0;
         for (var i: usize = 0 .. 256) { if mixer.controls[i].busy { left++; } }
         if left == 0 { break; }
-        assert(clock_now() < give_up, "every voice ends");
-        thread_sleep_until(clock_now() + 1000000);
+        wait_moment(&looks, "every voice ends");
     }
     bank_collect(&bank, &mixer);
     assert(bank.retired.length == 0, "every replaced sound was freed");

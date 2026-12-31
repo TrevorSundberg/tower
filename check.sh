@@ -79,28 +79,36 @@ finish() { # Waits for the started compilers. One failure fails the check.
   for pid in $(jobs -p); do wait "$pid" || result=1; done
   return "$result"
 }
-programs=(program files process_windows requests closing window audio gpu_device gpu_screen gpu_draw sprite)
 build_programs() {
   local sdk library name links=()
+  local tests=scaffolding/tests/platform
   sdk=$(ls -d "/c/Program Files (x86)/Windows Kits/10/Lib"/*/um/x64 | sort -V | tail -n1) || return
   for library in kernel32 user32 gdi32 ole32 shell32 dwmapi; do links+=(--link "$(cygpath -m "$sdk/$library.lib")"); done
   links+=(--link "$(cygpath -m "$sdk/../../ucrt/x64/ucrt.lib")")
   mkdir -p build/check/programs
-  for name in "${programs[@]/%/_conformance}" windows_messages; do
-    compile_windows_fixture "tests/$name" --cc "$(cygpath -m "$TOWER_LLVM_ROOT/bin/clang.exe")" "${links[@]}" \
-      "${providers[@]}" -o "build/check/programs/$name.exe" &
+  links+=(--cc "$(cygpath -m "$TOWER_LLVM_ROOT/bin/clang.exe")")
+  for name in gpu_device gpu_screen gpu_draw sprite; do
+    compile_windows_fixture "tests/${name}_conformance" "${links[@]}" "${providers[@]}" -o "build/check/programs/${name}_conformance.exe" &
   done
+  compile_windows_fixture tests/platform/desktop_programs "${links[@]}" "${providers[@]}" -o build/check/programs/desktop.exe &
+  compile_windows_fixture tests/platform/programs "${links[@]}" --providers "$tests/scripted_targets.tower" -o build/check/programs/programs.exe &
   finish
 }
 # They open no visible window, play nothing and leave the user's clipboard alone.
 run_programs() (
-  cd build/check/programs
-  ./program_conformance.exe first 'two words' && ./files_conformance.exe && ./process_windows_conformance.exe &&
-    ./requests_conformance.exe first && ./requests_conformance.exe second &&
-    ./closing_conformance.exe && ./closing_conformance.exe && ./window_conformance.exe &&
-    ./audio_conformance.exe && ./windows_messages.exe &&
-    windows_vulkan gpu_device_conformance gpu_screen_conformance
+  cd build/check/programs || return
+  run_platform_checks programs program files process requests closing window audio audio-policy audio-stress program-alert wide-products || return
+  run_platform_checks desktop program window audio messages || return
+  windows_vulkan gpu_device_conformance gpu_screen_conformance
 )
+run_platform_checks() { # PROGRAM NAME...
+  local program=$1 name
+  shift
+  for name in "$@"; do
+    rm -rf "$program-$name" && mkdir "$program-$name" &&
+      (cd "$program-$name" && "../$program.exe" alone "$(cygpath -m "$PWD/../$program.exe")" "$name") || return
+  done
+}
 windows_vulkan() {
   local script
   script=$(cygpath -w "$repo/playground/scripts/check-windows-vulkan.ps1") || return
@@ -129,7 +137,7 @@ windows_drawing() (
   cd build/check/programs || return
   windows_vulkan gpu_draw_conformance sprite_conformance
 )
-# The programs of build_pages.tower, which needs fork. Their files come from requests_conformance.
+# The programs of build_pages.tower, which needs fork. Their files come from the check of the requests.
 build_pages() {
   local name
   rm -rf build/pages
@@ -140,7 +148,7 @@ build_pages() {
   done
   finish || return
   compile_windows_fixture tools/program_page --interpret > build/pages/page.html &&
-    cp -R 'build/check/programs/request content' build/pages/
+    cp -R 'build/check/programs/programs-requests/request content' build/pages/
 }
 js_bridge() {
   local name tests=scaffolding/tests/js_bridge out=build/check/js_bridge

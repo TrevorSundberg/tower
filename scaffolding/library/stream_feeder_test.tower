@@ -7,7 +7,7 @@ import library.threads;
 import .host.atomics_portable;
 import .host.clock_scripted;
 
-// Without a thread, so feeder_update does the decoding. tests/audio_stress.tower
+// Without a thread, so feeder_update does the decoding. tests/platform/audio_stress_checks.tower
 // covers the thread.
 export fn thread_open(entry: function(void, void*), argument: void*, priority: u32): Thread* { return null; }
 export fn thread_done(thread: Thread*): bool { return true; }

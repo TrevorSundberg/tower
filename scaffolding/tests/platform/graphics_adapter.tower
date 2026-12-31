@@ -1,0 +1,54 @@
+import tower;
+import library.bytes_types;
+import library.bytes;
+import library.libc;
+import library.program;
+import library.testing;
+import library.text_builder;
+import library.graphics.gpu_device;
+
+// What every check of a graphics device does with the device itself. It prints "uses: NAME",
+// and a computer without any device fails: a software one comes with Playwright's browser.
+// A desktop program takes the best device, or the one that its last two arguments name:
+//     adapter "NVIDIA GeForce RTX 3070"
+// graphics_cards.tower runs a check like that on each card. A page has no arguments, and its
+// browser chooses.
+
+var adapter_name: ByteBuffer = default;
+var adapter_reported: bool = false;
+var adapter_frames: u32 = 0;
+
+fn asked_adapter(): u8* {
+    var word: ByteBuffer = default; defer bytes_dispose(&word);
+    for (var i: usize = 0; program_argument(i, &word); i++) {
+        if strcmp(word.data, "adapter") == 0 && program_argument(i + 1, &adapter_name) { return adapter_name.data; }
+    }
+    return null;
+}
+
+// A check that waits for its device calls one of these every frame.
+fn device_awaited(): void { assert(++adapter_frames < 18000, "the device answers within five minutes"); }
+// True while a browser still opens the device.
+fn device_opening(device: GpuDevice*): bool {
+    device_awaited();
+    var status = gpu_device_status(device);
+    if status == GpuStatus.Opening { return true; }
+    if status != GpuStatus.Ready { program_print(gpu_device_detail(device)); }
+    assert(status == GpuStatus.Ready, "the device works");
+    if adapter_reported { return false; }
+    adapter_reported = true;
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("uses: ").text(gpu_device_name(device));
+    assert(line.ok(), "memory");
+    program_print(line.c_text());
+    return false;
+}
+
+// Before the end: the kind of device, and that its driver found nothing wrong.
+fn device_finished(device: GpuDevice*): void {
+    var stats: GpuDeviceStats;
+    gpu_device_stats(device, &stats);
+    if stats.adapter != GpuAdapterKind.Unknown { program_print(gpu_adapter_kind_name(stats.adapter)); }
+    if stats.messages != 0 { program_print(gpu_device_detail(device)); }
+    assert(stats.messages == 0, "the driver has no complaints");
+}

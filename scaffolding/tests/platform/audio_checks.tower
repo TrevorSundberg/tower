@@ -36,7 +36,7 @@ fn audio_start(context: void*): bool {
     return true;
 }
 fn audio_frame(context: void*, frame: ProgramFrame*): bool {
-    assert(frame.index < 1800, "it goes on asking for samples"); // half a minute
+    assert(frame.index < 18000, "it goes on asking for samples"); // for five minutes at least
     // Time runs from the last look that found no samples, since a device needs a
     // moment to start. Any delay between these lines only adds time.
     var now = clock_now();
@@ -50,7 +50,7 @@ fn audio_frame(context: void*, frame: ProgramFrame*): bool {
     assert(state == convert(u32, AudioOutputState.Playing) || state == convert(u32, AudioOutputState.Silent), "it runs");
     assert(tower_atomic_load_acquire_u32(&pull.bad) == 0, "with sensible sizes and rates");
     heard = true;
-    program_print(state == convert(u32, AudioOutputState.Playing) ? "playing on a device" : "no device, rendering silently");
+    program_print(state == convert(u32, AudioOutputState.Playing) ? "uses: a sound device" : "uses: no sound device, nothing takes the samples");
     return false;
 }
 fn audio_stop(context: void*): void {

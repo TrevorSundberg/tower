@@ -1,0 +1,59 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.process_environment;
+import library.program;
+import library.testing;
+import library.text_builder;
+
+// The checks write beside their program, and some need two runs. So
+//     programs alone PATH NAME
+// copies this program, whose path is PATH, into the current folder, which has to be empty.
+// Then it starts the copy with the check NAME as often as that check needs.
+
+fn start_copy(name: u8*, first: u8*, second: u8*, options: ProcessOptions*): i32 {
+    var words: u8*[5] = {"./program.exe", name, first, second, null};
+    var process: ChildProcess = default;
+    program_flush();
+    assert(process_open(&process, &words[0], options) && process_wait(&process), "starts the copy");
+    return process.status;
+}
+fn run_alone(path: u8*, name: u8*): i32 {
+    var program: ByteBuffer = default; var folder: ByteBuffer = default;
+    defer { bytes_dispose(&program); bytes_dispose(&folder); }
+    assert(file_read_all(path, 1 << 30, &program) == 0, "reads this program");
+    assert(file_write_atomic("program.exe", program.data, program.length) == 0 && file_set_executable("program.exe") == 0, "writes the copy");
+    if name == "program" { return start_copy(name, "first", "two words", null); }
+    if name == "requests" {
+        var status = start_copy(name, "first", null, null);
+        return status != 0 ? status : start_copy(name, "second", null, null);
+    }
+    if name == "closing" {
+        var status = start_copy(name, "end", null, null);
+        return status != 0 ? status : start_copy(name, "end", null, null);
+    }
+    if name != "process" { return start_copy(name, null, null, null); }
+    // A folder of PATH has this program, under its own name.
+    var environment: Environment = default; defer environment.dispose();
+    var line: TextBuilder = default; defer line.dispose();
+    assert(bytes_assign_text(&folder, path, strlen(path)) && path_parent(&folder), "names the folder of this program");
+    line.text("PATH=").text(folder.data);
+    assert(environment.inherit() && environment.change(line.span()), "sets PATH");
+    var options: ProcessOptions = {environment: environment.list(), ..default};
+    return start_copy(name, "./program.exe", path + folder.length + 1, &options);
+}
+
+// Runs the check that the first argument names. checks returns if it does not know the name.
+fn run_named(checks: function(void, u8*)): void {
+    var name: ByteBuffer = default; var path: ByteBuffer = default;
+    if program_argument(0, &name) {
+        if name.data == "alone" && program_argument(1, &path) && program_argument(2, &name) { program_exit(run_alone(path.data, name.data)); }
+        checks(name.data);
+    }
+    program_print("No checks have this name");
+    program_exit(2);
+}

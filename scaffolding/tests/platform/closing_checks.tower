@@ -9,16 +9,18 @@ import library.program;
 
 // Saves only while the program stops, which is all the time that a page gets when
 // the user leaves it. Each run checks what the runs before it saved, prints one x
-// for each of them, and adds one. The files are in a folder beside the program. On
-// its own it ends after two seconds. In a page, also leave it in every way there
-// is: reload, another address, close the tab.
+// for each of them, and adds one. The files are in a folder beside the program. With
+// the argument "end" it ends on its own. In a page, leave it in every way there is:
+// reload, another address, close the tab.
 
-struct Closing { files: FileRequests; count: FileTicket; odd: FileTicket; all: FileTicket; text: ByteBuffer; known: bool; }
+struct Closing { files: FileRequests; count: FileTicket; odd: FileTicket; all: FileTicket; text: ByteBuffer; known: bool; ends: bool; }
 var closing: Closing = default;
+var first_argument: usize = 0;
 
 fn closing_start(context: void*): bool {
-    var base: ByteBuffer = default; var storage: ByteBuffer = default;
-    defer { bytes_dispose(&base); bytes_dispose(&storage); }
+    var base: ByteBuffer = default; var storage: ByteBuffer = default; var word: ByteBuffer = default;
+    defer { bytes_dispose(&base); bytes_dispose(&storage); bytes_dispose(&word); }
+    closing.ends = program_argument(first_argument, &word) && word.data == "end";
     assert(executable_directory(&base) && path_join(&storage, base.data, "closing storage"), "names its folder");
     var options: FileRequestOptions = {storage: storage.data, ..default};
     assert(file_requests_open(&closing.files, &options), "opens");
@@ -46,7 +48,7 @@ fn closing_frame(context: void*, frame: ProgramFrame*): bool {
     var files = &closing.files;
     file_requests_update(files);
     if !closing.known && file_request_done(files, closing.count) && file_request_done(files, closing.odd) && file_request_done(files, closing.all) { closing_check(); }
-    return frame.index < 120;
+    return !closing.known || !closing.ends;
 }
 fn closing_stop(context: void*): void {
     if closing.known {
@@ -63,4 +65,5 @@ fn closing_stop(context: void*): void {
     bytes_dispose(&closing.text);
 }
 var program: Program = {start: closing_start, frame: closing_frame, stop: closing_stop, frame_rate: 60, ..default};
-fn closing_conformance(): void { program_run(&program); }
+// argument is the index of the first argument that belongs to these checks.
+fn closing_conformance(argument: usize): void { first_argument = argument; program_run(&program); }

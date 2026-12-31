@@ -161,19 +161,32 @@ call answers that it is unavailable.
 
 ## Checks
 
-| Check | Runs in the release recipe |
+`scaffolding/check/area_devices.tower` has them as steps. A Mac and an arm64 computer need
+backends of their own before they can run them.
+
+| Check | Where it runs |
 | --- | --- |
-| The unit tests of these modules in one suite, as `tower-selected-library-platform` | yes |
-| `tests/platform/linux_programs.tower`: eleven programs built as one, each a test of its own, as `tower-platform-*` | yes |
-| The same programs for Windows, built one by one from `tests/`, and `tests/windows_messages` | `check.sh`, on a Windows computer |
-| `tests/platform/windows_programs`: the programs for a GPU, a person or Windows, and all backends of Windows, as `tower-platform-compiles-windows` | compiled only |
-| The backends that a Mac gets until it has its own, as `tower-platform-compiles-mac` | compiled only |
-| `tests/gpu_device_conformance`, `tests/gpu_draw_conformance`, `tests/gpu_screen_conformance` and `tests/sprite_conformance` | the first and third in `check.sh` on Windows, the others by hand, where a Vulkan driver exists. They end with status 77 without one |
+| The unit tests of these modules in one suite, `tests/library_suites/platform_suite` | Windows and Linux |
+| `tests/platform/programs`: program start, files, processes, requests, window, sound, alert and graphics, with a window, sound and alert that the checks control | Windows and Linux |
+| `tests/platform/desktop_programs`: the window, sound, message box and clipboard of Windows | Windows |
+| `tests/platform/windows_programs`: the same with the programs that need a person | compiled on every system |
+| The backends that a Mac gets until it has its own | compiled on every system |
+
+A check of graphics runs on SwiftShader, which draws on the processor and comes with the
+browser of the tests. `tests/platform/graphics_cards` then runs it on every graphics card of
+the computer. It prints `uses: NAME` for each, and a computer without a graphics card says so.
+A check fails without any device, and never ends as skipped.
 
 No check shows a window, takes focus, moves the pointer, plays sound or opens the user's
-clipboard. `tests/windows_messages` first moves into a window station of its own and
-stops if Windows refuses that. The program `tools/window_report.tower` opens a visible
-window and prints what it receives, for trying a keyboard or a pad by hand.
+clipboard. The check of the window messages first moves into a window station of its own and
+stops if Windows refuses that. Windows denies every program the clipboard while the computer
+is locked, so the same check also runs on a scripted one, `tests/platform/clipboard_windows`.
+The program `tools/window_report.tower` opens a visible window and prints what it receives, for
+trying a keyboard or a pad by hand.
+
+What a check expects may not depend on the speed of the computer. A limit that can catch a
+wrong backend, such as a sleep that ends on time, is measured until one round shows it. A
+wait for something that has to come ends after five minutes, see `library/test_waiting`.
 
 ## Limits
 

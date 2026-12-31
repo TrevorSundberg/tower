@@ -22,7 +22,7 @@ fn check_pair(a: u64, b: u64): void {
     if b >> 63 != 0 { high -= a; }
     assert(bits(u64, `llvm.smul.fix.i64`(bits(i64, a), bits(i64, b), 32)) == (product.low >> 32 | high << 32), "the middle of a signed product");
 }
-fn run_checks(): i32 {
+fn wide_products(): i32 {
     var edges: u64[10] = {0, 1, 2, 4294967295, 4294967296, 4294967297, 9223372036854775807, 9223372036854775808, 18446744073709551614, 18446744073709551615};
     for (var i: usize = 0 .. 10) { for (var j: usize = 0 .. 10) { check_pair(edges[i], edges[j]); } }
     var state: u64 = 1;
@@ -36,4 +36,3 @@ fn run_checks(): i32 {
     program_print("PASS wide products");
     return 0;
 }
-program_exit(run_checks());

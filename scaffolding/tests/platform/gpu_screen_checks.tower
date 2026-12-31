@@ -1,0 +1,84 @@
+import tower;
+import library.testing;
+import library.program;
+import library.float_vectors;
+import library.window;
+import library.graphics.gpu;
+import library.graphics.gpu_device;
+import library.graphics.gpu_screen;
+import graphics_adapter;
+
+// A picture follows a hidden window through many sizes, no size at all, and changes of
+// vsync, and every frame is shown without a failure. It shows nothing on the display.
+// graphics_adapter.tower chooses the device.
+
+var Color: type = vec(u8, 4);
+var window: Window* = null;
+var screen: GpuScreen = default;
+var reads: GpuReadback*[2] = default;
+var sizes: vec(u32, 2)[2] = default;
+var shown: u32 = 0;
+var step: u32 = 0;
+var Steps: u32 = 48;
+
+fn screen_start(context: void*): bool {
+    var options: WindowOptions = {title: "Tower screen check", size: {320, 200}, hidden: true, ..default};
+    window = window_open(&options);
+    assert(window != null, "a window");
+    screen.options = {window: bits(void*, window), vsync: true, adapter: asked_adapter(), validation: true, ..default};
+    assert(screen.open(320, 200), "memory for a device");
+    return true;
+}
+fn wanted(at: u32): Color { return {r: convert(u8, at * 5), g: 255, b: 0, a: 255}; }
+fn paint(frame: GpuFrame*, at: u32): void {
+    var color: f32[4] = {convert(f32, at * 5) / 255.0, 1.0, 0.0, 1.0};
+    gpu_end_render(gpu_frame_render_into(frame, screen.picture, &color[0]));
+}
+// True once every pixel of the picture has arrived with the right color.
+fn arrived(index: usize, at: u32): bool {
+    var pixels = bits(Color*, gpu_readback_bytes(screen.device, reads[index], false));
+    if pixels == null { return false; }
+    var want = wanted(at);
+    for (var i: usize = 0; i < convert(usize, sizes[index].x * sizes[index].y); i++) {
+        assert(pixels[i].r == want.r && pixels[i].g == want.g && pixels[i].b == want.b && pixels[i].a == want.a, "the picture has the window's size");
+    }
+    gpu_readback_release(screen.device, reads[index]);
+    reads[index] = null;
+    return true;
+}
+fn screen_frame(context: void*, frame: ProgramFrame*): bool {
+    if device_opening(screen.device) { return true; }
+    if step == Steps {
+        if (reads[0] != null && !arrived(0, 7)) || (reads[1] != null && !arrived(1, Steps - 1)) { return true; }
+        device_finished(screen.device);
+        assert(shown == Steps - 4, "every frame with an area is shown");
+        step++;
+        return false;
+    }
+    // The size changes in each of the first steps, then stays.
+    if step < 32 { window_set_size(window, convert(i32, 200 + step * 37 % 300), convert(i32, 150 + step * 53 % 200)); }
+    gpu_device_set_vsync(screen.device, step / 5 % 2 == 0);
+    var size = window_status(window).size;
+    var none = step >= 20 && step < 24;    // as while minimized
+    var recorded = screen.begin(none ? 0 : convert(u32, size.x), none ? 0 : convert(u32, size.y));
+    assert(!none || recorded == null, "a window without an area has no frame");
+    if recorded != null {
+        paint(recorded, step);
+        if step == 7 || step == Steps - 1 {
+            var index: usize = step == 7 ? 0 : 1;
+            reads[index] = gpu_frame_read(recorded, screen.picture, 0, 0, screen.width, screen.height);
+            sizes[index] = {screen.width, screen.height};
+        }
+        assert(screen.end(recorded) == GpuStatus.Ready, "a frame is shown");
+        shown++;
+    }
+    step++;
+    return true;
+}
+fn screen_stop(context: void*): void {
+    screen.close();
+    window_close(window);
+    if step > Steps { program_print("PASS GPU screen"); }
+}
+var program: Program = {start: screen_start, frame: screen_frame, stop: screen_stop, frame_rate: 60, ..default};
+fn gpu_screen_conformance(): void { program_run(&program); }

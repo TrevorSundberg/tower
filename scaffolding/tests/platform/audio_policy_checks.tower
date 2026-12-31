@@ -1,5 +1,6 @@
 import tower;
 import library.testing;
+import library.test_waiting;
 import library.program;
 import library.atomics;
 import library.clock;
@@ -8,29 +9,29 @@ import library.audio_output;
 import library.audio_mixer;
 import ..host.audio_headless;
 
-// Linux only, because it drives the headless device: a machine without a sound
-// card, one that appears later, one that is taken away, and a mixer whose samples
-// are read back from the device.
+// Drives the headless device: a machine without a sound card, one that appears
+// later, one that is taken away, and a mixer whose samples are read back from the
+// device.
 
 var mixer: AudioMixer = default;
 var tone: i16[480] = default;
 
-fn wait_state(output: AudioOutput*, wanted: AudioOutputState, seconds: u64): bool {
-    var give_up = clock_now() + seconds * 1000000000;
-    while clock_now() < give_up {
-        if audio_output_state(output) == convert(u32, wanted) { return true; }
-        thread_sleep_until(clock_now() + 1000000);
-    }
-    return false;
+fn wait_state(output: AudioOutput*, wanted: AudioOutputState, what: u8*): void {
+    var looks: u32 = 0;
+    while audio_output_state(output) != convert(u32, wanted) { wait_moment(&looks, what); }
 }
-fn wait_ended(voice: AudioVoice): bool {
-    var give_up = clock_now() + 3000000000;
-    while clock_now() < give_up {
+fn wait_ended(voice: AudioVoice, what: u8*): void {
+    var looks: u32 = 0;
+    loop {
         mixer_update(&mixer);
-        if !mixer_playing(&mixer, voice) { return true; }
-        thread_sleep_until(clock_now() + 1000000);
+        if !mixer_playing(&mixer, voice) { return; }
+        wait_moment(&looks, what);
     }
-    return false;
+}
+fn wait_captured(more: u32, what: u8*): void {
+    var looks: u32 = 0;
+    var before = tower_atomic_load_acquire_u32(&headless_audio.captured);
+    while tower_atomic_load_acquire_u32(&headless_audio.captured) - before < more { wait_moment(&looks, what); }
 }
 fn audio_policy(): i32 {
     mixer_init(&mixer);
@@ -38,27 +39,26 @@ fn audio_policy(): i32 {
     var clip: AudioClip = {&tone[0], 480, 1, 48000};
     tower_atomic_store_release_u32(&headless_audio.missing, 1);
     var output = audio_output_open(mixer_render, bits(void*, &mixer));
-    assert(wait_state(output, AudioOutputState.Silent, 2), "a machine without a device is silent");
+    wait_state(output, AudioOutputState.Silent, "a machine without a device is silent");
     var voice = mixer_play(&mixer, &clip, false, {1.0, 1.0}, 1.0);
-    assert(wait_ended(voice), "sounds still end without a device");
+    wait_ended(voice, "sounds still end without a device");
     assert(tower_atomic_load_acquire_u32(&headless_audio.captured) == 0, "nothing was played");
     tower_atomic_store_release_u32(&headless_audio.missing, 0);
-    assert(wait_state(output, AudioOutputState.Playing, 3), "finds a device that appears");
+    wait_state(output, AudioOutputState.Playing, "finds a device that appears");
     voice = mixer_play(&mixer, &clip, true, {1.0, 0.5}, 1.0);
     mixer_update(&mixer);
     var before = tower_atomic_load_acquire_u32(&headless_audio.captured);
-    while tower_atomic_load_acquire_u32(&headless_audio.captured) - before < 4800 { thread_sleep_until(clock_now() + 1000000); }
+    wait_captured(4800, "the device plays");
     // The next device plays at another rate.
     tower_atomic_store_release_u32(&headless_audio.rate, 44100);
     tower_atomic_store_release_u32(&headless_audio.lost, 1);
-    var give_up = clock_now() + 3000000000;
-    while tower_atomic_load_acquire_u32(&headless_audio.starts) < 2 && clock_now() < give_up { thread_sleep_until(clock_now() + 1000000); }
-    assert(tower_atomic_load_acquire_u32(&headless_audio.starts) == 2 && tower_atomic_load_acquire_u32(&headless_audio.stops) == 1, "opens the next device after losing one");
-    var middle = tower_atomic_load_acquire_u32(&headless_audio.captured);
-    while tower_atomic_load_acquire_u32(&headless_audio.captured) - middle < 4410 { thread_sleep_until(clock_now() + 1000000); }
+    var looks: u32 = 0;
+    while tower_atomic_load_acquire_u32(&headless_audio.starts) < 2 { wait_moment(&looks, "opens the next device after losing one"); }
+    assert(tower_atomic_load_acquire_u32(&headless_audio.starts) == 2 && tower_atomic_load_acquire_u32(&headless_audio.stops) == 1, "and closes the lost one");
+    wait_captured(4410, "the next device plays");
     assert(mixer_playing(&mixer, voice), "sounds go on");
     mixer_stop(&mixer, voice, 0.0);
-    assert(wait_ended(voice), "and stop");
+    wait_ended(voice, "and stop");
     audio_output_close(output);
     assert(tower_atomic_load_acquire_u32(&headless_audio.stops) == 2, "closing closes the device");
     // The device's thread has ended, so its samples can be read directly.

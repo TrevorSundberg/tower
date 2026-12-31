@@ -1,0 +1,17 @@
+import tower;
+import library.clock;
+import library.testing;
+import library.threads;
+
+// Waits for something that comes soon, or never if something is wrong:
+//
+//     var looks: u32 = 0;
+//     while !thread_done(thread) { wait_moment(&looks, "the thread returns"); }
+//
+// It gives up after five minutes at the earliest, because a slow or busy computer is no fault.
+// The time that the computer sleeps does not count.
+fn wait_moment(looks: u32*, what: u8*): void {
+    *looks += 1;
+    assert(*looks < 300000, what);
+    thread_sleep_until(clock_now() + 1000000);
+}

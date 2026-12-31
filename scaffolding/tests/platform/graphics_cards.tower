@@ -1,0 +1,92 @@
+import tower;
+import library.bytes_types;
+import library.bytes;
+import library.child_process;
+import library.file_system;
+import library.libc;
+import library.program;
+import library.testing;
+import library.text_builder;
+import library.vector;
+import library.graphics.gpu_device;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.device.device;
+import library.graphics.vulkan.device.state;
+
+// Runs a check on every graphics card of this computer that Vulkan 1.1 can use:
+//     graphics_cards PROGRAM [ARGUMENT...]
+// It adds the arguments "adapter" and the name of the card, and the program has to answer with
+// a line "uses: NAME". Every check also has a step of its own on SwiftShader, which draws on
+// the processor. So on a computer without a card this one has nothing to do, and says that.
+
+var words: vector(u8*) = default;     // the command, with a place for the name before its end
+var name_place: usize = 0;
+
+fn read_arguments(): bool {
+    for (var i: usize = 0; ; i++) {
+        var word: ByteBuffer = default;
+        if !program_argument(i, &word) { break; }
+        assert(vector_push(&words, word.data), "memory");
+    }
+    var found = words.length != 0;
+    name_place = words.length + 1;
+    assert(vector_push(&words, "adapter") && vector_push(&words, null) && vector_push(&words, null), "memory");
+    return found;
+}
+
+// Prints what the program printed, and is true if it passed on this card.
+fn run_on(card: u8*): bool {
+    words.data[name_place] = card;
+    program_flush();
+    var process: ChildProcess = default;
+    assert(process_start(&process, words.data, "output.txt") && process_wait(&process), "starts the program");
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    assert(file_read_all("output.txt", 1000000, &output) == 0, "reads its output");
+    program_print(output.data);
+    var wanted: TextBuilder = default; defer wanted.dispose();
+    wanted.text("uses: ").text(card);
+    if process.status == 0 && strstr(output.data, wanted.c_text()) != null { return true; }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("FAILED on ").text(card).text(", status ").value(process.status);
+    program_print(line.c_text());
+    return false;
+}
+
+fn graphics_cards(): i32 {
+    if !read_arguments() { program_print("Usage: graphics_cards PROGRAM [ARGUMENT...]"); return 2; }
+    var device: VulkanDevice = default; var options: GpuDeviceOptions = default;
+    if !vulkan_open_instance(&device, &options) {
+        program_print(&device.detail[0]);
+        // The loader or a driver can be missing. Everything else is a fault.
+        if device.status != GpuStatus.NoDriver { return 1; }
+        program_print("uses: no graphics card, this computer has no driver for one");
+        program_print("Passed on every graphics card of this computer: 0");
+        return 0;
+    }
+    var count: u32 = 64;
+    var cards: VkPhysicalDeviceHandle*[64];
+    assert(device.vk.EnumeratePhysicalDevices(device.instance, &count, &cards[0]) == 0, "lists the graphics cards");
+    var passed: u32 = 0; var failed: u32 = 0;
+    for (var i: usize = 0 .. convert(usize, count)) {
+        var properties: VkPhysicalDeviceProperties;
+        device.vk.GetPhysicalDeviceProperties(cards[i], &properties);
+        var name = &properties.deviceName[0];
+        var timed = false;
+        if properties.deviceType == 4 { continue; }      // it only acts as a card
+        if properties.apiVersion < 4198400 || vulkan_choose_family(&device, cards[i], &timed) == VkNoFamily {
+            var line: TextBuilder = default; defer line.dispose();
+            line.text("not used: ").text(name).text(", its driver has no Vulkan 1.1 or cannot draw");
+            program_print(line.c_text());
+            continue;
+        }
+        if run_on(name) { passed++; } else { failed++; }
+    }
+    if passed + failed == 0 { program_print("uses: no graphics card, this computer has none for Vulkan 1.1"); }
+    if failed != 0 { return 1; }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("Passed on every graphics card of this computer: ").value(passed);
+    program_print(line.c_text());
+    return 0;
+}
+program_exit(graphics_cards());

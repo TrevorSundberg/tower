@@ -1,16 +1,19 @@
 import tower;
 import library.testing;
+import library.test_waiting;
 import library.libc;
 import library.float_vectors;
 import library.bytes;
 import library.bytes_types;
 import library.program;
 import library.clock;
+import library.threads;
 import library.window;
 import library.window_surface;
 import library.graphics.win32.frame_loop;
 import library.input_state;
 import library.input_feed;
+import clipboard_windows;
 
 // Windows only. Sends real window messages to the Win32 backend and checks what
 // comes out of the feed. It first moves the process out of the user's window station
@@ -22,9 +25,6 @@ extern fn CreateWindowStationW(name: u16*, flags: u32, access: u32, security: vo
 extern fn SetProcessWindowStation(station: void*): i32;
 extern fn GetProcessWindowStation(): void*;
 extern fn GetUserObjectInformationW(object: void*, index: i32, out: void*, size: u32, needed: u32*): i32;
-extern fn OpenClipboard(window: FrameWindow*): i32;
-extern fn EmptyClipboard(): i32;
-extern fn CloseClipboard(): i32;
 extern fn CreateDesktopW(name: u16*, device: u16*, mode: void*, flags: u32, access: u32, security: void*): void*;
 extern fn SetThreadDesktop(desktop: void*): i32;
 extern fn GetLastError(): u32;
@@ -116,11 +116,6 @@ fn window_cases(window: Window*): void {
     send(5, 0, at(320, 200));
     assert(!state.minimized && state.size.x == 320 && state.size.y == 200, "restores");
 }
-fn wait_clipboard(window: Window*, out: ByteBuffer*): bool {
-    var give_up = clock_now() + 2000000000;
-    while clock_now() < give_up { if clipboard_take(window, out) { return true; } window_pump(); }
-    return false;
-}
 // The user works in the station WinSta0. Everything here must happen in another.
 fn station_is_private(): bool {
     var name: u16[128] = default; var needed: u32 = 0;
@@ -129,29 +124,75 @@ fn station_is_private(): bool {
     for (var i: usize = 0 .. 7) { if (name[i] | 32) != (convert(u16, visible[i]) | 32) { return name[0] != 0; } }
     return false;
 }
-// False when Windows denies every program the clipboard, as it does while the
-// computer is locked.
-fn clipboard_cases(window: Window*): bool {
-    // Windows gives every unnamed station of a login the same name, so another
-    // program may have left text here or hold the clipboard for a moment.
-    assert(station_is_private(), "not the user's clipboard");
-    var give_up = clock_now() + 5000000000; var opened = false;
-    while !opened && clock_now() < give_up {
-        opened = OpenClipboard(null) != 0;
-        if !opened { if GetLastError() == 5 { return false; } window_pump(); }
+// Asks for the clipboard and waits for what the window delivers. False if nothing comes. The
+// window itself tries for a second.
+fn clipboard_text(window: Window*, out: ByteBuffer*): bool {
+    clipboard_request(window);
+    var began = clock_now();
+    loop {
+        if clipboard_take(window, out) { return true; }
+        if clock_now() - began > 1500000000 { window_pump(); return clipboard_take(window, out); }
+        window_pump();
+        thread_sleep_until(clock_now() + 1000000);
     }
-    assert(opened, "opens the private clipboard");
-    EmptyClipboard();
-    CloseClipboard();
+}
+var Pasted: u8* = "one\ntwo é 😀\n";
+// Null, or what is wrong with the clipboard, which starts empty.
+fn clipboard_problem(window: Window*): u8* {
     var text: ByteBuffer = default;
     defer bytes_dispose(&text);
-    clipboard_request(window);
-    assert(!clipboard_take(window, &text), "an empty clipboard gives nothing");
-    assert(clipboard_write(window, "one\ntwo é 😀\n"), "writes");
-    clipboard_request(window);
-    assert(wait_clipboard(window, &text) && strcmp(text.data, "one\ntwo é 😀\n") == 0, "reads the same text back");
-    assert(!clipboard_take(window, &text), "delivers it once");
-    return true;
+    if clipboard_text(window, &text) { return "an empty clipboard gives nothing"; }
+    if !clipboard_write(window, Pasted) { return "writes"; }
+    if !clipboard_text(window, &text) || strcmp(text.data, Pasted) != 0 { return "reads the same text back"; }
+    if clipboard_take(window, &text) { return "delivers it once"; }
+    return null;
+}
+fn scripted_clipboard(window: Window*): void {
+    clipboard = {scripted: true, ..default};
+    var problem = clipboard_problem(window);
+    assert(problem == null, problem);
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    // Another program holds it for a moment. A busy computer may need longer than the window
+    // tries, but not each time.
+    for (var round = 0; ; round++) {
+        clipboard.held = 3;
+        if clipboard_text(window, &text) { break; }
+        assert(round < 100, "waits for a clipboard that is held");
+    }
+    assert(strcmp(text.data, Pasted) == 0 && clipboard.held == 0, "and reads it then");
+    clipboard.held = 1;
+    assert(!clipboard_write(window, "other") && clipboard.held == 0, "refuses to write while it is held");
+    clipboard.held = maxof(u32);
+    assert(!clipboard_text(window, &text), "gives up on it");
+    clipboard.held = 0;
+    window_pump();
+    assert(!clipboard_take(window, &text), "for good");
+    assert(clipboard_text(window, &text) && strcmp(text.data, Pasted) == 0, "until the next request");
+    assert(clipboard.mistakes == 0 && !clipboard.open, "asks for nothing that Windows refuses");
+    OpenClipboard(null); EmptyClipboard(); CloseClipboard();
+    clipboard.scripted = false;
+    program_print("uses: a scripted clipboard");
+}
+// The clipboard of this window station. Windows denies it to every program while the computer
+// is locked, and the scripted one has checked the same then.
+fn station_clipboard(window: Window*): void {
+    assert(station_is_private(), "not the user's clipboard");
+    // Windows gives every unnamed station of a login the same name. So another check may use this
+    // clipboard at the same moment, but not each time.
+    var looks: u32 = 0;
+    for (var round = 0; ; round++) {
+        while OpenClipboard(null) == 0 {
+            if GetLastError() == 5 { program_print("uses: no real clipboard, because Windows denies it while the computer is locked"); return; }
+            wait_moment(&looks, "opens the clipboard of a private window station");
+        }
+        EmptyClipboard();
+        CloseClipboard();
+        var problem = clipboard_problem(window);
+        if problem == null { break; }
+        assert(round < 100, problem);
+    }
+    program_print("uses: the clipboard of a private window station");
 }
 
 fn windows_messages(): i32 {
@@ -173,9 +214,9 @@ fn windows_messages(): i32 {
     text_cases();
     pointer_cases();
     window_cases(window);
-    var clipboard = clipboard_cases(window);
+    scripted_clipboard(window);
+    station_clipboard(window);
     window_close(window);
-    program_print(clipboard ? "PASS Windows messages" : "PASS Windows messages. NOT CHECKED: the clipboard, which Windows denies while the computer is locked");
+    program_print("PASS Windows messages");
     return 0;
 }
-program_exit(windows_messages());

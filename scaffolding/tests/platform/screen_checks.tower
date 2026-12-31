@@ -5,20 +5,17 @@ import library.program;
 import library.window;
 import library.graphics.gpu_device;
 import library.graphics.gpu_screen;
-import ..host.program_linux;
+import ..host.alert_headless;
 
 // A screen on a machine without a graphics driver. library/graphics/gpu_screen_test.tower
-// has the other cases, with a scripted device. Linux only, because this reads the alert
-// that the headless backend keeps.
+// has the other cases, with a scripted device. Run it with VK_DRIVER_FILES and
+// VK_ICD_FILENAMES naming a file that does not exist. The loader finds no driver then,
+// whatever this machine has.
 
-extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
 var screen_reasons: u32 = 0;
 fn screen_reason(context: void*, reason: u8*): void { assert(reason[0] != 0, "there is a reason"); screen_reasons++; }
 
 fn screen_cases(): i32 {
-    // The loader finds no driver then, whatever this machine has.
-    setenv("VK_DRIVER_FILES", "/dev/null", 1);
-    setenv("VK_ICD_FILENAMES", "/dev/null", 1);
     var options: WindowOptions = {title: "Harbor", size: {320, 200}, ..default};
     var window = window_open(&options);
     assert(window != null, "a window");

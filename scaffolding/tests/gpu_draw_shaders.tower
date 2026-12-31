@@ -2,7 +2,7 @@ import tower;
 import library.float_vectors;
 import library.graphics.shader;
 
-// The shaders of gpu_draw_conformance.tower. Each entry is built to a file with its
+// The shaders of platform/gpu_draw_checks.tower. Each entry is built to a file with its
 // name in "shaders" beside the program, for example check_vertex.wgsl.
 
 // place: left, top, width and height in clip space, whose y points down.

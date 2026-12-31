@@ -1,6 +1,0 @@
-import tower;
-import library.program;
-import platform.program_alert_checks;
-
-// The checks are a module, so that platform/linux_programs.tower can run them too.
-program_exit(alert_cases());

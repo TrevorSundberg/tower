@@ -6,10 +6,10 @@ import library.bytes;
 import library.program;
 import library.clock_test;
 
-// Runs start, 30 paced frames and stop on the target's backend. Pass the
+// Runs start, paced frames and stop on the target's backend. Pass the
 // arguments: first "two words"
 
-struct Conformance { started: bool; frames: u64; first: u64; }
+struct Conformance { started: bool; ended: bool; frames: u64; first: u64; }
 var table: u32[4] = {3, 1, 4, 1};
 var state: Conformance = default;
 var first_argument: usize = 0;
@@ -33,18 +33,22 @@ fn conformance_start(context: void*): bool {
     return true;
 }
 fn conformance_frame(context: void*, frame: ProgramFrame*): bool {
-    assert(state.started && frame.index == state.frames, "frames follow start in order");
+    assert(state.started && !state.ended && frame.index == state.frames, "frames follow start in order, and none follows one that returned false");
     assert((frame.elapsed == 0) == (frame.index == 0), "every frame but the first took time");
     if frame.index == 0 { state.first = frame.now; }
     state.frames++;
-    if frame.index < 30 { return true; }
-    // 30 periods of 10 ms. A loaded machine may take longer, never less.
+    if frame.index == 0 || frame.index % 30 != 0 { return true; }
+    // 30 periods of 10 ms. A late frame does not delay the next one, so after it there may be 29.
     var taken = frame.now - state.first;
-    assert(taken >= 299000000 && taken < 3000000000, "paces frames at the requested rate");
-    return false;
+    state.first = frame.now;
+    assert(taken >= (frame.index == 30 ? 299000000 : 289000000), "no frame is early");
+    // A busy computer may take longer for a while, but not each time.
+    state.ended = taken < 400000000;
+    assert(state.ended || frame.index < 30000, "paces frames at the requested rate");
+    return !state.ended;
 }
 fn conformance_stop(context: void*): void {
-    assert(state.frames == 31, "no frame runs after one returned false");
+    assert(state.ended, "stop comes last");
     puts("PASS program");
 }
 

@@ -1,0 +1,14 @@
+import tower;
+// host/target_windows.tower without its window, sound and message box.
+import ..host.program_desktop;
+import ..host.program_windows;
+import ..host.alert_headless;
+import ..host.clock_windows;
+import ..host.files_windows;
+import ..host.process_windows;
+import ..host.requests_desktop;
+import ..host.jobs_windows;
+import ..host.window_headless;
+import ..host.audio_desktop;
+import ..host.audio_headless;
+import ..host.vulkan_windows;

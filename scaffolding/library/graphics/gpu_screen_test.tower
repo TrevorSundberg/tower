@@ -8,7 +8,7 @@ import gpu_device as persistent;
 import gpu_screen;
 
 // A screen whose device fails and works as the test says. tests/platform/screen_checks.tower
-// has a machine without a driver, and tests/gpu_screen_conformance.tower one that draws.
+// has a machine without a driver, and tests/platform/gpu_screen_checks.tower one that draws.
 struct Script { status: GpuStatus; opened: i32; closed: i32; pictures: i32; made: i32; dropped: i32; alerts: i32; heard: i32; unmade: i32; }
 var script: Script = default;
 var harbor: WindowStatus = default;

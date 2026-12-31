@@ -1,0 +1,22 @@
+import tower;
+import own_copy;
+import library.program;
+import program_checks;
+import window_checks;
+import audio_checks;
+import windows_messages_checks;
+import gpu_device_checks;
+import gpu_screen_checks;
+
+// The checks of the window, sound and message box of Windows, by name as in programs.tower.
+// Build it with host/targets.tower. No window is ever visible, and only silence is played.
+
+fn run_checks(name: u8*): void {
+    if name == "program" { program_conformance(1); }
+    if name == "window" { window_conformance(); }
+    if name == "audio" { audio_conformance(); }
+    if name == "messages" { program_exit(windows_messages()); }
+    if name == "gpu-device" { gpu_device_conformance(1); }
+    if name == "gpu-screen" { gpu_screen_conformance(); }
+}
+run_named(run_checks);

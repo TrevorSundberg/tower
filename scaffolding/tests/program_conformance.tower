@@ -1,5 +1,0 @@
-import tower;
-import platform.program_checks;
-
-// The checks are a module, so that platform/linux_programs.tower can run them too.
-program_conformance(0);
