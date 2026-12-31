@@ -139,6 +139,8 @@ fn parser_tests(check: Check*): void {
     parser_test(check, "lr_analysis_comparisons_test", 6, "{parser}");
     parser_test(check, "lr_graph_checks_test", 2, "{parser}");
     parser_test(check, "lr_control_checks_test", 1, "{parser}");
+    parser_test(check, "syntax_live_attributes_test", 6, "{parser}");
+    parser_test(check, "syntax_emission_entry_test", 1, "{parser}");
 }
 fn parser_test(check: Check*, file: u8*, count: u32, parts: u8*): void {
     set(check, "tested", file);
