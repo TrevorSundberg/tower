@@ -5,111 +5,56 @@ import frontend_compilation;
 import semantic_context;
 import .library.vector;
 
+// A statement and where it starts. Sorting and searching read only this, because fetching a
+// node from the entity store costs far more than comparing two numbers.
+struct SourceCommentTarget {
+    start: usize;
+    entity: void*;
+}
+
 // Comments are optional metadata on the same Foundation entities. The lexer
 // supplies spans; neither this attachment path nor either emitter tokenizes source.
-fn source_comment_targets(entity: void*, base: usize, limit: usize, targets: vector(void*)*): void {
+fn source_comment_targets(entity: void*, base: usize, limit: usize, targets: vector(SourceCommentTarget)*): void {
     var n = sem_get(entity);
-    if n == null {
-        return;
-    }
-    var inside = n.start >= base;
-    inside &&= n.start < limit;
-    if inside {
-        sem_require(targets.push(entity));
-    }
-    var function = n.kind == KFunction;
-    if n.kind == KLoop {
-        function = true;
-    }
-    if function {
+    if n == null { return; }
+    if n.start >= base && n.start < limit { sem_require(targets.push({n.start, entity})); }
+    if n.kind == KFunction || n.kind == KLoop || n.kind == KIf {
         source_comment_targets(n.body, base, limit, targets);
-        return;
-    }
-    if n.kind == KIf {
-        source_comment_targets(n.body, base, limit, targets);
-        source_comment_targets(n.otherwise, base, limit, targets);
-        return;
-    }
-    var list = n.kind == KProgram;
-    if n.kind == KBlock {
-        list = true;
-    }
-    if list {
-        foreach(var & item in &n.items) {
-            source_comment_targets(*item, base, limit, targets);
-        }
+        if n.kind == KIf { source_comment_targets(n.otherwise, base, limit, targets); }
+    } else if n.kind == KProgram || n.kind == KBlock {
+        foreach (var item in &n.items) { source_comment_targets(item, base, limit, targets); }
     }
 }
 
 // Stable bottom-up merge sort preserves the original traversal's first match
 // when generated nodes share a source position. This index is discarded below.
-fn source_comment_sort(targets: vector(void*)*): void {
-    var scratch: vector(void*);
-    vector_init(&scratch);
-    foreach(var & target in targets) {
-        sem_require(scratch.push(*target));
-    }
-    var width: usize = 1;
-    loop {
-        var done = width >= targets.length;
-        if done {
-            break;
-        }
-        var begin: usize = 0;
-        loop {
-            done = begin >= targets.length;
-            if done {
-                break;
-            }
-            var middle = begin + width;
-            var end = middle + width;
-            var past = middle > targets.length;
-            if past {
-                middle = targets.length;
-            }
-            past = end > targets.length;
-            if past {
-                end = targets.length;
+fn source_comment_sort(targets: vector(SourceCommentTarget)*): void {
+    var count = targets.length;
+    var scratch: vector(SourceCommentTarget) = default;
+    defer scratch.dispose();
+    sem_require(scratch.reserve(count));
+    scratch.length = count;
+    for (var width: usize = 1; width < count; width *= 2) {
+        for (var begin: usize = 0; begin < count; begin += width * 2) {
+            var middle = begin + width < count ? begin + width : count;
+            var end = middle + width < count ? middle + width : count;
+            var from = targets.data;
+            // Statements mostly come in the order of their text.
+            if middle == end || from[middle - 1].start <= from[middle].start {
+                copy(scratch.data + begin, from + begin, (end - begin) * sizeof(SourceCommentTarget));
+                continue;
             }
             var left = begin;
             var right = middle;
-            var at = begin;
-            loop {
-                done = at == end;
-                if done {
-                    break;
-                }
-                var take_left = right == end;
-                if left < middle {
-                    if !take_left {
-                        var a = sem_get(targets.data[left]);
-                        var b = sem_get(targets.data[right]);
-                        take_left = a.start <= b.start;
-                    }
-                } else {
-                    take_left = false;
-                }
-                if take_left {
-                    scratch.data[at] = targets.data[left];
-                    left++;
-                }
-                else {
-                    scratch.data[at] = targets.data[right];
-                    right++;
-                }
-                at++;
+            for (var at = begin .. end) {
+                if right == end || left < middle && from[left].start <= from[right].start { scratch.data[at] = from[left++]; }
+                else { scratch.data[at] = from[right++]; }
             }
-            begin = end;
         }
-        var swap = targets.data;
-        targets.data = scratch.data;
-        scratch.data = swap;
-        var capacity = targets.capacity;
-        targets.capacity = scratch.capacity;
-        scratch.capacity = capacity;
-        width = width * 2;
+        var sorted = scratch;
+        scratch = *targets;
+        *targets = sorted;
     }
-    scratch.dispose();
 }
 
 fn source_comment_append(n: FoundationNode*, source: u8*, first: usize, last: usize): void {
@@ -155,20 +100,19 @@ export fn semantic_source_comments(root: void*, source: u8*, spans: usize*, coun
     if count == 0 {
         return;
     }
-    var targets: vector(void*);
-    vector_init(&targets);
+    var targets: vector(SourceCommentTarget) = default;
+    defer targets.dispose();
     var limit = base + length;
     source_comment_targets(root, base, limit, &targets);
     source_comment_sort(&targets);
     // IDE requests inspect the physical document without joining intervals.
     source_comments_attach(root, &targets, source, spans, count, base, limit, prefix, resume, false);
-    targets.dispose();
 }
 
 // Semantic checking has joined. The graph and its positions stay stable while
 // each module attaches trivia. A comment at EOF still falls back to the root.
 export fn semantic_modules_comments(root: void*, modules: void**, bases: usize*, module_count: usize): void {
-    var targets: vector(void*) = default;
+    var targets: vector(SourceCommentTarget) = default;
     defer targets.dispose();
     for(var i: usize = 0; i < module_count; ++i) {
         var current = modules[i];
@@ -191,18 +135,24 @@ export fn semantic_modules_comments(root: void*, modules: void**, bases: usize*,
     }
 }
 
-// Whether a sorted target starts within [base, limit).
-fn source_comments_emitted(targets: vector(void*)*, base: usize, limit: usize): bool {
+// The first of the sorted targets that starts at this position or behind it.
+fn source_comment_after(targets: vector(SourceCommentTarget)*, position: usize): usize {
     var left: usize = 0;
     var right = targets.length;
     while left < right {
         var middle = left + (right - left) / 2;
-        if sem_get(targets.data[middle]).start < base { left = middle + 1; } else { right = middle; }
+        if targets.data[middle].start < position { left = middle + 1; } else { right = middle; }
     }
-    return left < targets.length && sem_get(targets.data[left]).start < limit;
+    return left;
 }
 
-fn source_comments_attach(root: void*, targets: vector(void*)*, source: u8*, spans: usize*, count: usize,
+// Whether a sorted target starts within [base, limit).
+fn source_comments_emitted(targets: vector(SourceCommentTarget)*, base: usize, limit: usize): bool {
+    var first = source_comment_after(targets, base);
+    return first < targets.length && targets.data[first].start < limit;
+}
+
+fn source_comments_attach(root: void*, targets: vector(SourceCommentTarget)*, source: u8*, spans: usize*, count: usize,
     base: usize, limit: usize, prefix: usize, resume: usize, joined: bool): void {
     var i: usize = 0;
     loop {
@@ -215,28 +165,9 @@ fn source_comments_attach(root: void*, targets: vector(void*)*, source: u8*, spa
         if spans[next] > prefix && spans[i] < resume { i += 2; continue; }
         var local = spans[next];
         if joined && spans[i] >= resume { local -= resume - prefix; }
-        var boundary = base + local;
-        var left: usize = 0;
-        var right = targets.length;
-        loop {
-            done = left == right;
-            if done {
-                break;
-            }
-            var middle = right -left;
-            middle = middle / 2;
-            middle = middle + left;
-            var node = sem_get(targets.data[middle]);
-            if node.start < boundary {
-                left = middle + 1;
-            } else {
-                right = middle;
-            }
-        }
+        var first = source_comment_after(targets, base + local);
         var target = root;
-        if left < targets.length && sem_get(targets.data[left]).start < limit {
-            target = targets.data[left];
-        }
+        if first < targets.length && targets.data[first].start < limit { target = targets.data[first].entity; }
         source_comment_append(sem_get(target), source, spans[i], spans[next]);
         i = i + 2;
     }
