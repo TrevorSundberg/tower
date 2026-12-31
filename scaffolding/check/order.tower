@@ -47,6 +47,10 @@ fn order_steps(order: Order*): void {
         if name == "clang" { order.clang = value; }
         if absolute_path(value) { add_text(&order.roots, value); }
     }
+    // Folders that somebody has named in place of a download, such as TOWER_LLVM_WASM.
+    foreach (var &value in &check.values) {
+        if span_starts_with(value.name, "given-") && absolute_path(value.value) { add_text(&order.roots, value.value); }
+    }
     order.places[0] = value_of(check, "repo");
     order.places[1] = value_of(check, "scaffolding");
     for (var i: usize = 0 .. check.steps.length) { made_files(order, i); }

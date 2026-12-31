@@ -58,6 +58,18 @@ test() {
     assert(needs(&check, 2, 0) && check.steps.data[2].needs.length == 1 && check.steps.data[3].needs.length == 2);
 }
 
+// A tool counts from the folder that somebody has named for it, as it does from {tools}.
+test() {
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    set(&check, "given-llvm-wasm", "/mine/llvm"); set(&check, "llvm-wasm", "/mine/llvm"); set(&check, "wasi", "{tools}/wasi");
+    step(&check, {name: "link", run: "x -L{wasi}/lib {llvm-wasm}/llvm.a", makes: "a", ..default});
+    order_steps(&order);
+    assert(check.faults.length == 0 && order.paths.data[0].reads.length == 2);
+    assert(span_equal(file_path(&files, order.paths.data[0].reads.data[0]), "/tools/wasi/lib"));
+    assert(span_equal(file_path(&files, order.paths.data[0].reads.data[1]), "/mine/llvm/llvm.a"));
+}
+
 // With a depfile, {repo} and {scaffolding} alone only tell where the files are.
 test() {
     var check: Check = default; var files: Files = default;
