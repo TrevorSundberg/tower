@@ -36,7 +36,6 @@ extern fn entity_store_count(store: void*): usize;
 extern fn entity_store_component_count(store: void*): usize;
 extern fn compiler_world_component(world: void*, node: void*, kind: u32): void*;
 extern fn node_match_set_label(value: ParserMatchData*, label: u8*): bool;
-extern fn printf(format: u8*, error: usize, offset: usize, state: usize, ready: usize): i32;
 
 var ExecutableAdmissionBytes: usize = 1048576;
 var ExecutableAdmissionRevision: u64 = 123;
@@ -352,9 +351,9 @@ fn executable_signature_trial(width: u32, workers: usize, denied: bool, outcome:
     if denied {
         if result.resource.error != WorkBudgetError.Capacity || result.resource.offset != 17
             || work_task(&context.queries, query).state != WorkState.Failed || input.ready {
-            printf("Signature receipt: error=%zu offset=%zu state=%zu ready=%zu\n",
-                convert(usize, result.resource.error), result.resource.offset,
-                convert(usize, work_task(&context.queries, query).state), input.ready ? 1 : 0);
+            puts("Signature receipt, with error, offset, state and ready:");
+            print(convert(usize, result.resource.error)); print(result.resource.offset);
+            print(convert(usize, work_task(&context.queries, query).state)); print(convert(usize, input.ready ? 1 : 0));
         }
         semantic_admission_check(result.resource.error == WorkBudgetError.Capacity && result.resource.offset == 17
             && work_task(&context.queries, query).state == WorkState.Failed && !input.ready,

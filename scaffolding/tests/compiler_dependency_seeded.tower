@@ -2,7 +2,9 @@ import tower;
 import compiler_dependency_units;
 import compiler_dependency_observations;
 import frontend_units;
+import meeting;
 import utility_checks;
+import .library.text_builder;
 import .library.vector;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -22,8 +24,7 @@ struct SeedObservation { units: DependencyUnitObserver; entered: void*; release:
 fn seed_event(payload: void*, phase: CompilerQuery, ordinal: usize, entering: bool): void {
     var observation = bits(SeedObservation*, payload);
     dependency_unit_event(bits(void*, &observation.units), phase, ordinal, entering);
-    // Only the cancellation control blocks here. Successful overlap/timing
-    // uses the unchanged observer with null gates, never an artificial delay.
+    // The cancellation control holds every unit that has begun until it has cancelled.
     if entering && observation.release != null {
         work_signal_post(observation.entered);
         work_signal_wait(observation.release);
@@ -60,7 +61,9 @@ fn seed_input(input: SeedInput*, seed: u32, ordinal: usize, failure: bool): void
 fn seed_trial(root: u8*, bedrock: u8*, foundation: u8*, seed: u32, workers: usize,
     mode: u8*, wrong: bool, receipt: SeedReceipt*): bool {
     var revision = convert(u64, seed) + 1;
-    printf("Seed=%u workers=%zu mode=%s revision=%llu\n", seed, workers, mode, revision); fflush(null);
+    var line: TextBuilder = default; defer line.dispose();
+    puts(line.format("Seed={} workers={} mode={} revision={}").value(seed).value(workers).value(mode).value(revision).c_text());
+    fflush(null);
     var failure = strcmp(mode, "cycle") == 0;
     var cancelled = strcmp(mode, "cancel") == 0;
     var inputs: SeedInput[SeedUnitCount] = default;
@@ -69,7 +72,9 @@ fn seed_trial(root: u8*, bedrock: u8*, foundation: u8*, seed: u32, workers: usiz
         for(var i: usize = 0; i < count; i++) { format_dispose(&inputs[i].source); format_dispose(&inputs[i].shared); }
     }
     var spans: DependencyUnitSpan[count] = default;
-    var observation: SeedObservation = {units: {spans: &spans[0], count: count}, ..default};
+    var observation: SeedObservation = {units: {spans: &spans[0], count: count, ..default}, ..default};
+    meeting_open(&observation.units.meeting, workers < count ? workers : count);
+    defer meeting_close(&observation.units.meeting);
     if cancelled {
         observation.entered = work_signal_open(); observation.release = work_signal_open();
         units_check(workers == 2 && observation.entered != null && observation.release != null, "Seeded native cancellation gates");

@@ -112,6 +112,8 @@ function(tower_lr_work_policy_test)
   tower_runtime_object(semantic-lifecycle_frontier-checks
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/semantic_lifecycle_frontier_checks.tower" "${triple}")
   list(APPEND receipt_objects "${semantic-lifecycle_frontier-checks_OBJECT}")
+  tower_runtime_object(lr-work-clock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/clock_linux.tower" "${triple}")
+  list(APPEND receipt_objects "${lr-work-clock_OBJECT}")
   get_target_property(sources tower-backend-tests SOURCES)
   list(REMOVE_ITEM sources "${CMAKE_CURRENT_BINARY_DIR}/tower-backend-test-main.o")
   get_target_property(libraries tower-backend-tests LINK_LIBRARIES)

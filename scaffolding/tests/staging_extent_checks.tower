@@ -4,6 +4,7 @@ import body_runs;
 import integer_argument_checks;
 import compiler_dependency_units;
 import compiler_dependency_observations;
+import meeting;
 import world_budget;
 import .library.vector;
 import .library.work_budget;
@@ -15,7 +16,6 @@ import .compiler.format_types;
 import .compiler.interpreter_context_types;
 
 extern fn frontend_modules_world(environment: void*): void*;
-extern fn pthread_self(): usize;
 extern fn entity_register(kind: void*, size: usize, alignment: usize, lifecycle: usize): bool;
 extern fn entity_component_add(node: void*, kind: void*): void*;
 extern fn entity_component_data(component: void*): void*;
@@ -72,6 +72,8 @@ fn staging_extent_observe(root: u8*, bedrock: u8*, foundation: u8*, width: u32, 
     var observer: StagingExtentObserver = {gate: work_gate_open(), ..default};
     units_check(observer.gate != null, "Staging observer gate");
     defer work_gate_close(observer.gate);
+    meeting_open(&observer.meeting, 1);
+    defer meeting_close(&observer.meeting);
     var batch = frontend_units_create(1, workers, width, 81, 23, bedrock, foundation, root);
     units_check(batch != null, "Staging module batch");
     defer frontend_units_close(batch);

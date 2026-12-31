@@ -3,7 +3,9 @@ import compiler_dependency_permutations;
 import compiler_dependency_observations;
 import frontend_units;
 import frontend_units_memory;
+import meeting;
 import world_budget;
+import .library.text_builder;
 import .library.vector;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -17,18 +19,22 @@ extern fn frontend_modules_source(environment: void*, path: u8*, source: u8*, le
 
 fn permutation_trial(root: u8*, bedrock: u8*, foundation: u8*, seed: u32,
     imported: bool, cycle: bool, workers: usize, wrong: bool, receipt: SeedReceipt*): bool {
-    printf("Permutation seed=%u workers=%zu mode=%s revision=%llu\n", seed, workers,
-        imported ? "imported" : "local", convert(u64, seed)); fflush(null);
+    var line: TextBuilder = default; defer line.dispose();
+    puts(line.format("Permutation seed={} workers={} mode={}").value(seed).value(workers).value(imported ? "imported" : "local").c_text());
+    fflush(null);
     var inputs: FormatResult[PermutationUnits] = default;
     defer { for(var i: usize = 0; i < PermutationUnits; i++) { format_dispose(&inputs[i]); } }
     var count: usize = imported ? PermutationUnits : 1;
     var spans: DependencyUnitSpan[PermutationUnits] = default;
-    var observer: DependencyUnitObserver = {spans: &spans[0], count: count};
+    var observer: DependencyUnitObserver = {spans: &spans[0], count: count, ..default};
+    meeting_open(&observer.meeting, workers < count ? workers : count);
+    defer meeting_close(&observer.meeting);
     var semantic: StagingExtentObserver = default;
     if !imported {
         semantic.gate = work_gate_open(); units_check(semantic.gate != null, "Permutation semantic observer gate");
+        meeting_open(&semantic.meeting, 1);
     }
-    defer { if semantic.gate != null { work_gate_close(semantic.gate); } }
+    defer { if semantic.gate != null { work_gate_close(semantic.gate); meeting_close(&semantic.meeting); } }
     var batch = frontend_units_create_bounded(count, workers, DependencyUnitByteLimit,
         8, convert(u64, seed), DependencyUnitProfile, bedrock, foundation, root);
     units_check(batch != null && frontend_units_observer(batch, bits(void*, &observer), dependency_unit_event),

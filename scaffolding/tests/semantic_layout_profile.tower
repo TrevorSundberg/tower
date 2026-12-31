@@ -22,7 +22,6 @@ extern fn entity_member_index(node: void*, name: u8*): usize;
 extern fn entity_child_at(node: void*, index: usize): void*;
 extern fn clock_gettime(clock: i32, output: i64*): i32;
 extern fn getrusage(who: i32, output: i64*): i32;
-extern fn pthread_self(): usize;
 
 var LayoutProfileBranches: usize = 8;
 struct LayoutProfileSpan { begin: i64; end: i64; thread: usize; calls: usize; }
@@ -45,7 +44,7 @@ fn layout_profile_observe(payload: void*): void {
     var kind = entity_child_at(root, entity_member_index(root, "layout_observation"));
     var span = bits(LayoutProfileSpan*, entity_component_data(entity_component_get(job.subject, kind)));
     layout_profile_check(span != null);
-    span.thread = pthread_self();
+    span.thread = work_thread_self();
     span.begin = layout_profile_clock();
     // The production dispatcher and kernel perform all layout work. This
     // callback writes only the observation component owned by that same job.
@@ -138,7 +137,7 @@ fn layout_profile_trial(workers: usize, fields: usize, occupied: bool, report: b
     foreach(var job in &context.layout_jobs) {
         var span = bits(LayoutProfileSpan*, entity_component_data(entity_component_get(job.subject, kind)));
         layout_profile_check(span.calls == 1 && span.end >= span.begin && span.thread != 0);
-        if span.thread == pthread_self() { caller++; }
+        if span.thread == work_thread_self() { caller++; }
         work_ns += span.end - span.begin;
         retained += job.offsets.capacity * sizeof(usize);
         var overlap: usize = 0;

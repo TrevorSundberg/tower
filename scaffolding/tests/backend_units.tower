@@ -1,9 +1,10 @@
 import tower;
-import unit_stream_clock;
 import frontend_units;
 import frontend_units_memory;
 import work_named;
 import .library.vector;
+import .library.clock;
+import .library.threads;
 import .library.work_pool;
 import .library.work_graph;
 import .library.work_buffer_types;
@@ -45,17 +46,14 @@ extern fn frontend_units_observer(frontend: void*, context: void*,
 extern fn frontend_units_peak(frontend: void*): usize;
 extern fn frontend_units_pending(frontend: void*): bool;
 extern fn frontend_units_input_bytes(frontend: void*): usize;
-extern fn pthread_self(): usize;
-extern fn sched_yield(): i32;
 extern fn fflush(stream: void*): i32;
-extern fn usleep(microseconds: u32): i32;
 extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
 extern fn frontend_modules_world(environment: void*): void*;
 extern fn frontend_world_bedrock(world: void*): void*;
 
 var UnitAdmissionWorkers: usize = 2;
 var UnitAdmissionBytes: usize = 268435456;
-var UnitAdmissionPauseMicroseconds: u32 = 1000;
+var UnitAdmissionPauseNanoseconds: u64 = 1000000;
 struct UnitAdmission {
     budget: WorkBudget*; world: void*; nested: WorkPool; grant: WorkReservation;
     entered: void*; outer_thread: usize; nested_thread: usize; next_thread: usize;
@@ -67,15 +65,13 @@ struct UnitAdmission {
 // no timing guess is needed to place the release after the Capacity branch.
 fn unit_admission_nested(payload: void*): void {
     var state = bits(UnitAdmission*, payload);
-    state.nested_thread = pthread_self();
-    var started = unit_stream_clock();
+    state.nested_thread = work_thread_self();
     loop {
         state.budget.enter(state.budget.gate);
         var blocked = state.budget.error == WorkBudgetError.Capacity;
         state.budget.leave(state.budget.gate);
         if blocked { break; }
-        units_check(unit_stream_elapsed(started) < UnitStreamTimeoutNanoseconds, "outer admission reaches Capacity");
-        usleep(UnitAdmissionPauseMicroseconds);
+        thread_sleep_until(clock_now() + UnitAdmissionPauseNanoseconds);
     }
     units_check(frontend_world_bedrock(state.world) != null, "nested world-owned grammar construction");
 }
@@ -84,21 +80,17 @@ fn unit_admission_observe(payload: void*, phase: CompilerQuery, ordinal: usize, 
     if phase != CompilerQuery.Unit || !entering { return; }
     var state = bits(UnitAdmission*, payload);
     if ordinal == 1 {
-        state.outer_thread = pthread_self();
+        state.outer_thread = work_thread_self();
         units_check(work_pool_submit(&state.nested, payload), "nested ready grammar dispatch");
         units_check(work_pool_receive(&state.nested, true) == payload, "nested grammar join");
-        state.released_ns = unit_stream_clock();
+        state.released_ns = clock_now();
         units_check(work_budget_release_result(state.budget, &state.grant) == WorkBudgetError.None, "nested lane release");
         if state.cancel { return; }
-        var started = unit_stream_clock();
-        while !work_signal_try(state.entered) {
-            units_check(unit_stream_elapsed(started) < UnitStreamTimeoutNanoseconds,
-                "released nested lane must start ready unit before its parent completes");
-            usleep(UnitAdmissionPauseMicroseconds);
-        }
+        // The released lane must start the ready unit before its parent completes.
+        work_signal_wait(state.entered);
     } else { if ordinal == 2 {
-        state.next_thread = pthread_self();
-        state.entered_ns = unit_stream_clock();
+        state.next_thread = work_thread_self();
+        state.entered_ns = clock_now();
         work_signal_post(state.entered);
     } }
 }
@@ -178,7 +170,6 @@ export fn backend_units_admission_tests(root: u8*): void {
     puts("Nested lane release refills outer work, preserves canonical output and drains cancellation.");
 }
 
-var UnitStreamTimeoutNanoseconds: u64 = 30000000000;
 var UnitStreamHeldFrontend: usize = 2;
 var UnitStreamFirstBackend: usize = 1;
 struct UnitStreamOverlap {
@@ -186,19 +177,12 @@ struct UnitStreamOverlap {
     frontend_released: void*;
     frontend_thread: usize;
     backend_thread: usize;
-    frontend_wait_ns: u64;
 }
 
-fn unit_stream_elapsed(started: u64): u64 {
-    var now = unit_stream_clock();
-    units_check(now >= started, "stream monotonic clock does not move backwards");
-    return now - started;
-}
-
-// One private line per event, flushed before an assertion can abort. This uses
-// no shared timing state and does not change admission or the overlap deadline.
+// One private line per event, flushed at once. If a unit waits for one that never comes,
+// the last lines tell which.
 fn unit_stream_trace(phase: CompilerQuery, ordinal: usize, event: u8*): void {
-    var now = unit_stream_clock();
+    var now = clock_now();
     var text: FormatResult = default;
     defer format_dispose(&text);
     var out: FormatEngine = { result: &text, ..default };
@@ -209,22 +193,10 @@ fn unit_stream_trace(phase: CompilerQuery, ordinal: usize, event: u8*): void {
     format_text(&out, " ");
     format_text(&out, event);
     format_text(&out, " thread=");
-    format_unsigned(&out, convert(u64, pthread_self()));
+    format_unsigned(&out, convert(u64, work_thread_self()));
     units_check(!text.failed && vector_push(&text.text, 0), "stream trace formatting");
     puts(text.text.data);
     fflush(null);
-}
-
-fn unit_stream_wait(signal: void*, diagnostic: u8*, phase: CompilerQuery, ordinal: usize, wait_ns: u64): void {
-    units_check(wait_ns >= UnitStreamTimeoutNanoseconds && wait_ns < ~convert(u64, 0), "stream finite wait bound");
-    var started = unit_stream_clock();
-    while !work_signal_try(signal) {
-        if unit_stream_elapsed(started) >= wait_ns {
-            unit_stream_trace(phase, ordinal, "timeout");
-            units_check(false, diagnostic);
-        }
-        sched_yield();
-    }
 }
 
 fn unit_stream_observe(payload: void*, phase: CompilerQuery, ordinal: usize, entering: bool): void {
@@ -232,16 +204,14 @@ fn unit_stream_observe(payload: void*, phase: CompilerQuery, ordinal: usize, ent
     if !entering { return; }
     var overlap = bits(UnitStreamOverlap*, payload);
     if phase == CompilerQuery.Unit && ordinal == UnitStreamHeldFrontend {
-        overlap.frontend_thread = pthread_self();
-        unit_stream_wait(overlap.backend_entered,
-            "frontend/backend overlap deadline: frontend unit 2 awaits backend unit 1", phase, ordinal, overlap.frontend_wait_ns);
+        overlap.frontend_thread = work_thread_self();
+        work_signal_wait(overlap.backend_entered);
         work_signal_post(overlap.frontend_released);
     }
     if phase == CompilerQuery.Backend && ordinal == UnitStreamFirstBackend {
-        overlap.backend_thread = pthread_self();
+        overlap.backend_thread = work_thread_self();
         work_signal_post(overlap.backend_entered);
-        unit_stream_wait(overlap.frontend_released,
-            "frontend/backend overlap deadline: backend unit 1 awaits frontend unit 2", phase, ordinal, UnitStreamTimeoutNanoseconds);
+        work_signal_wait(overlap.frontend_released);
     }
 }
 
@@ -529,11 +499,10 @@ fn backend_units_memory(frontend: void*, target: u8*): void {
 }
 
 fn backend_units_stream_trial(width: u32, budget: usize, root: u8*, bedrock: u8*, foundation: u8*,
-    target: u8*, serial: vector(u8)*, parallel: vector(u8)*, frontend_wait_ns: u64): void {
+    target: u8*, serial: vector(u8)*, parallel: vector(u8)*): void {
     var streaming = backend_units_inputs(width, budget, root, bedrock, foundation);
     defer frontend_units_close(streaming);
     var overlap: UnitStreamOverlap = default;
-    overlap.frontend_wait_ns = frontend_wait_ns;
     overlap.backend_entered = work_signal_open();
     overlap.frontend_released = work_signal_open();
     units_check(overlap.backend_entered != null && overlap.frontend_released != null, "stream overlap signals");
@@ -553,30 +522,12 @@ fn backend_units_stream_trial(width: u32, budget: usize, root: u8*, bedrock: u8*
     if budget > 1 {
         units_check(overlap.frontend_thread != 0 && overlap.backend_thread != 0
             && overlap.frontend_thread != overlap.backend_thread
-            && overlap.frontend_thread != pthread_self() && overlap.backend_thread != pthread_self(),
+            && overlap.frontend_thread != work_thread_self() && overlap.backend_thread != work_thread_self(),
             "actual frontend/backend overlap on distinct worker threads");
     }
 }
 
-fn unit_stream_calibration(baseline_ns: u64, wait_ns: u64): void {
-    var text: FormatResult = default;
-    defer format_dispose(&text);
-    var out: FormatEngine = { result: &text, ..default };
-    format_text(&out, "Backend overlap calibration: serial_frontend_ns=");
-    format_unsigned(&out, baseline_ns);
-    format_text(&out, " frontend_wait_ns=");
-    format_unsigned(&out, wait_ns);
-    format_text(&out, " backend_wait_ns=");
-    format_unsigned(&out, UnitStreamTimeoutNanoseconds);
-    units_check(!text.failed && vector_push(&text.text, 0), "stream calibration formatting");
-    puts(text.text.data);
-    fflush(null);
-}
-
-// Calibration measures the already-required complete serial frontend batch.
-// The resulting bound is frozen before dispatch and only covers frontend 2's
-// wait for backend 1; the backend acknowledgement always has the original bound.
-fn backend_units_overlap_run(root: u8*, calibrated: bool): void {
+export fn backend_units_overlap_tests(root: u8*): void {
     var bedrock: vector(u8) = default;
     var foundation: vector(u8) = default;
     var serial: vector(u8) = default;
@@ -589,30 +540,14 @@ fn backend_units_overlap_run(root: u8*, calibrated: bool): void {
     units_read(root, "/foundation.tower", &foundation);
     puts("Backend overlap: preparing the serial 64-bit object baseline");
     fflush(null);
-    var started: u64 = 0;
-    if calibrated { started = unit_stream_clock(); }
     var frontend = backend_units_frontend(8, root, bedrock.data, foundation.data);
     defer frontend_units_close(frontend);
-    var wait_ns = UnitStreamTimeoutNanoseconds;
-    if calibrated {
-        var baseline_ns = unit_stream_elapsed(started);
-        if baseline_ns > wait_ns { wait_ns = baseline_ns; }
-        unit_stream_calibration(baseline_ns, wait_ns);
-    }
     var target: u8* = "x86_64-unknown-linux-gnu";
     backend_units_trial(frontend, 1, target, &serial);
     puts("Backend overlap: running the existing two-worker streaming case");
     fflush(null);
-    backend_units_stream_trial(8, 2, root, bedrock.data, foundation.data, target, &serial, &parallel, wait_ns);
+    backend_units_stream_trial(8, 2, root, bedrock.data, foundation.data, target, &serial, &parallel);
     puts("Backend overlap: exact objects and distinct worker overlap passed");
-}
-
-export fn backend_units_overlap_tests(root: u8*): void {
-    backend_units_overlap_run(root, false);
-}
-
-export fn backend_units_overlap_calibrated_tests(root: u8*): void {
-    backend_units_overlap_run(root, true);
 }
 
 struct BackendBaselineBorrow { world: void*; view: void*; }
@@ -670,11 +605,11 @@ export fn backend_units_tests(root: u8*): void {
             units_check(serial.data[i] == parallel.data[i], "backend deterministic object bytes");
         }
         // A held frontend worker cannot finish until an earlier unit enters
-        // LLVM on a different worker. A whole-frontend barrier times out here;
+        // LLVM on a different worker. A whole-frontend barrier waits forever here;
         // queued work or timing-dependent sample observations cannot pass it.
         for(var budget: usize = 1; budget <= BackendFixtureUnits; budget *= 2) {
             backend_units_stream_trial(width, budget, root, bedrock.data, foundation.data,
-                target, &serial, &parallel, UnitStreamTimeoutNanoseconds);
+                target, &serial, &parallel);
         }
         for(var budget: usize = 1; budget <= BackendFixtureUnits; budget += BackendFixtureUnits - 1) {
             var failure = backend_units_create(frontend, BackendFixtureUnits, budget,

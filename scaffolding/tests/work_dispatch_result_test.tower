@@ -1,6 +1,7 @@
 import library.testing;
 import work_independent_checks;
 import .library.work_independent;
+import .library.work_callback_types;
 import work_dispatch_result;
 import .compiler.compiler_kernel;
 import .library.work_pool;
@@ -339,16 +340,21 @@ fn dispatch_independent(): void {
     independent_checks();
     var pool: IndependentPool = default;
     var budget: WorkBudget = default;
-    var bytes = compiler_buffer_allocation_size(3 * sizeof(WorkSlot));
-    assert(work_budget_init(&budget, 4, bytes - 1, 1));
-    assert(independent_open(&pool, 4, independent_increment, &budget) == WorkBudgetError.Capacity
+    // The system's own threads need one signal for the queue and one for each peer. A pool of
+    // ours needs one for itself and two for each peer. Refuse the last one.
+    var callbacks: WorkCallbacks = default;
+    var shared = work_host_callbacks(&callbacks);
+    var peers: usize = 3;
+    var bytes = compiler_buffer_allocation_size(peers * (shared ? sizeof(IndependentSlot) : sizeof(WorkSlot)));
+    assert(work_budget_init(&budget, peers + 1, bytes - 1, 1));
+    assert(independent_open(&pool, peers + 1, independent_increment, &budget) == WorkBudgetError.Capacity
         && budget.live == 0 && pool.execute == null);
-    assert(work_budget_dispose(&budget) && work_budget_init(&budget, 4, bytes, 2));
-    DispatchFailSignal = 7;
-    assert(independent_open(&pool, 4, independent_increment, &budget) == WorkBudgetError.Memory
+    assert(work_budget_dispose(&budget) && work_budget_init(&budget, peers + 1, bytes, 2));
+    DispatchFailSignal = 1 + peers * (shared ? 1 : 2);
+    assert(independent_open(&pool, peers + 1, independent_increment, &budget) == WorkBudgetError.Memory
         && DispatchFailSignal == 0 && budget.live == 0 && pool.execute == null);
-    assert(independent_open(&pool, 4, independent_increment, &budget) == WorkBudgetError.None
-        && budget.used_bytes == bytes && budget.used_lanes == 0 && pool.count == 3);
+    assert(independent_open(&pool, peers + 1, independent_increment, &budget) == WorkBudgetError.None
+        && budget.used_bytes == bytes && budget.used_lanes == 0 && pool.count == peers);
     independent_close(&pool);
     assert(budget.live == 0 && budget.used_bytes == 0 && work_budget_dispose(&budget));
 }

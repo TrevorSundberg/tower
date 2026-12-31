@@ -4,8 +4,10 @@ import frontend_units_memory;
 import .library.work_pool;
 import compiler_dependency_observations;
 import compiler_dependency_source;
+import meeting;
 import backend_units;
-import unit_stream_clock;
+import .library.clock;
+import .library.threads;
 import .library.vector;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -67,7 +69,9 @@ fn dependency_units_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usi
     units_check(vector_push(&shared, 0) && vector_push(&cyclic, 0), "Imported source terminators");
     var spans: DependencyUnitSpan[count];
     fill(&spans[0], 0, sizeof(decltype(spans)));
-    var observer: DependencyUnitObserver = {spans: &spans[0], count: count};
+    var observer: DependencyUnitObserver = {spans: &spans[0], count: count, ..default};
+    meeting_open(&observer.meeting, workers < count ? workers : count);
+    defer meeting_close(&observer.meeting);
     var batch = frontend_units_create_bounded(count, workers, DependencyUnitByteLimit, 8,
         DependencyUnitRevision, DependencyUnitProfile, bedrock, foundation, root);
     units_check(batch != null, "Dependency unit bounded batch");
@@ -83,9 +87,9 @@ fn dependency_units_trial(root: u8*, bedrock: u8*, foundation: u8*, workers: usi
         units_check(environment != null && frontend_modules_source(environment, "dependency_shared.tower",
             imported, strlen(imported)), "Dependency imported file snapshot");
     }
-    var started = unit_stream_clock();
+    var started = clock_now();
     while !frontend_units_step(batch, true) {}
-    var elapsed = unit_stream_elapsed(started);
+    var elapsed = clock_now() - started;
     units_check(!frontend_units_cancelled(batch), "Dependency batch was not cancelled");
     var reservation: WorkBudgetSnapshot = default;
     units_check(work_budget_snapshot(frontend_units_work_budget(batch), &reservation)
@@ -190,11 +194,10 @@ fn unit_mixed_receipts(root: u8*, bedrock: u8*, foundation: u8*, capacity_unit: 
         && work_budget_reserve(budget, 0, 0, admitted.bytes - admitted.used_bytes - refusal_bytes, &held),
         "Mixed receipts admitted with bounded import headroom");
     work_signal_post(gates.capacity);
-    var started = unit_stream_clock();
+    // The unit without capacity must finish while both peers are held.
     while frontend_units_failed(batch) == 0 {
-        units_check(!frontend_units_step(batch, false) && unit_stream_elapsed(started) < UnitStreamTimeoutNanoseconds,
-            "Capacity unit must finish while both peers are held");
-        usleep(UnitAdmissionPauseMicroseconds);
+        units_check(!frontend_units_step(batch, false), "Peers are held");
+        thread_sleep_until(clock_now() + UnitAdmissionPauseNanoseconds);
     }
     var first = frontend_units_failed(batch);
     var pending = frontend_units_failure_resource(batch);

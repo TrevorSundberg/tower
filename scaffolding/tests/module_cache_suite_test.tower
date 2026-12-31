@@ -1,4 +1,6 @@
 import tower;
+// The whole parser, because the library with the other parts of the compiler has it in one piece.
+import .compiler.units.parser;
 import .compiler.lr_tree;
 import .compiler.frontend_modules;
 import .compiler.syntax_reader;

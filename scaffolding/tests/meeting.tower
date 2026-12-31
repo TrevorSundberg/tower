@@ -1,0 +1,34 @@
+import tower;
+import utility_checks;
+import .library.work_gate;
+import .library.work_pool;
+
+// The first threads that come here wait for each other and go on together. A test that calls
+// this from inside of the code that it looks at has that many threads in there at the same
+// time, however slow or busy the computer is. If they never come together, the program stands
+// still. The check notices that and stops it.
+struct Meeting { gate: void*; complete: void*; wanted: usize; arrived: usize; }
+
+fn meeting_open(meeting: Meeting*, wanted: usize): void {
+    *meeting = {gate: work_gate_open(), complete: work_signal_open(), wanted: wanted, ..default};
+    utility_check(meeting.gate != null && meeting.complete != null, "Threads can meet");
+}
+// For the next group of threads, once all of the last one have gone on.
+fn meeting_expect(meeting: Meeting*, wanted: usize): void { meeting.wanted = wanted; meeting.arrived = 0; }
+fn meeting_close(meeting: Meeting*): void {
+    work_signal_close(meeting.complete);
+    work_gate_close(meeting.gate);
+    *meeting = default;
+}
+
+// Whoever comes after the last of them passes at once.
+fn meeting_join(meeting: Meeting*): void {
+    work_gate_enter(meeting.gate);
+    meeting.arrived++;
+    var arrived = meeting.arrived;
+    work_gate_leave(meeting.gate);
+    if arrived < meeting.wanted { work_signal_wait(meeting.complete); }
+    else if arrived == meeting.wanted {
+        for(var others: usize = 1; others < arrived; others++) { work_signal_post(meeting.complete); }
+    }
+}

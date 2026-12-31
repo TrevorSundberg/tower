@@ -4,6 +4,7 @@ import .compiler.generic_body_types;
 import .compiler.semantic_work_ids;
 import .compiler.format_api;
 import .compiler.format_types;
+import .library.clock;
 import .library.vector;
 import .library.work_pool;
 import .library.work_graph;
@@ -12,7 +13,7 @@ import .library.work_budget_types;
 import generic_clone_fixture;
 import generic_clone_fixture_test;
 import generic_pump_publication;
-import unit_stream_clock;
+import meeting;
 import utility_checks;
 
 extern fn compiler_generic_body_kernel(payload: void*): void;
@@ -25,34 +26,46 @@ extern fn entity_stage_publish(stage: void*): bool;
 extern fn entity_stage_discard(stage: void*): void;
 extern fn entity_store_count(store: void*): usize;
 extern fn entity_store_component_count(store: void*): usize;
-extern fn pthread_self(): usize;
 
 enum CloneTrial: u32 { Publish, Cancel, FailedPeer }
 var CloneTrialBudgetBytes: usize = 262144;
 var CloneTrialWidth: usize = 256;
+// Four of these still fit into the normal expansion allowance.
 var CloneTrialMaximumWidth: usize = 1536;
 var CloneTrialDepth: usize = 8;
 var CloneTrialJobs: usize = 4;
-var CloneTrialTargetNanoseconds: u64 = 2000000;
 
 struct CloneParallelJob {
     kernel: CompilerKernel;
     request: GenericBodyCopy;
     ticket: WorkTicket;
-    gate: void*;
-    release: void*;
-    arrived: usize*;
-    participants: usize;
+    ledger: CloneLedger*;
     thread: usize;
+    inside: bool;   // in the kernel, and has not met the others yet. Under the ledger's gate
     started: u64;
     stopped: u64;
 }
 
-// Reuse this native runner's existing monotonic clock ABI and nominal record.
-fn clone_parallel_clock(): u64 {
-    var time: UnitStreamTime = default;
-    utility_check(clock_gettime(UnitStreamMonotonicClock, &time) == 0, "Clone monotonic clock");
-    return convert(u64, time.seconds) * 1000000000 + convert(u64, time.nanoseconds);
+// The gate of the shared budget. A clone reserves its memory there, in the middle of its
+// kernel. At the first reservation each kernel waits for all others, so they always overlap.
+struct CloneLedger { gate: void*; meeting: Meeting; jobs: CloneParallelJob*; count: usize; }
+fn clone_ledger_enter(context: void*): void {
+    var ledger = bits(CloneLedger*, context);
+    work_signal_wait(ledger.gate);
+    if !clone_ledger_first(ledger) { return; }
+    work_signal_post(ledger.gate);
+    meeting_join(&ledger.meeting);
+    work_signal_wait(ledger.gate);
+}
+fn clone_ledger_leave(context: void*): void { work_signal_post(bits(CloneLedger*, context).gate); }
+// True once for each kernel, on its own thread.
+fn clone_ledger_first(ledger: CloneLedger*): bool {
+    var thread = work_thread_self();
+    for(var i: usize = 0; i < ledger.count; i++) {
+        var job = &ledger.jobs[i];
+        if job.inside && job.thread == thread { job.inside = false; return true; }
+    }
+    return false;
 }
 
 fn clone_parallel_number(f: FormatEngine*, name: u8*, value: u64): void {
@@ -83,36 +96,33 @@ fn clone_parallel_report(workers: usize, outcome: CloneTrial, width: usize, jobs
     }
 }
 
-// The barrier surrounds only admission. Timed intervals cover the actual
-// production clone kernel, excluding the barrier; every result remains private.
+// Timed intervals cover the actual production clone kernel. Every result remains private.
 fn clone_parallel_execute(payload: void*): void {
     var job = bits(CloneParallelJob*, bits(CompilerKernel*, payload).payload);
-    job.thread = pthread_self();
-    work_signal_wait(job.gate);
-    (*job.arrived)++;
-    if *job.arrived == job.participants {
-        for(var i: usize = 0; i < job.participants; i++) { work_signal_post(job.release); }
-    }
-    work_signal_post(job.gate);
-    work_signal_wait(job.release);
-    job.started = clone_parallel_clock();
+    var ledger = job.ledger;
+    work_signal_wait(ledger.gate);
+    job.thread = work_thread_self();
+    job.inside = true;
+    work_signal_post(ledger.gate);
+    job.started = clock_now();
     compiler_generic_body_kernel(bits(void*, &job.request));
-    job.stopped = clone_parallel_clock();
+    job.stopped = clock_now();
+    // A kernel that has reserved nothing meets the others too late, and the intervals show it.
+    clone_ledger_enter(bits(void*, ledger));
+    clone_ledger_leave(bits(void*, ledger));
 }
 
-fn generic_clone_parallel_trial(workers: usize, outcome: CloneTrial, width: usize): u64 {
-    var gate = work_signal_open();
-    var release = work_signal_open();
-    var ledger_gate = work_signal_open();
-    utility_check(gate != null && release != null && ledger_gate != null, "Clone worker synchronization");
-    defer work_signal_close(gate);
-    defer work_signal_close(release);
-    defer work_signal_close(ledger_gate);
-    work_signal_post(gate);
-    work_signal_post(ledger_gate);
+fn generic_clone_parallel_trial(workers: usize, outcome: CloneTrial, width: usize): void {
+    var jobs: CloneParallelJob[CloneTrialJobs] = default;
+    var ledger: CloneLedger = {gate: work_signal_open(), jobs: &jobs[0], count: workers, ..default};
+    utility_check(ledger.gate != null, "Clone worker synchronization");
+    defer work_signal_close(ledger.gate);
+    work_signal_post(ledger.gate);
+    meeting_open(&ledger.meeting, workers);
+    defer meeting_close(&ledger.meeting);
     var budget: WorkBudget = default;
     utility_check(work_budget_init(&budget, workers, CloneTrialBudgetBytes, 1)
-        && work_budget_synchronize(&budget, ledger_gate, work_signal_wait, work_signal_post), "Clone shared worker ledger");
+        && work_budget_synchronize(&budget, bits(void*, &ledger), clone_ledger_enter, clone_ledger_leave), "Clone shared worker ledger");
     var outer: WorkReservation = default;
     var extra: WorkReservation = default;
     utility_check(work_budget_reserve(&budget, 1, 1, 0, &outer)
@@ -124,14 +134,12 @@ fn generic_clone_parallel_trial(workers: usize, outcome: CloneTrial, width: usiz
     defer work_dispose(&graph);
     var pool: WorkPool = default;
     utility_check(work_pool_open_kernel(&pool, workers, clone_parallel_execute), "Clone production pool opens");
-    var jobs: CloneParallelJob[CloneTrialJobs];
     var pointers: CloneParallelJob*[CloneTrialJobs];
-    var arrived: usize = 0;
     var domain = convert(u64, SemanticWorkDomain.Compiler);
     var count = width * CloneTrialDepth;
     for(var i: usize = 0; i < workers; i++) {
         var job = &jobs[i];
-        *job = { gate: gate, release: release, arrived: &arrived, participants: workers, ..default };
+        job.ledger = &ledger;
         job.request = { context: generic_clone_fixture_context(&fixture), node: generic_clone_fixture_node(&fixture),
             budget: &budget, limit: outcome == CloneTrial.FailedPeer && i == 0 ? 0 : count, ..default };
         job.kernel = { kind: CompilerKernelKind.GenericBody, payload: bits(void*, job) };
@@ -153,7 +161,7 @@ fn generic_clone_parallel_trial(workers: usize, outcome: CloneTrial, width: usiz
     var dispatched = compiler_kernel_dispatch_admitted(&pool, &pointers[0], workers, extra.lanes);
     // Even failed admission must drain before the last input view is released.
     var joined = compiler_kernel_join(&pool);
-    utility_check(dispatched && joined && pool.running == 0 && arrived == workers, "Clone jobs join after simultaneous admission");
+    utility_check(dispatched && joined && pool.running == 0 && ledger.meeting.arrived == workers, "Clone jobs join after simultaneous admission");
     work_pool_close(&pool);
     for(var i: usize = 0; i < workers; i++) { entity_stage_hold(bits(void*, jobs[i].request.stage)); }
     entity_view_close(view);
@@ -162,7 +170,7 @@ fn generic_clone_parallel_trial(workers: usize, outcome: CloneTrial, width: usiz
         var job = &jobs[i];
         utility_check(job.started != 0 && job.stopped >= job.started, "Clone kernel monotonic interval");
         for(var j: usize = i + 1; j < workers; j++) {
-            utility_check(job.thread != jobs[j].thread, "Barrier requires distinct native execution threads");
+            utility_check(job.thread != jobs[j].thread, "The kernels need distinct native execution threads");
             overlap ||= job.started < jobs[j].stopped && jobs[j].started < job.stopped;
         }
         var failed = outcome == CloneTrial.FailedPeer && i == 0;
@@ -203,39 +211,16 @@ fn generic_clone_parallel_trial(workers: usize, outcome: CloneTrial, width: usiz
     if workers > 1 && outcome != CloneTrial.FailedPeer {
         utility_check(overlap, "FAILED: production clone kernel intervals did not overlap on distinct native threads");
     }
-    return jobs[0].stopped - jobs[0].started;
 }
 
 fn generic_clone_parallel_tests(): void {
     generic_pump_publication_tests();
     utility_check(work_thread_available() && work_thread_capacity() >= 2, "Clone overlap requires at least two native lanes");
-    // Calibrate real, fully checked clone work before concurrent admission. Use
-    // the faster of two serial samples so a cold allocation or descheduling is
-    // less likely to select an undersized body. The finite workload cap keeps
-    // four requests plus their headers below the normal expansion allowance.
-    // This heuristic never replaces the required measured overlap below.
-    var width = CloneTrialWidth;
-    var duration: u64 = 0;
-    loop {
-        duration = generic_clone_parallel_trial(1, CloneTrial.Publish, width);
-        var repeated = generic_clone_parallel_trial(1, CloneTrial.Publish, width);
-        if repeated < duration { duration = repeated; }
-        if duration >= CloneTrialTargetNanoseconds || width == CloneTrialMaximumWidth { break; }
-        width *= 2;
-        if width > CloneTrialMaximumWidth { width = CloneTrialMaximumWidth; }
-    }
-    var text: FormatResult = default;
-    defer format_dispose(&text);
-    var f: FormatEngine = {result: &text, ..default};
-    clone_parallel_number(&f, "Clone calibration selected_width=", convert(u64, width));
-    clone_parallel_number(&f, " fastest_serial_ns=", duration);
-    clone_parallel_number(&f, " target_ns=", CloneTrialTargetNanoseconds);
-    clone_parallel_number(&f, " maximum_width=", convert(u64, CloneTrialMaximumWidth));
-    utility_check(!text.failed && vector_push(&text.text, 0), "Clone calibration diagnostic formatting");
-    puts(text.text.data);
-    generic_clone_parallel_trial(2, CloneTrial.Publish, width);
+    generic_clone_parallel_trial(1, CloneTrial.Publish, CloneTrialWidth);
+    generic_clone_parallel_trial(1, CloneTrial.Publish, CloneTrialMaximumWidth);
+    generic_clone_parallel_trial(2, CloneTrial.Publish, CloneTrialWidth);
     var workers = work_thread_capacity() < CloneTrialJobs ? work_thread_capacity() : CloneTrialJobs;
-    generic_clone_parallel_trial(workers, CloneTrial.Publish, width);
-    generic_clone_parallel_trial(workers, CloneTrial.Cancel, width);
-    generic_clone_parallel_trial(workers, CloneTrial.FailedPeer, width);
+    generic_clone_parallel_trial(workers, CloneTrial.Publish, CloneTrialMaximumWidth);
+    generic_clone_parallel_trial(workers, CloneTrial.Cancel, CloneTrialMaximumWidth);
+    generic_clone_parallel_trial(workers, CloneTrial.FailedPeer, CloneTrialMaximumWidth);
 }
