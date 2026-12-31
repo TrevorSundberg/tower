@@ -18,12 +18,8 @@ export async function checkStorageRead(wasmURL, wrongView = false) {
     guest = await WebAssembly.instantiate(program, {env, tower:{trap(ptr, offset) { throw Error(text(ptr) + ' at ' + offset); }}});
     guest.exports.tower_main();
     guest.exports.storage_start();
-    const deadline = performance.now() + 10000;
     let status;
-    while (!(status = guest.exports.storage_poll())) {
-      if (performance.now() >= deadline) throw Error('Resident storage pipeline timed out');
-      await new Promise(resolve => setTimeout(resolve, 0));
-    }
+    while (!(status = guest.exports.storage_poll())) await new Promise(resolve => setTimeout(resolve, 0));
     if (status !== 1) throw Error('Resident storage pipeline rejected (' + feature + ' advertised=' +
       features.includes(feature) + '): ' + text(guest.exports.storage_message()));
     if (!features.includes(feature)) throw Error('Browser accepted a pipeline requiring unadvertised ' + feature);

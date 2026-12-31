@@ -373,26 +373,18 @@ waits, twenty that resume in the same microtask checkpoint, frames made after
 a resume that live across the next wait, nested fibers, `Promise.all` of
 fibers, rejections, refused waits in callbacks, traps before and after
 waiting, async functions, `must` and `js_rethrow`, and timer entries that
-run while fibers wait, again ending with no live slots. `fiber_run.mjs` runs
-it in Node with JavaScript Promise Integration where Node has it, and its
-asyncify variant `fiber_checks.asyncify.wasm` wherever that exists (the
-Makefile makes it when `WASM_OPT` names Binaryen's wasm-opt, by default the
-one on the `PATH`); with neither, it reports the checks as skipped by name.
-The browser page runs it after the core checks. `run.mjs` (ES module) and `run.cjs` (CommonJS) run it in Node;
-`browsers.mjs` serves `scaffolding/` with
+run while fibers wait, again ending with no live slots. The browser page runs
+it after the core checks, with JavaScript Promise Integration. For work by
+hand, `fiber_run.mjs` runs its asyncify variant `fiber_checks.asyncify.wasm`
+in any Node (the Makefile makes it when `WASM_OPT` names Binaryen's wasm-opt,
+by default the one on the `PATH`). `run.mjs` (ES module) and `run.cjs`
+(CommonJS) run the core checks in Node; `browsers.mjs` serves `scaffolding/` with
 `script-src 'self' 'wasm-unsafe-eval'` and runs `page.html` headless through
 Playwright, checking that `eval` is refused and that no other violation
 occurs. It runs each browser twice: in an ordinary page, which names the
 SharedArrayBuffer checks as skipped in its result, and in a cross-origin
-isolated page, where they run. The Makefile runs both Node hosts, the fiber
-host and Chromium:
-
-```sh
-mkdir -p build/js-bridge
-make -C build/js-bridge -f "$PWD/scaffolding/tests/js_bridge/Makefile" TOWERC="$PWD/build/native/tower" check
-```
-
-`BROWSERS="chromium firefox webkit"` selects more Playwright browsers
-(`chrome` and `msedge` select installed channels), and `TOWER_PLAYWRIGHT` the
-path of a `playwright` or `playwright-core` module other than the
-playground's.
+isolated page, where they run. The steps `bridge/` of `scaffolding/check` run
+both Node hosts and Chromium, on SwiftShader and on every graphics card.
+By hand, `node scaffolding/tests/js_bridge/browsers.mjs bridge_checks.wasm
+chromium firefox webkit` runs more Playwright browsers (`chrome` and `msedge`
+select installed channels).

@@ -22,8 +22,10 @@ function releaseWorkers() {
 export default defineConfig({
   testDir: './tests/browser',
   outputDir: '../build/playground-browser-tests',
-  timeout: 30000,
-  expect: { timeout: 10000 },
+  // No test has a time limit. failure-diagnostics.mjs ends one whose browser does nothing any more.
+  timeout: 0,
+  expect: { timeout: 0 },
+  maxFailures: release ? 3 : 0,
   workers: releaseWorkers(),
   use: { baseURL, ...browserOptions(), trace: release
       ? {mode:'retain-on-failure', screenshots:false, snapshots:false}

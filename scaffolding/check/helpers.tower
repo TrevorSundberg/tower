@@ -19,6 +19,7 @@ import tested;
 //     {check} do copy-files FROM TO NAME...    files of a folder to another one, by their paths in it
 //     {check} do link FROM TO       a second name for a large file, or a copy where a disk has none
 //     {check} do write FILE TEXT    a file with exactly this text
+//     {check} do save FILE COMMAND...    a file with what a command prints. Ends like the command
 //     {check} do same LEFT RIGHT    fails unless both files or folders have the same bytes
 //     {check} do without PATH TEXT...    fails if the file, or one in the folder, holds a text. A slash
 //                                   in it also stands for a backslash
@@ -42,12 +43,13 @@ fn run_helper(words: vector(u8*)*): i32 {
     if name == "link" && count == 3 { return report(link_path(words.data[1], words.data[2])); }
     if name == "write" && count == 3 { return report(write_text(words.data[1], words.data[2])); }
     if name == "same" && count == 3 { return report(same_paths(words.data[1], words.data[2])); }
+    if name == "save" && count > 2 { return save_output(words); }
     if name == "without" && count > 2 { return without_texts(words); }
     if name == "keep" { return keep_files(words); }
     if name == "lines" && count > 2 { return lines_of_file(words.data[1], words.data[1], words, 2, count); }
     if name == "output" { return lines_of_command(words); }
     if name == "tested" && count > 2 { return tested(words); }
-    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do write FILE TEXT, do same LEFT RIGHT, do without PATH TEXT..., do keep FILE... -- COMMAND, do lines FILE PATTERN..., do output PATTERN... -- COMMAND, or do tested LISTS SOURCES INPUT...");
+    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do write FILE TEXT, do save FILE COMMAND..., do same LEFT RIGHT, do without PATH TEXT..., do keep FILE... -- COMMAND, do lines FILE PATTERN..., do output PATTERN... -- COMMAND, or do tested LISTS SOURCES INPUT...");
     return 2;
 }
 fn report(problem: u8*): i32 {
@@ -99,6 +101,20 @@ fn write_text(path: u8*, text: u8*): u8* {
     make_folder_of(path);
     var error = file_write_atomic(path, text, strlen(text));
     return error == 0 ? null : problem_with("Cannot write", path, file_error_text(error));
+}
+// If it fails, this prints its error output.
+fn save_output(words: vector(u8*)*): i32 {
+    var path = words.data[1];
+    make_folder_of(path);
+    if !vector_push(words, null) { no_memory(); }
+    var process: ChildProcess = default;
+    var options: ProcessOptions = {output: path, errors: "errors.txt", ..default};
+    if !process_open(&process, words.data + 2, &options) || !process_wait(&process) { return report(problem_with("Cannot run", words.data[2], "")); }
+    if process.status == 0 { return 0; }
+    var errors: ByteBuffer = default; defer bytes_dispose(&errors);
+    file_read_all("errors.txt", 1 << 20, &errors);
+    program_print(errors.length != 0 ? errors.data : problem_with("It failed without a word:", words.data[2], ""));
+    return process.status;
 }
 
 // The files hold a text before the command starts. A command that refuses its work must leave

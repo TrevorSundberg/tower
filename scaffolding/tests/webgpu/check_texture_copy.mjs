@@ -1,15 +1,10 @@
 import {openGraphics} from '../../../playground/src/graphics-imports.mjs';
 
-// Run the common texture contract through the browser provider. This check
-// intentionally reports adapter information so software and hardware runs
-// remain separate evidence.
+// Runs the common texture contract through the browser provider.
 export async function checkTextureCopy(wasmURL) {
   const response = await fetch(wasmURL);
   if (!response.ok) throw Error('Texture copy fixture HTTP ' + response.status);
   const program = await WebAssembly.compile(await response.arrayBuffer());
-  const adapter = await navigator.gpu?.requestAdapter();
-  if (!adapter) throw Error('WebGPU adapter unavailable');
-  const info = adapter.info ?? {};
   const gpu = await openGraphics([]);
   let guest;
   const memory = () => new Uint8Array(guest.exports.memory.buffer);
@@ -31,19 +26,4 @@ export async function checkTextureCopy(wasmURL) {
     catch (error) { throw Error('Texture copy completion failed: ' + error.message); }
   }
   if (!success) throw Error('Texture copy fixture did not complete');
-  return {
-    adapter: info.description || info.device || 'WebGPU adapter description unavailable',
-    vendor: info.vendor || 'unknown',
-    architecture: info.architecture || 'unknown',
-    device: info.device || 'unknown',
-    features: [...adapter.features].sort(),
-    pixelsChecked: 4,
-    rowsChecked: 2,
-    completion: 'queue submission and readback expectations completed',
-  };
-}
-
-if (typeof process !== 'undefined' && import.meta.url === `file://${process.argv[1]}`) {
-  const result = await checkTextureCopy(process.argv[2]);
-  console.log(JSON.stringify(result));
 }

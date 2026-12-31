@@ -50,7 +50,6 @@ function trace() {
 
 export async function checkPostCommands(wasmUrl) {
   const adapter = await navigator.gpu.requestAdapter();
-  check(adapter && !adapter.info.isFallbackAdapter,'Hardware WebGPU adapter required');
   const [program, fragmentCode, producerCode] = await Promise.all([
     WebAssembly.compileStreaming(fetch(wasmUrl)), ...['caller_indexed.wgsl','post_commands.wgsl'].map(
       file => fetch(new URL(file,import.meta.url)).then(r => r.text()))]);
@@ -63,7 +62,7 @@ export async function checkPostCommands(wasmUrl) {
     if (enable) requiredFeatures.push(mdi);
     const selected = enable ? await navigator.gpu.requestAdapter() : adapter;
     check(selected,'Adapter unavailable for second device');
-    equal(identity(selected),identity(adapter),'same hardware adapter');
+    equal(identity(selected),identity(adapter),'same adapter');
     const device = await selected.requestDevice({requiredFeatures});
     const t = trace();
     try {

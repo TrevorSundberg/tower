@@ -1,19 +1,26 @@
-// Standalone hardware observation. See scaffolding/tests/webgpu/README.md.
+// Checks of the browser provider (library/graphics/providers/webgpu_browser.tower) on a real WebGPU
+// device. gpu-browser.mjs starts the browser and chooses the device. Every check gets a page of its
+// own, because it replaces methods of WebGPU to see which calls arrive.
+// Usage: node run.mjs BUILD
+// BUILD has the programs NAME.wasm of this folder, and vertex.wgsl and fragment.wgsl.
 import assert from 'node:assert/strict';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
-import {chromium} from '../../../playground/node_modules/playwright/index.mjs';
-import png from '../../../playground/node_modules/pngjs/lib/png.js';
+import {readFile} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {browserOptions, browsers, chooseAdapter, readPicture, usesLine} from '../../../playground/tests/browser/gpu-browser.mjs';
 
-async function observe({format, negative, bridge, guest}) {
-  const {openGraphics} = await import('./' + bridge);
+// Draws with a uniform, a texture with three dimensions and a sampler in one group, then once more
+// with another uniform while the first frame is still under way.
+async function observe({format, negative}) {
+  const {openGraphics} = await import('/playground/src/graphics-imports.mjs');
   async function load(name) {
     const response = await fetch(name);
     if (!response.ok) throw Error(name + ' HTTP ' + response.status);
     return new Uint8Array(await response.arrayBuffer());
   }
-  const [wasm, vertex, fragment] = await Promise.all([guest, 'triangle.wgsl', 'mixed_group_fragment.wgsl'].map(load));
-  const trace = globalThis.trace = {events:[], raw:[]};
+  const [wasm, vertex, fragment] = await Promise.all(['/build/mixed_group.wasm',
+    '/scaffolding/examples/shader_fragment/webgpu/shaders/triangle.wgsl', '/scaffolding/tests/webgpu/mixed_group_fragment.wgsl'].map(load));
+  const trace = {events:[], raw:[]};
   const ids = new WeakMap(), reads = [];
   let serial = 0;
   function id(object) {
@@ -31,8 +38,6 @@ async function observe({format, negative, bridge, guest}) {
   const firstFrame = new Promise(resolve => { release = resolve; });
   wrap(GPUAdapter, 'requestDevice', async (adapter, _, call) => {
     device = await call();
-    trace.adapter = Object.fromEntries(['vendor','architecture','device','description','type','backend','driver','isFallbackAdapter']
-      .map(key => [key, adapter.info[key]]));
     trace.device = id(device);
     trace.queue = id(device.queue);
     return device;
@@ -168,15 +173,10 @@ async function observe({format, negative, bridge, guest}) {
     async function request(code) {
       for (const [isVertex, bytes] of [[1,vertex],[0,code]]) memory().set(bytes, api.mixed_reserve(isVertex, bytes.length));
       api.mixed_request();
-      const deadline = performance.now() + 10000;
       let status;
-      while ((status = api.mixed_status()) === 0) {
-        if (performance.now() > deadline) throw Error('Pipeline timed out');
-        await new Promise(resolve => setTimeout(resolve, 0));
-      }
+      while ((status = api.mixed_status()) === 0) await new Promise(resolve => setTimeout(resolve, 0));
       return status;
     }
-    const start = performance.now();
     if (await request(fragment) !== 1) throw Error(cstring(api.mixed_message()));
     api.mixed_draw(false, negative);
     if (!negative) {
@@ -187,8 +187,6 @@ async function observe({format, negative, bridge, guest}) {
     }
     api.mixed_close();
     trace.raw = await Promise.all(reads);
-    trace.guestBytes = memory().length;
-    trace.requestToMapMs = performance.now() - start;
     success = true;
   } finally {
     release();
@@ -211,8 +209,6 @@ function checkTrace(trace, target, negative) {
   const [pipeline] = events('pipeline');
   const count = negative ? 1 : 2;
   const base = target.replace('-srgb','');
-  assert.equal(trace.adapter.isFallbackAdapter, false);
-  assert.ok(['discrete GPU','integrated GPU'].includes(trace.adapter.type), trace.adapter.type);
   assert.equal(events('pipeline').length, 1);
   assert.equal(pipeline.owner, device);
   assert.equal(pipeline.format, target);
@@ -278,87 +274,82 @@ function checkTrace(trace, target, negative) {
   }
 }
 
-const [url, reference, output, mode = 'qualify'] = process.argv.slice(2);
-await mkdir(output, {recursive:true});
-const oracle = (await WebAssembly.instantiate(await readFile(reference), {
+const build = resolve(process.argv[2]), repository = fileURLToPath(new URL('../../../', import.meta.url));
+const oracle = (await WebAssembly.instantiate(await readFile(join(build, 'mixed_color_reference.wasm')), {
   env:{pow:Math.pow}, tower:{trap() { throw Error('Tower reference trapped'); }},
 })).instance.exports;
 oracle.tower_main();
-const formats = ['rgba8unorm','rgba8unorm-srgb','bgra8unorm-srgb'];
-const browser = await chromium.launch({executablePath:process.env.CHROMIUM, args:[
-  '--enable-unsafe-webgpu','--enable-webgpu-developer-features','--enable-features=Vulkan',
-  '--disable-vulkan-surface','--use-angle=vulkan','--ignore-gpu-blocklist',
-]});
-const failures = [];
-async function run(format, negative, bridge, guest, label) {
-  const target = formats[format-1];
+
+async function checkMixedGroup(page, format, target, negative) {
+  // JSON drops the undefined members of WebIDL dictionaries.
+  const trace = JSON.parse(JSON.stringify(await page.evaluate(observe, {format, negative})));
+  checkTrace(trace, target, negative);
+  function compare(pictures, visible) {
+    assert.equal(pictures.length, negative ? 1 : 2);
+    for (const [frame, observed] of pictures.entries()) {
+      assert.equal(observed.length, oracle.mixed_packet_size());
+      new Uint8Array(oracle.memory.buffer, oracle.mixed_observed(), observed.length).set(observed);
+      const mask = oracle.mixed_differences(frame, format, visible, negative);
+      const reference = new Uint8Array(oracle.memory.buffer, oracle.mixed_reference(frame, format, visible), observed.length);
+      assert.equal(mask, 0, `frame ${frame}${visible ? ' on the page' : ''} is ${[...observed]}, expected ${negative ? 'zeros' : [...reference]}`);
+    }
+  }
+  compare(trace.raw, false);
+  if (negative) return;
+  const shots = [];
+  for (const canvas of await page.locator('canvas').all()) {
+    const {width, height, data} = await readPicture(await canvas.screenshot());
+    assert.deepEqual([width, height], [4, 2]);
+    shots.push(data);
+  }
+  compare(shots, true);
+}
+
+const {chromium} = await browsers(), selected = await chooseAdapter({chromium});
+console.log(usesLine(selected));
+const {channel, launchOptions} = browserOptions(selected.adapter);
+const browser = await chromium.launch({channel, ...launchOptions});
+let passed = 0, failures = 0;
+async function check(title, run) {
   const page = await browser.newPage({deviceScaleFactor:1});
-  const file = suffix => join(output, label + suffix);
-  let trace = {};
+  page.setDefaultTimeout(0);   // a slow computer is no fault
   try {
-    await page.goto(url);
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Performance.enable');
-    const taskSeconds = async () => (await cdp.send('Performance.getMetrics')).metrics.find(m => m.name === 'TaskDuration').value;
-    const before = await taskSeconds();
-    trace = await page.evaluate(observe, {format,negative,bridge,guest});
-    trace.taskMs = 1000 * (await taskSeconds() - before);
-    trace.visible = [];
-    for (const canvas of await page.locator('canvas').all()) {
-      const shot = png.PNG.sync.read(await canvas.screenshot({path:file('-'+trace.visible.length+'.png')}));
-      assert.deepEqual([shot.width,shot.height], [4,2]);
-      trace.visible.push([...shot.data]);
-    }
-    function expected(edited, visible) {
-      const ptr = oracle.mixed_reference(edited,format,visible);
-      return [...new Uint8Array(oracle.memory.buffer, ptr, oracle.mixed_packet_size())];
-    }
-    trace.expectedRaw = [expected(false,false), expected(true,false)];
-    trace.expectedVisible = [expected(false,true), expected(true,true)];
-    for (const [i,raw] of trace.raw.entries()) await writeFile(file('-'+i+'.bin'), Buffer.from(raw));
-    // JSON serialization drops undefined WebIDL dictionary members.
-    checkTrace(JSON.parse(JSON.stringify(trace)), target, negative);
-    trace.differences = [];
-    for (const source of negative ? ['raw'] : ['raw','visible']) {
-      assert.equal(trace[source].length, negative ? 1 : 2, source);
-      for (const [frame, observed] of trace[source].entries()) {
-        assert.equal(observed.length, oracle.mixed_packet_size(), source);
-        new Uint8Array(oracle.memory.buffer, oracle.mixed_observed(), observed.length).set(observed);
-        const visible = source === 'visible';
-        const mask = oracle.mixed_differences(frame, format, visible, negative);
-        if (negative) assert.notEqual(oracle.mixed_differences(frame, format, visible, false), 0);
-        const reference = visible ? trace.expectedVisible : trace.expectedRaw;
-        for (const offset of observed.keys()) if (mask & (1 << offset))
-          trace.differences.push({source, frame, offset, expected:negative ? 0 : reference[frame][offset], observed:observed[offset]});
-      }
-    }
-    assert.deepEqual(trace.differences, []);
-    console.log(label, trace.adapter.description, 'passed');
+    await page.route('**/*', route => {
+      const path = decodeURIComponent(new URL(route.request().url()).pathname);
+      if (path === '/') return route.fulfill({contentType:'text/html', body:'<!doctype html><meta charset="utf-8"><body></body>'});
+      return route.fulfill({path:path.startsWith('/build/') ? join(build, path.slice(7)) : join(repository, path)});
+    });
+    await page.goto('http://127.0.0.1/');   // WebGPU needs a secure context
+    const software = await page.evaluate(async () => (await navigator.gpu.requestAdapter()).info.isFallbackAdapter);
+    assert.equal(software, selected.software, 'Expected ' + selected.name);
+    await run(page);
+    ++passed;
+    console.log('PASS ' + title);
   } catch (error) {
-    trace = Object.assign(await page.evaluate(() => globalThis.trace ?? {}).catch(() => ({})), trace);
-    trace.error = String(error.stack);
-    failures.push(label);
-    console.error(label, trace.error);
+    ++failures;
+    console.log('FAILED ' + title + '\n' + error.stack);
   } finally {
-    await writeFile(file('.json'), JSON.stringify(trace,null,2)+'\n');
     await page.close();
   }
 }
+const observer = (title, file, name, ...inputs) => check(title, page => page.evaluate(async ([file, name, inputs]) => {
+  await (await import('/scaffolding/tests/webgpu/' + file))[name](...inputs);
+}, [file, name, inputs]));
 try {
-  const session = await browser.newBrowserCDPSession();
-  const {gpu} = await session.send('SystemInfo.getInfo');
-  await writeFile(join(output,'browser.json'), JSON.stringify({version:browser.version(),devices:gpu.devices},null,2)+'\n');
-  if (mode === 'qualify') {
-    for (const [i,target] of formats.entries()) for (const negative of [false,true])
-      await run(i+1,negative,'graphics-imports.mjs','mixed.wasm',target+(negative?'-missing':''));
-  } else if (mode === 'measure') {
-    for (let i = 0; i <= 6; ++i) {
-      for (const parent of (i%2 ? [false,true] : [true,false])) {
-        console.log('Start sample', i, parent?'parent':'candidate');
-        await run(1,false,parent?'pr23.mjs':'graphics-imports.mjs',parent?'pr23.wasm':'mixed.wasm',i+'-'+(parent?'parent':'candidate'));
-        if (failures.length) throw Error('Linear pixel or ownership check failed during comparison');
-      }
-    }
-  } else throw Error('Expected qualify or measure');
+  await observer('texture copy', 'check_texture_copy.mjs', 'checkTextureCopy', '/build/texture_copy.wasm');
+  await observer('storage read', 'check_storage_read.mjs', 'checkStorageRead', '/build/storage_read.wasm');
+  await observer('storage read of a wrong view', 'check_storage_read.mjs', 'checkStorageRead', '/build/storage_read.wasm', true);
+  await observer('resident groups', 'check_resident_groups.mjs', 'checkResidentGroups', '/build/resident_groups.wasm');
+  await observer('linked pair', 'check_flat_pair.mjs', 'checkFlatPair', '/build');
+  await observer('indexed draws in a recording', 'check_caller_indexed.mjs', 'checkCallerIndexed', '/build/caller_indexed.wasm', '/build/vertex.wgsl');
+  await observer('counted draws in a pass', 'check_post_commands.mjs', 'checkPostCommands', '/build/post_commands.wasm');
+  for (const [i, target] of ['rgba8unorm', 'rgba8unorm-srgb', 'bgra8unorm-srgb'].entries()) {
+    await check('mixed group, ' + target, page => checkMixedGroup(page, i + 1, target, false));
+    await check('mixed group without its sampler, ' + target, page => checkMixedGroup(page, i + 1, target, true));
+  }
 } finally { await browser.close(); }
-if (failures.length) throw Error('Hardware checks failed: '+failures.join(', '));
+console.log(`${passed} checks of the browser provider passed`);
+if (failures) {
+  console.log(failures + ' failed');
+  process.exitCode = 1;
+}

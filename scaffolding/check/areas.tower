@@ -19,6 +19,7 @@ import area_proofs;
 import area_storage;
 import area_stronghold;
 import area_workers;
+import area_browser;
 import area_download;
 import steps;
 
@@ -42,6 +43,7 @@ fn areas(check: Check*): void {
     area_node(check);
     area_proofs(check);
     area_stronghold(check);
+    area_browser(check);
     area_download(check);
     area_storage(check);
     area_memory(check);

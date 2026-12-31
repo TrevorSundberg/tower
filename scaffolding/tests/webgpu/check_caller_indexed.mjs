@@ -5,9 +5,8 @@ function check(value,message) { if (!value) throw Error(message); }
 function same(actual,expected,message) {
   check(JSON.stringify(actual) === JSON.stringify(expected),message+' '+JSON.stringify(actual));
 }
-export async function checkCallerIndexed(wasmUrl, vertexUrl = '/vertex.wgsl', edited = false) {
+export async function checkCallerIndexed(wasmUrl, vertexUrl) {
   const adapter = await navigator.gpu.requestAdapter();
-  check(adapter && !adapter.info.isFallbackAdapter,'Hardware WebGPU adapter required');
   const device = await adapter.requestDevice(), queue = device.queue;
   const program = await WebAssembly.compileStreaming(fetch(wasmUrl));
   const code = await (await fetch(new URL('caller_indexed.wgsl',import.meta.url))).text();
@@ -76,7 +75,7 @@ export async function checkCallerIndexed(wasmUrl, vertexUrl = '/vertex.wgsl', ed
     for (const base of baseOffsets) {
       const commands = device.createBuffer({size:base+40,usage:GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC});
       const index = device.createBuffer({size:16,usage:GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST});
-      for (const mode of (edited ? ['edit'] : ['direct','guest','wrong','directHigh','guestHigh'])) {
+      for (const mode of ['direct','guest','wrong','directHigh','guestHigh']) {
         const high = mode.endsWith('High');
         device.pushErrorScope('validation');
         const session = await openBorrowedGraphics(device,[{path:'caller_indexed.wgsl',wgsl:code}]);
@@ -165,8 +164,7 @@ export async function checkCallerIndexed(wasmUrl, vertexUrl = '/vertex.wgsl', ed
           same(calls('setPipeline').map(p => [p.receiver,p.pipeline]),[[target,selection.pipeline]],'guest pipeline bound');
         }
         same(records,[3,1,0,high ? 65536 : 0,0,3,1,3,-3,0],'GPU argument records');
-        const blue = edited ? 255 : 0;
-        const expected = [high?0:255,high?255:0,blue,255,...(mode==='wrong'?[255,0,0,255]:[0,255,blue,255]),0,0,255,255];
+        const expected = [high?0:255,high?255:0,0,255,...(mode==='wrong'?[255,0,0,255]:[0,255,0,255]),0,0,255,255];
         same(pixels,expected,'mapped canvas');
         if (mode.startsWith('guest')) same(pixels,runs.at(-1).pixels,'same-device control');
         runs.push({base,mode,completed:true,pixels,records,argumentBytes,log});

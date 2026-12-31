@@ -1235,13 +1235,25 @@ site and is what the release recipe calls. `--set reduced` and `--set smoke` run
 fewer. [sets.json](tests/browser/sets.json) lists what they leave out and why,
 and the run prints it with the count. A case that skips itself fails the run.
 
+No browser test has a time limit, because a slow or busy computer needs longer and
+that is no fault. Wait for what has to happen, such as a text in the page or an
+event of a worker, and never for a number of seconds. A test whose browser does
+nothing for four minutes has hung (30 seconds outside of the release run).
+[failure-diagnostics.mjs](tests/browser/failure-diagnostics.mjs) then prints what
+the page shows, closes it, and the test fails with the message of what it waited for.
+
 [gpu-browser.mjs](tests/browser/gpu-browser.mjs) holds the browser's launch flags,
 the choice of the WebGPU adapter and the comparison of pictures for every spec.
 The run takes a hardware adapter if the browser offers one, else Chromium's
 SwiftShader, and prints which. `TOWER_REQUIRE_GPU=1` makes a software adapter an
 error. Set it on machines that have a GPU. A Linux build account then needs a
 Vulkan driver and GPU that Chromium accepts for WebGPU.
-`TOWER_BROWSER_CHANNEL=chrome` uses an installed browser.
+`TOWER_BROWSER_CHANNEL=chrome` uses an installed browser, and `TOWER_BROWSER` names
+the program of any other one. `TOWER_BROWSER_ADAPTER=software` draws on SwiftShader,
+`low-power` and `high-performance` on one of the graphics cards.
+`node playground/tests/browser/gpu-browser.mjs` lists the cards that the browser
+can use. The [complete check](../docs/ci/check.md#graphics-sound-and-windows) draws
+on SwiftShader and on each of them.
 
 If the editor reports `WebGPU adapter unavailable` on a headless Linux runner,
 run `VK_LOADER_DEBUG=error,warn,driver vulkaninfo --summary` as the build

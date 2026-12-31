@@ -1,14 +1,14 @@
 // WebIDL boundary for an application-owned device. Each run reads the same
 // indirect command and attachment back after the submitted work completes.
+// `root` has pair.wasm and the two shaders that are linked into it, vertex.wgsl and fragment.wgsl.
 import {openBorrowedGraphics} from '../../../playground/src/graphics-imports.mjs';
 
 function equal(actual, expected, what) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw Error(what + ': ' + JSON.stringify(actual));
 }
 
-export async function checkFlatPair(root, mismatchVertex, edited) {
+export async function checkFlatPair(root) {
   const adapter = await navigator.gpu.requestAdapter();
-  if (!adapter || adapter.info.isFallbackAdapter) throw Error('hardware adapter required');
   const device = await adapter.requestDevice();
   const text = async url => {
     const response = await fetch(url);
@@ -27,13 +27,13 @@ export async function checkFlatPair(root, mismatchVertex, edited) {
     fragment:{module:f,entryPoint:fe,targets:[{format:'rgba8unorm'}]}, primitive:{topology:'triangle-list'}});
   await device.createRenderPipelineAsync(descriptor(vs,fs,'vs','fs'));
   let mismatch;
-  try { await device.createRenderPipelineAsync(descriptor(await module(await text(mismatchVertex)),fs,'vs','fs')); }
+  try { await device.createRenderPipelineAsync(descriptor(await module(vertex.replaceAll('@location(0)','@location(1)')),fs,'vs','fs')); }
   catch (e) { mismatch = e.message; }
   if (!mismatch || !/location|inter.stage/i.test(mismatch)) throw Error('missing location rejection: ' + mismatch);
 
   const refVertex = await module(await text(new URL('caller_indexed.wgsl', import.meta.url)));
   const refFragment = await module(await text(new URL('flat_reference.wgsl', import.meta.url)));
-  const reference = await device.createRenderPipelineAsync(descriptor(refVertex,refFragment,'vertex_main',edited ? 'edited' : 'stock'));
+  const reference = await device.createRenderPipelineAsync(descriptor(refVertex,refFragment,'vertex_main','stock'));
   const program = await WebAssembly.compileStreaming(fetch(root + '/pair.wasm'));
   const capture = [];
   const sources = new WeakMap();
@@ -96,7 +96,7 @@ export async function checkFlatPair(root, mismatchVertex, edited) {
         dst.unmap();
         const error = await device.popErrorScope();
         if (error) throw Error(error.message);
-        const expected = [green ? 0 : 255,green ? 255 : 0,edited && !green ? 255 : 0,64];
+        const expected = [green ? 0 : 255,green ? 255 : 0,0,64];
         equal(pixels,Array(4).fill(expected).flat(),'flat pixel ' + name);
         equal(args,words,'indirect buffer');
         runs.push({name,guest,indices,completed:true,args,pixels});

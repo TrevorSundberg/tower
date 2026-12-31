@@ -1,0 +1,14 @@
+import tower;
+import library.bytes_types;
+import library.program;
+import .request_content;
+
+// Writes the files that tests/requests_conformance.tower downloads: request_files FOLDER
+
+fn request_files(): i32 {
+    var folder: ByteBuffer = default;
+    if !program_argument(0, &folder) { program_print("Usage: request_files FOLDER"); return 2; }
+    request_content_write(folder.data);
+    return 0;
+}
+program_exit(request_files());

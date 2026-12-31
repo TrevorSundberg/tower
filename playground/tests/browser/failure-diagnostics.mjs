@@ -31,7 +31,50 @@ function displayedExecution() {
   };
 }
 
+// No test has a time limit, because a slow or busy computer needs longer and that is no fault.
+// Only a browser that does nothing although a test still waits has hung. A page at rest with its
+// blinking cursor needs 3 % of a processor, a page at work a whole one. The watch counts looks
+// ten seconds apart and no time, because a computer can sleep in between. It closes the pages, and
+// the test fails with the message of what it waited for. A page that never comes to rest, such as
+// one with an animation, ends by the processor time that the check gives to the step.
+const quietLooks = process.env.TOWER_REQUIRE_BACKENDS === '1' ? 24 : 3, lookSeconds = 10, quietShare = 0.1;
+
+async function watch({browser}, use) {
+  const system = await browser.newBrowserCDPSession();
+  const processorTime = async () => (await system.send('SystemInfo.getProcessInfo')).processInfo
+    .reduce((sum, {cpuTime}) => sum + cpuTime, 0);
+  let before = 0, quiet = 0;
+  const timer = setInterval(async () => {
+    const now = await processorTime().catch(() => Infinity);
+    quiet = Math.abs(now - before) < lookSeconds * quietShare ? quiet + 1 : 0;
+    before = now;
+    if (quiet < quietLooks) return;
+    clearInterval(timer);
+    for (const page of browser.contexts().flatMap(context => context.pages())) {
+      const display = await Promise.race([page.evaluate(displayedExecution).catch(error => error.message),
+        new Promise(resolve => setTimeout(resolve, lookSeconds * 1000, 'the page does not answer'))]);
+      console.error('Tower browser at rest ' + JSON.stringify(display));
+    }
+    const reason = `The browser has done nothing for ${quietLooks * lookSeconds} seconds`;
+    for (const context of browser.contexts()) await context.close({reason});
+  }, lookSeconds * 1000);
+  await use();
+  clearInterval(timer);
+  await system.detach().catch(() => {});
+}
+
 export const test = base.extend({
+  watch:[watch, {auto:true}],
+  // The page's own limits are for people. A late answer on a busy computer must not fail a test.
+  browser:[async ({browser}, use) => {
+    const open = browser.newContext.bind(browser);
+    browser.newContext = async options => {
+      const context = await open(options);
+      await context.addInitScript(() => { globalThis.towerPatience = 1000; });
+      return context;
+    };
+    await use(browser);
+  }, {scope:'worker'}],
   page:async ({page}, use, info) => {
     const started = performance.now(), errors = [];
     function record(kind, detail) {

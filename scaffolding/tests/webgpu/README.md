@@ -1,48 +1,29 @@
-## Resident mixed group on three attachment formats
+# The browser provider on a real WebGPU device
 
-Build from the repository root with the documented Linux x64 bootstrap,
-LLVM 19, and the Playground's Node dependencies installed. Set `CHROMIUM`
-to a WebGPU-capable Chromium executable on the GPU host.
+`check webgpu/` ([how the check works](../../../docs/ci/check.md)) builds these programs and runs them
+in the locked browser without a window, on SwiftShader and on every graphics card that the browser can
+use. `run.mjs` gives each check a fresh page, because the observers replace methods of WebGPU to
+record which calls arrive. They compare mapped bytes, the order of the calls and when resources end.
 
-```sh
-out=$(mktemp -d)
-tc=bootstrap/linux-x64/tower
-for pair in mixed_group:mixed mixed_color_reference:reference; do
-  "$tc" "scaffolding/tests/webgpu/${pair%:*}.tower" --jobs 1 \
-    --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
-    -o "$out/${pair#*:}.wasm"
-done
-cp playground/src/{graphics-imports,host-bytes}.mjs "$out/"
-cp scaffolding/examples/shader_fragment/webgpu/shaders/triangle.wgsl "$out/"
-cp scaffolding/tests/webgpu/mixed_group_fragment.wgsl "$out/"
-echo '<!doctype html><meta charset="utf-8"><body></body>' > "$out/index.html"
-python3 -m http.server 18791 --bind 127.0.0.1 --directory "$out" &
-server=$!
-trap 'kill "$server"; wait "$server"' EXIT
-node scaffolding/tests/webgpu/observe_mixed_group.mjs \
-  http://127.0.0.1:18791/index.html "$out/reference.wasm" "$out/results"
-```
+| Check | Program | What it holds against a reference |
+| --- | --- | --- |
+| texture copy | `texture_copy.tower` | Copies between buffers and a texture with offsets and padded rows |
+| storage read | `storage_read.tower` | A storage texture that a fragment reads, edited between two draws, and the error for a view of the wrong format |
+| resident groups | `resident_groups.tower` | One pipeline over four frames with two groups. Nothing ends before its own frame is complete |
+| linked pair | `pair_app.tower` | Two shaders that were compiled apart and linked, with an indexed indirect draw |
+| indexed draws in a recording | `caller_indexed.tower` | Draws into an encoder that belongs to the page, up to 121 MiB into the buffer of arguments |
+| counted draws in a pass | `post_commands.tower` | Draws into an open pass of the page, with a count from the GPU or from a bundle |
+| mixed group | `mixed_group.tower` | A uniform, a texture with three dimensions and a sampler in one group, for three formats |
 
-The observer opens a fresh hardware device per case. It retains a separate
-copy submission for the missing-sampler control so an invalid draw cannot
-invalidate the readback. The positive case holds the first queue notification
-through the second submission. Between draws it requests a replacement
-with unsigned integer color output and checks the pipeline actually
-rebound by the second pass.
+The mixed group holds the first queue notification through the second submission. Between its draws it
+requests a replacement with unsigned integer color output and checks which pipeline the second pass
+really binds. It runs once without its sampler. A separate copy submission then shows that the draw
+left the attachment untouched. The reference comes from `mixed_color_reference.tower`, which works on
+the processor. Devices round the sRGB curve either way, so bytes that went through it may differ by one.
 
-The CPU reference takes PR 23's two linear packets and applies PR 21's
-transfer function. It compares all bytes of the mapped attachment and
-decoded canvas screenshot. The command exits nonzero on any failed arm and
-keeps the trace, PNGs, raw rows and byte offsets. On host 12, blue at (1,1)
-was 160 on both sRGB targets, against 159 in the reference. Both linear
-frames and all three missing-sampler controls passed.
-
-For the matched linear comparison, copy PR 23's verified `serve/mixed.wasm`
-to `$out/pr23.wasm` and its `serve/graphics-imports.mjs` to `$out/pr23.mjs`.
-Append `measure` to the observer command and use a separate results directory.
-Both arms draw the same two packets, attempt the same rejected replacement,
-and undergo the same mapping, screenshot and ownership checks. Sample zero
-warms the browser. Samples one through six alternate order on one idle GPU.
+`borrowed_history.tower` needs a lookup table that is not in this repository, `first_instance.mjs` a
+website and native pictures of the same scene, and `observe_srgb_attachment.mjs` two archives of one
+measurement ([notes](srgb_attachment.md)). They run only by hand.
 
 ## Indexed Tower vertex and flat RGB fragment
 
@@ -59,77 +40,24 @@ the application’s memory shader descriptor. Independent package builds supply
 the reference bytes and textual receipts for the device observer.
 The browser entries are `vs` and `fs`, and both Vulkan entries are `main`.
 
-Run these commands from the checkout root with LLVM 19, GNU Make, SPIRV-Tools,
-a Vulkan loader and the Khronos validation layer installed.
+The check compiles each shader three times: as a file with its receipt, as an object with
+`--emit shader-object`, which `pair.wasm` links, and inside `caller_indexed.wasm` through the selector
+that this program imports. `linked_once.tower` finds the header and the bytes of the file exactly once
+in the finished program. By hand:
 
 ```sh
-out=$(mktemp -d)
-bash playground/scripts/build_linux_x64.sh "$out/compiler"
-export TOWERC="$out/compiler/tower" SDK=/usr SYSROOT=/ CC=clang-19
-rules="$PWD/scaffolding/tests/webgpu/Makefile"
-mkdir "$out/stock"
-make -C "$out/stock" -f "$rules" check-pair caller.wasm
-(cd "$out/stock" && ./native_pair && od -An -tx1 device.rgba)
+for stage in vertex fragment; do
+  tower "scaffolding/tests/webgpu/pair_${stage}_stage.tower" --emit shader-object --webidl \
+    --target wasm32-unknown-unknown --foundation scaffolding/foundation.tower \
+    --providers scaffolding/library/graphics/providers/catalog.tower -o "$stage.o"
+done
+tower scaffolding/tests/webgpu/pair_app.tower --target wasm32-unknown-unknown \
+  --foundation scaffolding/foundation.tower --link vertex.o --link fragment.o -o pair.wasm
 ```
 
-The fenced image contains four copies of `ff 00 00 40`. The 20-byte
-`device.args` file is the GPU copy of the indexed draw record. `ROTATE=1`
-rotates the first vertex and `HIGH=1` raises its effective index to 65536.
-Each produces four copies of `00 ff 00 40`. Compare `bound_vertex.spv`
-and `bound_fragment.spv` with the corresponding compiled packages.
-
-To work on a private variant, copy the fixture's `.tower` files into one
-source directory. Point `shader_dir` at it. Stage imports, including new
-helper modules, resolve there. Use `pair_app.tower` for browser application
-edits and `native_pair_app.tower` for Linux application edits. Use
-`pair.wasm native_pair` to build just the applications. After an app edit
-the link reads the accepted stage objects. With `TRACE=--timings` the
-driver prints `shaderRequest` at selection and `shaderEmit` on entry to
-the emitter. An unchanged Make invocation runs no compiler.
-
-```sh
-mkdir "$out/src" "$out/edit"
-cp scaffolding/tests/webgpu/*.tower "$out/src/"
-sed -i 's/flat_location(0)/flat_location(3)/' "$out/src"/indexed_{vertex,fragment}.tower
-make -C "$out/edit" -f "$rules" -j4 --output-sync=target JOBS=4 TRACE=--timings \
-  shader_dir="$out/src" LOCATION=3 check-pair
-```
-
-`check-pair` reconstructs each standalone receipt, then finds the complete
-eight-byte header and module exactly once in each corresponding object and
-image. Each object defines one byte accessor. Its depfile tracks its selector,
-the import closure, provider and selected shader tools. The application depfile
-tracks its source closure, linked objects and runtime. Each target has a
-separate config file recording tool selections and flags. GNU `stat -L`
-records the compiler and shader tools' filesystem identities, including inode
-and change time. One Make invocation owns each output directory. Inputs must
-stay fixed during a build. Source and resource invalidation uses normal Make
-timestamps. If an old depfile names a removed input and Make cannot resolve
-it, remove that output's `.d` file to rediscover its prerequisites.
-
-For a one-shot build, compile either original entry with the same target and
-provider flags as its selector. For instance, from the checkout root:
-
-```sh
-"$TOWERC" "$out/src/pair.tower" --foundation scaffolding/foundation.tower \
-  --providers scaffolding/library/graphics/providers/catalog.tower \
-  --target wasm32-unknown-unknown --webidl --jobs 1 -o "$out/single.wasm"
-```
-
-For the relocation and edit, copy the two selectors and both
-`indexed_*.tower` stages to a private shader directory. Set both locations
-to 3, then build with `shader_dir=/absolute/path/to/shaders`. Change
-`color.b = input.b` to `color.b = input.r` in the fragment alone. The
-negative-base draw then gives `ff 00 ff 40`. A differing location rejects
-the pipeline. A bad field name rejects the source and preserves the previous
-stage bytes, manifests and application.
-
-In a loopback document, serve the two WGSL artifacts and `pair.wasm` under
-each variant's URL. Keep the checkout-relative paths to
-`check_flat_pair.mjs`, `flat_reference.wgsl`, `caller_indexed.wgsl`, and the
-Playground graphics imports. Run `checkFlatPair('/stock',
-'/relocated/vertex.wgsl', false)`, reverse the paths for the relocated pair,
-and use `checkFlatPair('/edit', '/stock/vertex.wgsl', true)` for the edit.
-The function compares all four mapped pixels and all indirect words after
-completion and verifies both module inputs at pipeline creation. The separate
-`checkCallerIndexed` still uses the resource-consuming fragment.
+After an edit of the application only the last command is needed. A differing location in one of the
+two declarations rejects the pipeline. For Vulkan give the stages `--api vulkan --shader-tools SDK`
+and link `native_pair_app.tower` with the loader. That program writes the fenced picture to
+`device.rgba`, four times `ff 00 00 40`, and the GPU copy of the draw record to `device.args`.
+`ROTATE=1` rotates the first vertex and `HIGH=1` raises its effective index to 65536, and both give
+four times `00 ff 00 40`.

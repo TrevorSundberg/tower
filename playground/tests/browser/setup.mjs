@@ -5,5 +5,5 @@ import startReleaseServer from '../../scripts/serve.mjs';
 export default async function setup(config) {
   await selectAdapter();
   // A release run owns its server. Explicit URLs and interactive runs use Playwright's ordinary server selection.
-  if (!config.webServer && process.env.TOWER_TEST_URL === undefined) return startReleaseServer(config);
+  if (!config.webServer && process.env.TOWER_TEST_URL === undefined) return startReleaseServer();
 }

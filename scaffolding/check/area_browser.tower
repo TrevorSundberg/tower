@@ -1,0 +1,150 @@
+import tower;
+import library.text_builder;
+import build;
+import steps;
+
+// What runs in a browser: Tower programs as web pages, the bridge between Tower and
+// JavaScript, and the pages of the website. The browser shows no window and plays no sound.
+//
+// Everything runs on SwiftShader, which draws on the processor of every computer. {browser} has
+// to be the version that playground/package.json locks.
+
+fn area_browser(check: Check*): void {
+    set(check, "browser", "{chromium}/chrome-headless-shell{exe}");
+    set(check, "pages", "{repo}/playground/tests/browser");
+    tool(check, "browser/cards", "tests/platform/browser_cards.tower");
+    bridge(check);
+    linked_entries(check);
+    browser_provider(check);
+    program_pages(check);
+}
+
+fn line_of(first: u8*, second: u8*, third: u8*): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(first).text(second).text(third);
+    return check_copy(line.span());
+}
+
+// A program as {build}/NAME.wasm. `options` ends the command.
+fn web_program(check: Check*, name: u8*, source: u8*, options: u8*): void {
+    set(check, "web-program", name); set(check, "source", source);
+    step(check, {name: "{web-program}.wasm", makes: "{web-program}.wasm", depfile: "{build}/{web-program}.wasm.d", memory: 900,
+        run: line_of("{tower} {scaffolding}/{source} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --target wasm32-unknown-unknown",
+            " -o {build}/{web-program}.wasm --depfile {build}/{web-program}.wasm.d ", options), ..default});
+}
+
+// A step that starts the browser on SwiftShader. Its command starts what TOWER_BROWSER names,
+// on what TOWER_BROWSER_ADAPTER says, and prints a line "uses: ".
+fn on_swiftshader(check: Check*, row: Step): void {
+    row.reads = line_of(row.reads, " {chromium} {pages}/gpu-browser.mjs", " {state}/node_modules/@playwright {state}/node_modules/playwright {state}/node_modules/playwright-core");
+    row.with = line_of("TOWER_BROWSER={browser} TOWER_BROWSER_ADAPTER=software ", row.with ?? "", "");
+    row.shows = line_of("uses: google · swiftshader\n", row.shows, "");
+    step(check, row);
+}
+
+// ---- library/js: Tower programs that call JavaScript ----
+
+fn bridge(check: Check*): void {
+    set(check, "bridge", "{scaffolding}/tests/js_bridge");
+    web_program(check, "bridge/bridge_checks", "tests/js_bridge/bridge_checks.tower", "");
+    web_program(check, "bridge/await_checks", "tests/js_bridge/await_checks.tower", "");
+    web_program(check, "bridge/fiber_checks", "tests/js_bridge/fiber_checks.tower", "");
+    web_program(check, "bridge/mixed_checks", "tests/js_bridge/mixed_checks.tower", "");
+    bridge_step(check, "a module", "run.mjs {build}/bridge/bridge_checks.wasm", "all bridge checks passed");
+    bridge_step(check, "CommonJS", "run.cjs {build}/bridge/bridge_checks.wasm", "all bridge checks passed\n(CommonJS)");
+    bridge_step(check, "await", "await_run.mjs {build}/bridge/await_checks.wasm", "await checks passed");
+    // Fibers need JavaScript Promise Integration, which the browser has.
+    on_swiftshader(check, {name: "bridge/in the browser on SwiftShader", run: "{node} {bridge}/browsers.mjs {build}/bridge/bridge_checks.wasm",
+        reads: "{bridge} {scaffolding}/library/js {build}/bridge", shows: "fiber checks passed\nmixed fiber and await checks passed",
+        threads: 2, memory: 900, ..default});
+}
+fn bridge_step(check: Check*, name: u8*, command: u8*, shows: u8*): void {
+    set(check, "what", name);
+    step(check, {name: "bridge/in Node: {what}", run: line_of("{node} {bridge}/", command, ""), reads: "{bridge} {scaffolding}/library/js",
+        shows: shows, ..default});
+}
+
+// ---- Shaders that a program for the web has in itself ----
+
+fn linked_entries(check: Check*): void {
+    web_program(check, "webgpu/linked_entries", "tests/webgpu/linked_entries/check.tower",
+        "--webidl --providers {scaffolding}/library/graphics/providers/catalog.tower");
+    step(check, {name: "webgpu/linked entries", run: "{node} {scaffolding}/tests/webgpu/linked_entries/run.mjs {build}/webgpu/linked_entries.wasm",
+        reads: "{repo}/playground/tests/guest_text.mjs", prints: "Linked WebGPU package entries passed", ..default});
+}
+
+// ---- What library/graphics/providers/webgpu_browser.tower does with a real device ----
+
+fn browser_provider(check: Check*): void {
+    set(check, "webgpu", "{scaffolding}/tests/webgpu");
+    var programs: u8*[6] = {"texture_copy", "storage_read", "resident_groups", "post_commands", "mixed_group", "mixed_color_reference"};
+    foreach (var name in &programs) { set(check, "guest", name); web_program(check, "webgpu/{guest}", "tests/webgpu/{guest}.tower", ""); }
+    // The same two shaders as files, as objects that one program links, and one of them compiled
+    // together with the program that uses it.
+    web_program(check, "webgpu/pair", "tests/webgpu/pair_app.tower", "--link {build}/webgpu/vertex.o --link {build}/webgpu/fragment.o");
+    web_program(check, "webgpu/caller_indexed", "tests/webgpu/caller_indexed.tower", "--webidl --providers {scaffolding}/library/graphics/providers/catalog.tower");
+    tool(check, "webgpu/linked-once", "tests/webgpu/linked_once.tower");
+    var stages: u8*[2] = {"vertex", "fragment"};
+    foreach (var stage in &stages) {
+        set(check, "stage", stage);
+        stage_step(check, "webgpu/{stage}.wgsl", "select_{stage}.tower --emit shader --shader-stage {stage} --shader-asset {stage} --symbol selected_{stage}", " webgpu/{stage}.wgsl.manifest");
+        stage_step(check, "webgpu/{stage}.o", "pair_{stage}_stage.tower --emit shader-object", "");
+        linked_once(check, "pair");
+    }
+    set(check, "stage", "vertex");
+    linked_once(check, "caller_indexed");
+    on_swiftshader(check, {name: "webgpu/browser provider on SwiftShader", run: "{node} {webgpu}/run.mjs {build}/webgpu",
+        reads: "{webgpu} {build}/webgpu {scaffolding}/examples/shader_fragment/webgpu/shaders/triangle.wgsl {repo}/playground/src/graphics-imports.mjs {repo}/playground/src/host-bytes.mjs {state}/node_modules/pngjs",
+        shows: "13 checks of the browser provider passed", threads: 2, memory: 900, ..default});
+}
+fn stage_step(check: Check*, file: u8*, command: u8*, more: u8*): void {
+    set(check, "file", file);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {webgpu}/").text(command).text(" --target wasm32-unknown-unknown --webidl --providers {scaffolding}/library/graphics/providers/catalog.tower");
+    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/{file} --depfile {build}/{file}.d");
+    step(check, {name: "{file}", run: line_text(&line), makes: line_of("{file}", more, ""), depfile: "{build}/{file}.d", memory: 900, ..default});
+}
+fn linked_once(check: Check*, program: u8*): void {
+    set(check, "guest", program);
+    step(check, {name: "webgpu/{guest} has its {stage} shader", reads: "{build}/webgpu/{stage}.wgsl.manifest", prints: "PASS linked once",
+        run: "{build}/webgpu/linked-once{exe} {build}/webgpu/{guest}.wasm {build}/webgpu/{stage}.wgsl {stage} 0", ..default});
+}
+
+// ---- Programs with a window, sound, files and graphics, as pages ----
+
+fn program_pages(check: Check*): void {
+    page_program(check, "window_conformance", "tests");
+    page_program(check, "audio_conformance", "tests");
+    page_program(check, "requests_conformance", "tests");
+    page_program(check, "closing_conformance", "tests");
+    page_program(check, "gpu_device_conformance", "tests");
+    page_program(check, "window_report", "tools");
+    page_program(check, "screen_picture", "tools");
+    // Every program has the same page, as docs/browser-programs.md says.
+    step(check, {name: "pages/page.html", makes: "pages/page.html", reads: "{scaffolding}/library {scaffolding}/host {scaffolding}/tower.tower {scaffolding}/types.tower {scaffolding}/bedrock.tower",
+        run: "{check} do save {build}/pages/page.html {tower} {scaffolding}/tools/program_page.tower --interpret --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower", ..default});
+    tool(check, "pages/request-files", "tests/pages/request_files.tower");
+    step(check, {name: "pages/request content", run: "{build}/pages/request-files{exe} '{build}/pages/request content'", makes: "'pages/request content'", ..default});
+    var row = browser_tests("program-pages.spec.mjs");
+    row.name = "pages/programs on SwiftShader";
+    row.reads = line_of(row.reads, " {pages}/program-pages.spec.mjs {build}/pages", "");
+    row.with = "TOWER_PAGES={build}/pages TOWER_REQUIRE_BACKENDS=1";
+    row.shows = "9 passed";
+    row.threads = 2;
+    row.memory = 900;
+    on_swiftshader(check, row);
+}
+fn page_program(check: Check*, name: u8*, folder: u8*): void {
+    set(check, "page", name); set(check, "folder", folder);
+    web_program(check, "pages/{page}", "{folder}/{page}.tower", "--no-optimize --webidl --providers {scaffolding}/host/targets.tower");
+}
+
+// ---- Playwright's tests ----
+
+// The command for a file of tests in playground/tests/browser. Without the folder, "projects"
+// would also run "graphics-projects". A row adds what the file reads.
+fn browser_tests(file: u8*): Step {
+    return {run: line_of("{node} {state}/node_modules/@playwright/test/cli.js test --config {repo}/playground/playwright.config.mjs --output results",
+        " --workers=1 --reporter=list,{pages}/skip-reporter.mjs browser/", file),
+        reads: "{pages}/setup.mjs {pages}/skip-reporter.mjs {pages}/failure-diagnostics.mjs {repo}/playground/scripts/serve.mjs {repo}/playground/package.json", ..default};
+}

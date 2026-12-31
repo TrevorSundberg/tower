@@ -608,51 +608,16 @@ function. The function takes the full unsigned device index and writes
 maps the last three fields to one flat vec3f. The WebGPU package flips the
 finished Vulkan Y coordinate. `caller_indexed.wgsl` supplies the separately
 compiled reference fragment and both stages of the independent direct draw.
-The guest reads its generated WGSL from a static Wasm byte span.
+The guest reads its WGSL from its own image, where the selector that it imports has put it.
 
-From the checkout root, with the development compiler's Linux LLVM 19
-toolchain and Vulkan SDK installed, build and serve the 3×1 hardware check.
-
-```bash
-bash playground/scripts/build_linux_x64.sh build/caller-driver
-site="$PWD/build/caller-recording/site"
-mkdir -p "$site"/{playground/src,scaffolding/tests/webgpu}
-make -C "$site" -f "$PWD/scaffolding/tests/webgpu/Makefile" \
-  TOWERC="$PWD/build/caller-driver/tower" CC="${CC:-clang-19}" \
-  SYSROOT="${TOWER_SYSROOT:-/}" SDK="${SDK:-/usr}" all
-spirv-val --target-env vulkan1.1 "$site/vertex.spv"
-spirv-dis "$site/vertex.spv" -o "$site/vertex.spvasm"
-cp playground/src/{graphics-imports,host-bytes}.mjs "$site/playground/src/"
-cp scaffolding/tests/webgpu/{check_caller_indexed.mjs,caller_indexed.wgsl} "$site/scaffolding/tests/webgpu/"
-python3 -m http.server 19762 --bind 127.0.0.1 --directory "$site"
-```
-
-Open `http://127.0.0.1:19762/` in a hardware WebGPU browser and run
-
-```js
-const {checkCallerIndexed} = await import('/scaffolding/tests/webgpu/check_caller_indexed.mjs');
-await checkCallerIndexed('/caller.wasm');
-```
-
-At bases 0 and 126641344, expect red, green, blue. Repeating the first
-record gives red, red, blue. Adding 65536 to the first base vertex gives
-green, green, blue. The compact case requires maxBufferSize ≥ 126641384.
-Each run returns the argument bytes, both module identities for guest draws,
-pass and pipeline bindings, submit, completion, retirement and pixel bytes.
-A separate pipeline request moves the output to location one and must reject.
-
-To exercise the third component, copy `select_vertex.tower` and
-`indexed_vertex.tower` from the fixture directory into a private directory.
-Change `output.b = 0.0;` to `output.b = 1.0;`. Run the same Make target
-in a fresh output directory with `shader_dir=/absolute/path/to/edited/sources`.
-Serve its Wasm and WGSL under `/edited/` and run
-
-```js
-await checkCallerIndexed('/edited/caller.wasm','/edited/vertex.wgsl',true);
-```
-
-Both edited guest draws return magenta, cyan, blue. The frozen fragment
-and the arguments are identical to the ordinary run.
+`check webgpu/` builds the 3×1 picture and draws it in the locked browser
+([checks of the browser provider](../../tests/webgpu/README.md)). At bases 0 and
+126641344 it expects red, green, blue. Repeating the first record gives red, red,
+blue. Adding 65536 to the first base vertex gives green, green, blue. The second
+base requires maxBufferSize ≥ 126641384. The check also compares argument bytes,
+module identities for guest draws, pass and pipeline bindings, submit, completion
+and retirement. A separate pipeline request moves the output to location one and
+must reject.
 
 ## Record into an application's active WebGPU pass
 
@@ -743,28 +708,7 @@ six-word diagnostic copy only after submission completes.
 [Typed commands](../../library/graphics/providers/webgpu_active_pass.tower) ·
 [Caller, producer, cache and byte checks](../../tests/webgpu/check_post_commands.mjs)
 
-Run the public fixture from the checkout root with the documented Linux x64
-bootstrap and LLVM tools on PATH.
-
-```sh
-mkdir -p build/post_commands/site/{playground/src,scaffolding/tests/webgpu}
-bootstrap/linux-x64/tower scaffolding/tests/webgpu/post_commands.tower --jobs 1 \
-  --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
-  -o build/post_commands/site/post.wasm
-cp playground/src/{graphics-imports,host-bytes}.mjs build/post_commands/site/playground/src/
-cp scaffolding/tests/webgpu/{caller_indexed.wgsl,post_commands.wgsl,check_post_commands.mjs} build/post_commands/site/scaffolding/tests/webgpu/
-node --test playground/tests/{webgpu-active-pass,webgpu-resident-handles,shader-grid}.test.mjs
-python3 -m http.server 19872 --bind 127.0.0.1 --directory build/post_commands/site
-```
-
-Open the loopback site in a hardware WebGPU browser. For native MDI use a
-Chromium build and launch configuration that expose
-`chromium-experimental-multi-draw-indirect`. The test always opens a device
+`check webgpu/` runs it, and `node --test playground/tests/{webgpu-active-pass,webgpu-resident-handles,shader-grid}.test.mjs`
+tests the same methods without a device. Native MDI needs a Chromium that exposes
+`chromium-experimental-multi-draw-indirect`. The check always opens a device
 without that grant and additionally requests it when advertised.
-The result includes granted features, driver identity, direct and guest
-command traces, mapped signed words, stored pixels and retirement records.
-
-```js
-const {checkPostCommands} = await import('/scaffolding/tests/webgpu/check_post_commands.mjs');
-await checkPostCommands('/post.wasm');
-```

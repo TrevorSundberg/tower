@@ -24,12 +24,15 @@ export fn mixed_reference(edited: bool, format: u32, visible: bool): u8* {
 }
 
 // One bit per byte in this 4x2 packet. A rejected submission leaves its
-// fresh attachment zero, including alpha.
+// fresh attachment zero, including alpha. Devices round the sRGB curve
+// either way, so a byte that went through it may differ by one.
 export fn mixed_differences(edited: bool, format: u32, visible: bool, missing: bool): u32 {
     var reference = mixed_reference(edited, format, visible);
+    var rounding = missing || format == GpuRgba8Unorm ? 0 : 1;
     var differences: u32 = 0;
     for (var i: usize = 0; i < mixed_packet_size(); ++i) {
-        if observed[i] != (missing ? 0 : reference[i]) { differences |= 1 << convert(u32, i); }
+        var error = convert(i32, observed[i]) - (missing ? 0 : convert(i32, reference[i]));
+        if error > rounding || error < -rounding { differences |= 1 << convert(u32, i); }
     }
     return differences;
 }

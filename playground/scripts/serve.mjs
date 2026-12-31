@@ -28,14 +28,16 @@ async function serve(request, response) {
 
 // Playwright runs global setup in its runner. The listening socket then has
 // the same process lifetime as the release checks, including an abrupt exit.
-export default async function startReleaseServer(config) {
-  const { hostname, port } = new URL(config.projects[0].use.baseURL);
+// The system picks a free port, so that several checks can run at the same time.
+// The test processes start later and read the address from TOWER_TEST_URL.
+export default async function startReleaseServer() {
   // A reload can take longer than an idle socket's lifetime. Let teardown
   // close these connections so a fixture request cannot race that timer.
   const server = http.createServer({keepAliveTimeout: 0}, serve);
   const ready = once(server, 'listening');
-  server.listen(Number(port), hostname);
+  server.listen(0, '127.0.0.1');
   await ready;
+  process.env.TOWER_TEST_URL = `http://127.0.0.1:${server.address().port}`;
   return () => new Promise((resolve, reject) => {
     server.close(error => error ? reject(error) : resolve());
     server.closeAllConnections();

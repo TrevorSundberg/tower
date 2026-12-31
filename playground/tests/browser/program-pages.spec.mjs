@@ -1,4 +1,5 @@
-// Runs Tower programs as web pages. scaffolding/tests/pages/build_pages.tower builds them.
+// Runs Tower programs as web pages. TOWER_PAGES names the folder with the programs, see
+// scaffolding/check/area_browser.tower. The old check builds them in build/pages.
 import http from 'node:http';
 import path from 'node:path';
 import {readFile} from 'node:fs/promises';
@@ -6,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {test, expect} from './failure-diagnostics.mjs';
 import {browserOptions, chooseAdapter} from './gpu-browser.mjs';
 
-const pages = fileURLToPath(new URL('../../../build/pages/', import.meta.url));
+const pages = (process.env.TOWER_PAGES ?? fileURLToPath(new URL('../../../build/pages', import.meta.url))) + '/';
 
 // An ordinary server for the folder. Each program's page is the same page.html.
 const server = http.createServer(async ({url, headers}, response) => {
@@ -42,9 +43,9 @@ for (const [address, last] of [['window_conformance.html', /^PASS window/],
 
 test('runs the GPU program after a probe without an adapter @desktop-only', async ({playwright}) => {
   const hardwareArgs = ['--disable-gpu', '--disable-software-rasterizer'];
-  await expect(chooseAdapter({software:true, required:true})).rejects.toThrow('TOWER_REQUIRE_GPU=1');
+  await expect(chooseAdapter({adapter:'software', required:true})).rejects.toThrow('TOWER_REQUIRE_GPU=1');
   // Exercise automatic fallback even when the main run has selected an adapter.
-  const chosen = await chooseAdapter({hardwareArgs, software:false, required:false});
+  const chosen = await chooseAdapter({hardwareArgs, adapter:'hardware', required:false});
   expect(chosen.adapter).toBe('software');
   const {channel, launchOptions} = browserOptions(chosen.adapter);
   const browser = await playwright.chromium.launch({channel, ...launchOptions});
