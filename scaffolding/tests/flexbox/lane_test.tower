@@ -249,3 +249,32 @@ test() {
         }
     }
 }
+
+// At 8192 the relative inset rounds to half a point if added before
+// mirroring. The second lane starts at physical zero in RTL.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.grid_lanes = true;
+    var tracks: FlexTrack[2] = default;
+    tracks[0].min = { unit: FlexTrackUnit.Points, value: 8192 };
+    tracks[1].min = { unit: FlexTrackUnit.Points, value: 1 };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 2 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.direction = FlexDirection.Rtl;
+    root.display_lanes = true;
+    root.grid = &grid;
+    var area: FlexGrid = default;
+    area.columns.start.value = 2;
+    var item = flex_edit(&tree, flex_add(&tree, 1));
+    item.grid = &area;
+    item.width = flex_points(1);
+    item.height = flex_points(1);
+    flex_set(&item.inset, FlexEdge.Start, flex_points(0.500244140625));
+    flex_layout(&tree, 1, 8193, 1, FlexDirection.Rtl);
+    assert(nodes[1].layout.position.left == -1, "RTL lane inset snaps past the half pixel");
+    tree.scale = 0;
+    flex_layout(&tree, 1, 8193, 1, FlexDirection.Rtl);
+    assert(nodes[1].layout.position.left == -0.500244140625);
+}

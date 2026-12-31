@@ -417,9 +417,17 @@ be replaced with a detached copy. The swap keeps a clean parent clean.
 The displaced child retains its owner for notifications but no longer
 participates in layout. To undo a swap, pass the displaced child back
 to the same owner while the two children are still equivalent. The
-replacement then becomes the displaced child. A different owner or a
-duplicate entry is rejected. Freeing a displaced child dirties the
-parent and leaves the active child in place. Release displaced children before their owners.
+replacement then becomes the displaced child. A displaced child cannot
+move to another owner by a swap. Freeing it dirties the parent and leaves
+the active child in place. Release displaced children before their owners.
+
+A swap can also take a child still listed by a different owner.
+The old owner keeps its list and borrows the child. The new owner
+receives future dirty notifications. Reserve enough links for the
+old owner's entire list unless it already uses links. Cycles, duplicate
+entries and insufficient storage reject the swap without changing the
+tree. Keep the transferred child alive until all borrowers release it.
+
 Use `flex_insert_shared`
 to add a subtree already owned elsewhere. During layout the library
 copies shared children on demand. The owner's optional `config.clone`
@@ -1632,6 +1640,11 @@ in the owner suite. `open` has no credited equivalent.
   A label of width 10.75 rounds to 11 while the borrowed sibling
   remains at 10.75. Keep displaced children outside the walk. Check
   release and reinsertion below transparent and hidden wrappers.
+- [x] Restore a live child to a shallow copy with a [slot swap](../scaffolding/tests/flexbox/children_test.tower).
+  Check both child lists, the two owner pointers and the dirty and
+  new-layout flags. With enough links the original list borrows
+  the child. A subsequent edit dirties only the new owner. Without
+  enough links both lists remain intact.
 - [ ] Extend the shallow copy comparison to more sibling groups,
   cross-only constraints, mixed callbacks and deeper shared ancestors.
 - [x] Use `clone_display --row` to check the same panel beside a
@@ -1914,7 +1927,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 608 unit tests.
+  run separately from the 612 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2181,6 +2194,23 @@ in the owner suite. `open` has no credited equivalent.
   backup path gives the same node and diagnostic logs as direct layout.
   The portable tests cover policy replacements, link recycling and
   failure during minimum measurement before another branch is cloned.
+- [x] Query the [baseline](../scaffolding/library/flexbox/baseline_test.tower)
+  of two measured children before layout, as in
+  `calculate_baseline_ignores_children_after_first_line`. The first
+  child's top of 4 and height of 20 give 24. The second line's
+  reference callback receives no calls.
+- [x] Compare an [RTL lane](../scaffolding/tests/flexbox/lane_test.tower)
+  at the end of an 8,193-point strip. Mirroring before the relative
+  inset preserves the unrounded left of −0.500244140625. It snaps
+  to −1 at scale 1. Both values match the C++ getters.
+- [x] Check the first sibling from a nested grid baseline before and
+  after placement. Compare direction and left position on all four
+  calls in a cold layout. On shallow copies, 16 histories with two
+  consecutive baseline failures matched C++ across 1,440 observations,
+  118 baselines and 36 measurements. Twelve histories alternating
+  rejected labels matched 876 observations and 127 measurements in
+  each x64 sizing mode. The [two portable regressions](../scaffolding/library/flexbox/errors_test.tower)
+  check the intermediate position and padding inside callbacks.
 - [ ] Extend shared retries to deeper mixed grids and arbitrary clone
   policies, including changes to callback state across multiple failures.
   Validate exception handling on additional hosts.
@@ -2738,23 +2768,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 303 library tests, the 241 checks in the
+Run the 305 library tests, the 242 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 54 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
-six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
+seven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-70 lifecycle tests, 32 distribution tests, 88 event tests, 46 style tests
+71 lifecycle tests, 32 distribution tests, 88 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 608 declarations with one and
+compiler's semantic memory budget. CI runs these 612 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 112 layout checks
   and 245 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 135 style, configuration and event checks
-  and 116 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 138 style, configuration and event checks
+  and 117 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the

@@ -3738,11 +3738,14 @@ fn flex_grid_widths(tree: FlexTree*, node: FlexNode*, head: usize,
         for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
             var child = flex_node(tree, id);
             if flex_grid_intrinsic_ratio(tree, child) { continue; }
-            // An earlier row pass may have resolved percentage margins
-            // at the old width. Each column pass starts with no width.
-            if rank == 1 { flex_prepare(child, FlexUndefined, node.layout.direction); }
             var queries = flex_grid_queries(columns, child, child.item.column, inner.width, rank, &pending);
-            if !flex_grid_needs_size(queries) { continue; }
+            var measure = flex_grid_needs_size(queries);
+            if rank != 1 && !measure { continue; }
+            // Start each column pass with indefinite margins. A sibling
+            // can read this item's old direction until its first query.
+            var prior_direction = child.layout.direction;
+            flex_prepare(child, FlexUndefined, node.layout.direction);
+            if !measure { child.layout.direction = prior_direction; continue; }
             var height = resolved ? flex_measure_span(rows, child.item.row) :
                 flex_known_height(rows, child.item.row, inner.height);
             // Each contribution has this row's offer. Apply track limits
@@ -3781,8 +3784,14 @@ fn flex_grid_probe_height(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, id:
     } else {
         height = flex_measure_leaf(tree, child, area, area, request, false, FlexReason.Child).height;
     }
-    return flex_bound(child, false, flex_or(height, 0), FlexUndefined)
+    var outer = flex_bound(child, false, flex_or(height, 0), FlexUndefined)
         + flex_span(child.layout.margin, false);
+    // A cached preview uses the current margins for its contribution.
+    // The next cell still sees the edges from the last rejected offer.
+    if !publish && tree.retain_completed && child.rejected_edges && !child.measured_edges {
+        flex_prepare(child, child.history.edge_width, child.last_direction);
+    }
+    return outer;
 }
 
 // Resolving the columns gives text a wrapping width and provides the
@@ -3966,6 +3975,18 @@ fn flex_grid_publish(tree: FlexTree*, node: FlexNode*, first_hidden: usize, inne
     node.layout.raw = box_size;
 }
 
+// Mirror before adding a relative inset. Adding the inset to a long
+// track first can erase the fraction that decides pixel rounding.
+fn flex_grid_position(child: FlexNode*, width: f32, area_width: f32, rtl: bool, x: f32, y: f32): void {
+    var shift = flex_offset_in(child, true, area_width, rtl);
+    child.origin.left = rtl ? width - child.layout.raw.width - x - shift : x + shift;
+    child.origin.top = y;
+    // Later callbacks can read these edges before the rounding pass.
+    // Right and bottom can still describe an earlier flex layout.
+    child.layout.position.left = child.origin.left;
+    child.layout.position.top = child.origin.top;
+}
+
 fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*, strip: FlexStrip*,
     owner: FlexSize, request: FlexSize, preview: bool, first_hidden: usize): void {
     flex_init_lanes(tree, flow.first, strip);
@@ -4052,15 +4073,9 @@ fn flex_lanes(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, flow: FlexFlow*
         var margins = horizontal ? child.layout.margin : flex_sides(&child.style.margin, area.width, rtl, true);
         var start = flex_side(margins, flex_lead(!horizontal, !horizontal && rtl), false);
         var pos = flex_size(horizontal, cross, at + start);
-        // Like regular grid items, lanes set only the physical leading edges.
-        child.origin.left = flex_start(node, true, rtl) + pos.width + flex_offset_in(child, true, area.width, rtl);
-        child.origin.top = flex_start(node, false, false) + pos.height + flex_offset(child, false, area.height);
-    }
-    if rtl {
-        for (var id = flow.first; id != 0; id = flex_node(tree, id).item.next) {
-            var child = flex_node(tree, id);
-            child.origin.left = box_size.width - child.layout.raw.width - child.origin.left;
-        }
+        var x = flex_start(node, true, rtl) + pos.width;
+        var y = flex_start(node, false, false) + pos.height + flex_offset(child, false, area.height);
+        flex_grid_position(child, box_size.width, area.width, rtl, x, y);
     }
     flex_grid_publish(tree, node, first_hidden, flex_inner(node, box_size), box_size);
 }
@@ -4114,12 +4129,14 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
         child.wrap_limit = false;
         child.item.bounded_column = false;
         child.item.loose = false;
+        var prior_direction = child.layout.direction;
         flex_prepare(child, FlexUndefined, node.layout.direction);
         var size: FlexSize = { width: flex_specified(child, true, FlexUndefined),
             height: flex_specified(child, false, FlexUndefined) };
         var intrinsic: FlexSize = { width: FlexUndefined, height: FlexUndefined };
         // The lane pass supplies the constraints even for ratio items.
         if lanes || !flex_grid_intrinsic_ratio(tree, child) {
+            if !lanes { child.layout.direction = prior_direction; }
             measure_columns = !lanes;
         } else {
             flex_compute(tree, id, intrinsic, size, node.layout.direction);
@@ -4258,13 +4275,9 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
         if flex_invalid_offer(tree) { return; }
         var x = flex_grid_offset(child, &columns, child.item.column, area.width, justify, rtl);
         var y = flex_grid_offset(child, &rows, child.item.row, area.height, align, false);
-        var shift = flex_offset_in(child, true, area.width, rtl);
         y += flex_offset(child, false, area.height);
         y += child.item.ascent;
-        // The right and bottom edges can still describe an earlier flex
-        // layout, including one inherited from a shallow copy.
-        child.origin.left = rtl ? box_size.width - child.layout.raw.width - x - shift : x + shift;
-        child.origin.top = y;
+        flex_grid_position(child, box_size.width, area.width, rtl, x, y);
         // The position uses the current area. A cached layout still
         // publishes the margins resolved when the child was laid out.
         if !computed && !flex_same(child.last_owner.width, area.width) && flex_depends_on_width(&child.style.margin) {

@@ -2690,3 +2690,43 @@ test() {
         assert(position.right == (warm == 0 ? 0 : 46));
     }
 }
+
+// Restore the original leaf to a shallow copy while the source is
+// still live. The source keeps its slot but no longer owns the leaf.
+test() {
+    for (var capacity: usize = 1; capacity <= 2; capacity++) {
+        var nodes: FlexNode[5];
+        var links: FlexLink[2];
+        var tree = flex_tree(&nodes[0], 5);
+        flex_share_storage(&tree, &links[0], capacity);
+        var source = flex_add(&tree, 0);
+        var leaf = flex_add(&tree, source);
+        flex_layout(&tree, source, 80, 50, FlexDirection.Ltr);
+        var copy = flex_clone(&tree, source);
+        var peer = flex_clone(&tree, leaf);
+        assert(flex_swap_child(&tree, copy, peer, 0));
+        var sibling: usize = 0;
+        if capacity == 1 {
+            // The source alone would now require two links.
+            sibling = flex_add(&tree, source);
+            flex_layout(&tree, source, 80, 50, FlexDirection.Ltr);
+        }
+        for (var i: usize = 0; i < tree.count; i++) { nodes[i].new_layout = false; }
+        var swapped = flex_swap_child(&tree, copy, leaf, 0);
+        assert(swapped == (capacity == 2));
+        assert(flex_child_at(&tree, source, 0) == leaf && flex_child_at(&tree, source, 1) == sibling);
+        assert(flex_child_count(&tree, copy) == 1 && flex_child_at(&tree, copy, 0) == (swapped ? leaf : peer));
+        assert(flex_node(&tree, leaf).parent == (swapped ? copy : source) && !flex_node(&tree, leaf).displaced);
+        assert(flex_node(&tree, peer).parent == copy && flex_node(&tree, peer).displaced == swapped);
+        for (var i: usize = 0; i < tree.count; i++) { assert(!nodes[i].dirty && !nodes[i].new_layout); }
+        if swapped {
+            flex_edit(&tree, leaf).height = flex_points(21);
+            assert(flex_node(&tree, copy).dirty && !flex_node(&tree, source).dirty);
+            assert(flex_remove_child(&tree, source, leaf));
+            flex_release(&tree, peer, false);
+        }
+        flex_release(&tree, copy, true);
+        flex_release(&tree, source, true);
+        assert(tree.released == tree.count);
+    }
+}

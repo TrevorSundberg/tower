@@ -425,6 +425,52 @@ test() {
     }
 }
 
+// Nested baseline calls expose three phases of the previous grid item.
+// Before any query its direction is still inherited. The column query
+// resolves it, and only the last call sees the completed placement.
+fn checked_nested_grid_line(context: usize, width: f32, height: f32): f32 {
+    var sibling = bits(CheckedSibling*, context);
+    var call = sibling.calls++;
+    assert(width == (call == 0 ? 0 : 60) && height == 8);
+    assert(sibling.text.layout.direction == (call == 0 ? FlexDirection.Inherit : FlexDirection.Ltr));
+    assert(sibling.text.layout.position.left == (call < 3 ? 0 : 10));
+    return height * 0.5;
+}
+
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var columns: FlexTrack[2] = default;
+    columns[0].min = { unit: FlexTrackUnit.Points, value: 30 };
+    columns[1].min = { unit: FlexTrackUnit.Fr, value: 1 };
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: 2 };
+    grid.rows.tracks = { data: &row, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    root.items = FlexAlign.Baseline;
+    flex_set(&root.padding, FlexEdge.Left, flex_points(10));
+    flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(12);
+    var nested: FlexGrid = default;
+    nested.columns.tracks = { data: &columns[1], count: 1 };
+    nested.rows.tracks = grid.rows.tracks;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_grid = true;
+    panel.grid = &nested;
+    panel.items = FlexAlign.Baseline;
+    panel.height = flex_percent(50);
+    var label = flex_node(&tree, flex_add(&tree, 3));
+    var sibling: CheckedSibling = { text: &nodes[1], ..default };
+    label.style.height = flex_points(8);
+    label.context = bits(usize, &sibling);
+    label.baseline = checked_nested_grid_line;
+    flex_layout(&tree, 1, 100, 40, FlexDirection.Ltr);
+    assert(sibling.calls == 4 && nodes[1].layout.position.left == 10);
+}
+
 // Baseline queries see the previous sibling's provisional edges. RTL
 // placement and reverse wrapping reflect them only after alignment.
 fn checked_reverse_line(context: usize, width: f32, height: f32): f32 {
@@ -583,6 +629,69 @@ test() {
         flex_layout(&tree, 1, 140, 40, FlexDirection.Ltr);
         assert(label.calls == (stop == 1 ? 4 : 0));
         assert(nodes[1].layout.padding.left == (stop == 1 ? 7 : 5));
+    }
+}
+
+// Fail first in the second cell and then in the first cell at a
+// narrower width. The hit on retry leaves the last resolved padding
+// visible to the other label, even before final placement.
+struct CheckedGridOffer { tree: FlexTree*; root: usize; calls: usize; stop: usize; padding: f32; }
+
+fn checked_grid_offer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var attempt = bits(CheckedGridOffer*, context);
+    var panel = flex_child_at(attempt.tree, attempt.root, 0);
+    attempt.padding = flex_node(attempt.tree, panel).layout.padding.left;
+    attempt.calls++;
+    return { width: 11, height: x.value < 50 ? 16 : 8 };
+}
+
+fn checked_grid_reject(context: usize): usize {
+    var attempt = bits(CheckedGridOffer*, context);
+    return attempt.calls == attempt.stop ? 1 : 0;
+}
+
+test() {
+    var nodes: FlexNode[10];
+    var backup: FlexBackup[10];
+    var links: FlexLink[8];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    flex_share_storage(&tree, &links[0], countof(links));
+    tree.scale = 0;
+    var columns: FlexTrack[2] = default;
+    columns[0].min = { unit: FlexTrackUnit.Fr, value: 1 };
+    columns[1] = columns[0];
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: 2 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.direction = FlexDirection.Ltr;
+    root.grid = &grid;
+    root.items = FlexAlign.Start;
+    var attempt: CheckedGridOffer = { tree: &tree, root: 1, ..default };
+    var check: FlexCheck = { context: bits(usize, &attempt), inspect: checked_grid_reject };
+    for (var i = 0; i < 2; i++) {
+        var panel = flex_add(&tree, 1);
+        flex_set(&flex_edit(&tree, panel).padding, FlexEdge.Start, flex_percent(10));
+        var label = flex_add(&tree, panel);
+        flex_set(&flex_edit(&tree, label).padding, FlexEdge.End, flex_percent(10));
+        flex_set_measure(&tree, label, check.context, checked_grid_offer);
+    }
+    flex_layout(&tree, 1, 140, 40, FlexDirection.Ltr);
+    assert(attempt.calls == 4 && attempt.padding == 7);
+    attempt.root = flex_clone(&tree, 1);
+    for (var i: usize = 0; i < 3; i++) {
+        attempt.calls = 0;
+        attempt.stop = 2 - i;
+        var width: f32 = i == 1 ? 72 : 100;
+        var fault = flex_try_layout_keep_completed(&tree, attempt.root, width, 40, FlexDirection.Ltr,
+            check, &backup[0], countof(backup), null);
+        if i < 2 {
+            var panel = flex_child_at(&tree, attempt.root, 1 - i);
+            assert(fault.kind == FlexFaultKind.Measure && fault.id == flex_child_at(&tree, panel, 0));
+        } else { assert(fault.kind == FlexFaultKind.None); }
+        assert(attempt.calls == (i == 0 ? 2 : 1));
+        assert(attempt.padding == (i == 0 ? 5 : 3.6));
+        assert(nodes[1].layout.padding.left == 7);
     }
 }
 
