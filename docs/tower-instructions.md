@@ -95,8 +95,8 @@ LLVM writes the carried values as `phi` instructions, which say "this value depe
 2. A value is used behind the row that makes it, in the same `{ }` or in one inside of it. Whatever is needed after a `}` goes out through its `end` row.
 3. The parameters of a function are rows 1 to n. Those of a loop or a label stand directly behind its row.
 4. If a loop, `if`, `switch`, block or call has one result, its `end` or `call` row is that value. If it has several, `result` rows follow directly, and the row itself has no value.
-5. `leave`, `next`, `jump`, `return` and `trap` never go on with the next row. Behind them comes an `end`, `else`, `case` or `label`, or nothing.
-6. Nothing runs into the end of a loop, of a function or of a part that has results. A round of a loop ends with `next`, and results leave with `leave`. The last row of a function is one from rule 5, or an `end` that no path reaches, such as that of a loop that is never left.
+5. `leave`, `next`, `jump`, `return` and `trap` never go on with the next row. Behind them comes an `end`, `else`, `case` or `label`, or nothing. The same holds behind an `end` that no path reaches, such as that of a loop that is never left.
+6. Nothing runs into the end of a loop, of a function or of a part that has results. A round of a loop ends with `next`, and results leave with `leave`. So the last row of a function is one from rule 5.
 7. Where two operands may change places, the smaller number stands first. So a constant stands on the right, and equal work gives equal rows. Sums and products of floats are not among them: from two NaNs, a processor returns the bits of one.
 8. A struct or an array is never a value. `copy` moves it. `load` and `store` move single values.
 9. A trap is an effect, like a store. No pass removes it, runs it earlier or runs it more often, unless it has proved that the trap can't happen.
@@ -299,7 +299,7 @@ Each line is one or more small commits. The new files change no output until a w
 ## Open
 
 - The checker allows 128 nested blocks. A function with many labels can become deeper than that. The limit has to rise, and it stays a limit with a clear message.
-- The table is a function that asks for one code after the other, because the Linux compiler in Git refuses filled tables in a module. Readers copy what they need into an array once. When both first compilers accept a table, it becomes one.
+- The table is a function that asks for one code after the other. No compiler of ours takes a filled array with texts in a module, and `comptime` can build one only with the Windows compiler in Git, not with the one for Linux. Readers copy what they need into an array once. When both take a table, it becomes one.
 
 ## Sources
 
