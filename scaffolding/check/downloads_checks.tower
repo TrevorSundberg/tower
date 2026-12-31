@@ -82,7 +82,7 @@ fn first_compilers(): void {
     // A commit from before that file.
     var old = first_case(CheckSystem.Linux, false, null, null);
     assert(old.faults.length == 0 && old.steps.length == 2 && span_equal(value_of(&old, "first"), "/no files/bootstrap/linux-x64/tower"));
-    assert(old.steps.data[0].environment.length == 1 && span_equal(old.steps.data[0].environment.data[0], "LD_LIBRARY_PATH=/llvm/lib"));
+    assert(old.steps.data[0].environment.length == 0, "the one in Git does not start with the downloaded LLVM");
 }
 // A Linux without a desktop has neither the libraries nor the fonts that the browser needs.
 fn browser_case(system: CheckSystem, given: u8*, wanted: usize): void {

@@ -141,16 +141,17 @@ fn first_of(check: Check*, list: u8*): void {
         line.text(words[1]).text(" ").text(words[2]);
         // The script takes the start of the SHA-256 for the folder, because that needs no process.
         download_to(check, "first", span_slice(words[2], 0, 8), line.c_text());
+        // It was linked on another computer and cannot know where LLVM is on this one. On Windows
+        // PATH names that folder.
+        if check.system != CheckSystem.Windows {
+            set(check, "first-needs", check.system == CheckSystem.Linux ? "LD_LIBRARY_PATH={llvm}/lib" : "DYLD_LIBRARY_PATH={llvm}/lib");
+        }
     } else {
         if list != null { check_fault(check, "tools/first", "bootstrap/first.txt has no compiler for", system); }
         set(check, "first", "{repo}/bootstrap/");
+        // The one for Linux calls LLVMInitializeM68kTargetInfo, which the downloaded LLVM does not
+        // have. It starts only with the LLVM 19 of Debian or Ubuntu, installed on the computer.
         set(check, "first", joined(value_of(check, "first"), system));
-    }
-    // It was linked on another computer and cannot know where LLVM is on this one. Without this,
-    // the one in Git would take the version that somebody has installed. On Windows PATH names
-    // the folder.
-    if check.system != CheckSystem.Windows {
-        set(check, "first-needs", check.system == CheckSystem.Linux ? "LD_LIBRARY_PATH={llvm}/lib" : "DYLD_LIBRARY_PATH={llvm}/lib");
     }
     set(check, "first-folder", "{first}");
     set(check, "first", "{first-folder}/tower{exe}");
