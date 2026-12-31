@@ -61,11 +61,27 @@ test() {
         driver_dispose(&options);
     }
 
+    var child: u8*[8] = {"tower", "--process", "--run", "main.tower", "--unit", "worker.tower", "--link", "helper.o"};
+    assert(driver_parse(&options, countof(child), &child[0], linux) && options.process && options.run
+        && options.unit_count == 1 && options.units[0] == child[5] && options.link_count == 1 && options.links[0] == child[7],
+        "Run a native program with process support, a unit and an object");
+    driver_dispose(&options);
+    var linked: u8*[6] = {"tower", "main.tower", "--target", "linux-arm", "--process", "--process"};
+    assert(driver_parse(&options, 5, &linked[0], linux) && options.process && !options.run
+        && driver_equal(options.target, "aarch64-unknown-linux-gnu"), "Process support after the source and target");
+    driver_dispose(&options);
+    assert(!driver_parse(&options, countof(linked), &linked[0], linux)
+        && options.error == convert(u32, DriverOptionError.DuplicateProcess) && options.argument == linked[5], "Duplicate process option");
+    driver_dispose(&options);
+    assert(!driver_parse_arguments(&options, 4, &linked[1], linux, true) && !options.process
+        && options.error == convert(u32, DriverOptionError.Unexpected) && options.argument == linked[4], "The portable host links process support");
+    driver_dispose(&options);
+
     var arguments: u8*[4];
     arguments[0] = "tower";
     arguments[1] = "main.tower";
     arguments[2] = "--run";
-    assert(driver_parse(&options, 3, &arguments[0], "target") && options.run && !options.target_explicit
+    assert(driver_parse(&options, 3, &arguments[0], "target") && options.run && !options.process && !options.target_explicit
         && options.project_root == null, "Run on host without an explicit project root");
     driver_dispose(&options);
     arguments[2] = "-h";

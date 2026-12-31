@@ -4,6 +4,12 @@ import utility_checks;
 // Normalize the whole syntax, including untaken arms. Each frame numbers
 // declarations in traversal order, independently of its physical slot order.
 fn lean_return_logical(): void {
+    puts("-- An absent choice merges both alternatives. Only a Boolean literal");
+    puts("-- justifies carrying a single arm's permissions past the branch.");
+    puts("def validJoin : Atom → Option Nat → Bool");
+    puts("  | .local _, none => true");
+    puts("  | .flag x, some b => decide (x = b) && decide (b = 0 ∨ b = 1)");
+    puts("  | _, _ => false");
     puts("structure Logical where");
     puts("  id : Nat");
     puts("  name : List Nat");
@@ -73,7 +79,8 @@ fn lean_return_logical(): void {
     puts("  | .block body =>");
     puts("    let next ← rows defs f inside body (s.emit [6])");
     puts("    return { next.emit [7] with visible := s.visible }");
-    puts("  | .branch cond yes no =>");
+    puts("  | .branch cond choice yes no =>");
+    puts("    guard (validJoin cond choice)");
     puts("    let left ← row defs f inside yes (s.emit (8 :: (← argument f s 3 cond)))");
     puts("    let next ← match no with");
     puts("      | none => some left");

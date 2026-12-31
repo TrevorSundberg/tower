@@ -2443,6 +2443,33 @@ test() {
     assert(tree.released == tree.count);
 }
 
+// Moving the displaced original after installing a clone needs no links.
+// Edits must follow the new owner, including after the old slot is freed.
+test() {
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var root = flex_add(&tree, 0);
+    var first = flex_add(&tree, root);
+    var label = flex_add(&tree, first);
+    var second = flex_add(&tree, root);
+    var peer = flex_add(&tree, second);
+    flex_edit(&tree, label).height = flex_points(10);
+    flex_edit(&tree, peer).height = flex_points(10);
+    flex_layout(&tree, root, 80, 70, FlexDirection.Ltr);
+    var copy = flex_clone(&tree, label);
+    assert(flex_swap_child(&tree, first, copy, 0));
+    assert(flex_swap_child(&tree, second, label, 0));
+    assert(tree.link_count == 0 && !flex_has_displaced(&tree, first) && flex_has_displaced(&tree, second));
+    assert(flex_child_at(&tree, first, 0) == copy && flex_child_at(&tree, second, 0) == label);
+    assert(!nodes[first - 1].dirty && !nodes[second - 1].dirty && !nodes[root - 1].dirty);
+    flex_edit(&tree, label).height = flex_points(23);
+    assert(!nodes[first - 1].dirty && nodes[second - 1].dirty && nodes[root - 1].dirty);
+    flex_layout(&tree, root, 80, 70, FlexDirection.Ltr);
+    assert(nodes[first - 1].layout.size.height == 10 && nodes[second - 1].layout.size.height == 23);
+    flex_release(&tree, peer, false);
+    assert(flex_child_at(&tree, second, 0) == label && !flex_has_displaced(&tree, second));
+}
+
 // A slot swap keeps both owner pointers. The original no longer
 // participates in layout, even when it came from a linked list.
 test() {
@@ -2471,7 +2498,14 @@ test() {
         assert(flex_child_at(&tree, owner, 2) == last && !flex_remove_child(&tree, owner, old));
         // Undo and redo without invalidating an otherwise clean layout.
         var dirty = flex_node(&tree, owner).dirty;
-        assert(!flex_swap_child(&tree, root, old, 0));
+        // Replacing the former owner itself leaves it displaced. Its
+        // retained owner chain still prevents a cycle through the root.
+        var used = tree.link_count;
+        assert(flex_swap_child(&tree, root, old, 0));
+        assert(flex_node(&tree, owner).displaced && flex_child_at(&tree, root, 0) == old);
+        assert(!flex_swap_child(&tree, owner, root, 0));
+        assert(flex_swap_child(&tree, root, owner, 0));
+        assert(flex_node(&tree, old).displaced && tree.link_count == used);
         assert(!flex_swap_child(&tree, owner, old, 4));
         assert(flex_swap_child(&tree, owner, old, 1));
         assert(!flex_node(&tree, old).displaced && flex_node(&tree, copy).displaced);
@@ -2688,5 +2722,45 @@ test() {
         var position = flex_node(tree, id).layout.position;
         assert(position.left == (warm == 0 ? 23 : 127));
         assert(position.right == (warm == 0 ? 0 : 46));
+    }
+}
+
+// Restore the original leaf to a shallow copy while the source is
+// still live. The source keeps its slot but no longer owns the leaf.
+test() {
+    for (var capacity: usize = 1; capacity <= 2; capacity++) {
+        var nodes: FlexNode[5];
+        var links: FlexLink[2];
+        var tree = flex_tree(&nodes[0], 5);
+        flex_share_storage(&tree, &links[0], capacity);
+        var source = flex_add(&tree, 0);
+        var leaf = flex_add(&tree, source);
+        flex_layout(&tree, source, 80, 50, FlexDirection.Ltr);
+        var copy = flex_clone(&tree, source);
+        var peer = flex_clone(&tree, leaf);
+        assert(flex_swap_child(&tree, copy, peer, 0));
+        var sibling: usize = 0;
+        if capacity == 1 {
+            // The source alone would now require two links.
+            sibling = flex_add(&tree, source);
+            flex_layout(&tree, source, 80, 50, FlexDirection.Ltr);
+        }
+        for (var i: usize = 0; i < tree.count; i++) { nodes[i].new_layout = false; }
+        var swapped = flex_swap_child(&tree, copy, leaf, 0);
+        assert(swapped == (capacity == 2));
+        assert(flex_child_at(&tree, source, 0) == leaf && flex_child_at(&tree, source, 1) == sibling);
+        assert(flex_child_count(&tree, copy) == 1 && flex_child_at(&tree, copy, 0) == (swapped ? leaf : peer));
+        assert(flex_node(&tree, leaf).parent == (swapped ? copy : source) && !flex_node(&tree, leaf).displaced);
+        assert(flex_node(&tree, peer).parent == copy && flex_node(&tree, peer).displaced == swapped);
+        for (var i: usize = 0; i < tree.count; i++) { assert(!nodes[i].dirty && !nodes[i].new_layout); }
+        if swapped {
+            flex_edit(&tree, leaf).height = flex_points(21);
+            assert(flex_node(&tree, copy).dirty && !flex_node(&tree, source).dirty);
+            assert(flex_remove_child(&tree, source, leaf));
+            flex_release(&tree, peer, false);
+        }
+        flex_release(&tree, copy, true);
+        flex_release(&tree, source, true);
+        assert(tree.released == tree.count);
     }
 }

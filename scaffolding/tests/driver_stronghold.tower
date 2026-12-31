@@ -798,6 +798,11 @@ fn profile_return_refusals(compiler: u8*, helpers: u8*, program: u8*): void {
     profile_return_edit(&cases, "continue_after_write.tower", "fn break_after_write(", "n=8;break;", "n=8;continue;", changed);
     profile_return_edit(&cases, "guard.tower", "fn guard(", "while n > 8 {n=8;}", "while *p > 8 {n=8;}", changed);
     profile_return_edit(&cases, "later_break.tower", "fn later_break(", "continue;} return old;", "continue;} return *p;", changed);
+    profile_return_edit(&cases, "taken.tower", "fn literals(", "if false", "if true", changed);
+    profile_return_edit(&cases, "other_arm.tower", "fn literals(", "if true", "if false", changed);
+    profile_return_edit(&cases, "local_guard.tower", "fn literals(", "if false", "var flag=false;flag=true;if flag", changed);
+    profile_return_edit(&cases, "repeat.tower", "fn leave_once(", "if true", "if false", changed);
+    profile_return_edit(&cases, "after_break.tower", "fn leave_once(", "return old+n;", "return old+*p;", changed);
 
     // Both variants would print 50. Reading the copy after writing n
     // must fail before any of the preceding print statements can run.
@@ -807,6 +812,7 @@ fn profile_return_refusals(compiler: u8*, helpers: u8*, program: u8*): void {
     profile_interpret(compiler, "returned_last.foundation", "--interpret-fast", changed);
 
     var shared = "cannot write through a shared return";
+    profile_return_edit(&cases, "untaken.tower", "fn literals(", "if false {reset(&n);}", "if false {reset(p);}", shared);
     profile_return_edit(&cases, "write_direct.tower", "fn direct(", "var p=forward(&n);return *p;", "var p=forward(&n);*p=8;return n;", shared);
     profile_return_edit(&cases, "write_copy.tower", "fn copied(", "return *copy;", "*copy=8;return n;", shared);
     profile_return_edit(&cases, "write_setter.tower", "fn copied(", "return *copy;", "reset(copy);return n;", shared);
@@ -873,12 +879,14 @@ fn profile_local_values(compiler: u8*): void {
         && driver_text(&source, "fn terminal(n:i32,stop:bool):i32 {var p=forward(&n);if stop {n=8;loop {return n;}} return *p;} print(terminal(21,true)); print(terminal(21,false));\n")
         && driver_text(&source, "fn guard(n:i32):i32 {var p=forward(&n);var old=*p;while n > 8 {n=8;}return old+n;} print(guard(21));\n")
         && driver_text(&source, "fn later_break(n:i32):i32 {var p=forward(&n);var old=*p;loop {if n==8 {break;}n=8;continue;} return old;} print(later_break(21));\n")
+        && driver_text(&source, "fn literals(n:i32):i32 {var p=forward(&n);if false {reset(&n);} var fee=0;if true {fee=1;} else {n=8;} return *p+fee;} print(literals(21));\n")
+        && driver_text(&source, "fn leave_once(n:i32):i32 {var p=forward(&n);var old=0;loop {old=*p;n=8;if true {break;} else {continue;}} return old+n;} print(leave_once(21));\n")
         && host_text_terminate(&source), "Prepare Stronghold local values");
     driver_units_fixture("locals.tower", source.data);
     profile_build(compiler, "locals.tower", "1", false, "ordinary.foundation", null);
     profile_build(compiler, "locals.tower", "4", true, "locals.foundation", null);
     driver_test_same_file("ordinary.foundation", "locals.foundation");
-    var wanted = "42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n21\n29\n13\n29\n21\n21\n29\n43\n29\n13\n42\n42\n50\n50\n92\n29\n22\n8\n42\n8\n42\n42\n29\n50\n8\n21\n29\n21\n";
+    var wanted = "42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n21\n29\n13\n29\n21\n21\n29\n43\n29\n13\n42\n42\n50\n50\n92\n29\n22\n8\n42\n8\n42\n42\n29\n50\n8\n21\n29\n21\n22\n29\n";
     profile_output(compiler, "locals.tower", "--interpret", null, wanted);
     dependent_output(compiler, "locals.tower", wanted);
     profile_output(compiler, "locals.foundation", "--interpret", null, wanted);
@@ -1063,6 +1071,11 @@ fn driver_test_stronghold(compiler: u8*, split_copies: bool): void {
     profile_refuse(compiler, "unsafe.tower", "--emit", "object", artifact);
     profile_reject(compiler, "import tower; export fn unused():i32 { var x:i32; return x; }", initial);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", initial);
+    // Both declarations have initializers. The profile sees storage followed by writes.
+    var pair = "Stronghold cannot check a struct variable";
+    profile_reject(compiler, "import tower; struct Pair {first:i32; second:i32;} var p:Pair={first:20,second:22}; print(p.first);", pair);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", pair);
+    profile_reject(compiler, "import tower; var values:i32[2]=default; print(values[0]);", "Stronghold cannot check a fixed-size array");
     var plain = "Stronghold needs a plain function name";
     profile_reject(compiler, "import tower; export fn `c_name(void counter(void*))`(x:i32):i32 {return x;} print(42);", plain);
     profile_refuse(compiler, "unsafe.tower", "--emit", "llvm", plain);

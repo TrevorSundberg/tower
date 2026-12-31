@@ -4,6 +4,7 @@ import library.text_builder;
 import library.vector;
 import tools.builtin_module_sources;
 import tools.guest_resource_plan;
+import tools.process_resources;
 import build;
 import steps;
 
@@ -34,6 +35,7 @@ fn area_compiler(check: Check*): void {
     compiler_libraries(check);
     compiler_checks(check);
     language_runtimes(check);
+    process_libraries(check);
     language_files(check);
     dynamic_runtime(check);
     unit(check, "core/driver", "compiler/units/driver_{os-cpu}.tower");
@@ -236,8 +238,8 @@ fn dynamic_runtime(check: Check*): void {
     step(check, {name: "compiler/{dynamic}", makes: "compiler/share/tower/{dynamic}{ending}",
         run: "{check} do copy {build}/core/dynamic.a {build}/compiler/share/tower/{dynamic}{ending}", ..default});
     if !windows { return; }
-    tool(check, "core/import-library", "tools/import_library.tower");
-    import_library(check, "kernel32_exports", "compiler/lib/kernel32.lib");
+    step(check, {name: "compiler/lib/kernel32.lib", makes: "compiler/lib/kernel32.lib",
+        run: "{check} do copy {build}/compiler/share/tower/targets/kernel32.lib {build}/compiler/lib/kernel32.lib", ..default});
     import_library(check, "dynamic_windows_kernel32", "compiler/share/tower/{dynamic}-kernel32.lib");
     import_library(check, "dynamic_windows_ucrtbase", "compiler/share/tower/{dynamic}-ucrtbase.lib");
     step(check, {name: "compiler/LLVM-C.lib", makes: "compiler/share/tower/windows-x64/LLVM-C.lib",
@@ -249,7 +251,7 @@ fn import_library(check: Check*, functions: u8*, makes: u8*): void {
     set(check, "functions", functions);
     set(check, "library", makes);
     step(check, {name: "{library}", makes: "{library}",
-        run: "{build}/core/import-library{exe} {scaffolding}/targets/{functions}.def {build}/{library}", ..default});
+        run: "{build}/{import-library}{exe} {scaffolding}/targets/{functions}.def {build}/{library}", ..default});
 }
 
 // The runtimes that the compiler links into the programs of each target.
@@ -273,6 +275,32 @@ fn language_runtimes(check: Check*): void {
     }
 }
 
+// Link the process provider of the selected target. Windows clients that already
+// define the byte buffer functions must not get a second copy from bytes.lib.
+fn process_libraries(check: Check*): void {
+    var resources = process_resources();
+    foreach (var &resource in &resources.entries) {
+        set(check, "process-file", resource.file);
+        set(check, "process-target", resource.target);
+        set(check, "process-source", resource.source);
+        set(check, "process-output", span_equal(resource.file, "bytes.obj")
+            ? "core/{process-file}" : "compiler/share/tower/targets/{process-file}");
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("{first} {scaffolding}/{process-source} --jobs 1 --target {process-target} --library --emit object");
+        line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+        line.text(" -o {build}/{process-output} --depfile {build}/core/{process-file}.d");
+        step(check, {name: "{process-output}", makes: "{process-output}", run: line_text(&line),
+            depfile: "{build}/core/{process-file}.d", ..default});
+    }
+    // Windows already builds this tool for the device libraries.
+    var windows = check.system == CheckSystem.Windows;
+    set(check, "import-library", windows ? "devices/import-library" : "core/import-library");
+    if !windows { tool(check, "core/import-library", "tools/import_library.tower"); }
+    import_library(check, "kernel32_exports", "compiler/share/tower/targets/kernel32.lib");
+    step(check, {name: "compiler/bytes.lib", makes: "compiler/share/tower/targets/bytes.lib",
+        run: "{build}/{import-library}{exe} --bytes {build}/core/bytes.obj {build}/compiler/share/tower/targets/bytes.lib", ..default});
+}
+
 // The modules of the language and its library, and what they need besides.
 fn language_files(check: Check*): void {
     var files: vector(u8*) = default; defer vector_dispose(&files);
@@ -280,5 +308,6 @@ fn language_files(check: Check*): void {
     foreach (var name in &modules.paths) { if !vector_push(&files, name) { no_memory(); } }
     var assets = builtin_library_assets();
     foreach (var name in &assets.paths) { if !vector_push(&files, name) { no_memory(); } }
+    if !vector_push(&files, "targets/libSystem.tbd") { no_memory(); }
     copied_files(check, "compiler/share/tower", &files);
 }

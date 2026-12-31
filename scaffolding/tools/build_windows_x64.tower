@@ -3,7 +3,7 @@ import builtin_module_sources;
 import tool_process_windows;
 import windows_build_commands;
 import guest_resource_plan;
-import target_pack_imports;
+import process_install;
 import .library.vector;
 import .library.bytes;
 import .library.bytes_types;
@@ -140,18 +140,12 @@ fn install_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): 
     return guest_resource_command(resource, "./runtime_bind.exe", output.data, &command) && run(command.data, &end[0]);
 }
 
-// Tower programs link kernel32 functions without the Windows SDK through this
-// import library. It is generated from the export names in targets/.
+// The UCRT bootstrap link needs kernel32.lib before prepare builds its tools.
 fn install_imports(b: Build*): bool {
-    var path: ByteBuffer = default; defer bytes_dispose(&path);
-    var definition: ByteBuffer = default; defer bytes_dispose(&definition);
-    var archive: ByteBuffer = default; defer bytes_dispose(&archive);
-    var imports: TargetImports = default; defer target_imports_close(&imports);
-    var output = "package/lib/kernel32.lib";
-    if join(&path, b.src, "targets/kernel32_exports.def") && driver_read_file(path.data, &definition)
-        && target_imports_read(&definition, &imports) && target_imports_archive(&imports, &archive)
-        && output_parents(output) && driver_write_file(output, archive.data, archive.length) { return true; }
-    message("Cannot build the kernel32 import library\n"); return false;
+    var output = "package/share/tower";
+    return copy_member(b.src, output, "targets/libSystem.tbd")
+        && install_process_resources(Build, i64, b, output, compile, join)
+        && copy_member("package/share/tower/targets", "package/lib", "kernel32.lib");
 }
 
 fn install(b: Build*): bool {

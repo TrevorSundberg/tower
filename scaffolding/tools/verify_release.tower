@@ -89,10 +89,30 @@ fn release_ctest_status(result: ToolProcessResult, failure: u8*): i32 {
     return status;
 }
 
-// Both CTest groups write the same LastTest.log. Run them in order.
-// Only the package checks have private outputs and can overlap either group.
+struct TemporalChecks { pattern: u8*; ran: bool; }
+
+extern fn symlink(target: u8*, path: u8*): i32;
+
+// Both package processes have exited. Reuse their two returned slots while
+// the driver tests finish. The six Temporal tests have absolute commands and
+// inputs. Share the generated test list, but give CTest private Testing logs.
+fn release_returned_temporal(ctest: u8*, build: u8*, pattern: u8*): i32 {
+    var state = getenv("TOWER_RELEASE_CHECK_DIR");
+    var source: ByteBuffer = default; var target: ByteBuffer = default;
+    defer bytes_dispose(&source); defer bytes_dispose(&target);
+    if !tool_join(&source, build, "CTestTestfile.cmake") || !tool_join(&target, state, "CTestTestfile.cmake") { return 1; }
+    var manifest = realpath(source.data, null); defer free(manifest);
+    if manifest == null || symlink(manifest, target.data) != 0 {
+        perror("Preparing private Temporal CTest directory"); return 1;
+    }
+    var args: u8*[10] = {ctest, "--parallel", "2", "--test-dir", state, "-R", pattern,
+        "--no-tests=error", "--output-on-failure", null};
+    puts("Running Temporal CTest in the two returned package slots"); fflush(null);
+    return release_ctest_status(tool_process(ctest, &args[0]), "Temporal CTest failed.");
+}
+
 fn release_ctest(ctest: u8*, build: u8*, pattern: u8*, width: u8*, repository: u8*, native: u8*,
-    directory: u8*, packages: bool, during_driver: bool*, failure: u8*): i32 {
+    directory: u8*, packages: bool, next: TemporalChecks*, failure: u8*): i32 {
     var args: u8*[10] = {ctest, "--parallel", width, "--test-dir", build, "-R", pattern,
         "--no-tests=error", "--output-on-failure", null};
     if !packages { return release_ctest_status(tool_process(ctest, &args[0]), failure); }
@@ -103,7 +123,7 @@ fn release_ctest(ctest: u8*, build: u8*, pattern: u8*, width: u8*, repository: u
         perror(ctest);
         _exit(1);
     }
-    if during_driver != null {
+    if next != null {
         // The language grant is frozen. A sanitizer may return its slots
         // several minutes after this CTest starts. Stop watching as soon
         // as the driver exits, leaving packages for the Temporal group.
@@ -121,10 +141,13 @@ fn release_ctest(ctest: u8*, build: u8*, pattern: u8*, width: u8*, repository: u
             }
             usleep(250000);
         }
-        *during_driver = true;
         puts("Running native packages alongside driver CTest with two returned sanitizer slots"); fflush(null);
     }
     var result = release_native_packages(repository, native, directory);
+    if result == 0 && next != null {
+        result = release_returned_temporal(ctest, build, next.pattern);
+        next.ran = true;
+    }
     var status = release_ctest_status(tool_process_wait(child), failure);
     return status != 0 ? status : result;
 }
@@ -133,16 +156,16 @@ fn release_native_checks(repository: u8*, native: u8*, directory: u8*, ctest: u8
     var jobs = getenv("TOWER_BUILD_JOBS");
     var slots = jobs == null ? 1 : strtol(jobs, null, 10);
     var overlap = slots >= 4;
-    var early = false;
+    var next = init(TemporalChecks) { pattern: temporal, ran: false };
     if drivers != null {
         var width = slots >= 4 ? "4" : (slots == 3 ? "3" : (slots == 2 ? "2" : "1"));
         var watch = overlap && getenv("TOWER_RELEASE_CHECK_DIR") != null && getenv("TOWER_CORE_CTEST_JOBS_FILE") != null;
-        var status = release_ctest(ctest, build, drivers, width, repository, native, directory, watch, &early, "Driver CTest failed.");
-        if status != 0 { return status; }
+        var status = release_ctest(ctest, build, drivers, width, repository, native, directory, watch, &next, "Driver CTest failed.");
+        if status != 0 || next.ran { return status; }
     }
-    var available = overlap && !early ? slots - 2 : slots;
+    var available = overlap ? slots - 2 : slots;
     var width = available >= 3 ? "3" : (available == 2 ? "2" : "1");
-    var status = release_ctest(ctest, build, temporal, width, repository, native, directory, overlap && !early, null, "Temporal CTest failed.");
+    var status = release_ctest(ctest, build, temporal, width, repository, native, directory, overlap, null, "Temporal CTest failed.");
     if status != 0 || overlap { return status; }
     return release_native_packages(repository, native, directory);
 }

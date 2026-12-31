@@ -80,17 +80,24 @@ fn returned_otherwise(loans: ReturnedAddresses*, count: usize): bool {
     return true;
 }
 
+enum ReturnJoin: u32 { Branch, Loop, TrueArm, FalseArm }
+
 // Only names live on entry can survive a back edge. A read of any such
 // name (including a copy) can repeat after a fallthrough or continue.
 // A break makes the change visible after the loop, never at its head.
-fn returned_join(loans: ReturnedAddresses*, count: usize, loop_body: bool): u8* {
+fn returned_join(loans: ReturnedAddresses*, count: usize, mode: ReturnJoin): u8* {
     if loans.names.length - loans.base != count || count > loans.saved.length {
         return "Stronghold cannot match the saved addresses at this branch.";
     }
     for (var i = loans.names.length; i > loans.base;) {
         var state = &loans.names.data[--i].paths;
         var saved = loans.saved.data[--loans.saved.length];
-        if loop_body {
+        // Both arms have already been checked. Otherwise saved the true
+        // arm and restored the entry state for a possibly absent else.
+        // Select all six flags together, including exits and loop reads.
+        if mode == ReturnJoin.TrueArm { *state = saved; continue; }
+        if mode == ReturnJoin.FalseArm { continue; }
+        if mode == ReturnJoin.Loop {
             var repeated = state.changed || state.on_continue;
             if state.read && repeated { return returned_conflict(); }
             // A write can also flow through a later iteration's clean

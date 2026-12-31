@@ -384,9 +384,12 @@ fn driver_test_library_storage(compiler: u8*): void {
     driver_check(bytes_append(&program, header, strlen(header)) && bytes_append(&program, calls, strlen(calls) + 1), "table program text");
     driver_units_fixture("driver tables program.tower", program.data);
     // Only a library defines an uninitialized module variable's bytes: zero.
-    var externs = "import tower;\nextern fn lookup(i: u32): u32;\nextern fn step(i: u32): i32;\nextern fn call(value: i32): i32;\nextern fn next(): u32;\nextern fn scratch(i: u32): u32;\nextern fn text(): u8;\nextern fn spare(i: u32): u32;\nprint(spare(1));\n";
+    var externs = "import tower;\nimport library.child_process;\nextern fn lookup(i: u32): u32;\nextern fn step(i: u32): i32;\nextern fn call(value: i32): i32;\nextern fn next(): u32;\nextern fn scratch(i: u32): u32;\nextern fn text(): u8;\nextern fn spare(i: u32): u32;\nprint(spare(1));\n";
+    // Run the ordinary program again as a child of the linked client.
+    var launch = "var child: ChildProcess = default;\nvar args: u8*[2] = {\"./driver tables child.exe\", null};\nif !process_start(&child, &args[0], \"driver child.txt\") || process_wait_any(&child, 1) != 0 || child.status != 0 { print(-1); }\n";
     program.length = 0;
-    driver_check(bytes_append(&program, externs, strlen(externs)) && bytes_append(&program, calls, strlen(calls) + 1), "table client text");
+    driver_check(bytes_append(&program, externs, strlen(externs)) && bytes_append(&program, calls, strlen(calls))
+        && bytes_append(&program, launch, strlen(launch) + 1), "table client text");
     driver_units_fixture("driver tables client.tower", program.data);
     driver_check(driver_test_compile(compiler, "driver_tables.tower", "object", "driver tables.o", "--library", null) == 0,
         "library module tables start from static bytes");
@@ -402,6 +405,10 @@ fn driver_test_library_storage(compiler: u8*): void {
     driver_check(driver_test_capture(&interpreted) == 0, "interpreted module table initializers");
     driver_test_read("driver stdout.txt", wanted, true);
     var sources: u8*[2] = {"driver tables program.tower", "driver tables client.tower"};
+    var outputs: u8*[2] = {"driver tables child.exe", "driver tables.exe"};
+    defer driver_platform_remove(outputs[0]);
+    driver_units_fixture("driver child.txt", "previous child output must be completely replaced");
+    defer driver_platform_remove("driver child.txt");
     for (var i: usize = 0 .. 2) {
         var args: DriverArguments = default;
         driver_arguments_init(&args);
@@ -409,16 +416,20 @@ fn driver_test_library_storage(compiler: u8*): void {
         driver_argument(&args, "", compiler);
         driver_argument(&args, "", sources[i]);
         driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
-        if i == 1 { driver_argument(&args, "", "--link"); driver_argument(&args, "", "driver tables.o"); }
-        driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver tables.exe");
+        if i == 1 {
+            driver_argument(&args, "", "--link"); driver_argument(&args, "", "driver tables.o");
+            driver_argument(&args, "", "--process");
+        }
+        driver_argument(&args, "", "-o"); driver_argument(&args, "", outputs[i]);
         driver_check(driver_test_capture(&args) == 0, sources[i]);
         var run: DriverArguments = default;
         driver_arguments_init(&run);
         defer driver_arguments_dispose(&run);
-        driver_argument(&run, "", "./driver tables.exe");
+        driver_argument(&run, "./", outputs[i]);
         driver_check(driver_test_capture(&run) == 0, "module tables execution");
         driver_test_read("driver stdout.txt", i == 0 ? wanted : "0\n259\n9\n-2\n1200\n42\n41\n42\n11\n0\n2\n107\n", true);
     }
+    driver_test_read("driver child.txt", wanted, true);
     // Reuse the table library in a separate unit and check its project boundary.
     driver_units_project(compiler);
     // Pointer elements keep run-time initialization, reported at the declaration.

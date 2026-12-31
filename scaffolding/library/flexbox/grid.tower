@@ -38,11 +38,14 @@ fn flex_grid_content(node: FlexNode*, row: bool, span: f32, owner: f32): f32 {
     return size == border ? span : size - frame;
 }
 
+// Validate the count before reading track entries or editing a node.
+fn flex_valid_track_storage(list: FlexTracks): bool {
+    return list.count <= convert(usize, FlexTrackLimit) && (list.count == 0 || list.data != null);
+}
+
 fn flex_strip(node: FlexNode*, grid: FlexGrid*, horizontal: bool): FlexStrip {
     var axis = horizontal ? grid.columns : grid.rows;
-    if axis.tracks.count > convert(usize, FlexTrackLimit) || axis.automatic.count > convert(usize, FlexTrackLimit) ||
-        (axis.tracks.count != 0 && axis.tracks.data == null) ||
-        (axis.automatic.count != 0 && axis.automatic.data == null) {
+    if !flex_valid_track_storage(axis.tracks) || !flex_valid_track_storage(axis.automatic) {
         trap("Invalid grid track storage or count", 0);
     }
     return { axis: axis, horizontal: horizontal, limit: convert(i32, axis.tracks.count),
@@ -164,8 +167,7 @@ fn flex_edit_track_axis(tree: FlexTree*, id: usize, storage: FlexGrid*, columns:
 // count. Reuse an unshared array in place or supply a disjoint one.
 fn flex_resize_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool,
     automatic: bool, list: FlexTracks): bool {
-    if storage == null || (list.count != 0 && list.data == null) { return false; }
-    if list.count > convert(usize, FlexTrackLimit) { return false; }
+    if storage == null || !flex_valid_track_storage(list) { return false; }
     var axis = flex_edit_track_axis(tree, id, storage, columns);
     var slots = automatic ? &axis.automatic : &axis.tracks;
     if list.data != slots.data {
@@ -186,7 +188,7 @@ fn flex_resize_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: b
 // original and the destination untouched.
 fn flex_replace_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool,
     automatic: bool, list: FlexTracks): bool {
-    if storage == null || (list.count != 0 && list.data == null) { return false; }
+    if storage == null || !flex_valid_track_storage(list) { return false; }
     for (var i: usize = 0; i < list.count; i++) {
         if !flex_valid_track(&list.data[i]) { return false; }
     }

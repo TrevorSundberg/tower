@@ -69,7 +69,7 @@ fn flex_try_set_measure(tree: FlexTree*, id: usize, context: usize,
 fn flex_try_replace_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool,
     automatic: bool, list: FlexTracks): FlexError {
     if flex_replace_tracks(tree, id, storage, columns, automatic, list) { return default; }
-    if storage != null && list.data != null {
+    if storage != null && flex_valid_track_storage(list) {
         for (var i: usize = 0; i < list.count; i++) {
             var t = &list.data[i];
             if t.range && (t.min.unit == FlexTrackUnit.MinMax || t.max.unit == FlexTrackUnit.MinMax) {

@@ -260,7 +260,18 @@ fn flex_send(events: FlexEvents*, payload: FlexEvent): void {
     }
 }
 
-enum FlexOfferStatus: u8 { Normal, MissingWidth, MissingHeight }
+enum FlexOfferStatus: u8 { Normal, MissingWidth, MissingHeight, Interrupted }
+
+// Inspect results where a callback is invoked, including callbacks on
+// children that did not exist when the caller started the layout.
+enum FlexFaultKind: u8 { None, InvalidInput, Measure, Minimum, Baseline, UndefinedBaseline, MissingWidth, MissingHeight }
+struct FlexInspection {
+    context: usize;
+    accept: function(bool, usize, usize, FlexFaultKind);
+    claim: function(void, usize, usize);
+    checkpoint: function(void, usize, usize);
+    missing: usize; width: bool;
+}
 
 // A non-owning view. IDs are one-based, stable until the caller resets
 // the arena. All storage, including line workspace, comes from the caller.
@@ -276,6 +287,7 @@ struct FlexTree {
     prior_contents: bool;
     // A layout restores this status when it returns.
     offer_status: FlexOfferStatus;
+    inspection: FlexInspection*;
     // Roots in the same arena share a layout sequence. Separate arenas
     // can borrow a common counter for serial layout on the same owner.
     generation: u32; generations: u32*;

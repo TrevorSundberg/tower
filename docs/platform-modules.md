@@ -43,18 +43,23 @@ sound, and there may be no threads.
   `program_exit(status)`.
 - `clock`: nanoseconds that never go back. `threads`: single long-lived threads, such as
   a decoder. Use a work pool for parallel jobs.
-- `child_process` starts programs on Linux and Windows, and the portable CLI
-  also supplies a macOS provider. A page cannot start a child process.
+- `child_process` starts programs on Linux, Windows and macOS.
+  A browser page cannot start a child process.
 - `loopback`: a stream of bytes to another program on this computer. No other computer
   can reach it. A page has none.
 
 ### Child processes
 
-The portable CLI builds the following example with
-`tower tool.tower --process -o tool`. On Linux it uses the target system's
-`libc.so.6`. The macOS provider uses `posix_spawnp`.
-When using `tower` on Linux x64 or Windows, also import `library.program`
-and build with the host providers described above.
+Build the example with `tower tool.tower --process -o tool` or run it with
+`tower --run tool.tower --process`. Both the released and source-built
+commands select the provider for Linux x64 or Arm64, Windows x64 or macOS
+x64 or Arm64. Linux uses the target system's `libc.so.6`.
+The macOS provider uses `posix_spawnp`.
+
+The native driver also accepts `--providers` for a complete host catalog.
+If the catalog supplies child processes, omit `--process`. The two options
+are mutually exclusive.
+
 Give the executable and each argument as separate UTF-8 strings. The last pointer
 must be null. Windows passes the strings to CreateProcessW with Microsoft CRT
 quoting. An absolute executable path avoids differences in the platform search order.

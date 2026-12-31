@@ -204,6 +204,16 @@ through unchanged. On a matching GNU/Linux host, a short name keeps the
 host triple so Tower can find the SDK packaged beside the compiler.
 Omit `--target` when using `--run`.
 
+For a local build tool that runs other programs, both commands accept
+`tower --run tools/build.tower --project-root . --process`. Add
+`--unit path.tower` or `--link path.o` for extra inputs. The native build
+keeps the [process provider](platform-modules.md#child-processes) and its
+link libraries in `share/tower/targets`. Move the whole kit together.
+Use a desktop executable target for `--process`. Add the flag when you build
+the program from its entry file, for example
+`tower main.tower --link worker.o --process`. The native compiler excludes
+`--link-executable`, `--providers` and `--profile stronghold` in this mode.
+
 The checked-in compiler builds a Tower driver that compiles and links its
 successor. This needs Bash, GNU coreutils and the native GNU SDK.
 The [development bootstrap](../bootstrap/README.md#linux-x64-self-build)

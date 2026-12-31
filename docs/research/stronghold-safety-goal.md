@@ -42,11 +42,41 @@ The target must remain live with unchanged bytes at every step from
 issue to use. A [separate theorem](../../scaffolding/examples/proofs/README.md#check-every-price-in-the-sale-model)
 quantifies over the 32-bit argument to a fixed projected sale on all
 four combinations of layout and source form. Only its original call
-has observations in that theorem. The universal claim above is open.
-The next check is
-to derive permission on every reachable path of an admitted caller
-from its typed code and the admission rule, without assuming a
-previously successful execution or its recorded checks.
+has observations in that theorem.
+
+The [literal branch rule](../journal/2026-12-31.md#stronghold--choose-the-loan-state-at-a-literal-branch)
+now relates a checked choice to the selected scope, including exits,
+and to all measured combinations of two six-flag states for one name.
+It transfers safety from a checked selected history.
+
+[The early exit proof](../../scaffolding/examples/proofs/README.md#check-every-price-after-an-early-exit)
+starts from the caller's code. For a single granted loan the auxiliary
+checker proves permission on all finite paths of its lowered operations.
+For one fixed caller and every 32-bit price, the evaluator succeeds and
+its shared uses are authorized on every prefix. The same executions
+have typed byte histories and continuous target lifetimes. Only price
+21 has compiler observations in this proof. The universal claim above
+is open. The next check is to show that arbitrary admitted
+callers preserve the correspondence between runtime slots and the
+origins inferred from typed code across calls, copies, writes and exits.
+
+[The immediate read](../../scaffolding/examples/proofs/README.md#prove-a-borrowed-read-for-every-page-count)
+now has an opt-in proof from a user's program. The [static rule](../../scaffolding/tests/returned_paths/read_fallthrough.tower)
+takes code and pointer width alone. For each accepted projection and
+every 32-bit replacement of the root literal, it proves a successful
+run, exact output, typed and initialized accesses, a continuous target
+lifetime, every prefix's shared permission and balanced stack cleanup.
+[The entry theorem](../../scaffolding/tests/returned_paths/checked_read.tower)
+also binds the supplied word to observations in four compiler views.
+The rule handles one forwarded address and an immediate load. The
+[saved-word extension](../../scaffolding/tests/returned_paths/read_saved_result.tower)
+also follows the value through a named scalar and the print temporary.
+It checks the actual source of each copy. Printing the equal input
+parameter or adding an explicit return after the saved print passes the
+profile but falls outside that proof. The [first rule](../journal/2026-12-31.md#stronghold--prove-an-immediate-read-for-all-inputs)
+and [extension](../journal/2026-12-31.md#stronghold--prove-the-saved-value-reaches-the-print)
+have separate evidence. General scalar chains, writes across calls and
+the full admission theorem remain open.
 
 ## Acceptance order
 

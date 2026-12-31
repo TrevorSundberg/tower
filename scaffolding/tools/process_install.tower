@@ -1,0 +1,41 @@
+import tower;
+import process_resources;
+import .host.driver_files;
+import .library.bytes;
+import .library.bytes_types;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn remove(path: u8*): i32;
+
+// Both native builders and the bootstrap host use these archives. Keep
+// bytes.obj outside the kit so only the lazy member can reach a link.
+fn install_process_archives(definition: u8*, kernel: u8*, bytes: u8*): bool {
+    var input: ByteBuffer = default; var archive: ByteBuffer = default;
+    defer bytes_dispose(&input); defer bytes_dispose(&archive);
+    return driver_read_file(definition, &input) && process_kernel_archive(&input, &archive)
+        && driver_write_file(kernel, archive.data, archive.length)
+        && driver_read_file("bytes.obj", &input) && process_bytes_archive(&input, &archive)
+        && driver_write_file(bytes, archive.data, archive.length);
+}
+
+// The host compiler commands return a process ID on Linux and a handle on
+// Windows for parallel work. Here they run synchronously and return zero.
+fn install_process_resources(Builder: type, Status: type, build: Builder*, root: u8*,
+    compile: function(Status, Builder*, u8*, u8*, u8*, bool), join: function(bool, ByteBuffer*, u8*, u8*)): bool {
+    var directory: ByteBuffer = default; defer bytes_dispose(&directory);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !join(&directory, root, "targets") { return false; }
+    var resources = process_resources();
+    foreach (var &resource in &resources.entries) {
+        var target = *build;
+        target.target = resource.target;
+        if !join(&path, directory.data, resource.file) { return false; }
+        var output = strcmp(resource.file, "bytes.obj") == 0 ? resource.file : path.data;
+        if compile(&target, resource.source, output, "object", false) != 0 { return false; }
+    }
+    var kernel: ByteBuffer = default; var bytes: ByteBuffer = default;
+    defer bytes_dispose(&kernel); defer bytes_dispose(&bytes);
+    return join(&path, build.src, "targets/kernel32_exports.def")
+        && join(&kernel, directory.data, "kernel32.lib") && join(&bytes, directory.data, "bytes.lib")
+        && install_process_archives(path.data, kernel.data, bytes.data) && remove("bytes.obj") == 0;
+}

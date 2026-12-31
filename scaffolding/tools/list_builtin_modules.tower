@@ -1,5 +1,7 @@
 import tower;
 import builtin_module_inventory;
+import process_resources;
+import process_install;
 import tool_streams_posix;
 import tool_words;
 import .library.bytes;
@@ -20,9 +22,29 @@ fn list_builtin_inputs(path: u8*): i32 {
     return fflush(null) == 0 ? 0 : 1;
 }
 
+// The bootstrap host maps these three fields to its cross-compiler and depfile rules.
+fn list_process_units(): i32 {
+    var resources = process_resources();
+    foreach (var &unit in &resources.entries) {
+        var line: ByteBuffer = default;
+        defer bytes_dispose(&line);
+        var directory = strcmp(unit.file, "bytes.obj") == 0 ? "" : "share/tower/targets/";
+        if !bytes_append(&line, directory, strlen(directory)) || !bytes_append(&line, unit.file, strlen(unit.file))
+            || !bytes_push(&line, *"|") || !bytes_append(&line, unit.target, strlen(unit.target))
+            || !bytes_push(&line, *"|") || !bytes_append(&line, unit.source, strlen(unit.source))
+            || !bytes_push(&line, 0) || puts(line.data) < 0 { return 1; }
+    }
+    return fflush(null) == 0 ? 0 : 1;
+}
+
 fn list_builtin_modules(): i32 {
     var depfile = getenv("TOWER_BUILTIN_DEPFILE");
     if depfile != null { return list_builtin_inputs(depfile); }
+    if getenv("TOWER_PROCESS_UNITS") != null { return list_process_units(); }
+    var names = getenv("TOWER_PROCESS_ARCHIVES");
+    if names != null {
+        return install_process_archives(names, "share/tower/targets/kernel32.lib", "share/tower/targets/bytes.lib") ? 0 : 1;
+    }
     var modules: vector(u8*) = default;
     defer vector_dispose(&modules);
     // TOWER_BUILTIN_ASSETS lists the library's run-time files instead.

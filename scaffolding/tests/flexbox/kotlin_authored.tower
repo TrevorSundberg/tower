@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+// Link with --wrap=main, as for measure_transport. Reuse the public JNI
+// calls and paired node helpers without running the stress histories.
+import tower;
+import java_getters;
+import kotlin_lengths;
+import kotlin_nodes;
+import kotlin_scalars;
+import kotlin_values;
+import ..library.flexbox.jvm;
+
+extern fn puts(text: u8*): i32;
+
+// Report the nine original cases already exercised by the six targeted
+// modes in java_getters only after their independent assertions pass.
+fn kotlin_existing(base: Probe*): i32 {
+    var p = *base;
+    if kotlin_child_lookup(&p, false, true) != 0 { return 1; }
+    puts("testFlexBasisPercentAffectsLayout");
+    p = *base;
+    if kotlin_child_lookup(&p, false, false) != 0 { return 1; }
+    puts("testDisplayAffectsLayout");
+    p = *base;
+    if kotlin_layout_rtl(&p, false) != 0 { return 1; }
+    puts("directionIsPassedThrough");
+    if kotlin_layout_edges(base, false, true) != 0 { return 1; }
+    puts("testLayoutMargin");
+    if kotlin_layout_edges(base, false, false) != 0 { return 1; }
+    puts("testLayoutPadding");
+    puts("testLayoutBorder");
+    if kotlin_layout_state(base, false) != 0 { return 1; }
+    puts("calculatingLayoutMarksLayoutAsUnseen");
+    puts("calculatedLayoutCanBeMarkedSeen");
+    puts("recalculatingLayoutDoesMarkAsUnseen");
+    return 0;
+}
+
+export fn __wrap_main(argc: i32, argv: u8**): i32 {
+    var scalars = argc == 4 && strcmp(argv[3], "--wrong-order") == 0;
+    var lengths = argc == 4 && strcmp(argv[3], "--wrong-copy") == 0;
+    var nodes = argc == 4 && strcmp(argv[3], "--wrong-baseline") == 0;
+    var values = argc == 4 && strcmp(argv[3], "--wrong-index") == 0;
+    if argc != 3 && !scalars && !lengths && !nodes && !values { return 2; }
+    var options: Option[3] = default;
+    options[0].text = "-Xcheck:jni";
+    options[1].text = argv[1];
+    options[2].text = argv[2];
+    var args: Arguments = { version: 0x00010006, count: 3, options: &options[0], ignore: 0 };
+    var vm: FlexJavaVM* = null;
+    var sequence: CallbackSequence = default;
+    var base: Probe = { sequence: &sequence, inspect: true, ..default };
+    if JNI_CreateJavaVM(&vm, &base.env, &args) != 0 { return 3; }
+    setup(&base);
+
+    var p = base;
+    var failures = kotlin_scalars(&p, scalars);
+    p = base;
+    failures += kotlin_lengths(&p, lengths);
+    failures += kotlin_nodes(&base, nodes);
+    failures += kotlin_values(&base, values);
+    failures += kotlin_existing(&base);
+    var close = bits(function(i32, FlexJavaVM*), vm.slots[3]);
+    if close(vm) != 0 { return 4; }
+    return failures == 0 ? 0 : 1;
+}

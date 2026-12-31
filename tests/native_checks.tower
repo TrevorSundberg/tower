@@ -13,8 +13,9 @@ extern fn puts(text: u8*): i32;
 export fn main(argc: i32, argv: u8**): i32 {
     var early = argc == 2 && strcmp(argv[1], "--early") == 0;
     var late = argc == 2 && strcmp(argv[1], "--late") == 0;
+    var overlap = argc == 2 && strcmp(argv[1], "--overlap") == 0;
     var during = argc == 2 && strcmp(argv[1], "--during") == 0;
-    if argc != 1 && !early && !late && !during { return 2; }
+    if argc != 1 && !early && !late && !during && !overlap { return 2; }
     var driver = false;
     var active_drivers = 0;
     var input = fdopen(0, "r");
@@ -22,6 +23,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer fclose(input);
     var packages = false;
     var temporal = 0;
+    var opcode_started = false;
     var profiles = 0;
     var restricted = false;
     var line: u8[65536];
@@ -41,6 +43,13 @@ export fn main(argc: i32, argv: u8**): i32 {
             driver = true;
             --active_drivers;
         }
+        // A shared-deadline timeout used to leave this test behind every driver.
+        if overlap && strstr(text, "Start ") != null && strstr(text, ": tower-temporal-opcodes") != null {
+            if opcode_started || !packages || profiles != 2 || !restricted || active_drivers < 1 {
+                puts("Expected one opcode launch after both packages and before the drivers finish"); return 1;
+            }
+            opcode_started = true;
+        }
         // Four heap tests, the opcode suite and the compiler source scan.
         if strstr(text, "/6 Test #") != null {
             if strstr(text, "Passed") == null { return 1; }
@@ -53,7 +62,8 @@ export fn main(argc: i32, argv: u8**): i32 {
             || strstr(text, "package checks failed.") != null
             || strstr(text, "Core lane native-artifacts interrupted") != null { return 1; }
     }
-    if ferror(input) != 0 || ((early || late) && !driver) || (during && (!driver || active_drivers != 0)) || temporal != 6 || profiles != 2 || !restricted {
+    if ferror(input) != 0 || (overlap && !opcode_started)
+        || ((early || late) && !driver) || ((during || overlap) && (!driver || active_drivers != 0)) || temporal != 6 || profiles != 2 || !restricted {
         puts("Incomplete native verification");
         return 2;
     }

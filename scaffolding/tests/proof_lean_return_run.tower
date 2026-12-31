@@ -3,6 +3,7 @@ import utility_checks;
 import proof_lean_return_logical;
 import proof_lean_return_lifetime;
 import proof_lean_return_interval;
+import proof_lean_return_join;
 
 // Independent replay of the supported structured Foundation fragment.
 // Never infer a loan from a physical address or from a printed value.
@@ -28,7 +29,7 @@ fn lean_return_run(): void {
     puts("  | finish");
     puts("  | invoke (id : Nat) (src : Atom)");
     puts("  | block (body : List Row)");
-    puts("  | branch (condition : Atom) (yes : Row) (no : Option Row)");
+    puts("  | branch (condition : Atom) (choice : Option Nat) (yes : Row) (no : Option Row)");
     puts("  | loop (body : Row)");
     puts("  | again");
     puts("  | leave");
@@ -323,7 +324,7 @@ fn lean_return_run(): void {
     puts("      | .again => some ⟨.again,m,[]⟩");
     puts("      | .leave => some ⟨.leave,m,[]⟩");
     puts("      | .block body => do close a m.cells.length (← walk sub a d body m)");
-    puts("      | .branch cond yes no => do");
+    puts("      | .branch cond _ yes no => do");
     puts("        let (.flag x,reads) ← operand a m cond | none");
     puts("        guard (x < 2)");
     puts("        let taken := if x == 1 then [yes] else no.toList");
@@ -393,12 +394,13 @@ fn lean_return_run(): void {
     lean_return_uses();
     lean_return_lifetime();
     lean_return_interval();
+    lean_return_join();
     puts("def accepts (p : Program) (w : Nat) (out : List Nat) : Bool :=");
     puts("  match execute p.code w with");
     puts("  | none => false");
     puts("  | some xs =>");
     puts("    (decide (observe xs = p.observed) && decide (prints xs = out ∧ out ≠ [])) &&");
-    puts("      (xs.any sharedUse && (ordered xs && (audit xs [] && replay (xs.map event))))");
+    puts("      Literal.checks xs");
     puts("def Certified (p : Program) (w : Nat) (out : List Nat) : Prop :=");
     puts("  ∃ xs, execute p.code w = some xs ∧ observe xs = p.observed ∧ prints xs = out ∧");
     puts("    out ≠ [] ∧ xs.any sharedUse = true ∧ LastUse xs ∧ CheckedHistory empty (xs.map event) ∧");
@@ -413,15 +415,8 @@ fn lean_return_run(): void {
     puts("    rw [run] at ok");
     puts("    obtain ⟨data,proofs⟩ := splitBool _ _ ok");
     puts("    obtain ⟨history,answer⟩ := splitBool _ _ data");
-    puts("    obtain ⟨used,both⟩ := splitBool _ _ proofs");
-    puts("    obtain ⟨order,checks⟩ := splitBool _ _ both");
-    puts("    obtain ⟨rights,bytes⟩ := splitBool _ _ checks");
     puts("    have output := of_decide_eq_true answer");
-    puts("    have allowed := lastUseSafe rights");
-    puts("    have checked := replaySafe bytes");
-    puts("    have births := lifetimeOrder order");
-    puts("    exact ⟨xs,run,of_decide_eq_true history,output.1,output.2,used,allowed,checked,");
-    puts("      Continuous.allUses births allowed checked,births,Live.allUses allowed checked⟩");
+    puts("    exact ⟨xs,run,of_decide_eq_true history,output.1,output.2,Literal.safety proofs⟩");
 }
 
 // Combine permissions with byte replay at each use, including pointer copies.

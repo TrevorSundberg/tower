@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Use with callbacks that may leave a Java exception pending on the
 // calling thread. On failure the caller owns any pending exception.
+import .flexbox;
 import jvm;
 import try_layout;
 import logging;
@@ -8,19 +9,11 @@ import model;
 
 struct FlexJavaCall {
     env: FlexJavaEnv*; caught: FlexJavaException;
-    tree: FlexTree*; storage: FlexBackup*;
-}
-
-// Preserve the native state separately from the last Java publication.
-fn flex_java_keep_completed(context: usize): void {
-    var call = bits(FlexJavaCall*, context);
-    flex_keep_completed(call.tree, call.storage);
 }
 
 fn flex_java_inspect(context: usize): usize {
     var call = bits(FlexJavaCall*, context);
     call.caught = flex_java_check(call.env);
-    if call.storage != null && call.caught.state == FlexJavaState.Captured { flex_java_keep_completed(context); }
     return convert(usize, call.caught.state);
 }
 
@@ -51,18 +44,27 @@ fn flex_java_layout_with_events(env: FlexJavaEnv*, tree: FlexTree*, root: usize,
 fn flex_java_layout_attempt(env: FlexJavaEnv*, tree: FlexTree*, root: usize, width: f32, height: f32,
     direction: FlexDirection, storage: FlexBackup*, capacity: usize, keep: bool, events: FlexEvents*): FlexFault {
     if env == null || flex_java_pending(env) { return { kind: FlexFaultKind.InvalidInput, ..default }; }
-    var call: FlexJavaCall = { env: env, tree: tree, storage: keep ? storage : null, ..default };
+    var call: FlexJavaCall = { env: env, ..default };
     var check: FlexCheck = { context: bits(usize, &call), inspect: flex_java_inspect };
     var result = flex_try_layout_mode(tree, root, width, height, direction, check, storage, capacity,
-        keep ? flex_java_keep_completed : null, events, keep);
+        null, events, keep);
     if call.caught.state == FlexJavaState.Captured {
         // Throw the original object and then drop our global reference.
         var raised = flex_java_raise(env, &call.caught);
         flex_java_release(env, &call.caught);
         if !raised { result.cause = convert(usize, FlexJavaState.Error); }
-    } else if result.kind == FlexFaultKind.UndefinedBaseline {
-        var message = "Expect custom baseline function to not return NaN";
-        flex_log_fatal(flex_node(tree, result.id).config, result.id, message);
+    } else if result.kind == FlexFaultKind.UndefinedBaseline ||
+        result.kind == FlexFaultKind.MissingWidth || result.kind == FlexFaultKind.MissingHeight {
+        var message: u8* = "Expect custom baseline function to not return NaN";
+        if result.kind == FlexFaultKind.UndefinedBaseline {
+            // A full rollback can retire the newly claimed receiver. Its
+            // initialized storage remains available until the next allocation.
+            flex_log_fatal(tree.nodes[result.id - 1].config, result.id, message);
+        } else {
+            // The sizing check already delivered the fatal diagnostic.
+            message = flex_missing_message(result.kind == FlexFaultKind.MissingWidth ?
+                FlexOfferStatus.MissingWidth : FlexOfferStatus.MissingHeight);
+        }
         if flex_java_pending(env) { return result; }
         var find = bits(function(void*, FlexJavaEnv*, u8*), env.slots[6]);
         var raise = bits(function(i32, FlexJavaEnv*, void*, u8*), env.slots[14]);

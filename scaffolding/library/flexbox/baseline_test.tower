@@ -234,6 +234,24 @@ fn line_context(context: usize, width: f32, height: f32): f32 { return convert(f
 
 test() {
     var c: LineCase = default;
+    // Query the measured children before layout caches a baseline choice.
+    c.tree = flex_tree(&c.nodes[0], 3);
+    var parent = flex_add(&c.tree, 0);
+    var first = flex_node(&c.tree, flex_add(&c.tree, parent));
+    var second = flex_node(&c.tree, flex_add(&c.tree, parent));
+    first.layout.raw = { width: 30, height: 20 };
+    first.layout.position.top = 4;
+    second.layout.raw = { width: 30, height: 10 };
+    second.layout.position.top = 100;
+    second.later_line = true;
+    second.reference_baseline = true;
+    var trace: LineTrace = { value: 3, ..default };
+    second.context = bits(usize, &trace);
+    second.baseline = line_trace;
+    assert(c.nodes[0].dirty && c.nodes[0].baseline_child == 0);
+    assert(flex_baseline(&c.tree, &c.nodes[0]) == 24);
+    assert(trace.calls == 0);
+
     var strip = line_begin(&c, 30, 160);
     strip.items = FlexAlign.Start;
     strip.wrap = FlexWrap.Wrap;

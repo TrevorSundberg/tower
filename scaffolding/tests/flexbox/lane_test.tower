@@ -249,3 +249,73 @@ test() {
         }
     }
 }
+
+// At 8192 the relative inset rounds to half a point if added before
+// mirroring. The second lane starts at physical zero in RTL.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.grid_lanes = true;
+    var tracks: FlexTrack[2] = default;
+    tracks[0].min = { unit: FlexTrackUnit.Points, value: 8192 };
+    tracks[1].min = { unit: FlexTrackUnit.Points, value: 1 };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &tracks[0], count: 2 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.direction = FlexDirection.Rtl;
+    root.display_lanes = true;
+    root.grid = &grid;
+    var area: FlexGrid = default;
+    area.columns.start.value = 2;
+    var item = flex_edit(&tree, flex_add(&tree, 1));
+    item.grid = &area;
+    item.width = flex_points(1);
+    item.height = flex_points(1);
+    flex_set(&item.inset, FlexEdge.Start, flex_points(0.500244140625));
+    flex_layout(&tree, 1, 8193, 1, FlexDirection.Rtl);
+    assert(nodes[1].layout.position.left == -1, "RTL lane inset snaps past the half pixel");
+    tree.scale = 0;
+    flex_layout(&tree, 1, 8193, 1, FlexDirection.Rtl);
+    assert(nodes[1].layout.position.left == -0.500244140625);
+}
+
+// The 8192-point offset comes from a column or the previous stacked
+// item. Adding padding after the margin rounds the sum up to 8192.5.
+test() {
+    var variants: bool[2] = { false, true };
+    foreach (var stacked in &variants) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        tree.grid_lanes = true;
+        var grid: FlexGrid = default;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.grid = &grid;
+        root.display_lanes = true;
+        flex_set(&root.padding, FlexEdge.Start, flex_points(0.25048828125));
+        var tracks: FlexTrack[2] = default;
+        tracks[0].min = { unit: FlexTrackUnit.Points, value: 8192 };
+        tracks[1].min = { unit: FlexTrackUnit.Points, value: 2 };
+        if stacked {
+            grid.rows.tracks = { data: &tracks[1], count: 1 };
+            flex_edit(&tree, flex_add(&tree, 1)).width = flex_points(8192);
+        } else {
+            grid.columns.tracks = { data: &tracks[0], count: 2 };
+        }
+        var area: FlexGrid = default;
+        var id = flex_add(&tree, 1);
+        var item = flex_edit(&tree, id);
+        if !stacked {
+            area.columns.start.value = 2;
+            item.grid = &area;
+        }
+        item.width = flex_points(1);
+        item.height = flex_points(1);
+        flex_set(&item.margin, FlexEdge.Start, flex_points(0.2490234375));
+        tree.scale = 0;
+        flex_layout(&tree, 1, 8195, 2, FlexDirection.Ltr);
+        assert(flex_node(&tree, id).layout.position.left == 8192.4990234375);
+        tree.scale = 1;
+        flex_layout(&tree, 1, 8195, 2, FlexDirection.Ltr);
+        assert(flex_node(&tree, id).layout.position.left == 8192);
+    }
+}

@@ -30,6 +30,8 @@ struct ProofTools {
 
 fn active(p: ProofTools*): bool { return p.mode == ProofMode.ActivePrefix || p.mode == ProofMode.ActiveEntry; }
 
+fn returned(p: ProofTools*): bool { return p.mode == ProofMode.Returned || p.mode == ProofMode.ReturnedRead; }
+
 fn needs_inventory(p: ProofTools*): bool { return active(p) || p.mode == ProofMode.Held; }
 
 fn proof_error(message: u8*): bool { puts(message); return false; }
@@ -130,13 +132,13 @@ fn inventory_rules(p: ProofTools*): bool {
 }
 
 fn generate(p: ProofTools*, input: u8*, symbol: u8*, names: vector(u8*)*): bool {
-    if p.mode == ProofMode.Heap || p.mode == ProofMode.Returned {
-        var flag = p.mode == ProofMode.Returned ? "--returned-entry" : "--infer-heap";
+    if p.mode == ProofMode.Heap || returned(p) {
+        var flag = returned(p) ? "--returned-entry" : "--infer-heap";
         var args: u8*[4] = {p.root, flag, input, null};
         var module: ByteBuffer = default; defer bytes_dispose(&module);
         if !proof_stage(p, p.tools, "tower-proof-check", &args[0], null, null, "Proof.lean")
             || !read_output(p, "Proof.lean", &module) { return false; }
-        if p.mode == ProofMode.Returned {
+        if returned(p) {
             return requested_returned(&module, names)
                 || proof_error("Expected the returned shared address proof for source and printed Foundation on both layouts.");
         }
@@ -252,6 +254,25 @@ fn compile_proof(p: ProofTools*, names: vector(u8*)*): bool {
     return true;
 }
 
+// Proof.lean and its axiom report have already passed the closed-entry
+// checks. Use this request's private directory. Never import another entry.
+fn compile_read(p: ProofTools*, roots: vector(u8*)*): bool {
+    var generator: u8*[1] = {null};
+    var compile: u8*[4] = {"-o", "Read.olean", "Read.lean", null};
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var log: ByteBuffer = default; defer bytes_dispose(&log);
+    if !proof_stage(p, p.tools, "tower-returned-read", &generator[0], null, null, "Read.lean")
+        || !read_output(p, "Read.lean", &source) || !read_template(&source) {
+        return proof_error("Expected the returned read rules for this entry.");
+    }
+    if !proof_stage(p, p.lean, "lean", &compile[0], null, null, "Read.log") {
+        return proof_error("Could not prove the read for every input. Use one i32 literal. Return or print the load directly, or save it in a local, print that local and end the void caller without an explicit return. See Read.log.");
+    }
+    return (fresh_module(p, "Read.olean") && read_output(p, "Read.log", &log)
+        && requested_read(&source, &log, roots))
+        || proof_error("Expected an axiom-free read proof for both widths in source and printed Foundation.");
+}
+
 // Check the evidence brought in by the public theorem. Requesting these
 // names from leanexport would include them even if the client dropped them.
 fn require_capacity_support(mode: ProofMode, names: vector(u8*)*): bool {
@@ -277,7 +298,7 @@ fn require_capacity_support(mode: ProofMode, names: vector(u8*)*): bool {
 }
 
 fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
-    var emit: u8*[3] = {"Proof", "--", null};
+    var emit: u8*[3] = {p.mode == ProofMode.ReturnedRead ? "Read" : "Proof", "--", null};
     var replay: u8*[3] = {"--from-export", "Proof.ndjson", null};
     var require: u8*[2] = {"--require-theorems", null};
     if !proof_stage(p, p.lean, "leanexport", &emit[0], names, null, "Proof.ndjson")
@@ -288,9 +309,23 @@ fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
         || bytes_compare(lean.data, lean.length, success, strlen(success)) != 0 {
         return proof_error("Missing Lean kernel acceptance.");
     }
+    // Export only checkedRead. A closed execution alone, or only one of
+    // the supported endings, cannot stand in for the static proof.
+    if p.mode == ProofMode.ReturnedRead {
+        var read: u8*[13] = {"Returned.verified", "Returned.Static.Immediate.bindRead",
+            "Returned.Static.Immediate.Fall.bothEndings", "Returned.Static.Immediate.Fall.proves",
+            "Returned.Static.Immediate.proves", "Returned.Static.Immediate.soundBytes",
+            "Returned.Static.checkedSuffix", "Returned.Static.Immediate.Named.withImmediate",
+            "Returned.Static.Immediate.Named.recognized", "Returned.Static.Immediate.Named.evaluate",
+            "Returned.Static.Immediate.Named.soundBytesNamed", "Returned.Static.Immediate.Named.proves",
+            "Returned.Static.Immediate.Named.Trace.matched"};
+        foreach (var root in &read) { if !tool_path_keep(names, root) { return false; } }
+    }
     // These lemmas must be reachable from Returned.verified itself.
-    if p.mode == ProofMode.Returned {
-        var support: u8*[13] = {"Returned.agreement", "Returned.sound", "Returned.lastUseSafe",
+    if returned(p) {
+        var support: u8*[18] = {"Returned.agreement", "Returned.sound", "Returned.lastUseSafe",
+            "Returned.Selection.captured", "Returned.Selection.flags",
+            "Returned.Literal.joins", "Returned.Literal.selected", "Returned.Literal.checksAt",
             "Returned.currentSafe", "Returned.replaySafe", "Returned.Live.allUses",
             "Returned.Live.cut", "Returned.Live.target", "Returned.lifetimeOrder",
             "Returned.Continuous.allUses", "Returned.Continuous.position",
@@ -316,6 +351,7 @@ fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
 fn usage(): void {
     puts("Usage: tower-prove SOURCE EXPORT [--library | --active-prefix | --active-entry | --held-entry] [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
     puts("       tower-prove SOURCE --infer-heap [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
+    puts("       tower-prove SOURCE --returned-read [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
     puts("       tower-prove SOURCE --returned-entry [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
     puts("After either active mode, repeat --also SOURCE EXPORT [--active-entry | --active-prefix] before path options.");
     puts("Each added program defaults to --active-entry. Use --active-prefix on each function-only request.");
@@ -324,6 +360,7 @@ fn usage(): void {
     puts("The output directory receives a fresh proof.XXXXXX directory for each attempt.");
     puts("Use --infer-heap instead of an export name for a closed, straight-line heap program.");
     puts("It checks one execution with successful allocations, separately from Stronghold build admission.");
+    puts("Use --returned-read for every input word. Return or print the forwarded load, or save it in a local, print that local and end the void caller without an explicit return.");
     puts("Use --returned-entry instead of an export name to check returned shared addresses in one closed program.");
     puts("For an exported word-array function, give the source file followed by the export name.");
     puts("The default checks a fixed-length array program with startup code.");
@@ -355,10 +392,13 @@ fn prove_request(p: ProofTools*, parent: u8*, source: u8*, symbol: u8*): i32 {
     puts("Proof evidence");
     puts(p.work);
     var names: vector(u8*) = default; defer tool_paths_dispose(&names);
+    var universal: vector(u8*) = default; defer tool_paths_dispose(&universal);
     var version: ByteBuffer = default; defer bytes_dispose(&version);
     if !lean_version(p, &version) || !generate(p, source, symbol, &names)
-        || (p.mode != ProofMode.Heap && p.mode != ProofMode.Returned && !compile_rules(p, &version))
-        || !compile_proof(p, &names) || !replay_proof(p, &names) {
+        || (p.mode != ProofMode.Heap && !returned(p) && !compile_rules(p, &version))
+        || !compile_proof(p, &names)
+        || (p.mode == ProofMode.ReturnedRead && !compile_read(p, &universal))
+        || !replay_proof(p, p.mode == ProofMode.ReturnedRead ? &universal : &names) {
         puts("Proof incomplete."); return 1;
     }
     if p.batch != null { p.batch.verified = true; }
@@ -369,7 +409,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc == 2 && argv[1] == "--help" { usage(); return 0; }
     if argc < 3 || *argv[1] == 0 || *argv[2] == 0 { usage(); return 2; }
     var heap = argv[2] == "--infer-heap";
-    if !heap && argv[2] != "--returned-entry" && strncmp(argv[2], "--", 2) == 0 {
+    if !heap && argv[2] != "--returned-entry" && argv[2] != "--returned-read" && strncmp(argv[2], "--", 2) == 0 {
         puts("Put the exported function name after the source path, before any options.");
         usage(); return 2;
     }
@@ -419,6 +459,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if p.tools == null || !tool_directory(p.tools) { puts("Cannot open the proof tools directory."); return 2; }
     if p.lean == null || !tool_directory(p.lean) { puts("Cannot open the Lean bin directory."); return 2; }
     if strstr(p.lean, ":") != null { puts("Choose a Lean bin path without a PATH separator."); return 2; }
+    if requests.data[0].mode == ProofMode.ReturnedRead && !executable(p.tools, "tower-returned-read") { return 2; }
     if !executable(p.tools, "tower-proof-check") || !executable(p.tools, "tower-check-lean")
         || !executable(p.lean, "lean") || !executable(p.lean, "leanexport") || !executable(p.lean, "leanchecker") { return 2; }
     var parent = realpath(out ?? p.tools, null); defer free(parent);
@@ -443,6 +484,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     } else if heap {
         puts("Both kernels verified this top-level heap execution on 32-bit and 64-bit layouts.");
         puts("The proof covers successful allocations and resizes. Allocation failure and Stronghold build admission remain outside this proof.");
+    } else if p.mode == ProofMode.ReturnedRead {
+        puts("Both kernels verified the returned read for every 32-bit input word on 32-bit and 64-bit layouts.");
+        puts("Only the supplied call was observed in source and printed Foundation. The proof covers its modeled input replacements.");
+        puts("Stronghold build admission, I/O formatting and the runtime remain outside the proof.");
     } else if p.mode == ProofMode.Returned {
         puts("Both kernels verified the returned shared addresses for this closed entry in source and printed Foundation on 32-bit and 64-bit layouts.");
         puts("Stronghold build admission, I/O formatting and the runtime remain outside the proof.");

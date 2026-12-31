@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: MIT
+// Public child reads from YogaNodeStylePropertiesTest and the float
+// measurement overloads in YogaNodeTest. Each name gets fresh nodes.
+import tower;
+import java_getters;
+import kotlin_nodes;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+import ..library.flexbox.pixels;
+import ..library.flexbox.jvm;
+import ..library.flexbox.jvm_values;
+import ..library.flexbox.try_layout;
+
+enum ChildStyle: u8 {
+    Rtl, Reverse, Justify, Items, Self, Content, Absolute, Wrap,
+    FlexSmall, FlexLarge, Grow, Shrink, Basis, MarginPercent, AutoMargin,
+    Padding, PaddingPercent, Border, Inset, InsetPercent, MaxWidth,
+    MaxWidthPercent, MaxHeight, MaxHeightPercent, RatioWidth, RatioHeight
+}
+struct ChildRead { style: ChildStyle; method: u8*; index: usize; field: NodeField; want: f32; }
+
+fn new_sibling(c: MethodPanel*): usize {
+    var slot = c.tree.count;
+    require_result(c.p, slot < countof(c.refs), "sibling capacity");
+    c.refs[slot] = make_node(c.p);
+    var id = flex_add(&c.tree, 0);
+    require_result(c.p, id == slot + 1, "sibling identity");
+    return slot;
+}
+
+fn lookup_shape(c: MethodPanel*, keys: MethodKeys*, axes: void**, style: ChildStyle): FlexSize {
+    var p = c.p;
+    var w = FlexDimension.Width;
+    var h = FlexDimension.Height;
+    var area: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    var full = flex_points(200);
+    if style == ChildStyle.Rtl || style == ChildStyle.Reverse {
+        if style == ChildStyle.Rtl { set_direction(p, c.refs[0], &c.tree, 1, FlexDirection.Rtl); }
+        else { panel_axis(c, 0, FlexAxis.RowReverse, axes); }
+        panel_size(c, 0, w, full);
+        panel_size(c, new_sibling(c), w, flex_percent(40));
+    } else if style == ChildStyle.Justify || style == ChildStyle.Items || style == ChildStyle.Self {
+        if style == ChildStyle.Justify {
+            var justify: void*[3];
+            constants(p, "com/facebook/yoga/YogaJustify", "(I)Lcom/facebook/yoga/YogaJustify;", &justify[0], 3);
+            send(p, c.refs[0], "setJustifyContent", "(Lcom/facebook/yoga/YogaJustify;)V", &justify[2]);
+            c.nodes[0].style.justify = FlexAlign.Center;
+        }
+        if style == ChildStyle.Items {
+            send(p, c.refs[0], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[2]);
+            c.nodes[0].style.items = FlexAlign.Center;
+        }
+        panel_size(c, 0, h, full);
+        var child = new_sibling(c);
+        if style == ChildStyle.Self {
+            send(p, c.refs[child], "setAlignSelf", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[2]);
+            c.nodes[child].style.align = FlexAlign.Center;
+        }
+        panel_size(c, child, style == ChildStyle.Justify ? h : w, flex_percent(40));
+        if style != ChildStyle.Justify { area.width = 200; }
+    } else if style == ChildStyle.Content || style == ChildStyle.Wrap {
+        var wrap: void*[3];
+        constants(p, "com/facebook/yoga/YogaWrap", "(I)Lcom/facebook/yoga/YogaWrap;", &wrap[0], 3);
+        if style == ChildStyle.Content {
+            send(p, c.refs[0], "setAlignContent", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[7]);
+            c.nodes[0].style.content = FlexAlign.Around;
+        } else {
+            panel_size(c, 0, w, full);
+            panel_size(c, 0, h, full);
+        }
+        var mode = style == ChildStyle.Content ? FlexWrap.Wrap : FlexWrap.Reverse;
+        send(p, c.refs[0], "setWrap", "(Lcom/facebook/yoga/YogaWrap;)V", &wrap[convert(usize, mode)]);
+        c.nodes[0].style.wrap = mode;
+        if style == ChildStyle.Content {
+            panel_size(c, 0, h, full);
+            panel_size(c, 0, w, full);
+        }
+        for (var i = 0; i < 2; i++) {
+            var child = new_sibling(c);
+            if style == ChildStyle.Content { panel_size(c, child, w, flex_percent(20)); }
+            else if i == 0 { panel_size(c, child, w, flex_points(10)); }
+            panel_size(c, child, h, flex_percent(60));
+        }
+    } else if style == ChildStyle.Absolute {
+        panel_size(c, 0, h, full);
+        panel_size(c, new_sibling(c), h, flex_points(100));
+        var child = new_sibling(c);
+        panel_size(c, child, h, flex_points(100));
+        panel_absolute(c, child, keys);
+    } else if style == ChildStyle.FlexSmall || style == ChildStyle.FlexLarge {
+        panel_size(c, 0, h, full);
+        var child = new_sibling(c);
+        panel_size(c, child, h, flex_points(style == ChildStyle.FlexSmall ? 100 : 300));
+        send_number(p, c.refs[child], "setFlex", 1.25);
+        flex_set_flex(&c.tree, child + 1, 1.25);
+    } else if style == ChildStyle.Grow || style == ChildStyle.Shrink || style == ChildStyle.Basis {
+        panel_size(c, 0, h, full);
+        for (var i = 0; i < 2; i++) {
+            var child = new_sibling(c);
+            var size = flex_points(style == ChildStyle.Grow ? 50 : 150);
+            panel_size(c, child, style == ChildStyle.Basis ? FlexDimension.Basis : h, size);
+            if i == 0 || style == ChildStyle.Basis { panel_factor(c, child, style == ChildStyle.Grow); }
+        }
+    } else if style == ChildStyle.MarginPercent || style == ChildStyle.PaddingPercent {
+        area = { width: 200, height: 200 };
+        panel_size(c, 0, h, full);
+        if style == ChildStyle.PaddingPercent {
+            panel_edge(c, 0, FlexEdgeProperty.Padding, FlexEdge.Top, flex_percent(20));
+        }
+        var child = new_sibling(c);
+        panel_factor(c, child, true);
+        if style == ChildStyle.MarginPercent {
+            panel_edge(c, child, FlexEdgeProperty.Margin, FlexEdge.Top, flex_percent(20));
+        }
+    } else if style == ChildStyle.AutoMargin {
+        panel_size(c, 0, w, full);
+        panel_axis(c, 0, FlexAxis.Row, axes);
+        var child = new_sibling(c);
+        panel_edge(c, child, FlexEdgeProperty.Margin, FlexEdge.Left, flex_auto());
+        panel_edge(c, child, FlexEdgeProperty.Margin, FlexEdge.Right, flex_auto());
+        panel_size(c, child, w, flex_points(100));
+    } else if style == ChildStyle.Padding || style == ChildStyle.Border {
+        var family = style == ChildStyle.Padding ? FlexEdgeProperty.Padding : FlexEdgeProperty.Border;
+        panel_edge(c, 0, family, FlexEdge.Top, flex_points(42));
+        new_sibling(c);
+    } else if style == ChildStyle.Inset || style == ChildStyle.InsetPercent {
+        var vertical = style == ChildStyle.Inset;
+        panel_size(c, 0, vertical ? h : w, flex_points(100));
+        var child = new_sibling(c);
+        panel_absolute(c, child, keys);
+        panel_edge(c, child, FlexEdgeProperty.Inset, vertical ? FlexEdge.Top : FlexEdge.Left,
+            vertical ? flex_points(11) : flex_percent(11));
+        panel_edge(c, child, FlexEdgeProperty.Inset, vertical ? FlexEdge.Bottom : FlexEdge.Right,
+            vertical ? flex_points(22) : flex_percent(22));
+    } else if style == ChildStyle.MaxWidth || style == ChildStyle.MaxWidthPercent ||
+        style == ChildStyle.MaxHeight || style == ChildStyle.MaxHeightPercent {
+        var vertical = style == ChildStyle.MaxHeight || style == ChildStyle.MaxHeightPercent;
+        if style == ChildStyle.MaxHeightPercent { panel_axis(c, 0, FlexAxis.Row, axes); }
+        panel_size(c, 0, vertical ? h : w, full);
+        if style == ChildStyle.MaxHeight { panel_axis(c, 0, FlexAxis.Row, axes); }
+        panel_size(c, new_sibling(c), vertical ? FlexDimension.MaxHeight : FlexDimension.MaxWidth,
+            style == ChildStyle.MaxWidth || style == ChildStyle.MaxHeight ? flex_points(123) : flex_percent(80));
+    } else {
+        require_result(p, style == ChildStyle.RatioWidth || style == ChildStyle.RatioHeight, "unknown style assertion");
+        var child = new_sibling(c);
+        panel_size(c, child, style == ChildStyle.RatioWidth ? w : h, flex_points(300));
+        send_number(p, c.refs[child], "setAspectRatio", 1.5);
+        flex_set_aspect_ratio(&c.tree, child + 1, 1.5);
+    }
+    return area;
+}
+
+fn lookup_check(p: Probe*, keys: MethodKeys*, axes: void**, spec: ChildRead*, wrong: bool): bool {
+    push_frame(p);
+    defer pop_frame(p);
+    var c: MethodPanel = default;
+    panel_begin(&c, p, 1);
+    var area = lookup_shape(&c, keys, axes, spec.style);
+    var count = bits(function(i32, FlexJavaEnv*, void*, void*, void*), p.env.slots[51]);
+    var count_id = member(p, p.klass, "getChildCount", "()I");
+    var empty = count(p.env, c.refs[0], count_id, null);
+    require_result(p, !flex_java_pending(p.env) && empty == 0 && flex_child_count(&c.tree, 1) == 0, "initial children");
+    panel_attach(&c);
+    panel_calculate(&c, area.width, area.height);
+
+    // Invoke the public method with YogaNode's return type. Use the
+    // stored JNI references only to identify the object that was returned.
+    var arg = convert(u64, spec.index);
+    var child = call_object(p, p.klass, c.refs[0], "getChildAt", "(I)Lcom/facebook/yoga/YogaNode;", &arg);
+    var yoga_id = kotlin_object_index(p, child, &c.refs[0], c.tree.count) + 1;
+    var id = flex_child_at(&c.tree, 1, wrong ? 0 : spec.index);
+    require_result(p, id > 1 && id <= c.tree.count && yoga_id <= c.tree.count, "readable child");
+    var getter = bits(function(f32, FlexJavaEnv*, void*, void*, void*), p.env.slots[57]);
+    var yoga = getter(p.env, child, p.geometry[convert(usize, spec.field)], null);
+    require_result(p, !flex_java_pending(p.env), "child geometry");
+    var view = &c.views[id - 1];
+    var fields: f32[4] = { view.x, view.y, view.width, view.height };
+    var tower_value = fields[convert(usize, spec.field)];
+    var identity_ok = id == spec.index + 2 && yoga_id == id;
+    var value_ok = tower_value == spec.want && yoga == spec.want && bits(u32, tower_value) == bits(u32, yoga);
+    if !identity_ok || !value_ok {
+        printf("DIFF wanted_id=%u Tower_id=%u Yoga_id=%u values_match=%u\n",
+            convert(u32, spec.index + 2), convert(u32, id), convert(u32, yoga_id), value_ok ? 1 : 0);
+    }
+    return identity_ok && value_ok;
+}
+
+struct FloatSpec { method: u8*; side: f32; want: f32; }
+struct FloatCall { trace: CallbackTrace; side: f32; }
+
+fn float_answer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var c = bits(FloatCall*, context);
+    remember_input(&c.trace, FlexFaultKind.Measure, x, y);
+    var packed = flex_java_measure_output(c.side, c.side);
+    remember_exit(&c.trace, packed);
+    return flex_java_measure_size(packed);
+}
+
+fn make_float_callback(p: Probe*, array: void*, side: f32): void* {
+    var factory = find_class(p, "java/lang/invoke/MethodHandles");
+    var output = find_class(p, "com/facebook/yoga/YogaMeasureOutput");
+    var word = convert(u64, bits(u32, side));
+    var size = call_object(p, find_class(p, "java/lang/Float"), null, "valueOf", "(F)Ljava/lang/Float;", &word);
+    // Both dimensions are bound parameters. The real make(float,float)
+    // still runs at callback time, before the trace captures its return.
+    var target = node_handle(p, factory, output, "make", "(FF)J", 0, size, size);
+    var create = bits(function(void*, FlexJavaEnv*, i32, void*, void*), p.env.slots[172]);
+    var put = bits(function(void, FlexJavaEnv*, void*, i32, void*), p.env.slots[174]);
+    var types = create(p.env, 5, find_class(p, "java/lang/Class"), primitive(p, "java/lang/Float"));
+    require_result(p, !flex_java_pending(p.env) && types != null, "measure arguments");
+    var mode = find_class(p, "com/facebook/yoga/YogaMeasureMode");
+    put(p.env, types, 0, find_class(p, "com/facebook/yoga/YogaNode"));
+    put(p.env, types, 2, mode);
+    put(p.env, types, 4, mode);
+    require_result(p, !flex_java_pending(p.env), "measure parameter types");
+    var ignored: u64[3] = { bits(u64, target), 0, bits(u64, types) };
+    var callback = call_object(p, factory, null, "dropArguments",
+        "(Ljava/lang/invoke/MethodHandle;I[Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", &ignored[0]);
+    var lookup = call_object(p, factory, null, "publicLookup", "()Ljava/lang/invoke/MethodHandles$Lookup;", null);
+    var append = public_method(p, lookup, array, "add", "(Ljava/lang/Object;)Z");
+    var handle = find_class(p, "java/lang/invoke/MethodHandle");
+    callback = observe_callback(p, handle, factory, append, callback, primitive(p, "java/lang/Long"), array, false);
+    var api: void*[2] = { find_class(p, "com/facebook/yoga/YogaMeasureFunction"), callback };
+    return call_object(p, find_class(p, "java/lang/invoke/MethodHandleProxies"), null, "asInterfaceInstance",
+        "(Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;", &api[0]);
+}
+
+fn float_case(p: Probe*, array: void*, spec: FloatSpec*): bool {
+    push_frame(p);
+    defer pop_frame(p);
+    var c: MethodPanel = default;
+    panel_begin(&c, p, 1);
+    var callback = make_float_callback(p, array, spec.side);
+    send(p, c.refs[0], "setMeasureFunction", "(Lcom/facebook/yoga/YogaMeasureFunction;)V", &callback);
+    var mine: FloatCall = { side: spec.side, ..default };
+    mine.trace.sequence = p.sequence;
+    flex_set_measure(&c.tree, 1, bits(usize, &mine), float_answer);
+    panel_calculate(&c, FlexUndefined, FlexUndefined);
+    var calls = p.sequence.count;
+    var old = p.trace_misses;
+    check_inputs(p, array, 0, &c.refs[0], 1);
+    var ok = calls == 1 && old == p.trace_misses;
+    var getter = bits(function(f32, FlexJavaEnv*, void*, void*, void*), p.env.slots[57]);
+    for (var i: usize = 0; i < 2; i++) {
+        var yoga = getter(p.env, c.refs[0], p.geometry[2 + i], null);
+        require_result(p, !flex_java_pending(p.env), "measured geometry");
+        var value = i == 0 ? c.views[0].width : c.views[0].height;
+        // The smallest positive float rounds to zero in the published
+        // layout. Keep the original tolerance and require bitwise parity.
+        var dy = yoga - spec.want;
+        var dt = value - spec.want;
+        if bits(u32, yoga) != bits(u32, value) || !(dy >= -0.01 && dy <= 0.01 && dt >= -0.01 && dt <= 0.01) {
+            printf("DIFF axis=%u Tower=%08x Yoga=%08x want=%08x\n", convert(u32, i),
+                bits(u32, value), bits(u32, yoga), bits(u32, spec.want));
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+fn kotlin_values(base: Probe*, wrong: bool): i32 {
+    var local = *base;
+    var p = &local;
+    push_frame(p);
+    defer pop_frame(p);
+    var rows: ChildRead[26] = {
+        { ChildStyle.Rtl, "testDirectionAffectsLayout", 0, NodeField.X, 120 },
+        { ChildStyle.Reverse, "testFlexDirectionAffectsLayout", 0, NodeField.X, 120 },
+        { ChildStyle.Justify, "testJustifyContentAffectsLayout", 0, NodeField.Y, 60 },
+        { ChildStyle.Items, "testAlignItemsAffectsLayout", 0, NodeField.X, 60 },
+        { ChildStyle.Self, "testAlignSelfAffectsLayout", 0, NodeField.X, 60 },
+        { ChildStyle.Content, "testAlignContentAffectsLayout", 0, NodeField.X, 30 },
+        { ChildStyle.Absolute, "testPositionTypeAffectsLayout", 1, NodeField.Y, 0 },
+        { ChildStyle.Wrap, "testWrapAffectsLayout", 0, NodeField.X, 190 },
+        { ChildStyle.FlexSmall, "testFlexAffectsLayoutGrowing", 0, NodeField.Height, 200 },
+        { ChildStyle.FlexLarge, "testFlexAffectsLayoutShrinking", 0, NodeField.Height, 200 },
+        { ChildStyle.Grow, "testFlexGrowAffectsLayout", 0, NodeField.Height, 150 },
+        { ChildStyle.Shrink, "testFlexShrinkAffectsLayout", 0, NodeField.Height, 50 },
+        { ChildStyle.Basis, "testFlexBasisAffectsLayout", 0, NodeField.Height, 100 },
+        { ChildStyle.MarginPercent, "testMarginPercentAffectsLayout", 0, NodeField.Y, 40 },
+        { ChildStyle.AutoMargin, "testMarginAutoAffectsLayout", 0, NodeField.X, 50 },
+        { ChildStyle.Padding, "testPaddingPointAffectsLayout", 0, NodeField.Y, 42 },
+        { ChildStyle.PaddingPercent, "testPaddingPercentAffectsLayout", 0, NodeField.Y, 40 },
+        { ChildStyle.Border, "testBorderAffectsLayout", 0, NodeField.Y, 42 },
+        { ChildStyle.Inset, "testPositionAffectsLayout", 0, NodeField.Height, 67 },
+        { ChildStyle.InsetPercent, "testPositionPercentAffectsLayout", 0, NodeField.Width, 67 },
+        { ChildStyle.MaxWidth, "testMaxWidthAffectsLayout", 0, NodeField.Width, 123 },
+        { ChildStyle.MaxWidthPercent, "testMaxWidthPercentAffectsLayout", 0, NodeField.Width, 160 },
+        { ChildStyle.MaxHeight, "testMaxHeightAffectsLayout", 0, NodeField.Height, 123 },
+        { ChildStyle.MaxHeightPercent, "testMaxHeightPercentAffectsLayout", 0, NodeField.Height, 160 },
+        { ChildStyle.RatioWidth, "aspectRatioAffectsLayoutWithGivenWidth", 0, NodeField.Height, 200 },
+        { ChildStyle.RatioHeight, "aspectRatioAffectsLayoutWithGivenHeight", 0, NodeField.Width, 450 }
+    };
+    var keys: MethodKeys = default;
+    method_keys(p, &keys);
+    var axes: void*[4];
+    constants(p, "com/facebook/yoga/YogaFlexDirection", "(I)Lcom/facebook/yoga/YogaFlexDirection;", &axes[0], 4);
+    var passed: usize = 0;
+    foreach (var &row in &rows) {
+        // The two children of the absolute-position case both have Y=0.
+        // Reading the other valid index should fail on identity alone.
+        if lookup_check(p, &keys, &axes[0], row, wrong && row.style == ChildStyle.Absolute) {
+            puts(row.method);
+            passed++;
+        }
+    }
+    var sizes: FloatSpec[3] = {
+        { "testMeasureFloat", 100.5, 101 },
+        { "testMeasureFloatMin", bits(f32, 1), bits(f32, 1) },
+        { "testMeasureFloatBigNumber", 1000000, 1000000 }
+    };
+    var sequence: CallbackSequence = default;
+    p.sequence = &sequence;
+    var probes = recorders(p);
+    foreach (var &spec in &sizes) {
+        if float_case(p, probes.array, spec) {
+            puts(spec.method);
+            passed++;
+        }
+    }
+    return passed == countof(rows) + countof(sizes) ? 0 : 1;
+}

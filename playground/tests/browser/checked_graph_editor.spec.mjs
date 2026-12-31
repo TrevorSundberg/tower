@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {expect, test} from './failure-diagnostics.mjs';
-import {downloadedProject, expectGraphWork, expectBackendReceipts, openManualEditor} from './project-helpers.mjs';
+import {downloadedProject, expectGraphWork, expectBackendReceipts, expectMatchedOutput, openManualEditor} from './project-helpers.mjs';
 
 test.describe.configure({mode:'parallel'});
 
@@ -97,9 +97,9 @@ async function edit(page, info, stdin, output, {entry = 'main.tower', error} = {
   expect(reply.entry).toBe(entry);
   expect(reply.stdin).toBe(stdin);
   if (previous) expect(reply.displayedStreamId).toBe(previous.revision);
-  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
-  await expect(page.locator('#llvm-output')).toHaveJSProperty('textContent',output);
   if (error) {
+    await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
+    await expect(page.locator('#llvm-output')).toHaveJSProperty('textContent',output);
     await expect(fast).toHaveAttribute('data-stream',priorFastStream);
     await expect(fast).toHaveJSProperty('textContent',priorFastText);
     await expect(page.locator('#fast-error')).toContainText(error);
@@ -112,10 +112,11 @@ async function edit(page, info, stdin, output, {entry = 'main.tower', error} = {
     await expect(page.locator('#execution-error')).toContainText('displaying Graph revision '+previous.revision);
     return reply;
   }
-  await expect(fast).toHaveJSProperty('textContent',output);
+  // The Graph reply can arrive while LLVM is still compiling the first run.
+  await expectMatchedOutput(page,output,'Finished · backends match',30000);
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
   expect(reply.result?.output,reply.error).toBe(output);
   if (previous) expect(reply.stream.previousRevision).toBe(previous.revision);
-  await expect(pane).toHaveJSProperty('textContent',output);
   expect(JSON.parse(await pane.getAttribute('data-stream'))).toEqual(reply.stream);
   return reply;
 }
@@ -581,7 +582,7 @@ async function checkFilter(page,info,name,edits) {
 }
 
 test('project ZIP reopens with its own checked Graph entry and stdin history', {tag:'@mobile-only'}, async ({page},info) => {
-  const program = parser.replaceAll('evaluate_left','zip_left_operand');
+  const program = await source('./zip_expression.tower');
   const base = '(2+3)*(7-4)', changed = '(2+8)*(7-4)';
   const picker = page.locator('#project-kind');
   const toggle = page.locator('#whole-program-temporal');

@@ -4,14 +4,14 @@ import .backend.codegen_types;
 
 enum DriverOptionError: u32 { None = 0, MissingValue = 1, Unexpected = 2, Allocation = 3, Jobs = 4, UnitRetainedBytes = 5, NumericSemantics = 6,
     WasmMemoryBytes = 7, Optimize = 8, RelocationModel = 9, AddressSemantics = 10, SmallAggregates = 11, ArrayBounds = 12, SlpVectorization = 13, Define = 14,
-    Sanitizer = 15, WasmStackBytes = 16, WasmExport = 17, EmbedText = 18, BrowserInput = 19, EntriesPerModule = 20, DuplicateProjectRoot = 21 }
+    Sanitizer = 15, WasmStackBytes = 16, WasmExport = 17, EmbedText = 18, BrowserInput = 19, EntriesPerModule = 20, DuplicateProjectRoot = 21, DuplicateProcess = 22 }
 
 // Declared multi-unit snapshots and exposed retained object bytes only. Parser,
 // semantic component and foreign LLVM heap limits remain separate policies.
 var DriverUnitRetainedByteLimit: usize = 268435456;
 
-// Shader module output uses the exact .tower suffix to select Tower source.
-// Reject a case variant before it can silently produce JSON on a case-folding host.
+// Process program inputs and shader module source outputs require the exact
+// .tower suffix. A case variant must not select JSON on a case-folding host.
 fn driver_tower_source_output(path: u8*): bool {
     var end: usize = 0;
     while path[end] != 0 { end++; }
@@ -142,5 +142,6 @@ struct DriverOptions {
     run: bool;
     target_explicit: bool;
     output_explicit: bool;
+    process: bool; // Link the child process provider into a native program.
     project_root: u8*; // Borrowed --project-root path, null when omitted.
 }

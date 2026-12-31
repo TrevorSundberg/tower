@@ -1,0 +1,24 @@
+import tower;
+import library.platform;
+
+// The ZIP test edits one digit of (a+b)*(c-d). Keep the two input
+// dependencies separate so the trace can prove the right side was reused.
+fn zip_left_operand(a: u8, b: u8): i32 {
+    return convert(i32, a - 48) + convert(i32, b - 48);
+}
+
+fn evaluate_right(c: u8, d: u8): i32 {
+    return convert(i32, c) - convert(i32, d);
+}
+
+fn evaluate_product(left: i32, right: i32): i32 {
+    return left * right;
+}
+
+var input: u8[11];
+if platform_read(0, &input[0], sizeof(decltype(input))) != convert(i64, sizeof(decltype(input))) {
+    trap("Expected eleven input bytes", 0);
+}
+var left = zip_left_operand(input[1], input[3]);
+var right = evaluate_right(input[7], input[9]);
+print(evaluate_product(left, right));

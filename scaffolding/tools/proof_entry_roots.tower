@@ -244,8 +244,126 @@ fn requested_returned(source: ByteBuffer*, roots: vector(u8*)*): bool {
             || bits(usize, program) >= bits(usize, end) || bits(usize, words) >= bits(usize, end) { return false; }
         cursor = end + strlen(ends[i]) - 1;
     }
-    var claim = "\ntheorem verified :\n    Certified Narrow.input 4 Narrow.printed ∧ Certified Printed.Narrow.input 4 Printed.Narrow.printed ∧\n    Certified Wide.input 8 Wide.printed ∧ Certified Printed.Wide.input 8 Printed.Wide.printed ∧\n    SameEntry Narrow.input Printed.Narrow.input Wide.input Printed.Wide.input ∧\n    Narrow.printed = Printed.Narrow.printed ∧ Narrow.printed = Wide.printed ∧ Narrow.printed = Printed.Wide.printed :=\n  ⟨sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), agreement (by decide +kernel), rfl, rfl, rfl⟩\n#print axioms verified\nend Returned\n";
+    var claim = "\ntheorem verified :\n    Certified Narrow.input 4 Narrow.printed ∧ Certified Printed.Narrow.input 4 Printed.Narrow.printed ∧\n    Certified Wide.input 8 Wide.printed ∧ Certified Printed.Wide.input 8 Printed.Wide.printed ∧\n    SameEntry Narrow.input Printed.Narrow.input Wide.input Printed.Wide.input ∧\n    Narrow.printed = Printed.Narrow.printed ∧ Narrow.printed = Wide.printed ∧ Narrow.printed = Printed.Wide.printed ∧\n    Literal.JoinLaw :=\n  ⟨sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), agreement (by decide +kernel), rfl, rfl, rfl, Literal.joins⟩\n#print axioms verified\nend Returned\n";
     return strcmp(cursor, claim) == 0 && tool_path_keep(roots, "Returned.verified");
+}
+
+// Pin the argument substitution separately from the four-view claim.
+// No additional dependency may precede the first namespace.
+fn read_template(module: ByteBuffer*): bool {
+    var replacement = "\ndef entryRows (f : Frame) (x : Nat) : Mode → List Row\n  | .direct => [.invoke f.id (.literal x)]\n  | .printed i _ => [.bind i (.call f.id (.literal x)),.output (.local i)]\n\ndef replace (p : Code) (f : Frame) (mode : Mode) (y : Nat) : Code :=\n  {p with root := {p.root with rows := entryRows f y mode}}\n\n";
+    return proof_dependency(module, "import Proof\nnamespace ReturnFlow\n")
+        && occurrences(module.data, "\ndef entryRows ") == 1
+        && occurrences(module.data, "\ndef replace ") == 1
+        && occurrences(module.data, replacement) == 1;
+}
+
+// Compare consecutive lines of a definition without copying the module.
+fn read_definition(cursor: u8*, lines: u8**, count: usize): u8* {
+    if cursor == null { return null; }
+    for (var i: usize = 0 .. count) {
+        var length = strlen(lines[i]);
+        if strncmp(cursor, lines[i], length) != 0 { return null; }
+        cursor += length;
+    }
+    return cursor;
+}
+
+// An equal print cannot identify which cell supplied the value.
+// Check both the operand edges and the sequence of reads and initializations.
+fn saved_read_path(text: u8*): bool {
+    var decision = "\ndef recognizes (p : Code) (w : Nat) : Bool :=\n  Bound.accept p w && match reader (caller p) with\n    | some d => layout p w d\n    | none => false\n\n";
+    var chain: u8*[5] = {
+        "\ndef copies (d : Chain) : List Row :=\n",
+        "  [.bind d.saved (.value (.local d.loaded)),\n",
+        "   .bind d.temp (.value (.local d.saved)),.output (.local d.temp)]\n",
+        "\n",
+        "def suffix (g : Nat) (d : Chain) : List Row := .bind d.loaded (.load g) :: copies d\n"};
+    var events: u8*[18] = {
+        "\ndef copied (src dst : Cell) (y : Nat) : List Mark :=\n",
+        "  [.plain (.prepare dst.slot), readCell src, .plain (.init dst.slot y)]\n",
+        "\n",
+        "def reported (c : Cell) (y : Nat) : List Mark :=\n",
+        "  [readCell c, .plain (.print 0 y)]\n",
+        "\n",
+        "def finishNamed (l : Locals (site p w)) (y : Nat) (d : Chain) (u v t : Nat) : Course :=\n",
+        "  let j := cell l y d.loaded u\n",
+        "  let k := savedCell l y d u v\n",
+        "  let r := tempCell l y d u v t\n",
+        "  ⟨.fall,Load.extend (savedWorld l y d u v) r,\n",
+        "    reading l y d.loaded u ++ (copied j k y ++ (copied k r y ++ reported r y))⟩\n",
+        "\n",
+        "def completeNamed (l : Locals (site p w)) (h : Plan (helper p)) (y : Nat) (d : Chain)\n",
+        "    (u v t : Nat) : List Mark :=\n",
+        "  Bound.before .direct l h y 8 ++ (Bound.beyond (finishNamed l y d u v t) ++\n",
+        "    Bound.ending p w .direct 8 Value.unit.bits)\n",
+        "end Returned.Static.Immediate.Named\n"};
+    return occurrences(text, "\ndef recognizes ") == 1 && occurrences(text, decision) == 1
+        && occurrences(text, "\ndef copies ") == 1 && occurrences(text, "\ndef copied ") == 1
+        && occurrences(text, "\ndef finishNamed ") == 1 && occurrences(text, "\ndef completeNamed ") == 1
+        && read_definition(strstr(text, chain[0]), &chain[0], countof(chain)) != null
+        && read_definition(strstr(text, events[0]), &events[0], countof(events)) != null;
+}
+
+// The observed call and every replacement must use the same chain of
+// scalar copies, storage offsets and operation from the projected caller.
+fn saved_read_claim(text: u8*): bool {
+    var run: u8*[7] = {
+        "\ndef RunAt {p : Code} {w : Nat} (l : Locals (site p w)) (h : Plan (helper p))\n",
+        "    (d : Chain) (op : Op) (u v t y : Nat) : Prop :=\n",
+        "  execute (Root.replace p (caller p) .direct y) w = some (completeNamed l h y d u v t) ∧\n",
+        "  Grant.Good l Root.zero y h (invoke p w 126) ∧\n",
+        "  Reading l y d.loaded u op (invoke p w 126) ∧\n",
+        "  course l y (suffix l.g d) = some (finishNamed l y d u v t) ∧\n",
+        "  prints (completeNamed l h y d u v t) = [y]\n"};
+    var view: u8*[12] = {
+        "def View (p : Program) (w : Nat) (out : List Nat) : Prop :=\n",
+        "  AllWords p.code w ∧\n",
+        "  ∃ (x : Nat) (l : Locals (site p.code w)) (h : Plan (helper p.code))\n",
+        "      (d : Chain) (op : Op) (u v t : Nat),\n",
+        "    Root.Form p.code (caller p.code) x .direct ∧\n",
+        "    (caller p.code).rows = two l (helper p.code).id (suffix l.g d) ∧\n",
+        "    lowerProgram p.code = some (key l,op) ∧\n",
+        "    rows (key l) (env l) none (suffix l.g d) [l.g,l.i,0] = some op ∧\n",
+        "    Places l d u v t ∧\n",
+        "    execute p.code w = some (completeNamed l h x d u v t) ∧\n",
+        "    observe (completeNamed l h x d u v t) = p.observed ∧ out = [x] ∧\n",
+        "    ∀ y, y < 4294967296 → RunAt l h d op u v t y\n\ntheorem matched "};
+    var scope = "\nnamespace Returned.Static.Immediate.Named.Trace\n";
+    if !saved_read_path(text) || occurrences(text, scope) != 1 || occurrences(text, "\ndef RunAt ") != 1
+        || occurrences(text, "\ndef View ") != 1 { return false; }
+    var start = strstr(text, scope);
+    var end = strstr(start, "\nend Returned.Static.Immediate.Named.Trace\n");
+    var next = read_definition(strstr(start, run[0]), &run[0], countof(run));
+    if end == null || next == null { return false; }
+    // No extra clauses between the definitions. Allow blank lines and comments.
+    while *next == *"\n" || strncmp(next, "-- ", 3) == 0 {
+        next = strstr(next, "\n");
+        if next == null { return false; }
+        next++;
+    }
+    next = read_definition(next, &view[0], countof(view));
+    return next != null && bits(usize, next) < bits(usize, end);
+}
+
+// A claim about all inputs must bind the same four programs that supplied
+// the observations. Repeating a view could still yield a valid Lean theorem.
+fn requested_read(module: ByteBuffer*, report: ByteBuffer*, roots: vector(u8*)*): bool {
+    var proven = "\ndef Proven (p : Code) (w y : Nat) : Prop :=\n  ∃ xs, execute p w = some xs ∧ prints xs = [y] ∧ Literal.Safe xs ∧\n    ∀ n t front rest, xs = front ++ rest → Prefix.Safe (front.map (project n t))\n";
+    var view = "\ndef ReadView (p : Program) (w : Nat) (out : List Nat) : Prop :=\n  Certified p w out ∧ Named.accepts p.code w = true ∧\n  (Named.recognizes p.code w = true → Named.Trace.View p w out) ∧\n  ∃ x mode, Root.Form p.code (caller p.code) x mode ∧ out = [x] ∧\n    Proven p.code w x ∧\n    ∀ y, y < 4294967296 → Proven (Root.replace p.code (caller p.code) mode y) w y\n";
+    var supported = "\ndef accepts (p : Code) (w : Nat) : Bool := Fall.either p w || recognizes p w\n";
+    var claim = "\ntheorem checkedRead :\n    ReadView Narrow.input 4 Narrow.printed ∧ ReadView Printed.Narrow.input 4 Printed.Narrow.printed ∧\n    ReadView Wide.input 8 Wide.printed ∧ ReadView Printed.Wide.input 8 Printed.Wide.printed ∧\n    SameEntry Narrow.input Printed.Narrow.input Wide.input Printed.Wide.input ∧\n    Narrow.printed = Printed.Narrow.printed ∧ Narrow.printed = Wide.printed ∧\n    Narrow.printed = Printed.Wide.printed ∧ Literal.JoinLaw := by\n  obtain ⟨a,b,c,d,rest⟩ := Returned.verified\n  exact ⟨bindRead a (by decide +kernel),bindRead b (by decide +kernel),\n    bindRead c (by decide +kernel),bindRead d (by decide +kernel),rest⟩\nend Returned.Static.Immediate\n#print axioms Returned.Static.Immediate.checkedRead\n";
+    if roots.length != 0 || !read_template(module) || !saved_read_claim(module.data)
+        || occurrences(module.data, supported) != 1
+        || occurrences(module.data, proven) != 1 || occurrences(module.data, view) != 1
+        || occurrences(module.data, "\n#print axioms ") != 1
+        || occurrences(module.data, "\ntheorem checkedRead :") != 1
+        || !host_text_terminate(report) || strlen(report.data) != report.length
+        || strcmp(report.data, "'Returned.Static.Immediate.checkedRead' does not depend on any axioms\n") != 0 {
+        return false;
+    }
+    var end = strstr(module.data, claim);
+    return end != null && end[strlen(claim)] == 0 && tool_path_keep(roots, "Returned.Static.Immediate.checkedRead");
 }
 
 // Lean qualifies the short names in #print axioms. Check one unambiguous

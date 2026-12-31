@@ -192,6 +192,15 @@ fn flex_reclaim_list(tree: FlexTree*, parent: usize, owner: FlexNode*): void {
     }
 }
 
+fn flex_links_available(tree: FlexTree*, needed: usize): bool {
+    if tree.links == null || tree.link_count > tree.link_capacity { return false; }
+    var available = tree.link_capacity - tree.link_count;
+    for (var spare = tree.spare; spare != null && available < needed; spare = spare.next) {
+        available++;
+    }
+    return available >= needed;
+}
+
 // Both the old and new lists can contain another parent's children.
 // Keep those parents' lists intact when changing the children's owners
 // and sibling pointers. No callbacks run during the transfer.
@@ -208,8 +217,7 @@ fn flex_prepare_replacement(tree: FlexTree*, parent: usize, ids: usize*, count: 
         needed += flex_mark_source(tree, parent, ids[i], true);
     }
     var extra: usize = needed > donated ? needed - donated : 0;
-    for (var spare = tree.spare; spare != null && extra != 0; spare = spare.next) { extra--; }
-    if extra > tree.link_capacity - tree.link_count {
+    if !flex_links_available(tree, extra) {
         for (var edge = owner.links; edge != null; edge = edge.next) {
             flex_mark_source(tree, parent, edge.id, false);
         }
@@ -519,22 +527,35 @@ fn flex_live_baseline(tree: FlexTree*, owner: FlexNode*): usize {
     return choice.preferred == 0 ? choice.first : choice.preferred;
 }
 
-// Swap in a detached copy or restore a child displaced from this
-// owner. A swap alone does not dirty the parent.
+// A slot can take a detached copy, reclaim a displaced child or
+// take ownership from another list. Swapping keeps the parent clean.
 fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): bool {
     var owner = flex_node(tree, parent);
     var node = flex_node(tree, child);
-    if node.parent != 0 && !(node.parent == parent && node.displaced) { return false; }
-    if flex_component(tree, parent) == child || flex_contains(tree, node, parent) { return false; }
+    // A displaced ancestor need not occur in the visible child lists.
+    for (var above = parent; above != 0; above = flex_node(tree, above).parent) {
+        if above == child { return false; }
+    }
+    if flex_contains(tree, node, parent) { return false; }
     var pos = flex_front(owner);
     var previous: usize = 0;
     while pos.id != 0 && pos.index != index {
         previous = pos.id;
         pos = flex_next(tree, pos);
     }
-    // A shallow copy may claim the original child in place after its
-    // previous owner releases it. A second slot would be a duplicate.
     if pos.id == 0 || (pos.id != child && flex_listed(tree, owner, child)) { return false; }
+    if pos.id == child && node.parent == parent { return true; }
+    // A displaced child retains an owner for notifications but has no
+    // slot in that owner's list. Only an active slot needs a snapshot.
+    if !node.displaced && node.parent != 0 && node.parent != parent {
+        // The old parent still lists this child. Preserve its order before
+        // the new parent can reuse the child's sibling field.
+        var source = flex_node(tree, node.parent);
+        if source.links == null {
+            if !flex_links_available(tree, flex_child_count(tree, node.parent)) { return false; }
+            source.links = flex_snapshot(tree, source, source);
+        }
+    }
     flex_finish_display_edit(tree);
     var old = flex_node(tree, pos.id);
     if old.parent == parent {
@@ -545,6 +566,7 @@ fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): 
     flex_note_insertion(owner, node);
     if pos.link != null {
         pos.link.id = child;
+        node.sibling = 0;
     } else {
         node.sibling = old.sibling;
         if previous != 0 { flex_node(tree, previous).sibling = child; }
@@ -569,11 +591,14 @@ fn flex_own_child(tree: FlexTree*, parent: usize, pos: FlexCursor): usize {
 }
 
 fn flex_own_branch(tree: FlexTree*, parent: usize, pos: FlexCursor, flattened: bool): usize {
-    if pos.link == null || flex_node(tree, pos.id).parent == parent { return pos.id; }
+    if pos.link == null || flex_node(tree, pos.id).parent == parent ||
+        tree.offer_status != FlexOfferStatus.Normal { return pos.id; }
     var owner = flex_node(tree, parent);
     var id = flex_config_clone(tree, owner.config, pos.id, parent, pos.index);
     var node = flex_node(tree, id);
     if id == pos.id || node.parent != 0 || id == parent { trap("Invalid flexbox clone", 0); }
+    var check = tree.inspection;
+    if check != null && check.claim != null { check.claim(check.context, id); }
     // Claiming a slot keeps the parent's snapshot. A callback can
     // already have changed the detached replacement's display.
     pos.link.id = id;
@@ -595,7 +620,7 @@ fn flex_own_branch(tree: FlexTree*, parent: usize, pos: FlexCursor, flattened: b
 
 fn flex_own_children(tree: FlexTree*, parent: usize): void {
     var owner = flex_node(tree, parent);
-    if owner.links == null { return; }
+    if owner.links == null || tree.offer_status != FlexOfferStatus.Normal { return; }
     flex_finish_display_edit(tree);
     for (var pos = flex_front(owner); pos.id != 0; pos = flex_next(tree, pos)) {
         flex_own_child(tree, parent, pos);

@@ -20,6 +20,8 @@ fn driver_project_case(compiler: u8*, root: u8*, entry: u8*, unit: u8*, problem:
         driver_argument(&args, "", "--unit"); driver_argument(&args, "", unit);
     }
     if problem != null {
+        // Path diagnostics need no worker pool. Keep the successful multi-unit build parallel.
+        driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
         driver_units_fixture(output, "keep");
         driver_check(driver_test_capture_status(&args) == 1, problem);
         driver_test_read("driver stderr.txt", problem, false);

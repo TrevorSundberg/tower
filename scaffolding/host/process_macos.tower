@@ -59,10 +59,10 @@ var MacosSignalEvent: i16 = -6;         // EVFILT_SIGNAL
 var MacosExit: u32 = 2147483648;        // NOTE_EXIT
 var MacosFork: u32 = 1073741824;        // NOTE_FORK
 
-// All processes of the computer. A supervisor has its own, as it is a copy of its program.
-var macos_ids: i32[16384] = default;
-fn macos_list(): usize {
-    var size = proc_listpids(1, 0, &macos_ids[0], convert(i32, sizeof(macos_ids)));
+// Each enumeration owns its buffer, including a supervisor running after fork.
+var MacosIds: type = i32[16384];
+fn macos_list(ids: i32*): usize {
+    var size = proc_listpids(1, 0, ids, convert(i32, sizeof(MacosIds)));
     return size <= 0 ? 0 : convert(usize, size) / sizeof(i32);
 }
 
@@ -70,16 +70,15 @@ fn macos_list(): usize {
 // system calls are allowed: another thread may have held a lock when the copy was made.
 
 struct MacosTree { ids: i32[4096]; count: usize; queue: i32; }
-var macos_tree: MacosTree = default;
-fn macos_knows(id: i32): bool {
-    for (var i: usize = 0 .. macos_tree.count) { if macos_tree.ids[i] == id { return true; } }
+fn macos_knows(tree: MacosTree*, id: i32): bool {
+    for (var i: usize = 0 .. tree.count) { if tree.ids[i] == id { return true; } }
     return false;
 }
 // Finds everything that belongs to the tree and asks to be told when it starts more.
-fn macos_look(): void {
-    var tree = &macos_tree;
+fn macos_look(tree: MacosTree*): void {
     var own = getpid();
-    var all = macos_list();
+    var macos_ids: MacosIds;
+    var all = macos_list(&macos_ids[0]);
     // Forget what has ended, because its number can be given to another program.
     var kept: usize = 0;
     for (var i: usize = 0 .. tree.count) {
@@ -91,10 +90,10 @@ fn macos_look(): void {
         more = false;
         for (var i: usize = 0 .. all) {
             var id = macos_ids[i];
-            if id <= 1 || id == own || macos_knows(id) || tree.count == countof(tree.ids) { continue; }
+            if id <= 1 || id == own || macos_knows(tree, id) || tree.count == countof(tree.ids) { continue; }
             var info: MacosShortInfo = default;
             var parent = proc_pidinfo(id, 13, 0, bits(void*, &info), convert(i32, sizeof(info))) > 0 ? bits(i32, info.parent) : 0;
-            if getsid(id) != own && parent != own && !macos_knows(parent) { continue; }
+            if getsid(id) != own && parent != own && !macos_knows(tree, parent) { continue; }
             tree.ids[tree.count++] = id;
             more = true;
             var event: MacosEvent = {id: convert(usize, id), filter: MacosProcessEvent, flags: 33, details: MacosFork, ..default}; // EV_ADD | EV_CLEAR
@@ -111,7 +110,8 @@ fn macos_supervise(arguments: u8**, file: u8*, actions: void**, attributes: void
     setsid();
     macos_close_files();
     signal(20, null);                   // SIGCHLD: an ignored one would lose the status
-    var tree = &macos_tree;
+    var tree: MacosTree;
+    tree.count = 0;
     tree.queue = kqueue();
     var events: MacosEvent[2] = {
         {id: convert(usize, PosixEndSignal), filter: MacosSignalEvent, flags: 1, ..default},
@@ -132,10 +132,10 @@ fn macos_supervise(arguments: u8**, file: u8*, actions: void**, attributes: void
         var second: MacosWait = {seconds: 1, nanos: 0};
         if kevent(tree.queue, null, 0, bits(void*, &event), 1, bits(void*, &second)) < 0 && *__error() != 4 { break; }
         if event.filter == MacosSignalEvent || (event.id == convert(usize, parent) && (event.details & MacosExit) != 0) { break; }
-        if event.filter == MacosProcessEvent && (event.details & MacosFork) != 0 { macos_look(); }
+        if event.filter == MacosProcessEvent && (event.details & MacosFork) != 0 { macos_look(&tree); }
     }
     for (var round = 0 .. 2000) {
-        macos_look();
+        macos_look(&tree);
         if tree.count == 0 { break; }
         for (var i: usize = 0 .. tree.count) { kill(tree.ids[i], PosixKillSignal); }
         while wait4(-1, null, PosixNoWaiting, null) > 0 {}
@@ -229,7 +229,8 @@ export fn process_usage(process: ChildProcess*, usage: ProcessUsage*): bool {
     if process.id <= 0 { return false; }
     var ticks: u64 = 0; var memory: u64 = 0; var written: u64 = 0;
     var count: usize = 1;
-    if process.tree != null { count = macos_list(); } else { macos_ids[0] = process.id; }
+    var macos_ids: MacosIds;
+    if process.tree != null { count = macos_list(&macos_ids[0]); } else { macos_ids[0] = process.id; }
     for (var i: usize = 0 .. count) {
         var id = macos_ids[i];
         if id <= 0 || (id != process.id && getsid(id) != process.id) { continue; }
@@ -262,7 +263,8 @@ fn macos_collect(process: ChildProcess*, options: i32): i32 {
     posix_most(&process.used.processor, seen);
     if !open { return result; }
     // Somebody may have killed the supervisor itself. Then its session is still there.
-    var count = macos_list();
+    var macos_ids: MacosIds;
+    var count = macos_list(&macos_ids[0]);
     for (var i: usize = 0 .. count) {
         if macos_ids[i] > 1 && getsid(macos_ids[i]) == process.id { kill(macos_ids[i], PosixKillSignal); }
     }

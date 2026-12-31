@@ -1,0 +1,34 @@
+import tower;
+import target_pack_imports;
+import .library.ar_archive;
+import .library.bytes_types;
+
+// Executables use the same provider objects in the native kit and the
+// portable target pack. Source paths are relative to scaffolding.
+struct ProcessResource { target: u8*; source: u8*; file: u8*; }
+struct ProcessResources { entries: ProcessResource[6]; }
+
+fn process_resources(): ProcessResources {
+    return {{
+        {"x86_64-unknown-linux-gnu", "host/process_linux.tower", "x86_64-unknown-linux-gnu-process.o"},
+        {"aarch64-unknown-linux-gnu", "host/process_linux.tower", "aarch64-unknown-linux-gnu-process.o"},
+        {"x86_64-pc-windows-msvc", "host/process_windows.tower", "x86_64-pc-windows-msvc-process.o"},
+        {"x86_64-pc-windows-msvc", "library/bytes.tower", "bytes.obj"},
+        {"x86_64-apple-macos11", "host/process_macos.tower", "x86_64-apple-macos11-process.o"},
+        {"arm64-apple-macos11", "host/process_macos.tower", "arm64-apple-macos11-process.o"}
+    }};
+}
+
+// Offer bytes as a lazy member. Programs importing library.bytes already
+// define these symbols. Programs importing only child_process need them.
+fn process_bytes_archive(object: ByteBuffer*, archive: ByteBuffer*): bool {
+    var member: ArMember = {"bytes.obj", 9, object.data, object.length};
+    var symbols: ArSymbol[3] = {{"bytes_push", 10, 0}, {"bytes_dispose", 13, 0}, {"bytes_reserve", 13, 0}};
+    return object.length != 0 && ar32_write(&member, 1, &symbols[0], countof(symbols), 67108864, archive) == ArResult.Ok;
+}
+
+fn process_kernel_archive(definition: ByteBuffer*, archive: ByteBuffer*): bool {
+    var imports: TargetImports = default;
+    defer target_imports_close(&imports);
+    return target_imports_read(definition, &imports) && target_imports_archive(&imports, archive);
+}

@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: MIT
+// Authored Kotlin layout assertions. Each case owns a fresh pair of trees.
+// The JVM uses the pinned native library through the original Kotlin classes.
+import tower;
+import java_getters;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.children;
+import ..library.flexbox.config;
+import ..library.flexbox.baseline;
+import ..library.flexbox.errors;
+import ..library.flexbox.jvm;
+import ..library.flexbox.jvm_getters;
+import ..library.flexbox.try_layout;
+
+extern fn puts(text: u8*): i32;
+
+enum NodeField: u8 { X, Y, Width, Height }
+
+fn node_output(c: MethodPanel*, i: usize, field: NodeField, want: f32, integer: bool): bool {
+    var p = c.p;
+    var read = bits(function(f32, FlexJavaEnv*, void*, void*, void*), p.env.slots[57]);
+    var k = convert(usize, field);
+    var ref = read(p.env, c.refs[i], p.geometry[k], null);
+    require_result(p, !flex_java_pending(p.env), "Kotlin geometry");
+    var view = &c.views[i];
+    var values: f32[4] = { view.x, view.y, view.width, view.height };
+    var value = values[k];
+    if integer {
+        if convert(i32, value) == convert(i32, want) && convert(i32, ref) == convert(i32, want) { return true; }
+    } else if value == want && ref == want { return true; }
+    printf("DIFF node=%u field=%u Tower=%08x Yoga=%08x\n", convert(u32, i), convert(u32, k), bits(u32, value), bits(u32, ref));
+    printf("DIFF wanted=%08x\n", bits(u32, want), 0, 0, 0);
+    return false;
+}
+
+fn physical_outputs(c: MethodPanel*, family: FlexEdgeProperty, want: i32): bool {
+    var p = c.p;
+    var read = bits(function(f32, FlexJavaEnv*, void*, void*, void*), p.env.slots[57]);
+    var edges: FlexEdge[4] = { FlexEdge.Left, FlexEdge.Right, FlexEdge.Top, FlexEdge.Bottom };
+    foreach (var edge in &edges) {
+        var ref = read(p.env, c.refs[0], p.getter[convert(usize, family)], &p.edge[convert(usize, edge)]);
+        require_result(p, !flex_java_pending(p.env), "Kotlin physical edge");
+        var value: f32 = -1;
+        var error = flex_java_layout_edge(&c.views[0], family, edge, &value);
+        if error.kind != FlexErrorKind.None || convert(i32, value) != want || convert(i32, ref) != want { return false; }
+    }
+    return true;
+}
+
+fn node_limits(c: MethodPanel*, key: FlexDimension, percent: bool): bool {
+    var y = key == FlexDimension.Height || key == FlexDimension.MinHeight;
+    var minimum = key == FlexDimension.MinWidth || key == FlexDimension.MinHeight;
+    var value = percent ? flex_percent(minimum ? 120 : 75) : flex_points(123);
+    panel_size(c, 0, key, value);
+    var offer: f32 = percent ? 200 : FlexUndefined;
+    panel_calculate(c, y ? FlexUndefined : offer, y ? offer : FlexUndefined);
+    var want: f32 = percent ? (minimum ? 240 : 150) : 123;
+    return node_output(c, 0, y ? NodeField.Height : NodeField.Width, want, false);
+}
+
+fn node_flag(c: MethodPanel*, method: u8*, local: bool, want: bool): bool {
+    var p = c.p;
+    var read = bits(function(u8, FlexJavaEnv*, void*, void*, void*), p.env.slots[39]);
+    var flag = read(p.env, c.refs[0], member(p, p.klass, method, "()Z"), null);
+    require_result(p, !flex_java_pending(p.env), method);
+    return local == want && (flag != 0) == want;
+}
+
+// Bind constants to a public static method. The VM executes the method
+// inside the callback, so the observer sees its actual arguments and return.
+fn node_handle(p: Probe*, factory: void*, klass: void*, name: u8*, signature: u8*,
+    offset: u64, first: void*, second: void*): void* {
+    var get = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), p.env.slots[113]);
+    var id = get(p.env, klass, name, signature);
+    require_result(p, !flex_java_pending(p.env) && id != null, signature);
+    var reflect = bits(function(void*, FlexJavaEnv*, void*, void*, u8), p.env.slots[9]);
+    var method = reflect(p.env, klass, id, 1);
+    require_result(p, !flex_java_pending(p.env) && method != null, name);
+    var lookup = call_object(p, factory, null, "publicLookup", "()Ljava/lang/invoke/MethodHandles$Lookup;", null);
+    var handle = call_object(p, find_class(p, "java/lang/invoke/MethodHandles$Lookup"), lookup, "unreflect",
+        "(Ljava/lang/reflect/Method;)Ljava/lang/invoke/MethodHandle;", &method);
+    var create = bits(function(void*, FlexJavaEnv*, i32, void*, void*), p.env.slots[172]);
+    var bound = create(p.env, second == null ? 1 : 2, find_class(p, "java/lang/Object"), first);
+    require_result(p, !flex_java_pending(p.env) && bound != null, "bound arguments");
+    if second != null {
+        var put = bits(function(void, FlexJavaEnv*, void*, i32, void*), p.env.slots[174]);
+        put(p.env, bound, 1, second);
+        require_result(p, !flex_java_pending(p.env), "second argument");
+    }
+    var args: u64[3] = { bits(u64, handle), offset, bits(u64, bound) };
+    return call_object(p, factory, null, "insertArguments",
+        "(Ljava/lang/invoke/MethodHandle;I[Ljava/lang/Object;)Ljava/lang/invoke/MethodHandle;", &args[0]);
+}
+
+enum NodeAnswer: u8 { Half, Bottom, Square, Third }
+
+fn node_callback(p: Probe*, array: void*, kind: NodeAnswer): void* {
+    var baseline = kind == NodeAnswer.Half || kind == NodeAnswer.Bottom;
+    var factory = find_class(p, "java/lang/invoke/MethodHandles");
+    var target: void*;
+    if baseline {
+        // scalb(height, -1) halves the incoming float. Exponent zero
+        // preserves it for the baseline registration in the reset case.
+        var power: i32 = kind == NodeAnswer.Half ? -1 : 0;
+        var word = convert(u64, bits(u32, power));
+        var exponent = call_object(p, find_class(p, "java/lang/Integer"), null, "valueOf", "(I)Ljava/lang/Integer;", &word);
+        target = node_handle(p, factory, find_class(p, "java/lang/Math"), "scalb", "(FI)F", 1, exponent, null);
+    } else {
+        var output = find_class(p, "com/facebook/yoga/YogaMeasureOutput");
+        if kind == NodeAnswer.Square {
+            var side: u64 = 100;
+            var size = call_object(p, find_class(p, "java/lang/Integer"), null, "valueOf", "(I)Ljava/lang/Integer;", &side);
+            target = node_handle(p, factory, output, "make", "(II)J", 0, size, size);
+        } else {
+            var klass = find_class(p, "java/lang/Float");
+            var w: u64 = 0;
+            var h = convert(u64, bits(u32, convert(f32, 10)));
+            var width = call_object(p, klass, null, "valueOf", "(F)Ljava/lang/Float;", &w);
+            var height = call_object(p, klass, null, "valueOf", "(F)Ljava/lang/Float;", &h);
+            target = node_handle(p, factory, output, "make", "(FF)J", 0, width, height);
+        }
+    }
+    var create = bits(function(void*, FlexJavaEnv*, i32, void*, void*), p.env.slots[172]);
+    var put = bits(function(void, FlexJavaEnv*, void*, i32, void*), p.env.slots[174]);
+    var types = create(p.env, baseline ? 2 : 5, find_class(p, "java/lang/Class"), primitive(p, "java/lang/Float"));
+    require_result(p, !flex_java_pending(p.env) && types != null, "callback signature");
+    put(p.env, types, 0, find_class(p, "com/facebook/yoga/YogaNode"));
+    if !baseline {
+        var mode = find_class(p, "com/facebook/yoga/YogaMeasureMode");
+        put(p.env, types, 2, mode);
+        put(p.env, types, 4, mode);
+    }
+    require_result(p, !flex_java_pending(p.env), "callback prefix");
+    var ignored: u64[3] = { bits(u64, target), 0, bits(u64, types) };
+    var callback = call_object(p, factory, null, "dropArguments",
+        "(Ljava/lang/invoke/MethodHandle;I[Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;", &ignored[0]);
+    var lookup = call_object(p, factory, null, "publicLookup", "()Ljava/lang/invoke/MethodHandles$Lookup;", null);
+    var append = public_method(p, lookup, array, "add", "(Ljava/lang/Object;)Z");
+    var out = primitive(p, baseline ? "java/lang/Float" : "java/lang/Long");
+    callback = observe_callback(p, find_class(p, "java/lang/invoke/MethodHandle"), factory, append, callback, out, array, baseline);
+    var api = find_class(p, baseline ? "com/facebook/yoga/YogaBaselineFunction" : "com/facebook/yoga/YogaMeasureFunction");
+    var args: void*[2] = { api, callback };
+    return call_object(p, find_class(p, "java/lang/invoke/MethodHandleProxies"), null, "asInterfaceInstance",
+        "(Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;", &args[0]);
+}
+
+fn node_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var t = bits(CallbackTrace*, context);
+    remember_input(t, FlexFaultKind.Measure, x, y);
+    if t.index == 0 { return measured_exit(t, { width: 100, height: 100 }); }
+    return measured_exit(t, { width: 0, height: 10 });
+}
+
+fn node_baseline(context: usize, width: f32, height: f32): f32 {
+    var t = bits(CallbackTrace*, context);
+    remember_input(t, FlexFaultKind.Baseline, { value: width, ..default }, { value: height, ..default });
+    return baseline_exit(t, t.index == 2 ? 0 : height / 2);
+}
+
+fn node_baselines(c: MethodPanel*, keys: RecorderSet*, axes: void**, nested: bool, row: bool, wrong: bool): bool {
+    var p = c.p;
+    var heights: f32[5] = { 1000, 600, 800, row ? 500 : 300, 400 };
+    for (var i: usize = 0; i < c.tree.count; i++) {
+        var horizontal = i == 0 || (i == 2 && row);
+        if nested || horizontal { panel_axis(c, i, horizontal ? FlexAxis.Row : FlexAxis.Column, axes); }
+        var width: f32 = nested ? (i == 0 ? 1000 : 500) : (i == 0 ? 100 : 40);
+        set_points(p, c.refs[i], &c.nodes[i], width, nested ? heights[i] : width);
+        if horizontal {
+            send(p, c.refs[i], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[5]);
+            c.nodes[i].style.items = FlexAlign.Baseline;
+        }
+    }
+    var last = c.tree.count - 1;
+    var trace: CallbackTrace = { index: last, sequence: p.sequence, ..default };
+    var callback = nested ? node_callback(p, keys.array, NodeAnswer.Half) :
+        direction_recorder(p, keys.array, true, 0, 0, null).callback;
+    send(p, c.refs[last], "setBaselineFunction", "(Lcom/facebook/yoga/YogaBaselineFunction;)V", &callback);
+    c.nodes[last].context = bits(usize, &trace);
+    c.nodes[last].baseline = node_baseline;
+    if nested {
+        var yes: u64 = 1;
+        send(p, c.refs[last], "setIsReferenceBaseline", "(Z)V", &yes);
+        flex_reference(&c.tree, last + 1, true);
+    }
+    panel_attach(c);
+    panel_calculate(c, FlexUndefined, FlexUndefined);
+    if p.sequence.count == 0 { return false; }
+    if !nested { return node_output(c, 1, NodeField.Y, 0, true) && node_output(c, 2, NodeField.Y, 40, true); }
+    for (var i: usize = 0; i < p.sequence.count; i++) {
+        if p.sequence.inputs[i].y.value != 400 { return false; }
+    }
+    // Change only the last Y assertion of the row example in the control.
+    var x: f32[4] = { 0, 500, 0, row ? 500 : 0 };
+    var y: f32[4] = { 0, 100, 0, row && wrong ? 301 : 300 };
+    for (var i: usize = 0; i < 4; i++) {
+        if !node_output(c, i + 1, NodeField.X, x[i], false) || !node_output(c, i + 1, NodeField.Y, y[i], false) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn node_rounding(c: MethodPanel*, keys: RecorderSet*, pass: usize): bool {
+    var p = c.p;
+    send(p, c.refs[0], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &keys.row);
+    c.nodes[0].style.axis = FlexAxis.Row;
+    set_points(p, c.refs[0], &c.nodes[0], 100, 10);
+    var trace: CallbackTrace = { sequence: p.sequence, index: 1, ..default };
+    var callback = node_callback(p, keys.array, NodeAnswer.Third);
+    for (var i: usize = 1; i < 4; i++) {
+        panel_factor(c, i, true);
+        if i == 1 {
+            for (var step: usize = 0; step <= pass; step++) {
+                if step == 1 {
+                    var types: void*[2];
+                    constants(p, "com/facebook/yoga/YogaNodeType", "(I)Lcom/facebook/yoga/YogaNodeType;", &types[0], 2);
+                    send(p, c.refs[i], "setNodeType", "(Lcom/facebook/yoga/YogaNodeType;)V", &types[0]);
+                    c.nodes[i].text = false;
+                } else {
+                    send(p, c.refs[i], "setMeasureFunction", "(Lcom/facebook/yoga/YogaMeasureFunction;)V", &callback);
+                    flex_set_measure(&c.tree, i + 1, bits(usize, &trace), node_measure);
+                }
+            }
+        }
+        var args: u64[2] = { bits(u64, c.refs[i]), convert(u64, i - 1) };
+        send(p, c.refs[0], "addChildAt", "(Lcom/facebook/yoga/YogaNode;I)V", &args[0]);
+        require_result(p, flex_insert_child(&c.tree, 1, i + 1, i - 1), "rounding child");
+    }
+    panel_calculate(c, FlexUndefined, FlexUndefined);
+    var index: u64 = 0;
+    var child = call_object(p, p.klass, c.refs[0], "getChildAt", "(I)Lcom/facebook/yoga/YogaNode;", &index);
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), p.env.slots[24]);
+    var id = flex_child_at(&c.tree, 1, 0);
+    if id != 2 || same(p.env, child, c.refs[1]) == 0 || p.sequence.count == 0 { return false; }
+    c.refs[1] = child;
+    return node_output(c, id - 1, NodeField.Width, pass == 1 ? 33 : 34, true);
+}
+
+fn node_reset_outputs(c: MethodPanel*, keys: RecorderSet*): bool {
+    var p = c.p;
+    var klass = find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer");
+    c.policy = java_object(p, klass, "()V", null);
+    var errata: void*[2];
+    constants(p, "com/facebook/yoga/YogaErrata", "(I)Lcom/facebook/yoga/YogaErrata;", &errata[0], 2);
+    var configure = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    configure(p.env, c.policy, member(p, klass, "setErrata", "(Lcom/facebook/yoga/YogaErrata;)V"), &errata[1]);
+    require_result(p, !flex_java_pending(p.env), "reset errata");
+    c.config = flex_config();
+    flex_config_errata(&c.config, FlexStretchBasis);
+    c.tree = flex_tree(&c.nodes[0], 1);
+    flex_add_configured(&c.tree, 0, &c.config);
+    c.refs[0] = paired_node(p, c.policy);
+    set_points(p, c.refs[0], &c.nodes[0], 100, 100);
+    var sides: FlexEdge[4] = { FlexEdge.Start, FlexEdge.End, FlexEdge.Top, FlexEdge.Bottom };
+    for (var group = 0; group < 3; group++) {
+        for (var i: usize = 0; i < 4; i++) {
+            panel_edge(c, 0, convert(FlexEdgeProperty, group), sides[i], flex_points(convert(f32, i + 1)));
+        }
+    }
+    set_direction(p, c.refs[0], &c.tree, 1, FlexDirection.Rtl);
+    set_seen(p, c.refs[0], &c.views[0]);
+    var measure = node_callback(p, keys.array, NodeAnswer.Square);
+    var baseline = node_callback(p, keys.array, NodeAnswer.Bottom);
+    send(p, c.refs[0], "setMeasureFunction", "(Lcom/facebook/yoga/YogaMeasureFunction;)V", &measure);
+    send(p, c.refs[0], "setBaselineFunction", "(Lcom/facebook/yoga/YogaBaselineFunction;)V", &baseline);
+    var data = java_object(p, keys.array, "()V", null);
+    send(p, c.refs[0], "setData", "(Ljava/lang/Object;)V", &data);
+    flex_set_measure(&c.tree, 1, bits(usize, data), square);
+    c.nodes[0].baseline = bottom;
+    panel_calculate(c, FlexUndefined, FlexUndefined);
+    send(p, c.refs[0], "reset", "()V", null);
+    require_result(p, flex_java_reset(&c.views[0], &c.tree, 1), "reset published node");
+    if !node_output(c, 0, NodeField.Height, 0, true) || !node_output(c, 0, NodeField.Width, 0, true) { return false; }
+    for (var group = 0; group < 3; group++) {
+        if !physical_outputs(c, convert(FlexEdgeProperty, group), 0) { return false; }
+    }
+    var dir = call_object(p, p.klass, c.refs[0], "getLayoutDirection", "()Lcom/facebook/yoga/YogaDirection;", null);
+    var same = bits(function(u8, FlexJavaEnv*, void*, void*), p.env.slots[24]);
+    var read = bits(function(void*, FlexJavaEnv*, void*, void*, void*), p.env.slots[36]);
+    var value = read(p.env, c.refs[0], member(p, p.klass, "getData", "()Ljava/lang/Object;"), null);
+    require_result(p, !flex_java_pending(p.env), "reset data");
+    return same(p.env, dir, p.direction[0]) != 0 && c.views[0].direction == FlexDirection.Inherit &&
+        node_flag(c, "hasNewLayout", flex_java_has_new_layout(&c.views[0]), true) &&
+        node_flag(c, "isMeasureDefined", c.nodes[0].measure != null, false) &&
+        node_flag(c, "isBaselineDefined", c.nodes[0].baseline != null, false) &&
+        c.nodes[0].context == 0 && value == null;
+}
+
+fn kotlin_node_case(c: MethodPanel*, keys: RecorderSet*, axes: void**, index: usize, wrong: bool): bool {
+    var p = c.p;
+    if index == 14 { return node_reset_outputs(c, keys); }
+    var count: usize = index < 16 ? 1 : (index < 19 ? 4 : (index == 19 ? 3 : 5));
+    panel_begin(c, p, count);
+    if index < 8 { return node_limits(c, convert(FlexDimension, index / 2), index % 2 != 0); }
+    if index == 8 {
+        panel_edge(c, 0, FlexEdgeProperty.Margin, FlexEdge.Top, flex_points(42));
+        panel_calculate(c, FlexUndefined, FlexUndefined);
+        return node_output(c, 0, NodeField.Y, 42, false);
+    }
+    if index == 9 {
+        panel_edge(c, 0, FlexEdgeProperty.Padding, FlexEdge.All, flex_percent(10));
+        panel_calculate(c, 50, 50);
+        return physical_outputs(c, FlexEdgeProperty.Padding, 5);
+    }
+    if index == 10 { return c.refs[0] != null && c.tree.count == 1; }
+    if index < 14 {
+        if index != 11 { set_seen(p, c.refs[0], &c.views[0]); }
+        if index == 13 {
+            send(p, c.refs[0], "reset", "()V", null);
+            require_result(p, flex_java_reset(&c.views[0], &c.tree, 1), "reset initial state");
+        }
+        return node_flag(c, "hasNewLayout", flex_java_has_new_layout(&c.views[0]), index != 12);
+    }
+    if index == 15 {
+        var trace: CallbackTrace = { sequence: p.sequence, ..default };
+        var callback = node_callback(p, keys.array, NodeAnswer.Square);
+        send(p, c.refs[0], "setMeasureFunction", "(Lcom/facebook/yoga/YogaMeasureFunction;)V", &callback);
+        flex_set_measure(&c.tree, 1, bits(usize, &trace), node_measure);
+        panel_calculate(c, FlexUndefined, FlexUndefined);
+        return p.sequence.count > 0 && node_output(c, 0, NodeField.Width, 100, true) &&
+            node_output(c, 0, NodeField.Height, 100, true);
+    }
+    if index < 19 { return node_rounding(c, keys, index - 16); }
+    return node_baselines(c, keys, axes, index > 19, index == 21, wrong);
+}
+
+fn kotlin_nodes(base: Probe*, wrong: bool): i32 {
+    var names: u8*[22] = {
+        "testWidthAffectsLayout", "testWidthPercentAffectsLayout",
+        "testHeightAffectsLayout", "testHeightPercentAffectsLayout",
+        "testMinWidthAffectsLayout", "testMinWidthPercentAffectsLayout",
+        "testMinHeightAffectsLayout", "testMinHeightPercentAffectsLayout",
+        "testMarginPointAffectsLayout", "testPercentPaddingOnRoot",
+        "testInit", "initiallyHasNewLayout", "initialLayoutCanBeMarkedSeen", "resetAlsoResetsLayoutSeen",
+        "testResetApiShouldResetAllLayoutOutputs", "testMeasure", "testMeasuredNodeRoundsAsText",
+        "testSetNodeTypeDefaultRoundsMeasuredNodeToNearest", "testSetMeasureFunctionResetsNodeTypeToText",
+        "testBaseline", "test_align_baseline_parent_using_child_in_column_as_reference",
+        "test_align_baseline_parent_using_child_in_row_as_reference"
+    };
+    var p = *base;
+    push_frame(&p);
+    defer pop_frame(&p);
+    var sequence: CallbackSequence = default;
+    p.sequence = &sequence;
+    var keys = recorders(&p);
+    var axes: void*[4];
+    constants(&p, "com/facebook/yoga/YogaFlexDirection", "(I)Lcom/facebook/yoga/YogaFlexDirection;", &axes[0], 4);
+    var result: i32 = 0;
+    for (var i: usize = 0; i < countof(names); i++) {
+        push_frame(&p);
+        defer pop_frame(&p);
+        var c: MethodPanel = { p: &p, ..default };
+        var misses = p.trace_misses;
+        var ok = kotlin_node_case(&c, &keys, &axes[0], i, wrong);
+        if i >= 14 { check_inputs(&p, keys.array, convert(u32, i), &c.refs[0], c.tree.count); }
+        if ok && p.trace_misses == misses { puts(names[i]); }
+        else {
+            printf("DIFF Kotlin node index=%u trace_misses=%u\n", convert(u32, i), p.trace_misses - misses, 0, 0);
+            result = 1;
+        }
+    }
+    return result;
+}
