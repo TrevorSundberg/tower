@@ -14,6 +14,7 @@ import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_buffer;
 import .library.work_buffer_types;
+import {print_values} from print_values;
 
 extern fn compiler_world_create_result(limit: usize, budget: WorkBudget*, output: void**): WorkBudgetError;
 extern fn compiler_world_store(world: void*): void*;
@@ -33,7 +34,6 @@ extern fn entity_stage_discard(stage: void*): void;
 extern fn entity_view_open(root: void*): void*;
 extern fn entity_view_close(view: void*): void;
 extern fn tower_test_buffer_count(): usize;
-extern fn dprintf(fd: i32, format: u8*, value: usize, phase: u32, count: u32): i32;
 extern fn strcmp(left: u8*, right: u8*): i32;
 extern fn strlen(text: u8*): usize;
 extern fn syntax_session_open_result(world: void*, environment: void*, source: u8*, module: void*, mode: u32, error: WorkBudgetError*): SyntaxSession*;
@@ -51,6 +51,11 @@ extern fn parser_recognizer_resource_error(request: void*): WorkBudgetError;
 extern fn syntax_session_diagnostic_buffer_result(session: SyntaxSession*, request: void*, repairs: bool, text: WorkBuffer*): WorkBudgetError;
 extern fn tower_test_buffer_allocations(): usize;
 extern fn tower_test_buffer_fail_after(count: usize): void;
+
+fn presentation_print(format: u8*, first: u64, second: u64): void {
+    var values: u64[2] = {first, second};
+    print_values(format, &values[0]);
+}
 
 fn presentation_diagnostic_lifetime(): void {
     var buffers = tower_test_buffer_count();
@@ -110,7 +115,7 @@ fn presentation_diagnostic_lifetime(): void {
     utility_check(frontend_world_clear(world) && compiler_world_dispose(world), "Retire diagnostic world and revisions");
     utility_check(work_budget_snapshot(&budget, &after) && after.live == 1 && after.used_bytes != 0,
         "Final diagnostic alone retains its physical grant");
-    dprintf(2, "diagnostic production_peak=%zu\n", after.peak_bytes, 0, 0);
+    presentation_print("diagnostic production_peak=%zu\n", after.peak_bytes, 0);
     work_buffer_dispose(&text);
     utility_check(work_budget_snapshot(&budget, &after) && after.used_bytes == 0 && after.live == 0
         && work_budget_dispose(&budget) && tower_test_buffer_count() == buffers, "Final diagnostic teardown releases every grant");
@@ -190,8 +195,7 @@ fn presentation_budget_tests(): void {
         "Zero grants after final owner teardown");
     // The denial reservation deliberately fills the ledger, so the pre-denial
     // snapshot records meaningful production peak rather than that artificial cap.
-    dprintf(2, "presentation live_before=%zu\n", before.used_bytes, 0, 0);
-    dprintf(2, "presentation production_peak=%zu\n", before.peak_bytes, 0, 0);
-    dprintf(2, "presentation ledger_retained=%zu final_live=0\n", after.retained, 0, 0);
+    presentation_print("presentation live_before=%zu\npresentation production_peak=%zu\n", before.used_bytes, before.peak_bytes);
+    presentation_print("presentation ledger_retained=%zu final_live=0\n", after.retained, 0);
     utility_check(work_budget_dispose(&budget) && tower_test_buffer_count() == buffers, "Presentation owner cleanup");
 }

@@ -20,6 +20,7 @@ fn area_language(check: Check*): void {
     entity_tests(check);
     parser_programs(check);
     parser_tests(check);
+    frontend_programs(check);
 }
 
 fn text_tests(check: Check*): void {
@@ -29,9 +30,7 @@ fn text_tests(check: Check*): void {
     step(check, {name: "language/UTF-8 against a second implementation", run: "{build}/language/utf8{exe}",
         shows: "Tower-written UTF-8: exhaustive scalars, malformed inputs and buffer boundaries passed.", ..default});
     native_tests(check, "language/utf8.tower", "tests/utf8.tower", 1, "core/utf8");
-    native_tests(check, "language/utf8_test.tower", "tests/utf8_test.tower", 1, "core/utf8");
     native_tests(check, "language/utf8_boundary.tower", "tests/utf8_boundary.tower", 2, "core/utf8 language/guarded-bytes");
-    native_tests(check, "language/utf8_boundary_test.tower", "tests/utf8_boundary_test.tower", 1, "core/utf8 language/guarded-bytes");
 
     module_unit(check, {name: "language/bytes", source: "tests/bytes_main.tower", main: true,
         names: "byte_test_reallocate tower_reallocate byte_test_deallocate tower_deallocate", ..default});
@@ -41,12 +40,13 @@ fn text_tests(check: Check*): void {
     bound_unit(check, "language/bytes-allocator", "tests/bytes_test_allocator_abi.tower",
         "byte_abi_reallocate tower_reallocate byte_abi_deallocate tower_deallocate");
     native_tests(check, "language/bytes.tower", "tests/bytes.tower", 1, "core/bytes language/bytes-allocator");
-    native_tests(check, "language/bytes_test.tower", "tests/bytes_test.tower", 1, "core/bytes language/bytes-allocator");
 
     unit(check, "language/lexer-table", "tests/lexer_table_main.tower");
     program(check, "language/lexer-table", "language/lexer-table {counted} core/bytes core/utf8 core/memory");
     step(check, {name: "language/lexer tables against direct simulation", run: "{build}/language/lexer-table{exe}",
         shows: "Tower automata: allocation failures and 150 random integer-symbol NFAs agree with direct simulation.", ..default});
+    // FILE.tower runs its own tests and those of the files that it imports, FILE_test.tower only its own.
+    // That choice is tested here. Elsewhere a _test file has rows only if no other row runs its tests.
     native_tests(check, "language/lexer_table.tower", "tests/lexer_table.tower", 11, "{counted} core/bytes core/utf8");
     native_tests(check, "language/lexer_table_test.tower", "tests/lexer_table_test.tower", 6, "{counted} core/bytes core/utf8");
 }
@@ -56,20 +56,15 @@ fn entity_tests(check: Check*): void {
     program(check, "language/entity-store", "language/entity-store {counted} core/bytes core/utf8 core/memory");
     step(check, {name: "language/entity store", run: "{build}/language/entity-store{exe}",
         prints_file: "{scaffolding}/tests/entity_store_native.expected", ..default});
-    var files: u8*[2] = {"entity_store", "entity_store_native_test"};
-    foreach (var file in &files) {
-        set(check, "file", file);
-        native_test_rows(check, {name: "language/{file}.tower", reads: "{scaffolding}/tests/entity_store_native.expected", ..default},
-            "tests/{file}.tower", "--test-suffix _native_test.tower --test-oracle {scaffolding}/tests/entity_store_native.expected",
-            1, "{counted}");
-    }
+    native_test_rows(check, {name: "language/entity_store.tower", ..default}, "tests/entity_store.tower",
+        "--test-suffix _native_test.tower --test-oracle {scaffolding}/tests/entity_store_native.expected",
+        1, "{counted}");
 
     unit(check, "language/entity-mutations", "tests/entity_mutation_results_main.tower");
     program(check, "language/entity-mutations", "language/entity-mutations core/allocate-counted core/memory");
     step(check, {name: "language/entity mutations are undone when memory is refused", run: "{build}/language/entity-mutations{exe}",
         shows: "Typed entity mutation and allocation rollback passed.", ..default});
     native_tests(check, "language/entity_mutation_results.tower", "tests/entity_mutation_results.tower", 12, "core/allocate-counted");
-    native_tests(check, "language/entity_mutation_results_test.tower", "tests/entity_mutation_results_test.tower", 7, "core/allocate-counted");
 
     unit(check, "language/row-pool", "tests/row_pool.tower");
     program(check, "language/row-pool", "language/row-pool core/threads core/runtime");
@@ -111,39 +106,43 @@ fn parser_step(check: Check*, name: u8*, options: u8*, shows: u8*): void {
     set(check, "suite", name);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{build}/language/parser-tests{exe} ").text(options);
-    step(check, {name: "language/{suite}", run: line_text(&line), folder: "{build}/language/inputs", reads: "{build}/language/inputs",
-        shows: shows, silent: shows == null, ..default});
+    step(check, {name: "language/{suite}", run: line_text(&line), folder: "{build}/language/inputs", shows: shows, silent: shows == null, ..default});
 }
 
-// The same tests as test blocks. The file that declares a suite also runs the tests of its
-// imports, the _test file only its own.
-struct ParserTests {
-    file: u8*;
-    all: u32;   // in all files that FILE.tower leads to
-    own: u32;   // in FILE_test.tower. 0 if there is only one of the two
-}
+// The same tests as test blocks, with those of all files that FILE.tower leads to.
+struct ParserTests { file: u8*; count: u32; }
 fn parser_tests(check: Check*): void {
-    var tests: ParserTests[10] = {{"format_suite", 29, 17}, {"syntax_nodes", 4, 4}, {"parser_structure_reuse", 13, 6}, {"syntax_reader", 19, 7},
-        {"syntax_live_replacements", 7, 2}, {"syntax_validation", 10, 5}, {"syntax_emission", 9, 9}, {"regex", 12, 7},
-        {"syntax_lexer", 4, 4}, {"lr_grammar", 9, 4}};
-    foreach (var &entry in &tests) {
-        set(check, "file", entry.file);
-        parser_test(check, "{file}", entry.all, "{parser}");
-        parser_test(check, "{file}_test", entry.own, "{parser}");
-    }
+    var tests: ParserTests[10] = {{"format_suite", 29}, {"syntax_nodes", 4}, {"parser_structure_reuse", 13}, {"syntax_reader", 19},
+        {"syntax_live_replacements", 7}, {"syntax_validation", 10}, {"syntax_emission", 9}, {"regex", 12},
+        {"syntax_lexer", 4}, {"lr_grammar", 9}};
+    foreach (var &entry in &tests) { parser_test(check, entry.file, entry.count, "{parser}"); }
     // It calls the tests of the grammars, but only as a function.
     parser_test(check, "lr_analysis", 29, "language/lr_grammar {parser}");
-    parser_test(check, "lr_tree_checks_test", 3, "{parser}");
-    parser_test(check, "lr_analysis_failures_test", 9, "{parser}");
-    parser_test(check, "lr_precedence_checks_test", 3, "{parser}");
-    parser_test(check, "lr_analysis_comparisons_test", 6, "{parser}");
-    parser_test(check, "lr_graph_checks_test", 2, "{parser}");
-    parser_test(check, "lr_control_checks_test", 1, "{parser}");
     parser_test(check, "syntax_live_attributes_test", 6, "{parser}");
     parser_test(check, "syntax_emission_entry_test", 1, "{parser}");
+    native_test_rows(check, {name: "language/backend_execution_index_test.tower", with: "TOWER_EXECUTION_INDEX_ROOT={scaffolding}",
+        reads: "{scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower {scaffolding}/tests/backend_execution_roots.tower", ..default},
+        "tests/backend_execution_index_test.tower", "", 1, "{parser}");
 }
 fn parser_test(check: Check*, file: u8*, count: u32, parts: u8*): void {
     set(check, "tested", file);
-    native_test_rows(check, {name: "language/{tested}.tower", folder: "{build}/language/inputs", reads: "{build}/language/inputs", ..default},
-        "tests/{tested}.tower", "", count, parts);
+    native_test_rows(check, {name: "language/{tested}.tower", folder: "{build}/language/inputs", ..default}, "tests/{tested}.tower", "", count, parts);
+}
+
+// One program with the tests that need the whole frontend: who owns memory and when it is given
+// back, the worlds of sessions and of the editor, bodies that several threads check.
+fn frontend_programs(check: Check*): void {
+    unit(check, "language/frontend-main", "tests/frontend_main.tower");
+    program(check, "language/frontend-tests", "language/frontend-main {counted} core/parser-fixtures core/compiler-checks core/evaluation-checks {posix} core/files-read core/memory");
+    set(check, "frontend-tests", "{build}/language/frontend-tests{exe}");
+    reading_step(check, {name: "language/all tests of the frontend", run: "{frontend-tests} {scaffolding}", shows: "frontend: syntax_lexer_tests", ..default});
+    // These need no files. The program's other parts are in the run above or in rows of their own files.
+    step(check, {name: "language/memory of the table builder", run: "{frontend-tests} none lr-scratch-budget",
+        shows: "LR scratch budget, literal and transaction checks passed.", ..default});
+    step(check, {name: "language/memory of the formatter and of messages", run: "{frontend-tests} none presentation-budget", shows: "presentation ledger_retained=", ..default});
+    // Two tests that get a wrong result on purpose and have to notice it.
+    step(check, {name: "language/a wrong graph is noticed", run: "{frontend-tests} none graph-components-wrong", fails: true,
+        shows: "SCC property seed=0 shape=", ..default});
+    step(check, {name: "language/a lost mark is noticed", run: "{frontend-tests} none parser-trace-leak-negative", status: abort_status(check),
+        shows: "Injected retained trace marker rejected after cleanup", ..default});
 }

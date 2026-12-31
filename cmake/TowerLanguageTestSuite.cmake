@@ -150,7 +150,7 @@ install(FILES scaffolding/tests/entities.tower scaffolding/tests/entities_test.t
   scaffolding/tests/work_arena_fault_fixture.tower scaffolding/tests/work_arena_fault_fixture_test.tower
   scaffolding/tests/entity_stage_ownership_cases.tower scaffolding/tests/entity_storage_finalizer.tower
   scaffolding/tests/decimal_round_trips.tower scaffolding/tests/decimal_round_trips_test.tower
-  scaffolding/tests/graph_components_checks_test.tower scaffolding/tests/utility_checks.tower
+  scaffolding/tests/graph_components_checks_test.tower scaffolding/tests/print_values.tower scaffolding/tests/utility_checks.tower
   scaffolding/tests/narrow_foreign.tower scaffolding/tests/narrow_foreign_test.tower
   DESTINATION scc-suite/share/tower/tests ${scc_install})
 if(frontend_owner_tests)

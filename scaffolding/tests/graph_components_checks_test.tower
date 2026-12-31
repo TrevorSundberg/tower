@@ -3,9 +3,9 @@ import utility_checks;
 import .library.graph_components_interface;
 import .library.work_budget;
 import .library.work_buffer;
+import {print_values} from print_values;
 
 extern fn tower_test_buffer_count(): usize;
-extern fn printf(format: u8*, seed: u32, shape: u32, count: usize, phase: u8*, owners: usize): i32;
 
 var ComponentPropertyNodes: usize = 12;
 var ComponentPropertyBytes: usize = 1048576;
@@ -13,6 +13,11 @@ enum ComponentShape: u32 { Empty, Single, Self, Duplicate, Disconnected, Dense, 
 struct ComponentPropertyInput {
     edges: u8[ComponentPropertyNodes * ComponentPropertyNodes];
     count: usize; seed: u32; shape: u32;
+}
+
+fn component_print(format: u8*, first: u64, second: u64, third: u64, text: u8*, last: u64): void {
+    var values: u64[5] = {first, second, third, bits(u64, text), last};
+    print_values(format, &values[0]);
 }
 
 // Floyd-Warshall over literal/generated edges: no DFS, lowlinks or component IDs.
@@ -100,11 +105,11 @@ fn component_property_check(input: ComponentPropertyInput*, wrong: bool): bool {
     clean = clean && disposed && owners == baseline;
     if !clean { phase = "ownership after synchronous borrow/result disposal"; }
     if !ok || !clean {
-        printf("SCC property seed=%u shape=%u nodes=%zu phase=%s live_buffers=%zu\n", input.seed, input.shape, input.count, phase, owners);
+        component_print("SCC property seed=%u shape=%u nodes=%zu phase=%s live_buffers=%zu\n", input.seed, input.shape, input.count, phase, owners);
         for(var a: usize = 0; a < input.count; a++) {
             for(var b: usize = 0; b < input.count; b++) {
                 if input.edges[a * input.count + b] != 0 {
-                    printf("edge copies=%u seed=%u from=%zu %s to=%zu\n", convert(u32, input.edges[a * input.count + b]), input.seed, a, "->", b);
+                    component_print("edge copies=%u seed=%u from=%zu %s to=%zu\n", input.edges[a * input.count + b], input.seed, a, "->", b);
                 }
             }
         }
@@ -142,7 +147,7 @@ fn graph_component_fixed_cases(wrong: bool, totals: ComponentPropertyCounts*): b
 
 fn graph_component_report(totals: ComponentPropertyCounts*): usize {
     var live = tower_test_buffer_count();
-    printf("SCC properties: seeds=%u shapes=%u cases=%zu phase=%s live_buffers=%zu\n",
+    component_print("SCC properties: seeds=%u shapes=%u cases=%zu phase=%s live_buffers=%zu\n",
         totals.seeds, totals.shapes, totals.cases, "passed", live);
     return live;
 }

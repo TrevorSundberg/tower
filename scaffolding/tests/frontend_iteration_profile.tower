@@ -6,6 +6,7 @@ import .compiler.frontend_revision_types;
 import .compiler.format_types;
 import .library.vector;
 import .library.work_budget;
+import {print_values} from print_values;
 import lr_analysis_fixtures;
 import lr_analysis_api;
 import lr_analysis_oracle;
@@ -17,7 +18,6 @@ extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
 extern fn syntax_version_diagnostic_dispose(value: SyntaxVersionDiagnostic*): void;
 extern fn format_entity(result: FormatResult*, node: void*, syntax: void*, foundation: void*, match_kind: void*): void;
 extern fn format_dispose(result: FormatResult*): void;
-extern fn dprintf(fd: i32, format: u8*, value: usize, phase: u32, count: u32): i32;
 struct IterationTime { seconds: i64; nanoseconds: i64; }
 extern fn clock_gettime(clock: i32, time: IterationTime*): i32;
 extern fn tower_test_buffer_count(): usize;
@@ -37,6 +37,11 @@ struct IterationProfile {
     calls: usize[IterationPhaseCount];
 }
 
+fn iteration_print(format: u8*, value: u64, phase: u64, count: u64): void {
+    var values: u64[3] = {value, phase, count};
+    print_values(format, &values[0]);
+}
+
 fn iteration_clock(): u64 {
     var now: IterationTime = default;
     units_check(clock_gettime(IterationMonotonicClock, &now) == 0, "Iteration monotonic clock");
@@ -50,16 +55,14 @@ fn iteration_event(context: void*, phase: GrammarPhase, entering: bool, rules: u
         profile.started[index] = iteration_clock();
         profile.calls[index]++;
         if phase == GrammarPhase.Build && (profile.calls[index] == 1 || profile.calls[index] % IterationLogInterval == 0) {
-            units_check(dprintf(2, "grammar build begin: call=%zu rules=%u tokens=%u\n",
-                profile.calls[index], convert(u32, rules), convert(u32, tokens)) >= 0, "Iteration event output");
+            iteration_print("grammar build begin: call=%zu rules=%u tokens=%u\n", profile.calls[index], rules, tokens);
         }
     } else { profile.elapsed[index] += iteration_clock() - profile.started[index]; }
 }
 
 fn iteration_report(profile: IterationProfile*): void {
     for(var index: usize = 0; index < sizeof(decltype(profile.calls)) / sizeof(usize); index++) {
-        units_check(dprintf(2, "grammar wall_ns=%zu phase=%u calls=%u\n", convert(usize, profile.elapsed[index]),
-            convert(u32, index), convert(u32, profile.calls[index])) >= 0, "Iteration phase output");
+        iteration_print("grammar wall_ns=%zu phase=%u calls=%u\n", profile.elapsed[index], index, profile.calls[index]);
     }
 }
 
@@ -103,10 +106,8 @@ fn frontend_suffix_profile(): void {
         elapsed += iteration_clock() - started;
         lr_check_items(items, reference);
     }
-    units_check(dprintf(2, "suffix closure_ns=%zu rounds=%u items=%u\n", convert(usize, elapsed),
-        convert(u32, rounds), convert(u32, reference.values.length)) >= 0
-        && dprintf(2, "suffix allocation_calls=%zu\n", tower_test_buffer_allocations() - allocations, 0, 0) >= 0,
-        "Suffix profile report");
+    iteration_print("suffix closure_ns=%zu rounds=%u items=%u\n", elapsed, rounds, reference.values.length);
+    iteration_print("suffix allocation_calls=%zu\n", tower_test_buffer_allocations() - allocations, 0, 0);
 }
 
 // Isolate the ordinary frontend_compile_sources path from the full suite's
@@ -163,16 +164,13 @@ fn frontend_iteration_profile(root: u8*, installed: bool): void {
     units_check(!canonical.failed, "Iteration canonical output");
     var hash = IterationHashOffset;
     foreach(var byte in &canonical.text) { hash = (hash ^ convert(u64, byte)) * IterationHashPrime; }
-    units_check(dprintf(2, "grammar canonical=%zu bytes=%u\n", convert(usize, hash), convert(u32, canonical.text.length), 0) >= 0, "Iteration canonical report");
+    iteration_print("grammar canonical=%zu bytes=%u\n", hash, canonical.text.length, 0);
     var memory: WorkBudgetSnapshot;
     units_check(work_budget_snapshot(compiler_world_work_budget(world), &memory), "Iteration world budget snapshot");
-    units_check(dprintf(2, "grammar ledger_live=%zu\n", memory.used_bytes, 0, 0) >= 0
-        && dprintf(2, "grammar ledger_peak=%zu\n", memory.peak_bytes, 0, 0) >= 0
-        && dprintf(2, "grammar ledger_metadata=%zu\n", memory.retained, 0, 0) >= 0,
-        "Iteration retained byte report");
-    units_check(dprintf(2, "grammar allocation_calls=%zu\n", tower_test_buffer_allocations() - allocations, 0, 0) >= 0
-        && dprintf(2, "grammar retained_buffers=%zu\n", tower_test_buffer_count() - buffers, 0, 0) >= 0,
-        "Iteration allocation report");
+    iteration_print("grammar ledger_live=%zu\ngrammar ledger_peak=%zu\ngrammar ledger_metadata=%zu\n",
+        memory.used_bytes, memory.peak_bytes, memory.retained);
+    iteration_print("grammar allocation_calls=%zu\ngrammar retained_buffers=%zu\n",
+        tower_test_buffer_allocations() - allocations, tower_test_buffer_count() - buffers, 0);
     format_dispose(&canonical);
     semantic_program_dispose(&program);
     entity_release(owner);

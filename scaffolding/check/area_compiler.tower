@@ -102,6 +102,9 @@ fn runtime_libraries(check: Check*): void {
     archive(check, "core/threads", check.system == CheckSystem.Windows ? "core/work" : "core/work find:work_thread_entry");
     set(check, "clock-source", check.system == CheckSystem.MacOS ? "portable" : "{os}");
     unit(check, "core/clock", "host/clock_{clock-source}.tower");
+    // clock_gettime and getrusage for test programs that measure with them.
+    if check.system == CheckSystem.Windows { unit(check, "core/posix", "tests/posix_windows.tower"); }
+    set(check, "posix", check.system == CheckSystem.Windows ? "core/posix" : "");
     // An allocator that counts and can refuse. It serves one thread, so a program with it
     // needs core/work-serial too, which has the functions of core/threads without threads.
     // Both have to stand before the libraries in the list.

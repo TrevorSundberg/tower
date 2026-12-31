@@ -208,6 +208,12 @@ fn tool(check: Check*, name: u8*, source: u8*): void {
     step(check, {name: "{tool} (program)", run: line_text(&line), makes: "{tool}{exe}", depfile: "{build}/{tool}.d", ..default});
 }
 
+// The exit status of a program that calls abort(), for a row that wants to see that.
+fn abort_status(check: Check*): i32 {
+    // Windows reports it like a damaged stack, others as signal 6.
+    return check.system == CheckSystem.Windows ? -1073740791 : 128 + 6;
+}
+
 // Runs a test program that has core/files-read among its parts. That one writes down which
 // files the program opens, so its row need not name them.
 fn reading_step(check: Check*, row: Step): void {
