@@ -131,31 +131,46 @@ fn flex_store_grid(storage: FlexStyleStorage*, source: FlexGrid*): bool {
     return true;
 }
 
-// Return false if the destination cannot hold the grid. A rejected copy
-// and a copy of an equal style both preserve the current layout cache.
-fn flex_copy_style(tree: FlexTree*, id: usize, source: FlexStyle*, storage: FlexStyleStorage*): bool {
+// Resolve a copy before publishing it so a host can update its
+// associated fields before the dirty listener observes the new style.
+enum FlexStyleCopy: u8 { Unchanged, Changed, NoStorage }
+
+fn flex_prepare_style_copy(tree: FlexTree*, id: usize, source: FlexStyle*, storage: FlexStyleStorage*,
+    copy: FlexStyle*): FlexStyleCopy {
     flex_finish_display_edit(tree);
     var target = &flex_node(tree, id).style;
-    if flex_same_style(target, source) { return true; }
-    var copy = *source;
+    if flex_same_style(target, source) { return FlexStyleCopy.Unchanged; }
+    *copy = *source;
     if copy.web_shrink != target.web_shrink {
         copy.shrink_set = flex_authored_shrink(source);
         copy.web_shrink = target.web_shrink;
         if !copy.shrink_set { copy.shrink = copy.web_shrink ? 1 : 0; }
     }
     if source.grid != null {
-        if !flex_store_grid(storage, source.grid) { return false; }
+        if !flex_store_grid(storage, source.grid) { return FlexStyleCopy.NoStorage; }
         copy.grid = &storage.grid;
     }
+    return FlexStyleCopy.Changed;
+}
+
+fn flex_publish_style(tree: FlexTree*, id: usize, copy: FlexStyle*): void {
+    var target = &flex_node(tree, id).style;
     var changed = target.contents != copy.contents;
-    *target = copy;
+    *target = *copy;
     flex_dirty(tree, id);
     var parent = flex_node(tree, id).parent;
     if changed && parent != 0 {
         var owner = flex_node(tree, parent);
         if owner.contents_mode != FlexContentsMode.Live { flex_recount_contents(tree, owner); }
     }
-    return true;
+}
+
+// A rejected copy and a copy of an equal style preserve the layout cache.
+fn flex_copy_style(tree: FlexTree*, id: usize, source: FlexStyle*, storage: FlexStyleStorage*): bool {
+    var copy: FlexStyle;
+    var result = flex_prepare_style_copy(tree, id, source, storage, &copy);
+    if result == FlexStyleCopy.Changed { flex_publish_style(tree, id, &copy); }
+    return result != FlexStyleCopy.NoStorage;
 }
 
 // Transfer a detached style, including its borrowed grid, in constant time.

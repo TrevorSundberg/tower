@@ -6,6 +6,7 @@ import pixels;
 import node_api;
 import node_layout;
 import children;
+import style;
 
 extern fn napi_get_global(env: void*, result: void**): i32;
 extern fn napi_get_array_length(env: void*, array: void*, count: u32*): i32;
@@ -33,6 +34,27 @@ fn flex_js_reset_style(target: FlexJsStyle*): bool {
     if !flex_reset(target.tree, target.id) { return false; }
     target.floating = 0;
     return true;
+}
+
+// Equal styles keep their original numeric slots. For a changed style
+// publish both the indexed storage history and any host grid before
+// the listener can read the destination.
+fn flex_js_copy_into(target: FlexJsStyle*, source: FlexJsStyle*, storage: FlexStyleStorage*, grid: FlexGrid*): bool {
+    var style = &flex_node(source.tree, source.id).style;
+    var copy: FlexStyle;
+    var result = flex_prepare_style_copy(target.tree, target.id, style, storage, &copy);
+    if result != FlexStyleCopy.Changed { return result == FlexStyleCopy.Unchanged; }
+    if grid != null {
+        if copy.grid == null { *grid = default; }
+        else { *grid = *copy.grid; copy.grid = grid; }
+    }
+    target.floating = source.floating;
+    flex_publish_style(target.tree, target.id, &copy);
+    return true;
+}
+
+fn flex_js_copy_style(target: FlexJsStyle*, source: FlexJsStyle*, storage: FlexStyleStorage*): bool {
+    return flex_js_copy_into(target, source, storage, null);
 }
 
 fn flex_js_store_length(target: FlexJsStyle*, slot: usize, value: FlexLength): FlexLength {

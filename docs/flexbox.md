@@ -1191,8 +1191,19 @@ in the owner suite. `open` has no credited equivalent.
   can reuse the completed grid preview. Restoring LTR cannot. Run
   [the native retry comparison](flexbox-bindings.md#events-during-interrupted-layouts)
   with `--inner-grid` for 132 events, 30 snapshots and 810 edge reads.
+- [x] Align a [half-height panel beside an icon](../scaffolding/tests/flexbox/grid_test.tower).
+  Its label contributes a baseline of 4 against the icon's 12. In a
+  fixed row the panel moves down 8 points. A percentage row can join
+  on the second sizing pass. An auto row anywhere in the span
+  prevents participation. Repeat the layout without another callback.
 - [ ] Extend interruption to multiple tracks and nested baseline
   callbacks. Check changes of scale while a grid has a saved preview.
+- [x] Hide a [tile beside measured text](../scaffolding/tests/flexbox/events_test.tower)
+  in a grid, a lane and a flex column. Grid text sees the previous
+  widths of 28 and 20 while an absolute badge sees zeros. In flex
+  the text sees zeros too. The hidden tile's dirty and publication
+  flags change with its dimensions. Check the cached repeat. All
+  nine layouts and 45 node observations now match C++ on Linux x64.
 - [x] Compare [edited nested grid baselines](../scaffolding/tests/flexbox/grid_baseline_edits.tower)
   in eight blocks of 1,024 histories. Hide an item while changing a
   sibling's span, edit the measured text, reverse the grid, restore it
@@ -1523,6 +1534,11 @@ in the owner suite. `open` has no credited equivalent.
   Changing the owner direction during a failed preview retires it.
   With 25% left padding, a failed resize from 150 to 112 leaves
   28 points on Left and Start even on a cache hit back at 150.
+- [x] Replace the [label behind a transparent wrapper](../scaffolding/tests/flexbox/children_test.tower)
+  on a clean shallow copy. A one-point edit to its peer changes the
+  panel's top from 8 to 3. All three baseline calls must go to the
+  new label. Exercise both orders of installing the copied wrapper
+  and its child. The native comparison covers the wrapper-first order.
 - [ ] Extend the shallow copy comparison to more sibling groups,
   cross-only constraints, mixed callbacks and deeper shared ancestors.
 - [x] Use `clone_display --row` to check the same panel beside a
@@ -1724,7 +1740,13 @@ in the owner suite. `open` has no credited equivalent.
   The card grows from 72 to 88. A six-point column gap reduces its
   width to 82. Switching to space-around and space-evenly gives 73
   and 70. Yoga and Tower agreed on all seven calls to measure text.
-- [ ] Mix direction changes and nonzero padding on these wrapped cards.
+- [x] Mix direction changes and logical padding on the wrapped card.
+  With start and end padding 4 and 2 on the owner and 5 and 1 on
+  the card, its local left changes from 88 to −4 and back. The
+  label moves from 5 to 1 and back. Pinning just the card to RTL
+  lets it reuse the label when the owner changes direction. Both
+  x64 sizing modes matched C++ on 11 layouts, 44 node observations
+  and 19 text measurements apiece.
 - [x] Check the [maximum of a scrolling column](../scaffolding/library/flexbox/sizing_test.tower)
   with the stretch-basis erratum. In a 100-point parent with a 120%
   maximum on the column, content heights of 180, 120, 119, 120 and
@@ -1779,7 +1801,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 581 unit tests.
+  run separately from the 584 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -1973,6 +1995,12 @@ in the owner suite. `open` has no credited equivalent.
   on a childless grid. The [callback regression](../scaffolding/tests/flexbox/events_test.tower)
   also removes the callback, doubles the owner width, then restores
   both. Grid and flex report 10, 20 and 10 with no callback calls.
+- [x] Compare [JS style copies](../scaffolding/tests/flexbox/node_style.tower)
+  after assigning a fractional basis. Four copies verify the sign of
+  a subsequent zero and whether the destination needs layout. Copy
+  [grid settings](../scaffolding/tests/flexbox/node_grid.tower),
+  change the destination row and copy a plain style to reset the grid.
+  Compare 12 getters and check that the source remains independent.
 - [ ] Verify the remaining host contracts. Some companions read a Tower
   style or layout field directly. Exercise more wrapper conversions,
   clone policies, host error transport and platform logging.
@@ -2564,23 +2592,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 291 library tests, the 227 checks in the
+Run the 291 library tests, the 230 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 52 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 53 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-64 lifecycle tests, 28 distribution tests, 85 event tests, 46 style tests
+65 lifecycle tests, 28 distribution tests, 86 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 581 declarations with one and
+compiler's semantic memory budget. CI runs these 584 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 110 layout checks
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 111 layout checks
   and 241 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 120 style, configuration and event checks
-  and 110 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 121 style, configuration and event checks
+  and 111 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the

@@ -6,6 +6,7 @@ import node_style;
 import ..library.testing;
 import ..library.flexbox;
 import ..library.flexbox.model;
+import ..library.flexbox.style;
 import ..library.flexbox.pixels;
 import ..library.flexbox.grid;
 import ..library.flexbox.node_layout;
@@ -14,6 +15,53 @@ import ..library.flexbox.node_grid;
 
 extern fn napi_create_array_with_length(env: void*, length: usize, result: void**): i32;
 extern fn napi_set_element(env: void*, array: void*, index: u32, value: void*): i32;
+
+fn copied_grid(c: StyleCase*, id: usize, grid: FlexJsGrid*): void {
+    var env = c.host.env;
+    var ref = c.refs[id];
+    assert(flex_same_grid(flex_node(&c.tree, id).style.grid, &grid.data));
+    assert(convert(f64, flex_line_number(*flex_js_grid_line(grid, true, false))) ==
+        numeric(env, no_args(env, ref, "getGridColumnStart")), "copied column");
+    assert(convert(f64, flex_line_number(*flex_js_grid_line(grid, false, true))) ==
+        numeric(env, no_args(env, ref, "getGridRowEnd")), "edited row");
+    assert(convert(f64, convert(u32, flex_js_justify(grid, true))) ==
+        numeric(env, no_args(env, ref, "getJustifySelf")), "copied justification");
+}
+
+// Only the grid fields differ. Editing the row must retain the copied
+// column and justification without changing the source's row.
+fn grid_copy_history(env: void*, yoga: void*): void {
+    var c: StyleCase = default;
+    var original: FlexJsGrid = default;
+    var copy: FlexJsGrid = default;
+    var storage: FlexStyleStorage = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    var plain = add_box(&c, 0, FlexUndefined, FlexUndefined);
+    var source = add_box(&c, plain, FlexUndefined, FlexUndefined);
+    var target = add_box(&c, plain, FlexUndefined, FlexUndefined);
+    var column = number(env, 3);
+    one(env, c.refs[source], "setGridColumnStart", column);
+    assert(flex_js_set_line(&c.host, &c.styles[source], &original, true, false, false, column));
+    one(env, c.refs[source], "setJustifySelf", property(env, yoga, "JUSTIFY_CENTER"));
+    flex_js_set_justify(&c.styles[source], &original, true, FlexJsJustify.Center);
+    for (var i = 0; i < 3; i++) {
+        default_layout(&c, 100, 80);
+        assert(!flex_node(&c.tree, target).dirty && !boolean(env, no_args(env, c.refs[target], "isDirty")));
+        if i == 1 {
+            var row = number(env, 5);
+            one(env, c.refs[target], "setGridRowEnd", row);
+            assert(flex_js_set_line(&c.host, &c.styles[target], &copy, false, true, false, row));
+            copied_grid(&c, source, &original);
+        } else {
+            var from = i == 0 ? source : plain;
+            one(env, c.refs[target], "copyStyle", c.refs[from]);
+            assert(flex_js_copy_grid_style(&c.styles[target], &c.styles[from], &copy, &storage));
+        }
+        assert(flex_node(&c.tree, target).dirty && boolean(env, no_args(env, c.refs[target], "isDirty")));
+        copied_grid(&c, target, &copy);
+    }
+}
 
 fn alignment_defaults(env: void*, yoga: void*, web: bool): void {
     var c: StyleCase = default;
@@ -216,12 +264,33 @@ fn reject_nested(env: void*, yoga: void*): void {
     assert(c.nodes[1].layout.size.width == 60, "replacement track");
 }
 
+// Equal layout sizes can come from distinct declarations. Copying
+// the changed tracks must invalidate the clean destination in both hosts.
+fn copy_changed_columns(c: StyleCase*, grid: FlexJsGrid*, yoga: void*, input: void*, copied: FlexTrack*): void {
+    var env = c.host.env;
+    assert(!c.nodes[0].dirty && !boolean(env, no_args(env, c.refs[1], "isDirty")));
+    var source: StyleCase = default;
+    var from: FlexJsGrid = default;
+    var items: FlexTrack[2] = default;
+    var storage: FlexStyleStorage = { tracks: copied, track_capacity: 2, ..default };
+    start_style(&source, env, yoga, false);
+    defer end_style(&source);
+    add_box(&source, 0, FlexUndefined, FlexUndefined);
+    flex_edit(&source.tree, 1).display_grid = true;
+    one(env, source.refs[1], "setDisplay", property(env, yoga, "DISPLAY_GRID"));
+    install_tracks(&source, &from, true, false, input, &items[0], 2);
+    one(env, c.refs[1], "copyStyle", source.refs[1]);
+    assert(flex_js_copy_grid_style(&c.styles[1], &source.styles[1], grid, &storage));
+    assert(c.nodes[0].dirty && boolean(env, no_args(env, c.refs[1], "isDirty")), "copy changed columns");
+}
+
 // Exercise the typed track API separately from the playground's CSS parser.
 // An oversized first child distinguishes a zero minimum from an auto one.
 fn raw_tracks(env: void*, yoga: void*): void {
     var c: StyleCase = default;
     var grid: FlexJsGrid = default;
     var tracks: FlexTrack[4] = default;
+    var copied: FlexTrack[2] = default;
     start_style(&c, env, yoga, false);
     defer end_style(&c);
     add_box(&c, 0, FlexUndefined, FlexUndefined);
@@ -244,6 +313,11 @@ fn raw_tracks(env: void*, yoga: void*): void {
         style_layout(&c, 100, 20, FlexDirection.Ltr);
         if i < 2 { assert(c.nodes[2].layout.position.left == 50); }
         style_layout(&c, 240, 20, FlexDirection.Rtl);
+        if i == 0 {
+            // The first two ranges have different minima but size alike.
+            assert(napi_set_element(env, list, 0, inputs[1]) == 0);
+            copy_changed_columns(&c, &grid, yoga, list, &copied[0]);
+        }
     }
 }
 
@@ -297,6 +371,7 @@ fn track_getters(env: void*, yoga: void*, columns: bool, automatic: bool): void 
         var zero: FlexTrack = default;
         var original: FlexTrack = default;
         var scratch: FlexTrack[2] = default;
+        var copied: FlexTrack[2] = default;
         var retry: FlexTrack = default;
         start_style(&c, env, yoga, false);
         defer end_style(&c);
@@ -346,6 +421,12 @@ fn track_getters(env: void*, yoga: void*, columns: bool, automatic: bool): void 
         assert(numeric(env, no_args(env, c.refs[child], extent)) == 100);
         default_layout(&c, FlexUndefined, FlexUndefined);
         assert(numeric(env, no_args(env, c.refs[child], extent)) == (step == 2 ? 25 : 100));
+        if step == 2 && columns && !automatic {
+            // The second getter threw. Replacing its unwritten track with
+            // explicit auto must invalidate the otherwise identical grid.
+            assert(napi_set_element(env, input, 1, track_value(env, FlexTrackUnit.Auto, 0)) == 0);
+            copy_changed_columns(&c, &grid, yoga, input, &copied[0]);
+        }
         install_tracks(&c, &grid, columns, automatic, single_track(env, track_value(env, FlexTrackUnit.Points, 60)), &retry, 1);
         default_layout(&c, FlexUndefined, FlexUndefined);
         assert(numeric(env, no_args(env, c.refs[child], extent)) == 60);
@@ -362,8 +443,9 @@ fn compare_grid(env: void*, yoga: void*): void {
         track_getters(env, yoga, false, i == 1);
     }
     grid_justify(env, yoga);
+    grid_copy_history(env, yoga);
     reject_nested(env, yoga);
     raw_tracks(env, yoga);
     zero_line(env, yoga);
-    puts("node-grid cases=10 line-reads=96 justify-reads=46 layouts=15 raw-layouts=12 zero-layouts=2 getter-errors=24 getter-layouts=72 failures=0");
+    puts("node-grid cases=10 line-reads=96 justify-reads=46 layouts=15 raw-layouts=12 zero-layouts=2 getter-errors=24 getter-layouts=72 copy-layouts=3 copy-reads=12 track-copies=2 failures=0");
 }

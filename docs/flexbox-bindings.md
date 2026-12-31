@@ -546,6 +546,9 @@ It adds no registrations to the inventory.
   renders at the previous width of 100 and then at 60 after a valid edit.
   Another 24 getter failures and 72 layouts check error priority,
   partial edits and retry for template and automatic rows and columns.
+  Two style copies check that a grid becomes dirty when an unwritten
+  track changes to auto or a fractional minimum changes to zero points.
+  These declarations can differ even when both layouts look identical.
 * [One playground case](../scaffolding/tests/flexbox/node_playground.tower)
   checks two layouts against the website helper. Omitting its path
   reports a skip.
@@ -557,7 +560,21 @@ that used floating storage. Gap declarations live in the node style,
 so style copies and host reads see the same shorthand and overrides.
 A compact zero loses its sign,
 whereas a field that needed floating storage can retain negative zero
-after a keyword assignment. The [grid adapter](../scaffolding/library/flexbox/node_grid.tower)
+after a keyword assignment.
+
+For a style copy, use `flex_js_copy_style(target, source, storage)`.
+An equal copy leaves the target's storage history intact. A changed
+copy takes the source's history, including the fields that preserve
+the sign of zero. If the target uses a `FlexJsGrid`, use
+`flex_js_copy_grid_style(target, source, grid, storage)` with its own
+grid record instead. A later line edit then keeps the copied column
+and justification. Copying a plain style clears the grid record.
+Supply `FlexStyleStorage` with private track and area buffers for
+a grid source. For a plain source, storage can be null. Keep the
+record and buffers alive while in use. A rejected copy leaves the
+target and its layout cache unchanged.
+
+The [grid adapter](../scaffolding/library/flexbox/node_grid.tower)
 keeps flex-start and flex-end distinct from the logical start and end.
 An omitted justify-items value reads as stretch. Explicit auto survives
 a round trip. Keep one initially empty `FlexJsGrid` per fresh or reset
@@ -569,7 +586,9 @@ reentering layout or changing the input during conversion.
 Insufficient storage and nested minmax rejection leave the list alone.
 After the nesting check the setter resizes the list and dirties the
 node. A subsequent throwing value getter leaves earlier writes in place.
-Inspect the selected list after either return value.
+Unwritten entries retain the old values within the previous list. Newly
+added entries stay undefined until written. Inspect the selected list
+after either return value.
 
 ```tower
 var axis = columns ? &grid.data.columns : &grid.data.rows;

@@ -362,6 +362,36 @@ fn signed_zero_history(env: void*, yoga: void*): void {
     }
 }
 
+// A fractional basis reserves a floating slot. Returning it to auto
+// makes the two styles equal without changing which node owns the slot.
+fn copy_style_history(env: void*, yoga: void*): void {
+    for (var i = 0; i < 4; i++) {
+        var c: StyleCase = default;
+        start_style(&c, env, yoga, false);
+        defer end_style(&c);
+        var target = add_box(&c, 0, FlexUndefined, FlexUndefined);
+        var source = add_box(&c, target, FlexUndefined, FlexUndefined);
+        var indexed = i < 2 ? source : target;
+        var changed = i % 2 == 0;
+        var values: void*[2] = { number(env, 2.5), flex_js_string(&c.host, "auto") };
+        for (var step = 0; step < (changed ? 1 : 2); step++) {
+            one(env, c.refs[indexed], "setFlexBasis", values[step]);
+            assert(flex_js_set_dimension(&c.host, &c.styles[indexed], FlexDimension.Basis, values[step]));
+        }
+        style_layout(&c, 100, 80, FlexDirection.Ltr);
+        one(env, c.refs[target], "copyStyle", c.refs[source]);
+        assert(flex_js_copy_style(&c.styles[target], &c.styles[source], null));
+        assert(c.nodes[0].dirty == changed && boolean(env, no_args(env, c.refs[target], "isDirty")) == changed);
+        check_getter(&c, flex_js_get_dimension(&c.host, &c.styles[target], FlexDimension.Basis),
+            no_args(env, c.refs[target], "getFlexBasis"));
+        var negative = flex_js_string(&c.host, "-0%");
+        one(env, c.refs[target], "setFlexBasis", negative);
+        assert(flex_js_set_dimension(&c.host, &c.styles[target], FlexDimension.Basis, negative));
+        check_getter(&c, flex_js_get_dimension(&c.host, &c.styles[target], FlexDimension.Basis),
+            no_args(env, c.refs[target], "getFlexBasis"));
+    }
+}
+
 // Both longhands can mask a shorthand. Changing the masked authored
 // value still invalidates the node. Removing a longhand reveals that value.
 fn gap_history(env: void*, yoga: void*): void {
@@ -453,11 +483,12 @@ fn compare_styles(env: void*, yoga: void*): void {
     basis_auto(env, yoga);
     baseline_reference(env, yoga);
     signed_zero_history(env, yoga);
+    copy_style_history(env, yoga);
     var totals = length_conversions(env, yoga);
     gap_history(env, yoga);
     var weak: void*[7];
     throwing_inputs(env, yoga, &weak[0]);
     check_reclaimed(env, &weak[0], sizeof(decltype(weak)) / sizeof(void*));
-    printf("node-style cases=%zu computed-edges=36 conversions=%zu rejected=%zu gap-layouts=40 object-throws=3 reclaimed=7 failures=0\n",
+    printf("node-style cases=%zu computed-edges=36 conversions=%zu rejected=%zu gap-layouts=40 copies=4 object-throws=3 reclaimed=7 failures=0\n",
         9, totals.conversions, totals.rejected);
 }

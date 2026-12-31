@@ -6,11 +6,19 @@ import grid;
 import model;
 import node_layout;
 import node_style;
+import style;
 
 extern fn napi_get_value_int32(env: void*, value: void*, result: i32*): i32;
 
 struct FlexJsGrid {
     data: FlexGrid;
+}
+
+// Keep the target's getters and future edits on the same grid record.
+// The record and the destination's track and area buffers must stay live.
+fn flex_js_copy_grid_style(target: FlexJsStyle*, source: FlexJsStyle*, grid: FlexJsGrid*, storage: FlexStyleStorage*): bool {
+    if grid == null { return false; }
+    return flex_js_copy_into(target, source, storage, &grid.data);
 }
 
 enum FlexJsJustify: u8 { Auto, FlexStart, Center, FlexEnd, Between, Around, Evenly, Stretch, Start, End }
@@ -135,12 +143,6 @@ fn flex_js_fill_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, c
             track.range = true;
             if !flex_js_track_size(host, flex_js_get(host, item, "min"), true, &track.min) ||
                 !flex_js_track_size(host, flex_js_get(host, item, "max"), true, &track.max) { return false; }
-            // The raw API accepts a flexible minimum. The C++ sizing
-            // algorithm gives it a zero base and no intrinsic minimum.
-            // The separate CSS playground parser rejects that syntax.
-            if track.min.unit == FlexTrackUnit.Fr {
-                track.min = { unit: FlexTrackUnit.Points, value: 0 };
-            }
         }
         candidate[convert(usize, i)] = track;
     }
@@ -163,17 +165,8 @@ fn flex_js_set_tracks(host: FlexJsHost*, target: FlexJsStyle*, grid: FlexJsGrid*
     automatic: bool, input: void*, scratch: FlexTrack*, capacity: usize): bool {
     var count: u32;
     if !flex_js_check_tracks(host, input, scratch, capacity, &count) { return false; }
-    var prior: FlexTracks = default;
-    var current = flex_node(target.tree, target.id).style.grid;
-    if current != null {
-        var axis = columns ? &current.columns : &current.rows;
-        prior = automatic ? axis.automatic : axis.tracks;
-    }
     var list: FlexTracks = { data: scratch, count: convert(usize, count) };
-    for (var i: usize = 0; i < list.count; i++) {
-        scratch[i] = i < prior.count ? prior.data[i] : default;
-    }
-    if !flex_replace_tracks(target.tree, target.id, &grid.data, columns, automatic, list) {
+    if !flex_resize_tracks(target.tree, target.id, &grid.data, columns, automatic, list) {
         return flex_js_throw(host, "Invalid grid tracks");
     }
     return host.status == 0 && flex_js_fill_tracks(host, input, scratch, count);

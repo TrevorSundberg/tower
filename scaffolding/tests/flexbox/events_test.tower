@@ -2158,6 +2158,62 @@ test() {
     }
 }
 
+struct HiddenTileRead { tree: FlexTree*; watch: bool; prior: bool; calls: usize; }
+
+fn measure_beside_tile(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var read = bits(HiddenTileRead*, context);
+    var height: f32 = 16;
+    if read.watch {
+        var tile = flex_node(read.tree, 2);
+        var inner = flex_node(read.tree, 3);
+        assert(tile.dirty == read.prior && tile.new_layout != read.prior && inner.new_layout != read.prior);
+        assert(tile.layout.size.width == (read.prior ? 28 : 0));
+        assert(inner.layout.size.width == (read.prior ? 20 : 0));
+        if tile.layout.size.width > 0 { height = 8; }
+        read.calls++;
+    }
+    return { width: 17, height: height };
+}
+
+// A grid retains a hidden tile's old box while measuring its neighbor.
+// The absolute badge sees the cleared box. In flex both see zero.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var nodes: FlexNode[5];
+        var tree = flex_tree(&nodes[0], 5);
+        tree.grid_lanes = true;
+        var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 60 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &track, count: 1 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = mode == 1;
+        root.display_lanes = mode == 2;
+        if mode != 0 { root.grid = &grid; }
+        var tile = flex_edit(&tree, flex_add(&tree, 1));
+        tile.width = flex_points(28);
+        tile.height = flex_points(12);
+        flex_edit(&tree, flex_add(&tree, 2)).width = flex_points(20);
+        var label: HiddenTileRead = { tree: &tree, prior: mode != 0, ..default };
+        var badge: HiddenTileRead = { tree: &tree, ..default };
+        flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &label), measure_beside_tile);
+        flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &badge), measure_beside_tile);
+        flex_edit(&tree, 5).position = FlexPosition.Absolute;
+        flex_layout(&tree, 1, 60, FlexUndefined, FlexDirection.Ltr);
+        foreach (var &node in &nodes) { node.new_layout = false; }
+        flex_set_display(&tree, 2, FlexDisplay.None);
+        label.watch = true;
+        badge.watch = true;
+        assert(flex_mark_dirty(&tree, 4) && flex_mark_dirty(&tree, 5));
+        for (var pass = 0; pass < 2; pass++) {
+            flex_layout(&tree, 1, 60, FlexUndefined, FlexDirection.Ltr);
+            assert(label.calls == 1 && badge.calls == 1);
+            assert(nodes[0].layout.size.height == (mode == 0 ? 16 : 8));
+            assert(nodes[3].layout.size.height == nodes[0].layout.size.height);
+            assert(nodes[4].layout.size.height == 16);
+        }
+    }
+}
+
 // A grid's width contribution does not publish a layout for its cell.
 // Once the row assigns the same width, a resize can reuse both boxes.
 test() {

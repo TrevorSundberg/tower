@@ -2470,3 +2470,51 @@ test() {
         }
     }
 }
+
+struct BranchBaseline { height: f32; calls: usize; }
+
+fn branch_baseline(context: usize, width: f32, height: f32): f32 {
+    var label = bits(BranchBaseline*, context);
+    assert(width == 20 && height == 20);
+    label.calls++;
+    return label.height;
+}
+
+// A cached panel takes its baseline from the current label through a
+// transparent wrapper. Install the wrapper before or after its new label.
+test() {
+    for (var order = 0; order < 2; order++) {
+        var b: Branch = default;
+        branch_start(&b);
+        var tree = &b.tree;
+        var root = branch_add(&b, 0);
+        var row = flex_edit(tree, root);
+        row.axis = FlexAxis.Row;
+        row.items = FlexAlign.Baseline;
+        var panel = branch_box(&b, root, 20, 20);
+        var wrapper = branch_add(&b, panel);
+        flex_set_display(tree, wrapper, FlexDisplay.Contents);
+        var label = branch_box(&b, wrapper, 20, 20);
+        var peer = branch_box(&b, root, 10, 12);
+        var old: BranchBaseline = { height: 4, ..default };
+        var next: BranchBaseline = { height: 9, ..default };
+        flex_node(tree, label).baseline = branch_baseline;
+        flex_node(tree, label).context = bits(usize, &old);
+        flex_layout(tree, root, 80, 40, FlexDirection.Ltr);
+        assert(old.calls == 3 && flex_node(tree, panel).layout.position.top == 8);
+
+        var copy = flex_clone(tree, panel);
+        assert(flex_swap_child(tree, root, copy, 0));
+        var group = flex_clone(tree, wrapper);
+        if order == 0 { assert(flex_swap_child(tree, copy, group, 0)); }
+        var text = flex_clone(tree, label);
+        assert(flex_swap_child(tree, group, text, 0));
+        if order == 1 { assert(flex_swap_child(tree, copy, group, 0)); }
+        flex_node(tree, text).context = bits(usize, &next);
+        flex_edit(tree, peer).width = flex_points(11);
+        assert(!flex_node(tree, copy).dirty);
+        flex_layout(tree, root, 80, 40, FlexDirection.Ltr);
+        assert(old.calls == 3 && next.calls == 3);
+        assert(flex_node(tree, copy).layout.position.top == 3);
+    }
+}

@@ -1587,6 +1587,51 @@ test() {
     }
 }
 
+// A half-height panel shares the icon's baseline once every spanned
+// row is independent of its contents. A percentage row can reach that
+// point on the second pass. Spanning an auto row keeps the panel out.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var mixed = mode == 1;
+        var resolve = mode == 2;
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        tree.scale = 0;
+        var columns: FlexTrack[2] = { flex_test_track(50), flex_test_track(50) };
+        var rows: FlexTrack[2] = default;
+        rows[0] = flex_test_track(40);
+        if resolve { rows[0].min = { unit: FlexTrackUnit.Percent, value: 50 }; }
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &columns[0], count: 2 };
+        grid.rows.tracks = { data: &rows[0], count: mixed ? 2 : 1 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.items = FlexAlign.Baseline;
+        flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(12);
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        panel.height = flex_percent(50);
+        var span: FlexGrid = default;
+        if mixed { span.rows.end = flex_grid_line(2, true); panel.grid = &span; }
+        var label: BaselineLabel = { half: true, ..default };
+        var text = flex_node(&tree, flex_add(&tree, 3));
+        text.style.height = flex_points(8);
+        text.context = bits(usize, &label);
+        text.baseline = baseline_mark;
+        var height: f32 = 20;
+        for (var pass = 0; pass < 2; pass++) {
+            label.lines = 0;
+            nodes[2].new_layout = false;
+            flex_layout(&tree, 1, 100, resolve ? FlexUndefined : 80, FlexDirection.Ltr);
+            if pass == 0 && mode != 0 { height = nodes[2].layout.size.height; }
+            assert(nodes[2].layout.size.height == height);
+            assert(nodes[2].layout.position.top == (mixed ? 0 : 8));
+            assert(label.lines == (!mixed && pass == 0 ? 1 : 0));
+            assert(nodes[2].new_layout == (pass == 0));
+        }
+    }
+}
+
 // In a baseline row the grid's assigned width resolves its percentage
 // column. The first label now wraps to two lines, increasing the row.
 test() {

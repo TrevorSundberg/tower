@@ -436,7 +436,9 @@ fn flex_track_length(length: FlexTrackSize, available: f32): f32 {
 }
 
 fn flex_band(track: FlexTrack, available: f32): FlexBand {
-    var low = flex_track_length(track.min, available);
+    // A fractional minimum in a raw range sizes like zero. Preserve
+    // the authored unit on the track for subsequent style comparisons.
+    var low = track.range && track.min.unit == FlexTrackUnit.Fr ? 0 : flex_track_length(track.min, available);
     var high = flex_track_maximum(&track);
     var grow = high.unit == FlexTrackUnit.Fr && flex_finite(high.value);
     var stretch = high.unit == FlexTrackUnit.Auto ||
