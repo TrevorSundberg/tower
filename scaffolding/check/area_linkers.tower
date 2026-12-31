@@ -1,0 +1,42 @@
+import tower;
+import area_targets;
+import build;
+import steps;
+
+// The small machines that run programs for Linux on every computer.
+
+fn area_linkers(check: Check*): void {
+    tool(check, "check/emulator-checks", "check/emulator_checks.tower");
+    tool(check, "linkers/elf-link", "tests/elf_link_driver.tower");
+    tool(check, "check/loopback", "tests/loopback_conformance.tower");
+    step(check, {name: "check/streams between programs", run: "{build}/check/loopback{exe}", shows: "PASS streams between programs", ..default});
+    for_each_processor(check, linux_machine);
+}
+
+// Sets {processor}, and {cpu} as targets call it. {triple} is this computer again afterwards.
+fn for_each_processor(check: Check*, rows: function(void, Check*)): void {
+    set(check, "processor", "x64"); set(check, "cpu", "x86_64"); set(check, "apple-cpu", "x86_64");
+    rows(check);
+    set(check, "processor", "arm64"); set(check, "cpu", "aarch64"); set(check, "apple-cpu", "arm64");
+    rows(check);
+    set(check, "triple", "{own-triple}");
+}
+
+// A program without a C library for Linux and {processor}: {build}/NAME.
+fn linux_program(check: Check*, name: u8*, source: u8*): void {
+    set(check, "triple", "{cpu}-unknown-linux-gnu");
+    main_unit(check, name, source);
+    set(check, "linux-program", name);
+    step(check, {name: "{linux-program}", makes: "{linux-program}", shows: "Tower ELF image linked",
+        run: "{build}/linkers/elf-link{exe} {build}/{linux-program} {processor} 1 {build}/{linux-program}.o {build}/targets/{triple}-runtime.o", ..default});
+}
+// The first program of a machine for {processor}, which starts all others, and one that tries
+// everything that a machine promises.
+fn linux_machine(check: Check*): void {
+    linux_program(check, "check/emulator-linux-{processor}", "check/emulator_guest.tower");
+    linux_program(check, "check/emulator-probe-{processor}", "check/emulator_probe.tower");
+    step(check, {name: "check/programs for Linux {processor}", run: check.system == CheckSystem.Linux
+        ? "{build}/check/emulator-checks{exe} linux-{processor} {qemu}/qemu-{cpu} {build}/check/emulator-probe-{processor} {build}/check/emulator-files-{processor}"
+        : "{build}/check/emulator-checks{exe} linux-{processor} {qemu}/qemu-system-{cpu}{exe} {qemu}/share {linux-kernels}/vmlinuz-virt-{cpu} {build}/check/emulator-linux-{processor} {build}/check/emulator-probe-{processor} {build}/check/emulator-files-{processor}",
+        folder: "{build}/check/emulator-files-{processor}", reads: check.system == CheckSystem.Linux ? null : "{qemu}", shows: "PASS programs in the emulator", memory: 800, alone: "emulator", ..default});
+}
