@@ -66,17 +66,9 @@ hardware and software pixel oracles below apply to the extracted path.
 The runner from implementation `255836f8` has SHA-256
 `7a2f69dc05f7a2e6cd1e362d18435816a39de09beb46a3f4a203eb3cd190adc1`.
 
-After the Linux build below, run the isolated output-ownership checks
-from the same shell. The test executable supplies its own synchronous
-create/destroy symbols and exits 0 on success.
-
-```bash
-"$cc" "$v/shader_module_checks.tower" --library --jobs 1 \
-    --foundation "$s/foundation.tower" -o "$out/checks.o"
-"$cc" --link-executable "$out/checks.o" --link "$out/runtime.o" \
-    --sysroot "$sdk" -o "$out/checks"
-"$out/checks"
-```
+[Two](shader_module_test.tower) [tests](shader_module_c_test.tower) check on any computer
+who owns the module after a success and after a failure. They play the driver
+themselves. The [complete check](../../../../docs/ci/check.md) runs them as `vulkan/shader_module`.
 
 The slot 12 packet for assignment `6ad78267-230b-41f5-98a7-603d93965ba3`
 also contains `focused.sh`. It links a copy of the counted object with a
@@ -567,25 +559,8 @@ The public SDK submit still returns the loader's signed result and borrows
 the caller's descriptor and fence. Both Linux clear callers share this
 completion policy and retain their own submit, fence and mapped readback. [Clear lifetime and layout](readback_v1.md)
 
-To run the typed recording matrix, use the runtime object built by the raw
-Linux recipe above. From the repository root with its `sdk`, `out` and
-`lib` paths set, run in Bash.
-
-```bash
-v=scaffolding/library/graphics/vulkan
-tc=bootstrap/linux-x64/tower
-"$tc" "$v/counted_completion_checks.tower" --library --jobs 1 --foundation "$PWD/scaffolding/foundation.tower" -o "$out/checks.o"
-"$tc" --link-executable "$out/checks.o" --link "$out/runtime.o" \
-    --link "$lib/libvulkan.so.1" --link "$lib/libatomic.so.1" --sysroot "$sdk" -o "$out/checks"
-"$out/checks"
-ulimit -c 0
-rc=0
-"$out/checks" terminal > "$out/terminal.log" 2>&1 || rc=$?
-test "$rc" -eq 134
-diff <(grep '^VkResult=' "$out/terminal.log") <(printf '%s\n' VkResult=-1 VkResult=-2)
-```
-
-The returning matrix ends with `submit ownership checks passed`. Its handles
-and failure results are synthetic. The ordinary-entry hardware runs and
+[Its test](readback_completion_test.tower) plays the driver and makes each of the
+three calls fail. It runs on any computer, as `vulkan/readback_completion` of the
+[complete check](../../../../docs/ci/check.md). The ordinary-entry hardware runs and
 two-queue experiment are recorded in the
 [project journal](../../../../docs/temporal-opcode-research-journal.md#linux-counted-completion-through-the-selected-queue-submitter).

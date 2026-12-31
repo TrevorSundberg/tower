@@ -25,12 +25,9 @@ v=scaffolding/library/graphics/vulkan
 tc=bootstrap/linux-x64/tower
 "$tc" "$v/borrowed_present.tower" --foundation scaffolding/foundation.tower --library --jobs 1 --target x86_64-linux-gnu --depfile borrowed_present.d -o borrowed_present.o
 ld -shared -z defs -soname libtower_borrowed_present.so borrowed_present.o -l:libvulkan.so.1 -o libtower_borrowed_present.so
-"$tc" "$v/borrowed_present_checks.tower" --foundation scaffolding/foundation.tower --library --jobs 1 --target x86_64-linux-gnu -o checks.o
-"$tc" --link-executable checks.o --link "$PWD/libtower_borrowed_present.so" -o checks
-LD_LIBRARY_PATH="$PWD${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./checks
 ```
 
-The executable supplies the recording Vulkan function. It checks seven selection cases and five signed results, the acquired index and the selected semaphore. The full presenter build below exposes both entries alongside the four surface-owner calls. The separate Linux DSO and recording test were exercised on the control host. The example below exercised these entries on a live RTX 3090. Draw’s island window is tracked separately. [Recording client](borrowed_present_checks.tower)
+[A test](borrowed_present_test.tower) plays the driver on any computer. It checks seven selection cases and five signed results, the acquired index and the selected semaphore. The [complete check](../../../../docs/ci/check.md) runs it as `vulkan/borrowed_present`. The full presenter build below exposes both entries alongside the four surface-owner calls. The separate Linux DSO and recording test were exercised on the control host. The example below exercised these entries on a live RTX 3090. Draw’s island window is tracked separately.
 
 ## Host mappings
 

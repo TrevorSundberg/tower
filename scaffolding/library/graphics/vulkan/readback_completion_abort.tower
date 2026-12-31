@@ -1,0 +1,7 @@
+import tower;
+import readback_completion_test;
+import readback_completion;
+
+// Neither the fence nor the queue says that the work has ended, so nothing that it uses may be
+// freed. The program has to end here.
+check(0, VkOutOfHostMemory, VkOutOfDeviceMemory, "SWD", false);

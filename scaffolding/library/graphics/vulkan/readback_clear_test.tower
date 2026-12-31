@@ -1,0 +1,99 @@
+import library.testing;
+import readback_clear;
+import readback_abi;
+
+// These functions stand in for Vulkan's. They compare every argument, and the order of the calls.
+enum Call: u32 { Barrier, Copy, Begin, None }
+
+struct Commands {
+    next: Call;
+    after_barrier: Call;
+    image: VkImageHandle*;
+    view: VkImageViewHandle*;
+    buffer: VkBufferHandle*;
+    offset: u64;
+    range: VkImageSubresourceRange;
+    source: Use;
+    target: Use;
+}
+struct Use { stage: u32; access: u32; layout: u32; }
+var ColorAttachment: Use = {stage: 1024, access: 256, layout: 2};
+var TransferSource: Use = {stage: 4096, access: 2048, layout: 6};
+
+export fn vkCmdPipelineBarrier(cmd: VkCommandBufferHandle*, src: u32, dst: u32, flags: u32,
+    memories: u32, memory: VkMemoryBarrier*, buffers: u32, buffer: VkBufferMemoryBarrier*,
+    images: u32, barrier: VkImageMemoryBarrier*): void {
+    var state = bits(Commands*, cmd);
+    assert(state.next == Call.Barrier && src == state.source.stage && dst == state.target.stage && flags == 0
+        && memories == 0 && memory == null && buffers == 0 && buffer == null
+        && images == 1 && barrier != null, "barrier call");
+    assert(barrier.sType == 45 && barrier.pNext == null && barrier.image == state.image
+        && barrier.srcAccessMask == state.source.access && barrier.dstAccessMask == state.target.access
+        && barrier.oldLayout == state.source.layout && barrier.newLayout == state.target.layout
+        && barrier.srcQueueFamilyIndex == ~convert(u32, 0) && barrier.dstQueueFamilyIndex == ~convert(u32, 0),
+        "barrier fields");
+    var range = barrier.subresourceRange;
+    assert(range.aspectMask == state.range.aspectMask && range.baseMipLevel == state.range.baseMipLevel
+        && range.levelCount == state.range.levelCount && range.baseArrayLayer == state.range.baseArrayLayer
+        && range.layerCount == state.range.layerCount, "part of the image");
+    state.next = state.after_barrier;
+}
+
+export fn vkCmdCopyImageToBuffer(cmd: VkCommandBufferHandle*, image: VkImageHandle*, layout: u32,
+    buffer: VkBufferHandle*, count: u32, region: VkBufferImageCopy*): void {
+    var state = bits(Commands*, cmd);
+    assert(state.next == Call.Copy && image == state.image && layout == TransferSource.layout
+        && buffer == state.buffer && count == 1 && region != null, "copy call");
+    assert(region.bufferOffset == state.offset && region.bufferRowLength == 0
+        && region.bufferImageHeight == 0, "offset and rows of the buffer");
+    var layers = region.imageSubresource;
+    assert(layers.aspectMask == 1 && layers.mipLevel == 0 && layers.baseArrayLayer == 0
+        && layers.layerCount == 1 && region.imageOffset.x == 0 && region.imageOffset.y == 0
+        && region.imageOffset.z == 0 && region.imageExtent.width == 2 && region.imageExtent.height == 2
+        && region.imageExtent.depth == 1, "copied part of the image");
+    state.next = Call.None;
+}
+
+export fn vkCmdBeginRendering(cmd: VkCommandBufferHandle*, info: VkRenderingInfo*): void {
+    var state = bits(Commands*, cmd);
+    assert(state.next == Call.Begin && info != null && info.sType == 1000044000
+        && info.pNext == null && info.flags == 0 && info.layerCount == 1 && info.viewMask == 0
+        && info.colorAttachmentCount == 1 && info.pDepthAttachment == null && info.pStencilAttachment == null,
+        "rendering call");
+    var area = info.renderArea;
+    assert(area.offset.x == 0 && area.offset.y == 0 && area.extent.width == 2 && area.extent.height == 2, "area");
+    var a = info.pColorAttachments;
+    assert(a != null && a.sType == 1000044001 && a.pNext == null && a.imageView == state.view
+        && a.imageLayout == ColorAttachment.layout && a.resolveMode == 0 && a.resolveImageView == null
+        && a.resolveImageLayout == 0 && a.loadOp == 1 && a.storeOp == 0, "color attachment");
+    assert(bits(u32, a.clearValue.float32[0]) == 1032358025 && bits(u32, a.clearValue.float32[1]) == 1040746633
+        && bits(u32, a.clearValue.float32[2]) == 1045220557 && bits(u32, a.clearValue.float32[3]) == 1065353216,
+        "color to clear with, bit for bit");
+    state.next = Call.None;
+}
+
+// A finished image goes into a buffer.
+test() {
+    var handles: u64[2];
+    var state: Commands = { next: Call.Barrier, after_barrier: Call.Copy, image: bits(VkImageHandle*, &handles[0]),
+        buffer: bits(VkBufferHandle*, &handles[1]), offset: 4294967360, source: ColorAttachment, target: TransferSource,
+        range: { aspectMask: 1, levelCount: 3, layerCount: 5, ..default }, ..default };
+    vk_record_stored_color_copy(bits(VkCommandBufferHandle*, &state), state.image, state.range, state.buffer, state.offset);
+    assert(state.next == Call.None, "missing copy");
+}
+
+// Drawing starts after what used the image before.
+test() {
+    var handles: u64[2];
+    var state: Commands = { next: Call.Barrier, after_barrier: Call.Begin, image: bits(VkImageHandle*, &handles[0]),
+        view: bits(VkImageViewHandle*, &handles[1]), source: {stage: 1, access: 0, layout: 0}, target: ColorAttachment,
+        range: { aspectMask: 1, baseMipLevel: 2, levelCount: 3, baseArrayLayer: 4, layerCount: 5 }, ..default };
+    var cmd = bits(VkCommandBufferHandle*, &state);
+    vk_begin_readback_rendering(cmd, state.image, state.view, state.range, ReadbackColorUse.FirstUse);
+    assert(state.next == Call.None, "missing begin of the drawing");
+    state.next = Call.Barrier;
+    state.source = TransferSource;
+    state.range = { aspectMask: 7, baseMipLevel: 6, levelCount: 5, baseArrayLayer: 4, layerCount: 3 };
+    vk_begin_readback_rendering(cmd, state.image, state.view, state.range, ReadbackColorUse.TransferRead);
+    assert(state.next == Call.None, "missing begin of the drawing after a copy");
+}

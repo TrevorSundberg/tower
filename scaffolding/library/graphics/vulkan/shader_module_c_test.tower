@@ -18,7 +18,7 @@ export fn vkCreateShaderModule(device: VkDeviceHandle*, info: VkShaderModuleCrea
     return probe.result;
 }
 
-export fn main(): i32 {
+test() {
     var probe: CEntryProbe = { result: -2, ..default };
     var device = bits(VkDeviceHandle*, &probe);
     var words: u32[6] = { 1, 2, 3, 4, 5, 6 };
@@ -45,5 +45,4 @@ export fn main(): i32 {
     status = 42;
     assert(tower_vk_try_create_shader_module(device, code, count, &module, &status) == 0);
     assert(status == 0 && module == &probe.candidate && probe.calls == 2);
-    return 0;
 }

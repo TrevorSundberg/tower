@@ -1,11 +1,8 @@
-import tower;
+import library.testing;
 import counted_device;
 import readback_device;
 import readback_abi;
 import counted_abi;
-
-extern fn exit(status: i32): void;
-extern fn strcmp(left: u8*, right: u8*): i32;
 
 enum SelectionEntry: u32 { Select, Clear, Counted, Strict }
 
@@ -36,18 +33,14 @@ struct SelectionCheck {
     devices: SelectionCheck*[2];
 }
 
-fn require_selection(ok: bool, reason: u8*): void {
-    if !ok { puts(reason); exit(3); }
-}
-
 fn selection_event(state: SelectionCheck*, name: u8*): void {
-    require_selection(*state.events == *name, name);
+    assert(*state.events == *name, name);
     state.events++;
 }
 
 export fn vkEnumeratePhysicalDevices(instance: VkInstanceHandle*, count: u32*, list: VkPhysicalDeviceHandle**): i32 {
     var state = bits(SelectionCheck*, instance);
-    require_selection(count != null, "missing count slot");
+    assert(count != null, "missing count slot");
     if list == null {
         selection_event(state, "Count");
         state.countSlot = count;
@@ -55,7 +48,7 @@ export fn vkEnumeratePhysicalDevices(instance: VkInstanceHandle*, count: u32*, l
         return state.countResult;
     }
     selection_event(state, "List");
-    require_selection(count == state.countSlot && *count == state.count && state.listed <= *count, "list capacity");
+    assert(count == state.countSlot && *count == state.count && state.listed <= *count, "list capacity");
     for (var i: u32 = 0; i < state.listed; i++) {
         list[i] = bits(VkPhysicalDeviceHandle*, &state.devices[i]);
     }
@@ -66,14 +59,14 @@ export fn vkEnumeratePhysicalDevices(instance: VkInstanceHandle*, count: u32*, l
 fn selected_event(handle: VkPhysicalDeviceHandle*, name: u8*): SelectionCheck* {
     var slot = bits(SelectionCheck**, handle);
     var state = *slot;
-    require_selection(slot == &state.devices[state.index], "wrong selected device");
+    assert(slot == &state.devices[state.index], "wrong selected device");
     selection_event(state, name);
     return state;
 }
 
 export fn vkGetPhysicalDeviceProperties(handle: VkPhysicalDeviceHandle*, out: VkPhysicalDeviceProperties*): void {
     var state = selected_event(handle, "Properties");
-    require_selection(out != null && (state.coreSlot == null || state.coreSlot == out), "core properties storage");
+    assert(out != null && (state.coreSlot == null || state.coreSlot == out), "core properties storage");
     *out = default;
     out.apiVersion = state.api;
     out.vendorID = 9029;
@@ -88,11 +81,11 @@ export fn vkGetPhysicalDeviceProperties(handle: VkPhysicalDeviceHandle*, out: Vk
 
 export fn vkGetPhysicalDeviceProperties2(handle: VkPhysicalDeviceHandle*, out: VkPhysicalDeviceProperties2*): void {
     selected_event(handle, "Identity");
-    require_selection(out != null && out.sType == VkProperties2Tag && out.pNext != null, "properties2 header");
+    assert(out != null && out.sType == VkProperties2Tag && out.pNext != null, "properties2 header");
     var driver = bits(VkPhysicalDeviceDriverProperties*, out.pNext);
-    require_selection(driver.sType == VkDriverPropertiesTag && driver.pNext != null, "driver header");
+    assert(driver.sType == VkDriverPropertiesTag && driver.pNext != null, "driver header");
     var id = bits(VkPhysicalDeviceIDProperties*, driver.pNext);
-    require_selection(id.sType == VkDeviceIDTag && id.pNext == null, "ID header");
+    assert(id.sType == VkDeviceIDTag && id.pNext == null, "ID header");
     driver.driverID = 77;
     driver.driverName[0] = *"D";
     driver.driverInfo[0] = *"I";
@@ -106,7 +99,7 @@ export fn vkGetPhysicalDeviceProperties2(handle: VkPhysicalDeviceHandle*, out: V
 export fn vkGetPhysicalDeviceImageFormatProperties(handle: VkPhysicalDeviceHandle*, format: u32, kind: u32,
     tiling: u32, usage: u32, flags: u32, out: VkImageFormatProperties*): i32 {
     var state = selected_event(handle, "Format");
-    require_selection(format == VkRgba8Unorm && kind == VkImage2D && tiling == 0
+    assert(format == VkRgba8Unorm && kind == VkImage2D && tiling == 0
         && usage == (VkColorAttachmentUsage | VkTransferSrcUsage) && flags == 0 && out != null, "format arguments");
     // Depth, mip and layer limits are immaterial to this readback query.
     var otherSamples: u32 = 4;
@@ -124,17 +117,17 @@ export fn vkGetPhysicalDeviceImageFormatProperties(handle: VkPhysicalDeviceHandl
 
 export fn vkGetPhysicalDeviceFeatures2(handle: VkPhysicalDeviceHandle*, out: VkPhysicalDeviceFeatures2*): void {
     var state = selected_event(handle, "Extensions");
-    require_selection(out.sType == VkFeatures2Tag && out.pNext != null, "feature header");
+    assert(out.sType == VkFeatures2Tag && out.pNext != null, "feature header");
     var dynamic = bits(VkPhysicalDeviceDynamicRenderingFeatures*, out.pNext);
-    require_selection(dynamic.sType == VkDynamicRenderingTag, "dynamic features");
+    assert(dynamic.sType == VkDynamicRenderingTag, "dynamic features");
     if state.queueCheck != null {
         state.queueCheck.dynamic = dynamic;
         dynamic.dynamicRendering = 1;
-        require_selection((dynamic.pNext != null) == state.queueCheck.counted, "feature query chain");
+        assert((dynamic.pNext != null) == state.queueCheck.counted, "feature query chain");
     }
     if dynamic.pNext != null {
         var v12 = bits(VkPhysicalDeviceVulkan12Features*, dynamic.pNext);
-        require_selection(v12.sType == VkCore12FeaturesTag && v12.pNext == null, "counted features");
+        assert(v12.sType == VkCore12FeaturesTag && v12.pNext == null, "counted features");
         v12.drawIndirectCount = 1;
         v12.timelineSemaphore = 1;
         dynamic.dynamicRendering = 1;
@@ -159,16 +152,15 @@ fn run_selection(entry: SelectionEntry, state: SelectionCheck): void {
         var core: VkPhysicalDeviceProperties;
         var physical: VkPhysicalDeviceHandle* = null;
         state.coreSlot = &core;
-        require_selection(readback_select_physical(instance, index, &core, &physical), "selection failed");
-        require_selection(physical == bits(VkPhysicalDeviceHandle*, &state.devices[index])
+        assert(readback_select_physical(instance, index, &core, &physical), "selection failed");
+        assert(physical == bits(VkPhysicalDeviceHandle*, &state.devices[index])
             && core.limits.maxDrawIndirectCount == 123 && core.limits.maxStorageBufferRange == 456789, "selected outputs");
     } else {
         var ok = entry == SelectionEntry.Clear ? readback_open_device(instance, index, &device)
             : counted_open_device(instance, entry == SelectionEntry.Strict, &device);
-        require_selection(!ok && device.device == null && device.queue == null, "refusal published device");
+        assert(!ok && device.device == null && device.queue == null, "refusal published device");
     }
-    require_selection(*state.events == 0, "missing query");
-    puts(events);
+    assert(*state.events == 0, "missing query");
 }
 
 fn check_format(entry: SelectionEntry, reply: FormatReply): void {
@@ -181,10 +173,10 @@ export fn vkGetPhysicalDeviceQueueFamilyProperties(handle: VkPhysicalDeviceHandl
     var state = selected_event(handle, list == null ? "Families" : "Rows");
     var check = state.queueCheck;
     if list == null { *count = check.available; return; }
-    require_selection(*count == check.available && check.listed <= *count, "family capacity");
+    assert(*count == check.available && check.listed <= *count, "family capacity");
     var combined = VkGraphicsQueue | VkComputeQueue;
     var flags: u32[5] = { combined, VkComputeQueue, VkGraphicsQueue, combined, combined };
-    require_selection(convert(usize, check.listed) <= sizeof(decltype(flags)) / sizeof(u32), "fixture capacity");
+    assert(convert(usize, check.listed) <= sizeof(decltype(flags)) / sizeof(u32), "fixture capacity");
     for (var i: u32 = 0; i < check.listed; i++) {
         list[i] = { queueFlags: flags[i], queueCount: i == 0 ? 0 : 2, ..default };
     }
@@ -195,19 +187,19 @@ export fn vkCreateDevice(handle: VkPhysicalDeviceHandle*, info: VkDeviceCreateIn
     output: VkDeviceHandle**): i32 {
     var state = selected_event(handle, "Device");
     var check = state.queueCheck;
-    require_selection(allocator == null && output != null && info.sType == VkDeviceCreateTag && info.flags == 0
+    assert(allocator == null && output != null && info.sType == VkDeviceCreateTag && info.flags == 0
         && info.queueCreateInfoCount == 1 && info.enabledLayerCount == 0 && info.enabledExtensionCount == 0
         && info.pEnabledFeatures == null, "device arguments");
     var queue = info.pQueueCreateInfos;
-    require_selection(queue != null && queue.sType == VkQueueCreateTag && queue.pNext == null && queue.flags == 0
+    assert(queue != null && queue.sType == VkQueueCreateTag && queue.pNext == null && queue.flags == 0
         && queue.queueCount == 1 && queue.queueFamilyIndex == check.winner && queue.pQueuePriorities != null
         && *queue.pQueuePriorities == 1.0, "queue creation arguments");
     var dynamic = check.dynamic;
-    require_selection(info.pNext == bits(void*, dynamic) && dynamic.sType == VkDynamicRenderingTag
+    assert(info.pNext == bits(void*, dynamic) && dynamic.sType == VkDynamicRenderingTag
         && dynamic.dynamicRendering == 1 && (dynamic.pNext != null) == check.counted, "enable chain");
     if check.counted {
         var enable = bits(VkPhysicalDeviceVulkan12Features*, dynamic.pNext);
-        require_selection(enable.sType == VkCore12FeaturesTag && enable.pNext == null && enable.drawIndirectCount == 1
+        assert(enable.sType == VkCore12FeaturesTag && enable.pNext == null && enable.drawIndirectCount == 1
             && enable.timelineSemaphore == 0, "counted enabled unrequested features");
     }
     // Write even on error. Only a successful create transfers ownership.
@@ -219,13 +211,13 @@ export fn vkCreateDevice(handle: VkPhysicalDeviceHandle*, info: VkDeviceCreateIn
 export fn vkGetDeviceQueue(device: VkDeviceHandle*, family: u32, index: u32, output: VkQueueHandle**): void {
     var state = bits(SelectionCheck*, device);
     selection_event(state, "Queue");
-    require_selection(state.queueCheck.liveDevice && family == state.queueCheck.winner && index == 0, "queue lookup");
+    assert(state.queueCheck.liveDevice && family == state.queueCheck.winner && index == 0, "queue lookup");
     *output = bits(VkQueueHandle*, state.queueCheck);
 }
 
 export fn vkGetPhysicalDeviceMemoryProperties(handle: VkPhysicalDeviceHandle*, out: VkPhysicalDeviceMemoryProperties*): void {
     var state = selected_event(handle, "Memory");
-    require_selection(state.queueCheck.liveDevice, "memory lookup without device");
+    assert(state.queueCheck.liveDevice, "memory lookup without device");
     *out = { memoryTypeCount: 2, memoryHeapCount: 1, ..default };
     out.memoryTypes[1].propertyFlags = 6;
     out.memoryHeaps[0].size = 987654;
@@ -234,7 +226,7 @@ export fn vkGetPhysicalDeviceMemoryProperties(handle: VkPhysicalDeviceHandle*, o
 export fn vkDestroyDevice(device: VkDeviceHandle*, allocator: VkAllocationCallbacks*): void {
     var state = bits(SelectionCheck*, device);
     selection_event(state, "Teardown");
-    require_selection(allocator == null && state.queueCheck.liveDevice, "destroy without device");
+    assert(allocator == null && state.queueCheck.liveDevice, "destroy without device");
     state.queueCheck.liveDevice = false;
 }
 
@@ -247,26 +239,19 @@ fn check_queue(counted: bool, available: u32, listed: u32, result: i32, success:
     var instance = bits(VkInstanceHandle*, &state);
     var out: ReadbackDevice = default;
     var ok = counted ? counted_open_device(instance, false, &out) : readback_open_device(instance, state.index, &out);
-    require_selection(ok == success, "open result");
+    assert(ok == success, "open result");
     if ok {
-        require_selection(out.device == bits(VkDeviceHandle*, &state) && out.queue == bits(VkQueueHandle*, &check)
+        assert(out.device == bits(VkDeviceHandle*, &state) && out.queue == bits(VkQueueHandle*, &check)
             && out.family == check.winner && out.memory.memoryTypeCount == 2 && out.memory.memoryTypes[1].propertyFlags == 6
             && out.memory.memoryHeapCount == 1 && out.memory.memoryHeaps[0].size == 987654, "logical device outputs");
         vkDestroyDevice(out.device, null);
     } else {
-        require_selection(out.device == null && out.queue == null && out.memory.memoryTypeCount == 0, "refusal published device");
+        assert(out.device == null && out.queue == null && out.memory.memoryTypeCount == 0, "refusal published device");
     }
-    require_selection(*state.events == 0 && !check.liveDevice, "unfinished device case");
-    puts(events);
+    assert(*state.events == 0 && !check.liveDevice, "unfinished device case");
 }
 
-export fn main(argc: i32, argv: u8**): i32 {
-    // The allocation-denial run interposes on the family list after the count query.
-    if argc != 1 {
-        require_selection(argc == 2 && strcmp(argv[1], "--deny-family-list") == 0, "expected --deny-family-list");
-        check_queue(true, 5, 5, 0, false, "CLPIFEF");
-        return 0;
-    }
+test() {
     check_selection(SelectionEntry.Clear, 0, 0, 0, 0, 0, VkApi13, "C");
     check_selection(SelectionEntry.Clear, 2, 2, 2, 0, 0, VkApi13, "C");
     check_selection(SelectionEntry.Clear, 1, 2, 1, 0, 0, VkApi13, "CL");
@@ -295,5 +280,4 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_format(entry, FormatReply.MissingSample);
         check_format(entry, FormatReply.DriverError);
     }
-    return 0;
 }

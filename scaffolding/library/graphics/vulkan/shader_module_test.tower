@@ -32,7 +32,7 @@ export fn vkDestroyShaderModule(device: VkDeviceHandle*, module: VkShaderModuleH
     probe.live = false;
 }
 
-export fn main(): i32 {
+test() {
     var words: u32[6] = default;
     var handle: VkShaderModuleHandle;
     var probe: ShaderProbe = { words: &words[0], size: sizeof(decltype(words)), handle: &handle, ..default };
@@ -64,5 +64,4 @@ export fn main(): i32 {
     assert(out == probe.handle && probe.creates == 2);
     vkDestroyShaderModule(device, out, null);
     assert(!probe.live);
-    return 0;
 }

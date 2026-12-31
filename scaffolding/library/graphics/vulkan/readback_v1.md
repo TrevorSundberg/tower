@@ -129,35 +129,21 @@ host runtime. Tower supplies the application entry and links the executable.
 The fixture exits 0 only after both CPU and Vulkan checks pass. An unavailable
 device or required validation layer exits 1. An invalid index argument exits 2.
 
-To exercise the coherent and noncoherent branches without a device, use
-the same compiler, sysroot and runtime object from the build above. The
-recording executable supplies its own map, invalidate and unmap functions.
-It verifies the handle, whole-allocation range, call order and every
-destination byte after success, map failure, invalidate failure and a
-rejected destination pitch. [Recording checks](readback_mapping_checks.tower)
+The modules also have tests that need no device, no Vulkan loader and no Linux.
+Each plays the driver itself. It writes handles where a real driver would and
+checks every call, also after a failure. The [complete check](../../../../docs/ci/check.md)
+runs them as `vulkan/...`.
 
-```bash
-v=scaffolding/library/graphics/vulkan
-"$compiler" "$v/readback_mapping_checks.tower" --library --jobs 1 \
-  --foundation "$PWD/scaffolding/foundation.tower" -o "$out/mapping_checks.o"
-"$compiler" --link-executable "$out/mapping_checks.o" --link "$out/runtime.o" \
-  --link "$lib/libvulkan.so.1" --link "$lib/libatomic.so.1" --sysroot "$sdk" -o "$out/mapping_checks"
-"$out/mapping_checks"
-```
-
-The buffer construction control uses the same compiler and link inputs. Its
-recorded driver checks create and requirement sizes above 4 GiB, clobbers
-the create and allocate outputs on error, and checks the exact releases on
-every path. A successful run ends with `CRABODF` for create, requirements,
-allocate, bind, owner handoff, destroy and free. [Recording checks](bound_buffer_checks.tower)
-
-```bash
-"$compiler" "$v/bound_buffer_checks.tower" --library --jobs 1 \
-  --foundation "$PWD/scaffolding/foundation.tower" -o "$out/buffer_checks.o"
-"$compiler" --link-executable "$out/buffer_checks.o" --link "$out/runtime.o" \
-  --link "$lib/libvulkan.so.1" --link "$lib/libatomic.so.1" --sysroot "$sdk" -o "$out/buffer_checks"
-"$out/buffer_checks"
-```
+| Test | What it checks |
+| --- | --- |
+| [Mapping](readback_mapping_test.tower) | With coherent and noncoherent memory the handle, the whole allocated range, the order of map, invalidate and unmap, and every byte. Then a failure of each, and a destination pitch that is too small |
+| [Buffers](bound_buffer_test.tower) | Sizes above 4 GiB, a driver that overwrites its results although it fails, and exactly the releases that each path needs |
+| [Images](readback_image_test.tower) | The order of six acquisitions, what is released when one of them fails, and a second release |
+| [Commands](readback_clear_test.tower) | A copy with its barrier, order and 64-bit offset. The begin of a drawing with both transitions, both subresource ranges and the words of the clear value |
+| [Command pools](primary_command_test.tower) | A failed creation, a failed allocation that destroys its pool, and the handover to the owner, for each pool flag |
+| [Completion](readback_completion_test.tower) | A new fence and its failure. The end of a submission, when each of its three calls succeeds or fails |
+| [Validation](validation_instance_test.tower) | Both ways to select the validation layer, and what is cleaned up after a failure of each step |
+| [Devices](readback_device_test.tower) | A second index, a list that shrinks between two calls, errors while listing, and a device below Vulkan 1.3 |
 
 Raw clear and both counted callers acquire the 2×2 color target through
 `vk_acquire_readback_image`. A successful call gives the caller the device,
@@ -167,18 +153,10 @@ destroys the view, destroys the image, frees its memory and clears the owner.
 The SDK clear application exercises the public image lifecycle entries.
 [Image owner](readback_image.tower)
 
-To exercise image construction, use the buffer-check recipe above with
-`readback_image_checks.tower` as the entry. Its six cases check acquisition
-order, failure cleanup and repeated release. The successful trace ends in
-`CRABVDIF` for create, requirements, allocate, bind, view, destroy view,
-destroy image and free memory. [Recording checks](readback_image_checks.tower)
-
 Before each pass, `vk_begin_readback_rendering` takes the caller’s image,
 view, subresource range and prior use. The first pass starts from
 `UNDEFINED`. The second counted pass starts from `TRANSFER_SRC_OPTIMAL`
-after the preceding copy. To check both transitions, the two supplied
-ranges and the clear-value words, run the buffer-check recipe above with
-`readback_rendering_checks.tower` as its entry.
+after the preceding copy.
 
 After rendering ends, both clear callers and both counted callers record
 the stored color image for transfer. Clear copies to staging offset zero.
@@ -186,16 +164,6 @@ The two counted passes write their 24-byte count and command prefixes at
 offsets 0 and 40, then copy their 16 color bytes to offsets 24 and 64,
 respectively. The staging owner records its host-read
 barrier after the last copy and waits for its fence before mapping.
-
-Use the buffer-check recipe above with `readback_copy_checks.tower` to
-check the barrier, copy order and the full 64-bit offset. The expected
-output is `stored color barrier and tight copy at offset 4294967360`.
-
-To exercise pool and primary acquisition, use the same build with
-`primary_command_checks.tower` as the sole entry. Its driver recorder checks
-a clobbered create failure (`C`), allocation failure with pool destruction
-(`CAD`), and ownership transfer followed by destruction (`CAOD`) for each
-pool flag choice. [Recording checks](primary_command_checks.tower)
 
 For the two counted SDK targets, use the [Linux build](counted_draw.md#build-the-external-linux-counted-application)
 and [Win64 build](osd_checks/tower_client/counted_win64/README.md) from a
@@ -216,16 +184,10 @@ the debug callback, its counter and its descriptor chain live until instance
 destruction. Explicit mode requests Khronos validation with synchronization
 checks. On the counted argument fixture, `--external-layer` leaves layer
 selection to the host and still installs the application's debug messenger.
-Run the buffer-check recipe above with `validation_instance_checks.tower`
-to exercise both paths and partial cleanup. [Recording checks](validation_instance_checks.tower)
 
 Raw clear takes a zero-based physical-device index. Counted selects index
 zero. Both print the selected device's UUID and driver before testing
-their rendering requirements. To exercise a second index, a shrinking
-device list, enumeration errors, and a device below Vulkan 1.3, run the
-buffer-check recipe with `physical_selection_checks.tower` as its entry.
-The recorder checks the two devices and their properties without requiring
-a second GPU. [Selection checks](physical_selection_checks.tower)
+their rendering requirements.
 
 ## Host 12 evidence
 

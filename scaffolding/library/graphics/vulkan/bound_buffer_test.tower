@@ -1,9 +1,7 @@
-import tower;
+import library.testing;
 import bound_buffer;
 import readback_abi;
 import readback_device;
-
-extern fn exit(status: i32): void;
 
 var TestLogicalSize: u64 = 4294967315;
 var TestAllocationSize: u64 = 8589938688;
@@ -21,13 +19,9 @@ struct BufferCase {
     memory: VkDeviceMemoryHandle*;
 }
 
-fn require_buffer(valid: bool, message: u8*): void {
-    if !valid { puts(message); exit(3); }
-}
-
 fn buffer_event(device: VkDeviceHandle*, name: u8*): BufferCase* {
     var state = bits(BufferCase*, device);
-    require_buffer(*state.next == *name, name);
+    assert(*state.next == *name, name);
     state.next++;
     return state;
 }
@@ -35,7 +29,7 @@ fn buffer_event(device: VkDeviceHandle*, name: u8*): BufferCase* {
 export fn vkCreateBuffer(device: VkDeviceHandle*, info: VkBufferCreateInfo*, allocator: VkAllocationCallbacks*,
         out: VkBufferHandle**): i32 {
     var state = buffer_event(device, "Create");
-    require_buffer(info.sType == VkBufferCreateTag && info.size == TestLogicalSize && info.usage == TestUsage
+    assert(info.sType == VkBufferCreateTag && info.size == TestLogicalSize && info.usage == TestUsage
         && info.pNext == null && info.flags == 0 && info.sharingMode == 0 && info.queueFamilyIndexCount == 0
         && info.pQueueFamilyIndices == null && allocator == null, "buffer create info");
     *out = state.buffer; // Deliberately write a non-null handle even on error.
@@ -44,14 +38,14 @@ export fn vkCreateBuffer(device: VkDeviceHandle*, info: VkBufferCreateInfo*, all
 
 export fn vkGetBufferMemoryRequirements(device: VkDeviceHandle*, handle: VkBufferHandle*, out: VkMemoryRequirements*): void {
     var state = buffer_event(device, "Requirements");
-    require_buffer(handle == state.buffer, "requirements buffer");
+    assert(handle == state.buffer, "requirements buffer");
     *out = {size: TestAllocationSize, alignment: 4096, memoryTypeBits: state.type_bits};
 }
 
 export fn vkAllocateMemory(device: VkDeviceHandle*, info: VkMemoryAllocateInfo*, allocator: VkAllocationCallbacks*,
         out: VkDeviceMemoryHandle**): i32 {
     var state = buffer_event(device, "Allocate");
-    require_buffer(info.sType == VkAllocateTag && info.pNext == null && info.allocationSize == TestAllocationSize
+    assert(info.sType == VkAllocateTag && info.pNext == null && info.allocationSize == TestAllocationSize
         && info.memoryTypeIndex == 2 && allocator == null, "allocation size or type");
     *out = state.memory; // The acquisition result alone decides ownership.
     return state.allocate_result;
@@ -59,18 +53,18 @@ export fn vkAllocateMemory(device: VkDeviceHandle*, info: VkMemoryAllocateInfo*,
 
 export fn vkBindBufferMemory(device: VkDeviceHandle*, buffer: VkBufferHandle*, memory: VkDeviceMemoryHandle*, offset: u64): i32 {
     var state = buffer_event(device, "Bind");
-    require_buffer(buffer == state.buffer && memory == state.memory && offset == 0, "bound pair or offset");
+    assert(buffer == state.buffer && memory == state.memory && offset == 0, "bound pair or offset");
     return state.bind_result;
 }
 
 export fn vkDestroyBuffer(device: VkDeviceHandle*, buffer: VkBufferHandle*, allocator: VkAllocationCallbacks*): void {
     var state = buffer_event(device, "Destroy");
-    require_buffer(buffer == state.buffer && allocator == null, "destroyed buffer");
+    assert(buffer == state.buffer && allocator == null, "destroyed buffer");
 }
 
 export fn vkFreeMemory(device: VkDeviceHandle*, memory: VkDeviceMemoryHandle*, allocator: VkAllocationCallbacks*): void {
     var state = buffer_event(device, "Free");
-    require_buffer(memory == state.memory && allocator == null, "freed memory");
+    assert(memory == state.memory && allocator == null, "freed memory");
 }
 
 fn check_buffer(order: u8*, create: i32, types: u32, allocate: i32, bind: i32, success: bool): void {
@@ -84,27 +78,25 @@ fn check_buffer(order: u8*, create: i32, types: u32, allocate: i32, bind: i32, s
     ctx.memory.memoryTypes[1].propertyFlags = 1; // allowed by mask, lacks required property
     ctx.memory.memoryTypes[2].propertyFlags = TestProperties;
     var owner: BoundBuffer = default;
-    require_buffer(vk_create_bound_buffer(&ctx, &owner, TestLogicalSize, TestUsage, TestRequired,
+    assert(vk_create_bound_buffer(&ctx, &owner, TestLogicalSize, TestUsage, TestRequired,
         {create: "recorded create", bind: "recorded bind"}) == success, "acquisition result");
     if success {
-        require_buffer(owner.handle == state.buffer && owner.memory == state.memory && owner.flags == TestProperties,
+        assert(owner.handle == state.buffer && owner.memory == state.memory && owner.flags == TestProperties,
             "published buffer, memory or flags");
         buffer_event(ctx.device, "Owner");
     } else {
-        require_buffer(owner.handle == null && owner.memory == null && owner.flags == 0, "published failed construction");
+        assert(owner.handle == null && owner.memory == null && owner.flags == 0, "published failed construction");
     }
     vk_release_bound_buffer(ctx.device, &owner);
-    require_buffer(owner.handle == null && owner.memory == null && owner.flags == 0, "retained owner");
+    assert(owner.handle == null && owner.memory == null && owner.flags == 0, "retained owner");
     vk_release_bound_buffer(ctx.device, &owner);
-    require_buffer(*state.next == 0, "missing buffer operation");
-    puts(order);
+    assert(*state.next == 0, "missing buffer operation");
 }
 
-export fn main(): i32 {
+test() {
     check_buffer("C", -1, 6, 0, 0, false);
     check_buffer("CRD", 0, 2, 0, 0, false);
     check_buffer("CRAD", 0, 6, -2, 0, false);
     check_buffer("CRABDF", 0, 6, 0, -4, false);
     check_buffer("CRABODF", 0, 6, 0, 0, true);
-    return 0;
 }

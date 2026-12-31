@@ -1,6 +1,6 @@
 import tower;
+import library.byte_span;
 import library.text_builder;
-import area_check;
 import build;
 import steps;
 
@@ -15,7 +15,6 @@ import steps;
 
 fn area_devices(check: Check*): void {
     var windows = check.system == CheckSystem.Windows;
-    if windows { windows_libraries(check); }
     platform_program(check, "programs", "tests/platform/programs.tower", "tests/platform/scripted_targets.tower");
     own_check(check, "programs", "program", {shows: "PROGRAM ALERT\nPASS program", ..default});
     own_check(check, "programs", "files", {shows: "PASS files", ..default});
@@ -37,6 +36,7 @@ fn area_devices(check: Check*): void {
         own_check(check, "desktop-programs", "messages", {name: "devices/messages of Windows",
             shows: "uses: a scripted clipboard\nPASS Windows messages", alone: "clipboard", ..default});
     }
+    vulkan_tests(check);
     graphics(check);
     // The backends of the other systems. Windows's come with the programs that need a person.
     compiles_for(check, "windows", "x86_64-w64-windows-gnu", "tests/platform/windows_programs.tower", "host/targets.tower");
@@ -44,15 +44,14 @@ fn area_devices(check: Check*): void {
     compiles_for(check, "linux", "x86_64-unknown-linux-gnu", "tests/platform/programs.tower", "tests/platform/scripted_targets.tower");
 }
 
-// A program with the backends that `targets` lists. Tower links it itself, on Windows without
-// the Windows SDK.
+// A program with the backends that `targets` lists. Tower links it itself. On Windows it reads
+// from the system's own libraries what they have, and needs no SDK.
 fn platform_program(check: Check*, name: u8*, source: u8*, targets: u8*): void {
     set(check, "platform", name); set(check, "source", source); set(check, "targets", targets);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {scaffolding}/{source} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/{targets} --cc {clang}");
-    if check.system == CheckSystem.Windows {
-        line.text(" --link {repo}/bootstrap/windows-x64/lib/kernel32.lib --link {build}/devices/user32.lib --link {build}/devices/ucrtbase.lib");
-    }
+    line.text("{tower} {scaffolding}/{source} --target {triple} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --cc {clang}");
+    if targets[0] != 0 { line.text(" --providers {scaffolding}/{targets}"); }
+    if check.system == CheckSystem.Windows { line.text(" --link {windows}/System32/user32.dll"); }
     line.text(" -o {build}/devices/{platform}{exe} --depfile {build}/devices/{platform}.d");
     step(check, {name: "devices/{platform} (program)", run: line_text(&line), makes: "devices/{platform}{exe}",
         depfile: "{build}/devices/{platform}.d", memory: 900, ..default});
@@ -60,18 +59,7 @@ fn platform_program(check: Check*, name: u8*, source: u8*, targets: u8*): void {
 fn compiles_for(check: Check*, system: u8*, target: u8*, source: u8*, targets: u8*): void {
     set(check, "for", system); set(check, "target", target); set(check, "source", source); set(check, "targets", targets);
     step(check, {name: "devices/compiles for {for}", makes: "devices/{for}.foundation", depfile: "{build}/devices/{for}.foundation.d", memory: 900,
-        run: "{tower} {scaffolding}/{source} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/{targets} --target {target} --emit foundation -o {build}/devices/{for}.foundation --depfile {build}/devices/{for}.foundation.d", ..default});
-}
-// What Tower's modules need from Windows.
-fn windows_libraries(check: Check*): void {
-    tool(check, "devices/import-library", "tools/import_library.tower");
-    windows_library(check, "user32");
-    windows_library(check, "ucrtbase");
-}
-fn windows_library(check: Check*, name: u8*): void {
-    set(check, "library", name);
-    step(check, {name: "devices/{library}.lib", makes: "devices/{library}.lib",
-        run: "{build}/devices/import-library{exe} {scaffolding}/targets/windows_{library}.def {build}/devices/{library}.lib", ..default});
+        run: "{tower} {scaffolding}/{source} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --providers {scaffolding}/{targets} --target {target} --emit foundation -o {build}/devices/{for}.foundation --depfile {build}/devices/{for}.foundation.d", ..default});
 }
 
 // Runs one check of a program in a copy that has the step's folder for itself. See own_copy.tower.
@@ -82,11 +70,31 @@ fn own_check(check: Check*, program: u8*, what: u8*, row: Step): void {
     step(check, row);
 }
 
+// What the modules for Vulkan call, in which order, and what they give back when a call fails.
+// Each test plays the driver itself, so it needs no graphics card.
+fn vulkan_tests(check: Check*): void {
+    var tests = span_split("borrowed_present bound_buffer primary_command readback_device readback_image readback_mapping shader_module shader_module_c validation_instance", " ");
+    foreach (var &test in &tests) { vulkan_test(check, check_copy(*test), 1); }
+    vulkan_test(check, "readback_clear", 2);
+    vulkan_test(check, "readback_completion", 2);
+    // If nothing says that the work has ended, the program has to end too, with everything alive.
+    platform_program(check, "unknown-end", "library/graphics/vulkan/readback_completion_abort.tower", "");
+    step(check, {name: "vulkan/readback_completion without an end", run: "{build}/devices/unknown-end{exe}",
+        shows: "VkResult=-1\nVkResult=-2\nCannot establish retirement", status: aborted(check), ..default});
+}
+// How a program ends that calls the C library's abort. Windows calls this status 0xC0000409.
+fn aborted(check: Check*): i32 { return check.system == CheckSystem.Windows ? -1073740791 : 128 + 6; }
+fn vulkan_test(check: Check*, name: u8*, count: u32): void {
+    set(check, "vulkan", name);
+    native_tests(check, "vulkan/{vulkan}", "library/graphics/vulkan/{vulkan}_test.tower", count, "");
+}
+
 // ---- Graphics ----
 
 fn graphics(check: Check*): void {
     var windows = check.system == CheckSystem.Windows;
     // SwiftShader and the loader of Vulkan come with the browser of the tests.
+    set(check, "swiftshader", swiftshader(check));
     if windows {
         // The loader has to lie beside the program.
         step(check, {name: "devices/vulkan-1.dll", run: "{check} do copy {chromium}/vulkan-1.dll {build}/devices/vulkan-1.dll",
@@ -115,9 +123,20 @@ fn graphics(check: Check*): void {
 fn device_shader(check: Check*, source: u8*, entry: u8*): void {
     set(check, "source", source); set(check, "entry", entry);
     set(check, "shader", "{build}/devices/shaders/{entry}.spv");
-    step(check, {name: "devices/{entry} (shader)", makes: "{shader}", depfile: "{shader}.d",
-        run: "{tower} {scaffolding}/{source} --target vulkan1.1 --shader-tools {spirv} --entry {entry} --foundation {scaffolding}/foundation.tower -o {shader} --depfile {shader}.d", ..default});
+    // The compiler looks for spirv-as and spirv-val in PATH.
+    step(check, {name: "devices/{entry} (shader)", makes: "{shader}", depfile: "{shader}.d", reads: "{spirv}/bin",
+        with: check.system == CheckSystem.Windows ? "PATH={spirv}/bin;{llvm}/bin" : "PATH={spirv}/bin:{llvm}/bin",
+        run: "{tower} {scaffolding}/{source} --target vulkan1.1 --entry {entry} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {shader} --depfile {shader}.d", ..default});
     step(check, {name: "devices/{entry} is valid", run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {shader}", silent: true, ..default});
+}
+// The file by which the loader of Vulkan finds SwiftShader. On Windows the loader understands
+// only backslashes here.
+fn swiftshader(check: Check*): u8* {
+    var path = filled(check, null, "{chromium}/vk_swiftshader_icd.json");
+    for (var at: usize = 0; check.system == CheckSystem.Windows && path[at] != 0; at++) {
+        if path[at] == b'/' { path[at] = b'\\'; }
+    }
+    return path;
 }
 // `environment` says which drivers the loader finds.
 fn drawing_step(check: Check*, row: Step, environment: u8*): void {
@@ -134,7 +153,7 @@ fn drawing(check: Check*, what: u8*, pass: u8*): void {
     set(check, "what", what); set(check, "pass", pass);
     drawing_step(check, {name: "devices/{what}{window} on SwiftShader", run: "{build}/devices/{platform}{exe} {what}",
         shows: "uses: SwiftShader\nCPU (software)\n{pass}", threads: 4, ..default},
-        "VK_DRIVER_FILES={chromium}/vk_swiftshader_icd.json VK_ICD_FILENAMES={chromium}/vk_swiftshader_icd.json");
+        "VK_DRIVER_FILES={swiftshader} VK_ICD_FILENAMES={swiftshader}");
     drawing_step(check, {name: "devices/{what}{window} on every graphics card",
         run: "{build}/devices/graphics-cards{exe} {build}/devices/{platform}{exe} {what}",
         shows: "uses: \nPassed on every graphics card of this computer", ..default}, "");
