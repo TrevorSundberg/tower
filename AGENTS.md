@@ -253,7 +253,8 @@ differs, these apply:
   time. Numeric kernels may use LLVM until vector code is Tower's own. Until an
   output has switched, `--backend` chooses, never silently.
 - Above each ported routine, name project, version, file and function of every
-  source, one line each, and keep them current.
+  source, one line each, and keep them current. The check reads these lines.
+  [Ported code](docs/ported-code.md) has their form.
 
 ## Temporal re-execution direction
 
