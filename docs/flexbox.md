@@ -2324,10 +2324,10 @@ and five JVM tests. Separate grid discovery keeps the inputs within the
 compiler's semantic memory budget. CI runs the same 514 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
-[layout](../scaffolding/tests/flexbox/layout_suite.tower) 120 tests,
+[layout](../scaffolding/tests/flexbox/layout_suite.tower) 110 tests,
 [tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
 [sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 203 and
-[style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 90.
+[style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 100.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
 combined file and line list against all five local entries.

@@ -208,9 +208,10 @@ so `tower --test` without a native runtime cannot run most of these tests.
 
 ## Tests
 
-The tests of these modules run in five programs, `formats_suite`, `values_suite`,
-`jobs_suite`, `json_suite` and `scene_suite` in `scaffolding/tests/library_suites`, so
-that the code they share compiles once. A single module can still be tested alone:
+The [library suites](../scaffolding/tests/library_suites) compile shared code
+once per program. The formats suite tests compression, checksums and archive
+readers. The media suite tests images and audio. The other suites cover
+values, jobs, JSON, scenes and platform services. You can also test one module.
 
 ```sh
 tower --test scaffolding/library/png_test.tower

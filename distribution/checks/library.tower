@@ -1,3 +1,17 @@
 import tower;
+// Check that the installed modules include the readers and their stream dependencies.
+import library.archive_keep;
+import library.byte_span;
+import library.gzip_decode;
+import library.tar_read;
+import library.xz_decode;
+import library.zip_read;
+import library.zstd_decode;
+
 extern fn sample(index: usize): i32;
+
+var member = archive_plain("./tower/lib/driver.wasm");
+if !span_equal(member, "tower/lib/driver.wasm") || !archive_path_safe(member) || archive_path_safe("tower/../outside") {
+    trap("Unexpected archive member path", 1);
+}
 print(sample(1));
