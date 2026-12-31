@@ -15,6 +15,7 @@ import .crude_port.filter_definition_library_check;
 import .crude_port.fixed_allocator_compat_check;
 import .crude_port.immutable_asset_compat_check;
 import .crude_port.layout_compat_check;
+import .crude_port.rewind_check;
 import .crude_port.runtime_bridge_compat_check;
 import .crude_port.serializer_compat_check;
 import .prediction.buffer_check;

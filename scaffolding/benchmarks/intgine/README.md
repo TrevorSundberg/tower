@@ -25,7 +25,9 @@ CMake. The table is in [area_intgine.tower](../../check/area_intgine.tower). Eac
 `fixed_point`, so what they share compiles once. A new `*_check.tower`
 belongs into one of them. A check stops at the first mistake, and the table
 compares what it prints. The numeric profile is always deterministic, because
-the numbers must be the same everywhere.
+the numbers must be the same everywhere. Every computer also runs the scenes
+and the prediction as programs for Linux on Arm, in a small machine. The
+programs for macOS only have to link there.
 
 ## The older recipe for Linux x64
 

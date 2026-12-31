@@ -28,6 +28,7 @@ fn area_intgine(check: Check*): void {
     standalone(check);
     standalone_in_webassembly(check);
     prediction(check);
+    other_systems(check);
 }
 
 // One of suites/*.tower, each of which has many small checks. They stop at the first mistake.
@@ -37,19 +38,25 @@ fn fixtures(check: Check*, name: u8*, parts: u8*, prints: u8*): void {
     step(check, {name: "intgine/{suite}", run: "{build}/intgine/{suite}{exe}", prints: prints, ..default});
 }
 
-// {build}/intgine/NAME{exe}. `parts` are those of build.tower.
+// {build}/intgine/NAME{exe}. `parts` are those of build.tower. In one step, the compiler takes
+// only files after --link. With --link-executable it also knows the names of C's libraries.
 fn intgine_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
     set(check, "intgine-program", name);
     set(check, "intgine-source", source);
+    step(check, {name: "intgine/{intgine-program}.o", makes: "intgine/{intgine-program}.o", depfile: "{build}/intgine/{intgine-program}.d", memory: 1400,
+        run: "{tower} {intgine}/{intgine-source}.tower --emit object --target {triple} --numeric-semantics deterministic --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/intgine/{intgine-program}.o --depfile {build}/intgine/{intgine-program}.d", ..default});
     var linked: LinkedParts = default; defer linked_parts_close(&linked);
     link_parts(check, name, parts, &linked);
+    link_parts(check, name, "core/statements core/runtime", &linked);
+    if check.system == CheckSystem.Windows {
+        windows_linker(check);
+        link_parts(check, name, "core/start", &linked);
+    }
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {intgine}/{intgine-source}.tower --target {triple} --numeric-semantics deterministic --jobs 1 --cc {clang}");
-    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+    line.text("{tower} --jobs 1 --link-executable {build}/intgine/{intgine-program}.o");
     linked_options(check, &linked, &line);
-    line.text(" -o {build}/intgine/{intgine-program}{exe} --depfile {build}/intgine/{intgine-program}.d");
-    step(check, {name: "intgine/{intgine-program} (program)", run: line_text(&line), makes: "intgine/{intgine-program}{exe}",
-        depfile: "{build}/intgine/{intgine-program}.d", memory: 900, ..default});
+    line.text(" -o {build}/intgine/{intgine-program}{exe}");
+    step(check, {name: "intgine/{intgine-program} (program)", run: line_text(&line), makes: "intgine/{intgine-program}{exe}", ..default});
 }
 
 // A scene of bodies on springs, computed by one loop and by workers.
@@ -59,8 +66,20 @@ fn standalone(check: Check*): void {
     intgine_program(check, "states", "standalone/states_main", "intgine/scene core/threads core/clock");
     step(check, {name: "intgine/states", run: "{build}/intgine/states{exe}", prints_file: "{intgine}/standalone/states.sha256", threads: 4, ..default});
     // The checks above compile each part of the game for the few types that they need.
-    step(check, {name: "intgine/all of the game in one module", makes: "intgine/world.o", depfile: "{build}/intgine/world.d", memory: 1500,
-        run: "{tower} {intgine}/crude_port/gameplay/world.tower --library --emit object --target {triple} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/intgine/world.o --depfile {build}/intgine/world.d", ..default});
+    whole_module(check, "all of the game in one module", "world", "gameplay/world", "");
+    // The library that other programs play a match with. An input that comes late makes it
+    // repair the match with Temporal, or go back to a copy of the world.
+    whole_module(check, "a match that repairs", "retained", "retained_match", "");
+    whole_module(check, "a match that goes back", "retained-copies", "retained_match", " --define IntgineCopyRewind=true");
+    whole_module(check, "a player of such a match", "retained-client", "retained_client", "");
+}
+fn whole_module(check: Check*, name: u8*, file: u8*, source: u8*, options: u8*): void {
+    set(check, "module", name); set(check, "module-file", file); set(check, "module-source", source);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {intgine}/crude_port/{module-source}.tower --library --emit object --target {triple} --jobs 1").text(options);
+    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+    line.text(" -o {build}/intgine/{module-file}.o --depfile {build}/intgine/{module-file}.d");
+    step(check, {name: "intgine/{module}", run: line_text(&line), makes: "intgine/{module-file}.o", depfile: "{build}/intgine/{module-file}.d", memory: 700, ..default});
 }
 
 // The same scenes in WebAssembly, without threads and with them. The runner needs a file for
@@ -79,12 +98,12 @@ fn standalone_in_webassembly(check: Check*): void {
     set(check, "triple", computer);
     set(check, "wasi-system", system);
     states_run(check, "wasi", {threads: 4, ..default});
-    states_run(check, "browser", {threads: 4, memory: 1500, with: "TOWER_BROWSER={chromium}/chrome-headless-shell{exe}", reads: "{chromium} {state}/node_modules/@playwright {state}/node_modules/playwright {state}/node_modules/playwright-core {state}/node_modules/esbuild {state}/node_modules/@esbuild", ..default});
+    states_run(check, "browser", {threads: 4, memory: 600, with: "TOWER_BROWSER={chromium}/chrome-headless-shell{exe}", reads: "{chromium} {state}/node_modules/@playwright {state}/node_modules/playwright {state}/node_modules/playwright-core {state}/node_modules/esbuild {state}/node_modules/@esbuild", ..default});
 }
 fn states_module(check: Check*, host: u8*, target: u8*): void {
     set(check, "host", host);
     set(check, "host-target", target);
-    step(check, {name: "intgine/{host}/states.wasm", makes: "intgine/{host}/states.wasm", depfile: "{build}/intgine/{host}/states.d", memory: 900,
+    step(check, {name: "intgine/{host}/states.wasm", makes: "intgine/{host}/states.wasm", depfile: "{build}/intgine/{host}/states.d",
         run: "{tower} {intgine}/standalone/states_single.tower --unit {intgine}/standalone/scene_abi.tower --target {host-target} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --cc {clang} -o {build}/intgine/{host}/states.wasm --depfile {build}/intgine/{host}/states.d", ..default});
 }
 fn states_run(check: Check*, host: u8*, row: Step): void {
@@ -111,7 +130,7 @@ fn prediction(check: Check*): void {
     intgine_program(check, "predicted-scene", "prediction/scene", "");
     intgine_program(check, "predicted-boundary", "prediction/boundary", "");
     intgine_program(check, "predicted-effects", "prediction/effects", "");
-    compiled_cases(check, "{build}/intgine/predicted", "", {..default});
+    compiled_cases(check, "{build}/intgine/predicted-{predicted}{exe}", "", {..default});
 
     tool(check, "intgine/repairs", "benchmarks/intgine/prediction/repairs.tower");
     var interpreters: u8*[2] = {"graph", "fast"};
@@ -132,32 +151,34 @@ fn prediction(check: Check*): void {
         new_run_row(check, "64");
     }
 }
-// What the compiled programs write. `row` says how to run them, and `where` is for its name.
-fn compiled_cases(check: Check*, programs: u8*, where: u8*, row: Step): void {
-    set(check, "programs", programs);
+// What the compiled programs write, `program` with its {predicted}. `row` says how to run them,
+// and `where` is for its name.
+fn compiled_cases(check: Check*, program: u8*, where: u8*, row: Step): void {
     set(check, "where", where);
+    row.run = program;
     foreach (var &entry in &SceneCases) {
-        compiled_case(check, entry.name, &row);
-        row.name = "intgine/scene{where}: {case}"; row.run = "{programs}-scene{exe}"; row.prints_file = "{cases}/{case}.ref";
+        compiled_case(check, "scene", entry.name, &row);
+        row.name = "intgine/scene{where}: {case}"; row.prints_file = "{cases}/{case}.ref";
         step(check, row);
     }
     row.prints_file = null;
     foreach (var &entry in &BoundaryCases) {
-        compiled_case(check, entry.name, &row);
-        row.name = "intgine/boundary{where}: {case}"; row.run = "{programs}-boundary{exe}"; row.prints = check_copy(&entry.output[0]);
+        compiled_case(check, "boundary", entry.name, &row);
+        row.name = "intgine/boundary{where}: {case}"; row.prints = check_copy(&entry.output[0]);
         step(check, row);
     }
     // The last byte goes to the error output. So the first row has the order of both outputs.
     foreach (var &entry in &EffectCases) {
-        compiled_case(check, entry.name, &row);
-        row.name = "intgine/two streams in one{where}: {case}"; row.run = "{programs}-effects{exe}"; row.prints = null; row.shows = check_copy(&entry.output[0]);
+        compiled_case(check, "effects", entry.name, &row);
+        row.name = "intgine/two streams in one{where}: {case}"; row.prints = null; row.shows = check_copy(&entry.output[0]);
         step(check, row);
         row.name = "intgine/the first of two streams{where}: {case}"; row.shows = null;
         row.prints = check_copy(span_slice(&entry.output[0], 0, text_length(&entry.output[0]) - 1));
         step(check, row);
     }
 }
-fn compiled_case(check: Check*, name: u8*, row: Step*): void {
+fn compiled_case(check: Check*, program: u8*, name: u8*, row: Step*): void {
+    set(check, "predicted", program);
     var input: ByteBuffer = default; var output: ByteBuffer = default;
     defer { bytes_dispose(&input); bytes_dispose(&output); }
     if !prediction_case(name, &input, &output) { check_fault(check, name, "there is no such case", null); }
@@ -167,7 +188,7 @@ fn compiled_case(check: Check*, name: u8*, row: Step*): void {
 // `inputs` is their number.
 fn repair_row(check: Check*, name: u8*, inputs: u8*): void {
     set(check, "repair", name);
-    reading_step(check, {name: "intgine/repairs, {interpreter}: {repair}", prints: inputs, memory: 900,
+    reading_step(check, {name: "intgine/repairs, {interpreter}: {repair}", prints: inputs,
         run: "{build}/intgine/repairs{exe} {build}/execution/suites{exe} {scaffolding} {cases} '{repair}' {interpreter}", ..default});
 }
 // One program runs one input after the other, each from the start.
@@ -178,5 +199,41 @@ fn new_run_row(check: Check*, ticks: u8*): void {
     var names: u8*[6] = {"predicted", "corrected", "clamped", "predicted", "corrected", "clamped"};
     foreach (var name in &names) { line.text(" {cases}/{ticks}-").text(name).text(".in {cases}/{ticks}-").text(name).text(".ref"); }
     reading_step(check, {name: "intgine/new runs, {interpreter}, {ticks} ticks", run: line_text(&line),
-        shows: "input,wall_ns,guest_steps,clock_min_delta_ns\n{cases}/{ticks}-clamped.in,", memory: 900, ..default});
+        shows: "input,wall_ns,guest_steps,clock_min_delta_ns\n{cases}/{ticks}-clamped.in,", ..default});
+}
+
+// The same scenes and commands on Arm, which every computer runs. For macOS they only have to
+// link, because nothing but a Mac can run them.
+fn other_systems(check: Check*): void {
+    var scene = " --unit {intgine}/standalone/scene_abi.tower";
+    var arm: Step = {machine: "linux-arm64", with: "QEMU_LD_PREFIX={linux-libc}/arm64", reads: "{linux-libc}/arm64", ..default};
+    other_program(check, "linux-arm64", "aarch64-unknown-linux-gnu", "states", "standalone/states_linux", scene);
+    var states = arm;
+    states.name = "intgine/states, Linux arm64"; states.run = "{build}/intgine/linux-arm64/states"; states.prints_file = "{intgine}/standalone/states.sha256";
+    step(check, states);
+    var predicted: u8*[3] = {"scene", "boundary", "effects"};
+    foreach (var name in &predicted) {
+        set(check, "predicted", name);
+        other_program(check, "linux-arm64", "aarch64-unknown-linux-gnu", "predicted-{predicted}", "prediction/{predicted}", "");
+    }
+    compiled_cases(check, "{build}/intgine/linux-arm64/predicted-{predicted}", ", Linux arm64", arm);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(scene).text(" --unit {scaffolding}/compiler/units/work_macos.tower --unit {scaffolding}/host/clock_macos.tower --link {scaffolding}/targets/libSystem.tbd");
+    other_program(check, "macos-x64", "x86_64-apple-macos11", "states", "standalone/states_main", line_text(&line));
+    other_program(check, "macos-arm64", "arm64-apple-macos11", "states", "standalone/states_main", line_text(&line));
+}
+// {build}/intgine/SYSTEM/NAME, which the compiler links all by itself.
+fn other_program(check: Check*, system: u8*, target: u8*, name: u8*, source: u8*, options: u8*): void {
+    set(check, "other", system);
+    set(check, "other-target", target);
+    set(check, "intgine-program", name);
+    set(check, "intgine-source", source);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {intgine}/{intgine-source}.tower --target {other-target} --numeric-semantics deterministic --jobs 1 --cc {clang}");
+    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower").text(options);
+    var linux = span_equal(system, "linux-arm64");
+    if linux { line.text(" --sysroot {linux-libc}/arm64"); }
+    line.text(" -o {build}/intgine/{other}/{intgine-program} --depfile {build}/intgine/{other}/{intgine-program}.d");
+    step(check, {name: "intgine/{intgine-program} for {other} (program)", run: line_text(&line), makes: "intgine/{other}/{intgine-program}",
+        depfile: "{build}/intgine/{other}/{intgine-program}.d", reads: linux ? "{linux-libc}/arm64" : null, ..default});
 }
