@@ -122,6 +122,18 @@ if(EXPORT_SOURCE)
           LiveVectors.Join.Arm.cleanup LiveVectors.Join.Arm.permissions LiveVectors.Join.Arm.alternatives
           LiveVectors.Join.Arm.continueAt LiveVectors.Join.Arm.both LiveVectors.Join.Arm.allArguments
           LiveVectors.Join.Arm.matched LiveVectors.Join.Arm.verified LiveVectors.Join.Arm.paths LiveVectors.Join.Arm.rejected)
+      else()
+        list(APPEND THEOREM
+          Setup.start32 Setup.start64 Setup.both
+          TailRead.load TailRead.rejectAlias TailRead.rejectWrite TailRead.rejectEqual
+          Relay.receive Relay.bridge
+          ReturnLoan.inferred ReturnLoan.unique ReturnLoan.protect ReturnLoan.finish
+          Example.exampleSafe Example.small Example.large Example.rangeConflict
+          Example.unavailable Example.verified
+          ReturnSite.exactBody ReturnSite.matchesCall ReturnSite.checked ReturnSite.controls
+          TableProbe.fixed TableProbe.at32 TableProbe.at64
+          ScalarBoundary.plainDestination ScalarBoundary.directResult ScalarBoundary.formalList
+          ScalarBoundary.plainDefinition ScalarBoundary.admittedFormals ScalarBoundary.fixedHelper)
       endif()
     endif()
     set(expected "")

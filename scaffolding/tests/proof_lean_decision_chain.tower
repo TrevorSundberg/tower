@@ -54,6 +54,7 @@ import proof_lean_physical_position;
 import proof_lean_repeated;
 import proof_lean_chain_versions;
 import proof_lean_shared_calls;
+import proof_lean_return_loan;
 
 // Keep the call and loan proof text in the second object so the primary
 // exporter has room for the admission walk and its observation controls.
