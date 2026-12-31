@@ -1,0 +1,30 @@
+import tower;
+
+// Run after all Stronghold drivers pass in fresh working directories.
+// Check the actual fixture placement even on hosts fast enough to pass
+// with the old schedule. Use --pair when there is no native unit driver.
+extern fn access(path: u8*, mode: i32): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn puts(text: u8*): i32;
+
+fn present(path: u8*): bool { return access(path, 0) == 0; }
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var pair = argc == 2 && strcmp(argv[1], "--pair") == 0;
+    if argc != 1 && !pair { return 2; }
+    if !present("tower-stronghold-checks/locals.foundation")
+        || !present("tower-stronghold-references/held_price.source.graph.out")
+        || present("tower-stronghold-units/unit_result") == pair {
+        puts("Incomplete Stronghold driver run or wrong platform selection");
+        return 2;
+    }
+    if present("tower-stronghold-checks/copies.foundation") != pair
+        || present("tower-stronghold-references/last-reader.tower") != pair
+        || present("tower-stronghold-units/copies.foundation") == pair
+        || present("tower-stronghold-units/last-reader.tower") == pair {
+        puts("Expected the copy and shared price checks once each on the selected drivers");
+        return 1;
+    }
+    puts("Stronghold copy and shared price checks ran on the expected drivers");
+    return 0;
+}

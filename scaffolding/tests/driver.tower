@@ -691,23 +691,25 @@ fn driver_test_run(argc: i32, argv: u8**): i32 {
         driver_test_dependent(argv[2], argv[3], argv[4]); return 0;
     }
     if argc == 3 && driver_same(argv[1], "--stronghold") {
-        driver_test_stronghold(argv[2]);
-        driver_test_stronghold_references(argv[2]);
+        driver_test_stronghold(argv[2], false);
+        driver_test_stronghold_references(argv[2], false);
         return 0;
     }
     if argc == 3 && driver_same(argv[1], "--async") { driver_test_async(argv[2]); return 0; }
-    if (argc == 3 || argc == 5) && driver_same(argv[1], "--stronghold-profile") {
+    // Only the native Linux registration has a third, independent working directory.
+    var split_copies = argc == 6 && driver_same(argv[5], "--copies-in-units");
+    if (argc == 3 || argc == 5 || split_copies) && driver_same(argv[1], "--stronghold-profile") {
         // Exercise both examples before the profile tests write their own helper.
-        if argc == 5 {
+        if argc >= 5 {
             driver_test_width_stock(argv[2], argv[3]);
             driver_test_dependent(argv[2], argv[3], argv[4]);
         }
-        driver_test_stronghold(argv[2]);
+        driver_test_stronghold(argv[2], split_copies);
         return 0;
     }
-    if (argc == 3 || argc == 5) && driver_same(argv[1], "--stronghold-references") {
-        if argc == 5 { driver_test_held(argv[2], argv[3], argv[4]); }
-        driver_test_stronghold_references(argv[2]);
+    if (argc == 3 || argc == 5 || split_copies) && driver_same(argv[1], "--stronghold-references") {
+        if argc >= 5 { driver_test_held(argv[2], argv[3], argv[4]); }
+        driver_test_stronghold_references(argv[2], split_copies);
         return 0;
     }
     if argc == 3 && driver_same(argv[1], "--stronghold-units") { driver_test_stronghold_units(argv[2]); return 0; }

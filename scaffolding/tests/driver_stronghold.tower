@@ -332,6 +332,8 @@ fn profile_index_writes(compiler: u8*): void {
 }
 
 fn driver_test_stronghold_units(compiler: u8*): void {
+    profile_copies(compiler);
+    profile_shared_price(compiler);
     profile_array(compiler);
     var provider = "import tower; export fn advance(x:i32):i32 {return x+1;}";
     // A pre-existing disk object cannot replace a checked in-memory input.
@@ -639,11 +641,11 @@ fn profile_element_reads(compiler: u8*): void {
 
 // These cases write ordinary.foundation and denied.foundation in their
 // working directory. Keep all reads after each compile in this group.
-fn driver_test_stronghold_references(compiler: u8*): void {
+fn driver_test_stronghold_references(compiler: u8*, split_copies: bool): void {
     profile_element_reads(compiler);
     profile_index_writes(compiler);
     profile_local_references(compiler);
-    profile_shared_price(compiler);
+    if !split_copies { profile_shared_price(compiler); }
 }
 
 fn profile_shared_price(compiler: u8*): void {
@@ -997,9 +999,9 @@ fn profile_active_inventory(compiler: u8*): void {
     inventory_case(compiler, "inventory_reversed_parameters", InventoryCase.ReversedParameters, "Keep source before destination");
 }
 
-fn driver_test_stronghold(compiler: u8*): void {
+fn driver_test_stronghold(compiler: u8*, split_copies: bool): void {
     profile_active_inventory(compiler);
-    profile_copies(compiler);
+    if !split_copies { profile_copies(compiler); }
     driver_units_fixture("helper.tower", "import tower; fn next(x:i32):i32 { return x + 1; } export fn choose_value(ok:bool,x:i32):i32 { if ok { return x; } return 0; }");
     driver_units_fixture("counter.tower", "import tower; import helper; var x=10; while x < 42 { x = next(x); } print(x);");
     profile_build(compiler, "counter.tower", "1", false, "ordinary.foundation", null);
