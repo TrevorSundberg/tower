@@ -78,7 +78,7 @@ struct Engine {
     running: vector(usize);
     failures: vector(usize);
     ran: usize; kept: usize; blocked: usize; wanted: usize;
-    devices: vector(u8*);       // "uses: ..." lines, each once
+    devices: vector(u8*);       // "uses: ..." and "missing: ..." lines, each once
     began: u64;
     spoke: u64;                 // when the last line was printed
     stopped: bool;
@@ -543,7 +543,7 @@ fn judge_step(engine: Engine*, work: Work*, result: Result*): u8* {
     if work.job.system != null { notes.text("@").text(work.job.system); }
     var lines = span_lines({data: output.data, length: output.length});
     foreach (var &text in &lines) {
-        if !span_starts_with(*text, "uses: ") { continue; }
+        if !span_starts_with(*text, "uses: ") && !span_starts_with(*text, "missing: ") { continue; }
         if notes.buffer.length != 0 { notes.text("|"); }
         for (var i: usize = 0 .. text.length) { if text.data[i] != b'|' && text.data[i] >= b' ' { notes.byte(text.data[i]); } }
     }
