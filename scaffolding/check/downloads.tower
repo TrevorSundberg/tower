@@ -40,8 +40,8 @@ import steps;
 // Where a program is there already, TOWER_FIRST_ROOT, TOWER_LLVM_ROOT, TOWER_NODE_ROOT,
 // TOWER_CHROMIUM_ROOT, TOWER_SPIRV_ROOT, TOWER_VULKAN_LAYERS_ROOT, TOWER_WASI_SYSROOT,
 // TOWER_WASI_BUILTINS, TOWER_LLVM_WASM, TOWER_QEMU_ROOT, TOWER_LINUX_KERNELS_ROOT and
-// TOWER_LINUX_LIBC_ROOT can name its folder instead. values.tower reads them, and the steps
-// "tools/... version" look at the version.
+// TOWER_LINUX_LIBC_ROOT can name its folder instead. values.tower reads them. A step that uses
+// something there runs again when it changes.
 //
 // For another version, change the address and the SHA-256 that the publisher states. A new
 // list gets a new folder, so another clone can go on with the old one.
@@ -138,15 +138,16 @@ fn first_of(check: Check*, list: u8*): void {
         line.text(words[1]).text(" ").text(words[2]);
         // The script takes the start of the SHA-256 for the folder, because that needs no process.
         download_to(check, "first", span_slice(words[2], 0, 8), line.c_text());
-        // It was linked on another computer and cannot know where LLVM is on this one. On Windows
-        // PATH names that folder.
-        if check.system != CheckSystem.Windows {
-            set(check, "first-needs", check.system == CheckSystem.Linux ? "LD_LIBRARY_PATH={llvm}/lib" : "DYLD_LIBRARY_PATH={llvm}/lib");
-        }
     } else {
         if list != null { check_fault(check, "tools/first", "bootstrap/first.txt has no compiler for", system); }
         set(check, "first", "{repo}/bootstrap/");
         set(check, "first", joined(value_of(check, "first"), system));
+    }
+    // It was linked on another computer and cannot know where LLVM is on this one. Without this,
+    // the one in Git would take the version that somebody has installed. On Windows PATH names
+    // the folder.
+    if check.system != CheckSystem.Windows {
+        set(check, "first-needs", check.system == CheckSystem.Linux ? "LD_LIBRARY_PATH={llvm}/lib" : "DYLD_LIBRARY_PATH={llvm}/lib");
     }
     set(check, "first-folder", "{first}");
     set(check, "first", "{first-folder}/tower{exe}");
