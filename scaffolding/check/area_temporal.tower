@@ -212,11 +212,10 @@ fn measurements(check: Check*): void {
     measured(check, "selected byte among few calls", "selected-byte-time retained small", "depth=1 checksum=5418 ");
     measured(check, "selected byte among many calls", "selected-byte-time retained large", "depth=2048 checksum=5418 ");
     whole_program(check, "inspector-time", "{scaffolding}/tests/temporal_inspector_frame/profile.tower", "temporal/inspector_frame/plain temporal/inspector_frame/framed");
-    set(check, "inspected", "INSPECTOR_MODE=repair INSPECTOR_ROWS=4 INSPECTOR_CELLS=32");
     step(check, {name: "temporal/measured: inspector of one changed row", run: "{build}/temporal/inspector-time{exe}",
-        with: "{inspected} INSPECTOR_SPAN=sparse", shows: "block=1 edits=16384 calls=16384 ", ..default});
+        with: "INSPECTOR_MODE=repair INSPECTOR_ROWS=4 INSPECTOR_CELLS=32 INSPECTOR_SPAN=sparse", shows: "block=1 edits=16384 calls=16384 ", ..default});
     step(check, {name: "temporal/measured: inspector of four changed rows", run: "{build}/temporal/inspector-time{exe}",
-        with: "{inspected} INSPECTOR_SPAN=broad", shows: "block=1 edits=16384 calls=65536 ", ..default});
+        with: "INSPECTOR_MODE=repair INSPECTOR_ROWS=4 INSPECTOR_CELLS=32 INSPECTOR_SPAN=broad", shows: "block=1 edits=16384 calls=65536 ", ..default});
 }
 fn measured_unit(check: Check*, name: u8*, source: u8*, parts: u8*): void {
     set(check, "measured", name);

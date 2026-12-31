@@ -93,7 +93,7 @@ fn test_blocks(check: Check*): void {
     set(check, "asked", "--keep driver_clock --keep driver_platform_absolute --keep driver_platform_executable --keep driver_platform_exists");
     set(check, "asked", "{asked} --keep driver_platform_lock_directory --keep driver_platform_make_executable --keep driver_platform_regular");
     set(check, "asked", "{asked} --keep driver_platform_remove --keep driver_platform_run --keep driver_platform_run_status");
-    set(check, "asked", "{asked} --keep driver_platform_separator --keep driver_platform_spirv_distinct --keep driver_platform_temporary");
+    set(check, "asked", "{asked} --keep driver_platform_separator --keep driver_platform_spirv_distinct --keep driver_platform_temporary --keep driver_project_resolve");
     bound_unit(check, "execution/system", "{build}/execution/system.tower", "{asked} --keep driver_platform_write --exports bound");
     unit(check, "execution/support", "tests/execution_support.tower");
     archive(check, "execution/services", "execution/system execution/support execution/meaning");
