@@ -3,7 +3,8 @@ import .backend.source_session;
 import .backend.session;
 import .backend.linker;
 import .compiler.syntax_version_types;
-import .library.text_builder;
+import .library.bytes_interface;
+import .library.bytes_types;
 
 extern fn compiler_world_create_workers(limit: usize): void*;
 extern fn compiler_world_dispose(world: void*): bool;
@@ -39,15 +40,15 @@ fn backend_world_close(fixture: BackendWorldFixture*): bool {
 }
 
 // Gives both languages to a session, under their names in the library's folder. It reads
-// other modules of the library from there.
+// other modules of the library from there. The path is put together with the interface of
+// ByteBuffer alone, because the browser's compiler has these functions in an object of their own.
 fn backend_world_sources(modules: void*, library: u8*, bedrock: u8*, foundation: u8*): bool {
-    var names: u8*[2] = {"bedrock.tower", "foundation.tower"};
+    var names: u8*[2] = {"/bedrock.tower", "/foundation.tower"};
     var texts: u8*[2] = {bedrock, foundation};
     for (var index: usize = 0 .. countof(names)) {
-        var path: TextBuilder = default; defer path.dispose();
-        path.text(library).text("/").text(names[index]);
-        var name = path.c_text();
-        if name == null || !frontend_modules_source(modules, name, texts[index], strlen(texts[index])) { return false; }
+        var path: ByteBuffer = default; defer bytes_dispose(&path);
+        if !bytes_append(&path, library, strlen(library)) || !bytes_append(&path, names[index], strlen(names[index]) + 1)
+            || !frontend_modules_source(modules, path.data, texts[index], strlen(texts[index])) { return false; }
     }
     frontend_modules_configure(modules, "world_input.tower", library);
     return true;
