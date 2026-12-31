@@ -862,9 +862,17 @@ and store effects, even when the value matches the previous revision.
 
 ## Run the checks
 
-Run from the repository root with the Linux x64 bootstrap, CMake 3.20
-or newer, Ninja, Clang 19 and LLVM 19 including `llvm-config-19` and
-`libLLVM.so.19.1`. These examples use their own Bedrock grammars and run in a
+On any computer, [the check](../../../docs/ci/check.md) runs everything
+here that needs no Lean. It also runs each example and compares its output.
+Give a new program a line in [area_proofs.tower](../../check/area_proofs.tower).
+
+```sh
+sh .githooks/check proofs/
+```
+
+The Lean tests need Linux x64. Run them from the repository root with its
+bootstrap, CMake 3.20 or newer, Ninja, Clang 19 and LLVM 19 including
+`llvm-config-19` and `libLLVM.so.19.1`. These examples use their own Bedrock grammars and run in a
 native proof driver. The Stronghold programs linked below also run in
 the Playground. Use the native driver for proof replay.
 
