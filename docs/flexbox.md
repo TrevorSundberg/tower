@@ -1719,8 +1719,12 @@ in the owner suite. `open` has no credited equivalent.
   The label still measures at 60 and needs two lines with either a
   60-point or 50% maximum in a 120-point parent. Compare these
   offers, callback order and resulting heights with C++ in both modes.
-- [ ] Extend these nested labels to multiple flex lines and mixed
-  direction changes with nonzero padding.
+- [x] Move the [label and card](../scaffolding/tests/flexbox/events_test.tower)
+  to a second line by adding one point of bottom margin to their peer.
+  The card grows from 72 to 88. A six-point column gap reduces its
+  width to 82. Switching to space-around and space-evenly gives 73
+  and 70. Yoga and Tower agreed on all seven calls to measure text.
+- [ ] Mix direction changes and nonzero padding on these wrapped cards.
 - [x] Check the [maximum of a scrolling column](../scaffolding/library/flexbox/sizing_test.tower)
   with the stretch-basis erratum. In a 100-point parent with a 120%
   maximum on the column, content heights of 180, 120, 119, 120 and
@@ -1775,7 +1779,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 580 unit tests.
+  run separately from the 581 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2390,6 +2394,10 @@ in the owner suite. `open` has no credited equivalent.
   for a group with an owner, a borrower and a branch with two children.
   Check 15 release events, 48 node observations and zero dirty callbacks.
   Tower also refuses a partial group while a live copy points into it.
+- [x] Edit a private child of a [copied list](../scaffolding/tests/flexbox/children_test.tower),
+  release the copy and child separately, then resize the surviving
+  original. Finish the pending display edit before detaching children.
+  A second comparison with a swapped child matched C++ at five stages.
 - [ ] Compare equal writes across more shared branches. Proving the
   absence of external readers and discovering unreachable groups
   automatically remain outside the explicit group operation.
@@ -2562,16 +2570,16 @@ the 52 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-64 lifecycle tests, 28 distribution tests, 84 event tests, 46 style tests
+64 lifecycle tests, 28 distribution tests, 85 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 580 declarations with one and
+compiler's semantic memory budget. CI runs these 581 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 110 layout checks
   and 241 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 119 style, configuration and event checks
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 120 style, configuration and event checks
   and 110 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.

@@ -2506,6 +2506,47 @@ test() {
     assert(probe.calls == 2 && nodes[2].layout.raw.height == 16);
 }
 
+fn event_line_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var offer = bits(EventCardOffer*, context);
+    offer.calls++;
+    if x.mode == FlexMode.AtMost { return { width: 64, height: 8 }; }
+    assert(x.mode == FlexMode.Exactly && y.mode == FlexMode.AtMost);
+    if offer.calls >= 3 { assert(y.value == 8); }
+    offer.width = x.value;
+    return { width: x.value, height: 8 };
+}
+
+// A one-point margin pushes the card onto its own line. Distributed
+// space participates in the next label offer, but the column gap does not.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], 4);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.width = flex_percent(100);
+    root.wrap = FlexWrap.Wrap;
+    root.content = FlexAlign.Between;
+    var peer = flex_edit(&tree, flex_add(&tree, 1));
+    peer.width = flex_points(72);
+    peer.height = flex_points(12);
+    var card = flex_edit(&tree, flex_add(&tree, 1));
+    card.max_width = flex_points(100);
+    card.overflow = FlexOverflow.Hidden;
+    flex_set(&card.margin, FlexEdge.End, flex_auto());
+    var offer: EventCardOffer = default;
+    flex_set_measure(&tree, flex_add(&tree, 3), bits(usize, &offer), event_line_label);
+    var widths: f32[5] = {72, 88, 82, 73, 70};
+    for (var i: usize = 0; i < 5; i++) {
+        if i == 1 { flex_set(&flex_edit(&tree, 2).margin, FlexEdge.Bottom, flex_points(1)); }
+        if i == 2 { flex_set_gap(&tree, 1, FlexGutter.Column, flex_points(6)); }
+        if i == 3 { flex_edit(&tree, 1).content = FlexAlign.Around; }
+        if i == 4 { flex_edit(&tree, 1).content = FlexAlign.Evenly; }
+        flex_layout(&tree, 1, 160, 20, FlexDirection.Ltr);
+        assert(offer.calls == 3 + i && offer.width == widths[i]);
+        assert(nodes[2].layout.raw.width == widths[i] && nodes[3].layout.raw.width == widths[i]);
+        assert(nodes[2].layout.raw.height == 8 && nodes[3].layout.raw.height == 8);
+    }
+}
+
 // The natural 64-point line first fits the cap, then exceeds it.
 // The line and the card each apply the bounds to their own input.
 test() {

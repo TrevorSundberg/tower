@@ -1619,7 +1619,7 @@ fn flex_mirror_cross(parent: FlexNode*, flow: FlexFlow*, box_size: FlexSize, pos
 }
 
 fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: FlexLine, line_start: f32,
-    natural_start: f32, natural_cross: f32, box_size: FlexSize): void {
+    natural_start: f32, natural_cross: f32, distributed: f32, box_size: FlexSize): void {
     var web = flex_web_basis(tree, parent);
     var remaining = flex_node(tree, line.first).item.remaining;
     if remaining < 0 {
@@ -1654,7 +1654,12 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
             !flex_same(node.history.edge_width, flow.inner.width) {
             margin = flex_sides(&node.style.margin, flow.inner.width, node.layout.direction == FlexDirection.Rtl, true);
         }
-        var cross_room = flex_stretched_leaf(node, line.cross, flex_span(margin, !row));
+        // The final stretch offer includes the space distributed between
+        // lines, unless the aspect ratio preserves the cross size. The
+        // line itself and its authored gap still govern positioning.
+        var preserve_cross = node.style.ratio > 0 && (flex_errata(tree, node) & FlexOverrideCross) == 0;
+        var stretch_extent = distributed > 0 && !preserve_cross ? line.cross + distributed : line.cross;
+        var cross_room = flex_stretched_leaf(node, stretch_extent, flex_span(margin, !row));
         var cross = node.item.auto_cross ? cross_room : node.item.cross;
         if node.measure != null && node.item.stretch_fit && !node.item.auto_cross {
             // Ratio stretch uses the measured main size. The resulting
@@ -1662,7 +1667,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
             var across = flex_span(margin, !row);
             cross = flex_ratio(tree, node, row, node.item.main) + across - across;
         } else if node.measure == null && node.item.auto_cross && !flex_grid_enabled(tree, node) {
-            cross = flex_stretch_cross(node, flow, margin, line.cross, cross_room);
+            cross = flex_stretch_cross(node, flow, margin, stretch_extent, cross_room);
             if node.first != 0 && !flex_short_stretch(tree, node, !row, cross_room) {
                 cross = flex_bound(node, !row, cross, flex_along(flow.inner, !row));
             }
@@ -1703,12 +1708,11 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         if node.item.auto_cross && (node.measure != null || empty_fit || (row && margins != physical)) {
             advance = node.item.main;
         }
-        if !row && flow.wrap != FlexWrap.NoWrap && node.item.auto_cross &&
-            !(node.style.ratio > 0 && (flex_errata(tree, node) & FlexOverrideCross) == 0) {
+        if !row && flow.wrap != FlexWrap.NoWrap && node.item.auto_cross && !preserve_cross {
             // The column uses its logical horizontal margin budget for
             // its outer height. The content still loses its vertical margin.
             var across = flex_margin_span_at(node, margin, true, flow.inner.width);
-            if across != 0 || !flex_near(line.cross, initial) {
+            if across != 0 || !flex_near(stretch_extent, initial) {
                 // The siblings were positioned before this final stretch.
                 advance = flex_bound(node, false, requested.height, flow.inner.height);
                 requested.height = flex_bound(node, false, stretch_main + across - margins, flow.inner.height);
@@ -1759,7 +1763,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
             (flex_auto_margin(node, !row, true) || flex_auto_margin(node, !row, false)) {
             var main_size = flex_along(node.layout.raw, row);
             var outer = main_size + (row ? margins : flex_span(margin, true));
-            if !flex_near(outer, main_size) || !flex_near(line.cross, flex_along(node.layout.raw, !row)) {
+            if !flex_near(outer, main_size) || !flex_near(stretch_extent, flex_along(node.layout.raw, !row)) {
                 advance = main_size;
                 requested = flex_size(row, outer - margins, cross_room);
                 fitted = false;
@@ -1768,7 +1772,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         // A loose measurement can stop at a maximum below the width
         // of its line. The final stretch still makes an exact request
         // even when the maximum keeps the result at the same width.
-        var restretch = loose && node.item.auto_cross && !flex_near(line.cross, flex_along(node.layout.raw, !row));
+        var restretch = loose && node.item.auto_cross && !flex_near(stretch_extent, flex_along(node.layout.raw, !row));
         if !fitted && (!loose || restretch || !flex_near(requested.width + flex_span(margin, true), node.layout.raw.width) ||
             !flex_near(requested.height + flex_span(margin, false), node.layout.raw.height)) {
             var caps = flow.inner;
@@ -1810,8 +1814,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         // edges. An aspect ratio that preserves the cross size keeps
         // automatic margins in charge of that alignment.
         var realign = flow.wrap != FlexWrap.NoWrap || line.baseline || (row && parent.style.items == FlexAlign.Baseline);
-        var automatic = (before || after) && (!realign ||
-            (node.style.ratio > 0 && (flex_errata(tree, node) & FlexOverrideCross) == 0));
+        var automatic = (before || after) && (!realign || preserve_cross);
         if automatic { offset = before ? flex_max(0, room) / (after ? 2.0 : 1.0) : 0; }
         var shift = flex_offset(node, !row, flow.cross);
         var edges = margin;
@@ -3591,7 +3594,7 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
         } else if node.style.content == FlexAlign.Stretch && free_space > 0 {
             line.cross += free_space / convert(f32, lines);
         }
-        flex_place_line(tree, node, &flow, line, cursor, natural_start, natural_cross, box_size);
+        flex_place_line(tree, node, &flow, line, cursor, natural_start, natural_cross, space.between, box_size);
         if flex_invalid_offer(tree) { return; }
         natural_start += natural_cross + flow.line_gap;
         cursor += space.between;

@@ -681,6 +681,9 @@ fn flex_finalize_group(tree: FlexTree*, ids: usize*, count: usize): bool {
 // must keep any child referenced by another tree alive.
 fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
     var node = flex_node(tree, id);
+    // A detached snapshot can still own the last edited child. Finish
+    // the edit before they can be released separately.
+    flex_finish_display_edit(tree);
     // Remove owned children while the old owner chain is still intact.
     // A clean owner reports the first removal before either box retires.
     if recursive {

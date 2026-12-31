@@ -480,10 +480,15 @@ test() {
             else {
                 var owned = branch_add(&b, 0);
                 assert(flex_insert_child(tree, copy, owned, 1));
+                // Drop the snapshot and its edited child before the next layout.
+                flex_edit(tree, owned).width = flex_points(37);
                 flex_release(tree, copy, false);
                 assert(flex_node(tree, owned).parent == 0);
                 assert(flex_node(tree, child).parent == root);
                 flex_release(tree, owned, false);
+                flex_edit(tree, root).width = flex_points(80);
+                branch_layout(&b, root);
+                branch_result(&b, child, 0, 80, 0);
             }
             assert(flex_node(tree, child).parent == root);
             flex_release(tree, root, true);
