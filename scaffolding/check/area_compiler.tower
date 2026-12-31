@@ -40,7 +40,9 @@ fn runtime_libraries(check: Check*): void {
     set(check, "allocator", "compiler_runtime_allocate tower_allocate compiler_runtime_reallocate tower_reallocate");
     set(check, "allocator", "{allocator} compiler_runtime_deallocate tower_deallocate");
     bound_unit(check, "core/allocate", "compiler/units/allocate.tower", "{allocator} --exports bound");
-    bound_unit(check, "core/trap", "compiler/units/trap_{os-family}.tower", "compiler_runtime_trap tower_trap");
+    bound_unit(check, "core/trap", "host/memory_trap.tower", "compiler_runtime_trap tower_trap --exports bound");
+    unit(check, "core/output", "host/memory_output_{os-family}.tower");
+    unit(check, "core/output-values", "host/platform_output.tower");
     unit(check, "core/host", "compiler/units/host_{os}_driver.tower");
     set(check, "printing", "guest_runtime_float_print tower_strict_float_print guest_runtime_float_binary tower_strict_float_binary");
     set(check, "printing", "{printing} guest_runtime_float_convert tower_strict_float_convert");
@@ -48,7 +50,7 @@ fn runtime_libraries(check: Check*): void {
     set(check, "printing", "{printing} guest_runtime_float_to_integer tower_strict_float_to_integer");
     set(check, "printing", "{printing} --declare guest_runtime_output tower_print guest_runtime_print tower_print");
     runtime_unit(check, "core/print", "compiler/units/runtime_{os-family}_library.tower", "{printing} --exports bound");
-    archive(check, "core/memory", "core/allocate core/trap core/print core/host");
+    archive(check, "core/memory", "core/allocate core/trap core/output core/output-values core/print core/host");
 
     set(check, "all-memory", "guest_runtime_allocate tower_allocate guest_runtime_reallocate tower_reallocate");
     set(check, "all-memory", "{all-memory} guest_runtime_deallocate tower_deallocate guest_runtime_trap tower_trap");
@@ -59,7 +61,7 @@ fn runtime_libraries(check: Check*): void {
 
     set(check, "test-start", check.system == CheckSystem.Windows ? "guest_native_test_start mainCRTStartup" : "guest_native_test_main main");
     runtime_unit(check, "core/native-test", "compiler/units/runtime_{os}_tests.tower",
-        "{printing} guest_native_test_trap tower_trap --declare guest_program_main tower_main {test-start} --exports private");
+        "{printing} guest_native_test_trap tower_trap --declare guest_program_main tower_main {test-start} --exports bound");
 
     unit(check, "core/work", "compiler/units/work_{os}.tower");
     archive(check, "core/threads", check.system == CheckSystem.Windows ? "core/work" : "core/work find:work_thread_entry");
@@ -68,7 +70,10 @@ fn runtime_libraries(check: Check*): void {
     // An allocator that counts and can refuse. It serves one thread, so a program with it
     // needs core/work-serial too, which has the functions of core/threads without threads.
     // Both have to stand before the libraries in the list.
-    bound_unit(check, "core/allocate-counted", "host/memory_instrumented.tower", "{allocator} --state compiler-tests");
+    set(check, "counters", "--keep tower_test_buffer_count --keep tower_test_buffer_allocations --keep tower_test_buffer_fail_next");
+    set(check, "counters", "{counters} --keep tower_test_buffer_fail_after --keep tower_test_buffer_fail_requests");
+    bound_unit(check, "core/allocate-counted", "compiler/units/allocate_counted.tower",
+        "{allocator} --state compiler-tests {counters} --exports bound");
     unit(check, "core/work-serial", "compiler/units/work_serial.tower");
 }
 
@@ -167,12 +172,18 @@ fn language_runtimes(check: Check*): void {
 
 // The modules of the language and its library, and what they need besides.
 fn language_files(check: Check*): void {
-    var line: TextBuilder = default; defer line.dispose();
-    var reads: TextBuilder = default; defer reads.dispose();
-    line.text("{check} do copy-files {scaffolding} {build}/compiler/share/tower");
+    var files: vector(u8*) = default; defer vector_dispose(&files);
     var modules = builtin_module_sources();
-    foreach (var name in &modules.paths) { line.text(" ").text(name); reads.text(" {scaffolding}/").text(name); }
+    foreach (var name in &modules.paths) { if !vector_push(&files, name) { no_memory(); } }
     var assets = builtin_library_assets();
-    foreach (var name in &assets.paths) { line.text(" ").text(name); reads.text(" {scaffolding}/").text(name); }
-    step(check, {name: "compiler/share", run: line_text(&line), reads: line_text(&reads), makes: "compiler/share/tower/library", ..default});
+    foreach (var name in &assets.paths) { if !vector_push(&files, name) { no_memory(); } }
+    var line: TextBuilder = default; var reads: TextBuilder = default; var makes: TextBuilder = default;
+    defer { line.dispose(); reads.dispose(); makes.dispose(); }
+    line.text("{check} do copy-files {scaffolding} {build}/compiler/share/tower");
+    foreach (var name in &files) {
+        line.text(" ").text(name);
+        reads.text(" {scaffolding}/").text(name);
+        makes.text(" compiler/share/tower/").text(name);
+    }
+    step(check, {name: "compiler/share", run: line_text(&line), reads: line_text(&reads), makes: line_text(&makes), ..default});
 }

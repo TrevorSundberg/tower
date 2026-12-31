@@ -1,0 +1,4 @@
+import tower;
+// The same with a count of its buffers, and with requests that a test can make it refuse.
+import host.memory_instrumented;
+import host.memory;

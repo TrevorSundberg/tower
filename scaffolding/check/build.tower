@@ -132,7 +132,7 @@ fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*)
             foreach (var name in &linked.finds) { line.text(" /export:").text(name); }
             linked_files(linked, &line);
             if linked.llvm { line.text(" {llvm}/lib/LLVM-C.lib"); }
-            line.text(" kernel32.lib msvcrt.lib ucrt.lib vcruntime.lib oldnames.lib");
+            line.text(" kernel32.lib synchronization.lib msvcrt.lib ucrt.lib vcruntime.lib oldnames.lib");
         }
         CheckSystem.Linux => {
             line.text("{first} --jobs 1 --link-executable");

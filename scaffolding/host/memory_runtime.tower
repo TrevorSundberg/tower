@@ -1,8 +1,9 @@
 import tower;
+import memory_types;
 
-extern fn compiler_memory_reallocate(state: void*, pointer: void*, count: usize, size: usize): void*;
+extern fn compiler_memory_reallocate(state: CompilerMemoryState*, pointer: void*, count: usize, size: usize): void*;
 
-extern fn compiler_memory_deallocate(state: void*, pointer: void*): void;
+extern fn compiler_memory_deallocate(state: CompilerMemoryState*, pointer: void*): void;
 
 // Production compiler runtime uses no mutable global instrumentation. Each
 // compiler buffer selects this runtime without the legacy single-owner counter.

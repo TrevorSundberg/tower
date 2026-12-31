@@ -63,7 +63,7 @@ every invocation because a provider may read files outside the recorded input
 set. Interpreted suites keep their ordinary affected-test selection.
 
 On Windows the program needs neither Visual Studio nor the Windows SDK. Tower's linker
-takes `ucrtbase.dll` and `kernel32.dll` from the system folder in place of import libraries,
+takes `ucrtbase.dll`, `kernel32.dll` and `kernelbase.dll` from the system folder in place of import libraries,
 as it takes `libc.so.6` on Linux. `--link` accepts other DLLs too, `/export:NAME` for a
 function that the program looks up in itself, and objects and static libraries.
 Another system needs its layer beside `host/native_test_linux.tower` and

@@ -109,6 +109,8 @@ fn driver_link_objects(options: DriverOptions*): i32 {
     // What is still missing comes from the system: C's library, and on Windows the system itself.
     if !driver_object_link_system(&link, link.windows ? "ucrtbase.dll" : "libc.so.6")
         || !driver_object_link_system(&link, link.windows ? "kernel32.dll" : "crtn.o") { return 1; }
+    // It has the functions that kernel32.dll lacks, like WaitOnAddress.
+    if link.windows && !driver_object_link_system(&link, "kernelbase.dll") { return 1; }
     link.backend.arguments = link.arguments.values;
     if !link.arguments.ok || !backend_link_tower_native(&link.backend, options.target) {
         driver_error("", link.backend.error.data ?? "Cannot allocate linker request"); return 1;

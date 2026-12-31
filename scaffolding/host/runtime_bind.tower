@@ -129,8 +129,8 @@ fn runtime_import_frame(module: void*): bool {
 extern fn LLVMGetValueName2(value: void*, length: usize*): u8*;
 extern fn LLVMSetLinkage(global: void*, linkage: u32): void;
 
-// Hides every function that has no runtime name, so that two runtime objects in one program
-// may both contain a helper.
+// Hides every function that the command doesn't name, so that two runtime objects in one
+// program may both contain a helper.
 fn runtime_hide_unbound(module: void*, words: u8**, count: i32): void {
     var internal: u32 = 8;
     for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
@@ -202,6 +202,8 @@ export fn main(argc: i32, argv: u8**): i32 {
             i = i + 2;
             continue;
         }
+        // Such a function keeps its name, also with "--exports bound".
+        if strcmp(argv[i], "--keep") == 0 { i += 2; continue; }
         if strcmp(argv[i], "--exports") == 0 {
             // Both keep a WebAssembly module from exporting them. "bound" has to stand last.
             var bound = strcmp(argv[next], "bound") == 0;
