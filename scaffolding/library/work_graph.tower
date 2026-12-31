@@ -85,6 +85,10 @@ struct WorkGraphStorage {
     executing: WorkBuffer;
 }
 
+// The graph counts the tasks of queries below this number, so nobody has to look through all of
+// them to see whether one of a query is ready or unfinished. Larger numbers work, but slowly.
+var WorkCountedQueries: u32 = 64;
+
 struct WorkGraph {
     tasks: work_view(WorkTask);
     edges: work_view(WorkEdge);
@@ -105,6 +109,9 @@ struct WorkGraph {
     sweep: u64;
     cancelled: bool;
     error: WorkError;
+    // For each query: its tasks in the ready index, and those that were demanded and haven't succeeded.
+    ready_tasks: usize[WorkCountedQueries];
+    open_tasks: usize[WorkCountedQueries];
 }
 
 fn work_init(g: WorkGraph*, revision: u64, profile: u64): void {
@@ -166,6 +173,7 @@ fn work_reset(g: WorkGraph*, revision: u64, profile: u64): bool {
     g.executing.length = 0;
     g.head = 0;
     g.sweep = 0;
+    fill(&g.open_tasks, 0, sizeof(decltype(g.open_tasks)));
     g.revision = revision;
     g.profile = profile;
     g.error = WorkError.None;
@@ -433,6 +441,7 @@ fn work_enqueue(g: WorkGraph*, id: usize): bool {
         }
         task.state = WorkState.Ready;
         task.ready_slot = g.ready.length;
+        if task.query < WorkCountedQueries { g.ready_tasks[task.query]++; }
     }
     return true;
 }
@@ -578,6 +587,7 @@ fn work_demand(g: WorkGraph*, id: usize): bool {
             continue;
         }
         task.demanded = true;
+        if task.state != WorkState.Succeeded && task.query < WorkCountedQueries { g.open_tasks[task.query]++; }
         if task.state == WorkState.Failed {
             continue;
         }
@@ -606,6 +616,15 @@ fn work_take(g: WorkGraph*, output: WorkTicket*): bool {
 
 fn work_take_query(g: WorkGraph*, output: WorkTicket*, query: u32): bool {
     return work_take_matching(g, output, true, query);
+}
+
+// Whether a task of this query was demanded and hasn't succeeded. A failed one stays open.
+fn work_query_open(g: WorkGraph*, query: u32): bool {
+    if query < WorkCountedQueries { return g.open_tasks[query] != 0; }
+    foreach(var &task in &g.tasks) {
+        if task.query == query && task.demanded && task.state != WorkState.Succeeded { return true; }
+    }
+    return false;
 }
 
 // Select a requested structural job without consuming earlier independent work.
@@ -677,6 +696,7 @@ fn work_take_ready(g: WorkGraph*, output: WorkTicket*, id: usize, at: usize): bo
     if task.access != 0 && !work_index_push(g, &g.executing, &g.storage.executing, id) { return false; }
     g.ready.data[at] = 0;
     task.ready_slot = 0;
+    if task.query < WorkCountedQueries { g.ready_tasks[task.query]--; }
     task.state = WorkState.Running;
     task.dispatch = dispatch;
     g.running++;
@@ -688,36 +708,23 @@ fn work_take_ready(g: WorkGraph*, output: WorkTicket*, id: usize, at: usize): bo
 }
 
 fn work_take_matching(g: WorkGraph*, output: WorkTicket*, filtered: bool, query: u32): bool {
-    if !work_ok(g) {
-        return false;
-    }
-    if output == null {
-        return false;
-    }
-    var i = g.head;
-    while i < g.ready.length {
-        var at = i;
-        var id = g.ready.data[at];
-        i++;
-        if id == 0 {
-            if at == g.head {
-                g.head = i;
-            }
-            continue;
-        }
-        var task = work_task(g, id);
-        if filtered && task.query != query { continue; }
-        var ready = task.state == WorkState.Ready;
-        if ready {
-            if work_take_ready(g, output, id, at) { return true; }
-            if !work_ok(g) { return false; }
-            continue;
-        }
-        g.ready.data[at] = 0;
-    }
+    if !work_ok(g) || output == null { return false; }
+    while g.head < g.ready.length && g.ready.data[g.head] == 0 { g.head++; }
     if g.head == g.ready.length {
         g.ready.length = 0;
         g.head = 0;
+        return false;
+    }
+    if filtered && query < WorkCountedQueries && g.ready_tasks[query] == 0 { return false; }
+    for (var at = g.head; at < g.ready.length; at++) {
+        var id = g.ready.data[at];
+        if id == 0 { continue; }
+        var task = work_task(g, id);
+        if filtered && task.query != query { continue; }
+        if task.state == WorkState.Ready {
+            if work_take_ready(g, output, id, at) { return true; }
+            if !work_ok(g) { return false; }
+        } else { g.ready.data[at] = 0; }
     }
     return false;
 }
@@ -742,6 +749,11 @@ fn work_fail(g: WorkGraph*, id: usize): bool {
         }
         task.blocked = true;
         if !building {
+            // Its owner can also fail a task that is ready or has succeeded.
+            if task.query < WorkCountedQueries {
+                if task.state == WorkState.Ready { g.ready_tasks[task.query]--; }
+                if task.state == WorkState.Succeeded && task.demanded { g.open_tasks[task.query]++; }
+            }
             task.state = WorkState.Failed;
             task.ready_slot = 0;
         }
@@ -859,6 +871,7 @@ fn work_finish(g: WorkGraph*, ticket: WorkTicket*, success: bool): bool {
         return work_fail(g, ticket.task);
     }
     task.state = WorkState.Succeeded;
+    if task.query < WorkCountedQueries { g.open_tasks[task.query]--; }
     var at = task.consumers;
     while at != 0 {
         var index = at -1;
@@ -882,6 +895,7 @@ fn work_cancel(g: WorkGraph*): void {
     g.running = 0;
     g.ready.length = 0;
     g.head = 0;
+    fill(&g.ready_tasks, 0, sizeof(decltype(g.ready_tasks)));
     g.executing.length = 0;
     foreach(var & task in &g.tasks) {
         task.ready_slot = 0;

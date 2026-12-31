@@ -2289,13 +2289,9 @@ fn sem_declarations_execute(c: SemanticContext*, statements: vector(void*)*): vo
 // The joined coordinator needs one Boolean for the entire declaration pump.
 // Inspect the authoritative tasks once, including demanded work outside Ready.
 fn sem_declarations_pending(graph: WorkGraph*): bool {
-    foreach(var &task in &graph.tasks) {
-        if task.demanded && task.state != WorkState.Succeeded
-            && (task.query == DeclarationQuery || task.query == ExpressionQuery
-                || task.query == ArrayTypeQuery || task.query == TypeConstructionQuery
-                || task.query == SemanticQuery.IntegerArgument) { return true; }
-    }
-    return false;
+    return work_query_open(graph, DeclarationQuery) || work_query_open(graph, ExpressionQuery)
+        || work_query_open(graph, ArrayTypeQuery) || work_query_open(graph, TypeConstructionQuery)
+        || work_query_open(graph, SemanticQuery.IntegerArgument);
 }
 
 // Consume one ready declaration/type frontier. Continuations remain on their
