@@ -1,0 +1,3 @@
+#!/bin/sh
+# Only variables like GITHEAD_1234abcd say what a merge without conflicts merges.
+exec sh .githooks/check --commit $(env | sed -n 's/^GITHEAD_\([0-9a-f]*\)=.*/\1/p')

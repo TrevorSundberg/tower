@@ -193,6 +193,9 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [.githooks/pre-applypatch](../.githooks/pre-applypatch) and [.githooks/pre-merge-commit](../.githooks/pre-merge-commit) | Run the same pre-commit checks on applied patches and merges. |
 | [.githooks/pre-push](../.githooks/pre-push) | Delegates validation to the tracked pre-commit gate. |
 | [.githooks/prepare-commit-msg](../.githooks/prepare-commit-msg) | Runs the pre-commit gate for a merge-backend rebase. |
+| [.githooks/check](../.githooks/check) | Compiles [check.tower](../scaffolding/check/check.tower) with the checked-in compiler into a folder for this system in `.git/tower-check`, and starts it. The LLVM folder on Windows, and `clang-19` or `clang` on Linux. |
+| [scaffolding/check/landing.tower](../scaffolding/check/landing.tower) | What `sh .githooks/check --land` does, and what the hooks in `.githooks/next` will do. How often they ask for a newer `main`, how often a commit follows it, and how often a landing tries again. |
+| [scaffolding/check/landing_rules.tower](../scaffolding/check/landing_rules.tower) | The largest file, the largest checkout, and the file types that stay out of Git. |
 | [.github/workflows/macho_linker.yml](../.github/workflows/macho_linker.yml) | Runner, toolchain setup, stages and published artifacts. |
 | [.github/workflows/pages.yml](../.github/workflows/pages.yml) | Runner, toolchain setup, stages and published artifacts. Settings `BUILD_URL`, `GITHUB_REF_NAME`, `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`, `READER`, `REVISION` |
 | [.github/workflows/published_linker_execution.yml](../.github/workflows/published_linker_execution.yml) | Runner, toolchain setup, stages and published artifacts. |

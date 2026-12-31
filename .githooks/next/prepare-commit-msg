@@ -1,0 +1,3 @@
+#!/bin/sh
+# A rebase that merges starts no other hook.
+[ ! -d "${GIT_DIR:-.git}/rebase-merge" ] || exec sh .githooks/check --commit

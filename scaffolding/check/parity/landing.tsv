@@ -1,0 +1,10 @@
+# The old commit hooks. parity.tower explains the columns.
+# There are no receipts, containers and reduced checks any more, so nothing tests how they are refused.
+test-precommit-gate.py: test_exact_jenkins_receipt	landing/rules	Names and sizes
+test-precommit-gate.py: test_exact_jenkins_receipt	landing/commits	The index counts and not the folder, a check that fails or stops, an index that changes meanwhile, partial commits
+test-precommit-gate.py: test_exact_jenkins_receipt	landing/replays	Both kinds of rebase, each commit by itself
+test-precommit-gate.py: test_exact_jenkins_receipt	landing/pushes	Each outgoing commit, for main, another branch and both kinds of tags. New: after main has moved, a branch or tag may still be pushed if its commits passed
+test-precommit-gate.py: test_other_computers_use_a_container_and_their_own_checks	landing/commits	Every computer runs the same check itself
+test-precommit-gate.py: test_other_computers_use_a_container_and_their_own_checks	landing/pushes	Each outgoing commit, and no push that drops commits from main
+test-precommit-gate.py: test_other_computers_use_a_container_and_their_own_checks	landing/starts	Another check program for new sources
+test-precommit-gate.py: test_external_program_cannot_replace_local_browser_gate	check/engine surroundings	Nothing of the caller's environment reaches a step

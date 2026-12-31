@@ -1,5 +1,37 @@
 # Tower platform checks
 
+## Landing with one command
+
+`sh .githooks/check --land` brings the commits of a clone into `main`. It puts them on top of the newest `main`, runs the
+[complete check](check.md) on each of them, pushes, and starts again if somebody was faster. A result counts until
+something that its test reads changes, so after a change on `main` only the tests that it affects run again. The
+program is compiled with the checked-in compiler when it is missing or older than its sources. It runs on Windows x64
+and Linux x64.
+
+It merges in memory. Files, index and branch stay as they are until the commits are on `main`, so it may be
+stopped at any time. When `main` has changed the same lines, it names them and stops. What is not committed stays.
+PowerShell has no `sh`, but Git does:
+
+```sh
+git config alias.land '!sh .githooks/check --land'
+git land
+```
+
+It never waits for a person. If Git would have to ask for a password, the push fails. A login for one command gets
+through, for example that of GitHub's own tool:
+
+```sh
+git -c credential.helper= -c credential.helper='!gh auth git-credential' land
+```
+
+[Some rules](../../scaffolding/check/landing_rules.tower) keep clones small. A new or changed file may have 1 MiB, a
+Markdown file that was larger already 24 MiB, and all files together 180 MiB. Archives, packages and compiled files
+belong into a release. `todo.txt` only changes in the owner's clone, which has `git config tower.owner true`.
+
+The last line names the system that it was checked on. The check program does not have every test of the recipe
+below yet, and Jenkins runs that recipe after the push. The tracked hooks stay as they are until it has them all. Where
+they are on, `--land` also has to pass them.
+
 ## What each computer runs
 
 | Computer | Complete recipe (`internal.sh`) | Its own checks (`bash check.sh`) |

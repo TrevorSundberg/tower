@@ -1,9 +1,22 @@
 import tower;
+import build;
 import steps;
 
-// The way of a commit into main: landing.tower and its rules.
+// The way of a commit into main: landing.tower, its rules, and the hooks in .githooks.
 fn area_landing(check: Check*): void {
     step(check, {name: "landing/rules", run: "{first} --test {scaffolding}/check/landing_rules_test.tower --foundation {scaffolding}/foundation.tower",
         reads: "{scaffolding}/check {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
         shows: "6 tests passed", ..default});
+    tool(check, "landing/test", "check/landing_test.tower");
+    landing_cases(check, "commits", "5");
+    landing_cases(check, "replays", "4");
+    landing_cases(check, "pushes", "3");
+    landing_cases(check, "landings", "9");
+    landing_cases(check, "starts", "1");
+}
+fn landing_cases(check: Check*, group: u8*, count: u8*): void {
+    set(check, "group", group);
+    set(check, "count", count);
+    step(check, {name: "landing/{group}", run: "{build}/landing/test{exe} {group} {build}/landing/test{exe} {repo}/.githooks",
+        reads: "{git}/git{exe}", with: check.system == CheckSystem.Windows ? "PATH={git}" : null, shows: "{count} cases passed", ..default});
 }
