@@ -3,6 +3,7 @@ import area_check;
 import area_compiler;
 import area_parity;
 import area_threads;
+import area_devices;
 import steps;
 
 // Every area of the project adds its rows here.
@@ -11,4 +12,5 @@ fn areas(check: Check*): void {
     area_compiler(check);
     area_parity(check);
     area_threads(check);
+    area_devices(check);
 }

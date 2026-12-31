@@ -1,0 +1,19 @@
+import tower;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.program;
+import target_pack_imports;
+
+// import-library NAMES.def OUT.lib: the import library of a Windows system library, from its
+// names in scaffolding/targets. Programs link with it without the Windows SDK.
+fn import_library(): i32 {
+    var from: ByteBuffer = default; var to: ByteBuffer = default;
+    var names: ByteBuffer = default; var library: ByteBuffer = default; var imports: TargetImports = default;
+    if !program_argument(0, &from) || !program_argument(1, &to) { program_print("Usage: import-library NAMES.def OUT.lib"); return 2; }
+    if file_read_all(from.data, 1000000, &names) != 0 { program_print("Cannot read the names"); return 1; }
+    if !target_imports_read(&names, &imports) || !target_imports_archive(&imports, &library) { program_print("These are no names for an import library"); return 1; }
+    if file_write_atomic(to.data, library.data, library.length) != 0 { program_print("Cannot write the library"); return 1; }
+    return 0;
+}
+program_exit(import_library());

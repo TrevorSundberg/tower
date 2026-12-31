@@ -1,0 +1,143 @@
+import tower;
+import library.text_builder;
+import area_check;
+import build;
+import steps;
+
+// Programs that use windows, sound, files, processes, requests and graphics cards.
+//
+// tests/platform/programs.tower has the checks that every computer can run, because they bring
+// a window, sound and a message box of their own. tests/platform/desktop_programs.tower checks
+// the ones of Windows. Nothing here shows a window, plays a sound or touches the user's clipboard.
+//
+// What draws runs on SwiftShader on every computer, and once more on each graphics card that
+// the computer has. The engine does not see a new driver: use --fresh after installing one.
+
+fn area_devices(check: Check*): void {
+    var windows = check.system == CheckSystem.Windows;
+    if windows { windows_libraries(check); }
+    platform_program(check, "programs", "tests/platform/programs.tower", "tests/platform/scripted_targets.tower");
+    own_check(check, "programs", "program", {shows: "PROGRAM ALERT\nPASS program", ..default});
+    own_check(check, "programs", "files", {shows: "PASS files", ..default});
+    own_check(check, "programs", "process", {shows: "stdout\nstderr\nPASS processes", ..default});
+    own_check(check, "programs", "requests", {prints: "PASS requests\nPASS requests", ..default});
+    own_check(check, "programs", "closing", {prints: "nothing\nx", ..default});
+    own_check(check, "programs", "window", {shows: "PASS window", ..default});
+    own_check(check, "programs", "audio", {shows: "uses: a sound device\nPASS audio output", ..default});
+    own_check(check, "programs", "audio-policy", {shows: "PASS audio policy", ..default});
+    own_check(check, "programs", "audio-stress", {shows: "PASS audio stress", threads: 2, ..default});
+    own_check(check, "programs", "program-alert", {shows: "PASS alert", ..default});
+    own_check(check, "programs", "wide-products", {shows: "PASS wide products", ..default});
+    if windows {
+        platform_program(check, "desktop-programs", "tests/platform/desktop_programs.tower", "host/targets.tower");
+        own_check(check, "desktop-programs", "program", {name: "devices/program of Windows", shows: "PROGRAM ALERT\nPASS program", ..default});
+        own_check(check, "desktop-programs", "window", {name: "devices/window of Windows", shows: "PASS window", ..default});
+        own_check(check, "desktop-programs", "audio", {name: "devices/audio of Windows", shows: "uses: \nPASS audio output", ..default});
+        // All private window stations of a login share one clipboard.
+        own_check(check, "desktop-programs", "messages", {name: "devices/messages of Windows",
+            shows: "uses: a scripted clipboard\nPASS Windows messages", alone: "clipboard", ..default});
+    }
+    graphics(check);
+    // The backends of the other systems. Windows's come with the programs that need a person.
+    compiles_for(check, "windows", "x86_64-w64-windows-gnu", "tests/platform/windows_programs.tower", "host/targets.tower");
+    compiles_for(check, "macos", "arm64-apple-macos11", "tests/closing_conformance.tower", "host/targets.tower");
+    compiles_for(check, "linux", "x86_64-unknown-linux-gnu", "tests/platform/programs.tower", "tests/platform/scripted_targets.tower");
+}
+
+// A program with the backends that `targets` lists. Tower links it itself, on Windows without
+// the Windows SDK.
+fn platform_program(check: Check*, name: u8*, source: u8*, targets: u8*): void {
+    set(check, "platform", name); set(check, "source", source); set(check, "targets", targets);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/{source} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/{targets} --cc {clang}");
+    if check.system == CheckSystem.Windows {
+        line.text(" --link {repo}/bootstrap/windows-x64/lib/kernel32.lib --link {build}/devices/user32.lib --link {build}/devices/ucrtbase.lib");
+    }
+    line.text(" -o {build}/devices/{platform}{exe} --depfile {build}/devices/{platform}.d");
+    step(check, {name: "devices/{platform} (program)", run: line_text(&line), makes: "devices/{platform}{exe}",
+        depfile: "{build}/devices/{platform}.d", memory: 900, ..default});
+}
+fn compiles_for(check: Check*, system: u8*, target: u8*, source: u8*, targets: u8*): void {
+    set(check, "for", system); set(check, "target", target); set(check, "source", source); set(check, "targets", targets);
+    step(check, {name: "devices/compiles for {for}", makes: "devices/{for}.foundation", depfile: "{build}/devices/{for}.foundation.d", memory: 900,
+        run: "{tower} {scaffolding}/{source} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/{targets} --target {target} --emit foundation -o {build}/devices/{for}.foundation --depfile {build}/devices/{for}.foundation.d", ..default});
+}
+// What Tower's modules need from Windows.
+fn windows_libraries(check: Check*): void {
+    tool(check, "devices/import-library", "tools/import_library.tower");
+    windows_library(check, "user32");
+    windows_library(check, "ucrtbase");
+}
+fn windows_library(check: Check*, name: u8*): void {
+    set(check, "library", name);
+    step(check, {name: "devices/{library}.lib", makes: "devices/{library}.lib",
+        run: "{build}/devices/import-library{exe} {scaffolding}/targets/windows_{library}.def {build}/devices/{library}.lib", ..default});
+}
+
+// Runs one check of a program in a copy that has the step's folder for itself. See own_copy.tower.
+fn own_check(check: Check*, program: u8*, what: u8*, row: Step): void {
+    set(check, "platform", program); set(check, "what", what);
+    row.name = row.name ?? "devices/{what}";
+    row.run = "{build}/devices/{platform}{exe} alone {build}/devices/{platform}{exe} {what}";
+    step(check, row);
+}
+
+// ---- Graphics ----
+
+fn graphics(check: Check*): void {
+    var windows = check.system == CheckSystem.Windows;
+    // SwiftShader and the loader of Vulkan come with the browser of the tests.
+    set(check, "chromium", "{tools}/chromium");
+    set(check, "spirv", "{tools}/spirv-tools");
+    if windows {
+        // The loader has to lie beside the program.
+        step(check, {name: "devices/vulkan-1.dll", run: "{check} do copy {chromium}/vulkan-1.dll {build}/devices/vulkan-1.dll",
+            makes: "devices/vulkan-1.dll", ..default});
+    }
+    device_shader(check, "tests/gpu_draw_shaders.tower", "check_vertex");
+    device_shader(check, "tests/gpu_draw_shaders.tower", "check_fragment");
+    device_shader(check, "tests/gpu_draw_shaders.tower", "check_words");
+    device_shader(check, "tests/gpu_draw_shaders.tower", "check_image");
+    device_shader(check, "library/graphics/sprite_shader.tower", "sprite_vertex");
+    device_shader(check, "library/graphics/sprite_shader.tower", "sprite_pixel");
+    platform_program(check, "graphics-cards", "tests/platform/graphics_cards.tower", "host/targets.tower");
+    drawing_step(check, {name: "devices/screen without a driver", run: "{build}/devices/programs{exe} screen", shows: "PASS screen", ..default},
+        "VK_DRIVER_FILES=none.json VK_ICD_FILENAMES=none.json");
+    set(check, "platform", "programs"); set(check, "window", "");
+    drawing(check, "gpu-device", "PASS GPU device");
+    drawing(check, "gpu-screen", "PASS GPU screen");
+    drawing(check, "gpu-draw", "PASS GPU drawing");
+    drawing(check, "sprites", "PASS sprites");
+    if windows {
+        set(check, "platform", "desktop-programs"); set(check, "window", " in a window");
+        drawing(check, "gpu-device", "PASS GPU device");
+        drawing(check, "gpu-screen", "PASS GPU screen");
+    }
+}
+fn device_shader(check: Check*, source: u8*, entry: u8*): void {
+    set(check, "source", source); set(check, "entry", entry);
+    set(check, "shader", "{build}/devices/shaders/{entry}.spv");
+    step(check, {name: "devices/{entry} (shader)", makes: "{shader}", depfile: "{shader}.d",
+        run: "{tower} {scaffolding}/{source} --target vulkan1.1 --shader-tools {spirv} --entry {entry} --foundation {scaffolding}/foundation.tower -o {shader} --depfile {shader}.d", ..default});
+    step(check, {name: "devices/{entry} is valid", run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {shader}", silent: true, ..default});
+}
+// `environment` says which drivers the loader finds.
+fn drawing_step(check: Check*, row: Step, environment: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(environment);
+    if check.system != CheckSystem.Windows { line.text(" LD_LIBRARY_PATH={chromium}"); }
+    row.with = line_text(&line);
+    row.reads = check.system == CheckSystem.Windows ? "{build}/devices/shaders {build}/devices/vulkan-1.dll {chromium}/vk_swiftshader.dll"
+        : "{build}/devices/shaders {chromium}/libvulkan.so.1 {chromium}/libvk_swiftshader.so";
+    step(check, row);
+}
+// A check of the program {platform} on SwiftShader, and on every graphics card.
+fn drawing(check: Check*, what: u8*, pass: u8*): void {
+    set(check, "what", what); set(check, "pass", pass);
+    drawing_step(check, {name: "devices/{what}{window} on SwiftShader", run: "{build}/devices/{platform}{exe} {what}",
+        shows: "uses: SwiftShader\nCPU (software)\n{pass}", threads: 4, ..default},
+        "VK_DRIVER_FILES={chromium}/vk_swiftshader_icd.json VK_ICD_FILENAMES={chromium}/vk_swiftshader_icd.json");
+    drawing_step(check, {name: "devices/{what}{window} on every graphics card",
+        run: "{build}/devices/graphics-cards{exe} {build}/devices/{platform}{exe} {what}",
+        shows: "uses: \nPassed on every graphics card of this computer", ..default}, "");
+}

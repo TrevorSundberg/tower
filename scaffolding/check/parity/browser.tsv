@@ -1,0 +1,17 @@
+# The old tests of windows, sound, files, graphics cards, the browser and the download. See parity.tower.
+tower-platform-compile	devices/programs (program)
+tower-platform-program	devices/program
+tower-platform-files	devices/files
+tower-platform-process	devices/process	the child is the program itself
+tower-platform-requests	devices/requests	both runs in one step
+tower-platform-requests-again	devices/requests
+tower-platform-window	devices/window
+tower-platform-closing	devices/closing	both runs in one step
+tower-platform-closing-again	devices/closing
+tower-platform-audio	devices/audio
+tower-platform-audio-policy	devices/audio-policy
+tower-platform-audio-stress	devices/audio-stress
+tower-platform-program-alert	devices/program-alert
+tower-platform-screen	devices/screen without a driver
+tower-platform-compiles-windows	devices/compiles for windows
+tower-platform-compiles-mac	devices/compiles for macos
