@@ -33,6 +33,7 @@ struct JobLimits {
 extern fn GetStdHandle(kind: u32): void*;
 extern fn GetCurrentProcess(): void*;
 extern fn GetConsoleCP(): u32;
+extern fn GetConsoleWindow(): void*;
 extern fn DuplicateHandle(owner: void*, handle: void*, target: void*, copy: void**, access: u32, inherit: i32, flags: u32): i32;
 extern fn CreateFileW(name: u16*, access: u32, share: u32, security: void*, creation: u32, flags: u32, template: void*): void*;
 extern fn CloseHandle(handle: void*): i32;
@@ -195,8 +196,10 @@ export fn process_open(process: ChildProcess*, arguments: u8**, given: ProcessOp
     var flags: u32 = 524288 | 1024; // EXTENDED_STARTUPINFO_PRESENT, CREATE_UNICODE_ENVIRONMENT
     // A child using console handles needs the parent's console. When the
     // parent has none, CREATE_NO_WINDOW keeps console programs headless.
+    // So it does for a tree with files, unless the parent's console has no
+    // window either. Each new console is one more process, conhost.exe.
     var files = options.input != null && options.output != null;
-    if (options.tree && files) || GetConsoleCP() == 0 { flags |= 134217728; }
+    if GetConsoleCP() == 0 || (options.tree && files && GetConsoleWindow() != null) { flags |= 134217728; }
     if CreateProcessW(null, &wide[0], null, null, 1, flags, bits(void*, environment.data),
         options.folder == null ? null : &folder[0], &startup, &info) == 0 {
         var error = GetLastError();
