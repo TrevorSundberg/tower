@@ -6,8 +6,9 @@ import landing_rules;
 
 // Files as "git ls-tree -r -l -z" prints them. The blob of a file is a word of the test's.
 struct Files { list: TextBuilder; }
-fn Files_add(files: Files*, path: u8*, blob: u8*, size: u64): Files* {
-    files.list.text("100644 blob ").text(blob).text(" ").padded(size, 7, b' ').text("\t").text(path).byte(0);
+fn Files_add(files: Files*, path: u8*, blob: u8*, size: u64): Files* { return files.with_mode("100644", path, blob, size); }
+fn Files_with_mode(files: Files*, mode: u8*, path: u8*, blob: u8*, size: u64): Files* {
+    files.list.text(mode).text(" blob ").text(blob).text(" ").padded(size, 7, b' ').text("\t").text(path).byte(0);
     return files;
 }
 
@@ -75,9 +76,50 @@ test() {
 // A link, also when it has the same bytes as the file before. What main has already stays allowed.
 test() {
     var main: Files = default; main.add("a", "1", 1).add("b", "1", 1);
-    var next: Files = default; next.list.text("120000 blob 1       1\ta").byte(0); next.add("b", "1", 1);
+    var next: Files = default; next.with_mode("120000", "a", "1", 1).add("b", "1", 1);
     assert(refused(&main, &next, "a is a link"));
     assert(accepted(&next, &next) && accepted(&next, &main));
+}
+
+// Linux and macOS skip a hook that is not executable. Files with an ending are no hooks.
+test() {
+    var main: Files = default; main.with_mode("100755", ".githooks/pre-push", "1", 1).add("pre-push", "1", 1);
+    var next: Files = default; next.add(".githooks/pre-push", "1", 1).add("pre-push", "1", 1);
+    assert(refused(&main, &next, ".githooks/pre-push is not executable"));
+    var more: Files = default; more.add(".githooks/notes.txt", "1", 1).with_mode("100755", ".githooks/pre-push", "2", 1).add("pre-push", "2", 1);
+    assert(accepted(&main, &more) && accepted(&next, &next));
+}
+
+// Names that Windows can't have. What main has already stays allowed.
+test() {
+    var main: Files = default; main.add("a", "1", 1);
+    var bad: u8*[18] = {"docs/aux.md", "Con", "prn.tar.txt", "nul/x", "com1", "LPT9.log", "conin$", "aux .txt", "what?", "a:b", "a*", "a<b", "a>b", "a|b",
+        "say \"x\"", "back\\slash", "dot./x", "space /x"};
+    foreach (var name in &bad) {
+        var next: Files = default; next.add("a", "1", 1).add(name, "2", 1);
+        assert(refused(&main, &next, "Windows can't have"), name);
+        assert(accepted(&next, &next), name);
+    }
+    var good: u8*[12] = {"docs/auxiliary.md", "console", "com10", "com", "nul1", "x.con", "lpt/x", "a.b/c", ".gitignore", "two  spaces", " first", "~x"};
+    foreach (var name in &good) {
+        var next: Files = default; next.add("a", "1", 1).add(name, "2", 1);
+        assert(accepted(&main, &next), name);
+    }
+}
+
+// Windows and macOS take these for one file or one folder.
+test() {
+    var main: Files = default; main.add("docs/other", "1", 1).add("tools", "1", 1);
+    var file: Files = default; file.add("docs/OTHER", "2", 1).add("docs/other", "1", 1).add("tools", "1", 1);
+    assert(refused(&main, &file, "docs/OTHER and docs/other differ only in upper and lower case"));
+    var folder: Files = default; folder.add("Docs/new", "2", 1).add("docs/other", "1", 1).add("tools", "1", 1);
+    assert(refused(&main, &folder, "Docs/new and docs/other differ only"));
+    var both: Files = default; both.add("Tools/new", "2", 1).add("docs/other", "1", 1).add("tools", "1", 1);
+    assert(refused(&main, &both, "Tools/new and tools differ only"));
+    assert(accepted(&file, &file));
+    // Another case than before, and names that only begin in the same way.
+    var renamed: Files = default; renamed.add("docs/Other", "1", 1).add("docs/other.md", "2", 1).add("docs2/OTHER", "2", 1).add("tools", "1", 1);
+    assert(accepted(&main, &renamed));
 }
 
 // A checkout holds every file, also those with equal contents.

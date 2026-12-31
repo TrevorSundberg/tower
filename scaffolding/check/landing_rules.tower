@@ -1,17 +1,19 @@
 import tower;
 import library.byte_span;
 import library.text_builder;
+import library.vector;
 
-// What may get into main, by name and size, so that a clone stays small. Git keeps
-// everything forever, so each commit has to follow these rules, not only the last one.
+// What may get into main, by name, mode and size, so that a clone stays small and every system
+// can check it out. Git keeps everything forever, so each commit has to follow these rules, not
+// only the last one.
 
 var Mebibyte: u64 = 1048576;
 var NewFileLimit: u64 = Mebibyte;            // for a file that is new or changed
 var OldJournalLimit: u64 = 24 * Mebibyte;    // for text that was larger already
 var AllFilesLimit: u64 = 180 * Mebibyte;     // for a complete checkout
 
-// One file of a tree.
-struct TreeFile { path: ByteSpan; blob: ByteSpan; size: u64; link: bool; }
+// One file of a tree. mode is "100755" for a program, "120000" for a link, else "100644".
+struct TreeFile { path: ByteSpan; mode: ByteSpan; blob: ByteSpan; size: u64; }
 
 // The next file in what "git ls-tree -r -l -z" prints: "MODE TYPE BLOB   SIZE\tPATH\0".
 fn next_file(list: ByteSpan, at: usize*, file: TreeFile*): bool {
@@ -28,7 +30,7 @@ fn next_file(list: ByteSpan, at: usize*, file: TreeFile*): bool {
         var index = 0;
         foreach (var &word in &words) {
             if word.length == 0 { continue; }
-            if index == 0 { file.link = span_equal(*word, "120000"); }
+            if index == 0 { file.mode = *word; }
             if index == 2 { file.blob = *word; }
             if index == 3 { file.size = size_in(word); }
             index++;
@@ -55,14 +57,51 @@ fn path_order(left: ByteSpan, right: ByteSpan): i32 {
 }
 
 fn lower(c: u8): u8 { return c >= b'A' && c <= b'Z' ? c + 32 : c; }
-fn is_package(path: ByteSpan): bool {
-    var endings: u8*[14] = {".zip", ".7z", ".gz", ".tar", ".xz", ".bz2", ".zst", ".bundle", ".pack",
-        ".wasm", ".exe", ".dll", ".so", ".a"};
-    foreach (var ending in &endings) {
-        var length = text_length(ending);
-        var same = path.length >= length;
-        for (var i: usize = 0; same && i < length; i++) { same = lower(path.data[path.length - length + i]) == ending[i]; }
+// One of these words, in capitals or not.
+fn is_one_of(text: ByteSpan, words: u8*): bool {
+    var list = span_split(words, " ");
+    foreach (var &word in &list) {
+        var same = word.length == text.length;
+        for (var i: usize = 0; same && i < text.length; i++) { same = lower(text.data[i]) == word.data[i]; }
         if same { return true; }
+    }
+    return false;
+}
+// What comes after the last of these characters. The whole text if there is none.
+fn after_last(text: ByteSpan, mark: u8): ByteSpan {
+    var at = text.length;
+    while at > 0 && text.data[at - 1] != mark { at--; }
+    return span_slice(text, at, text.length);
+}
+fn is_package(path: ByteSpan): bool {
+    return span_contains(path, ".") && is_one_of(after_last(path, b'.'), "zip 7z gz tar xz bz2 zst bundle pack wasm exe dll so a");
+}
+
+// Git for Windows writes no file with one of these characters in its name, with a dot or a space
+// at the end, or with the name of a device, whatever follows its first dot.
+fn windows_refuses(path: ByteSpan): bool {
+    var parts = span_split(path, "/");
+    foreach (var &part in &parts) {
+        var name = *part; var end = name.length;
+        for (var i: usize = 0 .. name.length) {
+            var c = name.data[i];
+            if c < 32 || span_contains("<>:\"|?*\\", {data: &c, length: 1}) { return true; }
+            if c == b'.' && end == name.length { end = i; }
+        }
+        if span_ends_with(name, ".") || span_ends_with(name, " ") { return true; }
+        while end > 0 && name.data[end - 1] == b' ' { end--; }
+        if is_one_of(span_slice(name, 0, end), "con conin$ conout$ prn aux nul com1 com2 com3 com4 com5 com6 com7 com8 com9 lpt1 lpt2 lpt3 lpt4 lpt5 lpt6 lpt7 lpt8 lpt9") { return true; }
+    }
+    return false;
+}
+// Two names, or the folders in front of them, that differ only in upper and lower case.
+fn differs_in_case(left: ByteSpan, right: ByteSpan): bool {
+    var differs = false;
+    for (var i: usize = 0;; i++) {
+        var left_ends = i >= left.length || left.data[i] == b'/'; var right_ends = i >= right.length || right.data[i] == b'/';
+        if differs && left_ends && right_ends { return true; }
+        if i >= left.length || i >= right.length || lower(left.data[i]) != lower(right.data[i]) { return false; }
+        differs = differs || left.data[i] != right.data[i];
     }
     return false;
 }
@@ -74,11 +113,12 @@ fn write_size(out: TextBuilder*, size: u64): void { out.fixed(convert(f64, size)
 fn tree_faults(before: ByteSpan, after: ByteSpan, owner: bool, out: TextBuilder*): void {
     var old: TreeFile = default; var file: TreeFile = default;
     var old_at: usize = 0; var at: usize = 0; var total: u64 = 0;
+    var names: vector(ByteSpan) = default; defer vector_dispose(&names);     // the new ones
     var have_old = next_file(before, &old_at, &old);
     var have = next_file(after, &at, &file);
     while have || have_old {
         var order = !have ? -1 : (!have_old ? 1 : path_order(old.path, file.path));
-        var same = order == 0 && span_equal(old.blob, file.blob) && old.link == file.link;
+        var same = order == 0 && span_equal(old.blob, file.blob) && span_equal(old.mode, file.mode);
         var path = order < 0 ? old.path : file.path;
         if !same && !owner && span_equal(path, "todo.txt") {
             out.text("  todo.txt: only the owner changes it. \"git restore --staged todo.txt\" takes it out of a commit.\n");
@@ -87,6 +127,7 @@ fn tree_faults(before: ByteSpan, after: ByteSpan, owner: bool, out: TextBuilder*
         if order >= 0 {
             total += file.size;
             if !same { file_faults(&file, order == 0 ? old.size : 0, out); }
+            if order > 0 && !vector_push(&names, file.path) { trap("No memory left", 0); }
             have = next_file(after, &at, &file);
         }
         if order <= 0 { have_old = next_file(before, &old_at, &old); }
@@ -96,6 +137,17 @@ fn tree_faults(before: ByteSpan, after: ByteSpan, owner: bool, out: TextBuilder*
         write_size(out, total);
         out.text(". The limit is ").value(AllFilesLimit / Mebibyte).text(" MiB.\n");
     }
+    foreach (var &name in &names) {
+        if windows_refuses(name) { out.text("  ").text(name).text(": Windows can't have a file with this name, so nobody there could check main out.\n"); }
+    }
+    at = 0;
+    while next_file(after, &at, &file) {
+        foreach (var &name in &names) {
+            if !differs_in_case(name, file.path) { continue; }
+            out.text("  ").text(name).text(" and ").text(file.path).text(" differ only in upper and lower case. Windows and macOS can't have both.\n");
+            name.length = 0;        // Once is enough
+        }
+    }
 }
 
 // One file that is new, or was `before` bytes long and has changed.
@@ -104,9 +156,13 @@ fn file_faults(file: TreeFile*, before: u64, out: TextBuilder*): void {
         out.text("  ").text(file.path).text(": archives and compiled files belong into a release, not into Git.\n");
         return;
     }
-    if file.link {
+    if span_equal(file.mode, "120000") {
         out.text("  ").text(file.path).text(" is a link. On Windows, Git writes a file with only a path in it instead. Put a copy there.\n");
         return;
+    }
+    // Files on Windows have no such mode, so nobody there would notice.
+    if span_starts_with(file.path, ".githooks/") && !span_contains(after_last(file.path, b'/'), ".") && !span_equal(file.mode, "100755") {
+        out.text("  ").text(file.path).text(" is not executable, so Linux and macOS would skip it. \"git update-index --chmod=+x ").text(file.path).text("\" repairs that.\n");
     }
     if file.size <= NewFileLimit { return; }
     var journal = before > NewFileLimit && span_ends_with(file.path, ".md");
