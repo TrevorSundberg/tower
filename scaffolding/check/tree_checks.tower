@@ -52,8 +52,10 @@ fn child(words: vector(u8*)*): i32 {
         platform_write(1, text.data, text.length);
         return 0;
     }
-    if word == "there" { print_text("there"); return file_exists(path) ? 0 : 3; }
-    if word == "folder" { print_text("made"); return directory_create(path) == 0 && put_file(words.data[3], "x") ? 0 : 3; }
+    // These get a folder and a name in it. A row that names a file which Git does not have is a mistake.
+    if word == "there" { print_text("there"); return file_exists(plain_text(plain_text(path, "/"), words.data[3])) ? 0 : 3; }
+    if word == "add" { print_text("wrote"); return put_file(plain_text(plain_text(path, "/"), words.data[3]), "x") && put_file(words.data[4], "x") ? 0 : 3; }
+    if word == "folder" { print_text("made"); return directory_create(plain_text(plain_text(path, "/"), words.data[3])) == 0 && put_file(words.data[4], "x") ? 0 : 3; }
     if word == "case" {
         // Reads a file in a folder, and gives it the name with which it was asked for.
         var line: TextBuilder = default; defer line.dispose();
@@ -68,7 +70,7 @@ fn child(words: vector(u8*)*): i32 {
         platform_write(1, text.data, text.length);
         return 0;
     }
-    if word == "write" { print_text("wrote"); return put_file(path, "x") && (words.length < 4 || put_file(words.data[3], "x")) ? 0 : 3; }
+    if word == "write" { print_text("wrote"); return put_file(path, "x") ? 0 : 3; }
     if word == "wait" {
         // Says that it runs, and goes on when it may.
         put_file(plain_text(path, "-runs"), "");
@@ -107,14 +109,14 @@ fn small_table(check: Check*, state: u8*): bool {
     if !get_file(filled(check, null, "{repo}/table.txt"), &text) { return true; }
     if text.data == "none" { return false; }
     if text.data == "spoil" {
-        step(check, {name: "t/spoil", run: "{first} child write {repo}/sub/new.txt {build}/x", shows: "wrote", makes: "x", ..default});
+        step(check, {name: "t/spoil", run: "{first} child add {state} files/sub/new.txt {build}/x", shows: "wrote", makes: "x", ..default});
         step(check, {name: "t/later", run: "{first} child read {build}/x", shows: "x", ..default});
     }
     if text.data == "dots" { step(check, {name: "t/dots", run: "{first} child dots {repo} {build}/dots.d", shows: "text", depfile: "{build}/dots.d", ..default}); }
-    if text.data == "case" { step(check, {name: "t/case", run: "{first} child case {repo} SUB/b.txt {build}/case.d", depfile: "{build}/case.d", ..default}); }
+    if text.data == "case" { step(check, {name: "t/case", run: "{first} child case {repo} SUB/b.txt {build}/case.d", silent: true, depfile: "{build}/case.d", ..default}); }
     if text.data == "missing" { step(check, {name: "t/missing", run: "{first} child read {repo}/a.txt", reads: "{repo}/sub/bb.txt", shows: "text", ..default}); }
-    if text.data == "folder" { step(check, {name: "t/folder", run: "{first} child folder {repo}/extra/folder {build}/x", shows: "made", makes: "x", ..default}); }
-    if text.data == "held" { step(check, {name: "t/held", run: "{first} child there {repo}/sub/held.exe", shows: "there", ..default}); }
+    if text.data == "folder" { step(check, {name: "t/folder", run: "{first} child folder {state} files/extra/folder {build}/x", shows: "made", makes: "x", ..default}); }
+    if text.data == "held" { step(check, {name: "t/held", run: "{first} child there {repo}/sub held.exe", shows: "there", ..default}); }
     if text.data == "site" { step(check, {name: "t/site", run: "{first} child write {build}/site/page.html", makes: "site", ..default}); }
     if text.data == "wait" { step(check, {name: "t/wait", run: "{first} child wait {state}/../go", shows: "waited", ..default}); }
     if text.data == "stop" {
@@ -220,7 +222,8 @@ fn new_repository(tester: Tester*): u8* {
         .text(check.arm64 && check.system != CheckSystem.Windows ? "-arm64" : "-x64");
     tester.compiler(plain_text(tester.clone, compiler.c_text()));
     tester.put("/scaffolding/check/check.tower", ""); tester.put("/scaffolding/check/table.tower", "");
-    tester.put("/scaffolding/foundation.tower", "");
+    tester.put("/scaffolding/foundation.tower", ""); tester.put("/scaffolding/host/tool_targets.tower", "");
+    tester.put(plain_text(compiler.c_text(), "/lib/kernel32.lib"), "");
     tester.put("/a.txt", "text a"); tester.put("/sub/b.txt", "text b"); tester.put("/.gitignore", "ignored*\n");
     tester.git("git init --quiet --initial-branch=main");
     tester.git("git add -A");
@@ -379,7 +382,7 @@ fn check_names(tester: Tester*): void {
     tester.put("/table.txt", "case");
     if one { tester.run("t/case", null, 1, "FAILED t/case: it read \n/files/SUB/b.txt, but Git has no file of that name"); }
     tester.put("/table.txt", "nothing");
-    tester.run("--tree", tree, one ? 2 : 0, one ? "This disk does not keep all files as Git has them:\n    A.txt" : "Passed: 0 steps ran, 2 results were still valid");
+    tester.run("--tree", tree, one ? 2 : 0, one ? "This disk does not keep all files as Git has them:\n    a.txt" : "Passed: 0 steps ran, 2 results were still valid");
     tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
 }
 // What happens when somebody writes into the private copy, or another version has prepared it.
@@ -464,14 +467,15 @@ fn check_several(tester: Tester*): void {
     tester.wants(&process, output, 0, "Passed: 1 step ran, 2 results were still valid");
     tester.wants(&second, other, 0, "Another check of this clone is running\nPassed: 1 step ran, 2 results were still valid");
 
-    // Somebody asks to stop: what runs may end, and nothing new starts. No other clone is here.
+    // Main moves while a step runs. That one may end, and nothing new starts. No other clone is here.
     tester.put("/table.txt", "stop");
     tester.git("git add -A");
     var tree = tester.git("git write-tree");
     tester.run("--moved", tree, 3, "Stopped: 1 step ran, 2 results were still valid");
     assert(!span_contains({data: tester.text.data, length: tester.text.length}, "nother clone"), "nobody else runs anything");
 }
-fn say_moved(context: void*): bool { return true; }
+// The step that waits for the end of this check has begun.
+fn say_moved(context: void*): bool { return file_exists(bits(Tester*, context).kept("/stop-runs")); }
 
 fn tree_checks(): i32 {
     var words: vector(u8*) = default;
@@ -486,15 +490,17 @@ fn tree_checks(): i32 {
     }
     if span_ends_with(group, ".tower") { return compile(&words); }
     if words.length == 1 && group != "files" { return print_small_table(group); }
+    var tester: Tester = {base: plain_text(getenv_or("TMPDIR", getenv_or("TEMP", "/tmp")), "/tree"), ..default};
     if group == "files" {
         for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }
         words.length--;
         if words.length != 2 || words.data[0] != "--moved" { return check_files(&words); }
-        var request: TreeRequest = {repository: find_repository(null, null), tree: words.data[1], moved: say_moved, context: null};
+        directory_scan(plain_text(tester.base, "/checks"), &tester, find_state_folder);
+        var request: TreeRequest = {repository: find_repository(null, null), tree: words.data[1], moved: say_moved, context: &tester};
         match check_tree(&request) { TreeVerdict.Passed => { return 0; } TreeVerdict.Failed => { return 1; } TreeVerdict.Moved => { return 3; } _ => { return 2; } }
     }
     if words.length != 2 { program_print("Usage: tree-checks GROUP PATH-OF-THIS-PROGRAM"); return 2; }
-    var tester: Tester = {me: words.data[1], base: plain_text(getenv_or("TMPDIR", getenv_or("TEMP", "/tmp")), "/tree"), ..default};
+    tester.me = words.data[1];
     if group == "edits" { check_edits(&tester); }
     else if group == "repairs" { check_repairs(&tester); }
     else if group == "several" { check_several(&tester); }
