@@ -48,6 +48,8 @@ export fn checker_leave(): void { caller_leave(); }
 export fn __asan_init(): void {}
 export fn __asan_register_globals(first: Global*, count: usize): void { globals_add(first, count); }
 export fn checker_stack_renew(low: u64, size: u64): void { mark(low, size, MarkUsable); }
+// See race_system_watch_end. Threads that nobody waits for are a matter of the race checker.
+export fn started_left(): void {}
 
 // Accesses. Almost all are to 8 bytes that the program may use completely.
 [optimize(OptimizeAlwaysInline)]
