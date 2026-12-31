@@ -206,6 +206,7 @@ fn step_key(engine: Engine*, work: Work*): Digest {
         mix_shared(shared, &state, file_path(engine.files, number));
         mix_digest(&state, &digest);
     }
+    if work.job.system != null { mix_digest(&state, &shared.machines); }
     return finish_digest(&state);
 }
 // The contents of a list of files. False if one of them is made by a step that has not

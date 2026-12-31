@@ -570,7 +570,14 @@ fn check_order(tester: Tester*, base: u8*): void {
 fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
     var check: Check = {system: CheckSystem.Windows, ..default};
     engine.check = &check;
-    step.job.system = "linux-x64";
+    // Another emulator could judge its own steps differently, but no others.
+    var keys: Digest[4];
+    for (var i = 0 .. 4) {
+        engine.shared.machines.words[0] = convert(u64, i / 2);
+        step.job.system = i % 2 == 0 ? null : "linux-x64";
+        keys[i] = step_key(engine, step);
+    }
+    assert(same_digest(&keys[0], &keys[2]) && !same_digest(&keys[1], &keys[3]), "only steps with a machine depend on the emulator");
     engine.computer.memory = 32768 * Megabyte;
     engine.computer.free_memory = MachineRoom - 1;
     assert(!has_room(engine, step), "too little memory for a machine");

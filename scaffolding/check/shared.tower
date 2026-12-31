@@ -31,6 +31,7 @@ struct Shared {
     folder: u8*;                // ".../check/common", or null if nothing is shared
     clone: u8*;                 // NAME-ID. It is in every path of this clone, however that is written
     engine: Digest;             // the files that decide how steps run and when they pass
+    machines: Digest;           // those that run a step for another system
     repo: u8*;                  // {repo}, or null
     look: Digest;               // of {repo} before the check. See folder_look
 }
@@ -52,15 +53,20 @@ fn shared_open(shared: Shared*, files: Files*, state: u8*, sources: u8*): void {
     shared.folder = check_copy(line.span());
     var own = state + start;
     shared.clone = check_copy(own);
+    shared.engine = sources_digest(files, sources, "engine digests results store shared order depfile steps");
+    shared.machines = sources_digest(files, sources, "emulated machines emulator emulator_protocol");
+}
+fn sources_digest(files: Files*, folder: u8*, modules: u8*): Digest {
     var hash: Sha256; sha256_init(&hash);
-    var names = span_split("engine digests results store shared order depfile steps emulated machines emulator emulator_protocol", " ");
+    var line: TextBuilder = default; defer line.dispose();
+    var names = span_split(modules, " ");
     foreach (var &name in &names) {
         line.clear();
-        line.text(sources).text("/").text(*name).text(".tower");
+        line.text(folder).text("/").text(*name).text(".tower");
         var digest = file_digest(files, file_number(files, line.span()));
         mix_digest(&hash, &digest);
     }
-    shared.engine = finish_digest(&hash);
+    return finish_digest(&hash);
 }
 
 // A text for a key, the same in every clone.
