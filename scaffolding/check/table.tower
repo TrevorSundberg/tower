@@ -1,75 +1,11 @@
 import tower;
-import library.byte_span;
-import library.computer;
-import library.file_system;
-import library.file_tree;
-import library.libc;
-import library.text_builder;
 import areas;
 import steps;
+import values;
 
 // The whole table for this computer. `state` is the folder of this check.
-
-// "~/.cache/tower", with "/" on every system. Null if there is no home folder.
-fn cache_folder(system: CheckSystem): u8* {
-    var home = getenv_or(system == CheckSystem.Windows ? "USERPROFILE" : "HOME", null) ?? return null;
-    return plain_text(home, "/.cache/tower");
-}
-fn plain_text(path: u8*, rest: u8*): u8* {
-    var line: TextBuilder = default; defer line.dispose();
-    line.text(path);
-    for (var i: usize = 0 .. line.buffer.length) { if line.buffer.data[i] == b'\\' { line.buffer.data[i] = b'/'; } }
-    line.text(rest);
-    return check_copy(line.span());
-}
-fn this_system(check: Check*): void {
-    var computer: Computer = default;
-    computer_look(&computer);
-    check.system = computer.system == ComputerSystem.Windows ? CheckSystem.Windows
-        : computer.system == ComputerSystem.Linux ? CheckSystem.Linux : CheckSystem.MacOS;
-    check.arm64 = computer.arm64;
-}
-
-// What every row can use.
-fn common_values(check: Check*, state: u8*): bool {
-    this_system(check);
-    var windows = check.system == CheckSystem.Windows;
-    var cache = cache_folder(check.system) ?? return false;
-    set(check, "state", state);
-    set(check, "cache", cache);
-    set(check, "repo", "{state}/files");
-    set(check, "scaffolding", "{repo}/scaffolding");
-    set(check, "build", "{state}/build");
-    set(check, "exe", windows ? ".exe" : "");
-    set(check, "windows", plain_text(getenv_or("SYSTEMROOT", "C:/Windows"), ""));
-    set(check, "triple", windows ? (check.arm64 ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc")
-        : check.system == CheckSystem.Linux ? (check.arm64 ? "aarch64-unknown-linux-gnu" : "x86_64-unknown-linux-gnu")
-        : (check.arm64 ? "arm64-apple-macos11" : "x86_64-apple-macos11"));
-    set(check, "own-triple", "{triple}"); // a row may set {triple} to another target
-    set(check, "system", windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos");
-    set(check, "first", check.arm64 ? "{repo}/bootstrap/{system}-arm64/tower{exe}" : "{repo}/bootstrap/{system}-x64/tower{exe}");
-    set(check, "tower", "{build}/compiler/tower{exe}");
-    set(check, "check", "{build}/check/helpers{exe}");
-    set(check, "table", "{state}/program/check{exe}");
-    var tools = getenv_or("TOWER_TOOLS", null);
-    set(check, "tools", tools == null ? "{cache}/tools" : plain_text(tools, ""));
-    // Until a row downloads them.
-    set(check, "llvm", windows ? "{cache}/llvm-19.1.1" : "/usr/lib/llvm-19");
-    set(check, "clang", "{llvm}/bin/clang{exe}");
-    set(check, "node", "node");
-    return true;
-}
 fn fill_table(check: Check*, state: u8*): bool {
     if !common_values(check, state) { return false; }
     areas(check);
     return true;
-}
-// PATH for the steps: LLVM, whose library the compiler loads, and the system.
-fn step_path(check: Check*): u8* {
-    if check.system != CheckSystem.Windows { return filled(check, null, "{llvm}/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"); }
-    var line: TextBuilder = default; defer line.dispose();
-    var root = value_of(check, "windows");
-    line.text(value_of(check, "llvm")).text("/bin;").text(root).text("/System32;").text(root);
-    for (var i: usize = 0 .. line.buffer.length) { if line.buffer.data[i] == b'/' { line.buffer.data[i] = b'\\'; } }
-    return check_copy(line.span());
 }

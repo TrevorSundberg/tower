@@ -1,0 +1,256 @@
+import tower;
+import library.testing;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.platform;
+import library.process_environment;
+import library.program;
+import library.text_builder;
+import library.threads;
+import library.vector;
+import order;
+import programs;
+import steps;
+import tree;
+import tree_types;
+import values;
+
+// Checks a small repository from beginning to end. This program has all the roles:
+//
+//     tree-checks PATH-OF-THIS-PROGRAM    changes the repository and looks at what a check does
+//     ... files [OPTIONS]                 what a user starts in the repository
+//     ... FILE/check.tower -o PROGRAM     its compiler, which only copies itself
+//     ... --inside STATE TREE             so this is its check program too, with small_table
+//     ... child WORD                      the steps of that table
+//
+// It writes only into the folder for temporary files. Git has to be in PATH.
+
+fn pause(milliseconds: u64): void { thread_sleep_until(clock_now() + milliseconds * 1000000); }
+fn print_text(text: u8*): void { platform_write(1, text, strlen(text)); }
+fn get_file(path: u8*, out: ByteBuffer*): bool { return file_read_all(path, 1 << 30, out) == 0; }
+fn put_file(path: u8*, text: u8*): bool {
+    var parent: ByteBuffer = default; defer bytes_dispose(&parent);
+    if bytes_assign_text(&parent, path, strlen(path)) && path_parent(&parent) { directory_create(parent.data); }
+    return file_write_atomic(path, text, strlen(text)) == 0;
+}
+fn wait_for_file(path: u8*): bool {
+    for (var i = 0 .. 3000) { if file_exists(path) { return true; } pause(10); }
+    return false;
+}
+
+fn child(words: vector(u8*)*): i32 {
+    var word = words.data[1]; var path = words.data[2];
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if word == "read" {
+        if !get_file(path, &text) { print_text("cannot read it"); return 3; }
+        platform_write(1, text.data, text.length);
+        return 0;
+    }
+    if word == "write" { print_text("wrote"); return put_file(path, "x") ? 0 : 3; }
+    if word == "wait" {
+        // Says that it runs, and goes on when it may.
+        put_file(plain_text(path, "-runs"), "");
+        if !wait_for_file(path) { return 3; }
+        print_text("waited");
+        return words.length < 4 || put_file(words.data[3], "x") ? 0 : 3;
+    }
+    return 4;
+}
+fn compile(words: vector(u8*)*): i32 {
+    var program: ByteBuffer = default; defer bytes_dispose(&program);
+    var folder: ByteBuffer = default; defer bytes_dispose(&folder);
+    var output: u8* = null; var depfile: u8* = null;
+    var check: Check = default;
+    this_system(&check);
+    for (var i: usize = 1; i + 1 < words.length; i++) {
+        if words.data[i] == "-o" { output = words.data[i + 1]; }
+        if words.data[i] == "--depfile" { depfile = words.data[i + 1]; }
+    }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(output).text(": ").text(words.data[0]).text("\n");
+    return executable_directory(&folder) && get_file(plain_text(folder.data, check.system == CheckSystem.Windows ? "/tower.exe" : "/tower"), &program)
+        && file_write_atomic(output, program.data, program.length) == 0
+        && file_set_executable(output) == 0 && put_file(depfile, line.c_text()) ? 0 : 3;
+}
+// table.txt in the repository says what else there is to do.
+fn small_table(check: Check*, state: u8*): bool {
+    if !common_values(check, state) { return false; }
+    step(check, {name: "t/a", run: "{first} child read {repo}/a.txt", shows: "text", ..default});
+    step(check, {name: "t/b", run: "{first} child read {repo}/sub/b.txt", shows: "text", ..default});
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if !get_file(filled(check, null, "{repo}/table.txt"), &text) { return true; }
+    if text.data == "spoil" { step(check, {name: "t/spoil", run: "{first} child write {repo}/sub/new.txt", shows: "wrote", ..default}); }
+    if text.data == "wait" { step(check, {name: "t/wait", run: "{first} child wait {state}/../go", shows: "waited", ..default}); }
+    if text.data == "stop" {
+        step(check, {name: "t/1", run: "{first} child wait {state}/stop", shows: "waited", ..default});
+        step(check, {name: "t/2", run: "{first} child read {build}/x", shows: "x", ..default});
+        step(check, {name: "t/x", run: "{first} child wait {state}/stop {build}/x", makes: "x", ..default});
+    }
+    return true;
+}
+
+struct Tester { me: u8*; base: u8*; clone: u8*; state: u8*; text: ByteBuffer; }
+fn Tester_put(tester: Tester*, name: u8*, text: u8*): void { assert(put_file(plain_text(tester.clone, name), text), "write a file"); }
+fn Tester_environment(tester: Tester*, environment: Environment*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    assert(environment.inherit() && environment.change(line.text("TOWER_CHECK=").text(tester.base).text("/checks").span()), "an environment");
+}
+fn Tester_git(tester: Tester*, text: u8*): u8* {
+    var words: vector(u8*) = default; defer vector_dispose(&words);
+    var parts = span_split(text, " ");
+    foreach (var &part in &parts) { add_text(&words, check_copy(*part)); }
+    if !vector_push(&words, null) { trap("no memory", 0); }
+    var environment: Environment = default; defer environment.dispose();
+    tester.environment(&environment);
+    var options: ProcessOptions = {folder: tester.clone, environment: environment.list(), ..default};
+    var status = run_captured(words.data, &options, plain_text(tester.base, "/git.txt"), &tester.text);
+    if status != 0 { platform_write(1, tester.text.data, tester.text.length); trap("Git failed", 0); }
+    trim_lines(&tester.text);
+    return check_copy({data: tester.text.data, length: tester.text.length});
+}
+fn Tester_start(tester: Tester*, option: u8*, value: u8*, output: u8*, process: ChildProcess*): void {
+    var words: u8*[5] = {tester.me, "files", option, value, null};
+    var environment: Environment = default; defer environment.dispose();
+    tester.environment(&environment);
+    var options: ProcessOptions = {folder: tester.clone, environment: environment.list(), output: output, tree: true, ..default};
+    assert(process_open(process, &words[0], &options), "start a check");
+}
+fn Tester_wants(tester: Tester*, process: ChildProcess*, output: u8*, status: i32, wanted: u8*): void {
+    assert(process_wait(process) && get_file(output, &tester.text), "run a check");
+    var text: ByteSpan = {data: tester.text.data, length: tester.text.length};
+    var lines = span_lines(wanted);
+    foreach (var &line in &lines) {
+        if process.status == status && span_contains(text, *line) { continue; }
+        var message: TextBuilder = default; defer message.dispose();
+        message.format("The check ended with status {} instead of {}, or did not print: {}\n").value(process.status).value(status).text(*line);
+        print_text(message.c_text());
+        platform_write(1, text.data, text.length);
+        trap("The check did something else", 0);
+    }
+}
+fn Tester_run(tester: Tester*, option: u8*, value: u8*, status: i32, wanted: u8*): void {
+    var output = plain_text(tester.base, "/output.txt");
+    var process: ChildProcess = default;
+    tester.start(option, value, output, &process);
+    tester.wants(&process, output, status, wanted);
+}
+fn Tester_kept(tester: Tester*, name: u8*): u8* { return plain_text(tester.state, name); }
+fn find_state_folder(context: void*, name: u8*, status: FileStatus*): void {
+    var tester = bits(Tester*, context);
+    if status.directory { tester.state = plain_text(plain_text(tester.base, "/checks/"), name); }
+}
+fn time_of(path: u8*): i64 {
+    var status: FileStatus = default;
+    assert(file_status(path, &status) == 0, "a file is there");
+    return status.modified;
+}
+
+fn check_repository(tester: Tester*): void {
+    assert(tree_remove(tester.base) == 0 && directory_create(plain_text(tester.base, "/checks")) == 0, "an empty folder");
+    tester.clone = plain_text(tester.base, "/small clone");
+    // Everything that make_program names, and a few files.
+    var check: Check = default;
+    this_system(&check);
+    var compiler: TextBuilder = default; defer compiler.dispose();
+    compiler.text("/bootstrap/").text(check.system == CheckSystem.Windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos")
+        .text(check.arm64 ? "-arm64/tower" : "-x64/tower").text(check.system == CheckSystem.Windows ? ".exe" : "");
+    tester.put("/scaffolding/check/check.tower", "small_table");
+    tester.put("/scaffolding/foundation.tower", "");
+    tester.put("/a.txt", "text a"); tester.put("/sub/b.txt", "text b"); tester.put("/.gitignore", "ignored*\n");
+    var program: ByteBuffer = default; defer bytes_dispose(&program);
+    var path = plain_text(tester.clone, compiler.c_text());
+    assert(put_file(path, "") && get_file(tester.me, &program) && file_write_atomic(path, program.data, program.length) == 0 && file_set_executable(path) == 0, "a compiler");
+    tester.git("git init --quiet --initial-branch=main");
+    tester.git("git add -A");
+    tester.git("git -c user.name=check -c user.email=check@example.invalid commit --quiet -m small");
+    var first = tester.git("git rev-parse HEAD^{tree}");
+
+    tester.run(null, null, 0, "Passed: 2 steps ran, 0 results were still valid");
+    tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
+    directory_scan(plain_text(tester.base, "/checks"), tester, find_state_folder);
+    var kept = time_of(tester.kept("/files/sub/b.txt"));
+
+    // A check was killed while Git worked: its locks are left, and a file that is in no tree.
+    assert(put_file(tester.kept("/git/index.lock"), "") && put_file(tester.kept("/git/clone.index.lock"), "")
+        && put_file(tester.kept("/files/sub/half.txt"), "x") && file_remove(tester.kept("/git/files.txt")) == 0, "what a killed check leaves");
+    tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
+    assert(!file_exists(tester.kept("/files/sub/half.txt")), "only what is in the tree");
+
+    // Edited, new, ignored and removed files. Git's own state in the clone stays as it is.
+    tester.put("/a.txt", "text 2"); tester.put("/new.txt", "new"); tester.put("/ignored.txt", "x");
+    var index: ByteBuffer = default; defer bytes_dispose(&index);
+    assert(get_file(plain_text(tester.clone, "/.git/index"), &index), "read the index");
+    tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");
+    assert(get_file(plain_text(tester.clone, "/.git/index"), &tester.text) && bytes_compare(index.data, index.length, tester.text.data, tester.text.length) == 0, "the index of the clone");
+    assert(file_exists(tester.kept("/files/new.txt")) && !file_exists(tester.kept("/files/ignored.txt")), "new files, but not ignored ones");
+    assert(time_of(tester.kept("/files/sub/b.txt")) == kept, "a file that did not change is not written again");
+    assert(file_remove(plain_text(tester.clone, "/new.txt")) == 0, "remove a file");
+    tester.run("t/b", null, 0, "Passed: 0 steps ran, 1 result was still valid");
+    assert(!file_exists(tester.kept("/files/new.txt")), "removed files");
+    // A tree that Git has, whatever the files are.
+    tester.run("--tree", first, 0, "Passed: 0 steps ran, 2 results were still valid");
+    tester.run("--list", null, 0, "t/a\nt/b");
+    tester.run("t/c", null, 2, "No step has a name that begins with t/c");
+    tester.run("--strict", null, 0, "Strictly passed: 2 steps ran");
+
+    // A step that writes into the files under test. Nothing of that run counts.
+    tester.put("/a.txt", "text 3");
+    tester.put("/table.txt", "spoil");
+    tester.run(null, null, 1, "FAILED: a step wrote into {repo}\nsub/new.txt (new), while this ran: \nt/spoil\nFAILED: 2 steps ran, 1 result was still valid");
+    assert(!file_exists(tester.kept("/files/sub/new.txt")), "it is gone again");
+    tester.put("/table.txt", "nothing");
+    tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");
+    // Somebody else who writes into the private copy.
+    assert(put_file(tester.kept("/files/a.txt"), "text 4") && file_remove(tester.kept("/files/sub/b.txt")) == 0, "change the private copy");
+    tester.run(null, null, 0, "Something wrote into the files under test\n    a.txt\n    sub/b.txt\nPassed: 0 steps ran, 2 results were still valid");
+    assert(get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 3") && file_exists(tester.kept("/files/sub/b.txt")), "they are back");
+
+    // Two checks of one clone: the second waits. The files of the first stay as they were.
+    tester.put("/table.txt", "wait");
+    var process: ChildProcess = default; var second: ChildProcess = default;
+    var output = plain_text(tester.base, "/first.txt"); var other = plain_text(tester.base, "/second.txt");
+    tester.start(null, null, output, &process);
+    assert(wait_for_file(plain_text(tester.base, "/checks/go-runs")), "the first one runs");
+    tester.put("/a.txt", "text 5");
+    tester.start(null, null, other, &second);
+    for (var i = 0 .. 3000) { if get_file(other, &tester.text) && tester.text.length != 0 { break; } pause(10); }
+    assert(!process_ended(&second) && get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 3"), "the second one waits");
+    assert(put_file(plain_text(tester.base, "/checks/go"), ""), "go on");
+    tester.wants(&process, output, 0, "Passed: 1 step ran, 2 results were still valid");
+    tester.wants(&second, other, 0, "Another check of this clone is running\nPassed: 1 step ran, 2 results were still valid");
+
+    // Somebody asks to stop: what runs may end, and nothing new starts.
+    tester.put("/table.txt", "stop");
+    tester.git("git add -A");
+    var tree = tester.git("git write-tree");
+    tester.run("--moved", tree, 3, "Stopped: 2 steps ran, 2 results were still valid");
+}
+fn say_moved(context: void*): bool { return true; }
+
+fn tree_checks(): i32 {
+    var words: vector(u8*) = default;
+    var word: ByteBuffer = default;
+    for (var i: usize = 0; program_argument(i, &word); i++) { add_text(&words, check_copy({data: word.data, length: word.length})); }
+    if words.length == 0 { program_print("Usage: tree-checks PATH-OF-THIS-PROGRAM"); return 2; }
+    if words.data[0] == "child" && words.length > 2 { return child(&words); }
+    if words.data[0] == "--inside" { return check_inside(&words, small_table); }
+    if span_contains(words.data[0], "check.tower") { return compile(&words); }
+    if words.data[0] == "files" {
+        for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }
+        words.length--;
+        if words.length != 2 || words.data[0] != "--moved" { return check_files(&words); }
+        var request: TreeRequest = {repository: find_repository(null, null), tree: words.data[1], moved: say_moved, context: null};
+        match check_tree(&request) { TreeVerdict.Passed => { return 0; } TreeVerdict.Failed => { return 1; } TreeVerdict.Moved => { return 3; } _ => { return 2; } }
+    }
+    var tester: Tester = {me: words.data[0], base: plain_text(getenv_or("TMPDIR", getenv_or("TEMP", "/tmp")), "/tree"), ..default};
+    check_repository(&tester);
+    program_print("PASS private copy");
+    return 0;
+}
+program_exit(tree_checks());

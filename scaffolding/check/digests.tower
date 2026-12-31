@@ -46,9 +46,10 @@ fn finish_digest(state: Sha256*): Digest {
 
 struct KnownFile {
     path: u8*;
+    length: usize;
     known: bool;                // digest holds for this run
     digest: Digest;
-    fresh: bool;                // the rest is new and not kept yet
+    changed: bool;              // the rest differs from what is kept
     looked: bool;               // the rest is what the last look found
     size: u64;
     modified: i64;
@@ -72,13 +73,22 @@ fn file_number(files: Files*, path: ByteSpan): u32 {
     if files.names.get(path.data, path.length, &number) { return number; }
     number = convert(u32, files.items.length);
     var owned = check_copy(path);
-    if !vector_push(&files.items, {path: owned, ..default}) || !files.names.put(owned, path.length, number) { no_memory(); }
+    if !vector_push(&files.items, {path: owned, length: path.length, ..default}) || !files.names.put(owned, path.length, number) { no_memory(); }
     return number;
 }
 fn file_path(files: Files*, number: u32): u8* { return files.items.data[number].path; }
 
-// The next question looks again. For what a step is about to write.
-fn forget_file(files: Files*, number: u32): void { files.items.data[number].known = false; }
+// Forgets a file, or a folder and everything in it. For what a step is about to write: then
+// only the bytes tell what it is, whatever size and time it gets.
+fn forget_files(files: Files*, number: u32): void {
+    var path = file_path(files, number);
+    var length = files.items.data[number].length;
+    foreach (var &item in &files.items) {
+        if item.length < length || (item.length > length && item.path[length] != b'/') || !text_starts_with(item.path, path) { continue; }
+        item.known = false;
+        if item.looked { item.looked = false; item.changed = true; }
+    }
+}
 
 // Reads the output of `git ls-tree -r -t -z`: "100644 blob ID<tab>PATH<NUL>". Takes its buffer.
 fn read_tree(files: Files*, listing: ByteBuffer*, tree: ByteSpan): bool {
@@ -184,6 +194,6 @@ fn content_digest(files: Files*, number: u32, status: FileStatus*): Digest {
     item.size = size;
     item.modified = status.modified;
     item.looked = size == status.size;
-    item.fresh = item.looked;
+    item.changed = true;
     return item.content;
 }

@@ -20,10 +20,12 @@ import steps;
 //     p 17 C:/x/y.tower                       path 17
 //     l 3 17 18 40                            list 3: what a depfile named
 //     h 17 SIZE MODIFIED DIGEST               the digest of path 17 when it had this size and time
+//     f 17                                    that is not known any more
 //     r NAME<tab>KEY LIST READ TIME PROCESSOR MEMORY MADE,MADE<tab>NOTES
+//     e                                       the check ended by itself
 //
 // New lines go to a second file the moment a step has passed, so a killed check loses
-// nothing. The next start puts both together.
+// nothing. The next start puts both together, and leaves out old results if it gets long.
 
 struct Result {
     name: u8*;
@@ -34,7 +36,8 @@ struct Result {
     time: u64;                  // nanoseconds from start to end
     processor: u64;             // nanoseconds on all threads together
     memory: u64;                // bytes
-    notes: u8*;                 // lines that the summary counts, such as "uses: ...". Joined by "|"
+    notes: u8*;                 // what the summary tells, joined by "|": lines such as "uses: ...",
+                                // and "@SYSTEM" if it ran in an emulator for that system
     older: u32;                 // the result before this one, or NoList
 }
 struct FileListing { numbers: vector(u32); }
@@ -51,6 +54,8 @@ struct Results {
     end: u64;                   // its size
     paths: usize;               // how many paths the file has
     broken: bool;
+    limit: usize;               // bytes of the file from where on old results go. 0 is 16 MiB
+    keep: u32;                  // how many of each step stay then. 0 is 8
 }
 
 fn results_path(results: Results*, name: u8*, out: ByteBuffer*): u8* {
@@ -73,10 +78,21 @@ fn results_open(results: Results*, message: TextBuilder*): bool {
     // A line without its end was being written when the check was killed.
     while more.length > 0 && more.data[more.length - 1] != b'\n' { more.length--; }
     if !bytes_append(&all, more.data, more.length) { no_memory(); }
-    var lines = span_lines({data: all.data, length: all.length});
-    foreach (var &line in &lines) { read_result_line(results, line); }
-    results.paths = results.files.items.length;
-    if more.length != 0 {
+    read_result_lines(results, &all);
+    if more.length != 0 && more.data[more.length - 2] != b'e' {
+        // Nobody knows what the steps wrote that ran when it was killed.
+        var line: TextBuilder = default; defer line.dispose();
+        for (var i: usize = 0 .. results.files.items.length) {
+            var item = &results.files.items.data[i];
+            if !item.looked || !text_starts_with(item.path, results.folder) { continue; }
+            item.looked = false;
+            line.text("f ").value(convert(u64, i)).text("\n");
+        }
+        if !line.ok() || !bytes_append(&all, line.buffer.data, line.buffer.length) { no_memory(); }
+    }
+    var long = all.length > (results.limit == 0 ? 16777216 : results.limit);
+    if long { shorten_results(results, &all); }
+    if more.length != 0 || long {
         var error = file_write_atomic(results_path(results, "results.txt", &path), all.data, all.length);
         if error != 0 { message.format("Cannot write {}: {}").text(path.data).text(file_error_text(error)); return false; }
     }
@@ -90,13 +106,13 @@ fn results_close(results: Results*): bool {
     var line: TextBuilder = default; defer line.dispose();
     for (var i: usize = 0 .. results.files.items.length) {
         var item = &results.files.items.data[i];
-        if !item.fresh { continue; }
-        item.fresh = false;
+        if !item.changed { continue; }
+        item.changed = false;
         write_paths(results, &line);
-        line.text("h ").value(convert(u64, i)).text(" ").value(item.size).text(" ").value(item.modified).text(" ");
-        write_digest(&line, &item.content);
-        line.text("\n");
+        if !item.looked { line.text("f ").value(convert(u64, i)).text("\n"); continue; }
+        write_look(&line, convert(u32, i), item);
     }
+    if results.end != 0 || line.buffer.length != 0 { line.text("e\n"); }
     write_lines(results, &line);
     if file_finish(results.file) != 0 { results.broken = true; }
     results.file = null;
@@ -106,6 +122,11 @@ fn results_close(results: Results*): bool {
 fn write_digest(line: TextBuilder*, digest: Digest*): void {
     var text: u8[64];
     line.text({data: &text[0], length: hex_bytes(&text[0], bits(u8*, digest), 32)});
+}
+fn write_look(line: TextBuilder*, number: u32, item: KnownFile*): void {
+    line.text("h ").value(number).text(" ").value(item.size).text(" ").value(item.modified).text(" ");
+    write_digest(line, &item.content);
+    line.text("\n");
 }
 fn write_paths(results: Results*, line: TextBuilder*): void {
     for (; results.paths < results.files.items.length; results.paths++) {
@@ -152,7 +173,7 @@ fn LineReader_digest(reader: LineReader*, stop: u8): Digest {
     return digest;
 }
 fn read_result_line(results: Results*, line: ByteSpan*): void {
-    if line.length < 3 { return; }
+    if line.length < 3 { return; }                      // also "e"
     var files = results.files;
     var reader: LineReader = {text: *line, at: 2, good: true};
     var kind = line.data[0];
@@ -178,6 +199,9 @@ fn read_result_line(results: Results*, line: ByteSpan*): void {
         if !reader.good || number >= convert(u64, files.items.length) { return; }
         var item = &files.items.data[convert(usize, number)];
         item.looked = true; item.size = size; item.modified = bits(i64, modified); item.content = digest;
+    } else if kind == b'f' {
+        var number = reader.number(b' ');
+        if reader.good && number < convert(u64, files.items.length) { files.items.data[convert(usize, number)].looked = false; }
     } else if kind == b'r' {
         var name = reader.word(b'\t');
         var result: Result = default;
@@ -195,6 +219,65 @@ fn read_result_line(results: Results*, line: ByteSpan*): void {
         result.name = check_copy(name);
         add_result(results, &result);
     }
+}
+
+fn read_result_lines(results: Results*, text: ByteBuffer*): void {
+    var lines = span_lines({data: text.data, length: text.length});
+    foreach (var &line in &lines) { read_result_line(results, line); }
+    results.paths = results.files.items.length;
+}
+// Leaves only the newest results of each step and what they need. Paths and lists get new
+// numbers, so all of it is read again.
+fn shorten_results(results: Results*, text: ByteBuffer*): void {
+    var files = results.files;
+    var out: TextBuilder = default; defer out.dispose();
+    var newer: TextMap = default; defer newer.dispose();                  // a step, and how many of it are newer
+    var stays = alloc(bool, results.items.length + 1); defer free(stays);
+    var paths = alloc(u32, files.items.length + 1); defer free(paths);    // new numbers
+    var lists = alloc(u32, results.lists.length + 1); defer free(lists);
+    if stays == null || paths == null || lists == null { no_memory(); }
+    for (var i: usize = 0 .. files.items.length) { paths[i] = NoList; }
+    for (var i: usize = 0 .. results.lists.length) { lists[i] = NoList; }
+    for (var i = results.items.length; i > 0; i--) {
+        var name = results.items.data[i - 1].name;
+        var count: u32 = 0;
+        newer.get(name, text_length(name), &count);
+        stays[i - 1] = count < (results.keep == 0 ? 8 : results.keep);
+        if !newer.put(name, text_length(name), count + 1) { no_memory(); }
+    }
+    var next_path: u32 = 0; var next_list: u32 = 0;
+    for (var i: usize = 0 .. results.items.length) {
+        if !stays[i] { continue; }
+        var result = &results.items.data[i];
+        if result.list != NoList && lists[result.list] == NoList {
+            var numbers = &results.lists.data[result.list].numbers;
+            foreach (var number in numbers) { keep_path(files, number, paths, &next_path, &out); }
+            lists[result.list] = next_list;
+            out.text("l ").value(next_list++);
+            foreach (var number in numbers) { out.text(" ").value(paths[number]); }
+            out.text("\n");
+        }
+        write_result(&out, result, result.list == NoList ? NoList : lists[result.list]);
+    }
+    for (var i: usize = 0 .. files.items.length) {
+        var item = &files.items.data[i];
+        if !item.looked || !file_exists(item.path) { continue; }
+        keep_path(files, convert(u32, i), paths, &next_path, &out);
+        write_look(&out, paths[i], item);
+    }
+    if !out.ok() { no_memory(); }
+    text.length = 0;
+    if !bytes_append(text, out.buffer.data, out.buffer.length) { no_memory(); }
+    vector_dispose(&files.items); files.names.dispose();
+    vector_dispose(&results.items); results.newest.dispose();
+    vector_dispose(&results.lists); results.known_lists.dispose();
+    read_result_lines(results, text);
+}
+fn keep_path(files: Files*, number: u32, paths: u32*, next: u32*, out: TextBuilder*): void {
+    if paths[number] != NoList { return; }
+    paths[number] = *next;
+    *next += 1;
+    out.text("p ").value(paths[number]).text(" ").text(file_path(files, number)).text("\n");
 }
 
 fn add_listing(results: Results*, listing: FileListing*): void {
@@ -240,15 +323,18 @@ fn listing_number(results: Results*, numbers: vector(u32)*): u32 {
 fn keep_result(results: Results*, result: Result*): void {
     add_result(results, result);
     var line: TextBuilder = default; defer line.dispose();
+    write_result(&line, result, result.list);
+    write_lines(results, &line);
+}
+fn write_result(line: TextBuilder*, result: Result*, list: u32): void {
     line.text("r ").text(result.name).text("\t");
-    write_digest(&line, &result.key);
-    line.text(" ").value(result.list).text(" ");
-    write_digest(&line, &result.read);
+    write_digest(line, &result.key);
+    line.text(" ").value(list).text(" ");
+    write_digest(line, &result.read);
     line.text(" ").value(result.time).text(" ").value(result.processor).text(" ").value(result.memory).text(" ");
     for (var i: usize = 0 .. result.made.length) {
         if i != 0 { line.text(","); }
-        write_digest(&line, &result.made.data[i]);
+        write_digest(line, &result.made.data[i]);
     }
     line.text("\t").text(result.notes).text("\n");
-    write_lines(results, &line);
 }

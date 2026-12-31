@@ -19,8 +19,10 @@ import order;
 import programs;
 import results;
 import steps;
-import table;
+import store;
+import strict;
 import tree_types;
+import values;
 
 // Checks one state of the files. Everything happens in a folder of its own, one for each
 // clone, so edits during the check do not matter:
@@ -40,6 +42,7 @@ struct Place {
     state: u8*;
     lock: void*;
     fresh: bool;
+    strict: bool;
     list: bool;
     names: vector(u8*);
 }
@@ -172,8 +175,13 @@ fn find_state(place: Place*): bool {
 }
 // Git's data about the private copy. Its objects are those of the clone, and a few of its own.
 fn open_git(place: Place*): bool {
+    // Git's locks are left if a check was killed. Nobody else has any while this one has ours.
+    var locks: u8*[2] = {"/git/index.lock", "/git/clone.index.lock"};
+    foreach (var name in &locks) { var path = place_path(place, name); file_remove(path); free(path); }
     var link = place_path(place, "/git/objects/info/alternates"); defer free(link);
     if !file_exists(link) {
+        var own = place_path(place, "/git"); defer free(own);
+        if tree_remove(own) != 0 || directory_create(own) != 0 { say_line("Cannot replace ", own, ""); return false; }
         var words: u8*[6] = {"git", "init", "--quiet", "--initial-branch=main", null, null};
         if !git(place, &words[0], null, null, null) { return false; }
         var text = plain_text(place.repository, "/objects\n"); defer free(text);
@@ -187,50 +195,120 @@ fn open_git(place: Place*): bool {
 // The options that make files/ hold exactly the bytes that Git has.
 var ExactFiles: u8* = "core.autocrlf=false";
 
+// The names, sizes and times of all files below files/. Zeros if it can't be read.
+fn files_look(place: Place*): Digest {
+    var folder = place_path(place, "/files"); defer free(folder);
+    var list: FileList = default; defer file_list_dispose(&list);
+    if directory_list(folder, true, &list) != 0 { return default; }
+    var state: Sha256; sha256_init(&state);
+    for (var i: usize = 0 .. list.count) {
+        var entry = &list.entries[i];
+        // Reading a folder can change its own time.
+        if entry.directory { continue; }
+        mix_text(&state, file_list_name(&list, i));
+        mix_number(&state, entry.size);
+        mix_number(&state, bits(u64, entry.modified));
+    }
+    return finish_digest(&state);
+}
+// What files/ holds: a tree, and how the files looked when Git had written them. The tree is
+// empty if that is not known.
+struct FilesMark { text: ByteBuffer; tree: ByteSpan; look: Digest; }
+fn read_mark(place: Place*, mark: FilesMark*): void {
+    var path = place_path(place, "/git/files.txt"); defer free(path);
+    if file_read_all(path, 1000, &mark.text) != 0 { return; }
+    var reader: LineReader = {text: {data: mark.text.data, length: mark.text.length}, good: true, ..default};
+    var tree = reader.word(b' ');
+    mark.look = reader.digest(b' ');
+    if reader.good { mark.tree = tree; }
+}
+fn write_mark(place: Place*, tree: u8*): bool {
+    var path = place_path(place, "/git/files.txt"); defer free(path);
+    var look = files_look(place);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(tree).text(" ");
+    write_digest(&line, &look);
+    return write_file(path, line.c_text());
+}
+// ", while A and B ran" for a file that was written then. The system's clock says only seconds.
+fn say_writers(line: TextBuilder*, run: Engine*, path: u8*): void {
+    var status: FileStatus = default;
+    if run == null || file_status(path, &status) != 0 { return; }
+    var written = status.modified - clock_unix_seconds() * 1000000000 + convert(i64, clock_now());
+    var named: usize = 0;
+    foreach (var &work in &run.work) {
+        if work.began == 0 || convert(i64, work.began) > written + 1000000000 || convert(i64, work.ended) < written - 1000000000 { continue; }
+        line.text(named++ == 0 ? ", while this ran: " : ", ").text(work.plan.row.name);
+    }
+}
+// Removes the files below files/ that Git does not know, and adds their names to `line`.
+fn remove_added(place: Place*, run: Engine*, line: TextBuilder*): bool {
+    var added: GitRun = default;
+    var words: u8*[5] = {"git", "ls-files", "--others", "-z", null};
+    var list: ByteBuffer = default; defer bytes_dispose(&list);
+    if !git_start(place, &added, &words[0], null, null, "/git/added.txt") || !git_finish(place, &added, &words[0], &list) { return false; }
+    var folder = place_path(place, "/files/"); defer free(folder);
+    for (var at: usize = 0; at < list.length; at += strlen(list.data + at) + 1) {
+        var name = list.data + at;
+        var path = plain_text(folder, name); defer free(path);
+        line.text("\n    ").text(name).text(" (new)");
+        say_writers(line, run, path);
+        if tree_remove(path) != 0 { say_line("Cannot remove ", path, ""); return false; }
+    }
+    return true;
+}
+// Restores what somebody changed or added below files/ since Git wrote it. What passed after
+// the last look may have read it, so those results go too. `run` is what ran, or null.
+fn restore_files(place: Place*, run: Engine*): bool {
+    var changed: GitRun = default;
+    var changed_words: u8*[7] = {"git", "-c", ExactFiles, "diff-files", "--name-only", "-z", null};
+    var restore_words: u8*[8] = {"git", "-c", ExactFiles, "checkout-index", "--force", "-z", "--stdin", null};
+    var list: ByteBuffer = default; defer bytes_dispose(&list);
+    var line: TextBuilder = default; defer line.dispose();
+    if !git_start(place, &changed, &changed_words[0], null, null, "/git/changed.txt")
+        || !git_finish(place, &changed, &changed_words[0], &list) { return false; }
+    var folder = place_path(place, "/files/"); defer free(folder);
+    for (var at: usize = 0; at < list.length; at += strlen(list.data + at) + 1) {
+        var name = list.data + at;
+        var path = plain_text(folder, name); defer free(path);
+        line.text("\n    ").text(name);
+        say_writers(&line, run, path);
+    }
+    if list.length != 0 && !git(place, &restore_words[0], null, changed.output, null) { return false; }
+    if !remove_added(place, run, &line) { return false; }
+    var results = place_path(place, "/results-new.txt"); defer free(results);
+    file_remove(results);
+    say_line(run == null ? "Something wrote into the files under test. They are restored, and what passed after that does not count:"
+        : "FAILED: a step wrote into {repo}. That is restored, and what passed in this run does not count:", line.c_text(), "");
+    return true;
+}
+
 // Brings files/ to a tree, or to the user's files as they are now if `tree` is empty. Then
 // `tree` is what they are.
 fn prepare_files(place: Place*, clone: u8*, tree: ByteBuffer*): bool {
     if !open_git(place) { return false; }
     var marker = place_path(place, "/git/files.txt"); defer free(marker);
-    var current: ByteBuffer = default; defer bytes_dispose(&current);
-    if file_read_all(marker, 1000, &current) != 0 { current.length = 0; }
-    // These three take most of the time of a check without changes, so they run together.
+    // This takes most of the time of a check without changes, so the rest goes on.
     var add_words: u8*[6] = {"git", "-c", "core.safecrlf=false", "add", "-A", null};
-    var changed_words: u8*[5] = {"git", "diff-files", "--name-only", "-z", null};
-    var other_words: u8*[5] = {"git", "ls-files", "--others", "-z", null};
-    var add: GitRun = default; var changed: GitRun = default; var others: GitRun = default;
+    var add: GitRun = default;
     if tree.length == 0 {
         copy_index(place, clone);
         if !git_start(place, &add, &add_words[0], clone, null, "/git/add.txt") { return false; }
     }
-    var known = current.length != 0;
-    if known && (!git_start(place, &changed, &changed_words[0], null, null, "/git/changed.txt")
-        || !git_start(place, &others, &other_words[0], null, null, "/git/others.txt")) { return false; }
+    var mark: FilesMark = default; defer bytes_dispose(&mark.text);
+    read_mark(place, &mark);
+    var look = files_look(place);
     if tree.length == 0 {
         if !git_finish(place, &add, &add_words[0], null) { return false; }
         var words: u8*[3] = {"git", "write-tree", null};
         if !git(place, &words[0], clone, null, tree) { return false; }
         trim_lines(tree);
     }
-    if known {
-        var list: ByteBuffer = default; defer bytes_dispose(&list);
-        if !git_finish(place, &changed, &changed_words[0], &list) { return false; }
-        if list.length != 0 {
-            say_line("Something changed files of the private copy. Restored: ", list.data, "");
-            var words: u8*[8] = {"git", "-c", ExactFiles, "checkout-index", "--force", "-z", "--stdin", null};
-            if !git(place, &words[0], null, changed.output, null) { return false; }
-        }
-        if !git_finish(place, &others, &other_words[0], &list) { return false; }
-        for (var at: usize = 0; at < list.length;) {
-            var path = plain_text(place.state, "/files/");
-            var whole = plain_text(path, list.data + at);
-            if at == 0 { say_line("Something put files into the private copy. Removed: ", list.data, ""); }
-            tree_remove(whole);
-            at += strlen(list.data + at) + 1;
-            free(path); free(whole);
-        }
+    if mark.tree.length != 0 && !same_digest(&look, &mark.look) {
+        if !restore_files(place, null) { return false; }
+        mark.tree = "";
     }
-    if known && span_equal({data: current.data, length: current.length}, {data: tree.data, length: tree.length}) { return true; }
+    if mark.tree.length != 0 && span_equal(mark.tree, {data: tree.data, length: tree.length}) { return true; }
     file_remove(marker);
     var words: u8*[9] = {"git", "-c", ExactFiles, "-c", "core.longpaths=true", "read-tree", "--reset", "-u", null};
     var with_tree: u8*[10];
@@ -238,11 +316,26 @@ fn prepare_files(place: Place*, clone: u8*, tree: ByteBuffer*): bool {
     with_tree[8] = tree.data;
     with_tree[9] = null;
     if !git(place, &with_tree[0], null, null, null) { return false; }
+    // Without a mark, a killed check may have left files that Git does not know.
+    var line: TextBuilder = default; defer line.dispose();
+    if mark.tree.length == 0 && !remove_added(place, null, &line) { return false; }
     // Git's list of what is in the tree, for the digests.
     var list_words: u8*[7] = {"git", "ls-tree", "-r", "-t", "-z", tree.data, null};
     var listing: GitRun = default;
     if !git_start(place, &listing, &list_words[0], null, null, "/git/listing") || !git_finish(place, &listing, &list_words[0], null) { return false; }
-    return write_file(marker, tree.data);
+    return write_mark(place, tree.data);
+}
+// False if a step wrote into files/. Then nothing that this run found out counts. `state` is
+// the folder of the check, `run` what has run.
+fn files_kept(state: u8*, run: Engine*): bool {
+    if run.ran == 0 { return true; }
+    var place: Place = {state: state, ..default};
+    var mark: FilesMark = default; defer bytes_dispose(&mark.text);
+    read_mark(&place, &mark);
+    var look = files_look(&place);
+    if same_digest(&look, &mark.look) { return true; }
+    if restore_files(&place, run) { write_mark(&place, check_copy(mark.tree)); }
+    return false;
 }
 // Starts our index with the clone's own, which knows the times of all files.
 fn copy_index(place: Place*, clone: u8*): void {
@@ -313,6 +406,7 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     defer file_unlock(place.lock);
     var stop = place_path(place, "/stop"); defer free(stop);
     file_remove(stop);
+    if !bring_back(place.state) { return TreeVerdict.Stopped; }
     if !prepare_files(place, clone, tree) { return TreeVerdict.Stopped; }
     var status = make_program(place, tree.data);
     if status != 0 { return status == 1 ? TreeVerdict.Failed : TreeVerdict.Stopped; }
@@ -322,6 +416,7 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     var words: vector(u8*) = default; defer vector_dispose(&words);
     add_text(&words, program); add_text(&words, "--inside"); add_text(&words, place.state); add_text(&words, tree.data);
     if place.fresh { add_text(&words, "--fresh"); }
+    if place.strict { add_text(&words, "--strict"); }
     if place.list { add_text(&words, "--list"); }
     foreach (var name in &place.names) { add_text(&words, name); }
     add_text(&words, null);
@@ -352,4 +447,70 @@ fn check_tree(request: TreeRequest*): TreeVerdict {
     if !bytes_append(&tree, request.tree, strlen(request.tree) + 1) { no_memory(); }
     tree.length--;
     return run_check(&place, null, &tree, request.moved, request.context);
+}
+
+// Earlier outputs may take 2 GiB, but only a small part of what is free on the disk.
+fn store_limit(state: u8*): u64 {
+    var free_bytes: u64 = 0;
+    if disk_space(state, &free_bytes) != 0 { return 0; }
+    return free_bytes / 64 < 2048 * Megabyte ? free_bytes / 64 : 2048 * Megabyte;
+}
+// The part that the check program of the files under test does, started by run_check:
+// --inside STATE TREE [--fresh] [--strict] [--list] [NAME...]
+fn check_inside(words: vector(u8*)*, fill: function(bool, Check*, u8*)): i32 {
+    var opened: Opened = default;
+    var state = words.data[1];
+    var list = false; var strictly = false;
+    var names: vector(u8*) = default;
+    for (var i: usize = 3 .. words.length) {
+        if words.data[i] == "--fresh" { opened.engine.fresh = true; }
+        else if words.data[i] == "--strict" { strictly = true; }
+        else if words.data[i] == "--list" { list = true; }
+        else { add_text(&names, words.data[i]); }
+    }
+    if !fill(&opened.check, state) { return 2; }
+    if list {
+        foreach (var &item in &opened.check.steps) { say_line(item.row.name, "", ""); }
+        return 0;
+    }
+    if !open_engine(&opened, state, words.data[2]) { return 2; }
+    var status = run_steps(&opened.engine, &names);
+    if opened.engine.ran != 0 { clean_store(&opened.results, store_limit(state)); }
+    if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }
+    if status == 2 { return 2; }
+    if !files_kept(state, &opened.engine) { opened.engine.spoiled = true; status = 1; }
+    say_summary(&opened.engine);
+    if !strictly || status != 0 { return status; }
+    var strict: Strict = default;
+    status = run_strictly(&strict, &opened.engine, &names);
+    if !files_kept(state, &strict.engine) { status = 1; }
+    return status;
+}
+// The files of the clone that this program was started in. words: what follows its name.
+fn check_files(words: vector(u8*)*): i32 {
+    var place: Place = default;
+    var tree: ByteBuffer = default;
+    for (var i: usize = 0 .. words.length) {
+        var word = words.data[i];
+        if word == "--fresh" { place.fresh = true; }
+        else if word == "--strict" { place.strict = true; }
+        else if word == "--list" { place.list = true; }
+        else if word == "--tree" && i + 1 < words.length {
+            i++;
+            if !bytes_append(&tree, words.data[i], strlen(words.data[i]) + 1) { no_memory(); }
+            tree.length--;
+        } else if word[0] == b'-' {
+            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--list] [--tree ID] [NAME...]");
+            return 2;
+        } else { add_text(&place.names, word); }
+    }
+    var clone: ByteBuffer = default;
+    place.repository = find_repository(null, &clone);
+    if place.repository == null { say_line("Start this in a clone of the repository", "", ""); return 2; }
+    match run_check(&place, clone.data, &tree, null, null) {
+        TreeVerdict.Passed => { return 0; }
+        TreeVerdict.Failed => { return 1; }
+        TreeVerdict.Moved => { return 3; }
+        _ => { return 2; }
+    }
 }

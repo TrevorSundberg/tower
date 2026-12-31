@@ -1,0 +1,114 @@
+import tower;
+import library.byte_span;
+import library.child_process;
+import library.file_system;
+import library.file_tree;
+import library.text_builder;
+import library.vector;
+import emulator;
+import machines;
+import steps;
+
+// Steps with a `machine` that this computer is not. Each runs in an emulator, which boots
+// once and then takes one step after the other. emulator.tower does the work.
+
+struct MachineJob {
+    system: u8*;                // null if this computer runs the step itself
+    reads: vector(u8*); makes: vector(u8*);
+    arguments: vector(u8*); environment: vector(u8*);
+    input: u8*; output: u8*; errors: u8*; folder: u8*;
+}
+struct Machine {
+    system: u8*;
+    emulator: Emulator;
+    busy: bool;
+    before: u64;                // what the emulator had computed before this step
+}
+struct MachineCount { system: u8*; steps: usize; }
+struct Machines {
+    all: vector(Machine*);
+    counts: vector(MachineCount);
+    problem: u8*;               // why start gave null
+}
+var MachinesAtOnce: usize = 2;  // of each system
+
+fn emulated(check: Check*, system: u8*): bool {
+    if system == null { return false; }
+    return check.system != CheckSystem.Linux || !span_equal(system, check.arm64 ? "linux-arm64" : "linux-x64");
+}
+
+fn Machines_is_free(machines: Machines*, system: u8*): bool {
+    var busy: usize = 0;
+    foreach (var machine in &machines.all) { if machine.busy && span_equal(machine.system, system) { busy++; } }
+    return busy < MachinesAtOnce;
+}
+fn Machines_count(machines: Machines*, system: ByteSpan): void {
+    foreach (var &count in &machines.counts) { if span_equal(count.system, system) { count.steps++; return; } }
+    if !vector_push(&machines.counts, {system: check_copy(system), steps: 1}) { no_memory(); }
+}
+fn copied(text: u8*): u8* { return text == null ? null : check_copy(text); }
+fn listed(list: vector(u8*)*, out: vector(u8*)*): void {
+    foreach (var text in list) { if !vector_push(out, text) { no_memory(); } }
+    if !vector_push(out, null) { no_memory(); }
+}
+
+// Runs a step. `state` is the folder of the check. Null if there is no emulator for it.
+fn Machines_start(machines: Machines*, check: Check*, state: u8*, job: MachineJob*, words: vector(u8*)*, environment: vector(u8*)*, options: ProcessOptions*): Machine* {
+    var machine: Machine* = null;
+    var number = machines.all.length;
+    foreach (var other in &machines.all) { if !other.busy && span_equal(other.system, job.system) { machine = other; } }
+    if machine == null {
+        machine = alloc(Machine, 1);
+        if machine == null || !vector_push(&machines.all, machine) { no_memory(); }
+        *machine = {system: job.system, ..default};
+        var line: TextBuilder = default; defer line.dispose();
+        line.text(state).text("/machines/").value(convert(u64, number));
+        var emulator: EmulatorOptions = default;
+        machines.problem = "there is no emulator for its machine";
+        if !machine_options(check, job.system, &emulator) { return null; }
+        emulator.folder = check_copy(line.span());
+        if directory_create(emulator.folder) != 0 || !emulator_open(&machine.emulator, &emulator) { return null; }
+    }
+    machine.busy = true;
+    // All of this has to stay until the step has ended.
+    listed(words, &job.arguments);
+    listed(environment, &job.environment);
+    if !vector_push(&job.reads, null) || !vector_push(&job.makes, null) { no_memory(); }
+    job.input = copied(options.input); job.output = copied(options.output);
+    job.errors = copied(options.errors); job.folder = copied(options.folder);
+    var used: ProcessUsage = default;
+    machine.before = machine.emulator.running && process_usage(&machine.emulator.process, &used) ? used.processor : 0;
+    var started: EmulatorJob = {arguments: job.arguments.data, environment: job.environment.data, folder: job.folder,
+        input: job.input, output: job.output, errors: job.errors, reads: job.reads.data, makes: job.makes.data};
+    emulator_start(&machine.emulator, &started);
+    return machine;
+}
+// Whether the step has ended. Then it says how, and what it took. trouble is why the machine
+// failed, or stays as it is.
+fn Machine_ended(machine: Machine*, status: i32*, processor: u64*, trouble: u8**): bool {
+    if *trouble == null {
+        var result: EmulatorResult = default;
+        if !emulator_poll(&machine.emulator, &result) { return false; }
+        *status = result.status;
+        *processor = result.processor;
+        if result.fault != null {
+            var line: TextBuilder = default; defer line.dispose();
+            line.text("its machine failed: ").text(result.fault);
+            *trouble = check_copy(line.span());
+        }
+    }
+    machine.busy = false;
+    return true;
+}
+fn Machine_usage(machine: Machine*, used: ProcessUsage*): bool {
+    if !process_usage(&machine.emulator.process, used) { return false; }
+    // It is smaller if the emulator had to start again.
+    used.processor = used.processor > machine.before ? used.processor - machine.before : 0;
+    used.written = convert(u64, machine.emulator.heard);
+    return true;
+}
+fn Machine_stop(machine: Machine*): void { emulator_stop(&machine.emulator); }
+fn Machines_close(machines: Machines*): void {
+    foreach (var machine in &machines.all) { emulator_close(&machine.emulator); free(machine); }
+    vector_dispose(&machines.all);
+}

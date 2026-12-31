@@ -1,4 +1,5 @@
 import tower;
+import library.byte_span;
 import build;
 import steps;
 
@@ -8,16 +9,28 @@ fn area_check(check: Check*): void {
     tool(check, "check/process-tree", "tests/process_tree_conformance.tower");
     step(check, {name: "check/process trees", run: "{build}/check/process-tree{exe} {build}/check/process-tree{exe}",
         shows: "PASS process trees", ..default});
-    var tests = "steps build digests order depfile";
-    var at: usize = 0;
-    while tests[at] != 0 {
-        var end = at;
-        while tests[end] != 0 && tests[end] != b' ' { end++; }
-        var name = check_copy({data: tests + at, length: end - at});
-        set(check, "module", name);
+    tool(check, "check/engine", "check/engine_checks.tower");
+    var groups = span_split("results failures hanging order surroundings strict", " ");
+    foreach (var &group in &groups) {
+        set(check, "group", check_copy(*group));
+        step(check, {name: "check/engine {group}", run: "{build}/check/engine{exe} {group} {build}/check/engine{exe}",
+            shows: "PASS engine {group}", ..default});
+    }
+    tool(check, "check/tree", "check/tree_checks.tower");
+    step(check, {name: "check/private copy", run: "{build}/check/tree{exe} {build}/check/tree{exe}", with: "PATH={git}",
+        shows: "PASS private copy", threads: 2, ..default});
+    // What a system does by itself is in host/. All of that compiles on every computer.
+    var triples = span_split("x86_64-pc-linux-gnu x86_64-pc-windows-msvc arm64-apple-macos11", " ");
+    foreach (var &triple in &triples) {
+        set(check, "for", check_copy(*triple));
+        step(check, {name: "check/compiles for {for}", run: "{first} {scaffolding}/check/check.tower --target {for} --emit object -o {build}/check/{for}.o --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --depfile {build}/check/{for}.d",
+            makes: "check/{for}.o", depfile: "{build}/check/{for}.d", ..default});
+    }
+    var modules = span_split("steps build digests order depfile", " ");
+    foreach (var &module in &modules) {
+        set(check, "module", check_copy(*module));
         step(check, {name: "check/{module}", run: "{first} --test {scaffolding}/check/{module}_test.tower --foundation {scaffolding}/foundation.tower",
             reads: "{scaffolding}/check {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
             shows: "passed for", ..default});
-        at = tests[end] == 0 ? end : end + 1;
     }
 }

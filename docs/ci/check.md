@@ -1,0 +1,71 @@
+# The complete check
+
+One program checks this project. It is written in Tower and does the same on every computer.
+
+```sh
+bootstrap/windows-x64/tower.exe --run scaffolding/check/check.tower
+bootstrap/linux-x64/tower --run scaffolding/check/check.tower
+```
+
+The Windows compiler needs a folder with `LLVM-C.dll` in `PATH`. Compiled, the program starts at once:
+
+```sh
+bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe \
+    --providers scaffolding/host/tool_targets.tower --link bootstrap/windows-x64/lib/kernel32.lib
+```
+
+| Command | What it does |
+| --- | --- |
+| `check` | checks the files as they are now, also new ones that Git does not ignore |
+| `check NAME...` | only the steps whose names begin so, and what they need |
+| `check --list` | the names of all steps |
+| `check --fresh` | the same without results of earlier runs |
+| `check --strict` | then once more, where each step sees only the files that its row names |
+| `check --tree ID` | a tree that Git has, whatever the files are |
+
+It works on a copy of the files, so you can go on editing. A second check of the same clone waits for the first. Exit status 0 means that everything passed, 1 that a test failed, 2 that the check itself could not run, and 3 that it was told to stop.
+
+## A step
+
+[steps.tower](../../scaffolding/check/steps.tower) explains all fields. Each area of the project adds its rows in an `area_NAME.tower` next to it:
+
+```tower
+step(check, {name: "regex/suite", run: "{build}/core/parser-tests{exe} --suite regex", shows: "42 passed", ..default});
+```
+
+- **Order.** Nobody writes it down. A step that names a file below `{build}` waits for the step that makes it.
+- **Passing.** It must end with the right exit status and also show that it ran: with a file that it makes, or with something that it prints.
+- **Surroundings.** It gets an empty folder to run in, an empty home folder, an empty folder for temporary files, no input, and a `PATH` with LLVM and the system. Nothing of your own environment.
+- **Its end.** Everything that a step started ends with it.
+
+## When a result still counts
+
+A step runs again only when something changed that it depends on: its command, its environment, its program, or the contents of a file that it reads. These are the files that the row names (`run`, `reads`, `with`, `input`) and those that a compiler lists in its `depfile`. Contents decide, not times. After an undone edit the old result counts again, and what the step had made then comes back.
+
+So a step that reads a file without saying so is wrong: it would pass although that file changed. `check --strict NAME` finds such a step. It runs the step again in a folder in which all other files are missing. Use it for every new row. It does not see what a step reads outside of the project, such as in the system's folders.
+
+A failure is never kept. If a step writes into the files under test, the whole run fails, the files are restored, and nothing of that run counts.
+
+## Slow computers
+
+There are no time limits. A step hangs if it uses far more processor time than its row allows (`limit`, scaled to the speed of the computer), or if it neither computes nor writes anything for five minutes.
+
+The check runs as many steps at once as there are threads and free memory. `TOWER_BUILD_JOBS=4` lets it keep only four threads busy.
+
+## Other systems
+
+A row with `machine: "linux-x64"` or `"linux-arm64"` has a program for that system. On another computer it runs in [an emulator](../../scaffolding/check/emulator.tower), with only the files that the row names.
+
+## Where everything is
+
+`~/.cache/tower/check/NAME-ID/` belongs to one clone. `TOWER_CHECK` names another folder for all of them. It can be deleted when no check runs, and then the next check runs everything again.
+
+| Folder | Contents |
+| --- | --- |
+| `files/` | the copy of the files, `{repo}` in a row |
+| `build/` | what the steps made, `{build}`. Files that no row makes are removed |
+| `steps/` | what a failed step left behind |
+| `output/` | what each step printed the last time |
+| `store/` | what the steps made for earlier contents of the files, up to 2 GiB |
+
+The check tests itself with the rows `check/...`.

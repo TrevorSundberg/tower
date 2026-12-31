@@ -1,0 +1,556 @@
+import tower;
+import library.testing;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.computer;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.platform;
+import library.process_environment;
+import library.program;
+import library.text_builder;
+import library.threads;
+import library.vector;
+import digests;
+import engine;
+import order;
+import programs;
+import results;
+import steps;
+import store;
+import strict;
+import values;
+
+// Runs tables of small programs and looks at what the engine prints, how it ends and what it
+// keeps. Each table runs in a process of its own, as a real check does, and the small
+// programs are this one too:
+//
+//     engine-checks GROUP PATH-OF-THIS-PROGRAM
+//
+// It writes only into the folder for temporary files.
+
+// ---- The small programs
+
+fn pause(milliseconds: u64): void { thread_sleep_until(clock_now() + milliseconds * 1000000); }
+fn print_text(text: u8*): void { platform_write(1, text, strlen(text)); }
+fn put_file(path: u8*, text: u8*): bool {
+    var parent: ByteBuffer = default; defer bytes_dispose(&parent);
+    if bytes_assign_text(&parent, path, strlen(path)) && path_parent(&parent) { directory_create(parent.data); }
+    return file_write_atomic(path, text, strlen(text)) == 0;
+}
+fn get_file(path: u8*, out: ByteBuffer*): bool { return file_read_all(path, 1 << 30, out) == 0; }
+fn file_grows(path: u8*, milliseconds: u64): bool {
+    var before: FileStatus = default; var after: FileStatus = default;
+    file_status(path, &before);
+    var end = clock_now() + milliseconds * 1000000;
+    while clock_now() < end { pause(10); file_status(path, &after); if after.size > before.size { return true; } }
+    return false;
+}
+
+fn child(me: u8*, words: vector(u8*)*): i32 {
+    var word = words.data[1];
+    var one: u8* = words.length > 2 ? words.data[2] : "";
+    var two: u8* = words.length > 3 ? words.data[3] : "";
+    var three: u8* = words.length > 4 ? words.data[4] : "";
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if word == "hello" { print_text("hello\n"); return 0; }
+    if word == "say" { print_text(one); return 0; }
+    if word == "exit" { return atoi(one); }
+    if word == "fail" { print_text("the reason\n"); platform_write(2, "and more\n", 9); return 1; }
+    if word == "crash" { *bits(i32*, convert(usize, atoi(one))) = 1; return 0; }
+    if word == "write" { print_text("wrote"); return put_file(one, two) ? 0 : 3; }
+    if word == "read" {
+        if !get_file(one, &text) { print_text("cannot read it"); return 3; }
+        platform_write(1, text.data, text.length);
+        return 0;
+    }
+    if word == "beside" {
+        // Another file in the same folder.
+        var path: ByteBuffer = default; defer bytes_dispose(&path);
+        if !path_join(&path, one, two) || !get_file(path.data, &text) { print_text("cannot read it"); return 3; }
+        platform_write(1, text.data, text.length);
+        return 0;
+    }
+    if word == "copy" { return get_file(one, &text) && put_file(two, text.data) ? 0 : 3; }
+    if word == "compile" {
+        // Reads a file that only its depfile names.
+        var line: TextBuilder = default; defer line.dispose();
+        line.text(two).text(": ").text(one).text("\n");
+        return get_file(one, &text) && put_file(two, text.data) && put_file(three, line.c_text()) ? 0 : 3;
+    }
+    if word == "names" { get_file(one, &text); print_text("wrote"); return put_file(two, text.data) ? 0 : 3; }
+    if word == "dated" {
+        // Whatever it writes looks the same from outside. "fail..." fails afterwards, "sleep..."
+        // does not end.
+        if !get_file(one, &text) || !put_file(two, text.data) || file_set_modified(two, 1600000000000000000) != 0 { return 3; }
+        if text_starts_with(text.data, "sleep") { put_file(plain_text(one, "-read"), ""); loop { pause(100000); } }
+        return text_starts_with(text.data, "fail") ? 1 : 0;
+    }
+    if word == "env" { print_text(getenv_or(one, "(none)")); return 0; }
+    if word == "echo" {
+        bytes_reserve(&text, 1000);
+        var got = platform_read(0, text.data, 1000);
+        if got > 0 { platform_write(1, text.data, convert(usize, got)); }
+        return 0;
+    }
+    if word == "count" {
+        var list: FileList = default; defer file_list_dispose(&list);
+        directory_list(one, true, &list);
+        var line: TextBuilder = default; defer line.dispose();
+        line.value(convert(u64, list.count)).text(" entries");
+        print_text(line.c_text());
+        return 0;
+    }
+    if word == "much" {
+        var line: u8* = "0123456789012345678901234567890123456789012345678901234567890\n";
+        for (var i = 0 .. atoi(one)) { print_text(line); }
+        print_text("the end\n");
+        return 1;
+    }
+    if word == "memory" {
+        var size = convert(usize, atoi(one)) * 1048576;
+        var data = alloc(u8, size);
+        if data == null { return 3; }
+        for (var i: usize = 0; i < size; i += 1024) { data[i] = 1; }
+        pause(1000);
+        print_text(data[1024] == 1 ? "enough" : "");
+        return 0;
+    }
+    if word == "spin" { var i: u32 = 0; loop { i++; if i == 0 { platform_write(1, "", 0); } } }
+    if word == "sleep" { loop { pause(100000); } }
+    if word == "beat" {
+        var file: void* = null;
+        if file_open_write(one, &file) != 0 { return 3; }
+        for (var i: u64 = 0 .. 3000) { file_write_at(file, i, ".", 1); pause(10); }
+        file_finish(file);
+        return 0;
+    }
+    if word == "leave" {
+        var arguments: u8*[5] = {me, "child", "beat", one, null};
+        var process: ChildProcess = default;
+        if !process_start(&process, &arguments[0], null) || !file_grows(one, 20000) { return 3; }
+        print_text("left");
+        return 0;
+    }
+    if word == "door" {
+        // Fails if somebody else is in the room.
+        if file_write_new(one, "", 0) != 0 { print_text("somebody is here"); return 1; }
+        pause(200);
+        file_remove(one);
+        print_text("alone");
+        return 0;
+    }
+    if word == "meet" {
+        // Passes only if the other one runs at the same time.
+        put_file(one, "here");
+        for (var i = 0 .. 2000) { if file_exists(two) { print_text("met"); return 0; } pause(10); }
+        return 1;
+    }
+    if word == "log" {
+        get_file(one, &text);
+        return bytes_append(&text, two, strlen(two)) && file_write_atomic(one, text.data, text.length) == 0 ? 0 : 3;
+    }
+    return 4;
+}
+
+// ---- The tables
+
+fn add(check: Check*, row: Step): void { row.memory = row.memory == 0 ? 10 : row.memory; step(check, row); }
+fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
+    if name == "chain" {
+        add(check, {name: "t/a", run: "{me} child write {build}/a.txt one", makes: "a.txt", ..default});
+        add(check, {name: "t/b", run: "{me} child copy {build}/a.txt {build}/sub/b.txt", makes: "sub/b.txt", ..default});
+        add(check, {name: "t/c", run: "{me} child read {build}/sub/b.txt", reads: "{state}/source.txt", shows: "one", ..default});
+        add(check, {name: "t/d", run: "{me} child env GIVEN", with: "GIVEN={word}", shows: "{word}", ..default});
+        add(check, {name: "t/e", run: "{me} child compile {state}/more.txt {build}/e.txt {build}/e.d", makes: "e.txt", depfile: "{build}/e.d", ..default});
+        return true;
+    }
+    if name == "dated" || name == "short" {
+        add(check, {name: "t/make", run: "{me} child dated {state}/source.txt {build}/out/t.txt", reads: "{state}/source.txt", makes: "{word}", ..default});
+        add(check, {name: "t/use", run: "{me} child read {build}/out/t.txt", shows: "value", ..default});
+        return true;
+    }
+    if name == "killed" {
+        add(check, {name: "t/quick", run: "{me} child write {build}/q.txt x", with: "GIVEN={word}", makes: "q.txt", ..default});
+        add(check, {name: "t/slow", run: "{me} child dated {state}/source.txt {build}/s.txt", reads: "{state}/source.txt {build}/q.txt", makes: "s.txt", ..default});
+        return true;
+    }
+    if name == "wrong" {
+        add(check, {name: "t/good", run: "{me} child write {build}/good.txt one", makes: "good.txt", ..default});
+        add(check, {name: "t/failing", run: "{me} child fail", makes: "x.txt", ..default});
+        add(check, {name: "t/after", run: "{me} child read {build}/x.txt", shows: "x", ..default});
+        add(check, {name: "t/crashing", run: "{me} child crash 0", shows: "x", ..default});
+        add(check, {name: "t/crash-is-no-failure", run: "{me} child crash 0", fails: true, ..default});
+        add(check, {name: "t/fails-as-it-must", run: "{me} child fail", fails: true, ..default});
+        add(check, {name: "t/status-as-it-must", run: "{me} child exit 5", status: 5, ..default});
+        add(check, {name: "t/other-status", run: "{me} child exit 4", status: 5, ..default});
+        add(check, {name: "t/loud", run: "{me} child hello", silent: true, ..default});
+        add(check, {name: "t/not-shown", run: "{me} child hello", shows: "goodbye", ..default});
+        add(check, {name: "t/other-text", run: "{me} child hello", prints: "hello\nthere", ..default});
+        add(check, {name: "t/same-text", run: "{me} child hello", prints: "hello", ..default});
+        add(check, {name: "t/no-file", run: "{me} child hello", makes: "no.txt", ..default});
+        add(check, {name: "t/no-program", run: "{state}/no-program", shows: "x", ..default});
+        // By chance good.txt is there already, or it is not.
+        add(check, {name: "t/unnamed", run: "{me} child names {state}/more.d {build}/unnamed.d", shows: "wrote", depfile: "{build}/unnamed.d", ..default});
+        return true;
+    }
+    if name == "much" { add(check, {name: "t/much", run: "{me} child much 50000", shows: "x", ..default}); return true; }
+    if name == "faulty" { add(check, {name: "t/faulty", run: "{me} child read {build}/nothing.txt", shows: "x", ..default}); return true; }
+    if name == "spinning" {
+        engine.pace = 0.25;                              // so limits are what the rows say
+        add(check, {name: "t/spinning", run: "{me} child spin", shows: "x", limit: 1, ..default});
+        return true;
+    }
+    if name == "sleeping" { engine.silence = 2 * Second; add(check, {name: "t/sleeping", run: "{me} child sleep", shows: "x", ..default}); return true; }
+    if name == "leaving" {
+        add(check, {name: "t/leaving", run: "{me} child leave {state}/beat", with: "ME={me}", shows: "left", ..default});
+        return true;
+    }
+    if name == "stop" {
+        engine.threads = 1;
+        add(check, {name: "t/first", run: "{me} child write {state}/stop x", shows: "wrote", ..default});
+        add(check, {name: "t/second", run: "{me} child hello", shows: "hello", ..default});
+        return true;
+    }
+    if name == "together" {
+        add(check, {name: "t/one", run: "{me} child meet {state}/one {state}/other", shows: "met", ..default});
+        add(check, {name: "t/other", run: "{me} child meet {state}/other {state}/one", shows: "met", ..default});
+        return true;
+    }
+    if name == "apart" {
+        for (var i: u64 = 0 .. 4) {
+            set_number(check, "number", i);
+            add(check, {name: "t/{number}", run: "{me} child door {state}/door", shows: "alone", alone: "door", ..default});
+        }
+        return true;
+    }
+    if name == "longest" {
+        engine.threads = 1;
+        add(check, {name: "t/short", run: "{me} child log {state}/log s", silent: true, ..default});
+        add(check, {name: "t/long1", run: "{me} child log {state}/log 1", makes: "long1", folder: "{build}/long1", ..default});
+        add(check, {name: "t/long2", run: "{me} child log {state}/log 2", reads: "{build}/long1", makes: "long2", folder: "{build}/long2", ..default});
+        add(check, {name: "t/long3", run: "{me} child log {state}/log 3", reads: "{build}/long2", silent: true, ..default});
+        return true;
+    }
+    if name == "memory" { add(check, {name: "t/memory", run: "{me} child memory 200", shows: "enough", ..default}); return true; }
+    if name == "surroundings" {
+        add(check, {name: "t/secret", run: "{me} child env TOWER_CHECK_SECRET", prints: "(none)", ..default});
+        add(check, {name: "t/given", run: "{me} child env GIVEN", with: "GIVEN='two words'", prints: "two words", ..default});
+        add(check, {name: "t/input", run: "{me} child echo", input: "typed {word}", prints: "typed {word}", ..default});
+        add(check, {name: "t/no-input", run: "{me} child echo", silent: true, ..default});
+        add(check, {name: "t/folder", run: "{me} child count .", prints: "0 entries", ..default});
+        add(check, {name: "t/temporary", run: "{me} child env TEMP", shows: "/steps/t.temporary.tmp", ..default});
+        add(check, {name: "t/home", run: "{me} child env HOME", shows: "/steps/t.home.tmp", ..default});
+        add(check, {name: "t/device", run: "{me} child say 'uses: a pretend card'", shows: "card", ..default});
+        return true;
+    }
+    if name == "views" {
+        set(check, "repo", "{state}/files");
+        add(check, {name: "t/honest", run: "{me} child read {repo}/a.txt", shows: "text a", ..default});
+        add(check, {name: "t/named", run: "{me} child beside {repo}/folder ../b.txt", reads: "{repo}/b.txt", shows: "text b", ..default});
+        add(check, {name: "t/folder", run: "{me} child count {repo}/folder", shows: "2 entries", ..default});
+        add(check, {name: "t/made", run: "{me} child write {build}/m/m.txt made", makes: "m/m.txt", ..default});
+        add(check, {name: "t/user", run: "{me} child read {build}/m/m.txt", shows: "made", ..default});
+        add(check, {name: "t/listed", run: "{me} child compile {repo}/a.txt {build}/l.txt {build}/l.d", makes: "l.txt", depfile: "{build}/l.d", ..default});
+        var word = value_of(check, "word");
+        if word == "sly" { add(check, {name: "t/sly", run: "{me} child beside {repo}/folder ../b.txt", shows: "text b", ..default}); }
+        if word == "own" { add(check, {name: "t/own", run: "{me} child beside {state} files/b.txt", shows: "text b", ..default}); }
+        if word == "changing" { add(check, {name: "t/changing", run: "{me} child write {repo}/c.txt other", shows: "wrote", ..default}); }
+        return true;
+    }
+    return false;
+}
+
+// The names of all files below {repo}, in the form of Git's list.
+fn list_files(files: Files*, folder: u8*): void {
+    var list: FileList = default; defer file_list_dispose(&list);
+    if directory_list(folder, true, &list) != 0 { return; }
+    for (var i: usize = 0 .. list.count) {
+        if list.entries[i].directory { continue; }
+        var name = file_list_name(&list, i);
+        if !bytes_append(&files.listing, "100644 blob 0000000000000000000000000000000000000000\t", 53)
+            || !bytes_append(&files.listing, name, strlen(name) + 1) { no_memory(); }
+    }
+}
+// The tables must not depend on what is left of the memory of this one.
+fn large_computer(computer: Computer*): bool {
+    *computer = {threads: 4, memory: 32768 * Megabyte, free_memory: 16384 * Megabyte, ..default};
+    return true;
+}
+// table NAME STATE PROGRAM WORD [--fresh | --strict]
+fn run_table(words: vector(u8*)*): i32 {
+    var check: Check = default; var files: Files = default; var results: Results = default; var engine: Engine = default;
+    this_system(&check);
+    var state = words.data[2];
+    set(&check, "state", state);
+    set(&check, "build", "{state}/build");
+    set(&check, "me", words.data[3]);
+    set(&check, "word", words.data[4]);
+    engine.threads = 4;
+    engine.look = large_computer;
+    if !table_rows(&check, words.data[1], &engine) { return 9; }
+    files.build = filled(&check, null, "{build}/");
+    results.files = &files;
+    results.folder = state;
+    if words.data[1] == "short" { results.limit = 1; results.keep = 2; }
+    var message: TextBuilder = default; defer message.dispose();
+    if !results_open(&results, &message) { print_text(message.c_text()); return 9; }
+    engine.check = &check;
+    engine.files = &files;
+    engine.results = &results;
+    engine.state = state;
+    engine.path = "";
+    engine.stop = filled(&check, null, "{state}/stop");
+    engine.fresh = words.length > 5 && words.data[5] == "--fresh";
+    var names: vector(u8*) = default;
+    var status = run_steps(&engine, &names);
+    if words.data[1] == "memory" {
+        var result = newest_result(&results, "t/memory");
+        assert(result != null && result.memory > 200000000 && result.processor > 0 && result.time > 1000000000, "what a step used");
+    }
+    clean_store(&results, words.data[1] == "chain" ? 0 : Megabyte);
+    if !results_close(&results) { return 9; }
+    if status == 2 { return 2; }
+    say_summary(&engine);
+    if words.length < 6 || words.data[5] != "--strict" || status != 0 { return status; }
+    var repo = filled(&check, null, "{state}/files");
+    list_files(&files, repo);
+    var strict: Strict = default;
+    return run_strictly(&strict, &engine, &names);
+}
+
+// ---- The checks
+
+struct Tester { me: u8*; state: u8*; program: u8*; word: u8*; text: ByteBuffer; status: i32; }
+fn Tester_open(tester: Tester*, base: u8*, name: u8*): void {
+    tester.state = plain_text(base, name);
+    tester.program = tester.me;
+    tester.word = "word";
+    assert(tree_remove(tester.state) == 0 && directory_create(tester.state) == 0, "an empty folder");
+}
+fn Tester_path(tester: Tester*, name: u8*): u8* { return plain_text(tester.state, name); }
+fn Tester_put(tester: Tester*, name: u8*, text: u8*): void { assert(put_file(tester.path(name), text), "write a file"); }
+fn Tester_start(tester: Tester*, table: u8*, option: u8*, process: ChildProcess*): void {
+    var words: u8*[8] = {tester.me, "table", table, tester.state, tester.program, tester.word, option, null};
+    var environment: Environment = default; defer environment.dispose();
+    assert(environment.inherit() && environment.change("TOWER_CHECK_SECRET=1"), "an environment");
+    var options: ProcessOptions = {environment: environment.list(), output: tester.path(".txt"), tree: true, ..default};
+    assert(process_open(process, &words[0], &options), "start a table");
+}
+// Runs a table and wants this exit status and all of these lines.
+fn Tester_run(tester: Tester*, table: u8*, option: u8*, status: i32, wanted: u8*): void {
+    var process: ChildProcess = default;
+    tester.start(table, option, &process);
+    assert(process_wait(&process) && get_file(tester.path(".txt"), &tester.text), "run a table");
+    var text: ByteSpan = {data: tester.text.data, length: tester.text.length};
+    var lines = span_lines(wanted);
+    foreach (var &line in &lines) {
+        if process.status == status && span_contains(text, *line) { continue; }
+        var message: TextBuilder = default; defer message.dispose();
+        message.format("Table {} ended with status {} instead of {}, or did not print: {}\n").text(table).value(process.status).value(status).text(*line);
+        print_text(message.c_text());
+        platform_write(1, text.data, text.length > 5000 ? 5000 : text.length);
+        trap("The engine did something else", 0);
+    }
+}
+
+fn check_results(tester: Tester*, base: u8*): void {
+    tester.open(base, "/chain");
+    tester.put("/source.txt", "1");
+    tester.put("/more.txt", "more");
+    tester.run("chain", null, 0, "Passed: 5 steps ran, 0 results were still valid");
+    tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
+    // A file that a row names, and the way back.
+    tester.put("/source.txt", "2");
+    tester.run("chain", null, 0, "Passed: 1 step ran, 4 results were still valid");
+    tester.put("/source.txt", "1");
+    tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
+    // Only its time.
+    assert(file_set_modified(tester.path("/source.txt"), 1500000000000000000) == 0, "another time");
+    tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
+    // A file that only a depfile names.
+    tester.put("/more.txt", "less");
+    tester.run("chain", null, 0, "Passed: 1 step ran, 4 results were still valid");
+    // The environment, and the way back.
+    tester.word = "another";
+    tester.run("chain", null, 0, "Passed: 1 step ran, 4 results were still valid");
+    tester.word = "word";
+    tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
+    // What a step made comes back, or its step runs again. Its user does not care.
+    tester.put("/build/a.txt", "two");
+    assert(file_remove(tester.path("/build/sub/b.txt")) == 0, "remove a file");
+    tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
+    assert(get_file(tester.path("/build/a.txt"), &tester.text) && span_equal(tester.text.data, "one"), "the right one is back");
+    tester.put("/build/a.txt", "two");
+    assert(tree_remove(tester.path("/store")) == 0, "forget what was made");
+    tester.run("chain", null, 0, "Passed: 1 step ran, 4 results were still valid");
+    tester.run("chain", "--fresh", 0, "Passed: 5 steps ran, 0 results were still valid");
+    // What nobody makes does not stay.
+    tester.put("/build/old/x.txt", "old");
+    tester.put("/build/sub/x.txt", "old");
+    tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
+    assert(!directory_exists(tester.path("/build/old")) && !file_exists(tester.path("/build/sub/x.txt")) && file_exists(tester.path("/build/sub/b.txt")), "a clean folder");
+    // The program itself.
+    var program: ByteBuffer = default; defer bytes_dispose(&program);
+    tester.program = tester.path("/program.exe");
+    assert(get_file(tester.me, &program) && file_write_atomic(tester.program, program.data, program.length) == 0 && file_set_executable(tester.program) == 0, "copy a program");
+    tester.run("chain", null, 0, "Passed: 5 steps ran, 0 results were still valid");
+    tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
+    assert(bytes_push(&program, 0) && file_write_atomic(tester.program, program.data, program.length) == 0 && file_set_executable(tester.program) == 0, "change a program");
+    tester.run("chain", null, 0, "Passed: 5 steps ran, 0 results were still valid");
+
+    // Other bytes with the same size and time, in a file and in a folder that a row names.
+    var names: u8*[2] = {"out/t.txt", "out"};
+    foreach (var name in &names) {
+        tester.open(base, "/dated");
+        tester.word = name;
+        tester.put("/source.txt", "value 1");
+        tester.run("dated", null, 0, "Passed: 2 steps ran, 0 results were still valid");
+        tester.put("/source.txt", "value 2");
+        tester.run("dated", null, 0, "Passed: 2 steps ran, 0 results were still valid");
+        // The way back.
+        tester.put("/source.txt", "value 1");
+        tester.run("dated", null, 0, "Passed: 0 steps ran, 2 results were still valid");
+        assert(get_file(tester.path("/build/out/t.txt"), &tester.text) && span_equal(tester.text.data, "value 1"), "what it made then");
+        // A step that failed has left something behind, too.
+        tester.put("/source.txt", "fail 03");
+        tester.run("dated", null, 1, "FAILED t/make: exit status 1");
+        tester.put("/source.txt", "value 2");
+        assert(tree_remove(tester.path("/store")) == 0, "forget what was made");
+        tester.run("dated", null, 0, "Passed: 1 step ran, 1 result was still valid");
+    }
+
+    // A file with results that got too long keeps the newest ones, here two of each step.
+    tester.open(base, "/short");
+    tester.word = "out/t.txt";
+    tester.put("/source.txt", "value 1");
+    tester.run("short", null, 0, "Passed: 2 steps ran, 0 results were still valid");
+    tester.put("/source.txt", "value 2");
+    tester.run("short", null, 0, "Passed: 2 steps ran, 0 results were still valid");
+    tester.put("/source.txt", "value 3");
+    tester.run("short", null, 0, "Passed: 2 steps ran, 0 results were still valid");
+    tester.put("/source.txt", "value 2");
+    tester.run("short", null, 0, "Passed: 0 steps ran, 2 results were still valid");
+    tester.run("short", null, 0, "Passed: 0 steps ran, 2 results were still valid");
+    tester.put("/source.txt", "value 1");
+    tester.run("short", null, 0, "Passed: 2 steps ran, 0 results were still valid");
+
+    // Who kills the check loses only what was running, and nobody relies on what that step had
+    // written by then.
+    tester.open(base, "/killed");
+    tester.put("/source.txt", "value 1");
+    tester.run("killed", null, 0, "Passed: 2 steps ran, 0 results were still valid");
+    assert(tree_remove(tester.path("/store")) == 0, "forget what was made");
+    tester.put("/source.txt", "sleep 2");
+    tester.word = "another";
+    var process: ChildProcess = default;
+    tester.start("killed", null, &process);
+    while !file_exists(tester.path("/source.txt-read")) { assert(!process_ended(&process), "it runs"); pause(10); }
+    process_stop(&process);
+    process_wait(&process);
+    tester.put("/source.txt", "value 1");
+    tester.run("killed", null, 0, "Passed: 1 step ran, 1 result was still valid");
+    assert(get_file(tester.path("/build/s.txt"), &tester.text) && span_equal(tester.text.data, "value 1"), "what belongs to these files");
+}
+fn check_failures(tester: Tester*, base: u8*): void {
+    tester.open(base, "/wrong");
+    var names: TextBuilder = default; defer names.dispose();
+    tester.put("/more.d", names.text(tester.path("/build/unnamed.d")).text(": ").text(tester.path("/build/good.txt")).text("\n").c_text());
+    var wanted = "FAILED t/failing: exit status 1\nthe reason\nand more\nFAILED t/crashing: exit status\nFAILED t/crash-is-no-failure: exit status\ninstead of a failure\nFAILED t/other-status: exit status 4 instead of 5\nFAILED t/loud: it printed something\nFAILED t/not-shown: it did not print: goodbye\nFAILED t/other-text: its output differs from what it must be, first in line 2\n    must be: there\n    printed: (nothing more)\nFAILED t/no-file: it did not make\nFAILED t/no-program: exit status 127. The program is missing or cannot run here\nFAILED t/unnamed: it read\ngood.txt, which its row does not mention\nFailed:\n    t/failing\n    t/no-program\nFAILED: 14 steps ran, 0 results were still valid, 10 failed, 1 could not run because of that";
+    tester.run("wrong", null, 1, wanted);
+    // What failed is never kept.
+    tester.run("wrong", null, 1, "FAILED t/failing: exit status 1\nFAILED: 10 steps ran, 4 results were still valid, 10 failed, 1 could not run because of that");
+    tester.open(base, "/much");
+    tester.run("much", null, 1, "FAILED t/much: exit status 1\nthe end");
+    assert(tester.text.length > 50000 * 62, "all that a failed step printed");
+    tester.open(base, "/faulty");
+    tester.run("faulty", null, 2, "t/faulty: no step makes");
+}
+fn check_hanging(tester: Tester*, base: u8*): void {
+    // Both would go on for longer than anybody waits.
+    tester.open(base, "/hang");
+    tester.run("spinning", null, 1, "FAILED t/spinning: it hangs: it used more processor time than its limit allows");
+    tester.run("sleeping", null, 1, "FAILED t/sleeping: it hangs: for minutes it neither computed nor wrote anything");
+    tester.run("leaving", null, 0, "Passed: 1 step ran");
+    assert(file_exists(tester.path("/beat")) && !file_grows(tester.path("/beat"), 300), "what a step leaves behind ends with it");
+    tester.open(base, "/stop");
+    tester.run("stop", null, 3, "Stopped: 1 step ran, 0 results were still valid");
+}
+fn check_order(tester: Tester*, base: u8*): void {
+    tester.open(base, "/together");
+    tester.run("together", null, 0, "Passed: 2 steps ran");
+    tester.open(base, "/apart");
+    tester.run("apart", null, 0, "Passed: 4 steps ran");
+    tester.open(base, "/longest");
+    tester.run("longest", null, 0, "Passed: 4 steps ran");
+    assert(get_file(tester.path("/log"), &tester.text) && text_starts_with(tester.text.data, "12") && tester.text.length == 4, "the longest chain first");
+    tester.open(base, "/memory");
+    tester.run("memory", null, 0, "Passed: 1 step ran");
+
+    // Room for one more: threads, and memory that the running ones have not taken yet.
+    var engine: Engine = default; var plan: PlannedStep = default;
+    engine.threads = 4;
+    engine.computer.memory = 3200 * Megabyte;
+    engine.computer.free_memory = 1000 * Megabyte;
+    assert(vector_push(&engine.work, {plan: &plan, threads: 2, memory: 600 * Megabyte, ..default}) && vector_push(&engine.running, 0), "one runs");
+    engine.work.data[0].used.memory = 100 * Megabyte;
+    var more: Work = {plan: &plan, threads: 2, memory: 400 * Megabyte, ..default};
+    assert(has_room(&engine, &more), "it fits");
+    more.threads = 3;
+    assert(!has_room(&engine, &more), "too many threads");
+    more.threads = 2; more.memory = 401 * Megabyte;
+    assert(!has_room(&engine, &more), "too much memory");
+    engine.running.length = 0;
+    assert(has_room(&engine, &more), "alone it always runs");
+}
+fn check_surroundings(tester: Tester*, base: u8*): void {
+    tester.open(base, "/surroundings");
+    tester.run("surroundings", null, 0, "uses: a pretend card\nPassed: 8 steps ran");
+    tester.run("surroundings", null, 0, "uses: a pretend card\nPassed: 0 steps ran");
+}
+fn check_strict(tester: Tester*, base: u8*): void {
+    tester.open(base, "/views");
+    tester.put("/files/a.txt", "text a");
+    tester.put("/files/b.txt", "text b");
+    tester.put("/files/c.txt", "text c");
+    tester.put("/files/folder/1", "1");
+    tester.put("/files/folder/2", "2");
+    tester.word = "good";
+    tester.run("views", "--strict", 0, "Passed: 6 steps ran\nStrictly passed: 6 steps ran");
+    tester.run("views", "--strict", 0, "Passed: 0 steps ran\nStrictly passed: 6 steps ran");
+    tester.word = "sly";
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/sly: exit status 3\nFAILED: 7 steps ran with only the files that their rows name, 1 failed");
+    tester.word = "own";
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/own: exit status 3\nFAILED: 7 steps ran");
+    tester.word = "changing";
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/changing: it changed a file that its row only reads:\n/files/c.txt");
+    assert(!directory_exists(tester.path("/files-away")) && !directory_exists(tester.path("/build-away"))
+        && file_exists(tester.path("/files/a.txt")) && file_exists(tester.path("/build/m/m.txt")), "everything is back");
+}
+
+fn engine_checks(): i32 {
+    var words: vector(u8*) = default;
+    var word: ByteBuffer = default;
+    for (var i: usize = 0; program_argument(i, &word); i++) { add_text(&words, check_copy({data: word.data, length: word.length})); }
+    if words.length >= 2 && words.data[0] == "child" { return child(getenv_or("ME", ""), &words); }
+    if words.length >= 5 && words.data[0] == "table" { return run_table(&words); }
+    if words.length != 2 { program_print("Usage: engine-checks GROUP PATH-OF-THIS-PROGRAM"); return 2; }
+    var group = words.data[0];
+    var tester: Tester = {me: words.data[1], ..default};
+    var base = plain_text(getenv_or("TMPDIR", getenv_or("TEMP", "/tmp")), "/engine");
+    if group == "results" { check_results(&tester, base); }
+    else if group == "failures" { check_failures(&tester, base); }
+    else if group == "hanging" { check_hanging(&tester, base); }
+    else if group == "order" { check_order(&tester, base); }
+    else if group == "surroundings" { check_surroundings(&tester, base); }
+    else if group == "strict" { check_strict(&tester, base); }
+    else { program_print("There is no such group"); return 2; }
+    var line: TextBuilder = default; defer line.dispose();
+    program_print(line.text("PASS engine ").text(group).c_text());
+    return 0;
+}
+program_exit(engine_checks());

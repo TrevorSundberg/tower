@@ -29,7 +29,8 @@ struct Order {
     made: vector(MadeFile);     // sorted by path
     build: u8*;                 // "{build}/"
     roots: vector(u8*);         // folders whose paths count wherever they stand in a word
-    compilers: vector(u8*);     // {first} and {tower}. They count as the folder that they are in
+    first: u8*;                 // the two compilers. See read_file
+    tower: u8*;
 }
 
 fn order_steps(order: Order*): void {
@@ -39,7 +40,8 @@ fn order_steps(order: Order*): void {
     foreach (var name in &names) {
         var value = value_of(check, name);
         if value == null { continue; }
-        if name == "first" || name == "tower" { add_text(&order.compilers, value); }
+        if name == "first" { order.first = value; }
+        if name == "tower" { order.tower = value; }
         if absolute_path(value) { add_text(&order.roots, value); }
     }
     for (var i: usize = 0 .. check.steps.length) { made_files(order, i); }
@@ -102,6 +104,14 @@ fn maker_of(order: Order*, path: ByteSpan, step: usize*): bool {
     return false;
 }
 
+// Whether a step makes something in this folder.
+fn makes_in(order: Order*, folder: ByteSpan): bool {
+    var start: ByteBuffer = default; defer bytes_dispose(&start);
+    if !bytes_append(&start, folder.data, folder.length) || !bytes_append(&start, "/", 1) { no_memory(); }
+    var at = made_from(order, {data: start.data, length: start.length});
+    return at != order.made.length && bytes_equal_start(order.made.data[at].path, start.data, start.length);
+}
+
 fn step_name(check: Check*, index: usize): u8* { return check.steps.data[index].row.name; }
 fn check_made_files(order: Order*): void {
     for (var i: usize = 0 .. order.made.length) {
@@ -161,20 +171,18 @@ fn path_ends(c: u8): bool {
 
 fn read_file(order: Order*, index: usize, text: u8*): void {
     var path = plain_path(text); defer free(path);
-    foreach (var compiler in &order.compilers) {
-        if !span_equal(path, compiler) { continue; }
-        // It reads files in its folder, so all of them have to be there. A depfile names the
-        // ones that it did read. Without one they all count.
-        var folder = check_copy(path); defer free(folder);
-        var end = text_length(folder);
-        while end > 0 && folder[end - 1] != b'/' { end--; }
-        folder[end - 1] = 0;
-        var counts = order.check.steps.data[index].row.depfile == null;
-        read_path(order, index, folder, counts);
-        if !counts { read_path(order, index, path, true); }
-        return;
-    }
-    read_path(order, index, path, true);
+    var first = order.first != null && span_equal(path, order.first);
+    if !first && (order.tower == null || !span_equal(path, order.tower)) { read_path(order, index, path, true); return; }
+    // A compiler reads files in its folder, so all of them have to be there. A depfile names
+    // the ones that it did read. Without one they all count, and always for {first}: it does
+    // not name every one, and they never change without it.
+    var folder = check_copy(path); defer free(folder);
+    var end = text_length(folder);
+    while end > 0 && folder[end - 1] != b'/' { end--; }
+    folder[end - 1] = 0;
+    var counts = first || order.check.steps.data[index].row.depfile == null;
+    read_path(order, index, folder, counts);
+    if !counts { read_path(order, index, path, true); }
 }
 // `path` is plain. It counts for the result of the step if `counts` is true.
 fn read_path(order: Order*, index: usize, path: u8*, counts: bool): void {

@@ -16,15 +16,18 @@ import library.threads;
 import library.vector;
 import depfile;
 import digests;
+import emulated;
+import machines;
 import order;
 import results;
 import steps;
+import store;
 
 // Runs the steps of a table, as many at once as this computer can take, and keeps what
 // passed. A step whose files are as they were when it passed does not run again.
 
 // A new number makes every kept result invalid. For a change in how steps are run or judged.
-var EngineVersion: u64 = 2;
+var EngineVersion: u64 = 3;
 var Megabyte: u64 = 1048576;
 var Second: u64 = 1000000000;
 var LongStep: u64 = 10000000000;        // a step that took longer gets a line of its own
@@ -39,13 +42,18 @@ struct Work {
     waits: usize;               // needs that have not passed yet
     users: vector(usize);       // the steps that wait for this one
     key: Digest;
+    list: u32;                  // what its depfile named when it passed, see results.tower
     threads: u32;
     memory: u64;                // bytes that it is expected to need
     time: u64;                  // nanoseconds that it is expected to take
     chain: u64;                 // the same until the end of all that waits for it
     // while it runs
     process: ChildProcess;
-    began: u64;
+    machine: Machine*;          // or the emulator that runs it. See emulated.tower
+    job: MachineJob;
+    status: i32;                // how it ended
+    began: u64;                 // 0 if it did not run
+    ended: u64;
     looked: u64;                // when its usage was last asked for
     used: ProcessUsage;
     quiet: u64;                 // nanoseconds without any work or output
@@ -74,7 +82,37 @@ struct Engine {
     began: u64;
     spoke: u64;                 // when the last line was printed
     stopped: bool;
+    spoiled: bool;              // a step wrote into the files under test, so nothing counts
     computer: Computer;
+    look: function(bool, Computer*);    // fills that. Null is computer_look
+    // Null, or called before a step starts and after it passed. The result is null or what
+    // is wrong. Such an engine keeps no results: strict.tower.
+    before: function(u8*, Engine*, usize);
+    after: function(u8*, Engine*, usize);
+    context: void*;             // for those two
+    machines: Machines;
+    pace: f64;                  // by how much this computer is slower than the one that limits are
+                                // meant for, at least 1
+    silence: u64;               // nanoseconds without work or output after which a step hangs
+}
+
+// SHA-256 of 64 KiB on a fast computer, in nanoseconds.
+var FastTime: u64 = 250000;
+fn computer_pace(): f64 {
+    var block: u8[65536] = default;
+    var best: u64 = maxof(u64);
+    // Other programs can slow down a single try.
+    for (var i = 0 .. 20) {
+        var state: Sha256;
+        var start = clock_now();
+        sha256_init(&state);
+        sha256_update(&state, &block[0], sizeof(block));
+        var bytes = sha256_finish(&state);
+        var time = clock_now() - start;
+        block[0] = bytes.bytes[0];
+        if time < best { best = time; }
+    }
+    return best <= FastTime ? 1.0 : convert(f64, best) / convert(f64, FastTime);
 }
 
 // Standard output, at once.
@@ -123,12 +161,13 @@ fn output_path(engine: Engine*, work: Work*): u8* { return step_place(engine, wo
 fn errors_path(engine: Engine*, work: Work*): u8* { return step_place(engine, work, "/output/", ".errors.txt"); }
 fn compares_output(row: Step*): bool { return row.prints != null || row.prints_file != null; }
 
-// What a step gets from this computer. Nothing else of the caller's environment counts.
+// What a step gets from this computer, besides PATH. It has no home folder of a user, because
+// nobody would notice that something there decides a result.
 fn open_environment(engine: Engine*): void {
-    var windows: u8* = "SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT OS NUMBER_OF_PROCESSORS PROCESSOR_ARCHITECTURE PROCESSOR_IDENTIFIER PROCESSOR_LEVEL PROCESSOR_REVISION USERNAME USERPROFILE HOMEDRIVE HOMEPATH APPDATA LOCALAPPDATA ALLUSERSPROFILE PROGRAMDATA PUBLIC PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 COMMONPROGRAMFILES COMMONPROGRAMFILES(X86) COMMONPROGRAMW6432";
-    var others: u8* = "HOME USER LOGNAME";
-    var names = span_split(engine.check.system == CheckSystem.Windows ? windows : others, " ");
+    var windows: u8* = "SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT OS NUMBER_OF_PROCESSORS PROCESSOR_ARCHITECTURE PROCESSOR_IDENTIFIER PROCESSOR_LEVEL PROCESSOR_REVISION ALLUSERSPROFILE PROGRAMDATA PUBLIC PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 COMMONPROGRAMFILES COMMONPROGRAMFILES(X86) COMMONPROGRAMW6432";
+    var names = span_split(engine.check.system == CheckSystem.Windows ? windows : "", " ");
     foreach (var &name in &names) {
+        if name.length == 0 { continue; }
         var text = check_copy(*name); defer free(text);
         var value = getenv(text);
         if value == null { continue; }
@@ -192,7 +231,7 @@ fn kept_result(engine: Engine*, work: Work*): Result* {
         if !same_digest(&result.key, &work.key) { continue; }
         var read: Digest = default;
         if result.list != NoList && (!list_digest(engine, result.list, &read) || !same_digest(&read, &result.read)) { continue; }
-        if outputs_are(engine, work, &result.made) { return result; }
+        if outputs_are(engine, work, &result.made) || take_outputs(engine.state, engine.files, &work.paths.makes, &result.made) { return result; }
     }
     return null;
 }
@@ -208,6 +247,7 @@ fn step_ready(engine: Engine*, index: usize): void {
         return;
     }
     engine.kept++;
+    work.list = result.list;
     count_notes(engine, result.notes);
     step_passed(engine, index);
 }
@@ -233,6 +273,7 @@ fn count_notes(engine: Engine*, notes: u8*): void {
     var parts = span_split(notes, "|");
     foreach (var &part in &parts) {
         if part.length == 0 { continue; }
+        if part.data[0] == b'@' { engine.machines.count(span_slice(*part, 1, part.length)); continue; }
         var known = false;
         foreach (var other in &engine.devices) { if span_equal(other, *part) { known = true; } }
         if !known { add_text(&engine.devices, check_copy(*part)); }
@@ -241,6 +282,7 @@ fn count_notes(engine: Engine*, notes: u8*): void {
 
 // Whether there are threads and memory for one more step. One step always runs.
 fn has_room(engine: Engine*, work: Work*): bool {
+    if work.job.system != null && !engine.machines.is_free(work.job.system) { return false; }
     if engine.running.length == 0 { return true; }
     var threads: u32 = work.threads;
     var memory = work.memory + engine.computer.memory / 32;
@@ -256,7 +298,7 @@ fn has_room(engine: Engine*, work: Work*): bool {
 // Starts what fits, the longest chain first. True if something started or failed at once.
 fn start_steps(engine: Engine*): bool {
     if engine.queue.length == 0 { return false; }
-    computer_look(&engine.computer);
+    engine.look(&engine.computer);
     var best = engine.queue.length;
     for (var i: usize = 0 .. engine.queue.length) {
         var work = &engine.work.data[engine.queue.data[i]];
@@ -268,7 +310,8 @@ fn start_steps(engine: Engine*): bool {
     engine.queue.data[best] = engine.queue.data[engine.queue.length - 1];
     engine.queue.length--;
     engine.ran++;
-    var problem = start_step(engine, &engine.work.data[index]);
+    var problem = engine.before == null ? null : engine.before(engine, index);
+    if problem == null { problem = start_step(engine, &engine.work.data[index]); }
     if problem != null { step_failed(engine, index, problem); return true; }
     engine.work.data[index].phase = Phase.Running;
     if !vector_push(&engine.running, index) { no_memory(); }
@@ -294,7 +337,7 @@ fn start_step(engine: Engine*, work: Work*): u8* {
         var error = tree_remove(path);
         if error == 0 { error = make_parent(path); }
         if error != 0 { return file_problem("cannot replace", path, error); }
-        forget_file(engine.files, number);
+        forget_files(engine.files, number);
     }
     var own = step_place(engine, work, "/steps/", ""); defer free(own);
     var temporary = step_place(engine, work, "/steps/", ".tmp"); defer free(temporary);
@@ -320,10 +363,11 @@ fn start_step(engine: Engine*, work: Work*): u8* {
 
     var environment: Environment = default; defer environment.dispose();
     foreach (var text in &engine.environment.texts) { if !environment.change(text) { no_memory(); } }
-    var names: u8*[3] = {"TEMP=", "TMP=", "TMPDIR="};
-    foreach (var name in &names) {
+    var names: u8*[7] = {"TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"};
+    var windows = engine.check.system == CheckSystem.Windows;
+    for (var i: usize = 0 .. windows ? countof(names) : 4) {
         var line: TextBuilder = default; defer line.dispose();
-        line.text(name).text(temporary);
+        line.text(names[i]).text("=").text(temporary);
         if !environment.change(line.span()) { no_memory(); }
     }
     foreach (var text in &work.plan.environment) { if !environment.change(text) { no_memory(); } }
@@ -337,7 +381,15 @@ fn start_step(engine: Engine*, work: Work*): u8* {
     work.looked = work.began;
     work.used = default;
     work.quiet = 0;
-    return process_open(&work.process, arguments, &options) ? null : "the system refused to start it";
+    if work.job.system == null { return process_open(&work.process, arguments, &options) ? null : "the system refused to start it"; }
+    // A machine has only the files that the row names.
+    foreach (var number in &work.paths.reads) {
+        var path = file_path(engine.files, number);
+        if exists(path) { add_text(&work.job.reads, path); }
+    }
+    foreach (var number in &work.paths.makes) { add_text(&work.job.makes, file_path(engine.files, number)); }
+    work.machine = engine.machines.start(engine.check, engine.state, &work.job, &work.plan.words, &work.plan.environment, &options);
+    return work.machine == null ? engine.machines.problem : null;
 }
 
 // Looks after the running steps. True if one of them ended.
@@ -346,30 +398,56 @@ fn watch_steps(engine: Engine*): bool {
     for (var i: usize = 0; i < engine.running.length;) {
         var index = engine.running.data[i];
         var work = &engine.work.data[index];
-        if !process_ended(&work.process) { watch_step(work); i++; continue; }
+        if work.machine != null {
+            if !work.machine.ended(&work.status, &work.used.processor, &work.trouble) { watch_step(engine, work); i++; continue; }
+        } else {
+            if !process_ended(&work.process) { watch_step(engine, work); i++; continue; }
+            work.used = work.process.used;
+            work.status = work.process.status;
+        }
         engine.running.data[i] = engine.running.data[engine.running.length - 1];
         engine.running.length--;
-        work.used = work.process.used;
         step_ended(engine, index);
         ended = true;
     }
     return ended;
 }
-fn watch_step(work: Work*): void {
+fn watch_step(engine: Engine*, work: Work*): void {
     var now = clock_now();
     var passed = now - work.looked;
     if passed < Second / 4 || work.trouble != null { return; }
     work.looked = now;
     var used: ProcessUsage = default;
-    if !process_usage(&work.process, &used) { return; }
+    if work.machine != null ? !work.machine.usage(&used) : !process_usage(&work.process, &used) { return; }
     // A sleeping computer does not count, so one look adds at most two seconds.
     if passed > 2 * Second { passed = 2 * Second; }
     var busy = used.processor - work.used.processor > passed / 100 || used.written != work.used.written;
     work.quiet = busy ? 0 : work.quiet + passed;
     work.used = used;
-    if used.processor > work.limit { work.trouble = "it hangs: it used more processor time than its limit allows"; }
-    else if work.quiet > 300 * Second { work.trouble = "it hangs: for five minutes it neither computed nor wrote anything"; }
-    if work.trouble != null { process_stop(&work.process); }
+    // Emulating a processor takes far longer, and starts with booting a system.
+    var limit = work.machine != null ? work.limit * 30 : work.limit;
+    if used.processor > limit { work.trouble = "it hangs: it used more processor time than its limit allows"; }
+    else if work.quiet > engine.silence { work.trouble = "it hangs: for minutes it neither computed nor wrote anything"; }
+    if work.trouble == null { return; }
+    if work.machine != null { work.machine.stop(); } else { process_stop(&work.process); }
+}
+
+// Whether this step comes after the other one in every run, not only by chance in this one.
+fn comes_after(engine: Engine*, work: Work*, other: usize): bool {
+    var seen = alloc(bool, engine.work.length); defer free(seen);
+    var open: vector(usize) = default; defer vector_dispose(&open);
+    if seen == null { no_memory(); }
+    fill(seen, 0, engine.work.length);
+    foreach (var index in &work.plan.needs) { if !vector_push(&open, index) { no_memory(); } }
+    while open.length != 0 {
+        open.length--;
+        var index = open.data[open.length];
+        if index == other { return true; }
+        if seen[index] { continue; }
+        seen[index] = true;
+        foreach (var next in &engine.work.data[index].plan.needs) { if !vector_push(&open, next) { no_memory(); } }
+    }
+    return false;
 }
 
 struct FoundFiles { engine: Engine*; work: Work*; numbers: vector(u32); folder: u8*; unknown: u8*; there: bool; }
@@ -386,13 +464,9 @@ fn found_file(context: void*, text: ByteSpan): void {
     if !found.there { var digest = file_digest(found.engine.files, number); found.there = !no_digest(&digest); }
     foreach (var made in &found.work.paths.makes) { if made == number { return; } }
     foreach (var read in &found.work.paths.reads) { if read == number { return; } }
-    if text_starts_with(path, found.engine.order.build) && found.unknown == null {
-        // Another step can only have made it if this one waited for it.
-        var maker: usize;
-        if !maker_of(&found.engine.order, path, &maker) || found.engine.work.data[maker].phase != Phase.Passed {
-            found.unknown = check_copy(path);
-        }
-    }
+    var maker: usize;
+    if text_starts_with(path, found.engine.order.build) && found.unknown == null
+        && (!maker_of(&found.engine.order, path, &maker) || !comes_after(found.engine, found.work, maker)) { found.unknown = check_copy(path); }
     if !vector_push(&found.numbers, number) { no_memory(); }
 }
 
@@ -401,7 +475,7 @@ fn judge_step(engine: Engine*, work: Work*, result: Result*): u8* {
     var row = &work.plan.row;
     var line: TextBuilder = default; defer line.dispose();
     if work.trouble != null { return work.trouble; }
-    var status = work.process.status;
+    var status = work.status;
     if row.fails ? status < 1 || status > 126 : status != row.status {
         line.format("exit status {}").value(status);
         if row.fails { line.text(" instead of a failure"); } else if row.status != 0 { line.format(" instead of {}").value(row.status); }
@@ -441,7 +515,7 @@ fn judge_step(engine: Engine*, work: Work*, result: Result*): u8* {
         if no_digest(&digest) { line.text("it did not make ").text(file_path(engine.files, number)); return check_copy(line.span()); }
         if !vector_push(&result.made, digest) { no_memory(); }
     }
-    if row.depfile != null {
+    if row.depfile != null && engine.before == null {
         var text: ByteBuffer = default; defer bytes_dispose(&text);
         error = file_read_all(row.depfile, limit, &text);
         if error != 0 { return file_problem("cannot read", row.depfile, error); }
@@ -464,6 +538,7 @@ fn judge_step(engine: Engine*, work: Work*, result: Result*): u8* {
         if result.list != NoList && !list_digest(engine, result.list, &result.read) { return "it read a file that no step makes any more"; }
     }
     var notes: TextBuilder = default; defer notes.dispose();
+    if work.job.system != null { notes.text("@").text(work.job.system); }
     var lines = span_lines({data: output.data, length: output.length});
     foreach (var &text in &lines) {
         if !span_starts_with(*text, "uses: ") { continue; }
@@ -501,11 +576,17 @@ fn rest_of_line(text: ByteSpan, at: usize, out: TextBuilder*): void {
 
 fn step_ended(engine: Engine*, index: usize): void {
     var work = &engine.work.data[index];
-    var result: Result = {name: work.plan.row.name, key: work.key, list: NoList, time: clock_now() - work.began,
+    work.ended = clock_now();
+    var result: Result = {name: work.plan.row.name, key: work.key, list: NoList, time: work.ended - work.began,
         processor: work.used.processor, memory: work.used.memory, notes: "", ..default};
     var problem = judge_step(engine, work, &result);
+    if problem == null && engine.after != null { problem = engine.after(engine, index); }
     if problem != null { step_failed(engine, index, problem); return; }
-    keep_result(engine.results, &result);
+    work.list = result.list;
+    if engine.before == null {
+        keep_result(engine.results, &result);
+        store_outputs(engine.state, engine.files, &work.paths.makes, &result.made);
+    }
     count_notes(engine, result.notes);
     // Its files are gone when nobody needs them. A failed step keeps them.
     var kinds: u8*[2] = {"", ".tmp"};
@@ -551,6 +632,25 @@ fn say_progress(engine: Engine*): void {
     foreach (var index in &engine.running) { line.text(" ").text(engine.work.data[index].plan.row.name).text(","); }
     if engine.running.length != 0 { line.buffer.length--; }
     say(engine, line.span());
+}
+
+// Removes what is below {build} although no step makes it: an earlier table did, or a step
+// that does not say so. Otherwise it could decide what a step finds in a folder.
+fn clean_build(engine: Engine*): void {
+    var list: FileList = default; var path: ByteBuffer = default;
+    defer { file_list_dispose(&list); bytes_dispose(&path); }
+    if directory_list(engine.order.build, true, &list) != 0 { return; }
+    // Sorted by name, so what is in a folder comes after it.
+    for (var i = list.count; i > 0; i--) {
+        if !path_join(&path, engine.order.build, file_list_name(&list, i - 1)) { no_memory(); }
+        var full: ByteSpan = {data: path.data, length: path.length};
+        var maker: usize;
+        if maker_of(&engine.order, full, &maker) { continue; }
+        var number: u32;
+        if engine.files.names.get(path.data, path.length, &number) { forget_files(engine.files, number); }
+        if !list.entries[i - 1].directory { file_remove(path.data); }
+        else if !makes_in(&engine.order, full) { directory_remove(path.data); }
+    }
 }
 
 // The steps whose names begin so, and all that they need. False if a name fits no step.
@@ -604,7 +704,12 @@ fn prepare_work(engine: Engine*): void {
         work.threads = plan.row.threads == 0 ? 1 : plan.row.threads;
         work.memory = convert(u64, plan.row.memory == 0 ? 400 : plan.row.memory) * Megabyte;
         work.time = 5 * Second;
-        work.limit = convert(u64, plan.row.limit == 0 ? 600 : plan.row.limit) * 4 * Second;
+        if emulated(engine.check, plan.row.machine) {
+            work.job.system = plan.row.machine;
+            if work.memory < 1024 * Megabyte { work.memory = 1024 * Megabyte; }
+        }
+        // Threads that share a core, and a warm computer, can take four times as long.
+        work.limit = convert(u64, convert(f64, plan.row.limit == 0 ? 600 : plan.row.limit) * 4.0 * engine.pace) * Second;
         var earlier = newest_result(engine.results, plan.row.name);
         if earlier == null { continue; }
         work.time = earlier.time + 1;
@@ -616,6 +721,12 @@ fn prepare_work(engine: Engine*): void {
 fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
     engine.began = clock_now();
     engine.spoke = engine.began;
+    foreach (var &plan in &engine.check.steps) {
+        if !emulated(engine.check, plan.row.machine) { continue; }
+        var files = machine_files(engine.check, plan.row.machine);
+        if files == null { check_fault(engine.check, plan.row.name, "there is no such machine:", plan.row.machine); }
+        else { filled_words(engine.check, plan.row.name, files, "", &plan.reads); }
+    }
     engine.order.check = engine.check;
     engine.order.files = engine.files;
     order_steps(&engine.order);
@@ -623,8 +734,12 @@ fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
         say_bytes(engine.check.faults.data, engine.check.faults.length);
         return 2;
     }
-    computer_look(&engine.computer);
+    if engine.look == null { engine.look = computer_look; }
+    engine.look(&engine.computer);
     if engine.threads == 0 { engine.threads = engine.computer.threads; }
+    if engine.pace == 0.0 { engine.pace = computer_pace(); }
+    if engine.silence == 0 { engine.silence = 300 * Second; }
+    clean_build(engine);
     open_environment(engine);
     var state: Sha256; sha256_init(&state);
     mix_number(&state, EngineVersion);
@@ -642,6 +757,10 @@ fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
     for (var i: usize = 0 .. engine.work.length) {
         if engine.work.data[i].phase == Phase.Waiting && engine.work.data[i].waits == 0 { step_ready(engine, i); }
     }
+    return run_queue(engine);
+}
+// Runs what is in the queue, and all that gets into it meanwhile.
+fn run_queue(engine: Engine*): i32 {
     loop {
         if !engine.stopped && engine.stop != null && file_exists(engine.stop) { engine.stopped = true; }
         while !engine.stopped && start_steps(engine) {}
@@ -649,6 +768,7 @@ fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
         if !watch_steps(engine) { thread_sleep_until(clock_now() + 3000000); }
         say_progress(engine);
     }
+    engine.machines.close();
     return engine.failures.length != 0 ? 1 : engine.stopped ? 3 : 0;
 }
 fn say_summary(engine: Engine*): void {
@@ -660,8 +780,15 @@ fn say_summary(engine: Engine*): void {
         line.clear();
     }
     foreach (var device in &engine.devices) { say(engine, device); }
-    line.text(engine.failures.length != 0 ? "FAILED: " : engine.stopped ? "Stopped: " : "Passed: ");
-    line.format("{} steps ran, {} results were still valid").value(convert(u64, engine.ran)).value(convert(u64, engine.kept));
+    foreach (var &count in &engine.machines.counts) {
+        if count.steps == 0 { continue; }
+        line.format("Tested in an emulator for {}: {} {}").text(count.system).value(convert(u64, count.steps)).text(count.steps == 1 ? "step" : "steps");
+        say(engine, line.span());
+        line.clear();
+    }
+    line.text(engine.failures.length != 0 || engine.spoiled ? "FAILED: " : engine.stopped ? "Stopped: " : "Passed: ");
+    line.format("{} {} ran, {} {} still valid").value(convert(u64, engine.ran)).text(engine.ran == 1 ? "step" : "steps")
+        .value(convert(u64, engine.kept)).text(engine.kept == 1 ? "result was" : "results were");
     if engine.failures.length != 0 { line.format(", {} failed").value(convert(u64, engine.failures.length)); }
     if engine.blocked != 0 { line.format(", {} could not run because of that").value(convert(u64, engine.blocked)); }
     line.text(". ");

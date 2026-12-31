@@ -39,7 +39,7 @@ test() {
     for (var i: usize = 1 .. 6) { assert(needs(&check, 0, i)); }
     assert(!needs(&check, 0, 6) && check.steps.data[1].needs.length == 0);
     assert(needs(&check, 4, 2) && needs(&check, 5, 1) && needs(&check, 7, 6) && !needs(&check, 7, 5));
-    // {first} counts as its folder, and a step does not read what it makes.
+    // {first} counts as its folder, also with a depfile, and a step does not read what it makes.
     assert(order.paths.data[1].reads.length == 2);
     assert(span_equal(file_path(&files, order.paths.data[1].reads.data[0]), "/w/files/bootstrap"));
 }

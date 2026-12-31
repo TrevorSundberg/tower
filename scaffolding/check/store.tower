@@ -1,0 +1,138 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.hex_text;
+import library.text_builder;
+import library.text_map;
+import library.vector;
+import digests;
+import order;
+import results;
+import steps;
+
+// What steps made, for the way back to an earlier state of the files. {state}/store/DIGEST is
+// a second name of the file that a step made, or a folder of such names, so it takes room
+// only when {build} has got something else in its place.
+
+// A second name for a file, or a copy where the disk has no second names.
+fn link_file(from: u8*, to: u8*): u32 {
+    var error = file_link(from, to);
+    if error != convert(u32, FileError.Unavailable) { return error; }
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    var status: FileStatus = default;
+    try file_status(from, &status);
+    try file_read_all(from, maxof(usize) - 1, &data);
+    try file_write_atomic(to, data.data, data.length);
+    return status.executable ? file_set_executable(to) : convert(u32, FileError.None);
+}
+// The same for a file, or for everything in a folder. `to` must not exist, but its folder must.
+fn link_tree(from: u8*, to: u8*): u32 {
+    if !directory_exists(from) { return link_file(from, to); }
+    var list: FileList = default; var source: ByteBuffer = default; var target: ByteBuffer = default;
+    defer { file_list_dispose(&list); bytes_dispose(&source); bytes_dispose(&target); }
+    try directory_list(from, true, &list);
+    try directory_create(to);
+    for (var i: usize = 0 .. list.count) {
+        if !path_join(&source, from, file_list_name(&list, i)) || !path_join(&target, to, file_list_name(&list, i)) { return FileError.NoMemory; }
+        if list.entries[i].link { return FileError.Unavailable; }
+        if list.entries[i].directory { try directory_create(target.data); } else { try link_file(source.data, target.data); }
+    }
+    return FileError.None;
+}
+
+fn digest_name(digest: Digest*, out: u8*): ByteSpan {
+    hex_bytes(out, bits(u8*, digest), 32);
+    return {data: out, length: 64};
+}
+fn stored_path(state: u8*, digest: Digest*): u8* {
+    var name: u8[64];
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(state).text("/store/").text(digest_name(digest, &name[0]));
+    return check_copy(line.span());
+}
+fn exists(path: u8*): bool {
+    var status: FileStatus = default;
+    return file_status(path, &status) == 0;
+}
+
+// Keeps what a step has just made. If that does not work, the way back only takes longer.
+fn store_outputs(state: u8*, files: Files*, makes: vector(u32)*, made: vector(Digest)*): void {
+    for (var i: usize = 0 .. made.length) {
+        var path = file_path(files, makes.data[i]);
+        if files.build == null || !text_starts_with(path, files.build) { continue; }
+        var stored = stored_path(state, &made.data[i]); defer free(stored);
+        if exists(stored) { continue; }
+        var parent = check_copy({data: stored, length: text_length(stored) - 65}); defer free(parent);
+        directory_create(parent);
+        if link_tree(path, stored) != 0 { tree_remove(stored); }
+    }
+}
+// Puts back what a step made once. False if something of it is not here any more.
+fn take_outputs(state: u8*, files: Files*, makes: vector(u32)*, made: vector(Digest)*): bool {
+    if made.length == 0 || made.length != makes.length { return false; }
+    for (var pass = 0 .. 2) {
+        for (var i: usize = 0 .. made.length) {
+            var now = file_digest(files, makes.data[i]);
+            if same_digest(&now, &made.data[i]) { continue; }
+            var path = file_path(files, makes.data[i]);
+            var stored = stored_path(state, &made.data[i]); defer free(stored);
+            // Look at all of them before changing one.
+            if pass == 0 { if exists(stored) { continue; } return false; }
+            var parent: ByteBuffer = default; defer bytes_dispose(&parent);
+            if !bytes_append(&parent, path, text_length(path) + 1) { no_memory(); }
+            parent.length--;
+            forget_files(files, makes.data[i]);
+            if tree_remove(path) != 0 || (path_parent(&parent) && directory_create(parent.data) != 0) || link_tree(stored, path) != 0 { return false; }
+            now = file_digest(files, makes.data[i]);
+            // Something wrote into it later.
+            if !same_digest(&now, &made.data[i]) { tree_remove(stored); return false; }
+        }
+    }
+    return true;
+}
+
+// Keeps the newest that fit into this many bytes and removes the rest. What {build} still
+// has takes no room.
+fn clean_store(results: Results*, limit: u64): void {
+    var folder: TextBuilder = default; defer folder.dispose();
+    folder.text(results.folder).text("/store");
+    var list: FileList = default; defer file_list_dispose(&list);
+    if directory_list(folder.c_text(), true, &list) != 0 { return; }
+    var sizes: vector(u64) = default; var keep: vector(bool) = default; var numbers: TextMap = default;
+    defer { vector_dispose(&sizes); vector_dispose(&keep); numbers.dispose(); }
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        var number: u32;
+        if text_length(name) < 64 { continue; }
+        if !numbers.get(name, 64, &number) {
+            number = convert(u32, sizes.length);
+            if !numbers.put(name, 64, number) || !vector_push(&sizes, 0) || !vector_push(&keep, false) { no_memory(); }
+        }
+        if !list.entries[i].directory { sizes.data[number] += list.entries[i].size; }
+    }
+    var files = results.files;
+    var name: u8[64]; var number: u32;
+    foreach (var &item in &files.items) {
+        if !item.looked || files.build == null || !text_starts_with(item.path, files.build) { continue; }
+        if numbers.get(digest_name(&item.content, &name[0]).data, 64, &number) { keep.data[number] = true; }
+    }
+    var used: u64 = 0;
+    for (var i = results.items.length; i > 0; i--) {
+        foreach (var &digest in &results.items.data[i - 1].made) {
+            if !numbers.get(digest_name(digest, &name[0]).data, 64, &number) || keep.data[number] || used + sizes.data[number] > limit { continue; }
+            keep.data[number] = true;
+            used += sizes.data[number];
+        }
+    }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    for (var i: usize = 0 .. list.count) {
+        var entry = file_list_name(&list, i);
+        if text_length(entry) == 64 && numbers.get(entry, 64, &number) && keep.data[number] { continue; }
+        if text_length(entry) > 64 { continue; }        // in a folder that is kept or gone
+        if !path_join(&path, folder.c_text(), entry) { no_memory(); }
+        tree_remove(path.data);
+    }
+}
