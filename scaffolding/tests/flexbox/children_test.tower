@@ -1271,6 +1271,72 @@ test() {
     assert(flex_child_at(tree, group, 0) == leaf);
 }
 
+struct BranchRead { tree: FlexTree*; calls: usize; }
+
+fn branch_read(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    if context == 0 { return { width: 10, height: 11 }; }
+    var state = bits(BranchRead*, context);
+    state.calls++;
+    var node = state.tree.measuring;
+    var first = flex_node(state.tree, flex_child_at(state.tree, node.parent, 0));
+    var ready = node.layout.position.top == 0;
+    if first.style.position == FlexPosition.Absolute {
+        ready = first.layout.position.top == (state.calls == 1 ? 9 : 7);
+    } else if flex_node(state.tree, node.parent).style.axis == FlexAxis.Row {
+        ready = first.layout.padding.left == 8 && first.layout.direction == FlexDirection.Ltr;
+    }
+    return { width: 10, height: ready ? 11 : 29 };
+}
+
+// After removal the label starts at zero. After a width change its
+// preceding peer still reports the old edges until that peer is fitted.
+// An absolute peer starts against the inner height before final placement.
+test() {
+    var nodes: FlexNode[6];
+    var links: FlexLink[2];
+    for (var mode = 0; mode < 3; mode++) {
+        var tree = flex_tree(&nodes[0], 6);
+        flex_share_storage(&tree, &links[0], 2);
+        var root = flex_add(&tree, 0);
+        var peer = flex_add(&tree, root);
+        var label = flex_add(&tree, root);
+        if mode != 0 {
+            var style = flex_edit(&tree, root);
+            style.axis = FlexAxis.Row;
+            style.items = FlexAlign.Start;
+            var sibling = flex_edit(&tree, peer);
+            if mode == 1 { flex_set(&sibling.padding, FlexEdge.Start, flex_percent(10)); }
+            else {
+                flex_set(&style.padding, FlexEdge.Top, flex_points(10));
+                flex_set(&style.padding, FlexEdge.Bottom, flex_points(10));
+                sibling.position = FlexPosition.Absolute;
+                flex_set(&sibling.inset, FlexEdge.Top, flex_percent(10));
+                flex_set(&sibling.margin, FlexEdge.Top, flex_points(3));
+            }
+        }
+        var state: BranchRead = { tree: &tree, calls: 0 };
+        flex_set_measure(&tree, peer, 0, branch_read);
+        flex_set_measure(&tree, label, bits(usize, &state), branch_read);
+        flex_layout(&tree, root, 80, 80, FlexDirection.Ltr);
+        var copy = flex_clone(&tree, root);
+        if mode == 0 { assert(flex_remove_child(&tree, copy, peer)); }
+        else {
+            var replacement = flex_clone(&tree, peer);
+            assert(flex_swap_child(&tree, copy, replacement, 0));
+            flex_set_dimension(&tree, replacement, FlexDimension.Width, flex_points(27));
+        }
+        flex_layout(&tree, copy, 40, mode == 2 ? 60 : 80, mode == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
+        var current = flex_child_at(&tree, copy, mode == 0 ? 0 : 1);
+        assert(current != label && state.calls == 2);
+        assert(flex_node(&tree, current).layout.size.height == 11);
+        if mode == 0 { assert(flex_node(&tree, label).layout.position.top == 11); }
+        else {
+            var placed = flex_node(&tree, flex_child_at(&tree, copy, 0));
+            assert(mode == 1 ? placed.layout.padding.right == 4 : placed.layout.position.top == 9);
+        }
+    }
+}
+
 struct BranchOffer { x: FlexConstraint; y: FlexConstraint; count: usize; }
 
 fn branch_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {

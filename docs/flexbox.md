@@ -48,8 +48,12 @@ roots to reproduce this behavior across arenas.
 Call `flex_edit` to start a batch of edits. It dirties the ancestor
 chain before returning writable storage. A callback can therefore see
 the old style even when an assignment repeats the current value.
-For a single direction change, `flex_set_direction` skips equal writes
-and publishes the new value before invoking the dirtied callback.
+For single changes, `flex_set_direction`, `flex_set_axis`,
+`flex_set_wrap`, `flex_set_justify_content`, `flex_set_align_items`,
+`flex_set_align_content`, `flex_set_align_self`, `flex_set_position_type`,
+`flex_set_overflow` and `flex_set_content_box` skip equal writes and
+publish the new value before invoking the dirtied callback.
+Justification rejects `FlexAlign.Baseline` and returns false.
 For several fields together, edit a detached style and use
 `flex_copy_style` to compare and publish the result.
 Finish edits before calling `flex_layout` and reacquire the style pointer
@@ -507,6 +511,18 @@ between them can invalidate a clean tree. Layout applies the same
 limit to raw line declarations. Keep the declarations, track arrays and
 tree alive while attached. Shared styles are read-only during layout.
 After changing a shared declaration, dirty every node that uses it.
+Use `flex_set_grid_justify` for items or self, `flex_set_grid_flow` for
+the auto-placement policy and `flex_set_grid_line` for either end of a
+row or column. These leave equal values alone. Use `flex_set_grid_repeat`,
+`flex_set_grid_area`, `flex_resize_areas` and `flex_set_template_area`
+for repeat groups, area names and rectangles. These dirty the node on
+every accepted write. Supply private grid storage. Area names stay
+borrowed and immutable. Pass an exclusive array of area records on
+resize or replacement of a rectangle. After cloning, use disjoint
+records even if the grid header is already private. The first change
+copies the retained entries. Insufficient capacity, an invalid index
+or a null rectangle name returns false without changing either node.
+
 Use `flex_replace_tracks` from `flexbox.grid` to replace an explicit
 or automatic list in one operation. Supply private `FlexGrid` storage for
 the edited node. A shared grid can be the source if the destination is
@@ -1810,8 +1826,15 @@ in the owner suite. `open` has no credited equivalent.
   Six [ordered getter cases](../scaffolding/tests/flexbox/node_grid.tower)
   compare conversion order, a changed type or value after preflight,
   and the identity of three thrown objects across 12 layouts.
+  Six more comparisons cover a hole, null and undefined in the track
+  array before or after validation. Compare five TypeErrors, a skipped
+  write, retained track storage, dirty state and 12 layouts. Rejecting
+  the initial hole preserves width 100. A late deletion leaves width 40.
   On the first edit to justify-items or justify-self, check that
-  each callback sees the new alignment on the node. See the
+  each callback sees the new alignment on the node. Numeric comparisons
+  for JavaScript identity distinguish the signs of zero and treat two
+  NaNs as equal. Flipping a margin or baseline position from positive
+  to negative zero must fail. See the
   [host checks](flexbox-bindings.md#tower-host-checks).
 - [x] Compare all six authored alignment and justification getters in
   [alignment_values.tower](../scaffolding/tests/flexbox/alignment_values.tower).
@@ -1982,7 +2005,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 622 unit tests.
+  run separately from the 628 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2719,6 +2742,26 @@ in the owner suite. `open` has no credited equivalent.
   release the copy and child separately, then resize the surviving
   original. Finish the pending display edit before detaching children.
   A second comparison with a swapped child matched C++ at five stages.
+- [x] Compare [20 style and grid edits](../scaffolding/tests/flexbox/keyword_edits.tower)
+  in both directions, with and without a shallow copy. Each arithmetic
+  mode checked 80 histories, 1,224 writes, 632 writes with a notification
+  and 11,336 node observations. Capture the declaration before the owner
+  becomes dirty, then repeat each write on a clean layout. Early
+  invalidation must fail. Check detachment of a cloned template's area
+  records in the [model tests](../scaffolding/tests/flexbox/model_test.tower).
+- [x] Compare a measured child's position after sibling removal and a
+  peer's direction and padding during a resize. Include an absolute
+  peer whose initial top offset uses the inner height. All three
+  [reductions](../scaffolding/tests/flexbox/children_test.tower) previously
+  gave height 29 instead of 11. Check 72 retained sibling histories and
+  the rollback comparison with 65,536 histories.
+- [x] Exercise [signed flex factors and percentage caps](../scaffolding/tests/flexbox/distribution_test.tower).
+  Check nonzero growth and shrinkage on an intrinsic axis, opposing
+  weights, measured and fixed widths and reversed rows. Independent
+  Linux x64 comparisons covered 120 intrinsic and 72 nested cases.
+  Check another 24 cases around cancellation of signed shrink factors.
+  With two 8-point bases in a 15.5-point row, factors −1.0625 and 1
+  produce widths 16.5 and 0 when both minima are zero.
 - [ ] Compare equal writes across more shared branches. Proving the
   absence of external readers and discovering unreachable groups
   automatically remain outside the explicit group operation.
@@ -2885,23 +2928,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 306 library tests, the 246 checks in the
+Run the 306 library tests, the 254 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 54 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-72 lifecycle tests, 35 distribution tests, 90 event tests, 46 style tests
+73 lifecycle tests, 38 distribution tests, 90 event tests, 48 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 622 declarations with one and
+compiler's semantic memory budget. CI runs these 628 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 112 layout checks
-  and 248 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+  and 251 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 144 style, configuration and event checks
-  and 118 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 121 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -3544,6 +3587,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 ```sh
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
+"$tc" "$src/keyword_edits.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/keyword_edits.o" || exit 1
 for numeric in native deterministic; do
   "$tc" "$src/fused_cases.tower" --numeric-semantics "$numeric" --library --emit object --jobs 4 -o "$out/fused_cases.o" || exit 1
   clang-19 "$out"/{fused_cases,precision-host}.o -lm -o "$out/fused_cases" || exit 1
@@ -3560,6 +3604,11 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
+  clang++-19 -fuse-ld=lld "$out"/{keyword_edits,precision-host}.o "$lib" -o "$out/keyword_edits-$mode" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/keyword_edits-$mode" || exit 1
+  rc=0
+  FLEXBOX_FUSED_SIZES=$mode "$out/keyword_edits-$mode" --early > "$out/early-$mode.log" || rc=$?
+  test "$rc" = 1 && grep -Fq 'dirty-order mismatch' "$out/early-$mode.log" || exit 1
   for name in grid_bidi shared_grids auto_lines differential grid_cases fixtures bindings mutations aspect minimum reflow edge_cases publication percentages row_basis scroll_fit packed_values grid_measure grid_constraints grid_mixed grid_nested grid_leaf peers fractional_lines column_growth implicit trailing wrap_controls wrap_percent small_wrap deep_edits nested_bounds display_switch deep_percent short_panel loose_insets percent_flex chain_cost wrap_width zero_content bounded_padding panel_alignment fitted_extent wrapped_size offer_sample wrapped_position logger_warnings rollback workloads ui_changes properties baselines cache_cases measure alignment_values grid_direction containing_blocks overlay_edits grid_copy copy_release line_range share_limits finite_inputs repeat_precision lane_ties lane_offsets lane_margins grid_offsets nested_tracks crossing_tracks grid_tracks gutter_edits signed_bounds auto_basis grid_area enum_labels column_ceiling; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out"/{precision-host,text-util}.o "$lib" -o "$out/$name-$mode" || exit 1
   done

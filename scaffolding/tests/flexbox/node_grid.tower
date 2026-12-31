@@ -9,12 +9,14 @@ import ..library.flexbox.model;
 import ..library.flexbox.style;
 import ..library.flexbox.pixels;
 import ..library.flexbox.grid;
+import ..library.flexbox.node_api;
 import ..library.flexbox.node_layout;
 import ..library.flexbox.node_style;
 import ..library.flexbox.node_grid;
 
 extern fn napi_create_array_with_length(env: void*, length: usize, result: void**): i32;
 extern fn napi_set_element(env: void*, array: void*, index: u32, value: void*): i32;
+extern fn napi_delete_element(env: void*, array: void*, index: u32, deleted: bool*): i32;
 
 fn copied_grid(c: StyleCase*, id: usize, grid: FlexJsGrid*): void {
     var env = c.host.env;
@@ -81,8 +83,8 @@ fn alignment_defaults(env: void*, yoga: void*, web: bool): void {
         var style = &c.nodes[0].style;
         assert(style.content == (web && i != 1 ? FlexAlign.Stretch : FlexAlign.Auto));
         assert(style.justify == FlexAlign.Auto);
-        assert(numeric(env, no_args(env, ref, "getJustifyContent")) == 0);
-        assert(numeric(env, no_args(env, ref, "getAlignContent")) == convert(f64, convert(u32, style.content)));
+        assert(same_number(numeric(env, no_args(env, ref, "getJustifyContent")), 0));
+        assert(same_number(numeric(env, no_args(env, ref, "getAlignContent")), convert(f64, convert(u32, style.content))));
     }
 }
 
@@ -107,7 +109,8 @@ fn lines(env: void*, yoga: void*, spans: bool): void {
         assert(flex_js_set_line(&c.host, &c.styles[1], &grid, k < 2, k % 2 != 0, span, input));
         for (var j: usize = 0; j < 4; j++) {
             var line = flex_js_grid_line(&grid, j < 2, j % 2 != 0);
-            assert(convert(f64, flex_line_number(*line)) == numeric(env, no_args(env, c.refs[1], getters[j])), getters[j]);
+            var reference = numeric(env, no_args(env, c.refs[1], getters[j]));
+            assert(same_number(convert(f64, flex_line_number(*line)), reference), getters[j]);
         }
     }
 }
@@ -130,7 +133,7 @@ fn grid_justify(env: void*, yoga: void*): void {
         for (var j = 0; j < 2; j++) {
             var getter = j == 0 ? "getJustifyItems" : "getJustifySelf";
             var out = convert(u32, flex_js_justify(&grid, j == 1));
-            assert(convert(f64, out) == numeric(env, no_args(env, c.refs[1], getter)), getter);
+            assert(same_number(convert(f64, out), numeric(env, no_args(env, c.refs[1], getter))), getter);
         }
     }
 }
@@ -215,8 +218,8 @@ fn grid_sizes(env: void*, yoga: void*, columns: bool, automatic: bool): void {
         for (var j: usize = 0; j < 5; j++) {
             var box = c.nodes[1 + j].layout;
             var extent = lengths[pass * 5 + j];
-            assert((columns ? box.size.width : box.size.height) == extent);
-            assert((columns ? box.position.left : box.position.top) == cursor);
+            assert(same_number(columns ? box.size.width : box.size.height, extent));
+            assert(same_number(columns ? box.position.left : box.position.top, cursor));
             cursor += extent;
         }
     }
@@ -337,6 +340,7 @@ fn zero_line(env: void*, yoga: void*): void {
 }
 
 struct TrackRead {
+    edit: void*;
     calls: usize; sentinel: void*;
     first: void*; second: void*; last: void*; key: usize; order: usize*;
 }
@@ -346,6 +350,13 @@ fn read_track(env: void*, info: void*): void* {
     assert(napi_get_cb_info(env, info, null, null, null, &data) == 0);
     var trace = bits(TrackRead*, data);
     trace.calls++;
+    if trace.edit != null {
+        if trace.second == null {
+            var deleted: bool;
+            assert(napi_delete_element(env, trace.edit, 0, &deleted) == 0 && deleted);
+        } else { assert(napi_set_element(env, trace.edit, 0, trace.second) == 0); }
+        return trace.first;
+    }
     if trace.order != null {
         *trace.order = *trace.order * 10 + trace.key;
         if trace.calls == 2 && trace.second != null { return trace.second; }
@@ -372,6 +383,53 @@ fn throwing_track(host: FlexJsHost*, trace: TrackRead*): void* {
     var track = track_value(host.env, FlexTrackUnit.Points, 10);
     track_property(host, track, "value", trace);
     return track;
+}
+
+// Preflight reads a hole as undefined. If reading the track's type
+// removes that slot, forEach skips it. An explicit null or undefined
+// still throws at whichever pass first reads it.
+fn missing_tracks(env: void*, yoga: void*): void {
+    var values: void*[3] = default;
+    assert(napi_get_undefined(env, &values[1]) == 0 && napi_get_null(env, &values[2]) == 0);
+    for (var step: usize = 0; step < 6; step++) {
+        var c: StyleCase = default;
+        var grid: FlexJsGrid = default;
+        var old: FlexTrack[2] = default;
+        var next: FlexTrack = default;
+        start_style(&c, env, yoga, false);
+        defer end_style(&c);
+        add_box(&c, 0, FlexUndefined, FlexUndefined);
+        var ref = c.refs[1];
+        flex_edit(&c.tree, 1).display_grid = true;
+        one(env, ref, "setDisplay", property(env, yoga, "DISPLAY_GRID"));
+        add_box(&c, 1, FlexUndefined, FlexUndefined);
+        var initial = track_array(env, 2);
+        assert(napi_set_element(env, initial, 0, track_value(env, FlexTrackUnit.Points, 40)) == 0);
+        assert(napi_set_element(env, initial, 1, track_value(env, FlexTrackUnit.Points, 60)) == 0);
+        install_tracks(&c, &grid, true, false, initial, &old[0], 2);
+        default_layout(&c, FlexUndefined, FlexUndefined);
+
+        var late = step >= 3;
+        var input = track_array(env, 1);
+        var value = values[step % 3];
+        var trace: TrackRead = { edit: input, first: number(env, 1), second: value, ..default };
+        var item = late ? track_value(env, FlexTrackUnit.Points, 25) : value;
+        if late { track_property(&c.host, item, "type", &trace); }
+        if item != null { assert(napi_set_element(env, input, 0, item) == 0); }
+        var out: void*;
+        var status = napi_call_function(env, ref, property(env, ref, "setGridTemplateColumns"), 1, &input, &out);
+        var error = status == 0 ? null : caught(&c.host, status);
+        if late { assert(napi_set_element(env, input, 0, item) == 0); }
+        var ok = flex_js_set_tracks(&c.host, &c.styles[1], &grid, true, false, input, &next, 1);
+        assert(ok == (error == null) && ok == (late && value == null));
+        if !ok { compare_error(env, caught(&c.host, c.host.status), error); }
+        assert(trace.calls == (late ? 2 : 0));
+        assert(c.nodes[0].dirty == late && boolean(env, no_args(env, ref, "isDirty")) == late);
+        var list = grid.data.columns.tracks;
+        assert(list.count == (late ? 1 : 2) && list.data == (late ? &next : &old[0]));
+        default_layout(&c, FlexUndefined, FlexUndefined);
+        assert(c.nodes[0].layout.size.width == (late ? 40 : 100));
+    }
 }
 
 // 1 = min, 2 = max, 3 = type. A range reads both sides for validation,
@@ -558,6 +616,7 @@ fn compare_grid(env: void*, yoga: void*): void {
     reject_nested(env, yoga);
     raw_tracks(env, yoga);
     ordered_tracks(env, yoga);
+    missing_tracks(env, yoga);
     zero_line(env, yoga);
-    puts("node-grid cases=10 line-reads=96 justify-reads=46 layouts=15 raw-layouts=12 zero-layouts=2 getter-errors=24 getter-layouts=72 copy-layouts=3 copy-reads=12 track-copies=2 ordered-layouts=12 justify-notices=2 failures=0");
+    puts("node-grid cases=10 line-reads=96 justify-reads=46 layouts=15 raw-layouts=12 zero-layouts=2 getter-errors=24 getter-layouts=72 copy-layouts=3 copy-reads=12 track-copies=2 ordered-layouts=12 missing-layouts=12 missing-errors=5 justify-notices=2 failures=0");
 }

@@ -799,6 +799,78 @@ fn read_direction(context: usize, id: usize): void {
     seen.layout = seen.node.layout.direction;
 }
 
+struct DeclarationRead { node: FlexNode*; axis: FlexAxis; line: i32; calls: usize; }
+
+fn read_declaration(context: usize, id: usize): void {
+    var seen = bits(DeclarationRead*, context);
+    seen.calls++;
+    var s = &seen.node.style;
+    seen.axis = s.axis;
+    if s.grid != null { seen.line = s.grid.columns.end.value; }
+}
+
+test() {
+    var c: PropertyCase = default;
+    var root = property_tree(&c, 0);
+    var tree = &c.tree;
+    var seen: DeclarationRead = { node: &c.nodes[0], ..default };
+    seen.node.context = bits(usize, &seen);
+    seen.node.dirtied = read_declaration;
+    property_run(&c, 90, 50);
+    flex_set_axis(tree, 1, FlexAxis.Column);
+    assert(flex_set_grid_justify(tree, 1, null, false, FlexAlign.Stretch));
+    assert(flex_set_grid_flow(tree, 1, null, false, false));
+    assert(flex_set_grid_line(tree, 1, null, true, true, default));
+    assert(!flex_set_grid_flow(tree, 1, null, true, false));
+    assert(!flex_set_justify_content(tree, 1, FlexAlign.Baseline));
+    assert(root.grid == null && !seen.node.dirty && seen.calls == 0);
+    flex_set_axis(tree, 1, FlexAxis.Row);
+    assert(seen.calls == 1 && seen.axis == FlexAxis.Row);
+    property_run(&c, 90, 50);
+    flex_set_axis(tree, 1, FlexAxis.Row);
+    var grid: FlexGrid = default;
+    assert(flex_set_grid_line(tree, 1, &grid, true, true, { value: 15000, ..default }));
+    assert(seen.calls == 2 && seen.line == 10000);
+    property_run(&c, 90, 50);
+    assert(flex_set_grid_line(tree, 1, null, true, true, { value: 10000, ..default }));
+    assert(!seen.node.dirty && seen.calls == 2);
+}
+
+// Copy a header first, then detach the list when changing one rectangle.
+// Rejected writes must leave the retained layout and both lists intact.
+test() {
+    var c: PropertyCase = default;
+    property_tree(&c, 0);
+    var tree = &c.tree;
+    var grid: FlexGrid = default;
+    var slots: FlexArea[2];
+    var layout: FlexTemplate = { names: &slots[0], count: 2, width: 2, height: 1 };
+    assert(flex_resize_areas(tree, 1, &grid, layout));
+    var item: FlexArea = { name: "first", left: 1, right: 2, top: 1, bottom: 2 };
+    assert(flex_set_template_area(tree, 1, &grid, &slots[0], 2, 0, item));
+    item.name = "second";
+    item.left = 2;
+    item.right = 3;
+    assert(flex_set_template_area(tree, 1, &grid, &slots[0], 2, 1, item));
+    property_run(&c, 90, 50);
+    var copy = flex_clone(tree, 1);
+    var local: FlexGrid = default;
+    var areas: FlexArea[2];
+    assert(flex_set_grid_flow(tree, copy, &local, true, false));
+    assert(local.areas.names == &slots[0]);
+    flex_layout(tree, copy, 90, 50, FlexDirection.Ltr);
+    item.left = 1;
+    assert(!flex_set_template_area(tree, copy, &local, &areas[0], 1, 1, item));
+    assert(!flex_set_template_area(tree, copy, &local, &areas[0], 2, 2, item));
+    assert(!flex_node(tree, copy).dirty && local.areas.names == &slots[0]);
+    assert(flex_set_template_area(tree, copy, &local, &areas[0], 2, 1, item));
+    assert(local.areas.names == &areas[0] && areas[0].right == 2 && areas[1].left == 1);
+    assert(!c.nodes[0].dirty && slots[1].left == 2 && !grid.by_column);
+    flex_layout(tree, copy, 90, 50, FlexDirection.Ltr);
+    assert(flex_set_template_area(tree, copy, &local, &areas[0], 2, 1, item));
+    assert(flex_node(tree, copy).dirty);
+}
+
 struct PropertyMeasure { answer: FlexSize; fill: bool; calls: usize; }
 
 fn property_measure(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {

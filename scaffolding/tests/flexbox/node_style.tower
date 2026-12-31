@@ -109,7 +109,7 @@ fn check_getter(c: StyleCase*, actual: void*, reference: void*): void {
     assert(c.host.status == 0 && equal(env, property(env, actual, "unit"), property(env, reference, "unit")), "unit");
     var a = numeric(env, property(env, actual, "value"));
     var b = numeric(env, property(env, reference, "value"));
-    assert((a != a && b != b) || bits(u64, a) == bits(u64, b), "numeric value");
+    assert(same_number(a, b), "numeric value");
 }
 
 fn computed_edges(env: void*, yoga: void*): void {
@@ -133,7 +133,8 @@ fn computed_edges(env: void*, yoga: void*): void {
                 var reference = one(env, c.refs[1], getters[i], number(env, convert(f64, side)));
                 assert(equal(env, actual, reference), getters[i]);
                 var lead = turn == 0 ? FlexEdge.Left : FlexEdge.Right;
-                assert(numeric(env, actual) == (side == convert(u32, lead) || side == convert(u32, FlexEdge.Start) ? 10 : 0));
+                var start = side == convert(u32, lead) || side == convert(u32, FlexEdge.Start);
+                assert(same_number(numeric(env, actual), start ? 10 : 0), getters[i]);
             }
         }
     }
@@ -154,7 +155,7 @@ fn errata_masks(env: void*, yoga: void*): void {
             one(env, c.policy, "setErrata", mask);
             flex_config_errata(&c.config, full ? 2147483647 : 0);
             assert(equal(env, no_args(env, c.policy, "getErrata"), mask));
-            assert(convert(f64, c.config.errata) == numeric(env, mask));
+            assert(same_number(convert(f64, c.config.errata), numeric(env, mask)));
             assert(flex_config_has(&c.config, FlexStretchBasis) == full);
         }
     }
@@ -207,10 +208,12 @@ fn baseline_reference(env: void*, yoga: void*): void {
             }
         }
         style_layout(&c, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
-        assert(c.nodes[1].layout.position.left == 0 && c.nodes[1].layout.position.top == (axis == 0 ? 100 : 0));
-        assert(c.nodes[2].layout.position.left == 500 && c.nodes[2].layout.position.top == (axis == 0 ? 0 : 200));
-        assert(c.nodes[3].layout.position.left == 0 && c.nodes[3].layout.position.top == 0);
-        assert(c.nodes[4].layout.position.left == (axis == 0 ? 0 : 500) && c.nodes[4].layout.position.top == (axis == 0 ? 300 : 0));
+        var left: f32[4] = { 0, 500, 0, axis == 0 ? 0 : 500 };
+        var top: f32[4] = { axis == 0 ? 100 : 0, axis == 0 ? 0 : 200, 0, axis == 0 ? 300 : 0 };
+        for (var i: usize = 0; i < 4; i++) {
+            var position = c.nodes[i + 1].layout.position;
+            assert(same_number(position.left, left[i]) && same_number(position.top, top[i]));
+        }
     }
 }
 
@@ -303,7 +306,7 @@ fn try_input(c: StyleCase*, field: usize, input: void*, totals: StyleTotals*): v
     if group == FlexEdgeProperty.Border {
         var native = numeric(env, reference);
         var observed = numeric(env, value);
-        assert((observed != observed && native != native) || bits(u64, observed) == bits(u64, native));
+        assert(same_number(observed, native));
     } else { check_getter(c, value, reference); }
     assert(c.nodes[0].dirty == boolean(env, no_args(env, ref, "isDirty")), "setter invalidation");
     totals.conversions++;

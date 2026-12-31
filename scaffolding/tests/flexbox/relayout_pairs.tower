@@ -292,7 +292,7 @@ fn revision_edit(r: Revision*, kind: Replay, pass: usize, stale: bool): void {
         YGNodeStyleSetHeightAuto(nodes[2]);
     } else if kind == Replay.TurnOwner {
         var axis = pass == 1 ? FlexAxis.Row : FlexAxis.Column;
-        flex_edit(tree, 2).axis = axis;
+        flex_set_axis(tree, 2, axis);
         YGNodeStyleSetFlexDirection(nodes[2], convert(u32, axis));
     } else if kind == Replay.NewScale {
         revision_scale(&r.config, r.source, 1.5);
