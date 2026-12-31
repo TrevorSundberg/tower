@@ -392,6 +392,14 @@ export fn frontend_modules_library_member(environment: ModuleEnvironment*, file:
 
 export fn frontend_modules_clear(environment: ModuleEnvironment*): void {
     foreach(var & input in &environment.inputs) {
+        // A local override hides both the borrowed bytes and their provenance.
+        if environment.shared_inputs != null && input.name.data[0] == b'.' && input.name.data[1] == b'/' {
+            var original = module_generated_input(environment.shared_inputs, input.name.data);
+            if original != null {
+                var alias = module_generated_alias(environment, input.name.data);
+                module_require(node_text_set(&alias.dependency, original));
+            }
+        }
         vector_dispose(&(*input).name);
         vector_dispose(&(*input).text);
     }
@@ -399,13 +407,33 @@ export fn frontend_modules_clear(environment: ModuleEnvironment*): void {
 }
 
 export fn frontend_modules_source(environment: ModuleEnvironment*, name: u8*, text: u8*, length: usize): bool {
+    return module_store_source(environment, name, text, length, false);
+}
+
+// A normalized file path cannot begin with "./". Escape instance separators
+// as well, so a generated input cannot name a configured module instance.
+export fn frontend_modules_generated_source(environment: ModuleEnvironment*, name: u8*, text: u8*, length: usize, dependency: u8*): bool {
+    var key: vector(u8) = default;
+    defer key.dispose();
+    if !bytes_append(&key, "./", 2) || !module_instance_field(&key, name) || !key.push(0)
+        || !module_store_source(environment, key.data, text, length, true) { return false; }
+    var alias = module_generated_alias(environment, key.data);
+    if alias == null {
+        module_add_alias(environment, name, key.data, dependency ?? name, true);
+    } else {
+        module_require(module_path(dependency ?? name, &alias.dependency));
+    }
+    return true;
+}
+
+fn module_store_source(environment: ModuleEnvironment*, name: u8*, text: u8*, length: usize, generated: bool): bool {
     var valid = length <= ModuleMaximumSourceBytes;
     valid &&= tower_utf8_validate(text, length, 1) != 0;
     if !valid {
         return false;
     }
     var input: ModuleInput = default;
-    var ok = module_path(name, &input.name);
+    var ok = generated ? node_text_set(&input.name, name) : module_path(name, &input.name);
     ok &&= bytes_assign_text(&input.text, text, length);
     if ok {
         foreach(var & previous in &environment.inputs) {
@@ -449,6 +477,8 @@ fn module_read(environment: ModuleEnvironment*, path: u8*, text: vector(u8)*): u
         module_require(bytes_assign_text(text, input.text.data, input.text.length));
         return ModuleReady;
     }
+    // Clearing the source overlays must not redirect a generated alias to disk.
+    if path[0] == b'.' && path[1] == b'/' && module_generated_input(environment, path) != null { return ModuleMissing; }
     var status = environment.read_input == null ? frontend_module_read_disk(path, text)
         : environment.read_input(environment.read_context, path, text);
     if environment.observe_disk != null {
@@ -471,7 +501,7 @@ export fn frontend_modules_read_with(environment: ModuleEnvironment*, context: v
 // keeps it alive until every borrowing environment has joined its workers.
 export fn frontend_modules_borrow_inputs(environment: ModuleEnvironment*, inputs: ModuleEnvironment*): void {
     foreach (var &alias in &inputs.aliases) {
-        frontend_modules_builtin_input(environment, alias.name.data, alias.path.data, alias.dependency.data);
+        module_add_alias(environment, alias.name.data, alias.path.data, alias.dependency.data, true);
     }
     environment.shared_inputs = inputs;
 }
@@ -918,9 +948,15 @@ export fn frontend_modules_builtin(environment: ModuleEnvironment*, name: u8*, p
 
 // Generated modules can have an identity distinct from their on-disk input.
 export fn frontend_modules_builtin_input(environment: ModuleEnvironment*, name: u8*, path: u8*, dependency: u8*): void {
+    module_add_alias(environment, name, path, dependency, false);
+}
+
+// Normalize host paths once. Internal keys, including borrowed aliases and
+// fixture snapshots, must survive a copy without another normalization.
+fn module_add_alias(environment: ModuleEnvironment*, name: u8*, path: u8*, dependency: u8*, key: bool): void {
     var alias: ModuleAlias = default;
     module_require(node_text_set(&alias.name, name));
-    module_require(module_path(path, &alias.path));
+    module_require(key ? node_text_set(&alias.path, path) : module_path(path, &alias.path));
     if dependency != null { module_require(module_path(dependency, &alias.dependency)); }
     var count = environment.aliases.length + 1;
     module_require(environment.aliases.reserve(count));
@@ -944,15 +980,19 @@ fn module_alias(environment: ModuleEnvironment*, name: u8*, path: vector(u8)*): 
     }
 }
 
-fn module_generated_input(environment: ModuleEnvironment*, path: u8*): u8* {
-    environment = environment.fixture_parent ?? environment;
+fn module_generated_alias(environment: ModuleEnvironment*, path: u8*): ModuleAlias* {
     var i = environment.aliases.length;
     while i != 0 {
         i--;
         var alias = &environment.aliases.data[i];
-        if alias.dependency.data != null && module_equal(path, alias.path.data) { return alias.dependency.data; }
+        if alias.dependency.data != null && module_equal(path, alias.path.data) { return alias; }
     }
     return null;
+}
+
+fn module_generated_input(environment: ModuleEnvironment*, path: u8*): u8* {
+    var alias = module_generated_alias(environment.fixture_parent ?? environment, path);
+    return alias == null ? null : alias.dependency.data;
 }
 
 fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vector(u8)*, text: vector(u8)*): u32 {
@@ -1215,7 +1255,7 @@ export fn frontend_fixture_snapshot(parent: ModuleEnvironment*, selection: TestF
         snapshot.large_programs = parent.large_programs;
         for (var i: usize = 0 .. parent.aliases.length) {
             var alias = &parent.aliases.data[i];
-            frontend_modules_builtin_input(snapshot, alias.name.data, alias.path.data, alias.dependency.data);
+            module_add_alias(snapshot, alias.name.data, alias.path.data, alias.dependency.data, true);
         }
         foreach (var &range in &parent.ranges) {
             ok = snapshot.ranges.push(*range);
@@ -2128,6 +2168,7 @@ export fn frontend_modules_destroy(environment: ModuleEnvironment*): void {
         frontend_module_destroy(environment.cache.data[i]);
     }
     environment.cache.dispose();
+    environment.shared_inputs = null;
     frontend_modules_clear(environment);
     frontend_modules_used_clear(environment);
     environment.inputs.dispose();

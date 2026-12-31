@@ -303,9 +303,22 @@ tower main.tower --unit size.tower --embed-text notice=assets/notice.txt --depfi
 
 Repeat the option with a different simple identifier for each file.
 The embedded module has its own identity, so you can also import the
-same file as Tower source. Each unit's depfile rule lists the original
-path of each file it imports. Changing the option itself requires
-rebuilding, as with `--define`. The option is unavailable with
+same file as Tower source. A quoted import bypasses the embedded alias.
+Start its path with `./` or `../` to skip library fallback.
+For example, with `--embed-text notice=assets/notice.txt`, these imports
+can be used together in either order.
+
+```tower
+import embedded.notice as text;
+import "./.tower/embedded/notice.tower" as code;
+```
+
+The second import requires the physical module even if the text is
+available. See [the executable example](../distribution/checks/data.tower)
+and [its helper](../distribution/checks/.tower/embedded/note.tower).
+Each unit's depfile rule lists the original path of each file it imports.
+Changing the option itself requires rebuilding, as with `--define`.
+The option is unavailable with
 `--test-affected`, source formatting, test inventory, link-only requests
 or an already compiled package.
 

@@ -1,0 +1,3 @@
+import tower;
+
+fn byte_count(size: usize): i32 { return convert(i32, size); }

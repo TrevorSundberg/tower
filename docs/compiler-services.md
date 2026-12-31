@@ -202,6 +202,18 @@ the separate uncharged LR scratch boundary.
 
 ## Retained source owners
 
+Use `frontend_modules_source` for project files. The loader normalizes
+their paths. For a generated module, `frontend_modules_generated_source`
+registers the import name, source bytes and optional file dependency
+together. The compiler assigns a separate identity. Borrowed compilation
+units and fixture snapshots keep that identity. Source ranges identify
+the generated module. Depfiles and the dynamic reload error name the
+original dependency. A host that only has the text can pass `null` to
+use the logical name instead. Replacing the text reuses the alias.
+Clearing a unit's local sources restores the borrowed text and its
+dependency together. If no shared input exists the alias stays unresolved,
+even when a file on disk has the same name.
+
 One coordinator may replace explicit module snapshots through
 `frontend_modules_source` between synchronous compilation calls. A bound
 `ModuleEnvironment` and its compiler world stay alive; cached grammar snapshots

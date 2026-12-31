@@ -63,6 +63,46 @@ fn module_test_seed(environment: ModuleEnvironment*): bool {
     return module_equal(syntax_get_error(session), "This syntax needs a language import. Use 'import tower;' for normal code, 'import foundation;' for basic operations, or 'import bedrock;' to define a grammar.");
 }
 
+fn module_unexpected_disk_read(context: void*, path: u8*, status: u32, data: u8*, length: usize): void {
+    assert(false, "A cleared generated input must never be read from disk");
+}
+
+fn module_generated_source_checks(): void {
+    var environment = frontend_modules_create();
+    defer frontend_modules_destroy(environment);
+    frontend_modules_configure(environment, "main.tower", "");
+    var source = "parse Generated = 'generated';";
+    assert(frontend_modules_generated_source(environment, "embedded/note", source, syntax_text_length(source), "assets/../note.txt"),
+        "Register a generated module");
+    module_test_source(environment, "./embedded/note", "parse Physical = 'physical';");
+    assert(module_test_parse(environment, "import embedded.note; import './embedded/note'; parse Statement = Generated Physical; generated physical", 3, true),
+        "The generated alias and the quoted file must both resolve");
+    assert(frontend_modules_used_count(environment) == 3
+        && module_equal(frontend_modules_used_name(environment, 0), "note.txt")
+        && module_equal(frontend_modules_used_name(environment, 1), "embedded/note"),
+        "Track the original dependency and the normalized file separately");
+    assert(module_test_parse(environment, "import 'embedded/note'; import embedded.note; parse Statement = Physical Generated; physical generated", 3, true),
+        "Cached imports must keep both identities in reverse order");
+    var unit = frontend_modules_create();
+    frontend_modules_configure(unit, "unit.tower", "");
+    frontend_modules_borrow_inputs(unit, environment);
+    var local = "parse Generated = 'local';";
+    assert(frontend_modules_generated_source(unit, "embedded/note", local, syntax_text_length(local), "local.txt")
+        && module_test_parse(unit, "import embedded.note; parse Statement = Generated; local", 2, true)
+        && module_equal(frontend_modules_used_name(unit, 0), "local.txt"), "A unit can override a borrowed input");
+    frontend_modules_clear(unit);
+    assert(module_test_parse(unit, "import embedded.note; parse Statement = Generated; generated", 2, true)
+        && module_equal(frontend_modules_used_name(unit, 0), "note.txt"), "Restore the borrowed bytes and their dependency together");
+    assert(frontend_modules_generated_source(unit, "embedded/note", source, syntax_text_length(source), "other.txt")
+        && unit.aliases.length == 1
+        && module_test_parse(unit, "import embedded.note; parse Statement = Generated; generated", 2, true)
+        && module_equal(frontend_modules_used_name(unit, 0), "other.txt"), "Replacing a generated source reuses its alias");
+    frontend_modules_destroy(unit);
+    frontend_modules_clear(environment);
+    frontend_modules_observe_disk(environment, null, module_unexpected_disk_read);
+    assert(module_test_parse(environment, "import embedded.note;", 0, false), "Clearing the overlay retires the generated source");
+}
+
 fn module_resolution_checks(): usize {
     var environment = frontend_modules_create();
     frontend_modules_configure(environment, "main.tower", "");
@@ -297,7 +337,10 @@ fn module_session_tests(): usize {
 test() { assert(module_cache_selection_passed(), "In-memory companion selection failed"); }
 test() { module_cache_empty_seed_leases(); }
 test() { module_first_import_leases(); }
-test() { assert(module_resolution_checks() == 0, "Module resolution, edits and cache isolation"); }
+test() {
+    assert(module_resolution_checks() == 0, "Module resolution, edits and cache isolation");
+    module_generated_source_checks();
+}
 test() { assert(module_session_tests() == 0, "Module session reuse and retirement"); }
 test() { module_clone_budget_test(false); }
 test() { module_clone_budget_test(true); }

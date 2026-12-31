@@ -1,10 +1,12 @@
 import tower;
 import library.simd128;
 import embedded.note;
+// The text wrapper must leave this project file accessible by its quoted path.
+import "./.tower/embedded/note.tower" as code;
 
 var offset: i32 = 0;
 var samples: i32[3] = {1, 2, 3};
 
 export fn sample(index: usize): i32 {
-    return samples[index] + offset + convert(i32, length()) + (simd128_enabled() ? 1 : 0);
+    return samples[index] + offset + code.byte_count(length()) + (simd128_enabled() ? 1 : 0);
 }
