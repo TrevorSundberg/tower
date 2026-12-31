@@ -38,7 +38,8 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
     add_part(check, {name: "threads/files", source: "{scaffolding}/host/files_{os}.tower", ..default});
     set(check, "once", check.system == CheckSystem.Windows ? "threads/once"
         : check.system == CheckSystem.Linux ? "threads/once find:backend_register_targets" : "threads/once find:backend_targets_once_entry");
-    checked_program(check, kind, "threads/race-programs", "threads/race-programs threads/files {once} core/clock core/threads core/memory");
+    // workers/threads gives eight threads to a pool on every computer.
+    checked_program(check, kind, "threads/race-programs", "threads/race-programs threads/files {once} core/clock workers/threads core/memory");
     set(check, "report", report);
     // LLVM's checker goes on after a report unless it is told to stop.
     var with = span_equal(kind, "thread") ? "TSAN_OPTIONS=halt_on_error=1" : null;
