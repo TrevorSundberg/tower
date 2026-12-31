@@ -1,0 +1,340 @@
+import tower;
+import integer_bits;
+import vector;
+
+// Natural numbers of any size. Start with `default` and end with natural_dispose.
+//
+// A number has its digits in base 2^32, the lowest first. The highest one is never zero, so
+// zero has no digits. A result may go into one of the operands. A function that returns a bool
+// says false when memory runs out, and then its results are undefined.
+//
+// Products of long numbers take about n^1.6 steps, quotients n^2. float_text has a small
+// number of a fixed size, which allocates nothing.
+struct Natural { digits: vector(u32); }
+
+var NaturalDigitBits: usize = 32;
+var NaturalDigitMask: u64 = 4294967295;
+// Shorter numbers are multiplied digit by digit.
+var NaturalPlainDigits: usize = 40;
+var NaturalDecimalDigits: usize = 9; // as many decimal digits fit into one digit
+
+fn natural_dispose(a: Natural*): void { vector_dispose(&a.digits); }
+
+// `length` digits are written. Zeros at the end don't count.
+fn natural_finish(out: Natural*, length: usize): bool {
+    while length > 0 && out.digits.data[length - 1] == 0 { length--; }
+    out.digits.length = length;
+    return true;
+}
+fn natural_low_digit(value: u64): u32 { return convert(u32, value & NaturalDigitMask); }
+// The digit at a place, and zero above the highest one.
+fn natural_digit(a: Natural*, at: usize): u64 { return at < a.digits.length ? convert(u64, a.digits.data[at]) : 0; }
+
+fn natural_set(out: Natural*, value: u64): bool {
+    if !vector_reserve(&out.digits, 2) { return false; }
+    out.digits.data[0] = natural_low_digit(value);
+    out.digits.data[1] = natural_low_digit(value >> 32);
+    return natural_finish(out, 2);
+}
+fn natural_copy(out: Natural*, a: Natural*): bool {
+    if out == a || a.digits.length == 0 { return natural_finish(out, a.digits.length); }
+    if !vector_reserve(&out.digits, a.digits.length) { return false; }
+    copy(out.digits.data, a.digits.data, a.digits.length * sizeof(u32));
+    out.digits.length = a.digits.length;
+    return true;
+}
+// The number itself if it has at most 64 bits, and otherwise its lowest 64.
+fn natural_low(a: Natural*): u64 { return natural_digit(a, 1) << 32 | natural_digit(a, 0); }
+// Zero has no bits, 1 has one.
+fn natural_bits(a: Natural*): usize {
+    var length = a.digits.length;
+    return length == 0 ? 0 : length * NaturalDigitBits - convert(usize, leading_zeros(a.digits.data[length - 1]));
+}
+// Negative, zero or positive, like a - b.
+fn natural_compare(a: Natural*, b: Natural*): i32 {
+    var length = a.digits.length;
+    if length != b.digits.length { return length < b.digits.length ? -1 : 1; }
+    while length > 0 {
+        length--;
+        var left = a.digits.data[length];
+        var right = b.digits.data[length];
+        if left != right { return left < right ? -1 : 1; }
+    }
+    return 0;
+}
+
+// Digits at `out` += those at `b`. The sum has to fit where `out` ends.
+fn digits_add(out: u32*, b: u32*, length: usize): void {
+    var carry: u64 = 0;
+    for (var i: usize = 0; i < length || carry != 0; i++) {
+        carry += convert(u64, out[i]) + (i < length ? convert(u64, b[i]) : 0);
+        out[i] = natural_low_digit(carry);
+        carry >>= 32;
+    }
+}
+// Digits at `out` -= those at `b`, which are the smaller number.
+fn digits_subtract(out: u32*, b: u32*, length: usize): void {
+    var borrow: u64 = 0;
+    for (var i: usize = 0; i < length || borrow != 0; i++) {
+        var taken = borrow + (i < length ? convert(u64, b[i]) : 0);
+        var digit = convert(u64, out[i]);
+        borrow = digit < taken ? 1 : 0;
+        out[i] = natural_low_digit(digit - taken);
+    }
+}
+
+fn natural_add(out: Natural*, a: Natural*, b: Natural*): bool {
+    var length = a.digits.length > b.digits.length ? a.digits.length : b.digits.length;
+    if !vector_reserve(&out.digits, length + 1) { return false; }
+    var carry: u64 = 0;
+    // The operands keep their lengths until the end, because one of them may be `out`.
+    for (var i: usize = 0 .. length) {
+        carry += natural_digit(a, i) + natural_digit(b, i);
+        out.digits.data[i] = natural_low_digit(carry);
+        carry >>= 32;
+    }
+    out.digits.data[length] = natural_low_digit(carry);
+    return natural_finish(out, length + 1);
+}
+// Zero if b is larger.
+fn natural_subtract(out: Natural*, a: Natural*, b: Natural*): bool {
+    if natural_compare(a, b) <= 0 { return natural_finish(out, 0); }
+    var length = a.digits.length;
+    if !vector_reserve(&out.digits, length) { return false; }
+    var borrow: u64 = 0;
+    for (var i: usize = 0 .. length) {
+        var taken = borrow + natural_digit(b, i);
+        var digit = natural_digit(a, i);
+        borrow = digit < taken ? 1 : 0;
+        out.digits.data[i] = natural_low_digit(digit - taken);
+    }
+    return natural_finish(out, length);
+}
+
+enum NaturalBitwise: u8 { And, Or, Xor }
+fn natural_bitwise(out: Natural*, a: Natural*, b: Natural*, operation: NaturalBitwise): bool {
+    var length = a.digits.length > b.digits.length ? a.digits.length : b.digits.length;
+    if !vector_reserve(&out.digits, length) { return false; }
+    for (var i: usize = 0 .. length) {
+        var left = natural_digit(a, i);
+        var right = natural_digit(b, i);
+        out.digits.data[i] = natural_low_digit(operation == NaturalBitwise.And ? left & right
+            : operation == NaturalBitwise.Or ? left | right : left ^ right);
+    }
+    return natural_finish(out, length);
+}
+
+// a * 2^count
+fn natural_shift_left(out: Natural*, a: Natural*, count: usize): bool {
+    var length = a.digits.length;
+    if length == 0 { return natural_finish(out, 0); }
+    var whole = count / NaturalDigitBits;
+    var part = convert(u64, count % NaturalDigitBits);
+    if !vector_reserve(&out.digits, length + whole + 1) { return false; }
+    var digits = out.digits.data;
+    // From the top, so that no digit of `a` is overwritten before it is read.
+    digits[length + whole] = 0;
+    for (var i = length; i > 0; i--) {
+        var shifted = convert(u64, a.digits.data[i - 1]) << part;
+        digits[i + whole] |= natural_low_digit(shifted >> 32);
+        digits[i + whole - 1] = natural_low_digit(shifted);
+    }
+    fill(digits, 0, whole * sizeof(u32));
+    return natural_finish(out, length + whole + 1);
+}
+// a / 2^count
+fn natural_shift_right(out: Natural*, a: Natural*, count: usize): bool {
+    var whole = count / NaturalDigitBits;
+    var part = convert(u64, count % NaturalDigitBits);
+    if whole >= a.digits.length { return natural_finish(out, 0); }
+    var length = a.digits.length - whole;
+    if !vector_reserve(&out.digits, length) { return false; }
+    for (var i: usize = 0 .. length) {
+        out.digits.data[i] = natural_low_digit((natural_digit(a, i + whole + 1) << 32 | natural_digit(a, i + whole)) >> part);
+    }
+    return natural_finish(out, length);
+}
+
+// out = a * b. `out` has room for the digits of both, and is a place of its own.
+fn digits_multiply(out: u32*, a: u32*, a_length: usize, b: u32*, b_length: usize): bool {
+    if a_length < b_length { return digits_multiply(out, b, b_length, a, a_length); }
+    var total = a_length + b_length;
+    var half = (a_length + 1) / 2;
+    if b_length < NaturalPlainDigits {
+        fill(out, 0, total * sizeof(u32));
+        for (var i: usize = 0 .. b_length) {
+            var carry: u64 = 0;
+            for (var j: usize = 0 .. a_length) {
+                carry += convert(u64, b[i]) * convert(u64, a[j]) + convert(u64, out[i + j]);
+                out[i + j] = natural_low_digit(carry);
+                carry >>= 32;
+            }
+            out[i + a_length] = natural_low_digit(carry);
+        }
+        return true;
+    }
+    if b_length <= half {
+        // The longer one in pieces that are as long as the shorter one.
+        var piece = alloc(u32, 2 * b_length); defer free(piece);
+        if piece == null { return false; }
+        fill(out, 0, total * sizeof(u32));
+        for (var at: usize = 0; at < a_length; at += b_length) {
+            var length = a_length - at < b_length ? a_length - at : b_length;
+            if !digits_multiply(piece, b, b_length, a + at, length) { return false; }
+            digits_add(out + at, piece, b_length + length);
+        }
+        return true;
+    }
+    // Karatsuba: with a = a1 * B + a0 and b = b1 * B + b0, three products of half the length
+    // are enough, because a1 * b0 + a0 * b1 = (a1 + a0) * (b1 + b0) - a1 * b1 - a0 * b0.
+    var width = half + 1;
+    var sums = alloc(u32, 4 * width); defer free(sums);
+    if sums == null || !digits_multiply(out, a, half, b, half)
+        || !digits_multiply(out + 2 * half, a + half, a_length - half, b + half, b_length - half) { return false; }
+    var other = sums + width;
+    var middle = other + width;
+    fill(sums, 0, 2 * width * sizeof(u32));
+    digits_add(sums, a, half); digits_add(sums, a + half, a_length - half);
+    digits_add(other, b, half); digits_add(other, b + half, b_length - half);
+    if !digits_multiply(middle, sums, width, other, width) { return false; }
+    digits_subtract(middle, out, 2 * half);
+    digits_subtract(middle, out + 2 * half, total - 2 * half);
+    var length = 2 * width;
+    while length > 0 && middle[length - 1] == 0 { length--; }
+    digits_add(out + half, middle, length);
+    return true;
+}
+fn natural_multiply(out: Natural*, a: Natural*, b: Natural*): bool {
+    if a.digits.length == 0 || b.digits.length == 0 { return natural_finish(out, 0); }
+    var product: Natural = default; defer natural_dispose(&product);
+    var length = a.digits.length + b.digits.length;
+    if !vector_reserve(&product.digits, length)
+        || !digits_multiply(product.digits.data, a.digits.data, a.digits.length, b.digits.data, b.digits.length) { return false; }
+    natural_finish(&product, length);
+    vector_move(&out.digits, &product.digits);
+    return true;
+}
+fn natural_power(out: Natural*, a: Natural*, exponent: u64): bool {
+    var square: Natural = default; defer natural_dispose(&square);
+    var result: Natural = default; defer natural_dispose(&result);
+    if !natural_copy(&square, a) || !natural_set(&result, 1) { return false; }
+    while exponent != 0 {
+        if (exponent & 1) != 0 && !natural_multiply(&result, &result, &square) { return false; }
+        exponent >>= 1;
+        if exponent != 0 && !natural_multiply(&square, &square, &square) { return false; }
+    }
+    vector_move(&out.digits, &result.digits);
+    return true;
+}
+
+// a = quotient * b + remainder, where the remainder is less than b. Either result may be null.
+// Like for the integers of the language, zero as b ends the program.
+fn natural_divide(quotient: Natural*, remainder: Natural*, a: Natural*, b: Natural*): bool {
+    if b.digits.length == 0 { trap("Division of a natural number by zero", 0); }
+    if natural_compare(a, b) < 0 {
+        return (remainder == null || natural_copy(remainder, a)) && (quotient == null || natural_finish(quotient, 0));
+    }
+    // Knuth's algorithm D. Both are shifted until the highest bit of the divisor is set. Then
+    // a digit of the quotient that is guessed from the highest digits is at most 1 too large.
+    var length = b.digits.length;
+    var steps = a.digits.length - length + 1;
+    var shift = convert(usize, leading_zeros(b.digits.data[length - 1]));
+    var rest: Natural = default; defer natural_dispose(&rest);
+    var divisor: Natural = default; defer natural_dispose(&divisor);
+    var result: Natural = default; defer natural_dispose(&result);
+    // The shift leaves a zero above the highest digit of the rest if it does not reach that place.
+    if !natural_shift_left(&divisor, b, shift) || !natural_shift_left(&rest, a, shift)
+        || !vector_reserve(&result.digits, steps) { return false; }
+    var high = convert(u64, divisor.digits.data[length - 1]);
+    var next = length > 1 ? convert(u64, divisor.digits.data[length - 2]) : 0;
+    for (var step = steps; step > 0; step--) {
+        var at = rest.digits.data + (step - 1);
+        var first = convert(u64, at[length]) << 32 | convert(u64, at[length - 1]);
+        var second = length > 1 ? convert(u64, at[length - 2]) : 0;
+        var guess = first / high;
+        var left = first % high;
+        while left <= NaturalDigitMask && (guess > NaturalDigitMask || guess * next > (left << 32 | second)) {
+            guess--;
+            left += high;
+        }
+        if digits_take(at, divisor.digits.data, length, guess) {
+            guess--;
+            digits_give_back(at, divisor.digits.data, length);
+        }
+        result.digits.data[step - 1] = natural_low_digit(guess);
+    }
+    natural_finish(&result, steps);
+    natural_finish(&rest, length);
+    if remainder != null && !natural_shift_right(remainder, &rest, shift) { return false; }
+    if quotient != null { vector_move(&quotient.digits, &result.digits); }
+    return true;
+}
+// length + 1 digits at `out` -= b * factor. True if that was too much: then it is 2^32 to the
+// power of length + 1 too large.
+fn digits_take(out: u32*, b: u32*, length: usize, factor: u64): bool {
+    var carry: u64 = 0;
+    for (var i: usize = 0 .. length) {
+        carry += factor * convert(u64, b[i]);
+        var digit = convert(u64, out[i]);
+        var taken = carry & NaturalDigitMask;
+        out[i] = natural_low_digit(digit - taken);
+        carry = (carry >> 32) + (digit < taken ? 1 : 0);
+    }
+    var top = convert(u64, out[length]);
+    out[length] = natural_low_digit(top - carry);
+    return top < carry;
+}
+fn digits_give_back(out: u32*, b: u32*, length: usize): void {
+    var carry: u64 = 0;
+    for (var i: usize = 0 .. length) {
+        carry += convert(u64, out[i]) + convert(u64, b[i]);
+        out[i] = natural_low_digit(carry);
+        carry >>= 32;
+    }
+    out[length] = natural_low_digit(convert(u64, out[length]) + carry);
+}
+// The greatest number that divides both. With zero, that is the other one.
+fn natural_gcd(out: Natural*, a: Natural*, b: Natural*): bool {
+    var x: Natural = default; defer natural_dispose(&x);
+    var y: Natural = default; defer natural_dispose(&y);
+    if !natural_copy(&x, a) || !natural_copy(&y, b) { return false; }
+    while y.digits.length != 0 {
+        if !natural_divide(null, &x, &x, &y) { return false; }
+        var swapped = x;
+        x = y;
+        y = swapped;
+    }
+    vector_move(&out.digits, &x.digits);
+    return true;
+}
+
+// Reads a number from decimal digits. There is nothing else in the text.
+fn natural_parse(out: Natural*, text: u8*, length: usize): bool {
+    if length > NaturalPlainDigits * NaturalDecimalDigits {
+        // Both halves by themselves, so that a long text doesn't take n^2 steps.
+        var low_length = length / 2;
+        var high: Natural = default; defer natural_dispose(&high);
+        var low: Natural = default; defer natural_dispose(&low);
+        var power: Natural = default; defer natural_dispose(&power);
+        return natural_set(&power, 10) && natural_power(&power, &power, convert(u64, low_length))
+            && natural_parse(&high, text, length - low_length) && natural_parse(&low, text + (length - low_length), low_length)
+            && natural_multiply(&high, &high, &power) && natural_add(out, &high, &low);
+    }
+    if !vector_reserve(&out.digits, length / NaturalDecimalDigits + 1) { return false; }
+    var count: usize = 0;
+    for (var at: usize = 0; at < length;) {
+        var carry: u64 = 0;
+        var scale: u64 = 1;
+        for (var end = at + NaturalDecimalDigits; at < length && at < end; at++) {
+            carry = carry * 10 + convert(u64, text[at] - b'0');
+            scale *= 10;
+        }
+        for (var i: usize = 0 .. count) {
+            carry += convert(u64, out.digits.data[i]) * scale;
+            out.digits.data[i] = natural_low_digit(carry);
+            carry >>= 32;
+        }
+        if carry != 0 { out.digits.data[count++] = natural_low_digit(carry); }
+    }
+    return natural_finish(out, count);
+}

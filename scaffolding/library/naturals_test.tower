@@ -1,0 +1,136 @@
+import tower;
+import library.testing;
+import library.random;
+import library.vector;
+import naturals;
+
+fn number(text: u8*): Natural {
+    var result: Natural = default;
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    assert(natural_parse(&result, text, length));
+    return result;
+}
+// Random digits. Many of them are the smallest or the largest one, because those carry far.
+fn random_number(random: Random*, length: usize): Natural {
+    var result: Natural = default;
+    for (var i: usize = 0 .. length) {
+        var kind = Random_next(random) & 3;
+        assert(vector_push(&result.digits, kind == 0 ? 0 : kind == 1 ? maxof(u32) : Random_next(random)));
+    }
+    natural_finish(&result, length);
+    return result;
+}
+fn same(a: Natural*, b: Natural*): bool { return natural_compare(a, b) == 0; }
+
+test() {
+    var a: Natural = default; defer natural_dispose(&a);
+    assert(natural_set(&a, 0) && natural_low(&a) == 0 && natural_bits(&a) == 0);
+    assert(natural_set(&a, 1) && natural_bits(&a) == 1);
+    assert(natural_set(&a, maxof(u64)) && natural_low(&a) == maxof(u64) && natural_bits(&a) == 64);
+    var b = number("18446744073709551615"); defer natural_dispose(&b);
+    assert(same(&a, &b));
+    var one: Natural = default; defer natural_dispose(&one);
+    // Over the edge of 64 bits and back, with the result in an operand.
+    assert(natural_set(&one, 1) && natural_add(&a, &a, &one) && natural_bits(&a) == 65 && natural_low(&a) == 0);
+    assert(natural_compare(&a, &b) > 0 && natural_compare(&b, &a) < 0);
+    assert(natural_subtract(&a, &a, &one) && same(&a, &b));
+    assert(natural_subtract(&one, &one, &a) && natural_bits(&one) == 0, "Nothing is below zero");
+}
+
+// The factorial of 40, and 2 to the power of 200, known from elsewhere.
+test() {
+    var product: Natural = default; defer natural_dispose(&product);
+    var factor: Natural = default; defer natural_dispose(&factor);
+    assert(natural_set(&product, 1));
+    for (var i: u64 = 2 .. 41) { assert(natural_set(&factor, i) && natural_multiply(&product, &product, &factor)); }
+    var known = number("815915283247897734345611269596115894272000000000"); defer natural_dispose(&known);
+    assert(same(&product, &known));
+    var power = number("1606938044258990275541962092341162602522202993782792835301376"); defer natural_dispose(&power);
+    assert(natural_set(&factor, 2) && natural_power(&product, &factor, 200) && same(&product, &power));
+    assert(natural_set(&factor, 1) && natural_shift_left(&product, &factor, 200) && same(&product, &power));
+    assert(natural_power(&product, &power, 0) && same(&product, &factor), "A number to the power of zero is one");
+}
+
+// Laws that connect the operations. No length is a multiple of another one, and some products
+// are long enough for the ways with fewer steps.
+test() {
+    var random: Random = default;
+    Random_seed(&random, 2026, 1);
+    var lengths: usize[6] = {0, 1, 2, 7, 41, 97};
+    foreach (var left in &lengths) {
+        foreach (var right in &lengths) {
+            var a = random_number(&random, left); defer natural_dispose(&a);
+            var b = random_number(&random, right); defer natural_dispose(&b);
+            var c = random_number(&random, 5); defer natural_dispose(&c);
+            var x: Natural = default; defer natural_dispose(&x);
+            var y: Natural = default; defer natural_dispose(&y);
+            var z: Natural = default; defer natural_dispose(&z);
+            // a + b - b = a
+            assert(natural_add(&x, &a, &b) && natural_subtract(&y, &x, &b) && same(&y, &a), "sum");
+            // (a + b) * c = a * c + b * c
+            assert(natural_multiply(&x, &x, &c) && natural_multiply(&y, &a, &c) && natural_multiply(&z, &b, &c)
+                && natural_add(&y, &y, &z) && same(&x, &y), "product with a sum");
+            // (a * b) * c = a * (b * c)
+            assert(natural_multiply(&x, &a, &b) && natural_multiply(&y, &b, &c) && natural_multiply(&y, &a, &y)
+                && natural_multiply(&z, &x, &c) && same(&z, &y), "product of three");
+            // a + b = (a xor b) + 2 * (a and b), and a or b = (a xor b) + (a and b)
+            assert(natural_bitwise(&x, &a, &b, NaturalBitwise.Xor) && natural_bitwise(&y, &a, &b, NaturalBitwise.And)
+                && natural_bitwise(&z, &a, &b, NaturalBitwise.Or), "bits");
+            assert(natural_add(&x, &x, &y) && same(&x, &z), "or");
+            assert(natural_add(&x, &x, &y) && natural_add(&z, &a, &b) && same(&x, &z), "and");
+            // Shifts are products and quotients with a power of two.
+            assert(natural_set(&x, 2) && natural_power(&x, &x, 45) && natural_multiply(&y, &a, &x)
+                && natural_shift_left(&z, &a, 45) && same(&y, &z), "shift to the left");
+            assert(natural_divide(&y, null, &a, &x) && natural_shift_right(&z, &a, 45) && same(&y, &z), "shift to the right");
+            if b.digits.length == 0 { continue; }
+            // a = q * b + r with r < b
+            assert(natural_divide(&x, &y, &a, &b) && natural_compare(&y, &b) < 0 && natural_multiply(&z, &x, &b)
+                && natural_add(&z, &z, &y) && same(&z, &a), "quotient and rest");
+        }
+    }
+}
+
+// A digit of the quotient is guessed, and the last correction of the guess is rare. These
+// divisors need it for about every sixth of these numbers.
+test() {
+    var digits: u32[4] = {0, 1, 2147483648, 4294967295};
+    var divisors: u32[3][2] = {{4294967295, 0, 2147483648}, {1, 1, 1}};
+    foreach (var &divisor in &divisors) {
+        var b: Natural = default; defer natural_dispose(&b);
+        for (var i: usize = 0 .. 3) { assert(vector_push(&b.digits, (*divisor)[i])); }
+        for (var choice: usize = 0 .. 256) {
+            var a: Natural = default; defer natural_dispose(&a);
+            for (var i: usize = 0 .. 4) { assert(vector_push(&a.digits, digits[choice >> (2 * i) & 3])); }
+            natural_finish(&a, 4);
+            var quotient: Natural = default; defer natural_dispose(&quotient);
+            var rest: Natural = default; defer natural_dispose(&rest);
+            assert(natural_divide(&quotient, &rest, &a, &b) && natural_compare(&rest, &b) < 0
+                && natural_multiply(&quotient, &quotient, &b) && natural_add(&quotient, &quotient, &rest) && same(&quotient, &a));
+        }
+    }
+}
+
+// gcd(a, b) = 1 for two different primes, gcd(a * c, b * c) = c, and gcd(a, 0) = a.
+test() {
+    var a = number("170141183460469231731687303715884105727"); defer natural_dispose(&a); // 2^127 - 1
+    var b = number("2305843009213693951"); defer natural_dispose(&b); // 2^61 - 1
+    var c = number("1000000000000000000000000000057"); defer natural_dispose(&c);
+    var zero: Natural = default;
+    var x: Natural = default; defer natural_dispose(&x);
+    var y: Natural = default; defer natural_dispose(&y);
+    assert(natural_gcd(&x, &a, &b) && natural_bits(&x) == 1);
+    assert(natural_multiply(&x, &a, &c) && natural_multiply(&y, &b, &c) && natural_gcd(&x, &x, &y) && same(&x, &c));
+    assert(natural_gcd(&x, &a, &zero) && same(&x, &a) && natural_gcd(&x, &zero, &a) && same(&x, &a));
+}
+
+// A long text is read in halves, here of different lengths: 10^1001 - 1 is 1001 nines.
+test() {
+    var nines: u8[1001];
+    fill(&nines[0], b'9', countof(nines));
+    var text: Natural = default; defer natural_dispose(&text);
+    var power: Natural = default; defer natural_dispose(&power);
+    var one: Natural = default; defer natural_dispose(&one);
+    assert(natural_parse(&text, &nines[0], countof(nines)) && natural_set(&power, 10) && natural_power(&power, &power, convert(u64, countof(nines))));
+    assert(natural_bits(&power) == 3326 && natural_set(&one, 1) && natural_add(&text, &text, &one) && same(&text, &power));
+}

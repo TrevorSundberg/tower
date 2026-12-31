@@ -73,6 +73,9 @@ A packet of `ogg` is borrowed until the next call. The bytes given to
 - `c_integers` has what ported C code gets from casts, macros and builtins: the
   truncations of `(uint8_t)` and friends, `MAX`, `MIN`, `ABS`, and `__builtin_clz`,
   `ctz`, `popcount` and `bswap32` as single instructions, in every engine.
+- `naturals` has whole numbers of any size, from zero up: arithmetic, quotients with their
+  remainder, powers, the greatest common divisor, shifts, the operations on bits, and
+  reading decimal digits.
 
 ## Text
 
