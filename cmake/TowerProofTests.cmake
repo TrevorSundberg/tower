@@ -297,7 +297,7 @@ set(TOWER_LEAN_MATHLIB "" CACHE FILEPATH "Pinned complete Mathlib.ndjson for off
 if(NOT (TOWER_LEAN_KERNEL AND TOWER_LEAN_EXECUTABLE))
   add_test(NAME tower-proof-returned-export COMMAND tower-proof-check
     "${proof_root}" --returned-entry "${proof_root}/examples/stronghold_apples.tower")
-  foreach(caller IN ITEMS sale loop)
+  foreach(caller IN ITEMS sale loop break read)
     add_test(NAME tower-proof-returned-${caller}-export COMMAND tower-proof-check
       "${proof_root}" --returned-entry "${proof_examples}/stronghold_returned_${caller}.tower")
   endforeach()
@@ -321,7 +321,8 @@ if(TOWER_LEAN_KERNEL)
   endfunction()
   tower_lean_program(tower-check-lean tools/check_lean)
   tower_lean_program(tower-prove tools/prove)
-  add_dependencies(tower-prove tower-proof-check tower-check-lean)
+  tower_lean_program(tower-returned-read tests/returned_paths/checked_read)
+  add_dependencies(tower-prove tower-proof-check tower-check-lean tower-returned-read)
   tower_lean_program(tower-proof-lean-entry-checks tests/proof_entry_checks)
   add_test(NAME tower-proof-lean-entry-checks COMMAND tower-proof-lean-entry-checks)
   target_link_libraries(tower-check-lean PRIVATE "${TOWER_GMP_LIBRARY}")
@@ -344,7 +345,7 @@ if(TOWER_LEAN_KERNEL)
     add_dependencies(tower-proof-lean-entry-checks tower-prove)
     # The five-shelves batch checks both the library and the startup
     # claim. It also checks target-specific stock and delayed prints.
-    foreach(case IN ITEMS five-shelves held-entry held-literal returned-entry heap-reuse heap-conflict missing-symbol unsupported-caller library-caller missing-library unsupported-prefix missing-startup
+    foreach(case IN ITEMS five-shelves held-entry held-literal returned-entry returned-read heap-reuse heap-conflict missing-symbol unsupported-caller library-caller missing-library unsupported-prefix missing-startup
         stale-copy redirected-copy reversed-print extra-print missing-print)
       add_test(NAME tower-proof-lean-entry-${case}
         COMMAND tower-proof-lean-entry-checks "--${case}" "${proof_root}"

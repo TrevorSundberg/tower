@@ -1,0 +1,11 @@
+// Prove that every finite trace of a checked statement respects the loan.
+import tower;
+import output;
+import reflection_rules;
+
+line("import Machine");
+line("import Prefix");
+return_reflection_rules();
+line("#print axioms reflect");
+line("#print axioms clean");
+line("end ReturnFlow.Reflection");

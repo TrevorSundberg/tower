@@ -1,0 +1,22 @@
+// Model a single outstanding loan and check every possible loop exit.
+import tower;
+import output;
+import machine_rules;
+
+return_machine_rules(true);
+line("theorem controls :");
+line("    [verdict (.loop (.seq .rd .wr)) false,");
+line("     verdict (.loop (.alt .rd (.seq .wr .again))) false,");
+line("     verdict (.seq (.loop (.alt .leave .wr)) .rd) false,");
+line("     verdict (.loop (.alt .rd (.seq .wr .leave))) false,");
+line("     verdict (.seq (.loop (.seq .wr .leave)) .rd) false,");
+line("     verdict (.seq (.loop (.seq .wr .again)) .rd) false,");
+line("     verdict (.seq (.loop (.loop (.seq .wr .leave))) .rd) false,");
+line("     verdict (.loop (.seq (.loop (.seq .wr .leave)) .rd)) false,");
+line("     verdict (.seq .rd .wr) false,");
+line("     verdict (.alt (.seq .wr .stop) .rd) false,");
+line("     verdict (.seq .wr .rd) false,");
+line("     verdict (.seq (.loop .leave) .rd) true] =");
+line("    [false,false,false,true,false,true,true,false,true,true,false,false] := rfl");
+line("#print axioms controls");
+line("end ReturnFlow.Machine");

@@ -1,0 +1,12 @@
+import tower;
+
+// The caller owns the page count. This helper returns a pointer to it.
+fn borrow_pages(count: i32*): i32* {
+    return count;
+}
+
+fn page_count(pages: i32): i32 {
+    return *borrow_pages(&pages);
+}
+
+print(page_count(320));

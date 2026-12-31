@@ -168,8 +168,9 @@ fn lean_returned_entry(root: u8*, path: u8*): bool {
     puts("    Certified Narrow.input 4 Narrow.printed ∧ Certified Printed.Narrow.input 4 Printed.Narrow.printed ∧");
     puts("    Certified Wide.input 8 Wide.printed ∧ Certified Printed.Wide.input 8 Printed.Wide.printed ∧");
     puts("    SameEntry Narrow.input Printed.Narrow.input Wide.input Printed.Wide.input ∧");
-    puts("    Narrow.printed = Printed.Narrow.printed ∧ Narrow.printed = Wide.printed ∧ Narrow.printed = Printed.Wide.printed :=");
-    puts("  ⟨sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), agreement (by decide +kernel), rfl, rfl, rfl⟩");
+    puts("    Narrow.printed = Printed.Narrow.printed ∧ Narrow.printed = Wide.printed ∧ Narrow.printed = Printed.Wide.printed ∧");
+    puts("    Literal.JoinLaw :=");
+    puts("  ⟨sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), agreement (by decide +kernel), rfl, rfl, rfl, Literal.joins⟩");
     puts("#print axioms verified");
     puts("end Returned");
     return true;

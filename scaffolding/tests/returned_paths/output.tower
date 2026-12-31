@@ -1,0 +1,12 @@
+// Emit a single Lean module for replay. See examples/proofs/README.md.
+import tower;
+
+extern fn platform_write(fd: i32, text: u8*, bytes: usize): usize;
+
+fn line(s: u8*): void {
+    var len: usize = 0;
+    while s[len] != 0 { len++; }
+    if platform_write(1, s, len) != len || platform_write(1, "\n", 1) != 1 {
+        trap("writing proof text failed", 0);
+    }
+}

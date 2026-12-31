@@ -1,0 +1,94 @@
+import tower;
+import utility_checks;
+import proof_lean_nat;
+import .stronghold.returned_address;
+
+// The lower six bits encode changed, read, break, continue, reachable
+// break and end of path. Include all combinations, even unreachable ones.
+fn return_flags(x: u32): ReturnPaths {
+    return init(ReturnPaths) {
+        changed:(x & 1) != 0, read:(x & 2) != 0,
+        on_break:(x & 4) != 0, on_continue:(x & 8) != 0,
+        can_break:(x & 16) != 0, ended:(x & 32) != 0
+    };
+}
+
+fn return_mask(p: ReturnPaths): u32 {
+    return (p.changed ? 1 : 0) + (p.read ? 2 : 0)
+        + (p.on_break ? 4 : 0) + (p.on_continue ? 8 : 0)
+        + (p.can_break ? 16 : 0) + (p.ended ? 32 : 0);
+}
+
+// Run the production pop with one surviving name above a suspended
+// caller. Neither vector grows. A rejected or malformed pop emits 64,
+// which cannot equal any expected output in the checked table.
+fn return_selection(mode: ReturnJoin, first: u32, second: u32): u32 {
+    var names: ReturnedAddress[2] = default;
+    var saved: ReturnPaths[2] = default;
+    var loans: ReturnedAddresses = default;
+    loans.base = 1;
+    loans.names.data = &names[0];
+    loans.names.length = 2;
+    loans.names.capacity = 2;
+    loans.saved.data = &saved[0];
+    loans.saved.length = 2;
+    loans.saved.capacity = 2;
+    names[0].paths = return_flags(20);
+    saved[0] = return_flags(41);
+    names[1].position = 5;
+    saved[1] = return_flags(first);
+    names[1].paths = return_flags(second);
+    if return_mask(saved[1]) != first || return_mask(names[1].paths) != second
+        || returned_join(&loans, 1, mode) != null || loans.base != 1
+        || loans.names.length != 2 || loans.saved.length != 1 || names[1].position != 5
+        || return_mask(names[0].paths) != 20 || return_mask(saved[0]) != 41 { return 64; }
+    return return_mask(names[1].paths);
+}
+
+fn return_selection_row(mode: ReturnJoin, first: u32): void {
+    for (var j: u32 = 64; j > 0; j--) {
+        lean_decimal(return_selection(mode, first, j - 1));
+        lean_text(",");
+    }
+}
+
+fn lean_return_selection(): void {
+    puts("namespace Selection");
+    puts("def measured : List (List Nat × List Nat) := [");
+    for (var i: u32 = 64; i > 0; i--) {
+        lean_text("  ([");
+        return_selection_row(ReturnJoin.TrueArm, i - 1);
+        lean_text("],[");
+        return_selection_row(ReturnJoin.FalseArm, i - 1);
+        puts("]),");
+    }
+    puts("]");
+    puts("def digits {α : Type} (f : Nat → α) : Nat → List α");
+    puts("  | 0 => []");
+    puts("  | n+1 => f n :: digits f n");
+    puts("def pair (a : Nat) := (digits (fun _ => a) 64, digits id 64)");
+    puts("theorem captured : measured = digits pair 64 := by rfl");
+    puts("def select {α : Type} (fallback : α) (i : Nat) : Nat → List α → α");
+    puts("  | 0, _ => fallback");
+    puts("  | n+1, xs => if i = n then xs.headD fallback else select fallback i n xs.tail");
+    puts("theorem picked {α : Type} (d : α) (f : Nat → α) (n i : Nat) (bound : i < n) :");
+    puts("    select d i n (digits f n) = f i := by");
+    puts("  induction n with");
+    puts("  | zero => exact False.elim (Nat.not_lt_zero i bound)");
+    puts("  | succ n ih =>");
+    puts("    change (if i = n then f n else select d i n (digits f n)) = f i");
+    puts("    cases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ bound) with");
+    puts("    | inl eq => rw [ite_eq_left eq,eq]");
+    puts("    | inr lt => rw [ite_eq_right (Nat.ne_of_lt lt)]; exact ih lt");
+    puts("def result (takeFirst : Bool) (a b : Nat) : Nat :=");
+    puts("  let p := select ([],[]) a 64 measured");
+    puts("  select 64 b 64 (if takeFirst then p.1 else p.2)");
+    puts("theorem flags (takeFirst : Bool) (a b : Nat) (ha : a < 64) (hb : b < 64) :");
+    puts("    result takeFirst a b = if takeFirst then a else b := by");
+    puts("  unfold result");
+    puts("  rw [captured,picked _ _ _ _ ha]");
+    puts("  cases takeFirst");
+    puts("  · exact picked 64 id 64 b hb");
+    puts("  · exact picked 64 (fun _ => a) 64 b hb");
+    puts("end Selection");
+}

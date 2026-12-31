@@ -274,8 +274,11 @@ to check the following edits.
 This rule covers a direct call to a private function taking one
 `i32*` and returning it unchanged, possibly through local copies.
 The caller must be a function and the integer must be one of its
-initialized locals or parameters. Both branches and later loop
-iterations count. If the checker cannot tell that two branches
+initialized locals or parameters. Stronghold checks both arms of an
+`if`. When the condition is literally `true` or `false`, only the
+chosen arm can affect a later use. A local or a comparison still
+requires accounting for both alternatives. Later loop iterations
+also count. If the checker cannot tell that two branches
 are mutually exclusive across separate tests, it may reject a safe
 program. Take a fresh label inside the branch or iteration that needs it.
 
@@ -307,12 +310,30 @@ and [a loan read in a loop](../examples/proofs/stronghold_returned_loop.tower).
 The loop prints 42. Uncomment the assignment to 21. An equal-value
 write still expires the old loan before the next copy.
 
+Try [changing a price just before leaving a loop](../examples/proofs/stronghold_returned_break.tower).
+The caller reads 21 through a label, sets the price to 8, then takes
+`if true { break; }`. It prints 29. Change the guard to `false` and the
+loop would read the old label again. Stronghold stops the build before
+the program can print. To read the new price on the next visit, move
+`var label = forward(&price);` inside the loop, before the read.
+
 The certificate covers one closed program with direct, private,
 one-argument calls. The entry must use a returned shared address
 and print at least one integer. The proof checks the path taken for
 these inputs. Another input requires a new certificate.
 See [the proof boundary](../examples/proofs/README.md#prove-a-returned-shared-address)
 before relying on the result.
+
+### Prove the same read for every input
+
+[Borrow a page count](../examples/proofs/README.md#prove-a-borrowed-read-for-every-page-count)
+uses `--returned-read` to prove a stronger property for a smaller set
+of programs. Pass the address of the caller's `i32` to a private
+helper that returns it. Load through the result and immediately
+print or return the word. For any 32-bit replacement of the entry
+literal, the modeled execution reads that word with permission and
+releases every stack slot. Only the original call has compiler
+observations. This command is separate from profile admission.
 
 ## Link two checked source files
 

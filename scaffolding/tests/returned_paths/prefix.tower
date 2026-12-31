@@ -1,0 +1,10 @@
+// Connect chronological permission events to the reverse scan used by Returned.
+import tower;
+import output;
+import prefix_rules;
+
+line("import Proof");
+return_prefix_rules();
+line("#print axioms characterize");
+line("#print axioms everyPrefix");
+line("end Returned.Prefix");

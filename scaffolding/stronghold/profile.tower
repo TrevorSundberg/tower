@@ -475,6 +475,21 @@ fn stronghold_reader_node(n: FoundationNode*, kind: u32, items: usize): bool {
         && !n.indirect && !n.script_call;
 }
 
+// Only a literal has no guard reads to preserve when restoring the
+// pre-guard state. A local, even one initialized with true, can change.
+fn stronghold_return_join(n: FoundationNode*, width: u32): ReturnJoin {
+    if n.kind == KLoop { return ReturnJoin.Loop; }
+    if !array_edges_with_else(n, KIf, false, 0, true) || n.constant
+        || n.staged_initializer || n.static_initializer || n.index_limit != 0 { return ReturnJoin.Branch; }
+    var guard = sem_get(n.value);
+    if array_edges(guard, KOperand, false, 0) && guard.constant && guard.binding == null
+        && !guard.staged_initializer && !guard.static_initializer && guard.index_limit == 0
+        && owned_element_type(&guard.type, width, SBool, 0) && guard.bits <= 1 {
+        return guard.bits == 1 ? ReturnJoin.TrueArm : ReturnJoin.FalseArm;
+    }
+    return ReturnJoin.Branch;
+}
+
 fn stronghold_reader_use(node: void*, slot: void*, depth: u32, width: u32): bool {
     if node == null { return false; }
     var n = sem_get(node);
@@ -992,7 +1007,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
                 loans.names.length--;
             }
             if n.kind == KLoop || n.kind == KIf {
-                var issue = returned_join(&loans, visit.loan_mark, n.kind == KLoop);
+                var issue = returned_join(&loans, visit.loan_mark, stronghold_return_join(n, width));
                 if issue != null { *at = n.start; return issue; }
             }
             live.length = visit.mark;

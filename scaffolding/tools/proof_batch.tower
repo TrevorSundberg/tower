@@ -96,7 +96,7 @@ fn write_rule_report(work: u8*, file: u8*, report: ByteBuffer*): bool {
     return fclose(stream) == 0 && ok;
 }
 
-enum ProofMode: u8 { Entry, Library, ActivePrefix, ActiveEntry, Heap, Held, Returned }
+enum ProofMode: u8 { Entry, Library, ActivePrefix, ActiveEntry, Heap, Held, Returned, ReturnedRead }
 struct ProofRequest { source: u8*; symbol: u8*; mode: ProofMode; }
 
 // Collect complete requests before any path options or proof generation.
@@ -110,6 +110,7 @@ fn batch_options(argc: i32, argv: u8**, requests: vector(ProofRequest)*): i32 {
         var item: ProofRequest = {argv[at], argv[at+1], first ? ProofMode.Entry : ProofMode.ActiveEntry};
         at += 2;
         if first && item.symbol == "--infer-heap" { item.mode = ProofMode.Heap; }
+        else if first && item.symbol == "--returned-read" { item.mode = ProofMode.ReturnedRead; }
         else if first && item.symbol == "--returned-entry" { item.mode = ProofMode.Returned; }
         else if at < argc {
             if first && argv[at] == "--held-entry" { item.mode = ProofMode.Held; at++; }

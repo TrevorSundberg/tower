@@ -36,9 +36,9 @@ cmake -S . -B build/proofs -G Ninja -DTOWER_PARSER_ONLY=ON \
 cmake --build build/proofs --target tower-prove --parallel 4
 ```
 
-Building `tower-prove` also builds both Tower checkers. No earlier
-proof run is required. In the same shell, give the source file and
-exported name. For a [top-level heap program](#verify-a-top-level-heap-program),
+Building `tower-prove` also builds both checkers and the `tower-returned-read`
+proof generator. No earlier proof run is required. In the same shell,
+give the source file and exported name. For a [top-level heap program](#verify-a-top-level-heap-program),
 put `--infer-heap` in place of the name.
 
 ```bash
@@ -61,8 +61,9 @@ and the agreement between those forms. Look for the recorded answers under
 `Proof.kernel.log` and Tower’s matching `Proof.1.log` and `Proof.4.log`.
 
 If you move the tools, use `--root` for the checkout’s `scaffolding`
-directory, `--tools` for the directory containing `tower-proof-check`
-and `tower-check-lean`, and `--out` for an existing writable directory.
+directory and `--out` for an existing writable directory. Set `--tools`
+to the directory containing `tower-proof-check`, `tower-check-lean` and,
+for `--returned-read`, `tower-returned-read`.
 
 For `readback`, the recorded run prints **13, 13, 29**. The [guard](stronghold_access/can_transfer.tower)
 skips an out-of-range index on the first call and a self-copy on the
@@ -720,6 +721,8 @@ build/proofs/tower-prove scaffolding/examples/proofs/stronghold_returned_loop.to
   --returned-entry --lean-bin "$LEAN_BIN"
 build/proofs/tower-prove scaffolding/examples/proofs/stronghold_returned_sale.tower \
   --returned-entry --lean-bin "$LEAN_BIN"
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_returned_break.tower \
+  --returned-entry --lean-bin "$LEAN_BIN"
 ```
 
 The loop copies a shared address and reads 21 on each visit. It checks
@@ -728,6 +731,13 @@ Restore 21 and uncomment `n = 21;`. Even though the bits stay the same,
 the second copy would use an expired loan. The profile refuses that edit.
 In the sale, 21 takes the branch and prints 21 then 8. With 20, the
 caller skips the load and prints 8. Request a new proof after each edit.
+
+In [the early exit](stronghold_returned_break.tower), a label lets the
+caller read 21 before changing the price to 8. The literal `true` takes
+the first break, so the program prints 29. Change it to `false`. The
+next visit would read a stale label and admission stops before replay.
+Keep `false` and move the label declaration into the loop. Each visit gets
+a new loan, and the program prints 37.
 
 The command asks the native profile to admit the expanded, typed
 program, then prints and rechecks its Foundation independently at
@@ -750,6 +760,21 @@ following properties together.
   locals in declaration order. Function names, call targets, kinds,
   literals and operand sources are preserved, including untaken arms.
   Offsets and frame sizes may differ. Each layout is checked independently.
+* The [normalizer](../../tests/proof_lean_return_logical.tower) compares
+  each projected branch choice with its operand, including branches
+  that never run. A local requires both paths. A Boolean literal
+  selects one. [Literal.JoinLaw](../../tests/proof_lean_return_join.tower)
+  proves that a valid selection executes like its scoped block with
+  one extra decision event, for every initial world and fuel bound.
+  This preserves failure, exits and cleanup. When the selected block
+  succeeds and the surrounding history passes the safety checks,
+  inserting that event preserves those checks.
+* For the same choice, [the measured table](../../tests/proof_lean_return_selection.tower)
+  covers all 64 states of each arm for one name above a suspended
+  caller. The kernels check that the selected state survives intact
+  for all 8,192 combinations. This trusts collection and encoding
+  from the compiler helper. Arbitrary stacks and the correspondence
+  of all live names to actual permissions still need a proof.
 * The [execution](../../tests/proof_lean_return_run.tower) assigns a fresh
   identity at each parameter entry and initialization. [LifetimeOrder](../../tests/proof_lean_return_lifetime.tower)
   proves these identities strictly increase, including when two visits
@@ -780,6 +805,76 @@ operation meanings and the proof kernels. The theorem covers these
 four modeled executions. It gives no guarantee about other inputs to
 a helper, unreachable bodies, every profile admission, output formatting,
 threads or the emitted native code.
+
+### Prove a borrowed read for every page count
+
+In [the page count](stronghold_returned_read.tower), `borrow_pages`
+returns the address of its caller's `pages`. The `*` in
+`*borrow_pages(&pages)` reads the number while it is still alive.
+The caller returns the number for the final `print`.
+Keep the helper first, the caller second and one top-level call with
+an `i32` literal. This rule expects exactly these two functions.
+
+Run the [first setup block](#check-an-array-program-with-one-command)
+to build the proof tools, including `tower-returned-read`. In the
+same Bash shell, from the repository root, give one file and omit
+the export name. Keep `LEAN_BIN` set to the directory containing
+`lean`, `leanchecker` and `leanexport` from Lean 4.37.0.
+
+```bash
+book=scaffolding/examples/proofs/stronghold_returned_read.tower
+build/proofs/tower-prove "$book" --returned-read --lean-bin "$LEAN_BIN"
+```
+
+Wait for “Both kernels verified the returned read for every 32-bit
+input word on 32-bit and 64-bit layouts.” Open the directory under
+“Proof evidence”. Each of the four `def printed` lines in `Proof.lean`
+contains `[320,]`. The tool checks the recorded run for source and
+reloaded Foundation, each with 32-bit and 64-bit pointers.
+
+In `Read.lean`, `Returned.Static.Immediate.checkedRead` uses
+`Returned.Static.Immediate.Fall.bothEndings` to vary just the
+top-level argument. For any 32-bit word the modeled run succeeds,
+reads the live, initialized number with permission, prints that
+word once and releases every stack slot. Only the supplied call has
+recorded observations.
+
+Change `320` to `0` and check again. Or keep `borrow_pages` and
+replace `page_count` and the last line with this.
+
+```tower
+fn show_pages(pages: i32): void {
+    print(*borrow_pages(&pages));
+}
+
+show_pages(320);
+```
+
+An explicit `return;` after the print also works. Now replace the
+print inside `show_pages` with these lines.
+
+```tower
+    var copy = *borrow_pages(&pages);
+    print(pages);
+```
+
+The [profile](../../stronghold/README.md#return-a-shared-address-to-the-caller)
+allows the shared read and the program still prints 320. To try the
+profile separately, build the native compiler once and run the edited
+file.
+
+```bash
+bash playground/scripts/build-native.sh
+build/native/tower "$book" --profile stronghold --interpret
+```
+
+Run the proof command again. The extra local and the print of the
+original parameter fall outside `--returned-read`. Look in `Read.log`
+for the failed check. Restore the single print to use the load directly.
+
+The proof trusts the compiler's projection and observations, the
+Foundation model and the proof kernels. It leaves source spellings,
+signed text formatting and native code generation outside the claim.
 
 ### Check every price in the sale model
 
@@ -830,6 +925,91 @@ Read `Returned.Sale.checkedSale` in `Joined.lean` and `Safety` in
 the model. It makes no claim about compiler admission, extraction or
 observations of those edited sources. The public command alone checks
 the supplied closed run. The additional theorem is specific to this sale.
+
+### Check every price after an early exit
+
+In [the early exit](stronghold_returned_break.tower), the loop changes
+the price to 8. Does the program ever read the old label again?
+We can answer that question from the code before running the loop.
+
+The [path checker](../../tests/returned_paths/static_rules.tower) starts at the
+grant of a single shared loan. It follows copies, loads, stores and
+scope exits in the caller. Both branches must be well formed. A checked
+literal selects one branch. A computed guard allows either branch.
+`Returned.Static.checkedSuffix` proves that if this check passes, every
+finite path through the lowered operations preserves permission at
+each use, including paths cut short inside a loop. This small checker
+works on the projected code. It reads no execution log.
+
+For this example, [the link to execution](../../tests/returned_paths/prices.tower)
+covers all four images. For **every 32-bit input** the modeled call
+succeeds, prints the bit pattern `(input + 8) % 4294967296` and has
+permission at every shared use in every prefix of the run. For the
+same execution, [the memory proof](../../tests/returned_paths/memory.tower)
+checks initialized reads and valid writes, the target's continuous
+lifetime from grant through use, and cleanup of every stack slot.
+Only the original input 21 has matching compiler observations here.
+
+Change the first literal and its recorded choice to false in the model
+at 21. Execution succeeds with 37, but the second visit copies a stale
+address. The separate [Witness.controls](../../tests/returned_paths/witness.tower)
+theorem identifies that copy and checks that a missing or inconsistent
+choice fails lowering. The corresponding source edit fails profile admission.
+
+Run the early exit command above with the original file. Set `proof` to
+its absolute evidence directory. Use Bash from the repository root.
+
+```bash
+(
+  set -euo pipefail
+  root="$PWD"
+  cd "${proof:?set proof to the directory printed for the early exit}"
+  export LEAN_PATH="$PWD" LEAN_NUM_THREADS=1
+  lean -j1 -o Proof.olean Proof.lean
+  for name in Machine Prefix Reflection Static Witness Alignment Prices Memory
+  do
+    "$root/bootstrap/linux-x64/tower" \
+      "$root/scaffolding/tests/returned_paths/${name,,}.tower" --jobs 1 --interpret > "$name.lean"
+    lean -j1 -o "$name.olean" "$name.lean" | tee "$name.log"
+  done
+  grep -Fx "'Returned.Static.checkedBreak' does not depend on any axioms" Prices.log
+  grep -Fx "'Returned.Static.Universal.Memory.allPrices' does not depend on any axioms" Memory.log
+  grep -Fx "'Returned.Static.PathSafety.certifies' does not depend on any axioms" Memory.log
+  roots=(Returned.verified Returned.Static.{checkedBreak,checkedSuffix,exampleBreak}
+         Returned.Static.{Witness.controls,Link.both,Universal.anchor,Universal.prices}
+         Returned.Static.Universal.Memory.{allPrices,unchangedPrint,edges}
+         Returned.Static.PathSafety.{lastUse,certifies,projections,controls})
+  leanexport Memory -- "${roots[@]}" > Memory.ndjson
+  leanchecker --from-export Memory.ndjson
+  for jobs in 1 4
+  do
+    IN=Memory.ndjson TOWER_LEAN_JOBS="$jobs" \
+      "$root/build/proofs/tower-check-lean" --require-theorems "${roots[@]}"
+  done
+)
+```
+
+Read `Returned.Static.checkedBreak` in `Prices.lean` and `allPrices` in
+`Memory.lean`. The permission check counts both copying the shared
+label and loading through it as reads. The memory proof additionally
+checks the entire sequence of memory events against the evaluator.
+In `unchangedPrint` the price starts at −8 and the result wraps to zero.
+Changing the recorded second read from 8 back to −8 leaves the recorded
+zero untouched. Memory replay catches the changed read.
+
+`PathSafety.certifies` also works for any projected call that passes
+`PathSafety.checked`. Given the code, pointer width and branch choices,
+the check runs the evaluator and aligns its permission events with a
+path allowed by the static checker. It checks the bytes and lifetimes on
+that same execution. It takes no claimed result or last-use verdict.
+`projections` applies this to all four views at 21. The controls reject
+an extra branch choice and the loop that copies a stale label. This
+check needs a successful run and a matching path within 64 steps.
+
+Only the argument varies in the all-prices proof. It relies on the
+projection faithfully representing the typed program and on the
+modeled instructions. General agreement with the production checker,
+arbitrary call stacks and backend correctness remain open.
 
 ## Three proofs from Bedrock
 

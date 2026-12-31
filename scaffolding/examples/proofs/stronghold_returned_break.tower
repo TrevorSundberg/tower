@@ -1,0 +1,26 @@
+import tower;
+
+fn forward(value: i32*): i32* {
+    return value;
+}
+
+fn sale(price: i32): i32 {
+    var label = forward(&price);
+    var total: i32 = 0;
+    loop {
+        total = total + *label;
+        price = 8;
+        // This exit prevents a second read of the old label.
+        // Change true to false to see Stronghold reject that read.
+        if true {
+            break;
+        }
+        if total > 21 {
+            break;
+        }
+    }
+    return total + price;
+}
+
+// Read 21 once, then add the new price of 8.
+print(sale(21));
