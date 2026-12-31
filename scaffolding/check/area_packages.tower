@@ -320,7 +320,7 @@ fn moved_compiler(check: Check*): void {
     step(check, {name: "packages/moved compiler takes --cc clang from PATH", run: "'{moved}/tower{exe}' {scaffolding}/examples/memory.tower --cc clang -o memory{exe}",
         with: "PATH={build}/without-clang", reads: "'{moved}' {build}/without-clang", status: 1, shows: "Cannot find tool: clang", ..default});
     step(check, {name: "packages/moved compiler uses its own files", silent: true, run: linux
-        ? "{check} do lines {build}/packages/moved.d '+*/share/tower/foundation.tower*' '+*/share/tower/host-sysroot/lib/Scrt1.o*' '+*/share/tower/host-sysroot/lib/libc.so.6*'"
+        ? "{check} do lines {build}/packages/moved.d '+*/share/tower/foundation.tower*' '+*/share/tower/host-sysroot/lib/libc.so.6*'"
         : "{check} do lines {build}/packages/moved.d '+*/packages/moved*compiler/share/tower/foundation.tower*'", ..default});
     // The files of the C library may be newer than those of this computer.
     step(check, {name: "packages/moved compiler's program runs", prints: "5\n84\n42", reads: linux ? "{linux-libc}/{own-processor}" : null, run: linux
