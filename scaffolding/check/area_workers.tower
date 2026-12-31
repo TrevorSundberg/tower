@@ -114,11 +114,11 @@ fn system_tests(check: Check*): void {
     var arm = check.system == CheckSystem.Linux && check.arm64;
     set(check, "processor", arm ? "arm64" : "x64"); set(check, "linux-cpu", arm ? "aarch64" : "x86_64");
     step(check, {name: "workers/linux-affinity source", makes: "workers/linux-affinity.tower",
-        run: "{check} do write {build}/workers/linux-affinity.tower 'import tower; import tests.work_linux_affinity_test; if linux_affinity_trial(false) == 0 {{ print(\"Each thread keeps to its processor\"); }'", ..default});
+        run: "{check} do write {build}/workers/linux-affinity.tower 'import tower; import tests.work_linux_affinity_test; print(linux_affinity_trial(false));'", ..default});
     step(check, {name: "workers/linux-affinity", makes: "workers/linux-affinity", depfile: "{build}/workers/linux-affinity.d", reads: "{linux-libc}/{processor}",
         run: "{tower} {build}/workers/linux-affinity.tower --target {linux-cpu}-unknown-linux-gnu --sysroot {linux-libc}/{processor} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/workers/linux-affinity --depfile {build}/workers/linux-affinity.d", ..default});
     step(check, {name: "workers/processors of threads on Linux", run: "{build}/workers/linux-affinity", machine: "linux-{processor}",
-        with: "QEMU_LD_PREFIX={linux-libc}/{processor}", reads: "{linux-libc}/{processor}", prints: "Each thread keeps to its processor", ..default});
+        with: "QEMU_LD_PREFIX={linux-libc}/{processor}", reads: "{linux-libc}/{processor}", prints: "0", ..default});
 
     if check.system == CheckSystem.Windows {
         unit(check, "workers/work-dispatch", "host/work_dispatch.tower");
