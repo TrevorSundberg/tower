@@ -890,7 +890,7 @@ fn check_base64_regions(): void {
     }
 }
 
-export fn main(argc:i32,argv:u8**): i32 {
+fn check_guest(argc: i32, argv: u8**): i32 {
     if argc > 1 && strcmp(argv[1],"worker")==0 { return check_worker(argc-1,argv+1); }
     check_replay_sites();
     if argc == 2 && strcmp(argv[1],"display") == 0 { check_filter_edits(4); }
@@ -1041,4 +1041,10 @@ export fn main(argc:i32,argv:u8**): i32 {
     require(invalid_record.sites.capacity == 0, "Failed recording retained its SSA lookup table");
     puts("sparse host refused terminal edit, checked diagnostic, stale publication and false producer");
     return 0;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var status = check_guest(argc,argv);
+    if status == 0 { puts("Every repair matched a fresh run"); }
+    return status;
 }

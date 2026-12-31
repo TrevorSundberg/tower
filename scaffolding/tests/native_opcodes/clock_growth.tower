@@ -10,6 +10,7 @@ fn stamp(id: i32, mark: Clock*): i64 {
     return mark.seconds*1000000000+mark.nanos;
 }
 
+extern fn puts(text: u8*): i32;
 export fn main(argc: i32, argv: u8**): i32 {
     var mark: Clock;
     var wall = stamp(1,&mark);
@@ -24,5 +25,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     if next <= wall || stamp(2,dst) < cpu { return 3; }
     if stamp(1,&mark) < next || stamp(2,&mark) < cpu { return 4; }
     if direct > convert(u64,next) || now() < convert(u64,next) { return 5; }
+    puts("The clock went on while the memory grew");
     return 0;
 }

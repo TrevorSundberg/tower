@@ -1,0 +1,292 @@
+import tower;
+import library.byte_span;
+import library.text_builder;
+import build;
+import steps;
+
+// Programs whose machine code writes down every operation that it does. After an edit of their
+// input only what the edit touches runs again.
+//
+// Each guest is compiled as usual and with recording. A program with both edits the input,
+// repairs the recorded one, and compares it with a fresh run of the usual one: what it wrote,
+// and which operations with which operands and memory it had. Where those programs are:
+//
+//     check, extension    tests/native_opcodes/check.tower and extension_receipt.tower
+//     serial              tests/native_opcodes/serial_receipt.tower, one thread, no checkpoints
+//     interval            tests/native_opcodes/interval_receipt.tower, part of a larger program
+//
+// All of it runs as machine code of this computer, and as WebAssembly in {node}.
+
+struct OpcodeGuest {
+    name: u8*;      // tests/whole_program_NAME_fixture.tower, if there is no source
+    words: u8*;     // the arguments of the program. Those with "extension" first are for that
+                    // one. Null is the serial program with the name of the guest
+    source: u8*;
+    options: u8*;   // of the compiler
+    isolated: bool; // with the heap addresses of the interpreter
+    threads: bool;  // the guest starts threads
+    serial: bool;   // is repaired by the serial program too
+    only: u8*;      // "native" or "wasm32". Null is both
+}
+
+fn area_opcodes(check: Check*): void {
+    set(check, "opcode-fixtures", "{scaffolding}/tests/native_opcodes");
+    var own = check_copy(value_of(check, "triple")); defer free(own);
+    set(check, "opcode-system", "wasm32");
+    set(check, "triple", "wasm32-unknown-unknown");
+    opcode_programs(check);
+    opcode_guests(check, "wasm32");
+    opcode_intervals(check);
+    unit(check, "opcodes/wasm32/clock_growth", "tests/native_opcodes/clock_growth.tower");
+    opcode_program(check, "opcodes/wasm32/clock_growth", "opcodes/wasm32/clock_growth {opcode-library}");
+    step(check, {name: "opcodes/wasm32/clock_growth", run: "{node} {opcode-fixtures}/wasm_host.mjs {build}/opcodes/wasm32/clock_growth.wasm", shows: "The clock went on while the memory grew", ..default});
+
+    set(check, "triple", own);
+    set(check, "opcode-system", "native");
+    opcode_programs(check);
+    opcode_guests(check, "native");
+    opcode_intervals(check);
+    // Sites that change places have to be noticed.
+    set(check, "place", "opcodes/{opcode-system}/bulk_expression");
+    step(check, {name: "{place}: wrong places are noticed", run: "{build}/{place}/program{exe} parser 83 41 1", fails: true, shows: "Expected changed site to dispatch", ..default});
+}
+
+// The programs that compare. They are the same for every guest.
+fn opcode_programs(check: Check*): void {
+    unit(check, "opcodes/{opcode-system}/check", "tests/native_opcodes/check.tower");
+    unit(check, "opcodes/{opcode-system}/extension", "tests/native_opcodes/extension_receipt.tower");
+    unit(check, "opcodes/{opcode-system}/serial", "tests/native_opcodes/serial_receipt.tower");
+    unit(check, "opcodes/{opcode-system}/interval", "tests/native_opcodes/interval_receipt.tower");
+    unit(check, "opcodes/{opcode-system}/span", "tests/native_opcodes/borrowed_span.tower");
+    unit(check, "opcodes/{opcode-system}/span-serial", "tests/native_opcodes/span_serial.tower");
+    set(check, "opcode-library", "{posix} core/memory");
+    if wasm_guests(check) {
+        unit(check, "opcodes/wasm32/library", "tests/native_opcodes/wasm_library.tower");
+        step(check, {name: "opcodes/wasm32/runtime.o", makes: "opcodes/wasm32/runtime.o",
+            run: "{clang} -target {triple} -O2 -ffreestanding -fno-builtin -mllvm -disable-loop-idiom-all -c {build}/compiler/share/tower/runtime-wasm32.ll -o {build}/opcodes/wasm32/runtime.o", ..default});
+        add_part(check, {name: "opcodes/wasm32/runtime", source: "compiler/units/runtime_browser.tower", ..default});
+        set(check, "opcode-library", "opcodes/wasm32/library opcodes/wasm32/runtime");
+        return;
+    }
+    if check.system == CheckSystem.Windows {
+        step(check, {name: "opcodes/threads source", makes: "opcodes/threads.tower",
+            run: "{check} do write {build}/opcodes/threads.tower 'import compiler.units.work_windows; import host.work_start_windows;'", ..default});
+        unit(check, "opcodes/threads", "{build}/opcodes/threads.tower");
+    } else { unit(check, "opcodes/threads", "host/work_{os}.tower"); }
+}
+
+fn opcode_guests(check: Check*, system: u8*): void {
+    var stores = "revisions GDDEH ADDEH EDDEH ADDEH FDDEH DDDEH EEFEH EDDEH GDDEH GDDEH";
+    var results = "revisions 7ABCDEFGHI 4ABCDEFGHI 0ABCDEFGHI 4ABCDEFGHI 7ABCDEFGHI 0ABCDEFGHI 7ABCDEFGHI 5ABCDEFGHI 7ABCDEFGHI 1ABCDEFGHI 4ABCDEFGHI 0ABCDEFGHI 7ABCDEFGHI 3ABCDEFGHI 0ABCDEFGHI 4BCDEFGHIJ 1CDEFGHIJK 3DEFGHIJKL 7EFGHIJKLM";
+    var guests: OpcodeGuest[103] = {
+        {name: "live_heap", words: "extension live-heap", serial: true, ..default},
+        {name: "compiler_join", words: "extension compiler-join", source: "compiler_source_repair/enum_scan.tower", serial: true, ..default},
+        {name: "source_scan", source: "compiler_source_repair/source_scan.tower", ..default},
+        {name: "import_scan", source: "compiler_source_repair/import_scan.tower", ..default},
+        {name: "literal_scan", source: "compiler_source_repair/literal_scan.tower", ..default},
+        {name: "name_scan", source: "compiler_source_repair/name_scan.tower", ..default},
+        {name: "isolated_heap", source: "native_opcodes/isolated_heap.tower", isolated: true, ..default},
+        {name: "driver_arguments", source: "native_opcodes/driver_arguments.tower", isolated: true, ..default},
+        {name: "clock_samples", source: "native_opcodes/clock_samples.tower", isolated: true, ..default},
+        {name: "recursive", source: "native_opcodes/recursive.tower", isolated: true, ..default},
+        {name: "recursive_slots", source: "native_opcodes/recursive_slots.tower", isolated: true, ..default},
+        {name: "serial_trap", source: "native_opcodes/serial_trap.tower", ..default},
+        {name: "callback", source: "native_opcodes/callback.tower", ..default},
+        {name: "quotient", words: "extension quotient", ..default},
+        {name: "range_scan", words: "extension range-scan", ..default},
+        {name: "local_resize", words: "extension local-resize", serial: true, ..default},
+        {name: "bulk_expression", words: "parser 41 83 1", serial: true, ..default},
+        {name: "parity", words: "parity 12 14 1", serial: true, ..default},
+        {name: "branch_arms", words: "select", ..default},
+        {name: "typed_blocks", words: "typed", serial: true, ..default},
+        {name: "loop_exit", words: "revisions ABC AXC A ABC ABC", ..default},
+        {name: "loop_store", words: stores, ..default},
+        {name: "store_value", words: stores, ..default},
+        {name: "inactive_stack", words: "revisions GABCDEFGHI GBBCDEFGHI CBBCDEFGHI CABCDEFGHI GABCDEFGHI GABCDEFGHJ CABCDEFGHJ CABCDEFGHI GABCDEFGHI GBBCDEFGHJ CBBCDEFGHJ GBBCDEFGHI GABCDEFGHI", ..default},
+        {name: "loop_decision", words: "extension loop-decision", ..default},
+        {name: "literal_exit", words: "extension literal-exit", ..default},
+        {name: "path_length", words: "extension path-length", ..default},
+        {name: "final_iteration", words: "extension final-iteration", serial: true, ..default},
+        {name: "nested_loop", words: "extension nested-loop", ..default},
+        {name: "inserted_visit", words: "extension inserted-visit", ..default},
+        {name: "growing_write", words: "extension growing-write", ..default},
+        {name: "conditional_marker", words: "extension conditional-marker", ..default},
+        {name: "edited_pool", words: "extension edited-pool", serial: true, threads: true, only: "native", ..default},
+        {name: "frame_task", words: "extension frame-task", threads: true, only: "native", ..default},
+        {name: "nested_inputs", words: "extension nested-inputs", ..default},
+        {name: "serial_frames", words: "extension framed-stream", serial: true, ..default},
+        {name: "last_visit", words: "revisions AAACEG ZZACEG BBACEG AAACEG ZZACEG ZZACEG ZAACEG AZACEG AAACEG GGACEG AAACEG", ..default},
+        {name: "carried_results", words: results, ..default},
+        {name: "unrolled_results", words: results, ..default},
+        {name: "last_phi", words: "revisions A4BDFHGDDEH G4BDFHGDDEH H4BDFHGDDEH A4BDFHGDDEH E4BDFHGDDEH A4BDFHGDDEH G4BDFHGDDEH G4BEFHGDDEH H4BEFHGDDEH A4BEFHGDDEH A4BEFHGDDEH A4BDFHGDDEH A4BDFHADDEH G4BDFHADDEH A4BDFHADDEH G4BDFHADDEH G4BDFHADDEH G4BDFHGDDEH A4BDFHGDDEH",
+            threads: true, only: "native", ..default},
+        {name: "loop_cleanup", words: "revisions ABCDE AB ABCDE ABCDE A ABCDE BCDEF B BCDEF", threads: true, only: "native", ..default},
+        {name: "stack_phi", words: "extension local-phi", threads: true, only: "native", ..default},
+        {name: "wide_phi", words: "extension local-phi", threads: true, only: "native", ..default},
+        {name: "scalar_after", words: "extension local-phi", threads: true, only: "native", ..default},
+        {name: "heap_move", words: "heap", ..default},
+        {name: "slot_growth", words: "extension slot-growth", source: "whole_program_slot_worker_fixture.tower", threads: true, only: "native", ..default},
+        {name: "slot_growth", words: "extension slot-growth", only: "wasm32", ..default},
+        {name: "local_release", words: "extension local-release", source: "whole_program_local_release_worker_fixture.tower", threads: true, only: "native", ..default},
+        {name: "local_release", words: "extension local-release", only: "wasm32", ..default},
+        {name: "advanced_release", words: "extension advanced-release", ..default},
+        {name: "heap_entry", words: "extension heap-entry", ..default},
+        {name: "incoming_slot", words: "extension incoming-slot", ..default},
+        {name: "grown_loop", words: "extension grown-loop", ..default},
+        {name: "fill_exit", words: "extension fill-exit", ..default},
+        {name: "retained_resize", words: "extension retained-resize", ..default},
+        {name: "heap_regions", words: "extension heap-regions", ..default},
+        {name: "heap_branches", words: "extension heap-branches", ..default},
+        {name: "bypass", words: "extension bypass", ..default},
+        {name: "bypass_worker", words: "extension bypass-worker", threads: true, only: "native", ..default},
+        {name: "shifted_release", words: "extension shifted-release", ..default},
+        {name: "switch_release", words: "extension switch-release", threads: true, only: "native", ..default},
+        {name: "conditional_release", words: "extension conditional-release", threads: true, only: "native", ..default},
+        {name: "null_loop", words: "extension null-loop", threads: true, only: "native", ..default},
+        {name: "local_phi", words: "extension local-phi", threads: true, only: "native", ..default},
+        {name: "scalar_arm", words: "extension scalar-arm", threads: true, only: "native", ..default},
+        {name: "worker_select", words: "worker worker_select", threads: true, only: "native", ..default},
+        {name: "worker_phi", words: "worker worker_phi", threads: true, only: "native", ..default},
+        {name: "worker_result", words: "worker worker_result", threads: true, only: "native", ..default},
+        {name: "worker_quotient", words: "worker worker_quotient", threads: true, only: "native", ..default},
+        {name: "worker_loop_exit", words: "worker worker_loop_exit", threads: true, only: "native", ..default},
+        {name: "worker_parallel", words: "worker worker_parallel", serial: true, threads: true, only: "native", ..default},
+        {name: "worker_posts", words: "worker worker_posts", serial: true, threads: true, only: "native", ..default},
+        {name: "worker_return", words: "worker worker_return", threads: true, only: "native", ..default},
+        {name: "worker_nested_return", words: "worker worker_nested_return", threads: true, only: "native", ..default},
+        {name: "paired_phi", words: "extension paired-phi", threads: true, only: "native", ..default},
+        {name: "store_phi", words: "extension store-phi", threads: true, only: "native", ..default},
+        {name: "direct_store", words: "extension direct-store", threads: true, only: "native", ..default},
+        {name: "literal_store", words: "extension literal-store", threads: true, only: "native", ..default},
+        {name: "store_exit", words: "extension store-exit", threads: true, only: "native", ..default},
+        {name: "subtree", words: "extension subtree", ..default},
+        {name: "frame_guard", words: "extension frame-guard", threads: true, only: "native", ..default},
+        {name: "command_join", words: "extension command-join", threads: true, only: "native", ..default},
+        {name: "stream_exit", words: "extension stream-exit", threads: true, only: "native", ..default},
+        {name: "base64", words: "display", source: "../examples/base64/main.tower", ..default},
+        {name: "base64_unoptimized", words: "base64-regions catdogx catdigx catdigx catdogx", source: "../examples/base64/main.tower", options: "--no-optimize", ..default},
+        {name: "rot13", words: "extension", ..default},
+        {name: "rot13_unoptimized", words: "extension restore-write", source: "whole_program_rot13_fixture.tower", options: "--no-optimize", ..default},
+        {name: "rolling_hash", words: "extension rolling", ..default},
+        {name: "bulk_hash", words: "extension bulk-hash", ..default},
+        {name: "bulk_hash_unoptimized", words: "extension bulk-hash", source: "whole_program_bulk_hash_fixture.tower", options: "--no-optimize", ..default},
+        {name: "conditional_copy", words: "extension interior", ..default},
+        {name: "conditional_read", words: "extension reads", ..default},
+        {name: "jump_arm", words: "extension jumps", options: "--no-optimize", ..default},
+        {name: "struct_return", words: "extension struct-return", options: "--no-optimize", ..default},
+        {name: "float_return", words: "extension float-return", options: "--no-optimize", ..default},
+        {name: "framed_stream", words: "extension framed-stream", source: "whole_program_framed_worker_fixture.tower", threads: true, only: "native", ..default},
+        {name: "framed_stream", words: "extension framed-stream", only: "wasm32", ..default},
+        {name: "framed_cleanup", words: "extension framed-cleanup", ..default},
+        {name: "framed_worker_exit", words: "extension framed-stream", threads: true, only: "native", ..default},
+        {name: "fill_suffix", words: "extension fill-suffix", source: "whole_program_fill_worker_fixture.tower", threads: true, only: "native", ..default},
+        {name: "fill_suffix", words: "extension fill-suffix", only: "wasm32", ..default},
+        {name: "repair_regions", words: "revisions ABC XBC XDC XDE XDE ABC", options: "--no-optimize", ..default},
+        {name: "dynamic", words: "extension dynamic", ..default}
+    };
+    foreach (var &guest in &guests) {
+        if guest.only == null || span_equal(guest.only, system) { opcode_guest(check, guest); }
+    }
+    // This guest is there for a repair of more than one function.
+    set(check, "place", "opcodes/{opcode-system}/repair_regions");
+    step(check, {name: "{place}: two functions repair it", silent: true,
+        run: "{build}/core/runtime-bind{exe} {build}/{place}/recorded.ll two.ll tower.repair.region first tower.repair.region.1 second --exports private", ..default});
+}
+
+// Makes opcodes/SYSTEM/GUEST/recorded.o and fresh.o, and a program with both.
+fn opcode_guest(check: Check*, guest: OpcodeGuest*): void {
+    set(check, "guest", guest.name);
+    set(check, "place", "opcodes/{opcode-system}/{guest}");
+    opcode_objects(check, guest.source, guest.options ?? "", guest.isolated);
+    var threads = guest.threads ? " opcodes/threads" : "";
+    var serial = guest.words == null;
+    var extension = !serial && text_starts_with(guest.words, "extension");
+    opcode_link(check, "{place}/program", serial ? "serial" : extension ? "extension" : "check", threads);
+    opcode_run(check, "{place}", "{place}/program", serial ? guest.name : guest.words);
+    if guest.serial {
+        opcode_link(check, "{place}/serial", "serial", threads);
+        // These two compare traps too.
+        var traps = span_equal(guest.name, "bulk_expression") || span_equal(guest.name, "parity");
+        opcode_run(check, "{place}, serial", "{place}/serial", traps ? "{guest}.serial" : guest.name);
+    }
+}
+
+// Guests that are a part of a larger program: it lends them memory, and repairs them on its own.
+fn opcode_intervals(check: Check*): void {
+    var more = "opcodes/{opcode-system}/span";
+    set(check, "place", "opcodes/{opcode-system}/live_heap");
+    opcode_part(check, "{place}/interval", "interval", more);
+    opcode_run(check, "{place}, interval", "{place}/interval", "live_heap");
+    // This one uses pointers of the other program.
+    set(check, "guest", "borrowed_span");
+    set(check, "place", "opcodes/{opcode-system}/{guest}");
+    opcode_objects(check, null, "", false);
+    opcode_part(check, "{place}/serial", "span-serial", more);
+    opcode_run(check, "{place}, serial", "{place}/serial", "borrowed_span");
+    opcode_part(check, "{place}/interval", "interval", more);
+    opcode_run(check, "{place}, interval", "{place}/interval", "borrowed_span");
+    // The next interval sees a correction before anybody accepts it.
+    set(check, "guest", "serial_preview");
+    set(check, "place", "opcodes/{opcode-system}/{guest}");
+    opcode_objects(check, null, "", false);
+    opcode_link(check, "{place}/program", "serial", "");
+    opcode_run(check, "{place}", "{place}/program", "serial_preview");
+}
+fn opcode_part(check: Check*, name: u8*, program_name: u8*, more: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("opcodes/{opcode-system}/").text(program_name).text(" {place}/recorded ").text(more).text(" {opcode-library}");
+    opcode_program(check, name, line_text(&line));
+}
+
+// The two objects of the guest {guest} below {place}.
+fn opcode_objects(check: Check*, source: u8*, options: u8*, isolated: bool): void {
+    set(check, "guest-source", source ?? "whole_program_{guest}_fixture.tower");
+    set(check, "opcode-profile", isolated ? "{opcode-fixtures}/isolated.profile" : "{opcode-fixtures}/execution.profile");
+    var line: TextBuilder = default; defer line.dispose();
+    var compile = "{tower} {scaffolding}/tests/{guest-source} --target {triple} --jobs 1 --emit object --foundation {scaffolding}/foundation.tower --numeric-semantics deterministic ";
+    line.text(compile).text(options);
+    line.text(" --optimized-ir {build}/{place}/plain.ll -o {build}/{place}/plain.o --depfile {build}/{place}/plain.d");
+    step(check, {name: "{place}/plain.o", run: line_text(&line), makes: "{place}/plain.o {place}/plain.ll", depfile: "{build}/{place}/plain.d", ..default});
+    line.clear();
+    line.text(compile).text(options).text(" --execution-profile {opcode-profile}");
+    line.text(" --optimized-ir {build}/{place}/recorded.ll -o {build}/{place}/recorded.o --depfile {build}/{place}/recorded.d");
+    step(check, {name: "{place}/recorded.o", run: line_text(&line), makes: "{place}/recorded.o {place}/recorded.ll", depfile: "{build}/{place}/recorded.d", ..default});
+    step(check, {name: "{place}: the recording code is valid", silent: true,
+        run: "{build}/core/runtime-bind{exe} {build}/{place}/recorded.ll checked.ll --exports private", ..default});
+    // The usual program gets other names for its start and for what it calls, so that both fit
+    // into one program and the comparing one sees what it reads and writes.
+    step(check, {name: "{place}/fresh.ll", makes: "{place}/fresh.ll",
+        run: "{build}/core/runtime-bind{exe} {build}/{place}/plain.ll {build}/{place}/fresh.ll tower_main fresh_root --if-declared platform_read fresh_read --if-declared platform_write fresh_write --if-declared clock_gettime fresh_clock_gettime --if-declared tower_print fresh_print --exports bound", ..default});
+    step(check, {name: "{place}/fresh.o", makes: "{place}/fresh.o",
+        run: "{clang} -target {triple} -Xclang -triple -Xclang {triple} -O2 -c {build}/{place}/fresh.ll -o {build}/{place}/fresh.o", ..default});
+    add_part(check, {name: "{place}/recorded", source: "{guest-source}", ..default});
+    add_part(check, {name: "{place}/fresh", source: "{guest-source}", ..default});
+}
+
+fn opcode_link(check: Check*, name: u8*, program_name: u8*, more: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("opcodes/{opcode-system}/").text(program_name).text(" {place}/recorded {place}/fresh").text(more).text(" {opcode-library}");
+    opcode_program(check, name, line_text(&line));
+}
+// Makes {build}/NAME{exe} or {build}/NAME.wasm.
+fn opcode_program(check: Check*, name: u8*, parts: u8*): void {
+    if !wasm_guests(check) { program(check, name, parts); return; }
+    set(check, "program", name);
+    var linked: LinkedParts = default; defer linked_parts_close(&linked);
+    link_parts(check, name, parts, &linked);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{llvm}/bin/wasm-ld{exe} --no-entry --stack-first -z stack-size=262144 --initial-memory=8388608 --export=main --export=malloc --allow-undefined");
+    linked_files(&linked, &line);
+    line.text(" -o {build}/{program}.wasm");
+    step(check, {name: "{program}.wasm", run: line_text(&line), makes: "{program}.wasm", ..default});
+}
+fn opcode_run(check: Check*, name: u8*, program_name: u8*, words: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    // Node compiles everything before the clock starts, because the first repair would pay for
+    // code that the fresh run uses after it.
+    if wasm_guests(check) { line.text("{node} --no-wasm-lazy-compilation --no-wasm-async-compilation {opcode-fixtures}/wasm_host.mjs {build}/").text(program_name).text(".wasm "); }
+    else { line.text("{build}/").text(program_name).text("{exe} "); }
+    line.text(words);
+    step(check, {name: name, run: line_text(&line), shows: "Every repair matched", ..default});
+}
+fn wasm_guests(check: Check*): bool { return span_equal(value_of(check, "opcode-system"), "wasm32"); }

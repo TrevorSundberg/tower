@@ -6,6 +6,7 @@ import ..library.bytes;
 import ..library.bytes_types;
 import {image,now,strlen,name,word} from compiler_input;
 import {require,compare,project} from serial_checks;
+import {repair_too_slow} from repair_time;
 import oracle;
 
 extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
@@ -251,7 +252,7 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
         ++stats.broad;
         require(s.repair_bytes != 0,"Unmeasured broad repair");
         if elapsed > stats.worst { stats.worst = elapsed; }
-        if elapsed > recording+recording/2+500000 {
+        if repair_too_slow(elapsed,recording) {
             ++stats.slow;
             printf("slow_revision=%lu executed=%lu fresh_ops=%lu repair_ns=%lu fresh_ns=%lu input_bytes=%lu\n",
                 convert(u64,s.accepted),convert(u64,t.stats.executed),convert(u64,cold.stats.occurrences),

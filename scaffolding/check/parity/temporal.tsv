@@ -63,3 +63,199 @@ tower-temporal-heap-fast	temporal/heap-fast
 tower-temporal-heap-fast-retirement	temporal/heap-fast-retirement
 tower-temporal-heap-checkpoint	temporal/heap-checkpoint
 tower-temporal-heap-checkpoint-retirement	temporal/heap-checkpoint-retirement
+native_opcodes/run.sh: x64, live_heap	opcodes/native/live_heap
+native_opcodes/run.sh: x64, live_heap, interval	opcodes/native/live_heap, interval
+native_opcodes/run.sh: x64, live_heap, serial	opcodes/native/live_heap, serial
+native_opcodes/run.sh: x64, compiler_join	opcodes/native/compiler_join
+native_opcodes/run.sh: x64, compiler_join, serial	opcodes/native/compiler_join, serial
+native_opcodes/run.sh: x64, quotient	opcodes/native/quotient
+native_opcodes/run.sh: x64, range_scan	opcodes/native/range_scan
+native_opcodes/run.sh: x64, local_resize	opcodes/native/local_resize
+native_opcodes/run.sh: x64, local_resize, serial	opcodes/native/local_resize, serial
+native_opcodes/run.sh: x64, bulk_expression	opcodes/native/bulk_expression
+native_opcodes/run.sh: x64, parity	opcodes/native/parity
+native_opcodes/run.sh: x64, branch_arms	opcodes/native/branch_arms
+native_opcodes/run.sh: x64, typed_blocks	opcodes/native/typed_blocks
+native_opcodes/run.sh: x64, typed_blocks, serial	opcodes/native/typed_blocks, serial
+native_opcodes/run.sh: x64, loop_exit	opcodes/native/loop_exit
+native_opcodes/run.sh: x64, loop_store	opcodes/native/loop_store
+native_opcodes/run.sh: x64, store_value	opcodes/native/store_value
+native_opcodes/run.sh: x64, inactive_stack	opcodes/native/inactive_stack
+native_opcodes/run.sh: x64, loop_decision	opcodes/native/loop_decision
+native_opcodes/run.sh: x64, literal_exit	opcodes/native/literal_exit
+native_opcodes/run.sh: x64, path_length	opcodes/native/path_length
+native_opcodes/run.sh: x64, final_iteration	opcodes/native/final_iteration
+native_opcodes/run.sh: x64, final_iteration, serial	opcodes/native/final_iteration, serial
+native_opcodes/run.sh: x64, nested_loop	opcodes/native/nested_loop
+native_opcodes/run.sh: x64, inserted_visit	opcodes/native/inserted_visit
+native_opcodes/run.sh: x64, growing_write	opcodes/native/growing_write
+native_opcodes/run.sh: x64, conditional_marker	opcodes/native/conditional_marker
+native_opcodes/run.sh: x64, edited_pool	opcodes/native/edited_pool
+native_opcodes/run.sh: x64, edited_pool, serial	opcodes/native/edited_pool, serial
+native_opcodes/run.sh: x64, frame_task	opcodes/native/frame_task
+native_opcodes/run.sh: x64, nested_inputs	opcodes/native/nested_inputs
+native_opcodes/run.sh: x64, serial_frames	opcodes/native/serial_frames
+native_opcodes/run.sh: x64, serial_frames, serial	opcodes/native/serial_frames, serial
+native_opcodes/run.sh: x64, last_visit	opcodes/native/last_visit
+native_opcodes/run.sh: x64, carried_results	opcodes/native/carried_results
+native_opcodes/run.sh: x64, unrolled_results	opcodes/native/unrolled_results
+native_opcodes/run.sh: x64, last_phi	opcodes/native/last_phi
+native_opcodes/run.sh: x64, loop_cleanup	opcodes/native/loop_cleanup
+native_opcodes/run.sh: x64, stack_phi	opcodes/native/stack_phi
+native_opcodes/run.sh: x64, wide_phi	opcodes/native/wide_phi
+native_opcodes/run.sh: x64, scalar_after	opcodes/native/scalar_after
+native_opcodes/run.sh: x64, heap_move	opcodes/native/heap_move
+native_opcodes/run.sh: x64, slot_growth	opcodes/native/slot_growth
+native_opcodes/run.sh: x64, local_release	opcodes/native/local_release
+native_opcodes/run.sh: x64, advanced_release	opcodes/native/advanced_release
+native_opcodes/run.sh: x64, heap_entry	opcodes/native/heap_entry
+native_opcodes/run.sh: x64, incoming_slot	opcodes/native/incoming_slot
+native_opcodes/run.sh: x64, grown_loop	opcodes/native/grown_loop
+native_opcodes/run.sh: x64, fill_exit	opcodes/native/fill_exit
+native_opcodes/run.sh: x64, retained_resize	opcodes/native/retained_resize
+native_opcodes/run.sh: x64, heap_regions	opcodes/native/heap_regions
+native_opcodes/run.sh: x64, heap_branches	opcodes/native/heap_branches
+native_opcodes/run.sh: x64, bypass	opcodes/native/bypass
+native_opcodes/run.sh: x64, bypass_worker	opcodes/native/bypass_worker
+native_opcodes/run.sh: x64, shifted_release	opcodes/native/shifted_release
+native_opcodes/run.sh: x64, switch_release	opcodes/native/switch_release
+native_opcodes/run.sh: x64, conditional_release	opcodes/native/conditional_release
+native_opcodes/run.sh: x64, null_loop	opcodes/native/null_loop
+native_opcodes/run.sh: x64, local_phi	opcodes/native/local_phi
+native_opcodes/run.sh: x64, scalar_arm	opcodes/native/scalar_arm
+native_opcodes/run.sh: x64, worker_select	opcodes/native/worker_select
+native_opcodes/run.sh: x64, worker_phi	opcodes/native/worker_phi
+native_opcodes/run.sh: x64, worker_result	opcodes/native/worker_result
+native_opcodes/run.sh: x64, worker_quotient	opcodes/native/worker_quotient
+native_opcodes/run.sh: x64, worker_loop_exit	opcodes/native/worker_loop_exit
+native_opcodes/run.sh: x64, worker_parallel	opcodes/native/worker_parallel
+native_opcodes/run.sh: x64, worker_parallel, serial	opcodes/native/worker_parallel, serial
+native_opcodes/run.sh: x64, worker_posts	opcodes/native/worker_posts
+native_opcodes/run.sh: x64, worker_posts, serial	opcodes/native/worker_posts, serial
+native_opcodes/run.sh: x64, worker_return	opcodes/native/worker_return
+native_opcodes/run.sh: x64, worker_nested_return	opcodes/native/worker_nested_return
+native_opcodes/run.sh: x64, paired_phi	opcodes/native/paired_phi
+native_opcodes/run.sh: x64, store_phi	opcodes/native/store_phi
+native_opcodes/run.sh: x64, direct_store	opcodes/native/direct_store
+native_opcodes/run.sh: x64, literal_store	opcodes/native/literal_store
+native_opcodes/run.sh: x64, store_exit	opcodes/native/store_exit
+native_opcodes/run.sh: x64, subtree	opcodes/native/subtree
+native_opcodes/run.sh: x64, frame_guard	opcodes/native/frame_guard
+native_opcodes/run.sh: x64, command_join	opcodes/native/command_join
+native_opcodes/run.sh: x64, stream_exit	opcodes/native/stream_exit
+native_opcodes/run.sh: x64, base64	opcodes/native/base64
+native_opcodes/run.sh: x64, base64_unoptimized	opcodes/native/base64_unoptimized
+native_opcodes/run.sh: x64, rot13	opcodes/native/rot13
+native_opcodes/run.sh: x64, rot13_unoptimized	opcodes/native/rot13_unoptimized
+native_opcodes/run.sh: x64, rolling_hash	opcodes/native/rolling_hash
+native_opcodes/run.sh: x64, bulk_hash	opcodes/native/bulk_hash
+native_opcodes/run.sh: x64, bulk_hash_unoptimized	opcodes/native/bulk_hash_unoptimized
+native_opcodes/run.sh: x64, conditional_copy	opcodes/native/conditional_copy
+native_opcodes/run.sh: x64, conditional_read	opcodes/native/conditional_read
+native_opcodes/run.sh: x64, jump_arm	opcodes/native/jump_arm
+native_opcodes/run.sh: x64, struct_return	opcodes/native/struct_return
+native_opcodes/run.sh: x64, float_return	opcodes/native/float_return
+native_opcodes/run.sh: x64, framed_stream	opcodes/native/framed_stream
+native_opcodes/run.sh: x64, framed_cleanup	opcodes/native/framed_cleanup
+native_opcodes/run.sh: x64, framed_worker_exit	opcodes/native/framed_worker_exit
+native_opcodes/run.sh: x64, fill_suffix	opcodes/native/fill_suffix
+native_opcodes/run.sh: x64, repair_regions	opcodes/native/repair_regions
+native_opcodes/run.sh: x64, dynamic	opcodes/native/dynamic
+native_opcodes/run.sh: x64, borrowed_span, serial	opcodes/native/borrowed_span, serial
+native_opcodes/run.sh: x64, borrowed_span, interval	opcodes/native/borrowed_span, interval
+native_opcodes/run.sh: x64, serial_preview	opcodes/native/serial_preview
+native_opcodes/run.sh: x64, swapped dispatch sites are noticed	opcodes/native/bulk_expression: wrong places are noticed
+native_opcodes/run.sh: wasm32, clock_growth	opcodes/wasm32/clock_growth
+native_opcodes/run.sh: wasm32, live_heap	opcodes/wasm32/live_heap
+native_opcodes/run.sh: wasm32, live_heap, interval	opcodes/wasm32/live_heap, interval
+native_opcodes/run.sh: wasm32, live_heap, serial	opcodes/wasm32/live_heap, serial
+native_opcodes/run.sh: wasm32, compiler_join	opcodes/wasm32/compiler_join
+native_opcodes/run.sh: wasm32, compiler_join, serial	opcodes/wasm32/compiler_join, serial
+native_opcodes/run.sh: wasm32, quotient	opcodes/wasm32/quotient
+native_opcodes/run.sh: wasm32, range_scan	opcodes/wasm32/range_scan
+native_opcodes/run.sh: wasm32, local_resize	opcodes/wasm32/local_resize
+native_opcodes/run.sh: wasm32, local_resize, serial	opcodes/wasm32/local_resize, serial
+native_opcodes/run.sh: wasm32, bulk_expression	opcodes/wasm32/bulk_expression
+native_opcodes/run.sh: wasm32, parity	opcodes/wasm32/parity
+native_opcodes/run.sh: wasm32, branch_arms	opcodes/wasm32/branch_arms
+native_opcodes/run.sh: wasm32, typed_blocks	opcodes/wasm32/typed_blocks
+native_opcodes/run.sh: wasm32, typed_blocks, serial	opcodes/wasm32/typed_blocks, serial
+native_opcodes/run.sh: wasm32, loop_exit	opcodes/wasm32/loop_exit
+native_opcodes/run.sh: wasm32, loop_store	opcodes/wasm32/loop_store
+native_opcodes/run.sh: wasm32, store_value	opcodes/wasm32/store_value
+native_opcodes/run.sh: wasm32, inactive_stack	opcodes/wasm32/inactive_stack
+native_opcodes/run.sh: wasm32, loop_decision	opcodes/wasm32/loop_decision
+native_opcodes/run.sh: wasm32, literal_exit	opcodes/wasm32/literal_exit
+native_opcodes/run.sh: wasm32, path_length	opcodes/wasm32/path_length
+native_opcodes/run.sh: wasm32, final_iteration	opcodes/wasm32/final_iteration
+native_opcodes/run.sh: wasm32, final_iteration, serial	opcodes/wasm32/final_iteration, serial
+native_opcodes/run.sh: wasm32, nested_loop	opcodes/wasm32/nested_loop
+native_opcodes/run.sh: wasm32, inserted_visit	opcodes/wasm32/inserted_visit
+native_opcodes/run.sh: wasm32, growing_write	opcodes/wasm32/growing_write
+native_opcodes/run.sh: wasm32, conditional_marker	opcodes/wasm32/conditional_marker
+native_opcodes/run.sh: wasm32, nested_inputs	opcodes/wasm32/nested_inputs
+native_opcodes/run.sh: wasm32, serial_frames	opcodes/wasm32/serial_frames
+native_opcodes/run.sh: wasm32, serial_frames, serial	opcodes/wasm32/serial_frames, serial
+native_opcodes/run.sh: wasm32, last_visit	opcodes/wasm32/last_visit
+native_opcodes/run.sh: wasm32, carried_results	opcodes/wasm32/carried_results
+native_opcodes/run.sh: wasm32, unrolled_results	opcodes/wasm32/unrolled_results
+native_opcodes/run.sh: wasm32, heap_move	opcodes/wasm32/heap_move
+native_opcodes/run.sh: wasm32, slot_growth	opcodes/wasm32/slot_growth
+native_opcodes/run.sh: wasm32, local_release	opcodes/wasm32/local_release
+native_opcodes/run.sh: wasm32, advanced_release	opcodes/wasm32/advanced_release
+native_opcodes/run.sh: wasm32, heap_entry	opcodes/wasm32/heap_entry
+native_opcodes/run.sh: wasm32, incoming_slot	opcodes/wasm32/incoming_slot
+native_opcodes/run.sh: wasm32, grown_loop	opcodes/wasm32/grown_loop
+native_opcodes/run.sh: wasm32, fill_exit	opcodes/wasm32/fill_exit
+native_opcodes/run.sh: wasm32, retained_resize	opcodes/wasm32/retained_resize
+native_opcodes/run.sh: wasm32, heap_regions	opcodes/wasm32/heap_regions
+native_opcodes/run.sh: wasm32, heap_branches	opcodes/wasm32/heap_branches
+native_opcodes/run.sh: wasm32, bypass	opcodes/wasm32/bypass
+native_opcodes/run.sh: wasm32, shifted_release	opcodes/wasm32/shifted_release
+native_opcodes/run.sh: wasm32, subtree	opcodes/wasm32/subtree
+native_opcodes/run.sh: wasm32, base64	opcodes/wasm32/base64
+native_opcodes/run.sh: wasm32, base64_unoptimized	opcodes/wasm32/base64_unoptimized
+native_opcodes/run.sh: wasm32, rot13	opcodes/wasm32/rot13
+native_opcodes/run.sh: wasm32, rot13_unoptimized	opcodes/wasm32/rot13_unoptimized
+native_opcodes/run.sh: wasm32, rolling_hash	opcodes/wasm32/rolling_hash
+native_opcodes/run.sh: wasm32, bulk_hash	opcodes/wasm32/bulk_hash
+native_opcodes/run.sh: wasm32, bulk_hash_unoptimized	opcodes/wasm32/bulk_hash_unoptimized
+native_opcodes/run.sh: wasm32, conditional_copy	opcodes/wasm32/conditional_copy
+native_opcodes/run.sh: wasm32, conditional_read	opcodes/wasm32/conditional_read
+native_opcodes/run.sh: wasm32, jump_arm	opcodes/wasm32/jump_arm
+native_opcodes/run.sh: wasm32, struct_return	opcodes/wasm32/struct_return
+native_opcodes/run.sh: wasm32, float_return	opcodes/wasm32/float_return
+native_opcodes/run.sh: wasm32, framed_stream	opcodes/wasm32/framed_stream
+native_opcodes/run.sh: wasm32, framed_cleanup	opcodes/wasm32/framed_cleanup
+native_opcodes/run.sh: wasm32, fill_suffix	opcodes/wasm32/fill_suffix
+native_opcodes/run.sh: wasm32, repair_regions	opcodes/wasm32/repair_regions
+native_opcodes/run.sh: wasm32, dynamic	opcodes/wasm32/dynamic
+native_opcodes/run.sh: wasm32, borrowed_span, serial	opcodes/wasm32/borrowed_span, serial
+native_opcodes/run.sh: wasm32, borrowed_span, interval	opcodes/wasm32/borrowed_span, interval
+native_opcodes/run.sh: wasm32, serial_preview	opcodes/wasm32/serial_preview
+native_opcodes/run.sh: x64, source_scan, with its time limit	opcodes/native/source_scan
+native_opcodes/run.sh: x64, import_scan, with its time limit	opcodes/native/import_scan
+native_opcodes/run.sh: x64, literal_scan, with its time limit	opcodes/native/literal_scan
+native_opcodes/run.sh: x64, name_scan, with its time limit	opcodes/native/name_scan
+native_opcodes/run.sh: x64, isolated_heap, with its time limit	opcodes/native/isolated_heap
+native_opcodes/run.sh: x64, driver_arguments, with its time limit	opcodes/native/driver_arguments
+native_opcodes/run.sh: x64, clock_samples, with its time limit	opcodes/native/clock_samples
+native_opcodes/run.sh: x64, recursive, with its time limit	opcodes/native/recursive
+native_opcodes/run.sh: x64, recursive_slots, with its time limit	opcodes/native/recursive_slots
+native_opcodes/run.sh: x64, serial_trap, with its time limit	opcodes/native/serial_trap
+native_opcodes/run.sh: x64, callback, with its time limit	opcodes/native/callback
+native_opcodes/run.sh: x64, bulk_expression, serial, with its time limit	opcodes/native/bulk_expression, serial
+native_opcodes/run.sh: x64, parity, serial, with its time limit	opcodes/native/parity, serial
+native_opcodes/run.sh: wasm32, source_scan, with its time limit	opcodes/wasm32/source_scan
+native_opcodes/run.sh: wasm32, import_scan, with its time limit	opcodes/wasm32/import_scan
+native_opcodes/run.sh: wasm32, literal_scan, with its time limit	opcodes/wasm32/literal_scan
+native_opcodes/run.sh: wasm32, name_scan, with its time limit	opcodes/wasm32/name_scan
+native_opcodes/run.sh: wasm32, isolated_heap, with its time limit	opcodes/wasm32/isolated_heap
+native_opcodes/run.sh: wasm32, driver_arguments, with its time limit	opcodes/wasm32/driver_arguments
+native_opcodes/run.sh: wasm32, clock_samples, with its time limit	opcodes/wasm32/clock_samples
+native_opcodes/run.sh: wasm32, recursive, with its time limit	opcodes/wasm32/recursive
+native_opcodes/run.sh: wasm32, recursive_slots, with its time limit	opcodes/wasm32/recursive_slots
+native_opcodes/run.sh: wasm32, serial_trap, with its time limit	opcodes/wasm32/serial_trap
+native_opcodes/run.sh: wasm32, callback, with its time limit	opcodes/wasm32/callback
+native_opcodes/run.sh: wasm32, bulk_expression, serial, with its time limit	opcodes/wasm32/bulk_expression, serial
+native_opcodes/run.sh: wasm32, parity, serial, with its time limit	opcodes/wasm32/parity, serial

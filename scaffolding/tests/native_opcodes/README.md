@@ -19,17 +19,18 @@ alone cannot establish that the right operand is constant. The compiler
 tests cover the eligibility rules. The serial preview checks that editing
 a tracked operand can change the selected edge and invalidate the preview.
 
-From the repository root, build the documented native compiler and run the
-differential checks. Put LLVM 19 tools on PATH. An unpacked SDK can set
-`TOWER_LLVM_ROOT` and `TOWER_SYSROOT`.
+The check runs every guest as machine code of the computer and as WebAssembly in Node. From the
+repository root:
 
 ```sh
-bash playground/scripts/build_linux_x64.sh build/opcode-compiler
-bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/tower build/opcode-check
+sh .githooks/check opcodes/                 # all of them
+sh .githooks/check opcodes/native/rot13     # one of them
 ```
 
-Each fixture produces plain and instrumented LLVM, both guest objects, a
-Linux executable and a trace.
+[area_opcodes.tower](../../check/area_opcodes.tower) lists the guests, the programs that compare them
+and their arguments. Each guest is compiled as usual and with recording, and one program holds both.
+What the rows make is in `~/.cache/tower/check/CLONE/build/opcodes`, such as `native/compiler_join/program`
+with the optimized LLVM text of both guests beside it, `plain.ll` and `recorded.ll`.
 
 The `compiler_join` fixture uses the compiler's enum index as a guest.
 Changing one name can add a loop visit and move a store. The check
@@ -37,14 +38,13 @@ discards a candidate, repeats an accepted input and undoes edits. It
 compares each publication with ordinary output and with the live guest
 operations and their producers in an independent recording.
 
-Run a longer series on the same linked fixture with the commands below.
-Use the first command after the Linux check. The other two build and
-exercise the Wasm version with the WASI SDK set up as described below.
+A longer series runs by hand, once the rows of that guest have passed:
 
 ```sh
-build/opcode-check/compiler_join extension compiler-sweep
-bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/tower build/opcode-wasm wasm32-unknown-unknown
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/compiler_join.wasm extension compiler-sweep
+b=~/.cache/tower/check/CLONE/build/opcodes
+page="node --no-wasm-lazy-compilation --no-wasm-async-compilation scaffolding/tests/native_opcodes/wasm_host.mjs"
+$b/native/compiler_join/program extension compiler-sweep
+$page $b/wasm32/compiler_join/program.wasm extension compiler-sweep
 ```
 
 Each process changes the second name from `loc_1001` through the series
@@ -57,7 +57,7 @@ length-changing input tests have separate coverage.
 ### Compiler splices on the serial LLVM host
 
 For a retained run of the compiler itself, see the
-[Linux x64 frontend experiment](retained_frontend.md). It passes source
+[frontend experiment for Linux x64](retained_frontend.md). It passes source
 edits through the shared isolated recorder, including an edit to an
 imported function called through an alias. Its optional verifier checks
 both an ordinary compiler and a fresh recording. This larger manual
@@ -113,51 +113,38 @@ compare the new history to a fresh recording, and exercise undo and
 cancellation. The harness also checks an overlapping transfer wider
 than a memory line and insertion and deletion of an allocation in a gap.
 
-The runner also links the same enum guest with the serial host. Other
+The check also links the same enum guest with the serial host. Other
 guests check source NULs, import UTF-8 validation, integer magnitudes,
 name equality and a checked conversion that can trap. Each session
-starts with one recording. The release runs the timed serial
-checks after the parallel build and browser jobs exit so their wall-clock
-limits include no competing build jobs. In the timed Wasm checks, Node
-compiles the guest up front. This keeps one-time compilation out of
-the comparison between each repair and a fresh recording. Both use
-the same instance with normal execution tiering. For the release timing
-setup, add `--no-wasm-lazy-compilation --no-wasm-async-compilation`
-after `node` in the longer sweeps below.
+starts with one recording.
+
+A repair that executes at least nine tenths of a fresh run may take 1.5 times as long as that run and
+half a millisecond more. Other programs on the computer disturb single measurements. So a program
+that finds a slow repair does all its edits again, up to eight times, and only an edit that was slow
+every time fails. See [repair_time.tower](repair_time.tower). Node compiles the WebAssembly guest up
+front, which keeps one-time compilation out of that comparison. Both sides use the same instance with
+normal execution tiering.
+
+With `b` and `page` from above:
 
 ```sh
-build/opcode-check/compiler_join.serial compiler-sweep
-build/opcode-check/source_scan source-sweep
-build/opcode-check/import_scan source-sweep
-build/opcode-check/source_scan table-sweep
-build/opcode-check/import_scan table-sweep
-build/opcode-check/source_scan growth-sweep
-build/opcode-check/import_scan growth-sweep
-build/opcode-check/literal_scan literal-sweep
-build/opcode-check/name_scan name-sweep
-build/opcode-check/driver_arguments driver-sweep
-build/opcode-check/isolated_heap heap-sweep
-build/opcode-check/clock_samples clock-sweep
-build/opcode-check/serial_trap trap-sweep
-build/opcode-check/callback callback-sweep
-build/opcode-check/recursive recursive-sweep
-build/opcode-check/recursive_slots slots-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/compiler_join.serial.wasm compiler-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm source-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm source-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm table-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm table-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/source_scan.wasm growth-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/import_scan.wasm growth-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/literal_scan.wasm literal-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/name_scan.wasm name-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/driver_arguments.wasm driver-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/isolated_heap.wasm heap-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/clock_samples.wasm clock-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/serial_trap.wasm trap-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/callback.wasm callback-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/recursive.wasm recursive-sweep
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/recursive_slots.wasm slots-sweep
+$b/native/compiler_join/serial compiler-sweep
+$b/native/source_scan/program source-sweep
+$b/native/import_scan/program source-sweep
+$b/native/source_scan/program table-sweep
+$b/native/import_scan/program table-sweep
+$b/native/source_scan/program growth-sweep
+$b/native/import_scan/program growth-sweep
+$b/native/literal_scan/program literal-sweep
+$b/native/name_scan/program name-sweep
+$b/native/driver_arguments/program driver-sweep
+$b/native/isolated_heap/program heap-sweep
+$b/native/clock_samples/program clock-sweep
+$b/native/serial_trap/program trap-sweep
+$b/native/callback/program callback-sweep
+$b/native/recursive/program recursive-sweep
+$b/native/recursive_slots/program slots-sweep
+$page $b/wasm32/source_scan/program.wasm source-sweep      # and so on for all of them
 ```
 
 The enum sweep changes the length word and name in one splice, using
@@ -289,14 +276,8 @@ effects for that ticket. The old result stays readable. The test checks
 the occurrence, stream, position, source and bytes against the same
 fresh recording used to check the splice. Discard and acceptance both
 expire the ticket. Release any borrowed preview bytes before either.
-After building the two targets above, run the linked guests directly.
-
-```sh
-build/opcode-check/bulk_expression.serial bulk_expression.serial
-build/opcode-check/parity.serial parity.serial
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/bulk_expression.serial.wasm bulk_expression.serial
-node scaffolding/tests/native_opcodes/wasm_host.mjs build/opcode-wasm/parity.serial.wasm parity.serial
-```
+They are the rows `opcodes/native/bulk_expression, serial` and `opcodes/native/parity, serial`, and
+the same below `opcodes/wasm32/`.
 
 The sparse host linked into the Playground still refuses an edit that
 reaches a trap. Its guard test checks the diagnostic and that neither
@@ -325,37 +306,19 @@ the carried value, so the affected writes must execute. Each undo
 removes the inserted iteration. Both directions compare the guest's
 stdout and stderr and the live history against fresh execution.
 
-With `TOWER_NATIVE_BUILD` set to the directory containing this compiler
-and its two service libraries, the runner saves objects and LLVM files
-under `native-opcode-inputs` after a successful run. Each target has
-its own lock and archive. The runner checks the archive digest and the
-contents of the compiler, its libraries, the configured project, the
-installed Tower sources and the repository's `scaffolding` tree before
-reuse. Unset `TOWER_NATIVE_BUILD` to compile every fixture again.
-
-Every invocation builds both profiles of `live_heap` and `borrowed_span`,
-verifies the retained IR, regenerates the fresh oracle and runtime objects,
-links the programs and runs all cases. Traces and test results are never
-read from the archive.
-
-The native check itself builds `configured/project.tower`. Its `plain.tower`
-and `retained.tower` imports configure the same `guest.tower` dependency with
-different `RecordOpcodes` module properties. The entry reads
-`TOWER_FIXTURE` and emits both objects, raw LLVM and optimized LLVM. Reversing
-the two imports produces the same object bytes. The retained profile is
-therefore selected by Tower source while the standalone compiler invocation
-below remains useful for inspecting the profile-file ABI.
+To look at one guest without the check, compile it with the file that asks for recording:
 
 ```sh
-build/opcode-compiler/tower scaffolding/tests/whole_program_bulk_expression_fixture.tower \
-  --target x86_64-pc-linux-gnu --emit object \
-  --execution-profile scaffolding/tests/native_opcodes/execution.profile \
-  --optimized-ir build/opcode-check/expression.ll -o build/opcode-check/expression.o
-build/opcode-check/bulk_expression parser 41 83 1
+build/tower/tower scaffolding/tests/whole_program_bulk_expression_fixture.tower --emit object \
+  --numeric-semantics deterministic --execution-profile scaffolding/tests/native_opcodes/execution.profile \
+  --optimized-ir expression.ll -o expression.o
 ```
 
-The two numbers in the check command identify the add and subtract sites in
-the frozen instrumented module. Swapping them must fail. Runtime scheduling
+A project can choose recording for one of its imports too, with a property of the imported module.
+[configured/project.tower](configured/project.tower) does that.
+
+The row `opcodes/native/bulk_expression` passes the numbers 41 and 83, the add and subtract sites in
+the instrumented module. Swapping them must fail. Runtime scheduling
 uses the shared occurrence history's reverse edges and byte lanes. Each trace
 joins a dispatched row to a module site through its `detail` field. Recorder
 rows have kind-specific details such as an input offset. Each emitted step's
@@ -375,22 +338,22 @@ scratch. The accepted graph retains its rows for the session lifetime.
 The optional `native_opcode_serial.tower` entry validates edits serially.
 `serial_receipt.tower` links it to the same retained guests
 and checks borrowed heap regions, discarded previews, retries, equal-valued
-writers and changing input lengths. The runner executes five shared
-serial fixtures on Linux and WebAssembly. They include reading earlier
+writers and changing input lengths. The check executes five shared
+serial fixtures as machine code and as WebAssembly. They include reading earlier
 heap bytes through two later writes, rejecting a closed chain and passing
 64-bit values through a 32-bit guest. The `local_resize` check also tests
 temporary storage against released allocations, adjacent ranges and
 live loans. A sixth test, `borrowed_span.tower`,
 checks every byte of a released 193-byte loan on both targets. It also
 checks growth to 4,097 bytes followed by release, including bytes the
-first guest never read. The runner links that same check and guest
+first guest never read. The check links that same program and guest
 against the concurrent interval host on both targets. Its
 `interval_receipt.tower` entry also checks historical reads before
 applying sparse edits, after masking a change in a later recording,
 during a preview and after a failed recording.
 
 The `serial_frames` check compares the accepted trace with an independent
-recording of the same input on Linux x64 and WebAssembly. It removes
+recording of the same input as machine code and as WebAssembly. It removes
 runs of 96, 256 and 128 frames. Occurrence counts, dependency counts
 and output must agree. The repaired history must fit within 9/8 of
 the fresh history plus 4 KiB. The comparison counts reserved space,
@@ -474,7 +437,7 @@ then a condition, then a chosen arm. The checks also distinguish a
 single unchanged byte writer from a load whose two bytes come from
 different sources, in both orders.
 
-On Linux three additional serial checks record native workers.
+As machine code, three additional serial checks record workers.
 `worker_parallel` checks independent jobs, `worker_posts` checks two
 signal consumptions and `edited_pool` reuses two workers for three pairs
 of jobs. Each compares accepted outputs with fresh execution, including
@@ -494,16 +457,7 @@ output streams. Unsupported instructions and paths still reject the
 candidate. Inspect the guest IR and occurrence trace for the particular
 target and optimization setting.
 
-## Wasm32 cross-target check
-
-The same checked CLI request can emit a wasm32 object. With LLVM 19, Node
-and a WASI SDK libc archive the following command links each instrumented
-guest, its ordinary oracle and the Tower session into one executable module.
-
-```sh
-WASI_LIBC=/path/to/wasi-sysroot/lib/wasm32-wasip1/libc.a \
-  bash scaffolding/tests/native_opcodes/run.sh build/opcode-compiler/tower build/opcode-wasm wasm32-unknown-unknown
-```
+## WebAssembly
 
 The Node host supplies argv, clocks and diagnostics. The compiled Wasm code
 records and repairs its own occurrences. The production Playground worker
@@ -511,45 +465,45 @@ calls `tw_llvm_compile_options` through `llvm-host.mjs` and runs the linked
 guest using its ordinary host imports. The retained session and candidate
 receipts are exposed through `playground/src/native-opcode-guest.mjs`.
 
-The Linux fixtures `worker_select` and `worker_phi` run a real worker.
+The native fixtures `worker_select` and `worker_phi` run a real worker.
 The tests place its recorded instructions
 inside a coordinator calculation while preserving the order on each
 thread. Edits enter and leave that calculation. The checks compare
 accepted bytes with fresh execution and verify the order of effects,
 including both completion signals.
 
-The Linux cases `worker_result` and `worker_quotient` put the independent
+The native cases `worker_result` and `worker_quotient` put the independent
 coordinator instructions inside the worker's calculation. They cover
 a signed result and Intgine's fixed-point quotient and remainder. Each
 case discards a preview, enters the other path, restores and re-enters
 it, then edits the coordinator input. Every accepted revision must agree
 with fresh execution and preserve effect order.
 
-The runner links each guest with one of two test drivers. Both targets
+The check links each guest with one of two test programs. Both targets
 use `extension_receipt.tower` for extensions and `check.tower` for display
-and replay. The latter imports the Linux worker cases from
+and replay. The latter imports the worker cases from
 `worker_receipt.tower`. Keeping those cases out of the extension driver
 lets both programs fit the compiler's memory budget. Both use
 `edit_checks.tower` for byte and effect comparisons and
 `replay_checks.tower` for the site and filter checks.
 
-The Linux case `worker_loop_exit` shortens an alternating sum by one
+The native case `worker_loop_exit` shortens an alternating sum by one
 iteration while the coordinator computes a separate result. It checks
 the activity of the original loop test after the edit, undo and repeated
 exit, as well as the output bytes and effect order on both lanes.
 
-The Linux case `worker_parallel` runs the same loop on two workers with
+The native case `worker_parallel` runs the same loop on two workers with
 different inputs. A third path bypasses the loop. In one schedule the
 second worker computes a sum before the first worker's loop and uses it
 afterward. In the other it computes the sum between the first worker's
 exit test and result. Both schedules compare both outputs and effect
 order with fresh execution across discard, retry, undo and further edits.
-The Linux case `worker_posts` runs a separate calculation on the
+The native case `worker_posts` runs a separate calculation on the
 coordinator while two workers post to one signal. It verifies the
 original post order, which post each wait consumes, both workers'
 outputs and the coordinator result across edits and a rejected trap.
 
-The Linux case `worker_return` inserts a coordinator calculation
+The native case `worker_return` inserts a coordinator calculation
 between a worker's branch and its result. The worker can return a
 constant, take an early return, or finish a calculation shared by
 two paths. The test records each of the latter two paths first. It
@@ -557,7 +511,7 @@ checks which original result is live, compares the output with fresh
 execution after edits in both directions, then verifies that a rejected
 edit leaves the previous bytes and revision available for recovery.
 
-The Linux case `worker_nested_return` adds a checked calculation before
+The native case `worker_nested_return` adds a checked calculation before
 the inner return. The worker can return its checked input directly or
 jump to a common result. Both forms keep the enclosing test active
 when the first scalar consumes the value. The fixture records each

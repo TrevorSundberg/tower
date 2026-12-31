@@ -47,11 +47,13 @@ fn check_projected_changes(): void {
 
 extern fn check_borrowed_span(): void;
 extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn puts(text: u8*): i32;
 
 export fn main(argc: i32, argv: u8**): i32 {
     check(argc == 2,"Specify an interval guest");
     if strcmp(argv[1],"borrowed_span") == 0 {
         check_borrowed_span();
+        puts("Every repair matched the loaned bytes");
         return 0;
     }
     check(strcmp(argv[1],"live_heap") == 0,"Unknown interval guest");
@@ -155,5 +157,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     check(!tw_native_heap_image(later,3,5,&packet[0],sizeof(packet),null,0),"Edited after losing heap history");
     check(!tw_native_heap_image(earlier,3,4,&packet[0],sizeof(packet),null,0),"Edited across a failed interval");
     tw_native_close(later);
+    puts("Every repair matched the loaned bytes");
     return 0;
 }

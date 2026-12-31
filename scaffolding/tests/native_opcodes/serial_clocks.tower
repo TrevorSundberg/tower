@@ -139,7 +139,8 @@ fn compare_live(s: Serial*, data: u8*, n: usize, elapsed: u64): void {
     compare(cold);
     var pair = verify_history(s,cold,&totals,elapsed,recording);
     require(pair.repaired == digest(s) && pair.recorded == digest(cold),"Paired and standalone digests differ");
-    require(totals.slow == 0 && totals.excess == 0,"Live sample exceeded repair budget");
+    // main looks at the time.
+    require(totals.excess == 0,"Live sample exceeded repair budget");
 }
 
 fn check_live_clock(): void {

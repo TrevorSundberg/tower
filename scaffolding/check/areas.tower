@@ -26,6 +26,7 @@ import area_stronghold;
 import area_workers;
 import area_browser;
 import area_temporal;
+import area_opcodes;
 import area_dynamic;
 import area_download;
 import area_linking;
@@ -58,6 +59,7 @@ fn areas(check: Check*): void {
     area_stronghold(check);
     area_browser(check);
     area_temporal(check);
+    area_opcodes(check);
     area_dynamic(check);
     area_download(check);
     area_storage(check);
