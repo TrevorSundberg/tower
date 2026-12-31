@@ -12,8 +12,8 @@ import ...library.intgine.math.fixed_q32;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
+import standalone_lifecycle;
 
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected property finalizer", 1); }
 struct PreviewComponent { bytes: u8[43]; }
 struct OtherComponent { unused: u8; }
 

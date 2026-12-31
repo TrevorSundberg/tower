@@ -20,10 +20,7 @@ import ...library.intgine.authored_catalog_types;
 import ...library.intgine.authored_json;
 import ...library.intgine.authored_visit;
 import ...library.intgine.entity_nodes;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
-    trap("unexpected reflection finalizer", 1);
-}
+import standalone_lifecycle;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 

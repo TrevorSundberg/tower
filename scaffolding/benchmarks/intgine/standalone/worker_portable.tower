@@ -1,4 +1,6 @@
 import tower;
+import ...host.memory;
+import ...host.work_dispatch;
 import ...host.work_portable;
 import worker_check;
 

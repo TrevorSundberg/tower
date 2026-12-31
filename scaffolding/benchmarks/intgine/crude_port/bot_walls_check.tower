@@ -15,8 +15,8 @@ import ...library.entities;
 import ...library.intgine.inline_list;
 import ...host.memory;
 import ...host.work_portable;
+import standalone_lifecycle;
 
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected wall fixture finalizer", 1); }
 struct WallScene { nodes: Entity*[5]; }
 fn wall_node(scene: WallScene*, handle: CrudeEntityHandle): Entity* { return scene.nodes[handle.index]; }
 fn wall_vector(trace: ReferenceTrace*, v: FixedVec2): void { observe(trace, &v.x.raw); observe(trace, &v.y.raw); }

@@ -1,0 +1,29 @@
+import tower;
+import scene_input;
+import library.testing;
+
+// A system may give a program fewer bytes than it asks for, as with a pipe or a socket. Test
+// programs have no standard input, so this one can define platform_read itself.
+var pieces: u8*[3] = {"A", "BCD", "EF"};
+var given: usize = 0;
+export fn platform_read(stream: u32, data: u8*, length: usize): i64 {
+    if stream != 0 { return -1; }
+    if given == countof(pieces) || length == 0 { return 0; }
+    var piece = pieces[given++];
+    var count: usize = 0;
+    for (; piece[count] != 0; count++) {
+        assert(count < length, "a piece is not longer than the rest of the buffer");
+        data[count] = piece[count];
+    }
+    return convert(i64, count);
+}
+
+test() {
+    var bytes: u8[5] = {0, 0, 0, 0, 173};
+    assert(prediction_read_commands(&bytes[0], 0) == 0, "no room");
+    assert(prediction_read_commands(&bytes[0], 4) == 4, "two pieces");
+    assert(bytes[0] == b'A' && bytes[1] == b'B' && bytes[2] == b'C' && bytes[3] == b'D' && bytes[4] == 173);
+    assert(prediction_read_commands(&bytes[0], 4) == 2, "a last piece that does not fill the buffer");
+    assert(bytes[0] == b'E' && bytes[1] == b'F' && bytes[2] == b'C');
+    assert(prediction_read_commands(&bytes[0], 4) == 0, "the end");
+}

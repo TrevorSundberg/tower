@@ -20,3 +20,4 @@ inputs_set_aim_offset(&value, offset);
 var world = inputs_get_aim_world_pos(value, {x: fixed_q32_from_int(4), y: fixed_q32_from_int(5)});
 require(world.x.raw == fixed_q32_from_int(6).raw && world.y.raw == fixed_q32_from_int(2).raw,
     "aim world position");
+print(world.x.raw);

@@ -14,8 +14,7 @@ import ...library.entity_types;
 import ...library.platform;
 import ...host.memory;
 import ...host.work_portable;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected equipment finalizer", 1); }
+import standalone_lifecycle;
 
 struct EquipmentRequest { lookup: i32; source: i32; target: i32; }
 struct EquipmentTrial { request: EquipmentRequest; ammo: i32; carried: i32; frame: i32; }

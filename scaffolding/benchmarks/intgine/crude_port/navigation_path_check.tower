@@ -22,8 +22,7 @@ import ...library.crc32;
 import ...library.entities;
 import ...host.memory;
 import ...host.work_portable;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected navigation fixture finalizer", 1); }
+import standalone_lifecycle;
 
 var PathRooms: i32 = 9;
 var MaxPathRooms: i32 = 17;

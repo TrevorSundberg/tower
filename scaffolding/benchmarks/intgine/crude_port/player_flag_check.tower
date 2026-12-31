@@ -16,8 +16,8 @@ import ...host.memory;
 import ...host.work_portable;
 import ...library.entity_types;
 import ...library.entities;
+import standalone_lifecycle;
 
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected flag finalizer", 1); }
 struct FlagTrial { frame: i32; active: i32; carrying: i32; shooting: i32; counter: i32; saved_gun: i32; ammo: i32; }
 var trace = reference_trace("INTGINE_FLAG_TRIGGER_TRACE");
 var generate = getenv("INTGINE_FLAG_TRIGGER_INPUT") != null;

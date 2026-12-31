@@ -23,3 +23,4 @@ if q32_sqrt_checked(-1, &output) != 0 || output != 6074001000 {
 if q32_sqrt_checked(1, null) != 0 || output != 6074001000 {
     trap("null output mutation", 1);
 }
+print(output);

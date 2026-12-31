@@ -20,13 +20,12 @@ import ...library.intgine.diagnostics;
 import ...library.entity_api;
 import ...library.entities;
 import ...host.memory;
-import ...host.work_linux;
-import ...host.work_dispatch;
 import simulation_workers;
 import event_payload;
 import event_store;
 import event_abi;
 import transform_store;
+import standalone_lifecycle;
 
 struct ChildReference { slot: i16; external: i16; awake_frame: i32; }
 struct RowEvent { frame: i32; row: i32; }
@@ -78,8 +77,6 @@ struct CompatWorld {
     owner: SimulationEntityId;
     child: SimulationEntityId;
 }
-
-export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
 
 fn dispatch(raw: void*): void {
     var job = bits(IntgineSimulationWorkItem(CompatWorld)*, raw);

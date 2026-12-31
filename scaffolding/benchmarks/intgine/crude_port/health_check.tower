@@ -12,11 +12,7 @@ import ...library.entity_types;
 import reference_trace;
 import ...host.memory;
 import ...host.work_portable;
-
-export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
-    trap("unexpected finalizer on plain gameplay component", 1);
-}
-
+import standalone_lifecycle;
 
 var store = entity_store_create();
 var kinds: HealthKinds = {identity: register_component(CrudeEntityHandle, store), health: register_health(store)};

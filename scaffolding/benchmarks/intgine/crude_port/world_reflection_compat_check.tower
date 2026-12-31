@@ -22,10 +22,9 @@ import ...library.entity_api;
 import ...library.entity_types;
 import ...library.entities;
 import ...host.memory;
-import ...host.work_linux;
-import ...host.work_dispatch;
 import simulation_workers;
 import transform_store;
+import standalone_lifecycle;
 
 struct Settings { speed: i32; owner: ObjectReference; spare: i16; }
 struct Binding { settings: Settings; }
@@ -33,10 +32,6 @@ struct World {
     settings: IntgineComponentArray(Settings);
     bindings: IntgineComponentArray(Binding);
     defaults: i32; awakes: i32; destroys: i32; last_speed: i32; last_owner: i16;
-}
-
-export fn tower_entity_finalize(lifecycle: usize, cell: EntityComponent*, data: u8*): void {
-    trap("unexpected ECS finalizer", 1);
 }
 
 fn settings_fields(f: AuthoredField, value: Settings*): void {

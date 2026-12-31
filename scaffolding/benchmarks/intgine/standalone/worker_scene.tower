@@ -4,8 +4,6 @@ import fixed_math;
 import ...library.entities;
 import ...library.entity_types;
 import ...library.work_pool;
-import ...host.memory;
-import ...host.work_dispatch;
 
 // The standalone spring fixture partitions disjoint islands across ECS jobs.
 // Body state lives in ECS component payloads. The pointer list is a borrowed

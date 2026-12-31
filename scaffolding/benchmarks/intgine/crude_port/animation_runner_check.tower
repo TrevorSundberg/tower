@@ -10,8 +10,7 @@ import ...library.intgine.math.fixed_q32;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected animation finalizer", 1); }
+import standalone_lifecycle;
 
 fn record_runner(trace: ReferenceTrace*, runner: AnimationRunner*): void {
     observe(trace, &runner.start_frame); observe(trace, &runner.last_frame); observe(trace, &runner.paused_frames);

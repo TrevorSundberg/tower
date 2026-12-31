@@ -13,11 +13,25 @@ the pinned Editor, package lock, Windows checksums and native samples.
 Other reference fixtures cover the [packet codec](packet_codec/README.md)
 and [prefab hierarchy](prefab/README.md).
 
-## Run the native checks from Tower
+## Run the checks
 
-On Linux x64, start in the repository root. Use Clang 19 and a private
-output directory. The [entry](project.tower) selects the Linux x64 target
-and deterministic numeric profile used for byte comparisons.
+```sh
+sh .githooks/check intgine/
+```
+
+runs everything here on Windows, Linux and macOS, without Unity, .NET and
+CMake. The table is in [area_intgine.tower](../../check/area_intgine.tower). Each program in
+[suites](suites) imports the checks of one subject from `crude_port` and
+`fixed_point`, so what they share compiles once. A new `*_check.tower`
+belongs into one of them. A check stops at the first mistake, and the table
+compares what it prints. The numeric profile is always deterministic, because
+the numbers must be the same everywhere.
+
+## The older recipe for Linux x64
+
+Jenkins uses this until the check above has replaced it. Start in the
+repository root. Use Clang 19 and a private output directory. The
+[entry](project.tower) selects the Linux x64 target and the same profile.
 
 ```sh
 export TOWERC="$PWD/bootstrap/linux-x64/tower" CC=clang-19
@@ -29,14 +43,12 @@ TOWER_BUILD_JOBS=8 TOWER_PROJECT_OUTPUT="$out" "$out/project"
 Set `TOWER_SYSROOT` for a separate Linux sysroot. The default job limit
 is two. Each fixture compiler uses one worker because the project or
 Ninja already runs several compilers in parallel.
-The entry compiles every immediate `crude_port/*_check.tower`
-in parallel, then runs the programs in bytewise filename order followed
-by `fixed_point/check_sqrt.tower`, `prediction/buffer_check.tower` and
-`prediction/stream_check.tower`. It prints each source path before
-launching its executable. Compiler failures stop new work and drain
-outstanding compilers. A test failure returns its exit status. Only
-after all checks pass does the entry move the staged executables into
-the output directory.
+The entry compiles the programs of `suites` and
+`prediction/stream_check.tower` in parallel, then runs them in that order.
+It prints each source path before launching its executable. Compiler
+failures stop new work and drain outstanding compilers. A test failure
+returns its exit status. Only after all checks pass does the entry move
+the staged executables into the output directory.
 
 The direct command rebuilds on every invocation. For repeated builds
 the [language checks](../../../playground/scripts/check-language-ci.sh)
@@ -49,9 +61,9 @@ selected program even when no compilation is needed.
 
 The four-job release checks for completion of the six-job Node suite
 when it holds the fixture lock. If the suite is still running, Ninja
-works at four jobs. The runner rechecks after 16, 48, 80 and 112 fixtures.
-Once completion is observed, Ninja can compile eight fixtures at a time.
-The full target reuses any up-to-date binaries and runs every fixture
+works at four jobs. The runner rechecks after 16, 48, 80 and 112 programs.
+There are fewer now, so the first batch has all of them.
+The full target reuses any up-to-date binaries and runs every program
 once in the original order. Other grants keep their original size.
 Each build has its own completion marker. Run the dispatch regression
 with the driver built below in a fresh directory.

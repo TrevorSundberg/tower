@@ -10,12 +10,12 @@ import reference_trace;
 import ...host.memory;
 import ...library.entities;
 import ...library.entity_types;
+import standalone_lifecycle;
 
 struct EchoCase {
     mode: i32; rounds: i32; current_round: i32; source_round: i32;
     pregame: i32; duration: i32; intermission: i32; frame: i32; player: i32; active: i32;
 }
-export fn tower_entity_finalize(kind: usize, component: EntityComponent*, data: u8*): void { trap("unexpected echo fixture finalizer", 1); }
 
 enum EchoProbe: i32 {
     Interior, BeforeRound, LastTick, EndOfRound, AfterRound,

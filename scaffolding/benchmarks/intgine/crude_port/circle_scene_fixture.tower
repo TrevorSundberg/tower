@@ -10,14 +10,12 @@ import ...library.intgine.entity_nodes;
 import transform_store;
 import ...library.entities;
 import ...library.entity_types;
+import standalone_lifecycle;
 
 struct CircleWorld { nodes: SimulationNodes; kinds: CircleKinds; transforms: CrudeTransformStore; work: CircleWork; }
 struct CircleScene { store: EntityStore*; sim: Simulation(CircleWorld); }
 struct Member { node: Entity*; id: CrudeEntityHandle; }
 
-export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
-    trap("unexpected circle-world finalizer", 1);
-}
 fn retire_circle_member(world: CircleWorld*, id: CrudeEntityHandle): void {
     crude_transform_store_remove(&world.transforms, id);
     retire_simulation_node(&world.nodes, id);

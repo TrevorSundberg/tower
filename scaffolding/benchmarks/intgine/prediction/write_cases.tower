@@ -1,0 +1,31 @@
+import tower;
+import cases;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.program;
+import library.text_builder;
+
+// write-cases FOLDER: NAME.in and NAME.ref for each case, with its input and its output.
+fn write_case(folder: u8*, name: u8*): void {
+    var input: ByteBuffer = default; var output: ByteBuffer = default; var path: TextBuilder = default;
+    defer { bytes_dispose(&input); bytes_dispose(&output); path.dispose(); }
+    if !prediction_case(name, &input, &output) { trap("There is no such case", 0); }
+    path.text(folder).text("/").text(name).text(".in");
+    var error = file_write_atomic(path.c_text(), input.data, input.length);
+    path.clear();
+    path.text(folder).text("/").text(name).text(".ref");
+    if error == 0 { error = file_write_atomic(path.c_text(), output.data, output.length); }
+    if error != 0 { program_print(file_error_text(error)); program_exit(1); }
+}
+fn write_cases(): void {
+    var folder: ByteBuffer = default;
+    if !program_argument(0, &folder) { program_print("Usage: write-cases FOLDER"); program_exit(2); }
+    if directory_create(folder.data) != 0 { program_print("Cannot create the folder"); program_exit(1); }
+    foreach (var &entry in &SceneCases) { write_case(folder.data, entry.name); }
+    foreach (var &entry in &BoundaryCases) { write_case(folder.data, entry.name); }
+    foreach (var &entry in &EffectCases) { write_case(folder.data, entry.name); }
+}
+write_cases();
+program_exit(0);

@@ -13,8 +13,7 @@ import ...library.intgine.navigation_path;
 import ...library.entities;
 import ...host.memory;
 import ...host.work_portable;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected bot finalizer", 1); }
+import standalone_lifecycle;
 
 fn observe_id(trace: ReferenceTrace*, id: CrudeEntityId*): void {
     observe(trace, &id.index); observe(trace, &id.generation);

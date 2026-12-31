@@ -22,8 +22,8 @@ import ...host.work_portable;
 import ...library.entities;
 import ...library.intgine.inline_list;
 import ...library.platform;
+import standalone_lifecycle;
 
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected contact finalizer", 1); }
 struct Fixture { nodes: Entity*[7]; schema: ComponentKind(EntityEnableLayout); }
 fn resolve(fixture: Fixture*, id: CrudeEntityHandle): Entity* { return fixture.nodes[id.index]; }
 fn toggle_contact_entity(fixture: Fixture*, id: CrudeEntityHandle, enabled: bool): void {

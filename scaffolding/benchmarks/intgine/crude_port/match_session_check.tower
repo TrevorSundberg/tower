@@ -14,9 +14,9 @@ import ...library.entity_types;
 import ...host.memory;
 import ...library.intgine.timeline;
 import ...library.intgine.timeline_owner;
+import standalone_lifecycle;
 
 struct FixturePlayer { index: i32; }
-export fn tower_entity_finalize(kind: usize, component: EntityComponent*, data: u8*): void { trap("unexpected session finalizer", 1); }
 
 fn session_observe(trace: ReferenceTrace*, session: MatchSession*): void {
     observe(trace, &session.player_prefab.entity_index); observe(trace, &session.spawn_prefab.entity_index);

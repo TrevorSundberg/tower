@@ -1,0 +1,13 @@
+// What several worker threads compute together. The program that imports this brings the
+// threads: host.work_NAME and host.work_dispatch, or core/threads in the check.
+// One program for many short checks, so that what they share compiles once.
+import .crude_port.capture_round_check;
+import .crude_port.circle_workers_check;
+import .crude_port.player_motion_stage_check;
+import .crude_port.protocols_compat_check;
+import .crude_port.runtime_compat_check;
+import .crude_port.simulation_compat_check;
+import .crude_port.simulation_workers_check;
+import .crude_port.simulation_workers_stage_check;
+import .crude_port.sweep_workers_check;
+import .crude_port.world_reflection_compat_check;

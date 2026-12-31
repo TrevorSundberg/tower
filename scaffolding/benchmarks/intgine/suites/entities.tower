@@ -1,0 +1,16 @@
+// Entity stores, components and the order of a simulation step.
+// One program for many short checks, so that what they share compiles once.
+import .crude_port.component_array_api_check;
+import .crude_port.component_array_compat_check;
+import .crude_port.component_array_reference_check;
+import .crude_port.component_metadata_check;
+import .crude_port.component_metadata_compat_check;
+import .crude_port.component_reference_remapper_check;
+import .crude_port.component_schema_library_check;
+import .crude_port.entity_enable_check;
+import .crude_port.entity_lifecycle_compat_check;
+import .crude_port.entity_origins_check;
+import .crude_port.entity_store_check;
+import .crude_port.reflection_data_check;
+import .crude_port.simulation_check;
+import .crude_port.simulation_schedule_check;

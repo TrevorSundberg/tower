@@ -1,0 +1,72 @@
+import tower;
+import ...library.byte_span;
+import ...library.bytes;
+import ...library.bytes_types;
+
+// Inputs for the programs in this folder, and what they have to write for them. Nothing here
+// is computed by those programs: the velocities of the first body are known numbers. No input
+// has a byte of zero, because the text of a step in the check ends there.
+
+struct SceneCase {
+    name: u8*;
+    ticks: usize;
+    corrected: usize;   // the tick with a push of -2 instead of 2, or NoTick
+    harder: bool;       // the next push is stronger. That changes nothing, because the body
+                        // reaches its highest speed anyway
+}
+var NoTick: usize = 1000;
+struct ByteCase { name: u8*; input: u8[3]; output: u8[3]; }
+
+// The first four differ the most.
+var SceneCases: SceneCase[9] = {
+    {"64-corrected", 64, 35, false}, {"64-clamped", 64, 35, true}, {"8-corrected", 8, 3, false}, {"7-corrected", 7, 3, false},
+    {"64-predicted", 64, NoTick, false}, {"64-same", 64, 35, false},
+    {"8-predicted", 8, NoTick, false}, {"8-same", 8, 3, false}, {"8-clamped", 8, 3, true}};
+var BoundaryCases: ByteCase[4] = {
+    {"two", {20, 42, 0}, {16, 42, 0}}, {"capped", {21, 42, 0}, {16, 42, 0}}, {"changed", {8, 42, 0}, {8, 42, 0}}, {"one", {8, 0, 0}, {8, 0, 0}}};
+// The last byte goes to the error output, and the one before it to the standard output.
+var EffectCases: ByteCase[3] = {
+    {"active", {65, 0, 0}, {65, 65, 0}}, {"retired", {66, 0, 0}, {66, 0, 0}}, {"ordered", {97, 0, 0}, {65, 97, 0}}};
+
+fn case_byte(out: ByteBuffer*, value: u8): void { if !bytes_push(out, value) { trap("No memory for a case", 0); } }
+fn case_word(out: ByteBuffer*, value: i32): void {
+    var word = bits(u32, value);
+    for (var i: u32 = 0; i < 4; i++) { case_byte(out, convert(u8, (word >> (8 * i)) & 255)); }
+}
+fn scene_case(which: SceneCase*, input: ByteBuffer*, output: ByteBuffer*): void {
+    var bodies: i32 = 17;
+    var pushes: u8[8] = {4, 1, 254, 2, 100, 255, 6, 1};
+    var first: i32[8] = {64, 80, 48, 80, 256, 240, 256, 256};
+    var later: i32[8] = {256, 256, 224, 256, 256, 240, 256, 256};
+    var position: i32 = 0;
+    for (var tick: usize = 0; tick < which.ticks; tick++) {
+        var push = pushes[tick % 8];
+        var velocity = tick < 8 ? first[tick] : later[tick % 8];
+        if tick == which.corrected { push = 254; velocity -= 64; }
+        if which.harder && tick == which.corrected + 1 { push = 110; }
+        case_byte(input, push);
+        position += velocity;
+        case_word(output, position); case_word(output, velocity);
+        for (var body: i32 = 1; body < bodies; body++) {
+            var speed = body - 9;
+            case_word(output, speed * convert(i32, tick + 1)); case_word(output, speed);
+        }
+    }
+}
+
+// The input and output of the case with this name. False if there is none.
+fn prediction_case(name: u8*, input: ByteBuffer*, output: ByteBuffer*): bool {
+    input.length = 0; output.length = 0;
+    foreach (var &entry in &SceneCases) {
+        if span_equal(entry.name, name) { scene_case(entry, input, output); return true; }
+    }
+    foreach (var &entry in &BoundaryCases) { if byte_case(entry, name, input, output) { return true; } }
+    foreach (var &entry in &EffectCases) { if byte_case(entry, name, input, output) { return true; } }
+    return false;
+}
+fn byte_case(which: ByteCase*, name: u8*, input: ByteBuffer*, output: ByteBuffer*): bool {
+    if !span_equal(which.name, name) { return false; }
+    for (var i: usize = 0; which.input[i] != 0; i++) { case_byte(input, which.input[i]); }
+    for (var i: usize = 0; which.output[i] != 0; i++) { case_byte(output, which.output[i]); }
+    return true;
+}

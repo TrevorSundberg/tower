@@ -13,8 +13,7 @@ import transform_store;
 import ...library.intgine.math.fixed_q32;
 import ...host.memory;
 import ...host.work_portable;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected hierarchy finalizer", 1); }
+import standalone_lifecycle;
 
 fn pose_from_raw(x: i64, y: i64, angle: i64): CrudeTransform {
     return {position: {x: {raw: x}, y: {raw: y}}, rotation: {raw: angle}};

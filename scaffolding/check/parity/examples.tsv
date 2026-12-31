@@ -1,3 +1,218 @@
 # The old tests of the examples, the highlighting for editors and the fixtures in benchmarks/intgine. See parity.tower.
 editors/tower: tests/grammar.tower, the colors of the TextMate grammar	editor/highlighting
 editors/tower: tests/highlighting.tower, the colors of the TextMate grammar	editor/highlighting
+compiled_object/project.tower: a C object in a Tower program, as object and as stripped archive, for x64 and arm64 under QEMU	examples/libtransformed.a has the object
+intgine/standalone: Linux x64, ABI	intgine/states	on the computer's own system
+intgine/standalone: Linux x64, math	intgine/states	on the computer's own system
+intgine/standalone: Linux x64, serial scenes	intgine/states	on the computer's own system
+intgine/standalone: Linux x64, workers	intgine/states	on the computer's own system
+intgine/standalone: Windows x64 under Wine, ABI	intgine/states	on the computer's own system
+intgine/standalone: Windows x64 under Wine, math	intgine/states	on the computer's own system
+intgine/standalone: Windows x64 under Wine, serial scenes	intgine/states	on the computer's own system
+intgine/standalone: Windows x64 under Wine, workers	intgine/states	on the computer's own system
+intgine/standalone: WASI without threads, ABI	intgine/states without threads, wasi
+intgine/standalone: WASI without threads, math	intgine/states without threads, wasi
+intgine/standalone: WASI without threads, serial scenes	intgine/states without threads, wasi
+intgine/standalone: WASI without threads, workers	intgine/states without threads, wasi
+intgine/standalone: browser without threads, ABI	intgine/states without threads, browser
+intgine/standalone: browser without threads, math	intgine/states without threads, browser
+intgine/standalone: browser without threads, serial scenes	intgine/states without threads, browser
+intgine/standalone: browser without threads, workers	intgine/states without threads, browser
+intgine/standalone: WASI with threads, the largest scene on four workers	intgine/states with threads, wasi	all scenes instead of only the largest
+intgine/standalone: browser with threads, the largest scene on four workers	intgine/states with threads, browser	all scenes instead of only the largest
+intgine/standalone: the gameplay world compiles as one unit	intgine/all of the game in one module
+intgine/standalone: tower.math has the pinned digest	intgine/states
+intgine/standalone: clamped.out has the pinned digest	intgine/states
+intgine/standalone: 1.out has the pinned digest	intgine/states
+intgine/standalone: 17.out has the pinned digest	intgine/states
+intgine/standalone: 1025.out has the pinned digest	intgine/states
+intgine/standalone: 21845.out has the pinned digest	intgine/states
+intgine/standalone: 21846.out has the pinned digest	intgine/states
+intgine/standalone: 65535.out has the pinned digest	intgine/states
+intgine/standalone: corrected.out has the pinned digest	intgine/states
+intgine/standalone: deleted.out has the pinned digest	intgine/states
+intgine/standalone: inserted.out has the pinned digest	intgine/states
+intgine/standalone: converged.out has the pinned digest	intgine/states
+intgine/standalone: ring_positive.out has the pinned digest	intgine/states
+intgine/standalone: ring_negative.out has the pinned digest	intgine/states
+intgine/standalone: workers-1.serial has the pinned digest	intgine/states
+intgine/standalone: workers-15.serial has the pinned digest	intgine/states
+intgine/standalone: workers-16.serial has the pinned digest	intgine/states
+intgine/standalone: workers-17.serial has the pinned digest	intgine/states
+intgine/standalone: workers-1025.serial has the pinned digest	intgine/states
+intgine/standalone: workers-16385.serial has the pinned digest	intgine/states
+intgine/standalone: workers-65535.serial has the pinned digest	intgine/states
+intgine/prediction: x64, scenes	intgine/scene: 8-predicted
+intgine/prediction: x64, scenes	intgine/scene: 8-corrected
+intgine/prediction: x64, scenes	intgine/scene: 8-clamped
+intgine/prediction: x64, scenes	intgine/scene: 8-same
+intgine/prediction: x64, scenes	intgine/scene: 7-corrected
+intgine/prediction: x64, latency scenes of 8 and 64 ticks	intgine/scene: 8-predicted
+intgine/prediction: x64, latency scenes of 8 and 64 ticks	intgine/scene: 8-corrected
+intgine/prediction: x64, latency scenes of 8 and 64 ticks	intgine/scene: 8-same
+intgine/prediction: x64, latency scenes of 8 and 64 ticks	intgine/scene: 64-predicted
+intgine/prediction: x64, latency scenes of 8 and 64 ticks	intgine/scene: 64-corrected
+intgine/prediction: x64, latency scenes of 8 and 64 ticks	intgine/scene: 64-same
+intgine/prediction: x64, latency scenes of 8 and 64 ticks	intgine/scene: 64-clamped
+intgine/prediction: x64, boundaries	intgine/boundary: one
+intgine/prediction: x64, boundaries	intgine/boundary: two
+intgine/prediction: x64, boundaries	intgine/boundary: capped
+intgine/prediction: x64, boundaries	intgine/boundary: changed
+intgine/prediction: x64, order and destination of streams	intgine/two streams in one: active
+intgine/prediction: x64, order and destination of streams	intgine/the first of two streams: active
+intgine/prediction: x64, order and destination of streams	intgine/two streams in one: retired
+intgine/prediction: x64, order and destination of streams	intgine/the first of two streams: retired
+intgine/prediction: x64, order and destination of streams	intgine/two streams in one: ordered
+intgine/prediction: x64, order and destination of streams	intgine/the first of two streams: ordered
+intgine/prediction: a kept recording is repaired, graph-effects	intgine/repairs, graph: streams
+intgine/prediction: a kept recording is repaired, fast-effects	intgine/repairs, fast: streams
+intgine/prediction: scenario scene-stable	intgine/repairs, graph: scene
+intgine/prediction: scenario scene-stable	intgine/repairs, fast: scene
+intgine/prediction: scenario boundary-stable	intgine/repairs, graph: boundary
+intgine/prediction: scenario boundary-stable	intgine/repairs, fast: boundary
+intgine/prediction: scenario effects-retire	intgine/repairs, graph: streams with a byte less
+intgine/prediction: scenario effects-retire	intgine/repairs, fast: streams with a byte less
+intgine/prediction: scenario scene-delete	intgine/repairs, graph: scene with a push less
+intgine/prediction: scenario scene-delete	intgine/repairs, fast: scene with a push less
+intgine/prediction: scenario scene-insert	intgine/repairs, graph: scene with a push more
+intgine/prediction: scenario scene-insert	intgine/repairs, fast: scene with a push more
+intgine/prediction: scenario boundary-delete	intgine/repairs, graph: boundary with a byte less
+intgine/prediction: scenario boundary-delete	intgine/repairs, fast: boundary with a byte less
+intgine/prediction: scenario boundary-flip	intgine/repairs, graph: boundary with another choice
+intgine/prediction: scenario boundary-flip	intgine/repairs, fast: boundary with another choice
+intgine/prediction: scenario scene-stress	intgine/repairs, graph: long scene
+intgine/prediction: scenario scene-stress	intgine/repairs, fast: long scene
+intgine/prediction: latency sequences of 8 and 64 ticks	intgine/repairs, graph: long scene with another push
+intgine/prediction: latency sequences of 8 and 64 ticks	intgine/repairs, fast: long scene with another push
+intgine/prediction: latency sequences of 8 and 64 ticks	intgine/repairs, graph: long scene without a change
+intgine/prediction: latency sequences of 8 and 64 ticks	intgine/repairs, fast: long scene without a change
+intgine/prediction: latency sequences of 8 and 64 ticks	intgine/new runs, graph, 8 ticks
+intgine/prediction: latency sequences of 8 and 64 ticks	intgine/new runs, graph, 64 ticks
+intgine/prediction: latency sequences of 8 and 64 ticks	intgine/new runs, fast, 8 ticks
+intgine/prediction: latency sequences of 8 and 64 ticks	intgine/new runs, fast, 64 ticks
+check_intgine --run-built: crude_port/abstractions_check.tower	intgine/data
+check_intgine --run-built: crude_port/allocator_check.tower	intgine/data
+check_intgine --run-built: crude_port/animation_asset_check.tower	intgine/movement
+check_intgine --run-built: crude_port/animation_curve_check.tower	intgine/movement
+check_intgine --run-built: crude_port/animation_playback_check.tower	intgine/movement
+check_intgine --run-built: crude_port/animation_property_check.tower	intgine/movement
+check_intgine --run-built: crude_port/animation_rotation_check.tower	intgine/movement
+check_intgine --run-built: crude_port/animation_runner_check.tower	intgine/movement
+check_intgine --run-built: crude_port/animation_sampling_check.tower	intgine/movement
+check_intgine --run-built: crude_port/asset_bytes_check.tower	intgine/data
+check_intgine --run-built: crude_port/authored_slots_check.tower	intgine/data
+check_intgine --run-built: crude_port/bake_polygon_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/bake_visibility_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/bot_axis_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/bot_controller_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/bot_setup_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/bot_targets_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/bot_walls_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/capture_round_check.tower	intgine/threads
+check_intgine --run-built: crude_port/circle_pairs_check.tower	intgine/physics
+check_intgine --run-built: crude_port/circle_workers_check.tower	intgine/threads
+check_intgine --run-built: crude_port/circle_world_check.tower	intgine/physics
+check_intgine --run-built: crude_port/clock_sync_check.tower	intgine/movement
+check_intgine --run-built: crude_port/collider_check.tower	intgine/physics
+check_intgine --run-built: crude_port/collision_world_check.tower	intgine/physics
+check_intgine --run-built: crude_port/component_array_api_check.tower	intgine/entities
+check_intgine --run-built: crude_port/component_array_compat_check.tower	intgine/entities
+check_intgine --run-built: crude_port/component_array_reference_check.tower	intgine/entities
+check_intgine --run-built: crude_port/component_metadata_check.tower	intgine/entities
+check_intgine --run-built: crude_port/component_metadata_compat_check.tower	intgine/entities
+check_intgine --run-built: crude_port/component_reference_remapper_check.tower	intgine/entities
+check_intgine --run-built: crude_port/component_schema_library_check.tower	intgine/entities
+check_intgine --run-built: crude_port/containers_check.tower	intgine/data
+check_intgine --run-built: crude_port/customizations_compat_check.tower	intgine/matches
+check_intgine --run-built: crude_port/dynamic_array6_library_check.tower	intgine/data
+check_intgine --run-built: crude_port/entity_enable_check.tower	intgine/entities
+check_intgine --run-built: crude_port/entity_lifecycle_compat_check.tower	intgine/entities
+check_intgine --run-built: crude_port/entity_origins_check.tower	intgine/entities
+check_intgine --run-built: crude_port/entity_store_check.tower	intgine/entities
+check_intgine --run-built: crude_port/event_data_compat_check.tower	intgine/data
+check_intgine --run-built: crude_port/event_data_library_check.tower	intgine/data
+check_intgine --run-built: crude_port/event_dispatch_check.tower	intgine/data
+check_intgine --run-built: crude_port/event_store_check.tower	intgine/data
+check_intgine --run-built: crude_port/event_store_library_check.tower	intgine/data
+check_intgine --run-built: crude_port/external_timeline_compat_check.tower	intgine/movement
+check_intgine --run-built: crude_port/filter_definition_library_check.tower	intgine/data
+check_intgine --run-built: crude_port/fixed_allocator_compat_check.tower	intgine/data
+check_intgine --run-built: crude_port/ghost_circle_filter_check.tower	intgine/physics
+check_intgine --run-built: crude_port/ghost_state_check.tower	intgine/players
+check_intgine --run-built: crude_port/health_check.tower	intgine/players
+check_intgine --run-built: crude_port/hierarchy_pose_check.tower	intgine/movement
+check_intgine --run-built: crude_port/hill_occupancy_check.tower	intgine/physics
+check_intgine --run-built: crude_port/hill_scoring_check.tower	intgine/physics
+check_intgine --run-built: crude_port/immutable_asset_compat_check.tower	intgine/data
+check_intgine --run-built: crude_port/inputs_check.tower	intgine/matches
+check_intgine --run-built: crude_port/inputs_compat_check.tower	intgine/matches
+check_intgine --run-built: crude_port/item_pickup_check.tower	intgine/players
+check_intgine --run-built: crude_port/layout_compat_check.tower	intgine/data
+check_intgine --run-built: crude_port/map_components_check.tower	intgine/players
+check_intgine --run-built: crude_port/match_clock_check.tower	intgine/matches
+check_intgine --run-built: crude_port/match_echo_check.tower	intgine/matches
+check_intgine --run-built: crude_port/match_objectives_check.tower	intgine/matches
+check_intgine --run-built: crude_port/match_parameters_check.tower	intgine/matches
+check_intgine --run-built: crude_port/match_preparation_check.tower	intgine/matches
+check_intgine --run-built: crude_port/match_roster_check.tower	intgine/matches
+check_intgine --run-built: crude_port/match_scoring_check.tower	intgine/matches
+check_intgine --run-built: crude_port/match_session_check.tower	intgine/matches
+check_intgine --run-built: crude_port/match_spawn_points_check.tower	intgine/matches
+check_intgine --run-built: crude_port/match_start_check.tower	intgine/matches
+check_intgine --run-built: crude_port/metadata_check.tower	intgine/matches
+check_intgine --run-built: crude_port/native_metadata_compat_check.tower	intgine/matches
+check_intgine --run-built: crude_port/navigation_bundle_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/navigation_mesh_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/navigation_path_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/navigation_projection_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/navigation_routes_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/navigation_visibility_check.tower	intgine/navigation
+check_intgine --run-built: crude_port/platform_motion_check.tower	intgine/physics
+check_intgine --run-built: crude_port/platform_support_check.tower	intgine/physics
+check_intgine --run-built: crude_port/player_contacts_check.tower	intgine/players
+check_intgine --run-built: crude_port/player_equipment_check.tower	intgine/players
+check_intgine --run-built: crude_port/player_facing_check.tower	intgine/players
+check_intgine --run-built: crude_port/player_flag_check.tower	intgine/players
+check_intgine --run-built: crude_port/player_lifecycle_check.tower	intgine/players
+check_intgine --run-built: crude_port/player_motion_check.tower	intgine/players
+check_intgine --run-built: crude_port/player_motion_stage_check.tower	intgine/threads
+check_intgine --run-built: crude_port/player_owner_check.tower	intgine/players
+check_intgine --run-built: crude_port/player_pickup_data_check.tower	intgine/players
+check_intgine --run-built: crude_port/player_prefab_spawn_check.tower	intgine/players
+check_intgine --run-built: crude_port/portal_check.tower	intgine/players
+check_intgine --run-built: crude_port/portal_prefab_check.tower	intgine/players
+check_intgine --run-built: crude_port/projectile_check.tower	intgine/physics
+check_intgine --run-built: crude_port/protocols_compat_check.tower	intgine/threads
+check_intgine --run-built: crude_port/quaternion_check.tower	intgine/movement
+check_intgine --run-built: crude_port/random_check.tower	intgine/movement
+check_intgine --run-built: crude_port/rectangle_contact_check.tower	intgine/physics
+check_intgine --run-built: crude_port/reflection_data_check.tower	intgine/entities
+check_intgine --run-built: crude_port/replay_recovery_compat_check.tower	intgine/recovery
+check_intgine --run-built: crude_port/rotation_motion_check.tower	intgine/movement
+check_intgine --run-built: crude_port/runtime_bridge_compat_check.tower	intgine/data
+check_intgine --run-built: crude_port/runtime_compat_check.tower	intgine/threads
+check_intgine --run-built: crude_port/selection_catalog_check.tower	intgine/matches
+check_intgine --run-built: crude_port/selection_check.tower	intgine/matches
+check_intgine --run-built: crude_port/serializer_compat_check.tower	intgine/data
+check_intgine --run-built: crude_port/shared_data_check.tower	intgine/matches
+check_intgine --run-built: crude_port/simulation_check.tower	intgine/entities
+check_intgine --run-built: crude_port/simulation_compat_check.tower	intgine/threads
+check_intgine --run-built: crude_port/simulation_schedule_check.tower	intgine/entities
+check_intgine --run-built: crude_port/simulation_workers_check.tower	intgine/threads
+check_intgine --run-built: crude_port/simulation_workers_stage_check.tower	intgine/threads
+check_intgine --run-built: crude_port/spawn_identity_check.tower	intgine/players
+check_intgine --run-built: crude_port/static_sweep_bounds_check.tower	intgine/physics
+check_intgine --run-built: crude_port/sweep_broadphase_check.tower	intgine/physics
+check_intgine --run-built: crude_port/sweep_policy_check.tower	intgine/physics
+check_intgine --run-built: crude_port/sweep_query_check.tower	intgine/physics
+check_intgine --run-built: crude_port/sweep_workers_check.tower	intgine/threads
+check_intgine --run-built: crude_port/timeline_check.tower	intgine/movement
+check_intgine --run-built: crude_port/transform_store_check.tower	intgine/movement
+check_intgine --run-built: crude_port/vector_interpolation_check.tower	intgine/movement
+check_intgine --run-built: crude_port/vector_normalization_check.tower	intgine/movement
+check_intgine --run-built: crude_port/vector_projection_check.tower	intgine/movement
+check_intgine --run-built: crude_port/world_operations_compat_check.tower	intgine/counted
+check_intgine --run-built: crude_port/world_reflection_compat_check.tower	intgine/threads
+check_intgine --run-built: fixed_point/check_sqrt.tower	intgine/movement
+check_intgine --run-built: prediction/buffer_check.tower	intgine/data
+check_intgine --run-built: prediction/stream_check.tower	intgine/commands that arrive in pieces with 1 thread	its own platform_read gives the pieces, on every system

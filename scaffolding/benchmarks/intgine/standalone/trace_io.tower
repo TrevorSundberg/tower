@@ -3,16 +3,22 @@ import library.platform;
 import fixed_math;
 import .record_input;
 
-fn record(data: u8*, size: usize): bool { return read_input_record(data, size); }
+// A program can put functions of its own here. Otherwise scenes come from standard input, and
+// their states go to standard output.
+var scene_read: function(i64, u32, u8*, usize) = null;
+var scene_write: function(i64, u32, u8*, usize) = null;
+
+fn record(data: u8*, size: usize): bool { return read_record_from(scene_read ?? platform_read, data, size); }
 fn index16(p: u8*): usize { return convert(usize, p[0]) | (convert(usize, p[1]) << 8); }
 fn emit_word(word: u64): void {
     var bytes: u8[8];
     for (var i: usize = 0; i < sizeof(u64); i++) {
         bytes[i] = convert(u8, (word >> convert(u64, 8 * i)) & 255);
     }
+    var write = scene_write ?? platform_write;
     var written: usize = 0;
     while written < sizeof(u64) {
-        var n = platform_write(1, &bytes[written], sizeof(u64) - written);
+        var n = write(1, &bytes[written], sizeof(u64) - written);
         if n <= 0 { trap("State output failed", 0); }
         written += convert(usize, n);
     }

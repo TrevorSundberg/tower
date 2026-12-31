@@ -9,7 +9,6 @@ import squad_queue;
 import abstractions;
 import ...library.intgine.selection_compat;
 import ...library.vector;
-import ...host.work_linux;
 import ...host.memory;
 import roster_protocol;
 import roster_types as roster;

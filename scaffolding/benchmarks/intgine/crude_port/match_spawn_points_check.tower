@@ -10,8 +10,7 @@ import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
 import ...library.entity_types;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected spawn finalizer", 1); }
+import standalone_lifecycle;
 
 var trace = reference_trace("INTGINE_SPAWN_TRACE");
 var modes: i32[8] = {1, 2, 3, 4, 5, 6, 8, 9};

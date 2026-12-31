@@ -18,6 +18,7 @@ import ...library.entities;
 import ...library.entity_types;
 import ...host.memory;
 import ...host.work_portable;
+import standalone_lifecycle;
 
 struct ProjectileFixture { transforms: CrudeTransformStore; projectiles: SwitchableKind(Projectile); nodes: SimulationNodes; }
 fn retire_projectile(world: ProjectileFixture*, entity: CrudeEntityHandle): void {
@@ -30,7 +31,6 @@ fn observe_pending_projectile(world: ProjectileFixture*, sim: Simulation(Project
         trap("projectile retired before the last system read it", 1);
     }
 }
-export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void { trap("unexpected projectile finalizer", 1); }
 fn disable_fixture(sim: Simulation(ProjectileFixture)*, id: CrudeEntityHandle): void {
     crude_entity_store_set_enabled_recursive(&sim.entities, id, false);
     crude_transform_store_set_enabled(&sim.world.transforms, id, false);

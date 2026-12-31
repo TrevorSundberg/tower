@@ -9,8 +9,7 @@ import ...library.entity_types;
 import ...library.platform;
 import ...host.memory;
 import ...host.work_portable;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected owner finalizer", 1); }
+import standalone_lifecycle;
 
 struct AssignmentTrial { owner: i32; circle: i32; rectangle: i32; sweep: i32; index: i32; }
 struct AssignedState { status: i32; owner: i32; team: i32; circle: ShapeFilter; rectangle: ShapeFilter; sweep: i32[3]; }

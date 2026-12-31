@@ -8,10 +8,7 @@ import ...library.entity_types;
 import ...library.vector;
 import ...host.memory;
 import ...host.work_portable;
-
-export fn tower_entity_finalize(kind: usize, component: EntityComponent*, bytes: u8*): void {
-    trap("unexpected map component finalizer", 1);
-}
+import standalone_lifecycle;
 
 fn emit(T: type, trace: ReferenceTrace*, value: T): void { observe(trace, &value); }
 

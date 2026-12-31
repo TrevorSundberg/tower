@@ -1,0 +1,17 @@
+// Circles, sweeps, platforms, projectiles and hills.
+// One program for many short checks, so that what they share compiles once.
+import .crude_port.circle_pairs_check;
+import .crude_port.circle_world_check;
+import .crude_port.collider_check;
+import .crude_port.collision_world_check;
+import .crude_port.ghost_circle_filter_check;
+import .crude_port.hill_occupancy_check;
+import .crude_port.hill_scoring_check;
+import .crude_port.platform_motion_check;
+import .crude_port.platform_support_check;
+import .crude_port.projectile_check;
+import .crude_port.rectangle_contact_check;
+import .crude_port.static_sweep_bounds_check;
+import .crude_port.sweep_broadphase_check;
+import .crude_port.sweep_policy_check;
+import .crude_port.sweep_query_check;

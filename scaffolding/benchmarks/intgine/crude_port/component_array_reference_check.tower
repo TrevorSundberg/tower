@@ -6,12 +6,9 @@ import ...library.entity_types;
 import ...library.entities;
 import ...host.memory;
 import ...host.work_portable;
+import standalone_lifecycle;
 
 struct Payload { target: i16; value: i32; }
-
-export fn tower_entity_finalize(lifecycle: usize, cell: EntityComponent*, data: u8*): void {
-    trap("unexpected component reference finalizer", 1);
-}
 
 var store = entity_store_create();
 if store == null { trap("cannot create component reference store", 1); }

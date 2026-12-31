@@ -7,10 +7,8 @@ import switchable_components;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
+import standalone_lifecycle;
 
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
-    trap("unexpected pickup data finalizer", 1);
-}
 struct Fixture { nodes: Entity*[3]; }
 fn resolve_node(fixture: Fixture*, id: CrudeEntityHandle): Entity* { return fixture.nodes[id.index]; }
 struct PackedPickupProbe { prefix: u8; data: PickedUpData; suffix: u8; }

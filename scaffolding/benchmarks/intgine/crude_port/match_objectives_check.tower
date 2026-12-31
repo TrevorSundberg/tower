@@ -18,8 +18,7 @@ import ...host.work_portable;
 import ...library.entities;
 import ...library.intgine.entity_nodes;
 import ...library.entity_types;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected objective finalizer", 1); }
+import standalone_lifecycle;
 
 struct ObjectiveCase {
     flagged: i32; enabled: i32; health_rows: i32; owner_rows: i32;

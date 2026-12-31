@@ -1,25 +1,4 @@
 import tower;
-import trace_io;
-import fixed_math;
-import scene;
+import scene_play;
 
-var header: u8[3];
-if !record(&header[0], sizeof(decltype(header))) { trap("Missing scene header", 0); }
-var count = index16(&header[0]);
-if count == 0 || header[2] > 1 { trap("Invalid scene header", 0); }
-var bodies = alloc(Body, count);
-if bodies == null { trap("Scene allocation failed", 0); }
-initialize(bodies, count);
-var command: u8[4];
-while record(&command[0], sizeof(decltype(command))) {
-    var target = index16(&command[0]);
-    if target >= count { trap("Unknown body", 0); }
-    advance(bodies, count, target, convert(i32, bits(i8, command[2])), convert(i32, bits(i8, command[3])));
-    var hash: u64 = 14695981039346656037;
-    for (var i: usize = 0; i < count; i++) {
-        hash = state_vector(hash, bodies[i].position, header[2] == 1);
-        hash = state_vector(hash, bodies[i].velocity, header[2] == 1);
-    }
-    emit_word(hash);
-}
-free(bodies);
+play_scene();

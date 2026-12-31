@@ -15,8 +15,7 @@ import ...library.intgine.math.fixed_q32;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected playback finalizer", 1); }
+import standalone_lifecycle;
 
 fn field(T: type, slot: usize, component: Entity*, offset: usize, kind: AnimationValueKind, keys: T*): AnimationTrackView {
     return {binding: slot, component: component, member_offset: offset, kind: kind, blend: AnimationBlend.Step,

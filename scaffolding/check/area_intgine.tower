@@ -1,0 +1,182 @@
+import tower;
+import .benchmarks.intgine.prediction.cases;
+import area_wasm;
+import build;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.text_builder;
+import steps;
+
+// Simulation, physics and prediction in Tower, in benchmarks/intgine. They have to compute
+// the same numbers on every system.
+fn area_intgine(check: Check*): void {
+    set(check, "intgine", "{scaffolding}/benchmarks/intgine");
+    fixtures(check, "movement", "", "1\n39\n1\n1\n112\n1\n72\n2180029416\n1\n1\n784580917\n6\n1207888264\n1025\n1\n1\n1\n1\n6074001000");
+    fixtures(check, "navigation", "", "1689402550\n2641455544\n1\n1280\n1\n1\n3072\n30\n39\n2160\n484\n26\n1");
+    fixtures(check, "physics", "", "128\n256\n5\n1\n3216390052\n1\n1\n1\n1\n162\n4860\n1\n1\n2742932892\n1");
+    fixtures(check, "players", "", "1\n18\n1\n8\n1\n1\n1978739\n5745379\n1\n1\n1\n1\n1\n1\n1\n1\n6");
+    fixtures(check, "matches", "", "20\n7\n25769803776\n630\n2112\n1\n2705\n1\n33\n360\n1026\n1\n192\n30\n41\n4\n2\n20");
+    fixtures(check, "data", "", "6\n4\n83\n1\n9\n1\n1\n1\n6\n2048\n1\n1\n1\n1\n1\n1\n1\n8");
+    fixtures(check, "entities", "", "3\n5\n1\n2\n3\n1\n1\n1\n1\n1\n1\n-17\n1025\n64");
+    fixtures(check, "threads", "core/threads core/clock", "1\n128\n1\n1400\n1\n1\n32\n1025\n1\n1");
+    fixtures(check, "recovery", "core/threads core/clock", "1");
+    fixtures(check, "counted", "", "1");
+    tool(check, "intgine/forgotten-checks", "benchmarks/intgine/forgotten_checks.tower");
+    step(check, {name: "intgine/no check is forgotten", run: "{build}/intgine/forgotten-checks{exe} {intgine}/suites {intgine}/crude_port",
+        reads: "{intgine}/suites {intgine}/crude_port", shows: " checks, each of them in a suite", ..default});
+    standalone(check);
+    standalone_in_webassembly(check);
+    prediction(check);
+}
+
+// One of suites/*.tower, each of which has many small checks. They stop at the first mistake.
+fn fixtures(check: Check*, name: u8*, parts: u8*, prints: u8*): void {
+    set(check, "suite", name);
+    intgine_program(check, name, "suites/{suite}", parts);
+    step(check, {name: "intgine/{suite}", run: "{build}/intgine/{suite}{exe}", prints: prints, ..default});
+}
+
+// {build}/intgine/NAME{exe}. `parts` are those of build.tower.
+fn intgine_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
+    set(check, "intgine-program", name);
+    set(check, "intgine-source", source);
+    var linked: LinkedParts = default; defer linked_parts_close(&linked);
+    link_parts(check, name, parts, &linked);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {intgine}/{intgine-source}.tower --target {triple} --numeric-semantics deterministic --jobs 1 --cc {clang}");
+    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+    linked_options(check, &linked, &line);
+    line.text(" -o {build}/intgine/{intgine-program}{exe} --depfile {build}/intgine/{intgine-program}.d");
+    step(check, {name: "intgine/{intgine-program} (program)", run: line_text(&line), makes: "intgine/{intgine-program}{exe}",
+        depfile: "{build}/intgine/{intgine-program}.d", memory: 900, ..default});
+}
+
+// A scene of bodies on springs, computed by one loop and by workers.
+fn standalone(check: Check*): void {
+    // Programs in C call the scene through this. The program below does it the same way.
+    unit(check, "intgine/scene", "benchmarks/intgine/standalone/scene_abi.tower");
+    intgine_program(check, "states", "standalone/states_main", "intgine/scene core/threads core/clock");
+    step(check, {name: "intgine/states", run: "{build}/intgine/states{exe}", prints_file: "{intgine}/standalone/states.sha256", threads: 4, ..default});
+    // The checks above compile each part of the game for the few types that they need.
+    step(check, {name: "intgine/all of the game in one module", makes: "intgine/world.o", depfile: "{build}/intgine/world.d", memory: 1500,
+        run: "{tower} {intgine}/crude_port/gameplay/world.tower --library --emit object --target {triple} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/intgine/world.o --depfile {build}/intgine/world.d", ..default});
+}
+
+// The same scenes in WebAssembly, without threads and with them. The runner needs a file for
+// the input of a program, and these take none.
+fn standalone_in_webassembly(check: Check*): void {
+    step(check, {name: "intgine/no input", run: "{check} do write {build}/intgine/none ''", makes: "intgine/none", ..default});
+    states_module(check, "wasi", "wasm32-wasi");
+    states_module(check, "browser", "wasm32-unknown-unknown");
+    var computer = value_of(check, "triple"); var system = value_of(check, "wasi-system");
+    set(check, "triple", "wasm32-unknown-unknown");
+    set(check, "wasi-system", "wasip1-threads");
+    unit(check, "wasm/intgine-scene", "benchmarks/intgine/standalone/scene_abi.tower");
+    module_unit(check, {name: "wasm/intgine-states", source: "benchmarks/intgine/standalone/states_workers.tower", names: "compiler_runtime_trap tower_trap", newer: true, ..default});
+    link(check, "intgine-states", "--shared-memory --tower-reactor=work-tests --export=_start -z stack-size=2097152 {workers}",
+        "intgine-states intgine-scene runtime-allocate", "");
+    set(check, "triple", computer);
+    set(check, "wasi-system", system);
+    states_run(check, "wasi", {threads: 4, ..default});
+    states_run(check, "browser", {threads: 4, memory: 1500, with: "TOWER_BROWSER={chromium}/chrome-headless-shell{exe}", reads: "{chromium} {state}/node_modules/@playwright {state}/node_modules/playwright {state}/node_modules/playwright-core {state}/node_modules/esbuild {state}/node_modules/@esbuild", ..default});
+}
+fn states_module(check: Check*, host: u8*, target: u8*): void {
+    set(check, "host", host);
+    set(check, "host-target", target);
+    step(check, {name: "intgine/{host}/states.wasm", makes: "intgine/{host}/states.wasm", depfile: "{build}/intgine/{host}/states.d", memory: 900,
+        run: "{tower} {intgine}/standalone/states_single.tower --unit {intgine}/standalone/scene_abi.tower --target {host-target} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --cc {clang} -o {build}/intgine/{host}/states.wasm --depfile {build}/intgine/{host}/states.d", ..default});
+}
+fn states_run(check: Check*, host: u8*, row: Step): void {
+    set(check, "host", host);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{repo}/playground/scripts/wasi-guest.mjs {repo}/playground/src ").text(row.reads == null ? "" : row.reads);
+    row.reads = line_text(&line);
+    row.name = "intgine/{host}/states.txt";
+    row.run = "{node} {repo}/playground/scripts/run-wasm-batch.mjs {host} {build}/intgine/{host}/states.wasm {build}/intgine/none {build}/intgine/{host}/states.txt --threads 6 {build}/wasm/intgine-states.wasm {build}/intgine/none {build}/intgine/{host}/workers.txt";
+    row.makes = "intgine/{host}/states.txt intgine/{host}/workers.txt";
+    step(check, row);
+    step(check, {name: "intgine/states without threads, {host}", run: "{check} do same {intgine}/standalone/states.sha256 {build}/intgine/{host}/states.txt", silent: true, ..default});
+    step(check, {name: "intgine/states with threads, {host}", run: "{check} do same {intgine}/standalone/states.sha256 {build}/intgine/{host}/workers.txt", silent: true, ..default});
+}
+
+// Small programs that turn commands into states. Compiled, each gives what cases.tower says. An
+// interpreter that has recorded one repairs the recording when the commands change.
+fn prediction(check: Check*): void {
+    set(check, "prediction", "{intgine}/prediction");
+    set(check, "cases", "{build}/intgine/cases");
+    native_tests(check, "intgine/commands that arrive in pieces", "benchmarks/intgine/prediction/scene_input_test.tower", 1, "");
+    tool(check, "intgine/write-cases", "benchmarks/intgine/prediction/write_cases.tower");
+    step(check, {name: "intgine/cases", run: "{build}/intgine/write-cases{exe} {cases}", makes: "intgine/cases", ..default});
+    intgine_program(check, "predicted-scene", "prediction/scene", "");
+    intgine_program(check, "predicted-boundary", "prediction/boundary", "");
+    intgine_program(check, "predicted-effects", "prediction/effects", "");
+    compiled_cases(check, "{build}/intgine/predicted", "", {..default});
+
+    tool(check, "intgine/repairs", "benchmarks/intgine/prediction/repairs.tower");
+    var interpreters: u8*[2] = {"graph", "fast"};
+    foreach (var interpreter in &interpreters) {
+        set(check, "interpreter", interpreter);
+        repair_row(check, "scene", "8");
+        repair_row(check, "long scene", "5");
+        repair_row(check, "long scene with another push", "4");
+        repair_row(check, "long scene without a change", "4");
+        repair_row(check, "scene with a push less", "2");
+        repair_row(check, "scene with a push more", "2");
+        repair_row(check, "boundary", "4");
+        repair_row(check, "boundary with a byte less", "2");
+        repair_row(check, "boundary with another choice", "2");
+        repair_row(check, "streams with a byte less", "4");
+        repair_row(check, "streams", "6");
+        new_run_row(check, "8");
+        new_run_row(check, "64");
+    }
+}
+// What the compiled programs write. `row` says how to run them, and `where` is for its name.
+fn compiled_cases(check: Check*, programs: u8*, where: u8*, row: Step): void {
+    set(check, "programs", programs);
+    set(check, "where", where);
+    foreach (var &entry in &SceneCases) {
+        compiled_case(check, entry.name, &row);
+        row.name = "intgine/scene{where}: {case}"; row.run = "{programs}-scene{exe}"; row.prints_file = "{cases}/{case}.ref";
+        step(check, row);
+    }
+    row.prints_file = null;
+    foreach (var &entry in &BoundaryCases) {
+        compiled_case(check, entry.name, &row);
+        row.name = "intgine/boundary{where}: {case}"; row.run = "{programs}-boundary{exe}"; row.prints = check_copy(&entry.output[0]);
+        step(check, row);
+    }
+    // The last byte goes to the error output. So the first row has the order of both outputs.
+    foreach (var &entry in &EffectCases) {
+        compiled_case(check, entry.name, &row);
+        row.name = "intgine/two streams in one{where}: {case}"; row.run = "{programs}-effects{exe}"; row.prints = null; row.shows = check_copy(&entry.output[0]);
+        step(check, row);
+        row.name = "intgine/the first of two streams{where}: {case}"; row.shows = null;
+        row.prints = check_copy(span_slice(&entry.output[0], 0, text_length(&entry.output[0]) - 1));
+        step(check, row);
+    }
+}
+fn compiled_case(check: Check*, name: u8*, row: Step*): void {
+    var input: ByteBuffer = default; var output: ByteBuffer = default;
+    defer { bytes_dispose(&input); bytes_dispose(&output); }
+    if !prediction_case(name, &input, &output) { check_fault(check, name, "there is no such case", null); }
+    set(check, "case", name);
+    row.input = check_copy({data: input.data, length: input.length});
+}
+// `inputs` is their number.
+fn repair_row(check: Check*, name: u8*, inputs: u8*): void {
+    set(check, "repair", name);
+    reading_step(check, {name: "intgine/repairs, {interpreter}: {repair}", prints: inputs, memory: 900,
+        run: "{build}/intgine/repairs{exe} {build}/execution/suites{exe} {scaffolding} {cases} '{repair}' {interpreter}", ..default});
+}
+// One program runs one input after the other, each from the start.
+fn new_run_row(check: Check*, ticks: u8*): void {
+    set(check, "ticks", ticks);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/execution/suites{exe} {scaffolding} intgine-prediction fresh-{interpreter} {prediction}/scene.tower states");
+    var names: u8*[6] = {"predicted", "corrected", "clamped", "predicted", "corrected", "clamped"};
+    foreach (var name in &names) { line.text(" {cases}/{ticks}-").text(name).text(".in {cases}/{ticks}-").text(name).text(".ref"); }
+    reading_step(check, {name: "intgine/new runs, {interpreter}, {ticks} ticks", run: line_text(&line),
+        shows: "input,wall_ns,guest_steps,clock_min_delta_ns\n{cases}/{ticks}-clamped.in,", memory: 900, ..default});
+}

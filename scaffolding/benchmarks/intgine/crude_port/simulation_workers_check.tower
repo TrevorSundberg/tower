@@ -5,9 +5,8 @@ import ...library.entity_api;
 import ...library.entity_types;
 import ...library.entities;
 import ...library.intgine.fixed_allocator;
-import ...host.work_linux;
-import ...host.work_dispatch;
 import ...host.memory;
+import standalone_lifecycle;
 
 struct WorkerWorld {
     totals: usize;
@@ -21,8 +20,6 @@ struct WorkerWorld {
 }
 
 struct WorkerPayload { value: i32; }
-
-export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
 
 fn run_worker_item(world: WorkerWorld*, sim: Simulation(WorkerWorld)*,
     index: usize, payload: void*): void {

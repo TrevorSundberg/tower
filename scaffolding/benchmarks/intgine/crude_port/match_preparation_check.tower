@@ -19,8 +19,8 @@ import ...host.work_portable;
 import ...library.entities;
 import ...library.intgine.entity_nodes;
 import ...library.entity_types;
+import standalone_lifecycle;
 
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected preparation finalizer", 1); }
 var trace = reference_trace("INTGINE_PREPARATION_TRACE");
 for (var scene: i32 = 0; scene < 11; ++scene) {
     var store = entity_store_create();

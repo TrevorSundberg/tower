@@ -15,8 +15,8 @@ import ...library.intgine.math.fixed_q32;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
+import standalone_lifecycle;
 
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected portal finalizer", 1); }
 struct PortalTrial { obstacle: i32; position: i32; destination: i32; state: i32; parented: i32; }
 struct PortalNodes { source: Entity*[7]; }
 fn portal_node(rows: PortalNodes*, id: CrudeEntityHandle): Entity* { return rows.source[id.index]; }

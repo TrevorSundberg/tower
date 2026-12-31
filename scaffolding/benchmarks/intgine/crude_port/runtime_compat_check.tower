@@ -24,10 +24,8 @@ import match_replay_types;
 import match_replay_wire;
 import roster_protocol;
 import ...library.libc as libc;
-import profile_clock_linux;
+import profile_clock;
 import ...host.memory;
-import ...host.work_dispatch;
-import ...host.work_linux;
 
 fn fail(): void { trap("runtime compat contract failed", 1); }
 

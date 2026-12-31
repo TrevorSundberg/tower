@@ -1,0 +1,3 @@
+// The recovery of a recorded match. It has threads like threads.tower, and answers for all
+// functions of a direct match itself, because none of them may be called.
+import .crude_port.replay_recovery_compat_check;

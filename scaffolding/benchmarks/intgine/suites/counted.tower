@@ -1,0 +1,2 @@
+// This one counts the finalizers that run, so it has its own.
+import .crude_port.world_operations_compat_check;

@@ -3,7 +3,6 @@ import ..tools.tool_process_linux;
 import ..tools.tool_files_posix as paths;
 import ..tools.tool_files_linux;
 import ..tools.linux_build_commands as commands;
-import ..host.module_path_linux;
 import ..library.bytes;
 import ..library.bytes_types;
 import ..library.vector;
@@ -17,35 +16,19 @@ extern fn execvp(file: u8*, args: u8**): i32;
 extern fn fflush(stream: void*): i32;
 extern fn perror(text: u8*): void;
 
-var Port = "scaffolding/benchmarks/intgine/crude_port";
-
-// Only immediate children are programs. Preserve the sorted order of the
-// port checks, followed by the fixed-point and prediction regressions.
+// The checks of crude_port, prediction and fixed_point, in a few programs.
 fn sources(files: vector(u8*)*): bool {
-    var dir = paths.opendir(Port);
-    if dir == null { perror(Port); return false; }
-    defer paths.closedir(dir);
+    var names: u8*[11] = {"suites/counted", "suites/data", "suites/entities", "suites/matches", "suites/movement", "suites/navigation",
+        "suites/physics", "suites/players", "suites/recovery_linux", "suites/threads_linux", "prediction/stream_check"};
     var path: ByteBuffer = default;
     defer bytes_dispose(&path);
-    var suffix = "_check.tower";
-    loop {
-        *__errno_location() = 0;
-        var entry = readdir(dir);
-        if entry == null {
-            if *__errno_location() != 0 { perror(Port); return false; }
-            break;
-        }
-        var name = module_dirent_name(entry);
-        var n = strlen(name);
-        if n < strlen(suffix) || strcmp(name + n - strlen(suffix), suffix) != 0 { continue; }
-        if !paths.tool_join(&path, Port, name) || tool_file_kind(path.data, true) != ToolFileKind.Regular
+    foreach (var &name in &names) {
+        path.length = 0;
+        if !bytes_append(&path, "scaffolding/benchmarks/intgine/", strlen("scaffolding/benchmarks/intgine/"))
+            || !bytes_append(&path, *name, strlen(*name)) || !bytes_append(&path, ".tower", 7)
             || !tool_path_keep(files, path.data) { return false; }
     }
-    if files.length == 0 { commands.message("Missing native Intgine fixtures\n"); return false; }
-    tool_paths_sort(files);
-    return tool_path_keep(files, "scaffolding/benchmarks/intgine/fixed_point/check_sqrt.tower")
-        && tool_path_keep(files, "scaffolding/benchmarks/intgine/prediction/buffer_check.tower")
-        && tool_path_keep(files, "scaffolding/benchmarks/intgine/prediction/stream_check.tower");
+    return true;
 }
 
 // These programs compare reference bytes, including deterministic arithmetic.

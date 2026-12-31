@@ -16,8 +16,7 @@ import ...host.memory;
 import switchable_components;
 import ...library.entities;
 import ...library.entity_types;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected scoring finalizer", 1); }
+import standalone_lifecycle;
 
 enum ScoreAction: i32 { Kill, Capture, Update }
 struct ScoreStep { action: ScoreAction; team: i32; frame: i32; }

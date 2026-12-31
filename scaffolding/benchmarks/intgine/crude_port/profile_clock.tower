@@ -1,0 +1,5 @@
+import tower;
+import ...library.clock;
+
+// The time in the profile of a match, in nanoseconds (IntgineNativeProfileTicksPerSecond).
+export fn intgine_profile_timestamp_v1(context: void*): i64 { return convert(i64, clock_now()); }

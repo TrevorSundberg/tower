@@ -1,4 +1,6 @@
 import tower;
+import ...host.memory;
+import ...host.work_dispatch;
 import ...host.work_macos;
 import worker_check;
 import worker_handoff;

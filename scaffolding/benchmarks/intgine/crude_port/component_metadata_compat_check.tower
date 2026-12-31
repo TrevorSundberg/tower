@@ -5,8 +5,7 @@ import ...library.intgine.component_reference_remapper;
 import ...library.intgine.layout_compat;
 import ...library.intgine.component_schema_compat;
 import ...host.memory;
-
-export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
+import standalone_lifecycle;
 
 struct Sample { bytes: u8[6]; }
 struct Fixture { defaults: i32; awake: i32; destroys: i32; }

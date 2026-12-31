@@ -2,10 +2,11 @@ import tower;
 import library.platform;
 
 // Read exactly one header or command. EOF is valid only between records.
-fn read_input_record(data: u8*, size: usize): bool {
+fn read_input_record(data: u8*, size: usize): bool { return read_record_from(platform_read, data, size); }
+fn read_record_from(read: function(i64, u32, u8*, usize), data: u8*, size: usize): bool {
     var offset: usize = 0;
     while offset < size {
-        var n = platform_read(0, data + offset, size - offset);
+        var n = read(0, data + offset, size - offset);
         if n < 0 { trap("Input read failed", 0); }
         if n == 0 {
             if offset != 0 { trap("Incomplete input record", 0); }

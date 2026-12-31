@@ -8,8 +8,7 @@ import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
 import ...library.entity_stage;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected enable finalizer", 1); }
+import standalone_lifecycle;
 
 struct EnableFixture { nodes: Entity*[7]; schema: ComponentKind(EntityEnableLayout); last_visit: i32; }
 enum EnableOp: u8 { Entity, First, Second }

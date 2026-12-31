@@ -25,8 +25,8 @@ import ...library.intgine.math.fixed_vec2;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
+import standalone_lifecycle;
 
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected target finalizer", 1); }
 struct TargetScene { nodes: Entity*[6]; }
 fn target_node(scene: TargetScene*, handle: CrudeEntityHandle): Entity* { return scene.nodes[handle.index]; }
 fn bot_sight_mesh(payload: AssetPayload*): void {

@@ -12,6 +12,25 @@ stream regression sends separate packets of one, three and two bytes. It
 checks a zero-length request, an exact-capacity read and a short final read
 followed by EOF.
 
+## Run the checks
+
+```sh
+sh .githooks/check intgine/scene intgine/boundary intgine/two intgine/the intgine/commands
+sh .githooks/check intgine/repairs "intgine/new runs"
+```
+
+run on every computer, without .NET and CMake. [cases.tower](cases.tower)
+computes the inputs and what each program has to write. The first line gives
+these inputs to the compiled programs, and to
+[scene_input_test.tower](scene_input_test.tower) the commands in pieces of
+one, three and two bytes. The second line uses [repairs.tower](repairs.tower).
+There an interpreter records a program and repairs the recording for one
+changed input after the other. It checks the output and how much had to run
+again. The rest of this page is about the comparison with C# and about the
+older recipe for Linux.
+
+## Compare with C#
+
 From the repository root with Clang and LLVM 19 in PATH, configure and build
 the native driver and execution test executable:
 

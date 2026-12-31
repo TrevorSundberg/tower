@@ -2,7 +2,6 @@ import tower;
 import worker_scene;
 import trace_io;
 import scene;
-import ...host.memory;
 
 fn check_tick(scenes: WorkerScene*, widths: usize, oracle: Body*, command: Command): void {
     advance(oracle, scenes[0].count, convert(usize, command.target), command.x, command.y);

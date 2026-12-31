@@ -12,8 +12,7 @@ import ...library.intgine.math.fixed_vec2;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected support finalizer", 1); }
+import standalone_lifecycle;
 
 fn record_line(trace: ReferenceTrace*, x: i64, y: i64, ex: i64, ey: i64, color: DebugColor): void {
     var values: i64[4] = {x, y, ex, ey}; observe(trace, &values); observe(trace, &color);

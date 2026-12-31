@@ -1,0 +1,20 @@
+// Match rules, rosters, scores, spawn points, selections and inputs.
+// One program for many short checks, so that what they share compiles once.
+import .crude_port.customizations_compat_check;
+import .crude_port.inputs_check;
+import .crude_port.inputs_compat_check;
+import .crude_port.match_clock_check;
+import .crude_port.match_echo_check;
+import .crude_port.match_objectives_check;
+import .crude_port.match_parameters_check;
+import .crude_port.match_preparation_check;
+import .crude_port.match_roster_check;
+import .crude_port.match_scoring_check;
+import .crude_port.match_session_check;
+import .crude_port.match_spawn_points_check;
+import .crude_port.match_start_check;
+import .crude_port.metadata_check;
+import .crude_port.native_metadata_compat_check;
+import .crude_port.selection_check;
+import .crude_port.selection_catalog_check;
+import .crude_port.shared_data_check;

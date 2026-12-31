@@ -18,8 +18,7 @@ import ...library.intgine.math.fixed_q32;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entity_types;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected motion finalizer", 1); }
+import standalone_lifecycle;
 
 struct RunState { frame: i32; next_shoot: i32; active: i32; carrier: i32; }
 var axes: u8[7] = {0, 1, 127, 128, 129, 254, 255};

@@ -1,0 +1,15 @@
+// Navigation meshes, paths and the bots that walk on them.
+// One program for many short checks, so that what they share compiles once.
+import .crude_port.bake_polygon_check;
+import .crude_port.bake_visibility_check;
+import .crude_port.bot_axis_check;
+import .crude_port.bot_controller_check;
+import .crude_port.bot_setup_check;
+import .crude_port.bot_targets_check;
+import .crude_port.bot_walls_check;
+import .crude_port.navigation_bundle_check;
+import .crude_port.navigation_mesh_check;
+import .crude_port.navigation_path_check;
+import .crude_port.navigation_projection_check;
+import .crude_port.navigation_routes_check;
+import .crude_port.navigation_visibility_check;

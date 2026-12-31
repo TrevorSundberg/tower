@@ -13,8 +13,6 @@ import transform_store;
 import ...library.intgine.math.fixed_q32;
 import ...library.work_pool;
 import ...host.memory;
-import ...host.work_dispatch;
-import ...host.work_linux;
 
 // Exercise empty, single-row and uneven partitions, including recycled
 // positions in the ECS enabled prefix. Use the individual player operation

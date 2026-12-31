@@ -1,0 +1,10 @@
+import tower;
+import ...host.memory;
+import ...host.work_dispatch;
+import ...host.work_portable;
+import states;
+
+// For systems without threads. They have no abort for the allocator either.
+export fn abort(): void { trap("A block of memory is damaged", 1); }
+
+check_states(null);

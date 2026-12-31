@@ -10,10 +10,7 @@ import ...library.entity_types;
 import ...library.platform;
 import ...host.memory;
 import ...host.work_portable;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
-    trap("unexpected player component finalizer", 1);
-}
+import standalone_lifecycle;
 
 fn observe_player(trace: ReferenceTrace*, player: Player*): void {
     var packed = player_to_wire(player);

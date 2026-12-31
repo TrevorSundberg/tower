@@ -1,0 +1,18 @@
+// Players, their equipment, items, portals and health.
+// One program for many short checks, so that what they share compiles once.
+import .crude_port.ghost_state_check;
+import .crude_port.health_check;
+import .crude_port.item_pickup_check;
+import .crude_port.map_components_check;
+import .crude_port.player_contacts_check;
+import .crude_port.player_equipment_check;
+import .crude_port.player_facing_check;
+import .crude_port.player_flag_check;
+import .crude_port.player_lifecycle_check;
+import .crude_port.player_motion_check;
+import .crude_port.player_owner_check;
+import .crude_port.player_pickup_data_check;
+import .crude_port.player_prefab_spawn_check;
+import .crude_port.portal_check;
+import .crude_port.portal_prefab_check;
+import .crude_port.spawn_identity_check;

@@ -8,10 +8,7 @@ import switchable_components;
 import ...host.memory;
 import ...host.work_portable;
 import ...library.entities;
-
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
-    trap("unexpected portal prefab finalizer", 1);
-}
+import standalone_lifecycle;
 
 struct LevelFixture {
     store: EntityStore*; nodes: Entity*[17]; portals: SwitchableKind(Portal); enable_schema: ComponentKind(EntityEnableLayout);

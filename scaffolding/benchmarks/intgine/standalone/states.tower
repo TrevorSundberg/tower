@@ -1,0 +1,138 @@
+import tower;
+import abi_checks;
+import math_cases;
+import scene_play;
+import worker_check;
+import worker_scene;
+import scene;
+import trace_io;
+import ...library.bytes;
+import ...library.bytes_types;
+import ...library.decimal_text;
+import ...library.platform;
+import ...library.sha256;
+
+// Plays every scene that the C# version has played too, and prints the SHA-256 of all that
+// it writes. states.sha256 has what C# found. One program for all of them, so that a system
+// needs to run only this one. It checks the interface for C first.
+
+// Where the scenes come from and their states go. One read gives three bytes at most, as with a pipe.
+var input: ByteBuffer;
+var given: usize = 0;
+var output: Sha256 = default;
+
+fn read_scene(stream: u32, data: u8*, length: usize): i64 {
+    var most: usize = 3;
+    var count = input.length - given;
+    if count > most { count = most; }
+    if count > length { count = length; }
+    copy(data, input.data + given, count);
+    given += count;
+    return convert(i64, count);
+}
+fn write_states(stream: u32, data: u8*, length: usize): i64 {
+    return sha256_update(&output, data, length) ? convert(i64, length) : -1;
+}
+
+fn state_line(name: u8*): void {
+    var digest = sha256_finish(&output);
+    var line: u8[96] = default;
+    sha256_hex(&digest, &line[0]);
+    var at = 2 * countof(digest.bytes);
+    line[at++] = b' '; line[at++] = b' ';
+    for (var i: usize = 0; name[i] != 0; i++) { line[at++] = name[i]; }
+    line[at++] = b'\n';
+    if platform_write(1, &line[0], at) != convert(i64, at) { trap("The output takes no more", 0); }
+}
+
+// The number of bodies, how much of the state it writes, and how often it moves. Each time, one
+// of the bodies gets a push.
+fn random_scene(bodies: u32, mode: u8, ticks: usize): void {
+    input.length = 0;
+    push_input(convert(u8, bodies & 255)); push_input(convert(u8, bodies >> 8)); push_input(mode);
+    var seed: u32 = 0x31415926;
+    for (var tick: usize = 0; tick < ticks; tick++) {
+        seed = seed * 1664525 + 1013904223;
+        push_command(seed % bodies, convert(u8, seed >> 24), convert(u8, (seed >> 16) & 255));
+    }
+}
+fn push_input(value: u8): void { if !bytes_push(&input, value) { trap("No memory for a scene", 0); } }
+fn push_command(body: u32, x: u8, y: u8): void {
+    push_input(convert(u8, body & 255)); push_input(convert(u8, body >> 8)); push_input(x); push_input(y);
+}
+
+// By the plain loop, and by one, two and four workers.
+fn play(name: u8*, finish: function(void, WorkerScene*, Body*)): void {
+    given = 0;
+    sha256_init(&output);
+    play_scene();
+    var alone = sha256_finish(&output);
+    given = 0;
+    sha256_init(&output);
+    check_workers_with(finish);
+    var workers = sha256_finish(&output);
+    for (var i: usize = 0; i < countof(alone.bytes); i++) {
+        if alone.bytes[i] != workers.bytes[i] { trap("The workers write other states", 0); }
+    }
+    state_line(name);
+}
+
+struct RandomScene { name: u8*; bodies: u32; mode: u8; ticks: usize; }
+// The 17 bodies again, with other pushes in place of the 17th.
+struct ChangedScene { name: u8*; body: u8; x: u8; y: u8; copies: usize; }
+
+// `finish`, or null, gets the largest scene with its four workers when all pushes are done.
+fn check_states(finish: function(void, WorkerScene*, Body*)): void {
+    input = default;
+    scene_read = read_scene;
+    scene_write = write_states;
+    check_contract();
+    // 21845 bodies need just less than 1 MiB, and 21846 just more.
+    var scenes: RandomScene[6] = {{"1", 1, 1, 7}, {"17", 17, 1, 33}, {"1025", 1025, 0, 40}, {"21845", 21845, 0, 2},
+        {"21846", 21846, 0, 2}, {"65535", 65535, 0, 2}};
+    foreach (var &scene in &scenes) {
+        random_scene(scene.bodies, scene.mode, scene.ticks);
+        // The last body, with the hardest pushes.
+        if scene.bodies == 65535 { push_command(65534, 128, 127); }
+        play(scene.name, null);
+    }
+    play_pushed("clamped", 100);
+    play_pushed("converged", 110);
+    var changes: ChangedScene[5] = {{"corrected", 16, 100, 0, 1}, {"deleted", 16, 100, 0, 0}, {"inserted", 16, 100, 0, 2},
+        {"ring_positive", 2, 127, 0, 1}, {"ring_negative", 2, 129, 0, 1}};
+    foreach (var &change in &changes) {
+        random_scene(17, 1, 33);
+        var whole = input;
+        input = default;
+        var at: usize = 3 + 16 * 4;
+        if !bytes_append(&input, whole.data, at) { trap("No memory for a scene", 0); }
+        for (var i: usize = 0; i < change.copies; i++) { push_command(change.body, change.x, change.y); }
+        if !bytes_append(&input, whole.data + at + 4, whole.length - at - 4) { trap("No memory for a scene", 0); }
+        bytes_dispose(&whole);
+        play(change.name, null);
+    }
+    var workers: RandomScene[7] = {{"workers-1", 1, 0, 128}, {"workers-15", 15, 0, 128}, {"workers-16", 16, 0, 128},
+        {"workers-17", 17, 0, 128}, {"workers-1025", 1025, 0, 128}, {"workers-16385", 16385, 0, 128}, {"workers-65535", 65535, 0, 128}};
+    foreach (var &scene in &workers) {
+        random_scene(scene.bodies, scene.mode, scene.ticks);
+        play(scene.name, scene.bodies == 65535 ? finish : null);
+    }
+    sha256_init(&output);
+    math_cases(hash_number);
+    state_line("math");
+    bytes_dispose(&input);
+}
+// One push, so hard that the body reaches the highest speed.
+fn play_pushed(name: u8*, x: u8): void {
+    input.length = 0;
+    push_input(17); push_input(0); push_input(1);
+    push_command(16, x, 0);
+    play(name, null);
+}
+// As print writes it.
+fn hash_number(value: i64): void {
+    var line: u8[24];
+    var length = decimal_signed(&line[0], value);
+    line[length++] = b'\n';
+    sha256_update(&output, &line[0], length);
+}

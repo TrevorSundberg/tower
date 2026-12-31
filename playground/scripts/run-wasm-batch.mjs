@@ -1,7 +1,8 @@
 // WebAssembly transport only. Tower supplies program/stdin/stdout triples and
 // checks the captured bytes. A fresh instance owns each guest's linear memory.
+// Programs and stdout lie in the folder "wasi" or "browser", or have a full path.
 import {readFile, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {wasiGuest} from './wasi-guest.mjs';
 
@@ -48,7 +49,7 @@ try {
     const {build} = await import('esbuild');
     const entry = fileURLToPath(new URL('../src/llvm-host.mjs', import.meta.url));
     const bundle = await build({entryPoints:[entry], bundle:true, write:false, globalName:'guest', format:'iife'});
-    browser = await chromium.launch();
+    browser = await chromium.launch({executablePath:process.env.TOWER_BROWSER});
     page = await browser.newPage();
     page.on('console', line => { if (line.type() === 'error') console.error(line.text()); });
     // Only the shared-memory group needs an isolated document. Serve its
@@ -76,9 +77,9 @@ try {
     }
     if (i + 3 > files.length) throw Error('Incomplete program/input/output triple');
     const [program, input, name] = files.slice(i, i + 3);
-    const output = join(host, name);
+    const output = resolve(host, name);
     if (!modules.has(program)) {
-      const bytes = await readFile(join(host, program));
+      const bytes = await readFile(resolve(host, program));
       // Keep each program in its host across inputs. Closing the page releases the handles.
       modules.set(program, page ? await page.evaluateHandle(data => Uint8Array.from(data), [...bytes])
         : await WebAssembly.compile(bytes));

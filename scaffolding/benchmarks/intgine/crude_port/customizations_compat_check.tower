@@ -15,3 +15,4 @@ require(customizations_target(value, CrudeGameMode.DeathMatch) == 12, "mode targ
 require(customizations_target_step(CrudeGameMode.DestroyTheGenerator) == 10 &&
     customizations_max_target(CrudeGameMode.CaptureTheFlag) == 20, "target metadata");
 require(customizations_is_valid(value), "customization validity");
+print(customizations_speed_bonus_percent(value));

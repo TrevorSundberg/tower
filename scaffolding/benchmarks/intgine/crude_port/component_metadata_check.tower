@@ -7,10 +7,7 @@ import ...library.entities;
 import ...library.intgine.components;
 import ...library.intgine.entity_nodes;
 import ...library.intgine.prefab_components;
-
-export fn tower_entity_finalize(lifecycle: usize, cell: EntityComponent*, data: u8*): void {
-    trap("unexpected metadata fixture finalizer", 1);
-}
+import standalone_lifecycle;
 
 fn require(ok: bool, message: u8*): void { if !ok { trap(message, 1); } }
 

@@ -1,0 +1,21 @@
+// Numbers, vectors, rotations, curves, animation and time.
+// One program for many short checks, so that what they share compiles once.
+import .crude_port.animation_asset_check;
+import .crude_port.animation_curve_check;
+import .crude_port.animation_playback_check;
+import .crude_port.animation_property_check;
+import .crude_port.animation_rotation_check;
+import .crude_port.animation_runner_check;
+import .crude_port.animation_sampling_check;
+import .crude_port.clock_sync_check;
+import .crude_port.external_timeline_compat_check;
+import .crude_port.hierarchy_pose_check;
+import .crude_port.quaternion_check;
+import .crude_port.random_check;
+import .crude_port.rotation_motion_check;
+import .crude_port.timeline_check;
+import .crude_port.transform_store_check;
+import .crude_port.vector_interpolation_check;
+import .crude_port.vector_normalization_check;
+import .crude_port.vector_projection_check;
+import .fixed_point.check_sqrt;

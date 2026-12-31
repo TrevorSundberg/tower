@@ -31,6 +31,20 @@ per body and owns it through the call. The managed host pins its buffer
 at each native call and checks a guard word at each end. A rejected size,
 target or impulse returns zero before writing the state.
 
+## Run the checks
+
+```sh
+sh .githooks/check intgine/states
+```
+
+runs on every computer and needs no .NET, Wine or WASI SDK.
+[states.tower](states.tower) computes the arithmetic, the scenes and the
+corrections of them, and prints a SHA-256 for each. [states.sha256](states.sha256)
+has the numbers that the managed program gave. One thread computes them,
+and then two and four workers, whose states must be equal after every tick.
+The same program runs as native code, in Node and in Chromium. What follows
+describes the older recipe for Linux.
+
 ## Run from the Tower entry
 
 From the repository root on Linux x64, use Clang 19 and the checked-in

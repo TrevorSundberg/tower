@@ -1,0 +1,150 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.file_system;
+import library.program;
+import library.text_builder;
+import library.vector;
+
+// repairs SUITES SCAFFOLDING CASES NAME INTERPRETER: an interpreter records a program and then
+// repairs the recording for one changed input after the other. SUITES is the program made from
+// tests/execution_main.tower, which compares each output with the one in CASES. Here is checked
+// how much the interpreter had to run again. NAME is one of the rows below, and INTERPRETER is
+// graph, which runs every step, or fast.
+
+struct Repairs { name: u8*; program: u8*; kind: u8*; inputs: u8*; costs: u8*; }
+// The costs, one for each input:
+//     all      It runs everything, because this is the first input. For the scene that includes
+//              the bodies that no push reaches, and later never again.
+//     none     It runs nothing, because the input is the same.
+//     same     It runs something again, and the output stays the same.
+//     changed  It runs something again, and the output changes.
+//     longer   The same with an output of another length.
+var AllRepairs: Repairs[11] = {
+    {"scene", "scene", "", "8-predicted 8-corrected 8-same 8-clamped 8-corrected 8-predicted 8-corrected 8-predicted",
+        "all changed none same same changed changed changed"},
+    {"long scene", "scene", "", "64-predicted 64-corrected 64-predicted 64-corrected 64-predicted", "all changed changed changed changed"},
+    {"long scene with another push", "scene", "", "64-corrected 64-clamped 64-corrected 64-clamped", "all same same same"},
+    {"long scene without a change", "scene", "", "64-corrected 64-same 64-same 64-same", "all none none none"},
+    {"scene with a push less", "scene", "", "8-corrected 7-corrected", "all longer"},
+    {"scene with a push more", "scene", "", "7-corrected 8-corrected", "all longer"},
+    {"boundary", "boundary", "", "two capped capped two", "all same none same"},
+    {"boundary with a byte less", "boundary", "", "changed one", "all longer"},
+    {"boundary with another choice", "boundary", "", "two changed", "all changed"},
+    {"streams with a byte less", "effects", "", "active retired retired active", "all longer none longer"},
+    // It also has to say which byte goes where.
+    {"streams", "effects", "-effects", "active ordered ordered retired ordered active", "all changed none longer longer changed"}};
+
+fn fail(what: u8*, detail: u8*): void {
+    var line: TextBuilder = default;
+    line.text(what).text(detail);
+    program_print(line.c_text());
+    program_exit(1);
+}
+fn argument(index: usize): u8* {
+    var text: ByteBuffer = default;
+    if !program_argument(index, &text) { fail("Usage: repairs SUITES SCAFFOLDING CASES NAME INTERPRETER", ""); }
+    return text.data;
+}
+fn joined(first: u8*, second: ByteSpan, third: u8*): u8* {
+    var line: TextBuilder = default;
+    return line.text(first).text(second).text(third).c_text();
+}
+
+// Its numbers, after the name of the input, which may contain commas itself.
+struct Costs { dispatched: u64; reused: u64; other_bodies: u64; writes: u64; }
+fn read_costs(line: ByteSpan, input: u8*, columns: usize, costs: Costs*): void {
+    if !span_starts_with(line, input) { fail("The interpreter names another input than ", input); }
+    var numbers: vector(u64) = default; defer vector_dispose(&numbers);
+    var at = text_length(input);
+    while at < line.length {
+        if line.data[at++] != b',' || at == line.length { fail("This line has no list of numbers: ", input); }
+        var value: u64 = 0;
+        while at < line.length && line.data[at] >= b'0' && line.data[at] <= b'9' {
+            var digit = convert(u64, line.data[at++] - b'0');
+            if value > (maxof(u64) - digit) / 10 { fail("A number is too large for ", input); }
+            value = value * 10 + digit;
+        }
+        if !vector_push(&numbers, value) { fail("No memory", ""); }
+    }
+    if numbers.length + 1 != columns { fail("Some numbers are missing for ", input); }
+    // The four parts of its time can't take longer than the whole.
+    var left = numbers.data[0];
+    for (var i: usize = 12 .. 16) {
+        if numbers.data[i] > left { fail("The parts take longer than the whole for ", input); }
+        left -= numbers.data[i];
+    }
+    if left != 0 { fail("The parts are not the whole for ", input); }
+    *costs = {dispatched: numbers.data[1], reused: numbers.data[2], other_bodies: numbers.data[3], writes: numbers.data[9]};
+}
+fn cost_is(cost: ByteSpan, costs: Costs*, scene: bool): bool {
+    if span_equal(cost, "all") { return costs.dispatched != 0 && (!scene || costs.other_bodies != 0); }
+    if span_equal(cost, "longer") { return costs.dispatched != 0 && costs.writes != 0; }
+    if scene && costs.other_bodies != 0 { return false; }
+    if span_equal(cost, "none") { return costs.dispatched == 0 && costs.writes == 0; }
+    if costs.dispatched == 0 || costs.reused == 0 { return false; }
+    return span_equal(cost, "changed") ? costs.writes != 0 : span_equal(cost, "same") && costs.writes == 0;
+}
+
+fn repair_all(which: Repairs*): void {
+    var suites = argument(0); var root = argument(1); var cases = argument(2);
+    var words: vector(u8*) = default; var inputs: vector(u8*) = default; var costs: vector(ByteSpan) = default;
+    defer { vector_dispose(&words); vector_dispose(&inputs); vector_dispose(&costs); }
+    var source = joined(root, "/benchmarks/intgine/prediction/", joined(which.program, ".tower", ""));
+    var first: u8*[6] = {suites, root, "intgine-prediction", joined(argument(4), which.kind, ""), source, "dispatched.txt"};
+    var ok = true;
+    foreach (var word in &first) { ok = ok && vector_push(&words, word); }
+    var names = span_split(which.inputs, " ");
+    foreach (var &name in &names) {
+        var folder = joined(cases, "/", "");
+        var path = joined(folder, *name, ".in");
+        ok = ok && vector_push(&inputs, path) && vector_push(&words, path) && vector_push(&words, joined(folder, *name, ".ref"));
+    }
+    var parts = span_split(which.costs, " ");
+    foreach (var &part in &parts) { ok = ok && vector_push(&costs, *part); }
+    if !ok || !vector_push(&words, null) { fail("No memory", ""); }
+
+    var process: ChildProcess = default;
+    var options: ProcessOptions = {output: "costs.txt", errors: "errors.txt", ..default};
+    if !process_open(&process, words.data, &options) || !process_wait(&process) { fail("Cannot run ", suites); }
+    var text: ByteBuffer = default; var errors: ByteBuffer = default;
+    if file_read_all("costs.txt", 1 << 24, &text) != 0 || file_read_all("errors.txt", 1 << 24, &errors) != 0 { fail("Cannot read what it printed", ""); }
+    if process.status != 0 || errors.length != 0 {
+        if text.length != 0 && bytes_push(&text, 0) { program_print(text.data); }
+        if errors.length != 0 && bytes_push(&errors, 0) { program_print(errors.data); }
+        fail("The repair failed", "");
+    }
+    var header = "input,wall_ns,guest_dispatched,reused,later_body_dispatched,recorder_dispatches,input_bytes_changed,memory_bytes_changed,created,retired,changed_writes,history_rows,index_bytes,begin_ns,step_ns,prepare_ns,accept_ns,";
+    var columns: usize = 0;
+    var row: usize = 0;
+    var lines = span_lines({data: text.data, length: text.length});
+    foreach (var &line in &lines) {
+        if line.length == 0 { continue; }
+        if columns == 0 {
+            if !span_starts_with(*line, header) { fail("The interpreter counts something else", ""); }
+            columns = 1;
+            for (var i: usize = 0 .. line.length) { if line.data[i] == b',' { columns++; } }
+            continue;
+        }
+        if row == inputs.length { fail("The interpreter counts more inputs", ""); }
+        var found: Costs = default;
+        read_costs(*line, inputs.data[row], columns, &found);
+        if !cost_is(costs.data[row], &found, span_equal(which.program, "scene")) {
+            program_print(text.data);
+            fail("This input should not cost that, but only ", joined("", costs.data[row], ""));
+        }
+        row++;
+    }
+    if row != inputs.length || row != costs.length { fail("The interpreter counts fewer inputs", ""); }
+    print(row);
+}
+
+fn repairs(): i32 {
+    var name = argument(3);
+    foreach (var &entry in &AllRepairs) { if span_equal(entry.name, name) { repair_all(entry); return 0; } }
+    fail("There are no repairs with this name: ", name);
+    return 1;
+}
+program_exit(repairs());

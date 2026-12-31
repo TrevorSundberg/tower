@@ -9,10 +9,8 @@ import gameplay.world_presentation;
 import gameplay.world_types;
 import gameplay.presentation_types;
 import entity_store;
+import standalone_lifecycle;
 
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
-    trap("unexpected shared-data finalizer", 1);
-}
 // The count/event fixture does not exercise hill scoring. Keep the global
 // presentation API linkable without pulling the full physics object graph.
 export fn intgine_physics_hill_occupants(sim: Simulation(GameplayWorld)*, out: TeamScores*): bool {

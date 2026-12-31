@@ -8,9 +8,8 @@ import simulation_workers;
 import ...library.intgine.entity_nodes;
 import ...library.entities;
 import ...library.entity_types;
-import ...host.work_linux;
-import ...host.work_dispatch;
 import ...host.memory;
+import standalone_lifecycle;
 
 struct StageWorld {
     nodes: SimulationNodes;
@@ -20,8 +19,6 @@ struct StageWorld {
     distance: i32;
     retirements: i32;
 }
-
-export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {}
 
 fn bind_row(world: StageWorld*, entities: CrudeEntityStore*, prior: i32): CrudeEntityHandle {
     var id = crude_entity_store_create(entities);

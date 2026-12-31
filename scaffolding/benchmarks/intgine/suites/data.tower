@@ -1,0 +1,20 @@
+// Containers, allocators, assets, events, layouts and serialized data.
+// One program for many short checks, so that what they share compiles once.
+import .crude_port.abstractions_check;
+import .crude_port.allocator_check;
+import .crude_port.asset_bytes_check;
+import .crude_port.authored_slots_check;
+import .crude_port.containers_check;
+import .crude_port.dynamic_array6_library_check;
+import .crude_port.event_data_compat_check;
+import .crude_port.event_data_library_check;
+import .crude_port.event_dispatch_check;
+import .crude_port.event_store_check;
+import .crude_port.event_store_library_check;
+import .crude_port.filter_definition_library_check;
+import .crude_port.fixed_allocator_compat_check;
+import .crude_port.immutable_asset_compat_check;
+import .crude_port.layout_compat_check;
+import .crude_port.runtime_bridge_compat_check;
+import .crude_port.serializer_compat_check;
+import .prediction.buffer_check;

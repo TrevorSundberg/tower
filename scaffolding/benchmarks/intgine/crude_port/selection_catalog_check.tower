@@ -36,3 +36,4 @@ require(!read_level_catalog(invalid, strlen(invalid), &catalog) && catalog.lengt
     write_level_catalog(&catalog, &output) && bytes_push(&output, 0), "failed catalog update");
 var encoded = "[{\"index\":11,\"includeInRotation\":true,\"gameModes\":12,\"matchFormats\":-9,\"defaultGameMode\":4,\"practiceGameMode\":4},{\"index\":2,\"includeInRotation\":false,\"gameModes\":-1,\"matchFormats\":-1,\"defaultGameMode\":4,\"practiceGameMode\":4}]";
 require(strcmp(output.data, encoded) == 0, "level catalog wire format");
+print(catalog.length);

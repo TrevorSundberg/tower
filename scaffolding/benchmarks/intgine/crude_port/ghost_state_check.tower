@@ -7,8 +7,8 @@ import ...host.work_portable;
 import reference_trace;
 import ...host.memory;
 import ...library.entities;
+import standalone_lifecycle;
 
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void { trap("unexpected ghost finalizer", 1); }
 var GhostFixtureNodeCount: usize = 17;
 struct GhostFixture { nodes: Entity*[GhostFixtureNodeCount]; handles: CrudeEntityHandle[GhostFixtureNodeCount]; }
 struct GhostStateSample { circle: i32; point: i32; ghost: i32; circle_enabled: i32; point_enabled: i32; }

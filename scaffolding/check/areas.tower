@@ -10,6 +10,7 @@ import area_memory;
 import area_language;
 import area_execution;
 import area_wasm;
+import area_intgine;
 import area_driver;
 import area_editor;
 import area_examples;
@@ -38,6 +39,7 @@ fn areas(check: Check*): void {
     area_language(check);
     area_execution(check);
     area_wasm(check);
+    area_intgine(check);
     area_driver(check);
     area_editor(check);
     area_examples(check);

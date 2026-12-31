@@ -5,10 +5,7 @@ import ...library.entity_types;
 import ...library.entities;
 import ...host.memory;
 import ...host.work_portable;
-
-export fn tower_entity_finalize(lifecycle: usize, cell: EntityComponent*, data: u8*): void {
-    trap("unexpected component array finalizer", 1);
-}
+import standalone_lifecycle;
 
 struct Fixture {
     defaults: i32;

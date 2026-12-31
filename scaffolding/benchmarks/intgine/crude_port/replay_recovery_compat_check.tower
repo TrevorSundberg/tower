@@ -24,10 +24,9 @@ import runtime_input_format;
 import event_abi;
 import match_start;
 import inputs;
-import profile_clock_linux;
+import profile_clock;
 import ...host.memory;
-import ...host.work_dispatch;
-import ...host.work_linux;
+import standalone_lifecycle;
 
 // This session has no direct network world. Any fallback into the direct
 // tick, query or entity lifetime paths is a fixture failure.
@@ -49,9 +48,6 @@ export fn intgine_reflection_save_entity(sim: Simulation(GameplayWorld)*, slot: 
 export fn intgine_navigation_bake_scene(settings: NavigationSettings*, rows: vector(NavigationSourceRow)*,
     output: ByteBuffer*): bool {
     trap("opcode recovery ran the offline navigation baker", 1);
-}
-export fn tower_entity_finalize(kind: usize, cell: EntityComponent*, data: u8*): void {
-    trap("opcode recovery finalized a direct entity", 1);
 }
 
 // A controlled opcode session exposes two frame markers and one mutable
