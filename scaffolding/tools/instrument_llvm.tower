@@ -46,7 +46,6 @@ extern fn LLVMGetInstructionParent(instruction: void*): void*;
 extern fn LLVMGetBasicBlockParent(block: void*): void*;
 extern fn LLVMSetOperand(value: void*, index: u32, operand: void*): void;
 extern fn LLVMConstStringInContext(context: void*, text: u8*, length: u32, no_null: i32): void*;
-extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
 extern fn LLVMTypeOf(value: void*): void*;
 extern fn LLVMAddGlobal(module: void*, type: void*, name: u8*): void*;
 extern fn LLVMSetInitializer(global: void*, value: void*): void;
@@ -73,6 +72,8 @@ var PrivateLinkage: u32 = 9;
 var OptimizeLess: u32 = 1;
 var RelocationPic: u32 = 2;
 var ObjectFile: u32 = 1;
+
+var LocalPrefix: u8* = "tower.fn."; // Tower puts it before the name of a function that is not exported
 
 struct Instrumentation {
     attribute: u8*;     // what the pass looks for on a function
@@ -112,28 +113,24 @@ fn run_passes(module: void*, passes: u8*, machine: void*): bool {
     return false;
 }
 
-fn private_constant(module: void*, value: void*, name: u8*): void* {
-    var global = LLVMAddGlobal(module, LLVMTypeOf(value), name);
-    LLVMSetInitializer(global, value);
-    LLVMSetGlobalConstant(global, 1);
-    LLVMSetLinkage(global, PrivateLinkage);
-    return global;
-}
-
 // LLVM's pass hands the return address of every function that starts to __tsan_func_entry,
-// and its runtime finds the name in the program's symbols. Ours gets the function's own
-// address and name instead, so it needs no symbols and inlining cannot hide a function.
+// and its runtime finds the name in the program's symbols. Ours gets the name itself, so it
+// needs no symbols, and inlining cannot hide a function.
 fn name_functions(context: void*, module: void*): void {
     var entry = LLVMGetNamedFunction(module, "__tsan_func_entry");
     if entry == null { return; }
+    var prefix = text_length(LocalPrefix);
     for (var at = LLVMGetFirstUse(entry); at != null; at = LLVMGetNextUse(at)) {
         var call = LLVMGetUser(at);
-        var function = LLVMGetBasicBlockParent(LLVMGetInstructionParent(call));
         var length: usize = 0;
-        var name = LLVMGetValueName2(function, &length);
-        var row: void*[2] = {function,
-            private_constant(module, LLVMConstStringInContext(context, name, convert(u32, length), 0), "race.name")};
-        LLVMSetOperand(call, 0, private_constant(module, LLVMConstStructInContext(context, &row[0], 2, 0), "race.function"));
+        var name = LLVMGetValueName2(LLVMGetBasicBlockParent(LLVMGetInstructionParent(call)), &length);
+        if span_starts_with({data: name, length: length}, LocalPrefix) { name += prefix; length -= prefix; }
+        var text = LLVMConstStringInContext(context, name, convert(u32, length), 0);
+        var global = LLVMAddGlobal(module, LLVMTypeOf(text), "race.name");
+        LLVMSetInitializer(global, text);
+        LLVMSetGlobalConstant(global, 1);
+        LLVMSetLinkage(global, PrivateLinkage);
+        LLVMSetOperand(call, 0, global);
     }
 }
 
