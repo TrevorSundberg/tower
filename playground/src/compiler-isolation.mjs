@@ -12,7 +12,8 @@ export async function prepareCompilerIsolation() {
     const url = new URL('./compiler-isolation-worker.js', import.meta.url);
     let registrationTimer;
     const registered = await Promise.race([
-      navigator.serviceWorker.register(url, {scope:'./'}).then(() => true),
+      // Whoever blocks service workers may answer with nothing. Then no worker comes to wait for.
+      navigator.serviceWorker.register(url, {scope:'./'}).then(Boolean),
       new Promise(resolve => { registrationTimer = setTimeout(() => resolve(false), patience(3000)); }),
     ]);
     clearTimeout(registrationTimer);
