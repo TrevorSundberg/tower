@@ -3,24 +3,35 @@ import .library.bytes_types;
 import .library.bytes_interface;
 import driver_support;
 import realpath_windows;
+import windows_retry;
 
 // How the files of a program with dynamic imports get their places. See script_package_install.tower.
 extern fn CreateDirectoryA(path: u8*, security: void*): i32;
 extern fn MoveFileExA(source: u8*, output: u8*, flags: u32): i32;
 extern fn DeleteFileA(path: u8*): i32;
 extern fn ReplaceFileA(replaced: u8*, replacement: u8*, backup: u8*, flags: u32, exclude: void*, reserved: void*): i32;
+extern fn GetLastError(): u32;
 
 export fn script_files_make_directory(path: u8*): bool { return CreateDirectoryA(path, null) != 0; }
-export fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool): bool {
-    if !replaces { return MoveFileExA(temporary, destination, 0) != 0; }
+fn script_files_move(from: u8*, to: u8*, flags: u32): u32 {
+    var tries: u32 = 0;
+    while MoveFileExA(from, to, flags) == 0 { if !windows_try_again(&tries) { return GetLastError(); } }
+    return 0;
+}
+export fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool): u32 {
+    if !replaces { return script_files_move(temporary, destination, 0); }
     // Windows wants another name for the earlier file. It then gets the one that became free.
     var earlier: ByteBuffer = default; defer bytes_dispose(&earlier);
-    if !driver_text(&earlier, temporary) || !driver_text(&earlier, ".earlier") || !host_text_terminate(&earlier)
-        || ReplaceFileA(destination, temporary, earlier.data, 0, null, null) == 0 { return false; }
-    if MoveFileExA(earlier.data, temporary, 0) != 0 { return true; }
-    var replace_existing: u32 = 1;
-    MoveFileExA(earlier.data, destination, replace_existing);
-    return false;
+    var no_memory: u32 = 8;
+    if !driver_text(&earlier, temporary) || !driver_text(&earlier, ".earlier") || !host_text_terminate(&earlier) { return no_memory; }
+    var tries: u32 = 0;
+    while ReplaceFileA(destination, temporary, earlier.data, 0, null, null) == 0 { if !windows_try_again(&tries) { return GetLastError(); } }
+    var error = script_files_move(earlier.data, temporary, 0);
+    if error != 0 {
+        var replace_existing: u32 = 1;
+        script_files_move(earlier.data, destination, replace_existing);
+    }
+    return error;
 }
 
 // Windows doesn't delete a program that is running, nor a library that one has loaded. Such a file

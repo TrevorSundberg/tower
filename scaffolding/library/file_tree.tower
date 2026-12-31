@@ -56,7 +56,7 @@ fn directory_exists(path: u8*): bool {
 
 fn file_error_text(error: u32): u8* {
     match error {
-        0 => { return "no error"; } 1 => { return "not found"; } 2 => { return "access denied"; }
+        0 => { return "no error"; } 1 => { return "not found"; } 2 => { return "access denied, or another program has it open"; }
         3 => { return "already exists"; } 4 => { return "too large"; } 5 => { return "invalid path"; }
         6 => { return "out of memory"; } 8 => { return "not available here"; } 9 => { return "not finished"; }
         _ => { return "input or output error"; }

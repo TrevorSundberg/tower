@@ -3,12 +3,13 @@ import tower;
 // How the files of a program with dynamic imports get their places. See script_package_install.tower.
 extern fn mkdir(path: u8*, mode: u32): i32;
 extern fn unlink(path: u8*): i32;
+extern fn driver_errno(): i32*;
 extern fn renamex_np(old_path: u8*, new_path: u8*, flags: u32): i32;
 
 export fn script_files_make_directory(path: u8*): bool { return mkdir(path, 511) == 0; }
-export fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool): bool {
+export fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool): u32 {
     var swap: u32 = 2; var exclusive: u32 = 4;
-    return renamex_np(temporary, destination, replaces ? swap : exclusive) == 0;
+    return renamex_np(temporary, destination, replaces ? swap : exclusive) == 0 ? 0 : convert(u32, *driver_errno());
 }
 
 // A program that is running keeps its file even after it has lost its name.

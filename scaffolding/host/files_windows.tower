@@ -3,6 +3,7 @@ import library.bytes;
 import library.bytes_types;
 import library.libc;
 import library.file_system;
+import windows_retry;
 import windows_text;
 
 // Windows x64. Implements library/file_system.tower.
@@ -164,8 +165,10 @@ export fn file_write_new(path: u8*, data: u8*, length: usize): u32 {
 export fn file_replace(from: u8*, to: u8*): u32 {
     var source: u16[4096]; var target: u16[4096];
     if !windows_path(from, &source[0]) || !windows_path(to, &target[0]) { return FileError.BadPath; }
+    var tries: u32 = 0;
     // Replace an existing file, and return after the change is on the disk.
-    return MoveFileExW(&source[0], &target[0], 9) != 0 ? convert(u32, FileError.None) : windows_error();
+    while MoveFileExW(&source[0], &target[0], 9) == 0 { if !windows_try_again(&tries) { return windows_error(); } }
+    return FileError.None;
 }
 fn windows_missing(done: i32): u32 {
     if done != 0 { return FileError.None; }

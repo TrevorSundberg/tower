@@ -1,0 +1,37 @@
+import tower;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.testing;
+import library.threads;
+
+// What a virus scanner does to a file that somebody just wrote: it has it open for a moment.
+// On Windows nobody can open or replace it then. Elsewhere that hinders nobody.
+
+fn held_pause(milliseconds: u64): void { thread_sleep_until(clock_now() + milliseconds * 1000000); }
+
+// The file is empty afterwards, and open until file_finish. A real scanner may be first.
+fn hold_file(path: u8*): void* {
+    var file: void* = null;
+    var error = file_open_write(path, &file);
+    for (var tries = 0; tries < 100 && error == convert(u32, FileError.Denied); tries++) { held_pause(20); error = file_open_write(path, &file); }
+    assert(error == 0, "Cannot open the file that another program should want");
+    return file;
+}
+
+fn held_moment(file: void*): void { held_pause(300); assert(file_finish(file) == 0); }
+// Another thread closes the file 300 ms later.
+fn let_go_soon(file: void*): Thread* {
+    var thread = thread_open(held_moment, file, ThreadPriority.Normal);
+    assert(thread != null);
+    return thread;
+}
+// Closes the file 300 ms after the process has begun with what needs it. False if the process
+// had ended by then.
+fn let_go_when(file: void*, process: ChildProcess*, begun: function(bool)): bool {
+    while !process_ended(process) && !begun() { held_pause(5); }
+    held_pause(300);
+    var waits = !process_ended(process);
+    assert(file_finish(file) == 0);
+    return waits;
+}

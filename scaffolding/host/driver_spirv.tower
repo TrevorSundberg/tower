@@ -190,9 +190,11 @@ fn driver_shader_publish(request: DriverRequest*, assembly: ByteBuffer*, output:
         defer bytes_dispose(&stage);
         if !driver_spirv_stage(deps, &stage) { return 1; }
         defer driver_platform_remove(stage.data);
-        if !tools.ok || !frontend_modules_depfile_inputs(request.modules, output, stage.data, false, tools.values.data, tools.values.length)
-            || !driver_platform_replace(stage.data, deps) { driver_error("Cannot write dependency file: ", deps); return 1; }
+        var problem = "Cannot write dependency file: ";
+        if !tools.ok || !frontend_modules_depfile_inputs(request.modules, output, stage.data, false, tools.values.data, tools.values.length) {
+            driver_error(problem, deps); return 1;
+        }
+        if !driver_publish(stage.data, deps, problem) { return 1; }
     }
-    if !driver_platform_replace(binary.data, output) { driver_error("Cannot publish Vulkan output: ", output); return 1; }
-    return 0;
+    return driver_publish(binary.data, output, "Cannot publish shader output: ") ? 0 : 1;
 }

@@ -2,8 +2,6 @@ import tower;
 import library.bytes;
 import library.bytes_types;
 import library.libc;
-import library.clock;
-import library.threads;
 
 // Files and directories. Backends: host/files_*.tower and library.wasi. Paths
 // are NUL-terminated UTF-8 and accept '/' and '\\'. Linux and Windows ignore
@@ -81,7 +79,8 @@ extern fn documents_directory(out: ByteBuffer*): bool;
 // Creates a file that does not exist yet, writes it and flushes it to the disk.
 // Leaves nothing behind on failure.
 extern fn file_write_new(path: u8*, data: u8*, length: usize): u32;
-// Renames over an existing file in one step.
+// Renames over an existing file in one step. On Windows it waits up to two seconds for a virus
+// scanner or an indexer that has one of the files open.
 extern fn file_replace(from: u8*, to: u8*): u32;
 // Creates one directory. Its parent must exist.
 extern fn directory_make(path: u8*): u32;
@@ -117,14 +116,8 @@ fn file_write_atomic(path: u8*, data: u8*, length: usize): u32 {
         error = file_write_new(temporary.data, data, length);
     }
     if error != 0 { return error; }
-    // Windows refuses to replace a file while a virus scanner or indexer reads it.
-    for (var attempt = 0; ; attempt++) {
-        error = file_replace(temporary.data, path);
-        if error == 0 { return FileError.None; }
-        if error != convert(u32, FileError.Denied) || attempt == 10 { break; }
-        thread_sleep_until(clock_now() + 10000000);
-    }
-    file_remove(temporary.data);
+    error = file_replace(temporary.data, path);
+    if error != 0 { file_remove(temporary.data); }
     return error;
 }
 

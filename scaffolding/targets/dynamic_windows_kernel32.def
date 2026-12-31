@@ -12,6 +12,7 @@ EXPORTS
   CreateThread
   CreateThreadpoolWork
   DeleteFileA
+  FormatMessageA
   GetActiveProcessorCount
   GetActiveProcessorGroupCount
   GetCurrentProcess

@@ -12,6 +12,7 @@ import library.program;
 import library.testing;
 import library.text_builder;
 import library.threads;
+import tests.held_file;
 
 // What the compiler puts beside a program with dynamic imports, and what the program makes of it.
 //
@@ -27,13 +28,17 @@ fn write_source(path: u8*, text: u8*): void { assert(file_write_atomic(path, tex
 // Runs a program to its end and returns its status. "printed" has what it wrote. Each change is
 // one of its environment, or null.
 fn run(arguments: u8**, first: u8*, second: u8*): i32 {
+    var process: ChildProcess = default;
+    start(&process, arguments, first, second);
+    assert(process_wait(&process));
+    return process.status;
+}
+fn start(process: ChildProcess*, arguments: u8**, first: u8*, second: u8*): void {
     var environment: Environment = default; defer environment.dispose();
     assert(environment.inherit() && environment.change("TOWER_DYNAMIC*"));
     assert((first == null || environment.change(first)) && (second == null || environment.change(second)));
     var options: ProcessOptions = {environment: environment.list(), output: "printed", ..default};
-    var process: ChildProcess = default;
-    assert(process_open(&process, arguments, &options) && process_wait(&process));
-    return process.status;
+    assert(process_open(process, arguments, &options));
 }
 fn run_app(first: u8*, second: u8*): i32 {
     var arguments: u8*[2] = {app, null};
@@ -87,7 +92,7 @@ fn check_rollback(): void {
     write_source("nested/bonus.tower", bonus);
     var arguments: u8*[11] = {tower, "main.tower", "--jobs", "1", "--depfile", "install/app.d", "-o", app, "--linker", self, null};
     assert(run(&arguments[0], "DISCARD_PROGRAM=1", null) == 1 && file_exists("discarded"));
-    assert(printed("Cannot publish application file: "));
+    assert(printed("Cannot publish application file: ") && printed(path_ends_with(app, ".exe") ? "app.exe: " : "install/app: "), "and says why");
     assert(file_read_all("install/app.d", 1048576, &after) == 0);
     assert(span_equal({data: before.data, length: before.length}, {data: after.data, length: after.length}), "The list of files is the earlier one");
     assert(!directory_exists("install/nested") && run_app(null, null) == 22);
@@ -173,6 +178,11 @@ fn installed_files(names: TextBuilder*, library: TextBuilder*): void {
         if library != null && span_contains(name, "LLVM") { library.text("install/").text(name); }
     }
 }
+// The modules get their places first, then the list of files and the program.
+fn module_installed(): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    return file_read_all("install/nested/bonus.tower", 1048576, &text) == 0 && span_contains({data: text.data, length: text.length}, "37");
+}
 // A program can be built again while it runs. It goes on, and the new one is another program. What
 // did not change is not written again. Nothing of the earlier program stays once it has ended.
 fn check_running(): void {
@@ -200,7 +210,12 @@ fn check_running(): void {
     }
     write_source("nested/bonus.tower", "import tower; fn extra(): usize { return 37; }");
     write_source("main.tower", "import tower; import dynamic score; extern fn exit(code: i32): void; var seed: u8 = 0; exit(convert(i32, score.script_entry(&seed)) + 1);");
-    require_compile("main.tower", null, null);
+    // Windows replaces no file that another program has open, so there the compiler waits.
+    var words: u8*[9] = {tower, "main.tower", "--jobs", "1", "--depfile", "install/app.d", "-o", app, null};
+    var list = hold_file("install/app.d"); var build: ChildProcess = default;
+    start(&build, &words[0], null, null);
+    assert(let_go_when(list, &build, module_installed) == path_ends_with(app, ".exe"), "The compiler waits for the list of files");
+    assert(process_wait(&build) && build.status == 0);
     assert(run_app(null, null) == 38, "The new program is there");
     assert(!process_ended(&process), "The earlier one still runs");
     var status: FileStatus = default;

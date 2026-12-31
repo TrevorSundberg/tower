@@ -191,7 +191,10 @@ export fn driver_platform_run_with_input(argv: u8**, inputs: DriverArguments*): 
 }
 
 extern fn rename(source: u8*, output: u8*): i32;
-export fn driver_platform_replace(source: u8*, output: u8*): bool { return rename(source, output) == 0; }
+export fn driver_platform_replace(source: u8*, output: u8*): u32 {
+    return rename(source, output) == 0 ? 0 : convert(u32, driver_error_code());
+}
+export fn driver_platform_error_text(error: u32, out: ByteBuffer*): bool { return driver_text(out, strerror(convert(i32, error))); }
 
 extern fn fopen(path: u8*, mode: u8*): void*;
 extern fn fclose(file: void*): i32;

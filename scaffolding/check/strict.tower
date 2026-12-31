@@ -6,7 +6,6 @@ import library.clock;
 import library.file_system;
 import library.file_tree;
 import library.text_builder;
-import library.threads;
 import library.vector;
 import digests;
 import engine;
@@ -108,12 +107,11 @@ fn away(state: u8*, name: u8*, ending: u8*): u8* {
     return check_copy(line.span());
 }
 fn rename_folder(from: u8*, to: u8*): bool {
-    // Windows refuses while a virus scanner or indexer reads in it.
+    // On Windows file_replace waits for a virus scanner. For a whole folder that may not be enough.
     var error: u32 = 0;
-    for (var attempt = 0 .. 200) {
+    for (var attempt = 0 .. 5) {
         error = file_replace(from, to);
         if error == 0 { return true; }
-        thread_sleep_until(clock_now() + 50000000);
     }
     var problem = file_problem("Cannot rename", from, error); defer free(problem);
     say_text(problem);

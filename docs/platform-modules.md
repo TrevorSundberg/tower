@@ -96,10 +96,11 @@ Windows not even the Windows SDK.
 ## Files
 
 - `file_system`: read, write, list, copy and replace a file in one step. Errors are one
-  `FileError` list for every platform. The rules, such as repeating a rename while a
-  virus scanner holds the file, are shared Tower code. `file_link` gives a file a second
-  name without a copy, and `file_lock` lets one program at a time do something, also when
-  the program that holds the lock is killed. `disk_space` tells how many bytes are free.
+  `FileError` list for every platform. Windows lets nobody replace a file that another
+  program has open, such as a virus scanner. There `file_write_atomic` tries again for
+  about two seconds. `file_link` gives a file a second name without a copy, and
+  `file_lock` lets one program at a time do something, also when the program that holds
+  the lock is killed. `disk_space` tells how many bytes are free.
 - `file_tree`: paths and sorted recursive listings.
 - `file_requests`: the same work without waiting. A page has only this one, for the
   files it is served and for the browser's storage.

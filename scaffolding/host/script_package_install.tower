@@ -19,8 +19,9 @@ import .library.vector;
 // again. script_files_windows.tower and its siblings give these their places.
 extern fn strstr(text: u8*, part: u8*): u8*;
 extern fn script_files_make_directory(path: u8*): bool;
-// A finished file gets its place. An earlier file there gets the name of the temporary one.
-extern fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool): bool;
+// A finished file gets its place. An earlier file there gets the name of the temporary one. The
+// result is 0 or the system's error.
+extern fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool): u32;
 // Deletes what an earlier build had to leave, because a program was still using it.
 extern fn script_files_tidy(destination: u8*): void;
 
@@ -226,20 +227,25 @@ export fn driver_platform_package_scripts(request: DriverRequest*, output: u8*, 
 
 // For a replacement the staged name becomes the recovery copy. New names have no predecessor
 // to restore.
+fn script_output_publish(file: ScriptOutput*): bool {
+    var problem = "Cannot publish application file: ";
+    script_files_tidy(file.destination.data);
+    var kind = driver_platform_file_kind(file.destination.data);
+    if kind == DriverFileKind.Unavailable { driver_error(problem, file.destination.data); return false; }
+    file.replaced = kind == DriverFileKind.Regular;
+    var error = script_files_publish(file.temporary.data, file.destination.data, file.replaced);
+    if error != 0 { driver_file_error(problem, file.destination.data, error); }
+    return error == 0;
+}
 export fn driver_platform_publish_scripts(package: ScriptPackage*): bool {
     var count: usize = 0;
     foreach (var &file in &package.outputs) {
-        script_files_tidy(file.destination.data);
-        var kind = driver_platform_file_kind(file.destination.data);
-        file.replaced = kind == DriverFileKind.Regular;
-        if kind == DriverFileKind.Unavailable || !script_files_publish(file.temporary.data, file.destination.data, file.replaced) {
-            driver_error("Cannot publish application file: ", file.destination.data);
+        if !script_output_publish(file) {
             while count != 0 {
                 count--;
                 var prior = &package.outputs.data[count];
                 if prior.replaced {
-                    if !driver_platform_replace(prior.temporary.data, prior.destination.data) {
-                        driver_error("Cannot restore application file: ", prior.destination.data);
+                    if !driver_publish(prior.temporary.data, prior.destination.data, "Cannot restore application file: ") {
                         driver_error("Previous file retained at: ", prior.temporary.data);
                         prior.temporary.length = 0;
                     }

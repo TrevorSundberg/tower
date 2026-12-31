@@ -8,6 +8,7 @@ import driver_support;
 import driver_windows_arguments;
 import driver_map_windows;
 import driver_input_windows;
+import windows_retry;
 
 // x64/ARM64 Windows CRT and kernel32 ABI. These are ordinary host effects.
 extern fn WriteFile(file: void*, bytes: u8*, count: u32, written: u32*, overlapped: void*): i32;
@@ -69,9 +70,20 @@ export fn driver_platform_unlock_directory(lock: void*): void { ReleaseMutex(loc
 
 extern fn MoveFileExA(source: u8*, output: u8*, flags: u32): i32;
 
-export fn driver_platform_replace(source: u8*, output: u8*): bool {
-    var replace_existing: u32 = 1;
-    return MoveFileExA(source, output, replace_existing) != 0;
+export fn driver_platform_replace(source: u8*, output: u8*): u32 {
+    var replace_existing: u32 = 1; var tries: u32 = 0;
+    while MoveFileExA(source, output, replace_existing) == 0 { if !windows_try_again(&tries) { return GetLastError(); } }
+    return 0;
+}
+
+extern fn FormatMessageA(flags: u32, source: void*, error: u32, language: u32, output: u8*, capacity: u32, arguments: void*): u32;
+export fn driver_platform_error_text(error: u32, out: ByteBuffer*): bool {
+    var from_system: u32 = 0x1000; var without_arguments: u32 = 0x200; var one_line: u32 = 0xff;
+    var text: u8[512];
+    var length = FormatMessageA(from_system | without_arguments | one_line, null, error, 0, &text[0], convert(u32, countof(text)), null);
+    while length != 0 && (text[length - 1] == b' ' || text[length - 1] == b'.') { length--; }
+    return bytes_append(out, &text[0], convert(usize, length)) && driver_text(out, " (Windows error ")
+        && host_json_unsigned(out, convert(u64, error)) && driver_text(out, ")");
 }
 
 extern fn QueryPerformanceCounter(value: i64*): i32;

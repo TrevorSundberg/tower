@@ -22,7 +22,7 @@ fn write_image(path: u8*, image: SourceSnapshot): void {
 }
 fn write_text(path: u8*, text: u8*): void { write_image(path, init(SourceSnapshot) { data: text, size: strlen(text) }); }
 // Takes the place of another file in one step.
-fn replace_file(from: u8*, to: u8*): void { while held_for_a_moment(file_replace(from, to)) {} }
+fn replace_file(from: u8*, to: u8*): void { assert(file_replace(from, to) == 0); }
 fn remove_file(path: u8*): void { while held_for_a_moment(file_remove(path)) {} }
 // An earlier run may have left it behind.
 fn make_folder(path: u8*): void { if !directory_present(path) { while held_for_a_moment(directory_make(path)) {} } }

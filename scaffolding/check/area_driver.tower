@@ -15,6 +15,7 @@ fn area_driver(check: Check*): void {
     exported_main(check);
     system_functions(check);
     names_of_files(check);
+    held_files(check);
     test_lists(check);
     shader_tools(check);
     driver_program(check);
@@ -62,6 +63,15 @@ fn names_of_files(check: Check*): void {
     step(check, {name: name, run: "{build}/driver/names{exe} {tower} {scaffolding}",
         reads: with_used(check, name, "scaffolding/host/tool_targets.tower scaffolding/foundation.tower scaffolding/library/program.tower scaffolding/library/bytes_types.tower"),
         shows: "Names, arguments and texts with letters of every script are right.", ..default});
+}
+
+// Virus scanners open new files. Windows then refuses to replace them for a moment.
+fn held_files(check: Check*): void {
+    var name = "driver/files that another program has open";
+    tool(check, "driver/held-files", "tests/driver_held_files.tower");
+    step(check, {name: name, run: "{build}/driver/held-files{exe} {tower} {scaffolding}",
+        reads: with_used(check, name, "scaffolding/foundation.tower scaffolding/library/graphics/shader.tower"),
+        shows: "Files that another program has open for a moment are replaced.", ..default});
 }
 
 // The list of the tests that ran, and the search for tests that are in no list.

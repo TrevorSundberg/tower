@@ -1,0 +1,89 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.file_system;
+import library.file_tree;
+import library.program;
+import library.testing;
+import library.text_builder;
+import library.threads;
+import tests.held_file;
+
+// driver_held_files COMPILER SCAFFOLDING, in an empty folder. The second is that folder of the repository.
+//
+// While another program has a file open, Windows lets nobody replace it. The library and the
+// compiler try again for about two seconds and then say what is wrong. Other systems replace such
+// a file at once.
+var windows: bool;
+var compile: u8*[15];
+
+fn written(path: u8*): ByteBuffer {
+    var text: ByteBuffer = default; var limit: usize = 1048576;
+    assert(file_read_all(path, limit, &text) == 0);
+    return text;
+}
+fn holds(path: u8*, text: u8*): bool { return span_equal(written(path).data, text); }
+fn files_of(folder: u8*): usize {
+    var files: FileList = default; defer file_list_dispose(&files);
+    assert(directory_list(folder, false, &files) == 0);
+    return files.count;
+}
+
+fn library_checks(): void {
+    assert(directory_make("library") == 0);
+    var thread = let_go_soon(hold_file("library/file"));
+    assert(file_write_atomic("library/file", "new", 3) == 0 && holds("library/file", "new"), "The library waits for a moment");
+    thread_join(thread);
+    var file = hold_file("library/file");
+    var error = file_write_atomic("library/file", "newer", 5);
+    assert(error == (windows ? convert(u32, FileError.Denied) : 0), "and not for ever");
+    assert(file_finish(file) == 0 && holds("library/file", windows ? "" : "newer") && files_of("library") == 1, "What it wrote is not left behind");
+}
+
+// A shader and its depfile are both written beside their places first.
+fn both_written(): bool { return files_of("shader") >= 3; }
+fn compile_shader(process: ChildProcess*): void { assert(process_start(process, &compile[0], "output")); }
+fn compiler_checks(): void {
+    assert(directory_make("shader") == 0);
+    var process: ChildProcess = default;
+    var file = hold_file("shader/depfile");
+    compile_shader(&process);
+    assert(let_go_when(file, &process, both_written) == windows, "The compiler waits for a moment");
+    assert(process_wait(&process));
+    if process.status != 0 { program_print(written("output").data); }
+    assert(process.status == 0 && files_of("shader") == 2);
+    assert(span_contains(written("shader/depfile").data, "shader.tower"));
+
+    // Its output is not newer than its depfile, if that one can't be written.
+    assert(file_write_atomic("shader/output", "old", 3) == 0);
+    file = hold_file("shader/depfile");
+    compile_shader(&process);
+    assert(process_wait(&process) && file_finish(file) == 0);
+    assert(process.status == (windows ? 1 : 0) && holds("shader/output", "old") == windows && files_of("shader") == 2, "and not for ever");
+    if !windows { return; }
+    // Behind the path come the words of Windows, in the language of the computer, and the number.
+    var said = written("output"); var path: usize = 0; var number: usize = 0; var why = "depfile: ";
+    program_print(said.data);
+    assert(span_find(said.data, why, 0, &path) && span_find(said.data, " (Windows error 5)", path, &number), "The message says why");
+    assert(number > path + text_length(why), "in words");
+}
+
+fn held_checks(): i32 {
+    var compiler: ByteBuffer = default; var scaffolding: ByteBuffer = default;
+    if !program_argument(0, &compiler) || !program_argument(1, &scaffolding) { program_print("Usage: driver_held_files COMPILER SCAFFOLDING"); return 2; }
+    windows = path_ends_with(compiler.data, ".exe");
+    var bedrock: TextBuilder = default; var foundation: TextBuilder = default;
+    compile = {compiler.data, "shader.tower", "--target", "webgpu-wgsl", "--entry", "double",
+        "--bedrock", bedrock.text(scaffolding.data).text("/bedrock.tower").c_text(),
+        "--foundation", foundation.text(scaffolding.data).text("/foundation.tower").c_text(),
+        "-o", "shader/output", "--depfile", "shader/depfile", null};
+    var source = "import tower; import library.graphics.shader;\n[compute_shader(1, 1, 1).storage(0, 0).storage_mut(0, 1)]\nfn double(input: ComputeInput, values: i32*, output: i32*): void { output[0] = values[0] * 2; }\n";
+    assert(file_write_atomic("shader.tower", source, text_length(source)) == 0);
+    library_checks();
+    compiler_checks();
+    program_print("Files that another program has open for a moment are replaced.");
+    return 0;
+}
+program_exit(held_checks());

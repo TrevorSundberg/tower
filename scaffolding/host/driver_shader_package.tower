@@ -283,9 +283,8 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var lock = driver_platform_lock_directory(parent.data, true);
     if lock == null { driver_error("Cannot lock shader package directory: ", parent.data); return 1; }
     defer driver_platform_unlock_directory(lock);
-    if deps.data != null && !driver_platform_replace(deps.data, options.depfile) { driver_error("Cannot publish shader depfile: ", options.depfile); return 1; }
-    if !driver_platform_replace(binary.data, options.output) || !driver_platform_replace(manifest.data, receipt.data) {
-        driver_error("Cannot publish shader asset and manifest: ", options.output); return 1;
-    }
-    return 0;
+    var published = (deps.data == null || driver_publish(deps.data, options.depfile, "Cannot publish shader depfile: "))
+        && driver_publish(binary.data, options.output, "Cannot publish shader asset: ")
+        && driver_publish(manifest.data, receipt.data, "Cannot publish shader manifest: ");
+    return published ? 0 : 1;
 }

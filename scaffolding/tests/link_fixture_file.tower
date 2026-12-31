@@ -1,6 +1,8 @@
 import tower;
+import utility_checks;
 import .library.bytes_types;
 import .library.file_system;
+import .library.file_tree;
 import .library.libc;
 import .library.program;
 import .library.vector;
@@ -8,13 +10,17 @@ import .library.vector;
 // The command line and the files of the programs that try Tower's linkers on real objects.
 // Each of them is a tool without a window, for every system.
 
+fn link_fixture_file(path: u8*, error: u32): bool {
+    if error != 0 { puts(path); puts(file_error_text(error)); }
+    return error == 0;
+}
 fn link_fixture_read(path: u8*, bytes: ByteBuffer*): bool {
     var limit: usize = 536870912;
-    return file_read_all(path, limit, bytes) == FileError.None;
+    return link_fixture_file(path, file_read_all(path, limit, bytes));
 }
 // The images are programs, so they can be run.
 fn link_fixture_write(path: u8*, data: u8*, length: usize): bool {
-    return file_write_atomic(path, data, length) == FileError.None && file_set_executable(path) == FileError.None;
+    return link_fixture_file(path, file_write_atomic(path, data, length)) && link_fixture_file(path, file_set_executable(path));
 }
 
 // Calls run with the arguments as the main function of a C program gets them, and returns

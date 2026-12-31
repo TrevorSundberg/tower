@@ -445,7 +445,7 @@ fn driver_compile_tests(state: DriverCompilation*): i32 {
         if !affected.complete || state.execution.used_foreign || (oracle.path == null && oracle.observed != 0) {
             driver_error("Suite executed without a reusable success for ", request.tests.entry);
         } else {
-            if !driver_affected_publish(affected) { driver_error("Cannot publish ", affected.receipt.data); return 1; }
+            if !driver_affected_publish(affected) { return 1; }
         }
     }
     return 0;
@@ -730,9 +730,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     if options.browser_kind != null { link.image = &browser.wasm; }
     var status = driver_link_run(link, backend_bytes(state.backend), backend_size(state.backend));
     if status == 0 && options.browser_kind != null && !driver_browser_write(&browser, options) { return 1; }
-    if status == 0 && artifact_image.data != null && !driver_platform_replace(artifact_image.data, output) {
-        driver_error("Cannot publish linked target artifacts in ", output); return 1;
-    }
+    if status == 0 && artifact_image.data != null && !driver_publish(artifact_image.data, output, "Cannot publish linked target artifacts in ") { return 1; }
     if status == 0 && package.outputs.length != 0 && !driver_platform_publish_scripts(&package) { return 1; }
     return status;
 }

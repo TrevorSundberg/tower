@@ -24,8 +24,10 @@ extern fn driver_platform_executable(out: ByteBuffer*): bool;
 extern fn driver_platform_lock_directory(path: u8*, wait: bool): void*;
 extern fn driver_platform_unlock_directory(lock: void*): void;
 
-// Renames a finished file over an existing one.
-extern fn driver_platform_replace(source: u8*, output: u8*): bool;
+// Renames a finished file over an existing one. The result is 0 or the system's error, and the
+// second appends what the system says about such an error.
+extern fn driver_platform_replace(source: u8*, output: u8*): u32;
+extern fn driver_platform_error_text(error: u32, out: ByteBuffer*): bool;
 
 extern fn driver_platform_exists(path: u8*): bool;
 

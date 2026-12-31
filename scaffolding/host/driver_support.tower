@@ -82,6 +82,20 @@ export fn driver_error(message: u8*, detail: u8*): void {
     driver_message(2, message, detail, true);
 }
 
+// Says what went wrong with a file, and why in the words of the system.
+fn driver_file_error(message: u8*, path: u8*, error: u32): void {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var complete = driver_text(&text, path) && driver_text(&text, ": ") && driver_platform_error_text(error, &text) && host_text_terminate(&text);
+    driver_error(message, complete ? text.data : path);
+}
+
+// Gives a finished file its place, or says why that was impossible.
+fn driver_publish(file: u8*, output: u8*, message: u8*): bool {
+    var error = driver_platform_replace(file, output);
+    if error != 0 { driver_file_error(message, output, error); }
+    return error == 0;
+}
+
 extern fn frontend_modules_location(modules: void*, offset: usize, line: usize*, column: usize*): u8*;
 
 extern fn driver_source_position(source: u8*, length: usize, offset: usize, line: usize*, column: usize*): void;

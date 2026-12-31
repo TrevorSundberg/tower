@@ -111,15 +111,21 @@ fn driver_affected_invalidate(test: DriverAffectedTest*): bool {
 
 // Exclusive sibling staging keeps incomplete writes invisible. A terminated
 // process may leave a .tmp file, which is never consulted during selection.
-fn driver_affected_publish(test: DriverAffectedTest*): bool {
-    var stage: ByteBuffer = default;
-    defer bytes_dispose(&stage);
-    if !driver_text(&stage, test.receipt.data) || !driver_text(&stage, ".")
-        || !host_json_unsigned(&stage, driver_clock()) || !driver_text(&stage, ".tmp")
-        || !host_text_terminate(&stage) { return false; }
+fn driver_affected_stage(test: DriverAffectedTest*, stage: ByteBuffer*): bool {
+    if !driver_text(stage, test.receipt.data) || !driver_text(stage, ".")
+        || !host_json_unsigned(stage, driver_clock()) || !driver_text(stage, ".tmp")
+        || !host_text_terminate(stage) { return false; }
     var file = fopen(stage.data, "wbx");
     if file == null { return false; }
-    defer driver_platform_remove(stage.data);
     var written = fwrite(&test.digest.bytes[0], 1, sizeof(Sha256Digest), file);
-    return fclose(file) == 0 && written == sizeof(Sha256Digest) && driver_platform_replace(stage.data, test.receipt.data);
+    if fclose(file) == 0 && written == sizeof(Sha256Digest) { return true; }
+    driver_platform_remove(stage.data);
+    return false;
+}
+fn driver_affected_publish(test: DriverAffectedTest*): bool {
+    var problem = "Cannot publish ";
+    var stage: ByteBuffer = default; defer bytes_dispose(&stage);
+    if !driver_affected_stage(test, &stage) { driver_error(problem, test.receipt.data); return false; }
+    defer driver_platform_remove(stage.data);
+    return driver_publish(stage.data, test.receipt.data, problem);
 }
