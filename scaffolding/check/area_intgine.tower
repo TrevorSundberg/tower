@@ -12,6 +12,7 @@ import steps;
 // the same numbers on every system.
 fn area_intgine(check: Check*): void {
     set(check, "intgine", "{scaffolding}/benchmarks/intgine");
+    set(check, "suites", "");
     fixtures(check, "movement", "", "1\n39\n1\n1\n112\n1\n72\n2180029416\n1\n1\n784580917\n6\n1207888264\n1025\n1\n1\n1\n1\n6074001000");
     fixtures(check, "navigation", "", "1689402550\n2641455544\n1\n1280\n1\n1\n3072\n30\n39\n2160\n484\n26\n1");
     fixtures(check, "physics", "", "128\n256\n5\n1\n3216390052\n1\n1\n1\n1\n162\n4860\n1\n1\n2742932892\n1");
@@ -25,8 +26,16 @@ fn area_intgine(check: Check*): void {
     fixtures(check, "recovery", "core/threads core/clock", "1");
     fixtures(check, "counted", "", "1");
     tool(check, "intgine/forgotten-checks", "benchmarks/intgine/forgotten_checks.tower");
-    step(check, {name: "intgine/no check is forgotten", run: "{build}/intgine/forgotten-checks{exe} {intgine}/suites {intgine}/crude_port",
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/intgine/forgotten-checks{exe} {intgine}/suites {intgine}/crude_port").text(value_of(check, "suites"));
+    step(check, {name: "intgine/no check is forgotten", run: line_text(&line),
         reads: "{intgine}/suites {intgine}/crude_port", shows: " checks, each of them in a suite", ..default});
+    step(check, {name: "intgine/a suite with a comment", makes: "intgine/forgotten/suites/one.tower",
+        run: "{check} do write {build}/intgine/forgotten/suites/one.tower '// import .crude_port.some_check;\n'", ..default});
+    step(check, {name: "intgine/a check that nothing runs", makes: "intgine/forgotten/checks/some_check.tower",
+        run: "{check} do write {build}/intgine/forgotten/checks/some_check.tower ''", ..default});
+    step(check, {name: "intgine/a check in a comment is forgotten", status: 1, shows: "No suite imports this check: some_check.tower",
+        run: "{build}/intgine/forgotten-checks{exe} {build}/intgine/forgotten/suites {build}/intgine/forgotten/checks one", ..default});
     standalone(check);
     standalone_in_webassembly(check);
     prediction(check);
@@ -36,6 +45,7 @@ fn area_intgine(check: Check*): void {
 // One of suites/*.tower, each of which has many small checks. They stop at the first mistake.
 fn fixtures(check: Check*, name: u8*, parts: u8*, prints: u8*): void {
     set(check, "suite", name);
+    set(check, "suites", "{suites} {suite}");
     intgine_program(check, name, "suites/{suite}", parts);
     step(check, {name: "intgine/{suite}", run: "{build}/intgine/{suite}{exe}", prints: prints, ..default});
 }

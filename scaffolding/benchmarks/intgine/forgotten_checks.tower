@@ -7,8 +7,9 @@ import library.file_tree;
 import library.program;
 import library.text_builder;
 
-// forgotten-checks SUITES CHECKS: finds each NAME_check.tower in the folder CHECKS that no
-// file in the folder SUITES imports. Nothing would run it.
+// forgotten-checks SUITES CHECKS NAME...: finds each NAME_check.tower in the folder CHECKS that none
+// of these suites imports. Nothing would run it. The names are those of the suites that have a row,
+// NAME.tower in the folder SUITES. An import has a line of its own, so one in a comment is none.
 
 fn stop(what: u8*, name: u8*, status: i32): void {
     var line: TextBuilder = default;
@@ -16,22 +17,21 @@ fn stop(what: u8*, name: u8*, status: i32): void {
     program_print(line.c_text());
     program_exit(status);
 }
-fn listed(argument: usize, folder: ByteBuffer*, files: FileList*): void {
-    if !program_argument(argument, folder) { stop("Usage: forgotten-checks SUITES CHECKS", "", 2); }
-    var error = directory_list(folder.data, false, files);
-    if error != 0 { stop(file_error_text(error), folder.data, 1); }
-}
 
-var suites: ByteBuffer = default; var checks: ByteBuffer = default;
-var files: FileList = default; var path: ByteBuffer = default; var imports: TextBuilder = default;
-listed(0, &suites, &files);
-for (var i: usize = 0 .. files.count) {
+var suites: ByteBuffer = default; var checks: ByteBuffer = default; var suite: ByteBuffer = default;
+var files: FileList = default; var path: TextBuilder = default; var imports: TextBuilder = default;
+if !program_argument(0, &suites) || !program_argument(1, &checks) || !program_argument(2, &suite) { stop("Usage: forgotten-checks SUITES CHECKS NAME...", "", 2); }
+for (var i: usize = 2; program_argument(i, &suite); i++) {
     var text: ByteBuffer = default; defer bytes_dispose(&text);
-    if !path_join(&path, suites.data, file_list_name(&files, i)) || file_read_all(path.data, 1 << 20, &text) != 0 { stop("Cannot read ", path.data, 1); }
-    imports.text({data: text.data, length: text.length});
+    path.clear();
+    path.text(suites.data).text("/").text(suite.data).text(".tower");
+    if file_read_all(path.c_text(), 1 << 20, &text) != 0 { stop("Cannot read ", path.c_text(), 1); }
+    var lines = span_lines({data: text.data, length: text.length});
+    foreach (var &line in &lines) { imports.text("\n").text(*line); }
 }
-file_list_dispose(&files);
-listed(1, &checks, &files);
+imports.text("\n");
+var error = directory_list(checks.data, false, &files);
+if error != 0 { stop(file_error_text(error), checks.data, 1); }
 var count: usize = 0;
 var wanted: TextBuilder = default;
 for (var i: usize = 0 .. files.count) {
@@ -39,7 +39,7 @@ for (var i: usize = 0 .. files.count) {
     if !span_ends_with(name, "_check.tower") { continue; }
     count++;
     wanted.clear();
-    wanted.text(".").text(span_slice(name, 0, text_length(name) - text_length(".tower"))).text(";");
+    wanted.text("\nimport .crude_port.").text(span_slice(name, 0, text_length(name) - text_length(".tower"))).text(";\n");
     if !span_contains(imports.span(), wanted.span()) { stop("No suite imports this check: ", name, 1); }
 }
 if count == 0 { stop("There is no check in ", checks.data, 1); }
