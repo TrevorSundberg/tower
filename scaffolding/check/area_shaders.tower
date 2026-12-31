@@ -1,0 +1,223 @@
+import tower;
+import library.text_builder;
+import build;
+import steps;
+
+// Shader entries (library.graphics.shader) and module shaders
+// (library.graphics.shader_modules): what the compiler makes of them, and what it refuses.
+
+fn area_shaders(check: Check*): void {
+    shader_entries(check);
+    module_shaders(check);
+    shader_packages(check);
+}
+
+// Adds one row that compiles a shader. `options` comes last in the command, because a value
+// is always one word.
+fn shader_step(check: Check*, row: Step, command: u8*, options: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(command).text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower ").text(options);
+    row.run = line_text(&line);
+    step(check, row);
+}
+
+// An entry for WGSL and for SPIR-V. The compiler shows its SPIR-V to spirv-val as well, but
+// the third row does not depend on that.
+fn shader_entry(check: Check*, name: u8*, source: u8*, entry: u8*): void {
+    set(check, "shader", name); set(check, "source", source); set(check, "entry", entry);
+    shader_step(check, {name: "shaders/wgsl-{shader}", makes: "shaders/{shader}.wgsl", depfile: "{build}/shaders/{shader}.wgsl.d", ..default},
+        "{tower} {source} --target webgpu-wgsl --entry {entry}", "-o {build}/shaders/{shader}.wgsl --depfile {build}/shaders/{shader}.wgsl.d");
+    shader_step(check, {name: "shaders/spirv-{shader}", makes: "shaders/{shader}.spv", depfile: "{build}/shaders/{shader}.spv.d", ..default},
+        "{tower} {source} --target vulkan1.1 --shader-tools {spirv} --entry {entry}", "-o {build}/shaders/{shader}.spv --depfile {build}/shaders/{shader}.spv.d");
+    step(check, {name: "shaders/valid-{shader}", silent: true,
+        run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {build}/shaders/{shader}.spv", ..default});
+}
+
+fn shader_entries(check: Check*): void {
+    set(check, "cases", "{scaffolding}/tests/shader_entries");
+    shader_case(check, "sprite", "sprite_vertex");
+    shader_case(check, "sprite", "sprite_pixel");
+    shader_case(check, "field", "field");
+    shader_case(check, "filter", "screen_vertex");
+    shader_case(check, "filter", "filter_pixel");
+    shader_case(check, "filter", "hole_pixel");
+    shader_case(check, "filter", "shrink");
+    shader_case(check, "samples", "tile_vertex");
+    shader_case(check, "samples", "tile_pixel");
+    shader_case(check, "samples", "formats");
+    shader_case(check, "edges", "edges");
+    shader_case(check, "edges", "gather");
+    shader_case(check, "math", "math");
+    shader_case(check, "alias", "alias");
+    // The shaders that the library itself draws with.
+    library_shader(check, "sprite_shader", "sprite_vertex");
+    library_shader(check, "sprite_shader", "sprite_pixel");
+    library_shader(check, "line_shader", "line_vertex");
+    library_shader(check, "line_shader", "line_pixel");
+    // Each entry of refusals.tower stops with a message of its own.
+    refused_shader(check, "recursion", "A shader function cannot call itself");
+    refused_shader(check, "read_only", "This buffer is read-only");
+    refused_shader(check, "odd_uniform", "A uniform record must be a multiple of 16 bytes");
+    refused_shader(check, "small_write", "a shader writes only 32-bit buffer fields");
+    refused_shader(check, "wide", "64-bit integers are unavailable in a shader");
+    refused_shader(check, "moved", "A shader pointer must name one buffer or local");
+    refused_shader(check, "pointer_result", "A shader function cannot return a pointer");
+    refused_shader(check, "outside", "This constant index is outside the array");
+    refused_shader(check, "global", "A shader cannot read this module variable");
+    refused_shader(check, "external", "This external function is unavailable in a shader");
+    refused_shader(check, "trapping", "trap is unavailable in a shader");
+    refused_shader(check, "twice", "Two resources use this group and binding");
+    refused_shader(check, "unbound", "Each resource parameter needs one slot");
+    refused_shader(check, "not_texture", "A texture slot needs a Texture2D");
+    refused_shader(check, "too_large", "A workgroup has at most 256 invocations");
+    refused_shader(check, "returns", "A compute entry returns void");
+    refused_shader(check, "no_position", "The first varying field must be the f32_4 position");
+    refused_shader(check, "no_location", "flat names a location that this record does not have");
+    refused_shader(check, "vertex_write", "A vertex stage cannot write a buffer");
+    refused_shader(check, "vertex_sample", "sample needs screen derivatives");
+    refused_shader(check, "fragment_barrier", "workgroup_barrier needs a compute stage");
+    refused_shader(check, "infinite", "Infinity and NaN constants are unavailable");
+    refused_shader(check, "no_color", "A fragment entry takes a varying record and returns a color");
+}
+fn shader_case(check: Check*, source: u8*, entry: u8*): void {
+    set(check, "case", source);
+    shader_entry(check, entry, "{cases}/{case}.tower", entry);
+}
+fn library_shader(check: Check*, source: u8*, entry: u8*): void {
+    set(check, "case", source); set(check, "entry", entry);
+    shader_entry(check, "library-{entry}", "{scaffolding}/library/graphics/{case}.tower", entry);
+}
+fn refused_shader(check: Check*, entry: u8*, message: u8*): void {
+    set(check, "entry", entry);
+    shader_step(check, {name: "shaders/refuses-{entry}", status: 1, shows: message, reads: "{scaffolding}/library", ..default},
+        "{tower} {cases}/refusals.tower --target vulkan1.1 --shader-tools {spirv} --entry {entry} -o refused.spv", "");
+}
+
+// Every form in which the compiler writes module shaders.
+fn module_shader(check: Check*, name: u8*, source: u8*, output: u8*, options: u8*): void {
+    set(check, "shader", name); set(check, "source", source); set(check, "output", output);
+    shader_step(check, {name: "shaders/module-{shader}", makes: "module-shaders/{output}", depfile: "{build}/module-shaders/{output}.d", ..default},
+        "{tower} {cases}/{source}.tower -o {build}/module-shaders/{output} --depfile {build}/module-shaders/{output}.d", options);
+}
+// A generated Tower module: its test, which has to lie beside it, and the module as a library.
+fn generated_module(check: Check*, name: u8*, test: u8*, module: u8*, reads: u8*): void {
+    set(check, "shader", name); set(check, "test", test); set(check, "module", module);
+    step(check, {name: "shaders/module-{shader}-test", makes: "module-shaders/{module}_test.tower",
+        run: "{check} do copy {cases}/{test}_test.tower {build}/module-shaders/{module}_test.tower", ..default});
+    shader_step(check, {name: "shaders/module-{shader}-tables", makes: "tested/module-shaders-{shader}", shows: "1 test passed for",
+        depfile: "{build}/tested/module-shaders-{shader}.d", reads: reads, ..default},
+        "{tower} --test {build}/module-shaders/{module}_test.tower", "-o {build}/tested/module-shaders-{shader} --depfile {build}/tested/module-shaders-{shader}.d");
+    // A program compiles such a module as a library, where variables need values that are known early.
+    shader_step(check, {name: "shaders/module-{shader}-library", makes: "module-shaders/{module}.o", depfile: "{build}/module-shaders/{module}.o.d", ..default},
+        "{tower} {build}/module-shaders/{module}.tower --library", "-o {build}/module-shaders/{module}.o --depfile {build}/module-shaders/{module}.o.d");
+}
+
+fn module_shaders(check: Check*): void {
+    set(check, "cases", "{scaffolding}/tests/module_shaders");
+    module_shader(check, "compute-json", "compute", "compute.json", "--emit wgsl-module");
+    module_shader(check, "compute-tower", "compute", "compute_module.tower", "--emit wgsl-module");
+    module_shader(check, "compute-one", "compute", "compute_one.json", "--emit wgsl-module --one-module");
+    module_shader(check, "compute-entry", "compute", "blocks.wgsl", "--emit wgsl-module --entry blocks");
+    module_shader(check, "compute-one-tower", "compute", "compute_one.tower", "--emit wgsl-module --one-module");
+    module_shader(check, "group-1", "compute", "compute_group_1.tower", "--emit wgsl-module --entries-per-module 1");
+    module_shader(check, "group-2", "compute", "compute_group_2.tower", "--emit wgsl-module --entries-per-module 2");
+    module_shader(check, "graphics-wgsl", "graphics", "graphics.json", "--emit wgsl-module");
+    module_shader(check, "graphics-glsl", "graphics", "graphics_glsl.json", "--emit glsl-module");
+    module_shader(check, "graphics-entry", "graphics", "scene.glsl", "--emit glsl-module --entry scene");
+    generated_module(check, "compute-one", "compute_one", "compute_one", "{build}/module-shaders/compute_one.tower");
+    // One entry or two in a module must give the same tables as all in one.
+    generated_module(check, "group", "compute_groups", "compute_group_2",
+        "{build}/module-shaders/compute_one.tower {build}/module-shaders/compute_group_1.tower {build}/module-shaders/compute_group_2.tower");
+    // The same functions on the CPU.
+    shader_step(check, {name: "shaders/module-cpu", makes: "tested/module-shaders-cpu", shows: "1 test passed for",
+        depfile: "{build}/tested/module-shaders-cpu.d", ..default},
+        "{tower} --test {cases}/cpu.tower", "-o {build}/tested/module-shaders-cpu --depfile {build}/tested/module-shaders-cpu.d");
+
+    refused_module(check, "wide_group", "A compute workgroup has 1 to 1024 invocations");
+    refused_module(check, "returns_value", "A compute entry returns void");
+    refused_module(check, "doubles", "Shaders support only i32, u32, f32, bool, usize as u32");
+    refused_module(check, "traps", "Shader code cannot trap");
+    refused_module(check, "recursive", "Shader functions cannot be recursive");
+    refused_module(check, "writes_uniform", "Shader code cannot write a uniform, constant, override or input");
+    refused_module(check, "bad_input", "A fragment entry takes nothing or one FragmentInput");
+    // Wrong options. What an earlier run has written stays as it is.
+    var count = "Use --entries-per-module once";
+    var group = "--entries-per-module requires --emit wgsl-module";
+    refused_options(check, "group-0", "out.tower", count, "--emit wgsl-module --entries-per-module 0");
+    refused_options(check, "group--1", "out.tower", count, "--emit wgsl-module --entries-per-module -1");
+    refused_options(check, "group-4294967296", "out.tower", count, "--emit wgsl-module --entries-per-module 4294967296");
+    refused_options(check, "group-1x", "out.tower", count, "--emit wgsl-module --entries-per-module 1x");
+    refused_options(check, "group-twice", "out.tower", count, "--emit wgsl-module --entries-per-module 1 --entries-per-module 2");
+    refused_options(check, "group-missing", "out.tower", "Missing argument for", "--emit wgsl-module --entries-per-module");
+    refused_options(check, "group-one", "out.tower", group, "--emit wgsl-module --entries-per-module 1 --one-module");
+    refused_options(check, "group-entry", "out.tower", group, "--emit wgsl-module --entry blocks --entries-per-module 2");
+    refused_options(check, "group-glsl", "out.tower", group, "--emit glsl-module --entries-per-module 2");
+    refused_options(check, "group-json", "out.json", group, "--emit wgsl-module --entries-per-module 2");
+    refused_options(check, "group-case", "out.ToWeR", group, "--emit wgsl-module --entries-per-module 2");
+    refused_options(check, "group-object", "out.o", group, "--emit object --entries-per-module 2");
+    refused_options(check, "one-entry", "out.json", "or --one-module with wgsl-module", "--emit wgsl-module --one-module --entry blocks");
+}
+fn refused_module(check: Check*, entry: u8*, message: u8*): void {
+    set(check, "entry", entry);
+    shader_step(check, {name: "shaders/module-refuses-{entry}", status: 1, shows: message, reads: "{scaffolding}/library", ..default},
+        "{tower} {cases}/refusals.tower --emit wgsl-module --entry {entry} -o refused.wgsl", "");
+}
+fn refused_options(check: Check*, name: u8*, output: u8*, message: u8*, options: u8*): void {
+    set(check, "shader", name); set(check, "output", output);
+    shader_step(check, {name: "shaders/module-refuses-{shader}", status: 1, shows: message, reads: "{scaffolding}/library", ..default},
+        "{check} do keep {output} {output}.d -- {tower} {cases}/compute.tower -o {output} --depfile {output}.d", options);
+}
+
+// An entry in the form of one graphics API, and a description of what it binds beside it. The
+// build of an application makes one for each API that it supports.
+fn shader_packages(check: Check*): void {
+    set(check, "cases", "{scaffolding}/examples");
+    var count = "--shader-asset count --entry vertex_count";
+    shader_package(check, "count.wgsl", "shader_indirect/shaders/count", count, "--target wasm32-unknown-unknown --webidl");
+    // The computer that compiles does not matter, only the one that will draw.
+    shader_package(check, "count-linux.spv", "shader_indirect/shaders/count", count, "--target x86_64-pc-linux-gnu --api vulkan --shader-tools {spirv}");
+    shader_package(check, "count-windows.spv", "shader_indirect/shaders/count", count, "--target x86_64-pc-windows-msvc --api vulkan --shader-tools {spirv}");
+    step(check, {name: "shaders/package for Vulkan is valid", silent: true,
+        run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {build}/shader-packages/count-linux.spv", ..default});
+    step(check, {name: "shaders/package for Vulkan is the same for Windows", silent: true,
+        run: "{check} do same {build}/shader-packages/count-linux.spv {build}/shader-packages/count-windows.spv", ..default});
+    refused_package(check, "tools for the browser", "count.wgsl", "WebIDL WGSL uses the Tower compiler; omit --shader-tools",
+        "--target wasm32-unknown-unknown --webidl --shader-tools {spirv}");
+    refused_package(check, "a wrong ending", "count.wgsl", "Selected provider requires output extension .spv",
+        "--target x86_64-pc-linux-gnu --api vulkan --shader-tools {spirv}");
+    refused_package(check, "no tool for Metal", "count.metal", "Supply --metal-translator with the Tower MSL translator executable",
+        "--target arm64-apple-macos11 --api metal --shader-tools {spirv}");
+    refused_package(check, "a tool for Metal", "count.spv", "--metal-translator requires the Metal provider",
+        "--target x86_64-pc-linux-gnu --api vulkan --shader-tools {spirv} --metal-translator {tower}");
+    // Microsoft has its compiler for D3D12's format only for Windows and for x64 Linux.
+    if check.system == CheckSystem.MacOS || check.arm64 { return; }
+    shader_package(check, "mix.dxil", "shader_compute/transforms", "--shader-asset transforms --entry mix_word",
+        "--target x86_64-pc-windows-msvc --api d3d12 --shader-tools {spirv}");
+    shader_package(check, "words.dxil", "shader_compute/indexed/static/select", "--shader-asset words --symbol selected_words --indexed-storage 3:23",
+        "--target x86_64-pc-windows-msvc --api d3d12 --shader-tools {spirv}");
+    var files: u8*[2] = {"mix", "words"};
+    foreach (var file in &files) {
+        set(check, "file", file);
+        step(check, {name: "shaders/package {file}.dxil is valid", run: "{spirv}/bin/dxv{exe} {build}/shader-packages/{file}.dxil", shows: "Validation succeeded.", ..default});
+    }
+    // The buffer has the register space and the number that the command asked for.
+    step(check, {name: "shaders/package words.dxil has its place", silent: true,
+        run: "{check} do output '+ UAV * byte * r/w * U0 * u23,space3 * 1' -- {spirv}/bin/dxc{exe} -dumpbin {build}/shader-packages/words.dxil", ..default});
+}
+fn package_step(check: Check*, row: Step, command: u8*, entry: u8*, options: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("--providers {scaffolding}/library/graphics/providers/catalog.tower --jobs 1 --emit shader --shader-stage compute ").text(entry).text(" ").text(options);
+    shader_step(check, row, command, line_text(&line));
+}
+fn shader_package(check: Check*, file: u8*, source: u8*, entry: u8*, options: u8*): void {
+    set(check, "file", file); set(check, "source", source);
+    package_step(check, {name: "shaders/package {file}", makes: "shader-packages/{file} shader-packages/{file}.manifest",
+        depfile: "{build}/shader-packages/{file}.d", ..default},
+        "{tower} {cases}/{source}.tower -o {build}/shader-packages/{file} --depfile {build}/shader-packages/{file}.d", entry, options);
+}
+fn refused_package(check: Check*, name: u8*, file: u8*, message: u8*, options: u8*): void {
+    set(check, "shader", name); set(check, "file", file);
+    package_step(check, {name: "shaders/package refuses {shader}", status: 1, shows: message, reads: "{scaffolding}/library", ..default},
+        "{check} do keep {file} {file}.manifest {file}.d -- {tower} {cases}/shader_indirect/shaders/count.tower -o {file} --depfile {file}.d",
+        "--shader-asset count --entry vertex_count", options);
+}

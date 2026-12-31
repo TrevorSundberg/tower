@@ -1,0 +1,15 @@
+# The old tests of the shader compiler. See parity.tower.
+tower-shader-wgsl-edges	shaders/wgsl-edges
+tower-shader-spirv-edges	shaders/spirv-edges
+tower-shader-valid-edges	shaders/valid-edges
+tower-shader-wgsl-filter_pixel	shaders/wgsl-filter_pixel
+tower-shader-spirv-filter_pixel	shaders/spirv-filter_pixel
+tower-shader-valid-filter_pixel	shaders/valid-filter_pixel
+tower-shader-wgsl-library-sprite_vertex	shaders/wgsl-library-sprite_vertex
+tower-shader-spirv-library-sprite_vertex	shaders/spirv-library-sprite_vertex
+tower-shader-valid-library-sprite_vertex	shaders/valid-library-sprite_vertex
+tower-shader-wgsl-library-sprite_pixel	shaders/wgsl-library-sprite_pixel
+tower-shader-spirv-library-sprite_pixel	shaders/spirv-library-sprite_pixel
+tower-shader-valid-library-sprite_pixel	shaders/valid-library-sprite_pixel
+tower-shader-refuses-recursion	shaders/refuses-recursion
+tower-shader-refuses-outside	shaders/refuses-outside
