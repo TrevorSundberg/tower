@@ -48,7 +48,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         }
         if strstr(text, "Compiler host checks passed;") != null { ++profiles; }
         if strstr(text, "Expected missing Clang confirmed;") != null { restricted = true; }
-        if strstr(text, "Temporal CTest failed.") != null || strstr(text, "package checks failed.") != null
+        if strstr(text, "Driver CTest failed.") != null || strstr(text, "Temporal CTest failed.") != null
+            || strstr(text, "package checks failed.") != null
             || strstr(text, "Core lane native-artifacts interrupted") != null { return 1; }
     }
     if ferror(input) != 0 || ((early || late) && !driver) || (during && (!driver || active_drivers != 0)) || temporal != 8 || profiles != 2 || !restricted {

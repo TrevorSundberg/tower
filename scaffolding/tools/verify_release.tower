@@ -81,13 +81,21 @@ fn release_native_packages(repository: u8*, native: u8*, directory: u8*): i32 {
 
 extern fn usleep(microseconds: u32): i32;
 
+// A child can fail after printing the last test result. Report its final
+// status on every schedule so a partial success cannot pass a log check.
+fn release_ctest_status(result: ToolProcessResult, failure: u8*): i32 {
+    var status = tool_process_status(result);
+    if status != 0 { puts(failure); }
+    return status;
+}
+
 // Both CTest groups write the same LastTest.log. Run them in order.
 // Only the package checks have private outputs and can overlap either group.
 fn release_ctest(ctest: u8*, build: u8*, pattern: u8*, width: u8*, repository: u8*, native: u8*,
     directory: u8*, packages: bool, during_driver: bool*, failure: u8*): i32 {
     var args: u8*[10] = {ctest, "--parallel", width, "--test-dir", build, "-R", pattern,
         "--no-tests=error", "--output-on-failure", null};
-    if !packages { return tool_process_status(tool_process(ctest, &args[0])); }
+    if !packages { return release_ctest_status(tool_process(ctest, &args[0]), failure); }
     var child = fork();
     if child < 0 { puts(failure); return 1; }
     if child == 0 {
@@ -106,7 +114,7 @@ fn release_ctest(ctest: u8*, build: u8*, pattern: u8*, width: u8*, repository: u
         var raw: i32 = 0;
         while core_returned_slots(state, jobs) < 2 {
             var waited = waitpid(child, &raw, no_hang);
-            if waited == child { return tool_process_status(tool_process_wait_status(raw)); }
+            if waited == child { return release_ctest_status(tool_process_wait_status(raw), failure); }
             if waited < 0 {
                 if *__errno_location() == interrupted { continue; }
                 perror("Waiting for driver CTest"); return 1;
@@ -117,8 +125,7 @@ fn release_ctest(ctest: u8*, build: u8*, pattern: u8*, width: u8*, repository: u
         puts("Running native packages alongside driver CTest with two returned sanitizer slots"); fflush(null);
     }
     var result = release_native_packages(repository, native, directory);
-    var status = tool_process_status(tool_process_wait(child));
-    if status != 0 { puts(failure); }
+    var status = release_ctest_status(tool_process_wait(child), failure);
     return status != 0 ? status : result;
 }
 
