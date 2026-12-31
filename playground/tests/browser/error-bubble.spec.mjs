@@ -14,11 +14,20 @@ test('error bubble connects to the marked text at both corners, across wide and 
   await page.keyboard.insertText(initial);
   await expect.poll(()=>savedSource(page)).toBe(initial);
   await expect(page.locator('#status')).toContainText('Complete');
-  const columns=await page.locator('#editor .cm-line').first().evaluate(line=>{
+  const measure=()=>page.locator('#editor .cm-line').first().evaluate(line=>{
     const style=getComputedStyle(line), canvas=document.createElement('canvas'), context=canvas.getContext('2d');
     context.font=style.font;
-    return Math.floor((line.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight))/context.measureText('M').width);
+    const room=line.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight), width=context.measureText('M').width;
+    return {columns:Math.floor(room/width),rest:room%width};
   });
+  // The last column ends anywhere within a letter's width of the edge, depending on the font. Narrow the page
+  // until it ends close to the edge, because the bubble has another shape there.
+  let {columns,rest}=await measure();
+  while(rest>3){
+    const {width,height}=page.viewportSize();
+    await page.setViewportSize({width:width-Math.ceil(rest-3),height});
+    ({columns,rest}=await measure());
+  }
   for(const [name,text] of [
     ['left','bad'],
     ['right',' '.repeat(Math.max(0,columns-3))+'bad'],
