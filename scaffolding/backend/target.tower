@@ -122,6 +122,8 @@ export fn backend_open_codegen_cpu(triple: u8*, codegen: BackendCodegen, cpu: u8
     LLVMSetTarget(b.module, triple);
     LLVMSetModuleDataLayout(b.module, b.layout);
     b.builder = LLVMCreateBuilderInContext(b.context);
+    var x64 = backend_prefix(triple, "x86_64-");
+    b.rounds = b.wasm || backend_arm64_target(triple) || (x64 && !backend_equal(cpu, "generic"));
     b.x64_gnu = backend_x64_gnu_target(triple);
     b.scoped_x64_float = b.x64_gnu || backend_x64_windows_target(triple);
     return b;
@@ -202,7 +204,7 @@ fn backend_feature_known(triple: u8*, name: u8*, length: usize): bool {
     var count: usize = 0;
     if backend_prefix(triple, "wasm") { names = &wasm[0]; count = countof(wasm); }
     if backend_prefix(triple, "x86_64") { names = &x86[0]; count = countof(x86); }
-    if backend_prefix(triple, "aarch64") || backend_prefix(triple, "arm64") { names = &arm[0]; count = countof(arm); }
+    if backend_arm64_target(triple) { names = &arm[0]; count = countof(arm); }
     for (var i: usize = 0; i < count; i++) {
         if backend_length(names[i]) == length && strncmp(names[i], name, length) == 0 { return true; }
     }
@@ -253,7 +255,7 @@ fn backend_simd128_flag(spelling: u8*, size: usize): bool {
 export fn backend_simd128_target(b: Backend*, features: u8*): bool {
     if b == null || backend_failed(b) { return false; }
     var triple = LLVMGetTarget(b.module);
-    if !b.wasm { return backend_prefix(triple, "x86_64") || backend_prefix(triple, "aarch64") || backend_prefix(triple, "arm64"); }
+    if !b.wasm { return backend_prefix(triple, "x86_64") || backend_arm64_target(triple); }
     var simd128 = false;
     var start: usize = 0;
     var length = backend_length(features);
@@ -272,7 +274,7 @@ export fn backend_set_target_features(b: Backend*, features: u8*): bool {
     if b == null || backend_failed(b) || b.source_root != null || b.raw != null || b.optimized != null || b.object != null { return false; }
     var triple = LLVMGetTarget(b.module);
     var simd128 = false;
-    var rounding = false;
+    var rounds = b.rounds;
     var start: usize = 0;
     var length = backend_length(features);
     while start < length {
@@ -287,13 +289,13 @@ export fn backend_set_target_features(b: Backend*, features: u8*): bool {
         if backend_simd128_flag(features + start, end - start) {
             simd128 = sign == *"+";
         }
-        // SSE4.1 and later add vector rounding; earlier x86 would call libm.
+        // SSE4.1 and later round. Before it LLVM would call libm.
         var named = features + start + 1;
         var width = end - start - 1;
         if (width == 6 && strncmp(named, "sse4.1", 6) == 0) || (width == 6 && strncmp(named, "sse4.2", 6) == 0)
             || (width == 3 && strncmp(named, "avx", 3) == 0) || (width == 4 && strncmp(named, "avx2", 4) == 0)
             || (width == 7 && strncmp(named, "avx512f", 7) == 0) {
-            rounding = sign == *"+";
+            rounds = sign == *"+";
         }
         start = end + 1;
     }
@@ -333,13 +335,11 @@ export fn backend_set_target_features(b: Backend*, features: u8*): bool {
         b.machine = machine;
     }
     b.simd = BackendSimd.Off;
-    var arm = backend_prefix(triple, "aarch64") || backend_prefix(triple, "arm64");
     if b.execution_profile == BackendExecutionProfile.Ordinary {
         if b.wasm { b.simd = simd128 ? BackendSimd.Wasm : BackendSimd.Scalar; }
-        if backend_prefix(triple, "x86_64") || arm { b.simd = BackendSimd.Generic; }
+        // Keep in step with backend_simd128_target, which the driver asks first.
+        if backend_prefix(triple, "x86_64") || backend_arm64_target(triple) { b.simd = BackendSimd.Generic; }
     }
-    // Keep in step with backend_simd128_target, which the driver asks first.
-    // Wasm has scalar f32/f64 ceil, floor, trunc and nearest even without simd128.
-    b.simd_round = b.wasm || arm || rounding;
+    b.rounds = rounds;
     return true;
 }

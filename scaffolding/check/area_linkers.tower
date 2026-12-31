@@ -236,11 +236,13 @@ fn small_programs(check: Check*): void {
     small_programs_for(check, "windows", "x64", "x86_64-pc-windows-msvc");
 }
 fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void {
-    var programs: SmallProgram[3] = {
+    var programs: SmallProgram[4] = {
         // It and an archive call each other.
         {"foreign", "tests/linking", "{build}/linkers/{target-system}/foreign.a", "33\ntrue\ntrue\n42\n42\n18446744073709551615\n0\ntrue\n5\n42"},
         {"memory", "examples/memory", null, "5\n84\n42"},
-        {"collections", "examples/collections", null, "30\n20\n10\n10\n20\n30"}
+        {"collections", "examples/collections", null, "30\n20\n10\n10\n20\n30"},
+        // Without instructions that round, no function of a library may be missing.
+        {"rounding", "../distribution/checks/rounding", null, "42"}
     };
     set(check, "target-system", os);
     set(check, "processor", processor);
@@ -272,8 +274,10 @@ fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bo
     runs_there(check, "linkers/{target-system}/{small-file}", program.prints);
     target_unit(check, program.source, "linkers/{target-system}-lld/{small}", false);
     line.clear();
+    // An object with floating point numbers asks for _fltused, a name in Visual C++'s library. No
+    // code uses it, so only LLD needs an answer.
     line.text(linux ? "{llvm}/bin/ld.lld{exe} -static --build-id=none -e _start -o {build}/linkers/{target-system}-lld/{small-file}"
-        : windows ? "{llvm}/bin/lld-link{exe} /nologo /entry:mainCRTStartup /subsystem:console /machine:x64 /timestamp:0 /out:{build}/linkers/{target-system}-lld/{small-file} {build}/targets/kernel32.lib"
+        : windows ? "{llvm}/bin/lld-link{exe} /nologo /entry:mainCRTStartup /subsystem:console /machine:x64 /timestamp:0 /alternatename:_fltused=mainCRTStartup /out:{build}/linkers/{target-system}-lld/{small-file} {build}/targets/kernel32.lib"
         : "{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -e _main -o {build}/linkers/{target-system}-lld/{small-file} {build}/targets/libSystem.tbd");
     line.text(" {build}/linkers/{target-system}-lld/{small}.o {build}/targets/{triple}-runtime.o");
     if program.links != null { line.text(" ").text(program.links); }

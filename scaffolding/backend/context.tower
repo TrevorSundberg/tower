@@ -130,8 +130,7 @@ struct Backend {
     simd_record: void*; // The SimdLowering attribute record bound by the library witness.
     simd_records: vector(void*); // 16-byte vector records whose locals receive the SROA hint.
     simd_fields: vector(void*); // Field addresses of those records (simd_coalesce_fields).
-    simd_round: bool; // Vector ceil/floor/trunc/nearest have instructions (SSE4.1, NEON, wasm simd128); otherwise reference bodies.
-    x64_without_libm: bool; // A standalone session links a generic x64 executable, on every system without a math library.
+    rounds: bool; // The target has instructions for ceil, floor, trunc and nearest (SSE4.1, arm64, wasm). Else their Tower bodies run.
     reload: BackendReloadPlan*; // Borrowed through lowering; see backend_enable_reload.
     reload_slots: vector(BackendAssociation); // Host: dynamic function -> slot global.
     size_pipeline: bool; // Browser Wasm libraries run the Os pipeline for cold and edited units alike.

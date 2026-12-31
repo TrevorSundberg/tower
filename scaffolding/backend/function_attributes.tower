@@ -200,10 +200,9 @@ fn backend_link_module(b: Backend*, n: FoundationNode*, records: FunctionAttribu
     return true;
 }
 
-// Generic x64 predates SSE4.1. These scalar intrinsics can become calls to
-// libm, which the standalone linkers do not have, and macOS 11 lacks roundeven
-// altogether. Their Tower bodies already implement the same rounding rules for
-// the interpreter.
+// Generic x64 has no SSE4.1. LLVM would call C's math library for these scalar intrinsics.
+// Programs that stand alone have none, and Windows and macOS 11 lack roundeven altogether.
+// The Tower bodies, which the interpreter runs, follow the same rules.
 fn backend_portable_rounding(name: u8*, function: void*, signature: void*): bool {
     if LLVMCountParams(function) != 1 { return false; }
     var result = LLVMGetReturnType(signature);
@@ -251,7 +250,7 @@ fn backend_intrinsic_body(b: Backend*, n: FoundationNode*, function: void*, reco
         backend_text(&b.error, bytes.data);
         return false;
     }
-    if b.x64_without_libm && backend_portable_rounding(bytes.data, function, type) {
+    if !b.rounds && backend_portable_rounding(bytes.data, function, type) {
         backend_enum_attribute(b, function, "alwaysinline");
         return false;
     }

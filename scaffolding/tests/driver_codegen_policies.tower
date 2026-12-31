@@ -458,6 +458,15 @@ fn driver_policies_intrinsics(compiler: u8*): void {
     driver_policies_text("driver intrinsics.ll", "@llvm.fptoui.sat.i64.f64(", true);
     driver_policies_text("driver intrinsics.ll", "@llvm.launder.invariant.group.p0(", true);
     driver_policies_text("driver intrinsics.ll", "@tower.fn.", false);
+    // x64 rounds with an instruction since SSE4.1. Without it the Tower body stays, because LLVM
+    // would call a library.
+    var options: u8*[6] = { "--cpu", "generic", "--cpu", "x86-64-v2", "--target-features", "+sse4.1" };
+    for (var at: usize = 0; at < countof(options); at += 2) {
+        driver_check(driver_policies_target(compiler, "driver intrinsics.tower", "x86_64-unknown-linux-gnu", "llvm-optimized",
+            "driver intrinsics.ll", &options[at], 2) == 0, options[at + 1]);
+        driver_policies_text("driver intrinsics.ll", "@llvm.sqrt.f32(", true);
+        driver_policies_text("driver intrinsics.ll", "@llvm.floor.f64(", at != 0);
+    }
     var unknown: u8*[3] = { "import tower;", "import library.link_name;",
         "[llvm_intrinsic(\"llvm.no.such.thing\")] export fn f(x: i32): i32 { return x; }" };
     driver_policies_failure(compiler, "driver intrinsic unknown.tower", &unknown[0], countof(unknown), &none[0], 0,

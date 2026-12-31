@@ -112,7 +112,7 @@ fn simd_lowering_of(b: Backend*, n: FoundationNode*): SimdRequest {
     var op = lowering.operation;
     // Without vector registers simd128_enabled() keeps its reference body: false.
     if b.simd == BackendSimd.Scalar && op == SimdOperation.Enabled { return none; }
-    if !b.simd_round && (op == SimdOperation.Ceiling || op == SimdOperation.Floor || op == SimdOperation.Truncate || op == SimdOperation.Nearest) {
+    if !b.rounds && (op == SimdOperation.Ceiling || op == SimdOperation.Floor || op == SimdOperation.Truncate || op == SimdOperation.Nearest) {
         return none;
     }
     return lowering;

@@ -51,6 +51,25 @@ test() {
     assert(float_math_same64(f64_floor(4503599627370497.0), 4503599627370497.0), "a large integral f64 stays");
 }
 
+// Every quarter from -10.25 to 10.25 against whole numbers. A result has the sign of the value, zero too.
+test() {
+    for (var quarters: i32 = -41 .. 42) {
+        var down = quarters >> 2; var up = (quarters + 3) >> 2; var rest = quarters & 3;
+        var near = rest < 2 || (rest == 2 && (down & 1) == 0) ? down : up;
+        var inward = quarters < 0 ? up : down;
+        var narrow = convert(f32, quarters) * 0.25; var wide = convert(f64, quarters) * 0.25;
+        float_math_rounded(quarters, down, f32_floor(narrow), f64_floor(wide));
+        float_math_rounded(quarters, up, f32_ceil(narrow), f64_ceil(wide));
+        float_math_rounded(quarters, inward, f32_trunc(narrow), f64_trunc(wide));
+        float_math_rounded(quarters, near, f32_nearest(narrow), f64_nearest(wide));
+    }
+}
+fn float_math_rounded(quarters: i32, wanted: i32, narrow: f32, wide: f64): void {
+    assert(narrow == convert(f32, wanted) && wide == convert(f64, wanted), "a quarter rounds to this number");
+    var sign: u32 = quarters < 0 ? 1 : 0;
+    assert(bits(u32, narrow) >> 31 == sign && bits(u64, wide) >> 63 == convert(u64, sign), "and keeps its sign");
+}
+
 // Roots and magnitudes in f64, and the magnitude of a negative NaN.
 test() {
     assert(float_math_same64(f64_sqrt(2.0), float_math_f64(4609047870845172685)), "a correctly rounded f64 root");
