@@ -61,6 +61,8 @@ Functions, typed parameters, calls, returns, storage, operations and control flo
 belong here. Tower rules and replacements build richer surface languages above it.
 The Tower graph is the shared typed representation consumed by the interpreter
 and the LLVM backend; LLVM does not define Tower's language semantics.
+[Tower's instructions](tower-instructions.md) describes the list that the
+optimizer and every output will read in LLVM's place.
 
 Built-ins use ordinary call grammar: `print(5)`, `alloc(u8, 100)`,
 `realloc(u8, p, 200)`, `free(p)`, `copy(dst, src, count)`,
