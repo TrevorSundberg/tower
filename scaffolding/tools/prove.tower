@@ -321,7 +321,7 @@ fn usage(): void {
     puts("At startup, use usize literals or copies in fresh variables. You can pass saved results to later calls.");
     puts("Print each result or a copy of it once, in call order. You can save several results before printing.");
     puts("Use --held-entry to keep a shared reference to one initialized word during an inventory call.");
-    puts("Pass the open shelf count, source and destination directly as three usize literals.");
+    puts("Use three usize literals or initialize one usize local just before the call, leave it unchanged and use it in exactly one argument.");
     puts("Print the call result, then the saved word. Put defer free inside each non-null branch.");
     puts("This checks one source file at a time. Both targets must use the same words, query and arguments.");
     puts("I/O formatting and the runtime remain outside the proof.");

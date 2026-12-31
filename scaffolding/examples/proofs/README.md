@@ -160,6 +160,9 @@ after the export name, before options such as `--lean-bin`.
   Print each result or one of its copies exactly once, in call order.
   You can make several calls before printing the first result.
 
+For a caller that saves the address of one price across one inventory
+call, see [`--held-entry`](#keep-a-price-across-an-inventory-call).
+
 **Try five shelves.** Follow the [setup](#check-an-array-program-with-one-command)
 through the build step. In [five_shelves](stronghold_access/five_shelves.tower)
 the array holds five words. Each caller chooses how many shelves to open.
@@ -472,9 +475,10 @@ print(active_inventory(4, 1, 0));
 print(*regular);
 ```
 
-For this example, both the Stronghold profile and `--held-entry` require
-three `usize` literals in the caller’s `active_inventory` call. Here `4`
-is the number of open shelves, `1` is the source and `0` is the destination.
+The first argument opens four shelves. The second selects shelf 1 as
+the source and the third selects shelf 0 as the destination. You can
+replace any one of these literals with a fresh `usize` local. Initialize
+it to a literal just before the call, leave it unchanged and use it once.
 
 Inside `copy_stock`, keep `shelf.can_transfer(active, source, destination)`.
 The guard must use the length passed to the helper. With four shelves
@@ -510,6 +514,54 @@ the source and printed Foundation in a sequential model. They check
 the read through `regular`, both allocation decisions, the words
 passed to `print` and one release for each successful allocation.
 The proof command does not run the program.
+
+**Try a named shelf.** Keep `var regular = &prices[0];` and
+`print(*regular);`. Replace just `print(active_inventory(4, 1, 0));`
+with these two lines.
+
+```tower
+var from_shelf: usize = 1;
+print(active_inventory(4, from_shelf, 0));
+```
+
+Rerun both commands. With both allocations granted you still get **3**
+then **17**. If inventory allocation fails you get **0** then **17**.
+If price allocation fails the caller skips both prints.
+
+Try each edit separately, starting from the two lines above. The numbers
+assume both allocations succeed.
+
+| Edit | Expected behavior |
+| --- | --- |
+| Rename both occurrences of `from_shelf` to `FromShelf` | 3 then 17 |
+| Change just the initializer to `2` | 19 then 17 |
+| Insert `from_shelf = 2;` after the declaration | Rejected before execution |
+
+To fix the last edit, remove the assignment and set the initializer to
+`2`. Stronghold also rejects a missing initializer or using the local twice.
+
+**Open one more shelf.** Replace the two lines with the following.
+
+```tower
+var open_shelves: usize = 3;
+print(active_inventory(open_shelves, 3, 0));
+```
+
+Rerun both commands after each edit. With both allocations granted,
+only shelves 0 through 2 are open. The guard skips the copy from shelf 3,
+so you get **7** then **17**. Change just the initializer to `4`. Shelf 3
+now supplies 23 to shelf 0, so you get **23** then **17**.
+
+You can also name the destination. Replace the two lines again.
+
+```tower
+var to_shelf: usize = 2;
+print(active_inventory(4, 1, to_shelf));
+```
+
+With both allocations granted you get **7** then **17** again. This time
+the copy runs, but it updates shelf 2 and the function returns shelf 0.
+Replace both lines with the original three-literal call before moving on.
 
 **Try five shelves.** The allocation sets the capacity. The first
 argument says how many shelves are open for this call. To use the
@@ -553,6 +605,9 @@ satisfies the model’s checks. The requests and stock can differ.
 Each run starts on its own heap. The command takes one program at a time.
 Within one proof, all four views must agree on the price, the arguments,
 the queried shelf and every initial count, including unused shelves.
+They must also agree on which argument, if any, reads the copy of the
+initialized local. Even if the count and source are both 3, moving the
+read from one to the other in just one view fails this check.
 
 **Try a rejection.** Once the five-shelf version passes, remove just
 `levels[4] = 31;` and repeat the profile check. Stronghold should stop

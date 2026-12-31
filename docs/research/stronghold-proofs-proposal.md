@@ -26789,3 +26789,85 @@ removed.
 It trusts the compiler projection, definitions and both kernels. General
 borrow checking, profile soundness, native lowering, runtime behavior
 and text formatting remain open.
+
+### 2026-12-30 · Does the call read the right local when values agree?
+
+**Decision.** Extend [the saved-price caller](../../scaffolding/examples/proofs/README.md#keep-a-price-across-an-inventory-call)
+to accept one unchanged `usize` local as the count, source or destination.
+The other two arguments are literals. Initialize the local with a literal
+immediately before the call and use it once. A reassignment, missing
+initializer or second read fails admission. This supersedes the literal
+restriction in the original entry above.
+
+**Connection to execution.** The [profile](../../scaffolding/stronghold/array_owner.tower)
+checks both declaration identities. The named caller has 15 slots
+instead of 13, including the compiler's temporary. Its larger frame
+counts toward the stack limit. The [projector](../../scaffolding/tests/proof_lean_held_entry.tower)
+measures 56 words instead of 47 and follows that temporary into exactly
+one parameter. The [proof](../../scaffolding/tests/proof_lean_saved_loan.tower)
+recovers the position from the measured operand tags and rechecks the
+entire encoding. A shared operand definition drives the encoding and
+the call. The rules derive both new stores and the reads from the state
+after capturing the price's address. They establish that clearing
+each new declaration acts on previously empty bytes. After preparing
+the result slot, all three argument reads still return the requested
+values. The saved price stays live through every modeled nested loan
+and heap step until its last read. Every successful allocation is retired.
+
+**Repeat.** Follow the guide above with Lean 4.37.0 and run both the
+interpreter and the separate `tower-prove` command after each edit.
+Start with the four-shelf file and replace the inventory print.
+
+```tower
+var open_shelves: usize = 3;
+print(active_inventory(open_shelves, 3, 0));
+```
+
+On successful allocations the guard skips the copy and prints 7 then
+17. With 4 open the copy runs and prints 23 then 17. With 5 requested
+the successful call prints 0 then 17, just like inventory allocation
+failure. The same output hides distinct release obligations. Denying
+the outer allocation skips the call, the local reads and both prints.
+
+**Evidence.** The source-only intermediate experiment in
+`stronghold-resume-results/projection-1107` first admitted a local only
+as the source shelf. Its public command completed both kernel checks
+for 5,301 declarations in 1,253.56 s at idle priority during a build.
+This separate proof run is outside the Jenkins recipe. It reproduced
+the independently emitted proof, export and both checker reports byte
+for byte. The stale shelf 1 claim failed against shelf 2.
+
+The general rule in `stronghold-resume-results/projection-1108` passed
+17 positive and 11 negative admission probes per width. All nine focused
+proof tests passed in 46.04 s. Lean reported 757 shared declarations and
+five checked results per client free of axioms. Lean replay and the Tower
+checker with one and four workers accepted eight programs with 5,323
+declarations each. Each export required the public theorem and 85
+supporting names, including `Shelf.selectedFits`, `Shelf.arguments`
+and `Shelf.reads`. The eight single-view swaps between calls with equal
+count and source failed at `sameInputs`. The component views still
+checked on their own. Two separate proof clients established the exact
+three reads and physical call for each supplier on both widths and
+both printed views, with 5,338 declarations each. Two others checked
+the distinct allocation outcomes for counts 5 and 4, with 5,335 and
+5,331 declarations. Changing 5 to 4 while claiming a granted call
+still prints 0 failed.
+
+**Driver time.** The prior cold local qualification reached 231 of
+234 browser checks in 900 s. Reusing verified inputs on the identical
+tree and base passed the entire recipe in 815.286 s. For this increment
+[the driver](../../scaffolding/tests/driver_stronghold.tower) shares one
+two-word setup for three positive cases. They cover a branch-local read
+after a write, repeated reads across a disjoint write, and two copied
+readers surviving a conditional update to the other element. Reset the
+starting prices between cases. The shared run reproduced all 13 output
+words and the edited 12-word transcript, rejected the stale expectation,
+and caught an out-of-bounds edit in source and printed Foundation.
+All separate negative checks and worker settings remain. The change
+saves four process launches. No full-build speedup is inferred.
+
+**Limits.** The proofs concern sequential Foundation and rely on the
+typed projection, model and kernels. Profile admission does not run
+the proof command. General borrow inference, arbitrary argument
+expressions, concurrency, native lowering and runtime behavior remain
+outside this result.

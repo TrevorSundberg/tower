@@ -29,24 +29,30 @@ fn dispose_held_code(code: OwnerCode*): void {
     code.positions.dispose();
 }
 
-// Held.Exact permits two orders for the thirteen declarations. Use the
-// checker to distinguish those orders, then emit the actual physical IDs.
+// Source reserves the named locals before its temporaries. Printed
+// Foundation declares slots in execution order. Check both physical tables.
 fn held_layout(code: OwnerCode*, frame: FoundationNode*, printed: bool, w: u32): bool {
-    if !code.leading_empty || code.positions.length != 0 || code.slots != 13
-        || code.ids.length != 13 || code.rows.length != 47 || frame.frame_size != 13*w
-        || frame.locals.length != 13 { return false; }
-    for (var i: usize = 0 .. 13) {
+    var named: usize = code.shelf == null ? 0 : 1;
+    var shelf: usize = printed ? 9 : 2;
+    var answer = 9+2*named;
+    var slots = answer+4;
+    if !code.leading_empty || code.positions.length != 0 || code.slots != slots
+        || code.ids.length != slots || code.rows.length != 47+9*named || frame.frame_size != slots*w
+        || frame.locals.length != slots || (named != 0 && frame.locals.data[shelf] != code.shelf) { return false; }
+    for (var i: usize = 0 .. slots) {
         var id = i;
-        if !printed && i < 9 {
-            if i == 0 { id = 2; }
+        if !printed && i < 9+named {
+            if i == 0 { id = 2+named; }
             else if i == 1 { id = 0; }
             else if i == 8 { id = 1; }
-            else { id = i+1; }
+            else if i == 9 { id = shelf; }
+            else { id = i+1+named; }
         }
         if code.ids.data[i] != convert(u64, id) { return false; }
         var local = sem_get(frame.locals.data[i]);
-        var flag = i == (printed ? 3 : 4);
-        var ptr: u32 = flag || i == 9 || i == 11 ? 0 : 1;
+        var flag = i == (printed ? 3 : 4+named);
+        var argument = named != 0 && (i == shelf || i == 10);
+        var ptr: u32 = flag || argument || i == answer || i == answer+2 ? 0 : 1;
         if local.index != i || local.byte_offset != i * w
             || !owned_element_type(&local.type, w, flag ? SBool : SUSize, ptr) { return false; }
     }
@@ -57,14 +63,42 @@ fn held_layout(code: OwnerCode*, frame: FoundationNode*, printed: bool, w: u32):
 // The first store, active invocation and both print sites are kept distinct.
 fn held_operands(h: HeldCall*, caller: OwnerCode*, branch: ArrayProjection*, owner: OwnerCode*): bool {
     var row = caller.rows.data;
+    var named = h.local_argument != 0;
+    if h.local_argument > 3 || named != (h.source_local != null) || named != (h.source_copy != null)
+        || caller.shelf != h.source_local
+        || caller.rows.length != (named ? 56 : 47) { return false; }
+    // The local adds a six-word declaration and a three-word copy. Its
+    // position comes from the call edge even when all three values agree.
+    var rhs = sem_get(sem_get(h.answer).value);
+    if rhs.kind != KCall || rhs.binding != h.target || rhs.items.length != 3 || rhs.items.data == null { return false; }
+    var call = &row[22];
+    if named {
+        var shelf = sem_get(h.source_local);
+        var copy = sem_get(h.source_copy);
+        if !array_literal(shelf.value, h.width, SUSize)
+            || copy.index != 10 || !array_refers(copy.value, h.source_local, h.width, SUSize, 0)
+            || row[22] != KDeclare || row[23] != shelf.index || row[24] != shelf.byte_offset
+            || row[25] != KOperand || row[26] != 0 || row[27] != sem_get(shelf.value).bits
+            || row[28] != KOperand || row[29] != copy.index || row[30] != shelf.index { return false; }
+        call = &row[31];
+    }
+    var values: u64[3] = {h.length,h.source,h.destination};
+    for (var i: usize = 0 .. 3) {
+        var arg = rhs.items.data[i];
+        var pair = &call[4+2*i];
+        if h.local_argument == convert(u32, i+1) {
+            if !array_refers(arg, h.source_copy, h.width, SUSize, 0)
+                || pair[0] != 0 || pair[1] != 10 || row[27] != values[i] { return false; }
+        } else if !array_literal(arg, h.width, SUSize) || sem_get(arg).bits != values[i]
+            || pair[0] != 1 || pair[1] != values[i] { return false; }
+    }
     if branch.branch[0] != sem_get(h.allocation).index || branch.branch[2] != sem_get(h.owner).index
         || branch.branch[7] != 0 || branch.branch[8] != branch.branch[9]
         || row[0] != 1 || row[11] != h.initial || row[20] != sem_get(h.saved).index
-        || row[23] != sem_get(h.answer).index || row[24] != sem_get(h.target).index
-        || row[25] != 3 || row[26] != 1 || row[27] != h.length || row[28] != 1
-        || row[29] != h.source || row[30] != 1 || row[31] != h.destination
-        || row[33] != row[23] || row[36] != row[20] || row[38] != sem_get(h.read).index
-        || row[41] != row[38] || row[44] != branch.branch[2] { return false; }
+        || call[0] != KCall || call[1] != sem_get(h.answer).index || call[2] != sem_get(h.target).index
+        || call[3] != 3
+        || call[11] != call[1] || call[14] != row[20] || call[16] != sem_get(h.read).index
+        || call[19] != call[16] || call[22] != branch.branch[2] { return false; }
     if owner.rows.length < 4 || owner.rows.data[3] != h.callee.count
         || h.callee.count != h.stock.length || (owner.rows.length-4)/11 < h.stock.length { return false; }
     for (var i: usize = 0 .. h.stock.length) {
@@ -142,6 +176,7 @@ fn project_held_view(view: HeldEntryView*, request: HeldEntryRequest*, w: u32, p
         return heap_problem("Expected the checked inventory, helper and guard declarations.");
     }
     view.caller.active = true;
+    view.caller.shelf = h.source_local;
     view.owner.active = true;
     view.inner.active = true;
     view.inner.slots = child.locals.length;
@@ -170,12 +205,58 @@ fn held_pair(request: HeldEntryRequest*, w: u32, text: ByteBuffer*, source: Held
 
 fn same_held_inputs(a: HeldCall*, b: HeldCall*): bool {
     if a.initial != b.initial || a.length != b.length || a.source != b.source
+        || a.local_argument != b.local_argument
         || a.destination != b.destination || a.callee.output != b.callee.output
         || a.stock.length != b.stock.length { return false; }
     for (var i: usize = 0 .. a.stock.length) {
         if a.stock.data[i] != b.stock.data[i] { return false; }
     }
     return true;
+}
+
+// Move the read to another parameter and exchange the two producing
+// literals. All three argument values stay fixed. The new tree is valid
+// on its own, but must disagree with the earlier view and its call rows.
+fn held_move_local(view: HeldEntryView*, next: usize): bool {
+    var h = &view.held;
+    var args = sem_get(sem_get(h.answer).value).items.data;
+    var index = convert(usize,h.local_argument-1);
+    var read = args[index];
+    var literal = args[next];
+    var initial = sem_get(sem_get(h.source_local).value);
+    var other = sem_get(literal);
+    var x = initial.bits;
+    var y = other.bits;
+    initial.bits = y;
+    other.bits = x;
+    args[index] = literal;
+    args[next] = read;
+    defer { args[index] = read; args[next] = literal; initial.bits = x; other.bits = y; }
+    var moved: HeldCall = default;
+    defer clear_held_call(&moved);
+    var code: OwnerCode = {active:true, shelf:h.source_local, ..default};
+    defer dispose_held_code(&code);
+    var budget = frontend_units_work_budget(view.batch);
+    var at: usize = 0;
+    return stronghold_check_program(h.program, h.width, budget, &at, null) == null
+        && stronghold_admit_with_held(h.program, h.width, budget, &at, null, null, null, &moved) == null
+        && moved.local_argument == convert(u32,next+1) && moved.source_copy == h.source_copy
+        && moved.length == h.length && moved.source == h.source && moved.destination == h.destination
+        && !same_held_inputs(h, &moved) && !held_operands(&moved, &view.caller, &view.branch, &view.owner)
+        && project_owner_code(&code, sem_get(h.root))
+        && held_operands(&moved, &code, &view.branch, &view.owner);
+}
+
+fn held_view_controls(view: HeldEntryView*): bool {
+    var h = &view.held;
+    if h.local_argument != 0 {
+        for (var i: usize = 0 .. 3) {
+            if h.local_argument != convert(u32,i+1) && !held_move_local(view, i) {
+                return held_failure(h, "moved local argument");
+            }
+        }
+    }
+    return held_entry_controls(h, frontend_units_work_budget(view.batch), &view.caller);
 }
 
 fn emit_held_view(view: HeldEntryView*): bool {
@@ -229,15 +310,16 @@ fn held_shelf_edit(text: ByteBuffer*, original: u8*, cursor: u8**, before: u8*, 
     return true;
 }
 
-fn held_shelf_view(view: HeldEntryView*, one: bool, label: u8*): bool {
+fn held_shelf_view(view: HeldEntryView*, count: usize, label: u8*): bool {
     var h = &view.held;
     var owner = sem_get(h.target);
     var stock: u64[5] = {7, 3, 19, 23, 31};
-    var count: usize = one ? 1 : 5;
-    var slots: u32 = one ? 21 : 29;
-    if h.callee.count != count || h.stock.length != count || h.initial != 17
-        || h.length != count || h.source != count-1 || h.destination != 0 || h.callee.output != 0
-        || view.owner.slots != convert(usize, slots) || owner.locals.length != convert(usize, slots)
+    var named = count == 4;
+    var slots: usize = 19+2*count;
+    if count == 0 || count > countof(stock) || h.callee.count != count || h.stock.length != count || h.initial != 17
+        || h.local_argument != (named ? 2 : 0) || h.length != count || h.source != (named ? 1 : count-1)
+        || h.destination != 0 || h.callee.output != 0
+        || view.owner.slots != slots || owner.locals.length != slots
         || owner.frame_size != slots*h.width || view.inner.slots != 14 || view.inner.ids.length != 14
         || sem_get(h.callee.invocation.binding).parameters.length != 4 { return false; }
     for (var i: usize = 0 .. count) {
@@ -249,24 +331,25 @@ fn held_shelf_view(view: HeldEntryView*, one: bool, label: u8*): bool {
         if view.inner.ids.data[i] != convert(u64, id) { return false; }
     }
     // Four helper arguments must not be mistaken for four allocated words.
-    if read_active_slots(h.program, owner, h.callee.invocation.binding, h.callee.bound, h.width, 4, false) {
+    if !named && read_active_slots(h.program, owner, h.callee.invocation.binding, h.callee.bound, h.width, 4, false) {
         return heap_problem("The exporter accepted four shelves for a different allocation.");
     }
-    if !held_entry_controls(h, frontend_units_work_budget(view.batch), &view.caller) { return false; }
+    if !held_view_controls(view) { return false; }
     lean_text("namespace "); puts(label);
     if !emit_held_view(view) { return false; }
     lean_text("end "); puts(label);
     return true;
 }
 
-fn held_shelf_pair(request: HeldEntryRequest*, text: ByteBuffer*, one: bool, w: u32): bool {
+fn held_shelf_pair(request: HeldEntryRequest*, text: ByteBuffer*, count: usize, w: u32): bool {
     var source: HeldEntryView = default;
     var printed: HeldEntryView = default;
     defer dispose_held_view(&source);
     defer dispose_held_view(&printed);
     return held_pair(request, w, text, &source, &printed)
-        && held_shelf_view(&source, one, w == 4 ? "Narrow" : "Wide")
-        && held_shelf_view(&printed, one, w == 4 ? "Printed.Narrow" : "Printed.Wide");
+        && same_held_inputs(&source.held, &printed.held)
+        && held_shelf_view(&source, count, w == 4 ? "Narrow" : "Wide")
+        && held_shelf_view(&printed, count, w == 4 ? "Printed.Narrow" : "Printed.Wide");
 }
 
 fn held_shelf_example(request: HeldEntryRequest*, original: u8*, one: bool): bool {
@@ -285,8 +368,25 @@ fn held_shelf_example(request: HeldEntryRequest*, original: u8*, one: bool): boo
         || !bytes_append(&text, cursor, strlen(cursor)+1) { return false; }
     text.length--;
     puts(one ? "namespace OneShelf" : "namespace FiveShelves");
-    if !held_shelf_pair(request, &text, one, 4) || !held_shelf_pair(request, &text, one, 8) { return false; }
+    var count: usize = one ? 1 : 5;
+    if !held_shelf_pair(request, &text, count, 4) || !held_shelf_pair(request, &text, count, 8) { return false; }
     puts(one ? "end OneShelf" : "end FiveShelves");
+    return true;
+}
+
+// Keep the request and visible values from the teaching example. Only
+// how the source argument reaches the call changes.
+fn held_local_example(request: HeldEntryRequest*, original: u8*): bool {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    var cursor = original;
+    if !held_shelf_edit(&text, original, &cursor, "print(active_inventory(4, 1, 0));",
+            "var from_shelf: usize = 1;\n    print(active_inventory(4, from_shelf, 0));")
+        || !bytes_append(&text, cursor, strlen(cursor)+1) { return false; }
+    text.length--;
+    puts("namespace LocalShelf");
+    if !held_shelf_pair(request, &text, 4, 4) || !held_shelf_pair(request, &text, 4, 8) { return false; }
+    puts("end LocalShelf");
     return true;
 }
 
@@ -328,6 +428,7 @@ fn held_entry_probe(root: u8*, path: u8*, name: u8*, mutate: bool, shelf_counts:
         held_start();
         if !held_shelf_example(&request, text.data, true) { return heap_problem("The one-shelf exporter control failed."); }
         if !held_shelf_example(&request, text.data, false) { return heap_problem("The five-shelf exporter control failed."); }
+        if !held_local_example(&request, text.data) { return heap_problem("The local shelf exporter control failed."); }
     }
     var views: HeldEntryView[4] = default;
     defer { for (var i: usize = 0 .. 4) { dispose_held_view(&views[i]); } }
@@ -335,12 +436,12 @@ fn held_entry_probe(root: u8*, path: u8*, name: u8*, mutate: bool, shelf_counts:
         || !held_pair(&request, 8, &text, &views[2], &views[3]) { return false; }
     for (var i: usize = 1 .. 4) {
         if !same_held_inputs(&views[0].held, &views[i].held) {
-            return heap_problem("The caller operands, query and stock must agree across all four views.");
+            return heap_problem("The argument positions, values, query and stock must agree across all four views.");
         }
     }
     if mutate {
         for (var i: usize = 0 .. countof(views)) {
-            if !held_entry_controls(&views[i].held, frontend_units_work_budget(views[i].batch), &views[i].caller) {
+            if !held_view_controls(&views[i]) {
                 return heap_problem("The saved reference controls failed.");
             }
         }

@@ -78,12 +78,17 @@ fn held_command_checks(source: ByteBuffer*, report: ByteBuffer*, symbol: u8*): b
     roots.data[0][0] = *"X";
     var accepted_root = audited_held(source, report, &roots) || require_held_support(&roots);
     roots.data[0][0] = *"O";
-    if accepted_root || !require_held_support(&roots) || roots.length != 65 || strcmp(roots.data[0], result) != 0
-        || require_held_support(&roots) || roots.length != 65 { return false; }
+    if accepted_root || !require_held_support(&roots) || roots.length != 86 || strcmp(roots.data[0], result) != 0
+        || require_held_support(&roots) || roots.length != 86 { return false; }
     // A final price comparison alone would miss a change during the call.
     var scope = "OwnerInput.Runtime.BindingTime.SavedWord.Restore.Lifetime.OwnerLayout.Physical.Copies.Exports.Active.Example.Pairs.";
     var length = strlen(scope);
-    var required: u8*[4] = {"Held.samePrice", "Held.livePrice", "Capacity.Client.monitor", "Capacity.Client.isolation"};
+    var required: u8*[13] = {
+        "Held.samePrice", "Held.livePrice", "Capacity.Client.monitor", "Capacity.Client.isolation",
+        "Held.Shelf.denied", "Held.Shelf.installed", "Held.Shelf.initializedSource",
+        "Held.Shelf.Prepared.issue", "Held.Shelf.invoke", "Held.Shelf.Entry.clearSource",
+        "Held.Shelf.selectedFits", "Held.Shelf.arguments", "Held.Shelf.reads"
+    };
     foreach (var suffix in &required) {
         var hits: usize = 0;
         foreach (var name in &roots) {

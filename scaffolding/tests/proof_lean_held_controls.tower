@@ -25,6 +25,7 @@ fn held_record_empty(h: HeldCall*): bool {
         && h.callee.bound == null && h.callee.invocation == null && h.callee.count == 0
         && h.stock.data == null && h.stock.length == 0 && !h.stock.reservation.active
         && h.allocation == null && h.owner == null && h.saved == null && h.answer == null
+        && h.local_argument == 0 && h.source_local == null && h.source_copy == null
         && h.read == null && h.initial == 0 && h.length == 0 && h.source == 0 && h.destination == 0;
 }
 
@@ -73,6 +74,7 @@ fn held_observer_controls(h: HeldCall*, budget: WorkBudget*, scratch: HeldCall*)
     // Reuse a live stock reservation on the earliest mixed-mode rejection.
     if stronghold_admit_with_held(p, h.width, budget, &at, null, null, null, scratch) != null
         || scratch.answer != h.answer || scratch.stock.length != h.stock.length
+        || scratch.local_argument != h.local_argument || scratch.source_local != h.source_local || scratch.source_copy != h.source_copy
         || !scratch.stock.reservation.active || scratch.stock.reservation.owner != budget {
         return held_failure(h, "seeded record");
     }
@@ -118,8 +120,9 @@ fn held_changed(T: type, h: HeldCall*, budget: WorkBudget*, scratch: HeldCall*, 
     return held_rejected(h, budget, scratch) || held_failure(h, label);
 }
 
-// The caller, helper and guard consume 192 or 336 bytes including the
-// initial 16 bytes and each frame's padding. The last fitting owner has
+// Including the initial 16 bytes and padding, the caller, helper and
+// guard use 192 bytes at 32 bits. At 64 bits the local increases that
+// total from 336 to 352 bytes. The last fitting owner has
 // 19 + 2*count slots. After rounding, the four frames end at 4194304
 // for the last count and 4194320 for its successor. Test the stack
 // predicate alone so neither case needs a huge program or slot table.
@@ -129,7 +132,7 @@ fn held_stack_boundary(h: HeldCall*): bool {
     var original = owner.frame_size;
     defer { owner.frame_size = original; }
     var word = convert(usize, h.width);
-    var last: usize = h.width == 4 ? 524254 : 262113;
+    var last: usize = h.width == 4 ? 524254 : (h.source_local == null ? 262113 : 262112);
     owner.frame_size = (19 + 2*last)*word;
     if !held_frames_fit(h, h.width) { return held_failure(h, "last fitting inventory frame"); }
     owner.frame_size += 2*word;
@@ -213,6 +216,7 @@ fn held_restored(h: HeldCall*, budget: WorkBudget*, scratch: HeldCall*): bool {
     if stronghold_check_program(h.program, h.width, budget, &at, null) != null
         || stronghold_admit_with_held(h.program, h.width, budget, &at, null, null, null, scratch) != null
         || scratch.saved != h.saved || scratch.answer != h.answer || scratch.read != h.read
+        || scratch.local_argument != h.local_argument || scratch.source_local != h.source_local || scratch.source_copy != h.source_copy
         || scratch.target != h.target || scratch.initial != h.initial || scratch.length != h.length
         || scratch.source != h.source || scratch.destination != h.destination
         || scratch.stock.length != h.stock.length { return false; }
@@ -224,17 +228,36 @@ fn held_restored(h: HeldCall*, budget: WorkBudget*, scratch: HeldCall*): bool {
 
 struct HeldRequest { length: u64; source: u64; destination: u64; }
 
-// Readmit the same typed call and project its rows independently. Even a
-// request the callee will skip must preserve all three literal operands.
+// Change the producing literal, even when the call reads a temporary.
+// Only three words of the independent projection may change.
 fn held_requests(h: HeldCall*, budget: WorkBudget*, scratch: HeldCall*, original: OwnerCode*): bool {
     var call = sem_get(sem_get(h.answer).value);
-    if call.items.length != 3 || original.rows.length != 47 { return held_failure(h, "request shape"); }
-    var length = sem_get(call.items.data[0]);
-    var source = sem_get(call.items.data[1]);
-    var destination = sem_get(call.items.data[2]);
+    var position = h.local_argument;
+    var named = position != 0;
+    var extra: usize = named ? 9 : 0;
+    if call.items.length != 3 || original.rows.length != 47+extra || original.rows.data[11] != h.initial
+        || original.shelf != h.source_local { return held_failure(h, "request shape"); }
+    if named {
+        // The declaration moves between the two views. Its copy stays in slot 10.
+        var id: u64 = sem_get(h.saved).index == 1 ? 2 : 9;
+        var encoded: u64[19] = {
+            3,id,id*convert(u64,h.width),5,0,0, 5,10,id,
+            11,11,5,3,1,h.length,1,h.source,1,h.destination
+        };
+        var tag = 13 + 2*convert(usize, position-1);
+        encoded[5] = encoded[tag+1];
+        encoded[tag] = 0;
+        encoded[tag+1] = 10;
+        for (var i: usize = 0 .. countof(encoded)) {
+            if original.rows.data[22+i] != encoded[i] { return held_failure(h, "shelf declaration, copy or call"); }
+        }
+    }
+    var length = sem_get(position == 1 ? sem_get(h.source_local).value : call.items.data[0]);
+    var source = sem_get(position == 2 ? sem_get(h.source_local).value : call.items.data[1]);
+    var destination = sem_get(position == 3 ? sem_get(h.source_local).value : call.items.data[2]);
     var saved: HeldRequest = {length.bits, source.bits, destination.bits};
     defer { length.bits = saved.length; source.bits = saved.source; destination.bits = saved.destination; }
-    var trial: OwnerCode = {active:true, ..default};
+    var trial: OwnerCode = {active:true, shelf:h.source_local, ..default};
     defer { trial.ids.dispose(); trial.rows.dispose(); trial.positions.dispose(); }
     var count = h.callee.count;
     if count == 0 || count != convert(u64, h.stock.length) { return held_failure(h, "inventory capacity"); }
@@ -265,6 +288,7 @@ fn held_requests(h: HeldCall*, budget: WorkBudget*, scratch: HeldCall*, original
         if stronghold_check_program(h.program, h.width, budget, &at, null) != null
             || stronghold_admit_with_held(h.program, h.width, budget, &at, null, null, null, scratch) != null
             || scratch.callee.count != count || scratch.stock.length != h.stock.length
+            || scratch.local_argument != position || scratch.source_local != h.source_local || scratch.source_copy != h.source_copy
             || scratch.length != request.length || scratch.source != request.source || scratch.destination != request.destination
             || scratch.initial != h.initial || scratch.saved != h.saved || scratch.answer != h.answer || scratch.read != h.read
             || !project_owner_code(&trial, sem_get(h.root)) || trial.rows.length != original.rows.length {
@@ -273,9 +297,9 @@ fn held_requests(h: HeldCall*, budget: WorkBudget*, scratch: HeldCall*, original
         }
         for (var i: usize = 0 .. trial.rows.length) {
             var wanted = original.rows.data[i];
-            if i == 27 { wanted = request.length; }
-            if i == 29 { wanted = request.source; }
-            if i == 31 { wanted = request.destination; }
+            if i == (position == 1 ? 27 : 27+extra) { wanted = request.length; }
+            if i == (position == 2 ? 27 : 29+extra) { wanted = request.source; }
+            if i == (position == 3 ? 27 : 31+extra) { wanted = request.destination; }
             if trial.rows.data[i] != wanted {
                 heap_note("Request "); heap_number(j+1); heap_note(", row "); heap_number(i); heap_note(", ");
                 return held_failure(h, "request operand");
@@ -283,6 +307,28 @@ fn held_requests(h: HeldCall*, budget: WorkBudget*, scratch: HeldCall*, original
         }
     }
     return true;
+}
+
+// The local, its initializer and its copy all give the same number.
+// Substituting any of them for the required producer changes the proof.
+fn held_copy_controls(h: HeldCall*, budget: WorkBudget*, scratch: HeldCall*, call: FoundationNode*): bool {
+    var shelf = sem_get(h.source_local);
+    var temp = sem_get(h.source_copy);
+    var initial = sem_get(shelf.value);
+    var read = sem_get(temp.value);
+    var index = convert(usize,h.local_argument-1);
+    var incoming = sem_get(call.items.data[index]);
+    var other: u32 = h.width == 4 ? 8 : 4;
+    return held_changed(void*, h, budget, scratch, &incoming.binding, h.source_local, "bypassed shelf copy")
+        && held_changed(void*, h, budget, scratch, &call.items.data[index], shelf.value, "literal replaces local read")
+        && held_changed(void*, h, budget, scratch, &call.items.data[(index+1)%3], call.items.data[index], "local read twice")
+        && held_changed(void*, h, budget, scratch, &temp.value, shelf.value, "literal replaces shelf copy")
+        && held_changed(void*, h, budget, scratch, &read.binding, h.source_copy, "copy reads itself")
+        && held_changed(void*, h, budget, scratch, &shelf.value, null, "uninitialized shelf")
+        && held_changed(usize, h, budget, scratch, &shelf.byte_offset, temp.byte_offset, "shelf offset")
+        && held_changed(usize, h, budget, scratch, &temp.byte_offset, shelf.byte_offset, "shelf copy offset")
+        && held_changed(u32, h, budget, scratch, &initial.type.pointer_bytes, other, "shelf initializer width")
+        && held_changed(u32, h, budget, scratch, &read.type.pointer_bytes, other, "shelf copy width");
 }
 
 // The first edit reuses a successful record. Bypassing the saved alias or
@@ -296,18 +342,33 @@ fn held_entry_controls(h: HeldCall*, budget: WorkBudget*, original: OwnerCode*):
     var at: usize = 0;
     if !held_observer_controls(h, budget, &scratch) { return false; }
     if stronghold_admit_with_held(h.program, h.width, budget, &at, null, null, null, &scratch) != null
+        || scratch.local_argument != h.local_argument || scratch.source_local != h.source_local || scratch.source_copy != h.source_copy
         || scratch.answer != h.answer || scratch.stock.length != h.stock.length { return held_failure(h, "readmission"); }
     var root = sem_get(h.root);
     var branch = sem_get(root.items.data[root.items.length-1]);
     var arm = sem_get(branch.body);
-    var tail = &arm.items.data[arm.items.length-10];
-    var literal = sem_get(arm.items.data[arm.items.length-11]).value;
+    var named = h.local_argument != 0;
+    if h.local_argument > 3 || arm.items.length != (named ? 16 : 14)
+        || named != (h.source_local != null) || named != (h.source_copy != null) {
+        return held_failure(h, "caller shape");
+    }
+    // Both forms begin with the defer marker and three price rows.
+    // The last seven rows always start at the direct call.
+    var tail = &arm.items.data[4];
+    var literal = sem_get(arm.items.data[3]).value;
+    var end = &arm.items.data[arm.items.length-7];
+    if end[0] != h.answer || named && (tail[3] != h.source_local || tail[4] != h.source_copy) {
+        return held_failure(h, "caller declarations");
+    }
     var call = sem_get(sem_get(h.answer).value);
-    if !held_changed(void*, h, budget, &scratch, &sem_get(sem_get(tail[5]).value).binding, tail[1], "saved alias")
-        || !held_changed(void*, h, budget, &scratch, &sem_get(tail[7]).value, literal, "literal print")
-        || !held_changed(void*, h, budget, &scratch, &sem_get(sem_get(tail[8]).value).binding, h.saved, "release alias")
+    if !held_changed(void*, h, budget, &scratch, &sem_get(sem_get(end[2]).value).binding, tail[1], "saved alias")
+        || !held_changed(void*, h, budget, &scratch, &sem_get(end[4]).value, literal, "literal print")
+        || !held_changed(void*, h, budget, &scratch, &sem_get(sem_get(end[5]).value).binding, h.saved, "release alias")
         || !held_changed(void*, h, budget, &scratch, &call.binding, h.callee.guard, "call target")
-        || !held_changed(void*, h, budget, &scratch, &call.items.data[0], sem_get(tail[4]).value, "nonliteral length") { return false; }
+        || !held_changed(void*, h, budget, &scratch, &call.items.data[0], sem_get(end[1]).value, "length reads result")
+        || !held_changed(void*, h, budget, &scratch, &call.items.data[1], sem_get(end[1]).value, "source reads result")
+        || !held_changed(void*, h, budget, &scratch, &call.items.data[2], sem_get(end[1]).value, "destination reads result") { return false; }
+    if named && !held_copy_controls(h, budget, &scratch, call) { return false; }
     // The outer null check must use its own flag. A private helper cannot
     // be dispatched back to the exported owner.
     if !held_changed(void*, h, budget, &scratch, &branch.value, sem_get(h.callee.bound).value, "foreign guard")
@@ -315,11 +376,12 @@ fn held_entry_controls(h: HeldCall*, budget: WorkBudget*, original: OwnerCode*):
     // Same bytes, different type. The only valid saved index is zero.
     var allocation = sem_get(sem_get(h.allocation).value);
     var index = sem_get(sem_get(sem_get(tail[1]).value).value);
-    var incoming = sem_get(call.items.data[1]);
+    var incoming = sem_get(call.items.data[named ? convert(usize,h.local_argument-1) : 1]);
+    var source = named ? sem_get(sem_get(h.source_local).value) : incoming;
     if !held_changed(u32, h, budget, &scratch, &allocation.element.scalar, h.width == 4 ? SU32 : SU64, "element type")
         || !held_changed(u64, h, budget, &scratch, &sem_get(index.right).bits, sem_get(allocation.right).bits, "saved index")
         || !held_changed(u32, h, budget, &scratch, &incoming.type.pointer_bytes, h.width == 4 ? 8 : 4, "argument width")
-        || h.width == 4 && !held_changed(u64, h, budget, &scratch, &incoming.bits, 4294967296, "argument overflow") { return false; }
+        || h.width == 4 && !held_changed(u64, h, budget, &scratch, &source.bits, 4294967296, "argument overflow") { return false; }
     if !held_requests(h, budget, &scratch, original) { return false; }
     if !held_restored(h, budget, &scratch) { return held_failure(h, "request restoration"); }
     if !held_stack_boundary(h) { return false; }

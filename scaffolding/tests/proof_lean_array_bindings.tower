@@ -3,6 +3,7 @@ import utility_checks;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .library.vector;
+import .stronghold.array_owner;
 import proof_lean_nat;
 
 extern fn sem_get(node: void*): FoundationNode*;
@@ -15,6 +16,7 @@ struct OwnerCode {
     arguments: usize;
     leading_empty: bool;
     active: bool;
+    shelf: void*;
     positions: vector(usize);
     ids: vector(u64);
     rows: vector(u64);
@@ -35,11 +37,20 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
     for (var i: usize = first .. block.items.length) {
         var node = sem_get(block.items.data[i]);
         if node.kind == KDeclare {
+            if node.value == null || sem_get(node.value) == null { return false; }
             var rhs = sem_get(node.value);
             var dest = convert(u64, node.index);
             if !code.ids.push(dest) { return false; }
-            if rhs.kind == KOperand {
-                if !operand_row(code, rhs.kind, dest, slot_of(node.value)) { return false; }
+            if block.items.data[i] == code.shelf {
+                // Requests.encode records the declaration, byte offset and
+                // literal source. A literal has no slot to dereference.
+                var w = node.type.pointer_bytes;
+                if !code.active || (w != 4 && w != 8) || node.global
+                    || !array_typed(code.shelf, KDeclare, w, SUSize, 0) || !array_literal(node.value, w, SUSize)
+                    || !operand_row(code, node.kind, dest, convert(u64, node.byte_offset))
+                    || !operand_row(code, rhs.kind, 0, rhs.bits) { return false; }
+            } else if rhs.kind == KOperand {
+                if rhs.constant || rhs.binding == null || !operand_row(code, rhs.kind, dest, slot_of(node.value)) { return false; }
             } else if rhs.kind == KBinary && rhs.op == (code.active ? OLe : OLt) && sem_get(rhs.right).constant {
                 if !operand_row(code, rhs.kind, dest, convert(u64, rhs.op))
                     || !code.rows.push(slot_of(rhs.left)) || !code.rows.push(sem_get(rhs.right).bits) { return false; }
@@ -52,13 +63,17 @@ fn owner_rows(code: OwnerCode*, block: FoundationNode*, first: usize): bool {
                 if !index.constant && !code.rows.push(convert(u64, index.kind)) { return false; }
                 if !code.rows.push(index.constant ? index.bits : slot_of(pos.right)) { return false; }
             } else if rhs.kind == KCall {
-                if rhs.items.length != 3 || rhs.binding == null || !operand_row(code, rhs.kind, dest, slot_of(node.value)) { return false; }
+                if rhs.items.length != 3 || rhs.items.data == null || rhs.binding == null
+                    || !operand_row(code, rhs.kind, dest, slot_of(node.value)) { return false; }
                 // In a prefix projection slot 4 and literal 4 have different
                 // meanings. Keep the old fixed-count encoding unchanged.
                 if code.active && !code.rows.push(convert(u64, rhs.items.length)) { return false; }
                 foreach (var arg in &rhs.items) {
-                    if code.active && !code.rows.push(convert(u64, sem_get(arg).constant ? 1 : 0)) { return false; }
-                    if !code.rows.push(sem_get(arg).constant ? sem_get(arg).bits : slot_of(arg)) { return false; }
+                    if arg == null || sem_get(arg) == null { return false; }
+                    var value = sem_get(arg);
+                    if value.constant != (value.binding == null) { return false; }
+                    if code.active && !code.rows.push(convert(u64, value.constant ? 1 : 0)) { return false; }
+                    if !code.rows.push(value.constant ? value.bits : slot_of(arg)) { return false; }
                 }
             } else { return false; }
         } else if node.kind == KAssign {

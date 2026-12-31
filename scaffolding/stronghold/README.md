@@ -34,13 +34,30 @@ The caller owns one price. The inventory function owns a separate array.
 To try five shelves, allocate five words, initialize shelves 0 through 4
 in order and check `active <= 5`. With 31 on shelf 4, the call
 `active_inventory(5, 4, 0)` copies 31 to shelf 0 if allocation succeeds.
-Both the profile and the proof require three `usize` literals in this
-call. Inside `copy_stock`, keep `shelf.can_transfer(active, source, destination)`
+Inside `copy_stock`, keep `shelf.can_transfer(active, source, destination)`
 so the guard checks how many shelves are open.
 
-The build profile checks the selected target before execution. Run
-`tower-prove` with `--held-entry` separately to check the Foundation
-model on both word widths. Once the caller stores 17, the proof follows
+You can name the open count, source or destination. Keep the other two
+arguments literal. For example, write `var shelf_id: usize = 4;`
+immediately before `print(active_inventory(5, shelf_id, 0));`. Initialize
+the local to a literal, leave it unchanged and use it just once.
+Stronghold follows the value through the compiler’s temporary.
+
+In the original four-shelf example, replace the inventory print with
+`var open_shelves: usize = 3;` followed by
+`print(active_inventory(open_shelves, 3, 0));`. With both allocations
+granted you get **7** then **17**. Change the initializer to `4` to open
+shelf 3. You now get **23** then **17**.
+
+The profile checks one target before execution. Seeing **17** alone
+cannot tell you whether the caller read through the saved address.
+Run `tower-prove` with `--held-entry` again after each edit. Lean and
+Tower check the supplied program and its printed Foundation on both
+word widths in a sequential model. They check which argument reads
+the copy of the initialized local, even when two arguments have the
+same value. Native execution and text formatting remain outside the proof.
+
+Once the caller stores 17, the proof follows
 that same live allocation through every modeled heap and borrow step
 of the inventory call, even if its allocation fails. A separate check
 shows that the borrow can be returned after the call with no pending

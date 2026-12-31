@@ -420,6 +420,35 @@ fn profile_branch_references(compiler: u8*): void {
     profile_output(compiler, "readers.foundation", "--interpret-fast", null, wanted);
 }
 
+// Keep two elements so every reference and comparison uses its original index.
+// A saved value restores the starting prices before each independent case.
+fn profile_two_word_readers(compiler: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    driver_check(driver_text(&source, "import tower;\nvar a=alloc(usize,2);\nif a!=null {\n    defer free(a);\n")
+        && driver_text(&source, "    a[0]=16; a[1]=31;\n    var opening=a[0];\n")
+        // A new local can read the value written in its branch.
+        && driver_text(&source, "\n    // local\n    var local_price=&a[0]; var offer=a[1];\n")
+        && driver_text(&source, "    if offer<40 {*local_price=offer; var x=&a[0]; print(*x);}\n")
+        && driver_text(&source, "    else {var y=&a[0]; print(*y);}\n    print(*local_price);\n")
+        // Reuse the first borrow across a disjoint write. Take a new one after writing its element.
+        && driver_text(&source, "\n    // repeat\n    a[0]=opening;\n")
+        && driver_text(&source, "    var first=&a[0]; var second=&a[1]; var old=*first; var latest=*second;\n")
+        && driver_text(&source, "    if latest<40 {\n        var x=&a[0]; print(*x); print(*second); print(*x);\n")
+        && driver_text(&source, "        *second=old; print(*x); print(*second); *first=latest;\n")
+        && driver_text(&source, "        var y=&a[0]; print(*y); print(*y);\n    } else {print(*first);}\n    print(*first);\n")
+        // Preserve both old readers across a possible write to the other price.
+        && driver_text(&source, "\n    // shared-price\n    a[0]=opening; a[1]=opening;\n")
+        && driver_text(&source, "    var p=&a[0]; var q=p; var r=&a[1];\n    if *r<20 {print(*r);}\n")
+        && driver_text(&source, "    if *r<12 {*r=*q;}\n    if *r<25 {print(*q);} else {print(*p);}\n    print(*r);\n}\n")
+        && host_text_terminate(&source), "Prepare local, repeated and copied references");
+    driver_units_fixture("read-prices.tower", source.data);
+    profile_build(compiler, "read-prices.tower", "4", true, "read-prices.foundation", null);
+    // local 1-2, repeat 3-10, shared-price 11-13.
+    var wanted = "31\n31\n16\n31\n16\n16\n16\n31\n31\n31\n16\n16\n16\n";
+    profile_output(compiler, "read-prices.foundation", "--interpret-fast", null, wanted);
+}
+
 // These cases use their own files. Run them with the single-unit
 // checks so both driver processes can make progress together.
 fn profile_local_references(compiler: u8*): void {
@@ -427,11 +456,7 @@ fn profile_local_references(compiler: u8*): void {
     profile_growing_log(compiler, "print(*ninth);", "on a path to this use");
     profile_growing_log(compiler, "var fresh=&a[0]; print(*fresh); print(*other);", null);
 
-    // A new borrow inside one arm can read the new value. Neither
-    // arm may bring a stale alias back to life, even if never taken.
-    driver_units_fixture("local.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var v=a[1]; if v<40 {*p=v; var x=&a[0]; print(*x);} else {var y=&a[0]; print(*y);} print(*p);}");
-    profile_build(compiler, "local.tower", "4", true, "local.foundation", null);
-    profile_output(compiler, "local.foundation", "--interpret-fast", null, "31\n31\n");
+    profile_two_word_readers(compiler);
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var q=&a[0]; var v=*p; if v<17 {print(*q);} else {*p=v; var x=&a[0]; print(*x);} print(*q);}", "path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<17 {print(*p);} else {var x=&a[1]; print(*x);} print(*p);}", "past the array");
@@ -454,11 +479,6 @@ fn profile_local_references(compiler: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
     // An unread alias still needs the old value, even on this path.
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<12 {var x=&a[0]; var y=&a[0]; *x=v; print(*y);} else {print(*p);} var z=&a[0]; print(*z);}", "other branch-local references");
-    // Reuse the first borrow after changing the other element, then
-    // end it before changing its own element and taking a new address.
-    driver_units_fixture("repeat.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=31; var p=&a[0]; var q=&a[1]; var old=*p; var v=*q; if v<40 {var x=&a[0]; print(*x); print(*q); print(*x); *q=old; print(*x); print(*q); *p=v; var y=&a[0]; print(*y); print(*y);} else {print(*p);} print(*p);}");
-    profile_build(compiler, "repeat.tower", "4", true, "repeat.foundation", null);
-    profile_output(compiler, "repeat.foundation", "--interpret-fast", null, "16\n31\n16\n16\n16\n31\n31\n31\n");
     profile_reject(compiler, "import tower; var a=alloc(usize,1); if a!=null {defer free(a); a[0]=16; var p=&a[0]; var v=*p; if v<12 {var x=&a[0]; print(*x); print(*x); *p=v; print(*x);} else {print(*p);} print(*p);}", "ended this branch-local borrow");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "ended this branch-local borrow");
     // Even off path, a new local cannot revive a stale incoming
@@ -622,11 +642,6 @@ fn driver_test_stronghold_references(compiler: u8*): void {
 }
 
 fn profile_shared_price(compiler: u8*): void {
-    // The final test needs two older readers on different paths. In
-    // the middle only the offer may change, even for equal prices.
-    driver_units_fixture("shared-price.tower", "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=16; var p=&a[0]; var q=p; var r=&a[1]; if *r<20 {print(*r);} if *r<12 {*r=*q;} if *r<25 {print(*q);} else {print(*p);} print(*r);}");
-    profile_build(compiler, "shared-price.tower", "4", true, "shared-price.foundation", null);
-    profile_output(compiler, "shared-price.foundation", "--interpret-fast", null, "16\n16\n16\n");
     profile_reject(compiler, "import tower; var a=alloc(usize,2); if a!=null {defer free(a); a[0]=16; a[1]=16; var p=&a[0]; var q=p; var r=&a[1]; if *r<20 {print(*r);} if *r<12 {*q=*r;} if *r<25 {print(*q);} else {print(*p);} print(*r);}", "path to this use");
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", "path to this use");
     // The second arm prints before it copies. A test and two reads of
@@ -1047,6 +1062,32 @@ fn held_rejection(compiler: u8*, name: u8*, text: ByteBuffer*, reason: u8*): voi
     inventory_program(compiler, name, path.data, null, reason);
 }
 
+// Start each edit from the same accepted caller. Check rejections on both
+// the source and its ordinary lowering, without running either program.
+fn held_local_variant(compiler: u8*, name: u8*, before: u8*, after: u8*, wanted: u8*): void {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    driver_check(driver_read_file("held_local.tower", &text), name);
+    held_edit(&text, before, after);
+    if wanted == null {
+        held_rejection(compiler, name, &text,
+            "Use three usize literals or initialize one usize local just before the call, leave it unchanged and use it in exactly one argument.");
+        return;
+    }
+    // The unchanged local already runs both interpreters on both views.
+    // For a rename or value edit, pair source Graph with printed Fast.
+    var source = inventory_path(name, ".tower");
+    var raw = inventory_path(name, ".foundation");
+    defer bytes_dispose(&source);
+    defer bytes_dispose(&raw);
+    driver_check(driver_write_file(source.data, text.data, text.length), name);
+    profile_build(compiler, source.data, "1", false, raw.data, null);
+    profile_output(compiler, source.data, "--interpret", null, wanted);
+    inventory_save(name, ".source.graph.out", "driver stdout.txt");
+    profile_output(compiler, raw.data, "--interpret-fast", null, wanted);
+    inventory_save(name, ".foundation.fast.out", "driver stdout.txt");
+}
+
 // Keep one copy of the real guard beside all edits. The original
 // reads its own guard from the examples directory.
 fn driver_test_held(compiler: u8*, source: u8*, helper: u8*): void {
@@ -1066,12 +1107,33 @@ fn driver_test_held(compiler: u8*, source: u8*, helper: u8*): void {
     held_rejection(compiler, "held_literal", &text,
         "Stronghold needs one saved address, a call and its print, then the saved read, its print and release.");
 
-    // The lowered call reads a fresh slot even though the shelf number is unchanged.
+    // Follow the initialized shelf through its copy while the price is borrowed.
+    var local = "var from_shelf: usize = 1;\n    print(active_inventory(4, from_shelf, 0));";
+    var declaration = "var from_shelf: usize = 1;";
     driver_check(driver_read_file(source, &text), source);
-    held_edit(&text, "print(active_inventory(4, 1, 0));",
-        "var from_shelf: usize = 1;\n    print(active_inventory(4, from_shelf, 0));");
-    held_rejection(compiler, "held_local", &text,
-        "This saved-address check needs three usize literals. Pass the shelf number directly instead of using a local.");
+    held_edit(&text, "print(active_inventory(4, 1, 0));", local);
+    driver_check(driver_write_file("held_local.tower", text.data, text.length), source);
+    // A reused test directory may still contain the old rejection captures.
+    driver_platform_remove("held_local.source.err");
+    driver_platform_remove("held_local.foundation.err");
+    inventory_program(compiler, "held_local", "held_local.tower", "3\n17\n", null);
+    held_local_variant(compiler, "held_local_named", local,
+        "var FromShelf: usize = 1;\n    print(active_inventory(4, FromShelf, 0));", "3\n17\n");
+    held_local_variant(compiler, "held_local_second", declaration, "var from_shelf: usize = 2;", "19\n17\n");
+
+    // Open shelf 3 by changing just the local count. Use the same
+    // values for the first two arguments while the shelf is closed.
+    held_local_variant(compiler, "held_local_closed", local,
+        "var open_shelves: usize = 3;\n    print(active_inventory(open_shelves, 3, 0));", "7\n17\n");
+    held_local_variant(compiler, "held_local_open", local,
+        "var open_shelves: usize = 4;\n    print(active_inventory(open_shelves, 3, 0));", "23\n17\n");
+    held_local_variant(compiler, "held_local_destination", local,
+        "var to_shelf: usize = 2;\n    print(active_inventory(4, 1, to_shelf));", "7\n17\n");
+    held_local_variant(compiler, "held_local_twice",
+        "active_inventory(4, from_shelf, 0)", "active_inventory(4, from_shelf, from_shelf)", null);
+    held_local_variant(compiler, "held_local_reassigned", declaration,
+        "var from_shelf: usize = 1;\n    from_shelf = 2;", null);
+    held_local_variant(compiler, "held_local_missing", declaration, "var from_shelf: usize;", null);
 
     driver_check(driver_read_file(source, &text), source);
     held_edit(&text, "defer free(prices);", "");

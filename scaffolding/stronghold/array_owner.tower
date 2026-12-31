@@ -122,6 +122,11 @@ struct HeldCall {
     allocation: void*;
     owner: void*;
     saved: void*;
+    // Zero for three literals. Otherwise 1 is the open count, 2 the
+    // source and 3 the destination. Keep both declarations for that use.
+    local_argument: u32;
+    source_local: void*;
+    source_copy: void*;
     answer: void*;
     read: void*;
     initial: u64;
@@ -1840,23 +1845,28 @@ fn held_declarations(frame: FoundationNode*, rows: void**, first: usize, count: 
     return true;
 }
 
-fn held_caller_frame(root: FoundationNode*, w: u32): bool {
-    if !held_frame_slots(root, 13, w) { return false; }
+fn held_caller_frame(root: FoundationNode*, w: u32, held: HeldCall*): bool {
+    var named: usize = held.local_argument == 0 ? 0 : 1;
+    var extra = named*2;
+    if !held_frame_slots(root, 13+extra, w) { return false; }
     var gate = &root.items.data[root.items.length-5];
     var frame = root.locals.data;
     var arm = sem_get(sem_get(gate[4]).body);
-    if arm.items.length != 14 { return false; }
+    if arm.items.length != 14+extra { return false; }
     var rows = &arm.items.data[1];
     var tail = &rows[3];
-    // The formatter declares temporaries in execution order. Source
-    // assigns the saved address a slot before the allocation temporary.
+    // Printed Foundation declares temporaries in execution order. Source
+    // reserves the saved address and any named argument before the first
+    // temporary. The copied argument occupies slot 10 in both views.
     if gate[0] == frame[0] {
         if !held_declarations(root, gate, 0, 4) || !held_declarations(root, rows, 4, 2)
-            || !held_declarations(root, tail, 6, 3) { return false; }
-    } else if gate[0] != frame[2] || gate[1] != frame[0]
-        || !held_declarations(root, &gate[2], 3, 2) || !held_declarations(root, rows, 5, 2)
-        || !held_declarations(root, tail, 7, 2) || tail[2] != frame[1] { return false; }
-    return tail[3] == frame[9] && held_declarations(root, &tail[5], 10, 2) && tail[8] == frame[12];
+            || !held_declarations(root, tail, 6, 3+extra) { return false; }
+    } else if gate[0] != frame[2+named] || gate[1] != frame[0]
+        || !held_declarations(root, &gate[2], 3+named, 2) || !held_declarations(root, rows, 5+named, 2)
+        || !held_declarations(root, tail, 7+named, 2) || tail[2] != frame[1]
+        || (named != 0 && (tail[3] != frame[2] || tail[4] != frame[10])) { return false; }
+    return tail[3+extra] == frame[9+extra] && held_declarations(root, &tail[5+extra], 10+extra, 2)
+        && tail[8+extra] == frame[12+extra];
 }
 
 // Capacity.space rounds every frame up to a 16-byte boundary. Start
@@ -1864,7 +1874,8 @@ fn held_caller_frame(root: FoundationNode*, w: u32): bool {
 // calculating any capacity-dependent offsets in a host-sized integer.
 fn held_frames_fit(held: HeldCall*, w: u32): bool {
     var room: usize = 4194304 - 16;
-    var frames: usize[4] = {13*w, sem_get(held.target).frame_size, 14*w, sem_get(held.callee.guard).frame_size};
+    var frames: usize[4] = {sem_get(held.root).frame_size, sem_get(held.target).frame_size,
+        14*w, sem_get(held.callee.guard).frame_size};
     foreach (var bytes in &frames) {
         if bytes > room { return false; }
         room -= ((bytes+15)/16)*16;
@@ -1919,8 +1930,12 @@ fn held_directory(program: SemanticProgram*): bool {
     return true;
 }
 
-// A local argument adds declarations before the call. Diagnose it only
-// after the caller has already failed the exact statement count.
+fn held_source_issue(): u8* {
+    return "Use three usize literals or initialize one usize local just before the call, leave it unchanged and use it in exactly one argument.";
+}
+
+// Extra uses or assignments add rows. Find the affected argument only
+// after the caller has failed both permitted statement counts.
 fn held_caller_issue(branch: void*, rows: void**, count: usize, target: void*, w: u32, at: usize*): u8* {
     for (var i: usize = 0 .. count) {
         if !array_typed(rows[i], KDeclare, w, SUSize, 0) { continue; }
@@ -1930,48 +1945,70 @@ fn held_caller_issue(branch: void*, rows: void**, count: usize, target: void*, w
         if call.binding != target || call.items.data == null { continue; }
         foreach (var arg in &call.items) {
             if array_typed(arg, KOperand, w, SUSize, 0) && !sem_get(arg).constant && sem_get(arg).binding != null {
-                return array_issue_at(arg, at, "This saved-address check needs three usize literals. Pass the shelf number directly instead of using a local.");
+                return array_issue_at(arg, at, held_source_issue());
             }
         }
     }
     return array_issue_at(branch, at, "Stronghold needs one saved address, a call and its print, then the saved read, its print and release.");
 }
 
-// The only intervening effect is a direct call with three scalar literals.
-// No address, mutable argument or callback reaches the separate allocation.
-fn check_held_call(a: void**, owner: void*, w: u32, layout: ArrayLayout*, at: usize*, held: HeldCall*): u8* {
+// A named argument adds exactly two rows. Follow the initializer through
+// its copy to one argument. No other write can intervene.
+fn check_held_call(a: void**, named: bool, owner: void*, w: u32, layout: ArrayLayout*, at: usize*, held: HeldCall*): u8* {
     var stale = "Stronghold needs the saved address of the initialized word. Read and print through that same address after the call.";
-    var invalid = "Stronghold needs a direct call to the checked array owner with three usize literals. Print its result before reading the saved word.";
+    var invalid = "Stronghold needs a direct call to the checked array owner. Print its result before reading the saved word.";
     var index: u64 = 0;
     if !array_alias(a[0], owner, w, layout) || !array_address(a[1], a[0], w, layout, &index)
         || index != 0 || !array_alias(a[2], a[1], w, layout) { return array_issue_at(a[0], at, stale); }
-    if !array_local(a[3], w, SUSize, 0, false, layout) { return array_issue_at(a[3], at, invalid); }
-    var rhs = sem_get(a[3]).value;
+    var end = &a[3];
+    if named {
+        if !array_local(a[3], w, SUSize, 0, false, layout) || !array_literal(sem_get(a[3]).value, w, SUSize) {
+            return array_issue_at(a[3], at, held_source_issue());
+        }
+        if !array_local(a[4], w, SUSize, 0, false, layout) || !array_refers(sem_get(a[4]).value, a[3], w, SUSize, 0) {
+            return array_issue_at(a[4], at, held_source_issue());
+        }
+        end = &a[5];
+    }
+    if !array_local(end[0], w, SUSize, 0, false, layout) { return array_issue_at(end[0], at, invalid); }
+    var rhs = sem_get(end[0]).value;
     if !array_typed(rhs, KCall, w, SUSize, 0) { return array_issue_at(rhs, at, invalid); }
     var call = sem_get(rhs);
     if call.binding != held.target || call.items.data == null { return array_issue_at(rhs, at, invalid); }
-    foreach (var arg in &call.items) {
-        if !array_literal(arg, w, SUSize) { return array_issue_at(arg, at, invalid); }
+    var args = call.items.data;
+    var position: u32 = 0;
+    var values: u64[3] = default;
+    for (var i: usize = 0 .. 3) {
+        if array_literal(args[i], w, SUSize) {
+            values[i] = sem_get(args[i]).bits;
+        } else if named && position == 0 && array_refers(args[i], a[4], w, SUSize, 0) {
+            position = convert(u32, i+1);
+            values[i] = sem_get(sem_get(a[3]).value).bits;
+        } else { return array_issue_at(args[i], at, held_source_issue()); }
     }
+    if named && position == 0 { return array_issue_at(rhs, at, held_source_issue()); }
     var callee = sem_get(held.target);
     var signature = stronghold_call(call, callee, &callee.type);
     if signature != null { return array_issue_at(rhs, at, signature); }
-    if !array_typed(a[4], KPrint, w, SVoid, 0) || !array_refers(sem_get(a[4]).value, a[3], w, SUSize, 0) {
-        return array_issue_at(a[4], at, invalid);
+    if !array_typed(end[1], KPrint, w, SVoid, 0) || !array_refers(sem_get(end[1]).value, end[0], w, SUSize, 0) {
+        return array_issue_at(end[1], at, invalid);
     }
-    if !saved_array_read(&a[5], a[2], w, layout)
-        || !array_typed(a[7], KPrint, w, SVoid, 0) || !array_refers(sem_get(a[7]).value, a[6], w, SUSize, 0) {
-        return array_issue_at(a[5], at, stale);
+    if !saved_array_read(&end[2], a[2], w, layout)
+        || !array_typed(end[4], KPrint, w, SVoid, 0) || !array_refers(sem_get(end[4]).value, end[3], w, SUSize, 0) {
+        return array_issue_at(end[2], at, stale);
     }
-    var issue = saved_array_release(&a[8], owner, w, layout, at, stale);
+    var issue = saved_array_release(&end[5], owner, w, layout, at, stale);
     if issue != null { return issue; }
     held.owner = owner;
     held.saved = a[2];
-    held.answer = a[3];
-    held.read = a[6];
-    held.length = sem_get(call.items.data[0]).bits;
-    held.source = sem_get(call.items.data[1]).bits;
-    held.destination = sem_get(call.items.data[2]).bits;
+    held.local_argument = position;
+    held.source_local = named ? a[3] : null;
+    held.source_copy = named ? a[4] : null;
+    held.answer = end[0];
+    held.read = end[3];
+    held.length = values[0];
+    held.source = values[1];
+    held.destination = values[2];
     return null;
 }
 
@@ -2298,9 +2335,9 @@ fn check_array_body(program: SemanticProgram*, entry: FoundationNode*, a: void**
         return "Stronghold needs one scoped array. Put defer free(array) inside the non-null branch to release it after the last read.";
     }
     if held != null && top {
-        if length-i != 10 { return held_caller_issue(a[4], &nodes[i], length-i, held.target, w, at); }
+        if length-i != 10 && length-i != 12 { return held_caller_issue(a[4], &nodes[i], length-i, held.target, w, at); }
         held.allocation = a[0];
-        return check_held_call(&nodes[i], owner, w, &layout, at, held);
+        return check_held_call(&nodes[i], length-i == 12, owner, w, &layout, at, held);
     }
     if held != null && length-i != 5 {
         return array_issue_at(a[4], at, "Stronghold needs the bounded call immediately after the array initializers.");

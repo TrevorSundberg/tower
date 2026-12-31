@@ -1201,13 +1201,18 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             guard:o.guard, bound:o.bound, helper:o.invocation == null ? null : o.invocation.binding, count:o.count, output:o.output};
     }
     if held != null {
-        if held.answer == null { return "Stronghold could not bind the saved caller to the active owner."; }
+        var named = held.local_argument != 0;
+        if held.answer == null || held.local_argument > 3
+            || named != (held.source_local != null) || named != (held.source_copy != null) {
+            return "Stronghold could not bind the saved caller to the active owner.";
+        }
         if !held_directory(program) {
             return "Stronghold needs distinct names for the imported guard, private helper and public array function.";
         }
-        if !held_caller_frame(sem_get(program.root), width) {
+        if !held_caller_frame(sem_get(program.root), width, held) {
             return "Stronghold cannot match this saved reference to its frame. Use defer free inside the null check and keep the saved read after the call.";
         }
+        held.root = program.root;
         if held.callee.guard == null || !held_frames_fit(held, width) {
             *at = sem_get(held.target).start;
             return "Stronghold cannot fit these calls on the checked stack. Allocate fewer words, use that length in the guard and initialize every remaining word.";
@@ -1217,7 +1222,6 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             return "Stronghold needs one array owner with one guarded helper. Keep the length check and result read together.";
         }
         held.program = program;
-        held.root = program.root;
         held.width = width;
     }
     admitted = true;

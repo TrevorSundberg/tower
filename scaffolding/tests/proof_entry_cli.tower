@@ -113,15 +113,15 @@ fn held_edit_rejected(args: u8**, text: u8*, before: u8*, after: u8*, diagnostic
     return false;
 }
 
-// Reuse held.tower and its guard. The first two edits preserve the
-// successful output, but one skips the read and the other adds a local.
+// Printing 17 skips the saved read. Reassigning the shelf changes the
+// successful inventory result from 3 to 19 after initialization.
 fn held_rejections(args: u8**, text: u8*): bool {
     var read = "print(*regular);";
     if !held_edit_rejected(args, text, read, "print(17);",
         "Stronghold needs one saved address, a call and its print, then the saved read, its print and release.\n")
         || !held_edit_rejected(args, text, "print(active_inventory(4, 1, 0));",
-            "var from_shelf: usize = 1;\n    print(active_inventory(4, from_shelf, 0));",
-            "This saved-address check needs three usize literals. Pass the shelf number directly instead of using a local.\n") {
+            "var from_shelf: usize = 1;\n    from_shelf = 2;\n    print(active_inventory(4, from_shelf, 0));",
+            "Use three usize literals or initialize one usize local just before the call, leave it unchanged and use it in exactly one argument.\n") {
         return false;
     }
     // Move the sole price release to immediately before the saved read.
@@ -229,7 +229,7 @@ fn held_consumer(folder: u8*, lean_bin: u8*): bool {
         "  ∃ final m mid last ops ss,",
         "    let plan := Capacity.Client.outer (rights e) ss",
         "    Held.execute true i Printed.Wide.image true child = some (final,wordsAt Narrow.input Narrow.image true child) ∧",
-        "    SavedAddress.Execution true i e (Fixed.held 1 i.w 0) m ∧",
+        "    Shelf.Entry true i Printed.Wide.image e (Fixed.held 1 i.w 0) m ∧",
         "    Ended true i Printed.Wide.image e m child mid last final ops ss ∧",
         "    (∃ u, ticks plan.length ⟨m,[],ops,plan⟩ = some ⟨u,[],[],[]⟩ ∧ u.retiring = 0) ∧",
         "    ∀ k, k ≤ plan.length → ∃ q, ticks k ⟨m,[],ops,plan⟩ = some q ∧",

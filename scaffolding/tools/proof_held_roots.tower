@@ -43,7 +43,7 @@ fn audited_held(source: ByteBuffer*, report: ByteBuffer*, roots: vector(u8*)*): 
 // leanexport the list would pull in omitted dependencies as extra roots.
 fn require_held_support(names: vector(u8*)*): bool {
     if !held_selected(names) { return false; }
-    var support: u8*[64] = {
+    var support: u8*[85] = {
         "Held.positions", "Held.reset", "Held.store", "Held.callKeeps", "Held.finishSafe",
         "Held.completed", "Held.both", "Held.consume", "Held.proceed", "Held.runSafe",
         "Held.exactRun", "Held.preserves", "Held.safety",
@@ -58,6 +58,13 @@ fn require_held_support(names: vector(u8*)*): bool {
         "Held.SavedAddress.clear", "Held.SavedAddress.fitsPrice", "Held.SavedAddress.beginStore",
         "Held.SavedAddress.sequence", "Held.SavedAddress.reached", "Held.SavedAddress.arrival",
         "Held.checkedRows", "Held.binding",
+        "Held.Shelf.fresh", "Held.Shelf.denied", "Held.Shelf.put",
+        "Held.Shelf.selectedFits", "Held.Shelf.arguments", "Held.Shelf.reads",
+        "Held.Shelf.prepare", "Held.Shelf.Prepared.issue", "Held.Shelf.installed",
+        "Held.Shelf.Vacant.begins", "Held.Shelf.Vacant.write", "Held.Shelf.vacantAtCapture",
+        "Held.Shelf.destinations", "Held.Shelf.nextDeclaration", "Held.Shelf.sameWrite",
+        "Held.Shelf.initializedSource", "Held.Shelf.start", "Held.Shelf.beginCall",
+        "Held.Shelf.invoke", "Held.Shelf.sameSlot", "Held.Shelf.Entry.clearSource",
         "Held.livePrice", "Capacity.Client.monitor", "Capacity.Client.isolation",
         "Capacity.Client.conflictNeedsReturn", "Capacity.Client.releaseNeedsReturn",
         "Capacity.StartupCalls.keepsCaller", "Capacity.StartupCalls.Borrowed.issued",
