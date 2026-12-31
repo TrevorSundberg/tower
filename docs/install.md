@@ -171,7 +171,19 @@ repository root with the `hello.tower` example above. Use a fresh output directo
 ./build/linux_x64/tower --version
 ./build/linux_x64/tower hello.tower
 ./build/linux_x64/tower --run hello.tower
+./build/linux_x64/tower hello.tower --target windows --emit object -o hello.obj
 ```
+
+The native compiler accepts the same short target names as the download.
+`linux`, `windows` and `mac` select x64. Use `linux-arm` or `mac-arm` for
+Arm64, `wasm` for the playground host and `wasip1` for WASI Preview 1.
+The last command writes a Windows object without linking it. Linking a
+cross-target executable can require a target SDK.
+
+The native compiler also accepts explicit LLVM triples and passes them
+through unchanged. On a matching GNU/Linux host, a short name keeps the
+host triple so Tower can find the SDK packaged beside the compiler.
+Omit `--target` when using `--run`.
 
 The checked-in compiler builds a Tower driver that compiles and links its
 successor. This needs Bash, GNU coreutils and the native GNU SDK.

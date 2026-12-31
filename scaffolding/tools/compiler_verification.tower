@@ -197,15 +197,16 @@ fn verification_run(v: Verification*, name: u8*, executable: u8*, a: u8*, b: u8*
     return verification_save(v) && verification_checkpoint(v.profile, name, elapsed) && recorded && passed;
 }
 
-fn verification_dynamic_dependency(v: Verification*, library: u8*): bool {
+fn verification_dependency(v: Verification*, depfile: u8*, key: u8*, dependency: u8*): bool {
     var path: ByteBuffer = default; var input: ByteBuffer = default; var words: vector(ByteBuffer) = default;
     defer bytes_dispose(&path); defer bytes_dispose(&input); defer tool_words_close(&words);
-    if !tool_join(&path, v.directory, "dynamic.d") || !tool_read_file(path.data, VerificationLogLimit, &input)
+    if !tool_join(&path, v.directory, depfile) || !tool_read_file(path.data, VerificationLogLimit, &input)
         || !tool_depfile_words(input.data, input.length, &words) { return false; }
     foreach(var & word in &words) {
-        if strcmp(word.data, library) == 0 { return verification_record(v, "dynamic_llvm_input", library); }
+        if strcmp(word.data, dependency) == 0 { return verification_record(v, key, dependency); }
     }
-    puts("Missing packaged LLVM dependency in dynamic.d.");
+    puts("Missing packaged dependency in the compiler depfile.");
+    puts(depfile); puts(dependency);
     return false;
 }
 
@@ -223,7 +224,8 @@ fn verification_dynamic(v: Verification*, compiler_directory: u8*): bool {
     // before using the kit for LLVM's own dependencies on minimal hosts.
     var bundled: ByteBuffer = default; var installed: ByteBuffer = default;
     defer bytes_dispose(&bundled); defer bytes_dispose(&installed);
-    if !tool_join(&bundled, compiler_directory, "lib/libLLVM.so.19.1") || !verification_dynamic_dependency(v, bundled.data) { return false; }
+    if !tool_join(&bundled, compiler_directory, "lib/libLLVM.so.19.1")
+        || !verification_dependency(v, "dynamic.d", "dynamic_llvm_input", bundled.data) { return false; }
     var started = verification_clock();
     if !tool_join(&path, v.directory, "libLLVM.so.19.1") || !verification_file_hash(path.data, bundled.data, &installed) {
         puts("Dynamic program needs the packaged LLVM beside it."); return false;
@@ -278,8 +280,17 @@ fn verification_checks(v: Verification*, mode: VerificationMode, compiler_direct
         // The existing quoted-name caller independently consumes the imported
         // surface grammar's C++/C exports, without duplicating its grammar.
         || !verification_run(v, "foreign_link", null, "foreign_calls.tower", "--link", "foreign.o", "-o", "foreign", success, null, null)
-        || !verification_run(v, "foreign_execution", "./foreign", null, null, null, null, null, success, "42\n", null)
-        || !verification_run(v, "compile_executable", null, "program.tower", "-o", "program", null, null, success, null, null) { return false; }
+        || !verification_run(v, "foreign_execution", "./foreign", null, null, null, null, null, success, "42\n", null) { return false; }
+    if mode == VerificationMode.OfflineDebian12 {
+        // A cross-target spelling of the host triple can link against system
+        // files and still print 42. Require the relocated package's own SDK.
+        var sdk: ByteBuffer = default; var path: ByteBuffer = default;
+        defer bytes_dispose(&sdk); defer bytes_dispose(&path);
+        if !verification_run(v, "compile_executable", null, "program.tower", "--target", "linux", "--depfile", "program.d", success, null, null)
+            || !tool_join(&sdk, compiler_directory, "share/tower/host-sysroot/usr/lib/x86_64-linux-gnu")
+            || !tool_join(&path, sdk.data, "Scrt1.o") || !verification_dependency(v, "program.d", "host_startup", path.data)
+            || !tool_join(&path, sdk.data, "libc.so.6") || !verification_dependency(v, "program.d", "host_libc", path.data) { return false; }
+    } else if !verification_run(v, "compile_executable", null, "program.tower", "-o", "program", null, null, success, null, null) { return false; }
     for (var at: usize = 0; at < VerificationRepeatCount; at++) {
         name.length = 0;
         if !verification_text(&name, "execution_") || !host_json_unsigned(&name, convert(u64, at)) || !host_text_terminate(&name)

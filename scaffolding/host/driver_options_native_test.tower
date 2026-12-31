@@ -2,7 +2,35 @@ import .library.testing;
 import driver_options;
 import driver_types;
 
+fn check_driver_target(host: u8*, spelling: u8*, triple: u8*): void {
+    var arguments: u8*[6] = {"tower", "main.tower", "--target", spelling, "--emit", "object"};
+    var options: DriverOptions;
+    assert(driver_parse(&options, countof(arguments), &arguments[0], host) && options.target_explicit
+        && driver_equal(options.target, triple) && options.target_features[0] == 0, spelling);
+    driver_dispose(&options);
+}
+
 test() {
+    var linux = "x86_64-pc-linux-gnu";
+    check_driver_target("x86_64-pc-windows-msvc", "linux", "x86_64-unknown-linux-gnu");
+    check_driver_target(linux, "linux-arm", "aarch64-unknown-linux-gnu");
+    check_driver_target(linux, "windows", "x86_64-pc-windows-msvc");
+    check_driver_target(linux, "mac", "x86_64-apple-macos11");
+    check_driver_target(linux, "mac-arm", "arm64-apple-macos11");
+    check_driver_target(linux, "wasm", "wasm32-unknown-unknown");
+    check_driver_target(linux, "wasip1", "wasm32-wasip1");
+    // The host alias selects its packaged SDK. Explicit triples keep their vendor.
+    check_driver_target(linux, "linux", linux);
+    check_driver_target("aarch64-linux-gnu", "linux-arm", "aarch64-linux-gnu");
+    check_driver_target("aarch64-pc-linux-gnu", "linux-arm", "aarch64-pc-linux-gnu");
+    check_driver_target("aarch64-linux-gnu", "linux", "x86_64-unknown-linux-gnu");
+    check_driver_target("x86_64-linux-musl", "linux", "x86_64-unknown-linux-gnu");
+    check_driver_target("x86_64-w64-windows-gnu", "windows", "x86_64-pc-windows-msvc");
+    check_driver_target("arm64-apple-darwin23", "mac-arm", "arm64-apple-macos11");
+    check_driver_target(linux, "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu");
+    check_driver_target(linux, "wasm32-wasi", "wasm32-wasi");
+    check_driver_target(linux, "linux-other", "linux-other");
+
     var options: DriverOptions;
     var arguments: u8*[4];
     arguments[0] = "tower";

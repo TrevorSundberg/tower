@@ -77,6 +77,10 @@ fn backend_x64_gnu_target(triple: u8*): bool {
     return backend_equal(triple, "x86_64-linux-gnu") || backend_equal(triple, "x86_64-pc-linux-gnu")
         || backend_equal(triple, "x86_64-unknown-linux-gnu");
 }
+fn backend_arm64_gnu_target(triple: u8*): bool {
+    return backend_equal(triple, "aarch64-linux-gnu") || backend_equal(triple, "aarch64-pc-linux-gnu")
+        || backend_equal(triple, "aarch64-unknown-linux-gnu");
+}
 fn backend_x64_windows_target(triple: u8*): bool {
     return backend_equal(triple, "x86_64-pc-windows-msvc") || backend_equal(triple, "x86_64-w64-windows-gnu");
 }
