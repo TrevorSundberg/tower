@@ -2,15 +2,15 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { files, loadTower, loadLLVM, executeWasm } from './compiler-fixtures.mjs';
-import {linkedFiles, llvmWasm, towerWasm} from './build_files.mjs';
+import {foreignArchive, llvmWasm, nativeWasm, towerWasm} from './build_files.mjs';
 import { guestString, requireStatus, runSelectedTest } from './compiler_test_host.mjs';
 import { originalDiagnostic } from '../src/foundation-source.mjs';
 const read = p => readFile(new URL('../../' + p, import.meta.url));
 const grammar = (await read('scaffolding/foundation.tower')).toString();
 const bytes = await readFile(towerWasm);
 const linkedOutput = '33\ntrue\ntrue\n42\n42\n18446744073709551615\n0\ntrue\n5\n42\n';
-let nativeWasm;
-try { nativeWasm = await readFile(new URL('native-compiled.wasm', linkedFiles)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+let nativeOutput;
+try { nativeOutput = await readFile(nativeWasm); } catch (error) { if (error.code !== 'ENOENT' || process.env.TOWER_TEST_NATIVE_WASM) throw error; }
 const directory = 'tests/raw_memory_cases/';
 const cases = [
   ['Tower storage library: byte strings, arenas and rehashing maps', 'storage_imports'],
@@ -194,7 +194,7 @@ test('external host implementations receive scalar values and actual byte views'
 });
 
 test('browser LLVM statically links a Tower foreign archive, including calls back into exported Tower', async () => {
-  const library = await readFile(new URL('wasm-fixture.a', linkedFiles));
+  const library = await readFile(foreignArchive);
   const source = (await read('scaffolding/tests/linking.tower')).toString();
   const compiled = llvm.compile(source, {inputs: {'fixture.a': library}});
   assert.equal(compiled.status, 'compiled', compiled.error);
@@ -208,9 +208,9 @@ test('browser LLVM statically links a Tower foreign archive, including calls bac
   const recovered = await executeWasm(recovery); assert.equal(recovered.status, 'done', recovered.error); assert.equal(recovered.output, '42\n');
 });
 
-test('native compiler output also executes in the browser Wasm host', {skip: !nativeWasm}, async () => {
-  const result = await executeWasm({wasm: nativeWasm}); assert.equal(result.status, 'done', result.error); assert.equal(result.output, linkedOutput);
-  const module = await WebAssembly.compile(nativeWasm);
+test('native compiler output also executes in the browser Wasm host', {skip: !nativeOutput}, async () => {
+  const result = await executeWasm({wasm: nativeOutput}); assert.equal(result.status, 'done', result.error); assert.equal(result.output, linkedOutput);
+  const module = await WebAssembly.compile(nativeOutput);
   assert.ok(WebAssembly.Module.exports(module).some(x => x.name === 'tower_twice'));
   assert.ok(WebAssembly.Module.imports(module).every(x => x.module === 'tower'));
 });

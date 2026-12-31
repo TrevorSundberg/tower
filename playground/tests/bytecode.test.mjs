@@ -1,7 +1,6 @@
 import {test} from 'node:test';
-import {readFile, writeFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import {fixtureSource, guestString, openTower, runSelectedTest} from './compiler_test_host.mjs';
-import {testOutput} from './build_files.mjs';
 
 const cases = '.tower/compiler/bytecode_package_cases/';
 const source = name => fixtureSource(cases + name + '.tower');
@@ -101,7 +100,6 @@ for (const width of [4, 8]) test('.towerbc v1 round trip, target layout and dete
     round = tower.compile(tower.foundation(loaded).source, {pointerBytes:width});
     check('round_trip', {case:{packet, width, expected:await expected('round_trip_' + width)},
       rebuilt:{packet:tower.bytecode(round)}}, {direct, loaded, round});
-    await writeFile(new URL('bytecode-cross-' + width + '.towerbc', testOutput), packet);
   } finally {
     for (const handle of [direct, loaded, round]) if (handle) tower.destroyExecution(handle);
   }

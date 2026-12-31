@@ -8,9 +8,10 @@ import {loadLLVM, executeWasm} from '../src/llvm-host.mjs';
 import {selectedTestSteps} from './selected_test.mjs';
 import {hoverAt, hoverIndex} from '../src/language-queries.mjs';
 import {backendTestPaths, builtins as grammar, files as sources} from './compiler-fixtures.mjs';
+import {llvmWasm, towerWasm} from './build_files.mjs';
 
 const read = name => readFile(new URL(name, new URL('../../', import.meta.url)));
-const compiler = await loadTower(await read(process.env.TOWER_TEST_WASM || 'build/browser-wasi/tower.wasm'), undefined, grammar.foundation,
+const compiler = await loadTower(await readFile(towerWasm), undefined, grammar.foundation,
   undefined, grammar.bedrock, {tower: grammar.tower, builtins: grammar});
 const file = (path, text) => ({path, text});
 const libraries = Object.entries(grammar).map(([name, text]) => file(name + '.tower', text));
@@ -103,7 +104,7 @@ const checks = await openTower({imports:{
     const source = fixture(guestString(context, program));
     const project = {entry: 'main.tower', library: '.', files: [...libraries, ...inputs]};
     pending = (async () => {
-      selectedLLVM ??= await loadLLVM(await read(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm'),
+      selectedLLVM ??= await loadLLVM(await readFile(llvmWasm),
         undefined, grammar.foundation, undefined, grammar.bedrock, {tower: grammar.tower, builtins: grammar});
       selectedLLVM.configureModules(project);
       const compiled = selectedLLVM.compile(source, {optimize: true});
@@ -310,7 +311,7 @@ test('colliding names round trip through compilable Foundation and raw/optimized
   const second = compiler.compile(foundation);
   try { assert.equal(compiler.foundation(second).source, foundation); }
   finally { compiler.destroyExecution(second); }
-  const llvm = await loadLLVM(await read(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm'), undefined, grammar.foundation,
+  const llvm = await loadLLVM(await readFile(llvmWasm), undefined, grammar.foundation,
     undefined, grammar.bedrock, {tower: grammar.tower, builtins: grammar});
   for (const optimize of [false, true]) {
     llvm.configureModules({entry:'main.tower', library:'.', files:[...libraries,...twins]});

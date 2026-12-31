@@ -10,16 +10,14 @@ export {executeWasm} from '../src/llvm-host.mjs';
 const root = new URL('../../scaffolding/', import.meta.url);
 export const builtins = Object.fromEntries(await Promise.all(['bedrock','foundation','tower'].map(async name =>
   [name, await readFile(new URL(name + '.tower', root), 'utf8')])));
-function sources(directory = '') {
-  const result = [];
-  for (const entry of readdirSync(new URL(directory, root), {withFileTypes:true})) {
-    const name = directory + entry.name;
-    if (entry.isDirectory()) result.push(...sources(name + '/'));
-    else if (entry.name.endsWith('.tower')) result.push({path:'.tower/' + name, text:readFileSync(new URL(name, root), 'utf8')});
-  }
-  return result;
+// A module, or every module in a folder: "tests/defer_cases/". The empty name is the whole tree.
+function sources(name) {
+  if (name === '' || name.endsWith('/')) return readdirSync(new URL(name, root), {withFileTypes:true})
+    .flatMap(entry => sources(name + entry.name + (entry.isDirectory() ? '/' : '')));
+  return name.endsWith('.tower') ? [{path:'.tower/' + name, text:readFileSync(new URL(name, root), 'utf8')}] : [];
 }
-export const files = sources();
+// The complete check lists what each test may use, so a change elsewhere doesn't repeat it.
+export const files = (process.env.TOWER_TEST_SOURCES?.split(' ').filter(Boolean) ?? ['']).flatMap(sources);
 export const backendTextPaths = backendTextModules.map(name => `.tower/${name}.tower`);
 export const fixtureLibraryPaths = fixtureModules.map(name => `.tower/${name}.tower`);
 export const testDataPaths = testDataModules.map(name => `.tower/${name}.tower`);

@@ -3,6 +3,7 @@
 import {backendTextModules, fixtureModules} from '../backend_text_modules.mjs';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {readFile, readdir} from 'node:fs/promises';
+import {rokuDevice} from '../build_files.mjs';
 import {files} from '../compiler-fixtures.mjs';
 import {fixtureSource, openTower} from '../compiler_test_host.mjs';
 import {copyText, guestString} from '../guest_text.mjs';
@@ -23,13 +24,12 @@ export function copyOutput(ctx, text, size) {
   return address;
 }
 
-const device = new URL('../../../build/roku-device/', import.meta.url);
 const outputs = new Set(['source/program.brs', 'source/Main.brs', 'manifest', 'expected.txt',
   'integers.brs', 'integers-expected.txt']);
 function deviceFile(ctx, path) {
   const name = guestString(ctx, path);
   if (!outputs.has(name)) throw new Error('Unknown Roku package path ' + name);
-  return new URL(name, device);
+  return new URL(name, rokuDevice);
 }
 
 export async function openRokuTests(entry, imports = {}, inputs = new Map()) {
