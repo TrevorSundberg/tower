@@ -1,9 +1,53 @@
 # Stronghold examples
 
+## When can I write to a borrowed element?
+
+Use a native compiler built from this checkout and set `BUILD` to its
+output directory. Stronghold infers the last read in supported array
+programs. Save the following as `prices.tower` and run
+`"$BUILD/tower" prices.tower --profile stronghold --interpret`.
+The array owner schedules cleanup. The reader needs no lifetime
+annotation or proof.
+
+```tower
+import tower;
+
+var prices = alloc(usize, 2);
+if prices != null {
+    defer free(prices);
+    prices[0] = 17;
+    prices[1] = 8;
+    var view = &prices[0];
+    print(*view);
+    prices[0] = prices[1];
+    print(prices[0]);
+}
+```
+
+With successful allocation this prints 17 and 8. A failed allocation
+skips the body. Start each edit from the original.
+
+| Edit | What happens |
+| --- | --- |
+| Move the copy above `print(*view);` | Stronghold stops at the write because a later read still needs element zero. This also holds if both elements contain 17. |
+| Instead copy `prices[1] = prices[0];` before the read and finish with `print(prices[1]);` | The write goes to a different element. With successful allocation the program prints 17 twice. |
+| Replace just the copy after the read with `prices[0] = 21;` | Stronghold stops at the assignment. The reader is finished, but this form of literal update is unsupported. |
+
+[Copying a reference](../examples/proofs/stronghold_access/copy_reference.tower)
+preserves the identity of its element. After a write, use the reference
+that made the write or take a fresh address. Copying a reference
+does not transfer ownership of the array.
+
+These are automatic checks on the expanded program. A successful build
+does not supply a general proof of memory safety. The
+[saved-price example](../examples/proofs/README.md#keep-a-price-across-an-inventory-call)
+shows how to check a specific caller and its cleanup separately. The
+[safety goal](../../docs/research/stronghold-safety-goal.md#claim-to-prove)
+describes the guarantee still needed for all admitted programs.
+
 ## Try the experimental build profile
 
-Use a compiler built from this checkout. From the repository root,
-with `BUILD` set to your native build directory, run
+From the repository root, run
 
 ```sh
 "$BUILD/tower" scaffolding/examples/stronghold_counter.tower --profile stronghold --interpret
