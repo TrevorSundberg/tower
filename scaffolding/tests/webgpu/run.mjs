@@ -322,9 +322,9 @@ async function check(title, run) {
     await page.goto('http://127.0.0.1/');   // WebGPU needs a secure context
     const software = await page.evaluate(async () => (await navigator.gpu.requestAdapter()).info.isFallbackAdapter);
     assert.equal(software, selected.software, 'Expected ' + selected.name);
-    await run(page);
+    const remark = await run(page);
     ++passed;
-    console.log('PASS ' + title);
+    console.log('PASS ' + title + (remark ? '\n  ' + remark + ' (' + selected.name + ')' : ''));
   } catch (error) {
     ++failures;
     console.log('FAILED ' + title + '\n' + error.stack);
@@ -333,7 +333,8 @@ async function check(title, run) {
   }
 }
 const observer = (title, file, name, ...inputs) => check(title, page => page.evaluate(async ([file, name, inputs]) => {
-  await (await import('/scaffolding/tests/webgpu/' + file))[name](...inputs);
+  const remark = await (await import('/scaffolding/tests/webgpu/' + file))[name](...inputs);
+  return typeof remark === 'string' ? remark : '';
 }, [file, name, inputs]));
 try {
   await observer('texture copy', 'check_texture_copy.mjs', 'checkTextureCopy', '/build/texture_copy.wasm');

@@ -103,18 +103,40 @@ fn run_scene(device: PresentDevice*, assets: vk.VkGpuAsset*, next: Scene): bool 
     return true;
 }
 
+// The library wants the place of a card in the list, and not its handle.
+fn card_place(instance: VkInstanceHandle*, card: VkPhysicalDeviceHandle*): u32 {
+    var count: u32 = 64;
+    var cards: VkPhysicalDeviceHandle*[64];
+    assert(vkEnumeratePhysicalDevices(instance, &count, &cards[0]) == 0, "lists the graphics cards");
+    var place: u32 = 0;
+    while place < count && cards[place] != card { place++; }
+    return place;
+}
+fn print_old_driver(properties: VkPhysicalDeviceProperties*): void {
+    var version = properties.apiVersion;
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("not used: the driver of ").text(&properties.deviceName[0]).text(" has only Vulkan ").value(convert(u64, version >> 22))
+        .text(".").value(convert(u64, version >> 12 & 1023)).text(".").value(convert(u64, version & 4095)).text(", and the library refuses it for that");
+    program_print(line.c_text());
+}
+
 fn run_frames(instance: VkInstanceHandle*, stages: StageFile*): bool {
-    var properties: VkPhysicalDeviceProperties;
+    var properties: VkPhysicalDeviceProperties; var core: VkPhysicalDeviceProperties;
     var physical = choose_card(instance, 1, &properties) ?? return false;
-    var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = {sType: VkDynamicRenderingTag, ..default};
-    if properties.apiVersion >= VkApi13 {
-        var features: VkPhysicalDeviceFeatures2 = {sType: VkFeatures2Tag, pNext: bits(void*, &dynamic), ..default};
-        vkGetPhysicalDeviceFeatures2(physical, &features);
-    }
-    if dynamic.dynamicRendering == 0 {
-        program_print("not used: this module needs Vulkan 1.3 with dynamic rendering, and this card lacks it");
+    var taken: VkPhysicalDeviceHandle*;
+    var takes = readback_select_physical(instance, card_place(instance, physical), &core, &taken);
+    // The modules of this test call functions of Vulkan 1.3. So the library has to refuse a
+    // driver that says itself that it is older, and no other.
+    if properties.apiVersion < VkApi13 {
+        if takes { return vk_failure("The library takes a driver without Vulkan 1.3"); }
+        print_old_driver(&properties);
         return true;
     }
+    if !takes { return false; }
+    var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = {sType: VkDynamicRenderingTag, ..default};
+    var features: VkPhysicalDeviceFeatures2 = {sType: VkFeatures2Tag, pNext: bits(void*, &dynamic), ..default};
+    vkGetPhysicalDeviceFeatures2(physical, &features);
+    if dynamic.dynamicRendering == 0 { return vk_failure("Every driver with Vulkan 1.3 has dynamic rendering, and this one says no"); }
     var memory: ReadbackDevice = default;
     var queues = VkGraphicsQueue | VkComputeQueue;
     if !readback_create_device(physical, queues, "no queue for graphics and compute", &dynamic, &memory) { return false; }
