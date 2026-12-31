@@ -19,8 +19,6 @@ fn enter(thread: RaceThread*, name: u8*): void {
     thread.top++;
     *thread.top = {name: name, ..default};
 }
-// Blocks of the system start at multiples of 16.
-fn aligned(memory: u64*): void* { return bits(void*, (bits(u64, memory) + 15) & ~convert(u64, 15)); }
 fn said(): ByteSpan { return {data: &scripted_system.text[0], length: scripted_system.length}; }
 fn say_nothing(): void { scripted_system.length = 0; scripted_system.status = 0; report.busy = 0; report.length = 0; }
 
@@ -30,8 +28,7 @@ test() {
     var main = thread_open(null, PathNone);
     enter(main, "main");
     enter(main, "prepare");
-    var memory: u64[16];
-    var block = bits(u64, heap_open(main, aligned(&memory[0]), 40, 0x123450011));
+    var block = bits(u64, heap_open(main, 40, 0x123450011));
     main.top--;
     enter(main, "start");
     var worker = thread_open(main, thread_path(main, 0x123450022));
@@ -91,15 +88,42 @@ test() {
 test() {
     say_nothing();
     var main = thread_open(null, PathNone);
-    var worker = thread_open(main, PathNone);
-    var memory: u64[40];
-    var system_block = aligned(&memory[0]);
-    var pointer = heap_open(main, system_block, 200, 0x123450011);
+    var pointer = heap_open(main, 200, 0x123450011);
     var address = bits(u64, pointer);
+    var worker = thread_open(main, PathNone);   // knows the allocation, so only the end can race
     assert(block_known(address) && !block_known(address + 16), "one block");
-    assert(bits(void*, block_around(address + 199)) == system_block && block_around(address + 200) == null, "it ends after its last byte");
-    assert(heap_close(main, pointer, 0x123450022) == system_block, "the system gets its own address back");
-    assert(!block_known(address) && scripted_system.status == 0, "the block is gone");
+    assert(bits(u64, block_around(address + 199) + 1) == address && block_around(address + 200) == null, "it ends after its last byte");
+    assert(heap_close(main, pointer, 0x123450022) && scripted_system.status == 0, "the block goes back");
     access_record(worker, address + 192, 8, CellPlain, 0x123450033, 0);
     assert(scripted_system.status == RaceFound, "the worker reads memory that was given back");
+}
+
+// The same memory goes out again for a size of the same kind, and starts empty for its owner.
+test() {
+    say_nothing();
+    var main = thread_open(null, PathNone);
+    var first = heap_open(main, 1200, 0x123450011);
+    var address = bits(u64, first);
+    access_record(main, address, 1200, CellPlain | CellWrite, 0x123450022, 0);
+    assert(heap_close(main, first, 0x123450033), "the first owner is done");
+    var other = thread_open(null, PathNone);
+    assert(bits(u64, heap_open(other, 1000, 0x123450044)) == address, "the block goes out again");
+    access_record(other, address, 1000, CellPlain | CellWrite, 0x123450055, 0);
+    assert(scripted_system.status == 0, "nothing of the first owner is left");
+    assert(block_around(address + 999) != null && block_around(address + 1000) == null, "it has the new size");
+    var moved = heap_move(other, bits(void*, address), 5000, 0x123450066);
+    assert(bits(u64, moved) != address && block_around(bits(u64, moved) + 4999) != null, "more memory is another block");
+    assert((bits(Block*, address) - 1).free && !(bits(Block*, moved) - 1).free, "the old one is gone");
+}
+
+// Blocks of others go back to where they came from, and none goes back twice.
+test() {
+    say_nothing();
+    var main = thread_open(null, PathNone);
+    var foreign: u64[4];
+    assert(!heap_close(main, &foreign[2], 0x123450011) && scripted_system.length == 0, "the checker does not know this one");
+    var pointer = heap_open(main, 24, 0x123450022);
+    heap_close(main, pointer, 0x123450033);
+    heap_close(main, pointer, 0x123450044);
+    assert(scripted_system.status == RaceUnable && span_contains(said(), "the program frees a block twice"), "the second time is a mistake");
 }
