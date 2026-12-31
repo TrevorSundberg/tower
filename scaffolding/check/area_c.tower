@@ -51,7 +51,7 @@ fn area_c(check: Check*): void {
             folder: "{build}/c/gcc-{c-language}", makes: "c/gcc-{c-language}", limit: 3600, ..default}, &lists.gcc[cpp]);
     }
     c_listed(check, {name: "c/gcc", makes: "c/gcc", folder: "{build}/c/gcc", ..default}, "{clang} --target=x86_64-unknown-linux-gnu -c", &lists.assembly);
-    c_listed(check, {name: "c/programs-64", makes: "c/programs-64", shows: "Tower hosted ELF images linked", ..default},
+    c_listed(check, {name: "c/programs-64", makes: "c/programs-64", folder: "{build}/c/programs-64", shows: "Tower hosted ELF images linked", ..default},
         "{build}/linkers/elf-hosted{exe} --each {build}/c/programs-64 x64 {libc}/Scrt1.o {libc}/crti.o -- {libc}/libc.so.6 {libc}/crtn.o --", &lists.objects);
     for (var narrow = 0; narrow < 2; narrow++) {
         set(check, "bits", narrow != 0 ? "32" : "64");
@@ -172,7 +172,7 @@ fn c_expected(check: Check*, wide: bool): void {
         "20 10", "30 20 10 10 20 30"    // templates, collections
     };
     var words: TextBuilder = default; defer words.dispose();
-    foreach (var program in &programs) { words.text(program).text(" "); }
+    foreach (var program in &programs) { words.text(words.buffer.length == 0 ? "" : " ").text(program); }
     set(check, "c-prints", line_text(&words));
     step(check, {name: "c/all-{bits}.txt", run: "{check} do write {build}/c/all-{bits}.txt '{c-prints}'", makes: "c/all-{bits}.txt", ..default});
     for (var i: usize = 0 .. words.buffer.length) { if words.buffer.data[i] == b' ' { words.buffer.data[i] = b'\n'; } }

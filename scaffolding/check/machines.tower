@@ -1,10 +1,16 @@
 import tower;
-import emulator;
 import library.byte_span;
 import steps;
 
-// The small machines that run programs for Linux on every computer: which files one needs
-// before it can start, and how to start it. area_linkers.tower has the rows for them.
+// The small machines that run programs for Linux on every computer: which steps need one, and
+// which files it needs before it can start. area_linkers.tower has the rows for them, and
+// emulated.tower starts them.
+
+// Whether a step for this system needs a machine on this computer.
+fn emulated(check: Check*, system: u8*): bool {
+    if system == null { return false; }
+    return check.system != CheckSystem.Linux || !span_equal(system, check.arm64 ? "linux-arm64" : "linux-x64");
+}
 
 // Words like those in the `reads` of a step, with their values still to be filled in. Null
 // if there is no such system.
@@ -14,18 +20,12 @@ fn machine_files(check: Check*, system: u8*): u8* {
     if check.system == CheckSystem.Linux { return arm ? "{qemu}/qemu-aarch64" : "{qemu}/qemu-x86_64"; }
     return arm ? "{qemu} {linux-kernels} {build}/check/emulator-linux-arm64" : "{qemu} {linux-kernels} {build}/check/emulator-linux-x64";
 }
-
-// Fills everything except `folder`. The texts stay until the program ends. False if there is
-// no such system.
-fn machine_options(check: Check*, system: u8*, options: EmulatorOptions*): bool {
-    var arm = span_equal(system, "linux-arm64");
-    if !arm && !span_equal(system, "linux-x64") { return false; }
-    *options = {system: arm ? "linux-arm64" : "linux-x64", ..default};
-    // The user mode of QEMU translates the program alone and needs no other kernel.
-    if check.system == CheckSystem.Linux { options.user = filled(check, system, arm ? "{qemu}/qemu-aarch64" : "{qemu}/qemu-x86_64"); return true; }
-    options.qemu = filled(check, system, arm ? "{qemu}/qemu-system-aarch64{exe}" : "{qemu}/qemu-system-x86_64{exe}");
-    options.firmware = filled(check, system, "{qemu}/share");
-    options.kernel = filled(check, system, arm ? "{linux-kernels}/vmlinuz-virt-aarch64" : "{linux-kernels}/vmlinuz-virt-x86_64");
-    options.guest = filled(check, system, arm ? "{build}/check/emulator-linux-arm64" : "{build}/check/emulator-linux-x64");
-    return true;
+// Such a step reads the files of its machine too.
+fn read_machines(check: Check*): void {
+    foreach (var &plan in &check.steps) {
+        if !emulated(check, plan.row.machine) { continue; }
+        var files = machine_files(check, plan.row.machine);
+        if files == null { check_fault(check, plan.row.name, "there is no such machine:", plan.row.machine); }
+        else { filled_words(check, plan.row.name, files, "", &plan.reads); }
+    }
 }

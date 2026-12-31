@@ -47,7 +47,7 @@ fn native_libraries(check: Check*): void {
         {"library/base64", null, null},
         {"library/hex_text", null, null},
         {"library/decimal_text", null, null},
-        {"library/libc", null, null},
+        {"library/libc", null, "{posix}"},
         {"library/range", null, null},
         {"library/temporal_region", null, null},
         {"library/float_bits", null, null},

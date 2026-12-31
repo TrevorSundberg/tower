@@ -14,8 +14,10 @@ import bootstrap_symbols;
 
 // Compares what two compilers make of the same module. check/area_generations.tower uses it.
 //
-//     listing LLVM LIST -- COMPILER...    compiles, then writes a line for each function in the
-//                                         LLVM text to LIST and deletes that text
+//     listing LLVM LIST [FOLDER] -- COMPILER...
+//                                         compiles, then writes a line for each function in the
+//                                         LLVM text, without FOLDER in its names, to LIST and
+//                                         deletes that text
 //     same UNIT TARGET OLD NEW [LIST LIST]        fails if the objects or the lists differ
 //     differs UNIT TARGET OLD NEW [LIST LIST]     fails if they do not
 //     names UNIT TARGET -- NM...          fails if the object needs a function from elsewhere
@@ -59,8 +61,11 @@ fn run_command(words: vector(u8*)*, output: u8*): i32 {
 fn name_of(line: ByteSpan): ByteSpan {
     var from: usize; var to: usize;
     var function = span_starts_with(line, "define ") || span_starts_with(line, "declare ");
-    if !function || !span_find(line, "@", 0, &from) || !span_find(line, "(", from, &to) { return span_slice(line, 0, 60); }
-    return span_slice(line, from + 1, to);
+    if !function || !span_find(line, "@", 0, &from) { return span_slice(line, 0, 60); }
+    // A generic function has the name "swap(u8)", with the quotation marks.
+    var quoted = line.data[++from] == b'"';
+    if quoted { from++; }
+    return span_find(line, quoted ? "\"" : "(", from, &to) ? span_slice(line, from, to) : span_slice(line, 0, 60);
 }
 fn list_functions(text: ByteSpan, list: TextBuilder*): void {
     var state: Sha256 = default; var name: ByteSpan = default;
@@ -81,6 +86,24 @@ fn list_functions(text: ByteSpan, list: TextBuilder*): void {
         list.text({data: &hex[0], length: 16}).text(" ").text(name).text("\n");
     }
 }
+// Takes a folder out of the names of modules. LLVM writes a byte that is no plain letter or sign as \C3.
+fn without_folder(text: ByteBuffer*, folder: u8*): void {
+    var name: TextBuilder = default; defer name.dispose();
+    var digits = "0123456789ABCDEF";
+    for (var i: usize = 0; folder[i] != 0; i++) {
+        var plain = folder[i] >= b' ' && folder[i] <= b'~' && folder[i] != b'"' && folder[i] != b'\\';
+        if plain { name.byte(folder[i]); } else { name.text("\\").byte(digits[folder[i] >> 4]).byte(digits[folder[i] & 15]); }
+    }
+    if !name.text("/").ok() { no_memory(); }
+    var from: usize = 0; var to: usize = 0; var at: usize;
+    while span_find({data: text.data, length: text.length}, name.span(), from, &at) {
+        copy(text.data + to, text.data + from, at - from);
+        to += at - from;
+        from = at + name.buffer.length;
+    }
+    copy(text.data + to, text.data + from, text.length - from);
+    text.length = to + text.length - from;
+}
 fn listing(words: vector(u8*)*): i32 {
     var status = run_command(words, null);
     if status != 0 { return status; }
@@ -88,6 +111,7 @@ fn listing(words: vector(u8*)*): i32 {
     defer { bytes_dispose(&text); list.dispose(); }
     var error = file_read_all(words.data[1], maxof(usize) - 1, &text);
     if error != 0 { return say_about(file_error_text(error), words.data[1]); }
+    if words.data[3] != "--" { without_folder(&text, words.data[3]); }
     list_functions({data: text.data, length: text.length}, &list);
     if !list.ok() { no_memory(); }
     if list.buffer.length == 0 { return say_about("There is nothing in", words.data[1]); }

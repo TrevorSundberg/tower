@@ -4,6 +4,7 @@
 # CTest tests have their plain name. Others are "FILE: TITLE" or "PROGRAM: NAME", with outer titles first, joined by " > ".
 # These parts ran in a Linux machine, at 50ba098dc: native, native language, address, thread, bootstrap comparison, IDE reactor
 # tests, linker handoffs, hosted ELF, WASI tests, commit hook checks. The names of the others come from the scripts and test files.
+# "check.sh on Windows" is what check.sh ran on Windows x64, as of 4b025fc72. Its browser suite was the part Playwright once more.
 tower-temporal-scalar-project	native	2.35
 tower-shader-spirv-filter_pixel	native	3.56
 tower-temporal-scalar-recorder	native	1.39
@@ -1957,3 +1958,57 @@ native_opcodes/run.sh: wasm32, serial_trap, with its time limit	splice timings
 native_opcodes/run.sh: wasm32, callback, with its time limit	splice timings
 native_opcodes/run.sh: wasm32, bulk_expression, serial, with its time limit	splice timings
 native_opcodes/run.sh: wasm32, parity, serial, with its time limit	splice timings
+check.sh: editor grammar	check.sh on Windows
+check.sh: the locked packages of the Playground	check.sh on Windows
+check.sh: Chromium for the tests	check.sh on Windows
+check.sh: bootstrap/windows-x64 builds the compiler of this checkout	check.sh on Windows
+check.sh: embedded text by its path with /, with \ and by both whole paths	check.sh on Windows
+check.sh: embedded text by a path with wrong case is refused	check.sh on Windows
+check.sh: programs.exe program	check.sh on Windows
+check.sh: programs.exe files	check.sh on Windows
+check.sh: programs.exe process	check.sh on Windows
+check.sh: programs.exe requests	check.sh on Windows
+check.sh: programs.exe closing	check.sh on Windows
+check.sh: programs.exe window	check.sh on Windows
+check.sh: programs.exe audio	check.sh on Windows
+check.sh: programs.exe audio-policy	check.sh on Windows
+check.sh: programs.exe audio-stress	check.sh on Windows
+check.sh: programs.exe program-alert	check.sh on Windows
+check.sh: programs.exe wide-products	check.sh on Windows
+check.sh: desktop.exe program	check.sh on Windows
+check.sh: desktop.exe window	check.sh on Windows
+check.sh: desktop.exe audio	check.sh on Windows
+check.sh: desktop.exe messages	check.sh on Windows
+check.sh: gpu_device_conformance.exe on the graphics card	check.sh on Windows
+check.sh: gpu_device_conformance.exe on SwiftShader	check.sh on Windows
+check.sh: gpu_screen_conformance.exe on the graphics card	check.sh on Windows
+check.sh: gpu_screen_conformance.exe on SwiftShader	check.sh on Windows
+check.sh: gpu_draw_conformance.exe on the graphics card	check.sh on Windows
+check.sh: gpu_draw_conformance.exe on SwiftShader	check.sh on Windows
+check.sh: sprite_conformance.exe on the graphics card	check.sh on Windows
+check.sh: sprite_conformance.exe on SwiftShader	check.sh on Windows
+check.sh: the shader check_vertex for the programs	check.sh on Windows
+check.sh: the shader check_fragment for the programs	check.sh on Windows
+check.sh: the shader check_words for the programs	check.sh on Windows
+check.sh: the shader check_image for the programs	check.sh on Windows
+check.sh: the shader sprite_vertex for the programs	check.sh on Windows
+check.sh: the shader sprite_pixel for the programs	check.sh on Windows
+check.sh: js_bridge/run.mjs	check.sh on Windows
+check.sh: js_bridge/run.cjs	check.sh on Windows
+check.sh: js_bridge/await_run.mjs with await_checks	check.sh on Windows
+check.sh: js_bridge/await_run.mjs with mixed_checks	check.sh on Windows
+check.sh: js_bridge/fiber_run.mjs	check.sh on Windows
+check.sh: js_bridge/browsers.mjs in Chrome	check.sh on Windows
+check.sh: window_conformance builds as a web page	check.sh on Windows
+check.sh: audio_conformance builds as a web page	check.sh on Windows
+check.sh: requests_conformance builds as a web page	check.sh on Windows
+check.sh: closing_conformance builds as a web page	check.sh on Windows
+check.sh: gpu_device_conformance builds as a web page	check.sh on Windows
+check.sh: window_report builds as a web page	check.sh on Windows
+check.sh: screen_picture builds as a web page	check.sh on Windows
+check.sh: page.html, the page that loads them	check.sh on Windows
+check.sh: the program pages in Chrome, on the graphics card	check.sh on Windows
+check.sh: graphics-projects.spec.mjs in Chrome, on the graphics card	check.sh on Windows
+check.sh: graphics_refusal.spec.mjs in Chrome, on the graphics card	check.sh on Windows
+check.sh: gpu-timestamps.spec.mjs in Chrome, on the graphics card	check.sh on Windows
+check.sh: script-compute.spec.mjs in Chrome, on the graphics card	check.sh on Windows

@@ -45,6 +45,8 @@ fn starting_program(check: Check*, os: u8*, processor: u8*, triple: u8*): void {
     line.text("{tower} {repo}/distribution/checks/process.tower --target {triple} --jobs 1 --link {build}/targets/{triple}-process.o -o {folder}/process{ending} --depfile {folder}/process.d").text(with_clang());
     if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
     if windows { line.text(" --link {build}/targets/bytes.lib"); }
+    // Without this list the compiler knows only the few functions of macOS that its own runtime calls.
+    if !linux && !windows { line.text(" --link {build}/targets/libSystem.tbd"); }
     step(check, {name: "packages/{place}/process", run: line_text(&line), reads: linux ? "{linux-libc}/{processor}" : null,
         makes: "packages/{place}/process{ending}", depfile: "{folder}/process.d", ..default});
     starts_another(check, "process");
@@ -197,7 +199,8 @@ fn windows_drawing(check: Check*): void {
     packaged_shaders(check);
     set(check, "triple", "{own-triple}");
     native_tests(check, "packages/d3d12/pipeline", "library/graphics/d3d12/device_test.tower", 1, "");
-    native_tests(check, "packages/d3d12/layout", "tests/d3d12/layout_test.tower", 1, "");
+    // The compiler brings only a part of the library for Direct3D, so this test reads that of the tree.
+    native_test_rows(check, {name: "packages/d3d12/layout", ..default}, "tests/d3d12/layout_test.tower", of_this_tree(), 1, "");
     if check.system != CheckSystem.Windows || check.arm64 { return; }
     step(check, {name: "packages/d3d12/clear runs", run: "{d3d12}/clear.exe", shows: "Windows SDK and Tower layouts matched\nGenerated DrawArguments matched 3,1,0,0", ..default});
     step(check, {name: "packages/d3d12/scenes are right", run: "{d3d12}/scenes.exe {d3d12}/shaders", reads: "{d3d12}/shaders", shows: "18 pictures and 17 packets are right", ..default});

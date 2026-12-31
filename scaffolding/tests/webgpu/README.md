@@ -7,7 +7,7 @@ record which calls arrive. They compare mapped bytes, the order of the calls and
 
 | Check | Program | What it holds against a reference |
 | --- | --- | --- |
-| texture copy | `texture_copy.tower` | Copies between buffers and a texture with offsets and padded rows |
+| texture copy | `texture_copy.tower` | Copies between buffers and a texture with offsets and padded rows, once more without Tower. If the browser or a driver changes bytes beside the pixels, the check says so, and Tower has to get the same bytes |
 | storage read | `storage_read.tower` | A storage texture that a fragment reads, edited between two draws, and the error for a view of the wrong format |
 | resident groups | `resident_groups.tower` | One pipeline over four frames with two groups. Nothing ends before its own frame is complete |
 | linked pair | `pair_app.tower` | Two shaders that were compiled apart and linked, with an indexed indirect draw |

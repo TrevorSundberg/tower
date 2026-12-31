@@ -48,7 +48,7 @@ fn area_opcodes(check: Check*): void {
     opcode_intervals(check);
     // Sites that change places have to be noticed.
     set(check, "place", "opcodes/{opcode-system}/bulk_expression");
-    step(check, {name: "{place}: wrong places are noticed", run: "{build}/{place}/program{exe} parser 83 41 1", fails: true, shows: "Expected changed site to dispatch", ..default});
+    step(check, {name: "{place}: wrong places are noticed", run: "{build}/{place}/program{exe} parser 83 41 1", status: abort_status(check), shows: "Expected changed site to dispatch", ..default});
 }
 
 // The programs that compare. They are the same for every guest.

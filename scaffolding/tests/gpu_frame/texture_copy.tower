@@ -5,6 +5,7 @@ import library.graphics.gpu_readback;
 // Two rows of two pixels go from a buffer into a texture and from there into another buffer.
 // The rows are padded and don't begin at the start of the buffers, so the comparison of the
 // result also covers the bytes around the pixels, which nobody may change.
+// tests/webgpu/texture_copy.tower records the same scene in a browser.
 var Pitch: u32 = 256;
 var SourceOffset: u64 = 16;
 var ResultOffset: u64 = 12;
@@ -12,22 +13,27 @@ var PixelRows: usize = 2;
 var CopiedBytes: usize = convert(usize, Pitch) * PixelRows;
 var pixels: u8[8][2] = {{17, 34, 51, 255, 68, 85, 102, 255}, {119, 136, 153, 255, 170, 187, 204, 255}};
 var source: u8[convert(usize, SourceOffset) + CopiedBytes];
-var result: u8[convert(usize, ResultOffset) + CopiedBytes];
+var before: u8[convert(usize, ResultOffset) + CopiedBytes];
+var wanted: u8[convert(usize, ResultOffset) + CopiedBytes];
 
-fn record_texture_copy(): void {
+fn prepare_texture_copy(): void {
     fill(&source[0], 165, sizeof(decltype(source)));
-    fill(&result[0], 90, sizeof(decltype(result)));
+    fill(&before[0], 90, sizeof(decltype(before)));
+    fill(&wanted[0], 90, sizeof(decltype(wanted)));
     for (var row: usize = 0 .. PixelRows) {
         var at = row * convert(usize, Pitch);
         copy(&source[convert(usize, SourceOffset) + at], &pixels[row][0], sizeof(decltype(pixels[row])));
-        copy(&result[convert(usize, ResultOffset) + at], &pixels[row][0], sizeof(decltype(pixels[row])));
+        copy(&wanted[convert(usize, ResultOffset) + at], &pixels[row][0], sizeof(decltype(pixels[row])));
     }
+}
+fn record_prepared_copy(): void {
     var frame = gpu_begin_commands();
     var texture = gpu_texture(frame, 2, 2, 1, 1, GpuTextureRgba8Unorm, GpuTextureCopySource | GpuTextureCopyDestination);
     var upload = gpu_buffer(frame, GpuCopySource, sizeof(decltype(source)), bits(void*, &source[0]));
-    var readback = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, sizeof(decltype(result)), bits(void*, &result[0]));
+    var readback = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, sizeof(decltype(before)), bits(void*, &before[0]));
     gpu_copy_buffer_to_texture(frame, upload, SourceOffset, Pitch, texture, 2, 2);
     gpu_copy_texture_to_buffer(frame, texture, readback, ResultOffset, Pitch, 2, 2);
-    gpu_expect_bytes(frame, readback, ResultOffset, bits(void*, &result[ResultOffset]), CopiedBytes);
+    gpu_expect_bytes(frame, readback, 0, bits(void*, &wanted[0]), sizeof(decltype(wanted)));
     gpu_submit(frame);
 }
+fn record_texture_copy(): void { prepare_texture_copy(); record_prepared_copy(); }

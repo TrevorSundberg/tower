@@ -1,0 +1,55 @@
+# What check.sh ran on Windows x64, beside the tests of the old check that also run there. See parity.tower.
+check.sh: editor grammar	editor/highlighting
+check.sh: the locked packages of the Playground	site/packages
+check.sh: Chromium for the tests	tools/chromium version
+check.sh: bootstrap/windows-x64 builds the compiler of this checkout	compiler/tower (program)
+check.sh: embedded text by its path with /, with \ and by both whole paths	driver/code generation policies
+check.sh: embedded text by a path with wrong case is refused	driver/code generation policies
+check.sh: programs.exe program	devices/program
+check.sh: programs.exe files	devices/files
+check.sh: programs.exe process	devices/process
+check.sh: programs.exe requests	devices/requests
+check.sh: programs.exe closing	devices/closing
+check.sh: programs.exe window	devices/window
+check.sh: programs.exe audio	devices/audio
+check.sh: programs.exe audio-policy	devices/audio-policy
+check.sh: programs.exe audio-stress	devices/audio-stress
+check.sh: programs.exe program-alert	devices/program-alert
+check.sh: programs.exe wide-products	devices/wide-products
+check.sh: desktop.exe program	devices/program of Windows
+check.sh: desktop.exe window	devices/window of Windows
+check.sh: desktop.exe audio	devices/audio of Windows
+check.sh: desktop.exe messages	devices/messages of Windows
+check.sh: gpu_device_conformance.exe on the graphics card	devices/gpu-device in a window on every graphics card
+check.sh: gpu_device_conformance.exe on SwiftShader	devices/gpu-device in a window on SwiftShader
+check.sh: gpu_screen_conformance.exe on the graphics card	devices/gpu-screen in a window on every graphics card
+check.sh: gpu_screen_conformance.exe on SwiftShader	devices/gpu-screen in a window on SwiftShader
+check.sh: gpu_draw_conformance.exe on the graphics card	devices/gpu-draw on every graphics card
+check.sh: gpu_draw_conformance.exe on SwiftShader	devices/gpu-draw on SwiftShader
+check.sh: sprite_conformance.exe on the graphics card	devices/sprites on every graphics card
+check.sh: sprite_conformance.exe on SwiftShader	devices/sprites on SwiftShader
+check.sh: the shader check_vertex for the programs	devices/check_vertex is valid
+check.sh: the shader check_fragment for the programs	devices/check_fragment is valid
+check.sh: the shader check_words for the programs	devices/check_words is valid
+check.sh: the shader check_image for the programs	devices/check_image is valid
+check.sh: the shader sprite_vertex for the programs	devices/sprite_vertex is valid
+check.sh: the shader sprite_pixel for the programs	devices/sprite_pixel is valid
+check.sh: js_bridge/run.mjs	bridge/in Node: a module
+check.sh: js_bridge/run.cjs	bridge/in Node: CommonJS
+check.sh: js_bridge/await_run.mjs with await_checks	bridge/in Node: await
+check.sh: js_bridge/await_run.mjs with mixed_checks	bridge/in the browser on SwiftShader
+check.sh: js_bridge/fiber_run.mjs	bridge/in the browser on SwiftShader
+check.sh: js_bridge/browsers.mjs in Chrome	bridge/in the browser on every graphics card
+check.sh: window_conformance builds as a web page	pages/window_conformance.wasm
+check.sh: audio_conformance builds as a web page	pages/audio_conformance.wasm
+check.sh: requests_conformance builds as a web page	pages/requests_conformance.wasm
+check.sh: closing_conformance builds as a web page	pages/closing_conformance.wasm
+check.sh: gpu_device_conformance builds as a web page	pages/gpu_device_conformance.wasm
+check.sh: window_report builds as a web page	pages/window_report.wasm
+check.sh: screen_picture builds as a web page	pages/screen_picture.wasm
+check.sh: page.html, the page that loads them	pages/page.html
+check.sh: the program pages in Chrome, on the graphics card	pages/programs on every graphics card
+check.sh: graphics-projects.spec.mjs in Chrome, on the graphics card	website/graphics-projects on every graphics card
+check.sh: graphics_refusal.spec.mjs in Chrome, on the graphics card	website/graphics_refusal on every graphics card
+check.sh: gpu-timestamps.spec.mjs in Chrome, on the graphics card	website/gpu-timestamps on every graphics card
+check.sh: script-compute.spec.mjs in Chrome, on the graphics card	website/script-compute on every graphics card

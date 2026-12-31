@@ -1,0 +1,44 @@
+import tower;
+import library.byte_span;
+import library.testing;
+import steps;
+import systems;
+import used_files;
+
+// A table for this system. The repository has the file a.txt and nothing else.
+fn table(system: CheckSystem): Check {
+    var check: Check = {system: system, ..default};
+    set(&check, "repo", "/w/files");
+    set(&check, "build", "/w/build");
+    set(&check, "exe", system == CheckSystem.Windows ? ".exe" : "");
+    var used = files_of(&check);
+    used.names.put("", 0, ListedFolder); used.names.put("a.txt", 5, 0);
+    return check;
+}
+fn has_fault(check: Check*, text: u8*): bool { return span_contains({data: check.faults.data, length: check.faults.length}, text); }
+
+// A program and a folder can have the same name only where the name of a program ends with .exe.
+test() {
+    var systems: CheckSystem[3] = {CheckSystem.Windows, CheckSystem.Linux, CheckSystem.MacOS};
+    foreach (var system in &systems) {
+        var check = table(system);
+        step(&check, {name: "program", run: "x", makes: "t/live{exe}", ..default});
+        step(&check, {name: "text", run: "x", makes: "t/live/a.txt", ..default});
+        table_faults(&check);
+        assert(has_fault(&check, "text: program makes /w/build/t/live too, which holds /w/build/t/live/a.txt\n") == (system != CheckSystem.Windows));
+        assert(system != CheckSystem.Windows || check.faults.length == 0);
+    }
+}
+
+// Windows and macOS find a.txt for A.txt, Linux does not. The rows of an emulator are looked at too.
+test() {
+    var check = table(CheckSystem.Windows);
+    step(&check, {name: "right", run: "x {repo}/a.txt {repo}/b/../a.txt", reads: "{repo}", silent: true, ..default});
+    step(&check, {name: "wrong", run: "x --in={repo}/A.txt {repo}/../a.txt", reads: "{repo}/b", silent: true, ..default});
+    step(&check, {name: "arm", run: "x", machine: "linux-arm65", silent: true, ..default});
+    table_faults(&check);
+    assert(!has_fault(&check, "right: "));
+    assert(has_fault(&check, "wrong: there is no /w/files/A.txt\n") && has_fault(&check, "wrong: there is no /w/files/b\n"));
+    assert(has_fault(&check, "wrong: there is no /w/files/../a.txt\n"));
+    assert(has_fault(&check, "arm: there is no such machine: linux-arm65\n"));
+}

@@ -1,35 +1,8 @@
 import tower;
-import library.graphics.gpu;
-import library.graphics.gpu_readback;
 import library.graphics.providers.webgpu_browser;
+import .gpu_frame.texture_copy as scene;
 
-var TextureCopyPitch: u32 = 256;
-var TextureCopySourceOffset: u64 = 16;
-var TextureCopyDestinationOffset: u64 = 12;
-var TextureCopyBytes: usize = convert(usize, TextureCopyPitch) * 2;
-var source: u8[convert(usize, TextureCopySourceOffset) + TextureCopyBytes];
-var expected_bytes: u8[convert(usize, TextureCopyDestinationOffset) + TextureCopyBytes];
-
-fn fill_fixture(): void {
-    fill(&source[0], 165, sizeof(decltype(source)));
-    fill(&expected_bytes[0], 90, sizeof(decltype(expected_bytes)));
-    var first: u8[8] = {17, 34, 51, 255, 68, 85, 102, 255};
-    var second: u8[8] = {119, 136, 153, 255, 170, 187, 204, 255};
-    copy(&source[TextureCopySourceOffset], &first[0], sizeof(decltype(first)));
-    copy(&source[TextureCopySourceOffset + convert(u64, TextureCopyPitch)], &second[0], sizeof(decltype(second)));
-    copy(&expected_bytes[TextureCopyDestinationOffset], &first[0], sizeof(decltype(first)));
-    copy(&expected_bytes[TextureCopyDestinationOffset + convert(u64, TextureCopyPitch)], &second[0], sizeof(decltype(second)));
-}
-
-export fn texture_copy_start(): void {
-    fill_fixture();
-    var frame = gpu_begin_commands();
-    var texture = gpu_texture(frame, 2, 2, 1, 1, GpuTextureRgba8Unorm,
-        GpuTextureCopySource | GpuTextureCopyDestination);
-    var upload = gpu_buffer(frame, GpuCopySource, sizeof(decltype(source)), bits(void*, &source[0]));
-    var readback = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, sizeof(decltype(expected_bytes)), bits(void*, &expected_bytes[0]));
-    gpu_copy_buffer_to_texture(frame, upload, TextureCopySourceOffset, TextureCopyPitch, texture, 2, 2);
-    gpu_copy_texture_to_buffer(frame, texture, readback, TextureCopyDestinationOffset, TextureCopyPitch, 2, 2);
-    gpu_expect_bytes(frame, readback, TextureCopyDestinationOffset, bits(void*, &expected_bytes[TextureCopyDestinationOffset]), TextureCopyBytes);
-    gpu_submit(frame);
-}
+// The scene of tests/gpu_frame/texture_copy.tower in a browser. check_texture_copy.mjs gets the
+// bytes that the result is compared with, and may change them before it starts the copy.
+export fn texture_copy_prepare(): u8* { scene.prepare_texture_copy(); return &scene.wanted[0]; }
+export fn texture_copy_start(): void { scene.record_prepared_copy(); }

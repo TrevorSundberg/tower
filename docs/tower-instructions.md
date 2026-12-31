@@ -1,0 +1,308 @@
+# Tower's instructions
+
+Every output of Tower will be written from one list of instructions: bytecode, WebAssembly, machine code, shaders, C and BrightScript. One optimizer works on that list. This page says what an instruction looks like, what every reader can rely on, how the list is made and how it is printed.
+
+**State on 1 January 2027:** the design is agreed, and nothing of it runs yet. [Who builds what](#who-builds-what) has the state of each part. Whoever changes the design changes this page in the same commit.
+
+## Three forms of one program
+
+| Form | For whom | Size of one operation |
+|---|---|---:|
+| Checked program | The checker makes it. Each operation is an entity with its type, its place in the source and its links. The graph interpreter, `comptime` and the proofs read it | about 590 bytes |
+| Rows | The optimizer and all writers read them. A function is one table of numbers | about 24 bytes |
+| Foundation text | People, tests and storage. Rows can be printed as Foundation and read back | |
+
+A function is an entity, and its rows are a component of that entity. The checked program decides what a program means. Rows are made from it, like machine code, so they can be thrown away and made again.
+
+## One row
+
+```tower
+struct Op { code: OpCode; type: u16; a: u32; b: u32; c: u32; }
+```
+
+- The rows of a function stand in the order in which they run. **The number of a row is the name of its value.**
+- `code` says what the row does. `type` is the type of its value, or 0 if it has none.
+- What `a`, `b` and `c` hold depends on the code: a value, a place in a list, another row or a plain number.
+- A value in these fields is the number of an earlier row. If the highest bit is set, it is the number of a constant. A constant needs no row.
+- Row 0 is empty, so 0 can stand for "none".
+- A loop, an `if` or a `switch` has a row at its start and one at its end, and both know each other's number.
+
+A row has 16 bytes, on computers with 32 and with 64 bits. Its place in the source stands beside it, as one more number.
+
+### An example
+
+```tower
+export fn sum(data: u32*, n: usize): u32 {
+    var total: u32 = 0;
+    for (var i: usize = 0; i < n; i++) { total += data[i]; }
+    return total;
+}
+```
+
+The rows on the left are for level 0. Every variable stays in memory, at the place in the frame that the checker gave it. On the right, the optimizer has turned the variables into values that the loop carries. `#0` and `#1` are the constants 0 as `u32` and as `usize`, `#2` is 1. Fields that are 0 are left out.
+
+```
+ 1 param  u32*    a=0             data       1 param  u32*    a=0             data
+ 2 param  usize   a=1             n          2 param  usize   a=1             n
+ 3 local  u32*    a=16            total      3 loop           a=0 b=2 c=15    list 0, 1: #0 #1
+ 4 store          a=3 b=#0                   4 param  u32     a=0             total
+ 5 local  usize*  a=24            i          5 param  usize   a=1             i
+ 6 store          a=5 b=#1                   6 ge     bool    a=5 b=2
+ 7 loop           c=24                       7 if             a=6 c=9
+ 8 load   usize   a=5                        8 leave          a=2 b=1 c=3     list 2: 4
+ 9 lt     bool    a=8 b=2                    9 end            a=7
+10 if             a=9 b=17 c=19             10 index  u32*    a=1 b=5
+11 load   u32     a=3                       11 load   u32     a=10
+12 load   usize   a=5                       12 add    u32     a=4 b=11
+13 index  u32*    a=1 b=12                  13 add    usize   a=5 b=#2
+14 load   u32     a=13                      14 next           a=3 b=2 c=3     list 3, 4: 12 13
+15 add    u32     a=11 b=14                 15 end    u32     a=3 b=1
+16 store          a=3 b=15                  16 return         a=5 b=1         list 5: 15
+17 else           a=10 c=19
+18 leave          c=7
+19 end            a=10
+20 load   usize   a=5
+21 add    usize   a=20 b=#2
+22 store          a=5 b=21
+23 next           c=7
+24 end            a=7
+25 load   u32     a=3
+26 return         a=0 b=1         list 0: 25
+```
+
+As text, the right side is this. Row 15 is the value of the whole loop.
+
+```tower
+export fn sum(data: u32*, n: usize): u32 {
+    let v15: u32 = loop (total: u32 = 0, i: usize = 0) {
+        let v6 = i >= n;
+        if v6 { break(total); }
+        let v10 = &data[i];
+        let v11 = *v10;
+        let v12 = total + v11;
+        let v13 = i + 1;
+        continue(v12, v13);
+    }
+    return v15;
+}
+```
+
+LLVM writes the carried values as `phi` instructions, which say "this value depends on where we came from". Here a loop names them, so no reader has to work out where a jump came from.
+
+## What every reader can rely on
+
+1. A row has at most one value.
+2. A value is used behind the row that makes it, in the same `{ }` or in one inside of it. Whatever is needed after a `}` goes out through its `end` row.
+3. The parameters of a function are rows 1 to n. Those of a loop or a label stand directly behind its row.
+4. If a loop, `if`, `switch`, block or call has one result, its `end` or `call` row is that value. If it has several, `result` rows follow directly, and the row itself has no value.
+5. `leave`, `next`, `jump`, `return` and `trap` never go on with the next row. Behind them comes an `end`, `else`, `case` or `label`, or nothing.
+6. Nothing runs into the end of a loop, of a function or of a part that has results. A round of a loop ends with `next`, and results leave with `leave`. The last row of a function is one from rule 5, or an `end` that no path reaches, such as that of a loop that is never left.
+7. Where two operands may change places, the smaller number stands first. So a constant stands on the right, and equal work gives equal rows. Sums and products of floats are not among them: from two NaNs, a processor returns the bits of one.
+8. A struct or an array is never a value. `copy` moves it. `load` and `store` move single values.
+9. A trap is an effect, like a store. No pass removes it, runs it earlier or runs it more often, unless it has proved that the trap can't happen.
+10. Labels stand outside of every `{ }`. Behind a label, only the parameters of the function, its `local` rows and the rows since that label can be used.
+11. `none` rows may stand anywhere, and a reader skips them. A finished pass leaves none behind.
+
+One checker tests all of this in a single walk over the rows. It names the function, the row and the rule that is broken. It runs after every pass in the tests.
+
+## What a function consists of
+
+All numbers count from the start of the function. So its rows stay the same when something above it in the file changes.
+
+| Column | Bytes | What an entry is |
+|---|---:|---|
+| rows | 16 | |
+| origins | 4 | For each row, the number of its entry in `sources` |
+| list | 4 | A value for which a row has no field: arguments, first values of a loop, results, the constants of a `case` |
+| constants | 16 | A number, a text, a function, a module variable, the size of a type. Equal constants have the same number |
+| types | 24 | A pointer, struct, array, enum or signature, with its size and alignment. Simple types have fixed numbers below 32 and need no entry |
+| accesses | 8 | Alignment, memory order, kind of memory and which accesses never touch each other. Entry 0 is the ordinary access |
+| sources | 16 | Start and end in the source, the call that the row was inlined from, and the function that the place belongs to |
+| names, text | 8, 1 | The names of values from the source |
+| symbols | | The entities behind numbers in the other columns. This is the only column with addresses of the running compiler, so it stands last |
+
+Beside the columns stand the size of the frame, the number of parameters and a digest of 16 bytes. More than 2^31 rows or constants, 65,535 types, or 65,535 fields in a struct end with a message.
+
+**While a function is written**, every column grows on its own, in memory that belongs to one worker. **When it is finished**, all columns move into one block of the exact size, with zeros in the gaps. Nobody changes that block again. A pass reads finished functions and writes a new one.
+
+So each function can be one job, and no locks are needed. The coordinator puts the finished blocks in place, in the order of the program. Two builds are equal if the blocks are equal, without the last column. That is how the tests compare 1, 2, 4 and 8 workers.
+
+What a pass wants to know besides, such as how often a value is used or which row must have run before another, it keeps in arrays of its own, by row number.
+
+## The operations
+
+`scaffolding/compiler/operation_types.tower` defines each operation once. The checker, optimizer, interpreters, writers, disassembler and this table take it from there. The names are those of the rows. The texts are how Foundation writes them.
+
+| Name | Text | What it does | Besides its value |
+|---|---|---|---|
+| `none` |  | An empty row. Every reader skips it. |  |
+| `param` |  | A parameter of the function, loop or label in front of it. `a` counts them from 0. |  |
+| `result` |  | One of several results of the end or call in front of it. `a` counts them from 0. |  |
+| `local` | `var` | A variable in the memory of this call. The value is its address, `a` its place in the frame. `b` is 1 if the address is used for more than loads and stores. |  |
+| `add` | `a + b` | The sum. Integers wrap around. |  |
+| `sub` | `a - b` | The difference. Integers wrap around. |  |
+| `mul` | `a * b` | The product. Integers wrap around. |  |
+| `div` | `a / b` | The quotient. Integers are rounded toward 0. They trap for a divisor of 0, and for the smallest number divided by -1. | traps |
+| `rem` | `a % b` | The rest of the division, with the sign of `a`. It traps where the division does. | traps |
+| `and` | `a & b` | The bits that both have. |  |
+| `or` | `a \| b` | The bits that one of them has. |  |
+| `xor` | `a ^ b` | The bits in which they differ. |  |
+| `eq` | `a == b` | Whether both are equal. A NaN equals nothing. |  |
+| `ne` | `a != b` | Whether they differ. A NaN differs from everything. |  |
+| `lt` | `a < b` | Whether `a` is less. With a NaN it is false. |  |
+| `le` | `a <= b` | Whether `a` is less or equal. With a NaN it is false. |  |
+| `gt` | `a > b` | Whether `a` is greater. With a NaN it is false. |  |
+| `ge` | `a >= b` | Whether `a` is greater or equal. With a NaN it is false. |  |
+| `shift_left` | `a << b` | `a` moved up by `b` bits. `b` counts modulo the width of `a`. |  |
+| `shift_right` | `a >> b` | `a` moved down by `b` bits. Signed numbers keep their sign. `b` counts modulo the width of `a`. |  |
+| `select` | `select(a, b, c)` | `b` if `a` is true, else `c`. Both have been computed before. |  |
+| `convert` | `convert(T, a)` | The same number in another type. It traps if the number does not fit. Floats lose their fraction on the way to an integer, and are rounded on the way to a float. | traps |
+| `bits` | `bits(T, a)` | The same bits as another type of the same size. |  |
+| `field` | `&(*a).b` | The address of a field of the struct at `a`. `b` names the struct and the field, `c` is the offset in bytes. |  |
+| `index` | `&a[b]` | The address of element `b`. The type of the row says how large an element is. If `c` is not 0, the row traps unless `b` is less than `c`. | traps |
+| `back` | `a - b` | The address `b` elements before `a`. |  |
+| `load` | `*a` | The value in memory at `a`. | reads |
+| `store` | `*a = b` | Writes `b` into memory at `a`. | writes |
+| `copy` | `copy(a, b, c)` | Copies `c` bytes to `a` from `b`. The two may overlap. | reads, writes |
+| `fill` | `fill(a, b, c)` | Writes the byte `b` into `c` bytes from `a` on. | writes |
+| `alloc` | `alloc(T, a)` | Memory for `a` elements, or null if there is not enough. The type of the row says how large an element is. | allocates |
+| `realloc` | `realloc(T, a, b)` | Memory for `b` elements that begins with the contents of `a`. If there is not enough, it is null and `a` stays. | reads, writes, allocates |
+| `free` | `free(a)` | Gives the memory at `a` back. Null is allowed. | writes, allocates |
+| `call` | `a(...)` | Calls the function `a` with the values in the list. It traps if `a` is null. | reads, writes, allocates, seen outside, traps |
+| `print` | `print(a)` | Prints `a` on a line of its own. | seen outside |
+| `block` | `name: { ... }` | Rows that can be left early. `c` is the end. |  |
+| `loop` | `loop (...) { ... }` | Rows that run again and again. Param rows follow, and the list holds their first values. `c` is the end. |  |
+| `if` | `if a { ... }` | Runs the rows behind it if `a` is true, else those behind `b`. `b` is the else, or 0 without one. `c` is the end. |  |
+| `else` | `else { ... }` | Begins the second half of the if at `a`. `c` is the end. |  |
+| `switch` | `switch a { ... }` | Runs the case that has the value `a`. Its first case follows. `c` is the end. |  |
+| `case` | `... => { ... }` | Begins the rows for the constants in the list. The last case has none and stands for all others. `c` is the next case, or the end. |  |
+| `label` | `label(...)` | A place to jump to. `a` Param rows follow. |  |
+| `end` | `}` | Ends what began at `a`. `b` is the number of its results. |  |
+| `leave` | `break(...)` | Leaves the block, loop, if or switch that began at `c`. The values in the list become its results. |  |
+| `next` | `continue(...)` | Begins the next round of the loop at `c` with the values in the list. |  |
+| `jump` | `jump(...)` | Goes to the label at `c` with the values in the list. |  |
+| `return` | `return ...` | Ends the call. The values in the list are the results of the function. |  |
+| `trap` | `trap(a, b)` | Ends the program with the text at `a`. `b` is the place in the source. | reads, traps |
+
+"Seen outside" means that somebody else can notice the work of the row, so it keeps its place in the order. Codes from 4096 on belong to one processor or output.
+
+Operations that come later, each group with its tests in one commit: minimum and maximum, bit counts and byte swaps, rotation, carry and high half of a product, saturation, checked conversion, square root and rounding, atomic operations, vectors with masks, and those for shaders.
+
+### Details
+
+- **`local`** gives the place of a variable in the frame, as the checker laid it out. So addresses are the same as in the graph interpreter. `b` is 0 if every use is the address of a load or store, and then the variable can become a value. `var p = &x; *p = 1;` keeps it at 0, because `p` gets no row of its own.
+- **`field`** has the number of the struct's type in the upper half of `b` and the number of the field in the lower half. The offset stands in `c`, so no reader looks up a layout.
+- **`index`** is `a + b * size`. The size belongs to the type of the row. `b` is widened by its own sign. Pointer plus number is an `index`, too.
+- **`load`, `store`:** `c` is the entry in `accesses`. The ordinary access promises no alignment, because Tower promises none for a pointer.
+- **`call`:** the constant in `a` is a function of this program, one from outside, or a slot of `import dynamic`, whose function can be exchanged while the program runs. If `a` is a value, the row traps for null.
+- **`switch`:** a `case` can have several constants. The last one has none and stands for everything else. No case runs into the next one.
+- **Numbers are computed in one place.** The graph interpreter, the fast interpreter and the optimizer use the same function for an operation on constants. The test model `foundation_meaning.tower` has its own, so that a mistake can't hide in both.
+
+## How Foundation writes it
+
+Foundation gets these forms. They are ordinary grammar, so Tower programs can use them as well.
+
+| Form | Text |
+|---|---|
+| A value that never changes | `let x = a + b;` |
+| A loop with carried values and a result | `let last: u32 = loop (state: u32 = first, i: usize = 0) { ... break(state); ... continue(next, i1); }` |
+| An `if` with results | `let (low: u32, high: u32) = if swap { yield(b, a); } else { yield(a, b); }` |
+| A `switch` | `let width: u32 = switch kind { 0 \| 1 => { yield(1); } _ => { yield(4); } }` |
+| A block or loop with a name | `let row: usize = search: { ... break search(y); ... }`, `rows: loop (y: usize = 0) { ... continue rows(y1); ... }` |
+| A label with parameters | `label(head, left: u32, total: u32);` and `jump(head, n, 0);` |
+
+`let`, `yield` and `switch` become reserved words. No file in the repository uses them as names.
+
+**Printing and reading back is a test.** Rows are printed as Foundation, the ordinary compiler reads that text, and the result has to be the same rows. Every test program goes this way.
+
+In the checked program, the forms are few additions to what exists: `let` is a declaration that can't be assigned and has no address. Carried values, results and the values of `break`, `continue` and `jump` use lists that a node has already. New kinds of nodes are only needed for `yield`, `switch` and `case`.
+
+## From the checked program to rows
+
+One walk over a function, in the order of the program. No worker has to wait for another.
+
+- A parameter that the function never changes is a `param` row and nothing else. For the others, `local` and `store` rows follow. All these stores stand together at the start, in the order of the parameters.
+- A single variable without a first value gets a `store` of 0. So it reads as 0 at every level. Arrays and structs stay as they are.
+- The checker's text has a variable for each step. Those are values here, not variables. A chain such as `var p = &total; ... *p = v;` ends at the `local` row.
+- A struct result is a hidden pointer already when the walk begins. The checker does that.
+- A `convert` or `bits` that changes neither the class nor the bits of a value, such as from an enum to its number, gets no row.
+- Making a type while the program runs works only in `comptime`. The row for it is a `trap` with today's message, "Type construction requires compile-stage capability". Reading syntax while the program runs is an error of the builder, with its place in the source.
+
+These are the rows of level 0. Bytecode without optimization is written directly from them. Today it goes through LLVM.
+
+## Labels become blocks
+
+WebAssembly and shaders accept only blocks and loops. Code with `label` and `jump` exists where somebody wrote it, and `async` functions produce it. One step on the rows turns it into named blocks and loops, once, after `async` functions have been split. It touches only functions that have labels.
+
+1. A node is a label with all rows up to the next one. Loops inside of it stay whole.
+2. Find for every node the node that must run before it. `library/control_flow_joins.tower` already computes this.
+3. A jump back to such a node is a loop. The place where paths meet again stands behind a named block.
+4. A loop with two entries gets one more value, the number of the entry, and a `switch` at its start.
+5. The published algorithm leaves some code that follows a loop inside of it. We move that code behind the loop, because a shader can't have a barrier inside. A barrier in a loop with two entries is an error.
+
+The time grows with n log n at most. No function of this step calls itself, so a deep program can't fill the stack.
+
+## What the old readers see
+
+About 40 files read the checked program today: checkers, formatters, two interpreters, the old writers. They don't learn the new forms. One step rewrites `let`, results, `switch` and named blocks into variables and loops before they look. It goes away with the last of them.
+
+## Levels
+
+Level 0 writes the rows straight out. Level 1 turns variables into values, simplifies and drops unused work, one walk each. Level 2 adds inlining, loops and vector code. After each pass the function is a finished block again, which can be printed, checked and compiled.
+
+Decided on 1 January 2027:
+
+- A single variable that was never assigned reads as 0 at every level. Arrays keep what the memory held.
+- Recursion that goes too deep is treated like running out of memory.
+- Functions inside a program hand over values by Tower's own rules.
+
+## Before the rows: shifts and conditions
+
+Two things make today's programs larger than they need to be. They come first, because every output gains, also those that still use LLVM.
+
+**Shifts.** Foundation has no shift today. A shift by a constant becomes a multiplication or a division, and one by a variable becomes a loop. LLVM's path and both shader paths then look for these patterns and turn them back.
+
+1. Every reader understands `a << b` and `a >> b` in Foundation, but the checker doesn't write them yet. No output changes.
+2. The checker writes them. Every output changes, and the results have to stay the same.
+3. The old loops, patterns and their searchers go.
+
+Both numbers have the same integer type. The count is taken modulo the width. `>>` keeps the sign of a signed number.
+
+**Conditions.** `if a && b` computes a flag today and tests it afterwards. Of the 17,687 conditions with `&&` or `||` in the repository, 15,291 can jump directly if at most an empty block, a `break`, a `continue` or a short `return` is written twice. The others wait for named blocks.
+
+## Who builds what
+
+| Part | File | Who | State |
+|---|---|---|---|
+| Readers understand shifts | the checker, interpreters and writers | wasm | being written |
+| The operations and their test | `compiler/operation_types.tower` | wasm | written, not in the repository yet |
+| Columns of a function, how they are written and packed | `compiler/operation_body.tower`, and in `library` a set of bits, a map from bytes to numbers and the order of copies | workers | being written |
+| How often and how long a value is used | `compiler/operation_uses.tower` | temporal | being written |
+| Checker of rows | | wasm | |
+| Checked program to rows | | wasm | |
+| Bytecode of level 0 from rows | | temporal | |
+| Labels to blocks | | wasm | a prototype without values has passed 320 random graphs, 33 of them with loops that have several entries |
+| The new forms in Foundation | `foundation_syntax.tower` and the checker | wasm | after the tables of the language are saved on disk |
+| Printing and reading back | | wasm | |
+| Disassembler | | linkers | |
+
+Each line is one or more small commits. The new files change no output until a writer reads rows.
+
+## Numbers behind the decisions
+
+| What | Measured |
+|---|---|
+| `scaffolding/check/check.tower` as rows of level 0, 1,055 functions with 98,412 operations | 23.7 bytes for each operation, with all columns. 1.11 rows for each operation. Half of the functions have at most 40 operations, the largest has 2,580 |
+| The same with blocks and constants as rows of their own | 29.0 bytes |
+| Processor time of `print(42)` with the new forms in the grammar | 2.59 to 2.88 s instead of 2.28 s, median of 7 runs, at three different places in the grammar. That is why they wait for saved tables |
+
+## Open
+
+- The checker allows 128 nested blocks. A function with many labels can become deeper than that. The limit has to rise, and it stays a limit with a clear message.
+- The table is a function that asks for one code after the other, because the Linux compiler in Git refuses filled tables in a module. Readers copy what they need into an array once. When both first compilers accept a table, it becomes one.
+
+## Sources
+
+- Labels to blocks: N. Ramsey, "Beyond Relooper: recursive translation of unstructured control flow to structured control flow", ICFP 2022, doi 10.1145/3547621. GHC at `2cf1a6b4b5e67d2e8aa4b484fab71e4528b170be`, `compiler/GHC/Wasm/ControlFlow/FromCmm.hs`, `structuredControl`. LLVM 19.1.7, `WebAssemblyCFGSort.cpp` and `WebAssemblyFixIrreducibleControlFlow.cpp`.
+- One table for every fact about an operation: MLIR's operation definitions.
+- Values that a loop, `if` or block hands on, in place of `phi`: MLIR's `scf` dialect and WebAssembly's blocks with results.

@@ -62,16 +62,24 @@ fn driver_units_project(compiler: u8*): void {
     driver_units_fixture(bridge, "import tower;\nimport \"../driver project/value.tower\"; fn part():i32{return base()+38;}");
     driver_project_case(compiler, root, entry, unit, "Cannot read imported module: ../driver project/value.tower");
 
-    // The same dependency can also escape through a plain filename.
+    // An import can also leave through a plain name, if a folder or a file inside is a link.
+    var windows = driver_platform_separator(b'\\');
+    var outer = "driver outside"; var part = "driver outside/part.tower"; var folder = "driver project/linked";
+    driver_test_directory(outer);
+    defer driver_test_remove_directory(outer);
+    defer driver_platform_remove(part);
+    driver_units_fixture(part, "import tower; fn call(x:i32):i32{return 2*x;}");
+    driver_check(driver_test_folder_link(windows ? outer : "../driver outside", folder), "link a folder outside the project");
+    defer { driver_test_remove_directory(folder); driver_platform_remove(folder); }
+    driver_units_fixture(bridge, "import tower;\nimport \"linked/part.tower\"; fn part():i32{return call(20);}");
+    driver_project_case(compiler, ".", entry, unit, null);
+    driver_project_case(compiler, root, entry, unit, "Cannot read imported module: linked/part.tower");
+
+    // Windows lets only some people make a link to a file. The compiler treats both kinds alike.
     var alias = "driver project/alias.tower";
     driver_platform_remove(alias);
-    var windows = driver_platform_separator(b'\\');
-    var target = windows ? "..\\driver_tables.tower" : "../driver_tables.tower";
-    if !driver_test_symlink(target, alias) {
-        // Creating a symbolic link on Windows can require Developer Mode.
-        driver_check(windows, "link nested import outside project");
-        var message = "Windows symlink fixture unavailable\n";
-        driver_platform_write(1, message, strlen(message));
+    if !driver_test_symlink(windows ? "..\\driver_tables.tower" : "../driver_tables.tower", alias) {
+        driver_check(windows, "link a file outside the project");
         return;
     }
     defer driver_platform_remove(alias);

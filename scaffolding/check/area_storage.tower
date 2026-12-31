@@ -50,7 +50,10 @@ fn runtime_tests(check: Check*): void {
     unit(check, "storage/runtime-abi", "tests/runtime_abi.tower");
     program(check, "storage/runtime-abi", "storage/runtime-abi core/memory core/utf8 core/bytes");
     step(check, {name: "storage/runtime of the compiler", run: "{build}/storage/runtime-abi{exe}", shows: "Tower production runtime ABI passed", ..default});
-    step(check, {name: "storage/runtime of programs", run: "{tower} {scaffolding}/tests/guest_runtime_main.tower --run", prints: "0", ..default});
+    // With --run the compiler writes no list of the files that it read.
+    set(check, "runtime-main", "tests/guest_runtime_main.tower");
+    step(check, {name: "storage/runtime of programs", run: "{tower} {scaffolding}/{runtime-main} --run", prints: "0",
+        reads: with_used(check, "storage/runtime of programs", "scaffolding/{runtime-main}"), ..default});
     step(check, {name: "storage/expected output", run: "{check} do write {build}/storage/zero.expected '0\n'", makes: "storage/zero.expected", ..default});
     set(check, "abi", "{scaffolding}/tests/allocator_abi");
     storage_tests(check, "allocator_abi/allocator_glue", 1, "{counted} core/utf8 core/bytes", "{abi}/allocator_glue.expected", null, null);

@@ -65,6 +65,11 @@ fn is_there(used: UsedFiles*, path: ByteSpan): bool {
     if !used.names.get(folder.data, folder.length, &state) || state != ListedFolder { list_names(used, folder); }
     return used.names.get(path.data, path.length, &state);
 }
+fn is_file_or_folder(used: UsedFiles*, path: ByteSpan): bool {
+    if is_there(used, path) { return true; }
+    var folder: TextBuilder = default; defer folder.dispose();
+    return is_there(used, folder.text(path).text("/").span());
+}
 fn list_names(used: UsedFiles*, folder: ByteSpan): void {
     var list: FileList = default; var place: ByteBuffer = default;
     defer { file_list_dispose(&list); bytes_dispose(&place); }
@@ -227,16 +232,20 @@ fn in_found_folder(used: UsedFiles*, found: vector(u32)*, path: ByteSpan): bool 
     return false;
 }
 
-// For the reads of a row: these files, and everything that they use. Their paths are below the
-// repository, with spaces between them.
-fn with_used(check: Check*, step: u8*, paths: u8*): u8* {
+// What is known about the files of the repository so far.
+fn files_of(check: Check*): UsedFiles* {
     if check.used == null {
         var first = alloc(UsedFiles, 1);
         if first == null { no_memory(); }
-        *first = {root: filled(check, step, "{repo}/"), ..default};
+        *first = {root: filled(check, null, "{repo}/"), ..default};
         check.used = first;
     }
-    var used = bits(UsedFiles*, check.used);
+    return bits(UsedFiles*, check.used);
+}
+// For the reads of a row: these files, and everything that they use. Their paths are below the
+// repository, with spaces between them.
+fn with_used(check: Check*, step: u8*, paths: u8*): u8* {
+    var used = files_of(check);
     var words: vector(u8*) = default; var found: vector(u32) = default; var reads: TextBuilder = default;
     defer { vector_dispose(&words); vector_dispose(&found); reads.dispose(); }
     filled_words(check, step, paths, "", &words);

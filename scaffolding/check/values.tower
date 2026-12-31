@@ -53,11 +53,16 @@ fn this_system(check: Check*): void {
     check.arm64 = computer.arm64;
 }
 
-// What every row can use.
+// What every row can use. `state` is the folder of the check.
 fn common_values(check: Check*, state: u8*): bool {
     this_system(check);
-    var windows = check.system == CheckSystem.Windows;
     var cache = cache_folder(check.system) ?? return false;
+    system_values(check, state, cache);
+    return true;
+}
+// The same for check.system and check.arm64, which can be another system than this one.
+fn system_values(check: Check*, state: u8*, cache: u8*): void {
+    var windows = check.system == CheckSystem.Windows;
     set(check, "state", state);
     set(check, "cache", cache);
     set(check, "repo", "{state}/files");
@@ -79,7 +84,6 @@ fn common_values(check: Check*, state: u8*): bool {
     given_tools(check);
     // For steps that need Git: with "PATH={git}".
     set(check, "git", git_folder(check));
-    return true;
 }
 // Folders that this computer has already, in place of a download. See downloads.tower.
 fn given_tools(check: Check*): void {

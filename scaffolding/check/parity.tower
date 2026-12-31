@@ -17,9 +17,10 @@ import steps;
 //     parity/AREA.tsv   old name | name of the new step | remark
 //
 // A test that only seemed to run needs no step. "suite: *" in an area's file stands for all
-// old names that start with "suite: ", for a step that runs the whole suite.
+// old names that start with "suite: ", for a step that runs the whole suite. A part whose name
+// ends with "on Windows" counts only there, because some of its steps exist nowhere else.
 
-struct OldTest { name: ByteSpan; part: ByteSpan; idle: bool; taken: bool; }
+struct OldTest { name: ByteSpan; part: ByteSpan; idle: bool; elsewhere: bool; taken: bool; }
 struct OldPart { name: ByteSpan; missing: usize; }
 struct ParityFile { name: u8*; text: ByteSpan; }
 struct Parity {
@@ -63,14 +64,15 @@ fn parity_problem(parity: Parity*, file: u8*, line: usize): TextBuilder* {
     return parity.report.format("{}:{}: ").text(file).value(line);
 }
 
-fn parity_read_old(parity: Parity*, text: ByteSpan): bool {
+fn parity_read_old(parity: Parity*, text: ByteSpan, windows: bool): bool {
     var number: usize = 0;
     var lines = span_lines(text);
     foreach (var &line in &lines) {
         number++;
         if parity_comment(*line) { continue; }
         var test: OldTest = {name: parity_column(*line, 0), part: parity_column(*line, 1),
-            idle: parity_column(*line, 3).length != 0, taken: false};
+            idle: parity_column(*line, 3).length != 0, ..default};
+        test.elsewhere = !windows && span_ends_with(test.part, " on Windows");
         var earlier: u32;
         if test.name.length == 0 || test.part.length == 0 {
             parity_problem(parity, "old.tsv", number).text("needs a name and a part\n");
@@ -102,6 +104,7 @@ fn parity_read_area(parity: Parity*, file: ParityFile*): void {
         if parity_comment(*line) { continue; }
         var old = parity_column(*line, 0); var step = parity_column(*line, 1);
         var index: u32;
+        if parity.names.get(old.data, old.length, &index) && parity.tests.data[index].elsewhere { continue; }
         // A line without a real step takes nothing over.
         if !parity.steps.get(step.data, step.length, &index) {
             parity_problem(parity, file.name, number).format("there is no step \"{}\" for {}\n").text(step).text(old);
@@ -122,7 +125,7 @@ fn parity_miss(parity: Parity*, name: ByteSpan): OldPart* {
 
 // Writes the problems and a summary. False means out of memory.
 fn parity_compare(parity: Parity*, check: Check*, old: ByteSpan, areas: ParityFile*, count: usize, all: bool): bool {
-    if !parity_read_old(parity, old) { return false; }
+    if !parity_read_old(parity, old, check.system == CheckSystem.Windows) { return false; }
     for (var i: usize = 0 .. check.steps.length) {
         var name = check.steps.data[i].row.name;
         if !parity.steps.put(name, text_length(name), convert(u32, i)) { return false; }
@@ -131,7 +134,7 @@ fn parity_compare(parity: Parity*, check: Check*, old: ByteSpan, areas: ParityFi
     var needed: usize = 0; var taken: usize = 0;
     var most = all ? parity.tests.length : NamesOfPart;
     foreach (var &test in &parity.tests) {
-        if test.idle { continue; }
+        if test.idle || test.elsewhere { continue; }
         needed++;
         if test.taken { taken++; continue; }
         var part = parity_miss(parity, test.part) ?? return false;

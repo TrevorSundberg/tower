@@ -42,9 +42,19 @@ struct Machines {
     short: u64;                 // since when there is too little memory for a new one, or 0
 }
 
-fn emulated(check: Check*, system: u8*): bool {
-    if system == null { return false; }
-    return check.system != CheckSystem.Linux || !span_equal(system, check.arm64 ? "linux-arm64" : "linux-x64");
+// Fills everything except `folder`. The texts stay until the program ends. False if there is
+// no such system.
+fn machine_options(check: Check*, system: u8*, options: EmulatorOptions*): bool {
+    var arm = span_equal(system, "linux-arm64");
+    if !arm && !span_equal(system, "linux-x64") { return false; }
+    *options = {system: arm ? "linux-arm64" : "linux-x64", ..default};
+    // The user mode of QEMU translates the program alone and needs no other kernel.
+    if check.system == CheckSystem.Linux { options.user = filled(check, system, arm ? "{qemu}/qemu-aarch64" : "{qemu}/qemu-x86_64"); return true; }
+    options.qemu = filled(check, system, arm ? "{qemu}/qemu-system-aarch64{exe}" : "{qemu}/qemu-system-x86_64{exe}");
+    options.firmware = filled(check, system, "{qemu}/share");
+    options.kernel = filled(check, system, arm ? "{linux-kernels}/vmlinuz-virt-aarch64" : "{linux-kernels}/vmlinuz-virt-x86_64");
+    options.guest = filled(check, system, arm ? "{build}/check/emulator-linux-arm64" : "{build}/check/emulator-linux-x64");
+    return true;
 }
 
 // Whether a step for this system can start.

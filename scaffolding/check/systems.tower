@@ -1,0 +1,87 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_tree;
+import library.text_builder;
+import library.vector;
+import digests;
+import downloads;
+import machines;
+import order;
+import parity;
+import steps;
+import used_files;
+import values;
+
+// Every system has a table of its own. Some rows are only for one of them, and the name of a
+// program ends with .exe only on Windows: elsewhere a folder beside it can have the same name. So
+// a run on one computer does not show that the check starts on another one. This makes the table
+// of every system, runs nothing, and says what is wrong with it there.
+//
+//     {table} do systems STATE FOLDER
+//
+// STATE is the folder of the check. FOLDER has the lists of parity.tower: the steps that they name
+// have to be in every table.
+
+// Adds what the engine would refuse to check.faults, and rows that name a file which is not there.
+fn table_faults(check: Check*): void {
+    var files: Files = default;
+    var order: Order = {check: check, files: &files, ..default};
+    read_machines(check);
+    order_steps(&order);
+    missing_files(&order, files_of(check));
+}
+fn missing_files(order: Order*, used: UsedFiles*): void {
+    var count = order.files.items.length;
+    var known = alloc(u8, count + 1); defer free(known);
+    if known == null { no_memory(); }
+    fill(known, 0, count);
+    var name: ByteBuffer = default; defer bytes_dispose(&name);
+    for (var i: usize = 0 .. order.paths.length) {
+        foreach (var number in &order.paths.data[i].reads) {
+            if known[number] != 0 { continue; }
+            known[number] = 1;
+            var path = file_path(order.files, number);
+            if !text_starts_with(path, used.root) { continue; }
+            // Without "." and "..", which some rows have in the middle.
+            if !relative_path("", path + text_length(used.root), &name) || !is_file_or_folder(used, name.data) {
+                check_fault(order.check, step_name(order.check, i), "there is no", path);
+            }
+        }
+    }
+}
+
+// The tables of all systems. `rows` adds the rows to one that has the values of its system.
+fn every_system(state: u8*, lists: u8*, rows: function(void, Check*), report: TextBuilder*): bool {
+    var here: Check = default; this_system(&here);
+    var cache = cache_folder(here.system) ?? return false;
+    var names = span_split("windows-x64 linux-x64 linux-arm64 macos-x64 macos-arm64", " ");
+    var fine = true; var count: usize = 0;
+    foreach (var &name in &names) {
+        // What the files import is the same everywhere.
+        var check: Check = {used: here.used, arm64: span_ends_with(*name, "arm64"), system: span_starts_with(*name, "windows")
+            ? CheckSystem.Windows : span_starts_with(*name, "linux") ? CheckSystem.Linux : CheckSystem.MacOS, ..default};
+        system_values(&check, state, cache);
+        first_compiler(&check);
+        // Some systems have none yet. The check cannot start there, but the table has to be ready.
+        var ready = check.faults.length == 0 && (check.steps.length != 0 || file_exists(value_of(&check, "first")));
+        if !ready { check.faults.length = 0; set(&check, "given-first", "{tools}/first"); }
+        rows(&check);
+        table_faults(&check);
+        here.used = check.used;
+        var said: TextBuilder = default; defer said.dispose();
+        var listed = parity_check(&check, lists, {unfinished: true, ..default}, &said);
+        if check.faults.length != 0 || !listed { fine = false; }
+        add_lines(report, *name, {data: check.faults.data, length: check.faults.length});
+        if !listed { add_lines(report, *name, said.span()); }
+        report.text(*name).format(": {} steps{}\n").value(check.steps.length).text(ready ? "" : ", but no first compiler yet");
+        count++;
+    }
+    if fine { report.format("The tables of all {} systems are in order\n").value(count); }
+    return fine;
+}
+fn add_lines(report: TextBuilder*, name: ByteSpan, text: ByteSpan): void {
+    var lines = span_lines(text);
+    foreach (var &line in &lines) { report.text(name).text(": ").text(*line).text("\n"); }
+}
