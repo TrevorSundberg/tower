@@ -27,7 +27,8 @@ git -c credential.helper= -c credential.helper='!gh auth git-credential' land
 
 [Some rules](../../scaffolding/check/landing_rules.tower) keep clones small. A new or changed file may have 1 MiB, a
 Markdown file that was larger already 24 MiB, and all files together 180 MiB. Archives, packages and compiled files
-belong into a release. `todo.txt` only changes in the owner's clone, which has `git config tower.owner true`.
+belong into a release. Links are refused, because Git makes text files of them on Windows. `todo.txt` only changes in
+the owner's clone, which has `git config tower.owner true`.
 
 The last line names the system that it was checked on. The check program does not have every test of the recipe
 below yet, and Jenkins runs that recipe after the push. The tracked hooks stay as they are until it has them all. Where

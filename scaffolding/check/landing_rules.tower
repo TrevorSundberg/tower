@@ -11,7 +11,7 @@ var OldJournalLimit: u64 = 24 * Mebibyte;    // for text that was larger already
 var AllFilesLimit: u64 = 180 * Mebibyte;     // for a complete checkout
 
 // One file of a tree.
-struct TreeFile { path: ByteSpan; blob: ByteSpan; size: u64; }
+struct TreeFile { path: ByteSpan; blob: ByteSpan; size: u64; link: bool; }
 
 // The next file in what "git ls-tree -r -l -z" prints: "MODE TYPE BLOB   SIZE\tPATH\0".
 fn next_file(list: ByteSpan, at: usize*, file: TreeFile*): bool {
@@ -28,6 +28,7 @@ fn next_file(list: ByteSpan, at: usize*, file: TreeFile*): bool {
         var index = 0;
         foreach (var &word in &words) {
             if word.length == 0 { continue; }
+            if index == 0 { file.link = span_equal(*word, "120000"); }
             if index == 2 { file.blob = *word; }
             if index == 3 { file.size = size_in(word); }
             index++;
@@ -77,10 +78,11 @@ fn tree_faults(before: ByteSpan, after: ByteSpan, owner: bool, out: TextBuilder*
     var have = next_file(after, &at, &file);
     while have || have_old {
         var order = !have ? -1 : (!have_old ? 1 : path_order(old.path, file.path));
-        var same = order == 0 && span_equal(old.blob, file.blob);
+        var same = order == 0 && span_equal(old.blob, file.blob) && old.link == file.link;
         var path = order < 0 ? old.path : file.path;
         if !same && !owner && span_equal(path, "todo.txt") {
             out.text("  todo.txt: only the owner changes it. \"git restore --staged todo.txt\" takes it out of a commit.\n");
+            out.text("    In the owner's own clone, \"git config tower.owner true\" allows it.\n");
         }
         if order >= 0 {
             total += file.size;
@@ -100,6 +102,10 @@ fn tree_faults(before: ByteSpan, after: ByteSpan, owner: bool, out: TextBuilder*
 fn file_faults(file: TreeFile*, before: u64, out: TextBuilder*): void {
     if is_package(file.path) {
         out.text("  ").text(file.path).text(": archives and compiled files belong into a release, not into Git.\n");
+        return;
+    }
+    if file.link {
+        out.text("  ").text(file.path).text(" is a link. On Windows, Git writes a file with only a path in it instead. Put a copy there.\n");
         return;
     }
     if file.size <= NewFileLimit { return; }

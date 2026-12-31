@@ -72,6 +72,14 @@ test() {
     assert(accepted(&main, &plain));
 }
 
+// A link, also when it has the same bytes as the file before. What main has already stays allowed.
+test() {
+    var main: Files = default; main.add("a", "1", 1).add("b", "1", 1);
+    var next: Files = default; next.list.text("120000 blob 1       1\ta").byte(0); next.add("b", "1", 1);
+    assert(refused(&main, &next, "a is a link"));
+    assert(accepted(&next, &next) && accepted(&next, &main));
+}
+
 // A checkout holds every file, also those with equal contents.
 test() {
     var main: Files = default; var full: Files = default; var over: Files = default;
