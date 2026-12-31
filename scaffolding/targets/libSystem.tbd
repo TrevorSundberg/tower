@@ -24,7 +24,7 @@ exports:
                _proc_pid_rusage, _proc_pidinfo, _pthread_create, _pthread_join, _pthread_self, _puts, _pwrite,
                _readlink, _realpath, _recv, _send, _setsid, _setsockopt, _signal, _socket, _time, _utimensat ]
   - targets: [ x86_64-macos ]
-    symbols: [ '_opendir$INODE64', '_readdir$INODE64', '_lstat$INODE64' ]
+    symbols: [ ___bzero, '_opendir$INODE64', '_readdir$INODE64', '_lstat$INODE64' ]
   - targets: [ arm64-macos ]
     symbols: [ _opendir, _readdir, _lstat, _fstat, _stat, _statfs ]
 ...
