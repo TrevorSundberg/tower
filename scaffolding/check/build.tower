@@ -335,26 +335,29 @@ fn copied_files(check: Check*, folder: u8*, files: vector(u8*)*): void {
     step(check, {name: "{copies}", run: line_text(&line), reads: line_text(&reads), makes: line_text(&makes), ..default});
 }
 
-// The program with the calls of a checker in all of its modules, as {build}/KIND/NAME{exe}.
-// KIND says what it looks for, see tools/instrument_llvm.tower:
-//     memory    memory that does not belong to the program, or is never given back, with
-//               scaffolding/memory_checker
-//     address   the same with LLVM's AddressSanitizer
-//     races     data races between threads, with scaffolding/race_checker
-//     thread    the same with LLVM's ThreadSanitizer
+// The program with the calls of a checker in all of its modules, as {build}/FOLDER/NAME{exe}.
+// The last word of FOLDER says what it looks for, see tools/instrument_llvm.tower:
+//     memory             memory that does not belong to the program, or is never given back, with
+//                        scaffolding/memory_checker
+//     compare/address    the same with LLVM's AddressSanitizer
+//     races              data races between threads, with scaffolding/race_checker
+//     compare/thread     the same with LLVM's ThreadSanitizer
 // The two of LLVM do not run on Windows without Visual C++.
 // The parts are the same as for the program without a checker. None may define memcpy.
-fn checked_program(check: Check*, kind: u8*, name: u8*, parts: u8*): void {
+fn checked_program(check: Check*, folder: u8*, name: u8*, parts: u8*): void {
     instrumenter(check);
+    var others = "compare/";
+    var kind = text_starts_with(folder, others) ? folder + text_length(others) : folder;
+    set(check, "checked", folder);
     set(check, "kind", kind);
     set(check, "program", name);
-    var step_name = filled(check, name, "{kind}/{program} (program)");
+    var step_name = filled(check, name, "{checked}/{program} (program)");
     var ours = span_equal(kind, "races") ? "tools/race-checker" : span_equal(kind, "memory") ? "tools/memory-checker" : null;
     var linked: LinkedParts = {sanitizer: ours == null ? kind : null, ..default};
     defer linked_parts_close(&linked);
     link_parts(check, step_name, checked_parts(check, step_name, parts), &linked);
     if ours != null { link_parts(check, step_name, ours, &linked); }
-    program_step(check, step_name, "{kind}/{program}{exe}", &linked);
+    program_step(check, step_name, "{checked}/{program}{exe}", &linked);
 }
 // The same list with the checked form of every module and library. Adds those that are new.
 fn checked_parts(check: Check*, step: u8*, parts: u8*): u8* {
@@ -369,7 +372,7 @@ fn checked_parts(check: Check*, step: u8*, parts: u8*): u8* {
 }
 fn checked_part(check: Check*, step: u8*, part: BuildPart): u8* {
     set(check, "plain", part.name);
-    var name = filled(check, step, "{kind}/{plain}");
+    var name = filled(check, step, "{checked}/{plain}");
     if has_part(check, name) { return name; }
     if part.source == null { archive(check, name, checked_parts(check, step, part.parts)); return name; }
     unit_text(check, part);
