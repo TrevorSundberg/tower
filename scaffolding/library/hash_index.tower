@@ -1,0 +1,129 @@
+import tower;
+import work_budget_types;
+import work_vector;
+import work_vector_types;
+
+// Finds things by their content. The caller keeps the things in a list of its own and compares
+// them. The index only has a hash and the number of each, so it fits constants, types, names and
+// operations alike:
+//
+//     var search = index.find(hash);
+//     loop {
+//         var item = index.next(&search);
+//         if item == 0 { break; }                          // it is new
+//         if items[item] == wanted { return item; }
+//     }
+//     var result = index.add(budget, search, number);
+//
+// Numbers start at 1. The upper bits of a hash choose its place, so they have to be good, like
+// those of hash_word. Nothing depends on addresses or on what was in the index before.
+struct HashSlot { hash: u32; item: u32; }       // item 0: free
+struct HashSearch { hash: u32; at: u32; }
+struct HashIndex {
+    slots: work_vector(HashSlot);   // as many as a power of two, at most three quarters are used
+    shift: u32;                     // what this leaves of a hash is its place
+    count: u32;
+}
+var SmallestHashBits: u32 = 4;
+var LargestHashBits: u32 = 31;
+
+// Multiplying by 2^64 divided by the golden ratio spreads neighbours.
+//
+// Upstream: knuth-taocp-3@1998 section 6.4, Fibonacci hashing idea
+var HashFactor: u64 = 11400714819323198485;
+fn hash_word(word: u64): u32 { return convert(u32, (word * HashFactor) >> 32); }
+fn hash_pair(first: u64, second: u64): u32 {
+    var mixed = first * HashFactor;
+    return hash_word(mixed ^ (mixed >> 32) ^ second);
+}
+
+// Empties the index and makes room for this many. It keeps memory that it has already, but uses
+// only as much of it as they need. So a small function after a large one costs little. After a
+// failure the index is what it was.
+fn HashIndex_reset(index: HashIndex*, budget: WorkBudget*, room: u32): WorkBudgetError {
+    var bits_used = SmallestHashBits;
+    while bits_used < LargestHashBits && convert(u64, room) * 4 > hash_places(bits_used) * 3 { bits_used++; }
+    var result = work_vector_reserve_result(&index.slots, budget, convert(usize, hash_places(bits_used)));
+    if result == WorkBudgetError.None { hash_index_clear(index, bits_used); }
+    return result;
+}
+fn hash_places(bits_used: u32): u64 { return convert(u64, 1) << convert(u64, bits_used); }
+fn hash_index_clear(index: HashIndex*, bits_used: u32): void {
+    index.slots.length = convert(usize, hash_places(bits_used));
+    fill(index.slots.data, 0, index.slots.length * sizeof(HashSlot));
+    index.shift = 32 - bits_used;
+    index.count = 0;
+}
+fn HashIndex_dispose(index: HashIndex*): void {
+    work_vector_dispose(&index.slots);
+    index.count = 0;
+}
+
+fn HashIndex_find(index: HashIndex*, hash: u32): HashSearch { return {hash: hash, at: hash >> index.shift}; }
+// The next item with this hash, or 0 if there are no more.
+fn HashIndex_next(index: HashIndex*, search: HashSearch*): u32 {
+    if index.count == 0 { return 0; }
+    var mask = convert(u32, index.slots.length - 1);
+    loop {
+        var slot = &index.slots.data[search.at];
+        if slot.item == 0 { return 0; }
+        search.at = (search.at + 1) & mask;
+        if slot.hash == search.hash { return slot.item; }
+    }
+}
+
+// Takes in a new item where the search for it has ended. After a failure the index is what it was.
+fn HashIndex_add(index: HashIndex*, budget: WorkBudget*, search: HashSearch, item: u32): WorkBudgetError {
+    if convert(u64, index.count) * 4 >= convert(u64, index.slots.length) * 3 {
+        var result = hash_index_grow(index, budget);
+        if result != WorkBudgetError.None { return result; }
+        search.at = search.hash >> index.shift;
+    }
+    hash_index_put(index, search.at, {hash: search.hash, item: item});
+    index.count++;
+    return WorkBudgetError.None;
+}
+fn hash_index_put(index: HashIndex*, at: u32, slot: HashSlot): void {
+    var mask = convert(u32, index.slots.length - 1);
+    while index.slots.data[at].item != 0 { at = (at + 1) & mask; }
+    index.slots.data[at] = slot;
+}
+fn hash_index_grow(index: HashIndex*, budget: WorkBudget*): WorkBudgetError {
+    var bits_used = index.slots.length == 0 ? SmallestHashBits : 32 - index.shift + 1;
+    if bits_used > LargestHashBits { return WorkBudgetError.Capacity; }
+    var larger: HashIndex = default;
+    var result = work_vector_reserve_result(&larger.slots, budget, convert(usize, hash_places(bits_used)));
+    if result != WorkBudgetError.None { return result; }
+    hash_index_clear(&larger, bits_used);
+    foreach (var &slot in &index.slots) { if slot.item != 0 { hash_index_put(&larger, slot.hash >> larger.shift, *slot); } }
+    larger.count = index.count;
+    work_vector_dispose(&index.slots);
+    *index = larger;
+    return WorkBudgetError.None;
+}
+
+// Takes out an item, for example an operation that nobody can use behind the end of its block.
+// Those behind it move up, so no search stops too early.
+//
+// Upstream: knuth-taocp-3@1998 section 6.4, algorithm R idea
+fn HashIndex_remove(index: HashIndex*, hash: u32, item: u32): void {
+    var search = index.find(hash);
+    loop {
+        var found = index.next(&search);
+        if found == item { break; }
+        if found == 0 { trap("The index has no such item", 0); }
+    }
+    var mask = convert(u32, index.slots.length - 1);
+    var hole = (search.at - 1) & mask;
+    var at = hole;
+    loop {
+        at = (at + 1) & mask;
+        var slot = index.slots.data[at];
+        if slot.item == 0 { break; }
+        // A search for this one starts at its own place, so it must not go in front of that.
+        var from_place = (at - (slot.hash >> index.shift)) & mask;
+        if from_place >= ((at - hole) & mask) { index.slots.data[hole] = slot; hole = at; }
+    }
+    index.slots.data[hole].item = 0;
+    index.count--;
+}

@@ -1,0 +1,74 @@
+import tower;
+import integer_bits;
+import work_budget_types;
+import work_vector;
+import work_vector_types;
+
+// A set of numbers below a limit, with one bit for each. They come out in ascending order:
+//
+//     for (var at = set.next(0); at < set.limit; at = set.next(at + 1)) { ... }
+//
+// reset() empties the set and keeps its memory, so one set can serve for all functions that a
+// worker compiles. A number has to be below the limit wherever nothing else is said.
+struct BitSet { words: work_vector(u64); limit: u32; }
+
+// After a failure the set is what it was.
+fn BitSet_reset(set: BitSet*, budget: WorkBudget*, limit: u32): WorkBudgetError {
+    var words = convert(usize, ceil_div_unsigned(limit, 64));
+    var result = work_vector_reserve_result(&set.words, budget, words);
+    if result != WorkBudgetError.None { return result; }
+    if words != 0 { fill(set.words.data, 0, words * sizeof(u64)); }
+    set.words.length = words;
+    set.limit = limit;
+    return WorkBudgetError.None;
+}
+fn BitSet_dispose(set: BitSet*): void {
+    work_vector_dispose(&set.words);
+    set.limit = 0;
+}
+
+fn bit_in_word(at: u32): u64 { return convert(u64, 1) << convert(u64, at & 63); }
+fn BitSet_has(set: BitSet*, at: u32): bool { return (set.words.data[at >> 6] & bit_in_word(at)) != 0; }
+// Whether the number is new in the set.
+fn BitSet_add(set: BitSet*, at: u32): bool {
+    var word = &set.words.data[at >> 6];
+    var before = *word;
+    *word = before | bit_in_word(at);
+    return *word != before;
+}
+fn BitSet_remove(set: BitSet*, at: u32): void { set.words.data[at >> 6] &= ~bit_in_word(at); }
+
+// The first number of the set from this one on, or the limit if there is none.
+fn BitSet_next(set: BitSet*, from: u32): u32 {
+    if from >= set.limit { return set.limit; }
+    var at = convert(usize, from >> 6);
+    var word = set.words.data[at] & (maxof(u64) << convert(u64, from & 63));
+    while word == 0 {
+        at++;
+        if at == set.words.length { return set.limit; }
+        word = set.words.data[at];
+    }
+    return convert(u32, at) * 64 + trailing_zeros_u64(word);
+}
+fn BitSet_count(set: BitSet*): u32 {
+    var count: u32 = 0;
+    foreach (var word in &set.words) { count += population_count_u64(word); }
+    return count;
+}
+
+// These take a second set with the same limit. The first one tells whether anything was new.
+fn BitSet_add_all(set: BitSet*, other: BitSet*): bool {
+    var added: u64 = 0;
+    for (var i: usize = 0 .. set.words.length) {
+        added |= other.words.data[i] & ~set.words.data[i];
+        set.words.data[i] |= other.words.data[i];
+    }
+    return added != 0;
+}
+fn BitSet_remove_all(set: BitSet*, other: BitSet*): void {
+    for (var i: usize = 0 .. set.words.length) { set.words.data[i] &= ~other.words.data[i]; }
+}
+fn BitSet_equal(set: BitSet*, other: BitSet*): bool {
+    for (var i: usize = 0 .. set.words.length) { if set.words.data[i] != other.words.data[i] { return false; } }
+    return true;
+}

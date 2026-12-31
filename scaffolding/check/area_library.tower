@@ -38,7 +38,7 @@ fn native_libraries(check: Check*): void {
     var suite = "--test-suffix _ci_test.tower";
     unit(check, "library/narrow-foreign", "tests/narrow_foreign_library.tower");
     unit(check, "library/work-owner", "tests/compiler_work_owner_provider.tower");
-    var files: NativeFile[41] = {
+    var files: NativeFile[42] = {
         {"library/stack", null, "{texts}"},
         {"library/queue", null, "{texts}"},
         {"library/sha256", null, null},
@@ -69,6 +69,7 @@ fn native_libraries(check: Check*): void {
         {"tests/library_suites/scene_suite", suite, "{texts}"},
         {"tests/library_suites/platform_suite", suite, "core/utf8"},
         {"tests/library_suites/media_suite", suite, "core/utf8"},
+        {"tests/library_suites/optimizer_suite", suite, "{texts}"},
         {"tests/flexbox/layout_suite", suite, "{texts}"},
         {"tests/flexbox/style_suite", suite, "{texts}"},
         {"tests/decimal_round_trips", null, null},

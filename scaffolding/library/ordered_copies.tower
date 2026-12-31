@@ -1,0 +1,90 @@
+import tower;
+import work_budget_types;
+import work_vector;
+import work_vector_types;
+
+// Copies that happen at the same time, in an order in which they can run one after the other. The
+// end of a loop's round needs this, where every variable gets its next value from the old ones:
+//
+//     a, b, c = b, a, a        becomes        c = a;  a = b;  b = c;
+//
+// Places are numbers below a limit, for example variables, registers or slots of a frame.
+struct PlaceCopy { to: u32; from: u32; }
+
+// Its memory serves for one call after the other. A call takes as long as it has copies, even
+// where there are very many places.
+struct CopyOrder {
+    source: work_vector(u32);   // For each place that is still to be written: where its value was at first, plus 1.
+    holder: work_vector(u32);   // For each place that is read: who has its first value now, plus 1.
+    ready: work_vector(u32);    // Places whose first value nobody needs any more.
+}
+fn CopyOrder_dispose(order: CopyOrder*): void {
+    work_vector_dispose(&order.source);
+    work_vector_dispose(&order.holder);
+    work_vector_dispose(&order.ready);
+}
+
+// Adds the copies to `output` in their order. Each place may be written once. `from` can also be a
+// number from `places` on, such as a constant. Those come last. If all places in a circle are
+// needed, one goes to `temporary` first. That is a number of the caller's own, and what it holds
+// has the kind of the place that is copied to it.
+//
+// Upstream: boissinot-out-of-ssa@2009 algorithm 1 idea
+//   Differs: a place that is written loses its source, so a value that goes to several places is
+//   not taken for a circle
+fn CopyOrder_add(order: CopyOrder*, budget: WorkBudget*, copies: PlaceCopy*, count: usize, places: u32, temporary: u32,
+    output: work_vector(PlaceCopy)*): WorkBudgetError {
+    var result = copy_order_reserve(&order.source, budget, places);
+    if result == WorkBudgetError.None { result = copy_order_reserve(&order.holder, budget, places); }
+    if result == WorkBudgetError.None { result = work_vector_reserve_result(&order.ready, budget, count); }
+    // A circle needs two places and one more copy.
+    if result == WorkBudgetError.None { result = work_vector_reserve_result(output, budget, output.length + count + count / 2); }
+    if result != WorkBudgetError.None { return result; }
+    var source = order.source.data; var holder = order.holder.data; var ready = order.ready.data;
+    for (var i: usize = 0 .. count) {
+        if copies[i].from >= places || copies[i].from == copies[i].to { continue; }
+        if source[copies[i].to] != 0 { trap("Two copies write to the same place", 0); }
+        source[copies[i].to] = copies[i].from + 1;
+        holder[copies[i].from] = copies[i].from + 1;
+    }
+    var waiting: usize = 0;
+    for (var i: usize = 0 .. count) {
+        var to = copies[i].to;
+        if source[to] != 0 && holder[to] == 0 { ready[waiting++] = to; }
+    }
+    for (var i: usize = 0 .. count) {
+        loop {
+            while waiting != 0 {
+                var to = ready[--waiting];
+                var first = source[to] - 1;
+                var from = holder[first] - 1;
+                copy_order_push(output, to, from);
+                source[to] = 0;
+                holder[first] = to + 1;
+                // The others read it from the new place, so the old one can be written.
+                if from == first && source[first] != 0 { ready[waiting++] = first; }
+            }
+            // What is left over are circles.
+            if source[copies[i].to] == 0 { break; }
+            copy_order_push(output, temporary, copies[i].to);
+            holder[copies[i].to] = temporary + 1;
+            ready[waiting++] = copies[i].to;
+        }
+    }
+    for (var i: usize = 0 .. count) {
+        if copies[i].from >= places { copy_order_push(output, copies[i].to, copies[i].from); } else { holder[copies[i].from] = 0; }
+    }
+    return WorkBudgetError.None;
+}
+// All entries are 0 between two calls.
+fn copy_order_reserve(entries: work_vector(u32)*, budget: WorkBudget*, places: u32): WorkBudgetError {
+    if places <= entries.length { return WorkBudgetError.None; }
+    var result = work_vector_reserve_result(entries, budget, places);
+    if result != WorkBudgetError.None { return result; }
+    fill(entries.data + entries.length, 0, (places - entries.length) * sizeof(u32));
+    entries.length = places;
+    return WorkBudgetError.None;
+}
+fn copy_order_push(output: work_vector(PlaceCopy)*, to: u32, from: u32): void {
+    output.data[output.length++] = {to: to, from: from};
+}

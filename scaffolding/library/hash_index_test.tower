@@ -1,0 +1,95 @@
+import tower;
+import library.testing;
+import hash_index;
+import random;
+import work_budget;
+import work_budget_types;
+
+// The things in the index are the words 1 to MostWords. The number of each is the word itself.
+var MostWords: u32 = 600;
+// Good hashes, and bad ones: the same for all, at the end of the table, and three different ones.
+fn chosen_hash(kind: u32, word: u32): u32 {
+    if kind == 0 { return hash_word(word); }
+    if kind == 1 { return maxof(u32); }
+    if kind == 2 { return (word % 3) << 30; }
+    return maxof(u32) - word % 7;
+}
+fn number_of(index: HashIndex*, hash: u32, word: u32): u32 {
+    var search = index.find(hash);
+    loop {
+        var item = index.next(&search);
+        if item == 0 || item == word { return item; }
+    }
+}
+test() {
+    var index: HashIndex = default; defer index.dispose();
+    var random: Random; random.seed(1, 1);
+    for (var kind: u32 = 0 .. 4) {
+        var has: bool[MostWords + 1] = default;
+        var count: u32 = 0;
+        // Half of the rounds begin with room for all of them, the others with none.
+        if kind % 2 == 0 { assert(index.reset(null, MostWords) == WorkBudgetError.None, "memory"); } else { index.dispose(); }
+        for (var round: u32 = 0 .. 6000) {
+            var word = 1 + random.below(MostWords);
+            var hash = chosen_hash(kind, word);
+            var search = index.find(hash);
+            var found: u32 = 0;
+            loop { found = index.next(&search); if found == 0 || found == word { break; } }
+            assert(found == (has[word] ? word : 0), "it has what was added and not taken out");
+            // First more are added than taken out, then the other way round.
+            if has[word] {
+                if random.below(3) < (round < 3000 ? 1 : 2) { index.remove(hash, word); has[word] = false; count--; }
+            } else if random.below(3) < (round < 3000 ? 2 : 1) {
+                assert(index.add(null, search, word) == WorkBudgetError.None, "memory");
+                has[word] = true; count++;
+            }
+            assert(index.count == count, "how many");
+        }
+        for (var word: u32 = 1 .. MostWords + 1) { assert(number_of(&index, chosen_hash(kind, word), word) == (has[word] ? word : 0), "all of them"); }
+    }
+}
+
+// Without enough memory everything stays as it was.
+test() {
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, 1000, 1), "a budget");
+    defer { assert(work_budget_dispose(&budget), "everything comes back"); }
+    var index: HashIndex = default;
+    var added: u32 = 0;
+    while index.add(&budget, index.find(hash_word(added + 1)), added + 1) == WorkBudgetError.None { added++; }
+    assert(added == 48 && index.count == added, "64 places take 512 bytes, three quarters of them are used, and 1024 bytes are too many");
+    for (var word: u32 = 1 .. added + 1) { assert(number_of(&index, hash_word(word), word) == word, "none is lost"); }
+    assert(index.reset(&budget, 100) == WorkBudgetError.Capacity && index.count == added, "nor by a reset that fails");
+    var data = index.slots.data;
+    assert(index.reset(&budget, 5) == WorkBudgetError.None && index.slots.data == data && index.slots.length == 16 && index.count == 0, "a small function uses a part of the memory");
+    assert(number_of(&index, hash_word(1), 1) == 0, "empty");
+    index.dispose();
+    assert(budget.used_bytes == 0, "given back");
+}
+
+// A million operations as they stand in a function: each uses the ones just before it. No search
+// may take long, so the longest stretch between a hash's own place and where it stands is short.
+fn row_hash(row: u32): u32 {
+    var first = convert(u64, row % 5) | (convert(u64, 1 + row % 3) << 16) | (convert(u64, row - 1) << 32);
+    return hash_pair(first, convert(u64, row - 1 - row % 4));
+}
+test() {
+    var rows: u32 = 1000000;
+    var index: HashIndex = default; defer index.dispose();
+    for (var row: u32 = 5 .. rows) { assert(index.add(null, index.find(row_hash(row)), row) == WorkBudgetError.None, "memory"); }
+    assert(index.count == rows - 5, "all of them");
+    var mask = convert(u32, index.slots.length - 1);
+    var longest: u32 = 0;
+    for (var at: u32 = 0 .. mask + 1) {
+        var slot = index.slots.data[at];
+        if slot.item == 0 { continue; }
+        var way = (at - (slot.hash >> index.shift)) & mask;
+        if way > longest { longest = way; }
+    }
+    assert(longest < 100, "the hashes spread well");
+    for (var row: u32 = 5 .. rows) { assert(number_of(&index, row_hash(row), row) == row, "each is found"); }
+    // The end of blocks takes them out again, the last one first.
+    for (var row = rows - 1; row >= 5; row--) { index.remove(row_hash(row), row); }
+    assert(index.count == 0, "none is left");
+    foreach (var &slot in &index.slots) { assert(slot.item == 0, "and every place is free"); }
+}

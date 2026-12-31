@@ -1,0 +1,87 @@
+import tower;
+import library.testing;
+import bit_set;
+import random;
+import work_budget;
+import work_budget_types;
+
+// Against a list with one entry for each number, at limits around the end of a word.
+var MostNumbers: u32 = 200;
+struct PlainSet { has: bool[MostNumbers]; }
+fn agrees(set: BitSet*, plain: PlainSet*): bool {
+    var count: u32 = 0;
+    var next = set.limit;
+    for (var at = set.limit; at-- != 0; ) {
+        if plain.has[at] { count++; next = at; }
+        if set.has(at) != plain.has[at] || set.next(at) != next { return false; }
+    }
+    return set.count() == count && set.next(set.limit) == set.limit && set.next(maxof(u32)) == set.limit;
+}
+test() {
+    var limits: u32[9] = {0, 1, 2, 63, 64, 65, 127, 128, MostNumbers};
+    var sets: BitSet[2] = default;
+    defer { sets[0].dispose(); sets[1].dispose(); }
+    var random: Random; random.seed(1, 1);
+    foreach (var limit in &limits) {
+        var plain: PlainSet[2] = default;
+        assert(sets[0].reset(null, limit) == WorkBudgetError.None && sets[1].reset(null, limit) == WorkBudgetError.None, "memory");
+        assert(agrees(&sets[0], &plain[0]), "nothing is in it");
+        for (var round: u32 = 0 .. limit * 20) {
+            var which = random.below(2);
+            var set = &sets[which]; var list = &plain[which];
+            var at = random.below(limit);
+            var choice = random.below(40);
+            if choice < 24 {
+                assert(set.add(at) != list.has[at], "whether it is new");
+                list.has[at] = true;
+            } else if choice < 38 {
+                set.remove(at);
+                list.has[at] = false;
+            } else if choice == 38 {
+                var news = false;
+                for (var i: u32 = 0 .. limit) {
+                    news ||= plain[1].has[i] && !plain[0].has[i];
+                    plain[0].has[i] ||= plain[1].has[i];
+                }
+                assert(sets[0].add_all(&sets[1]) == news, "whether any was new");
+            } else {
+                for (var i: u32 = 0 .. limit) { plain[1].has[i] = plain[1].has[i] && !plain[0].has[i]; }
+                sets[1].remove_all(&sets[0]);
+            }
+            assert(agrees(&sets[0], &plain[0]) && agrees(&sets[1], &plain[1]), "the same numbers");
+            var same = true;
+            for (var i: u32 = 0 .. limit) { same &&= plain[0].has[i] == plain[1].has[i]; }
+            assert(sets[0].equal(&sets[1]) == same, "whether both have the same");
+        }
+    }
+}
+
+// A set keeps its memory, and says so if there is not enough.
+test() {
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, 1000, 1), "a budget");
+    defer { assert(work_budget_dispose(&budget), "everything comes back"); }
+    var set: BitSet = default;
+    assert(set.reset(&budget, 6400) == WorkBudgetError.None, "800 bytes");
+    for (var at: u32 = 0; at < 6400; at += 7) { set.add(at); }
+    var data = set.words.data;
+    assert(set.reset(&budget, 64000) == WorkBudgetError.Capacity && set.limit == 6400 && set.has(7), "8000 are too many, and nothing is lost");
+    assert(set.reset(&budget, 100) == WorkBudgetError.None && set.words.data == data && set.count() == 0, "less fits into the same memory");
+    set.dispose();
+    assert(budget.used_bytes == 0 && set.limit == 0, "given back");
+}
+
+// Numbers of a large function, some of them far apart.
+test() {
+    var set: BitSet = default; defer set.dispose();
+    var limit: u32 = 100000000;
+    assert(set.reset(null, limit) == WorkBudgetError.None, "memory");
+    for (var at: u32 = 3; at < limit; at += 999) { set.add(at); }
+    var next: u32 = 3; var count: u32 = 0;
+    for (var at = set.next(0); at < limit; at = set.next(at + 1)) {
+        assert(at == next, "each one in its turn");
+        next += 999;
+        count++;
+    }
+    assert(count == set.count() && count == (limit - 3 + 998) / 999, "all of them");
+}

@@ -1,0 +1,106 @@
+import tower;
+import library.testing;
+import ordered_copies;
+import random;
+import work_budget;
+import work_budget_types;
+import work_vector;
+import work_vector_types;
+
+// At first every place holds its own number, and so does everything that is no place.
+fn run_in_order(moves: work_vector(PlaceCopy)*, values: u32*, places: u32, temporary: u32): void {
+    var kept: u32 = 0;
+    foreach (var &move in moves) {
+        var value = move.from == temporary ? kept : (move.from < places ? values[move.from] : move.from);
+        if move.to == temporary { kept = value; } else { values[move.to] = value; }
+    }
+}
+// How many circles have places that nobody else reads. Only those need one more copy.
+fn circles(copies: PlaceCopy*, count: u32, places: u32): u32 {
+    var source: u32[8]; var readers: u32[8] = default;
+    for (var i: u32 = 0 .. 8) { source[i] = i; }
+    for (var i: u32 = 0 .. count) {
+        if copies[i].from >= places || copies[i].from == copies[i].to { continue; }
+        source[copies[i].to] = copies[i].from;
+        readers[copies[i].from]++;
+    }
+    var found: u32 = 0;
+    for (var first: u32 = 0 .. places) {
+        var at = source[first]; var length: u32 = 1; var pure = readers[first] == 1;
+        while at > first && length < 9 { pure &&= readers[at] == 1; at = source[at]; length++; }
+        // Each circle counts at its smallest place.
+        if at == first && length > 1 && pure { found++; }
+    }
+    return found;
+}
+test() {
+    var order: CopyOrder = default; defer order.dispose();
+    var moves: work_vector(PlaceCopy) = default; defer work_vector_dispose(&moves);
+    var random: Random; random.seed(1, 1);
+    var needed: u32 = 0;
+    for (var round: u32 = 0 .. 30000) {
+        var places = 1 + random.below(8);
+        var temporary: u32 = random.below(2) == 0 ? places + 5 : maxof(u32);
+        var copies: PlaceCopy[8]; var count: u32 = 0; var changes: u32 = 0;
+        for (var to: u32 = 0 .. places) {
+            if random.below(4) == 0 { continue; }
+            copies[count++] = {to: to, from: random.below(places + (round & 1))};
+            if copies[count - 1].from != to { changes++; }
+        }
+        moves.length = 0;
+        assert(order.add(null, &copies[0], count, places, temporary, &moves) == WorkBudgetError.None, "memory");
+        var values: u32[8];
+        for (var i: u32 = 0 .. 8) { values[i] = i; }
+        run_in_order(&moves, &values[0], places, temporary);
+        for (var i: u32 = 0 .. count) { assert(values[copies[i].to] == copies[i].from, "every place gets what it should"); values[copies[i].to] = copies[i].to; }
+        for (var i: u32 = 0 .. 8) { assert(values[i] == i, "and no other changes"); }
+        var more = circles(&copies[0], count, places);
+        assert(moves.length == changes + more, "no copy too many");
+        needed += more;
+    }
+    assert(needed > 1000, "many circles");
+}
+
+// A million places. A call with two copies must not look at all of them.
+test() {
+    var places: u32 = 1000000;
+    var order: CopyOrder = default; defer order.dispose();
+    var moves: work_vector(PlaceCopy) = default; defer work_vector_dispose(&moves);
+    var copies: work_vector(PlaceCopy) = default; defer work_vector_dispose(&copies);
+    var values: work_vector(u32) = default; defer work_vector_dispose(&values);
+    var random: Random; random.seed(1, 1);
+    assert(work_vector_reserve(&copies, null, places) && work_vector_reserve(&values, null, places), "memory");
+    for (var kind: u32 = 0 .. 3) {
+        copies.length = 0; moves.length = 0;
+        for (var to: u32 = 0 .. places) {
+            values.data[to] = to;
+            // One circle, one row, and what comes.
+            var from = kind == 2 ? random.below(places) : (to + 1 < places ? to + 1 : (kind == 0 ? 0 : to));
+            work_vector_push(&copies, null, init(PlaceCopy) {to: to, from: from});
+        }
+        assert(order.add(null, copies.data, places, places, places, &moves) == WorkBudgetError.None, "memory");
+        run_in_order(&moves, values.data, places, places);
+        foreach (var &one in &copies) { assert(values.data[one.to] == one.from, "all of them"); }
+        assert(kind == 2 || moves.length == (kind == 0 ? places + 1 : places - 1), "a circle needs one more, a row none");
+    }
+    for (var i: u32 = 0 .. places - 1) {
+        var pair: PlaceCopy[2] = {{to: i, from: i + 1}, {to: i + 1, from: i}};
+        moves.length = 0;
+        assert(order.add(null, &pair[0], 2, places, places, &moves) == WorkBudgetError.None && moves.length == 3, "two change places");
+    }
+}
+
+// A budget that refuses changes nothing.
+test() {
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, 1500, 1), "a budget");
+    var order: CopyOrder = default;
+    var moves: work_vector(PlaceCopy) = default;
+    var pair: PlaceCopy[2] = {{to: 1, from: 2}, {to: 2, from: 1}};
+    assert(order.add(&budget, &pair[0], 2, 10, 10, &moves) == WorkBudgetError.None && moves.length == 3, "it fits");
+    assert(order.add(&budget, &pair[0], 2, 1000, 1000, &moves) == WorkBudgetError.Capacity && moves.length == 3, "too many places");
+    assert(order.add(&budget, &pair[0], 2, 10, 10, &moves) == WorkBudgetError.None && moves.length == 6, "it goes on");
+    order.dispose();
+    work_vector_dispose(&moves);
+    assert(budget.used_bytes == 0 && work_budget_dispose(&budget), "everything comes back");
+}
