@@ -54,8 +54,7 @@ fn Rows_texts(rows: Rows*, list: vector(u8*)*): void {
 }
 fn Rows_step(rows: Rows*, step: PlannedStep*): void {
     var row = &step.row;
-    var texts: u8**[13] = {&row.name, &row.run, &row.reads, &row.makes, &row.depfile, &row.folder, &row.with, &row.input,
-        &row.shows, &row.prints, &row.prints_file, &row.alone, &row.machine};
+    var texts: u8**[9] = {&row.name, &row.depfile, &row.folder, &row.input, &row.shows, &row.prints, &row.prints_file, &row.alone, &row.machine};
     foreach (var text in &texts) { rows.text(text); }
     var status = bits(u32, row.status);
     rows.number(&status);

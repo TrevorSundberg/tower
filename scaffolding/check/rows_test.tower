@@ -27,8 +27,9 @@ test() {
     assert(other.steps.length == 2 && span_equal(value_of(&other, "build"), "/work/build") && span_equal(value_of(&other, "empty"), ""));
     for (var i: usize = 0 .. 2) {
         var a = &check.steps.data[i]; var b = &other.steps.data[i];
-        assert(same_step(a, b) && span_equal(a.row.name, b.row.name) && same_text(a.row.run, b.row.run) && same_text(a.row.reads, b.row.reads)
-            && same_text(a.row.makes, b.row.makes) && same_text(a.row.with, b.row.with) && a.row.threads == b.row.threads && a.row.memory == b.row.memory);
+        assert(same_step(a, b) && span_equal(a.row.name, b.row.name) && a.row.threads == b.row.threads && a.row.memory == b.row.memory);
+        // Whoever wrote the row may have freed these texts since.
+        assert(a.row.run == null && a.row.reads == null && a.row.makes == null && a.row.with == null);
     }
     assert(span_equal({data: other.faults.data, length: other.faults.length}, "a/few: is wrong\n"));
     // A program that was ended while it wrote.

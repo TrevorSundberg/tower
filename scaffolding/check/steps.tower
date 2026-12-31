@@ -67,7 +67,7 @@ struct CheckValue { name: u8*; value: u8*; }
 
 // A step with every value filled in.
 struct PlannedStep {
-    row: Step;                  // name, status and the other plain fields
+    row: Step;                  // name, status and the other plain fields. run, reads, makes and with are null
     words: vector(u8*);         // the command
     reads: vector(u8*);         // absolute paths of files and folders
     makes: vector(u8*);         // absolute paths
@@ -216,6 +216,8 @@ fn step(check: Check*, row: Step): void {
     planned.row.prints_file = filled(check, name, row.prints_file);
     planned.row.alone = filled(check, name, row.alone);
     planned.row.machine = filled(check, name, row.machine);
+    // The caller can free its texts afterwards. What these four say is in the lists below.
+    planned.row.run = null; planned.row.reads = null; planned.row.makes = null; planned.row.with = null;
     var build = value_of(check, "build");
     var prefix: ByteBuffer = default; defer bytes_dispose(&prefix);
     if build == null { check_fault(check, name, "{build} has no value", null); return; }
