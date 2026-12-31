@@ -58,6 +58,11 @@ export fn process_environment(context: void*, visit: function(void, void*, u8*))
     for (var i: usize = 0; texts[i] != null; i++) { visit(context, texts[i]); }
     return true;
 }
-export fn process_ended(process: ChildProcess*): bool { return posix_collect(process, 1, __error()) == 1; }
-export fn process_wait(process: ChildProcess*): bool { return posix_collect(process, 0, __error()) == 1; }
-export fn process_wait_any(processes: ChildProcess*, count: usize): usize { return posix_wait_any(processes, count, __error()); }
+
+fn macos_collect(process: ChildProcess*, options: i32): i32 {
+    // Darwin reports peak resident size in bytes.
+    return posix_collect(process, options, __error(), 1);
+}
+export fn process_ended(process: ChildProcess*): bool { return macos_collect(process, PosixNoWaiting) == 1; }
+export fn process_wait(process: ChildProcess*): bool { return macos_collect(process, 0) == 1; }
+export fn process_wait_any(processes: ChildProcess*, count: usize): usize { return posix_wait_any(processes, count, macos_collect); }

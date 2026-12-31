@@ -45,7 +45,7 @@ fn pe_link_import(link: PeLink*, object: PeObject*, name: WasmBytes, dll: WasmBy
     var value = bits(PeImport*, entity_component_data(component)); *value = init(PeImport) { name: name, dll: dll, code: code, ..default };
     var entry: PeImportEntry = { node: node, value: value };
     if !vector_push(&link.imports, entry) { entity_release(node); return false; }
-    var prefix = wasm_text_bytes(PeImportPrefix);
+    var prefix = wasm_text_bytes(pe_import_prefix());
     if !bytes_append(&value.pointer_name, prefix.data, prefix.length) || !bytes_append(&value.pointer_name, name.data, name.length) { return false; }
     var pointer: PeSymbol = {
         name: { data: value.pointer_name.data, length: value.pointer_name.length }, section: PeImportSection,

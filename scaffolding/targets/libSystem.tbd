@@ -10,7 +10,9 @@ exports:
                _memset_pattern4, _memset_pattern8, _memset_pattern16,
                _memcmp, _strcmp, _strncmp, _strlen, __NSGetArgc, __NSGetArgv, __NSGetEnviron, __NSGetExecutablePath,
                ___error, _getenv, _sysctlbyname, _clock_gettime, _open, _creat, _close, _rename,
-               _mkdir, _unlink, _rmdir, _closedir, _kill, _usleep, _waitpid, _posix_spawnp,
+               _mkdir, _unlink, _rmdir, _closedir, _kill, _usleep, _waitpid, _wait4, _posix_spawnp,
+               _posix_spawnattr_init, _posix_spawnattr_destroy, _posix_spawnattr_setflags,
+               _posix_spawn_file_actions_addchdir_np,
                _posix_spawn_file_actions_init, _posix_spawn_file_actions_destroy,
                _posix_spawn_file_actions_addopen, _posix_spawn_file_actions_adddup2 ]
   - targets: [ x86_64-macos ]

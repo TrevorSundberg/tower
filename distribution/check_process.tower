@@ -2,6 +2,8 @@ import tower;
 import library.inferred_arrays;
 import "release_files.tower";
 import "version.tower";
+import "publish.tower";
+import "../scaffolding/tools/tool_process_linux.tower";
 
 // The ordinary release smoke test already built ./hello world. Use its
 // spaced filename and verify that a second child appends to the same log.
@@ -22,4 +24,38 @@ fn smoke_process(): void {
     compile[6] = "mac-arm"; compile[8] = "check-process-mac-arm";
     command(&compile[0]);
     puts("Tower release CLI ran child processes on Linux x64 and linked Windows x64 and both macOS targets");
+}
+
+extern fn fflush(stream: void*): i32;
+extern fn getenv(name: u8*): u8*;
+
+// The six Node workers leave a marker only after the tests and browser
+// exports have passed. On smaller builds keep the original serial check.
+fn cli_slots_available(): bool {
+    var state = getenv("TOWER_RELEASE_CHECK_DIR");
+    if state == null { return false; }
+    var marker = join(state, "node-exports.6");
+    defer free(marker);
+    return access(marker, 0) == 0;
+}
+
+// Each group may exit on its first failed assertion. Keep the parent
+// outside all three groups so it always joins every child it started.
+fn run_cli_groups(run: function(void, usize)): bool {
+    var children: i32[3] = default;
+    if fflush(null) != 0 { return false; }
+    var passed = true;
+    for (var i: usize = 0 .. countof(children)) {
+        var child = fork();
+        if child < 0 { passed = false; break; }
+        if child == 0 {
+            run(i);
+            _exit(fflush(null) == 0 ? 0 : 1);
+        }
+        children[i] = child;
+    }
+    foreach (var child in &children) {
+        if child > 0 && tool_process_status(tool_process_wait(child)) != 0 { passed = false; }
+    }
+    return passed;
 }

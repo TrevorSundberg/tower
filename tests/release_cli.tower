@@ -1,0 +1,48 @@
+import tower;
+import "../distribution/check_process.tower";
+import "../distribution/release_files.tower";
+import "../distribution/publish.tower";
+import "../scaffolding/tools/tool_process_linux.tower";
+
+extern fn usleep(micros: u32): i32;
+extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
+extern fn unlink(path: u8*): i32;
+
+// Run in a new directory. No compiler or browser needed. A serial
+// dispatch cannot produce all three files before the first check ends.
+var reject: usize = 3;
+
+fn fixture(group: usize): void {
+    var started: u8*[3] = {"first", "second", "third"};
+    var finished: u8*[3] = {"first.done", "second.done", "third.done"};
+    var file = open(started[group], 193, 384); // O_WRONLY | O_CREAT | O_EXCL
+    check(file >= 0 && close(file) == 0, started[group]);
+    foreach (var path in &started) {
+        for (var i = 0; access(path, 0) != 0; ++i) {
+            check(i < 2000 && usleep(1000) == 0, "CLI groups did not overlap");
+        }
+    }
+    if group == reject { _exit(37); }
+    store_text(finished[group], "done");
+}
+
+export fn main(): i32 {
+    var started: u8*[3] = {"first", "second", "third"};
+    var finished: u8*[3] = {"first.done", "second.done", "third.done"};
+    check(setenv("TOWER_RELEASE_CHECK_DIR", ".", 1) == 0, "release directory");
+    check(!cli_slots_available(), "Node still owns its workers");
+    store_text("node-exports.6", "");
+    check(cli_slots_available() && unlink("node-exports.6") == 0, "completed Node exports");
+    for (var run: usize = 0 .. 4) {
+        reject = run;
+        check(run_cli_groups(fixture) == (run == 3), "unexpected CLI group status");
+        var status: i32 = 0;
+        check(waitpid(-1, &status, 1) == -1 && *__errno_location() == 10, "unjoined CLI child");
+        for (var i: usize = 0 .. countof(started)) {
+            check(unlink(started[i]) == 0, started[i]);
+            if i != reject { check(unlink(finished[i]) == 0, finished[i]); }
+        }
+    }
+    puts("CLI groups overlapped, returned each failure and joined every worker");
+    return 0;
+}

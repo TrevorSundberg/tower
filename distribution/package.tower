@@ -220,6 +220,45 @@ fn check_source_line(revision: u8*, line: u8*, out: u8*): void {
     }
 }
 
+fn smoke_links(): void {
+    var compile_check: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/rounding.tower", "--target", "linux", "-o", "rounding", null};
+    command(&compile_check[0]);
+    var run_rounding: u8*[_] = {"./rounding", null};
+    capture(&run_rounding[0], "rounding-output", 420);
+    expect_text("rounding-output", "42\n");
+    compile_check[5] = "windows";
+    compile_check[7] = "rounding.exe";
+    command(&compile_check[0]);
+    puts("Tower release CLI ran scalar rounding on Linux x64 and linked it for Windows x64");
+    compile_check[3] = "checks/windows.tower";
+    compile_check[7] = "event.exe";
+    command(&compile_check[0]);
+    puts("Tower release CLI linked Windows event creation, signaling, wait and CloseHandle");
+}
+
+// The process check runs the executable produced by smoke. Keep them
+// together. The other groups share only the installed compiler and use
+// private projects for their diagnostics, inputs and generated files.
+fn smoke_group(group: usize): void {
+    if group == 0 {
+        smoke(true, true);
+        smoke_browser(true);
+        smoke_process();
+        return;
+    }
+    var folder = group == 1 ? "build" : "outputs";
+    check(mkdir(folder, 448) == 0 && chdir(folder) == 0, folder);
+    check(symlink("../tower", "tower") == 0, "shared compiler");
+    copy_member("../checks", "checks");
+    if group == 1 {
+        smoke_build();
+    } else {
+        smoke_unix_archive();
+        smoke_outputs();
+        smoke_links();
+    }
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     check(version_tests() && publisher_tests(), "release version tests");
     if argc == 4 && equal_text(argv[1], "--poll") { return poll(argv, true); }
@@ -308,26 +347,19 @@ export fn main(argc: i32, argv: u8**): i32 {
     write_text(fd, "Tower "); write_text(fd, &version[0]); write_text(fd, " (");
     write_text(fd, revision); write_text(fd, ")\n");
     check(close(fd) == 0, "version.txt");
-    smoke(location_example, dynamic_example);
-    smoke_browser(argc == 6);
-    if argc == 6 {
-        smoke_unix_archive();
-        smoke_build();
-        smoke_process();
-        smoke_outputs();
-        var compile_check: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/rounding.tower", "--target", "linux", "-o", "rounding", null};
-        command(&compile_check[0]);
-        var run_rounding: u8*[_] = {"./rounding", null};
-        capture(&run_rounding[0], "rounding-output", 420);
-        expect_text("rounding-output", "42\n");
-        compile_check[5] = "windows";
-        compile_check[7] = "rounding.exe";
-        command(&compile_check[0]);
-        puts("Tower release CLI ran scalar rounding on Linux x64 and linked it for Windows x64");
-        compile_check[3] = "checks/windows.tower";
-        compile_check[7] = "event.exe";
-        command(&compile_check[0]);
-        puts("Tower release CLI linked Windows event creation, signaling, wait and CloseHandle");
+    if argc == 6 && cli_slots_available() {
+        puts("Running three release CLI groups after Node exports");
+        check(run_cli_groups(smoke_group), "release CLI groups");
+    } else {
+        smoke(location_example, dynamic_example);
+        smoke_browser(argc == 6);
+        if argc == 6 {
+            smoke_unix_archive();
+            smoke_build();
+            smoke_process();
+            smoke_outputs();
+            smoke_links();
+        }
     }
     if argc == 9 {
         var record = release_record(&version[0], revision);

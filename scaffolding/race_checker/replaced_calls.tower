@@ -5,18 +5,18 @@ import .library.byte_span;
 // because they start, stop or order threads, or give memory a new owner. In a checked
 // program tools/instrument_llvm.tower renames them from NAME to race_call_NAME, and
 // calls_windows.tower, calls_linux.tower and calls_macos.tower define those names.
-var ReplacedWindows: u8* = "CreateThread WaitForSingleObject CloseHandle AcquireSRWLockExclusive ReleaseSRWLockExclusive SleepConditionVariableSRW CreateThreadpoolWork SubmitThreadpoolWork WaitForThreadpoolWorkCallbacks CloseThreadpoolWork HeapAlloc HeapReAlloc HeapFree";
-var ReplacedPosix: u8* = "pthread_create pthread_join pthread_mutex_lock pthread_mutex_unlock pthread_barrier_wait sem_post sem_wait sem_trywait";
-var ReplacedMacOS: u8* = "dispatch_semaphore_wait dispatch_semaphore_signal os_unfair_lock_lock os_unfair_lock_unlock";
-var ReplacedLibrary: u8* = "malloc calloc realloc free memcpy memmove memset";
-var ReplacedPrefix: u8* = "race_call_";
+fn replaced_windows(): u8* { return "CreateThread WaitForSingleObject CloseHandle AcquireSRWLockExclusive ReleaseSRWLockExclusive SleepConditionVariableSRW CreateThreadpoolWork SubmitThreadpoolWork WaitForThreadpoolWorkCallbacks CloseThreadpoolWork HeapAlloc HeapReAlloc HeapFree"; }
+fn replaced_posix(): u8* { return "pthread_create pthread_join pthread_mutex_lock pthread_mutex_unlock pthread_barrier_wait sem_post sem_wait sem_trywait"; }
+fn replaced_macos(): u8* { return "dispatch_semaphore_wait dispatch_semaphore_signal os_unfair_lock_lock os_unfair_lock_unlock"; }
+fn replaced_library(): u8* { return "malloc calloc realloc free memcpy memmove memset"; }
 var ReplacedNameLimit: usize = 64;
 
 // Stores race_call_NAME with a zero byte in `out`, which has room for ReplacedNameLimit bytes.
 fn replaced_name(name: ByteSpan, out: u8*): usize {
-    var prefix = text_length(ReplacedPrefix);
+    var text = "race_call_";
+    var prefix = text_length(text);
     if prefix + name.length >= ReplacedNameLimit { trap("The name of a replaced call is too long", 0); }
-    copy(out, ReplacedPrefix, prefix);
+    copy(out, text, prefix);
     copy(out + prefix, name.data, name.length);
     out[prefix + name.length] = 0;
     return prefix + name.length;

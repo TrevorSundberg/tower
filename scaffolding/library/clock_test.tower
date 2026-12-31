@@ -1,7 +1,7 @@
 import tower;
 import library.atomics;
 import library.testing;
-import library.test_waiting;
+import test_waiting;
 import library.clock;
 import library.threads;
 

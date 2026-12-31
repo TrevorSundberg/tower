@@ -88,8 +88,8 @@ fn pe_link_candidate(names: WasmNameMap*, candidates: vector(PeArchiveCandidate)
 // Objects ask for a DLL's function by its name, or with a prefix for its address.
 fn pe_link_candidates(names: WasmNameMap*, name: WasmBytes): u32 {
     var first = wasm_names_get(names, name);
-    if first != PeNoIndex || !pe_prefix(name, PeImportPrefix) { return first; }
-    var prefix = wasm_text_bytes(PeImportPrefix).length;
+    if first != PeNoIndex || !pe_prefix(name, pe_import_prefix()) { return first; }
+    var prefix = wasm_text_bytes(pe_import_prefix()).length;
     return wasm_names_get(names, init(WasmBytes) { data: name.data + prefix, length: name.length - prefix });
 }
 fn pe_link_symbols(link: PeLink*): bool {
@@ -113,7 +113,7 @@ fn pe_link_symbols(link: PeLink*): bool {
             if archive.dll.length != 0 {
                 var exported = &archive.exports.data[candidate.member];
                 // A variable has only an address there, and no jump that could stand for it.
-                if !exported.code && !pe_prefix(name, PeImportPrefix) { continue; }
+                if !exported.code && !pe_prefix(name, pe_import_prefix()) { continue; }
                 if !pe_link_dll_export(link, archive, exported)
                     || !pe_link_index(link, link.objects.data[link.objects.length - 1].object, &pending) { return false; }
                 continue;

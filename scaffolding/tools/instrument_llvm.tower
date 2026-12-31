@@ -73,8 +73,6 @@ var OptimizeLess: u32 = 1;
 var RelocationPic: u32 = 2;
 var ObjectFile: u32 = 1;
 
-var LocalPrefix: u8* = "tower.fn."; // Tower puts it before the name of a function that is not exported
-
 struct Instrumentation {
     attribute: u8*;     // what the pass looks for on a function
     passes: u8*;
@@ -119,12 +117,13 @@ fn run_passes(module: void*, passes: u8*, machine: void*): bool {
 fn name_functions(context: void*, module: void*): void {
     var entry = LLVMGetNamedFunction(module, "__tsan_func_entry");
     if entry == null { return; }
-    var prefix = text_length(LocalPrefix);
+    var local_prefix = "tower.fn."; // Tower puts it before the name of a function that is not exported
+    var prefix = text_length(local_prefix);
     for (var at = LLVMGetFirstUse(entry); at != null; at = LLVMGetNextUse(at)) {
         var call = LLVMGetUser(at);
         var length: usize = 0;
         var name = LLVMGetValueName2(LLVMGetBasicBlockParent(LLVMGetInstructionParent(call)), &length);
-        if span_starts_with({data: name, length: length}, LocalPrefix) { name += prefix; length -= prefix; }
+        if span_starts_with({data: name, length: length}, local_prefix) { name += prefix; length -= prefix; }
         var text = LLVMConstStringInContext(context, name, convert(u32, length), 0);
         var global = LLVMAddGlobal(module, LLVMTypeOf(text), "race.name");
         LLVMSetInitializer(global, text);
@@ -174,10 +173,10 @@ fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
     if !run_passes(module, kind.passes, null) { return false; }
     if kind.renames {
         name_functions(context, module);
-        replace_calls(module, ReplacedWindows);
-        replace_calls(module, ReplacedPosix);
-        replace_calls(module, ReplacedMacOS);
-        replace_calls(module, ReplacedLibrary);
+        replace_calls(module, replaced_windows());
+        replace_calls(module, replaced_posix());
+        replace_calls(module, replaced_macos());
+        replace_calls(module, replaced_library());
     }
     puts("Instrumented function definitions:");
     print(definitions);

@@ -64,7 +64,7 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   scaffolding/library/libc_test.tower scaffolding/library/range_test.tower
   scaffolding/library/crc32_test.tower scaffolding/library/zip_archive_crc_test.tower
   scaffolding/library/gzip_test.tower scaffolding/library/gzip_test_data.tower
-  scaffolding/library/audio_mixer_test.tower scaffolding/library/clock_test.tower
+  scaffolding/library/audio_mixer_test.tower scaffolding/library/clock_test.tower scaffolding/library/test_waiting.tower
   scaffolding/library/file_requests_test.tower scaffolding/library/input_events_test.tower
   scaffolding/library/input_feed_test.tower scaffolding/library/input_state_test.tower
   scaffolding/library/key_codes_test.tower scaffolding/library/program_loop_test.tower

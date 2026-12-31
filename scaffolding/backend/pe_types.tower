@@ -51,7 +51,6 @@ var PeImportCodeName: u64 = 4;
 var PeImportDataName: u64 = 5;
 var PeShortSignature: u64 = 65535;
 var PeThunkBytes: u64 = 6;
-var PeImportPrefix: u8* = "__imp_";
 var PeImportDescriptorBytes: u64 = 20;
 var PeRuntimeFunctionBytes: u64 = 12;
 var PeBaseRelocationType64: u64 = 40960;
@@ -121,6 +120,7 @@ fn pe_message(kind: PeError): u8* {
         _ => { return "PE link failed"; }
     }
 }
+fn pe_import_prefix(): u8* { return "__imp_"; }
 fn pe_prefix(name: WasmBytes, prefix: u8*): bool {
     var value = wasm_text_bytes(prefix);
     return name.length >= value.length && wasm_bytes_equal(init(WasmBytes) { data: name.data, length: value.length }, value);
