@@ -7,6 +7,7 @@ import steps;
 // The programs in scaffolding/examples that no other area runs.
 fn area_examples(check: Check*): void {
     set(check, "examples", "{scaffolding}/examples");
+    every_example(check);
     example(check, "small programs", "tests/example_programs", null,
         "1\n2\n2\n255\n30\n20\n10\n10\n20\n30\n15\n16\n720\n721\n42\ntrue\n43\n42\n10\n20\n20\n30\n5\n84\n42\n12\n24\n36\n3\n4\n1\n2\n-5\n-1\n1\n1\n4\n42\n22\n7\n0\n1\n55\n20\n10\n42");
     // Has rules for ++ of its own, so it can't share a program with others.
@@ -25,6 +26,31 @@ fn area_examples(check: Check*): void {
     step(check, {name: "examples/the live commands of Pong are the commands", silent: true,
         run: "{check} do same {examples}/pong/commands.tower {examples}/pong/live_commands.tower", ..default});
     compiled_object(check);
+}
+
+// Looks for mistakes in all of them, also in those for a page, a system or a graphics processor
+// that this computer doesn't have.
+fn every_example(check: Check*): void {
+    step(check, {name: "examples/sources source", makes: "examples/sources.tower",
+        run: "{check} do write {build}/examples/sources.tower '{driver} import host.files_{os}; import host.invocation_execution; import tests.example_sources;'", ..default});
+    unit(check, "examples/sources", "{build}/examples/sources.tower");
+    program(check, "examples/sources", "examples/sources core/files-read core/frontend core/interpreter core/memory core/threads core/clock");
+    // A tool fills in the first four, the next three import a module that a build makes first,
+    // and the last two are examples of a mistake.
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/examples/sources{exe} {scaffolding} {examples} {lane} {lanes}");
+    line.text(" shader_package/browser.tower shader_package/linux.tower shader_package/perspective_browser.tower shader_package/perspective_linux.tower");
+    line.text(" compiled_object/package_anywhere.tower shader_package/history/vulkan_check.tower shader_package/static/app.tower");
+    line.text(" 'shader_fragment/fragment_missing_return.tower=can finish without returning a value'");
+    line.text(" 'shader_compute/indexed/static/cases/incompatible.tower=Expected BrowserWgslCode, got VulkanSpirvCode'");
+    // Each of them starts with the same language, so a few long rows are faster than many short ones.
+    var lanes: u32 = 4;
+    set_number(check, "lanes", convert(u64, lanes));
+    for (var lane: u32 = 0 .. lanes) {
+        set_number(check, "lane", convert(u64, lane));
+        reading_step(check, {name: "examples/every module, {lane} of {lanes}", shows: " modules without a mistake, 0 with one", memory: 1500,
+            run: line_text(&line), ..default});
+    }
 }
 
 // Compiles and runs one, and then runs it in the interpreter too.
