@@ -11,71 +11,10 @@ struct FlexJavaCall {
     tree: FlexTree*; storage: FlexBackup*;
 }
 
-// A completed minimum is visible immediately. After an interrupted layout,
-// reuse still depends on the last completed direction and config version.
-fn flex_java_saved_minimum(memo: FlexIntrinsic, prior: FlexNode*, generation: u32): FlexIntrinsic {
-    if !memo.valid || memo.generation != generation { return memo; }
-    var result = memo;
-    result.direction = prior.last_direction;
-    result.version = prior.last_version;
-    return result;
-}
-
-// JNI does not transfer a failed layout to Java. Native child layouts
-// completed before the throw still supply dirty flags and cache entries.
+// Preserve the native state separately from the last Java publication.
 fn flex_java_keep_completed(context: usize): void {
     var call = bits(FlexJavaCall*, context);
-    for (var i: usize = 0; i < call.tree.count; i++) {
-        var node = &call.tree.nodes[i];
-        var before = &call.storage[i].original;
-        if node.dirty { continue; }
-        // Clearing a hidden subtree completes its root without filling
-        // a normal layout cache entry.
-        var cleared = node.zeroed && node.new_layout;
-        if !cleared && (!node.visited || !node.cached) {
-            // Descendants may have completed in the new direction. A
-            // retry in the old direction must walk this parent again.
-            if node.visited && node.last_direction != before.last_direction {
-                before.cached = false;
-                before.measurement.valid = false;
-                before.history.count = 0;
-            }
-            // The inspector runs before the failing measurement can be
-            // recorded. Keep earlier successful queries even when the
-            // same leaf throws during its second measurement.
-            // Starting final layout does not retire a completed container
-            // preview. Only queries that returned have a history entry.
-            var probe = node.measurement.preview || (!node.visited && !node.measurement.container);
-            if (node.measure != null || probe) && node.measurement.valid {
-                // A leaf query, like a container preview, can finish without a layout.
-                // A new direction retires the previous layout before a callback can throw.
-                if probe && node.measurement.direction != before.last_direction { before.cached = false; }
-                before.measurement = node.measurement;
-                before.history = node.history;
-                // A completed leaf query commits its measurement key before
-                // a later baseline can throw. An empty history can be only
-                // the in-progress query, which has not yet committed.
-                if node.measure != null && !node.measurement.container && node.history.count != 0 &&
-                    (node.measurement.direction != before.last_direction || node.measurement.version != before.last_version) {
-                    before.cached = false;
-                    before.last_direction = node.measurement.direction;
-                    before.last_version = node.measurement.version;
-                }
-            }
-            before.intrinsic_width = flex_java_saved_minimum(node.intrinsic_width, before, call.tree.generation);
-            before.intrinsic_height = flex_java_saved_minimum(node.intrinsic_height, before, call.tree.generation);
-            continue;
-        }
-        var child = *node;
-        child.visited = false;
-        child.layout.position = child.origin;
-        child.layout.size = child.layout.raw;
-        child.context = before.context;
-        child.measure = before.measure;
-        child.measure_min = before.measure_min;
-        child.baseline = before.baseline;
-        *before = child;
-    }
+    flex_keep_completed(call.tree, call.storage);
 }
 
 fn flex_java_inspect(context: usize): usize {
@@ -114,11 +53,8 @@ fn flex_java_layout_attempt(env: FlexJavaEnv*, tree: FlexTree*, root: usize, wid
     if env == null || flex_java_pending(env) { return { kind: FlexFaultKind.InvalidInput, ..default }; }
     var call: FlexJavaCall = { env: env, tree: tree, storage: keep ? storage : null, ..default };
     var check: FlexCheck = { context: bits(usize, &call), inspect: flex_java_inspect };
-    var prior = tree != null && tree.retain_completed;
-    if keep && tree != null { tree.retain_completed = true; }
-    var result = flex_try_layout_with_events(tree, root, width, height, direction, check, storage, capacity,
-        keep ? flex_java_keep_completed : null, events);
-    if keep && tree != null { tree.retain_completed = prior; }
+    var result = flex_try_layout_mode(tree, root, width, height, direction, check, storage, capacity,
+        keep ? flex_java_keep_completed : null, events, keep);
     if call.caught.state == FlexJavaState.Captured {
         // Throw the original object and then drop our global reference.
         var raised = flex_java_raise(env, &call.caught);

@@ -198,7 +198,7 @@ test() {
     assert(nodes[2].parent == 2 && nodes[1].measure == null && nodes[1].context == 0);
 }
 
-struct CheckedLabel { width: f32; calls: usize; failure: usize; }
+struct CheckedLabel { width: f32; calls: usize; failure: usize; invalid_line: bool; }
 
 fn checked_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     var label = bits(CheckedLabel*, context);
@@ -279,5 +279,66 @@ test() {
             FlexDirection.Rtl, check, &backup[0], 2);
         assert(result.kind == FlexFaultKind.None && label.calls == 3);
         assert(!nodes[0].dirty && nodes[0].layout.size.width == 19 && nodes[0].layout.direction == FlexDirection.Rtl);
+    }
+}
+
+fn checked_line(context: usize, width: f32, height: f32): f32 {
+    var label = bits(CheckedLabel*, context);
+    label.calls++;
+    return label.invalid_line ? FlexUndefined : height * 0.5;
+}
+
+// The grid has resolved the new start padding before the nested label
+// fails. A hit at the previous width reuses the rectangle but keeps
+// those edges. A direction change requires a new baseline on retry.
+test() {
+    for (var turn = 0; turn < 2; turn++) {
+        var nodes: FlexNode[4];
+        var backup: FlexBackup[4];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        var columns: FlexTrack[2] = default;
+        columns[0].min = { unit: FlexTrackUnit.Points, value: 30 };
+        columns[1].min = { unit: FlexTrackUnit.Fr, value: 1 };
+        var row: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &columns[0], count: countof(columns) };
+        grid.rows.tracks = { data: &row, count: 1 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.items = FlexAlign.Baseline;
+        root.direction = FlexDirection.Ltr;
+        flex_set(&root.padding, FlexEdge.Start, flex_percent(10));
+        flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(12);
+        flex_edit(&tree, flex_add(&tree, 1)).height = flex_percent(50);
+        var text = flex_node(&tree, flex_add(&tree, 3));
+        text.style.height = flex_points(8);
+        var label: CheckedLabel = default;
+        var check: FlexCheck = { context: bits(usize, &label), inspect: checked_cause };
+        text.context = check.context;
+        text.baseline = checked_line;
+        flex_layout(&tree, 1, 140, 40, FlexDirection.Ltr);
+        assert(label.calls == 1 && nodes[0].layout.padding.left == 14);
+
+        var dir = turn == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        if turn != 0 { flex_edit(&tree, 1).direction = dir; }
+        label.failure = turn == 0 ? 0 : 17;
+        label.invalid_line = true;
+        var fault = flex_try_layout_keep_completed(&tree, 1, 100, 40, dir, check, &backup[0], countof(backup), null);
+        assert(fault.kind == (turn == 0 ? FlexFaultKind.UndefinedBaseline : FlexFaultKind.Baseline));
+        assert(fault.id == 4 && fault.cause == label.failure && label.calls == 2);
+        assert(nodes[0].layout.direction == dir && nodes[0].layout.size.width == 140);
+        assert((turn == 0 ? nodes[0].layout.padding.left : nodes[0].layout.padding.right) == 10);
+        assert(!tree.retain_completed && text.context == check.context);
+
+        label.failure = 0;
+        label.invalid_line = false;
+        var width: f32 = turn == 0 ? 140 : 100;
+        for (var i = 0; i < 2; i++) {
+            fault = flex_try_layout_keep_completed(&tree, 1, width, 40, dir, check, &backup[0], countof(backup), null);
+            assert(fault.kind == FlexFaultKind.None && nodes[0].layout.size.width == width);
+            assert((turn == 0 ? nodes[0].layout.padding.left : nodes[0].layout.padding.right) == 10);
+            assert(label.calls == (turn == 0 ? 2 : 3) && nodes[2].layout.position.top == 8);
+        }
     }
 }

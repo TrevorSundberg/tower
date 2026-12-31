@@ -448,46 +448,75 @@ fn flex_clone(tree: FlexTree*, id: usize): usize {
     return copy;
 }
 
-// A cached baseline can name a descendant of a transparent wrapper.
-// A replacement assembled before the swap may already have private
-// descendants. Follow matching slots in the two child lists.
-fn flex_mapped_baseline(tree: FlexTree*, selected: usize, old: usize, replacement: usize): usize {
-    if selected == old { return replacement; }
-    var source = flex_node(tree, old);
-    var target = flex_node(tree, replacement);
-    if !source.style.contents || !target.style.contents { return selected; }
-    var left = flex_front(source);
-    var right = flex_front(target);
-    while left.id != 0 && right.id != 0 {
-        if left.id != right.id {
-            var mapped = flex_mapped_baseline(tree, selected, left.id, right.id);
-            if mapped != selected { return mapped; }
-        }
-        left = flex_next(tree, left);
-        right = flex_next(tree, right);
-    }
-    return selected;
+// Keep the first box and the first preferred box in CSS order. A
+// later line rules out larger orders and subsequent ties. A smaller
+// fallback can survive even when a preferred box is ruled out.
+struct FlexBaselineChoice {
+    first: usize; preferred: usize;
+    first_order: i32; preferred_order: i32; cutoff: i32; limited: bool;
 }
 
-// Swapping a label after its wrapper has been installed must update
-// the enclosing box without invalidating its size or the original copy.
-fn flex_retarget_baseline(tree: FlexTree*, owner: FlexNode*, old: usize, replacement: usize): void {
-    while true {
-        if owner.baseline_child != 0 {
-            owner.baseline_child = flex_mapped_baseline(tree, owner.baseline_child, old, replacement);
-        }
-        if !owner.style.contents || owner.displaced || owner.parent == 0 { return; }
-        owner = flex_node(tree, owner.parent);
+fn flex_consider_baseline(choice: FlexBaselineChoice*, id: usize, child: FlexNode*, preferred: bool): void {
+    var order = child.style.order;
+    if choice.limited && order >= choice.cutoff { return; }
+    if child.later_line {
+        choice.limited = true;
+        choice.cutoff = order;
+        if choice.first_order > order { choice.first = 0; }
+        if choice.preferred_order > order { choice.preferred = 0; }
+        return;
+    }
+    if choice.first == 0 || order < choice.first_order {
+        choice.first = id;
+        choice.first_order = order;
+    }
+    if preferred && (choice.preferred == 0 || order < choice.preferred_order) {
+        choice.preferred = id;
+        choice.preferred_order = order;
     }
 }
 
-// Replace a slot with an equivalent detached copy. Swapping does not
-// dirty the parent. A later edit or freeing the displaced child does.
+fn flex_scan_baseline(tree: FlexTree*, group: FlexNode*, flatten: bool, items: FlexAlign,
+    allow_align: bool, choice: FlexBaselineChoice*): void {
+    for (var pos = flex_front(group); pos.id != 0; pos = flex_next(tree, pos)) {
+        var child = flex_node(tree, pos.id);
+        if child.style.hidden { continue; }
+        if flatten && child.style.contents {
+            flex_scan_baseline(tree, child, true, items, allow_align, choice);
+            continue;
+        }
+        if child.style.position == FlexPosition.Absolute { continue; }
+        var align = child.style.align == FlexAlign.Auto ? items : child.style.align;
+        flex_consider_baseline(choice, pos.id, child,
+            child.reference_baseline || (allow_align && align == FlexAlign.Baseline));
+    }
+}
+
+// A clone callback can change order, visibility or the reference label
+// before attachment. Its enclosing box can keep the same cached size.
+fn flex_selected_baseline(tree: FlexTree*, owner: FlexNode*): usize {
+    if owner.first == 0 { return 0; }
+    if tree.link_count == 0 && !owner.dirty { return owner.baseline_child; }
+    return flex_live_baseline(tree, owner);
+}
+
+fn flex_live_baseline(tree: FlexTree*, owner: FlexNode*): usize {
+    var style = &owner.style;
+    var column = style.axis == FlexAxis.Column || style.axis == FlexAxis.ColumnReverse;
+    var allow_align = !column || style.display_grid || style.display_lanes || style.contents || style.hidden;
+    var choice: FlexBaselineChoice = default;
+    flex_scan_baseline(tree, owner, !flex_unflattened(tree, owner), style.items, allow_align, &choice);
+    return choice.preferred == 0 ? choice.first : choice.preferred;
+}
+
+// Swap in a detached copy or restore a child displaced from this
+// owner. A swap alone does not dirty the parent.
 fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): bool {
     var owner = flex_node(tree, parent);
     var node = flex_node(tree, child);
-    if node.parent != 0 || flex_component(tree, parent) == child { return false; }
-    if flex_contains(tree, node, parent) || flex_listed(tree, owner, child) { return false; }
+    if node.parent != 0 && !(node.parent == parent && node.displaced) { return false; }
+    if flex_component(tree, parent) == child || flex_contains(tree, node, parent) ||
+        flex_listed(tree, owner, child) { return false; }
     var pos = flex_front(owner);
     var previous: usize = 0;
     while pos.id != 0 && pos.index != index {
@@ -513,7 +542,14 @@ fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): 
     if index == 0 { owner.first = child; }
     if owner.last == pos.id { owner.last = child; }
     node.parent = parent;
-    flex_retarget_baseline(tree, owner, pos.id, child);
+    node.displaced = false;
+    if owner.baseline_child == pos.id { owner.baseline_child = child; }
+    // An unshared tree can swap a leaf without allocating any links.
+    // Keep its ordinary cached baseline valid through transparent groups.
+    if tree.link_count == 0 && (owner.style.contents || old.style.contents || node.style.contents) {
+        while owner.style.contents && !owner.displaced && owner.parent != 0 { owner = flex_node(tree, owner.parent); }
+        if !owner.dirty { owner.baseline_child = flex_live_baseline(tree, owner); }
+    }
     return true;
 }
 
@@ -538,7 +574,7 @@ fn flex_own_branch(tree: FlexTree*, parent: usize, pos: FlexCursor, flattened: b
     if pos.index == 0 { owner.first = id; }
     if pos.link.next == null { owner.last = id; }
     node.parent = parent;
-    flex_retarget_baseline(tree, owner, pos.id, id);
+    if owner.baseline_child == pos.id { owner.baseline_child = id; }
     // While visiting a copied box's transparent children, its flattened
     // descendants are already part of this traversal. A custom replacement
     // can change the wrapper's display, even if the outer box stays cached.

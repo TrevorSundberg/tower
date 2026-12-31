@@ -56,6 +56,116 @@ fn flex_checked_baseline(context: usize, width: f32, height: f32): f32 {
     return result;
 }
 
+// A completed minimum is visible immediately. After an interrupted layout,
+// reuse still depends on the last completed direction and config version.
+fn flex_saved_minimum(memo: FlexIntrinsic, prior: FlexNode*, generation: u32): FlexIntrinsic {
+    if !memo.valid || memo.generation != generation { return memo; }
+    var result = memo;
+    result.direction = prior.last_direction;
+    result.version = prior.last_version;
+    return result;
+}
+
+// Save completed work at the first fault. The private traversal can
+// then finish without exposing any further changes to the caller.
+fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
+    for (var i: usize = 0; i < tree.count; i++) {
+        var node = &tree.nodes[i];
+        var before = &storage[i].original;
+        // A visit resolves direction and edges before entering children.
+        // Until placement finishes, its old rectangle remains visible.
+        if node.visited && !node.cached {
+            before.layout.direction = node.layout.direction;
+            before.layout.margin = node.layout.margin;
+            before.layout.border = node.layout.border;
+            before.layout.padding = node.layout.padding;
+            before.layout.overflow = node.layout.overflow;
+        }
+        if node.dirty { continue; }
+        // Clearing a hidden subtree completes its root without filling
+        // a normal layout cache entry.
+        var cleared = node.zeroed && node.new_layout;
+        if !cleared && (!node.visited || !node.cached) {
+            // Descendants may have completed in the new direction. A
+            // retry in the old direction must walk this parent again.
+            if node.visited && node.last_direction != before.last_direction {
+                before.cached = false;
+                before.measurement.valid = false;
+                before.history.count = 0;
+            }
+            // The inspector runs before the failing measurement can be
+            // recorded. Keep earlier successful queries even when the
+            // same leaf throws during its second measurement.
+            // Starting final layout does not retire a completed container
+            // preview. Only queries that returned have a history entry.
+            var probe = node.measurement.preview || (!node.visited && !node.measurement.container);
+            if (node.measure != null || probe) && node.measurement.valid {
+                // A leaf query, like a container preview, can finish without a layout.
+                // A new direction retires the previous layout before a callback can throw.
+                if probe && node.measurement.direction != before.last_direction { before.cached = false; }
+                before.measurement = node.measurement;
+                before.history = node.history;
+                // A completed leaf query commits its measurement key before
+                // a later baseline can throw. An empty history can be only
+                // the in-progress query, which has not yet committed.
+                if node.measure != null && !node.measurement.container && node.history.count != 0 &&
+                    (node.measurement.direction != before.last_direction || node.measurement.version != before.last_version) {
+                    before.cached = false;
+                    before.last_direction = node.measurement.direction;
+                    before.last_version = node.measurement.version;
+                }
+            }
+            // A resize can fail without retiring the last layout. A hit
+            // at the old width keeps the edges from the failed attempt.
+            if node.visited && before.cached {
+                before.history.edge_width = node.last_owner.width;
+                before.rejected_edges = !flex_same(node.last_owner.width, before.last_owner.width);
+            }
+            before.intrinsic_width = flex_saved_minimum(node.intrinsic_width, before, tree.generation);
+            before.intrinsic_height = flex_saved_minimum(node.intrinsic_height, before, tree.generation);
+            continue;
+        }
+        var child = *node;
+        child.visited = false;
+        child.layout.position = child.origin;
+        child.layout.size = child.layout.raw;
+        child.context = before.context;
+        child.measure = before.measure;
+        child.measure_min = before.measure_min;
+        child.baseline = before.baseline;
+        *before = child;
+    }
+}
+
+struct FlexRetry {
+    tree: FlexTree*;
+    storage: FlexBackup*;
+    check: FlexCheck;
+}
+
+fn flex_retry_inspect(context: usize): usize {
+    var retry = bits(FlexRetry*, context);
+    var cause = retry.check.inspect(retry.check.context);
+    if cause != 0 { flex_keep_completed(retry.tree, retry.storage); }
+    return cause;
+}
+
+fn flex_retry_undefined(context: usize): void {
+    var retry = bits(FlexRetry*, context);
+    flex_keep_completed(retry.tree, retry.storage);
+}
+
+// Use on a private tree when a retry must see work completed before
+// the fault. The ordinary checked entry points still restore all nodes.
+fn flex_try_layout_keep_completed(tree: FlexTree*, id: usize, width: f32, height: f32, direction: FlexDirection,
+    check: FlexCheck, storage: FlexBackup*, capacity: usize, events: FlexEvents*): FlexFault {
+    if tree == null || check.inspect == null { return { kind: FlexFaultKind.InvalidInput, ..default }; }
+    var retry: FlexRetry = { tree: tree, storage: storage, check: check };
+    var inspect: FlexCheck = { context: bits(usize, &retry), inspect: flex_retry_inspect };
+    return flex_try_layout_mode(tree, id, width, height, direction, inspect, storage, capacity,
+        flex_retry_undefined, events, true);
+}
+
 // Use between edits on a private tree. Shared-list cloning and event
 // delivery can expose intermediate changes outside the rollback buffer.
 // Only caller callbacks and their inspector may have external effects.
@@ -98,11 +208,21 @@ fn flex_attempt_event(context: usize, event: FlexEvent): void {
 fn flex_try_layout_with_events(tree: FlexTree*, id: usize, width: f32, height: f32, direction: FlexDirection,
     check: FlexCheck, storage: FlexBackup*, capacity: usize, undefined_baseline: function(void, usize),
     events: FlexEvents*): FlexFault {
+    return flex_try_layout_mode(tree, id, width, height, direction, check, storage, capacity,
+        undefined_baseline, events, false);
+}
+
+fn flex_try_layout_mode(tree: FlexTree*, id: usize, width: f32, height: f32, direction: FlexDirection,
+    check: FlexCheck, storage: FlexBackup*, capacity: usize, undefined_baseline: function(void, usize),
+    events: FlexEvents*, retain: bool): FlexFault {
     if tree == null || id == 0 || id > tree.count || storage == null || capacity < tree.count ||
         tree.nodes == null || tree.nodes[id - 1].released || tree.measuring != null ||
         tree.link_count != 0 || tree.events != null || check.inspect == null {
         return { kind: FlexFaultKind.InvalidInput, ..default };
     }
+    var prior = tree.retain_completed;
+    if retain { tree.retain_completed = true; }
+    defer { tree.retain_completed = prior; }
     var result: FlexFault = default;
     for (var i: usize = 0; i < tree.count; i++) {
         var node = &tree.nodes[i];

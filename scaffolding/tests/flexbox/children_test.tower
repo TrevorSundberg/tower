@@ -6,6 +6,7 @@ import ..library.flexbox.events;
 import ..library.flexbox.errors;
 import ..library.flexbox.model;
 import ..library.flexbox.children;
+import ..library.flexbox.baseline;
 import ..library.flexbox.pixels;
 import ..library.flexbox.relocate;
 import ..library.flexbox.grid;
@@ -2450,6 +2451,17 @@ test() {
         assert(flex_node(&tree, old).sibling == 0);
         assert(flex_child_at(&tree, owner, 0) == first && flex_child_at(&tree, owner, 1) == copy);
         assert(flex_child_at(&tree, owner, 2) == last && !flex_remove_child(&tree, owner, old));
+        // Undo and redo without invalidating an otherwise clean layout.
+        var dirty = flex_node(&tree, owner).dirty;
+        assert(!flex_swap_child(&tree, root, old, 0));
+        assert(!flex_swap_child(&tree, owner, old, 4));
+        assert(flex_swap_child(&tree, owner, old, 1));
+        assert(!flex_node(&tree, old).displaced && flex_node(&tree, copy).displaced);
+        assert(flex_child_at(&tree, owner, 1) == old && flex_child_at(&tree, owner, 2) == last);
+        assert(flex_node(&tree, owner).dirty == dirty && !flex_remove_child(&tree, owner, copy));
+        assert(flex_swap_child(&tree, owner, copy, 1));
+        assert(!flex_node(&tree, copy).displaced && flex_node(&tree, old).displaced);
+        assert(flex_node(&tree, owner).dirty == dirty && flex_child_at(&tree, owner, 1) == copy);
         assert(!flex_set_children(&tree, old, &owner, 1) && !flex_node(&tree, owner).selected);
         assert(!flex_move_node(&tree, owner, slot));
         if variant == 0 {
@@ -2516,5 +2528,57 @@ test() {
         flex_layout(tree, root, 80, 40, FlexDirection.Ltr);
         assert(old.calls == 3 && next.calls == 3);
         assert(flex_node(tree, copy).layout.position.top == 3);
+    }
+}
+
+struct BaselineEdit { tree: FlexTree*; first: usize; second: usize; mode: i32; selected: BranchBaseline; }
+
+fn edit_baseline_copy(context: usize, source: usize, owner: usize, index: usize): usize {
+    var edit = bits(BaselineEdit*, context);
+    var copy = flex_clone(edit.tree, source);
+    if source == edit.second {
+        flex_node(edit.tree, copy).context = bits(usize, &edit.selected);
+        if edit.mode == 0 { flex_reference(edit.tree, copy, true); }
+        if edit.mode == 1 { flex_set_order(edit.tree, copy, -1); }
+    }
+    if edit.mode == 2 && source == edit.first { flex_set_display(edit.tree, copy, FlexDisplay.None); }
+    return copy;
+}
+
+// The detached label changes before it acquires its owner. Its panel
+// keeps the original size but must now use the second label's baseline.
+test() {
+    for (var mode: i32 = 0; mode < 3; mode++) {
+        var b: Branch = default;
+        branch_start(&b);
+        var tree = &b.tree;
+        var root = branch_add(&b, 0);
+        var row = flex_edit(tree, root);
+        row.axis = FlexAxis.Row;
+        row.items = FlexAlign.Baseline;
+        var panel = branch_box(&b, root, 40, 20);
+        flex_edit(tree, panel).axis = FlexAxis.Row;
+        var group = branch_add(&b, panel);
+        flex_set_display(tree, group, FlexDisplay.Contents);
+        var edit: BaselineEdit = { tree: tree, mode: mode, selected: { height: 9, ..default }, ..default };
+        edit.first = branch_box(&b, group, 20, 20);
+        edit.second = branch_box(&b, group, 20, 20);
+        branch_box(&b, root, 10, 12);
+        var original: BranchBaseline = { height: 4, ..default };
+        flex_node(tree, edit.first).baseline = branch_baseline;
+        flex_node(tree, edit.second).baseline = branch_baseline;
+        flex_node(tree, edit.first).context = bits(usize, &original);
+        flex_node(tree, edit.second).context = bits(usize, &original);
+        flex_layout(tree, root, 80, 40, FlexDirection.Ltr);
+        assert(original.calls == 3 && flex_node(tree, panel).layout.position.top == 8);
+
+        b.config.context = bits(usize, &edit);
+        b.config.clone = edit_baseline_copy;
+        var copy = flex_clone(tree, root);
+        flex_edit(tree, copy).justify = FlexAlign.Center;
+        flex_layout(tree, copy, 80, 40, FlexDirection.Ltr);
+        assert(original.calls == 3 && edit.selected.calls == 3);
+        assert(flex_node(tree, flex_child_at(tree, copy, 0)).layout.position.top == 3);
+        assert(flex_node(tree, panel).layout.position.top == 8);
     }
 }

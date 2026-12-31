@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Linux x64 diagnostic and recovery comparison for shared children.
+// Linux x64 diagnostic and recovery comparison for shared children and grid baselines.
 // Build with the pinned C++ Yoga bridge. See docs/flexbox.md.
-// shared_retry classpath-option library-path-option [--rtl] [--wrong-retry]
+// shared_retry classpath-option library-path-option [--rtl | --grid-baseline] [--wrong-retry]
 import tower;
 import ..library.flexbox.jvm;
 import ..library.flexbox.errors;
@@ -12,6 +12,8 @@ import ..library.flexbox.children;
 import ..library.flexbox.config;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
+import ..library.flexbox.grid;
+import ..library.flexbox.try_layout;
 
 extern fn _exit(code: i32): void;
 extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
@@ -167,11 +169,14 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc < 3 || argc > 5 { return 2; }
     var direction = FlexDirection.Ltr;
     var control = false;
+    var grid_baseline = false;
     for (var i = 3; i < argc; i++) {
         if strcmp(argv[i], "--rtl") == 0 { direction = FlexDirection.Rtl; }
+        else if strcmp(argv[i], "--grid-baseline") == 0 { grid_baseline = true; }
         else if strcmp(argv[i], "--wrong-retry") == 0 { control = true; }
         else { return 2; }
     }
+    if grid_baseline && direction == FlexDirection.Rtl { return 2; }
     var options: Option[3] = default;
     options[0].text = "-Xcheck:jni";
     options[1].text = argv[1];
@@ -201,14 +206,19 @@ export fn main(argc: i32, argv: u8**): i32 {
     api.longs = longs(env, 0);
     api.nodes = objects(env, 0, base, null);
     ensure(api.longs != null && api.nodes != null);
+    var result = grid_baseline ? baseline_histories(&api) : copy_histories(&api);
+    var close = bits(function(i32, FlexJavaVM*), vm.slots[3]);
+    if close(vm) != 0 { return 4; }
+    return result;
+}
+
+fn copy_histories(api: LayoutEntry*): i32 {
     var bad: usize = 0;
     for (var seed: usize = 1; seed <= 1024; seed++) {
-        if run_one(&api, seed) != 0 { bad++; }
+        if run_one(api, seed) != 0 { bad++; }
     }
     printf("CATCH %s cases=%zu rejected=%zu observed=%zu %s repairs=%u failed=%u\n",
         "copies", 1024, api.rejected, api.comparisons, "maxima", convert(u32, api.repaired), convert(u32, bad));
-    var close = bits(function(i32, FlexJavaVM*), vm.slots[3]);
-    if close(vm) != 0 { return 4; }
     return bad == 0 && api.rejected == 928 && api.repaired == 928 && api.comparisons == 28416 ? 0 : 1;
 }
 
@@ -332,4 +342,123 @@ fn run_one(api: LayoutEntry*, seed: usize): i32 {
     api.comparisons += c.visits;
     printf("TOTAL %s seed=%zu nodes=%zu errors=%zu\n", "flow", seed, c.visits, c.errors, "", 0, 0);
     return c.errors == 0 ? 0 : 1;
+}
+
+struct Baselines { count: usize; inputs: FlexSize[16]; fail: bool; }
+extern fn YGNodeSetContext(node: ReferenceNode*, context: Baselines*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): Baselines*;
+extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, callback: function(f32, ReferenceNode*, f32, f32)): void;
+
+fn baseline(context: usize, width: f32, height: f32): f32 {
+    var lines = bits(Baselines*, context);
+    if lines.count == countof(lines.inputs) { trap("Too many baseline queries", 0); }
+    lines.inputs[lines.count] = { width: width, height: height };
+    lines.count++;
+    return lines.fail ? FlexUndefined : height * 0.5;
+}
+
+fn native_line(node: ReferenceNode*, width: f32, height: f32): f32 {
+    return baseline(bits(usize, YGNodeGetContext(node)), width, height);
+}
+
+fn no_exception(context: usize): usize { return 0; }
+
+// Modes 0..11 vary the first layout, direction, padding and scale.
+// Modes 12..19 resize the owner with a constant direction, first on
+// a free root and then on a grid still attached to another node.
+fn baseline_history(api: LayoutEntry*, mode: usize, calls: usize*): usize {
+    var attached = mode >= 16;
+    var resize = mode >= 12;
+    var warm = resize || (mode % 3) != 0;
+    var restore = resize ? mode % 2 != 0 : (mode % 3) == 2;
+    var fractional = resize ? mode % 4 >= 2 : mode >= 6;
+    var wide = resize || (mode / 3) % 2 != 0;
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6] = default;
+    var backup: FlexBackup[5];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = fractional ? 2 : 0;
+    var columns: FlexTrack[2] = default;
+    columns[0].min = { unit: FlexTrackUnit.Points, value: 30 };
+    columns[1].min = { unit: FlexTrackUnit.Fr, value: 1 };
+    var rows: FlexTrack[2] = default;
+    rows[0].min = { unit: FlexTrackUnit.Points, value: 22 };
+    rows[1].min = { unit: FlexTrackUnit.Points, value: 18 };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &columns[0], count: countof(columns) };
+    grid.rows.tracks = { data: &rows[0], count: countof(rows) };
+    var parent: usize = attached ? flex_add(&tree, 0) : 0;
+    var id = flex_add(&tree, parent);
+    var root = flex_edit(&tree, id);
+    root.direction = FlexDirection.Ltr;
+    root.display_grid = true;
+    root.grid = &grid;
+    root.items = FlexAlign.Baseline;
+    if wide { flex_set(&root.padding, FlexEdge.Start, flex_percent(10)); }
+    flex_edit(&tree, flex_add(&tree, id)).height = flex_points(12);
+    var panel_id = flex_add(&tree, id);
+    var panel = flex_edit(&tree, panel_id);
+    panel.height = flex_percent(50);
+    var span: FlexGrid = default;
+    span.rows.end = flex_grid_line(2, true);
+    panel.grid = &span;
+    var label_id = flex_add(&tree, panel_id);
+    var label = flex_node(&tree, label_id);
+    label.style.height = flex_points(fractional ? 8.25 : 8);
+    var local: Baselines = default;
+    var native: Baselines = default;
+    label.context = bits(usize, &local);
+    label.baseline = baseline;
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    YGNodeSetContext(refs[label_id], &native);
+    YGNodeSetBaselineFunc(refs[label_id], native_line);
+    var check: FlexCheck = { context: 0, inspect: no_exception };
+    var c: Comparison = { name: "line", seed: mode, verbose: true, ..default };
+    for (var step: usize = warm ? 0 : 1; step < 4; step++) {
+        var initial = step == 0 || (step >= 2 && restore);
+        var dir = resize || initial ? FlexDirection.Ltr : FlexDirection.Rtl;
+        if root.direction != dir {
+            flex_edit(&tree, id).direction = dir;
+            YGNodeStyleSetDirection(refs[id], convert(u32, dir));
+        }
+        var width: f32 = initial ? 140 : 100;
+        if fractional { width += 0.25; }
+        local.count = 0;
+        local.fail = step == 1;
+        native = local;
+        var fault = flex_try_layout_keep_completed(&tree, id, width, 40, dir, check, &backup[0], countof(backup), null);
+        ensure(!tree.retain_completed);
+        if step == 1 {
+            ensure(fault.kind == FlexFaultKind.UndefinedBaseline && fault.id == label_id);
+            run_layout(api, refs[id], width, 40, flex_logic_error("Expect custom baseline function to not return NaN"));
+        } else {
+            ensure(fault.kind == FlexFaultKind.None);
+            YGNodeCalculateLayout(refs[id], width, 40, convert(u32, dir));
+        }
+        if api.control && mode == 13 && step == 1 && local.count != 0 { local.inputs[0].height += 1; }
+        c.pass = step;
+        c.node = label_id;
+        compare_flag(&c, "calls", local.count == native.count);
+        for (var i: usize = 0; i < local.count && i < native.count; i++) {
+            compare_number(&c, "baseline-width", local.inputs[i].width, native.inputs[i].width);
+            compare_number(&c, "baseline-height", local.inputs[i].height, native.inputs[i].height);
+        }
+        *calls += native.count;
+        compare_nodes(&tree, &refs[0], &c, step != 1);
+    }
+    if c.errors != 0 { printf("BASELINE %s mode=%zu nodes=%zu errors=%zu\n", c.name, mode, c.visits, c.errors, "", 0, 0); }
+    api.comparisons += c.visits;
+    return c.errors;
+}
+
+fn baseline_histories(api: LayoutEntry*): i32 {
+    var calls: usize = 0;
+    var bad: usize = 0;
+    for (var mode: usize = 0; mode < 20; mode++) {
+        if baseline_history(api, mode, &calls) != 0 { bad++; }
+    }
+    printf("CATCH %s cases=%zu rejected=%zu observed=%zu %s calls=%u failed=%u\n",
+        "grid", 20, api.rejected, api.comparisons, "baselines", convert(u32, calls), convert(u32, bad));
+    return bad == 0 && api.rejected == 20 && api.comparisons == 320 && calls == 52 ? 0 : 1;
 }

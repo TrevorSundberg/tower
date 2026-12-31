@@ -6,6 +6,7 @@ import ..library.flexbox.grid;
 import ..library.flexbox.sizing;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
+import ..library.flexbox.style;
 
 fn flex_check_lines(a: FlexLineIndex, b: FlexLineIndex, origin: i32, tracks: i32, fixed: bool): void {
     var axis: FlexTrackAxis = { start: a, end: b, ..default };
@@ -1074,6 +1075,37 @@ test() {
     flex_edit(&tree, 1).column_gap = flex_points(bits(f32, 0x3f800004));
     flex_layout(&tree, 1, 67, 20, FlexDirection.Ltr);
     assert(bits(u32, nodes[1].layout.raw.width) == 0x40ffffff, "gutter across collapsed tracks");
+}
+
+// Rounding 25.6 + 8 before removing the padding leaves just under
+// two 12.8-point columns. A negative line selects the last column.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var track = flex_test_track(12.8);
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.grid = &grid;
+    root.display_grid = true;
+    root.content_box = true;
+    root.max_width = flex_points(25.6);
+    flex_set(&root.padding, FlexEdge.Left, flex_points(8));
+    var cell: FlexGrid = default;
+    cell.columns.start = flex_grid_line(-2, false);
+    flex_edit(&tree, flex_add(&tree, 1)).grid = &cell;
+    flex_layout(&tree, 1, FlexUndefined, 20, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 8 && !nodes[0].dirty);
+
+    var source = *root;
+    var repeated = grid;
+    repeated.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 1 };
+    source.grid = &repeated;
+    var saved: FlexTrack;
+    var storage: FlexStyleStorage = { tracks: &saved, track_capacity: 1, ..default };
+    assert(flex_copy_style(&tree, 1, &source, &storage) && nodes[0].dirty);
+    flex_layout(&tree, 1, FlexUndefined, 20, FlexDirection.Ltr);
+    assert(nodes[0].layout.size.width == 21 && nodes[1].layout.position.left == 8);
 }
 
 // lane_ties 1. Each neighboring pair is within the tie tolerance. The

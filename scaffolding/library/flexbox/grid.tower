@@ -64,8 +64,12 @@ fn flex_repeat(tree: FlexTree*, strip: FlexStrip*, node: FlexNode*, available: f
         var max = flex_resolve(axis ? node.style.max_width : node.style.max_height, owner);
         cover = max != max;
         if cover && min != min { return; }
-        available = flex_max(flex_or(max, 0), flex_or(min, 0));
-        if !node.style.content_box { available = flex_max(available - flex_frame(node, axis), 0); }
+        // The bound rounds as a border box before we count tracks. A
+        // content-box limit can lose a fraction of a point at this step.
+        var frame = flex_frame(node, axis);
+        var bound = flex_defined_max(max, min);
+        if node.style.content_box { bound += frame; }
+        available = flex_max(bound - frame, 0);
     }
     var gap = flex_max(flex_resolve(strip.gap, available), 0);
     var outside: f32 = 0;

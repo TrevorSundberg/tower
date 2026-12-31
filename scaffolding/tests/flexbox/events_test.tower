@@ -2680,3 +2680,94 @@ test() {
         assert(r.log.entries[r.log.count - 3].visit == FlexVisit.Layout);
     }
 }
+
+// A row resolves its label after the width query. A grid also needs
+// the baseline during that query. Changing scale invalidates both visits.
+test() {
+    for (var mode = 0; mode < 5; mode++) {
+        var row = mode == 1 || mode == 4;
+        var capped = mode == 2;
+        var keyword = mode >= 3;
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        var policy = flex_config();
+        flex_config_remove(&policy, FlexLegacyPercentWidth);
+        var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 101 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &track, count: 1 };
+        var root = flex_edit(tree, flex_add_configured(tree, 0, &policy));
+        root.axis = FlexAxis.Row;
+        if row { root.min_width = flex_points(101); }
+        else { root.display_grid = true; root.grid = &grid; }
+        if capped { root.max_width = flex_points(60); }
+        if keyword { root.width.unit = FlexUnit.MaxContent; root.height.unit = FlexUnit.MaxContent; }
+        root.items = FlexAlign.Baseline;
+        var label = flex_edit(tree, flex_add_configured(tree, 1, &policy));
+        label.width = flex_percent(50);
+        label.height = flex_points(11.5);
+        r.nodes[1].baseline = event_baseline;
+        for (var pass = 0; pass < 4; pass++) {
+            assert(flex_config_scale(&policy, pass < 2 ? 1 : 2));
+            r.log.count = 0;
+            var width: f32 = keyword ? 144 : (capped ? 140 : FlexUndefined);
+            event_layout(&r, width, 40);
+            assert(r.nodes[0].layout.size.width == (keyword ? 144 : (capped ? 60 : 101)));
+            assert(r.nodes[0].layout.size.height == 40);
+            assert(r.nodes[1].layout.size.width == (keyword && row ? 72 : (pass < 2 ? 51 : 50.5)));
+            var cached = pass % 2 == 1;
+            if keyword {
+                // A finite owner supplies both dimensions. There is no
+                // separate root measurement even for max-content.
+                var calls = 0;
+                for (var i: usize = 1; i < r.log.count; i++) {
+                    var event = r.log.entries[i];
+                    if event.kind == FlexEventKind.BaselineBegin { calls++; }
+                    if event.kind == FlexEventKind.Visit && event.id == 1 {
+                        assert(event.visit == (cached ? FlexVisit.CachedLayout : FlexVisit.Layout));
+                    }
+                }
+                assert(calls == (cached ? 0 : (row ? 3 : 1)));
+                continue;
+            }
+            var preview: usize = cached ? 1 : (row ? 2 : 6);
+            assert(r.log.count == (cached ? 4 : (row ? 12 : 15)));
+            expect_flex(&r.log, preview, 1, FlexEventKind.Visit);
+            assert(r.log.entries[preview].visit == (cached ? FlexVisit.CachedMeasure : FlexVisit.Measure));
+            var last = r.log.count - 2;
+            expect_flex(&r.log, last, 1, FlexEventKind.Visit);
+            assert(r.log.entries[last].visit == (cached ? FlexVisit.CachedLayout : FlexVisit.Layout));
+            if !cached {
+                expect_flex(&r.log, row ? 4 : 2, 2, FlexEventKind.BaselineBegin);
+                if row { expect_flex(&r.log, 6, 2, FlexEventKind.BaselineBegin); }
+                expect_flex(&r.log, 8, 2, FlexEventKind.BaselineBegin);
+            }
+        }
+    }
+}
+
+// A percentage maximum can redistribute a row without shrinking the
+// width it measured. Reuse both passes before changing the percentage.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    tree.errata = 0;
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    for (var i = 0; i < 2; i++) {
+        var child = flex_edit(tree, flex_add(tree, 1));
+        child.grow = 1;
+        child.width = flex_points(100);
+        child.height = flex_points(i == 0 ? 10 : 20);
+    }
+    for (var pass = 0; pass < 4; pass++) {
+        if pass == 0 { flex_edit(tree, 2).max_width = flex_percent(20); }
+        if pass == 2 { flex_edit(tree, 2).max_width = flex_percent(30); }
+        r.log.count = 0;
+        var stats = event_layout(&r, FlexUndefined, FlexUndefined);
+        var first: f32 = pass < 2 ? 40 : 60;
+        assert(r.nodes[0].layout.size.width == 200 && r.nodes[0].layout.size.height == 20);
+        assert(r.nodes[1].layout.size.width == first && r.nodes[2].layout.position.left == first);
+        assert(r.nodes[2].layout.size.width == 200 - first);
+        if pass % 2 == 1 { assert(stats.cached_measures == 1 && stats.cached_layouts == 1); }
+    }
+}
