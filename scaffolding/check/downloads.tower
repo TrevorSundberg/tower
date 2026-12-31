@@ -23,6 +23,8 @@ import steps;
 //                         SPIRV-Cross is also there as a C library, in bin or lib
 //     {spirv-grammar}     Khronos' lists of what SPIR-V has: core.json and glsl.json, both from
 //                         the version {spirv-headers} of its project SPIRV-Headers
+//     {asmjit}            asmjit's lists of the processors' instructions: isa_x86.json and
+//                         isa_aarch64.json
 //     {vulkan-layers}     Vulkan's validation layer, for VK_LAYER_PATH
 //     {wasi-sysroot}      the C library for WebAssembly: lib/wasm32-wasip1 and -wasip1-threads
 //     {wasi-builtins}     Clang's own functions for it: wasm32-unknown-wasip1 and so on
@@ -110,6 +112,7 @@ fn tools(check: Check*): void {
     chromium(check);
     spirv(check);
     spirv_grammar(check);
+    instruction_lists(check);
     vulkan_layers(check);
     wasi(check);
     llvm_wasm(check);
@@ -559,6 +562,16 @@ fn spirv_grammar(check: Check*): void {
         {"{khronos}/extinst.glsl.std.450.grammar.json", "5d72e48247569f9b77a17a849db624350abc9d26f7f72b153bbcf15c37238239", "=glsl.json"}
     };
     download(check, "spirv-grammar", &files[0], countof(files));
+}
+
+// asmjit has no releases. This is its state of 30 December 2026, as in upstream/projects.tower.
+fn instruction_lists(check: Check*): void {
+    set(check, "asmjit-files", "https://raw.githubusercontent.com/asmjit/asmjit/278dfe979a2facad7de271ff152af5868dd4d395/db");
+    var files: Archive[2] = {
+        {"{asmjit-files}/isa_x86.json", "72142bb85b118c6c5586029a15d2f36cf77e7071260e8a1a40e488b1eec2c479", "=isa_x86.json"},
+        {"{asmjit-files}/isa_aarch64.json", "923aff75f6fdd2aa8d749da540169192feebc8067f5b63815dd0abb8b84477a0", "=isa_aarch64.json"}
+    };
+    download(check, "asmjit", &files[0], countof(files));
 }
 
 // Khronos' validation layer. The loader of Vulkan puts it between a program and its driver, and

@@ -1,0 +1,71 @@
+import tower;
+
+// Instructions that no program needs, but every reader of machine code has to understand. Each is
+// handed to `read` with more bytes behind it than any instruction has.
+
+struct Trial { bytes: u8[32]; count: usize; }
+fn put(trial: Trial*, byte: u32): void { trial.bytes[trial.count++] = convert(u8, byte); }
+
+// Behind an opcode: every digit of ModRM with a register, a near address and one relative to rip.
+// `high` makes the constants negative.
+fn sweep_x64_operands(T: type, context: T*, read: function(void, T*, Trial*), trial: Trial*, high: bool): void {
+    var start = trial.count;
+    var modes: u32[3] = {193, 65, 5};
+    var constants: u8[10] = {37, 16, 0, 0, 0, 17, 34, 51, 68, 85};
+    for (var digit: u32 = 0 .. 8) {
+        foreach (var mode in &modes) {
+            trial.count = start;
+            put(trial, digit << 3 | mode);
+            if mode == 65 { put(trial, high ? 253 : 3); }
+            foreach (var constant in &constants) { put(trial, high ? constant ^ 255 : constant); }
+            read(context, trial);
+        }
+    }
+    trial.count = start;
+}
+
+// Every opcode with each prefix, and with values for all fields of VEX. LLVM 19 crashes at some
+// pairs of prefixes, so there are none here.
+fn sweep_x64_opcodes(T: type, context: T*, read: function(void, T*, Trial*), high: bool): void {
+    var prefixes: u32[11] = {0, 0x66, 0xf3, 0xf2, 0x67, 0x26, 0x2e, 0x36, 0x3e, 0x64, 0x65};
+    var sizes: u32[3] = {0, 0x48, 0x45};
+    foreach (var prefix in &prefixes) { foreach (var size in &sizes) {
+        for (var map: u32 = 0 .. 4) { for (var opcode: u32 = 0 .. 256) {
+            // Prefixes, and the opcodes that lead to other maps.
+            if map == 0 && ((opcode & 0xf0) == 0x40 || (opcode & 0xfe) == 0x64 || (opcode & 0xfe) == 0x66 || (opcode & 0xe7) == 0x26
+                || opcode == 0xf0 || opcode == 0xf2 || opcode == 0xf3 || opcode == 0xc4 || opcode == 0xc5 || opcode == 0x62 || opcode == 0xd5 || opcode == 0x0f) { continue; }
+            if map == 1 && (opcode == 0x38 || opcode == 0x3a) { continue; }
+            var trial: Trial = default;
+            if prefix != 0 { put(&trial, prefix); }
+            if size != 0 { put(&trial, size); }
+            if map != 0 { put(&trial, 0x0f); }
+            if map > 1 { put(&trial, map == 2 ? 0x38 : 0x3a); }
+            put(&trial, opcode);
+            sweep_x64_operands(T, context, read, &trial, high);
+        } }
+    } }
+    // VEX: two values of W, L and vvvv.
+    for (var rest: u32 = 0 .. 32) { for (var map: u32 = 1 .. 4) { for (var opcode: u32 = 0 .. 256) {
+        var trial: Trial = default;
+        put(&trial, 0xc4);
+        put(&trial, 224 | map);
+        put(&trial, ((rest & 16) << 3) | ((rest & 8) == 0 ? 120 : 88) | (rest & 7));
+        put(&trial, opcode);
+        sweep_x64_operands(T, context, read, &trial, high);
+    } } }
+}
+
+// Every way to write an address.
+fn sweep_x64_addresses(T: type, context: T*, read: function(void, T*, Trial*)): void {
+    for (var kind: u32 = 0 .. 16) { for (var modrm: u32 = 0 .. 192) { for (var sib: u32 = 0 .. 256) {
+        if (modrm & 7) != 4 && sib != 0 { break; }
+        var trial: Trial = default;
+        if (kind & 4) != 0 { put(&trial, 0x67); }
+        put(&trial, 0x40 | (kind & 3));
+        put(&trial, 0x8b);
+        put(&trial, modrm);
+        if (modrm & 7) == 4 { put(&trial, sib); }
+        for (var i = 0 .. 4) { put(&trial, (kind & 8) != 0 ? 254 : 0); }
+        read(context, &trial);
+    } } }
+}

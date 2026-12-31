@@ -1,0 +1,313 @@
+import tower;
+import .backend.isa;
+import .backend.isa_x64;
+import .backend.text;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.file_system;
+import .library.json;
+import .library.json_types;
+import .library.program;
+import .library.vector;
+
+// isa_sources x64 isa_x86.json
+//
+// Compares Tower's rows of instructions with asmjit's list, which others keep. Each entry there has
+// the types of its operands and a notation for its bytes. The tool makes such bytes, with small
+// registers and with memory, and Tower's disassembler has to find the same name and types in them.
+//
+// It prints what is different, what only the list has, and which rows no entry has reached.
+// area_instructions.tower compares that with tests/isa/x64_asmjit.txt. Most differences there are
+// matters of taste, as in the comparisons that have names of their own. Others are mistakes in the
+// list: vmovups and vmovupd are confused, one shrd has a 66 too many, and vpmovmskb, vaesimc and
+// vaeskeygenassist have a register in VEX that does not exist.
+
+struct Entry {
+    extension: ByteSpan;
+    name: ByteSpan;
+    operands: ByteSpan[8]; count: usize;    // without those that an instruction always has
+    notation: ByteSpan;                     // "rm : 66 0F 38 01 /r"
+}
+// What can be chosen for one entry: the size of an operand of 2, 4 or 8 bytes, that of a vector,
+// and memory in place of a register.
+struct Choice { size: u32; whole: u32; memory: bool; }
+struct Bytes { data: u8[32]; count: usize; }
+// What an extension of the processor has, and what of that only the list knows.
+struct Extension { name: ByteSpan; entries: usize; missing: usize; names: vector(u8); last: ByteSpan; }
+struct Comparison {
+    table: IsaTable;
+    reached: vector(bool);        // for each form
+    text: vector(u8);
+    extensions: vector(Extension);
+    entries: usize; same: usize;
+}
+
+fn put(bytes: Bytes*, byte: u32): void { bytes.data[bytes.count++] = convert(u8, byte); }
+fn member(object: JsonValue, name: u8*): ByteSpan {
+    var text = json_text(json_member(object, name));
+    return {text.data, text.length};
+}
+fn trimmed(text: ByteSpan): ByteSpan {
+    while text.length != 0 && text.data[0] == b' ' { text = span_slice(text, 1, text.length); }
+    while text.length != 0 && text.data[text.length - 1] == b' ' { text.length--; }
+    return text;
+}
+fn cut(text: ByteSpan, mark: u8*): ByteSpan {
+    var end: usize = 0;
+    return span_find(text, mark, 0, &end) ? span_slice(text, 0, end) : text;
+}
+
+// "[lock] adc x:~rv/mv, ~rv". A letter in front says whether the operand is read or written, ~
+// that two operands can change places, and <eax> needs no byte.
+fn read_entry(value: JsonValue, extension: ByteSpan): Entry {
+    var entry: Entry = {extension: extension, notation: member(value, "any"), ..default};
+    if entry.notation.length == 0 { entry.notation = member(value, "x64"); }
+    var text = member(value, "inst");
+    while text.length != 0 && text.data[0] == b'[' { text = trimmed(span_slice(text, cut(text, "]").length + 1, text.length)); }
+    entry.name = isa_take(&text);
+    var parts = span_split(text, ",");
+    foreach (var &part in &parts) {
+        var operand = trimmed(*part);
+        if operand.length > 2 && operand.data[1] == b':' { operand = span_slice(operand, 2, operand.length); }
+        if operand.length != 0 && operand.data[0] == b'~' { operand = span_slice(operand, 1, operand.length); }
+        if operand.length == 0 || operand.data[0] == b'<' || entry.count == countof(entry.operands) { continue; }
+        entry.operands[entry.count++] = operand;
+    }
+    return entry;
+}
+fn has_operand(entry: Entry*, part: u8*): bool {
+    for (var i: usize = 0 .. entry.count) { if span_contains(entry.operands[i], part) { return true; } }
+    return false;
+}
+
+fn modrm(bytes: Bytes*, choice: Choice*, digit: u32, vectors: bool): void {
+    if !choice.memory { put(bytes, 192 | digit << 3 | 1); return; }
+    put(bytes, 64 | digit << 3 | (vectors ? 4 : 1));
+    if vectors { put(bytes, 145); }    // 4*xmm2 as index
+    put(bytes, 5);
+}
+// Makes the bytes. False if something in the notation is unknown here.
+fn encode(entry: Entry*, choice: Choice*, out: Bytes*): bool {
+    var prefixes: Bytes = default; var code: Bytes = default;
+    var wide = choice.size == 8; var vex: u32 = 0; var half: u32 = 0;
+    var vectors = has_operand(entry, "vm");
+    if choice.size == 2 { put(&prefixes, 0x66); }
+    var rest = span_slice(entry.notation, cut(entry.notation, ":").length + 1, entry.notation.length);
+    var second = span_contains(cut(entry.notation, ":"), "v");
+    var words = span_split(rest, " ");
+    foreach (var &word in &words) {
+        var value: u32 = 0;
+        var pair: u8[2] = {0, 0};
+        if word.length >= 2 { pair[0] = word.data[0]; pair[1] = word.data[1]; }
+        foreach (var &letter in &pair) { if *letter >= b'A' && *letter <= b'F' { *letter |= 32; } }
+        var digits = word.length >= 2 && word.data[0] != b'c' && word.data[0] != b'i' && isa_hex({data: &pair[0], length: 2}, &value);
+        if word.length == 0 || span_equal(*word, "NP") || span_equal(*word, "NFx") || span_equal(*word, "NOREP") {}
+        else if span_equal(*word, "REX.W") { wide = true; }
+        else if span_starts_with(*word, "VEX.") {
+            var map: u32 = span_contains(*word, ".0F38.") ? 2 : span_contains(*word, ".0F3A.") ? 3 : span_contains(*word, ".0F.") ? 1 : 0;
+            if map == 0 { return false; }
+            vex = 224 | map;
+            half = span_contains(*word, ".66.") ? 1 : span_contains(*word, ".F3.") ? 2 : span_contains(*word, ".F2.") ? 3 : 0;
+            if span_contains(*word, ".256.") || span_contains(*word, ".L1.") || choice.whole == 32 { half |= 4; }
+            wide ||= span_contains(*word, ".W1");
+        }
+        else if digits && word.length == 2 && code.count == 0 && vex == 0 && (value == 0x66 || value == 0x67 || value == 0xf2 || value == 0xf3) { put(&prefixes, value); }
+        else if digits && word.length == 2 { put(&code, value); }
+        else if digits && word.length == 4 && word.data[2] == b'+' { put(&code, value | 1); }
+        else if span_equal(*word, "/r") || span_equal(*word, "11:rrr:bbb") || span_equal(*word, "!(11):rrr:bbb") { modrm(&code, choice, 3, vectors); }
+        else if span_equal(*word, "/is4") { put(&code, 0x40); }
+        else if word.length == 2 && word.data[0] == b'/' { modrm(&code, choice, word.data[1] - b'0', false); }
+        else {
+            var number = isa_number("ib cb iw cw id cd iq moff iv", *word);
+            if number < 0 { return false; }
+            var sizes: u32[9] = {1, 1, 2, 2, 4, 4, 8, 8, choice.size == 2 ? 2 : 4};
+            for (var i: u32 = 0 .. sizes[number]) { put(&code, i == 0 ? 5 : 0); }
+        }
+    }
+    *out = prefixes;
+    if vex != 0 {
+        put(out, 0xc4); put(out, vex);
+        put(out, (wide ? 128 : 0) | (second ? 104 : 120) | half);
+    } else if wide { put(out, 0x48); }
+    for (var i: usize = 0 .. code.count) { put(out, code.data[i]); }
+    return true;
+}
+
+// The type of an operand in the list with everything chosen: r32, m128, xmm, number, or its name.
+fn type_there(operand: ByteSpan, choice: Choice*, out: vector(u8)*): void {
+    out.length = 0;
+    var register = cut(operand, "/");
+    if choice.memory && register.length != operand.length { operand = span_slice(operand, register.length + 1, operand.length); } else { operand = register; }
+    operand = cut(cut(cut(cut(operand, "@"), "["), "("), "_");
+    if span_equal(operand, "xy") { backend_text(out, choice.whole == 32 ? "ymm" : "xmm"); return; }
+    if span_equal(operand, "mxy") { backend_text(out, choice.whole == 32 ? "m256" : "m128"); return; }
+    if span_starts_with(operand, "imm") || span_starts_with(operand, "rel") { backend_text(out, "number"); return; }
+    if span_equal(operand, "axv") { backend_text(out, choice.size == 2 ? "ax" : choice.size == 4 ? "eax" : "rax"); return; }
+    if span_equal(operand, "rv") || span_equal(operand, "mv") || span_equal(operand, "ry") || span_equal(operand, "my") {
+        backend_text_append(out, operand.data, 1); backend_decimal(out, choice.size * 8);
+        return;
+    }
+    backend_text_append(out, operand.data, operand.length);
+}
+// The type of an operand in our text.
+fn type_here(operand: ByteSpan): u8* {
+    if span_ends_with(operand, "]") {
+        var words: u8*[6] = {"byte ", "word ", "dword ", "qword ", "xmmword ", "ymmword "};
+        var types: u8*[6] = {"m8", "m16", "m32", "m64", "m128", "m256"};
+        for (var i: usize = 0 .. countof(words)) { if span_starts_with(operand, words[i]) { return types[i]; } }
+        return "m";
+    }
+    if isa_number("al cl dl bl", operand) >= 0 { return "r8"; }
+    if isa_number("ax cx dx bx", operand) >= 0 { return "r16"; }
+    if isa_number("eax ecx edx ebx", operand) >= 0 { return "r32"; }
+    if isa_number("rax rcx rdx rbx", operand) >= 0 { return "r64"; }
+    if isa_number("es cs ss ds fs gs", operand) >= 0 { return "sreg"; }
+    if span_starts_with(operand, "xmm") { return "xmm"; }
+    if span_starts_with(operand, "ymm") { return "ymm"; }
+    if span_starts_with(operand, "cr") { return "creg"; }
+    if span_starts_with(operand, "dr") { return "dreg"; }
+    return "number";
+}
+// Some instructions have several names. The list has jnb where we have jae, and gives those for
+// strings no size.
+fn same_name(here: ByteSpan, there: ByteSpan): bool {
+    if span_equal(here, there) || (span_equal(there, "mov") && span_equal(here, "movabs")) { return true; }
+    if isa_number("cmps lods movs scas stos ins outs", there) >= 0 { return span_starts_with(here, there) && here.length == there.length + 1; }
+    var starts: u8*[3] = {"j", "set", "cmov"};
+    foreach (var start in &starts) {
+        if !span_starts_with(here, start) || !span_starts_with(there, start) { continue; }
+        var from = text_length(start);
+        var number = isa_number("nb nbe nl nle nz z", span_slice(there, from, there.length));
+        return number >= 0 && number == isa_number("ae a ge g ne e", span_slice(here, from, here.length));
+    }
+    return false;
+}
+// Compares the text, "\tadd\teax, 5", with an entry.
+fn agrees(entry: Entry*, choice: Choice*, text: ByteSpan): bool {
+    var words = span_slice(text, 1, text.length);
+    var name = cut(words, "\t");
+    if !same_name(name, entry.name) { return false; }
+    words = span_slice(words, name.length + 1, words.length);
+    var count: usize = 0;
+    var wanted: vector(u8) = default; defer vector_dispose(&wanted);
+    var parts = span_split(words, ", ");
+    foreach (var &part in &parts) {
+        if part.length == 0 { continue; }
+        if count == entry.count { return false; }
+        type_there(entry.operands[count++], choice, &wanted);
+        var type: ByteSpan = {data: wanted.data, length: wanted.length};
+        var here = type_here(*part);
+        if span_equal(*part, type) || span_equal(here, type) { continue; }
+        // "m" is only an address, and vm32x one with a vector as index.
+        if span_equal(type, "m") && here[0] == b'm' { continue; }
+        if span_starts_with(type, "vm") && here[0] == b'm' && span_contains(*part, type.data[4] == b'x' ? "*xmm" : "*ymm") { continue; }
+        return false;
+    }
+    // Our text has no 1 for a shift by one bit.
+    return count == entry.count || (count + 1 == entry.count && span_equal(entry.operands[count], "1"));
+}
+
+fn find_extension(c: Comparison*, name: ByteSpan): Extension* {
+    foreach (var &extension in &c.extensions) { if span_equal(extension.name, name) { return extension; } }
+    var added = vector_extend(&c.extensions);
+    added.name = name;
+    return added;
+}
+
+// Reads the bytes for one choice. Prints them if the text is another one, and returns false then.
+fn compare_choice(c: Comparison*, entry: Entry*, choice: Choice*, known: bool*): bool {
+    var bytes: Bytes = default;
+    if !encode(entry, choice, &bytes) { return false; }
+    c.text.length = 0;
+    backend_text(&c.text, "");
+    var length = x64_instruction(&c.table, &bytes.data[0], sizeof(decltype(bytes.data)), &c.text);
+    if length == 0 { return false; }
+    var code: X64Code = {data: &bytes.data[0], count: sizeof(decltype(bytes.data)), ..default};
+    x64_head(&c.table, &code);
+    c.reached.data[(bits(usize, code.form) - bits(usize, c.table.forms.data)) / sizeof(IsaForm)] = true;
+    *known = true;
+    if length == bytes.count && agrees(entry, choice, {data: c.text.data, length: c.text.length}) { return true; }
+    var line: vector(u8) = default; defer vector_dispose(&line);
+    backend_text_append(&line, entry.name.data, entry.name.length);
+    for (var i: usize = 0 .. entry.count) { backend_text(&line, i == 0 ? " " : ", "); backend_text_append(&line, entry.operands[i].data, entry.operands[i].length); }
+    backend_text(&line, " | "); backend_text_append(&line, entry.notation.data, entry.notation.length);
+    backend_text(&line, " | ours:"); backend_text(&line, c.text.data);
+    program_print(line.data);
+    return false;
+}
+fn compare_entry(c: Comparison*, entry: Entry*): void {
+    var by_size = has_operand(entry, "rv") || has_operand(entry, "mv") || has_operand(entry, "axv") || has_operand(entry, "immv");
+    var by_half = has_operand(entry, "ry") || has_operand(entry, "my");
+    var by_vector = has_operand(entry, "xy") || span_contains(entry.notation, "Lxy");
+    var either = has_operand(entry, "/"); var memory = false;
+    for (var i: usize = 0 .. entry.count) { memory ||= !either && (entry.operands[i].data[0] == b'm' || span_starts_with(entry.operands[i], "vm")); }
+    var good = true; var known = false;
+    var sizes: u32[3] = {4, 8, 2}; var wholes: u32[2] = {16, 32};
+    foreach (var size in &sizes) {
+        if size != 4 && !by_size && !(size == 8 && by_half) { continue; }
+        foreach (var whole in &wholes) {
+            if whole == 32 && !by_vector { continue; }
+            for (var second = 0 .. 2) {
+                if second == 1 && !either { continue; }
+                var choice: Choice = {size: size, whole: whole, memory: memory || second == 1};
+                good = good && compare_choice(c, entry, &choice, &known);
+            }
+        }
+    }
+    var extension = find_extension(c, entry.extension);
+    extension.entries++;
+    if good { c.same++; }
+    if known { return; }
+    extension.missing++;
+    if !span_equal(extension.last, entry.name) { backend_text(&extension.names, " "); backend_text_append(&extension.names, entry.name.data, entry.name.length); }
+    extension.last = entry.name;
+}
+
+// Our rows that no entry has reached.
+fn print_rest(c: Comparison*): void {
+    var line: vector(u8) = default; defer vector_dispose(&line);
+    foreach (var &extension in &c.extensions) {
+        if extension.missing == 0 { continue; }
+        line.length = 0;
+        backend_text_append(&line, extension.name.data, extension.name.length);
+        if extension.missing == extension.entries { backend_text(&line, " is only in the list"); }
+        else { backend_text(&line, " has more in the list:"); backend_text(&line, extension.names.data); }
+        program_print(line.data);
+    }
+    line.length = 0;
+    backend_text(&line, "Only Tower has:");
+    for (var i: usize = 0 .. c.table.forms.length) {
+        if c.reached.data[i] { continue; }
+        backend_text(&line, " "); backend_text(&line, &c.table.names.data[c.table.forms.data[i].name]);
+    }
+    program_print(line.data);
+    line.length = 0;
+    backend_decimal(&line, c.same); backend_text(&line, " of "); backend_decimal(&line, c.entries); backend_text(&line, " entries of the list are the same");
+    program_print(line.data);
+}
+
+fn isa_sources(): i32 {
+    var processor: ByteBuffer = default; var path: ByteBuffer = default; var source: ByteBuffer = default;
+    if !program_argument(0, &processor) || !program_argument(1, &path) || !backend_equal(processor.data, "x64") { program_print("usage: isa_sources x64 isa_x86.json"); return 2; }
+    var document: JsonDocument = default; var c: Comparison = default;
+    if file_read_all(path.data, maxof(usize) - 1, &source) != 0 || !json_read(&document, source.data, source.length) { program_print("Cannot read this list:"); program_print(path.data); return 1; }
+    if !x64_table(&c.table) || !vector_reserve(&c.reached, c.table.forms.length) { program_print("A row has a fault:"); program_print(c.table.wrong.data); return 1; }
+    fill(c.reached.data, 0, c.table.forms.length);
+    var groups = json_member(json_root(&document), "instructions");
+    foreach (var &group in &groups) {
+        var extension = member(*group, "ext");
+        if extension.length == 0 { extension = member(*group, "category"); }
+        var entries = json_member(*group, "instructions");
+        foreach (var &value in &entries) {
+            var own = member(*value, "ext");
+            var entry = read_entry(*value, own.length == 0 ? extension : own);
+            // The others are for programs of 32 bits.
+            if entry.notation.length == 0 { continue; }
+            c.entries++;
+            compare_entry(&c, &entry);
+        }
+    }
+    print_rest(&c);
+    return 0;
+}
+program_exit(isa_sources());

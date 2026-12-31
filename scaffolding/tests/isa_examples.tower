@@ -1,0 +1,167 @@
+import tower;
+import .backend.isa;
+import .backend.isa_x64;
+import .backend.text;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.program;
+import .library.vector;
+import .library.xxhash;
+import isa_sweep;
+
+// Checks a table of instructions by itself, and prints an example for each of its forms:
+//
+//     isa_examples x64 > tests/isa/x64.txt
+//
+// A line has the bytes and the text of an instruction. The last lines have a hash of all the texts
+// that isa_sweep.tower leads to. isa_compare.tower asks LLVM about the same instructions. When a
+// row has changed and LLVM still agrees, the new output replaces the file.
+
+fn fault(table: IsaTable*, form: IsaForm*, what: u8*): bool {
+    var line: vector(u8) = default; defer vector_dispose(&line);
+    backend_text(&line, &table.names.data[form.name]); backend_text(&line, what);
+    program_print(line.data);
+    return false;
+}
+
+// Of two forms that fit the same word, the first one has to be a special case of the second.
+fn is_ordered(table: IsaTable*): bool {
+    var good = true;
+    for (var i: usize = 0 .. table.forms.length) {
+        var first = &table.forms.data[i];
+        for (var k = i + 1 .. table.forms.length) {
+            var second = &table.forms.data[k];
+            if ((first.code ^ second.code) & first.mask & second.mask) != 0 { continue; }
+            if (first.mask & second.mask) == second.mask && first.mask != second.mask { continue; }
+            good = fault(table, first, " fits bytes that the next one also fits, but it is no special case of that:");
+            fault(table, second, "");
+        }
+    }
+    return good;
+}
+
+// The bytes of a form with the registers 1 to 3 or the address [rcx + 5], and with small constants.
+fn x64_example(form: IsaForm*, vex: bool, address: bool, example: Trial*): void {
+    example.count = 0;
+    if (form.code & X64Word.Small) != 0 { put(example, 0x66); }
+    if (form.code & X64Word.Address32) != 0 { put(example, 0x67); }
+    var prefix = (form.code & X64Word.Prefix) >> X64PrefixShift;
+    var map = (form.code & X64Word.Map) >> X64MapShift;
+    var wide = (form.code & X64Word.Wide) != 0;
+    if vex {
+        put(example, 0xc4);
+        put(example, 224 | map);
+        put(example, (wide ? 128 : 0) | ((form.rule & X64NeedsSecond) != 0 ? 104 : 120) | ((form.code & X64Word.Long) != 0 ? 4 : 0) | prefix);
+    } else {
+        if prefix != 0 { put(example, prefix == 1 ? 0x66 : prefix == 2 ? 0xf3 : 0xf2); }
+        if wide { put(example, 0x48); }
+        if map != 0 { put(example, 0x0f); }
+        if map > 1 { put(example, map == 2 ? 0x38 : 0x3a); }
+    }
+    var free = ~(form.mask >> X64OpcodeShift);
+    put(example, form.code >> X64OpcodeShift | (free & 1));
+    if (form.rule & X64NeedsModRm) != 0 {
+        var modrm = form.code & (X64Word.Digit | X64Word.Low);
+        if (form.mask & X64Word.Digit) == 0 { modrm |= 3 << X64DigitShift; }
+        if (form.mask & X64Word.Register) != 0 { address = (form.code & X64Word.Register) == 0; }
+        if form.operands[1].kind == b'K' { put(example, modrm | 68); put(example, 145); }    // [rcx + 4*xmm2 + 5]
+        else { put(example, modrm | (address ? 65 : 192) | ((form.mask & X64Word.Low) == 0 ? 1 : 0)); }
+        if address { put(example, 5); }
+    }
+    put(example, 5); put(example, 1);
+    while example.count < 24 { put(example, 0); }
+}
+// Prints the instruction at the beginning of these bytes.
+fn x64_print(table: IsaTable*, example: Trial*): bool {
+    var line: vector(u8) = default; var text: vector(u8) = default;
+    defer { vector_dispose(&line); vector_dispose(&text); }
+    var length = x64_instruction(table, &example.bytes[0], example.count, &text);
+    for (var at: usize = 0 .. length) {
+        var digits = "0123456789abcdef";
+        backend_text_append(&line, &digits[example.bytes[at] >> 4], 1);
+        backend_text_append(&line, &digits[example.bytes[at] & 15], 1);
+    }
+    backend_text(&line, length == 0 ? "This is no instruction" : text.data);
+    program_print(line.data);
+    // LLVM shows a leading lock as an instruction of its own, so its next byte can be missing.
+    for (var short: usize = 0; short < length && example.bytes[0] != 0xf0; short++) {
+        if x64_instruction(table, &example.bytes[0], short, &text) != 0 { program_print("The last byte can be missing"); return false; }
+    }
+    return length != 0;
+}
+fn x64_print_form(table: IsaTable*, form: IsaForm*, vex: bool, address: bool): bool {
+    var example: Trial = default;
+    x64_example(form, vex, address, &example);
+    var code: X64Code = {data: &example.bytes[0], count: example.count, ..default};
+    if !x64_head(table, &code) || code.form != form { return fault(table, form, " is hidden by another form"); }
+    return x64_print(table, &example);
+}
+
+// A hash of the texts of many instructions, and how many bytes each has.
+struct Sweep { table: IsaTable*; text: vector(u8); hash: u64; count: u64; }
+fn x64_hash(sweep: Sweep*, trial: Trial*): void {
+    sweep.text.length = 0;
+    var length = x64_instruction(sweep.table, &trial.bytes[0], trial.count, &sweep.text);
+    if length == 0 { return; }
+    backend_decimal(&sweep.text, length);
+    sweep.hash = xxhash64(sweep.hash, sweep.text.data, sweep.text.length);
+    sweep.count++;
+}
+fn print_hash(sweep: Sweep*, what: u8*): void {
+    var line: vector(u8) = default; defer vector_dispose(&line);
+    backend_text(&line, what); backend_decimal(&line, sweep.count); backend_text(&line, " instructions, hash "); backend_decimal(&line, sweep.hash);
+    program_print(line.data);
+    sweep.hash = 0; sweep.count = 0;
+}
+
+fn x64_examples(): bool {
+    var table: IsaTable = default;
+    if !x64_table(&table) {
+        program_print("This row has a fault:"); program_print(table.wrong.data);
+        return false;
+    }
+    if !is_ordered(&table) { return false; }
+    var address = false;
+    foreach (var &form in &table.forms) {
+        // Every second form that can have both gets the address.
+        address = !address;
+        if (form.code & X64Word.Vex) == 0 && !x64_print_form(&table, form, false, address) { return false; }
+        if ((form.mask & X64Word.Vex) == 0 || (form.code & X64Word.Vex) != 0) && !x64_print_form(&table, form, true, address) { return false; }
+    }
+    // Prefixes, registers and addresses that no form above has.
+    var samples: u8*[72] = {
+        // Names of registers with and without REX, and the second eight of each kind.
+        "88e0", "4088e0", "4588c1", "664589c1", "4589c1", "4d89c1", "4150", "6650", "41b005", "4490", "4190", "87c0", "450f28c1", "c44139fec1", "c4417dfec1",
+        // Addresses: only a number, from rip, with an index, without a base, with large and negative distances.
+        "8b042505010000", "8b0425fbffffff", "8b0505010000", "8b05fbffffff", "488d0508000000", "418b03", "418b4500", "8b4500", "8b0424", "418b0424", "8b0408", "8b04c8", "8b44c805",
+        "8b44c8fb", "8b84c805010000", "8b84c8fbfeffff", "8b04cd05010000", "438b04c8", "8b0420", "8b0460", "678b01", "678b04c8", "678b0505010000",
+        // Prefixes. f2 and f3 repeat, 66 stands beside them, and two of them can follow each other in any order.
+        "65488b042558000000", "646689042528000000", "2e8b01", "3e8b01", "268b01", "368b01", "2e3e8b01", "66650f6f01", "65f3a4", "f3a4", "f348a5", "66f3a5", "f366a5", "f2ae", "66f2af", "67f3a4", "f367ab",
+        "f00fb111", "66f00fb111", "66f0010a", "66f30fb8c1", "66f30fbcc1", "f3660fbd01", "66f20f38f1c1", "f3c3", "f2ff25fbffffff", "6690",
+        // Constants with and without a sign.
+        "83c0fb", "05fbffffff", "4805fbffffff", "6605fbff", "68fbffffff", "6668fbff", "c2fbff"
+    };
+    foreach (var sample in &samples) {
+        var example: Trial = default;
+        for (var at: usize = 0; sample[at] != 0; at += 2) {
+            var byte: u32 = 0;
+            isa_hex({data: sample + at, length: 2}, &byte);
+            put(&example, byte);
+        }
+        if !x64_print(&table, &example) { return false; }
+    }
+    var sweep: Sweep = {table: &table, ..default};
+    sweep_x64_opcodes(Sweep, &sweep, x64_hash, false); sweep_x64_opcodes(Sweep, &sweep, x64_hash, true);
+    print_hash(&sweep, "all opcodes: ");
+    sweep_x64_addresses(Sweep, &sweep, x64_hash);
+    print_hash(&sweep, "all addresses: ");
+    return true;
+}
+
+fn isa_examples(): i32 {
+    var name: ByteBuffer = default;
+    if program_argument(0, &name) && backend_equal(name.data, "x64") { return x64_examples() ? 0 : 1; }
+    program_print("usage: isa_examples x64");
+    return 2;
+}
+program_exit(isa_examples());

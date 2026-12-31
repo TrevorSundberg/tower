@@ -1,0 +1,31 @@
+import tower;
+import build;
+import steps;
+
+// The instructions of the processors, which backend/isa.tower reads from rows of text, and the
+// disassembler that uses them. The files in tests/isa have the texts of all forms, and hashes of
+// many more. After a change `check compare/instructions` asks LLVM's disassembler and asmjit's
+// list of instructions whether they are still right. What these say is in tests/isa, too.
+fn area_instructions(check: Check*): void {
+    tool(check, "instructions/examples", "tests/isa_examples.tower");
+    tool(check, "compare/instructions/sources", "tools/isa_sources.tower");
+    unit(check, "compare/instructions/llvm", "tests/isa_compare.tower");
+    program(check, "compare/instructions/llvm", "compare/instructions/llvm core/memory llvm");
+    set(check, "processor", "x64");
+    set(check, "list", "isa_x86.json");
+    step(check, {name: "instructions/{processor}: the text of each form", run: "{build}/instructions/examples{exe} {processor}",
+        prints_file: "{scaffolding}/tests/isa/{processor}.txt", ..default});
+    step(check, {name: "compare/instructions/{processor}: asmjit's list", run: "{build}/compare/instructions/sources{exe} {processor} {asmjit}/{list}",
+        prints_file: "{scaffolding}/tests/isa/{processor}_asmjit.txt", ..default});
+    asked_llvm(check, "all examples", "examples {scaffolding}/tests/isa/{processor}.txt");
+    asked_llvm(check, "all addresses", "addresses");
+    asked_llvm(check, "Debian's C library", "program {linux-libc}/{processor}/lib/libc.so.6");
+    asked_llvm(check, "the first compiler for Windows", "program {repo}/bootstrap/windows-x64/tower.exe");
+    step(check, {name: "compare/instructions/x64: all opcodes", run: "{build}/compare/instructions/llvm{exe} x64 opcodes",
+        prints_file: "{scaffolding}/tests/isa/x64_opcodes.txt", ..default});
+}
+fn asked_llvm(check: Check*, what: u8*, words: u8*): void {
+    set(check, "what", what); set(check, "words", words);
+    var line = filled(check, null, "{build}/compare/instructions/llvm{exe} {processor} {words}");
+    step(check, {name: "compare/instructions/{processor}: {what}", run: line, shows: ", 0 are different", ..default});
+}

@@ -1,0 +1,144 @@
+and rax, immu32 | op : 25 id | ours:	and	eax, 5
+and r64, immu32 | m  : 81 /4 id | ours:	and	ecx, 5
+jecxz rel8 | op : E3 cb | ours:	jrcxz	5
+lea r16, m | rm : 67 8D /r | ours:	lea	ebx, [ecx + 5]
+loop rel8 | op : 67 E2 cb | ours:	addr32		loop	5
+loope rel8 | op : 67 E1 cb | ours:	addr32		loope	5
+loopne rel8 | op : 67 E0 cb | ours:	addr32		loopne	5
+movsxd r16, r16/m16 | rm : 66 63 /r | ours:	movsxd	bx, ecx
+nop rv/mv, rv | mr : 0F 1F /r | ours:	nop	ecx
+pushw imm16 | op : 66 68 iw | ours:	push	5
+shrd rv/mv, rv, imm8 | mr : 66 0F AC /r ib | ours:	shrd	cx, bx, 5
+xchg r16, ax | op : 66 90+r | ours:	xchg	ax, cx
+xchg r32, eax | op : 90+r | ours:	xchg	eax, ecx
+xchg r64, rax | op : REX.W 90+r | ours:	xchg	rax, rcx
+xchg r8, r8/m8 | rm : 86 /r | ours:	xchg	byte ptr [rcx + 5], bl
+xchg rv, rv/mv | rm : 87 /r | ours:	xchg	dword ptr [rcx + 5], ebx
+fclex | op : 9B DB E2 | ours:	wait
+finit | op : 9B DB E3 | ours:	wait
+fsave m | op : 9B DD /6 | ours:	wait
+fstcw m16 | op : 9B D9 /7 | ours:	wait
+fstenv m | op : 9B D9 /6 | ours:	wait
+fstsw ax | op : 9B DF E0 | ours:	wait
+fstsw m16 | op : 9B DD /7 | ours:	wait
+fwait | op : 9B | ours:	wait
+cmpps xmm, xmm/m128, imm8 | rm : NP 0F C2 /r ib | ours:	cmpnltps	xmm3, xmm1
+cmpss xmm@32, xmm@32/m32, imm8 | rm : F3 0F C2 /r ib | ours:	cmpnltss	xmm3, xmm1
+cmppd xmm, xmm/m128, imm8 | rm : 66 0F C2 /r ib | ours:	cmpnltpd	xmm3, xmm1
+cmpsd xmm@64, xmm@64/m64, imm8 | rm : F2 0F C2 /r ib | ours:	cmpnltsd	xmm3, xmm1
+blendvpd xmm, xmm/m128 | rm : 66 0F 38 15 /r | ours:	blendvpd	xmm3, xmm1, xmm0
+blendvps xmm, xmm/m128 | rm : 66 0F 38 14 /r | ours:	blendvps	xmm3, xmm1, xmm0
+pblendvb xmm, xmm/m128 | rm : 66 0F 38 10 /r | ours:	pblendvb	xmm3, xmm1, xmm0
+sha256rnds2 xmm, xmm/m128 | rm : NP 0F 38 CB /r | ours:	sha256rnds2	xmm3, xmm1, xmm0
+vcmppd xy, xy, xy/mxy, imm8 | rvm: VEX.Lxy.66.0F.WIG C2 /r ib | ours:	vcmpnltpd	xmm3, xmm2, xmm1
+vcmpps xy, xy, xy/mxy, imm8 | rvm: VEX.Lxy.NP.0F.WIG C2 /r ib | ours:	vcmpnltps	xmm3, xmm2, xmm1
+vcmpsd xmm, xmm, xmm@64/m64, imm8 | rvm: VEX.LIG.F2.0F.WIG C2 /r ib | ours:	vcmpnltsd	xmm3, xmm2, xmm1
+vcmpss xmm, xmm, xmm@32/m32, imm8 | rvm: VEX.LIG.F3.0F.WIG C2 /r ib | ours:	vcmpnltss	xmm3, xmm2, xmm1
+vmovupd xy, xy/mxy | rm : VEX.Lxy.NP.0F.WIG 10 /r | ours:	vmovups	xmm3, xmm1
+vmovupd xy/mxy, xy | mr : VEX.Lxy.NP.0F.WIG 11 /r | ours:	vmovups	xmm1, xmm3
+vmovups xy, xy/mxy | rm : VEX.Lxy.66.0F.WIG 10 /r | ours:	vmovupd	xmm3, xmm1
+vmovups xy/mxy, xy | mr : VEX.Lxy.66.0F.WIG 11 /r | ours:	vmovupd	xmm1, xmm3
+GP has more in the list: iret lcall ljmp ud0 ud1 lar lfs lgs lsl lss sldt smsw str sysenter verr verw lldt lmsw ltr sysexit sysexitq
+I486 has more in the list: invpcid
+RAO_INT is only in the list
+CMPCCXADD is only in the list
+CLDEMOTE is only in the list
+CLZERO is only in the list
+CET_IBT has more in the list: endbr32
+MCOMMIT is only in the list
+SSE2 has more in the list: cvtpd2pi cvtpi2pd cvttpd2pi movdq2q movq2dq paddq pmuludq psubq
+MOVDIRI is only in the list
+MOVDIR64B is only in the list
+MOVRS is only in the list
+SSE has more in the list: cvtpi2ps cvtps2pi cvttps2pi
+3DNOW has more in the list: femms pavgusb pf2id pfacc pfadd pfcmpeq pfcmpge pfcmpgt pfmax pfmin pfmul pfrcp pfrcpit1 pfrcpit2 pfrsqit1 pfrsqrt pfsub pfsubr pi2fd pmulhrw
+PREFETCHI is only in the list
+PREFETCHWT1 is only in the list
+SERIALIZE is only in the list
+CET_SS is only in the list
+MONITORX is only in the list
+OSPKE is only in the list
+RDPRU is only in the list
+XSAVES is only in the list
+XSAVEC is only in the list
+PCONFIG is only in the list
+TSE is only in the list
+PTWRITE is only in the list
+TSXLDTRK is only in the list
+WAITPKG is only in the list
+UINTR has more in the list: uiret clui stui testui
+USER_MSR is only in the list
+TBM is only in the list
+LWP is only in the list
+RTM is only in the list
+HRESET is only in the list
+MONITOR is only in the list
+MSR_IMM is only in the list
+SMX is only in the list
+WBNOINVD is only in the list
+WRMSRNS is only in the list
+MSRLIST is only in the list
+SMAP is only in the list
+ENQCMD is only in the list
+SEAM is only in the list
+VMX is only in the list
+SVM is only in the list
+INVLPGB is only in the list
+SEV_SNP is only in the list
+RMPQUERY is only in the list
+SKINIT is only in the list
+SEV_ES is only in the list
+FPU has more in the list: f2xm1 fabs fadd faddp fbld fbstp fchs fcom fcomi fcomip fcomp fcompp fcos fdecstp fdiv fdivp fdivr fdivrp ffree fiadd ficom ficomp fidiv fidivr fild fimul fincstp fist fistp fisub fisubr fld fld1 fldcw fldenv fldl2e fldl2t fldlg2 fldln2 fldpi fldz fmul fmulp fnclex fninit fnop fnsave fnstcw fnstenv fnstsw fpatan fprem fprem1 fptan frndint frstor fscale fsin fsincos fsqrt fst fstp fsub fsubp fsubr fsubrp ftst fucom fucomi fucomip fucomp fucompp fxam fxch fxtract fyl2x fyl2xp1
+FPU CMOV is only in the list
+FPU SSE3 is only in the list
+MMX is only in the list
+MMX2 is only in the list
+SSSE3 has more in the list: pabsb pabsd pabsw palignr phaddd phaddsw phaddw phsubd phsubsw phsubw pmaddubsw pmulhrsw pshufb psignb psignd psignw
+3DNOW2 is only in the list
+GEODE is only in the list
+SSE4A is only in the list
+KL is only in the list
+AESKLE is only in the list
+AVX has more in the list: vpmovmskb
+AVX AESNI has more in the list: vaesimc vaeskeygenassist
+AVX2 has more in the list: vpmovmskb
+FMA4 is only in the list
+XOP is only in the list
+AVX_IFMA is only in the list
+AVX_NE_CONVERT is only in the list
+AVX SHA512 is only in the list
+AVX SM3 is only in the list
+AVX SM4 is only in the list
+AVX10_2 SM4 is only in the list
+AVX_VNNI is only in the list
+AVX_VNNI_INT8 is only in the list
+AVX_VNNI_INT16 is only in the list
+AVX512_F is only in the list
+AVX512_DQ is only in the list
+AVX512_BW is only in the list
+AVX512_F VAES is only in the list
+AVX512_F GFNI is only in the list
+AVX512_F VPCLMULQDQ is only in the list
+AVX512_CD is only in the list
+AVX512_IFMA is only in the list
+AVX512_VPOPCNTDQ is only in the list
+AVX512_VBMI is only in the list
+AVX512_VBMI2 is only in the list
+AVX512_VNNI is only in the list
+AVX512_BITALG is only in the list
+AVX512_VP2INTERSECT is only in the list
+AVX512_BF16 is only in the list
+AVX512_FP16 is only in the list
+AVX10_2 is only in the list
+AVX10_2 MOVRS is only in the list
+AMX_TILE is only in the list
+AMX_BF16 is only in the list
+AMX_COMPLEX is only in the list
+AMX_FP16 is only in the list
+AMX_INT8 is only in the list
+AMX_AVX512 AVX10_2 is only in the list
+AMX_FP8 is only in the list
+AMX_MOVRS is only in the list
+AMX_TF32 is only in the list
+Only Tower has: mov mov mov mov ret retf retfq retfq
+1266 of 2879 entries of the list are the same

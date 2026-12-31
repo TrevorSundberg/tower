@@ -1,0 +1,49 @@
+Only LLVM knows: fadd fmul fcom fcomp fsub fsubr fdiv fdivr fld fxch fst fstp fabs fldenv fldl2t fldcw fyl2x
+    fnstenv fyl2xp1 fnstcw fcmovb fiadd fcmove fimul fcmovbe ficom fcmovu ficomp fisub fucompp fisubr fidiv fidivr
+    fcmovnb fild fcmovne fisttp fcmovnbe fist fcmovnu fistp fucomi fcomi ffree fucom frstor fucomp fnsave fnstsw
+    faddp fmulp fcompp fsubrp fsubp fdivrp fdivp ffreep fbld fucompi fcompi fbstp sldt str lldt ltr verr verw
+    vmcall mwait vmmcall smsw lmsw lar lsl prefetchwt1 femms prefetchit1 prefetchit0 cldemote cvtpi2ps sysenter
+    sysexit getsec emms vmread vmwrite rsm lss lfs lgs ud1 xrstors xsavec xsaves vmptrld vmptrst wrssd movdiri
+    aadd lcall ljmp sysexitq xrstors64 xsavec64 xsaves64 wrssq iret cvtpi2pd extrq tpause vmclear invept invvpid
+    invpcid wrussd movdir64b aand wrussq xrelease rep rstorssp wbnoinvd rdsspd movntss ptwrite incsspd umonitor
+    clrssbsy vmxon aesencwide128kl aesdecwide128kl aesencwide256kl aesdecwide256kl loadiwkey aesenc128kl
+    aesdec128kl aesenc256kl aesdec256kl uwrmsr enqcmds encodekey128 encodekey256 axor rdsspq incsspq repne lkgs
+    xresldtrk movntsd insertq umwait urdmsr enqcmd aor addr32 knotw kmovw kortestw ktestw ldtilecfg vpdpbuud
+    vpdpbuuds tdpbuud tcmmrlfp16ps vcvtneoph2ps vpdpwuud vpdpwuuds vsm3msg1 knotb kmovb kortestb ktestb sttilecfg
+    {vex} tdpbusd tcmmimfp16ps vcvtneeph2ps vbcstnesh2ps vpdpwusd vpdpwusds vsm3msg2 cmpoxadd cmpnoxadd cmpbxadd
+    cmpnbxadd cmpzxadd cmpnzxadd cmpbexadd cmpnbexadd cmpsxadd cmpnsxadd cmppxadd cmpnpxadd cmplxadd cmpnlxadd
+    cmplexadd cmpnlexadd kshiftrb kshiftrd kshiftlb kshiftld vpermil2ps vpermil2pd vfmaddsubps vfmaddsubpd
+    vfmsubaddps vfmsubaddpd vfmaddps vfmaddpd vfmaddss vfmaddsd vfmsubps vfmsubpd vfmsubss vfmsubsd vfnmaddps
+    vfnmaddpd vfnmaddss vfnmaddsd vfnmsubps vfnmsubpd vfnmsubss vfnmsubsd vsm3rnds2 vpdpbsud vpdpbsuds tdpbf16ps
+    tdpbsud vcvtneebf162ps vbcstnebf162ps vpdpwsud vpdpwsuds vsm4key4 kmovd vpdpbssd vpdpbssds tdpfp16ps tdpbssd
+    vcvtneobf162ps vsm4rnds4 kandw kandnw korw kxnorw kxorw kaddw kunpckwd kandb kandnb korb kxnorb kxorb kaddb
+    kunpckbw vsha512rnds2 vsha512msg1 vsha512msg2 knotq kmovq kortestq ktestq knotd kortestd ktestd kshiftrw
+    kshiftrq kshiftlw kshiftlq kandq kandnq korq kxnorq kxorq kaddq kunpckdq kandd kandnd kord kxnord kxord kaddd
+64 times like ff 59 03 25 10 00 00 00 11 22 33 44 55
+    LLVM	call	[rcx + 3]
+    ours
+112 times like ff 69 03 25 10 00 00 00 11 22 33 44 55
+    LLVM	jmp	[rcx + 3]
+    ours
+4 times like 66 48 0f ae 71 03 25 10 00 00 00 11 22 33 44 55
+    LLVM	xsaveopt64	[rcx + 3]
+    ours	clwb	byte ptr [rcx + 3]
+540 times like f3 86 c1 25 10 00 00 00 11 22 33 44 55
+    LLVM	xrelease
+    ours	rep		xchg	al, cl
+96 times like f3 48 90 c1 25 10 00 00 00 11 22 33 44 55
+    LLVM	xchg	rax, rax
+    ours	pause
+48 times like f3 48 0f 7e c1 25 10 00 00 00 11 22 33 44 55
+    LLVM	movq	rcx, mm0
+    ours	movq	xmm0, xmm1
+480 times like f2 86 c1 25 10 00 00 00 11 22 33 44 55
+    LLVM	xacquire
+    ours	repne		xchg	al, cl
+50 times like 67 48 e3 c1 25 10 00 00 00 11 22 33 44 55
+    LLVM	addr32		jrcxz	-63
+    ours	jecxz	-63
+4 times like 67 48 0f ae 79 03 25 10 00 00 00 11 22 33 44 55
+    LLVM	clflushopt	byte ptr [ecx + 3]
+    ours	clflush	byte ptr [ecx + 3]
+619778 have the same text, 1944512 are no instruction for both, 8386 have a prefix that LLVM ignores, 116160 are MMX, 57574 have a name that only LLVM knows, 1398 are different

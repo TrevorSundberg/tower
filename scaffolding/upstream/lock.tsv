@@ -1,4 +1,5 @@
 # Written by `lock` of scaffolding/tools/upstream.tower. scaffolding/upstream/lock.tower explains it.
+asmjit	db/isa_x86.json	*	2026-12-30	2585402261d7d60d
 freebsd	lib/msun/src/e_rem_pio2.c	(c)	15.2.0	1993 by Sun Microsystems, Inc
 freebsd	lib/msun/src/e_rem_pio2.c	__ieee754_rem_pio2	15.2.0	0ee9c0bd9ae67427
 freebsd	lib/msun/src/e_rem_pio2.c	zero	15.2.0	8b3d799c05dc808d
@@ -125,6 +126,16 @@ llvm	llvm/include/llvm-c/Transforms/PassBuilder.h	LLVMRunPasses	23.1.8	942e85384
 llvm	llvm/include/llvm/Support/GenericDomTreeConstruction.h	SemiNCAInfo::eval	23.1.8	f89d2a96c6818873
 llvm	llvm/lib/Support/Windows/Path.inc	rename	23.1.8	fed58b0ba995ba0e
 llvm	llvm/lib/Support/Windows/Path.inc	rename_handle	23.1.8	db20516fd6390570
+llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	readModRM	23.1.8	daa4b6b9823945ae
+llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	readSIB	23.1.8	b29f5df1d3f532f3
+llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	translateDstIndex	23.1.8	0c7e3140e3bcc8ec
+llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	translateImmediate	23.1.8	bbfef2cf20f689b6
+llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	translateRMMemory	23.1.8	2a16d9c0e2c78cc9
+llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	translateSrcIndex	23.1.8	071904f1f0640546
+llvm	llvm/lib/Target/X86/MCTargetDesc/X86InstPrinterCommon.cpp	X86InstPrinterCommon::printCondCode	23.1.8	be63a858ca73c3ff
+llvm	llvm/lib/Target/X86/MCTargetDesc/X86InstPrinterCommon.cpp	X86InstPrinterCommon::printInstFlags	23.1.8	1ca984a9a3d2925d
+llvm	llvm/lib/Target/X86/MCTargetDesc/X86InstPrinterCommon.cpp	X86InstPrinterCommon::printSSEAVXCC	23.1.8	dfe2cf8622658120
+llvm	llvm/lib/Target/X86/MCTargetDesc/X86IntelInstPrinter.cpp	X86IntelInstPrinter::printMemReference	23.1.8	d49ffb04927ae0ab
 llvm	llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp	AddressSanitizer::initializeCallbacks	23.1.8	42c99a51b16fa7d6
 llvm	llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp	FunctionStackPoisoner::processStaticAllocas	23.1.8	214bdcb2b3a6c39a
 llvm	llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp	ModuleAddressSanitizer::initializeCallbacks	23.1.8	09128b457ddd520b
