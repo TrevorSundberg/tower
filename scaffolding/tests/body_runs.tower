@@ -581,6 +581,8 @@ fn body_runs_tests(root: u8*): void {
         }
         units_check(vector_reserve(&canonical, canonical.length + 1), "Body Foundation text terminator");
         canonical.data[canonical.length] = 0;
+        units_check(strstr(canonical.data, "var v1") != null && strstr(canonical.data, "var vg_") != null
+            && strstr(canonical.data, "control value ") == null, "Values that the compiler adds get short names");
         body_runs_trial(canonical.data, 8, width, bedrock.data, foundation.data, root, &canonical);
         puts("Body canonical reparse passed.");
         var root_layout: vector(u8) = default;
