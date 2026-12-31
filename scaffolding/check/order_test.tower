@@ -83,3 +83,19 @@ test() {
     order_steps(&order);
     assert(has_fault(&check, "it waits for itself: ") && has_fault(&check, "a, which is needed by b, which is needed by c, which is needed by a"));
 }
+
+// Both compilers wait for LLVM without naming it, because they load its library.
+test() {
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    set(&check, "clang", "{tools}/llvm/bin/clang");
+    step(&check, {name: "llvm", run: "x", makes: "{tools}/llvm", ..default});
+    step(&check, {name: "first", run: "{first} --test {repo}/x.tower", shows: "passed", ..default});
+    step(&check, {name: "tower", run: "{first} {repo}/tower.tower {build}/compiler/tower", makes: "compiler/tower", ..default});
+    step(&check, {name: "use", run: "{tower} {repo}/x.tower", makes: "x.o", depfile: "{build}/x.d", ..default});
+    step(&check, {name: "other", run: "{build}/x.o", silent: true, ..default});
+    order_steps(&order);
+    assert(check.faults.length == 0);
+    for (var i: usize = 1 .. 4) { assert(needs(&check, i, 0)); }
+    assert(!needs(&check, 4, 0));
+}

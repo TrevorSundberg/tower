@@ -20,6 +20,9 @@ import steps;
 //
 // They print nothing when all is well. {check} is a program of its own, made from this file
 // alone, so that a changed row elsewhere does not run every step again that uses it.
+//
+// {table} is the program with the whole table. It is there before any tool of others, because
+// "{table} do download" gets those. See fetch.tower.
 
 // words holds the name and its arguments. The result is the exit status.
 fn run_helper(words: vector(u8*)*): i32 {

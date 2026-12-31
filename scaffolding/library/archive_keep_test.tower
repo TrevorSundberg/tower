@@ -32,6 +32,18 @@ test() {
     keep_case("a/b/=x/", "a/b/c", "x/c");
     keep_case("a/b=first a/=second/", "a/b", "first");
     keep_case("a/b=first a/=second/", "a/c", "second/c");
+    keep_case("a/*.dll", "a/b.dll", "a/b.dll");
+    keep_case("a/*.dll=", "a/b.dll", "b.dll");
+    keep_case("a/*.dll=c/d/", "a/.dll", "c/d/.dll");
+    keep_case("*.dll", "b.dll", "b.dll");
+    keep_case("a/*", "a/b", "a/b");
+    keep_case("a/*.dll", "a/b/c.dll", null);
+    keep_case("a/*.dll", "a/b.dll.x", null);
+    keep_case("a/*.dll", "a/dll", null);
+    keep_case("a/*.dll", "b/a/c.dll", null);
+    keep_case("*.dll", "a/b.dll", null);
+    var wrong: u8*[6] = {"a*b", "a/b*", "*/a", "a/**", "a/*.dll=b", "a=*"};
+    foreach (var word in &wrong) { assert(keep_word_wrong(word), word); }
     assert(keep_word_wrong("=") && keep_word_wrong("=a") && keep_word_wrong("a=") && keep_word_wrong("a/=b") && keep_word_wrong("a=b/"));
     assert(keep_word_wrong(""));
 }

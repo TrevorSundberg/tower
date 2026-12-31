@@ -1,0 +1,236 @@
+import tower;
+import library.testing;
+import library.archive_keep;
+import library.byte_span;
+import library.byte_stream_cases;
+import library.bytes;
+import library.bytes_types;
+import library.computer;
+import library.crc32;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.program;
+import library.sha256;
+import library.text_builder;
+import library.threads;
+import library.unpack;
+import library.vector;
+import fetch;
+
+// Checks library/unpack.tower and fetch.tower without a network, as a program because they
+// work with real files. Run it in an empty folder of its own.
+
+// Archives of one small tree with links, also with one that leads to a later link. They were
+// written by Python's tarfile, zipfile, gzip and lzma, and by the zstd in Node.
+var BoxGzip: u8* = "1f8b080000000000020aed98410ec220104559f71418f70215988b7881d6d2b489b6a660526f2fe95263d405c4d8ff3690b7e43313867a9c054b8c8c9031cb1a795c97bdd2a6d444522fde9a3d316e5806ae3e5413e76ca5d431ffb69f7c489d3fd1e7f92b25a566bcf4ee380e0df24f9c7fea63fe3e7fa9ad8af94fd701f59f3effd4c7fcb6ff97fb87fe4fa58df52fd1ff93b3dd88ba1f84ef0a77ec461eaf42c1c0baeadf9d2fe196b8feadd65fbcffc84a8bfacf95ffa9af45e3dc450437875d9843defc8d797eff9126e49f83438c9cf703af783b9e1a37ed0a181818181818181818189857e65fe63f5f9dddcfccff4a2dffbf2ac7e7e4cae73f000000000000c07ab803f3ff7ab800280000";
+var BoxXz: u8* = "fd377a585a000004e6d6b446020021011c00000010cf58cce027ff00f65d00311bcb731c0494b34ac8bcd1fe424b6333d41d8bdf5d388ff2500b817456e1467314aa9c93050a6dc7b81f0b99bc9c91f1d349142342571038009a96de93f34ab6fc79eba88e28f1faea5d8e5d35cee6a87e4ecb5e46c9b6b4f127897ba7990955af707a63ac8b2c6fa79c53b51df87af5b10ca745b7a198c30ee013133b945fa4fe3e3c0e8c10d0ad55919460436780ec5a57e55a114e74a406a9ed0884474bb1d434d75fbf7438af069f220d710879e5b01870d01192ac2451c91865ea3de96e21eb31fa1868c4bc41ac9037111e818924a3a2b9aceafb454a04586d393eb4db4cc8ccb504d385ef3de9afd9faa8d0f0c0ee428c00000000f5731286399caf8700019202805000007ea8de68b1c467fb020000000004595a";
+var BoxZstd: u8* = "28b52ffd640027050700b2091e1780ab0340701fe5e07eddc11145687af9a580ee4b3455c96a55b5fec6900a0cf113062a6bec733ba12fbc5d29c626348709fd4cce7f920ec7346edd2d9a4ef30abc272e5c900716999e3b5220705b4eacf744d59a930791976bb59995729f323a4577a331e5a36cd509d69add7bb156caca98b326081e012720e06ec2246973fd73f4218b1500256e3502f000c89406bc08d028ea5a59e987b1ea33a45d034cb0da31ea0c000c0d7ef4ad201d540663f50e8cefd00d481a0001610354c7007d90821a04f0aaaa41b86b748056a043716013df820620040e0a603cbd3759fc7016";
+var BoxZip: u8* = "504b030414000000000042089f5d00000000000000000000000004000000626f782f504b030414000000000042089f5dbca2e6b2130000001300000007000000626f782f72756e23212f62696e2f73680a6563686f2072756e0a504b030414000000000042089f5d00000000000000000000000009000000626f782f656d707479504b030414000000080042089f5d6b87a26d2d000000400b000015000000626f782f6c69622f646565702f746578742e7478740b49ad2851c8cc53485448cbcf49492dd2e30a19151915191519151915191519151915191519151915c1210200504b0102140314000000000042089f5d000000000000000000000000040000000000000000000000ed4100000000626f782f504b0102140314000000000042089f5dbca2e6b21300000013000000070000000000000000000000ed8122000000626f782f72756e504b0102140314000000000042089f5d000000000000000000000000090000000000000000000000a4815a000000626f782f656d707479504b0102140314000000080042089f5d6b87a26d2d000000400b0000150000000000000000000000a48181000000626f782f6c69622f646565702f746578742e747874504b05060000000004000400e1000000e10000000000"; // has no links
+var BoxConda: u8* = "504b030414000000000042089f5de0b86d981f0000001f0000000d0000006d657461646174612e6a736f6e7b22636f6e64615f706b675f666f726d61745f76657273696f6e223a20327d504b030414000000000042089f5d07ed7ad4560000005600000010000000696e666f2d626f782e7461722e7a737428b52ffd64002745020082430c11a02f0654f9fa0a5a554f6013b25d95ad14bed600443525b50f7c4ef9b87ff3940c396698dcc6a0fb41e90264af890a570820c00ffa851f748af7733e98130605b03309257d2f60b9504b030414000000000042089f5d79f8ec85ee000000ee0000000f000000706b672d626f782e7461722e7a737428b52ffd640027050700b2091e1780ab0340701fe5e07eddc11145687af9a580ee4b3455c96a55b5fec6900a0cf113062a6bec733ba12fbc5d29c626348709fd4cce7f920ec7346edd2d9a4ef30abc272e5c900716999e3b5220705b4eacf744d59a930791976bb59995729f323a4577a331e5a36cd509d69add7bb156caca98b326081e012720e06ec2246973fd73f4218b1500256e3502f000c89406bc08d028ea5a59e987b1ea33a45d034cb0da31ea0c000c0d7ef4ad201d540663f50e8cefd00d481a0001610354c7007d90821a04f0aaaa41b86b748056a043716013df820620040e0a603cbd3759fc7016504b0102140014000000000042089f5de0b86d981f0000001f0000000d00000000000000000000008001000000006d657461646174612e6a736f6e504b0102140014000000000042089f5d07ed7ad4560000005600000010000000000000000000000080014a000000696e666f2d626f782e7461722e7a7374504b0102140014000000000042089f5d79f8ec85ee000000ee0000000f00000000000000000000008001ce000000706b672d626f782e7461722e7a7374504b05060000000003000300b6000000e90100000000";
+var BoxDebian: u8* = "213c617263683e0a64656269616e2d62696e617279202020313730303030303030302020302020202020302020202020313030363434202034202020202020202020600a322e300a636f6e74726f6c2e7461722e787a2020313730303030303030302020302020202020302020202020313030363434202031383020202020202020600afd377a585a000004e6d6b446020021011c00000010cf58cce027ff00715d00311bcb731f5f7fd16c1c2e6f0a5fdc98e6939d8c3e06df4de27b76c644be799ecc770727d72f2551851060aa0a788baf3f4c84c7186abc37a35beb69bbcb7518f39df99060f05132bf4eecc1f1e3b56c4ed63c2f2103b6d654b55eb8daf58e8b9441c3f1f7a911f0905a119cb22856800000000000204c901c3c64642e00018d0180500000e062feddb1c467fb020000000004595a646174612e7461722e787a2020202020313730303030303030302020302020202020302020202020313030363434202033313220202020202020600afd377a585a000004e6d6b446020021011c00000010cf58cce027ff00f65d00170bc8c7e23eb40ae18f80d00236dbfe2ede259abe81a92afda969a965d89b05a8ca4b268e2a12a0342768f4ff9f731e078b59e11013a744b6f40dac2153828f769630b95e75294a99d45916185a7d6944574fcdeaa99bf7aef8afdb81b76dd4274446b20d6d0f834c733fdff1faecc17545c20b0cec5acac90302a7e95ad361a502855297d263d82da86116ccab6899324ecbafb82afcf89d1ea05da10a411fa794137d6d164362c119962348938d9482b0f3434c0b94db8aebc81ee5c8b60e368139e8bdf33ab4cfb824439db8d25e4aafd6bce3bed95ba0f50b77494144cd0298e806f2b20169040310d8ddfff85681e66831f300000000db7748165bbe61ed00019202805000007ea8de68b1c467fb020000000004595a";
+var BoxFiles: u8* = "empty 0\nfirst 3001459388*\nlib/deep/text.txt 1839368043\nlib/same 3001459388*\nrun 3001459388*\nsecond 3001459388*\n";
+
+// One line for each file in a folder: "NAME CRC32", and "*" if it can be run. The mark of a
+// finished download is left out.
+fn files_are(folder: u8*, wanted: u8*): bool {
+    var computer: Computer = default;
+    computer_look(&computer);
+    var files: FileList = default; var list: TextBuilder = default; var path: ByteBuffer = default; var data: ByteBuffer = default;
+    defer { file_list_dispose(&files); list.dispose(); bytes_dispose(&path); bytes_dispose(&data); }
+    assert(directory_list(folder, true, &files) == 0, "the folder can be read");
+    for (var i: usize = 0 .. files.count) {
+        if files.entries[i].directory || span_equal(file_list_name(&files, i), ".download") { continue; }
+        assert(path_join(&path, folder, file_list_name(&files, i)) && file_read_all(path.data, 1 << 20, &data) == 0, "the file can be read");
+        list.text(file_list_name(&files, i)).text(" ").value(crc32_update(0, data.data, data.length));
+        // Windows has no such permission.
+        list.text(files.entries[i].executable || (computer.system == ComputerSystem.Windows && data.length == 19) ? "*\n" : "\n");
+    }
+    if !span_equal(list.span(), wanted) { program_print(list.c_text()); }
+    return span_equal(list.span(), wanted);
+}
+
+fn unpack_words(data: ByteBuffer*, keep: u8*, problem: TextBuilder*): bool {
+    problem.clear();
+    assert(tree_remove("box") == 0 && directory_create("box") == 0 && file_write_atomic("archive", data.data, data.length) == 0);
+    var words: ArchiveKeep = default; defer words.dispose();
+    var list = span_split(keep, " ");
+    foreach (var &word in &list) { if word.length != 0 { assert(words.add(*word)); } }
+    return unpack("archive", "box", &words, problem);
+}
+fn unpack_case(text: u8*, keep: u8*, wanted: u8*): void {
+    var data: ByteBuffer = default; var problem: TextBuilder = default;
+    defer { bytes_dispose(&data); problem.dispose(); }
+    stream_unhex(text, &data);
+    var good = unpack_words(&data, keep, &problem);
+    assert(good, problem.c_text());
+    assert(files_are("box", wanted), "the files");
+    // Incomplete, and with a wrong byte in the middle.
+    data.length /= 2;
+    assert(!unpack_words(&data, keep, &problem) && problem.buffer.length != 0, "half of it");
+}
+fn unpack_fails(data: ByteBuffer*, keep: u8*, wanted: u8*): void {
+    var problem: TextBuilder = default; defer problem.dispose();
+    assert(!unpack_words(data, keep, &problem), wanted);
+    if !span_equal(problem.span(), wanted) { program_print(problem.c_text()); }
+    assert(span_equal(problem.span(), wanted), wanted);
+}
+
+// Adds an entry to a tar archive without compression. '0' is a file with this text, '1' a
+// link by the path in the archive, '2' one by the path from its folder, and '6' a pipe.
+fn tar_add(out: ByteBuffer*, path: u8*, kind: u8, text: u8*): void {
+    var header: u8[512] = default;
+    copy(&header[0], path, strlen(path));
+    tar_number(&header[100], 420);
+    var size = kind == b'0' ? strlen(text) : 0;
+    tar_number(&header[124], size);
+    fill(&header[148], b' ', 8);
+    header[156] = kind;
+    if kind != b'0' { copy(&header[157], text, strlen(text)); }
+    copy(&header[257], "ustar", 5);
+    header[263] = b'0'; header[264] = b'0';
+    var sum: usize = 0;
+    foreach (var value in &header) { sum += value; }
+    tar_number(&header[148], sum);
+    assert(bytes_append(out, &header[0], sizeof(header)) && bytes_append(out, text, size));
+    while out.length % 512 != 0 { assert(bytes_push(out, 0)); }
+}
+fn tar_number(out: u8*, value: usize): void {
+    for (var i: usize = 0 .. 7) { out[6 - i] = b'0' + convert(u8, value & 7); value >>= 3; }
+    out[7] = 0;
+}
+fn tar_end(out: ByteBuffer*): void { for (var i = 0 .. 1024) { assert(bytes_push(out, 0)); } }
+// An archive with the file "a", then this entry and the file "z".
+fn tar_fails(path: u8*, kind: u8, text: u8*, keep: u8*, wanted: u8*): void {
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    tar_add(&data, "a", b'0', "first");
+    tar_add(&data, path, kind, text);
+    tar_add(&data, "z", b'0', "last");
+    tar_end(&data);
+    unpack_fails(&data, keep, wanted);
+}
+
+fn unpack_checks(): void {
+    var box = BoxFiles;
+    unpack_case(BoxGzip, "box/=", box);
+    unpack_case(BoxXz, "box/=", box);
+    unpack_case(BoxZstd, "box/=", box);
+    unpack_case(BoxConda, "box/=", box);
+    unpack_case(BoxDebian, "box/=", box);
+    unpack_case(BoxZip, "box/=", "empty 0\nlib/deep/text.txt 1839368043\nrun 3001459388*\n");
+    // Links also lead to files that got another name.
+    unpack_case(BoxGzip, "box/run=bin/x box/lib/ box/second=y", "bin/x 3001459388*\nbox/lib/deep/text.txt 1839368043\nbox/lib/same 3001459388*\ny 3001459388*\n");
+    unpack_case(BoxGzip, "box/empty", "box/empty 0\n");
+
+    // Nothing leaves the folder, whatever an archive contains.
+    tar_fails("../outside", b'0', "x", "", "This name is not safe: ../outside: nothing may leave the folder");
+    tar_fails("b/../../outside", b'0', "x", "", "This name is not safe: b/../../outside: nothing may leave the folder");
+    tar_fails("/outside", b'0', "x", "", "This name is not safe: /outside: nothing may leave the folder");
+    tar_fails("b", b'2', "../outside", "", "This link leads out of the archive: b: ../outside");
+    tar_fails("b", b'1', "../outside", "", "This link leads out of the archive: b: ../outside");
+    tar_fails("b", b'2', "/outside", "", "This link leads out of the archive: b: /outside");
+    assert(!file_exists("outside") && !file_exists("../outside"), "nothing outside");
+    tar_fails("a", b'0', "x", "", "This name comes twice: a: two files would be one");
+    tar_fails("b", b'2', "c", "", "A link leads to a file that was not unpacked: b: c");
+    tar_fails("b", b'2', "b", "", "A link leads to a file that was not unpacked: b: b");
+    tar_fails("b", b'2', "a", "b", "A link leads to a file that was not unpacked: b: a");
+    tar_fails("b", b'6', "", "", "This is no file or folder: b: take it out of the list");
+    tar_fails("b", b'0', "x", "a c/", "There is no c/ in archive");
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    unpack_fails(&data, "", "Cannot unpack archive: data ends early");
+    var page = "This is a page with an error message, as servers like to send them.\n";
+    for (var i = 0 .. 10) { assert(bytes_append(&data, page, strlen(page))); }
+    unpack_fails(&data, "", "Cannot unpack archive: wrong file signature");
+}
+
+// As if an earlier run had loaded this file and then stopped.
+fn fetched(name: u8*, data: ByteBuffer*, hash: u8*): void {
+    var state: Sha256; sha256_init(&state);
+    sha256_update(&state, data.data, data.length);
+    var digest = sha256_finish(&state);
+    sha256_hex(&digest, hash);
+    var path: TextBuilder = default; defer path.dispose();
+    path.text("tools/").text(name).text(".").text({data: hash, length: 16}).text(".part");
+    assert(directory_create("tools") == 0 && file_write_atomic(path.c_text(), data.data, data.length) == 0);
+}
+fn line_words(line: u8*, hash: u8*): vector(u8*) {
+    var words: vector(u8*) = default;
+    var list = span_split(line, " ");
+    foreach (var &word in &list) { assert(vector_push(&words, span_equal(*word, "HASH") ? hash : text_copy(*word))); }
+    return words;
+}
+fn fetch_line(line: u8*, hash: u8*): i32 {
+    var words = line_words(line, hash); defer vector_dispose(&words);
+    return fetch_tool(&words);
+}
+struct FetchThread { words: vector(u8*); status: i32; }
+fn fetch_thread(argument: void*): void {
+    var work = bits(FetchThread*, argument);
+    work.status = fetch_tool(&work.words);
+}
+
+// curl refuses the addresses here, because they are not HTTPS. So this uses no network.
+fn fetch_checks(): void {
+    FetchTries = 1;
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    var hash: u8[65] = default;
+    stream_unhex(BoxGzip, &data);
+    var box = "download tools/box http://none/box HASH box/=";
+    fetched("box", &data, &hash[0]);
+    assert(fetch_line(box, &hash[0]) == 0 && files_are("tools/box", BoxFiles), "a download is unpacked");
+    assert(file_exists("tools/box/.download"), "its mark");
+    assert(fetch_line(box, &hash[0]) == 0, "and then nothing is left to do");
+
+    // Without the list at the end the folder may be incomplete.
+    assert(file_remove("tools/box/.download") == 0 && fetch_line(box, &hash[0]) == 1 && files_are("tools/box", ""), "everything starts again");
+    fetched("box", &data, &hash[0]);
+    assert(fetch_line("download tools/box http://none/box HASH box/empty=one", &hash[0]) == 0 && files_are("tools/box", "one 0\n"), "another list");
+    fetched("box", &data, &hash[0]);
+    assert(fetch_line("download tools/box http://none/box HASH box/more", &hash[0]) == 1 && !file_exists("tools/box/.download"), "a file that is not there");
+
+    // Wrong bytes are not opened.
+    fetched("box", &data, &hash[0]);
+    var other: ByteBuffer = default; defer bytes_dispose(&other);
+    other.length = 0;
+    var path: TextBuilder = default; defer path.dispose();
+    path.text("tools/box.").text({data: &hash[0], length: 16}).text(".part");
+    data.data[data.length - 1] ^= 1;
+    assert(file_write_atomic(path.c_text(), data.data, data.length) == 0);
+    assert(fetch_line(box, &hash[0]) == 1 && files_are("tools/box", ""), "the wrong bytes");
+    data.data[data.length - 1] ^= 1;
+
+    // Two archives, and a file that is none. The first one stays until the second is there.
+    fetched("two", &data, &hash[0]);
+    assert(bytes_append(&other, "a system", 8));
+    var second: u8[65] = default;
+    fetched("two", &other, &second[0]);
+    var two: TextBuilder = default; defer two.dispose();
+    two.text("download tools/two http://none/box HASH box/run=run -- http://none/system ").text(&second[0]).text(" =system");
+    path.clear();
+    path.text("tools/two.").text({data: &second[0], length: 16}).text(".part");
+    assert(file_remove(path.c_text()) == 0 && fetch_line(two.c_text(), &hash[0]) == 1 && files_are("tools/two", ""), "only one of two");
+    fetched("two", &other, &second[0]);
+    assert(fetch_line(two.c_text(), &hash[0]) == 0 && files_are("tools/two", "run 3001459388*\nsystem 3461478136\n"), "two downloads");
+    assert(!file_exists(path.c_text()), "nothing is left");
+
+    // Of two that want the same, one works and the other waits: there is one file for both.
+    fetched("both", &data, &hash[0]);
+    var works: FetchThread[2] = default;
+    var threads: Thread*[2];
+    for (var i: usize = 0 .. 2) { works[i].words = line_words("download tools/both http://none/box HASH box/=", &hash[0]); works[i].status = 9; }
+    for (var i: usize = 0 .. 2) { threads[i] = thread_open(fetch_thread, &works[i], 0); assert(threads[i] != null); }
+    for (var i: usize = 0 .. 2) { thread_join(threads[i]); vector_dispose(&works[i].words); }
+    assert(works[0].status == 0 && works[1].status == 0, "both get it");
+
+    fetched("box", &data, &hash[0]);
+    var wrong: u8*[7] = {"download tools/box http://none/box", "download tools/box http://none/box 12 a", "download tools/box http://none/box HASH a --",
+        "download tools/box http://none/box HASH a b=", "download tools/box http://none/box HASH a =b", "download tools/box http://none/box HASH =../b",
+        "download tools/box http://none/box HASH a -- http://none/box 34"};
+    foreach (var line in &wrong) { assert(fetch_line(line, &hash[0]) == 2, line); }
+}
+
+unpack_checks();
+fetch_checks();
+assert(tree_remove("tools") == 0 && tree_remove("box") == 0 && file_remove("archive") == 0);
+program_print("PASS downloads");
+program_exit(0);

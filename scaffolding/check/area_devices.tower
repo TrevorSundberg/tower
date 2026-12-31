@@ -87,8 +87,6 @@ fn own_check(check: Check*, program: u8*, what: u8*, row: Step): void {
 fn graphics(check: Check*): void {
     var windows = check.system == CheckSystem.Windows;
     // SwiftShader and the loader of Vulkan come with the browser of the tests.
-    set(check, "chromium", "{tools}/chromium");
-    set(check, "spirv", "{tools}/spirv-tools");
     if windows {
         // The loader has to lie beside the program.
         step(check, {name: "devices/vulkan-1.dll", run: "{check} do copy {chromium}/vulkan-1.dll {build}/devices/vulkan-1.dll",

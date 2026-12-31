@@ -1,0 +1,241 @@
+import tower;
+import library.archive_entry;
+import library.archive_keep;
+import library.byte_span;
+import library.byte_stream;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.format_error;
+import library.gzip_decode;
+import library.tar_read;
+import library.text_builder;
+import library.vector;
+import library.xz_decode;
+import library.zip_read;
+import library.zstd_decode;
+
+// Unpacks an archive file into a folder: tar, alone or with gzip, xz or Zstandard, ZIP, and
+// the packages of Alpine, conda and Debian. Its contents pass through memory in pieces.
+//
+// Everything stays in the folder: a name that leads elsewhere, or that means something else
+// on another system, is an error. Links become second names of the file that they lead to,
+// or copies on a disk without those, so nothing written later can go through a link. Empty
+// folders, owners and times are left out.
+
+struct UnpackLink { path: u8*; target: u8*; }   // both as paths in the archive
+struct Unpacking {
+    folder: u8*;
+    keep: ArchiveKeep*;
+    problem: TextBuilder*;
+    links: vector(UnpackLink);
+    place: ByteBuffer;       // of the current file: first in the folder, then its whole path
+    parent: ByteBuffer;      // the folder that is known to exist
+    file: void*;
+    at: u64;
+    left: u64;
+    executable: bool;
+}
+
+// The folder has to exist. On false, `problem` says in one line what went wrong, and some of
+// the files may be there.
+fn unpack(archive: u8*, folder: u8*, keep: ArchiveKeep*, problem: TextBuilder*): bool {
+    var opened: UnpackFile = default;
+    var size: u64 = 0;
+    opened.error = file_open(archive, &opened.file, &size);
+    if opened.error != 0 { return unpack_problem(problem, "Cannot read ", archive, file_error_text(opened.error)); }
+    defer file_close(opened.file);
+    var state: Unpacking = {folder: folder, keep: keep, problem: problem, ..default};
+    defer {
+        if state.file != null { file_finish(state.file); }
+        foreach (var &link in &state.links) { free(link.path); free(link.target); }
+        vector_dispose(&state.links); bytes_dispose(&state.place); bytes_dispose(&state.parent);
+    }
+    var storage: ByteStorage = {context: &opened, size: size, read: unpack_read};
+    var error = unpack_any(&storage, {context: &state, entry: unpack_entry, data: unpack_data});
+    if error == FormatError.Stopped && opened.error != 0 { return unpack_problem(problem, "Cannot read ", archive, file_error_text(opened.error)); }
+    if error == FormatError.Stopped { return false; }
+    if error != FormatError.None { return unpack_problem(problem, "Cannot unpack ", archive, format_error_text(error)); }
+    if !unpack_links(&state) { return false; }
+    for (var i: usize = 0 .. keep.words.length) {
+        if !keep.used.data[i] {
+            problem.text("There is no ").text(keep.words.data[i]).text(" in ").text(archive);
+            return false;
+        }
+    }
+    return true;
+}
+fn unpack_problem(problem: TextBuilder*, what: u8*, path: ByteSpan, why: u8*): bool {
+    if problem.buffer.length == 0 { problem.text(what).text(path).text(": ").text(why); }
+    return false;
+}
+
+struct UnpackFile { file: void*; error: u32; }
+fn unpack_read(context: void*, at: u64, out: u8*, count: usize): FormatError {
+    var opened = bits(UnpackFile*, context);
+    opened.error = file_read_at(opened.file, at, out, count);
+    return opened.error == 0 ? FormatError.None : FormatError.Stopped;
+}
+
+// The first bytes tell what it is.
+fn unpack_any(storage: ByteStorage*, visitor: ArchiveVisitor): FormatError {
+    var start: u8[8] = default;
+    try storage.load(0, &start[0], storage.size < sizeof(start) ? convert(usize, storage.size) : sizeof(start));
+    if span_equal({data: &start[0], length: 8}, "!<arch>\n") { return unpack_debian(storage, visitor); }
+    if start[0] == b'P' && start[1] == b'K' { return unpack_zip(storage, visitor); }
+    return unpack_tar({storage: storage, end: storage.size, ..default}, visitor);
+}
+fn unpack_tar(section: ByteSection, visitor: ArchiveVisitor): FormatError {
+    var input: ByteInput = default; var tar: TarReader = {visitor: visitor, ..default};
+    defer { input.dispose(); tar.dispose(); }
+    try input.open(section.source());
+    try input.need(6);
+    var start = input.data;
+    if input.end >= 6 && start[0] == 31 && start[1] == 139 { try gzip_decode(&input, tar.sink()); }
+    else if input.end >= 6 && start[0] == 253 && start[1] == b'7' { try xz_decode(&input, tar.sink()); }
+    else if input.end >= 6 && start[0] == 40 && start[1] == 181 { try zstd_decode(&input, tar.sink()); }
+    else {
+        while input.at != input.end {
+            try tar_write(&tar, input.data + input.at, input.end - input.at);
+            input.at = input.end;
+            try input.need(1);
+        }
+    }
+    return tar.finish();
+}
+fn unpack_zip(storage: ByteStorage*, visitor: ArchiveVisitor): FormatError {
+    var zip: ZipReader = default; defer zip.dispose();
+    try zip.open(storage);
+    // A conda package is a ZIP of tar archives. Those with its files are called "pkg-...".
+    var conda = false;
+    for (var pass = 0 .. 2) {
+        while zip.left != 0 {
+            try zip.next();
+            var path = text_span(zip.entry.path);
+            var part = span_starts_with(path, "pkg-") && span_ends_with(path, ".tar.zst") && zip.method == 0;
+            if pass == 0 { conda ||= part; continue; }
+            if conda { if part { try unpack_tar(zip.packed, visitor); } continue; }
+            try visitor.entry(visitor.context, &zip.entry);
+            try zip.read({context: visitor.context, write: visitor.data});
+        }
+        if pass == 0 { try zip.open(storage); }
+    }
+    return FormatError.None;
+}
+// "ar" with the tar archive data.tar.* in it.
+fn unpack_debian(storage: ByteStorage*, visitor: ArchiveVisitor): FormatError {
+    for (var at: u64 = 8; at < storage.size;) {
+        var header: u8[60];
+        try storage.load(at, &header[0], sizeof(header));
+        var size: u64 = 0;
+        for (var i: usize = 48; i < 58 && header[i] >= b'0' && header[i] <= b'9'; i++) { size = size * 10 + convert(u64, header[i] - b'0'); }
+        if header[58] != 96 || header[59] != b'\n' { return FormatError.Corrupt; }
+        at += 60;
+        if size > storage.size - at { return FormatError.Truncated; }
+        if span_starts_with({data: &header[0], length: 16}, "data.tar") { return unpack_tar({storage: storage, at: at, end: at + size}, visitor); }
+        at += size + size % 2;
+    }
+    return FormatError.Unsupported;
+}
+
+fn unpack_entry(context: void*, entry: ArchiveEntry*): FormatError {
+    var state = bits(Unpacking*, context);
+    state.left = entry.size;
+    if entry.kind == ArchiveKind.Folder || !state.keep.place(entry.path, &state.place) { return FormatError.None; }
+    if entry.kind == ArchiveKind.Other {
+        unpack_problem(state.problem, "This is no file or folder: ", entry.path, "take it out of the list");
+        return FormatError.Stopped;
+    }
+    if entry.kind != ArchiveKind.File {
+        var target: ByteBuffer = default; defer bytes_dispose(&target);
+        if !archive_link(entry, &target) {
+            unpack_problem(state.problem, "This link leads out of the archive: ", entry.path, entry.target);
+            return FormatError.Stopped;
+        }
+        var link: UnpackLink = {path: text_copy(archive_plain(entry.path)), target: text_copy(target.data)};
+        return link.path != null && link.target != null && vector_push(&state.links, link) ? FormatError.None : FormatError.OutOfMemory;
+    }
+    if !unpack_path(state, entry.path) { return FormatError.Stopped; }
+    var error = file_open_write(state.place.data, &state.file);
+    if error != 0 { state.file = null; return unpack_stopped(state, error); }
+    state.at = 0;
+    // Some archives forget to say that a program can be run.
+    state.executable = entry.executable || span_ends_with({data: state.parent.data, length: state.parent.length}, "/bin");
+    return state.left == 0 ? unpack_close(state) : FormatError.None;
+}
+fn unpack_data(context: void*, data: u8*, length: usize): FormatError {
+    var state = bits(Unpacking*, context);
+    if state.file == null { return FormatError.None; }
+    var error = file_write_at(state.file, state.at, data, length);
+    if error != 0 { return unpack_stopped(state, error); }
+    state.at += convert(u64, length);
+    state.left -= convert(u64, length);
+    return state.left == 0 ? unpack_close(state) : FormatError.None;
+}
+fn unpack_close(state: Unpacking*): FormatError {
+    var error = file_finish(state.file);
+    state.file = null;
+    if error == 0 && state.executable { error = file_set_executable(state.place.data); }
+    return error == 0 ? FormatError.None : unpack_stopped(state, error);
+}
+fn unpack_stopped(state: Unpacking*, error: u32): FormatError {
+    unpack_problem(state.problem, "Cannot write ", state.place.data, file_error_text(error));
+    return FormatError.Stopped;
+}
+
+// Turns state.place into a whole path, and makes the folders above it. Two files with the
+// same name are an error, also when a system takes "A" and "a" for one.
+fn unpack_path(state: Unpacking*, name: ByteSpan): bool {
+    if !archive_path_safe({data: state.place.data, length: state.place.length}) {
+        return unpack_problem(state.problem, "This name is not safe: ", name, "nothing may leave the folder");
+    }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !path_join(&path, state.folder, state.place.data) || !bytes_assign_text(&state.place, path.data, path.length) || !path_parent(&path) {
+        return unpack_problem(state.problem, "Cannot write ", name, "out of memory");
+    }
+    if !span_equal({data: path.data, length: path.length}, {data: state.parent.data, length: state.parent.length}) {
+        var error = directory_create(path.data);
+        if error != 0 { return unpack_problem(state.problem, "Cannot create ", path.data, file_error_text(error)); }
+        if !bytes_assign_text(&state.parent, path.data, path.length) { return unpack_problem(state.problem, "Cannot write ", name, "out of memory"); }
+    }
+    return !file_exists(state.place.data) || unpack_problem(state.problem, "This name comes twice: ", name, "two files would be one");
+}
+// A link can lead to another one, so each pass makes those whose target is there.
+fn unpack_links(state: Unpacking*): bool {
+    var target: ByteBuffer = default; defer bytes_dispose(&target);
+    while state.links.length != 0 {
+        var left: usize = 0;
+        var before = state.links.length;
+        for (var i: usize = 0 .. before) {
+            var link = state.links.data[i];
+            var there = state.keep.place(link.target, &target) && target.length != 0;
+            if there {
+                var whole: ByteBuffer = default; defer bytes_dispose(&whole);
+                if !path_join(&whole, state.folder, target.data) { return unpack_problem(state.problem, "Cannot write ", link.path, "out of memory"); }
+                there = file_exists(whole.data);
+                if there {
+                    state.keep.place(link.path, &state.place);
+                    if !unpack_path(state, link.path) { return false; }
+                    var error = file_link(whole.data, state.place.data);
+                    if error == convert(u32, FileError.Unavailable) { error = unpack_copy(whole.data, state.place.data); }
+                    if error != 0 { return unpack_problem(state.problem, "Cannot write ", state.place.data, file_error_text(error)); }
+                    free(link.path); free(link.target);
+                    continue;
+                }
+            }
+            state.links.data[left] = link;
+            left++;
+        }
+        state.links.length = left;
+        if left == before {
+            return unpack_problem(state.problem, "A link leads to a file that was not unpacked: ", state.links.data[0].path, state.links.data[0].target);
+        }
+    }
+    return true;
+}
+fn unpack_copy(from: u8*, to: u8*): u32 {
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    try file_read_all(from, maxof(usize) - 1, &data);
+    return file_write_atomic(to, data.data, data.length);
+}

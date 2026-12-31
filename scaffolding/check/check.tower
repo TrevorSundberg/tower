@@ -6,6 +6,7 @@ import library.program;
 import library.text_builder;
 import library.vector;
 import {say_bytes} from engine;
+import {fetch_tool} from fetch;
 import helpers;
 import {is_landing, landing} from landing;
 import order;
@@ -47,6 +48,7 @@ fn check_main(): i32 {
     if words.length != 0 && words.data[0] == "do" {
         for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }
         words.length--;
+        if words.length != 0 && words.data[0] == "download" { return fetch_tool(&words); }
         if words.length == 2 && words.data[0] == "parity" { return compare_with_old_check(words.data[1]); }
         return run_helper(&words);
     }

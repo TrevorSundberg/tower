@@ -18,7 +18,8 @@ output is empty. Damaged input is refused and never read past its end.
 | `inflate` | reads raw deflate data (RFC 1951), which `deflate` writes, whole or as a stream | |
 | `gzip_decode`, `xz_decode`, `zstd_decode` | read `.gz`, `.xz` and `.zst` files as streams and check their checksums | filters in front of LZMA2, dictionaries |
 | `tar_read`, `zip_read` | tell what is in a `.tar` that a decoder hands out, or in a `.zip` of any size, and give the contents of its files | sparse files, encryption, writing them |
-| `archive_keep` | which files of an archive are wanted, under which names, and whether a name is safe on every system | patterns with `*` |
+| `archive_keep` | which files of an archive are wanted, under which names, and whether a name is safe on every system | patterns other than `*.dll` |
+| `unpack` | writes the files of an archive into a folder: `.tar`, also with gzip, xz or Zstandard, `.zip`, and the packages of Alpine, conda and Debian | empty folders, owners, times |
 | `zlib`, `adler32` | reads and writes zlib streams (RFC 1950), and their checksum | preset dictionaries |
 | `deflate`, `gzip` | write raw deflate data and gzip members (RFC 1952): quickly with fixed codes, or in the fewest bytes they find with `deflate_best` and `gzip_best` | input in pieces |
 | `huffman` | optimal code lengths within a limit, and the canonical codes of deflate for them | |

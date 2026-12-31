@@ -1,0 +1,364 @@
+import tower;
+import library.byte_span;
+import library.hex_text;
+import library.sha256;
+import library.text_builder;
+import steps;
+
+// The programs and files of others that the check uses. Nothing else gets them. A row uses
+// one of these values, and its step waits for the download:
+//
+//     {llvm} {clang}      LLVM's folder with bin, lib and include, and its compiler
+//     {node} {npm}        Node 22, and npm's script: "{node} {npm} ci"
+//     {chromium}          chrome-headless-shell{exe}, Vulkan's loader and SwiftShader
+//     {spirv}             shader tools: bin/spirv-val, spirv-as, spirv-dis and spirv-cross, and
+//                         dxc and dxv where Microsoft has them: Windows and Linux x64
+//     {wasi-sysroot}      the C library for WebAssembly: lib/wasm32-wasip1 and -wasip1-threads
+//     {wasi-builtins}     Clang's own functions for it: wasm32-unknown-wasip1 and so on
+//
+// fetch.tower does the work, once for all clones on a computer. Nothing has to be installed.
+// Where a program is there already, TOWER_LLVM_ROOT, TOWER_NODE_ROOT, TOWER_CHROMIUM_ROOT,
+// TOWER_SPIRV_ROOT, TOWER_WASI_SYSROOT and TOWER_WASI_BUILTINS can name its folder instead.
+// table.tower reads them, and the steps "tools/... version" look at the version.
+//
+// For another version, change the address and the SHA-256 that the publisher states. A new
+// list gets a new folder, so another clone can go on with the old one.
+
+struct Archive { url: u8*; sha256: u8*; keep: u8*; }   // keep: see library/archive_keep.tower
+
+// Adds the step for a folder with the files of these archives, and sets {name} to its path.
+fn download(check: Check*, name: u8*, archives: Archive*, count: usize): void {
+    var line: TextBuilder = default; defer line.dispose();
+    set(check, "download", name);
+    var given = value_of(check, line.text("given-").text(name).c_text());
+    if given != null { set(check, name, given); return; }
+    line.clear();
+    for (var i: usize = 0 .. count) {
+        if i != 0 { line.text(" -- "); }
+        line.text(archives[i].url).text(" ").text(archives[i].sha256).text(archives[i].keep[0] == 0 ? "" : " ").text(archives[i].keep);
+    }
+    var list = filled(check, name, line.c_text());
+    // The folder's name comes from the list, so a folder never changes.
+    var state: Sha256; sha256_init(&state);
+    sha256_update(&state, list, text_length(list));
+    var digest = sha256_finish(&state);
+    var id: u8[8]; hex_bytes(&id[0], &digest.bytes[0], 4);
+    line.clear();
+    line.text("{tools}/").text(name).text("-").text({data: &id[0], length: 8});
+    set(check, name, line.c_text());
+    line.clear();
+    line.text("{table} do download {").text(name).text("} ").text(list);
+    var run = check_copy(line.span());
+    step(check, {name: "tools/{download}", run: run, makes: value_of(check, name), threads: 1, memory: 700, limit: 1200, ..default});
+}
+// The steps that use a program need not look at its version themselves.
+fn version(check: Check*, name: u8*, command: u8*, shows: u8*): void {
+    set(check, "download", name);
+    step(check, {name: "tools/{download} version", run: command, shows: shows, ..default});
+}
+// "a b" with the texts in front of and behind each name: " Library/bin/a.exe=bin/a.exe ..."
+fn renamed(names: u8*, from: u8*, from_end: u8*, to: u8*, to_end: u8*): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    var list = span_split(names, " ");
+    foreach (var &name in &list) {
+        line.text(line.buffer.length == 0 ? "" : " ").text(from).text(name).text(from_end);
+        line.text("=").text(to).text(name).text(to_end);
+    }
+    return check_copy(line.span());
+}
+
+fn joined(first: u8*, second: u8*): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(first).text(second);
+    return check_copy(line.span());
+}
+
+fn tools(check: Check*): void {
+    set(check, "conda", "https://conda.anaconda.org/conda-forge");
+    llvm(check);
+    node(check);
+    chromium(check);
+    spirv(check);
+    wasi(check);
+}
+
+// LLVM 19.1.1 from conda-forge, which has every part for every system. LLVM's own archives
+// cannot run our compiler: the one for Windows was built without WebAssembly and lacks 79
+// functions that we call, and there is none for Intel Macs.
+fn llvm(check: Check*): void {
+    var programs = "llc opt llvm-ar llvm-dis llvm-dwarfdump llvm-extract llvm-link llvm-nm llvm-objcopy llvm-objdump llvm-readobj llvm-symbolizer";
+    var end = check.arm64 ? "-aarch64.a" : "-x86_64.a";
+    // What the memory checker, the thread checker and the overflow checks link in.
+    var runtimes = renamed("asan asan_static asan-preinit asan_cxx lsan tsan tsan_cxx ubsan_standalone ubsan_standalone_cxx builtins",
+        "lib/clang/19/lib/linux/libclang_rt.", end, "lib/clang/19/lib/linux/libclang_rt.", end);
+    var windows_runtimes = "lib/clang/19/lib/windows/clang_rt.asan_dynamic-x86_64.dll ";
+    windows_runtimes = joined(windows_runtimes, renamed("asan asan_cxx asan-preinit asan_static asan_dynamic asan_dynamic_runtime_thunk ubsan_standalone ubsan_standalone_cxx builtins",
+        "lib/clang/19/lib/windows/clang_rt.", "-x86_64.lib", "lib/clang/19/lib/windows/clang_rt.", "-x86_64.lib"));
+    var macos_runtimes = joined("lib/clang/19/lib/darwin/libclang_rt.osx.a ", renamed("asan lsan tsan ubsan",
+        "lib/clang/19/lib/darwin/libclang_rt.", "_osx_dynamic.dylib", "lib/clang/19/lib/darwin/libclang_rt.", "_osx_dynamic.dylib"));
+    var windows: Archive[10] = {
+        {"{conda}/win-64/llvmdev-19.1.1-h3089188_0.conda",
+            "9bc52f4586dccbd20a36057c023915ef9c44ba15f5a94e0b85587ff9652e8744", "Library/bin/LLVM-C.dll=bin/LLVM-C.dll Library/lib/LLVM-C.lib=lib/LLVM-C.lib Library/include/llvm/Config/=include/llvm/Config/"},
+        {"{conda}/win-64/clang-19-19.1.1-default_hec7ea82_0.conda",
+            "985e0d05c42958edbe3a28ca0405fbd46dde1add262d9bcef5a2da0723c8a666", "Library/bin/clang-19.exe=bin/clang.exe Library/lib/clang/19/include/=lib/clang/19/include/"},
+        {"{conda}/win-64/lld-19.1.1-hd91d51b_0.conda",
+            "afd8027e0152b0a248c5b9a296691f22c44158df057f5641eef7db56c41e8080", renamed("lld-link ld.lld wasm-ld", "Library/bin/", ".exe", "bin/", ".exe")},
+        {"{conda}/win-64/llvm-tools-19.1.1-h2a44499_0.conda",
+            "673dca4b2f06bdda346eac03dcbb4a932fe2486f951655e5f343fb990f1dd73f", renamed(programs, "Library/bin/", ".exe", "bin/", ".exe")},
+        {"{conda}/noarch/compiler-rt_win-64-19.1.1-hc790b64_0.conda",
+            "b38f2a598f1bba4a719c480eed02ce9e1c8ecb0925338b8c58ee64a0ad6b5c95", windows_runtimes},
+        {"{conda}/win-64/libzlib-1.3.1-h2466b09_2.conda",
+            "ba945c6493449bed0e6e29883c4943817f7c79cbff52b83360f7b341277c6402", "Library/bin/zlib.dll=bin/zlib.dll"},
+        {"{conda}/win-64/zstd-1.5.6-h0ea2cb4_0.conda",
+            "768e30dc513568491818fb068ee867c57c514b553915536da09e5d10b4ebf3c3", "Library/bin/zstd.dll=bin/zstd.dll"},
+        {"{conda}/win-64/libxml2-2.12.7-h0f24e4e_4.conda",
+            "ae78197961b09b0eef4ee194a44e4adc4555c0f2f20c348086b0cd8aaf2f7731", "Library/bin/libxml2.dll=bin/libxml2.dll"},
+        {"{conda}/win-64/libiconv-1.17-hcfcfb64_2.conda",
+            "5f844dd19b046d43174ad80c6ea75b5d504020e3b63cfbc4ace97b8730d35c7b", "Library/bin/iconv.dll=bin/iconv.dll Library/bin/charset.dll=bin/charset.dll"},
+        {"{conda}/win-64/vc14_runtime-14.44.35208-h1871962_44.conda",
+            "3bdabb4d5edeb46f6a73eb33d988588cc5a77f1e15df4d09dd7718075b8fd541", renamed("msvcp140 vcruntime140 vcruntime140_1", "Library/bin/", ".dll", "bin/", ".dll")}
+    };
+    var linux_x64: Archive[14] = {
+        {"{conda}/linux-64/libllvm19-19.1.1-ha7bfdaf_0.conda",
+            "11168659796f5cfe02a0db918ee1596e9dcda8a32564b82f429a56af98fff4c9", "lib/libLLVM.so.19.1 lib/libLLVM-19.so=lib/libLLVM.so"},
+        {"{conda}/linux-64/llvmdev-19.1.1-h48f18f5_0.conda",
+            "2c106048ce781157b4b75814eb59aab53b2270f1823822e0d6b85bae63af01f9", "include/llvm/Config/"},
+        {"{conda}/linux-64/clang-19-19.1.1-default_hb5137d0_0.conda",
+            "ce2d4de7fb24518ef91aff5f0527a106e72816c6a28c862c2b31449b4da895e1", "bin/clang-19=bin/clang lib/clang/19/include/"},
+        {"{conda}/linux-64/libclang-cpp19.1-19.1.1-default_hb5137d0_0.conda",
+            "a2fb20bdcbebf94d654a4e770ddc910b0e1fcefe2b5acbd5dec04cb19129df2c", "lib/libclang-cpp.so.19.1"},
+        {"{conda}/linux-64/lld-19.1.1-ha85224e_0.conda",
+            "85422856ef2e016cee62a3e2b3cc71b975dadd2c4254b4fcaa3af2f51822743b", "bin/ld.lld bin/lld-link bin/wasm-ld"},
+        {"{conda}/linux-64/llvm-tools-19-19.1.1-h48f18f5_0.conda",
+            "68937ae98adb9df3f44b2212419587509328bbcdb55043e4dba4f9f125205395", renamed(programs, "bin/", "-19", "bin/", "")},
+        {"{conda}/noarch/compiler-rt_linux-64-19.1.1-hff21bea_0.conda",
+            "65765eb91532d0bcee42e14c4ad19e84d033e833ef2de796d428af5dc9541be3", runtimes},
+        {"{conda}/linux-64/libstdcxx-15.2.0-h8f9b012_7.conda",
+            "1b981647d9775e1cdeb2fab0a4dd9cd75a6b0de2963f6c3953dbd712f78334b3", "lib/libstdc++.so.6.0.34=lib/libstdc++.so.6"},
+        {"{conda}/linux-64/libgcc-15.2.0-h767d61c_7.conda",
+            "08f9b87578ab981c7713e4e6a7d935e40766e10691732bba376d4964562bcb45", "lib/libgcc_s.so.1"},
+        {"{conda}/linux-64/libzlib-1.3.1-hb9d3cd8_2.conda",
+            "d4bfe88d7cb447768e31650f06257995601f89076080e76df55e3112d4e47dc4", "lib/libz.so.1.3.1=lib/libz.so.1"},
+        {"{conda}/linux-64/zstd-1.5.6-ha6fb4c9_0.conda",
+            "c558b9cc01d9c1444031bd1ce4b9cff86f9085765f17627a6cd85fc623c8a02b", "lib/libzstd.so.1.5.6=lib/libzstd.so.1"},
+        {"{conda}/linux-64/libxml2-2.13.5-h0d44e9d_1.conda",
+            "306e18aa647d8208ad2cd0e62d84933222b2fbe93d2d53cd5283d2256b1d54de", "lib/libxml2.so.2.13.5=lib/libxml2.so.2"},
+        {"{conda}/linux-64/libiconv-1.17-hd590300_2.conda",
+            "8ac2f6a9f186e76539439e50505d98581472fedb347a20e7d1f36429849f05c9", "lib/libiconv.so.2.6.1=lib/libiconv.so.2"},
+        {"{conda}/linux-64/liblzma-5.6.3-hb9d3cd8_1.conda",
+            "e6e425252f3839e2756e4af1ea2074dffd3396c161bf460629f9dfd6a65f15c6", "lib/liblzma.so.5.6.3=lib/liblzma.so.5"}
+    };
+    var linux_arm64: Archive[14] = {
+        {"{conda}/linux-aarch64/libllvm19-19.1.1-h2edbd07_0.conda",
+            "0e10dffaecf4dae1d2d7709ce2e6de46b01ed449a4f50c8f7cc3d7c02baa9c28", "lib/libLLVM.so.19.1 lib/libLLVM-19.so=lib/libLLVM.so"},
+        {"{conda}/linux-aarch64/llvmdev-19.1.1-h2fea25b_0.conda",
+            "28c80d3d5b3ed8ea05ad5ba4223507d82f469f527dddc66658503a21123b92e3", "include/llvm/Config/"},
+        {"{conda}/linux-aarch64/clang-19-19.1.1-default_he324ac1_0.conda",
+            "68bff42211a9e8eb93f322bb94abeec2903e2bad7888249bbfd548418ce5b6b6", "bin/clang-19=bin/clang lib/clang/19/include/"},
+        {"{conda}/linux-aarch64/libclang-cpp19.1-19.1.1-default_he324ac1_0.conda",
+            "43266a253bb6f1feef8f05805e538f9b130452a2bf71dec705dd7d255bb2059b", "lib/libclang-cpp.so.19.1"},
+        {"{conda}/linux-aarch64/lld-19.1.1-h7f336bf_0.conda",
+            "f440bbd8127d0561bcff3b080cc3489df77018912d78bc108b223d412e011722", "bin/ld.lld bin/lld-link bin/wasm-ld"},
+        {"{conda}/linux-aarch64/llvm-tools-19-19.1.1-h2fea25b_0.conda",
+            "ecc2490d1891f1218fa6bf3b73bad51289889b868fbc5e00721ea06168b68a7b", renamed(programs, "bin/", "-19", "bin/", "")},
+        {"{conda}/noarch/compiler-rt_linux-aarch64-19.1.1-h17cf362_0.conda",
+            "46d643e00c9eac95dc7172eb059e302b7d17cc4237f45bde3c281977bf319698", runtimes},
+        {"{conda}/linux-aarch64/libstdcxx-15.2.0-h3f4de04_7.conda",
+            "4c6d1a2ae58044112233a57103bbf06000bd4c2aad44a0fd3b464b05fa8df514", "lib/libstdc++.so.6.0.34=lib/libstdc++.so.6"},
+        {"{conda}/linux-aarch64/libgcc-15.2.0-he277a41_7.conda",
+            "616f5960930ad45b48c57f49c3adddefd9423674b331887ef0e69437798c214b", "lib/libgcc_s.so.1"},
+        {"{conda}/linux-aarch64/libzlib-1.3.1-h86ecc28_2.conda",
+            "5a2c1eeef69342e88a98d1d95bff1603727ab1ff4ee0e421522acd8813439b84", "lib/libz.so.1.3.1=lib/libz.so.1"},
+        {"{conda}/linux-aarch64/zstd-1.5.6-h02f22dd_0.conda",
+            "484f9d0722c77685ae379fbff3ccd662af9ead7e59eb39cd6d0c677cdf25ff6c", "lib/libzstd.so.1.5.6=lib/libzstd.so.1"},
+        {"{conda}/linux-aarch64/libxml2-2.13.5-h9c0c79f_1.conda",
+            "6d85c208a7679081f35b5eceae5430272fce2605af249726ad996ee7cc46b898", "lib/libxml2.so.2.13.5=lib/libxml2.so.2"},
+        {"{conda}/linux-aarch64/libiconv-1.17-h31becfc_2.conda",
+            "a30e09d089cb75a0d5b8e5c354694c1317da98261185ed65aa3793e741060614", "lib/libiconv.so.2.6.1=lib/libiconv.so.2"},
+        {"{conda}/linux-aarch64/liblzma-5.6.3-h86ecc28_1.conda",
+            "d1cce0b7d62d1e54e2164d3e0667ee808efc6c3870256e5b47a150cd0bf46824", "lib/liblzma.so.5.6.3=lib/liblzma.so.5"}
+    };
+    var macos_x64: Archive[13] = {
+        {"{conda}/osx-64/libllvm19-19.1.1-h308e1d1_0.conda",
+            "e68473ba44c532fa1003138936fa2e886665b0303d03b5c920fa9aad82582e1f", "lib/libLLVM.19.1.dylib lib/libLLVM-19.dylib=lib/libLLVM.dylib"},
+        {"{conda}/osx-64/llvmdev-19.1.1-he1be028_0.conda",
+            "40419ec87cdcfc4f5e318baf49a641dde6e0d1b249f5dfb528d9a75df8047041", "include/llvm/Config/"},
+        {"{conda}/osx-64/clang-19-19.1.1-default_hb173f14_0.conda",
+            "34b73cf355c2aa4ab497c6c12e9941d9ce63d8f459042d8435a9b62c290babee", "bin/clang-19=bin/clang lib/clang/19/include/"},
+        {"{conda}/osx-64/libclang-cpp19.1-19.1.1-default_hb173f14_0.conda",
+            "ebd7725f6d122414ca51cb0b4f108d73b4528e895b3d45209fa38726746b5bcb", "lib/libclang-cpp.19.1.dylib"},
+        {"{conda}/osx-64/lld-19.1.1-h5679a1c_0.conda",
+            "3c4bf9ebd72819d9c5c3eb038242e2e1db820cd8f0e85bcb0b973004423effdd", "bin/ld64.lld bin/ld.lld bin/lld-link bin/wasm-ld"},
+        {"{conda}/osx-64/llvm-tools-19-19.1.1-he1be028_0.conda",
+            "5608ebbdff89370b57bd186a6bf36e898be6015f1399b88cdbcc37ec9e9265ad", renamed(programs, "bin/", "-19", "bin/", "")},
+        {"{conda}/noarch/compiler-rt_osx-64-19.1.1-hf2b8a54_0.conda",
+            "8b12b9cb8e7047c2def7bad167472ecf74576e5c5c58aa11b3788a71e946ec03", macos_runtimes},
+        {"{conda}/osx-64/libcxx-19.1.1-hf95d169_0.conda",
+            "390ee50a14fe5b6ac87b64eeb0130c7a79853641ae9a8926687556c76a645889", "lib/libc++.1.0.dylib=lib/libc++.1.dylib"},
+        {"{conda}/osx-64/libzlib-1.3.1-hd23fc13_2.conda",
+            "8412f96504fc5993a63edf1e211d042a1fd5b1d51dedec755d2058948fcced09", "lib/libz.1.3.1.dylib=lib/libz.1.dylib"},
+        {"{conda}/osx-64/zstd-1.5.6-h915ae27_0.conda",
+            "efa04a98cb149643fa54c4dad5a0179e36a5fbc88427ea0eec88ceed87fd0f96", "lib/libzstd.1.5.6.dylib=lib/libzstd.1.dylib"},
+        {"{conda}/osx-64/libxml2-2.13.5-he8ee3e7_1.conda",
+            "254730b4640684eb392aa70d14d0dec4e0568bdedabd5ee22df4128d95408fe0", "lib/libxml2.2.dylib"},
+        {"{conda}/osx-64/libiconv-1.17-hd75f5a5_2.conda",
+            "23d4923baeca359423a7347c2ed7aaf48c68603df0cf8b87cc94a10b0d4e9a23", "lib/libiconv.2.dylib"},
+        {"{conda}/osx-64/liblzma-5.6.3-hd471939_1.conda",
+            "c70639ff3cb034a8e31cb081c907879b6a639bb12b0e090069a68eb69125b10e", "lib/liblzma.5.dylib"}
+    };
+    var macos_arm64: Archive[13] = {
+        {"{conda}/osx-arm64/libllvm19-19.1.1-hbfa8675_0.conda",
+            "89e09411c36d4ee721bb7ed16b80ffe10c472f0601fa5e2d77cd0766a565967f", "lib/libLLVM.19.1.dylib lib/libLLVM-19.dylib=lib/libLLVM.dylib"},
+        {"{conda}/osx-arm64/llvmdev-19.1.1-h828100a_0.conda",
+            "b2015b11437cc6edbd39da7d93c226756f4ffea7fde5c9a92b34d37d4e92d197", "include/llvm/Config/"},
+        {"{conda}/osx-arm64/clang-19-19.1.1-default_h146c034_0.conda",
+            "363defeee68806f6b02fd4882f2383e0fb2ef85e0a3b8129e8a8635bfc4cb4b0", "bin/clang-19=bin/clang lib/clang/19/include/"},
+        {"{conda}/osx-arm64/libclang-cpp19.1-19.1.1-default_h146c034_0.conda",
+            "6201bc0fcdacdb7031fbd9a81bdb719107570a7bc7b87fe2a954207a9f3f3174", "lib/libclang-cpp.19.1.dylib"},
+        {"{conda}/osx-arm64/lld-19.1.1-hbcf8ab6_0.conda",
+            "8935fded866523ec5047dc2bb5cc72163f0918945820deead8558a95000a9cc6", "bin/ld64.lld bin/ld.lld bin/lld-link bin/wasm-ld"},
+        {"{conda}/osx-arm64/llvm-tools-19-19.1.1-h828100a_0.conda",
+            "5003a0184dfa25eb9d96d3e0846b3e45543229b401882e8dadfe76cd12c1a1a9", renamed(programs, "bin/", "-19", "bin/", "")},
+        {"{conda}/noarch/compiler-rt_osx-arm64-19.1.1-h832e737_0.conda",
+            "0d59b808ed18fb63b1e9f5f6857b11c707e985a5d938e504e8593ffbe57443af", macos_runtimes},
+        {"{conda}/osx-arm64/libcxx-19.1.1-ha82da77_0.conda",
+            "bc2f7cca206fa8a1dfe801c90362a1b6ec2967a75ef60d26e7c7114884c120c0", "lib/libc++.1.0.dylib=lib/libc++.1.dylib"},
+        {"{conda}/osx-arm64/libzlib-1.3.1-h8359307_2.conda",
+            "ce34669eadaba351cd54910743e6a2261b67009624dbc7daeeafdef93616711b", "lib/libz.1.3.1.dylib=lib/libz.1.dylib"},
+        {"{conda}/osx-arm64/zstd-1.5.6-hb46c0d2_0.conda",
+            "2d4fd1ff7ee79cd954ca8e81abf11d9d49954dd1fef80f27289e2402ae9c2e09", "lib/libzstd.1.5.6.dylib=lib/libzstd.1.dylib"},
+        {"{conda}/osx-arm64/libxml2-2.13.5-hce475f1_1.conda",
+            "a4b3d0509a16971bf2ceaab970239d795205281d21718d9c64de46e2371f4c5a", "lib/libxml2.2.dylib"},
+        {"{conda}/osx-arm64/libiconv-1.17-h0d3ecfb_2.conda",
+            "bc7de5097b97bcafcf7deaaed505f7ce02f648aac8eccc0d5a47cc599a1d0304", "lib/libiconv.2.dylib"},
+        {"{conda}/osx-arm64/liblzma-5.6.3-h39f12f2_1.conda",
+            "d863b8257406918ffdc50ae65502f2b2d6cede29404d09a094f59509d6a0aaf1", "lib/liblzma.5.dylib"}
+    };
+    if check.system == CheckSystem.Windows { download(check, "llvm", &windows[0], countof(windows)); }
+    else if check.system == CheckSystem.Linux {
+        if check.arm64 { download(check, "llvm", &linux_arm64[0], countof(linux_arm64)); }
+        else { download(check, "llvm", &linux_x64[0], countof(linux_x64)); }
+    } else if check.arm64 { download(check, "llvm", &macos_arm64[0], countof(macos_arm64)); }
+    else { download(check, "llvm", &macos_x64[0], countof(macos_x64)); }
+    set(check, "clang", "{llvm}/bin/clang{exe}");
+    version(check, "llvm", "{clang} --version", "clang version 19.1.1");
+}
+
+// Node 22 runs the tests of the editor grammar and of the web pages.
+fn node(check: Check*): void {
+    var files: Archive[6] = {
+        {"win-x64.zip", "4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3", "win-x64"},
+        {"win-arm64.zip", "c1856817f611738c77534efbff8a5a17990593eab24046bc8d2c23a77a160d13", "win-arm64"},
+        {"linux-x64.tar.xz", "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8", "linux-x64"},
+        {"linux-arm64.tar.xz", "2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09", "linux-arm64"},
+        {"darwin-x64.tar.xz", "d68bf234a07781141dfca61ae4461c24560f70bd53223d76a41529eb02e8554e", "darwin-x64"},
+        {"darwin-arm64.tar.xz", "d0c68c321161bb2c6483efea9a343010dea8e5e7f60d73c6a7eba140016d662f", "darwin-arm64"}
+    };
+    var file = files[(check.system == CheckSystem.Windows ? 0 : check.system == CheckSystem.Linux ? 2 : 4) + (check.arm64 ? 1 : 0)];
+    set(check, "node-name", "node-v22.23.5");
+    set(check, "node-file", file.url);
+    set(check, "node-system", file.keep);
+    file.url = "https://nodejs.org/dist/v22.23.5/{node-name}-{node-file}";
+    file.keep = "{node-name}-{node-system}/=";
+    download(check, "node", &file, 1);
+    set(check, "node-root", "{node}");
+    var windows = check.system == CheckSystem.Windows;
+    set(check, "npm", windows ? "{node-root}/node_modules/npm/bin/npm-cli.js" : "{node-root}/lib/node_modules/npm/bin/npm-cli.js");
+    set(check, "node", windows ? "{node-root}/node.exe" : "{node-root}/bin/node");
+    version(check, "node", "{node} --version", "v22.");
+}
+
+// The browser of the page tests. It never shows a window. playground/package-lock.json has
+// the Playwright that drives it, and that one names this version in its browsers.json.
+fn chromium(check: Check*): void {
+    var systems: Archive[5] = {
+        {"win64", "5db6a6948e6d1299ea3bc87c420d467bf343feae186a316921c930ce02056af5", ""},
+        {"linux64", "77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458", ""},
+        {"linux-arm64", "e1262e9f4f244c441dcb54aa0e9abe4cf7b266ab02dc666fd975bd55aba9b3dc", ""},
+        {"mac-x64", "89c56fb080ab4e9ba76656d5669af2b2dfc313c11434871e8f4e351c08a5ffca", ""},
+        {"mac-arm64", "b08e7beaf02a19e2ee5ed6955f9c3853ab9176cd5bb57ba87afbb82e9f81cc29", ""}
+    };
+    var file = systems[check.system == CheckSystem.Windows ? 0 : (check.system == CheckSystem.Linux ? 1 : 3) + (check.arm64 ? 1 : 0)];
+    set(check, "chromium-system", file.url);
+    file.url = "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/{chromium-system}/chrome-headless-shell-{chromium-system}.zip";
+    file.keep = "chrome-headless-shell-{chromium-system}/=";
+    download(check, "chromium", &file, 1);
+    version(check, "chromium", "{chromium}/chrome-headless-shell{exe} --version", " 159.0.8154.6");
+}
+
+// spirv-val checks the shaders for Vulkan. SPIRV-Cross and DXC turn them into those for D3D12.
+// The compiler takes this folder as --shader-tools.
+fn spirv(check: Check*): void {
+    var microsoft = "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/";
+    var windows: Archive[4] = {
+        {"{conda}/win-64/spirv-tools-2026.5-ha52be66_0.conda",
+            "720b222d90cb8948ad4a3820b31245995881b50e3949ae38c05e47486b32f14a", renamed("spirv-val.exe spirv-as.exe spirv-dis.exe SPIRV-Tools.dll", "Library/bin/", "", "bin/", "")},
+        {"{conda}/win-64/spirv-cross-1.4.370.0-h18f690b_0.conda",
+            "64215edead75721129179ec1f2d7ac7275b13965e6b8c76448ecf084e73224a6", "Library/bin/spirv-cross.exe=bin/spirv-cross.exe"},
+        {joined(microsoft, "dxc_2025_07_14.zip"),
+            "9ad895a6b039e3a8f8c22a1009f866800b840a74b50db9218d13319e215ea8a4", "bin/x64/=bin/"},
+        {"{conda}/win-64/vc14_runtime-14.44.35208-h1871962_44.conda",
+            "3bdabb4d5edeb46f6a73eb33d988588cc5a77f1e15df4d09dd7718075b8fd541", renamed("msvcp140 vcruntime140 vcruntime140_1", "Library/bin/", ".dll", "bin/", ".dll")}
+    };
+    var linux_x64: Archive[6] = {
+        {"{conda}/linux-64/spirv-tools-2026.5-h7148c6a_0.conda",
+            "2df656506e65e7c522a1eb9c8cc90649abf667b1bc363de49c6145947cd676d4", "bin/spirv-val bin/spirv-as bin/spirv-dis lib/libSPIRV-Tools.so"},
+        {"{conda}/linux-64/spirv-cross-1.4.370.0-h4dbf13b_0.conda",
+            "7ed8d2e77d3a4329c0d7e10ff858883bee930b892af02dddcb3e10d6b4cac14b", "bin/spirv-cross"},
+        {joined(microsoft, "linux_dxc_2025_07_14.x86_64.tar.gz"),
+            "f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c", "bin/dxc bin/dxv lib/libdxcompiler.so lib/libdxil.so"},
+        {"{conda}/linux-64/libzlib-1.3.1-hb9d3cd8_2.conda",
+            "d4bfe88d7cb447768e31650f06257995601f89076080e76df55e3112d4e47dc4", "lib/libz.so.1.3.1=lib/libz.so.1"},
+        {"{conda}/linux-64/libstdcxx-15.2.0-h8f9b012_7.conda",
+            "1b981647d9775e1cdeb2fab0a4dd9cd75a6b0de2963f6c3953dbd712f78334b3", "lib/libstdc++.so.6.0.34=lib/libstdc++.so.6"},
+        {"{conda}/linux-64/libgcc-15.2.0-h767d61c_7.conda",
+            "08f9b87578ab981c7713e4e6a7d935e40766e10691732bba376d4964562bcb45", "lib/libgcc_s.so.1"}
+    };
+    var linux_arm64: Archive[4] = {
+        {"{conda}/linux-aarch64/spirv-tools-2026.5-hde6636f_0.conda",
+            "fa23bf60306e602c265afbd3fe8abef825aa7fe52f059a960fdb3c3184c9495d", "bin/spirv-val bin/spirv-as bin/spirv-dis lib/libSPIRV-Tools.so"},
+        {"{conda}/linux-aarch64/spirv-cross-1.4.370.0-h45ce4d5_0.conda",
+            "69144f9a755931a91ed8e8d9f7adad49189ef12021a8fdcc0cbf74bc227ab7e1", "bin/spirv-cross"},
+        {"{conda}/linux-aarch64/libstdcxx-15.2.0-h3f4de04_7.conda",
+            "4c6d1a2ae58044112233a57103bbf06000bd4c2aad44a0fd3b464b05fa8df514", "lib/libstdc++.so.6.0.34=lib/libstdc++.so.6"},
+        {"{conda}/linux-aarch64/libgcc-15.2.0-he277a41_7.conda",
+            "616f5960930ad45b48c57f49c3adddefd9423674b331887ef0e69437798c214b", "lib/libgcc_s.so.1"}
+    };
+    var macos_x64: Archive[3] = {
+        {"{conda}/osx-64/spirv-tools-2026.5-hcbf17fc_0.conda",
+            "26b2f3075cabffe3714d13464b0062ed37ff10685ebb3d58d592c1661826126c", "bin/spirv-val bin/spirv-as bin/spirv-dis lib/libSPIRV-Tools.dylib"},
+        {"{conda}/osx-64/spirv-cross-1.4.370.0-h3499a18_0.conda",
+            "70929434963c7e44f930dd1c33becda2caf1a350f6a5834b12c279f942ac3386", "bin/spirv-cross"},
+        {"{conda}/osx-64/libcxx-22.1.0-h63f8a51_1.conda",
+            "7b4e9d6e17ae21923098889213cdccb7d4990d197d730c59e136d755cfb66558", "lib/libc++.1.0.dylib=lib/libc++.1.dylib"}
+    };
+    var macos_arm64: Archive[3] = {
+        {"{conda}/osx-arm64/spirv-tools-2026.5-h0f53146_0.conda",
+            "8bdc6e63fb1cdeeafb327717919bf9c5438ca2529f173672c99fb0b008f3f7d1", "bin/spirv-val bin/spirv-as bin/spirv-dis lib/libSPIRV-Tools.dylib"},
+        {"{conda}/osx-arm64/spirv-cross-1.4.370.0-he2592e3_0.conda",
+            "e867fab39cd698b585ed371cb56b38166d240d78c2a1062b2558f36137269fa0", "bin/spirv-cross"},
+        {"{conda}/osx-arm64/libcxx-22.1.0-h32743e6_1.conda",
+            "972933df68e5d0e49cd826d9098ee7c1a359addce5ef3d11c3b6418ee41ebb12", "lib/libc++.1.0.dylib=lib/libc++.1.dylib"}
+    };
+    if check.system == CheckSystem.Windows { download(check, "spirv", &windows[0], countof(windows)); }
+    else if check.system == CheckSystem.Linux {
+        if check.arm64 { download(check, "spirv", &linux_arm64[0], countof(linux_arm64)); }
+        else { download(check, "spirv", &linux_x64[0], countof(linux_x64)); }
+    } else if check.arm64 { download(check, "spirv", &macos_arm64[0], countof(macos_arm64)); }
+    else { download(check, "spirv", &macos_x64[0], countof(macos_x64)); }
+    version(check, "spirv", "{spirv}/bin/spirv-val{exe} --version", "SPIRV-Tools");
+    if check.system == CheckSystem.Windows || check.system == CheckSystem.Linux && !check.arm64 {
+        version(check, "dxc", "{spirv}/bin/dxc{exe} --version", "1.8.2505");
+    }
+}
+
+// The C library of WASI SDK 34 and the functions that Clang calls. The bytes are the same on
+// every system, which is not so for the libraries in the SDK itself.
+fn wasi(check: Check*): void {
+    set(check, "wasi-sdk", "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34");
+    var sysroot: Archive = {"{wasi-sdk}/wasi-sysroot-34.0.tar.gz", "9d813544eeebe38b7b8f2244ed591de46b6db812c6dd1a257ff9f0d2a905a2be",
+        "wasi-sysroot-34.0/lib/wasm32-wasip1/=lib/wasm32-wasip1/ wasi-sysroot-34.0/lib/wasm32-wasip1-threads/=lib/wasm32-wasip1-threads/"};
+    download(check, "wasi-sysroot", &sysroot, 1);
+    var builtins: Archive = {"{wasi-sdk}/libclang_rt-34.0.tar.gz", "eee3e634dcf71aa22b1333391623cf5c9965a637dc428a27b1a858c026c587f1", "libclang_rt-34.0/="};
+    download(check, "wasi-builtins", &builtins, 1);
+}

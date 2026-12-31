@@ -12,6 +12,7 @@ import zip_archive;
 //     bin/clang-19=bin/clang  this file under another name
 //     lib/clang/              everything in this folder
 //     package/bin/=bin/       everything in it, in another folder. "package/=" is the top one
+//     bin/*.dll               the files of this folder that end so. "bin/*.dll=lib/" moves them
 //
 // The first word that fits counts. An empty list keeps everything.
 
@@ -23,40 +24,62 @@ fn ArchiveKeep_dispose(keep: ArchiveKeep*): void { vector_dispose(&keep.words); 
 // False if there is no memory.
 fn ArchiveKeep_add(keep: ArchiveKeep*, word: ByteSpan): bool { return vector_push(&keep.words, word) && vector_push(&keep.used, false); }
 
-fn keep_split(word: ByteSpan, from: ByteSpan*, to: ByteSpan*): void {
+// False if the word has no "=".
+fn keep_split(word: ByteSpan, from: ByteSpan*, to: ByteSpan*): bool {
     var equals: usize;
     var found = span_find(word, "=", 0, &equals);
     *from = found ? span_slice(word, 0, equals) : word;
     *to = found ? span_slice(word, equals + 1, word.length) : word;
+    return found;
+}
+// Where the last name starts, if it starts with "*".
+fn keep_star(from: ByteSpan, star: usize*): bool {
+    *star = from.length;
+    while *star != 0 && from.data[*star - 1] != b'/' { *star -= 1; }
+    return *star != from.length && from.data[*star] == b'*';
 }
 // A word that cannot mean anything.
 fn keep_word_wrong(word: ByteSpan): bool {
-    var from: ByteSpan; var to: ByteSpan;
-    keep_split(word, &from, &to);
-    var folder = span_ends_with(from, "/");
-    return from.length == 0 || (folder ? to.length != 0 && !span_ends_with(to, "/") : to.length == 0 || span_ends_with(to, "/"));
+    var from: ByteSpan; var to: ByteSpan; var star: usize;
+    var moved = keep_split(word, &from, &to);
+    var several = keep_star(from, &star);
+    if from.length == 0 || span_contains(span_slice(from, 0, star), "*") || span_contains(span_slice(from, star + 1, from.length), "*") { return true; }
+    if !moved { return false; }
+    if span_contains(to, "*") { return true; }
+    return several || span_ends_with(from, "/") ? to.length != 0 && !span_ends_with(to, "/") : to.length == 0 || span_ends_with(to, "/");
+}
+// Whether the word means this path. Then `to` replaces its first `front` bytes.
+fn keep_fits(word: ByteSpan, path: ByteSpan, to: ByteSpan*, front: usize*): bool {
+    var from: ByteSpan; var star: usize;
+    var moved = keep_split(word, &from, to);
+    if keep_star(from, &star) {
+        *front = star;
+        if !moved { to.length = star; }
+        var ending = span_slice(from, star + 1, from.length);
+        return path.length >= star + ending.length && span_starts_with(path, span_slice(from, 0, star)) && span_ends_with(path, ending)
+            && !span_contains(span_slice(path, star, path.length), "/");
+    }
+    if span_ends_with(from, "/") { *front = from.length; return path.length > from.length && span_starts_with(path, from); }
+    *front = path.length;
+    return span_equal(path, from);
 }
 
-// Replaces out by the path of a file of the archive in the folder of what is unpacked. False
-// if it is not wanted. An empty path means that there was no memory.
+// Replaces out by the path that a file of the archive gets in the folder of what is unpacked.
+// False if it is not wanted. An empty path means that there was no memory, or no name.
 fn ArchiveKeep_place(keep: ArchiveKeep*, path: ByteSpan, out: ByteBuffer*): bool {
     path = archive_plain(path);
     out.length = 0;
-    if keep.words.length == 0 { bytes_append(out, path.data, path.length) && bytes_push(out, 0) && keep_end(out); return true; }
-    for (var i: usize = 0 .. keep.words.length) {
-        var from: ByteSpan; var to: ByteSpan;
-        keep_split(keep.words.data[i], &from, &to);
-        var folder = span_ends_with(from, "/");
-        if folder ? path.length <= from.length || !span_starts_with(path, from) : !span_equal(path, from) { continue; }
-        keep.used.data[i] = true;
-        var rest = folder ? path.length - from.length : 0;
-        if !bytes_append(out, to.data, to.length) || !bytes_append(out, path.data + from.length, rest) || !bytes_push(out, 0) { out.length = 0; }
-        else { out.length--; }
-        return true;
+    var to: ByteSpan = default; var front: usize = 0;
+    var fits = keep.words.length == 0;
+    for (var i: usize = 0; i < keep.words.length && !fits; i++) {
+        fits = keep_fits(keep.words.data[i], path, &to, &front);
+        if fits { keep.used.data[i] = true; }
     }
-    return false;
+    if !fits { return false; }
+    if !bytes_append(out, to.data, to.length) || !bytes_append(out, path.data + front, path.length - front) || !bytes_push(out, 0) { out.length = 0; }
+    else { out.length--; }
+    return true;
 }
-fn keep_end(out: ByteBuffer*): bool { out.length--; return true; }
 
 // Without "./" at the start and "/" at the end. Tar archives often have both.
 fn archive_plain(path: ByteSpan): ByteSpan {

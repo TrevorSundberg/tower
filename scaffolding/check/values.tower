@@ -76,13 +76,22 @@ fn common_values(check: Check*, state: u8*): bool {
     set(check, "table", "{state}/program/check{exe}");
     var tools = getenv_or("TOWER_TOOLS", null);
     set(check, "tools", tools == null ? "{cache}/tools" : plain_text(tools, ""));
-    // Until a row downloads them.
+    // For the check program itself. Everything else uses what downloads.tower gets.
     set(check, "llvm", windows ? "{cache}/llvm-19.1.1" : "/usr/lib/llvm-19");
     set(check, "clang", "{llvm}/bin/clang{exe}");
-    set(check, "node", "node");
+    given_tools(check);
     // For steps that need Git: with "PATH={git}".
     set(check, "git", git_folder(check));
     return true;
+}
+// Folders that this computer has already, in place of a download. See downloads.tower.
+fn given_tools(check: Check*): void {
+    var names: u8*[12] = {"TOWER_LLVM_ROOT", "given-llvm", "TOWER_NODE_ROOT", "given-node", "TOWER_CHROMIUM_ROOT", "given-chromium",
+        "TOWER_SPIRV_ROOT", "given-spirv", "TOWER_WASI_SYSROOT", "given-wasi-sysroot", "TOWER_WASI_BUILTINS", "given-wasi-builtins"};
+    for (var i: usize = 0; i < countof(names); i += 2) {
+        var folder = getenv_or(names[i], null);
+        if folder != null && folder[0] != 0 { set(check, names[i + 1], plain_text(folder, "")); }
+    }
 }
 // PATH for the steps: LLVM, whose library the compiler loads, and the system.
 fn step_path(check: Check*): u8* {

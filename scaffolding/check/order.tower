@@ -31,6 +31,7 @@ struct Order {
     roots: vector(u8*);         // folders whose paths count wherever they stand in a word
     first: u8*;                 // the two compilers. See read_file
     tower: u8*;
+    clang: u8*;                 // both compilers load the library that comes with it
 }
 
 fn order_steps(order: Order*): void {
@@ -42,6 +43,7 @@ fn order_steps(order: Order*): void {
         if value == null { continue; }
         if name == "first" { order.first = value; }
         if name == "tower" { order.tower = value; }
+        if name == "clang" { order.clang = value; }
         if absolute_path(value) { add_text(&order.roots, value); }
     }
     for (var i: usize = 0 .. check.steps.length) { made_files(order, i); }
@@ -173,6 +175,7 @@ fn read_file(order: Order*, index: usize, text: u8*): void {
     var path = plain_path(text); defer free(path);
     var first = order.first != null && span_equal(path, order.first);
     if !first && (order.tower == null || !span_equal(path, order.tower)) { read_path(order, index, path, true); return; }
+    if order.clang != null { read_path(order, index, order.clang, true); }
     // A compiler reads files in its folder, so all of them have to be there. A depfile names
     // the ones that it did read. Without one they all count, and always for {first}: it does
     // not name every one, and they never change without it.

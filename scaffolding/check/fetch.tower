@@ -1,0 +1,202 @@
+import tower;
+import library.archive_keep;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.hex_text;
+import library.libc;
+import library.program;
+import library.sha256;
+import library.text_builder;
+import library.threads;
+import library.unpack;
+import library.vector;
+import steps;
+
+// The command behind the steps of downloads.tower:
+//
+//     do download FOLDER URL SHA256 [KEEP...] [-- URL SHA256 [KEEP...]]...
+//
+// Fills FOLDER with the files of these archives. library/archive_keep.tower explains KEEP.
+// "=NAME" alone is for a download that is no archive: the file itself gets this name.
+//
+// FOLDER/.download lists what it was made from. It is written last, so a folder with the
+// right list is complete, and then this needs no network. Several checks can ask at the same
+// time: one of them works, and the others wait for it.
+
+// So many tries in a row that bring nothing are enough, with pauses of 1, 2, 4, 8, 16, 32 and
+// 32 seconds. A computer that just woke up has no network yet.
+var FetchTries: u32 = 8;
+
+struct FetchArchive {
+    url: u8*;
+    wanted: u8*;    // its SHA-256
+    part: u8*;      // where it lies until the folder is complete
+    from: usize;    // words from .. end are its list
+    end: usize;
+}
+struct Fetch { folder: u8*; archives: vector(FetchArchive); list: TextBuilder; problem: TextBuilder; }
+
+// words are "download FOLDER ...". The result is the exit status: 2 for wrong words.
+fn fetch_tool(words: vector(u8*)*): i32 {
+    if words.length < 4 {
+        program_print("Usage: do download FOLDER URL SHA256 [KEEP...] [-- URL SHA256 [KEEP...]]...");
+        return 2;
+    }
+    var fetch: Fetch = {folder: words.data[1], ..default};
+    defer {
+        foreach (var &archive in &fetch.archives) { free(archive.part); }
+        vector_dispose(&fetch.archives);
+        fetch.list.dispose(); fetch.problem.dispose();
+    }
+    fetch.list.text("Tower downloads 1\n");
+    for (var i: usize = 2 .. words.length) { fetch.list.text(words.data[i]).text("\n"); }
+    var known = fetch_words(&fetch, words);
+    if known && (fetch_done(&fetch) || fetch_locked(&fetch, words)) { return 0; }
+    program_print(fetch.problem.c_text());
+    return known ? 1 : 2;
+}
+fn fetch_path(fetch: Fetch*, ending: u8*): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(fetch.folder).text(ending);
+    return check_copy(line.span());
+}
+fn fetch_done(fetch: Fetch*): bool {
+    var path = fetch_path(fetch, "/.download"); defer free(path);
+    var list: ByteBuffer = default; defer bytes_dispose(&list);
+    return file_read_all(path, 1 << 20, &list) == 0 && span_equal({data: list.data, length: list.length}, fetch.list.span());
+}
+fn fetch_failed(fetch: Fetch*, what: u8*, path: u8*, error: u32): bool {
+    fetch.problem.text(what).text(path).text(": ").text(file_error_text(error));
+    return false;
+}
+
+fn fetch_locked(fetch: Fetch*, words: vector(u8*)*): bool {
+    var parent: ByteBuffer = default; defer bytes_dispose(&parent);
+    if !bytes_assign_text(&parent, fetch.folder, strlen(fetch.folder)) || !path_parent(&parent) { fetch.problem.text("FOLDER needs a whole path"); return false; }
+    var error = directory_create(parent.data);
+    if error != 0 { return fetch_failed(fetch, "Cannot create ", parent.data, error); }
+    var path = fetch_path(fetch, ".lock"); defer free(path);
+    var lock: void* = null;
+    error = file_lock(path, true, &lock);
+    if error != 0 { return fetch_failed(fetch, "Cannot lock ", path, error); }
+    defer file_unlock(lock);
+    if fetch_done(fetch) { return true; }
+
+    error = tree_remove(fetch.folder);
+    if error == 0 { error = directory_create(fetch.folder); }
+    if error != 0 { return fetch_failed(fetch, "Cannot empty ", fetch.folder, error); }
+    // All of them are here before the first one is opened, and stay until the end. So a run
+    // that was interrupted goes on where it was.
+    foreach (var &archive in &fetch.archives) { if !fetch_file(fetch, archive) { return false; } }
+    foreach (var &archive in &fetch.archives) { if !fetch_open(fetch, words, archive) { return false; } }
+    var marker = fetch_path(fetch, "/.download"); defer free(marker);
+    error = file_write_atomic(marker, fetch.list.buffer.data, fetch.list.buffer.length);
+    if error != 0 { return fetch_failed(fetch, "Cannot write ", marker, error); }
+    foreach (var &archive in &fetch.archives) { file_remove(archive.part); }
+    return true;
+}
+fn fetch_words(fetch: Fetch*, words: vector(u8*)*): bool {
+    var from: usize = 2;
+    loop {
+        var end = from;
+        while end < words.length && words.data[end] != "--" { end++; }
+        if end < from + 2 { fetch.problem.text("After -- comes URL SHA256"); return false; }
+        var wanted = words.data[from + 1];
+        if strlen(wanted) != 64 { fetch.problem.text("No SHA-256: ").text(wanted); return false; }
+        for (var i = from + 2 .. end) {
+            var word = words.data[i]; var name = word + 1;
+            var wrong = word[0] == b'=' ? end != from + 3 || !archive_path_safe(name) : keep_word_wrong(word);
+            if wrong { fetch.problem.text("Wrong word in the list: ").text(word); return false; }
+        }
+        var line: TextBuilder = default; defer line.dispose();
+        line.text(".").text({data: wanted, length: 16}).text(".part");
+        if !vector_push(&fetch.archives, {url: words.data[from], wanted: wanted, part: fetch_path(fetch, line.c_text()), from: from + 2, end: end}) { no_memory(); }
+        if end == words.length { return true; }
+        from = end + 1;
+    }
+}
+
+fn fetch_open(fetch: Fetch*, words: vector(u8*)*, archive: FetchArchive*): bool {
+    if archive.end == archive.from + 1 && words.data[archive.from][0] == b'=' {
+        var place: ByteBuffer = default; defer bytes_dispose(&place);
+        if !path_join(&place, fetch.folder, words.data[archive.from] + 1) { no_memory(); }
+        var error = file_replace(archive.part, place.data);
+        return error == 0 || fetch_failed(fetch, "Cannot write ", place.data, error);
+    }
+    var keep: ArchiveKeep = default; defer keep.dispose();
+    for (var i = archive.from .. archive.end) { if !keep.add(words.data[i]) { no_memory(); } }
+    if unpack(archive.part, fetch.folder, &keep, &fetch.problem) { return true; }
+    fetch.problem.text(" (from ").text(archive.url).text(")");
+    return false;
+}
+
+// Afterwards archive.part has the right bytes. What an earlier run left there is continued.
+fn fetch_file(fetch: Fetch*, archive: FetchArchive*): bool {
+    var status: i32 = 1;        // of the last try
+    var mistaken = false;
+    var tries: u32 = 0;
+    loop {
+        var size = fetch_size(archive.part);
+        if size != 0 {
+            var found: u8[64];
+            var error = fetch_digest(archive.part, &found[0]);
+            if error != 0 { return fetch_failed(fetch, "Cannot read ", archive.part, error); }
+            if bytes_equal(&found[0], archive.wanted, 64) { return true; }
+            if status == 0 {
+                file_remove(archive.part);
+                size = 0;
+                if mistaken {
+                    fetch.problem.text(archive.url).text(" has the SHA-256 ").text({data: &found[0], length: 64}).text(" and not ").text(archive.wanted);
+                    return false;
+                }
+                // Its start may have come from an interrupted download. The next one is complete.
+                mistaken = true;
+            }
+        }
+        if tries == FetchTries { fetch.problem.text("Cannot download ").text(archive.url); return false; }
+        if tries != 0 { thread_sleep_until(clock_now() + (convert(u64, 500000000) << (tries < 6 ? tries : 6))); }
+        status = fetch_run(archive.url, archive.part);
+        if status < 0 { fetch.problem.text("Cannot start curl, which downloads"); return false; }
+        // The server has no such file, or none that can be continued.
+        if status == 22 || status == 33 || status == 36 { file_remove(archive.part); }
+        tries = fetch_size(archive.part) > size ? 1 : tries + 1;
+    }
+}
+fn fetch_size(path: u8*): u64 {
+    var status: FileStatus = default;
+    return file_status(path, &status) == 0 ? status.size : 0;
+}
+fn fetch_run(url: u8*, path: u8*): i32 {
+    // It prints nothing but errors, gives up when nothing comes, and never leaves HTTPS.
+    var words: u8*[18] = {"curl", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--silent", "--show-error",
+        "--connect-timeout", "30", "--speed-time", "60", "--continue-at", "-", "--output", path, url};
+    var line: u8*[19];
+    for (var i: usize = 0 .. 18) { line[i] = words[i]; }
+    line[18] = null;
+    var process: ChildProcess = default;
+    if !process_start(&process, &line[0], null) || !process_wait(&process) { return -1; }
+    return process.status;
+}
+fn fetch_digest(path: u8*, hex: u8*): u32 {
+    var file: void* = null; var size: u64 = 0;
+    try file_open(path, &file, &size);
+    defer file_close(file);
+    var room: usize = 1048576;
+    var block = alloc(u8, room); defer free(block);
+    if block == null { return FileError.NoMemory; }
+    var state: Sha256; sha256_init(&state);
+    for (var at: u64 = 0; at < size;) {
+        var part = size - at < convert(u64, room) ? convert(usize, size - at) : room;
+        try file_read_at(file, at, block, part);
+        sha256_update(&state, block, part);
+        at += convert(u64, part);
+    }
+    var digest = sha256_finish(&state);
+    hex_bytes(hex, &digest.bytes[0], 32);
+    return FileError.None;
+}

@@ -1,0 +1,48 @@
+import library.testing;
+import library.archive_keep;
+import library.byte_span;
+import downloads;
+import steps;
+
+// The rows for every system, not only for this one: whole addresses, whole checksums, and
+// lists that mean something. Whether the files exist shows only the download itself.
+fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
+    var check: Check = {system: system, arm64: arm64, ..default};
+    set(&check, "tools", "/tools"); set(&check, "build", "/build"); set(&check, "table", "/check"); set(&check, "exe", exe);
+    tools(&check);
+    assert(check.faults.length == 0, check.faults.data);
+    var archives: usize = 0;
+    foreach (var &step in &check.steps) {
+        var words = step.words.data;
+        if step.words.length < 3 || !span_equal(words[2], "download") { continue; }
+        assert(step.makes.length == 1 && span_equal(step.makes.data[0], words[3]) && text_starts_with(words[3], "/tools/"), "its folder");
+        for (var at: usize = 4; at < step.words.length; at++) {
+            assert(at + 1 < step.words.length && text_starts_with(words[at], "https://"), words[at]);
+            at++;
+            assert(text_length(words[at]) == 64, words[at]);
+            for (var i: usize = 0 .. 64) { assert((words[at][i] >= b'0' && words[at][i] <= b'9') || (words[at][i] >= b'a' && words[at][i] <= b'f')); }
+            archives++;
+            for (at++; at < step.words.length && !span_equal(words[at], "--"); at++) { assert(!keep_word_wrong(words[at]), words[at]); }
+        }
+    }
+    assert(archives > 5, "archives");
+    var names: u8*[8] = {"llvm", "clang", "node", "npm", "chromium", "spirv", "wasi-sysroot", "wasi-builtins"};
+    foreach (var name in &names) { assert(text_starts_with(value_of(&check, name), "/tools/"), name); }
+}
+// A folder that is there already is used as it is.
+test() {
+    var check: Check = {system: CheckSystem.Linux, ..default};
+    set(&check, "tools", "/tools"); set(&check, "build", "/build"); set(&check, "table", "/check"); set(&check, "exe", "");
+    set(&check, "given-llvm", "/usr/lib/llvm-19");
+    tools(&check);
+    assert(span_equal(value_of(&check, "clang"), "/usr/lib/llvm-19/bin/clang"));
+    foreach (var &step in &check.steps) { assert(!span_equal(step.row.name, "tools/llvm"), "no download"); }
+}
+test() {
+    downloads_case(CheckSystem.Windows, false, ".exe");
+    downloads_case(CheckSystem.Windows, true, ".exe");
+    downloads_case(CheckSystem.Linux, false, "");
+    downloads_case(CheckSystem.Linux, true, "");
+    downloads_case(CheckSystem.MacOS, false, "");
+    downloads_case(CheckSystem.MacOS, true, "");
+}

@@ -1,11 +1,13 @@
 import tower;
 import areas;
+import downloads;
 import steps;
 import values;
 
 // The whole table for this computer. `state` is the folder of this check.
 fn fill_table(check: Check*, state: u8*): bool {
     if !common_values(check, state) { return false; }
+    tools(check);
     areas(check);
     return true;
 }
