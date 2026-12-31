@@ -6,6 +6,9 @@ abi_entry(check_runtime_abi)
 test() {
     var maximum = ~convert(usize, 0);
     abi_assert(alloc(u64, maximum) == null, 1, "Reject overflowing allocation");
+    // Eight times this is 8 more than a usize can count, so the product wraps to 8.
+    var wraps = maximum / 8 + 2;
+    abi_assert(alloc(u64, wraps) == null, 11, "Reject an allocation whose size wraps to a small one");
     var empty = alloc(u8, 0);
     abi_assert(empty == null, 2, "Zero-size allocation returns null");
     free(empty);
@@ -16,6 +19,7 @@ test() {
         abi_assert(bits(usize, data) % 16 == 0, 4, "Allocation has 16-byte alignment");
         fill(data, 173, size);
         abi_assert(realloc(u64, bits(u64*, data), maximum) == null, 5, "Reject overflowing growth");
+        abi_assert(realloc(u64, bits(u64*, data), wraps) == null, 12, "Reject growth whose size wraps to a small one");
         var grown = size + 513;
         var next = realloc(u8, data, grown);
         abi_assert(next != null, 6, "Grow the original buffer after overflow");

@@ -8,6 +8,10 @@ test() {
     --maximum;
     var too_large = alloc(u64, maximum);
     abi_assert(too_large == null, 1, "Reject overflowing allocation");
+    // Eight times this is 8 more than a usize can count, so the product wraps to 8.
+    var wraps = maximum / 8 + 2;
+    too_large = alloc(u64, wraps);
+    abi_assert(too_large == null, 9, "Reject an allocation whose size wraps to a small one");
     var zero = alloc(u8, 0);
     free(zero);
     var size: usize = 1;
@@ -19,6 +23,8 @@ test() {
         fill(data, 173, size);
         var failed = realloc(u64, bits(u64*, data), maximum);
         abi_assert(failed == null, 4, "Reject overflowing realloc");
+        failed = realloc(u64, bits(u64*, data), wraps);
+        abi_assert(failed == null, 10, "Reject a realloc whose size wraps to a small one");
         var grown = size + 513;
         var next = realloc(u8, data, grown);
         abi_assert(next != null, 5, "Grow the original allocation");

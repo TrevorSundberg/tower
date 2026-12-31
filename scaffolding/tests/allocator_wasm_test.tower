@@ -48,7 +48,8 @@ test() {
     // existing bytes and the arena's free-list/cursor/committed-limit state.
     next = guest_wasm_reallocate(&heap, first, 1048576, 1);
     abi_assert(next == null, 17, "Reject growth beyond maximum memory");
-    next = guest_wasm_reallocate(&heap, first, 4294967295, 2);
+    // Twice this is 4 more than a usize can count, so the product wraps to 4.
+    next = guest_wasm_reallocate(&heap, first, 2147483650, 2);
     abi_assert(next == null, 18, "Reject overflowing realloc multiplication");
     next = guest_wasm_allocate(&heap, 4294967295, 1);
     abi_assert(next == null, 19, "Reject allocation size rounding overflow");
