@@ -64,7 +64,9 @@ struct SemanticBodyPipeline {
     evaluation: usize;
     complete: bool;
     root_calls: bool;
+    // The bodies that are not finished, and the failed ones, in the order of their requests.
     window: vector(SemanticBodyWork*);
+    requested: usize;
     declarations: vector(void*);
 }
 
@@ -100,7 +102,7 @@ fn sem_bodies_begin(c: SemanticContext*): SemanticBodyPipeline* {
 // creating new work. The owning coordinator calls this between joined pumps.
 export fn sem_bodies_admitted(c: SemanticContext*): usize {
     var state = sem_bodies_state(c);
-    return state == null ? 0 : state.window.length;
+    return state == null ? 0 : state.requested;
 }
 
 // A signature can exist for an unevaluated query without demanding its body.
@@ -2363,6 +2365,7 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
             && (failure == null || result.ordinal < failure.ordinal) { failure = result; }
         if !result.done && result.ordinal < first_pending { first_pending = result.ordinal; }
     }
+    sem_bodies_retire(state);
     // Early helper demand is ordered by execution, not source. Retain failures
     // on their receipts for the type consumer; ordinary body roots select the
     // earliest source diagnostic after its preceding continuations settle.
@@ -2386,6 +2389,17 @@ export fn sem_bodies_pump(c: SemanticContext*): SemanticPumpResult {
     }
     state.complete = true;
     return SemanticPumpResult.Complete;
+}
+
+// Every round looks at each body of the window several times. A finished one would stay there
+// for thousands of rounds, and a large program has thousands of them.
+fn sem_bodies_retire(state: SemanticBodyPipeline*): void {
+    var kept: usize = 0;
+    foreach (var result in &state.window) {
+        var succeeded = result.resource.error == WorkBudgetError.None && result.error.length == 0;
+        if !result.done || !result.calls_published || !succeeded { state.window.data[kept++] = result; }
+    }
+    state.window.length = kept;
 }
 
 // A signature's nominal type can publish before its fields/layout. Early
@@ -2545,6 +2559,7 @@ export fn sem_body_request(c: SemanticContext*, subject: void*): SemanticBodyWor
         && work_access(&c.queries, id, domain, SemanticAccess.Layout, 0, maxof(usize), WorkAccessMode.Read)
         && work_access(&c.queries, id, domain, SemanticAccess.TypeIndex, 0, maxof(usize), WorkAccessMode.Read)) { return null; }
     if !sem_work_push(c, subject, &state.window, result) { return null; }
+    state.requested++;
     if !sem_work_query(c, subject, work_seal(&c.queries, id) && work_demand(&c.queries, id)) { return null; }
     return result;
 }
