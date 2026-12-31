@@ -1,0 +1,45 @@
+import tower;
+import fixture;
+
+// The images that the shader starts with, and what every smaller level has to be.
+// Sums in another order give other bytes, because of the first four texels.
+fn seed(c: MipCase, data: f32*): void {
+    for (var i: usize = 0; i < chain_words(c); i++) { data[i] = Guard; }
+    for (var z: u32 = 0; z < ActiveLayers; z++) {
+        for (var y: u32 = 0; y < c.height; y++) {
+            for (var x: u32 = 0; x < c.width; x++) {
+                for (var k: u32 = 0; k < Channels; k++) {
+                    var i = ((z * c.height + y) * c.width + x) * Channels + k;
+                    var value = convert(f32, (17 * x + 23 * y + x * y + 97 * z + 113 * k) % 991);
+                    data[i] = value + (c.edit && z == 2 ? 8.0 : 0.0);
+                }
+            }
+        }
+    }
+    data[0] = 33554432.0; data[Channels] = 1.0;
+    data[c.width * Channels] = -33554432.0; data[(c.width + 1) * Channels] = 1.0;
+}
+
+fn reference(c: MipCase, data: f32*): void {
+    var start: usize = 0;
+    for (var level: u32 = 1; level < c.levels; level++) {
+        var next = start + mip_words(c, level - 1);
+        var width = c.width >> level; var height = c.height >> level;
+        var source_width = c.width >> (level - 1); var source_height = c.height >> (level - 1);
+        for (var layer: u32 = 0; layer < ActiveLayers; layer++) {
+            for (var y: u32 = 0; y < height; y++) {
+                for (var x: u32 = 0; x < width; x++) {
+                    for (var lane: u32 = 0; lane < Channels; lane++) {
+                        var i = start + convert(usize, ((layer * source_height + 2 * y) * source_width + 2 * x) * Channels + lane);
+                        var row = convert(usize, source_width * Channels);
+                        var upper = data[i] + data[i + convert(usize, Channels)];
+                        var three = upper + data[i + row];
+                        data[next + convert(usize, ((layer * height + y) * width + x) * Channels + lane)] =
+                            (three + data[i + row + convert(usize, Channels)]) * 0.25;
+                    }
+                }
+            }
+        }
+        start = next;
+    }
+}

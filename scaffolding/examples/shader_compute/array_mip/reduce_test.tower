@@ -1,0 +1,44 @@
+import tower;
+import library.testing;
+import cpu_images;
+import fixture;
+import reduce;
+import reference;
+
+// The shader's entry, compiled for the processor.
+fn shader_chain(c: MipCase): f32* {
+    var data = alloc(f32, chain_words(c)); assert(data != null);
+    seed(c, data); reduce_chain(c, data);
+    return data;
+}
+
+test() {
+    for (var variant: i32 = 0; variant < 3; variant++) {
+        var c = mip_case(variant); var count = chain_words(c);
+        var shader = shader_chain(c); defer free(shader);
+        var wanted = alloc(f32, count); assert(wanted != null); defer free(wanted);
+        seed(c, wanted); reference(c, wanted);
+        for (var i: usize = 0; i < count; i++) { assert(bits(u32, shader[i]) == bits(u32, wanted[i])); }
+        // A quarter of 2^25 + 1 - 2^25 + 1, added in this order.
+        assert(shader[mip_words(c, 0)] == 0.25);
+    }
+}
+
+// Other input in one layer changes this layer at every level, and nothing else.
+test() {
+    var c = mip_case(0);
+    var stock = shader_chain(c); defer free(stock);
+    var edited = shader_chain(mip_case(1)); defer free(edited);
+    var i: usize = 0;
+    for (var level: u32 = 0; level < c.levels; level++) {
+        var layer_words = mip_words(c, level) / convert(usize, Layers);
+        for (var layer: u32 = 0; layer < Layers; layer++) {
+            for (var word: usize = 0; word < layer_words; word++) {
+                assert(edited[i] == (layer == 2 ? stock[i] + 8.0 : stock[i]));
+                assert(layer < ActiveLayers || stock[i] == Guard);
+                i++;
+            }
+        }
+    }
+    assert(i == chain_words(c));
+}

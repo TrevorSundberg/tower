@@ -119,6 +119,8 @@ fn graphics(check: Check*): void {
         drawing(check, "gpu-device", "PASS GPU device");
         drawing(check, "gpu-screen", "PASS GPU screen");
     }
+    // The shader of an example with images of several layers, as a function for the processor.
+    native_tests(check, "devices/array-mip", "examples/shader_compute/array_mip/reduce_test.tower", 2, "");
 }
 fn device_shader(check: Check*, source: u8*, entry: u8*): void {
     set(check, "source", source); set(check, "entry", entry);

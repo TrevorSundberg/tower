@@ -33,10 +33,11 @@ from this checkout for the current checks. The ordered mip emits 3,320 bytes
 of SPIR-V and 2,328 bytes of WGSL. The linked kit above reproduces the
 earlier 15,612-byte and 6,519-byte modules. [Modules and device checks](../../../../docs/evidence/packed_vector_copies_d570a57e.tar.gz)
 
-The same `reduce.tower` compiles to an x86-64 object. The CPU fixture provides
-the three image operations and calls that entry for every output texel and
-the guard layer. `check_resident.sh` compares the complete CPU chain with the
-independent scalar oracle before checking Vulkan. [CPU image fixture](cpu.tower)
+The same `reduce.tower` also runs on the processor. [cpu_images.tower](cpu_images.tower)
+provides the three image operations and calls that entry for every output texel and
+the guard layer. The [test](reduce_test.tower), which every check runs, compares the
+complete chain with the independent scalar reference. `check_resident.sh` does the
+same before checking Vulkan.
 
 `build.sh` selects Vulkan SPIR-V or browser WGSL with the normal package
 driver. Both packages retain the checked entry name, device entry `main`,
@@ -122,11 +123,9 @@ export TOWERC="$out/compiler/tower"
 bash "$f/build.sh" "$out/site"
 bash "$f/check.sh" "$out/site"
 make -C "$out/site" -f "$f/Makefile" TARGET=x86_64-pc-linux-gnu API=vulkan
-for name in oracle edit_test; do
-    "$TOWERC" "$f/$name.tower" --target x86_64-pc-linux-gnu --jobs 1 \
-        --foundation "$S/foundation.tower" --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" \
-        --sysroot "${TOWER_SYSROOT:-/}" --depfile "$out/site/$name.d" -o "$out/site/$name"
-done
+"$TOWERC" "$f/oracle.tower" --target x86_64-pc-linux-gnu --jobs 1 \
+    --foundation "$S/foundation.tower" --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" \
+    --sysroot "${TOWER_SYSROOT:-/}" --depfile "$out/site/oracle.d" -o "$out/site/oracle"
 make -C "$out/site" -f "$f/Makefile" TARGET=wasm32-unknown-unknown mip.wasm
 cp "$f/webgpu.mjs" playground/src/{graphics-imports,host-bytes}.mjs "$out/site/"
 touch "$out/site/index.html"

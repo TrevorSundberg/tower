@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 sources=$(realpath "$here/../../..")
 src=$out/source
 mkdir "$src" "$out/build"
-cp "$here"/{fixture,oracle,reduce,vulkan,vulkan_level,vulkan_reduction}.tower "$src/"
+cp "$here"/{fixture,oracle,reference,reduce,vulkan,vulkan_level,vulkan_reduction}.tower "$src/"
 make_app=(make -C "$out/build" -f "$here/Makefile" "example=$src/" "sources=$sources")
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1
 export VK_LAYER_ENABLES=${VK_LAYER_ENABLES:+$VK_LAYER_ENABLES,}VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
@@ -76,7 +76,8 @@ for variant in 0 1 2; do cmp "$out/stock/$variant/vulkan.bin" "$out/remap/$varia
 cp "$here/reduce.tower" "$src/"
 
 # Change the independent reference before building the edited producer.
-sed -i -e 's/\* 0\.25;/* 0.125;/' -e 's/1048576000/1040187392/' "$src/oracle.tower"
+sed -i 's/\* 0\.25;/* 0.125;/' "$src/reference.tower"
+sed -i 's/1048576000/1040187392/' "$src/oracle.tower"
 predict eighth
 sed -i 's/0\.25/0.125/' "$src/reduce.tower"
 "${make_app[@]}" vulkan
@@ -89,7 +90,7 @@ if "${make_app[@]}" vulkan > "$out/refused.log" 2>&1; then echo 'accepted collid
 grep -F 'sampled and storage array bindings collide' "$out/refused.log"
 sha256sum -c "$out/eighth.sha256"
 
-cp "$here"/{reduce,oracle}.tower "$src/"
+cp "$here"/{reduce,reference,oracle}.tower "$src/"
 predict restored
 "${make_app[@]}" vulkan
 capture restored

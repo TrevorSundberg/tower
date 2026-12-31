@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run beside the oracle, resident Vulkan application and edit checker.
+# Run beside the oracle and the resident Vulkan application.
 set -euo pipefail
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 export VK_LAYER_VALIDATE_SYNC=1
@@ -16,4 +16,3 @@ for variant in 0 1 2; do
         sha256sum initial.bin expected.bin vulkan.bin
     )
 done
-./edit_test
