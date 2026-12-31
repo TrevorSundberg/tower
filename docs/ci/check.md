@@ -17,6 +17,7 @@ bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe --fou
 | --- | --- |
 | `check` | checks the files as they are now, also new ones that Git does not ignore |
 | `check NAME...` | only the steps whose names begin so, and what they need |
+| `check release` | builds and starts what only a release needs, see [Steps that run only when asked](#steps-that-run-only-when-asked) |
 | `check --list` | the names of all steps |
 | `check --times [NAME...]` | how long each step took when it last passed, the sums of the areas, and the longest chain of steps that wait for each other |
 | `check --fresh` | the same without results of earlier runs |
@@ -48,7 +49,13 @@ Each system has its own table. A mistake can stop the check on one of them alone
 
 A step runs again only when something changed that it depends on: its command, its environment, its program, or the contents of a file that it reads. These are the files that the row names (`run`, `reads`, `with`, `input`) and those that a compiler lists in its `depfile`. Contents decide, not times. After an undone edit the old result counts again, and what the step had made then comes back.
 
-So a step that reads a file without saying so is wrong: it would pass although that file changed. `check --strict NAME` finds such a step. It runs the step again in a folder in which all other files are missing. Use it for every new row. It does not see what a step reads outside of the project, such as in the system's folders.
+Three more things belong to every step:
+
+- **The check itself.** When the part of it that decides whether something passed or still counts changes, every step runs again. These files are listed in `judges()` in [digests.tower](../../scaffolding/check/digests.tower), and a row fails when one is forgotten there.
+- **The system.** After an update of Windows, of macOS or of Linux and its C library, every step runs again. [values.tower](../../scaffolding/check/values.tower) lists the files that tell.
+- **`{check}`**, for the many rows that start it. So its program has few modules, and a row fails when it gets another one.
+
+So a step that reads a file without saying so is wrong: it would pass although that file changed. `check --strict NAME` finds such a step. It runs the step again in a folder in which all other files are missing. Use it for every new row. It does not see what a step reads outside of the project, such as in the system's folders. A step with a `machine` gets only the files that its row names anyway. On Linux, where no machine stands between, `--strict` runs it again like all others, and elsewhere the last line names it.
 
 A program that looks through a folder ("every test below `tests/`") needs that folder in `reads`, or nobody notices a new file. `check --strict` finds this too, with a file `no_row_names_this_test` in each folder that the row does not name as a whole. A row with a `depfile` can give `{repo}` or `{scaffolding}` to its program without depending on all of it, because the depfile names what was read.
 
@@ -56,7 +63,15 @@ For a Tower test, `module_tests` in [build.tower](../../scaffolding/check/build.
 
 A test in Node that gives Tower modules to a compiler would need all of `scaffolding/` that way, and any change there would repeat it. `test_with_files`, beside `with_used`, names only what it uses. The test gets the list in `TOWER_TEST_SOURCES` and gives its compiler nothing else, so it fails if a module is missing there.
 
+A row with `always: true` runs in every check, because it looks at something that is no file, such as the graphics cards. Only when it finds something else do the steps run again that read what it made.
+
 A failure is never kept. If a step writes into the files under test, the whole run fails, the files are restored, and nothing of that run counts.
+
+## Steps that run only when asked
+
+Some things are only for a release, such as the compilers for other systems, and no other step needs them. Their rows have `asked: true` and names that begin with `release/`. A check leaves them out, and its last line names them. `check release` runs all of them, and `check --copy release=FOLDER` copies what they made when they have passed. Jenkins and the program that makes a release use the same word, so nothing is released that was not built and started.
+
+The check refuses the mark on a step that another one needs, and on one that stands for an old test in `parity/`.
 
 ## Results of other clones
 
@@ -123,7 +138,9 @@ What draws has two steps:
 - **"... on SwiftShader"** draws on the processor and gives the same result on every computer. SwiftShader comes with the browser of the tests.
 - **"... on every graphics card"** runs the same check on each card that the computer has. On a computer without one it says so and passes.
 
-Each of them prints `uses:` and the name of the device. If a program then draws on another one, the step fails. A new graphics driver changes no file of the project, so use `--fresh` after installing one.
+Each of them prints `uses:` and the name of the device. If a program then draws on another one, the step fails.
+
+The step `devices/graphics cards of this computer` runs in every check. It writes the cards and their drivers into `{build}/devices/cards.txt`, and the steps on every graphics card read that file. So they run again after a new driver or on another card. If the system has a card that Vulkan does not list, the end of the check says so, because nothing was tested on it.
 
 Drivers forgive a lot. So the programs that use Vulkan run with [Khronos' validation layer](https://github.com/KhronosGroup/Vulkan-ValidationLayers), which the check downloads. It looks at every call, and a step fails if one of them breaks a rule of Vulkan.
 
