@@ -1,4 +1,5 @@
 import tower;
+import library.byte_span;
 import library.bytes;
 import library.bytes_types;
 import library.program;
@@ -32,6 +33,11 @@ import values;
 //     {table} do systems STATE FOLDER
 //
 // Would the check start on every other system too? systems.tower explains that.
+//
+//     {table} do odd-folders FILES
+//
+// Would every row be right in a home folder with a space and an apostrophe in its name? FILES is
+// the real {repo}, because some rows depend on what is in it.
 
 // The whole table for this computer. `state` is the folder of this check.
 fn fill_table(check: Check*, state: u8*): bool {
@@ -67,8 +73,31 @@ fn look_at_every_system(words: vector(u8*)*): i32 {
     say_bytes(report.buffer.data, report.buffer.length);
     return fine ? 0 : 1;
 }
+var OddState: u8* = "/odd state/O'Brien";
+var OddTools: u8* = "/odd tools/O'Brien";
+fn try_odd_folders(files: u8*): i32 {
+    var check: Check = default;
+    if !common_values(&check, OddState) { return 2; }
+    set(&check, "repo", files); set(&check, "scaffolding", "{repo}/scaffolding"); set(&check, "tools", OddTools);
+    tools(&check);
+    areas(&check);
+    foreach (var &step in &check.steps) {
+        var lists: vector(u8*)*[4] = {&step.words, &step.reads, &step.makes, &step.environment};
+        foreach (var list in &lists) {
+            foreach (var word in list) {
+                for (var at: usize = 0; word[at] != 0; at++) {
+                    if !text_starts_with(word + at, "/odd") || text_starts_with(word + at, OddState) || text_starts_with(word + at, OddTools) { continue; }
+                    check_fault(&check, step.row.name, "a folder's name was split at its space:", word); break;
+                }
+            }
+        }
+    }
+    if check.faults.length != 0 { say_bytes(check.faults.data, check.faults.length); return 1; }
+    program_print("Every row keeps the names of folders whole");
+    return 0;
+}
 fn table_usage(): i32 {
-    program_print("Usage: table STATE, table do parity FOLDER [--all] [--unfinished], table do tested STATE INPUT..., or table do systems STATE FOLDER");
+    program_print("Usage: table STATE, table do parity FOLDER [--all] [--unfinished], table do tested STATE INPUT..., table do systems STATE FOLDER, or table do odd-folders FILES");
     return 2;
 }
 fn table_main(): i32 {
@@ -77,6 +106,7 @@ fn table_main(): i32 {
     if words.length >= 3 && words.data[0] == "do" && words.data[1] == "parity" { return compare_with_old_check(&words); }
     if words.length >= 3 && words.data[0] == "do" && words.data[1] == "tested" { return find_forgotten_tests(&words); }
     if words.length == 4 && words.data[0] == "do" && words.data[1] == "systems" { return look_at_every_system(&words); }
+    if words.length == 3 && words.data[0] == "do" && words.data[1] == "odd-folders" { return try_odd_folders(words.data[2]); }
     if words.length != 1 { return table_usage(); }
     var check: Check = default; var rows: Rows = default;
     if !fill_table(&check, words.data[0]) { return 2; }

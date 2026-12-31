@@ -6,8 +6,10 @@ import library.text_builder;
 import downloads;
 import steps;
 
+// The home folder of somebody can have such a name.
+var Tools: u8* = "/home of/O'Brien/tools";
 fn set_places(check: Check*, exe: u8*): void {
-    set(check, "tools", "/tools"); set(check, "build", "/build"); set(check, "self", "/check"); set(check, "check", "/helpers"); set(check, "exe", exe);
+    set(check, "tools", Tools); set(check, "build", "/build"); set(check, "self", "/check"); set(check, "check", "/helpers"); set(check, "exe", exe);
     set(check, "repo", "/no files"); set(check, "system", check.system == CheckSystem.Windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos");
 }
 // The rows for every system, not only for this one: whole addresses, whole checksums, and
@@ -22,7 +24,7 @@ fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
     foreach (var &step in &check.steps) {
         var words = step.words.data;
         if step.words.length < 3 || !span_equal(words[2], "download") { continue; }
-        assert(step.makes.length == 1 && span_equal(step.makes.data[0], words[3]) && text_starts_with(words[3], "/tools/"), "its folder");
+        assert(step.makes.length == 1 && span_equal(step.makes.data[0], words[3]) && text_starts_with(words[3], Tools), "its folder");
         for (var at: usize = 4; at < step.words.length; at++) {
             assert(at + 1 < step.words.length && text_starts_with(words[at], "https://"), words[at]);
             at++;
@@ -37,7 +39,7 @@ fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
     }
     assert(archives > 5, "archives");
     var names: u8*[13] = {"llvm", "clang", "node", "npm", "chromium", "spirv", "vulkan-layers", "wasi-sysroot", "wasi-builtins", "llvm-wasm", "qemu", "linux-libc", "gcc"};
-    foreach (var name in &names) { assert(text_starts_with(value_of(&check, name), "/tools/"), name); }
+    foreach (var name in &names) { assert(text_starts_with(value_of(&check, name), Tools), name); }
 }
 // A folder that is there already is used as it is.
 fn given_folder(): void {
@@ -62,16 +64,16 @@ fn first_case(system: CheckSystem, arm64: bool, given: u8*, list: u8*): Check {
 fn first_compilers(): void {
     var list = "# for each system\nwindows-x64 https://a/w.tar.gz 1111111111111111111111111111111111111111111111111111111111111111 abc\nlinux-x64 https://a/l.tar.gz 2222222222222222222222222222222222222222222222222222222222222222 abc\n";
     var linux = first_case(CheckSystem.Linux, false, null, list);
-    assert(linux.faults.length == 0 && linux.steps.length == 3 && span_equal(value_of(&linux, "first"), "/tools/first-22222222/tower"));
+    assert(linux.faults.length == 0 && linux.steps.length == 3 && span_equal(value_of(&linux, "first"), joined(Tools, "/first-22222222/tower")));
     // The same words as .githooks/check writes into .download.
-    var wanted: u8*[6] = {"/check", "do", "download", "/tools/first-22222222", "https://a/l.tar.gz", "2222222222222222222222222222222222222222222222222222222222222222"};
+    var wanted: u8*[6] = {"/check", "do", "download", joined(Tools, "/first-22222222"), "https://a/l.tar.gz", "2222222222222222222222222222222222222222222222222222222222222222"};
     assert(linux.steps.data[0].words.length == countof(wanted));
     for (var i: usize = 0 .. countof(wanted)) { assert(span_equal(linux.steps.data[0].words.data[i], wanted[i]), wanted[i]); }
     // Only the compiler gets the folder of LLVM's library.
     assert(linux.steps.data[1].environment.length == 1 && span_equal(linux.steps.data[1].environment.data[0], "LD_LIBRARY_PATH=/llvm/lib"));
     assert(linux.steps.data[2].environment.length == 0);
     var windows = first_case(CheckSystem.Windows, true, null, list);
-    assert(windows.faults.length == 0 && span_equal(value_of(&windows, "first"), "/tools/first-11111111/tower.exe") && windows.steps.data[1].environment.length == 0);
+    assert(windows.faults.length == 0 && span_equal(value_of(&windows, "first"), joined(Tools, "/first-11111111/tower.exe")) && windows.steps.data[1].environment.length == 0);
     var missing = first_case(CheckSystem.Linux, true, null, list);
     assert(span_contains({data: missing.faults.data, length: missing.faults.length}, "no compiler for linux-arm64"));
     var given = first_case(CheckSystem.MacOS, true, "/mine", list);

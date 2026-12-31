@@ -144,8 +144,6 @@ fn linked_by(check: Check*, compiler: ByteSpan, out: TextBuilder*): void {
     }
     check_fault(check, "site/editable compiler", "area_wasm has to come first, with a step", name);
 }
-fn quoted(out: TextBuilder*, path: u8*): void { out.text(" '").text(path).text("'"); }
-
 fn site_script(site: Site*, script: SiteScript): void {
     var check = site.check; var used = &site.used;
     var run: TextBuilder = default; var reads: TextBuilder = default;

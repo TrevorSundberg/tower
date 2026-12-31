@@ -175,9 +175,9 @@ fn metal_translator(check: Check*): void {
     set(check, "triple", "{own-triple}");
     unit(check, "packages/metal/translate", "examples/native_metal/translate.tower");
     set(check, "cross-path", check.system == CheckSystem.Windows ? "PATH={spirv}/bin;{llvm}/bin" : check.system == CheckSystem.Linux ? "LD_LIBRARY_PATH={spirv}/lib" : "DYLD_LIBRARY_PATH={spirv}/lib");
-    program(check, "packages/metal/translate", check.system == CheckSystem.Windows ? "packages/metal/translate core/runtime file:{spirv}/bin/spirv-cross-c-shared.dll"
-        : check.system == CheckSystem.Linux ? "packages/metal/translate core/runtime file:{spirv}/lib/libspirv-cross-c-shared.so.0"
-        : "packages/metal/translate core/runtime file:{spirv}/lib/libspirv-cross-c-shared.0.dylib");
+    program(check, "packages/metal/translate", check.system == CheckSystem.Windows ? "packages/metal/translate core/runtime file:{{spirv}/bin/spirv-cross-c-shared.dll"
+        : check.system == CheckSystem.Linux ? "packages/metal/translate core/runtime file:{{spirv}/lib/libspirv-cross-c-shared.so.0"
+        : "packages/metal/translate core/runtime file:{{spirv}/lib/libspirv-cross-c-shared.0.dylib");
 }
 
 // ---- Programs that draw with Direct3D 12 ----

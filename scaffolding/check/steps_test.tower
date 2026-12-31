@@ -64,11 +64,36 @@ test() {
 test() {
     var check = check_with_build();
     set(&check, "tools", "C:/tools");
-    step(&check, {name: "a/b", run: "x", makes: "out/one {tools}/two '/three four'", ..default});
+    step(&check, {name: "a/b", run: "x", makes: "out/one {tools}/two '{tools}/three four'", ..default});
     var made = &check.steps.data[0].makes;
     assert(check.faults.length == 0 && made.length == 3);
     assert(span_equal(made.data[0], "/work/build/out/one") && span_equal(made.data[1], "C:/tools/two"));
-    assert(span_equal(made.data[2], "/three four"));
+    assert(span_equal(made.data[2], "C:/tools/three four"));
+}
+
+// The check removes what a step makes. So the step can't name a place outside of its folders.
+test() {
+    var wrong: u8*[7] = {"/work/other", "/work", "/work/build", "/work/buildings/a", "{build}/../other", "C:/tools", "/three"};
+    foreach (var path in &wrong) {
+        var check = check_with_build();
+        set(&check, "tools", "C:/tools");
+        step(&check, {name: "a/b", run: "x", makes: path, ..default});
+        assert(check.faults.length != 0, path);
+    }
+}
+
+// Folders can have any name. A value stays whole, and a text can say an apostrophe.
+test() {
+    var check: Check = default;
+    set(&check, "state", "/home of/O'Brien"); set(&check, "build", "{state}/build"); set(&check, "tools", "/home of/O'Brien's tools");
+    step(&check, {name: "a/b", run: "{build}/run '{tools}/it''s' 'a''b' ''", makes: "{tools}/one {state}/two three", ..default});
+    assert(check.faults.length == 0, check.faults.data);
+    var words: u8*[4] = {"/home of/O'Brien/build/run", "/home of/O'Brien's tools/it's", "a'b", ""};
+    var makes: u8*[3] = {"/home of/O'Brien's tools/one", "/home of/O'Brien/two", "/home of/O'Brien/build/three"};
+    var planned = &check.steps.data[0];
+    assert(planned.words.length == countof(words) && planned.makes.length == countof(makes));
+    for (var i: usize = 0 .. countof(words)) { assert(span_equal(planned.words.data[i], words[i]), words[i]); }
+    for (var i: usize = 0 .. countof(makes)) { assert(span_equal(planned.makes.data[i], makes[i]), makes[i]); }
 }
 
 // A row has to say how one sees that the step ran.

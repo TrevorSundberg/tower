@@ -20,7 +20,8 @@ import used_files;
 //     NAME         a module or a library that is in the table already
 //     llvm         LLVM's library
 //     find:NAME    a function that the program looks up by its name while it runs
-//     file:PATH    a library of others, wherever it lies
+//     file:PATH    a library of others, wherever it lies: file:{{llvm}/lib/one.a. With both
+//                  braces the path stays one word, also when its folder has a space
 // A library may name other libraries, llvm, find:NAME and file:PATH too. Programs that link it
 // get them.
 // Unlike in a command, a {value} in a list may stand for several names.
@@ -426,16 +427,25 @@ fn link_part(check: Check*, step: u8*, word: u8*, linked: LinkedParts*): void {
         if member == null || member.source == null { link_part(check, step, inner, linked); }
     }
 }
+// A path as one word of a row, whatever its folders are called.
+fn quoted(out: TextBuilder*, path: u8*): void {
+    out.text(" '");
+    for (var i: usize = 0; path[i] != 0; i++) {
+        if path[i] == b'\'' || path[i] == b'{' { out.byte(path[i]); }
+        out.byte(path[i]);
+    }
+    out.text("'");
+}
 fn linked_files(linked: LinkedParts*, line: TextBuilder*): void {
     foreach (var &part in &linked.parts) {
         if !part.empty { line.text(" {build}/").text(part.name).text(part_ending(part)); }
     }
-    foreach (var path in &linked.files) { line.text(" ").text(path); }
+    foreach (var path in &linked.files) { quoted(line, path); }
 }
 // The same for {tower}, which links the programs that it compiles.
 fn linked_options(check: Check*, linked: LinkedParts*, line: TextBuilder*): void {
     foreach (var &part in &linked.parts) { if !part.empty { line.text(" --link {build}/").text(part.name).text(part_ending(part)); } }
-    foreach (var path in &linked.files) { line.text(" --link ").text(path); }
+    foreach (var path in &linked.files) { line.text(" --link"); quoted(line, path); }
     var windows = check.system == CheckSystem.Windows;
     foreach (var name in &linked.finds) { line.text(windows ? " --link /export:" : " --link -Wl,--export-dynamic-symbol=").text(name); }
     if linked.llvm && windows { line.text(" --link {llvm}/bin/LLVM-C.dll"); }

@@ -114,9 +114,10 @@ fn c_dialect(check: Check*, dialect: CDialect*, lists: CLists*): void {
         lists.gcc[cpp ? 1 : 0].text("0\t\t\t").text(wide ? "" : "-m32 -malign-double ").text(filled(check, null, "-std={c-name} -O{c-level} ../text/{c-text}.c -o {dialect}-{c-text}.s\n"));
         c_runs(check, "clang", i >= 2, wide, lists); c_runs(check, "gcc", i >= 2, wide, lists);
         if wide {
-            clang.text(filled(check, null, " {build}/c/text/{c-text}.c"));
-            lists.assembly.text(filled(check, null, " {build}/c/gcc-{c-language}/{dialect}-{c-text}.s"));
-            lists.objects.text(filled(check, null, " {build}/c/clang-{dialect}/{c-text}.o {build}/c/gcc/{dialect}-{c-text}.o"));
+            // {{build} stays {build}, which never splits a path.
+            clang.text(filled(check, null, " {{build}/c/text/{c-text}.c"));
+            lists.assembly.text(filled(check, null, " {{build}/c/gcc-{c-language}/{dialect}-{c-text}.s"));
+            lists.objects.text(filled(check, null, " {{build}/c/clang-{dialect}/{c-text}.o {{build}/c/gcc/{dialect}-{c-text}.o"));
         } else {
             c_narrow(check, "clang", strict(), " -malign-double -nostdlibinc -isystem {gcc}/headers -std={c-name} -O{c-level} -x {c-language} {build}/c/text/{c-text}.c -x none");
             c_narrow(check, "gcc", "", " {build}/c/gcc-{c-language}/{dialect}-{c-text}.s");
