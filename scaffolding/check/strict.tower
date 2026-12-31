@@ -241,10 +241,11 @@ fn add_strangers(strict: Strict*, index: usize): u8* {
 fn found_stranger(engine: Engine*, index: usize): bool {
     var work = &engine.work.data[index];
     var output = output_path(engine, work); defer free(output);
-    var text: ByteBuffer = default; defer bytes_dispose(&text);
-    if file_read_all(output, 1 << 30, &text) == 0 && span_contains({data: text.data, length: text.length}, stranger()) { return true; }
-    if work.list == NoList { return false; }
-    foreach (var number in &engine.results.lists.data[work.list].numbers) { if span_contains(file_path(engine.files, number), stranger()) { return true; } }
+    var written: u8*[2] = {output, work.plan.row.depfile};
+    foreach (var path in &written) {
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        if path != null && file_read_all(path, 1 << 30, &text) == 0 && span_contains({data: text.data, length: text.length}, stranger()) { return true; }
+    }
     return false;
 }
 
