@@ -3,6 +3,7 @@ import library.assertions;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.counted_abi;
 import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.timestamp_abi;
 import library.graphics.vulkan.shader_module;
 import more_abi;
 

@@ -14,6 +14,8 @@ struct VkQueryPoolCreateInfo {
 extern fn vkCreateQueryPool(device: VkDeviceHandle*, pCreateInfo: VkQueryPoolCreateInfo*,
     pAllocator: VkAllocationCallbacks*, pQueryPool: VkQueryPoolHandle**): i32;
 extern fn vkDestroyQueryPool(device: VkDeviceHandle*, queryPool: VkQueryPoolHandle*, pAllocator: VkAllocationCallbacks*): void;
+extern fn vkGetQueryPoolResults(device: VkDeviceHandle*, queryPool: VkQueryPoolHandle*, firstQuery: u32, queryCount: u32,
+    dataSize: usize, pData: void*, stride: u64, flags: u32): i32;
 extern fn vkCmdResetQueryPool(commandBuffer: VkCommandBufferHandle*, queryPool: VkQueryPoolHandle*,
     firstQuery: u32, queryCount: u32): void;
 extern fn vkCmdWriteTimestamp(commandBuffer: VkCommandBufferHandle*, pipelineStage: u32,

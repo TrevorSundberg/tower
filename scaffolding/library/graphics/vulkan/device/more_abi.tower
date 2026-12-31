@@ -7,7 +7,6 @@ import library.graphics.vulkan.presentation_abi;
 // vulkan_core.h, Copyright 2015-2022 The Khronos Group Inc.
 // SPDX-License-Identifier: Apache-2.0 (see ../readback_abi_license.txt).
 struct VkFramebufferHandle {}
-struct VkQueryPoolHandle {}
 struct VkLayerProperty { name: u8[256]; spec: u32; version: u32; description: u8[256]; }
 
 struct VkSamplerCreateInfo {
@@ -17,7 +16,6 @@ struct VkSamplerCreateInfo {
     minLod: f32; maxLod: f32; borderColor: u32; unnormalizedCoordinates: u32;
 }
 struct VkSemaphoreCreateInfo { sType: u32; pNext: void*; flags: u32; }
-struct VkQueryPoolCreateInfo { sType: u32; pNext: void*; flags: u32; queryType: u32; queryCount: u32; pipelineStatistics: u32; }
 
 struct VkAttachmentDescription {
     flags: u32; format: u32; samples: u32; loadOp: u32; storeOp: u32;
@@ -57,11 +55,6 @@ extern fn vkCreateSampler(device: VkDeviceHandle*, info: VkSamplerCreateInfo*, a
 extern fn vkDestroySampler(device: VkDeviceHandle*, sampler: VkSamplerHandle*, allocator: VkAllocationCallbacks*): void;
 extern fn vkCreateSemaphore(device: VkDeviceHandle*, info: VkSemaphoreCreateInfo*, allocator: VkAllocationCallbacks*, semaphore: VkSemaphoreHandle**): i32;
 extern fn vkDestroySemaphore(device: VkDeviceHandle*, semaphore: VkSemaphoreHandle*, allocator: VkAllocationCallbacks*): void;
-extern fn vkCreateQueryPool(device: VkDeviceHandle*, info: VkQueryPoolCreateInfo*, allocator: VkAllocationCallbacks*, pool: VkQueryPoolHandle**): i32;
-extern fn vkDestroyQueryPool(device: VkDeviceHandle*, pool: VkQueryPoolHandle*, allocator: VkAllocationCallbacks*): void;
-extern fn vkGetQueryPoolResults(device: VkDeviceHandle*, pool: VkQueryPoolHandle*, first: u32, count: u32, size: usize, data: void*, stride: u64, flags: u32): i32;
-extern fn vkCmdResetQueryPool(cmd: VkCommandBufferHandle*, pool: VkQueryPoolHandle*, first: u32, count: u32): void;
-extern fn vkCmdWriteTimestamp(cmd: VkCommandBufferHandle*, stage: u32, pool: VkQueryPoolHandle*, query: u32): void;
 extern fn vkCreateRenderPass(device: VkDeviceHandle*, info: VkRenderPassCreateInfo*, allocator: VkAllocationCallbacks*, pass: VkRenderPassHandle**): i32;
 extern fn vkDestroyRenderPass(device: VkDeviceHandle*, pass: VkRenderPassHandle*, allocator: VkAllocationCallbacks*): void;
 extern fn vkCreateFramebuffer(device: VkDeviceHandle*, info: VkFramebufferCreateInfo*, allocator: VkAllocationCallbacks*, framebuffer: VkFramebufferHandle**): i32;

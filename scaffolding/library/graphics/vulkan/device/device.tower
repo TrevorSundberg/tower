@@ -8,6 +8,7 @@ import library.graphics.gpu_device as persistent;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.counted_abi;
 import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.timestamp_abi;
 import calls;
 import more_abi;
 import system;
