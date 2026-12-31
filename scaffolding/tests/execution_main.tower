@@ -7,7 +7,7 @@ import .host.driver_request;
 import .host.driver_api;
 import .library.bytes_interface;
 import .library.bytes_types;
-import .library.text_builder;
+import .library.decimal_text;
 
 import .compiler.format_types;
 import .compiler.foundation_types;
@@ -50,6 +50,9 @@ import editor_observations;
 import backend_pointer_order_checks;
 import backend_signed_pointer_checks;
 
+// Not with text_builder, which brings a second library.bytes along for the CMake build.
+fn append_word(line: ByteBuffer*, word: u8*): void { execution_check(bytes_append(line, word, strlen(word)), "Line of a suite"); }
+
 // `test-declarations WORKERS PART` runs one part alone: the tests in sources and companion files,
 // or the refused fixtures for one pointer size. False if there is no such part.
 fn declared_tests(request: DriverRequest*, argc: i32, argv: u8**): bool {
@@ -61,10 +64,14 @@ fn declared_tests(request: DriverRequest*, argc: i32, argv: u8**): bool {
             if argc == 5 && (strcmp(argv[3], counts[i]) != 0 || strcmp(argv[4], parts[k]) != 0) { continue; }
             var width = convert(u32, k) * 4;
             var refused = execution_test_declaration_world(request, i == 0 ? 1 : 4, width);
-            var line: TextBuilder = default; defer line.dispose();
-            if width == 0 { line.text("Tests in sources and their companion files pass"); }
-            else { line.value(convert(u64, refused)).text(" fixtures refused for ").text(parts[k]).text(" byte pointers"); }
-            puts(line.text(", workers: ").text(counts[i]).c_text());
+            var number: DecimalText = default;
+            decimal_unsigned(&number[0], convert(u64, refused));
+            var line: ByteBuffer = default; defer bytes_dispose(&line);
+            if width == 0 { append_word(&line, "Tests in sources and their companion files pass"); }
+            else { append_word(&line, &number[0]); append_word(&line, " fixtures refused for "); append_word(&line, parts[k]); append_word(&line, " byte pointers"); }
+            append_word(&line, ", workers: "); append_word(&line, counts[i]);
+            execution_check(bytes_push(&line, 0), "Line of a suite");
+            puts(line.data);
             ran = true;
         }
     }
