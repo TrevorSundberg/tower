@@ -174,23 +174,25 @@ struct PageTests {
     uses: u8*;      // below the repository, by names that it puts together. A folder ends with "/"
     memory: u32;    // 0 is 2000
     threads: u32;   // 0 is 2
+    limit: u32;     // as in Step
     draws: bool;    // needs a graphics card, so it runs on each
 }
 
 // The tests of the website, one step for each file.
 fn website(check: Check*): void {
-    var plain = span_split("base64-late-reply bedrock c-source checked_graph_editor compiler-project compiler-threads completion contracts deployment diagnostic-delay dynamic-reload error-bubble execution export foundation foundation-upgrade hover interaction isolation-navigation landing module-input-errors nested-source-trace playground projects recording-coexistence roku script-module-imports source-trace stdout-edits structs target-defaults templates test-project ui_stability whole-program-temporal", " ");
+    var plain = span_split("base64-late-reply bedrock c-source checked_graph_editor compiler-threads completion contracts deployment diagnostic-delay dynamic-reload error-bubble execution export foundation foundation-upgrade hover interaction isolation-navigation landing module-input-errors nested-source-trace playground projects recording-coexistence roku script-module-imports source-trace stdout-edits structs target-defaults templates test-project ui_stability whole-program-temporal", " ");
     foreach (var &name in &plain) { website_tests(check, {name: check_copy(*name), ..default}); }
-    website_tests(check, {name: "compiler-first-edit", uses: "playground/src/compiler-runtime.mjs playground/src/llvm-host.mjs playground/src/fetch-bytes.mjs", memory: 3000, threads: 3, ..default});
+    website_tests(check, {name: "compiler-first-edit", uses: "playground/src/compiler-runtime.mjs playground/src/llvm-host.mjs playground/src/fetch-bytes.mjs", memory: 5000, threads: 3, ..default});
+    website_tests(check, {name: "compiler-project", memory: 3800, ..default});
     website_tests(check, {name: "dynamic-temporal", uses: "scaffolding/tests/whole_program_dynamic_fixture.tower scaffolding/tests/whole_program_dynamic/", ..default});
     website_tests(check, {name: "gpu-timestamps", draws: true, ..default});
     website_tests(check, {name: "graph_opcode_worker", uses: "scaffolding/bedrock.tower scaffolding/foundation.tower scaffolding/tower.tower scaffolding/library/platform.tower scaffolding/tests/whole_program_bulk_expression_fixture.tower", ..default});
-    website_tests(check, {name: "graphics-projects", uses: "scaffolding/examples/playground_indirect/ scaffolding/examples/playground_vertex_color/ scaffolding/examples/temporal_receipt/", memory: 2500, draws: true, ..default});
+    website_tests(check, {name: "graphics-projects", uses: "scaffolding/examples/playground_indirect/ scaffolding/examples/playground_vertex_color/ scaffolding/examples/temporal_receipt/", memory: 4000, limit: 3000, draws: true, ..default});
     website_tests(check, {name: "graphics_refusal", draws: true, ..default});
     website_tests(check, {name: "output-highlighting", uses: "playground/src/code-output.mjs", ..default});
     website_tests(check, {name: "retained-execution", uses: "scaffolding/examples/byte_inspector/", ..default});
     website_tests(check, {name: "script-compute", draws: true, ..default});
-    website_tests(check, {name: "temporal_receipt", uses: "scaffolding/examples/temporal_receipt/", ..default});
+    website_tests(check, {name: "temporal_receipt", uses: "scaffolding/examples/temporal_receipt/", memory: 2500, ..default});
     // A new file needs a row too. Without a copy of the repository only the names are wanted.
     var files: FileList = default; defer file_list_dispose(&files);
     if !directory_exists(value_of(check, "pages")) { return; }
@@ -215,5 +217,6 @@ fn website_tests(check: Check*, tests: PageTests): void {
     row.shows = " passed (";
     row.memory = tests.memory == 0 ? 2000 : tests.memory;
     row.threads = tests.threads == 0 ? 2 : tests.threads;
+    row.limit = tests.limit;
     if tests.draws { on_every_device(check, row); } else { on_swiftshader(check, row); }
 }
