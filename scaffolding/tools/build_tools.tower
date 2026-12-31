@@ -1,6 +1,8 @@
 import tower;
 import tool_process_linux;
 import tool_files_posix;
+import tool_streams_posix;
+import .library.byte_span;
 import .library.vector;
 import .library.bytes;
 import .library.bytes_types;
@@ -58,6 +60,20 @@ fn build_tool_outputs_safe(inputs: vector(u8*)*, outputs: vector(u8*)*): bool {
     return true;
 }
 
+// A tool that uses library.program has no main. It needs the backends of
+// host/tool_targets.tower, and the compiler links it as well.
+fn build_portable_tool(compiler: u8*, root: u8*, jobs: u8*, source: u8*, bedrock: u8*, foundation: u8*, executable: u8*, depfile: u8*): i32 {
+    var providers: ByteBuffer = default; defer bytes_dispose(&providers);
+    var args: vector(u8*) = default; defer vector_dispose(&args);
+    if !build_tool_path(&providers, root, "scaffolding/host/tool_targets.tower", "") { return convert(i32, BuildToolExit.Failure); }
+    var words: u8*[16] = {compiler, source, "--jobs", jobs, "--target", "x86_64-unknown-linux-gnu", "--bedrock", bedrock,
+        "--foundation", foundation, "--providers", providers.data, "-o", executable, "--depfile", depfile};
+    foreach (var &word in &words) { if !tool_process_argument(&args, *word) { return convert(i32, BuildToolExit.Failure); } }
+    var status = build_tool_run(&args);
+    if status == 0 { puts(executable); }
+    return status;
+}
+
 // Explicit inputs: verified compiler/linker, source checkout, output root
 // and compatible guest host object. The explicit compiler budget is validated by
 // tower's existing --jobs parser; the outer build owns process parallelism.
@@ -100,6 +116,11 @@ fn build_tool(compiler: u8*, root: u8*, output: u8*, runtime: u8*, jobs: u8*, na
     if !build_tool_outputs_safe(&inputs, &outputs) {
         build_tool_error("Build inputs must exist and output paths must be distinct from inputs and each other.\n");
         return convert(i32, BuildToolExit.Failure);
+    }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if !tool_read_file(source.data, 1048576, &text) { return convert(i32, BuildToolExit.Failure); }
+    if !span_contains({data: text.data, length: text.length}, "export fn main(") {
+        return build_portable_tool(compiler, root, jobs, source.data, bedrock.data, foundation.data, executable.data, depfile.data);
     }
     if !tool_process_argument(&args, compiler) || !tool_process_argument(&args, source.data) || !tool_process_argument(&args, "--library")
         || !tool_process_argument(&args, "--jobs") || !tool_process_argument(&args, jobs)

@@ -1,17 +1,16 @@
 import { build } from 'esbuild';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, copyFile, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { toolPath, tool } from './linux-tool.mjs';
+import { assetPackager } from './asset-packager.mjs';
 import { landingPage } from './landing-page.mjs';
 import { targets, targetInputs, processAssets } from '../src/targets.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = path.join(root, 'dist');
 const fullDeployment = process.env.TOWER_REQUIRE_BACKENDS === '1';
-const packager = process.env.TOWER_PLAYGROUND_ASSET_PACKAGER || path.posix.join(tool('bash',
-  [toolPath(path.join(root, 'scripts/build-bootstrap.sh')), '--tools', 'package_playground_assets'],
-  {encoding:'utf8', stdio:['ignore','pipe','inherit']}).trim(), 'package_playground_assets');
+const packager = assetPackager(path.join(root, '..'));
 // dist is generated output. Never publish stale optional backends/target packs.
 await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
@@ -150,9 +149,9 @@ const legacyBound = await Promise.all(['playground_vertex_color/draw.shader.json
   'shader_indirect/shaders/flat_fragment.tower'].map(async file =>
     [path.basename(file), await readFile(path.join(root, '../scaffolding/examples', file), 'utf8')]));
 await writeFile(path.join(dist, 'legacy-bound-stages.json'), JSON.stringify(legacyBound));
-const prepareArgs = [toolPath(dist), toolPath(path.join(root, '../scaffolding/examples'))];
+const prepareArgs = [dist, path.join(root, '../scaffolding/examples')];
 if (fullDeployment) prepareArgs.push('--first-edit');
-tool(packager, prepareArgs, {stdio:'inherit'});
+execFileSync(packager, prepareArgs, {stdio:'inherit'});
 if (fullDeployment) {
   const {collectFirstEdit} = await import('./package-first-edit.mjs');
   const {packageShaders} = await import('./package-shaders.mjs');
@@ -161,6 +160,6 @@ if (fullDeployment) {
   const results = await Promise.allSettled([collectFirstEdit(), packageShaders(dist, builtinModules)]);
   const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
   if (failures.length) throw new AggregateError(failures, 'Could not finish packaging the site');
-  tool(packager, [toolPath(dist)], {stdio:'inherit'});
+  execFileSync(packager, [dist], {stdio:'inherit'});
 }
 console.log(`Static playground built: ${dist} (LLVM module ${llvm ? 'included' : 'not built'})`);

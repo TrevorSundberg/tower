@@ -192,9 +192,10 @@ fn bootstrap_verify_copy(modules: vector(u8*)*, files: vector(BootstrapFile*)*, 
 fn bootstrap_source_hashes(input: BootstrapInputs*, files: vector(BootstrapFile*)*, out: ByteBuffer*): bool {
     var modules: vector(u8*) = default; defer vector_dispose(&modules);
     var inventory_name = "scaffolding/builtin_modules.txt";
-    if !builtin_modules_checked(input.repository, inventory_name, &modules) { return false; }
     var names: ByteBuffer = default; var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&names); defer bytes_dispose(&path); defer bytes_dispose(&source);
+    if !tool_join(&path, input.repository, inventory_name) || !tool_read_file(path.data, BuiltinInventoryLimit, &source)
+        || !builtin_modules_checked(&source, &modules) { return false; }
     if !bootstrap_git(input, "inputs", &names) || names.length == 0 || names.data[names.length - 1] != 0
         || !bootstrap_text(out, "{") { return false; }
     var tracked_inventory = false;

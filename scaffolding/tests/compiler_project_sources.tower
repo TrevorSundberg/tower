@@ -3,8 +3,10 @@ import utility_checks;
 import .tools.builtin_module_inventory;
 import .tools.compiler_project_files;
 import .tools.compiler_project_test_sources;
+import .library.bytes;
 import .library.bytes_types;
 import .library.vector;
+import .host.driver_files;
 import .backend.wasm_bytes;
 import .backend.wasm_names;
 import .backend.wasm_object_types;
@@ -14,7 +16,8 @@ extern fn exit(status: i32): void;
 fn check_builtin_sources(project: CompilerProjectFiles*): void {
     var modules: vector(u8*) = default;
     defer vector_dispose(&modules);
-    utility_check(builtin_modules_checked("scaffolding", "builtin_modules.txt", &modules)
+    var list: ByteBuffer = default; defer bytes_dispose(&list);
+    utility_check(driver_read_file("scaffolding/builtin_modules.txt", &list) && builtin_modules_checked(&list, &modules)
         && modules.length == convert(usize, project.builtin_count), "Built-in export differs from the compiler");
     for (var i: usize = 0 .. modules.length) {
         var name = modules.data[i];

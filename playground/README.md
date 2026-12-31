@@ -1207,9 +1207,11 @@ TOWER_TEST_WASM=/absolute/path/to/tower.wasm npm run test:node --prefix playgrou
 separately from the current fixture/resource sources. This selection includes
 LLVM, shared-thread, compiler-project and packaging checks as well as portable
 transport checks; those retain their own artifact/resource prerequisites and
-existing optional skips. `TOWER_TEST_LLVM_WASM` selects an existing LLVM reactor,
-and `TOWER_PLAYGROUND_ASSET_PACKAGER` selects an already built packaging tool to
-avoid an implicit tool build. The Tower IDE export gate remains `test:ide`.
+existing optional skips. `TOWER_TEST_LLVM_WASM` selects an existing LLVM reactor.
+[build_files.mjs](tests/build_files.mjs) lists the variables for everything else that
+a build makes for these tests. `TOWER_PLAYGROUND_ASSET_PACKAGER` selects an already
+built packaging tool. Without it the checked-in compiler for this computer builds one.
+The Tower IDE export gate remains `test:ide`.
 
 The counted-loop checks run their Tower assertions with the selected reactor's
 test entry. When comparing an older reactor that predates this entry, the same

@@ -4,21 +4,20 @@ import {mkdtemp, mkdir, cp, symlink, writeFile, readFile, rm, readdir} from 'nod
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {execFileSync, spawnSync} from 'node:child_process';
+import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
+import {assetPackager} from '../scripts/asset-packager.mjs';
 import {targets, processAssets} from '../src/targets.mjs';
 import {fetchBytes} from '../src/fetch-bytes.mjs';
 import {refreshStockSources} from '../src/projects.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
-const packager = process.env.TOWER_PLAYGROUND_ASSET_PACKAGER || path.join(execFileSync('bash',
-  [path.join(repository, 'playground/scripts/build-bootstrap.sh'), '--tools', 'package_playground_assets'],
-  {encoding:'utf8', stdio:['ignore','pipe','inherit']}).trim(), 'package_playground_assets');
+const packager = assetPackager(repository);
 test('deployment bundles remove stale backends, require complete packs and checksum all assets', async t => {
   const fixture = await mkdtemp(path.join(tmpdir(), 'tower-package-'));
   try {
-    for (const name of ['playground/scripts/build.mjs', 'playground/scripts/landing-page.mjs', 'playground/scripts/linux-tool.mjs', 'playground/scripts/package-first-edit.mjs', 'playground/scripts/package-shaders.mjs',
+    for (const name of ['playground/scripts/build.mjs', 'playground/scripts/landing-page.mjs', 'playground/scripts/asset-packager.mjs', 'playground/scripts/package-first-edit.mjs', 'playground/scripts/package-shaders.mjs',
       'playground/scripts/serve.mjs', 'playground/src', 'playground/index.html', 'playground/landing.html', 'playground/landing.css',
       'distribution/install.sh', 'distribution/install.ps1',
       'playground/style.css', 'playground/CNAME', 'playground/licenses', 'scaffolding/examples', 'scaffolding/bedrock.tower',
