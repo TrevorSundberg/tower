@@ -2,7 +2,6 @@ import tower;
 import library.byte_span;
 import library.text_builder;
 import library.vector;
-import steps;
 
 // Lines that a text must have or must not have, such as LLVM's form of a program or the names
 // in an object file. The first byte of a pattern says how many lines fit it: "+" at least one,

@@ -17,7 +17,7 @@ import used_files;
 // "FILE:LINE:COLUMN: test passed" for each block that ran, with the name of the file as seen
 // from the folder of the list. "FILE: test passed" stands for every block of a file.
 //
-//     {check} do tested LISTS SOURCES INPUT...
+//     {table} do tested-lists LISTS SOURCES INPUT...
 //
 // LISTS is a folder with such files, SOURCES the folder with all modules, both as full names
 // with "/". An INPUT is a file or folder in SOURCES whose blocks are read by another test, which
@@ -39,7 +39,7 @@ struct Tested {
     missed: usize;
 }
 
-fn tested(words: vector(u8*)*): i32 {
+fn tested_by_lists(words: vector(u8*)*): i32 {
     var result: Tested = default;
     var files: FileList = default; defer file_list_dispose(&files);
     var path: ByteBuffer = default; defer bytes_dispose(&path);

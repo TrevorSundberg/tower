@@ -10,6 +10,7 @@ import used_files;
 // The check itself: its table, its engine, and the programs that it starts others with.
 fn area_check(check: Check*): void {
     tool(check, "check/helpers", "check/helpers_main.tower");
+    look_at_helpers(check);
     tool(check, "check/process-tree", "tests/process_tree_conformance.tower");
     step(check, {name: "check/process trees", run: "{build}/check/process-tree{exe} {build}/check/process-tree{exe}",
         shows: "PASS process trees", ..default});
@@ -67,6 +68,17 @@ fn area_check(check: Check*): void {
         shows: "lines.tower has no line like fn no_such_function(", ..default});
     step(check, {name: "check/lines of a command", run: "{check} do output +42$ -43 -- {first} {scaffolding}/tests/driver_inputs/statement.tower --interpret", silent: true, ..default});
     first_compiler_files(check);
+}
+
+// Rows start {check} for small things, and all of them run again when it changes. So it may only use
+// these modules of the check, and never the engine or the table.
+fn look_at_helpers(check: Check*): void {
+    var used = span_split(with_used(check, "check/helpers", "scaffolding/check/helpers_main.tower"), " ");
+    foreach (var &path in &used) {
+        if !span_starts_with(*path, "{repo}/scaffolding/check/") { continue; }
+        var name = check_copy(span_slice(*path, text_length("{repo}/scaffolding/check/"), path.length)); defer free(name);
+        if !in_words("helpers_main.tower helpers.tower lines.tower", name) { check_fault(check, "check/helpers (program)", "every row that starts {check} would run again after a change of", name); }
+    }
 }
 
 // The files of judges(), so that one which is gone is a fault of the table. Another fault is a

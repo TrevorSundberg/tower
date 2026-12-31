@@ -15,8 +15,6 @@ import library.text_builder;
 import library.threads;
 import library.vector;
 import lines;
-import steps;
-import tested;
 
 // Small commands for rows of the table, in place of a shell's:
 //
@@ -38,13 +36,20 @@ import tested;
 //                                   for one that gets files from the network and knows their digests
 //     {check} do lines FILE PATTERN...    fails unless the lines of a file are as wanted, see lines.tower
 //     {check} do output PATTERN... -- COMMAND    the same for what a command prints
-//     {check} do tested LISTS SOURCES INPUT...    fails if a test block did not run, see tested.tower
 //
-// They print nothing when all is well. {check} is a program of its own, made from this file
-// alone, so that a changed row elsewhere does not run every step again that uses it.
+// They print nothing when all is well. {check} is a program of its own. When it changes, every step
+// runs again that uses it, and all that need what such a step makes. So it has no other module of
+// the check than lines.tower, and area_check.tower looks after that.
 //
 // {self} is the check program. It is there before any tool of others, because "{self} do download"
 // gets those. See fetch.tower. {table} is the program with the whole table. See table.tower.
+
+fn no_memory(): void { trap("There is no memory for this command", 0); }
+fn kept_text(text: ByteSpan): u8* {
+    var kept = text_copy(text);
+    if kept == null { no_memory(); }
+    return kept;
+}
 
 // words holds the name and its arguments. The result is the exit status.
 fn run_helper(words: vector(u8*)*): i32 {
@@ -64,8 +69,7 @@ fn run_helper(words: vector(u8*)*): i32 {
     if name == "again" { return run_again(words); }
     if name == "lines" && count > 2 { return lines_of_file(words.data[1], words.data[1], words, 2, count); }
     if name == "output" { return lines_of_command(words); }
-    if name == "tested" && count > 2 { return tested(words); }
-    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do join TO FROM..., do write FILE TEXT, do save FILE COMMAND..., do pack ARCHIVE FOLDER [-NAME...] [NAME= FILE...], do same LEFT RIGHT, do digests LIST FOLDER [PART], do without PATH TEXT..., do keep FILE... -- COMMAND, do again SECONDS... -- COMMAND, do lines FILE PATTERN..., do output PATTERN... -- COMMAND, or do tested LISTS SOURCES INPUT...");
+    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do join TO FROM..., do write FILE TEXT, do save FILE COMMAND..., do pack ARCHIVE FOLDER [-NAME...] [NAME= FILE...], do same LEFT RIGHT, do digests LIST FOLDER [PART], do without PATH TEXT..., do keep FILE... -- COMMAND, do again SECONDS... -- COMMAND, do lines FILE PATTERN..., or do output PATTERN... -- COMMAND");
     return 2;
 }
 fn report(problem: u8*): i32 {
@@ -76,7 +80,7 @@ fn report(problem: u8*): i32 {
 fn problem_with(what: u8*, path: u8*, why: u8*): u8* {
     var line: TextBuilder = default; defer line.dispose();
     line.text(what).text(" ").text(path).text(why[0] == 0 ? "" : ": ").text(why);
-    return check_copy(line.span());
+    return kept_text(line.span());
 }
 fn make_folder_of(path: u8*): void {
     var parent: ByteBuffer = default; defer bytes_dispose(&parent);
@@ -337,7 +341,7 @@ fn same_files(left: u8*, right: u8*): u8* {
     var line: TextBuilder = default; defer line.dispose();
     line.text(left).text(" and ").text(right).format(" differ at byte {}. They have {} and {} bytes")
         .value(convert(u64, at)).value(convert(u64, first.length)).value(convert(u64, second.length));
-    return check_copy(line.span());
+    return kept_text(line.span());
 }
 
 // Each line of the list has 64 digits, a space, a space or a star, and a path in the folder.
@@ -351,7 +355,7 @@ fn same_digests(list: u8*, folder: u8*, part: u8*): u8* {
     foreach (var &line in &lines) {
         if line.length < 67 || line.data[64] != b' ' || (line.data[65] != b' ' && line.data[65] != b'*') { return problem_with("This is no list of SHA-256 digests:", list, ""); }
         if !span_starts_with(span_slice(line, 66, line.length), part) { continue; }
-        var name = check_copy(span_slice(line, 66, line.length)); defer free(name);
+        var name = kept_text(span_slice(line, 66, line.length)); defer free(name);
         if !path_join(&path, folder, name) { no_memory(); }
         error = file_read_all(path.data, maxof(usize) - 1, &data);
         if error != 0 { return problem_with("Cannot read", path.data, file_error_text(error)); }

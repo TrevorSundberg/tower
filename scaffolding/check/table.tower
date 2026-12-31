@@ -12,7 +12,7 @@ import programs;
 import rows;
 import steps;
 import systems;
-import {tested_by_steps} from tested;
+import {tested_by_lists, tested_by_steps} from tested;
 import values;
 
 // The rows of all areas. They are a program of their own, because they change more often than the
@@ -29,6 +29,10 @@ import values;
 //     {table} do tested STATE INPUT...
 //
 // Does a step of this table run every test block in the sources? tested.tower explains that.
+//
+//     {table} do tested-lists LISTS SOURCES INPUT...
+//
+// The same for the lists in one folder.
 //
 //     {table} do systems STATE FOLDER
 //
@@ -97,7 +101,7 @@ fn try_odd_folders(files: u8*): i32 {
     return 0;
 }
 fn table_usage(): i32 {
-    program_print("Usage: table STATE, table do parity FOLDER [--all] [--unfinished], table do tested STATE INPUT..., table do systems STATE FOLDER, or table do odd-folders FILES");
+    program_print("Usage: table STATE, table do parity FOLDER [--all] [--unfinished], table do tested STATE INPUT..., table do tested-lists LISTS SOURCES INPUT..., table do systems STATE FOLDER, or table do odd-folders FILES");
     return 2;
 }
 fn table_main(): i32 {
@@ -105,6 +109,10 @@ fn table_main(): i32 {
     for (var i: usize = 0; program_argument(i, &word); i++) { if !vector_push(&words, check_copy({data: word.data, length: word.length})) { no_memory(); } }
     if words.length >= 3 && words.data[0] == "do" && words.data[1] == "parity" { return compare_with_old_check(&words); }
     if words.length >= 3 && words.data[0] == "do" && words.data[1] == "tested" { return find_forgotten_tests(&words); }
+    if words.length >= 4 && words.data[0] == "do" && words.data[1] == "tested-lists" {
+        var rest: vector(u8*) = {data: words.data + 1, length: words.length - 1, ..default};
+        return tested_by_lists(&rest);
+    }
     if words.length == 4 && words.data[0] == "do" && words.data[1] == "systems" { return look_at_every_system(&words); }
     if words.length == 3 && words.data[0] == "do" && words.data[1] == "odd-folders" { return try_odd_folders(words.data[2]); }
     if words.length != 1 { return table_usage(); }
