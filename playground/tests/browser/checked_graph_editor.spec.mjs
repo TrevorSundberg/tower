@@ -586,7 +586,7 @@ async function checkFilter(page,info,name,edits) {
 
 test('project ZIP reopens with its own checked Graph entry and stdin history', {tag:'@mobile-only'}, async ({page},info) => {
   test.setTimeout(120000);
-  const program = parser.replaceAll('evaluate_left','zip_left_operand');
+  const program = await source('./zip_expression.tower');
   const base = '(2+3)*(7-4)', changed = '(2+8)*(7-4)';
   const picker = page.locator('#project-kind');
   const toggle = page.locator('#whole-program-temporal');
