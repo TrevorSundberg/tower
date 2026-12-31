@@ -30,7 +30,7 @@ It works on a copy of the files, so you can go on editing. A second check of the
 
 ## A step
 
-[steps.tower](../../scaffolding/check/steps.tower) explains all fields. Each area of the project adds its rows in an `area_NAME.tower` next to it. A new `*.test.mjs` or `*.spec.mjs` in `playground/tests/` needs a row too:
+[steps.tower](../../scaffolding/check/steps.tower) explains all fields. Each area of the project adds its rows in an `area_NAME.tower` next to it. A new test needs a row too. If you forget it for a `*.test.mjs` or `*.spec.mjs` in `playground/tests/`, `check/tables of every system` names the file. If you forget it for a test block in a `.tower` file, `tests/all of them ran` does, the last step of a complete check.
 
 ```tower
 step(check, {name: "regex/suite", run: "{build}/core/parser-tests{exe} --suite regex", shows: "42 passed", ..default});

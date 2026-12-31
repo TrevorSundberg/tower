@@ -285,8 +285,8 @@ fn selected_file(check: Check*, row: SelectedTests*, name: u8*, count: u8*): voi
     line.text(" {tower} selected.tower --jobs 1 --foundation {scaffolding}/foundation.tower --target wasm32-unknown-unknown --emit object -o selected.o");
     line.text(" -- {build}/wasm/link{exe} --freestanding --no-entry --export=tower_main --allow-undefined-symbol=tower_trap");
     line.text(" --initial-memory=131072 --max-memory=").text(row.memory).text(" selected.o ").text(row.library).text(" -o selected.wasm");
-    test_with_files(check, "scaffolding/tests/run-guest-declarations.mjs scaffolding/tests/{tested}.tower scaffolding/tests/{tested}_test.tower scaffolding/tower.tower",
-        {name: "wasm/tests in {selected}", run: line_text(&line), shows: "{selected-count} Tower test(s) passed for .tower/tests/{selected}.tower on wasm32", ..default});
+    test_with_files(check, "scaffolding/tests/run-guest-declarations.mjs playground/tests/selected_test.mjs scaffolding/tests/{tested}.tower scaffolding/tests/{tested}_test.tower scaffolding/tower.tower",
+        {name: "wasm/tests in {selected}", run: line_text(&line), with: "TOWER_TESTED={build}/tested/wasm/{selected}", makes: "tested/wasm/{selected}", shows: "{selected-count} Tower test(s) passed for .tower/tests/{selected}.tower on wasm32", ..default});
 }
 
 // Links units and other libraries as {build}/wasm/NAME.wasm.

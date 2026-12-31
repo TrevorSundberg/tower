@@ -4,7 +4,6 @@ import ..examples.mandelbrot.fractal_test;
 import ..examples.pong.game_test;
 import ..examples.pong.platform_session_test;
 import ..examples.shader_compute.atlas_mip.reduction_test;
-import ..examples.shader_compute.grid.cpu_dispatch_test;
 import ..examples.shader_compute.temporal_halo.history.acceptance_test;
 import ..examples.shader_package.color.columns_test;
 import ..examples.tests.score_test;

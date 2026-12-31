@@ -22,6 +22,12 @@ fn area_library(check: Check*): void {
 // inputs are there to fail, and another test looks at how they do.
 fn forgotten_tests(check: Check*): void {
     set(check, "inputs", "scaffolding/tests/driver_inputs");
+    // "language/a wrong graph is noticed" does what the first one does.
+    set(check, "inputs", "{inputs} scaffolding/library/graph_components_wrong.tower");
+    // These belong to the old check and go with it. Other steps do the same: c/, linking/ and
+    // linkers/, and "workers/compiler: lifecycle".
+    set(check, "inputs", "{inputs} scaffolding/tests/driver_c_cases_test.tower scaffolding/tests/driver_c_downloads_test.tower scaffolding/tests/driver_c_validation_test.tower");
+    set(check, "inputs", "{inputs} scaffolding/tests/driver_linking_test.tower scaffolding/tests/semantic_lifecycle_checks_test.tower");
     step(check, {name: "tests/all of them ran", shows: "test blocks ran.", reads: "{repo} {build}/tested",
         run: "{table} do tested {state} {inputs} scaffolding/tests/test_declaration_inputs scaffolding/examples/tests/score.tower", ..default});
 }
@@ -111,8 +117,9 @@ fn interpreted_libraries(check: Check*): void {
 fn interpreted_once(check: Check*): void {
     var suite = "--test-suffix _ci_test.tower";
     // Some cannot be in a suite, because their file or one that it imports has a grammar of its
-    // own, or exports a function with the same name as another one.
-    var files: TestFile[15] = {
+    // own, exports a function with the same name as another one, or is a test as a whole: a suite
+    // runs only blocks.
+    var files: TestFile[20] = {
         {"tests/library_suites/language_suite", suite},
         {"tests/library_suites/graphics_suite", suite},
         {"tests/library_suites/tools_suite", suite},
@@ -121,8 +128,13 @@ fn interpreted_once(check: Check*): void {
         {"examples/increment_test", null},
         {"examples/mandelbrot/layout_test", null},
         {"examples/pong/scene_test", null},
+        {"examples/shader_compute/grid/cpu_dispatch_test", null},
+        {"examples/shader_package/history_lut/native_bloom_weight_oracle", null},
+        {"examples/shader_package/history_lut/native_present_weight_witness", null},
         {"library/graphics/metal/drawable_capture_test", null},
         {"library/graphics/metal/frame_encoding_test", null},
+        {"tests/fixed_float_vectors", null},
+        {"tests/frame_clock", null},
         {"tests/gpu_recording/d3d12_test", null},
         {"tests/gpu_recording/metal_arm64_test", null},
         {"tests/gpu_recording/vulkan_test", null},

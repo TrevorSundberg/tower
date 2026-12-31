@@ -80,4 +80,5 @@ fn areas(check: Check*): void {
     area_storage(check);
     area_memory(check);
     area_linking(check);
+    forgotten_tests(check);
 }

@@ -1,0 +1,139 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.hex_text;
+import library.sha256;
+import library.text_builder;
+import library.text_map;
+import library.vector;
+import order;
+import steps;
+
+// The lists of the tests that ran, and the test blocks of a module that are in none. tested.tower
+// says what the lines of a list mean, and where the lists and the modules come from.
+
+struct Tested {
+    ran: TextMap;               // "library/queue_test.tower:5", or with the digits of its text
+    files: TextMap;             // "library/queue_test.tower"
+    whole: TextMap;             // the files whose blocks ran all, or the digits of their texts
+    check: Check*;              // its steps can name a file. Null for the lists alone
+    blocks: usize;
+    missed: usize;
+    report: TextBuilder;        // a line for each block that nobody ran
+}
+
+fn put_name(names: TextMap*, name: ByteSpan): void { if !names.put(name.data, name.length, 1) { no_memory(); } }
+fn has_name(names: TextMap*, name: ByteSpan): bool { var found: u32 = 0; return names.get(name.data, name.length, &found); }
+
+// `folder` ends with "/". The names stay in memory for the maps.
+fn tested_list(result: Tested*, sources: ByteSpan, folder: ByteSpan, text: ByteSpan): void {
+    for (var i: usize = 0 .. text.length) { if text.data[i] == b'\\' { text.data[i] = b'/'; } }
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        if !span_ends_with(line, ": test passed") { continue; }
+        var end = line.length - text_length(": test passed");
+        var column = number_before(*line, end); var number = number_before(*line, column);
+        var length = column == end || number == column ? end : number;
+        var file = check_copy(span_slice(line, 0, length));
+        var path: ByteBuffer = default;
+        if file[0] == b'/' || file[1] == b':' || !relative_path(folder, file, &path) { path = {data: file, length: length, ..default}; }
+        var name: ByteSpan = {data: path.data, length: path.length};
+        if is_digest(file) { name = file; }
+        else if span_starts_with(name, sources) && name.length > sources.length && name.data[sources.length] == b'/' {
+            name = span_slice(name, sources.length + 1, name.length);
+        } else {
+            // A test that has to lie beside a file that a step makes is a copy.
+            var data: ByteBuffer = default; defer bytes_dispose(&data);
+            if file_read_all(path.data, maxof(usize) - 1, &data) != 0 { continue; }
+            name = text_digits({data: data.data, length: data.length});
+        }
+        put_name(&result.files, name);
+        if length == end { put_name(&result.whole, name); continue; }
+        var block: TextBuilder = default;
+        block.text(name).text(span_slice(line, number, column));
+        if block.failed { no_memory(); }
+        put_name(&result.ran, block.span());
+    }
+}
+fn is_digest(text: ByteSpan): bool {
+    for (var i: usize = 0 .. text.length) { if hex_value(text.data[i]) < 0 { return false; } }
+    return text.length == Sha256HexText;
+}
+var Sha256HexText: usize = 64;
+// The SHA-256 of a text, as text that stays in memory.
+fn text_digits(text: ByteSpan): ByteSpan {
+    var state: Sha256; sha256_init(&state);
+    if !sha256_update(&state, text.data, text.length) { trap("Too much to hash", 0); }
+    var digest = sha256_finish(&state);
+    var digits: u8[64]; sha256_hex(&digest, &digits[0]);
+    return check_copy({data: &digits[0], length: countof(digits)});
+}
+// Where ":123" begins that ends before `end`. That is `end` if there is no such number.
+fn number_before(line: ByteSpan, end: usize): usize {
+    var at = end;
+    while at != 0 && line.data[at - 1] >= b'0' && line.data[at - 1] <= b'9' { at--; }
+    return at != end && at > 1 && line.data[at - 1] == b':' ? at - 1 : end;
+}
+
+// A block begins with "test(" at the start of a line, or with an attribute in the line above. With
+// ";" at the end this is a call of a function that is named so. A file NAME_test.tower without a
+// block may be a test as a whole, with calls outside of functions.
+fn tested_module(result: Tested*, name: u8*, source: ByteSpan): void {
+    var lines = span_lines(source);
+    var number: u64 = 0;
+    var blocks = result.blocks;
+    var call: u64 = 0;
+    var above = false;
+    foreach (var &line in &lines) {
+        number++;
+        var begins = above ? number - 1 : number;
+        above = tested_call(line) && !span_ends_with(line, ";");
+        var at: usize = 0;
+        while at < line.length && line.data[at] == b' ' { at++; }
+        var rest = span_slice(line, at, line.length);
+        if (!span_starts_with(rest, "test(") && !span_starts_with(rest, "test (")) || span_ends_with(rest, ";") {
+            if at == 0 && call == 0 && tested_call(line) { call = number; }
+            continue;
+        }
+        result.blocks++;
+        if has_name(&result.whole, name) || tested_ran(result, name, begins) { continue; }
+        var digits = text_digits(source);
+        if has_name(&result.whole, digits) || tested_ran(result, digits, begins) { continue; }
+        tested_missed(result, name, number);
+    }
+    if blocks != result.blocks || call == 0 || !span_ends_with(name, "_test.tower") { return; }
+    result.blocks++;
+    var digits = text_digits(source);
+    if has_name(&result.files, name) || has_name(&result.files, digits) || (result.check != null && step_names_file(result.check, name)) { return; }
+    tested_missed(result, name, call);
+}
+// "name(" at the start of a line
+fn tested_call(line: ByteSpan): bool {
+    var end: usize = 0;
+    while end < line.length && ((line.data[end] >= b'a' && line.data[end] <= b'z') || line.data[end] == b'_') { end++; }
+    return end != 0 && end < line.length && line.data[end] == b'(';
+}
+fn tested_missed(result: Tested*, name: u8*, number: u64): void {
+    result.missed++;
+    result.report.text(name).text(":").value(number).text(": nobody runs this test\n");
+}
+fn tested_ran(result: Tested*, path: ByteSpan, number: u64): bool {
+    var key: TextBuilder = default; defer key.dispose();
+    key.text(path).text(":").value(number);
+    if key.failed { no_memory(); }
+    return has_name(&result.ran, key.span());
+}
+
+// Whether the command of a step names this file of the repository.
+fn step_names_file(check: Check*, name: u8*): bool {
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(value_of(check, "repo")).text("/").text(name);
+    if path.failed { no_memory(); }
+    foreach (var &planned in &check.steps) {
+        foreach (var word in &planned.words) { if span_equal(path.span(), word) { return true; } }
+    }
+    return false;
+}

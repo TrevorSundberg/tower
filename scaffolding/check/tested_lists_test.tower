@@ -1,0 +1,48 @@
+import tower;
+import library.byte_span;
+import library.testing;
+import library.text_builder;
+import steps;
+import tested_lists;
+
+// The digest of a text in a list stands for the file with this text. These are the ones of "test() {}\n"
+// and of nothing.
+test() {
+    var result: Tested = default;
+    var list: TextBuilder = default; defer list.dispose();
+    list.text("142e72eb84e19f6cbabde5420e7dc62de7f386aae53a6335b8a857a03a5ed676: test passed\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855: test passed\n");
+    tested_list(&result, "/r", "/b/tested/", list.span());
+    tested_module(&result, "a/one_test.tower", "test() {}\n");
+    assert(result.blocks == 1 && result.missed == 0);
+    tested_module(&result, "a/two_test.tower", "test() { }\n");
+    assert(result.blocks == 2 && result.missed == 1);
+}
+
+// Calls outside of functions are a test, or a program that a step makes. Another file whose path only
+// ends the same does not count.
+test() {
+    var check: Check = default;
+    set(&check, "build", "/b"); set(&check, "repo", "/r"); set(&check, "first", "/first");
+    step(&check, {name: "tools/one", run: "{first} {repo}/tools/one_test.tower -o {build}/one", makes: "one", ..default});
+    var result: Tested = {check: &check, ..default};
+    var source = "fn all(): void {}\nall();\n";
+    tested_module(&result, "tools/one_test.tower", source);
+    assert(result.blocks == 1 && result.missed == 0);
+    tested_module(&result, "tools/two_test.tower", source);
+    tested_module(&result, "one_test.tower", source);
+    assert(result.blocks == 3 && result.missed == 2);
+}
+
+// Where a block begins. The list has the line of its attribute, if that stands above it.
+test() {
+    var result: Tested = default;
+    var list: TextBuilder = default; defer list.dispose();
+    list.text("../../r/a/one.tower:3:1: test passed\n../../r/a/one.tower:7:1: test passed\n");
+    tested_list(&result, "/r", "/b/tested/", list.span());
+    var source = "import tower;\n\nuses(clock)\ntest() {\n    test(\"a call\", 1);\n}\ntest() {}\n";
+    tested_module(&result, "a/one.tower", source);
+    assert(result.blocks == 2 && result.missed == 0);
+    tested_module(&result, "a/two.tower", source);
+    assert(result.blocks == 4 && result.missed == 2);
+    assert(span_equal(result.report.span(), "a/two.tower:4: nobody runs this test\na/two.tower:7: nobody runs this test\n"));
+}

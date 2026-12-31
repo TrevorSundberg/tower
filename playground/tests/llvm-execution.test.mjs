@@ -168,6 +168,7 @@ async function openAssertions() {
   const inputs = files.filter(({path}) => backendTestPaths.has(path));
   for (const path of ['observations.tower', 'pipeline_test.tower', 'wasm_result_test.tower'])
     inputs.push({path, text:(await read(fixtures + path)).toString()});
+  assertionOptions.files = inputs;
 
   function field(context, key) {
     const name = guestString(context, key);

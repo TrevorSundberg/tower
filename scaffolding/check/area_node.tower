@@ -232,7 +232,8 @@ fn other_tests(check: Check*): void {
         makes: "node/native-compiled.wasm", depfile: "{build}/node/native-compiled.d", ..default});
     // Looks at the imports of every Tower file that the project has.
     step(check, {name: "node/module-path-names", run: "{node} --test-reporter=tap {repo}/playground/tests/module-path-names.test.mjs",
-        reads: "{scaffolding} {repo}/playground/src {repo}/playground/tests", with: "TOWER_TEST_WASM={build}/wasm/tower.wasm TOWER_NATIVE_BUILD={build}/core/registry",
+        reads: "{scaffolding} {repo}/playground/src {repo}/playground/tests", makes: "tested/node/module-path-names",
+        with: "TOWER_TEST_WASM={build}/wasm/tower.wasm TOWER_NATIVE_BUILD={build}/core/registry TOWER_TESTED={build}/tested/node/module-path-names",
         shows: "# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0", memory: 600, ..default});
     // The archive that a Roku player installs, and how to write one.
     module_tests(check, "node/ZIP files", "library/zip_archive_test.tower", "5 tests passed");

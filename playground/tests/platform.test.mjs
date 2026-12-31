@@ -130,7 +130,7 @@ async function runPlatformChecks(entry, programs, {expected, independent, canoni
     files.push({path:name + '.tower', text:await source('playground/src/' + name)});
   }
   const checks = await openTower({project:{files}, threads:{capacity:1}, imports});
-  try { runSelectedTest(checks, entry + '.tower', chunks, {suffix:'_browser_test.tower'}); }
+  try { runSelectedTest(checks, entry + '.tower', chunks, {files, suffix:'_browser_test.tower'}); }
   finally { closeExecution(); checks.close(); }
 }
 

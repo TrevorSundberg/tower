@@ -7,6 +7,7 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {files, loadTower, loadLLVM, executeWasm} from './compiler-fixtures.mjs';
 import {sourceLocation} from '../src/source-location.mjs';
+import {listTest} from './selected_test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (name, encoding) => readFile(new URL(name, root), encoding);
@@ -46,6 +47,10 @@ async function nativeCompiler() {
 }
 
 async function checkObservations(name, rows, count) {
+  await runObservations(name, rows, count);
+  listTest('.tower/compiler/semantic_control_cases/' + name + '.tower');
+}
+async function runObservations(name, rows, count) {
   const data = `import compiler.semantic_control_cases.${name};\nvar actual: Observations = ${literal(rows)};\n`;
   if (tower.exports.tw_exec_create_tests) {
     const entry = 'received.tower';

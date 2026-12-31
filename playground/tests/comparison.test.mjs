@@ -20,6 +20,6 @@ test('comparison waits for both terminal results and includes observable traps a
     imports:{compare_results},
   });
   // The owner is an ES module. Collect the explicit Tower entry on its own.
-  try { runSelectedTest(host, entry, 1, {suffix:'_browser_test.tower'}); }
+  try { runSelectedTest(host, entry, 1, {files, suffix:'_browser_test.tower'}); }
   finally { host.close(); }
 });

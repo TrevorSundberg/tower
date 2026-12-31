@@ -53,7 +53,7 @@ fn area_check(check: Check*): void {
     step(check, {name: "check/tables of every system", run: "{table} do systems {state} {scaffolding}/check/parity", reads: "{repo}",
         shows: "windows-x64: \nlinux-x64: \nlinux-arm64: \nmacos-x64: \nmacos-arm64: \nThe tables of all 5 systems are in order", ..default});
     step(check, {name: "check/folders with odd names", run: "{table} do odd-folders {repo}", shows: "Every row keeps the names of folders whole", ..default});
-    var modules = span_split("steps rows build digests order depfile used_files systems parity forgotten lines times first_run packages", " ");
+    var modules = span_split("steps rows build digests order depfile used_files systems parity forgotten tested_lists lines times first_run packages", " ");
     foreach (var &module in &modules) {
         set(check, "module", check_copy(*module));
         module_tests(check, "check/{module}", "check/{module}_test.tower", "passed for");
