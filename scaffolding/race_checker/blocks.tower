@@ -10,7 +10,8 @@ struct Block {
     path: u32;
     record: u32;    // of the thread, see threads.tower
     next: Block*;   // among the free ones
-    kind: u32;      // which list of free ones
+    freed_by: u32;  // the record of the thread that gave it back
+    kind: u8;       // which list of free ones
     free: bool;
 }
 

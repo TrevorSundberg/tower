@@ -2,6 +2,7 @@ import tower;
 import accesses;
 import blocks;
 import locks;
+import report;
 import syncs;
 import system;
 import threads;
@@ -39,21 +40,23 @@ fn heap_open(thread: RaceThread*, size: usize, where: u64): void* {
         if block == null { return null; }
         block_mark(bits(u64, block + 1));
     }
-    *block = {size: size, path: thread_path(thread, where), record: thread.record, kind: convert(u32, kind), ..default};
+    *block = {size: size, path: thread_path(thread, where), record: thread.record, kind: convert(u8, kind), ..default};
     memory_renew(thread, bits(u64, block + 1), size, block.path);
     return bits(void*, block + 1);
 }
 
-// The program gives a block back. That counts as a write of all of it. Returns false if the
-// block comes from code without checks. Then the system has to free it.
+// The program gives a block back. That counts as a write of all of it, and nobody may use it
+// from then on. Returns false if the block comes from code without checks. Then the system
+// has to free it.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserFree adapted
 fn heap_close(thread: RaceThread*, pointer: void*, where: u64): bool {
     var address = bits(u64, pointer);
     if !block_known(address) { return false; }
     var block = bits(Block*, pointer) - 1;
+    if block.free { report_freed_twice(thread, address, thread_path(thread, where)); return true; }
+    block.freed_by = thread.record;
     memory_release(thread, address, block.size, where);
-    if block.free { race_refuse("the program frees a block twice"); }
     if thread.held_count != 0 { locks_freed(thread, address, address + block.size, where); }
     syncs_forget(address, block.size);
     block.free = true;

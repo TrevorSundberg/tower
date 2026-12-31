@@ -11,14 +11,6 @@ import syncs;
 import system;
 import threads;
 
-// The checker looks for the current thread by its stack. Here `thread` is the one that runs.
-fn runs(thread: RaceThread*): void {
-    var here = bits(u64, stack_position());
-    scripted_system.low = here & ~convert(u64, 0xffff);
-    scripted_system.high = scripted_system.low + 0x10000;
-    for (var other = threads.all; other != null; other = other.next) { other.stack_size = 0; }
-    stack_enter(thread);
-}
 fn lock_at(number: u64): void* { return bits(void*, 0x7000000 + number * 16); }
 fn takes(first: u64, second: u64): void {
     lock_enter(lock_at(first), 0x123450011);

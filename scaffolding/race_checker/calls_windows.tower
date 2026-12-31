@@ -1,5 +1,6 @@
 import tower;
 import accesses;
+import buffers;
 import calls;
 import clocks;
 import heap;
@@ -10,7 +11,7 @@ import syncs;
 import system;
 import system_windows;
 
-// The functions of Windows by which threads start, end and order each other, and its heap.
+// The functions of Windows by which threads start, end and order each other, its heap and files.
 // tools/instrument_llvm.tower sends the calls of a checked program here.
 extern fn CreateThread(security: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void*;
 extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
@@ -26,6 +27,8 @@ extern fn SubmitThreadpoolWork(work: void*): void;
 extern fn WaitForThreadpoolWorkCallbacks(work: void*, cancel: i32): void;
 extern fn CloseThreadpoolWork(work: void*): void;
 extern fn HeapFree(heap: void*, flags: u32, pointer: void*): i32;
+extern fn ReadFile(file: void*, data: u8*, size: u32, done: u32*, position: void*): i32;
+extern fn WriteFile(file: void*, data: u8*, size: u32, done: u32*, position: void*): i32;
 
 export fn race_call_CreateThread(security: void*, stack: usize, entry: function(u32, void*), argument: void*, flags: u32, id: u32*): void* {
     var start = started_open(bits(void*, entry), argument, *return_place());
@@ -136,4 +139,15 @@ export fn race_call_HeapFree(heap: void*, flags: u32, pointer: void*): i32 {
 export fn race_call_HeapReAlloc(heap: void*, flags: u32, pointer: void*, size: usize): void* {
     if flags != 0 { race_refuse("HeapReAlloc has only its simplest form here"); }
     return heap_move(thread_now(), pointer, size, *return_place());
+}
+
+export fn race_call_ReadFile(file: void*, data: u8*, size: u32, done: u32*, position: void*): i32 {
+    var good = ReadFile(file, data, size, done, position);
+    // Without `done`, Windows reads later.
+    file_has_read(data, done == null ? size : *done, *return_place());
+    return good;
+}
+export fn race_call_WriteFile(file: void*, data: u8*, size: u32, done: u32*, position: void*): i32 {
+    file_writes(data, size, *return_place());
+    return WriteFile(file, data, size, done, position);
 }

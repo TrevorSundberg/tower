@@ -318,9 +318,9 @@ fn refuses(module: void*, names: u8*, defined: bool, reason: u8*): bool {
     return false;
 }
 
-// Our race checker has to see what starts, stops or orders threads, or gives memory a new
-// owner. calls_windows.tower, calls_linux.tower, calls_macos.tower and calls.tower in
-// scaffolding/race_checker define these names with the prefix.
+// Our race checker has to see what starts, stops or orders threads, gives memory a new owner,
+// or works with it without checks. calls_windows.tower, calls_linux.tower, calls_macos.tower,
+// calls.tower and buffers.tower in scaffolding/race_checker define these names with the prefix.
 fn rename_for_races(module: void*): void {
     var prefix = "race_call_";
     rename_calls(module, prefix, "CreateThread WaitForSingleObject WaitForMultipleObjects CloseHandle");
@@ -332,6 +332,8 @@ fn rename_for_races(module: void*): void {
     rename_calls(module, prefix, "pthread_barrier_init pthread_barrier_wait sem_post sem_wait sem_trywait");
     rename_calls(module, prefix, "dispatch_semaphore_wait dispatch_semaphore_signal os_unfair_lock_lock os_unfair_lock_unlock");
     rename_calls(module, prefix, "malloc calloc realloc free memcpy memmove memset");
+    rename_calls(module, prefix, "strlen strcmp strncmp strstr memcmp fread fwrite puts");
+    rename_calls(module, prefix, "read pread write pwrite ReadFile WriteFile");
 }
 fn refuses_races(module: void*): bool {
     // Nothing in Tower needs these so far. A checker that does not know them would report
@@ -342,7 +344,7 @@ fn refuses_races(module: void*): bool {
         || refuses(module, "EnterCriticalSection TryEnterCriticalSection SleepConditionVariableCS InitOnceExecuteOnce", false, unknown)
         || refuses(module, "SetEvent ReleaseSemaphore ReleaseMutex ExitThread", false, unknown)
         || refuses(module, "pthread_mutex_trylock pthread_mutex_timedlock pthread_cond_wait pthread_cond_timedwait", false, unknown)
-        || refuses(module, "pthread_rwlock_rdlock pthread_rwlock_wrlock pthread_spin_lock pthread_exit sem_timedwait", false, unknown)
+        || refuses(module, "pthread_rwlock_rdlock pthread_rwlock_wrlock pthread_spin_lock pthread_exit pthread_detach sem_timedwait", false, unknown)
         || refuses(module, "os_unfair_lock_trylock dispatch_async dispatch_sync dispatch_once", false, unknown)
         || refuses(module, "malloc calloc realloc free memcpy memmove memset", true,
             "The race checker calls this function itself, so leave out the module that defines it:");

@@ -55,6 +55,14 @@ fn cells_conflict(cell: u64, access: u64): bool {
     return (cell & access & CellBytes) != 0 && ((cell | access) & (CellWrite | CellPlain)) == (CellWrite | CellPlain);
 }
 
+// Memory that was given back at `path`. It looks like a write by somebody whom no thread knows
+// anything about, so whatever touches the memory later conflicts with it.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_shadow.h Shadow::FreedMarker adapted
+fn cell_freed(path: u32): u64 {
+    return CellBytes | CellWrite | CellPlain | CellWhen | (convert(u64, FreedSlot) << CellWhoShift) | (convert(u64, path) << CellWhereShift);
+}
+
 fn group_of(link: u64): u64* { return bits(u64*, link >>> CellWhenShift); }
 fn has_group(cell: u64): bool { return (cell & CellMark) != 0; }
 

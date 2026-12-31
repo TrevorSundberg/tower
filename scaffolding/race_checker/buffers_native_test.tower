@@ -1,0 +1,87 @@
+import tower;
+import .library.byte_span;
+import .library.testing;
+import buffers;
+import calls;
+import cells;
+import paths;
+import scripted_system;
+import shadow;
+import stacks;
+import system;
+import threads;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+
+// For which of the 64 bytes from `memory` on there is a record of `access`, which says who,
+// when and how. One bit for each.
+fn recorded(memory: void*, access: u64): u64 {
+    var found: u64 = 0;
+    for (var i: u64 = 0; i < 64; i++) {
+        var at = bits(u64, memory) + i;
+        var byte = convert(u64, 1) << (at & 7);
+        if cells_know(chunk_cells(chunk_open(at), at), access | byte) { found |= convert(u64, 1) << i; }
+    }
+    return found;
+}
+fn first_bytes(count: u64): u64 { return (convert(u64, 1) << count) - 1; }
+// The thread has read the first `count` bytes and has not written any.
+fn has_read(memory: void*, count: u64): bool {
+    var now = thread_now().now;
+    return recorded(memory, now | PlainRead) == first_bytes(count) && recorded(memory, now | PlainWrite) == 0;
+}
+struct Texts { left: u8[64]; right: u8[64]; }
+fn texts_open(texts: Texts*, left: u8*, right: u8*): void {
+    *texts = default;
+    copy(&texts.left[0], left, text_length(left));
+    copy(&texts.right[0], right, text_length(right));
+    memory_forget(bits(u64, texts), sizeof(Texts));
+}
+
+// The functions work as before, and the checker knows what they have read.
+test() {
+    var texts: Texts;
+    runs(thread_open(null, PathNone));
+    var left = &texts.left[0];
+    var right = &texts.right[0];
+    texts_open(&texts, "hello", "help");
+    assert(race_call_strlen(left) == 5 && has_read(left, 6), "a text ends with a zero");
+    texts_open(&texts, "hello", "help");
+    assert(race_call_strcmp(left, right) < 0 && has_read(left, 4) && has_read(right, 4), "up to the first difference");
+    texts_open(&texts, "hi", "hi");
+    assert(race_call_strcmp(left, right) == 0 && has_read(left, 3) && has_read(right, 3), "or to the end of both");
+    assert(race_call_strncmp(left, right, 60) == 0 && has_read(left, 3) && has_read(right, 3), "also with a limit behind it");
+    texts_open(&texts, "hello", "help");
+    assert(race_call_strncmp(left, right, 2) == 0 && has_read(left, 2) && has_read(right, 2), "but not beyond the limit");
+    texts_open(&texts, "a hello", "ell");
+    assert(race_call_strstr(left, right) == left + 3 && has_read(left, 6) && has_read(right, 4), "up to the end of what it finds");
+    texts_open(&texts, "hello", "a");
+    assert(race_call_strstr(left, right) == null && has_read(left, 6) && has_read(right, 2), "everything if it finds nothing");
+    texts_open(&texts, "hello", "help");
+    assert(race_call_memcmp(left, right, 7) != 0 && has_read(left, 7) && has_read(right, 7), "all of the memory");
+    texts_open(&texts, "One line of the test", "");
+    assert(race_call_puts(left) >= 0 && has_read(left, 21), "all that it prints");
+}
+
+// Files of the C library, and what the thread learns when it reads one.
+test() {
+    var texts: Texts;
+    var writer = thread_open(null, PathNone);
+    runs(writer);
+    texts_open(&texts, "", "");
+    // A thread cannot read more than there is, and the end of a file is nothing.
+    var nothing = fopen("/dev/null", "rb") ?? fopen("NUL", "rb");
+    assert(nothing != null && race_call_fread(&texts.left[0], 4, 8, nothing) == 0, "an empty file");
+    assert(has_read(&texts.left[0], 0), "fills nothing");
+    fclose(nothing);
+    var before = writer.now;
+    file_writes(&texts.left[0], 9, 0);
+    assert(recorded(&texts.left[0], before | PlainRead) == first_bytes(9), "the system reads what it writes to a file");
+    var reader = thread_open(null, PathNone);
+    runs(reader);
+    assert(reader.clock.times[writer.slot] < cell_when(before), "they have nothing to do with each other");
+    file_has_read(&texts.right[0], 11, 0);
+    assert(recorded(&texts.right[0], reader.now | PlainWrite) == first_bytes(11), "and fills memory with what it reads from one");
+    assert(reader.clock.times[writer.slot] == cell_when(before), "the second thread may have read what the first one wrote");
+}

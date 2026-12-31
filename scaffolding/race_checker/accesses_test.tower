@@ -88,6 +88,28 @@ test() {
     assert(heap_close(main, pointer, 0x123450022) && scripted_system.status == 0, "the block goes back");
     access_record(worker, address + 192, 8, CellPlain, 0x123450033, 0);
     assert(scripted_system.status == RaceFound, "the worker reads memory that was given back");
+    assert(span_contains(said(), "USE AFTER FREE: a thread uses memory that was given back to the heap.\n\nThis access: read of 8 bytes at 0x"), "what it is");
+    assert(span_contains(said(), "\n\nFreed by ") && (bits(Block*, pointer) - 1).freed_by == main.record, "who gave it back");
+    assert(span_contains(said(), "The memory is in a block of 200 bytes at 0x"), "the block");
+    for (var at: u64 = 0; at < 200; at += 8) {
+        say_nothing();
+        access_record(main, address + at, 1, 0, 0x123450033, 0);
+        assert(scripted_system.status == RaceFound, "nor may the thread that gave it back use any of it, in no way");
+    }
+    say_nothing();
+    access_record(main, address + 208, 8, CellPlain, 0x123450033, 0);
+    assert(scripted_system.status == 0, "what lies behind the block is not concerned");
+}
+
+// Whoever has used the memory before that must be known to be done.
+test() {
+    say_nothing();
+    var main = thread_open(null, PathNone);
+    var pointer = heap_open(main, 100, 0x123450011);
+    var worker = thread_open(main, PathNone);
+    access_record(worker, bits(u64, pointer) + 99, 1, CellPlain, 0x123450022, 0);
+    heap_close(main, pointer, 0x123450033);
+    assert(scripted_system.status == RaceFound && span_contains(said(), "DATA RACE"), "the main thread has not waited for the worker");
 }
 
 // The same memory goes out again for a size of the same kind, and starts empty for its owner.
@@ -117,5 +139,7 @@ test() {
     var pointer = heap_open(main, 24, 0x123450022);
     heap_close(main, pointer, 0x123450033);
     heap_close(main, pointer, 0x123450044);
-    assert(scripted_system.status == RaceUnable && span_contains(said(), "the program frees a block twice"), "the second time is a mistake");
+    assert(scripted_system.status == RaceFound && span_contains(said(), "FREED TWICE"), "the second time is a mistake");
+    assert(span_contains(said(), "program+0x44\n\nFreed by "), "where that is");
+    assert(span_contains(said(), "program+0x33\n\nThe memory is in a block of 24 bytes"), "and the first time");
 }

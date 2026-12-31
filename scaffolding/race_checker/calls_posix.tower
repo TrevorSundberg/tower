@@ -1,14 +1,19 @@
 import tower;
+import buffers;
 import calls;
 import clocks;
 import stacks;
 import started;
 import threads;
 
-// The start and the end of threads on Linux and macOS.
+// The start and the end of threads on Linux and macOS, and their files.
 // tools/instrument_llvm.tower sends the calls of a checked program here.
 extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
 extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn read(file: i32, data: u8*, size: usize): i64;
+extern fn pread(file: i32, data: u8*, size: usize, offset: i64): i64;
+extern fn write(file: i32, data: u8*, size: usize): i64;
+extern fn pwrite(file: i32, data: u8*, size: usize, offset: i64): i64;
 
 export fn race_call_pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32 {
     var start = started_open(bits(void*, entry), argument, *return_place());
@@ -32,4 +37,23 @@ export fn race_call_pthread_join(thread: usize, result: void**): i32 {
         started_leave(start);
     }
     return status;
+}
+
+export fn race_call_read(file: i32, data: u8*, size: usize): i64 {
+    var got = read(file, data, size);
+    if got >= 0 { file_has_read(data, convert(usize, got), *return_place()); }
+    return got;
+}
+export fn race_call_pread(file: i32, data: u8*, size: usize, offset: i64): i64 {
+    var got = pread(file, data, size, offset);
+    if got >= 0 { file_has_read(data, convert(usize, got), *return_place()); }
+    return got;
+}
+export fn race_call_write(file: i32, data: u8*, size: usize): i64 {
+    file_writes(data, size, *return_place());
+    return write(file, data, size);
+}
+export fn race_call_pwrite(file: i32, data: u8*, size: usize, offset: i64): i64 {
+    file_writes(data, size, *return_place());
+    return pwrite(file, data, size, offset);
 }

@@ -1,0 +1,82 @@
+import tower;
+import calls;
+import stacks;
+import syncs;
+import threads;
+
+// Functions of the C library and the system that read memory of the program or fill it. They
+// have no checks inside. tools/instrument_llvm.tower sends the calls of a checked program
+// here and to calls_posix.tower and calls_windows.tower.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc strlen, strcmp, strncmp, strstr, memcmp, fread, fwrite, puts, read, write adapted
+extern fn strlen(text: u8*): usize;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn strncmp(left: u8*, right: u8*, size: usize): i32;
+extern fn strstr(text: u8*, part: u8*): u8*;
+extern fn memcmp(left: u8*, right: u8*, size: usize): i32;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn puts(text: u8*): i32;
+
+export fn race_call_strlen(text: u8*): usize {
+    var length = strlen(text);
+    range(text, length + 1, PlainRead, *return_place());
+    return length;
+}
+// How many bytes of each text decide about their order.
+fn compared(left: u8*, right: u8*, size: usize): usize {
+    var same: usize = 0;
+    while same < size && left[same] == right[same] && left[same] != 0 { same++; }
+    return same < size ? same + 1 : size;
+}
+export fn race_call_strcmp(left: u8*, right: u8*): i32 {
+    var size = compared(left, right, ~convert(usize, 0));
+    range(left, size, PlainRead, *return_place());
+    range(right, size, PlainRead, *return_place());
+    return strcmp(left, right);
+}
+export fn race_call_strncmp(left: u8*, right: u8*, limit: usize): i32 {
+    var size = compared(left, right, limit);
+    range(left, size, PlainRead, *return_place());
+    range(right, size, PlainRead, *return_place());
+    return strncmp(left, right, limit);
+}
+export fn race_call_strstr(text: u8*, part: u8*): u8* {
+    var found = strstr(text, part);
+    var size = strlen(part);
+    range(part, size + 1, PlainRead, *return_place());
+    range(text, found == null ? strlen(text) + 1 : bits(usize, found) - bits(usize, text) + size, PlainRead, *return_place());
+    return found;
+}
+export fn race_call_memcmp(left: u8*, right: u8*, size: usize): i32 {
+    range(left, size, PlainRead, *return_place());
+    range(right, size, PlainRead, *return_place());
+    return memcmp(left, right, size);
+}
+export fn race_call_puts(text: u8*): i32 {
+    range(text, strlen(text) + 1, PlainRead, *return_place());
+    return puts(text);
+}
+export fn race_call_fwrite(data: u8*, size: usize, count: usize, file: void*): usize {
+    range(data, size * count, PlainRead, *return_place());
+    return fwrite(data, size, count, file);
+}
+export fn race_call_fread(data: u8*, size: usize, count: usize, file: void*): usize {
+    var got = fread(data, size, count, file);
+    range(data, size * got, PlainWrite, *return_place());
+    return got;
+}
+
+// What one thread writes to a file or a pipe, another one may read. The checker does not know
+// which of them belong together, so whoever reads something learns from all that has been written.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_fd.cpp FdAcquire, FdRelease concept
+var files: u64; // its address stands for all files
+fn file_writes(data: void*, size: usize, where: u64): void {
+    range(data, size, PlainRead, where);
+    sync_publish(thread_now(), bits(u64, &files));
+}
+fn file_has_read(data: void*, size: usize, where: u64): void {
+    range(data, size, PlainWrite, where);
+    sync_learn(thread_now(), bits(u64, &files));
+}

@@ -4,6 +4,7 @@ import cells;
 import clocks;
 import paths;
 import scripted_system;
+import system;
 import threads;
 
 // A thread takes over the place of an earlier one only if its starter knows that one's end.
@@ -49,4 +50,14 @@ test() {
     assert(thread.clock.times[slot] == LastTime - 1, "it knows all that it did in the old one");
     assert(record_of(slot, LastTime - 1).number == thread.number && record_at(thread.record).number == thread.number, "it is the same thread");
     assert(thread.record != record && threads.slots[slot].last == LastTime, "nobody gets the old place");
+}
+
+// The last place stands for freed memory, so no thread gets it.
+test() {
+    say_nothing();
+    for (var i: usize = 0; i < FreedSlot - 1; i++) { threads.slots[i].taken = true; }
+    threads.slot_count = FreedSlot - 1;
+    assert(thread_open(null, PathNone).slot == FreedSlot - 1 && scripted_system.status == 0, "the last but one");
+    thread_open(null, PathNone);
+    assert(scripted_system.status == RaceUnable, "there is no other one");
 }

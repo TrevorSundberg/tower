@@ -172,19 +172,44 @@ fn copy_all(argument: void*): void {
 }
 fn race_copy(): void { beside(copy_all, main_writes_byte); }
 
+// The C library and the system look at memory of the program, or fill it, and have no checks
+// inside. Here the text lies in the same memory that the other thread writes to.
+// See library/file_system.tower. Its module would bring a second copy of library/bytes.tower.
+extern fn file_open(path: u8*, file: void**, size: u64*): u32;
+extern fn file_read_at(file: void*, offset: u64, data: u8*, count: usize): u32;
+extern fn file_close(file: void*): void;
+fn write_first(argument: void*): void { bits(Shared*, argument).bytes[0] = 0; }
+fn main_prints_text(shared: Shared*): void { puts(&shared.bytes[0]); }
+fn race_printed_text(): void { beside(write_first, main_prints_text); }
+fn main_reads_file(shared: Shared*): void {
+    var file: void* = null;
+    var size: u64 = 0;
+    if file_open(program_file, &file, &size) != 0 { trap("The program cannot open its own file", 0); }
+    file_read_at(file, 0, &shared.bytes[0], sizeof(shared.bytes));
+    file_close(file);
+}
+fn race_file_buffer(): void { beside(write_first, main_reads_file); }
+var program_file: u8*;
+
 // A block of the heap that has moved from one owner to the next.
-struct Moved { memory: u64*; count: usize; }
+struct Moved { memory: u64*; done: u32; }
 var MovedBytes: usize = 20000;
-fn write_block(argument: void*): void { bits(Moved*, argument).memory[3] = 1; }
+fn write_block(argument: void*): void {
+    var moved = bits(Moved*, argument);
+    moved.memory[3] = 1;
+    __tsan_atomic32_store(&moved.done, 1, Relaxed);
+}
 fn use_block(moved: Moved*, joined: bool): Thread* {
     var thread = started(write_block, bits(void*, moved));
     if joined { thread_join(thread); return null; }
     return thread;
 }
-// The thread still has the old address when the main thread gives the memory back.
+// The main thread gives the memory back when the other one is done with it. But nothing
+// orders the two, so the thread could still be at it.
 fn race_freed_memory(): void {
     var moved: Moved = {memory: alloc(u64, MovedBytes / 8), ..default};
     var thread = use_block(&moved, false);
+    while __tsan_atomic32_load(&moved.done, Relaxed) == 0 { tower_atomic_relax(); }
     free(moved.memory);
     thread_join(thread);
 }
@@ -246,7 +271,7 @@ fn race_pool(): void {
     print(value);
 }
 
-// ---- Other mistakes with threads
+// ---- Other mistakes
 
 // Two threads take two gates in different orders. Here they do it one after the other, so
 // nobody has to wait forever.
@@ -287,6 +312,19 @@ fn freed_gate(): void {
     var gate = work_gate_open();
     work_gate_enter(gate);
     work_gate_close(gate);
+}
+
+// The main thread uses a block that it has given back, and gives one back twice.
+fn use_freed(): void {
+    var memory = alloc(u64, 4);
+    memory[2] = 1;
+    free(memory);
+    print(memory[2]);
+}
+fn free_twice(): void {
+    var memory = alloc(u64, 4);
+    free(memory);
+    free(memory);
 }
 
 // Nobody waits for the thread.
@@ -516,20 +554,23 @@ fn calm_pool(): void {
 
 struct Case { name: u8*; run: function(void); }
 export fn main(argc: i32, argv: u8**): i32 {
-    var cases: Case[32] = {
+    var cases: Case[36] = {
         {name: "plain", run: race_plain}, {name: "own-array", run: race_own_array}, {name: "one-lock", run: race_one_lock}, {name: "two-locks", run: race_two_locks},
         {name: "relaxed-store", run: race_relaxed_store}, {name: "relaxed-load", run: race_relaxed_load},
         {name: "relaxed-overwrite", run: race_relaxed_overwrite}, {name: "early-signal", run: race_early_signal},
         {name: "before-join", run: race_before_join}, {name: "last-byte", run: race_last_byte}, {name: "copy", run: race_copy},
+        {name: "printed-text", run: race_printed_text}, {name: "file-buffer", run: race_file_buffer},
         {name: "freed-memory", run: race_freed_memory}, {name: "freed-lock", run: race_freed_lock},
         {name: "reused-memory", run: race_reused_memory}, {name: "once", run: race_once}, {name: "pool", run: race_pool},
         {name: "turned-gates", run: turned_gates}, {name: "foreign-gate", run: foreign_gate}, {name: "same-gate", run: same_gate},
-        {name: "freed-gate", run: freed_gate}, {name: "lost-thread", run: lost_thread},
+        {name: "freed-gate", run: freed_gate}, {name: "used-after-free", run: use_freed}, {name: "freed-twice", run: free_twice},
+        {name: "lost-thread", run: lost_thread},
         {name: "calm-locks", run: calm_locks}, {name: "calm-nested-locks", run: calm_nested_locks}, {name: "calm-flag", run: calm_flag}, {name: "calm-counter", run: calm_counter},
         {name: "calm-signals", run: calm_signals}, {name: "calm-once", run: calm_once}, {name: "calm-start-and-join", run: calm_start_and_join},
         {name: "calm-readers", run: calm_readers}, {name: "calm-moved-blocks", run: calm_moved_blocks},
         {name: "calm-moved-stacks", run: calm_moved_stacks}, {name: "calm-pool", run: calm_pool}
     };
+    program_file = argv[0];
     if argc == 2 {
         foreach (var &item in &cases) { if span_equal(item.name, argv[1]) { item.run(); return 0; } }
     }

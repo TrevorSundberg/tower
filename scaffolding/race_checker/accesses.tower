@@ -69,16 +69,21 @@ fn memory_renew(thread: RaceThread*, address: u64, size: u64, path: u32): void {
         at = next;
     }
 }
-// The owner gives the memory back. That counts as a write, too. In a large block it leaves
-// out what no thread has used.
+// The owner gives the memory back. That counts as a write, too, and every later use is a
+// mistake. In a large block it leaves out what no thread has used.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryRangeFreed adapted
 //   Differs: LLVM checks only the first 1024 bytes of a block
 fn memory_release(thread: RaceThread*, address: u64, size: u64, where: u64): void {
+    var path = thread_path(thread, where);
     var end = address + size;
     for (var at = address; at < end; ) {
         var next = chunk_end(at, end);
-        if size <= LargeBlock || chunk_at(at) != null { access_record(thread, at, next - at, CellWrite | CellPlain, where, 0); }
+        var chunk = size > LargeBlock ? chunk_at(at) : chunk_open(at);
+        if chunk != null {
+            access_record(thread, at, next - at, CellWrite | CellPlain, where, path);
+            chunk_reset(chunk, at, next, cell_freed(path));
+        }
         at = next;
     }
 }

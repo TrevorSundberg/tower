@@ -59,8 +59,10 @@ Thread 1 was started by the main thread
 For memory of the heap it says who has allocated the block. `llvm-objdump` finds the place
 behind `program+`. Status 67 means that the checker cannot go on, with the reason.
 
-It reports other mistakes with threads in the same way:
+It reports other mistakes in the same way:
 
+- `USE AFTER FREE`, `FREED TWICE`: a thread uses a block of the heap that was given back, or
+  gives it back once more. The report names whoever gave it back first and whose it was.
 - `LOCKS IN DIFFERENT ORDERS`: one thread takes a lock while it holds another, and somewhere
   else the two are taken the other way round. Then both threads can wait for each other
   forever, also if that did not happen in this run.
@@ -70,15 +72,16 @@ It reports other mistakes with threads in the same way:
 
 What it does not see:
 
-- What the operating system and other libraries do with the program's memory, for example
-  `WriteFile` or LLVM. They cause no false reports either, because the program under the
-  checker has its own heap.
+- What the operating system and other libraries do with the program's memory, except in the
+  functions of [buffers.tower](../scaffolding/race_checker/buffers.tower) and `calls_*.tower`
+  beside it, for example `strlen`, `WriteFile` and `read`. Others, like LLVM, cause no false
+  reports, because the program under the checker has its own heap.
 - Fences without an address, and atomic operations on 16 bytes. Tower writes neither. A program
   with them does not link.
 - Functions by which threads order each other and that nobody has needed yet, like shared locks.
   `instrument_llvm` refuses a program that calls one, because the checker would report races
   that are none. Add them to `calls_windows.tower`, `calls_linux.tower` or `calls_macos.tower`.
-- More than 256 threads at once.
+- More than 255 threads at once. Then it ends with status 67.
 
 Its own tests are `*_test.tower` beside its modules.
 [race_programs.tower](../scaffolding/tests/race_programs.tower) has small programs with a race

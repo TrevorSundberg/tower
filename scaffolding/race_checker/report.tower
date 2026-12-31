@@ -5,7 +5,9 @@ import .library.hex_text;
 import .library.optimization;
 import blocks;
 import cells;
+import clocks;
 import paths;
+import shadow;
 import system;
 import threads;
 
@@ -108,12 +110,39 @@ fn put_start(record: ThreadRecord*): void {
     put_path(record.path);
 }
 
+// Who gave the memory back, where, and whose it was.
+fn put_freed(thread: RaceThread*, address: u64, path: u32): void {
+    var block = block_around(address);
+    if block != null {
+        put("Freed by "); put_thread(record_at(block.freed_by).number); put("\n");
+        put_path(path);
+        put_memory(address);
+        if block.freed_by != thread.record { put_start(record_at(block.freed_by)); }
+    } else { put("Freed here\n"); put_path(path); }
+    put_start(record_at(thread.record));
+}
+// The thread gives back a block for the second time, at `path`.
+fn report_freed_twice(thread: RaceThread*, address: u64, path: u32): void {
+    report_open("FREED TWICE: the program gives back a block that it gave back before.");
+    put("This time: "); put_thread(thread.number); put("\n");
+    put_path(path);
+    put_freed(thread, address, cell_where(chunk_cells(chunk_open(address), address)[0]));
+    report_close();
+}
+
 // `word` is the address of the 8 bytes that both cells are about. `access` came last and has
 // this address and size.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_report.cpp PrintReport, PrintMop, PrintLocation adapted
 [optimize(OptimizeCold | OptimizeNoInline)]
 fn report_race(thread: RaceThread*, word: u64, access: u64, earlier: u64, address: u64, size: u64): void {
+    if cell_who(earlier) == FreedSlot {
+        report_open("USE AFTER FREE: a thread uses memory that was given back to the heap.");
+        put_access("This access: ", access, address, size, thread.number);
+        put_freed(thread, word, cell_where(earlier));
+        report_close();
+        return;
+    }
     var other = record_of(cell_who(earlier), cell_when(earlier));
     var first = word;
     while (earlier & (convert(u64, 1) << (first & 7))) == 0 { first++; }

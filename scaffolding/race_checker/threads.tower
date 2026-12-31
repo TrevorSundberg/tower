@@ -86,7 +86,7 @@ fn slot_take(thread: RaceThread*, starter: u32, path: u32): void {
         slot++;
     }
     if slot == threads.slot_count {
-        if slot == SlotCount { race_refuse("256 places for threads are not enough. The program has too many at once, or they order each other too often"); }
+        if slot == FreedSlot { race_refuse("255 places for threads are not enough. The program has too many at once, or they order each other too often"); }
         threads.slot_count++;
     }
     threads.slots[slot].taken = true;

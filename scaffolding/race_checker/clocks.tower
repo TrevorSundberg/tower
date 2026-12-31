@@ -5,8 +5,10 @@ import tower;
 // with release. What another thread did at time T happened before a moment if the clock of
 // that moment holds T or more for that thread.
 //
-// Threads share SlotCount places in a clock, see threads.tower.
+// Threads share the places in a clock, see threads.tower. The last one belongs to nobody, so
+// nobody can know what happened there. See cell_freed.
 var SlotCount: usize = 256;
+var FreedSlot: usize = 255;
 struct Clock { length: usize; times: u32[SlotCount]; }
 
 // The owner of `clock` learns everything that `other` knows.

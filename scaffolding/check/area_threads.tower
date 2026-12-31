@@ -22,8 +22,9 @@ fn checker_tests(check: Check*): void {
             reads: "{scaffolding}/race_checker {scaffolding}/library {scaffolding}/host {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
             shows: "passed for", ..default});
     }
-    // The checker against a slow and simple one, in many random programs.
-    native_test_rows(check, {name: "threads/checker atomics", ..default}, "race_checker/atomics.tower", "--test-suffix _native_test.tower", 1, "");
+    // The checker against a slow and simple one, in many random programs, and its versions of
+    // functions of the C library.
+    native_test_rows(check, {name: "threads/checker as machine code", ..default}, "race_checker/buffers.tower", "--test-suffix _native_test.tower", 3, "");
 }
 
 // Small programs that race, or do not. The first ones must fail with a report about the two
@@ -35,13 +36,14 @@ struct CalmCase { name: u8*; prints: u8*; }
 fn race_programs(check: Check*, kind: u8*, report: u8*): void {
     add_part(check, {name: "threads/race-programs", source: "{scaffolding}/tests/race_programs.tower", newer: true, ..default});
     add_part(check, {name: "threads/once", source: "{scaffolding}/backend/target_once_{os}.tower", ..default});
+    add_part(check, {name: "threads/files", source: "{scaffolding}/host/files_{os}.tower", ..default});
     set(check, "once", check.system == CheckSystem.Windows ? "threads/once"
         : check.system == CheckSystem.Linux ? "threads/once find:backend_register_targets" : "threads/once find:backend_targets_once_entry");
-    checked_program(check, kind, "threads/race-programs", "threads/race-programs {once} core/clock core/threads core/memory");
+    checked_program(check, kind, "threads/race-programs", "threads/race-programs threads/files {once} core/clock core/threads core/memory");
     set(check, "report", report);
     // LLVM's checker goes on after a report unless it is told to stop.
     var with = span_equal(kind, "thread") ? "TSAN_OPTIONS=halt_on_error=1" : null;
-    var racing: RacingCase[16] = {
+    var racing: RacingCase[18] = {
         {name: "plain", one: "add_one", other: "main_adds_one"},
         {name: "own-array", one: "add_to_second", other: "race_own_array"},
         {name: "one-lock", one: "add_with_gate", other: "main_adds_one"},
@@ -52,6 +54,8 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
         {name: "before-join", one: "add_one", other: "main_reads"},
         {name: "last-byte", one: "write_across", other: "main_writes_byte"},
         {name: "copy", one: "copy_all", other: "main_writes_byte"},
+        {name: "printed-text", one: "write_first", other: "main_prints_text"},
+        {name: "file-buffer", one: "write_first", other: "main_reads_file"},
         {name: "freed-memory", one: "write_block", other: "race_freed_memory"},
         {name: "freed-lock", one: "enter_and_leave", other: "race_freed_lock"},
         {name: "reused-memory", one: "write_block", other: "race_reused_memory"},
@@ -66,12 +70,14 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
         step(check, {name: "threads/{kind} finds {case}", run: "{build}/{kind}/threads/race-programs{exe} {case}", with: with, status: 66,
             shows: "{report}\n{one}\n{other}", ..default});
     }
-    var mistakes: MistakeCase[5] = {
+    var mistakes: MistakeCase[7] = {
         {"turned-gates", "LOCKS IN DIFFERENT ORDERS", "ThreadSanitizer: lock-order-inversion", "take_gates\nturned_gates"},
         {"foreign-gate", "LOCK NOT HELD", "ThreadSanitizer: unlock of an unlocked mutex (or by a wrong thread)", "leave_gate"},
         {"freed-gate", "LOCK FREED", "ThreadSanitizer: destroy of a locked mutex", "freed_gate"},
+        {"used-after-free", "USE AFTER FREE", "ThreadSanitizer: heap-use-after-free", "use_freed"},
         {"lost-thread", "LOST THREAD", "ThreadSanitizer: thread leak", "lost_thread"},
-        // With LLVM's checker this program waits forever.
+        // LLVM's checker says nothing about the first one, and with it the second one waits forever.
+        {"freed-twice", "FREED TWICE", null, "free_twice"},
         {"same-gate", "LOCK TAKEN TWICE", null, "same_gate"}
     };
     foreach (var &case in &mistakes) {
