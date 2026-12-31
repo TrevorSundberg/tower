@@ -38,7 +38,7 @@ test() {
         unit(&check, "a/one", "one.tower");
         unit(&check, "a/two", "{build}/made/two.tower");
         set(&check, "both", "a/one a/two");
-        archive(&check, "a/all", "{both} llvm find:start");
+        archive(&check, "a/all", "{both} llvm find:start file:/other/library");
         unit(&check, "a/main", "main.tower");
         program(&check, "a/run", "a/main a/all");
         // On Windows, the linker and the start code of programs are steps too. On macOS, it is
@@ -55,7 +55,7 @@ test() {
         assert(all.reads.length == 2 && span_equal(all.reads.data[0], "/b/a/one.o") && span_equal(all.reads.data[1], "/b/a/two.o"));
         var run = planned(&check, "a/run (program)");
         // The program gets the library and what that brings, but not its modules again.
-        assert(has_word(run, "/b/a/main.o") && has_word(run, "/b/a/all.a") && !has_word(run, "/b/a/one.o"));
+        assert(has_word(run, "/b/a/main.o") && has_word(run, "/b/a/all.a") && has_word(run, "/other/library") && !has_word(run, "/b/a/one.o"));
         assert(span_equal(run.makes.data[0], system == CheckSystem.Windows ? "/b/a/run.exe" : "/b/a/run"));
         if system == CheckSystem.Windows {
             assert(has_word(run, "/b/core/link.exe") && has_word(run, "/b/core/start.o") && has_word(run, "/w/System32/ucrtbase.dll"));

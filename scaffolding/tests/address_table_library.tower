@@ -1,0 +1,12 @@
+import tower;
+
+// The linker fills in the addresses of a table. Where the system may start a program at another
+// address than planned, on Windows and macOS, it moves them, but only those that the linker listed.
+
+fn add(value: i32): i32 { return value + 3; }
+fn multiply(value: i32): i32 { return value * 3; }
+fn negate(value: i32): i32 { return -value; }
+
+var Functions: function(i32, i32)[3] = {add, multiply, negate};
+
+export fn table_call(which: usize, value: i32): i32 { return Functions[which](value); }

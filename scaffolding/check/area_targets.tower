@@ -60,3 +60,5 @@ fn target_unit(check: Check*, source: u8*, object: u8*, library: bool): void {
 }
 // The compiler's own folder has only a part of the library.
 fn of_this_tree(): u8* { return " --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower"; }
+// The compiler links programs itself, but Clang makes an object of their runtime.
+fn with_clang(): u8* { return " --cc {clang}"; }

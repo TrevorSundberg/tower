@@ -1,16 +1,40 @@
 import tower;
+import area_check;
 import area_targets;
 import build;
+import library.byte_span;
+import library.text_builder;
 import steps;
 
-// The small machines that run programs for Linux on every computer.
+// The small machines that run programs for Linux on every computer, and Tower's own linkers
+// on real objects of every target.
 
 fn area_linkers(check: Check*): void {
+    set(check, "here", check.arm64 ? "{os}-arm64" : "{os}-x64");
     tool(check, "check/emulator-checks", "check/emulator_checks.tower");
+    tool(check, "check/macho-facts", "check/macho_facts.tower");
     tool(check, "linkers/elf-link", "tests/elf_link_driver.tower");
+    tool(check, "linkers/elf-hosted", "tests/elf_hosted_driver.tower");
+    tool(check, "linkers/elf-arrays", "tests/elf_hosted_arrays.tower");
+    tool(check, "linkers/pe-link", "tests/pe_link_driver.tower");
+    tool(check, "linkers/macho-link", "tests/macho_link_driver.tower");
+    step(check, {name: "linkers/imports.tbd", run: "{build}/linkers/macho-link{exe} {build}/linkers/imports.tbd --imports", makes: "linkers/imports.tbd", ..default});
     tool(check, "check/loopback", "tests/loopback_conformance.tower");
     step(check, {name: "check/streams between programs", run: "{build}/check/loopback{exe}", shows: "PASS streams between programs", ..default});
     for_each_processor(check, linux_machine);
+    windows_loader(check);
+    for_each_processor(check, linux_static);
+    for_each_processor(check, linux_hosted);
+    for_each_processor(check, mac_images);
+    windows_images(check);
+    for_each_mode(check, compiler_images);
+    small_programs(check);
+    web_programs(check);
+    set(check, "triple", "{own-triple}");
+    programs_here(check);
+    // The compiler's images for Windows and macOS have the same bytes on every computer.
+    step(check, {name: "linkers/images have their known bytes", run: "{check} do digests {repo}/playground/tests/fixtures/linker_handoff/macho-linker.sha256 {build}/linkers/images ./cli-executables/",
+        silent: true, ..default});
 }
 
 // Sets {processor}, and {cpu} as targets call it. {triple} is this computer again afterwards.
@@ -20,6 +44,25 @@ fn for_each_processor(check: Check*, rows: function(void, Check*)): void {
     set(check, "processor", "arm64"); set(check, "cpu", "aarch64"); set(check, "apple-cpu", "arm64");
     rows(check);
     set(check, "triple", "{own-triple}");
+}
+// Without the optimizer, code is larger and needs other relocations.
+fn for_each_mode(check: Check*, rows: function(void, Check*)): void {
+    set(check, "mode", "optimized"); set(check, "mode-options", "");
+    rows(check);
+    set(check, "mode", "raw"); set(check, "mode-options", " --no-optimize");
+    rows(check);
+    set(check, "mode-options", "");
+}
+
+// {build}/linkers/NAME.o for {triple}, as {mode} says.
+fn linker_input(check: Check*, name: u8*, source: u8*, library: bool): void {
+    set(check, "object", name);
+    set(check, "object-source", source);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/{object-source}.tower --target {triple} --emit object --jobs 1");
+    line.text(library ? " --library" : "").text(value_of(check, "mode-options")).text(of_this_tree());
+    line.text(" -o {build}/linkers/{object}.o --depfile {build}/linkers/{object}.d");
+    step(check, {name: "linkers/{object}.o", run: line_text(&line), makes: "linkers/{object}.o", depfile: "{build}/linkers/{object}.d", ..default});
 }
 
 // A program without a C library for Linux and {processor}: {build}/NAME.
@@ -39,4 +82,240 @@ fn linux_machine(check: Check*): void {
         ? "{build}/check/emulator-checks{exe} linux-{processor} {qemu}/qemu-{cpu} {build}/check/emulator-probe-{processor} {build}/check/emulator-files-{processor}"
         : "{build}/check/emulator-checks{exe} linux-{processor} {qemu}/qemu-system-{cpu}{exe} {qemu}/share {linux-kernels}/vmlinuz-virt-{cpu} {build}/check/emulator-linux-{processor} {build}/check/emulator-probe-{processor} {build}/check/emulator-files-{processor}",
         folder: "{build}/check/emulator-files-{processor}", reads: check.system == CheckSystem.Linux ? null : "{qemu}", shows: "PASS programs in the emulator", memory: 800, alone: "emulator", ..default});
+}
+
+// Runs programs for Windows on any computer. They call its functions like those of Windows.
+fn windows_loader(check: Check*): void {
+    set(check, "triple", "x86_64-unknown-linux-gnu");
+    // Not bound_unit, because it is a program and no library.
+    module_unit(check, {name: "check/windows-loader", source: "check/windows_loader.tower", main: true,
+        names: "--windows ExitProcess --windows GetLastError --windows GetProcessHeap --windows GetStdHandle --windows HeapAlloc --windows HeapFree --windows HeapReAlloc --windows ReadFile --windows WriteFile --windows windows_check_stack", ..default});
+    step(check, {name: "check/windows-loader", makes: "check/windows-loader", shows: "Tower ELF image linked",
+        run: "{build}/linkers/elf-link{exe} {build}/check/windows-loader x64 1 {build}/check/windows-loader.o {build}/targets/{triple}-runtime.o", ..default});
+    set(check, "triple", "{own-triple}");
+}
+
+// Programs for Linux without a C library.
+fn linux_static(check: Check*): void {
+    set(check, "triple", "{cpu}-unknown-linux-gnu");
+    linker_input(check, "elf-library-{processor}", "elf_link_library", true);
+    for_each_mode(check, linux_static_program);
+}
+fn linux_static_program(check: Check*): void {
+    linker_input(check, "elf-program-{processor}-{mode}", "elf_link_program", false);
+    step(check, {name: "linkers/static Linux {processor}, {mode}", makes: "linkers/static-{processor}-{mode}", threads: 4,
+        run: "{build}/linkers/elf-link{exe} {build}/linkers/static-{processor}-{mode} {processor} 4 --checks {build}/linkers/elf-program-{processor}-{mode}.o {build}/targets/{triple}-runtime.o {build}/linkers/elf-library-{processor}.o",
+        shows: "ELF checked inputs, deterministic workers, cancellation and real overlap passed\nTower ELF image linked", ..default});
+    step(check, {name: "linkers/static Linux {processor}, {mode}, runs", run: "{build}/linkers/static-{processor}-{mode}",
+        machine: "linux-{processor}", prints: "42\n50\n42", ..default});
+}
+
+// Programs for Linux that load the C library while they start, linked by Tower and by LLD.
+fn linux_hosted(check: Check*): void {
+    set(check, "triple", "{cpu}-unknown-linux-gnu");
+    set(check, "libc", "{linux-libc}/{processor}/lib");
+    set(check, "loader", span_equal(value_of(check, "processor"), "arm64") ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2");
+    set(check, "loader-emulation", span_equal(value_of(check, "processor"), "arm64") ? "aarch64linux" : "elf_x86_64");
+    runtime_unit(check, "linkers/hosted-runtime-{processor}", "compiler/units/runtime_posix_library.tower",
+        "guest_runtime_allocate tower_allocate guest_runtime_reallocate tower_reallocate guest_runtime_deallocate tower_deallocate guest_runtime_trap tower_trap {printing} --exports private");
+    step(check, {name: "linkers/hosted-arrays-{processor}.o", run: "{build}/linkers/elf-arrays{exe} {processor} {build}/linkers/hosted-arrays-{processor}.o",
+        makes: "linkers/hosted-arrays-{processor}.o", ..default});
+    for_each_mode(check, linux_hosted_program);
+}
+fn linux_hosted_program(check: Check*): void {
+    linker_input(check, "hosted-program-{processor}-{mode}", "elf_hosted_program", true);
+    step(check, {name: "linkers/hosted Linux {processor}, {mode}", makes: "linkers/hosted-{processor}-{mode}", threads: 4,
+        run: "{build}/linkers/elf-hosted{exe} {build}/linkers/hosted-{processor}-{mode} {processor} 4 {libc}/Scrt1.o {libc}/crti.o {build}/linkers/hosted-program-{processor}-{mode}.o {build}/linkers/hosted-arrays-{processor}.o {build}/linkers/hosted-runtime-{processor}.o {libc}/libc.so.6 {libc}/libgcc_s.so.1 {libc}/crtn.o",
+        shows: "Tower hosted ELF image linked", ..default});
+    step(check, {name: "linkers/hosted Linux {processor}, {mode}, by LLD", makes: "linkers/hosted-{processor}-{mode}-lld",
+        run: "{llvm}/bin/ld.lld{exe} -m {loader-emulation} -pie --eh-frame-hdr --export-dynamic -dynamic-linker {loader} {libc}/Scrt1.o {libc}/crti.o {libc}/crtbeginS.o {build}/linkers/hosted-program-{processor}-{mode}.o {build}/linkers/hosted-arrays-{processor}.o {build}/linkers/hosted-runtime-{processor}.o {libc}/libc.so.6 {libc}/libgcc_s.so.1 {libc}/crtendS.o {libc}/crtn.o -o {build}/linkers/hosted-{processor}-{mode}-lld", ..default});
+    var programs: u8*[2] = {"hosted-{processor}-{mode}", "hosted-{processor}-{mode}-lld"};
+    foreach (var program in &programs) {
+        set(check, "hosted", program);
+        step(check, {name: "linkers/{hosted} runs", run: "{build}/linkers/{hosted} hosted", machine: "linux-{processor}",
+            with: "TOWER_HOSTED_CHECK=environment QEMU_LD_PREFIX={linux-libc}/{processor}", reads: "{linux-libc}/{processor}",
+            prints: "Tower hosted libc, unwind and dynamic export passed\nTower hosted fini order passed", ..default});
+    }
+}
+
+fn windows_images(check: Check*): void {
+    set(check, "triple", "x86_64-pc-windows-msvc");
+    linker_input(check, "pe-library", "pe_link_library", true);
+    for_each_mode(check, windows_image);
+    set(check, "triple", "{own-triple}");
+}
+fn windows_image(check: Check*): void {
+    linker_input(check, "pe-program-{mode}", "pe_link_program", false);
+    step(check, {name: "linkers/Windows x64, {mode}", makes: "linkers/windows-{mode}.exe", threads: 4,
+        run: "{build}/linkers/pe-link{exe} {build}/linkers/windows-{mode}.exe 4 --checks {build}/linkers/pe-program-{mode}.o {build}/targets/{triple}-runtime.o {build}/linkers/pe-library.o {build}/targets/kernel32.lib",
+        shows: "PE reader, archives, workers, overlap, cancellation and failures passed\nTower PE image linked", ..default});
+    windows_program(check, "linkers/Windows x64, {mode}, runs", "{build}/linkers/windows-{mode}.exe", "42\n50\n42");
+}
+// Runs a program for Windows x64 in every computer's small machine, and by itself on Windows.
+fn windows_program(check: Check*, name: u8*, program: u8*, prints: u8*): void {
+    set(check, "windows-row", name); set(check, "windows-program", program);
+    if check.system == CheckSystem.Windows { step(check, {name: "{windows-row}", run: "{windows-program}", prints: prints, ..default}); }
+    step(check, {name: "{windows-row} without Windows", run: "{build}/check/windows-loader {windows-program}", machine: "linux-x64", prints: prints, ..default});
+}
+
+// Programs for macOS. LLD's image of the same objects shows what Tower's has to mean.
+fn mac_images(check: Check*): void {
+    set(check, "triple", "{apple-cpu}-apple-macos11");
+    for_each_mode(check, mac_image);
+}
+fn mac_image(check: Check*): void {
+    set(check, "macho", "macho-{processor}-{mode}");
+    linker_input(check, "{macho}-program", "macho_link_program", false);
+    linker_input(check, "{macho}-library", "macho_link_library", true);
+    step(check, {name: "linkers/{macho}-library.a", run: "{llvm}/bin/llvm-ar{exe} rcs --format=darwin {build}/linkers/{macho}-library.a {build}/linkers/{macho}-library.o",
+        makes: "linkers/{macho}-library.a", ..default});
+    step(check, {name: "linkers/macOS {processor}, {mode}", makes: "linkers/images/{macho}/tower-{mode}", threads: 4,
+        run: "{build}/linkers/macho-link{exe} {build}/linkers/images/{macho}/tower-{mode} {processor} 4 --checks {build}/linkers/{macho}-program.o {build}/targets/{triple}-runtime.o {build}/linkers/{macho}-library.a {scaffolding}/targets/libSystem.tbd {build}/linkers/imports.tbd",
+        shows: "Mach-O archives, workers, overlap, cancellation, signatures and failures passed\nTower Mach-O image linked", ..default});
+    step(check, {name: "linkers/macOS {processor}, {mode}, by LLD", makes: "linkers/{macho}-lld",
+        run: "{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -e _main {build}/linkers/{macho}-program.o {build}/targets/{triple}-runtime.o {build}/linkers/{macho}-library.a {scaffolding}/targets/libSystem.tbd {build}/linkers/imports.tbd -o {build}/linkers/{macho}-lld", ..default});
+    step(check, {name: "linkers/macOS {processor}, {mode}, means what LLD's means",
+        run: "{build}/check/macho-facts{exe} {llvm}/bin/llvm-nm{exe} {llvm}/bin/llvm-objdump{exe} {llvm}/bin/llvm-readobj{exe} {build}/linkers/images/{macho}/tower-{mode} {build}/linkers/{macho}-lld",
+        shows: "FileType: Executable\n(undefined) external _malloc (from libSystem)\nBoth programs mean the same", ..default});
+    step(check, {name: "linkers/macOS {processor}, {mode}, is what the compiler links", silent: true,
+        run: "{check} do same {build}/linkers/images/{macho}/tower-{mode} {build}/linkers/images/cli-executables/cli-{processor}-{mode}", ..default});
+}
+
+// The compiler itself links two units for a target other than this computer.
+fn compiler_images(check: Check*): void {
+    compiler_image(check, "macho_link", "x86_64-apple-macos11", "cli-x64-{mode}", " --link {build}/linkers/imports.tbd");
+    compiler_image(check, "macho_link", "arm64-apple-macos11", "cli-arm64-{mode}", " --link {build}/linkers/imports.tbd");
+    compiler_image(check, "pe_link", "x86_64-pc-windows-msvc", "cli-windows-{mode}.exe", "");
+    windows_program(check, "linkers/cli-windows-{mode} runs", "{build}/linkers/images/cli-executables/cli-windows-{mode}.exe", "42\n50\n42");
+}
+fn compiler_image(check: Check*, fixture: u8*, target: u8*, name: u8*, options: u8*): void {
+    set(check, "fixture", fixture); set(check, "target", target); set(check, "image", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/{fixture}_program.tower --unit {scaffolding}/tests/{fixture}_library.tower --target {target}");
+    line.text(value_of(check, "mode-options")).text(" --jobs 1").text(with_clang()).text(options);
+    line.text(" -o {build}/linkers/images/cli-executables/{image} --depfile {build}/linkers/{image}.d");
+    step(check, {name: "linkers/{image}", run: line_text(&line), makes: "linkers/images/cli-executables/{image}", depfile: "{build}/linkers/{image}.d", ..default});
+}
+
+// Small programs for every system, made on any computer: once by the new compiler and its own
+// linkers alone, and once by LLD from the compiler's objects and {build}/targets.
+struct SmallProgram { name: u8*; source: u8*; links: u8*; prints: u8*; }
+fn small_programs(check: Check*): void {
+    small_programs_for(check, "linux", "x64", "x86_64-unknown-linux-gnu");
+    small_programs_for(check, "linux", "arm64", "aarch64-unknown-linux-gnu");
+    small_programs_for(check, "macos", "x64", "x86_64-apple-macos11");
+    small_programs_for(check, "macos", "arm64", "arm64-apple-macos11");
+    small_programs_for(check, "windows", "x64", "x86_64-pc-windows-msvc");
+}
+fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void {
+    var programs: SmallProgram[3] = {
+        // It and an archive call each other.
+        {"foreign", "tests/linking", "{build}/linkers/{target-system}/foreign.a", "33\ntrue\ntrue\n42\n42\n18446744073709551615\n0\ntrue\n5\n42"},
+        {"memory", "examples/memory", null, "5\n84\n42"},
+        {"collections", "examples/collections", null, "30\n20\n10\n10\n20\n30"}
+    };
+    set(check, "target-system", os);
+    set(check, "processor", processor);
+    set(check, "apple-cpu", span_equal(processor, "arm64") ? "arm64" : "x86_64");
+    set(check, "target-system", "{target-system}-{processor}");
+    set(check, "triple", triple);
+    target_unit(check, "tests/foreign_fixture", "linkers/{target-system}/foreign-functions", true);
+    step(check, {name: "linkers/{target-system}/foreign.a", run: "{llvm}/bin/llvm-ar{exe} rcsD {build}/linkers/{target-system}/foreign.a {build}/linkers/{target-system}/foreign-functions.o",
+        makes: "linkers/{target-system}/foreign.a", ..default});
+    var linux = span_equal(os, "linux");
+    foreach (var &program in &programs) { small_program(check, program, linux, span_equal(os, "windows")); }
+    if linux { return; }
+    // Here the system moves the addresses in the library's table when the program starts.
+    target_unit(check, "tests/address_table_library", "linkers/{target-system}/address-table", true);
+    var table: SmallProgram = {"table", "tests/address_table", "{build}/linkers/{target-system}/address-table.o", "17\n42\n-14"};
+    small_program(check, &table, linux, span_equal(os, "windows"));
+}
+fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bool): void {
+    set(check, "small", program.name);
+    set(check, "small-source", program.source);
+    set(check, "small-file", windows ? "{small}.exe" : "{small}");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/{small-source}.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small-file} --depfile {build}/linkers/{target-system}/{small}.d").text(with_clang());
+    if program.links != null { line.text(" --link ").text(program.links); }
+    // Otherwise the compiler takes the C library of this computer, if it has one.
+    if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
+    step(check, {name: "linkers/{target-system}/{small-file}", run: line_text(&line), makes: "linkers/{target-system}/{small-file}", depfile: "{build}/linkers/{target-system}/{small}.d",
+        reads: linux ? "{linux-libc}/{processor}" : null, ..default});
+    runs_there(check, "linkers/{target-system}/{small-file}", program.prints);
+    target_unit(check, program.source, "linkers/{target-system}-lld/{small}", false);
+    line.clear();
+    line.text(linux ? "{llvm}/bin/ld.lld{exe} -static --build-id=none -e _start -o {build}/linkers/{target-system}-lld/{small-file}"
+        : windows ? "{llvm}/bin/lld-link{exe} /nologo /entry:mainCRTStartup /subsystem:console /machine:x64 /timestamp:0 /out:{build}/linkers/{target-system}-lld/{small-file} {build}/targets/kernel32.lib"
+        : "{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -e _main -o {build}/linkers/{target-system}-lld/{small-file} {build}/targets/libSystem.tbd");
+    line.text(" {build}/linkers/{target-system}-lld/{small}.o {build}/targets/{triple}-runtime.o");
+    if program.links != null { line.text(" ").text(program.links); }
+    step(check, {name: "linkers/{target-system}-lld/{small-file}", run: line_text(&line), makes: "linkers/{target-system}-lld/{small-file}", ..default});
+    runs_there(check, "linkers/{target-system}-lld/{small-file}", program.prints);
+}
+// Runs a program for {target-system}. Those for Linux and Windows run on every computer, those for
+// macOS on a Mac.
+fn runs_there(check: Check*, program: u8*, prints: u8*): void {
+    set(check, "there", program);
+    if span_starts_with(value_of(check, "target-system"), "linux-") {
+        step(check, {name: "{there} runs", run: "{build}/{there}", machine: "{target-system}", prints: prints,
+            with: "QEMU_LD_PREFIX={linux-libc}/{processor}", reads: "{linux-libc}/{processor}", ..default});
+    } else if span_starts_with(value_of(check, "target-system"), "windows-") {
+        windows_program(check, "{there} runs", "{build}/{there}", prints);
+    } else if span_equal(value_of(check, "target-system"), value_of(check, "here")) {
+        step(check, {name: "{there} runs", run: "{build}/{there}", prints: prints, ..default});
+    }
+}
+
+// Programs for this computer, compiled like anybody does it: without a word about the target.
+fn programs_here(check: Check*): void {
+    program_here(check, "storage", "tests/storage", null, "true\ntrue\n10\n84\ntrue\n0\ntrue\n16\ntrue\ntrue\n42\n200\ntrue\n597\n42\nfalse\n200");
+    program_here(check, "platform", "tests/platform", null, "hello from Tower\n17\n-1");
+    program_here(check, "forward", "tests/forward", null, "42");
+    program_here(check, "memory", "examples/memory", null, "5\n84\n42");
+    target_unit(check, "library/storage", "linkers/here/storage-library", true);
+    // LLVM is a library that others have built.
+    set(check, "library-path", check.system == CheckSystem.Windows ? "PATH={llvm}/bin" : check.system == CheckSystem.Linux ? "LD_LIBRARY_PATH={llvm}/lib" : "DYLD_LIBRARY_PATH={llvm}/lib");
+    program_here(check, "llvm", "tests/llvm_c", check.system == CheckSystem.Windows ? "{llvm}/bin/LLVM-C.dll" : check.system == CheckSystem.Linux ? "{llvm}/lib/libLLVM.so" : "{llvm}/lib/libLLVM.dylib", "42");
+}
+fn program_here(check: Check*, name: u8*, source: u8*, links: u8*, prints: u8*): void {
+    set(check, "small", name);
+    set(check, "small-source", source);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/{small-source}.tower -o {build}/linkers/here/{small}{exe} --depfile {build}/linkers/here/{small}.d");
+    line.text(with_clang());
+    if links != null { line.text(" --link ").text(links); }
+    step(check, {name: "linkers/here/{small}", run: line_text(&line), makes: "linkers/here/{small}{exe}", depfile: "{build}/linkers/here/{small}.d", ..default});
+    step(check, {name: "linkers/here/{small} runs", run: "{build}/linkers/here/{small}{exe}", with: links != null ? "{library-path}" : null, prints: prints, ..default});
+    if links == null {
+        step(check, {name: "linkers/here/{small} is interpreted", run: "{tower} {scaffolding}/{small-source}.tower --interpret", reads: "{scaffolding}/{small-source}.tower", prints: prints, ..default});
+    }
+}
+
+// Programs for WebAssembly from the compiler's own linker: modules for a page and commands.
+fn web_programs(check: Check*): void {
+    set(check, "triple", "wasm32-unknown-unknown");
+    target_unit(check, "tests/foreign_fixture", "linkers/wasm32/foreign-functions", true);
+    step(check, {name: "linkers/wasm32/foreign.a", run: "{llvm}/bin/llvm-ar{exe} rcsD {build}/linkers/wasm32/foreign.a {build}/linkers/wasm32/foreign-functions.o",
+        makes: "linkers/wasm32/foreign.a", ..default});
+    web_program(check, "tests/linking", "{triple}", "foreign", "{build}/linkers/wasm32/foreign.a", null);
+    // The linker calls the compiler's object tower-input.o. A file of the caller with that name
+    // still counts, and nothing changes it.
+    step(check, {name: "linkers/same-name/tower-input.o", run: "{check} do copy {build}/linkers/wasm32/foreign.a {build}/linkers/same-name/tower-input.o", makes: "linkers/same-name/tower-input.o", ..default});
+    web_program(check, "tests/linking", "{triple}", "same-name", "tower-input.o", "{build}/linkers/same-name");
+    step(check, {name: "linkers/a file called tower-input.o is linked", run: "{check} do same {build}/linkers/wasm32/foreign.wasm {build}/linkers/wasm32/same-name.wasm", silent: true, ..default});
+    step(check, {name: "linkers/a file called tower-input.o stays", run: "{check} do same {build}/linkers/wasm32/foreign.a {build}/linkers/same-name/tower-input.o",
+        reads: "{build}/linkers/wasm32/same-name.wasm", silent: true, ..default});
+    web_program(check, "examples/memory", "wasm32-wasi", "memory", null, null);
+    step(check, {name: "linkers/wasm32/memory runs", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/linkers/wasm32/memory.wasm", with: "TOWER_TEST_SOURCES=",
+        reads: "{scaffolding}/tests/host-wasi.mjs {repo}/playground/src", prints: "5\n84\n42", ..default});
+    web_program(check, "tests/platform/wasi_files", "wasm32-wasip1", "files", null, null);
+}
+fn web_program(check: Check*, source: u8*, target: u8*, name: u8*, links: u8*, folder: u8*): void {
+    set(check, "small", name);
+    set(check, "small-source", source);
+    set(check, "small-target", target);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/{small-source}.tower --target {small-target} --jobs 1 -o {build}/linkers/wasm32/{small}.wasm --depfile {build}/linkers/wasm32/{small}.d").text(with_clang());
+    if links != null { line.text(" --link ").text(links); }
+    step(check, {name: "linkers/wasm32/{small}.wasm", run: line_text(&line), folder: folder, makes: "linkers/wasm32/{small}.wasm", depfile: "{build}/linkers/wasm32/{small}.d", ..default});
 }

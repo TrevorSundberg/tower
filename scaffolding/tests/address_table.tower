@@ -1,0 +1,6 @@
+import tower;
+
+// Calls the functions in the table of address_table_library.tower.
+extern fn table_call(which: usize, value: i32): i32;
+
+for (var which: usize = 0; which < 3; which++) { print(table_call(which, 14)); }

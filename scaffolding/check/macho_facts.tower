@@ -1,0 +1,83 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.program;
+import library.stable_sort;
+import library.text_builder;
+import library.vector;
+import programs;
+import steps;
+
+// Do two programs for macOS mean the same, although each linker lays out other bytes?
+//
+//     macho_facts LLVM_NM LLVM_OBJDUMP LLVM_READOBJ PROGRAM REFERENCE
+//
+// LLVM's programs read both of them: the symbols that others can see with their sections and
+// libraries, the libraries that they load, their kind, processor and versions. Prints all of
+// that, and fails if something is only in one of them.
+
+struct Fact { text: ByteSpan; }
+fn Fact_compare(a: Fact, b: Fact): i32 { return bytes_compare(a.text.data, a.text.length, b.text.data, b.text.length); }
+
+fn show(what: u8*, text: ByteSpan): void {
+    var line: TextBuilder = default; defer line.dispose();
+    program_print(line.text(what).text(text).c_text());
+}
+// The lines that a program prints about an image. They stay until this program ends.
+fn lines_of(program: u8*, option: u8*, other: u8*, image: u8*): ByteSplit {
+    var words: u8*[5] = {program, option, other, image, null};
+    var options: ProcessOptions = default;
+    var out: ByteBuffer = default;
+    var status = run_captured(&words[0], &options, "facts.txt", &out);
+    if status != 0 { show("Failed: ", program); program_print(out.data); program_exit(1); }
+    return span_lines({data: out.data, length: out.length});
+}
+fn facts_of(programs: u8**, image: u8*, out: vector(Fact)*): void {
+    var symbols = lines_of(programs[0], "-m", "--extern-only", image);
+    foreach (var &line in &symbols) {
+        // An address of 16 digits or as many spaces stand in front. Only LLD adds a symbol for
+        // the header and one that nothing uses for binding symbols late.
+        if span_ends_with(line, " __mh_execute_header") || span_contains(line, " dyld_stub_binder") { continue; }
+        if !vector_push(out, {text: span_slice(line, 17, line.length)}) { no_memory(); }
+    }
+    var libraries = lines_of(programs[1], "--macho", "--dylibs-used", image);
+    var first = true;
+    foreach (var &line in &libraries) {
+        if !first && !vector_push(out, {text: *line}) { no_memory(); } // the first is the file's name
+        first = false;
+    }
+    var header = lines_of(programs[2], "--file-headers", "--macho-version-min", image);
+    var names = span_split("Format: |Magic: |CpuType: |CpuSubType: |FileType: |Platform: |Version: |SDK: ", "|");
+    foreach (var &line in &header) {
+        foreach (var &name in &names) { if span_contains(line, name) && !vector_push(out, {text: *line}) { no_memory(); } }
+    }
+}
+
+fn macho_facts(): i32 {
+    var words: u8*[5];
+    for (var i: usize = 0 .. sizeof(decltype(words)) / sizeof(u8*)) {
+        var word: ByteBuffer = default; // stays until the program ends
+        if !program_argument(i, &word) { program_print("usage: macho_facts LLVM_NM LLVM_OBJDUMP LLVM_READOBJ PROGRAM REFERENCE"); return 2; }
+        words[i] = word.data;
+    }
+    var ours: vector(Fact) = default; var theirs: vector(Fact) = default;
+    facts_of(&words[0], words[3], &ours);
+    facts_of(&words[0], words[4], &theirs);
+    var scratch = alloc(Fact, ours.length + theirs.length);
+    if scratch == null { no_memory(); }
+    stable_sort(ours.data, scratch, ours.length);
+    stable_sort(theirs.data, scratch, theirs.length);
+    var different = false; var a: usize = 0; var b: usize = 0;
+    while a < ours.length || b < theirs.length {
+        var order = a == ours.length ? 1 : b == theirs.length ? -1 : Fact_compare(ours.data[a], theirs.data[b]);
+        if order == 0 { show("", ours.data[a].text); a++; b++; continue; }
+        different = true;
+        if order < 0 { show("ONLY IN THE PROGRAM: ", ours.data[a++].text); } else { show("ONLY IN THE REFERENCE: ", theirs.data[b++].text); }
+    }
+    if ours.length == 0 || different { program_print("The two programs differ"); return 1; }
+    program_print("Both programs mean the same");
+    return 0;
+}
+program_exit(macho_facts());

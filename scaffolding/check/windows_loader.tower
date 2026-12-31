@@ -1,0 +1,246 @@
+import tower;
+import linux_calls;
+
+// Runs a program for Windows on Linux x64, so that every computer can try what Tower's linker
+// writes for Windows:
+//
+//     windows_loader PROGRAM.exe
+//
+// It loads the image as Windows does: not at the address that it was linked for, and each
+// section with only the rights that it asks for. The program gets the functions of
+// kernel32.dll at the end of this file, made of calls to Linux. If it wants others, it does
+// not start. area_linkers.tower starts programs with it.
+
+// Numbers of calls on x64.
+var SysSeek: i64 = 8;
+var SysMap: i64 = 9;
+var SysProtect: i64 = 10;
+var SysUnmap: i64 = 11;
+var Page: usize = 4096;
+
+fn quit(status: i64): void { call(SysExit, status, 0, 0); }
+fn say(text: u8*): void { call(SysWrite, 2, address(text), bits(i64, length_of(text))); }
+fn refuse(what: u8*, detail: u8*): void { say("windows_loader: "); say(what); say(detail); say("\n"); quit(126); }
+// Empty memory for reading and writing, or null.
+fn memory(bytes: usize): u8* {
+    var start = system_call(SysMap, 0, bits(i64, bytes), 3, 34, -1, 0);
+    return start < 0 && start > -4096 ? null : bits(u8*, start);
+}
+fn whole_pages(bytes: usize): usize { return (bytes + Page - 1) / Page * Page; }
+
+// ---- The image ----
+
+var file: u8*; var file_size: usize;
+fn read_file(path: u8*): void {
+    var opened = system_call(SysOpenAt, Here, address(path), ReadOnly, 0, 0, 0);
+    if opened < 0 { refuse("cannot open ", path); }
+    file_size = convert(usize, call(SysSeek, opened, 0, 2));
+    call(SysSeek, opened, 0, 0);
+    file = memory(file_size + 1);
+    if file == null { refuse("no memory for ", path); }
+    for (var at: usize = 0; at < file_size;) {
+        var count = call(SysRead, opened, address(file + at), bits(i64, file_size - at));
+        if count <= 0 { refuse("cannot read ", path); }
+        at += convert(usize, count);
+    }
+    call(SysClose, opened, 0, 0);
+}
+fn number(data: u8*, bytes: usize): usize {
+    var value: usize = 0;
+    for (var i = bytes; i != 0; i--) { value = value << 8 | convert(usize, data[i - 1]); }
+    return value;
+}
+fn field(at: usize, bytes: usize): usize {
+    if at > file_size || bytes > file_size - at { refuse("the file is cut off", ""); }
+    return number(file + at, bytes);
+}
+
+var image: u8*; var image_size: usize;
+fn in_image(at: usize, bytes: usize): u8* {
+    if at > image_size || bytes > image_size - at { refuse("an address lies outside of the image", ""); }
+    return image + at;
+}
+// Returns the place where the program starts. The numbers are those of Microsoft's "PE Format".
+fn load_image(): usize {
+    if field(0, 2) != 23117 { refuse("this is no program for Windows", ""); }              // MZ
+    var header = field(60, 4);
+    if field(header, 4) != 17744 { refuse("this is no program for Windows", ""); }         // PE
+    var optional = header + 24;
+    if field(header + 4, 2) != 34404 || field(optional, 2) != 523 { refuse("this program is not for x64", ""); }
+    if field(optional + 68, 2) != 3 { refuse("this is no program for a console", ""); }
+    if field(optional + 32, 4) != Page { refuse("its sections do not start at pages", ""); }
+    image_size = field(optional + 56, 4);
+    var headers = field(optional + 60, 4);
+    image = memory(image_size);
+    if image == null { refuse("no memory for the image", ""); }
+    field(headers, 0);
+    copy(in_image(0, headers), file, headers);
+    // Windows wants the sections without gaps in between.
+    var sections = optional + field(header + 20, 2);
+    var count = field(header + 6, 2);
+    var next = whole_pages(headers);
+    for (var i: usize = 0 .. count) {
+        var section = sections + i * 40;
+        var size = field(section + 8, 4); var stored = field(section + 16, 4);
+        if field(section + 12, 4) != next { refuse("its sections have gaps", ""); }
+        if stored > size { stored = size; }
+        field(field(section + 20, 4) + stored, 0);
+        copy(in_image(next, size), file + field(section + 20, 4), stored);
+        next += whole_pages(size);
+    }
+    if next != image_size { refuse("its size is not that of its sections", ""); }
+    if (field(header + 22, 2) & 1) != 0 { refuse("it can only run at its own address", ""); }
+    relocate(directory(optional, 5), directory_size(optional, 5), address(image) - bits(i64, field(optional + 24, 8)));
+    if directory(optional, 1) != 0 { bind_imports(directory(optional, 1)); }
+    // Threads with variables of their own and what they need to start are not here.
+    if directory(optional, 9) != 0 { refuse("it has variables for each thread", ""); }
+    protect(0, headers, 1);
+    for (var i: usize = 0 .. count) {
+        var section = sections + i * 40;
+        var rights = field(section + 36, 4);
+        protect(field(section + 12, 4), field(section + 8, 4), (rights >> 30 & 1) | (rights >> 31 & 1) << 1 | (rights >> 29 & 1) << 2);
+    }
+    return field(optional + 16, 4);
+}
+fn directory(optional: usize, which: usize): usize { return which < field(optional + 108, 4) ? field(optional + 112 + which * 8, 4) : 0; }
+fn directory_size(optional: usize, which: usize): usize { return which < field(optional + 108, 4) ? field(optional + 116 + which * 8, 4) : 0; }
+fn protect(at: usize, bytes: usize, rights: usize): void {
+    if bytes != 0 && call(SysProtect, address(in_image(at, bytes)), bits(i64, whole_pages(bytes)), bits(i64, rights)) != 0 { refuse("cannot protect a section", ""); }
+}
+
+// Every address in the image moves by the same distance. Most programs have none.
+fn relocate(table: usize, bytes: usize, distance: i64): void {
+    for (var at = table; at < table + bytes;) {
+        var page = number(in_image(at, 8), 4); var size = number(image + at + 4, 4);
+        if size < 8 { refuse("its relocations are damaged", ""); }
+        for (var entry = at + 8; entry < at + size; entry += 2) {
+            var value = number(in_image(entry, 2), 2);
+            if value >> 12 == 0 { continue; } // fills up a block
+            if value >> 12 != 10 { refuse("it has a relocation of another kind", ""); }
+            var place = bits(i64*, in_image(page + (value & 4095), 8));
+            *place += distance;
+        }
+        at += size;
+    }
+}
+
+struct Function { name: u8*; code: function(void); }
+fn bind_imports(table: usize): void {
+    var functions: Function[10] = {
+        {"__chkstk", bits(function(void), windows_check_stack)}, {"ExitProcess", bits(function(void), ExitProcess)},
+        {"GetLastError", bits(function(void), GetLastError)}, {"GetProcessHeap", bits(function(void), GetProcessHeap)},
+        {"GetStdHandle", bits(function(void), GetStdHandle)}, {"HeapAlloc", bits(function(void), HeapAlloc)},
+        {"HeapFree", bits(function(void), HeapFree)}, {"HeapReAlloc", bits(function(void), HeapReAlloc)},
+        {"ReadFile", bits(function(void), ReadFile)}, {"WriteFile", bits(function(void), WriteFile)}
+    };
+    for (var at = table; ; at += 20) {
+        var dll = number(in_image(at + 12, 4), 4);
+        if dll == 0 { return; }
+        var library = in_image(dll, 13);
+        // Our linker takes one function from there.
+        var base = same_name(library, "kernelbase.dll");
+        if !base && !same_name(library, "kernel32.dll") { refuse("there is no library ", library); }
+        var names = number(in_image(at, 4), 4); var places = number(in_image(at + 16, 4), 4);
+        for (var i: usize = 0; ; i += 8) {
+            var name = number(in_image(names + i, 8), 8);
+            if name == 0 { break; }
+            if name >> 63 != 0 { refuse("it asks for a function by its number", ""); }
+            var wanted = in_image(name + 2, 1); // behind a guess where it is in the library
+            var found = false;
+            foreach (var &known in &functions) {
+                if same(known.name, wanted) { *bits(function(void)*, in_image(places + i, 8)) = known.code; found = true; }
+            }
+            if !found || base && !same(wanted, "__chkstk") { refuse(base ? "kernelbase.dll has here no function " : "kernel32.dll has here no function ", wanted); }
+        }
+    }
+}
+fn same(left: u8*, right: u8*): bool {
+    var i: usize = 0;
+    while left[i] != 0 && left[i] == right[i] { i++; }
+    return left[i] == right[i];
+}
+// Names of libraries are the same in large and small letters.
+fn same_name(name: u8*, small: u8*): bool {
+    var i: usize = 0;
+    while small[i] != 0 && (name[i] == small[i] || name[i] >= b'A' && name[i] <= b'Z' && name[i] + 32 == small[i]) { i++; }
+    return name[i] == small[i];
+}
+
+// ---- kernel32.dll ----
+//
+// The compiler gives these functions the calling convention of Windows, because
+// area_linkers.tower lists them with --windows.
+
+var last_error: u32 = 0;
+export fn GetLastError(): u32 { return last_error; }
+export fn ExitProcess(status: u32): void { quit(convert(i64, status)); }
+
+// The memory of a block ends at a page that nobody may touch, and starts out as nonsense. So a
+// program stops here if it uses what is not its own, or what it never wrote.
+struct Block { bytes: usize; pages: usize; }
+export fn GetProcessHeap(): usize { return 1; }
+export fn HeapAlloc(heap: usize, flags: u32, bytes: usize): u8* {
+    var pages = whole_pages(bytes + 15 + sizeof(Block)) / Page;
+    var start = memory((pages + 1) * Page);
+    if start == null { return null; }
+    var end = start + pages * Page;
+    call(SysProtect, address(end), bits(i64, Page), 0);
+    var data = end - (bytes + 15) / 16 * 16; // Windows promises multiples of 16
+    *bits(Block*, data - sizeof(Block)) = {bytes: bytes, pages: pages};
+    if (flags & 8) == 0 { fill(data, 205, bytes); } // HEAP_ZERO_MEMORY
+    return data;
+}
+export fn HeapFree(heap: usize, flags: u32, data: u8*): i32 {
+    if data == null { return 1; }
+    var block = *bits(Block*, data - sizeof(Block));
+    var end = data + (block.bytes + 15) / 16 * 16;
+    call(SysUnmap, address(end - block.pages * Page), bits(i64, (block.pages + 1) * Page), 0);
+    return 1;
+}
+export fn HeapReAlloc(heap: usize, flags: u32, data: u8*, bytes: usize): u8* {
+    var moved = HeapAlloc(heap, flags, bytes);
+    if moved == null { return null; }
+    var before = bits(Block*, data - sizeof(Block)).bytes;
+    copy(moved, data, before < bytes ? before : bytes);
+    HeapFree(heap, flags, data);
+    return moved;
+}
+
+// Handles 16, 17 and 18 are standard input, output and error.
+export fn GetStdHandle(which: u32): usize {
+    var stream = 4294967286 - which; // -10, -11 and -12
+    if stream > 2 { last_error = 87; return maxof(usize); }
+    return convert(usize, stream) + 16;
+}
+export fn ReadFile(handle: usize, data: u8*, count: u32, done: u32*, overlapped: void*): i32 { return transfer(SysRead, handle, data, count, done); }
+export fn WriteFile(handle: usize, data: u8*, count: u32, done: u32*, overlapped: void*): i32 { return transfer(SysWrite, handle, data, count, done); }
+fn transfer(number: i64, handle: usize, data: u8*, count: u32, done: u32*): i32 {
+    var result: i64 = -1;
+    if handle >= 16 && handle <= 18 {
+        loop { result = call(number, bits(i64, handle - 16), address(data), convert(i64, count)); if result != ErrorInterrupted { break; } }
+    }
+    *done = result < 0 ? 0 : convert(u32, result);
+    if result < 0 { last_error = 6; return 0; } // ERROR_INVALID_HANDLE
+    return 1;
+}
+
+// Windows gives a program its stack page by page and has to be asked for each one. Linux does
+// it by itself.
+export fn windows_check_stack(): void {}
+
+// ---- The start ----
+
+fn windows_loader(): void {
+    // The start code for programs without a C library does not hand over the arguments.
+    var words: u8[8192];
+    var opened = system_call(SysOpenAt, Here, address("/proc/self/cmdline"), ReadOnly, 0, 0, 0);
+    var length = call(SysRead, opened, address(&words[0]), 8191);
+    var first: usize = 0;
+    if length > 0 { words[length] = 0; first = length_of(&words[0]) + 1; }
+    if length <= 0 || first >= convert(usize, length) { refuse("which program?", ""); }
+    read_file(&words[first]);
+    var start = bits(function(u32), image_start());
+    quit(convert(i64, start()));
+}
+fn image_start(): u8* { var at = load_image(); return in_image(at, 1); }
+windows_loader();

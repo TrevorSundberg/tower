@@ -6,40 +6,95 @@ import .backend.elf_types;
 import .backend.elf_dynamic_link;
 import .backend.elf_link_world;
 import .backend.wasm_bytes;
+import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
+import .library.file_tree;
 import .library.program;
 import .library.vector;
 import .library.entities;
 import .library.entity_types;
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { abort(); }
-fn elf_hosted_driver(argc: i32, argv: u8**): i32 {
-    var first_input: i32 = 4;
-    if argc <= first_input { puts("usage: elf_hosted_driver output x64|arm64 workers object-or-archive-or-DSO ..."); return 1; }
-    var machine = wasm_bytes_text(wasm_text_bytes(argv[2]), "arm64") ? ElfMachine.Arm64 : ElfMachine.X64;
+
+// elf_hosted_driver OUTPUT x64|arm64 WORKERS INPUT...
+//     links objects, archives and shared libraries to a program for Linux, and tries the linker
+//     itself on them
+// elf_hosted_driver --each FOLDER x64|arm64 INPUT... -- INPUT... -- OBJECT...
+//     makes a program of every object, with the inputs before and after it
+
+fn hosted_open(link: ElfLink*, processor: u8*): void {
+    var machine = wasm_bytes_text(wasm_text_bytes(processor), "arm64") ? ElfMachine.Arm64 : ElfMachine.X64;
     var interpreter = machine == ElfMachine.X64 ? "/lib64/ld-linux-x86-64.so.2" : "/lib/ld-linux-aarch64.so.1";
-    var inputs: vector(ByteBuffer) = default;
-    defer { foreach (var & input in &inputs) { bytes_dispose(input); } vector_dispose(&inputs); }
-    var link: ElfLink = default; defer elf_link_close(&link);
-    utility_check(elf_dynamic_link_open(&link, machine, wasm_text_bytes(interpreter)), "hosted ELF world");
-    link.workers = convert(usize, *argv[3] - *"0");
-    link.export_all = true;
-    for (var at = first_input; at < argc; at++) {
-        var bytes: ByteBuffer = default;
-        utility_check(link_fixture_read(argv[at], &bytes), "read explicit hosted input");
-        utility_check(vector_push(&inputs, bytes), "own hosted input bytes");
-    }
-    for (var index: usize = 0; index < inputs.length; index++) {
-        var bytes = &inputs.data[index];
-        if !elf_link_input(&link, wasm_text_bytes(argv[first_input + convert(i32, index)]), init(WasmBytes) { data: bytes.data, length: bytes.length }) { break; }
-    }
-    if !elf_dynamic_link_run(&link) {
+    utility_check(elf_dynamic_link_open(link, machine, wasm_text_bytes(interpreter)), "hosted ELF world");
+}
+fn hosted_read(path: u8*, inputs: vector(ByteBuffer)*): void {
+    var bytes: ByteBuffer = default;
+    utility_check(link_fixture_read(path, &bytes), "read explicit hosted input");
+    utility_check(vector_push(inputs, bytes), "own hosted input bytes");
+}
+// False if the input is wrong. Then hosted_finish says why.
+fn hosted_input(link: ElfLink*, path: u8*, bytes: ByteBuffer*): bool {
+    return elf_link_input(link, wasm_text_bytes(path), {data: bytes.data, length: bytes.length});
+}
+fn hosted_finish(link: ElfLink*, output: u8*): bool {
+    if !elf_dynamic_link_run(link) {
         puts(elf_message(link.error.kind)); print(link.error.offset);
         var name: ByteBuffer = default; defer bytes_dispose(&name);
-        bytes_assign_text(&name, link.error.name.data, link.error.name.length); puts(name.data); return 1;
+        bytes_assign_text(&name, link.error.name.data, link.error.name.length); puts(name.data);
+        return false;
     }
-    utility_check(link_fixture_write(argv[1], link.output.data, link.output.length), "write hosted executable");
+    utility_check(link_fixture_write(output, link.output.data, link.output.length), "write hosted executable");
+    return true;
+}
+
+fn elf_hosted_each(argc: i32, argv: u8**): i32 {
+    var inputs: vector(ByteBuffer) = default;
+    defer { foreach (var &input in &inputs) { bytes_dispose(input); } vector_dispose(&inputs); }
+    // Where the inputs before an object begin and end, then those after it, then the objects.
+    var first: i32 = 4; var ends: i32[2] = {0, 0}; var found: usize = 0;
+    for (var at = first; at < argc && found < 2; at++) { if span_equal(argv[at], "--") { ends[found++] = at; } }
+    if found < 2 || ends[1] + 1 >= argc { puts("elf_hosted_driver --each FOLDER x64|arm64 INPUT... -- INPUT... -- OBJECT..."); return 1; }
+    // An input has the place of its argument.
+    for (var at = first; at < argc; at++) {
+        if at == ends[0] || at == ends[1] { utility_check(vector_push(&inputs, default), "a place without an input"); }
+        else { hosted_read(argv[at], &inputs); }
+    }
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    var count = 0;
+    for (var object = ends[1] + 1; object < argc; object++) {
+        var link: ElfLink = default; defer elf_link_close(&link);
+        hosted_open(&link, argv[3]);
+        link.workers = 1;
+        for (var at = first; at < ends[1]; at++) {
+            var next = at == ends[0] ? object : at;
+            if !hosted_input(&link, argv[next], &inputs.data[next - first]) { break; }
+        }
+        // The name of the program is that of the object, without the ending.
+        var name = argv[object]; var length: usize = 0;
+        for (var i: usize = 0; argv[object][i] != 0; i++) { if path_separator(argv[object][i]) { name = argv[object] + i + 1; } }
+        while name[length] != 0 && name[length] != b'.' { length++; }
+        name[length] = 0;
+        utility_check(path_join(&output, argv[2], name), "path of a program");
+        if !hosted_finish(&link, output.data) { puts(argv[object]); return 1; }
+        count++;
+    }
+    puts("Tower hosted ELF images linked"); print(count); return 0;
+}
+
+fn elf_hosted_driver(argc: i32, argv: u8**): i32 {
+    if argc > 1 && span_equal(argv[1], "--each") { return elf_hosted_each(argc, argv); }
+    var first_input: i32 = 4;
+    if argc <= first_input { puts("usage: elf_hosted_driver output x64|arm64 workers object-or-archive-or-DSO ..."); return 1; }
+    var inputs: vector(ByteBuffer) = default;
+    defer { foreach (var &input in &inputs) { bytes_dispose(input); } vector_dispose(&inputs); }
+    var link: ElfLink = default; defer elf_link_close(&link);
+    hosted_open(&link, argv[2]);
+    link.workers = convert(usize, *argv[3] - *"0");
+    link.export_all = true;
+    for (var at = first_input; at < argc; at++) { hosted_read(argv[at], &inputs); }
+    for (var at = first_input; at < argc; at++) { if !hosted_input(&link, argv[at], &inputs.data[at - first_input]) { break; } }
+    if !hosted_finish(&link, argv[1]) { return 1; }
     elf_hosted_checks(&link, &inputs);
     puts("Tower hosted ELF image linked"); print(link.jobs_run); print(link.jobs_peak); return 0;
 }

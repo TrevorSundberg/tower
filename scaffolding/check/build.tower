@@ -20,7 +20,9 @@ import used_files;
 //     NAME         a module or a library that is in the table already
 //     llvm         LLVM's library
 //     find:NAME    a function that the program looks up by its name while it runs
-// A library may name other libraries, llvm and find:NAME too. Programs that link it get them.
+//     file:PATH    a library of others, wherever it lies
+// A library may name other libraries, llvm, find:NAME and file:PATH too. Programs that link it
+// get them.
 // Unlike in a command, a {value} in a list may stand for several names.
 
 // Compiles one module with the checked-in compiler, and gives its functions other names if
@@ -393,11 +395,12 @@ fn instrumenter(check: Check*): void {
 struct LinkedParts {
     parts: vector(BuildPart);   // in the order in which they are linked
     finds: vector(u8*);         // the names after find:
+    files: vector(u8*);         // and the paths after file:
     llvm: bool;
     no_folder: bool;            // the program does not say where this computer has LLVM
     sanitizer: u8*;             // LLVM's checker as Clang names it, or null
 }
-fn linked_parts_close(linked: LinkedParts*): void { vector_dispose(&linked.parts); vector_dispose(&linked.finds); }
+fn linked_parts_close(linked: LinkedParts*): void { vector_dispose(&linked.parts); vector_dispose(&linked.finds); vector_dispose(&linked.files); }
 
 fn link_parts(check: Check*, step: u8*, parts: u8*, linked: LinkedParts*): void {
     var words: vector(u8*) = default; defer vector_dispose(&words);
@@ -406,6 +409,7 @@ fn link_parts(check: Check*, step: u8*, parts: u8*, linked: LinkedParts*): void 
 }
 fn link_part(check: Check*, step: u8*, word: u8*, linked: LinkedParts*): void {
     if span_equal(word, "llvm") { linked.llvm = true; return; }
+    if text_starts_with(word, "file:") { add_name(&linked.files, word + text_length("file:")); return; }
     if !names_a_part(word) { add_name(&linked.finds, word + text_length("find:")); return; }
     var part = part_of(check, step, word);
     if part == null { return; }
@@ -424,10 +428,12 @@ fn linked_files(linked: LinkedParts*, line: TextBuilder*): void {
     foreach (var &part in &linked.parts) {
         if !part.empty { line.text(" {build}/").text(part.name).text(part_ending(part)); }
     }
+    foreach (var path in &linked.files) { line.text(" ").text(path); }
 }
 // The same for {tower}, which links the programs that it compiles.
 fn linked_options(check: Check*, linked: LinkedParts*, line: TextBuilder*): void {
     foreach (var &part in &linked.parts) { if !part.empty { line.text(" --link {build}/").text(part.name).text(part_ending(part)); } }
+    foreach (var path in &linked.files) { line.text(" --link ").text(path); }
     var windows = check.system == CheckSystem.Windows;
     foreach (var name in &linked.finds) { line.text(windows ? " --link /export:" : " --link -Wl,--export-dynamic-symbol=").text(name); }
     if linked.llvm && windows { line.text(" --link {llvm}/bin/LLVM-C.dll"); }
@@ -454,7 +460,7 @@ fn list_words(check: Check*, step: u8*, list: u8*, out: vector(u8*)*): void {
     var text = filled(check, step, list); defer free(text);
     filled_words(check, step, text, "", out);
 }
-fn names_a_part(word: u8*): bool { return !span_equal(word, "llvm") && !text_starts_with(word, "find:"); }
+fn names_a_part(word: u8*): bool { return !span_equal(word, "llvm") && !text_starts_with(word, "find:") && !text_starts_with(word, "file:"); }
 fn add_name(names: vector(u8*)*, name: u8*): void {
     foreach (var other in names) { if span_equal(other, name) { return; } }
     if !vector_push(names, name) { no_memory(); }

@@ -1,0 +1,54 @@
+import tower;
+import area_targets;
+import build;
+import library.text_builder;
+import tools.builtin_module_sources;
+import tools.guest_resource_plan;
+import steps;
+
+// What people get beside the compiler itself.
+
+fn area_packages(check: Check*): void {
+    set(check, "triple", "{own-triple}");
+    moved_compiler(check);
+}
+
+// The compiler works wherever somebody puts it, also below a folder with a space in its name. On
+// Linux it can bring Clang and the files of the C library along. Then it needs nothing else.
+fn moved_compiler(check: Check*): void {
+    var linux = check.system == CheckSystem.Linux;
+    set(check, "moved", "{build}/packages/moved compiler");
+    set(check, "own-processor", check.arm64 ? "arm64" : "x64");
+    set(check, "own-loader", check.arm64 ? "lib/ld-linux-aarch64.so.1" : "lib64/ld-linux-x86-64.so.2");
+    var line: TextBuilder = default; var makes: TextBuilder = default; defer { line.dispose(); makes.dispose(); }
+    var modules = builtin_module_sources(); var resources = guest_resources();
+    line.text("{check} do copy-files {build}/compiler '{moved}' tower{exe}");
+    makes.text("'{moved}/tower{exe}'");
+    if check.system == CheckSystem.Windows { moved_file(&line, &makes, "lib/", "kernel32.lib"); }
+    foreach (var name in &modules.paths) { moved_file(&line, &makes, "share/tower/", name); }
+    foreach (var &resource in &resources.entries) { moved_file(&line, &makes, "share/tower/", resource.file); }
+    step(check, {name: "packages/moved compiler", run: line_text(&line), makes: line_text(&makes), ..default});
+    if linux {
+        step(check, {name: "packages/moved compiler/tools/clang", run: "{check} do link {clang} '{moved}/tools/clang'", makes: "'{moved}/tools/clang'", ..default});
+        step(check, {name: "packages/moved compiler/share/tower/host-sysroot", run: "{check} do copy {linux-libc}/{own-processor} '{moved}/share/tower/host-sysroot'",
+            makes: "'{moved}/share/tower/host-sysroot'", ..default});
+    }
+    line.clear();
+    line.text("'{moved}/tower{exe}' {scaffolding}/examples/memory.tower -o {build}/packages/moved{exe} --depfile {build}/packages/moved.d");
+    if !linux { line.text(with_clang()); }
+    step(check, {name: "packages/moved compiler makes a program", run: line_text(&line), reads: "'{moved}'", with: linux ? "PATH=/dev/null" : null,
+        makes: "packages/moved{exe}", depfile: "{build}/packages/moved.d", ..default});
+    // Whoever names Clang means the one in PATH, and not the one beside the compiler.
+    step(check, {name: "packages/moved compiler takes --cc clang from PATH", run: "'{moved}/tower{exe}' {scaffolding}/examples/memory.tower --cc clang -o memory{exe}",
+        with: "PATH={build}/without-clang", reads: "'{moved}' {build}/without-clang", status: 1, shows: "Cannot find tool: clang", ..default});
+    step(check, {name: "packages/moved compiler uses its own files", silent: true, run: linux
+        ? "{check} do lines {build}/packages/moved.d '+*/share/tower/foundation.tower*' '+*/share/tower/host-sysroot/lib/Scrt1.o*' '+*/share/tower/host-sysroot/lib/libc.so.6*'"
+        : "{check} do lines {build}/packages/moved.d '+*/packages/moved*compiler/share/tower/foundation.tower*'", ..default});
+    // The files of the C library may be newer than those of this computer.
+    step(check, {name: "packages/moved compiler's program runs", prints: "5\n84\n42", reads: linux ? "{linux-libc}/{own-processor}" : null, run: linux
+        ? "{linux-libc}/{own-processor}/{own-loader} --library-path {linux-libc}/{own-processor}/lib {build}/packages/moved{exe}" : "{build}/packages/moved{exe}", ..default});
+}
+fn moved_file(line: TextBuilder*, makes: TextBuilder*, folder: u8*, name: u8*): void {
+    line.text(" ").text(folder).text(name);
+    makes.text(" '{moved}/").text(folder).text(name).text("'");
+}
