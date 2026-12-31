@@ -1,0 +1,25 @@
+import tower;
+import build;
+import steps;
+
+// Programs of several modules that the compiler links itself, where area_linkers.tower has none.
+fn area_linking(check: Check*): void {
+    // The last entry about a feature decides, for what simd128_enabled() says and for the
+    // instructions.
+    command_with_vectors(check, "scalar-lanes", "+simd128,-simd128", "0\n2\n0", "-i32x4.add");
+    command_with_vectors(check, "vector-lanes", "-simd128,+simd128", "1\n2\n1", "+i32x4.add");
+}
+
+// A command for WASI. Its two modules embed the same text.
+fn command_with_vectors(check: Check*, name: u8*, features: u8*, prints: u8*, instruction: u8*): void {
+    set(check, "command", name);
+    set(check, "features", features);
+    set(check, "instruction", instruction);
+    set(check, "units", "{scaffolding}/tests/wasi_units");
+    step(check, {name: "linking/{command}.wasm", makes: "linking/{command}.wasm", depfile: "{build}/linking/{command}.d", threads: 2,
+        run: "{tower} {units}/lanes.tower --unit {units}/vectors.tower --embed-text note={units}/note.txt --target wasm32-wasip1 --target-features {features} --jobs 2 -o {build}/linking/{command}.wasm --depfile {build}/linking/{command}.d", ..default});
+    step(check, {name: "linking/{command} runs", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/linking/{command}.wasm", with: "TOWER_TEST_SOURCES=",
+        reads: "{scaffolding}/tests/host-wasi.mjs {repo}/playground/src", prints: prints, ..default});
+    step(check, {name: "linking/{command} has the right instructions", silent: true,
+        run: "{check} do output +i32.add {instruction} -- {llvm}/bin/llvm-objdump{exe} -d --mattr=+simd128 {build}/linking/{command}.wasm", ..default});
+}

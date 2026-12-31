@@ -27,6 +27,7 @@ import area_browser;
 import area_temporal;
 import area_dynamic;
 import area_download;
+import area_linking;
 import steps;
 
 // Every area of the project adds its rows here.
@@ -59,4 +60,5 @@ fn areas(check: Check*): void {
     area_download(check);
     area_storage(check);
     area_memory(check);
+    area_linking(check);
 }

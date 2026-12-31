@@ -1,0 +1,9 @@
+import tower;
+import library.simd128;
+import embedded.note;
+
+export fn add_length(values: i32*): i32 {
+    var length_of_note = i32x4_splat(convert(i32, length()));
+    v128_store(values, i32x4_add(v128_load(values), length_of_note));
+    return simd128_enabled() ? 1 : 0;
+}

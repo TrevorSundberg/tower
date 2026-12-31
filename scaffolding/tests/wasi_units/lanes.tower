@@ -1,0 +1,14 @@
+import tower;
+import library.simd128;
+import embedded.note;
+
+// A command of two modules. The pointer goes from one to the other, so the four results have
+// to be in memory. Both read the length of the same embedded text.
+extern fn add_length(values: i32*): i32;
+
+var values: i32[4] = {1, 2, 3, 4};
+var other_has_vectors = add_length(&values[0]);
+if values[0] != 3 || values[1] != 4 || values[2] != 5 || values[3] != 6 { trap("Incorrect vector lanes", 1); }
+print(other_has_vectors);
+print(convert(i32, length()));
+print(simd128_enabled() ? 1 : 0);
