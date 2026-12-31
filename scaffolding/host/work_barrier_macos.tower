@@ -1,0 +1,50 @@
+import tower;
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+extern fn tower_atomic_load_acquire_u32(address: u32*): u32;
+extern fn tower_atomic_store_release_u32(address: u32*, value: u32): void;
+extern fn tower_atomic_fetch_add_acq_rel_u32(address: u32*, amount: u32): u32;
+extern fn clock_gettime_nsec_np(clock: i32): u64;
+
+// macOS has no barrier for threads. The last one that arrives lets the others go. Two signals
+// take turns: nobody comes to a round before everybody has left the one before the last, so
+// nobody takes a signal that belongs to another round.
+struct MacBarrier { participants: u32; arrivals: u32; round: u32; signals: void*[2]; }
+
+export fn work_barrier_open(participants: usize): void* {
+    if participants < 2 || participants > 2147483647 { return null; }
+    var barrier = alloc(MacBarrier, 1);
+    if barrier == null { return null; }
+    *barrier = {participants: convert(u32, participants), signals: {work_signal_open(), work_signal_open()}, ..default};
+    if barrier.signals[0] != null && barrier.signals[1] != null { return bits(void*, barrier); }
+    work_barrier_close(bits(void*, barrier));
+    return null;
+}
+
+export fn work_barrier_wait(barrier: void*): void {
+    var gate = bits(MacBarrier*, barrier);
+    var round = tower_atomic_load_acquire_u32(&gate.round);
+    var signal = gate.signals[round & 1];
+    if tower_atomic_fetch_add_acq_rel_u32(&gate.arrivals, 1) + 1 != gate.participants {
+        work_signal_wait(signal);
+        return;
+    }
+    tower_atomic_store_release_u32(&gate.arrivals, 0);
+    tower_atomic_store_release_u32(&gate.round, round + 1);
+    for (var others = gate.participants - 1; others != 0; others--) { work_signal_post(signal); }
+}
+
+export fn work_barrier_close(barrier: void*): void {
+    var gate = bits(MacBarrier*, barrier);
+    work_signal_close(gate.signals[0]);
+    work_signal_close(gate.signals[1]);
+    free(gate);
+}
+
+export fn work_round_tick(): i64 {
+    var uptime: i32 = 8;    // CLOCK_UPTIME_RAW
+    return convert(i64, clock_gettime_nsec_np(uptime));
+}

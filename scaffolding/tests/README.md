@@ -1345,77 +1345,22 @@ handoffs. Fixed four/eight worker cases are concurrency stress, not the host's
 recommended compilation budget. Failures/timeouts stay failures. Neither the
 historical invalid-memory probe nor the intentional-race probe is registered.
 
-Windows x64 can run the same budget and pool oracles through
-`work_gate_windows.tower` and `work_pool_windows.tower`. The shared budget test
-borrows its platform transport at link time; the Linux target supplies its usual
-host object. `work_thread_windows.tower` supplies actual `GetCurrentThreadId`
-values through the existing fixture identity ABI. It does not implement a lock.
-Use the public Linux bootstrap with the installed Windows SDK import libraries:
+`sh .githooks/check workers/` builds and runs all of these programs on the computer on which it
+starts, not only on Linux. They get eight worker threads even on a computer with one processor
+(`work_eight_threads.tower`). [area_workers.tower](../check/area_workers.tower) has the list.
 
-```sh
-# OUT is an existing output directory; SDK contains SDK x64 kernel32.lib/ucrt.lib.
-target=x86_64-pc-windows-msvc
-for name in gate pool; do
-  bootstrap/linux-x64/tower scaffolding/tests/work_${name}_windows.tower \
-    --jobs 4 --target "$target" --emit object \
-    --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
-    --depfile "$OUT/$name.d" -o "$OUT/$name.obj"
-done
-clang --target="$target" -Xclang -triple -Xclang "$target" -O2 -c \
-  bootstrap/linux-x64/share/tower/runtime-windows-x64.ll -o "$OUT/runtime.obj"
-for name in gate pool; do
-  lld-link /machine:x64 /subsystem:console /entry:mainCRTStartup /nodefaultlib \
-    /export:work_windows_entry "/map:$OUT/$name.map" "/out:$OUT/$name.exe" \
-    "$OUT/$name.obj" "$OUT/runtime.obj" "$SDK/kernel32.lib" "$SDK/ucrt.lib"
-done
-```
-
-The runtime IR declares this unversioned Windows triple. Pass it to both the
-driver and frontend: Clang19 otherwise appends its default MSVC compatibility
-version and warns that it is overriding the module target. This preserves the
-IR target and the existing optimization/ABI options; it does not suppress a
-diagnostic or rewrite a bootstrap resource. The [target-alignment receipt](../../docs/windows_runtime_target_5dccac4b.md)
-records the object comparison and native checks with the installed LLVM19 tools.
-
-Run `gate.exe` on Windows with `TOWER_GATE_WORKERS=1`, then `4`; each must exit0
-and print `0`. Run `pool.exe` with no arguments: its original pool/order/partial
-and full failure-drain assertions must pass, with exit0 and the order-control
-message plus `0`. The gate fixture includes repeated owner closure, protected
-counter/receipt conservation, real overlap, counting permits and cancellation
-before gate release. An invalid mode must exit1 with its diagnostic. No Wine or
-object-only result is Windows runtime evidence; see the
-[actual Windows receipt](../../docs/windows_budget_gate_cabc2062.md).
-
-On a single processor group with permission to change the test process
-affinity, also run `gate.exe` with `TOWER_GATE_WORKERS=4` and
-`TOWER_GATE_AFFINITY=1`. It checks ordinary, background and batch pools
-with one and, when available, two allowed processors. Only worker slots
-count toward the wait threshold. A batch with one caller and two workers
-can poll on two processors. The ring restores the original mask before
-submitting work and checks delivery with the original wait hint. The
-ordinary run needs no permission to set affinity.
-
-The Windows gate test also passes one message through a ring of four
-workers for 128 laps. Every reader checks the value sent by its peer.
-After all workers return, there must be one permit left for the caller.
-The counted signal holds a 31-bit permit count, shares one state word
-with the waiter marker and uses an exclusive lock only for sleep and wake.
-Use the current packaged compiler when building the Windows host. The
-native atomic compare-exchange takes an aligned u32 pointer and two u32
-values and returns the old value. A failed comparison acquires that value.
-
-The gate/pool entries do not allocate Entity components. For native component
-layout adoption, compile `entity_component_layout_windows.tower` with the same
-target/resource options into `layout.obj`, then link it with that runtime and
-the SDK libraries using the same command without `/export:work_windows_entry`.
-This entry forwards the existing layout test's result; it exercises pooled and
-standalone payloads, header identity, stage publication/discard, denied growth
-and zero-owner cleanup. Its printed target sizes include `sizeof(EntityComponent)`.
-Rebuild its complete typed import closure after an Entity layout change.
+`work_gate_windows.tower` checks what only Windows has: signals that spin before they sleep.
+`gate one` and `gate four` say how many workers it uses. They repeat closure by the owner, count
+permits, and cancel work before the gate opens. One message passes through a ring of four workers
+for 128 laps, every reader checks what its peer has sent, and at the end one permit is left for the
+caller. The counted signal holds a 31-bit permit count, shares one state word with the waiter marker
+and uses an exclusive lock only for sleep and wake. `gate affinity` limits the process to one and,
+if there are more, to two processors and checks ordinary, background and batch pools there. Only
+worker slots count toward the wait threshold, so a batch with one caller and two workers can poll on
+two processors. The ring restores the original mask before it submits work.
 
 On Linux, `tower-entity-component-layout-tests` builds the exported main in
-`entity_component_layout_main.tower`. The Windows module body and the Linux
-entry both call the same fixture main, including its pooled and standalone
+`entity_component_layout_main.tower`, with its pooled and standalone
 allocation checks and target-size output. The adjacent
 `entity_component_layout_test.tower` selects four original cases covering the child index,
 inline component index, stage policy and pooled versus dedicated allocations.
