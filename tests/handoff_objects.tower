@@ -99,6 +99,11 @@ fn check_inputs(paths: u8**, count: usize): bool {
         || system("git -C child add scaffolding") != 0 || tool_process_status(tool_process("/usr/bin/git", &args[0])) != 0 {
         puts("Serial recorder changes invalidated the native packages"); return false;
     }
+    // The retained frontend uses a private host and a guide alongside the serial tests.
+    if system("cd child/scaffolding/tests/native_opcodes && touch retained_frontend.md retained_frontend.tower") != 0
+        || system("git -C child add scaffolding") != 0 || tool_process_status(tool_process("/usr/bin/git", &args[0])) != 0 {
+        puts("Retained frontend test changes invalidated the native packages"); return false;
+    }
     if system("cd child && cp example scaffolding/host/native_opcode_extension.tower && git add scaffolding/host") != 0 { return false; }
     var extension = tool_process("/usr/bin/git", &args[0]);
     if extension.kind != ToolProcessKind.Exited || extension.exit_code != 1 {
@@ -154,7 +159,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     puts("Verified the nested package checkout from a partial Git clone");
     if !check_inputs(&argv[2], convert(usize, argc - 2)) { return 1; }
-    puts("Verified proof, language test, backend source test, serial recorder, library and driver inputs for the platform packages");
+    puts("Verified proof, language test, backend source test, serial recorder, retained frontend, library and driver inputs for the platform packages");
     if !check_window_compiler() { puts("Incorrect pinned window compiler reuse"); return 1; }
     puts("Verified pinned window compiler reuse, changed inputs and corruption rejection");
     if !check_slots(argv[1]) { puts("Incorrect handoff cache selection"); return 1; }

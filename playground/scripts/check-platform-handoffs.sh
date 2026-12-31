@@ -30,6 +30,8 @@ shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodule
                ':(exclude)scaffolding/tests/backend_source_test.tower'
                ':(exclude)scaffolding/host/native_opcode_serial.tower'
                ':(exclude)scaffolding/tests/native_opcodes/README.md'
+               ':(exclude)scaffolding/tests/native_opcodes/retained_frontend.md'
+               ':(exclude)scaffolding/tests/native_opcodes/retained_frontend.tower'
                ':(exclude)scaffolding/tests/native_opcodes/compiler_splices.tower'
                ':(exclude)scaffolding/tests/native_opcodes/isolated_heap.tower'
                ':(exclude)scaffolding/tests/native_opcodes/recursive_slots.tower'
