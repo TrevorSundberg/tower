@@ -1,0 +1,29 @@
+import tower;
+import library.text_builder;
+
+// What somebody should know before the first whole check of a clone.
+
+// Processor time of the whole check, on the computer that limits are meant for. "check --times"
+// prints what it is on this one.
+var WholeMinutes: u64 = 200;
+
+struct FirstRun {
+    state: u8*;                 // where the results go
+    free_bytes: u64;            // room there
+    tools: u8*;                 // where the tools go
+    download: u8*;              // how much that is, such as "1.3 GB". Null if they are there already
+    others: bool;               // another clone has results
+    minutes: u64;               // that all steps take here
+}
+
+fn first_minutes(threads: u32, pace: f64): u64 {
+    return convert(u64, convert(f64, WholeMinutes) * pace / convert(f64, threads == 0 ? 1 : threads)) + 1;
+}
+fn first_lines(run: FirstRun*, out: TextBuilder*): void {
+    out.text("This is the first whole check of this clone. ");
+    if run.others { out.text("Only steps that have not passed in another clone have to run.\n"); }
+    else { out.format("It can take {} {} on this computer, and longer if that is busy.\n").value(run.minutes).text(run.minutes == 1 ? "minute" : "minutes"); }
+    if run.download != null { out.format("First it downloads {} into {}, once for all clones.\n").text(run.download).text(run.tools); }
+    out.format("The results go to {}, with {} GB free.\n").text(run.state).value(run.free_bytes / 1000000000);
+    out.text("Ctrl+C stops it at any time. What has passed by then still counts.\n");
+}

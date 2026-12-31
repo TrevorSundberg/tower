@@ -18,10 +18,11 @@ bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe --fou
 | `check` | checks the files as they are now, also new ones that Git does not ignore |
 | `check NAME...` | only the steps whose names begin so, and what they need |
 | `check --list` | the names of all steps |
+| `check --times [NAME...]` | how long each step took when it last passed, the sums of the areas, and the longest chain of steps that wait for each other |
 | `check --fresh` | the same without results of earlier runs |
 | `check --strict` | then once more, where each step sees only the files that its row names |
 | `check --tree ID` | a tree that Git has, whatever the files are |
-| `check --copy site=FOLDER` | then replaces a folder with one that the steps have made, if all of them passed |
+| `check --copy site=FOLDER` | then replaces a folder with one that the steps have made, if all of them passed. It has to be missing, empty or ignored by Git |
 | `check --land` | brings the commits of this clone into `main`, see [Landing with one command](platform-checks.md#landing-with-one-command) |
 
 It works on a copy of the files, so you can go on editing. A second check of the same clone waits for the first. Exit status 0 means that everything passed, 1 that a test failed, 2 that the check itself could not run, and 3 that it was told to stop.
@@ -86,7 +87,7 @@ New checked-in compilers have the change in them. Then the first of the two fail
 
 ## Downloads
 
-Nothing has to be installed. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already.
+Nothing has to be installed, except for the libraries that the browser needs on a Linux without a desktop. [docker/Dockerfile](../../docker/Dockerfile) gets them with `npx playwright install-deps chromium`. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already.
 
 Linux has to have glibc 2.34 or later, so Ubuntu 22.04, Debian 12 or RHEL 9. The first compiler and Microsoft's shader compiler need that. The browser's folder also has the libraries and fonts of a desktop that it needs, so it runs on a server and in a container too. What the computer has itself comes first, because the driver of a graphics card needs that.
 

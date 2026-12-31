@@ -204,7 +204,7 @@ fn new_repository(tester: Tester*): u8* {
     tester.git("git -c user.name=check -c user.email=check@example.invalid commit --quiet -m small");
     var first = tester.git("git rev-parse HEAD^{tree}");
 
-    tester.run(null, null, 0, "Passed: 2 steps ran, 0 results were still valid");
+    tester.run(null, null, 0, "This is the first whole check of this clone\nPassed: 2 steps ran, 0 results were still valid");
     directory_scan(plain_text(tester.base, "/checks"), tester, find_state_folder);
     return first;
 }
@@ -212,6 +212,10 @@ fn new_repository(tester: Tester*): u8* {
 fn check_edits(tester: Tester*): void {
     var first = new_repository(tester);
     tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
+    assert(!span_contains({data: tester.text.data, length: tester.text.length}, "This is the first"), "it is the second one");
+    assert(file_remove(tester.kept("/whole")) == 0, "no whole check has ended");
+    tester.run("t/a", null, 0, "Passed: 0 steps ran, 1 result was still valid");
+    assert(!span_contains({data: tester.text.data, length: tester.text.length}, "This is the first") && !file_exists(tester.kept("/whole")), "that was one step");
     var kept = time_of(tester.kept("/files/sub/b.txt"));
 
     // A check was killed while Git worked: its locks are left, and a file that is in no tree.
@@ -259,10 +263,13 @@ fn check_edits(tester: Tester*): void {
     assert(get_file(tester.kept("/git/listing"), &listing) && bytes_compare(listing.data, listing.length, tester.text.data, tester.text.length) == 0
         && get_file(tester.kept("/git/files.txt"), &listing) && text_starts_with(listing.data, plain_text(first, " ")), "what an older program reads");
     tester.run("--list", null, 0, "t/a\nt/b");
+    tester.run("--times", null, 0, "  t/a\n  t/b\n      2  t\nTogether 2 steps took ");
+    tester.run("--times", "t/b", 0, "Together 1 step took ");
+    tester.run("--times", "t/c", 2, "No step has a name that begins with t/c");
     tester.run("t/c", null, 2, "No step has a name that begins with t/c");
     tester.run("--strict", null, 0, "Strictly passed: 2 steps ran");
     // What the steps have made, for whoever started the check. Nothing of an older folder stays.
-    var out = plain_text(tester.base, "/taken out");
+    var out = plain_text(tester.clone, "/ignored site");
     tester.put("/table.txt", "site");
     assert(put_file(plain_text(out, "/old.html"), ""), "an older folder");
     tester.run("--copy", plain_text("site=", out), 0, "Passed: 1 step ran, 2 results were still valid");
@@ -270,6 +277,15 @@ fn check_edits(tester: Tester*): void {
     tester.run("--copy", plain_text("nothing=", out), 2, "Cannot copy ");
     assert(file_exists(plain_text(out, "/page.html")), "the folder from before");
     tester.run("--copy", out, 2, "Unknown option --copy");
+    // Files that somebody works on, in Git or beside it.
+    tester.put("/sub/mine.txt", "mine");
+    tester.run("--copy", plain_text("site=", plain_text(tester.clone, "/sub")), 2, "So this one has to be missing, empty or ignored by Git: ");
+    assert(put_file(plain_text(tester.base, "/other/mine.txt"), "mine"), "a folder outside of the clone");
+    tester.run("--copy", plain_text("site=", plain_text(tester.base, "/other")), 2, "So this one has to be missing, empty or ignored by Git: ");
+    assert(file_exists(plain_text(tester.base, "/other/mine.txt")) && file_remove(plain_text(tester.clone, "/sub/mine.txt")) == 0, "they are still there");
+    assert(directory_create(plain_text(tester.base, "/empty")) == 0, "an empty folder");
+    tester.run("--copy", plain_text("site=", plain_text(tester.base, "/empty")), 0, "Passed: 0 steps ran, 3 results were still valid");
+    assert(file_exists(plain_text(tester.base, "/empty/page.html")), "the new folder");
     // With a compiler from outside of Git, the check program and its steps are made again.
     tester.put("/bootstrap/first.txt", "other https://example.invalid/first.tar.gz 1 x\n");
     tester.run(null, null, 2, "tools/first: bootstrap/first.txt has no compiler for ");

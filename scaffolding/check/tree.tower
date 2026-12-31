@@ -4,6 +4,7 @@ import library.bytes;
 import library.bytes_types;
 import library.child_process;
 import library.clock;
+import library.computer;
 import library.file_system;
 import library.file_tree;
 import library.hex_text;
@@ -15,7 +16,10 @@ import library.threads;
 import library.vector;
 import digests;
 import {first_compiler, llvm} from downloads;
+import {emulated} from emulated;
 import engine;
+import first_run;
+import {machine_files} from machines;
 import order;
 import programs;
 import results;
@@ -24,6 +28,7 @@ import steps;
 import shared;
 import store;
 import strict;
+import times;
 import tree_types;
 import values;
 
@@ -48,6 +53,7 @@ struct Place {
     fresh: bool;
     strict: bool;
     list: bool;
+    times: bool;
     names: vector(u8*);
     copy: u8*;                  // a folder in {build}, and where it goes when everything passed
     copy_to: u8*;
@@ -450,6 +456,24 @@ fn own_table(check: Check*, state: u8*, tree: u8*): i32 {
     return 2;
 }
 
+fn is_whole(place: Place*): bool { return place.names.length == 0 && !place.list && !place.times; }
+// The first whole check can take long and need much room, so it says that before it begins.
+fn say_first_check(place: Place*, whole: u8*): void {
+    if !is_whole(place) || file_exists(whole) { return; }
+    var check: Check = default; var computer: Computer = default; var parent: ByteBuffer = default;
+    if !common_values(&check, place.state) || !bytes_assign_text(&parent, place.state, strlen(place.state)) || !path_parent(&parent) { return; }
+    var run: FirstRun = {state: place.state, tools: value_of(&check, "tools"), ..default};
+    llvm(&check);
+    // LLVM is the first of them. The sizes are those of everything in downloads.tower.
+    if !directory_exists(value_of(&check, "llvm")) { run.download = check.system == CheckSystem.Windows ? "1.3 GB" : "0.6 GB"; }
+    run.others = directory_exists(plain_text(parent.data, "/common/results"));
+    disk_space(place.state, &run.free_bytes);
+    computer_look(&computer);
+    run.minutes = first_minutes(computer.threads, computer_pace());
+    var out: TextBuilder = default; defer out.dispose();
+    first_lines(&run, &out);
+    say_bytes(out.buffer.data, out.buffer.length);
+}
 fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool, void*), context: void*): TreeVerdict {
     if !find_state(place) { return TreeVerdict.Stopped; }
     var lock_path = place_path(place, "/lock"); defer free(lock_path);
@@ -463,6 +487,8 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     var stop = place_path(place, "/stop"); defer free(stop);
     file_remove(stop);
     if !bring_back(place.state) { return TreeVerdict.Stopped; }
+    var whole = place_path(place, "/whole"); defer free(whole);     // is there when one has come to its end
+    say_first_check(place, whole);
     if !prepare_files(place, clone, tree) { return TreeVerdict.Stopped; }
     var own: ByteBuffer = default; defer bytes_dispose(&own);
     if !executable_directory(&own) { say_line("This program can't find its own folder", "", ""); return TreeVerdict.Stopped; }
@@ -479,6 +505,7 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     if place.fresh { add_text(&words, "--fresh"); }
     if place.strict { add_text(&words, "--strict"); }
     if place.list { add_text(&words, "--list"); }
+    if place.times { add_text(&words, "--times"); }
     foreach (var name in &place.names) { add_text(&words, name); }
     add_text(&words, null);
     var inner: ChildProcess = default;
@@ -492,6 +519,7 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
         if moved(context) { write_file(stop, "stop"); moved = null; }
     }
     if !process_wait(&inner) { say_line("Cannot wait for ", program, ""); return TreeVerdict.Stopped; }
+    if is_whole(place) && (inner.status == 0 || inner.status == 1) { write_file(whole, ""); }
     match inner.status {
         0 => { return place.copy == null || copy_made(place) ? TreeVerdict.Passed : TreeVerdict.Stopped; }
         3 => { return TreeVerdict.Moved; }
@@ -535,17 +563,49 @@ fn know_files(state: u8*, tree: u8*): bool {
     if !bytes_assign_text(&wanted, tree, strlen(tree)) { no_memory(); }
     return bring_back(state) && prepare_files(&place, null, &wanted);
 }
+// check --times. The newest result of each step counts, whatever has changed since.
+fn say_times(engine: Engine*, names: vector(u8*)*): i32 {
+    // As in run_steps: a step for another system also waits for its emulator.
+    foreach (var &plan in &engine.check.steps) {
+        var files = emulated(engine.check, plan.row.machine) ? machine_files(engine.check, plan.row.machine) : null;
+        if files != null { filled_words(engine.check, plan.row.name, files, "", &plan.reads); }
+    }
+    engine.order.check = engine.check;
+    engine.order.files = engine.files;
+    order_steps(&engine.order);
+    if engine.check.faults.length != 0 { say_bytes(engine.check.faults.data, engine.check.faults.length); return 2; }
+    prepare_work(engine);
+    if !want_steps(engine, names) { return 2; }
+    var steps: vector(StepTime) = default; var out: TextBuilder = default;
+    defer { vector_dispose(&steps); out.dispose(); }
+    foreach (var &work in &engine.work) {
+        var step: StepTime = {name: work.plan.row.name, needs: work.plan.needs, wanted: work.phase != Phase.Unwanted, ..default};
+        var last = newest_result(engine.results, step.name);
+        if last != null {
+            step.passed = true;
+            step.time = last.time;
+            // Nobody knows how much of its emulator's time a step has used.
+            step.processor = last.processor == 0 ? last.time : last.processor;
+        }
+        if !vector_push(&steps, step) { no_memory(); }
+    }
+    computer_look(&engine.computer);
+    if !write_times(&steps, engine.threads == 0 ? engine.computer.threads : engine.threads, &out) { no_memory(); }
+    say_bytes(out.buffer.data, out.buffer.length);
+    return 0;
+}
 // The part that the check program of the files under test does, started by run_check:
-// --inside STATE TREE [--fresh] [--strict] [--list] [NAME...]
+// --inside STATE TREE [--fresh] [--strict] [--list] [--times] [NAME...]
 fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32 {
     var opened: Opened = default;
     var state = words.data[1]; var tree = words.data[2];
-    var list = false; var strictly = false;
+    var list = false; var times = false; var strictly = false;
     var names: vector(u8*) = default;
     for (var i: usize = 3 .. words.length) {
         if words.data[i] == "--fresh" { opened.engine.fresh = true; }
         else if words.data[i] == "--strict" { strictly = true; }
         else if words.data[i] == "--list" { list = true; }
+        else if words.data[i] == "--times" { times = true; }
         else { add_text(&names, words.data[i]); }
     }
     if !know_files(state, tree) { return 2; }
@@ -556,6 +616,10 @@ fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32
         return 0;
     }
     if !open_engine(&opened, state, tree) { return 2; }
+    if times {
+        status = say_times(&opened.engine, &names);
+        return results_close(&opened.results) ? status : 2;
+    }
     status = run_steps(&opened.engine, &names);
     if opened.engine.ran != 0 { clean_store(&opened.results, store_limit(state)); }
     if status != 2 && !files_kept(state, &opened.engine) { opened.engine.spoiled = true; status = 1; results_drop(&opened.results); }
@@ -579,6 +643,15 @@ fn cut_name(word: u8*, name: u8**): bool {
     *name = word + at + 1;
     return true;
 }
+// What is in the folder goes, so it must not be the work of anybody.
+fn may_replace(folder: u8*): bool {
+    var list: FileList = default; var out: ByteBuffer = default; var options: ProcessOptions = default;
+    var scratch = scratch_file();
+    defer { file_list_dispose(&list); bytes_dispose(&out); free(scratch); }
+    if !exists(folder) || (directory_list(folder, false, &list) == 0 && list.count == 0) { return true; }
+    var words: u8*[6] = {"git", "check-ignore", "--quiet", "--", folder, null};
+    return run_captured(&words[0], &options, scratch, &out) == 0;
+}
 // The old folder stays until the new one is complete.
 fn copy_made(place: Place*): bool {
     var build = place_path(place, "/build/"); defer free(build);
@@ -601,6 +674,7 @@ fn check_files(words: vector(u8*)*): i32 {
         if word == "--fresh" { place.fresh = true; }
         else if word == "--strict" { place.strict = true; }
         else if word == "--list" { place.list = true; }
+        else if word == "--times" { place.times = true; }
         else if word == "--tree" && i + 1 < words.length {
             i++;
             if !bytes_append(&tree, words.data[i], strlen(words.data[i]) + 1) { no_memory(); }
@@ -609,15 +683,16 @@ fn check_files(words: vector(u8*)*): i32 {
             i++;
             place.copy = words.data[i];
         } else if word[0] == b'-' {
-            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--list] [--tree ID] [--copy MADE=FOLDER] [NAME...]");
+            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--list] [--times] [--tree ID] [--copy MADE=FOLDER] [NAME...]");
             return 2;
         } else { add_text(&place.names, word); }
     }
     // With names, a part of the folder could be from other files.
-    if place.copy != null && (place.names.length != 0 || place.list) { say_line("--copy is only for a whole check", "", ""); return 2; }
+    if place.copy != null && !is_whole(&place) { say_line("--copy is only for a whole check", "", ""); return 2; }
     var clone: ByteBuffer = default;
     place.repository = find_repository(null, &clone);
     if place.repository == null { say_line("Start this in a clone of the repository", "", ""); return 2; }
+    if place.copy != null && !may_replace(place.copy_to) { say_line("--copy replaces a whole folder. So this one has to be missing, empty or ignored by Git: ", place.copy_to, ""); return 2; }
     match run_check(&place, clone.data, &tree, null, null) {
         TreeVerdict.Passed => { return 0; }
         TreeVerdict.Failed => { return 1; }

@@ -1,0 +1,109 @@
+import tower;
+import library.byte_span;
+import library.stable_sort;
+import library.text_builder;
+import library.vector;
+
+// What "check --times" prints: how long each step took when it last passed here, the sums of each
+// area, and the longest chain of steps that wait for each other. A check without any results
+// takes longer than that chain, however many threads there are.
+//
+// On a busy computer, and with two threads on one core, a step needs more processor time too. So
+// compare only times of one computer that has nothing else to do.
+
+struct StepTime {
+    name: u8*;
+    needs: vector(usize);       // the steps that have to pass before
+    wanted: bool;               // the lists and sums count it. A chain can hold any step
+    passed: bool;
+    processor: u64;             // nanoseconds on all threads together
+    time: u64;                  // the same from start to end
+    // found here
+    chain: u64;                 // the least time until it can be done
+    before: usize;              // the need that is done last, or itself
+}
+struct TimeLine { name: ByteSpan; processor: u64; time: u64; steps: u64; }
+// The longest ones come first.
+fn TimeLine_compare(left: TimeLine, right: TimeLine): i32 {
+    return left.processor == right.processor ? 0 : left.processor > right.processor ? -1 : 1;
+}
+
+// With several threads a step can end sooner than its processor time says, and on a busy computer later.
+fn least_time(step: StepTime*): u64 { return step.processor < step.time ? step.processor : step.time; }
+fn find_chain(steps: vector(StepTime)*, index: usize): u64 {
+    var step = &steps.data[index];
+    if step.chain != 0 { return step.chain; }
+    step.before = index;
+    var longest: u64 = 0;
+    foreach (var need in &step.needs) {
+        var time = find_chain(steps, need);
+        if time > longest { longest = time; step.before = need; }
+    }
+    step.chain = longest + least_time(step) + 1;        // never 0, so nobody looks twice
+    return step.chain;
+}
+
+fn write_seconds(out: TextBuilder*, time: u64): TextBuilder* {
+    var tenths = (time + 50000000) / 100000000;
+    return out.padded(tenths / 10, 7, b' ').text(".").value(tenths % 10).text(" s  ");
+}
+fn write_minutes(out: TextBuilder*, time: u64): TextBuilder* {
+    var tenths = (time + 3000000000) / 6000000000;
+    return out.value(tenths / 10).text(".").value(tenths % 10).text(" min");
+}
+fn area_of(name: u8*): ByteSpan {
+    var length: usize = 0;
+    while name[length] != 0 && name[length] != b'/' { length++; }
+    return {data: name, length: length};
+}
+fn sort_lines(lines: vector(TimeLine)*): bool {
+    var scratch = alloc(TimeLine, lines.length + 1); defer free(scratch);
+    if scratch == null { return false; }
+    stable_sort(lines.data, scratch, lines.length);
+    return true;
+}
+
+// `threads`: how many of them the check can use. False if there is no memory.
+fn write_times(steps: vector(StepTime)*, threads: u32, out: TextBuilder*): bool {
+    var lines: vector(TimeLine) = default; var areas: vector(TimeLine) = default; var chain: vector(usize) = default;
+    defer { vector_dispose(&lines); vector_dispose(&areas); vector_dispose(&chain); }
+    var all: u64 = 0; var unknown: u64 = 0; var last = steps.length;
+    for (var i: usize = 0 .. steps.length) {
+        var step = &steps.data[i];
+        if !step.wanted { continue; }
+        if last == steps.length || find_chain(steps, i) > find_chain(steps, last) { last = i; }
+        if !step.passed { unknown++; continue; }
+        all += step.processor;
+        if !vector_push(&lines, {name: step.name, processor: step.processor, time: step.time, steps: 1}) { return false; }
+        var area = area_of(step.name);
+        var place: usize = 0;
+        while place < areas.length && !span_equal(areas.data[place].name, area) { place++; }
+        if place == areas.length && !vector_push(&areas, {name: area, ..default}) { return false; }
+        areas.data[place].processor += step.processor;
+        areas.data[place].steps++;
+    }
+    if !sort_lines(&lines) || !sort_lines(&areas) { return false; }
+    out.text("  processor         time  step\n");
+    foreach (var &line in &lines) { write_seconds(write_seconds(out, line.processor), line.time).text(line.name).text("\n"); }
+    out.text("\n  processor  steps  area\n");
+    foreach (var &area in &areas) { write_seconds(out, area.processor).padded(area.steps, 5, b' ').text("  ").text(area.name).text("\n"); }
+    if last != steps.length {
+        out.text("\nThe longest chain of steps that wait for each other takes at least ");
+        write_minutes(out, find_chain(steps, last)).text(":\n");
+        loop {
+            if !vector_push(&chain, last) { return false; }
+            if steps.data[last].before == last { break; }
+            last = steps.data[last].before;
+        }
+        for (var i = chain.length; i > 0; i--) {
+            var step = &steps.data[chain.data[i - 1]];
+            write_seconds(out, least_time(step)).text(step.name).text("\n");
+        }
+    }
+    out.text("\nTogether ").value(convert(u64, lines.length)).text(lines.length == 1 ? " step took " : " steps took ");
+    write_minutes(out, all).text(" of processor time. ").value(threads).text(threads == 1 ? " thread needs" : " threads need").text(" at least ");
+    write_minutes(out, all / convert(u64, threads)).text(" for that.");
+    if unknown != 0 { out.text(" ").value(unknown).text(unknown == 1 ? " step has not passed here yet." : " steps have not passed here yet."); }
+    out.text("\n");
+    return out.ok();
+}

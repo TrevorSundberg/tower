@@ -1,0 +1,42 @@
+import tower;
+import library.testing;
+import library.byte_span;
+import library.text_builder;
+import library.vector;
+import times;
+
+var Tenth: u64 = 100000000;     // of a second, in nanoseconds
+
+fn add(steps: vector(StepTime)*, name: u8*, processor: u64, time: u64, needs: ByteSpan): void {
+    var step: StepTime = {name: name, wanted: true, passed: time != 0, processor: processor * Tenth, time: time * Tenth, ..default};
+    for (var i: usize = 0 .. needs.length) { assert(vector_push(&step.needs, convert(usize, needs.data[i] - b'0'))); }
+    assert(vector_push(steps, step));
+}
+fn writes(steps: vector(StepTime)*, threads: u32, wanted: u8*): void {
+    var out: TextBuilder = default; defer out.dispose();
+    assert(write_times(steps, threads, &out));
+    assert(span_equal(out.span(), wanted), out.c_text());
+}
+
+// The longest come first. A chain counts the shorter of both times: several threads work side by side
+// in one step, and on a busy computer a step has to wait.
+test() {
+    var steps: vector(StepTime) = default;
+    add(&steps, "build/a", 100, 150, "");
+    add(&steps, "test/fast", 5, 5, "0");
+    add(&steps, "build/b", 400, 120, "0");          // on four threads
+    add(&steps, "test/slow", 200, 900, "12");
+    add(&steps, "alone", 350, 360, "");
+    writes(&steps, 4,
+        "  processor         time  step\n     40.0 s       12.0 s  build/b\n     35.0 s       36.0 s  alone\n     20.0 s       90.0 s  test/slow\n     10.0 s       15.0 s  build/a\n      0.5 s        0.5 s  test/fast\n\n  processor  steps  area\n     50.0 s      2  build\n     35.0 s      1  alone\n     20.5 s      2  test\n\nThe longest chain of steps that wait for each other takes at least 0.7 min:\n     10.0 s  build/a\n     12.0 s  build/b\n     20.0 s  test/slow\n\nTogether 5 steps took 1.8 min of processor time. 4 threads need at least 0.4 min for that.\n");
+}
+// A chain can hold steps that nobody asked for.
+test() {
+    var steps: vector(StepTime) = default;
+    writes(&steps, 1, "  processor         time  step\n\n  processor  steps  area\n\nTogether 0 steps took 0.0 min of processor time. 1 thread needs at least 0.0 min for that.\n");
+    add(&steps, "build/a", 1200, 1200, "");
+    add(&steps, "test/new", 0, 0, "0");
+    steps.data[0].wanted = false;
+    writes(&steps, 2,
+        "  processor         time  step\n\n  processor  steps  area\n\nThe longest chain of steps that wait for each other takes at least 2.0 min:\n    120.0 s  build/a\n      0.0 s  test/new\n\nTogether 0 steps took 0.0 min of processor time. 2 threads need at least 0.0 min for that. 1 step has not passed here yet.\n");
+}
