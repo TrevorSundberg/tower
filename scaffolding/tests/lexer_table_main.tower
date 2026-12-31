@@ -1,0 +1,4 @@
+import tower;
+import lexer_table;
+
+export fn main(argc: i32, argv: u8**): i32 { lexer_table_tests(); return 0; }

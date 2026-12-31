@@ -1,0 +1,7 @@
+import tower;
+import guarded_bytes_posix;
+
+export fn guarded_bytes_open(length: usize): u8* {
+    var anonymous: i32 = 32;
+    return guarded_map(length, anonymous);
+}

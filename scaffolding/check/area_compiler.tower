@@ -166,7 +166,7 @@ fn dynamic_runtime(check: Check*): void {
     step(check, {name: "compiler/{dynamic}", makes: "compiler/share/tower/{dynamic}{ending}",
         run: "{check} do copy {build}/core/dynamic.a {build}/compiler/share/tower/{dynamic}{ending}", ..default});
     if !windows { return; }
-    tool(check, "core/import-library", "tools/write_import_library.tower");
+    tool(check, "core/import-library", "tools/import_library.tower");
     import_library(check, "kernel32_exports", "compiler/lib/kernel32.lib");
     import_library(check, "dynamic_windows_kernel32", "compiler/share/tower/{dynamic}-kernel32.lib");
     import_library(check, "dynamic_windows_ucrtbase", "compiler/share/tower/{dynamic}-ucrtbase.lib");

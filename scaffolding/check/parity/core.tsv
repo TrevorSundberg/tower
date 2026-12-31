@@ -1,0 +1,84 @@
+# The old tests of the language services: text, lexers, grammars, parsers, syntax trees and entities. See parity.tower.
+tower-utf8-tests	language/UTF-8 against a second implementation
+tower-bytes-tests	language/byte buffers against a second implementation
+tower-utility-utf8-jobs-1	language/utf8.tower with 1 thread
+tower-utility-utf8_test-jobs-1	language/utf8_test.tower with 1 thread
+tower-utility-utf8_boundary_test-jobs-1	language/utf8_boundary_test.tower with 1 thread
+tower-utility-utf8_boundary-jobs-1	language/utf8_boundary.tower with 1 thread
+tower-utility-bytes-jobs-1	language/bytes.tower with 1 thread
+tower-utility-bytes_test-jobs-1	language/bytes_test.tower with 1 thread
+tower-selected-lexer_table_test-jobs-1	language/lexer_table_test.tower with 1 thread
+tower-selected-lexer_table-jobs-1	language/lexer_table.tower with 1 thread
+tower-selected-entity_store-native-jobs-1	language/entity_store.tower with 1 thread
+tower-selected-entity_store_native_test-native-jobs-1	language/entity_store_native_test.tower with 1 thread
+tower-parser-format-direct-jobs-1	language/format_suite_test.tower with 1 thread
+tower-parser-format-owner-jobs-1	language/format_suite.tower with 1 thread
+tower-syntax-nodes-owner-jobs-1	language/syntax_nodes.tower with 1 thread
+tower-syntax-nodes-direct-jobs-1	language/syntax_nodes_test.tower with 1 thread
+tower-reader-owner-jobs-1	language/syntax_reader.tower with 1 thread
+tower-structure-reuse-owner-jobs-1	language/parser_structure_reuse.tower with 1 thread
+tower-reader-direct-jobs-1	language/syntax_reader_test.tower with 1 thread
+tower-live-replacements-owner-jobs-1	language/syntax_live_replacements.tower with 1 thread
+tower-live-replacements-direct-jobs-1	language/syntax_live_replacements_test.tower with 1 thread
+tower-validation-owner-jobs-1	language/syntax_validation.tower with 1 thread
+tower-validation-direct-jobs-1	language/syntax_validation_test.tower with 1 thread
+tower-selected-syntax_emission-jobs-1	language/syntax_emission.tower with 1 thread
+tower-selected-syntax_emission_test-jobs-1	language/syntax_emission_test.tower with 1 thread
+tower-selected-regex-jobs-1	language/regex.tower with 1 thread
+tower-selected-regex_test-jobs-1	language/regex_test.tower with 1 thread
+tower-lexicon-owner-jobs-1	language/syntax_lexer.tower with 1 thread
+tower-lexicon-direct-jobs-1	language/syntax_lexer_test.tower with 1 thread
+tower-lr-grammar-direct-jobs-1	language/lr_grammar_test.tower with 1 thread
+tower-lr-grammar-owner-jobs-1	language/lr_grammar.tower with 1 thread
+tower-lr-analysis-direct-tree-jobs-1	language/lr_tree_checks_test.tower with 1 thread
+tower-lr-analysis-owner-jobs-1	language/lr_analysis.tower with 1 thread
+tower-utility-utf8-jobs-4	language/utf8.tower with 4 threads
+tower-utility-utf8_test-jobs-4	language/utf8_test.tower with 4 threads
+tower-utility-utf8_boundary-jobs-4	language/utf8_boundary.tower with 4 threads
+tower-utility-utf8_boundary_test-jobs-4	language/utf8_boundary_test.tower with 4 threads
+tower-utility-bytes-jobs-4	language/bytes.tower with 4 threads
+tower-utility-bytes_test-jobs-4	language/bytes_test.tower with 4 threads
+tower-lexer-tests	language/lexer tables against direct simulation
+tower-selected-lexer_table-jobs-4	language/lexer_table.tower with 4 threads
+tower-selected-lexer_table_test-jobs-4	language/lexer_table_test.tower with 4 threads
+tower-entity-tests	language/entity store
+tower-selected-entity_store-native-jobs-4	language/entity_store.tower with 4 threads
+tower-selected-entity_store_native_test-native-jobs-4	language/entity_store_native_test.tower with 4 threads
+tower-parser-format-owner-jobs-4	language/format_suite.tower with 4 threads
+tower-parser-format-direct-jobs-4	language/format_suite_test.tower with 4 threads
+tower-syntax-nodes-tests	language/suite nodes
+tower-syntax-nodes-owner-jobs-4	language/syntax_nodes.tower with 4 threads
+tower-syntax-nodes-direct-jobs-4	language/syntax_nodes_test.tower with 4 threads
+tower-reader	language/suite reader
+tower-structure-reuse-owner-jobs-4	language/parser_structure_reuse.tower with 4 threads
+tower-structure-reuse-direct-jobs-4	language/parser_structure_reuse_test.tower with 4 threads
+tower-reader-owner-jobs-4	language/syntax_reader.tower with 4 threads
+tower-reader-direct-jobs-4	language/syntax_reader_test.tower with 4 threads
+tower-live-syntax	language/suite live
+tower-live-replacements	language/suite replacements
+tower-live-replacements-owner-jobs-4	language/syntax_live_replacements.tower with 4 threads
+tower-live-replacements-direct-jobs-4	language/syntax_live_replacements_test.tower with 4 threads
+tower-validation	language/suite validation
+tower-validation-owner-jobs-4	language/syntax_validation.tower with 4 threads
+tower-validation-direct-jobs-4	language/syntax_validation_test.tower with 4 threads
+tower-emission-tests	language/suite emission
+tower-selected-syntax_emission-jobs-4	language/syntax_emission.tower with 4 threads
+tower-selected-syntax_emission_test-jobs-4	language/syntax_emission_test.tower with 4 threads
+tower-parser-tests	language/all tests of the parser
+tower-foreach-example	language/tree of an example
+tower-regex	language/suite regex
+tower-selected-regex-jobs-4	language/regex.tower with 4 threads
+tower-selected-regex_test-jobs-4	language/regex_test.tower with 4 threads
+tower-lexicon	language/suite lexicon
+tower-lexicon-owner-jobs-4	language/syntax_lexer.tower with 4 threads
+tower-lexicon-direct-jobs-4	language/syntax_lexer_test.tower with 4 threads
+tower-lr-grammar	language/suite lr-grammar
+tower-lr-grammar-owner-jobs-4	language/lr_grammar.tower with 4 threads
+tower-lr-grammar-direct-jobs-4	language/lr_grammar_test.tower with 4 threads
+tower-lr-analysis	language/suite lr-analysis
+tower-lr-analysis-direct-tree-jobs-4	language/lr_tree_checks_test.tower with 4 threads
+tower-lr-analysis-owner-jobs-4	language/lr_analysis.tower with 4 threads
+tower-row-pool	language/rows shared by several threads
+tower-parser-tests: *	language/all tests of the parser	the same program, all in one step
+tower-live-syntax: *	language/suite live	the same program, all in one step
+tower-lr-analysis: *	language/suite lr-analysis	the same program, all in one step

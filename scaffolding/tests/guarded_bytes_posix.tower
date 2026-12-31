@@ -1,0 +1,27 @@
+import tower;
+
+extern fn getpagesize(): i32;
+extern fn mmap(address: void*, length: usize, protection: i32, flags: i32, descriptor: i32, offset: i64): void*;
+extern fn mprotect(address: void*, length: usize, protection: i32): i32;
+extern fn munmap(address: void*, length: usize): i32;
+
+var GuardedNoAccess: i32 = 0;
+var GuardedReadWrite: i32 = 3;
+var GuardedPrivate: i32 = 2;
+
+fn guarded_page(): usize { return convert(usize, getpagesize()); }
+
+// Two pages. The first one ends with the bytes, and the second one is closed.
+// `anonymous` is the flag for memory without a file, which every system numbers differently.
+fn guarded_map(length: usize, anonymous: i32): u8* {
+    var page = guarded_page();
+    if length > page { return null; }
+    var memory = mmap(null, page * 2, GuardedReadWrite, GuardedPrivate | anonymous, -1, 0);
+    if bits(usize, memory) == ~convert(usize, 0) { return null; }
+    if mprotect(bits(void*, bits(u8*, memory) + page), page, GuardedNoAccess) != 0 { return null; }
+    return bits(u8*, memory) + page - length;
+}
+export fn guarded_bytes_close(data: u8*, length: usize): bool {
+    var page = guarded_page();
+    return munmap(bits(void*, data + length - page), page * 2) == 0;
+}

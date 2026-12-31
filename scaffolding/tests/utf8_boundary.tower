@@ -1,15 +1,6 @@
 import tower;
 
-extern fn getpagesize(): i32;
-extern fn utf8_test_map(length: usize): void*;
-extern fn mprotect(address: void*, length: usize, protection: i32): i32;
-extern fn munmap(address: void*, length: usize): i32;
-
-extern fn mmap(address: void*, length: usize, protection: i32, flags: i32, descriptor: i32, offset: i64): void*;
-
-var Utf8ReadWrite: i32 = 3;
-var Utf8Private: i32 = 2;
-
-fn utf8_map_pages(length: usize, anonymous: i32): void* {
-    return mmap(null, length, Utf8ReadWrite, Utf8Private | anonymous, -1, 0);
-}
+// Memory for `length` bytes. Whoever touches the byte behind them ends the program.
+// guarded_bytes_linux.tower and its neighbors hold this for each system.
+extern fn guarded_bytes_open(length: usize): u8*; // null if the system refuses
+extern fn guarded_bytes_close(data: u8*, length: usize): bool;

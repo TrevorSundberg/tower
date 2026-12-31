@@ -8,10 +8,9 @@ import utility_checks;
 test() { utf8_boundary_tests(Utf8BoundarySeed); }
 
 fn utf8_boundary_tests(initial_state: u32): void {
-    var page = convert(usize, getpagesize());
-    var memory = bits(u8*, utf8_test_map(page *2));
-    assert(bits(usize, memory) != ~convert(usize, 0), "UTF-8 mmap");
-    assert(mprotect(bits(void*, memory + page), page, 0) == 0, "UTF-8 protect boundary");
+    var longest: usize = 4;
+    var memory = guarded_bytes_open(longest);
+    assert(memory is not null, "UTF-8 protected boundary");
     var scalars: u32[10];
     scalars[0] = 0;
     scalars[1] = 127;
@@ -24,8 +23,8 @@ fn utf8_boundary_tests(initial_state: u32): void {
     scalars[8] = 1114111;
     scalars[9] = 1114112;
     var state = initial_state;
-    for(var size: usize = 0; size <= 4; ++size) {
-        var data = memory + page -size;
+    for(var size: usize = 0; size <= longest; ++size) {
+        var data = memory + longest -size;
         for(var trial: usize = 0; trial < 10000; ++trial) {
             for(var index: usize = 0; index < size; ++index) {
                 data[index] = convert(u8, utility_random(&state) &255);
@@ -40,5 +39,5 @@ fn utf8_boundary_tests(initial_state: u32): void {
             assert(utility_equal(data, &oracle[0], size), "UTF-8 boundary encode bytes");
         }
     }
-    assert(munmap(bits(void*, memory), page *2) == 0, "UTF-8 unmap");
+    assert(guarded_bytes_close(memory, longest), "UTF-8 unmap");
 }

@@ -782,21 +782,20 @@ same guest host object used by the tooling fixtures above.
 
 Native and WASM parser builds use explicit error returns with C++ exceptions disabled.
 
-The standalone `tower-bytes-tests` and `tower-utf8-tests` targets now run Tower
-test entries. Build them in the parser configuration and run
-`ctest --test-dir <build> -R 'tower-(bytes|utf8)-tests' --output-on-failure`.
+`sh .githooks/check language/` runs the tests of text, bytes, lexers, grammars, parsers, syntax trees
+and entities on Windows, Linux and macOS. [area_language.tower](../check/area_language.tower) lists them:
+the programs below, the parser's suites, and the same tests as test blocks in machine code, compiled
+with one and with four threads. In a CMake build of the parser configuration, use
+`ctest --test-dir <build> -R 'tower-(bytes|utf8|utility)' --output-on-failure`.
+
 The byte tests retain all 20,000 seeded reference comparisons, a Tower moving
 allocator with guards and failure injection, aliasing and overflow checks. UTF-8
 retains exhaustive scalar and one/two-byte comparisons, seeded malformed inputs,
-and protected-page checks on Linux/macOS. Their native reference oracle seeds
-remain test-only. For WASI builds, run each executable with `host-wasi.mjs`;
-WASI exercises the byte guards but has no POSIX protected-page test.
-
-Also run the original utility owners and their companions on native Linux x64
-with `ctest --test-dir <build> -R "^tower-utility-" --output-on-failure`.
-Both compiler widths (1 and 4) use the same serial guest trials. The boundary
-owner discovers the portable and protected-page cases once each. Selecting
-`tests/utf8_boundary_test.tower` directly runs only the protected-page case.
+and input that ends at a closed page (`guarded_bytes_*.tower` has it for each system).
+Their native reference oracle seeds remain test-only. For WASI builds, run each executable
+with `host-wasi.mjs`; WASI exercises the byte guards but has no closed pages.
+The boundary owner discovers the portable and the closed-page case once each. Selecting
+`tests/utf8_boundary_test.tower` directly runs only the closed-page case.
 
 `tower-lexer-tests` and `tower-entity-tests` are separate Tower entries in the
 parser configuration, also executable through `host-wasi.mjs`. Lexer coverage

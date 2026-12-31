@@ -1,0 +1,23 @@
+import tower;
+
+extern fn VirtualAlloc(address: void*, length: usize, kind: u32, protection: u32): void*;
+extern fn VirtualProtect(address: void*, length: usize, protection: u32, previous: u32*): i32;
+extern fn VirtualFree(address: void*, length: usize, kind: u32): i32;
+
+var GuardedPage: usize = 4096;
+var GuardedReserveCommit: u32 = 12288;
+var GuardedRelease: u32 = 32768;
+var GuardedNoAccess: u32 = 1;
+var GuardedReadWrite: u32 = 4;
+
+// Two pages. The first one ends with the bytes, and the second one is closed.
+export fn guarded_bytes_open(length: usize): u8* {
+    if length > GuardedPage { return null; }
+    var memory = VirtualAlloc(null, GuardedPage * 2, GuardedReserveCommit, GuardedReadWrite);
+    var previous: u32 = 0;
+    if memory is null || VirtualProtect(bits(void*, bits(u8*, memory) + GuardedPage), GuardedPage, GuardedNoAccess, &previous) == 0 { return null; }
+    return bits(u8*, memory) + GuardedPage - length;
+}
+export fn guarded_bytes_close(data: u8*, length: usize): bool {
+    return VirtualFree(bits(void*, data + length - GuardedPage), 0, GuardedRelease) != 0;
+}

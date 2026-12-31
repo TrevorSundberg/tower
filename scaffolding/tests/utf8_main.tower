@@ -1,0 +1,10 @@
+import tower;
+import utf8_test;
+import utf8_boundary_test;
+import utility_checks;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    utf8_boundary_tests(utf8_tests());
+    puts("Tower-written UTF-8: exhaustive scalars, malformed inputs and buffer boundaries passed.");
+    return 0;
+}
