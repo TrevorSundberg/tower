@@ -167,8 +167,9 @@ fn tree_remove(path: u8*): u32 {
     if file_remove(path) == 0 || directory_remove(path) == 0 { return FileError.None; }
     var list: FileList = default; defer file_list_dispose(&list);
     var full: ByteBuffer = default; defer bytes_dispose(&full);
+    // A file that somebody else reads gets here, too. It has nothing to list.
     var error = directory_list(path, false, &list);
-    if error != 0 && error != convert(u32, FileError.NotFound) { return error; }
+    if error != 0 && directory_exists(path) { return error; }
     for (var i: usize = 0 .. list.count) {
         if !path_join(&full, path, file_list_name(&list, i)) { return FileError.NoMemory; }
         try tree_remove(full.data);

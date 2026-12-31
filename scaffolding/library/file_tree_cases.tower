@@ -80,6 +80,14 @@ fn file_tree_cases(base: u8*): void {
             && strcmp(file_list_name(&list, 2), "a/b/empty.bin") == 0 && strcmp(file_list_name(&list, 3), "a/file.json") == 0, "sorts relative names");
         assert(list.entries[0].directory && !list.entries[3].directory && list.entries[3].size == 14, "listing carries status");
     }
+    // Windows keeps a file while somebody else has it open, such as a virus scanner. That is over soon,
+    // so it takes some tries before this gives up, and it says why.
+    path_join(&path, root.data, "a/held");
+    assert(file_open_write(path.data, &file) == 0, "opens a file for itself");
+    var start = clock_now(); var removed = tree_remove(path.data);
+    assert(removed == 0 || (removed == convert(u32, FileError.Denied) && clock_now() - start > 300000000), "tries again before it leaves a file");
+    file_finish(file);
+    assert(tree_remove(path.data) == 0 && !file_exists(path.data), "removes it afterwards");
     assert(directory_copy(root.data, copied.data, false) == 0, "copies a tree");
     path_join(&path, copied.data, "a/file.json");
     file_write_atomic(path.data, "mine", 4);
