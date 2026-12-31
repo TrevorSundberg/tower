@@ -169,12 +169,25 @@ fn fetch_list(fetch: Fetch*, place: u8*, last: i64): bool {
     defer { file_list_dispose(&names); later.dispose(); }
     var error = directory_list(place, true, &names);
     if error != 0 { return fetch_failed(fetch, "Cannot read ", place, error); }
+    if last == maxof(i64) && !fetch_save(fetch, place, &names) { return false; }
     if !text_equal(place, fetch.folder) && !fetch_replace(fetch, place, &names) { return false; }
     error = write_unpacked(fetch.folder, &names, last, &later);
     if error != 0 { return fetch_failed(fetch, "Cannot list the files in ", fetch.folder, error); }
     if later.buffer.length != 0 {
         var line: TextBuilder = default; defer line.dispose();
         program_print(line.text("These files are newer than the download in ").text(fetch.folder).text(", so nobody looks at them:\n").text(later.span()).c_text());
+    }
+    return true;
+}
+// The two lists are on the disk as soon as they are written. The files have to be there before, or
+// a power failure could leave a folder that looks finished and has empty files.
+fn fetch_save(fetch: Fetch*, place: u8*, names: FileList*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    for (var i: usize = 0 .. names.count) {
+        if names.entries[i].directory { continue; }
+        if !path_join(&path, place, file_list_name(names, i)) { no_memory(); }
+        var error = file_flush(path.data);
+        if error != 0 { return fetch_failed(fetch, "Cannot save ", path.data, error); }
     }
     return true;
 }
