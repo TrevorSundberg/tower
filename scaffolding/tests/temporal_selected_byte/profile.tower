@@ -1,6 +1,7 @@
 import tower;
 import ..library.temporal_history;
 import ..library.testing;
+import {print_values} from .print_values;
 
 extern fn choose(selector: u8*, cells: u8*, out: u8*): u8;
 extern fn consume(source: u8*, out: u8*): u8;
@@ -10,7 +11,10 @@ extern fn tower_history_v1_consume(source: u8*, out: u8*, frame: TemporalFrame*)
 extern fn tower_history_v1_hide(cells: u8*, frame: TemporalFrame*): void;
 extern fn strcmp(a: u8*, b: u8*): i32;
 extern fn clock_gettime(clock: i32, stamp: usize*): i32;
-extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+fn printf(format: u8*, a: u64, b: u64, c: u64, d: u64): void {
+    var values: u64[4] = {a, b, c, d};
+    print_values(format, &values[0]);
+}
 
 fn now(clock: i32): usize {
     var stamp: usize[2];

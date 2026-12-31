@@ -9,6 +9,7 @@ import .compiler.syntax_version_types;
 import .library.vector;
 import .library.work_budget;
 import .library.work_pool;
+import {print_values} from print_values;
 
 extern fn compiler_world_create_result(workers: usize, budget: WorkBudget*, world: void**): WorkBudgetError;
 extern fn frontend_world_clear(world: void*): bool;
@@ -19,7 +20,10 @@ extern fn frontend_modules_configure(environment: void*, entry: u8*, library: u8
 extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
 extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn syntax_version_diagnostic_dispose(value: SyntaxVersionDiagnostic*): void;
-extern fn printf(format: u8*, line: usize, column: usize): i32;
+fn printf(format: u8*, line: u64, column: u64): void {
+    var values: u64[2] = {line, column};
+    print_values(format, &values[0]);
+}
 
 
 fn module_body_type_trial(root: u8*, bedrock: u8*, foundation: u8*, source: u8*, width: u32,

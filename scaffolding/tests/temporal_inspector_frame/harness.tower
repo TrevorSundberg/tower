@@ -1,13 +1,17 @@
 import tower;
 import library.temporal_ranges;
 import library.temporal_history;
+import {print_values} from .print_values;
 
 extern fn getenv(name: u8*): u8*;
 extern fn strcmp(a: u8*, b: u8*): i32;
 extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
-extern fn memccpy(destination: u8*, source: u8*, byte: i32, size: usize): u8*;
+extern fn strncpy(destination: u8*, source: u8*, size: usize): u8*;
 extern fn clock_gettime(clock: i32, stamp: usize*): i32;
-extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+fn printf(format: u8*, a: u64, b: u64, c: u64, d: u64, e: u64): void {
+    var values: u64[5] = {a, b, c, d, e};
+    print_values(format, &values[0]);
+}
 
 fn check(ok: bool, message: u8*): void { if !ok { trap(message, 0); } }
 fn clock_ns(clock: i32): usize {
@@ -52,7 +56,7 @@ fn apply(m: Model*, edit: Edit): void {
     if edit == Edit.Undo { m.left.valid = m.saved_valid; publish_left(m); }
     if edit == Edit.Foreign {
         var byte: u8 = 238;
-        check(memccpy(&m.left.low, &byte, 238, sizeof(u8)) != null, "foreign component write");
+        check(strncpy(&m.left.low, &byte, sizeof(u8)) == &m.left.low, "foreign component write");
     }
     if edit == Edit.PublishRight { publish_right(m); }
     if edit == Edit.PublishLeft { publish_left(m); }

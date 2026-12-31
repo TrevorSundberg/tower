@@ -1,0 +1,60 @@
+import tower;
+import .library.clock;
+
+// The POSIX functions with which test programs measure, for Windows. A program that calls
+// them links this module as a unit of its own.
+struct PosixStamp { seconds: i64; nanoseconds: i64; }
+// PROCESS_MEMORY_COUNTERS
+struct PosixMemory {
+    size: u32; faults: u32; peak_set: usize; set: usize; peak_paged: usize; paged: usize;
+    peak_nonpaged: usize; nonpaged: usize; pages: usize; peak_pages: usize;
+}
+extern fn QueryPerformanceFrequency(value: i64*): i32;
+extern fn QueryPerformanceCounter(value: i64*): i32;
+extern fn GetSystemTimeAsFileTime(time: u64*): void;
+extern fn GetCurrentProcess(): void*;
+extern fn GetCurrentThread(): void*;
+extern fn GetProcessTimes(process: void*, created: u64*, ended: u64*, kernel: u64*, user: u64*): i32;
+extern fn GetThreadTimes(thread: void*, created: u64*, ended: u64*, kernel: u64*, user: u64*): i32;
+extern fn K32GetProcessMemoryInfo(process: void*, memory: PosixMemory*, size: u32): i32;
+var PosixEpoch: u64 = 116444736000000000; // 100 ns units from 1601 to 1970
+
+// CLOCK_REALTIME, CLOCK_MONOTONIC, CLOCK_PROCESS_CPUTIME_ID and CLOCK_THREAD_CPUTIME_ID of Linux.
+enum PosixClock: i32 { Wall, Steady, Process, Thread }
+
+export fn clock_gettime(clock: i32, stamp: PosixStamp*): i32 {
+    var now: u64 = 0;
+    if clock == PosixClock.Steady {
+        var frequency: i64 = 0; var ticks: i64 = 0;
+        QueryPerformanceFrequency(&frequency);
+        QueryPerformanceCounter(&ticks);
+        now = ticks_to_nanoseconds(convert(u64, ticks), convert(u64, frequency));
+    } else if clock == PosixClock.Wall {
+        GetSystemTimeAsFileTime(&now);
+        now = (now - PosixEpoch) * 100;
+    } else {
+        var created: u64 = 0; var ended: u64 = 0; var kernel: u64 = 0; var user: u64 = 0;
+        var known = false;
+        if clock == PosixClock.Process { known = GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user) != 0; }
+        if clock == PosixClock.Thread { known = GetThreadTimes(GetCurrentThread(), &created, &ended, &kernel, &user) != 0; }
+        if !known { return -1; }
+        now = (kernel + user) * 100;
+    }
+    *stamp = {seconds: convert(i64, now / 1000000000), nanoseconds: convert(i64, now % 1000000000)};
+    return 0;
+}
+
+// The 18 words of Linux's struct rusage, of which those that Windows knows are filled in:
+// user and system time as seconds and microseconds, the largest working set in KiB, page faults.
+export fn getrusage(who: i32, usage: i64*): i32 {
+    var created: u64 = 0; var ended: u64 = 0; var kernel: u64 = 0; var user: u64 = 0;
+    var memory: PosixMemory = {size: convert(u32, sizeof(PosixMemory)), ..default};
+    if who != 0 || GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user) == 0
+        || K32GetProcessMemoryInfo(GetCurrentProcess(), &memory, memory.size) == 0 { return -1; }
+    fill(usage, 0, 18 * sizeof(i64));
+    usage[0] = convert(i64, user / 10000000); usage[1] = convert(i64, user % 10000000 / 10);
+    usage[2] = convert(i64, kernel / 10000000); usage[3] = convert(i64, kernel % 10000000 / 10);
+    usage[4] = convert(i64, memory.peak_set / 1024);
+    usage[8] = convert(i64, memory.faults);
+    return 0;
+}

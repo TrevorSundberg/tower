@@ -1,0 +1,33 @@
+import tower;
+import .library.decimal_text;
+
+// C's printf for test programs, for whole numbers and texts. The real one takes any number of
+// arguments, which a Tower declaration cannot say: some systems pass them in another way than
+// the arguments of an ordinary function, and %lu has only 32 bits on Windows. Here each value
+// has 64 bits. A text is passed as bits(u64, text), and "%.*s" takes its length first.
+extern fn putchar(byte: i32): i32;
+
+fn print_values(format: u8*, values: u64*): void {
+    var endless = ~convert(usize, 0);
+    while *format != 0 {
+        if *format != b'%' { putchar(*format++); continue; }
+        format++;
+        var length = endless;
+        if format[0] == b'.' && format[1] == b'*' { length = convert(usize, *values++); format += 2; }
+        while *format == b'l' || *format == b'z' { format++; }
+        if *format == b'u' {
+            var digits: DecimalText;
+            var count = decimal_unsigned(&digits[0], *values++);
+            for (var i: usize = 0 .. count) { putchar(digits[i]); }
+        } else if *format == b's' {
+            var text = bits(u8*, *values++);
+            for (var i: usize = 0; i < length && (length != endless || text[i] != 0); i++) { putchar(text[i]); }
+        } else if *format == b'%' { putchar(b'%'); }
+        else { trap("print_values knows only %u, %s and %%", 0); }
+        format++;
+    }
+}
+fn printf(format: u8*, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64): void {
+    var values: u64[8] = {a, b, c, d, e, f, g, h};
+    print_values(format, &values[0]);
+}

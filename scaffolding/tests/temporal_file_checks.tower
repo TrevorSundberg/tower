@@ -4,13 +4,14 @@ import .library.temporal_history;
 import .library.temporal_source_diff;
 import .library.testing;
 import .library.test_data;
+import .library.text_builder;
 import .library.bytes;
 import .library.bytes_types;
 import .host.driver_files;
 
 extern fn getenv(name: u8*): u8*;
 extern fn strlen(text: u8*): usize;
-extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+extern fn puts(text: u8*): i32;
 
 fn file_image(bytes: ByteBuffer*): SourceSnapshot {
     return { data: bytes.data, size: bytes.length };
@@ -42,9 +43,12 @@ fn file_step(path: u8*, file: TemporalFile*, text: u8*, changed: usize, repaired
     assert(result.cutoff_regions == sample_effects - repaired);
     if changed == 0 { assert(result.diff_bytes == 0); }
     cold_file(path, file, file.revision + 100);
-    printf("revision=%zu changed=%zu reruns=%zu skipped=%zu downstream_skipped=%zu\n",
-        convert(usize, file.revision), changed, repaired, result.cutoff_regions,
-        repair.downstream_cutoffs);
+    var line: TextBuilder = default;
+    defer line.dispose();
+    line.format("revision={} changed={} reruns={} skipped={} downstream_skipped={}").value(file.revision).value(changed)
+        .value(repaired).value(result.cutoff_regions).value(repair.downstream_cutoffs);
+    assert(line.ok());
+    puts(line.c_text());
 }
 
 fn file_sequence(path: u8*): void {
@@ -183,3 +187,4 @@ file_sequence(path);
 file_stress();
 file_zero_suffix();
 file_trap_rollback();
+puts("Temporal file repair passed");

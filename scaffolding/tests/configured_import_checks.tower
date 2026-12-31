@@ -8,13 +8,17 @@ import .library.bytes_types;
 import .library.bytes_interface;
 import execution_support;
 import execution_world;
+import {print_values} from print_values;
 
 extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
 extern fn frontend_modules_source(environment: void*, path: u8*, text: u8*, length: usize): bool;
 extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn format_entity(result: FormatResult*, root: void*, syntax: void*, foundation: void*, parser: void*): void;
 extern fn format_dispose(result: FormatResult*): void;
-extern fn printf(format: u8*, first: usize, second: usize): i32;
+fn printf(format: u8*, first: u64, second: u64): void {
+    var values: u64[2] = {first, second};
+    print_values(format, &values[0]);
+}
 
 struct PropertyReads {
     modules: void*;

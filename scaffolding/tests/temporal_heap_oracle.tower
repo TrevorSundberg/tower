@@ -16,8 +16,12 @@ import .host.driver_support;
 import .host.driver_platform;
 import .library.bytes_types;
 import .library.bytes_interface;
+import {print_values} from print_values;
 
-extern fn printf(format: u8*, a: usize, b: usize): i32;
+fn printf(format: u8*, a: u64, b: u64): void {
+    var values: u64[2] = {a, b};
+    print_values(format, &values[0]);
+}
 
 // Record the actual foreign calls of the fresh interpreter in guest order.
 // The shared platform hook owns stdin delivery and output byte capture.

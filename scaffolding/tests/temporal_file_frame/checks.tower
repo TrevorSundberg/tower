@@ -9,10 +9,14 @@ import ..library.bytes_types;
 import ..library.test_data;
 import ..library.testing;
 import ..host.driver_files;
+import {print_values} from .print_values;
 
 extern fn getenv(name: u8*): u8*;
 extern fn strlen(text: u8*): usize;
-extern fn printf(format: u8*, revision: usize, trace: usize, sum: usize, total: usize): i32;
+fn printf(format: u8*, revision: u64, trace: u64, sum: u64, total: u64): void {
+    var values: u64[4] = {revision, trace, sum, total};
+    print_values(format, &values[0]);
+}
 
 fn write_read(path: u8*, data: u8*, length: usize, read: ByteBuffer*): SourceSnapshot {
     assert(driver_write_file(path, data, length) && driver_read_file(path, read));

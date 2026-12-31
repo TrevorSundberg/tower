@@ -15,10 +15,14 @@ import .library.work_budget;
 import .library.work_gate;
 import .library.work_pool;
 import .compiler.grammar_types;
+import {print_values} from print_values;
 
 extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
 extern fn frontend_modules_source(environment: void*, path: u8*, text: u8*, length: usize): bool;
-extern fn printf(format: u8*, workers: usize, peak: usize): i32;
+fn printf(format: u8*, workers: u64, peak: u64): void {
+    var values: u64[2] = {workers, peak};
+    print_values(format, &values[0]);
+}
 extern fn compiler_world_store(world: void*): void*;
 extern fn entity_store_count(store: void*): usize;
 
