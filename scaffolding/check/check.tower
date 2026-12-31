@@ -32,12 +32,19 @@ fn words_of_program(out: vector(u8*)*): void {
     var word: ByteBuffer = default; defer bytes_dispose(&word);
     for (var i: usize = 0; program_argument(i, &word); i++) { add_text(out, check_copy({data: word.data, length: word.length})); }
 }
-// {table} do parity FOLDER: does every test of the old check have a step in this table?
-fn compare_with_old_check(folder: u8*): i32 {
+// {table} do parity FOLDER [--all] [--unfinished]: does every test of the old check have a step in
+// this table? parity.tower explains the options.
+fn compare_with_old_check(words: vector(u8*)*): i32 {
     var check: Check = default;
+    var options: ParityOptions = default;
     var report: TextBuilder = default; defer report.dispose();
+    for (var i: usize = 2 .. words.length) {
+        if words.data[i] == "--all" { options.all = true; }
+        else if words.data[i] == "--unfinished" { options.unfinished = true; }
+        else { say_line("Unknown option ", words.data[i], ""); return 2; }
+    }
     if !fill_table(&check, "") { return 2; }
-    var fine = parity_check(&check, folder, &report);
+    var fine = parity_check(&check, words.data[1], options, &report);
     say_bytes(report.buffer.data, report.buffer.length);
     return fine ? 0 : 1;
 }
@@ -49,7 +56,7 @@ fn check_main(): i32 {
         for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }
         words.length--;
         if words.length != 0 && words.data[0] == "download" { return fetch_tool(&words); }
-        if words.length == 2 && words.data[0] == "parity" { return compare_with_old_check(words.data[1]); }
+        if words.length >= 2 && words.data[0] == "parity" { return compare_with_old_check(&words); }
         return run_helper(&words);
     }
     if words.length != 0 && is_landing(words.data[0]) { return landing(&words, check_tree); }

@@ -20,11 +20,28 @@ import steps;
 // old names that start with "suite: ", for a step that runs the whole suite.
 
 struct OldTest { name: ByteSpan; part: ByteSpan; idle: bool; taken: bool; }
+struct OldPart { name: ByteSpan; missing: usize; }
 struct ParityFile { name: u8*; text: ByteSpan; }
-struct Parity { tests: vector(OldTest); names: TextMap; steps: TextMap; problems: usize; report: TextBuilder; }
+struct Parity {
+    tests: vector(OldTest);
+    parts: vector(OldPart);
+    names: TextMap;
+    steps: TextMap;
+    missing: usize;             // forgotten tests
+    problems: usize;            // mistakes in the lists
+    report: TextBuilder;
+}
+
+// The options of "do parity FOLDER".
+struct ParityOptions {
+    all: bool;                  // --all: name every forgotten test, not only the first of each part
+    unfinished: bool;           // --unfinished: count forgotten tests, but accept them
+}
+var NamesOfPart: usize = 3;
 
 fn parity_dispose(parity: Parity*): void {
     vector_dispose(&parity.tests);
+    vector_dispose(&parity.parts);
     parity.names.dispose();
     parity.steps.dispose();
     parity.report.dispose();
@@ -94,8 +111,17 @@ fn parity_read_area(parity: Parity*, file: ParityFile*): void {
     }
 }
 
-// Writes one line for each problem and a summary. False means out of memory.
-fn parity_compare(parity: Parity*, check: Check*, old: ByteSpan, areas: ParityFile*, count: usize): bool {
+// Counts a forgotten test. Null means out of memory.
+fn parity_miss(parity: Parity*, name: ByteSpan): OldPart* {
+    parity.missing++;
+    foreach (var &part in &parity.parts) {
+        if span_equal(part.name, name) { part.missing++; return part; }
+    }
+    return vector_push(&parity.parts, {name: name, missing: 1}) ? &parity.parts.data[parity.parts.length - 1] : null;
+}
+
+// Writes the problems and a summary. False means out of memory.
+fn parity_compare(parity: Parity*, check: Check*, old: ByteSpan, areas: ParityFile*, count: usize, all: bool): bool {
     if !parity_read_old(parity, old) { return false; }
     for (var i: usize = 0 .. check.steps.length) {
         var name = check.steps.data[i].row.name;
@@ -103,12 +129,16 @@ fn parity_compare(parity: Parity*, check: Check*, old: ByteSpan, areas: ParityFi
     }
     for (var i: usize = 0 .. count) { parity_read_area(parity, areas + i); }
     var needed: usize = 0; var taken: usize = 0;
+    var most = all ? parity.tests.length : NamesOfPart;
     foreach (var &test in &parity.tests) {
         if test.idle { continue; }
         needed++;
         if test.taken { taken++; continue; }
-        parity.problems++;
-        parity.report.format("nobody has taken over: {} ({})\n").text(test.name).text(test.part);
+        var part = parity_miss(parity, test.part) ?? return false;
+        if part.missing <= most { parity.report.format("nobody has taken over: {} ({})\n").text(test.name).text(test.part); }
+    }
+    foreach (var &part in &parity.parts) {
+        if part.missing > most { parity.report.format("and {} more of {}\n").value(part.missing - most).text(part.name); }
     }
     parity.report.format("{} of {} tests of the old check have a step\n").value(taken).value(needed);
     // An empty list would find nothing missing.
@@ -116,9 +146,12 @@ fn parity_compare(parity: Parity*, check: Check*, old: ByteSpan, areas: ParityFi
     return parity.report.ok();
 }
 
+// A mistake in the lists always fails.
+fn parity_passes(parity: Parity*, options: ParityOptions): bool { return parity.problems == 0 && (parity.missing == 0 || options.unfinished); }
+
 // Reads the files in a folder and compares them with the table. The report then says what is
 // wrong, and the result is false if anything is.
-fn parity_check(check: Check*, folder: u8*, report: TextBuilder*): bool {
+fn parity_check(check: Check*, folder: u8*, options: ParityOptions, report: TextBuilder*): bool {
     var parity: Parity = default; defer parity_dispose(&parity);
     var list: FileList = default; defer file_list_dispose(&list);
     var texts: vector(ByteBuffer) = default; var files: vector(ParityFile) = default;
@@ -141,10 +174,12 @@ fn parity_check(check: Check*, folder: u8*, report: TextBuilder*): bool {
         report.format("Cannot read the lists in {}: {}\n").text(folder).text(file_error_text(error));
         return false;
     }
-    if !parity_compare(&parity, check, {data: old.data, length: old.length}, files.data, files.length) {
+    if !parity_compare(&parity, check, {data: old.data, length: old.length}, files.data, files.length, options.all) {
         report.text("There is no memory for the comparison\n");
         return false;
     }
     report.text(parity.report.span());
-    return parity.problems == 0;
+    // The summary of the check repeats this line.
+    if options.unfinished && parity.missing != 0 { report.format("missing: {} tests of the old check have no step yet\n").value(parity.missing); }
+    return parity_passes(&parity, options);
 }
