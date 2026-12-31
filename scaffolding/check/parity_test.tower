@@ -18,7 +18,11 @@ fn table(): Check {
 struct Compared { parity: Parity; fine: bool; }
 fn compare(old: u8*, area: u8*): Compared { return compare_with(old, area, {all: true, ..default}); }
 fn compare_with(old: u8*, area: u8*, options: ParityOptions): Compared {
+    return compare_on(CheckSystem.Linux, old, area, options);
+}
+fn compare_on(system: CheckSystem, old: u8*, area: u8*, options: ParityOptions): Compared {
     var check = table();
+    check.system = system;
     var result: Compared = default;
     var file: ParityFile = {name: "site.tsv", text: area};
     assert(parity_compare(&result.parity, &check, old, &file, 1, options.all));
@@ -84,6 +88,18 @@ test() {
     var none = compare("a\tnative\t1\n", "b*\tsite/pages\na\tsite/pages\n");
     assert(!none.fine);
     assert(says(&none, "site.tsv:1: the old check has no test \"b*\"\n"));
+}
+
+// What ran only on Windows needs its step there. Elsewhere there may be no such step.
+test() {
+    var old = "a\tnative\t1\nwindow\tcheck.sh on Windows\n";
+    var area = "a\tsite/pages\nwindow\tdevices/window of Windows\n";
+    var linux = compare(old, area);
+    assert(linux.fine && says(&linux, "1 of 1 tests"));
+    var windows = compare_on(CheckSystem.Windows, old, area, {all: true, ..default});
+    assert(!windows.fine && says(&windows, "there is no step \"devices/window of Windows\" for window\n"));
+    assert(says(&windows, "nobody has taken over: window (check.sh on Windows)\n1 of 2 tests"));
+    assert(compare_on(CheckSystem.Windows, old, "a\tsite/pages\nwindow\tsite/pages\n", default).fine);
 }
 
 // Damaged and empty lists do not pass.
