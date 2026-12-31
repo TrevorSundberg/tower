@@ -36,6 +36,38 @@ fn area_compiler(check: Check*): void {
     unit(check, "core/driver", "compiler/units/driver_{os-cpu}.tower");
     program(check, "compiler/tower", "core/driver core/compiler core/interpreter core/memory core/threads");
     native_tests(check, "core/names of POSIX functions", "tests/posix_names.tower", 1, "");
+    folder_checks(check);
+}
+
+// Everybody may see what the compiler makes, and the compiler itself. So nothing in it says in
+// which folder it was made, and the same sources give the same files in every folder.
+fn folder_checks(check: Check*): void {
+    native_tests(check, "core/names of modules in the output", "tests/module_labels.tower", 1, "core/threads core/frontend core/evaluation");
+    step(check, {name: "compiler/its files show no folder", run: "{check} do without {build}/compiler {build} {repo}",
+        reads: "{build}/compiler", silent: true, ..default});
+    step(check, {name: "core/moved/a file that shows a folder", run: "{check} do write {build}/core/moved/shown.txt 'Made in {build}/core/moved'",
+        makes: "core/moved/shown.txt", ..default});
+    step(check, {name: "core/moved/notices a file that shows a folder", run: "{check} do without {build}/core/moved/shown.txt {repo} {build}",
+        status: 1, shows: "shown.txt: Made in ", ..default});
+    moved_sources(check, "here");
+    moved_sources(check, "some/where/else");
+    step(check, {name: "core/moved/the same files in every folder", run: "{check} do same {build}/core/moved/here {build}/core/moved/some/where/else",
+        silent: true, ..default});
+    step(check, {name: "core/moved/runs", run: "{build}/core/moved/here/main{exe}", prints: "43", ..default});
+}
+// A module with a function whose name another module has too, a library and a program with it.
+fn moved_sources(check: Check*, folder: u8*): void {
+    set(check, "moved", folder);
+    set(check, "moved-to", "{build}/core/moved/{moved}");
+    step(check, {name: "core/moved/{moved}/sources", makes: "core/moved/{moved}/sources",
+        run: "{check} do copy {scaffolding}/tests/moved_inputs {moved-to}/sources", ..default});
+    step(check, {name: "core/moved/{moved}/widths.o", makes: "core/moved/{moved}/objects/widths.o",
+        run: "{tower} {moved-to}/sources/app/widths.tower --library --emit object --jobs 1 -o {moved-to}/objects/widths.o", ..default});
+    step(check, {name: "core/moved/{moved}/widths.a", makes: "core/moved/{moved}/widths.a", folder: "{moved-to}/objects",
+        run: check.system == CheckSystem.Windows ? "{llvm}/bin/lld-link{exe} /lib /nologo /out:{moved-to}/widths.a widths.o"
+            : "{llvm}/bin/llvm-ar{exe} rcs {moved-to}/widths.a widths.o", ..default});
+    step(check, {name: "core/moved/{moved}/main", makes: "core/moved/{moved}/main{exe}",
+        run: "{tower} {moved-to}/sources/app/main.tower --jobs 1 --link {moved-to}/widths.a -o {moved-to}/main{exe}", ..default});
 }
 
 // What Tower's own runtime and the operating system give to a program.

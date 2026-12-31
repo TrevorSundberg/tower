@@ -383,24 +383,82 @@ export fn frontend_modules_fallback(environment: ModuleEnvironment*, directory: 
     module_directory(directory, &environment.fallback);
 }
 
+// The length of "/", "//" or "C:/" at the start of an absolute path, and 0 for a relative one.
+fn module_path_root(path: u8*): usize {
+    if path[0] == b'/' { return path[1] == b'/' ? 2 : 1; }
+    return path[0] != 0 && path[1] == b':' ? 3 : 0;
+}
+
+// What follows a directory in the path of a file, or null if the file lies outside of it.
 // Both the configured directories and the location of a checked declaration
 // already use the resolver's lexical path identity (including drive and UNC roots).
-fn module_directory_member(directory: vector(u8)*, file: u8*, member: u8*): bool {
-    if directory.length == 0 { return false; }
-    if module_equal(directory.data, ".") { return module_equal(file, member); }
+fn module_below(directory: vector(u8)*, file: u8*): u8* {
+    if directory.length == 0 { return null; }
+    if module_equal(directory.data, ".") { return module_path_root(file) == 0 ? file : null; }
     for (var i: usize = 0 .. directory.length) {
-        if file[i] != directory.data[i] { return false; }
+        if file[i] != directory.data[i] { return null; }
     }
     var offset = directory.length;
     if directory.data[offset - 1] != b'/' {
-        if file[offset] != b'/' { return false; }
+        if file[offset] != b'/' { return null; }
         offset++;
     }
-    return module_equal(file + offset, member);
+    return file + offset;
+}
+
+fn module_directory_member(directory: vector(u8)*, file: u8*, member: u8*): bool {
+    var below = module_below(directory, file);
+    return below != null && module_equal(below, member);
 }
 
 export fn frontend_modules_library_member(environment: ModuleEnvironment*, file: u8*, member: u8*): bool {
     return module_directory_member(&environment.library, file, member) || module_directory_member(&environment.fallback, file, member);
+}
+
+// The part of a module's path that stays the same when a project moves to another folder: below
+// the library, or else after the folder that the module shares with the entry. A module that
+// shares none with it, because an import names an absolute path, has only its file name.
+fn module_label(environment: ModuleEnvironment*, path: u8*): u8* {
+    var below = module_below(&environment.library, path) ?? module_below(&environment.fallback, path);
+    if below != null { return below; }
+    var entry = module_text(&environment.entry);
+    var root = module_path_root(path);
+    var shared: usize = 0;
+    var file: usize = 0;
+    var same = true;
+    for (var i: usize = 0; path[i] != 0; i++) {
+        same &&= path[i] == entry[i];
+        if path[i] != b'/' { continue; }
+        file = i + 1;
+        if same { shared = file; }
+    }
+    if root != 0 && shared <= root { return path + file; }
+    while path[shared] == b'.' && path[shared + 1] == b'.' && path[shared + 2] == b'/' { shared += 3; }
+    return path + shared;
+}
+
+// The name of a module instance inside of the names in the output, which must not say in which
+// folder the sources lay. A configured instance holds two paths, see module_load.
+export fn frontend_modules_label(environment: ModuleEnvironment*, instance: u8*, label: vector(u8)*): bool {
+    if instance[0] != b'.' || instance[1] != b'/' { return node_text_set(label, module_label(environment, instance)); }
+    var field: vector(u8) = default;
+    defer field.dispose();
+    label.length = 0;
+    var at: usize = 2;
+    for (var index: usize = 0; ; index++) {
+        field.length = 0;
+        while instance[at] != 0 && instance[at] != b'|' {
+            if instance[at] == b'%' { at++; }
+            if !field.push(instance[at]) { return false; }
+            at++;
+        }
+        // The importer, then the module and the property of each step
+        var path = index == 0 || index % 2 != 0;
+        if !field.push(0) || index != 0 && !label.push(b'|')
+            || !module_instance_field(label, path ? module_label(environment, field.data) : field.data) { return false; }
+        if instance[at] == 0 { return label.push(0); }
+        at++;
+    }
 }
 
 export fn frontend_modules_clear(environment: ModuleEnvironment*): void {

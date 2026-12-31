@@ -424,7 +424,9 @@ supply a missing dependency. Declarations remain forward-visible within a file,
 while initialization retains source order.
 
 Canonical Foundation flattens the resolved program with deterministic escaped
-names for colliding bindings. It remains compilable text and preserves identity,
+names for colliding bindings, `NAME@MODULE`. Object files use the same names. The
+path of the module begins below the library or below the project's folder, so the
+output is the same wherever the project lies. It remains compilable text and preserves identity,
 order and effects. Source formatting retains aliases; completion and hover use
 module visibility and original source names. Separate objects,
 re-exports and declaration-level incremental dependency queries are later work.

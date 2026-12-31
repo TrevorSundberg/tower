@@ -67,7 +67,7 @@ fn sm_add_entry(m: SmModule*, declaration: void*, kind: SmEntry, workgroup: u32*
     var f = sm_function(m, declaration);
     if f == null { return false; }
     f.entry = kind;
-    // The compiler qualifies a name that several modules use ("luma@/path/module.tower"); the
+    // The compiler qualifies a name that several modules use ("luma@path/module.tower"); the
     // entry point keeps its plain name, which must be unique among the entries.
     var length: usize = 0;
     while f.source_name[length] != 0 && f.source_name[length] != 64 { length++; }

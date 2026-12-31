@@ -962,10 +962,8 @@ fn sem_select_tests(c: SemanticContext*): void {
 fn sem_declare_test(c: SemanticContext*, node: void*): void {
     var value = sem_node_result(c, node, KFunction);
     if value == null { return; }
-    var owner = sem_owner(c, node);
-    var path = owner == null ? "" : sem_module_path(c, owner);
     var position = sem_decimal(c, convert(u64, sem_match(node).start));
-    var name = sem_cat(c, sem_cat(c, "test ", path), sem_cat(c, ":", position));
+    var name = sem_cat(c, sem_cat(c, "test ", sem_module_label(c, sem_owner(c, node))), sem_cat(c, ":", position));
     while sem_ok(c) && sem_find(c.source_names, name, null) != null { name = sem_cat(c, name, "_"); }
     if !sem_ok(c) || !sem_set_name(c, value, sem_output_name(c, node, name)) { return; }
     value.type = sem_type_value(c, SVoid, 0, null);

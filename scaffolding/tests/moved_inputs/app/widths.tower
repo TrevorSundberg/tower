@@ -1,0 +1,8 @@
+import tower;
+import ui.table as menu;
+import .shared.table as shared;
+
+// Both modules have a function `width`. This list keeps the two in the object, where their
+// names have to differ.
+var widths: function(i32, i32)[2] = {menu.width, shared.width};
+export fn moved_width(table: u32, columns: i32): i32 { return widths[table](columns); }

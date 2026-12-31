@@ -1,0 +1,53 @@
+import tower;
+import library.bytes_types;
+import library.libc;
+import library.testing;
+import library.vector;
+
+extern fn frontend_modules_create(): void*;
+extern fn frontend_modules_destroy(environment: void*): void;
+extern fn frontend_modules_configure(environment: void*, entry: u8*, library: u8*): void;
+extern fn frontend_modules_fallback(environment: void*, directory: u8*): void;
+extern fn frontend_modules_label(environment: void*, instance: u8*, label: vector(u8)*): bool;
+
+struct Labels { modules: void*; entry: u8*; library: u8*; fallback: u8*; }
+fn is_label(labels: Labels*, module: u8*, wanted: u8*): bool {
+    frontend_modules_configure(labels.modules, labels.entry, labels.library);
+    frontend_modules_fallback(labels.modules, labels.fallback);
+    var label: vector(u8) = default; defer label.dispose();
+    if !frontend_modules_label(labels.modules, module, &label) || strcmp(label.data, wanted) != 0 {
+        puts(module); puts(label.data ?? "no label");
+        return false;
+    }
+    return true;
+}
+
+// Functions and types with the same name in two modules are NAME@MODULE in the output. That
+// begins below the library or below the project, so it never says where the two lie.
+test() {
+    var modules = frontend_modules_create(); defer frontend_modules_destroy(modules);
+    var windows: Labels = {modules: modules, entry: "C:/users/me/game/main.tower", library: "C:/tower/share/", fallback: "C:/tower/more"};
+    assert(is_label(&windows, "C:/tower/share/library/queue.tower", "library/queue.tower"));
+    assert(is_label(&windows, "C:/tower/more/library/queue.tower", "library/queue.tower"));
+    assert(is_label(&windows, "C:/users/me/game/ui/menu.tower", "ui/menu.tower"));
+    assert(is_label(&windows, "C:/users/me/shared/menu.tower", "shared/menu.tower"));
+    // An import can name any path. Only its file is left if it has nothing to do with the project.
+    assert(is_label(&windows, "D:/users/me/game/menu.tower", "menu.tower") && is_label(&windows, "C:/towers/share/queue.tower", "queue.tower"));
+    // A text that --embed-text brings has no folder.
+    assert(is_label(&windows, ".tower/embedded/notice.tower", ".tower/embedded/notice.tower"));
+    // A module that takes values from its importer has both names, and escapes "|" and "%" in them.
+    assert(is_label(&windows, "./C:/users/me/game/50%%.tower|C:/users/me/shared/menu.tower|a%|b", "50%%.tower|shared/menu.tower|a%|b"));
+
+    var linux: Labels = {modules: modules, entry: "/home/me/game/main.tower", library: "/opt/tower/share", fallback: ""};
+    assert(is_label(&linux, "/home/me/game/ui/menu.tower", "ui/menu.tower") && is_label(&linux, "/home/me/shared/menu.tower", "shared/menu.tower"));
+    assert(is_label(&linux, "/opt/tower/share/types.tower", "types.tower") && is_label(&linux, "/opt/tools/menu.tower", "menu.tower"));
+
+    var network: Labels = {modules: modules, entry: "//server/games/one/main.tower", library: "", fallback: ""};
+    assert(is_label(&network, "//server/games/one/ui/menu.tower", "ui/menu.tower") && is_label(&network, "//other/games/menu.tower", "menu.tower"));
+
+    // The Playground, and a project that is named from another folder
+    var pages: Labels = {modules: modules, entry: "main.tower", library: ".", fallback: ""};
+    assert(is_label(&pages, "left/tools.tower", "left/tools.tower"));
+    var near: Labels = {modules: modules, entry: "../game/main.tower", library: "", fallback: ""};
+    assert(is_label(&near, "../game/ui/menu.tower", "ui/menu.tower") && is_label(&near, "../shared/menu.tower", "shared/menu.tower"));
+}

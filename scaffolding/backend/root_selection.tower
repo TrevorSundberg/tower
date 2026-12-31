@@ -35,7 +35,7 @@ struct RootSlice {
     base: void*;
 }
 
-fn distance_op(inst: void*, op: u32): bool {
+fn root_op(inst: void*, op: u32): bool {
     return inst != null && LLVMIsAInstruction(inst) != null && LLVMGetInstructionOpcode(inst) == op;
 }
 
@@ -64,7 +64,7 @@ fn match_distance(root: void*, s: RootSlice*, baseline_avx2: bool): bool {
     for (var u = LLVMGetFirstUse(refs); u != null; u = LLVMGetNextUse(u)) {
         var br = LLVMGetUser(u);
         ++edges;
-        if !distance_op(br, 2) || edges > 8 { return false; }
+        if !root_op(br, 2) || edges > 8 { return false; }
         if LLVMGetInstructionParent(br) == block {
             if !baseline_avx2 || LLVMGetNumSuccessors(br) != 2 { return false; }
             ++back_edges;
@@ -90,7 +90,7 @@ fn match_distance(root: void*, s: RootSlice*, baseline_avx2: bool): bool {
                !inside_root(s, LLVMGetOperand(v, 1)) || !scaled { return false; }
             // A transformed region feeds its merge phi. Do not version it twice.
             for (var use = LLVMGetFirstUse(v); use != null; use = LLVMGetNextUse(use)) {
-                if distance_op(LLVMGetUser(use), 44) { return false; }
+                if root_op(LLVMGetUser(use), 44) { return false; }
             }
             s.result = v;
             for (var i: usize = 0; i < s.size; ++i) {
@@ -117,9 +117,9 @@ fn move_distance_prefix(builder: void*, src: void*, stop: void*): void {
 }
 fn zero_fallback(s: RootSlice*): void* {
     var select = LLVMGetOperand(s.result, 1);
-    if !distance_op(select, 46) || !inside_root(s, select) { return null; }
+    if !root_op(select, 46) || !inside_root(s, select) { return null; }
     var test = LLVMGetOperand(select, 0);
-    if !distance_op(test, 43) || LLVMGetFCmpPredicate(test) != LLVMFloatPredicate.OGT ||
+    if !root_op(test, 43) || LLVMGetFCmpPredicate(test) != LLVMFloatPredicate.OGT ||
         LLVMGetOperand(test, 0) != s.base || LLVMIsAConstantFP(LLVMGetOperand(test, 1)) == null { return null; }
     var lost: i32 = 0;
     var limit = LLVMConstRealGetDouble(LLVMGetOperand(test, 1), &lost);
@@ -147,7 +147,7 @@ fn guard_distance(c: void*, b: void*, s: RootSlice*, zero: void*): void {
     }
     LLVMPositionBuilderAtEnd(b, head);
     move_distance_prefix(b, block, s.work[0]);
-    if distance_op(s.limit, 27) && LLVMGetInstructionParent(s.limit) != head {
+    if root_op(s.limit, 27) && LLVMGetInstructionParent(s.limit) != head {
         LLVMPositionBuilderBefore(b, LLVMGetNextInstruction(s.limit));
     }
     var square = LLVMBuildFMul(b, s.limit, s.limit, "");

@@ -35,7 +35,7 @@ fn shader_put_float(w: ShaderWriter*, word: u32): void {
     else { shader_put1(w, "p-$0", exponent == 0 ? 126 : 127 - exponent); }
 }
 
-fn wgsl_value(w: ShaderWriter*, p: ShaderProgram*, id: u32): void {
+fn wgsl_operand(w: ShaderWriter*, p: ShaderProgram*, id: u32): void {
     var op = &p.ops.data[id];
     if op.code != ShaderCode.Const { shader_put1(w, "v$0", id); return; }
     if op.type == ShaderScalar.Bool { shader_put_text(w, op.word != 0 ? "true" : "false"); return; }
@@ -45,7 +45,7 @@ fn wgsl_value(w: ShaderWriter*, p: ShaderProgram*, id: u32): void {
     if (op.word >> 31) != 0 { shader_put1(w, "i32(-$0)", 0 - op.word); return; }
     shader_put1(w, "$0i", op.word);
 }
-fn wgsl_arg(w: ShaderWriter*, p: ShaderProgram*, op: ShaderOp*, index: u32): void { wgsl_value(w, p, p.args.data[op.first + index]); }
+fn wgsl_arg(w: ShaderWriter*, p: ShaderProgram*, op: ShaderOp*, index: u32): void { wgsl_operand(w, p, p.args.data[op.first + index]); }
 fn wgsl_args(w: ShaderWriter*, p: ShaderProgram*, op: ShaderOp*, first: u32, count: u32): void {
     for (var i: u32 = 0; i < count; i++) {
         if i != 0 { shader_put_text(w, ", "); }

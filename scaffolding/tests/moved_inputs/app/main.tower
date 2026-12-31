@@ -1,0 +1,4 @@
+import tower;
+
+extern fn moved_width(table: u32, columns: i32): i32;
+print(moved_width(0, 4) + moved_width(1, 1));

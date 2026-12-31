@@ -71,6 +71,7 @@ fn sem_syntax_revision(c: SemanticContext*, node: void*): FrontendRevision* {
 
 extern fn frontend_module_name(module: void*): u8*;
 extern fn frontend_module_instance(module: void*): u8*;
+extern fn frontend_modules_label(environment: void*, instance: u8*, label: vector(u8)*): bool;
 extern fn frontend_module_declarations(module: void*, count: usize*): void**;
 extern fn frontend_module_property(module: void*, index: usize): u8*;
 extern fn frontend_module_test_role(module: void*): ModuleTestRole;
@@ -314,6 +315,16 @@ fn sem_module_path(c: SemanticContext*, module: void*): u8* {
         }
     }
     return "";
+}
+
+// The module's path as the names in the output show it, without the folder of the sources.
+fn sem_module_label(c: SemanticContext*, module: void*): u8* {
+    var path = module == null ? "" : sem_module_path(c, module);
+    if c.source_environment == null { return path; }
+    var label: vector(u8) = default;
+    defer label.dispose();
+    sem_require(frontend_modules_label(c.source_environment, path, &label));
+    return sem_cat(c, label.data, "");
 }
 
 fn sem_owned(table: SemanticTable*, module: void*, name: u8*): void* {
@@ -1085,7 +1096,7 @@ fn sem_output_name(c: SemanticContext*, node: void*, name: u8*): u8* {
     if collision {
         var owner = sem_owner(c, node);
         if owner != null {
-            spelling = sem_cat(c, name, sem_cat(c, "@", sem_module_path(c, owner)));
+            spelling = sem_cat(c, name, sem_cat(c, "@", sem_module_label(c, owner)));
             if !sem_ok(c) { return default; }
         }
     }

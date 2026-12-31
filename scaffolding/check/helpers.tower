@@ -19,6 +19,8 @@ import tested;
 //     {check} do link FROM TO       a second name for a large file, or a copy where a disk has none
 //     {check} do write FILE TEXT    a file with exactly this text
 //     {check} do same LEFT RIGHT    fails unless both files or folders have the same bytes
+//     {check} do without PATH TEXT...    fails if the file, or one in the folder, holds a text. A slash
+//                                   in it also stands for a backslash
 //     {check} do keep FILE... -- COMMAND    ends like the command, but fails if it touched a file
 //     {check} do tested LISTS SOURCES INPUT...    fails if a test block did not run, see tested.tower
 //
@@ -37,9 +39,10 @@ fn run_helper(words: vector(u8*)*): i32 {
     if name == "link" && count == 3 { return report(link_path(words.data[1], words.data[2])); }
     if name == "write" && count == 3 { return report(write_text(words.data[1], words.data[2])); }
     if name == "same" && count == 3 { return report(same_paths(words.data[1], words.data[2])); }
+    if name == "without" && count > 2 { return without_texts(words); }
     if name == "keep" { return keep_files(words); }
     if name == "tested" && count > 2 { return tested(words); }
-    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do write FILE TEXT, do same LEFT RIGHT, do keep FILE... -- COMMAND, or do tested LISTS SOURCES INPUT...");
+    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do write FILE TEXT, do same LEFT RIGHT, do without PATH TEXT..., do keep FILE... -- COMMAND, or do tested LISTS SOURCES INPUT...");
     return 2;
 }
 fn report(problem: u8*): i32 {
@@ -114,6 +117,44 @@ fn keep_files(words: vector(u8*)*): i32 {
         if !span_equal({data: data.data, length: data.length}, text) { return report(problem_with("The command changed", words.data[i], "")); }
     }
     return process.status;
+}
+
+// Says what stands around the text in each file that holds one.
+fn without_texts(words: vector(u8*)*): i32 {
+    var path = words.data[1];
+    if !directory_exists(path) { return holds_text(path, words) ? 1 : 0; }
+    var files: FileList = default; var file: ByteBuffer = default;
+    defer { file_list_dispose(&files); bytes_dispose(&file); }
+    if directory_list(path, true, &files) != 0 { return report(problem_with("Cannot read", path, "")); }
+    var result = 0;
+    for (var i: usize = 0 .. files.count) {
+        if files.entries[i].directory { continue; }
+        if !path_join(&file, path, file_list_name(&files, i)) { no_memory(); }
+        if holds_text(file.data, words) { result = 1; }
+    }
+    return result;
+}
+fn holds_text(path: u8*, words: vector(u8*)*): bool {
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    var error = file_read_all(path, maxof(usize) - 1, &data);
+    if error != 0 { report(problem_with("Cannot read", path, file_error_text(error))); return true; }
+    for (var word: usize = 2 .. words.length) {
+        var text = words.data[word];
+        var length = strlen(text);
+        for (var at: usize = 0; at + length <= data.length; at++) {
+            var same: usize = 0;
+            while same < length && (data.data[at + same] == text[same] || data.data[at + same] == b'\\' && text[same] == b'/') { same++; }
+            if same < length { continue; }
+            var around: TextBuilder = default; defer around.dispose();
+            for (var i: usize = at < 40 ? 0 : at - 40; i < data.length && i < at + length + 60; i++) {
+                var byte = data.data[i];
+                around.byte(byte >= b' ' && byte <= b'~' ? byte : b'.');
+            }
+            report(problem_with("There is a text that must not be there in", path, around.c_text() ?? ""));
+            return true;
+        }
+    }
+    return false;
 }
 
 fn same_paths(left: u8*, right: u8*): u8* {
