@@ -797,8 +797,10 @@ fn land_refused(): void {
     says("Git can't push:");
     says("Landed ");
     same(remote_main(), head(), "main at the remote");
-    // The next push arrives, and then the connection breaks.
-    remote_hook("git config uploadpack.hideRefs refs/heads/main\n");
+    // The next push arrives, and then the connection breaks. A login that somebody has set up stays.
+    must("config core.sshcommand mine");
+    must("config core.askpass mine");
+    remote_hook("[ -z \"${GIT_ASKPASS+x}$GIT_SSH_COMMAND\" ] && git config uploadpack.hideRefs refs/heads/main\n");
     code("mine again", "8");
     sneak("two");
     must(Land);
