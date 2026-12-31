@@ -6,8 +6,10 @@ import library.child_process;
 import library.clock;
 import library.file_system;
 import library.file_tree;
+import library.gzip;
 import library.libc;
 import library.program;
+import library.tar_write;
 import library.text_builder;
 import library.threads;
 import library.vector;
@@ -22,6 +24,8 @@ import tested;
 //     {check} do link FROM TO       a second name for a large file, or a copy where a disk has none
 //     {check} do write FILE TEXT    a file with exactly this text
 //     {check} do save FILE COMMAND...    a file with what a command prints. Ends like the command
+//     {check} do pack ARCHIVE FOLDER [-NAME...] [NAME= FILE...]    a .tar.gz with what is in FOLDER,
+//                                   without what is called NAME there, and with other files under a NAME
 //     {check} do same LEFT RIGHT    fails unless both files or folders have the same bytes
 //     {check} do without PATH TEXT...    fails if the file, or one in the folder, holds a text. A slash
 //                                   in it also stands for a backslash
@@ -46,6 +50,7 @@ fn run_helper(words: vector(u8*)*): i32 {
     if name == "copy-files" && count > 3 { return report(copy_files(words.data[1], words.data[2], words)); }
     if name == "link" && count == 3 { return report(link_path(words.data[1], words.data[2])); }
     if name == "write" && count == 3 { return report(write_text(words.data[1], words.data[2])); }
+    if name == "pack" && count > 2 { return report(pack_files(words)); }
     if name == "same" && count == 3 { return report(same_paths(words.data[1], words.data[2])); }
     if name == "save" && count > 2 { return save_output(words); }
     if name == "without" && count > 2 { return without_texts(words); }
@@ -54,7 +59,7 @@ fn run_helper(words: vector(u8*)*): i32 {
     if name == "lines" && count > 2 { return lines_of_file(words.data[1], words.data[1], words, 2, count); }
     if name == "output" { return lines_of_command(words); }
     if name == "tested" && count > 2 { return tested(words); }
-    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do write FILE TEXT, do save FILE COMMAND..., do same LEFT RIGHT, do without PATH TEXT..., do keep FILE... -- COMMAND, do again SECONDS... -- COMMAND, do lines FILE PATTERN..., do output PATTERN... -- COMMAND, or do tested LISTS SOURCES INPUT...");
+    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do write FILE TEXT, do save FILE COMMAND..., do pack ARCHIVE FOLDER [-NAME...] [NAME= FILE...], do same LEFT RIGHT, do without PATH TEXT..., do keep FILE... -- COMMAND, do again SECONDS... -- COMMAND, do lines FILE PATTERN..., do output PATTERN... -- COMMAND, or do tested LISTS SOURCES INPUT...");
     return 2;
 }
 fn report(problem: u8*): i32 {
@@ -120,6 +125,59 @@ fn save_output(words: vector(u8*)*): i32 {
     file_read_all("errors.txt", 1 << 20, &errors);
     program_print(errors.length != 0 ? errors.data : problem_with("It failed without a word:", words.data[2], ""));
     return process.status;
+}
+
+// The same files give the same archive on every computer.
+fn pack_files(words: vector(u8*)*): u8* {
+    var files: FileList = default; var archive: ByteBuffer = default; var path: ByteBuffer = default;
+    defer { file_list_dispose(&files); bytes_dispose(&archive); bytes_dispose(&path); }
+    var folder = words.data[2];
+    if directory_list(folder, true, &files) != 0 { return problem_with("Cannot read the folder", folder, ""); }
+    var others: usize = 3;
+    for (var i: usize = 3 .. words.length) {
+        if words.data[i][0] != b'-' { break; }
+        if !path_join(&path, folder, words.data[i] + 1) { no_memory(); }
+        if !file_exists(path.data) && !directory_exists(path.data) { return problem_with("There is nothing to leave out:", path.data, ""); }
+        others = i + 1;
+    }
+    for (var i: usize = 0 .. files.count) {
+        var name = file_list_name(&files, i);
+        if files.entries[i].directory || left_out(words, name) { continue; }
+        if !path_join(&path, folder, name) { no_memory(); }
+        var problem = pack_file(&archive, path.data, name);
+        if problem != null { return problem; }
+    }
+    for (var i: usize = others; i < words.length; i += 2) {
+        var name = words.data[i]; var end = strlen(name);
+        if end < 2 || name[end - 1] != b'=' || i + 1 == words.length { return problem_with("This is not NAME= FILE:", name, ""); }
+        name[end - 1] = 0;
+        var problem = pack_file(&archive, words.data[i + 1], name);
+        if problem != null { return problem; }
+    }
+    if !tar_end(&archive) || !gzip_compress(archive.data, archive.length, &archive) { no_memory(); }
+    make_folder_of(words.data[1]);
+    var error = file_write_atomic(words.data[1], archive.data, archive.length);
+    return error == 0 ? null : problem_with("Cannot write", words.data[1], file_error_text(error));
+}
+fn left_out(words: vector(u8*)*, name: u8*): bool {
+    for (var i: usize = 3 .. words.length) {
+        var word = words.data[i];
+        if word[0] != b'-' { break; }
+        if !text_starts_with(name, word + 1) { continue; }
+        var end = name[strlen(word) - 1];
+        if end == 0 || end == b'/' { return true; }
+    }
+    return false;
+}
+fn pack_file(archive: ByteBuffer*, from: u8*, name: u8*): u8* {
+    var status: FileStatus = default; var data: ByteBuffer = default; defer bytes_dispose(&data);
+    var error = file_status(from, &status);
+    if error == 0 { error = file_read_all(from, maxof(usize) - 1, &data); }
+    if error != 0 { return problem_with("Cannot read", from, file_error_text(error)); }
+    // Windows has no such permission. There the name decides.
+    var executable = status.executable || path_ends_with(name, ".exe");
+    if tar_add(archive, {path: name, size: convert(u64, data.length), executable: executable, ..default}, data.data) { return null; }
+    return problem_with("Cannot pack", name, "its name is too long, or there is no memory");
 }
 
 // The files hold a text before the command starts. A command that refuses its work must leave

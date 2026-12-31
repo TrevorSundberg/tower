@@ -17,6 +17,7 @@ import library.threads;
 import library.unpack;
 import library.vector;
 import fetch;
+import {run_helper} from helpers;
 
 // Checks library/unpack.tower and fetch.tower without a network, as a program because they
 // work with real files. Run it in an empty folder of its own.
@@ -229,8 +230,30 @@ fn fetch_checks(): void {
     foreach (var line in &wrong) { assert(fetch_line(line, &hash[0]) == 2, line); }
 }
 
+// What "do pack" writes is unpacked again.
+fn pack_line(line: u8*): i32 {
+    var words = line_words(line, null); defer vector_dispose(&words);
+    return run_helper(&words);
+}
+fn pack_checks(): void {
+    var problem: TextBuilder = default; var data: ByteBuffer = default; var again: ByteBuffer = default;
+    defer { problem.dispose(); bytes_dispose(&data); bytes_dispose(&again); }
+    stream_unhex(BoxGzip, &data);
+    assert(unpack_words(&data, "box/=", &problem), problem.c_text());
+    assert(pack_line("pack packed/one.tar.gz box -lib/deep -second tools/run.exe= box/run") == 0 && file_read_all("packed/one.tar.gz", 1 << 20, &data) == 0, "an archive");
+    assert(pack_line("pack packed/two.tar.gz box -lib/deep -second tools/run.exe= box/run") == 0 && file_read_all("packed/two.tar.gz", 1 << 20, &again) == 0, "the same again");
+    assert(bytes_compare(data.data, data.length, again.data, again.length) == 0, "the same bytes");
+    assert(pack_line("pack packed/two.tar.gz box -lib/dee") == 1, "there is no lib/dee, so somebody mistyped it");
+    assert(pack_line("pack packed/two.tar.gz box run=") == 1 && pack_line("pack packed/two.tar.gz box run= box/walk") == 1
+        && pack_line("pack packed/two.tar.gz bag") == 1, "a name without a file, a missing file and a missing folder");
+    assert(unpack_words(&data, "", &problem), problem.c_text());
+    assert(files_are("box", "empty 0\nfirst 3001459388*\nlib/same 3001459388*\nrun 3001459388*\ntools/run.exe 3001459388*\n"), "what is left, and one more");
+    assert(tree_remove("packed") == 0);
+}
+
 unpack_checks();
 fetch_checks();
+pack_checks();
 assert(tree_remove("tools") == 0 && tree_remove("box") == 0 && file_remove("archive") == 0);
 program_print("PASS downloads");
 program_exit(0);

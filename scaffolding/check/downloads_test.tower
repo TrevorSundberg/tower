@@ -4,11 +4,16 @@ import library.byte_span;
 import downloads;
 import steps;
 
+fn set_places(check: Check*, exe: u8*): void {
+    set(check, "tools", "/tools"); set(check, "build", "/build"); set(check, "self", "/check"); set(check, "exe", exe);
+    set(check, "repo", "/no files"); set(check, "system", check.system == CheckSystem.Windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos");
+}
 // The rows for every system, not only for this one: whole addresses, whole checksums, and
 // lists that mean something. Whether the files exist shows only the download itself.
 fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
     var check: Check = {system: system, arm64: arm64, ..default};
-    set(&check, "tools", "/tools"); set(&check, "build", "/build"); set(&check, "self", "/check"); set(&check, "exe", exe);
+    set_places(&check, exe);
+    set(&check, "given-first", "/first");
     tools(&check);
     assert(check.faults.length == 0, check.faults.data);
     var archives: usize = 0;
@@ -35,11 +40,45 @@ fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
 // A folder that is there already is used as it is.
 test() {
     var check: Check = {system: CheckSystem.Linux, ..default};
-    set(&check, "tools", "/tools"); set(&check, "build", "/build"); set(&check, "self", "/check"); set(&check, "exe", "");
-    set(&check, "given-llvm", "/usr/lib/llvm-19");
+    set_places(&check, "");
+    set(&check, "given-llvm", "/usr/lib/llvm-19"); set(&check, "given-first", "/first");
     tools(&check);
     assert(span_equal(value_of(&check, "clang"), "/usr/lib/llvm-19/bin/clang"));
     foreach (var &step in &check.steps) { assert(!span_equal(step.row.name, "tools/llvm"), "no download"); }
+}
+// The first compiler is the one that bootstrap/first.txt names for this system.
+fn first_case(system: CheckSystem, arm64: bool, given: u8*, list: u8*): Check {
+    var check: Check = {system: system, arm64: arm64, ..default};
+    set_places(&check, system == CheckSystem.Windows ? ".exe" : "");
+    set(&check, "llvm", "/llvm");
+    if given != null { set(&check, "given-first", given); }
+    first_of(&check, list);
+    if value_of(&check, "first") != null { step(&check, {name: "compile", run: "{first} a.tower", silent: true, ..default}); }
+    step(&check, {name: "other", run: "{first-folder}/check.exe a", silent: true, ..default});
+    return check;
+}
+test() {
+    var list = "# for each system\nwindows-x64 https://a/w.tar.gz 1111111111111111111111111111111111111111111111111111111111111111 abc\nlinux-x64 https://a/l.tar.gz 2222222222222222222222222222222222222222222222222222222222222222 abc\n";
+    var linux = first_case(CheckSystem.Linux, false, null, list);
+    assert(linux.faults.length == 0 && linux.steps.length == 3 && span_equal(value_of(&linux, "first"), "/tools/first-22222222/tower"));
+    // The same words as .githooks/check writes into .download.
+    var wanted: u8*[6] = {"/check", "do", "download", "/tools/first-22222222", "https://a/l.tar.gz", "2222222222222222222222222222222222222222222222222222222222222222"};
+    assert(linux.steps.data[0].words.length == countof(wanted));
+    for (var i: usize = 0 .. countof(wanted)) { assert(span_equal(linux.steps.data[0].words.data[i], wanted[i]), wanted[i]); }
+    // Only the compiler gets the folder of LLVM's library.
+    assert(linux.steps.data[1].environment.length == 1 && span_equal(linux.steps.data[1].environment.data[0], "LD_LIBRARY_PATH=/llvm/lib"));
+    assert(linux.steps.data[2].environment.length == 0);
+    var windows = first_case(CheckSystem.Windows, true, null, list);
+    assert(windows.faults.length == 0 && span_equal(value_of(&windows, "first"), "/tools/first-11111111/tower.exe") && windows.steps.data[1].environment.length == 0);
+    var missing = first_case(CheckSystem.Linux, true, null, list);
+    assert(span_contains({data: missing.faults.data, length: missing.faults.length}, "no compiler for linux-arm64"));
+    var given = first_case(CheckSystem.MacOS, true, "/mine", list);
+    assert(given.faults.length == 0 && given.steps.length == 2 && span_equal(value_of(&given, "first"), "/mine/tower"));
+    assert(span_equal(given.steps.data[0].environment.data[0], "DYLD_LIBRARY_PATH=/llvm/lib"));
+    // A commit from before that file.
+    var old = first_case(CheckSystem.Linux, false, null, null);
+    assert(old.faults.length == 0 && old.steps.length == 2 && span_equal(value_of(&old, "first"), "/no files/bootstrap/linux-x64/tower"));
+    assert(old.steps.data[0].environment.length == 0);
 }
 test() {
     downloads_case(CheckSystem.Windows, false, ".exe");

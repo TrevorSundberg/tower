@@ -28,6 +28,7 @@ bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe \
 | `check --fresh` | the same without results of earlier runs |
 | `check --strict` | then once more, where each step sees only the files that its row names |
 | `check --tree ID` | a tree that Git has, whatever the files are |
+| `check --copy site=FOLDER` | then replaces a folder with one that the steps have made, if all of them passed |
 | `check --land` | brings the commits of this clone into `main`, see [Landing with one command](platform-checks.md#landing-with-one-command) |
 
 It works on a copy of the files, so you can go on editing. A second check of the same clone waits for the first. Exit status 0 means that everything passed, 1 that a test failed, 2 that the check itself could not run, and 3 that it was told to stop.

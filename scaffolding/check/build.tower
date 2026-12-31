@@ -157,7 +157,7 @@ fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*)
         line.text("{first} --jobs 1 --link-executable");
         linked_files(linked, &line);
         foreach (var name in &linked.finds) { line.text(" -Wl,--export-dynamic-symbol=").text(name); }
-        if linked.llvm { line.text(" {llvm}/lib/libLLVM.so -Wl,-rpath,{llvm}/lib"); }
+        if linked.llvm { line.text(" {llvm}/lib/libLLVM.so").text(linked.no_folder ? "" : " -Wl,-rpath,{llvm}/lib"); }
         line.text(" -lm -ldl -lpthread -o {build}/{program-file}");
     }
     step(check, {name: step_name, run: line_text(&line), makes: "{program-file}", ..default});
@@ -214,7 +214,7 @@ fn tool(check: Check*, name: u8*, source: u8*): void {
     var line: TextBuilder = default; defer line.dispose();
     line.text("{first} {scaffolding}/{tool-source} -o {build}/{tool}{exe} --foundation {scaffolding}/foundation.tower");
     line.text(" --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/{tool}.d");
-    if check.system == CheckSystem.Windows { line.text(" --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"); }
+    if check.system == CheckSystem.Windows { line.text(" --link {first-folder}/lib/kernel32.lib"); }
     step(check, {name: "{tool} (program)", run: line_text(&line), makes: "{tool}{exe}", depfile: "{build}/{tool}.d", ..default});
 }
 
@@ -382,6 +382,7 @@ struct LinkedParts {
     parts: vector(BuildPart);   // in the order in which they are linked
     finds: vector(u8*);         // the names after find:
     llvm: bool;
+    no_folder: bool;            // the program does not say where this computer has LLVM
     sanitizer: u8*;             // LLVM's checker as Clang names it, or null
 }
 fn linked_parts_close(linked: LinkedParts*): void { vector_dispose(&linked.parts); vector_dispose(&linked.finds); }

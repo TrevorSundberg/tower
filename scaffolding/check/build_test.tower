@@ -13,7 +13,7 @@ fn check_for(system: CheckSystem): Check {
     set(&check, "exe", system == CheckSystem.Windows ? ".exe" : "");
     set(&check, "triple", system == CheckSystem.Windows ? "x86_64-pc-windows-msvc" : "x86_64-pc-linux-gnu");
     set(&check, "own-triple", "{triple}");
-    set(&check, "first", "/first");
+    set(&check, "first", "/first"); set(&check, "first-folder", "/f");
     set(&check, "clang", "/clang");
     set(&check, "llvm", "/llvm");
     set(&check, "repo", "/r");

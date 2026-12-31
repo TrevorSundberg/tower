@@ -14,7 +14,7 @@ import library.text_builder;
 import library.threads;
 import library.vector;
 import digests;
-import {llvm} from downloads;
+import {first_compiler, llvm} from downloads;
 import engine;
 import order;
 import programs;
@@ -49,6 +49,8 @@ struct Place {
     strict: bool;
     list: bool;
     names: vector(u8*);
+    copy: u8*;                  // a folder in {build}, and where it goes when everything passed
+    copy_to: u8*;
 }
 
 struct GitRun { process: ChildProcess; output: u8*; }
@@ -412,10 +414,11 @@ fn make_program(state: u8*, tree: u8*, name: u8*, folder: u8*, options: u8*, sel
     set(check, "program", name);
     if self != null { set(check, "self", self); }
     llvm(check);
+    first_compiler(check);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{first} {scaffolding}/check/{program}.tower -o {build}/{program}{exe} --foundation {scaffolding}/foundation.tower");
     line.text(" --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/{program}.d");
-    if check.system == CheckSystem.Windows { line.text(" --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"); }
+    if check.system == CheckSystem.Windows { line.text(" --link {first-folder}/lib/kernel32.lib"); }
     step(check, {name: "{program} program", run: check_copy(line.text(options).span()), makes: "{program}{exe}", depfile: "{build}/{program}.d", ..default});
     if !open_engine(&opened, state, tree) { return 2; }
     var names: vector(u8*) = default;
@@ -484,7 +487,7 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     }
     if !process_wait(&inner) { say_line("Cannot wait for ", program, ""); return TreeVerdict.Stopped; }
     match inner.status {
-        0 => { return TreeVerdict.Passed; }
+        0 => { return place.copy == null || copy_made(place) ? TreeVerdict.Passed : TreeVerdict.Stopped; }
         3 => { return TreeVerdict.Moved; }
         1 => { return TreeVerdict.Failed; }
         _ => { return TreeVerdict.Stopped; }
@@ -559,6 +562,29 @@ fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32
     if !files_kept(state, &strict.engine) { status = 1; }
     return status;
 }
+
+// "MADE=FOLDER": cuts the word behind MADE. False without a "=" behind something.
+fn cut_name(word: u8*, name: u8**): bool {
+    var at = text_length(word);
+    while at != 0 && word[at] != b'=' { at--; }
+    if at == 0 { return false; }
+    word[at] = 0;
+    *name = word + at + 1;
+    return true;
+}
+// The old folder stays until the new one is complete.
+fn copy_made(place: Place*): bool {
+    var build = place_path(place, "/build/"); defer free(build);
+    var from = plain_text(build, place.copy); defer free(from);
+    var new = plain_text(place.copy_to, ".new"); defer free(new);
+    var error = tree_remove(new);
+    if error == 0 { error = directory_copy(from, new, true); }
+    if error == 0 { error = tree_remove(place.copy_to); }
+    if error == 0 { error = file_replace(new, place.copy_to); }
+    if error != 0 { say_line("Cannot copy ", from, plain_text(plain_text(" to ", place.copy_to), plain_text(": ", file_error_text(error)))); }
+    return error == 0;
+}
+
 // The files of the clone that this program was started in. words: what follows its name.
 fn check_files(words: vector(u8*)*): i32 {
     var place: Place = default;
@@ -572,11 +598,16 @@ fn check_files(words: vector(u8*)*): i32 {
             i++;
             if !bytes_append(&tree, words.data[i], strlen(words.data[i]) + 1) { no_memory(); }
             tree.length--;
+        } else if word == "--copy" && i + 1 < words.length && cut_name(words.data[i + 1], &place.copy_to) {
+            i++;
+            place.copy = words.data[i];
         } else if word[0] == b'-' {
-            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--list] [--tree ID] [NAME...]");
+            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--list] [--tree ID] [--copy MADE=FOLDER] [NAME...]");
             return 2;
         } else { add_text(&place.names, word); }
     }
+    // With names, a part of the folder could be from other files.
+    if place.copy != null && (place.names.length != 0 || place.list) { say_line("--copy is only for a whole check", "", ""); return 2; }
     var clone: ByteBuffer = default;
     place.repository = find_repository(null, &clone);
     if place.repository == null { say_line("Start this in a clone of the repository", "", ""); return 2; }

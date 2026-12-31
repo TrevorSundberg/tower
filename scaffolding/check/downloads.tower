@@ -1,13 +1,18 @@
 import tower;
 import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
 import library.hex_text;
 import library.sha256;
 import library.text_builder;
 import steps;
 
-// The programs and files of others that the check uses. Nothing else gets them. A row uses
-// one of these values, and its step waits for the download:
+// The programs and files that the check downloads. Nothing else gets any. A row uses one of
+// these values, and its step waits for the download:
 //
+//     {first}             the compiler that everything starts with. {first-folder} is its folder
 //     {llvm} {clang}      LLVM's folder with bin, lib and include, and its compiler
 //     {node} {npm}        Node 22, and npm's script: "{node} {npm} ci"
 //     {chromium}          chrome-headless-shell{exe}, Vulkan's loader and SwiftShader
@@ -24,10 +29,11 @@ import steps;
 //     {linux-libc}        Debian's C library for programs that run there: x64 and arm64, with lib
 //
 // fetch.tower does the work, once for all clones on a computer. Nothing has to be installed.
-// Where a program is there already, TOWER_LLVM_ROOT, TOWER_NODE_ROOT, TOWER_CHROMIUM_ROOT,
-// TOWER_SPIRV_ROOT, TOWER_WASI_SYSROOT, TOWER_WASI_BUILTINS, TOWER_LLVM_WASM, TOWER_QEMU_ROOT,
-// TOWER_LINUX_KERNELS_ROOT and TOWER_LINUX_LIBC_ROOT can name its folder instead.
-// values.tower reads them, and the steps "tools/... version" look at the version.
+// Where a program is there already, TOWER_FIRST_ROOT, TOWER_LLVM_ROOT, TOWER_NODE_ROOT,
+// TOWER_CHROMIUM_ROOT, TOWER_SPIRV_ROOT, TOWER_WASI_SYSROOT, TOWER_WASI_BUILTINS,
+// TOWER_LLVM_WASM, TOWER_QEMU_ROOT, TOWER_LINUX_KERNELS_ROOT and TOWER_LINUX_LIBC_ROOT can name
+// its folder instead. values.tower reads them, and the steps "tools/... version" look at the
+// version.
 //
 // For another version, change the address and the SHA-256 that the publisher states. A new
 // list gets a new folder, so another clone can go on with the old one.
@@ -37,10 +43,6 @@ struct Archive { url: u8*; sha256: u8*; keep: u8*; }   // keep: see library/arch
 // Adds the step for a folder with the files of these archives, and sets {name} to its path.
 fn download(check: Check*, name: u8*, archives: Archive*, count: usize): void {
     var line: TextBuilder = default; defer line.dispose();
-    set(check, "download", name);
-    var given = value_of(check, line.text("given-").text(name).c_text());
-    if given != null { set(check, name, given); return; }
-    line.clear();
     for (var i: usize = 0 .. count) {
         if i != 0 { line.text(" -- "); }
         line.text(archives[i].url).text(" ").text(archives[i].sha256).text(archives[i].keep[0] == 0 ? "" : " ").text(archives[i].keep);
@@ -51,8 +53,15 @@ fn download(check: Check*, name: u8*, archives: Archive*, count: usize): void {
     sha256_update(&state, list, text_length(list));
     var digest = sha256_finish(&state);
     var id: u8[8]; hex_bytes(&id[0], &digest.bytes[0], 4);
+    download_to(check, name, {data: &id[0], length: 8}, list);
+}
+fn download_to(check: Check*, name: u8*, id: ByteSpan, list: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    set(check, "download", name);
+    var given = value_of(check, line.text("given-").text(name).c_text());
+    if given != null { set(check, name, given); return; }
     line.clear();
-    line.text("{tools}/").text(name).text("-").text({data: &id[0], length: 8});
+    line.text("{tools}/").text(name).text("-").text(id);
     set(check, name, line.c_text());
     line.clear();
     line.text("{self} do download {").text(name).text("} ").text(list);
@@ -83,6 +92,7 @@ fn joined(first: u8*, second: u8*): u8* {
 
 fn tools(check: Check*): void {
     llvm(check);
+    first_compiler(check);
     version(check, "llvm", "{clang} --version", "clang version 19.1.1");
     node(check);
     chromium(check);
@@ -91,6 +101,53 @@ fn tools(check: Check*): void {
     llvm_wasm(check);
     qemu(check);
     linux_libc(check);
+}
+
+// One archive has the first compiler and the program that starts the check. bootstrap/first.txt
+// names it for each system: "SYSTEM URL SHA256 REVISION". .githooks/check has put it into the
+// same folder before this runs, unless the files under test name another one than the clone.
+fn first_compiler(check: Check*): void {
+    if value_of(check, "given-first") != null { first_of(check, ""); return; }
+    var path = filled(check, null, "{repo}/bootstrap/first.txt"); defer free(path);
+    var list: ByteBuffer = default; defer bytes_dispose(&list);
+    var missing = !file_exists(path);
+    if !missing && file_read_all(path, 1 << 16, &list) != 0 { list.data = null; }
+    first_of(check, missing ? null : list.data ?? "");
+}
+// `list` is the text of that file. Commits from before it have the compiler in Git: null.
+fn first_of(check: Check*, list: u8*): void {
+    // Windows runs programs for x64 on arm64 too.
+    var arm64 = check.arm64 && check.system != CheckSystem.Windows;
+    var system = filled(check, null, arm64 ? "{system}-arm64" : "{system}-x64"); defer free(system);
+    var words: ByteSpan[3] = default;
+    if value_of(check, "given-first") != null || (list != null && first_line(list, system, &words[0])) {
+        var line: TextBuilder = default; defer line.dispose();
+        line.text(words[1]).text(" ").text(words[2]);
+        // The script takes the start of the SHA-256 for the folder, because that needs no process.
+        download_to(check, "first", span_slice(words[2], 0, 8), line.c_text());
+        // It was linked on another computer and cannot know where LLVM is on this one. On Windows
+        // PATH names that folder.
+        if check.system != CheckSystem.Windows {
+            set(check, "first-needs", check.system == CheckSystem.Linux ? "LD_LIBRARY_PATH={llvm}/lib" : "DYLD_LIBRARY_PATH={llvm}/lib");
+        }
+    } else {
+        if list != null { check_fault(check, "tools/first", "bootstrap/first.txt has no compiler for", system); }
+        set(check, "first", "{repo}/bootstrap/");
+        set(check, "first", joined(value_of(check, "first"), system));
+    }
+    set(check, "first-folder", "{first}");
+    set(check, "first", "{first-folder}/tower{exe}");
+}
+// The first three words of the line for a system.
+fn first_line(list: ByteSpan, system: ByteSpan, out: ByteSpan*): bool {
+    var lines = span_lines(list);
+    foreach (var &line in &lines) {
+        var count: usize = 0;
+        var words = span_split(*line, " ");
+        foreach (var &word in &words) { if count < 3 { out[count] = *word; } count++; }
+        if count == 4 && span_equal(out[0], system) && out[2].length == 64 { return true; }
+    }
+    return false;
 }
 
 // LLVM 19.1.1 from conda-forge, which has every part for every system. LLVM's own archives

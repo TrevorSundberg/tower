@@ -19,6 +19,7 @@ import tree;
 //     check --fresh ...     without results of earlier runs
 //     check --strict ...    then once more, where each step sees only what its row names
 //     check --tree ID ...   a tree that Git has, instead of the files
+//     check --copy site=FOLDER    a folder that the steps have made in {build}, if all passed
 //     check --land          brings the commits of this clone into main. landing.tower explains
 //                           that, and what Git's hooks start with --commit and --push
 //

@@ -14,7 +14,7 @@ import library.program;
 import library.text_builder;
 import library.threads;
 import library.vector;
-import {llvm} from downloads;
+import {first_compiler, llvm} from downloads;
 import order;
 import programs;
 import results;
@@ -84,6 +84,7 @@ fn compile(words: vector(u8*)*): i32 {
 fn small_table(check: Check*, state: u8*): bool {
     if !common_values(check, state) { return false; }
     llvm(check);
+    first_compiler(check);
     step(check, {name: "t/a", run: "{first} child read {repo}/a.txt", shows: "text", ..default});
     step(check, {name: "t/b", run: "{first} child read {repo}/sub/b.txt", shows: "text", ..default});
     var text: ByteBuffer = default; defer bytes_dispose(&text);
@@ -93,6 +94,7 @@ fn small_table(check: Check*, state: u8*): bool {
         step(check, {name: "t/spoil", run: "{first} child write {repo}/sub/new.txt {build}/x", shows: "wrote", makes: "x", ..default});
         step(check, {name: "t/later", run: "{first} child read {build}/x", shows: "x", ..default});
     }
+    if text.data == "site" { step(check, {name: "t/site", run: "{first} child write {build}/site/page.html", makes: "site", ..default}); }
     if text.data == "wait" { step(check, {name: "t/wait", run: "{first} child wait {state}/../go", shows: "waited", ..default}); }
     if text.data == "stop" {
         step(check, {name: "t/2", run: "{first} child read {build}/x", shows: "x", ..default});
@@ -109,7 +111,7 @@ fn print_small_table(state: u8*): i32 {
     return 0;
 }
 
-struct Tester { me: u8*; base: u8*; clone: u8*; state: u8*; text: ByteBuffer; }
+struct Tester { me: u8*; base: u8*; clone: u8*; state: u8*; text: ByteBuffer; first: u8*; }
 fn Tester_put(tester: Tester*, name: u8*, text: u8*): void { assert(put_file(plain_text(tester.clone, name), text), "write a file"); }
 fn Tester_environment(tester: Tester*, environment: Environment*): void {
     var line: TextBuilder = default; defer line.dispose();
@@ -117,6 +119,8 @@ fn Tester_environment(tester: Tester*, environment: Environment*): void {
     assert(environment.inherit() && environment.change(line.text("TOWER_CHECK=").text(tester.base).text("/checks").span()), "an environment");
     // The compiler of this test only copies itself, so nothing has to be downloaded.
     assert(environment.change(given.text("TOWER_LLVM_ROOT=").text(tester.base).text("/no-llvm").span()), "an environment");
+    given.clear();
+    assert(environment.change(given.text("TOWER_FIRST_ROOT").text(tester.first == null ? "" : "=").text(tester.first == null ? "" : tester.first).span()), "an environment");
 }
 fn Tester_git(tester: Tester*, text: u8*): u8* {
     var words: vector(u8*) = default; defer vector_dispose(&words);
@@ -173,22 +177,28 @@ fn time_of(path: u8*): i64 {
     return status.modified;
 }
 
+fn Tester_compiler(tester: Tester*, folder: u8*): void {
+    var check: Check = default; this_system(&check);
+    var path = plain_text(folder, check.system == CheckSystem.Windows ? "/tower.exe" : "/tower");
+    var program: ByteBuffer = default; defer bytes_dispose(&program);
+    assert(put_file(path, "") && get_file(tester.me, &program) && file_write_atomic(path, program.data, program.length) == 0 && file_set_executable(path) == 0, "a compiler");
+}
+
 // A new repository, in which one check has passed. Returns its tree.
 fn new_repository(tester: Tester*): u8* {
     assert(tree_remove(tester.base) == 0 && directory_create(plain_text(tester.base, "/checks")) == 0, "an empty folder");
     tester.clone = plain_text(tester.base, "/small clone");
-    // Everything that make_program names, and a few files.
+    // Everything that make_program names, and a few files. The compiler is in Git, as in commits
+    // from before bootstrap/first.txt.
     var check: Check = default;
     this_system(&check);
     var compiler: TextBuilder = default; defer compiler.dispose();
     compiler.text("/bootstrap/").text(check.system == CheckSystem.Windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos")
-        .text(check.arm64 ? "-arm64/tower" : "-x64/tower").text(check.system == CheckSystem.Windows ? ".exe" : "");
+        .text(check.arm64 && check.system != CheckSystem.Windows ? "-arm64" : "-x64");
+    tester.compiler(plain_text(tester.clone, compiler.c_text()));
     tester.put("/scaffolding/check/check.tower", ""); tester.put("/scaffolding/check/table.tower", "");
     tester.put("/scaffolding/foundation.tower", "");
     tester.put("/a.txt", "text a"); tester.put("/sub/b.txt", "text b"); tester.put("/.gitignore", "ignored*\n");
-    var program: ByteBuffer = default; defer bytes_dispose(&program);
-    var path = plain_text(tester.clone, compiler.c_text());
-    assert(put_file(path, "") && get_file(tester.me, &program) && file_write_atomic(path, program.data, program.length) == 0 && file_set_executable(path) == 0, "a compiler");
     tester.git("git init --quiet --initial-branch=main");
     tester.git("git add -A");
     tester.git("git -c user.name=check -c user.email=check@example.invalid commit --quiet -m small");
@@ -248,6 +258,21 @@ fn check_edits(tester: Tester*): void {
     tester.run("--list", null, 0, "t/a\nt/b");
     tester.run("t/c", null, 2, "No step has a name that begins with t/c");
     tester.run("--strict", null, 0, "Strictly passed: 2 steps ran");
+    // What the steps have made, for whoever started the check. Nothing of an older folder stays.
+    var out = plain_text(tester.base, "/taken out");
+    tester.put("/table.txt", "site");
+    assert(put_file(plain_text(out, "/old.html"), ""), "an older folder");
+    tester.run("--copy", plain_text("site=", out), 0, "Passed: 1 step ran, 2 results were still valid");
+    assert(file_exists(plain_text(out, "/page.html")) && !file_exists(plain_text(out, "/old.html")), "the new folder");
+    tester.run("--copy", plain_text("nothing=", out), 2, "Cannot copy ");
+    assert(file_exists(plain_text(out, "/page.html")), "the folder from before");
+    tester.run("--copy", out, 2, "Unknown option --copy");
+    // With a compiler from outside of Git, the check program and its steps are made again.
+    tester.put("/bootstrap/first.txt", "other https://example.invalid/first.tar.gz 1 x\n");
+    tester.run(null, null, 2, "tools/first: bootstrap/first.txt has no compiler for ");
+    tester.first = plain_text(tester.base, "/first compiler");
+    tester.compiler(tester.first);
+    tester.run(null, null, 0, "Passed: 3 steps ran, 0 results were still valid");
 }
 // What happens when somebody writes into the private copy, or another version has prepared it.
 fn check_repairs(tester: Tester*): void {

@@ -35,7 +35,9 @@ fn area_compiler(check: Check*): void {
     language_files(check);
     dynamic_runtime(check);
     unit(check, "core/driver", "compiler/units/driver_{os-cpu}.tower");
-    program(check, "compiler/tower", "core/driver core/compiler core/interpreter core/memory core/threads");
+    var parts = "core/driver core/compiler core/interpreter core/memory core/threads";
+    program(check, "compiler/tower", parts);
+    first_archive(check, parts);
     native_tests(check, "core/names of POSIX functions", "tests/posix_names.tower", 1, "");
     native_tests(check, "core/names that a program looks up", "tests/link_exports_test.tower", 1, "core/threads core/frontend core/evaluation");
     folder_checks(check);
@@ -70,6 +72,23 @@ fn moved_sources(check: Check*, folder: u8*): void {
             : "{llvm}/bin/llvm-ar{exe} rcs {moved-to}/widths.a widths.o", ..default});
     step(check, {name: "core/moved/{moved}/main", makes: "core/moved/{moved}/main{exe}",
         run: "{tower} {moved-to}/sources/app/main.tower --jobs 1 --link {moved-to}/widths.a -o {moved-to}/main{exe}", ..default});
+}
+
+// The next compiler that everything starts with, ready to be published. The program that starts a
+// check is in it too. LLVM is a download of the check, and on Linux the compiler is linked again
+// without the folder where this computer has it.
+fn first_archive(check: Check*, parts: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{check} do pack {build}/first/{os-cpu}.tar.gz {build}/compiler");
+    if check.system == CheckSystem.Windows { line.text(" -share/tower/windows-x64"); }
+    else {
+        var linked: LinkedParts = {no_folder: true, ..default}; defer linked_parts_close(&linked);
+        link_parts(check, "first/tower (program)", parts, &linked);
+        program_step(check, "first/tower (program)", "first/tower", &linked);
+        line.text(" -tower tower= {build}/first/tower");
+    }
+    line.text(" check.exe= {self} LICENSE= {repo}/LICENSE LLVM-LICENSE.txt= {repo}/bootstrap/linux-x64/LLVM-LICENSE.txt");
+    step(check, {name: "compiler/first archive", run: line_text(&line), makes: "first/{os-cpu}.tar.gz", reads: "{self}", ..default});
 }
 
 // What Tower's own runtime and the operating system give to a program.
