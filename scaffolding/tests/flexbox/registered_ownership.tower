@@ -5,6 +5,7 @@
 // per file. 1-7 YGConfigTest, 8-12 YGLayoutableChildrenTest, 13-14 YGNodeOwnerTest,
 // 15 generated/YGDisplayContentsTest. Single cases print visits.
 import tower;
+import event_subscriber;
 import oracle;
 import style_checks;
 import visit_trace;
@@ -70,6 +71,7 @@ struct Pair {
     local: Observed; native: Observed; layouts: usize; visits: usize;
     local_owner: usize; native_owner: ReferenceNode*; watching: bool;
     local_calls: usize; native_calls: usize;
+    local_created: usize; native_created: ReferenceNode*;
     wrong: bool; detail: bool;
 }
 
@@ -77,6 +79,11 @@ fn event(context: usize, e: FlexEvent): void {
     var p = bits(Pair*, context);
     if p.watching && e.kind == FlexEventKind.Created {
         p.local_owner = flex_node(&p.tree, e.id).parent;
+        if p.c.seed <= 2 {
+            compare_flag(&p.c, "created", p.local_created == 0 && p.local_calls == 1 &&
+                p.local_owner == 0 && e.config == flex_default_config());
+            p.local_created = e.id;
+        }
     }
     capture(bits(usize, &p.local), e);
 }
@@ -125,45 +132,64 @@ fn layout(p: Pair*, root: usize, direction: FlexDirection): void {
     p.visits += p.native.count;
 }
 
+// Both callbacks and allocation notifications are synchronous. Native
+// nodes keep the read-only default config, independent of the policy.
+struct CloneSlot { active: Pair*; }
+fn clone_slot(): CloneSlot* { return comptime(alloc(CloneSlot, 1)); }
+
+fn clone_creation(node: ReferenceNode*, kind: u32, data: void**): void {
+    var p = clone_slot().active;
+    if p == null || kind != 0 { return; }
+    compare_flag(&p.c, "native-created", p.native_created == null && p.native_calls == 1 &&
+        YGNodeGetOwner(node) == null && YGNodeGetConfig(node) == YGConfigGetDefault());
+    p.native_created = node;
+}
+
 fn request(context: usize, source: usize, owner: usize, index: usize): usize {
     var p = bits(Pair*, context);
     p.local_calls++;
-    compare_flag(&p.c, "clone-request", source == 2 && owner == 3 && index == 0);
-    return (p.c.seed == 2) != p.wrong ? 4 : 0;
+    compare_flag(&p.c, "clone-request", source == 1 && owner == 2 && index == 0);
+    compare_flag(&p.c, "clone-inputs", flex_node(&p.tree, source).parent == 0 &&
+        flex_node(&p.tree, owner).parent == 0 && flex_child_count(&p.tree, owner) == 0);
+    return (p.c.seed == 2) != p.wrong ? 3 : 0;
 }
 
 fn reference_request(source: ReferenceNode*, owner: ReferenceNode*, index: usize): ReferenceNode* {
-    var p = bits(Pair*, YGConfigGetContext(YGNodeGetConfig(owner)).context);
+    var p = clone_slot().active;
     p.native_calls++;
-    compare_flag(&p.c, "native-request", source == p.refs[2] && owner == p.refs[3] && index == 0);
-    compare_flag(&p.c, "detached-inputs", YGNodeGetOwner(source) == null && YGNodeGetOwner(owner) == null);
-    return p.c.seed == 2 ? p.refs[4] : null;
+    compare_flag(&p.c, "native-request", source == p.refs[1] && owner == p.refs[2] && index == 0);
+    compare_flag(&p.c, "native-inputs", YGNodeGetOwner(source) == null &&
+        YGNodeGetOwner(owner) == null && YGNodeGetChildCount(owner) == 0);
+    return p.c.seed == 2 ? p.refs[3] : null;
 }
 
-// The config method takes detached inputs. Tower exposes clone dispatch
-// when the prospective owner claims a borrowed child. Attach the native
-// result only after checking identity, then compare the resulting graphs.
 fn clone_policy(p: Pair*): void {
-    add(p, 0);
-    var source = add(p, 0);
-    var owner = add(p, 0);
-    var spare = add(p, 0);
+    for (var i: usize = 1; i <= 3; i++) {
+        flex_add(&p.tree, 0);
+        p.refs[i] = YGNodeNew();
+    }
     p.settings.clone = request;
     p.settings.context = bits(usize, p);
     YGConfigSetCloneNodeFunc(p.config, reference_request);
     observe(p);
-    var copy = _ZNK8facebook4yoga6Config9cloneNodeEPK6YGNodeS4_m(p.config, p.refs[source], p.refs[owner], 0);
-    attach(p, 1, source);
-    if !flex_insert_shared(&p.tree, owner, source, 0) { trap("Shared insertion rejected", 0); }
-    var result = flex_own_child(&p.tree, owner, flex_front(flex_node(&p.tree, owner)));
+    clone_slot().active = p;
+    subscribe(clone_creation);
+    var copy = _ZNK8facebook4yoga6Config9cloneNodeEPK6YGNodeS4_m(p.config, p.refs[1], p.refs[2], 0);
+    clone_slot().active = null;
+    p.watching = true;
+    var result = flex_config_clone(&p.tree, &p.settings, 1, 2, 0);
+    p.watching = false;
     compare_flag(&p.c, "clone-calls", p.local_calls == 1 && p.native_calls == 1);
     compare_flag(&p.c, "non-null", copy != null && result != 0);
     if copy == null { return; }
-    var supplied = copy == p.refs[spare];
-    compare_flag(&p.c, "detached-result", YGNodeGetOwner(copy) == null);
-    compare_flag(&p.c, "returned-identity", supplied == (p.c.seed == 2) && supplied == (result == spare));
-    if !supplied { p.refs[5] = copy; }
-    YGNodeInsertChild(p.refs[owner], copy, 0);
+    if copy != p.refs[3] { p.refs[4] = copy; }
+    var supplied = p.c.seed == 2;
+    compare_flag(&p.c, "returned-identity", (copy == p.refs[3]) == supplied && result == (supplied ? 3 : 4));
+    compare_flag(&p.c, "creation", p.native_created == (supplied ? null : copy) &&
+        p.local_created == (supplied ? 0 : result));
+    compare_flag(&p.c, "detached-result", YGNodeGetOwner(copy) == null &&
+        result != 0 && flex_node(&p.tree, result).parent == 0);
+    compare_flag(&p.c, "empty-owner", YGNodeGetChildCount(p.refs[2]) == 0 && flex_child_count(&p.tree, 2) == 0);
     p.c.pass++;
     observe(p);
 }

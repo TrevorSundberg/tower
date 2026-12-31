@@ -221,7 +221,8 @@ struct FlexNode {
     // Swapping an owned slot leaves the previous child with the same
     // owner, outside its list. Only affected owners need a reverse scan.
     displaced: bool; may_have_displaced: bool;
-    previewing: bool;
+    // Tracks a measurement until final layout or the end of a checked pass.
+    measured_edges: bool;
 }
 
 // Optional synchronous observations. One stream belongs to a single
@@ -266,6 +267,7 @@ enum FlexOfferStatus: u8 { Normal, MissingWidth, MissingHeight }
 struct FlexTree {
     nodes: FlexNode*; capacity: usize; count: usize; scale: f32; errata: u32;
     web_basis: bool; grid_lanes: bool; fused_sizes: bool;
+    inherited: FlexInherited;
     // True only during an intrinsic minimum probe, even when the regular
     // measure callback is the one servicing that request.
     measuring_minimum: bool;
@@ -304,6 +306,29 @@ fn flex_web_basis(tree: FlexTree*, node: FlexNode*): bool {
 
 fn flex_uses_lanes(tree: FlexTree*, node: FlexNode*): bool {
     return node.config != null ? node.config.grid_lanes : tree.grid_lanes;
+}
+
+// An interrupted pass can miss an entire branch. Comparing just the
+// current options misses a change followed by a return to the old values.
+struct FlexInherited {
+    scale: f32; errata: u32; version: u32;
+    web_basis: bool; grid_lanes: bool; ready: bool;
+}
+
+fn flex_sync_inherited(tree: FlexTree*): void {
+    var prior = &tree.inherited;
+    if prior.ready && prior.scale == tree.scale && prior.errata == tree.errata &&
+        prior.web_basis == tree.web_basis && prior.grid_lanes == tree.grid_lanes { return; }
+    if prior.ready { prior.version++; }
+    prior.ready = true;
+    prior.scale = tree.scale;
+    prior.errata = tree.errata;
+    prior.web_basis = tree.web_basis;
+    prior.grid_lanes = tree.grid_lanes;
+}
+
+fn flex_cache_version(tree: FlexTree*, node: FlexNode*): u32 {
+    return node.config != null ? node.config.version : tree.inherited.version;
 }
 
 fn flex_version(node: FlexNode*): u32 {

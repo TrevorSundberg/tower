@@ -766,3 +766,100 @@ test() {
         }
     }
 }
+
+// The initial offer belongs to the selected root even while it is attached.
+// A callback returning the maximum exactly still lets the minimum apply.
+struct DirectMeasure { result: FlexSize; x: FlexConstraint; y: FlexConstraint; calls: usize; }
+
+fn direct_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var sample = bits(DirectMeasure*, context);
+    sample.x = x;
+    sample.y = y;
+    sample.calls++;
+    return sample.result;
+}
+
+test() {
+    for (var mode = 0; mode < 12; mode++) {
+        var row = mode < 6;
+        var shape = mode % 6;
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        var parent: usize = shape == 0 ? 0 : flex_add(&tree, 0);
+        var id = flex_add(&tree, parent);
+        var root = flex_edit(&tree, id);
+        if row {
+            root.axis = FlexAxis.Row;
+            root.min_width = flex_points(100);
+            root.max_width = flex_points(50);
+            if shape >= 2 { root.width = flex_points(100); }
+        } else {
+            root.min_height = flex_points(100);
+            root.max_height = flex_points(50);
+            if shape >= 2 { root.height = flex_points(100); }
+        }
+        var answer: f32 = shape == 1 ? 50 : 80;
+        var sample: DirectMeasure = default;
+        sample.result = { width: row ? answer : 11, height: row ? 11 : answer };
+        if shape < 4 { flex_set_measure(&tree, id, bits(usize, &sample), direct_measure); }
+        if shape == 5 {
+            var child = flex_edit(&tree, flex_add(&tree, id));
+            child.width = row ? flex_percent(50) : flex_points(11);
+            child.height = row ? flex_points(11) : flex_percent(50);
+        }
+        var cross: f32 = shape < 3 ? FlexUndefined : 40;
+        for (var pass = 0; pass < 2; pass++) {
+            flex_layout(&tree, id, row ? 200 : cross, row ? cross : 200, FlexDirection.Ltr);
+            var size = nodes[id - 1].layout.size;
+            assert((row ? size.width : size.height) == (shape == 1 ? 100 : 50));
+            assert(nodes[id - 1].parent == parent);
+            assert(sample.calls == (shape < 3 ? 1 : 0));
+            if shape < 3 {
+                var offer = row ? sample.x : sample.y;
+                assert(offer.mode == (shape == 2 ? FlexMode.Exactly : FlexMode.AtMost));
+                assert(offer.value == (shape == 2 ? 100 : 50));
+            }
+            if shape == 5 { assert((row ? nodes[2].layout.size.width : nodes[2].layout.size.height) == 50); }
+        }
+    }
+}
+
+// A direct request gets the panel's own caps even after fitting it to a grid cell.
+fn capped_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var size = direct_measure(context, x, y);
+    if x.value < size.width { size.width = x.value; }
+    if y.value < size.height { size.height = y.value; }
+    return size;
+}
+
+test() {
+    for (var shape = 0; shape < 3; shape++) {
+        var width = shape != 1;
+        var height = shape != 0;
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &track, count: 1 };
+        grid.rows.tracks = grid.columns.tracks;
+        var outer = flex_edit(&tree, flex_add(&tree, 0));
+        outer.display_grid = true;
+        outer.grid = &grid;
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        panel.items = FlexAlign.Start;
+        if !width { panel.axis = FlexAxis.Row; }
+        if width { panel.max_width = flex_points(100); }
+        if height { panel.max_height = flex_points(100); }
+        var sample: DirectMeasure = default;
+        sample.result = { width: width ? 90 : 11, height: height ? 90 : 11 };
+        flex_set_measure(&tree, flex_add(&tree, 2), bits(usize, &sample), capped_label);
+        flex_layout(&tree, 1, 40, 40, FlexDirection.Ltr);
+        assert(nodes[1].layout.size.width == 40 && nodes[1].layout.size.height == 40);
+        sample.calls = 0;
+        flex_layout(&tree, 2, width ? 60 : 40, height ? 60 : 40, FlexDirection.Ltr);
+        assert(sample.calls == 1 && sample.x.mode == FlexMode.AtMost && sample.y.mode == FlexMode.AtMost);
+        assert(sample.x.value == (width ? 100 : 40) && sample.y.value == (height ? 100 : 40));
+        assert(nodes[1].layout.size.width == (width ? 90 : 40) && nodes[1].layout.size.height == (height ? 90 : 40));
+        assert(nodes[2].layout.size.width == sample.result.width && nodes[2].layout.size.height == sample.result.height);
+    }
+}

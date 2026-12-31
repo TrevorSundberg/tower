@@ -475,3 +475,157 @@ test() {
         label.failure = 0;
     }
 }
+
+// Only the last child requests a baseline. It can read the first line
+// before content alignment, then its own line before both axes reverse.
+fn checked_wrapped_line(context: usize, width: f32, height: f32): f32 {
+    var sibling = bits(CheckedSibling*, context);
+    var first = sibling.text[0].layout.position;
+    var second = sibling.text[1].layout.position;
+    assert(first.left == 0 && first.right == 14 && second.left == 0 && second.right == 25.5);
+    assert(first.top == (sibling.calls == 0 ? 17.5 : 9.5));
+    assert(second.top == (sibling.calls == 0 ? 0 : (sibling.calls == 1 ? 24.5 : 22.5)));
+    sibling.calls++;
+    return height;
+}
+
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Reverse;
+    row.items = FlexAlign.Center;
+    row.justify = FlexAlign.Center;
+    row.content = FlexAlign.Center;
+    row.row_gap = flex_points(4);
+    flex_set(&row.padding, FlexEdge.Left, flex_points(7));
+    flex_set(&row.padding, FlexEdge.Right, flex_points(5));
+    flex_set(&row.padding, FlexEdge.Top, flex_points(3));
+    var first = flex_edit(&tree, flex_add(&tree, 1));
+    first.width = flex_points(70);
+    first.height = flex_points(8);
+    var second = flex_edit(&tree, flex_add(&tree, 1));
+    second.width = flex_points(27);
+    second.height = flex_points(10);
+    var sibling: CheckedSibling = { text: &nodes[1], ..default };
+    var icon = flex_node(&tree, flex_add(&tree, 1));
+    icon.style.align = FlexAlign.Baseline;
+    icon.style.width = flex_points(20);
+    icon.style.height = flex_points(12);
+    icon.context = bits(usize, &sibling);
+    icon.baseline = checked_wrapped_line;
+    flex_layout(&tree, 1, 100, 40, FlexDirection.Rtl);
+    assert(sibling.calls == 3 && nodes[1].layout.position.top == 25.5);
+    assert(nodes[2].layout.position.left == 47.5 && nodes[2].layout.position.top == 10.5);
+}
+
+// After the second label rejects its offer, the first label's new
+// percentage padding remains visible even on a hit at the old width.
+// A scale change also invalidates an untouched panel on the retry.
+fn checked_panel_failure(context: usize): usize {
+    var label = bits(CheckedLabel*, context);
+    return label.calls == label.failure ? 1 : 0;
+}
+
+test() {
+    for (var stop: usize = 1; stop <= 2; stop++) {
+        var nodes: FlexNode[5];
+        var backup: FlexBackup[5];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        var columns: FlexTrack[2] = default;
+        columns[0].min = { unit: FlexTrackUnit.Fr, value: 1 };
+        columns[1].min = columns[0].min;
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &columns[0], count: countof(columns) };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.items = FlexAlign.Start;
+        var label: CheckedLabel = { width: 11, ..default };
+        for (var i = 0; i < 2; i++) {
+            var panel = flex_add(&tree, 1);
+            flex_set(&flex_edit(&tree, panel).padding, FlexEdge.Start, flex_percent(10));
+            var id = flex_add(&tree, panel);
+            flex_set(&flex_edit(&tree, id).padding, FlexEdge.End, flex_percent(10));
+            flex_set_measure(&tree, id, bits(usize, &label), checked_label);
+        }
+        tree.scale = 2;
+        flex_layout(&tree, 1, 140, 40, FlexDirection.Ltr);
+        assert(label.calls == 4 && nodes[1].layout.padding.left == 7);
+        if stop == 1 { tree.scale = 1; }
+        label.calls = 0;
+        label.failure = stop;
+        var check: FlexCheck = { context: bits(usize, &label), inspect: checked_panel_failure };
+        var fault = flex_try_layout_keep_completed(&tree, 1, 100, 40, FlexDirection.Ltr, check,
+            &backup[0], countof(backup), null);
+        assert(fault.kind == FlexFaultKind.Measure && fault.id == 1 + 2 * stop && label.calls == stop);
+        // A new scale starts with an intrinsic offer of undefined width.
+        assert(nodes[1].layout.padding.left == (stop == 1 ? 0 : 5));
+        assert(nodes[2].layout.padding.right == (stop == 1 ? 0 : 4.5));
+        tree.scale = 2;
+        label.calls = 0;
+        flex_layout(&tree, 1, 140, 40, FlexDirection.Ltr);
+        assert(label.calls == (stop == 1 ? 4 : 0));
+        assert(nodes[1].layout.padding.left == (stop == 1 ? 7 : 5));
+    }
+}
+
+// Releasing just one snapshot must keep the guard active. Once both
+// copies are gone the original tree can retry with the same link pool.
+test() {
+    var nodes: FlexNode[4];
+    var backup: FlexBackup[4];
+    var links: FlexLink[2];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    flex_share_storage(&tree, &links[0], countof(links));
+    var root = flex_add(&tree, 0);
+    var text = flex_add(&tree, root);
+    var label: CheckedLabel = { width: 11, failure: 17, ..default };
+    var check: FlexCheck = { context: bits(usize, &label), inspect: checked_cause };
+    flex_set_measure(&tree, text, check.context, checked_label);
+    var first = flex_clone(&tree, root);
+    var last = flex_clone(&tree, root);
+    flex_release(&tree, first, false);
+    var fault = flex_try_layout(&tree, root, 120, 40, FlexDirection.Ltr, check, &backup[0], countof(backup));
+    assert(fault.kind == FlexFaultKind.InvalidInput && label.calls == 0);
+    assert(flex_child_at(&tree, last, 0) == text);
+    flex_release(&tree, last, false);
+    fault = flex_try_layout_keep_completed(&tree, root, 120, 40, FlexDirection.Ltr, check,
+        &backup[0], countof(backup), null);
+    assert(fault.kind == FlexFaultKind.Measure && fault.cause == 17 && fault.id == text);
+    assert(label.calls == 1 && nodes[1].context == check.context);
+    label.failure = 0;
+    fault = flex_try_layout(&tree, root, 120, 40, FlexDirection.Ltr, check, &backup[0], countof(backup));
+    assert(fault.kind == FlexFaultKind.None && nodes[1].layout.size.height == 8);
+    assert(nodes[1].parent == root && tree.released == 2);
+}
+
+// A fresh measurement can be followed by a layout hit before the
+// next child's baseline fails. The hit still publishes the label.
+test() {
+    var nodes: FlexNode[3];
+    var backup: FlexBackup[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Baseline;
+    var text: CheckedLabel = { width: 17, ..default };
+    var icon: CheckedLabel = default;
+    flex_set_measure(&tree, flex_add(&tree, 1), bits(usize, &text), checked_label);
+    var last = flex_node(&tree, flex_add(&tree, 1));
+    last.context = bits(usize, &icon);
+    last.baseline = checked_line;
+    flex_layout(&tree, 1, 70, FlexUndefined, FlexDirection.Ltr);
+    for (var i: usize = 0; i < tree.count; i++) { nodes[i].new_layout = false; }
+    icon.invalid_line = true;
+    var check: FlexCheck = { context: bits(usize, &icon), inspect: checked_cause };
+    var fault = flex_try_layout_keep_completed(&tree, 1, 9, FlexUndefined, FlexDirection.Ltr, check,
+        &backup[0], countof(backup), null);
+    assert(fault.kind == FlexFaultKind.UndefinedBaseline && fault.id == 3);
+    assert(text.calls == 2 && nodes[1].new_layout && !nodes[0].new_layout);
+    icon.invalid_line = false;
+    flex_layout(&tree, 1, 70, FlexUndefined, FlexDirection.Ltr);
+    assert(text.calls == 2 && nodes[1].new_layout);
+}
