@@ -1,0 +1,30 @@
+import tower;
+import work_ticket_portable;
+
+// How many threads there are, and semaphores, on macOS. Dispatch owns the storage of a
+// semaphore and its intptr_t is 64 bits. macOS does not support unnamed POSIX sem_init.
+extern fn dispatch_semaphore_create(value: i64): void*;
+extern fn dispatch_semaphore_wait(signal: void*, timeout: u64): i64;
+extern fn dispatch_semaphore_signal(signal: void*): i64;
+extern fn dispatch_release(object: void*): void;
+
+export fn work_thread_retention(): bool { return true; }
+export fn work_thread_pool_capacity(): usize { return work_thread_capacity(); }
+export fn work_thread_available(): bool { return true; }
+extern fn sysctlbyname(name: u8*, value: void*, size: usize*, input: void*, input_size: usize): i32;
+export fn work_thread_capacity(): usize {
+    var count: u32 = 1;
+    var size = sizeof(u32);
+    if sysctlbyname("hw.logicalcpu", bits(void*, &count), &size, null, 0) != 0 || count == 0 { return 1; }
+    return convert(usize, count > 256 ? 256 : count);
+}
+
+export fn work_signal_open(): void* { return dispatch_semaphore_create(0); }
+export fn work_signal_close(signal: void*): void {
+    if signal != null { dispatch_release(signal); }
+}
+export fn work_signal_post(signal: void*): void { dispatch_semaphore_signal(signal); }
+export fn work_signal_wait(signal: void*): void {
+    if dispatch_semaphore_wait(signal, ~convert(u64, 0)) != 0 { trap("Cannot wait for compiler work", 0); }
+}
+export fn work_signal_try(signal: void*): bool { return dispatch_semaphore_wait(signal, 0) == 0; }

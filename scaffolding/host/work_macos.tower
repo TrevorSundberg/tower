@@ -1,19 +1,12 @@
 import tower;
 import work_callbacks_portable;
-import work_ticket_portable;
-export fn work_thread_retention(): bool { return true; }
-export fn work_thread_pool_capacity(): usize { return work_thread_capacity(); }
+import work_macos_signal;
 
-// Darwin x86_64/arm64 pthread handles and libdispatch's intptr_t are 64 bits.
-// Dispatch owns semaphore storage; macOS does not support unnamed POSIX sem_init.
+// Darwin x86_64/arm64 pthread handles are 64 bits.
 extern fn pthread_create(thread: usize*, attributes: void*, entry: void*, argument: void*): i32;
 extern fn pthread_join(thread: usize, result: void**): i32;
 extern fn pthread_self(): usize;
 extern fn dlsym(handle: void*, name: u8*): void*;
-extern fn dispatch_semaphore_create(value: i64): void*;
-extern fn dispatch_semaphore_wait(signal: void*, timeout: u64): i64;
-extern fn dispatch_semaphore_signal(signal: void*): i64;
-extern fn dispatch_release(object: void*): void;
 
 // os/lock.h (macOS 10.12+): os_unfair_lock is one uint32_t, initialized to
 // OS_UNFAIR_LOCK_INIT={0}. Keep its address stable until all borrowers drain.
@@ -27,15 +20,6 @@ export fn work_gate_open(): void* {
 export fn work_gate_close(gate: void*): void { free(gate); }
 export fn work_gate_enter(gate: void*): void { os_unfair_lock_lock(gate); }
 export fn work_gate_leave(gate: void*): void { os_unfair_lock_unlock(gate); }
-
-export fn work_thread_available(): bool { return true; }
-extern fn sysctlbyname(name: u8*, value: void*, size: usize*, input: void*, input_size: usize): i32;
-export fn work_thread_capacity(): usize {
-    var count: u32 = 1;
-    var size = sizeof(u32);
-    if sysctlbyname("hw.logicalcpu", bits(void*, &count), &size, null, 0) != 0 || count == 0 { return 1; }
-    return convert(usize, count > 256 ? 256 : count);
-}
 
 export fn work_thread_self(): usize { return pthread_self(); }
 
@@ -61,13 +45,3 @@ export fn work_thread_close(thread: void*): void {
     if pthread_join(*bits(usize*, thread), null) != 0 { trap("Cannot join compiler worker", 0); }
     free(thread);
 }
-
-export fn work_signal_open(): void* { return dispatch_semaphore_create(0); }
-export fn work_signal_close(signal: void*): void {
-    if signal != null { dispatch_release(signal); }
-}
-export fn work_signal_post(signal: void*): void { dispatch_semaphore_signal(signal); }
-export fn work_signal_wait(signal: void*): void {
-    if dispatch_semaphore_wait(signal, ~convert(u64, 0)) != 0 { trap("Cannot wait for compiler work", 0); }
-}
-export fn work_signal_try(signal: void*): bool { return dispatch_semaphore_wait(signal, 0) == 0; }

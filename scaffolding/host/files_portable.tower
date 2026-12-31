@@ -139,6 +139,7 @@ export fn file_link(existing: u8*, path: u8*): u32 {
     if portable_exists(target.data) { return FileError.Exists; }
     return portable_exists(source.data) ? FileError.Unavailable : FileError.NotFound;
 }
+export fn file_set_modified(path: u8*, modified: i64): u32 { return FileError.Unavailable; }
 export fn file_set_executable(path: u8*): u32 {
     var name: ByteBuffer = default;
     defer bytes_dispose(&name);

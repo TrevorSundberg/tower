@@ -1,0 +1,32 @@
+import tower;
+import library.threads;
+
+// Implements library/threads.tower on Linux and macOS, except thread_sleep_until.
+
+extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn tower_atomic_load_acquire_u32(address: u32*): u32;
+extern fn tower_atomic_store_release_u32(address: u32*, value: u32): void;
+
+struct PosixThread { id: usize; entry: function(void, void*); argument: void*; done: u32; }
+fn posix_thread_entry(argument: void*): void* {
+    var thread = bits(PosixThread*, argument);
+    thread.entry(thread.argument);
+    tower_atomic_store_release_u32(&thread.done, 1);
+    return null;
+}
+// Priorities need privileges on Linux, so they are ignored.
+export fn thread_open(entry: function(void, void*), argument: void*, priority: u32): Thread* {
+    var thread = alloc(PosixThread, 1);
+    if thread == null { return null; }
+    *thread = {entry: entry, argument: argument, ..default};
+    if pthread_create(&thread.id, null, posix_thread_entry, bits(void*, thread)) != 0 { free(thread); return null; }
+    return bits(Thread*, thread);
+}
+export fn thread_done(thread: Thread*): bool { return tower_atomic_load_acquire_u32(&bits(PosixThread*, thread).done) != 0; }
+export fn thread_join(argument: Thread*): void {
+    var thread = bits(PosixThread*, argument);
+    if thread == null { return; }
+    if pthread_join(thread.id, null) != 0 { trap("Cannot join a thread", 0); }
+    free(thread);
+}

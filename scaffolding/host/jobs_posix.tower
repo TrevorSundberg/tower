@@ -1,0 +1,27 @@
+import tower;
+import work_linked_thread;
+import jobs_memory;
+
+// Threads for library.jobs on Linux and macOS.
+// Tower's own work_linux finds its entry point with dlsym, which only works in
+// a program linked with -rdynamic. Naming the entry directly needs no flag.
+extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn pthread_self(): usize;
+
+export fn work_thread_start(argument: void*, entry: function(void*, void*)): void* {
+    var thread = alloc(usize, 1);
+    if thread == null { return null; }
+    if pthread_create(thread, null, entry, argument) != 0 { free(thread); return null; }
+    return bits(void*, thread);
+}
+
+export fn work_thread_self(): usize { return pthread_self(); }
+
+export fn work_thread_open_named(argument: void*, posix_entry: u8*, windows_entry: u8*): void* { return null; }
+
+export fn work_thread_close(thread: void*): void {
+    if thread == null { return; }
+    if pthread_join(*bits(usize*, thread), null) != 0 { trap("Cannot join a job thread", 0); }
+    free(thread);
+}

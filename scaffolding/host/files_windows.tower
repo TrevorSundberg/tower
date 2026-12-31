@@ -19,6 +19,7 @@ extern fn MoveFileExW(from: u16*, to: u16*, flags: u32): i32;
 extern fn DeleteFileW(name: u16*): i32;
 extern fn RemoveDirectoryW(name: u16*): i32;
 extern fn SetFileAttributesW(name: u16*, attributes: u32): i32;
+extern fn SetFileTime(file: void*, created: i64*, accessed: i64*, written: i64*): i32;
 extern fn CreateDirectoryW(name: u16*, security: void*): i32;
 extern fn CreateHardLinkW(name: u16*, existing: u16*, security: void*): i32;
 extern fn LockFileEx(file: void*, flags: u32, reserved: u32, low: u32, high: u32, position: WindowsPosition*): i32;
@@ -206,6 +207,15 @@ export fn file_link(existing: u8*, path: u8*): u32 {
 export fn file_set_executable(path: u8*): u32 {
     var status: FileStatus = default;
     return file_status(path, &status);
+}
+export fn file_set_modified(path: u8*, modified: i64): u32 {
+    var name: u16[4096];
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    var handle = CreateFileW(&name[0], 256, WindowsShareAll, null, 3, 0, null); // its attributes, and it must exist
+    if bits(usize, handle) == WindowsInvalidHandle { return windows_error(); }
+    defer CloseHandle(handle);
+    var written = modified / 100 + WindowsEpochUnits;
+    return SetFileTime(handle, null, null, &written) != 0 ? convert(u32, FileError.None) : windows_error();
 }
 export fn file_lock(path: u8*, wait: bool, lock: void**): u32 {
     var name: u16[4096];

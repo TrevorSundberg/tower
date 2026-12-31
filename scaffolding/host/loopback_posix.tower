@@ -15,12 +15,12 @@ extern fn connect(socket: i32, address: u8*, length: u32): i32;
 extern fn poll(files: PosixPoll*, count: usize, milliseconds: i32): i32;
 extern fn send(socket: i32, data: u8*, count: usize, flags: i32): i64;
 extern fn recv(socket: i32, data: u8*, count: usize, flags: i32): i64;
-extern fn fcntl(file: i32, command: i32, value: i32): i32;
 extern fn close(file: i32): i32;
 
 extern fn loopback_address(address: u8*): void;       // the first two of its 16 bytes
 extern fn loopback_quiet(stream: i32): i32;           // flags for send, so that a dead reader sends no signal
 extern fn loopback_interrupted(): bool;
+extern fn loopback_own(file: i32): void;              // a child process does not get it
 
 // 127.0.0.1 and a port, as the system wants to have it.
 fn posix_loopback(address: u8*, port: u32): void {
@@ -31,14 +31,14 @@ fn posix_loopback(address: u8*, port: u32): void {
 }
 fn posix_socket(): i32 {
     var file = socket(2, 1, 6); // AF_INET, SOCK_STREAM, IPPROTO_TCP
-    if file >= 0 { fcntl(file, 2, 1); } // F_SETFD, FD_CLOEXEC: a child process does not get it
+    if file >= 0 { loopback_own(file); }
     return file;
 }
 // What is sent goes out at once, not collected with what may follow.
 fn posix_stream(stream: i32): i64 {
     if stream < 0 { return -1; }
     var one: i32 = 1;
-    fcntl(stream, 2, 1);
+    loopback_own(stream);
     setsockopt(stream, 6, 1, bits(void*, &one), 4); // TCP_NODELAY
     return convert(i64, stream);
 }

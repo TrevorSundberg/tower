@@ -59,6 +59,8 @@ extern fn directory_remove(path: u8*): u32;
 extern fn file_link(existing: u8*, path: u8*): u32;
 // Lets everyone who may read a file run it. Windows and WASI ask for no such permission.
 extern fn file_set_executable(path: u8*): u32;
+// Gives a file another time of its last change, in Unix nanoseconds. The disk may round it.
+extern fn file_set_modified(path: u8*, modified: i64): u32;
 // One program or thread at a time holds the lock of a path, which is an empty file that
 // stays. The system takes the lock back when the program that holds it ends in any way.
 // If someone else has it, this waits, or returns Denied at once if wait is false.

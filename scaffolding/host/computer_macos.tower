@@ -1,0 +1,39 @@
+import tower;
+import library.computer;
+
+// macOS on arm64 and x64. Implements library/computer.tower.
+
+// The first 38 words of vm_statistics64, HOST_VM_INFO64_COUNT.
+struct MacosMemory {
+    free: u32; active: u32; inactive: u32; wired: u32; events: u64[9]; purgeable: u32; speculative: u32; swaps: u64[4];
+    compressed: u32; throttled: u32; of_files: u32; of_programs: u32; uncompressed: u64;
+}
+extern fn sysctlbyname(name: u8*, value: void*, size: usize*, input: void*, input_size: usize): i32;
+extern fn mach_host_self(): u32;
+extern fn host_page_size(host: u32, size: usize*): i32;
+extern fn host_statistics64(host: u32, kind: i32, out: MacosMemory*, count: u32*): i32;
+
+// A right to ask the system. Each call would add one that has to be given back.
+var macos_host: u32 = 0;
+
+fn macos_number(name: u8*): u64 {
+    var value: u64 = 0;             // the system fills four or eight bytes of it
+    var size = sizeof(u64);
+    return sysctlbyname(name, bits(void*, &value), &size, null, 0) == 0 ? value : 0;
+}
+export fn computer_look(computer: Computer*): bool {
+    var threads = macos_number("hw.logicalcpu");
+    var machine: u8[64] = default;                  // "arm64", or "x86_64" also where Rosetta runs this program
+    var size: usize = 63;
+    var arm64 = sysctlbyname("hw.machine", bits(void*, &machine[0]), &size, null, 0) == 0 && machine[0] == b'a';
+    *computer = {system: ComputerSystem.MacOS, arm64: arm64, threads: threads == 0 ? 1 : convert(u32, threads), memory: macos_number("hw.memsize"), ..default};
+    if macos_host == 0 { macos_host = mach_host_self(); }
+    var now: MacosMemory = default; var count: u32 = 38; var page: usize = 0;
+    if computer.memory == 0 || host_statistics64(macos_host, 4, &now, &count) != 0 || host_page_size(macos_host, &page) != 0 { return false; }
+    // As Activity Monitor: what programs hold, without what they gave up, what the system
+    // holds, and what is compressed. Files in memory make room when somebody needs it.
+    var pages = convert(u64, now.of_programs) - convert(u64, now.purgeable) + convert(u64, now.wired) + convert(u64, now.compressed);
+    var used = pages * convert(u64, page);
+    computer.free_memory = used < computer.memory ? computer.memory - used : 0;
+    return true;
+}

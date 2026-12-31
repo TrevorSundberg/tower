@@ -1,0 +1,22 @@
+import tower;
+import library.libc;
+import library.bytes;
+import library.bytes_types;
+import library.program_types;
+
+// macOS for a program without a window. See library/program.tower.
+
+extern fn fflush(stream: void*): i32;
+extern fn _NSGetArgc(): i32*;
+extern fn _NSGetArgv(): u8***;
+
+export fn program_exit(status: i32): void { fflush(null); exit(status); }
+export fn program_print(text: u8*): void { puts(text); }
+export fn program_flush(): void { fflush(null); }
+export fn program_host_output(): void {}
+export fn program_host_alert(title: u8*, text: u8*): bool { return false; }
+export fn program_argument(index: usize, out: ByteBuffer*): bool {
+    if index + 1 >= convert(usize, *_NSGetArgc()) { return false; }
+    var words = *_NSGetArgv();
+    return bytes_assign_text(out, words[index + 1], strlen(words[index + 1]));
+}

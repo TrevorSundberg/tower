@@ -3,7 +3,9 @@ import loopback_posix;
 
 // Linux. See loopback_posix.tower.
 extern fn __errno_location(): i32*;
+extern fn ioctl(file: i32, request: usize): i32;
 
 export fn loopback_address(address: u8*): void { address[0] = 2; address[1] = 0; }
 export fn loopback_quiet(stream: i32): i32 { return 16384; } // MSG_NOSIGNAL
 export fn loopback_interrupted(): bool { return *__errno_location() == 4; }
+export fn loopback_own(file: i32): void { ioctl(file, 21585); }                      // FIOCLEX

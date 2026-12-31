@@ -3,6 +3,7 @@ import loopback_posix;
 
 // macOS. See loopback_posix.tower.
 extern fn __error(): i32*;
+extern fn ioctl(file: i32, request: usize): i32;
 
 // An address starts with its length here.
 export fn loopback_address(address: u8*): void { address[0] = 16; address[1] = 2; }
@@ -12,3 +13,4 @@ export fn loopback_quiet(stream: i32): i32 {
     return 0;
 }
 export fn loopback_interrupted(): bool { return *__error() == 4; }
+export fn loopback_own(file: i32): void { ioctl(file, 536897025); }                  // FIOCLEX

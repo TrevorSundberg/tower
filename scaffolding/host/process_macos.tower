@@ -1,75 +1,276 @@
 import tower;
 import library.child_process;
+import library.libc;
 import process_posix;
 
-// Darwin has opaque file actions and a process environment accessed through
-// _NSGetEnviron. Let posix_spawnp perform the open in the child with Darwin's
-// native mode and flags on both x86-64 and ARM64.
+// macOS on arm64 and x64. Implements library/child_process.tower.
+//
+// A tree gets a supervisor, a copy of this program that stands between it and the tree. It
+// leads a session, and everything in the tree is born into that. It ends all of it when the
+// first program ends, when it is told to, and when this program ends. A program that went
+// into a session of its own is found too, if whoever started it was still there at the last
+// look. The supervisor ends with the status of the program that it started.
+
 extern fn _NSGetEnviron(): u8***;
 extern fn __error(): i32*;
 extern fn posix_spawn_file_actions_init(actions: void**): i32;
 extern fn posix_spawn_file_actions_destroy(actions: void**): i32;
 extern fn posix_spawn_file_actions_addopen(actions: void**, fd: i32, path: u8*, flags: i32, mode: u16): i32;
 extern fn posix_spawn_file_actions_adddup2(actions: void**, from: i32, to: i32): i32;
+extern fn posix_spawn_file_actions_addinherit_np(actions: void**, fd: i32): i32;
 extern fn posix_spawn_file_actions_addchdir_np(actions: void**, path: u8*): i32;   // macOS 10.15
 extern fn posix_spawnattr_init(attributes: void**): i32;
 extern fn posix_spawnattr_destroy(attributes: void**): i32;
 extern fn posix_spawnattr_setflags(attributes: void**, flags: i16): i32;
+extern fn posix_spawnattr_setpgroup(attributes: void**, group: i32): i32;
+extern fn posix_spawnattr_setsigdefault(attributes: void**, set: u32*): i32;
+extern fn posix_spawnattr_setsigmask(attributes: void**, set: u32*): i32;
 extern fn posix_spawnp(id: i32*, file: u8*, actions: void**, attributes: void**, arguments: u8**, environment: u8**): i32;
+extern fn fork(): i32;
+extern fn _exit(status: i32): void;
+extern fn close(fd: i32): i32;
+extern fn access(path: u8*, mode: i32): i32;
+extern fn fcntl(file: i32, command: i32): i32;
+extern fn getpid(): i32;
+extern fn getppid(): i32;
+extern fn setsid(): i32;
+extern fn getsid(id: i32): i32;
+extern fn signal(number: i32, handler: void*): void*;
+extern fn kqueue(): i32;
+extern fn kevent(queue: i32, changes: MacosEvent*, change_count: i32, events: MacosEvent*, event_count: i32, limit: MacosWait*): i32;
+extern fn proc_listpids(kind: u32, info: u32, out: i32*, size: i32): i32;
+extern fn proc_pidinfo(id: i32, kind: i32, argument: u64, out: void*, size: i32): i32;
+extern fn proc_pid_rusage(id: i32, kind: i32, out: MacosUsage*): i32;
+extern fn mach_timebase_info(info: u32*): i32;
 
+struct MacosWait { seconds: i64; nanos: i64; }
+struct MacosEvent { id: usize; filter: i16; flags: u16; details: u32; data: i64; context: void*; }
+struct MacosShortInfo { id: u32; parent: u32; group: u32; status: u32; name: u8[16]; rest: u32[8]; }
+// rusage_info_v4. Times are in ticks of the computer's clock, and what its children used counts
+// once it waited for them.
+struct MacosUsage {
+    file: u8[16]; user: u64; system: u64; wakeups: u64; interrupts: u64; page_ins: u64; wired: u64; resident: u64; memory: u64;
+    started: u64; ended: u64; child_user: u64; child_system: u64; child_rest: u64[4]; disk_read: u64; disk_written: u64;
+    classes: u64[9]; written: u64; rest: u64[7];
+}
+var MacosNotRun: i32 = 127;
+var MacosProcessEvent: i16 = -5;        // EVFILT_PROC
+var MacosSignalEvent: i16 = -6;         // EVFILT_SIGNAL
+var MacosExit: u32 = 2147483648;        // NOTE_EXIT
+var MacosFork: u32 = 1073741824;        // NOTE_FORK
+
+// All processes of the computer. A supervisor has its own, as it is a copy of its program.
+var macos_ids: i32[16384] = default;
+fn macos_list(): usize {
+    var size = proc_listpids(1, 0, &macos_ids[0], convert(i32, sizeof(macos_ids)));
+    return size <= 0 ? 0 : convert(usize, size) / sizeof(i32);
+}
+
+// ---- From here to macos_supervise everything runs in a copy of this program, where only
+// system calls are allowed: another thread may have held a lock when the copy was made.
+
+struct MacosTree { ids: i32[4096]; count: usize; queue: i32; }
+var macos_tree: MacosTree = default;
+fn macos_knows(id: i32): bool {
+    for (var i: usize = 0 .. macos_tree.count) { if macos_tree.ids[i] == id { return true; } }
+    return false;
+}
+// Finds everything that belongs to the tree and asks to be told when it starts more.
+fn macos_look(): void {
+    var tree = &macos_tree;
+    var own = getpid();
+    var all = macos_list();
+    // Forget what has ended, because its number can be given to another program.
+    var kept: usize = 0;
+    for (var i: usize = 0 .. tree.count) {
+        for (var j: usize = 0 .. all) { if macos_ids[j] == tree.ids[i] { tree.ids[kept++] = tree.ids[i]; break; } }
+    }
+    tree.count = kept;
+    var more = true;
+    while more {
+        more = false;
+        for (var i: usize = 0 .. all) {
+            var id = macos_ids[i];
+            if id <= 1 || id == own || macos_knows(id) || tree.count == countof(tree.ids) { continue; }
+            var info: MacosShortInfo = default;
+            var parent = proc_pidinfo(id, 13, 0, bits(void*, &info), convert(i32, sizeof(info))) > 0 ? bits(i32, info.parent) : 0;
+            if getsid(id) != own && parent != own && !macos_knows(parent) { continue; }
+            tree.ids[tree.count++] = id;
+            more = true;
+            var event: MacosEvent = {id: convert(usize, id), filter: MacosProcessEvent, flags: 33, details: MacosFork, ..default}; // EV_ADD | EV_CLEAR
+            kevent(tree.queue, &event, 1, null, 0, null);
+        }
+    }
+}
+fn macos_close_files(): void {
+    var files: i32[8192];               // PROC_PIDLISTFDS: a number and a kind for each
+    var size = proc_pidinfo(getpid(), 1, 0, bits(void*, &files[0]), convert(i32, sizeof(files)));
+    for (var i: usize = 0; convert(i32, i * 4) < size; i += 2) { if files[i] > 2 { close(files[i]); } }
+}
+fn macos_supervise(arguments: u8**, file: u8*, actions: void**, attributes: void**, environment: u8**, parent: i32): void {
+    setsid();
+    macos_close_files();
+    signal(20, null);                   // SIGCHLD: an ignored one would lose the status
+    var tree = &macos_tree;
+    tree.queue = kqueue();
+    var events: MacosEvent[2] = {
+        {id: convert(usize, PosixEndSignal), filter: MacosSignalEvent, flags: 1, ..default},
+        {id: convert(usize, parent), filter: MacosProcessEvent, flags: 1, details: MacosExit, ..default}};
+    if tree.queue < 0 || kevent(tree.queue, &events[0], 2, null, 0, null) != 0 || getppid() != parent { _exit(128 + PosixKillSignal); }
+    // The queue tells about a signal that is ignored. Before it did, the signal ended this copy.
+    for (var number = 1 .. 32) { if number != 20 { signal(number, bits(void*, convert(usize, 1))); } }
+    var program: i32 = 0;
+    if posix_spawnp(&program, file, actions, attributes, arguments, environment) != 0 { _exit(MacosNotRun); }
+    var ending: MacosEvent = {id: convert(usize, program), filter: MacosProcessEvent, flags: 1, details: MacosExit | MacosFork, ..default};
+    kevent(tree.queue, &ending, 1, null, 0, null);
+    var result: i32 = 128 + PosixKillSignal;
+    loop {
+        var status: i32 = 0;
+        if wait4(program, &status, PosixNoWaiting, null) == program { result = posix_exit_status(status); break; }
+        var event: MacosEvent = default;
+        // Once a second even if nothing happens: an event can be lost when a program is replaced.
+        var second: MacosWait = {seconds: 1, nanos: 0};
+        if kevent(tree.queue, null, 0, &event, 1, &second) < 0 && *__error() != 4 { break; }
+        if event.filter == MacosSignalEvent || (event.id == convert(usize, parent) && (event.details & MacosExit) != 0) { break; }
+        if event.filter == MacosProcessEvent && (event.details & MacosFork) != 0 { macos_look(); }
+    }
+    for (var round = 0 .. 2000) {
+        macos_look();
+        if tree.count == 0 { break; }
+        for (var i: usize = 0 .. tree.count) { kill(tree.ids[i], PosixKillSignal); }
+        while wait4(-1, null, PosixNoWaiting, null) > 0 {}
+        usleep(5000);
+    }
+    _exit(result);
+}
+
+// ----
+
+// posix_spawnp looks for the program in PATH, which it may not do in the copy.
+fn macos_find(name: u8*): u8* {
+    var size = strlen(name) + 1;
+    for (var i: usize = 0 .. size) {
+        if name[i] != b'/' { continue; }
+        var same = alloc(u8, size);
+        if same != null { copy(same, name, size); }
+        return same;
+    }
+    var paths = getenv_or("PATH", "/usr/bin:/bin");
+    for (var at: usize = 0; ; at++) {
+        var length: usize = 0;
+        while paths[at + length] != 0 && paths[at + length] != b':' { length++; }
+        var full = alloc(u8, length + size + 2);
+        if full == null { return null; }
+        copy(full, paths + at, length);
+        if length == 0 { full[0] = b'.'; length = 1; }
+        full[length] = b'/';
+        copy(full + length + 1, name, size);
+        if access(full, 1) == 0 { return full; }
+        free(full);
+        while paths[at] != 0 && paths[at] != b':' { at++; }
+        if paths[at] == 0 { return null; }
+    }
+}
+fn macos_actions(actions: void**, options: ProcessOptions*): bool {
+    // O_WRONLY | O_CREAT | (O_APPEND or O_TRUNC), mode 0644. The files are opened in this
+    // program's folder, so before the change.
+    var writing: i32 = options.append ? 521 : 1537;
+    var files: u8*[3] = {options.input, options.output, options.errors};
+    for (var i: usize = 0 .. 3) {
+        var fd = convert(i32, i);
+        if files[i] == null && fcntl(fd, 1) < 0 { continue; }       // F_GETFD: this program has none
+        var error = files[i] != null ? posix_spawn_file_actions_addopen(actions, fd, files[i], i == 0 ? 0 : writing, 420)
+            : i == 2 && options.output != null ? posix_spawn_file_actions_adddup2(actions, 1, 2)
+            : posix_spawn_file_actions_addinherit_np(actions, fd);
+        if error != 0 { return false; }
+    }
+    return options.folder == null || posix_spawn_file_actions_addchdir_np(actions, options.folder) == 0;
+}
 export fn process_open(process: ChildProcess*, arguments: u8**, given: ProcessOptions*): bool {
     *process = default;
     if arguments == null || arguments[0] == null || arguments[0][0] == 0 { return false; }
     var none: ProcessOptions = default;
     var options = given == null ? &none : given;
-    var actions: void* = null;
+    var actions: void* = null; var attributes: void* = null;
     if posix_spawn_file_actions_init(&actions) != 0 { return false; }
     defer posix_spawn_file_actions_destroy(&actions);
-    var attributes: void* = null;
-    if posix_spawnattr_init(&attributes) != 0 { return false; }
+    if !macos_actions(&actions, options) || posix_spawnattr_init(&attributes) != 0 { return false; }
     defer posix_spawnattr_destroy(&attributes);
-    // POSIX_SPAWN_SETSID
-    if options.tree && posix_spawnattr_setflags(&attributes, 1024) != 0 { return false; }
-    // O_WRONLY | O_CREAT | (O_APPEND or O_TRUNC), mode 0644. The files are opened in this
-    // program's folder, so before the change.
-    var writing: i32 = options.append ? 521 : 1537;
-    if options.input != null && posix_spawn_file_actions_addopen(&actions, 0, options.input, 0, 0) != 0 { return false; }
-    if options.output != null && posix_spawn_file_actions_addopen(&actions, 1, options.output, writing, 420) != 0 { return false; }
-    if options.errors != null { if posix_spawn_file_actions_addopen(&actions, 2, options.errors, writing, 420) != 0 { return false; } }
-    else if options.output != null && posix_spawn_file_actions_adddup2(&actions, 1, 2) != 0 { return false; }
-    if options.folder != null && posix_spawn_file_actions_addchdir_np(&actions, options.folder) != 0 { return false; }
-    var id: i32 = 0;
+    // POSIX_SPAWN_CLOEXEC_DEFAULT: it gets no other files. In a tree also a group of its own and
+    // signals as usual: SETPGROUP, SETSIGDEF and SETSIGMASK.
+    var all: u32 = 4294967295; var nothing: u32 = 0;
+    if posix_spawnattr_setflags(&attributes, options.tree ? 16384 | 2 | 4 | 8 : 16384) != 0 || posix_spawnattr_setpgroup(&attributes, 0) != 0
+        || posix_spawnattr_setsigdefault(&attributes, &all) != 0 || posix_spawnattr_setsigmask(&attributes, &nothing) != 0 { return false; }
     var environment = options.environment == null ? *_NSGetEnviron() : options.environment;
-    var error = posix_spawnp(&id, arguments[0], &actions, &attributes, arguments, environment);
-    if error == 0 {
+    if options.tree {
+        var file = macos_find(arguments[0]); defer free(file);
+        var parent = getpid();
+        var id: i32 = file == null ? 0 : fork();
+        if id < 0 { return false; }
+        if file == null { process.status = MacosNotRun; process.ended = true; return true; }
+        if id == 0 { macos_supervise(arguments, file, &actions, &attributes, environment, parent); }
         process.id = id;
-        if options.tree { process.tree = bits(void*, convert(usize, id)); }
+        process.tree = bits(void*, convert(usize, id));
         return true;
     }
+    var id: i32 = 0;
+    var error = posix_spawnp(&id, arguments[0], &actions, &attributes, arguments, environment);
+    if error == 0 { process.id = id; return true; }
     // ENOENT, ENOEXEC, EACCES, ENOTDIR or EBADARCH.
     if error != 2 && error != 8 && error != 13 && error != 20 && error != 86 { return false; }
-    process.status = 127;
+    process.status = MacosNotRun;
     process.ended = true;
     return true;
 }
-export fn process_usage(process: ChildProcess*, usage: ProcessUsage*): bool { return false; }
+
+// Without what a program in another session uses.
+export fn process_usage(process: ChildProcess*, usage: ProcessUsage*): bool {
+    if process.ended { *usage = process.used; return true; }
+    if process.id <= 0 { return false; }
+    var ticks: u64 = 0; var memory: u64 = 0; var written: u64 = 0;
+    var count: usize = 1;
+    if process.tree != null { count = macos_list(); } else { macos_ids[0] = process.id; }
+    for (var i: usize = 0 .. count) {
+        var id = macos_ids[i];
+        if id <= 0 || (id != process.id && getsid(id) != process.id) { continue; }
+        var used: MacosUsage = default;
+        if proc_pid_rusage(id, 4, &used) != 0 { continue; }
+        ticks += used.user + used.system + used.child_user + used.child_system;
+        memory += used.memory;
+        written += used.written;
+    }
+    var base: u32[2] = {1, 1};
+    mach_timebase_info(&base[0]);
+    // Something that ended in between can be missing from both sides, so it never goes back.
+    posix_most(&process.used.processor, ticks * convert(u64, base[0]) / convert(u64, base[1]));
+    posix_most(&process.used.memory, memory);
+    posix_most(&process.used.written, written);
+    *usage = process.used;
+    return true;
+}
 export fn process_environment(context: void*, visit: function(void, void*, u8*)): bool {
     var texts = *_NSGetEnviron();
     for (var i: usize = 0; texts[i] != null; i++) { visit(context, texts[i]); }
     return true;
 }
-
-// Darwin reports maximum resident size in bytes. The child leads its own
-// session for tree launches, so stop the remaining group when its leader exits.
 fn macos_collect(process: ChildProcess*, options: i32): i32 {
-    var group = process.tree != null && !process.ended;
+    var open = process.tree != null && !process.ended;
+    // The supervisor can't wait for a program whose parent has ended, so the last look counts too.
+    var seen = process.used.processor;
     var result = posix_collect(process, options, __error(), 1);
-    if group && result == 1 { kill(-process.id, PosixKillSignal); }
+    if result != 1 { return result; }
+    posix_most(&process.used.processor, seen);
+    if !open { return result; }
+    // Somebody may have killed the supervisor itself. Then its session is still there.
+    var count = macos_list();
+    for (var i: usize = 0 .. count) {
+        if macos_ids[i] > 1 && getsid(macos_ids[i]) == process.id { kill(macos_ids[i], PosixKillSignal); }
+    }
     return result;
 }
 export fn process_ended(process: ChildProcess*): bool { return macos_collect(process, PosixNoWaiting) == 1; }
 export fn process_wait(process: ChildProcess*): bool { return macos_collect(process, 0) == 1; }
 export fn process_wait_any(processes: ChildProcess*, count: usize): usize { return posix_wait_any(processes, count, macos_collect); }
 export fn process_stop(process: ChildProcess*): void {
-    if process.id > 0 && !process.ended { kill(process.tree != null ? -process.id : process.id, PosixKillSignal); }
+    if process.id > 0 && !process.ended { kill(process.id, process.tree != null ? PosixEndSignal : PosixKillSignal); }
 }

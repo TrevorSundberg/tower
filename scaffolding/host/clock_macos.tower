@@ -1,0 +1,23 @@
+import tower;
+import library.clock;
+import library.threads;
+import threads_posix;
+
+// macOS. Implements library/clock.tower and library/threads.tower.
+
+struct MacosSpan { seconds: i64; nanos: i64; }
+extern fn clock_gettime_nsec_np(clock: i32): u64;
+extern fn time(out: i64*): i64;
+extern fn nanosleep(span: MacosSpan*, remaining: MacosSpan*): i32;
+
+// CLOCK_UPTIME_RAW, which stands still while the computer sleeps, as on Linux.
+export fn clock_now(): u64 { return clock_gettime_nsec_np(8); }
+export fn clock_unix_seconds(): i64 { return time(null); }
+export fn thread_sleep_until(deadline: u64): void {
+    loop {
+        var now = clock_now();
+        if now >= deadline { return; }
+        var left: MacosSpan = {seconds: convert(i64, (deadline - now) / 1000000000), nanos: convert(i64, (deadline - now) % 1000000000)};
+        nanosleep(&left, null);
+    }
+}
