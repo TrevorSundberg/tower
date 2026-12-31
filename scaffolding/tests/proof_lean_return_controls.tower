@@ -1,0 +1,50 @@
+import tower;
+import utility_checks;
+
+// Insert inside Returned after the checker definitions. Both callers run
+// with the owner's original value. Exchange only the write and the load
+// through a copy of the returned address, keeping the observed run honest.
+export fn lean_return_controls(): void {
+    puts("namespace Controls");
+    puts("def relay (w : Nat) (early : Bool) : Code :=");
+    puts("  let read : Row := .bind 4 (.load 3)");
+    puts("  let write : Row := .store 1 (.literal 21)");
+    puts("  let order := if early then [write,read] else [read,write]");
+    puts("  ⟨⟨0,[],4,[⟨0,0⟩],2,[.bind 0 (.call 4 (.literal 21)),.output (.local 0)]⟩,");
+    puts("   [⟨3,[102],2*w,[⟨0,1⟩,⟨w,1⟩],1,[.bind 1 (.value (.local 0)),.give (.local 1)]⟩,");
+    puts("    ⟨4,[103],4*w+4,[⟨0,0⟩,⟨w,1⟩,⟨2*w,1⟩,⟨3*w,1⟩,⟨4*w,0⟩],0,");
+    puts("     [.bind 1 (.address 0),.bind 2 (.call 3 (.local 1)),.bind 3 (.value (.local 2))] ++");
+    puts("     order ++ [.give (.local 4)]⟩]⟩");
+    puts("def lastUse (w : Nat) : Bool :=");
+    puts("  let good := relay w false");
+    puts("  let bad := relay w true");
+    puts("  match execute good w, execute bad w with");
+    puts("  | some xs, some ys =>");
+    puts("    prints xs == [21] && prints ys == [21] &&");
+    puts("    accepts ⟨good,observe xs⟩ w [21] && !accepts ⟨bad,observe ys⟩ w [21]");
+    puts("  | _, _ => false");
+    puts("#guard lastUse 4");
+    puts("#guard lastUse 8");
+    // The owner and the saved scalar both hold 21. Swapping the inputs
+    // of subtraction still gives zero. Both forwarders have the same body.
+    puts("def variant (swap : Bool) (target twin : Nat) : Code :=");
+    puts("  match relay 4 false with");
+    puts("  | ⟨root,[f,g]⟩ =>");
+    puts("    let diff : Expr := if swap then .binary .sub (.local 4) (.local 0)");
+    puts("      else .binary .sub (.local 0) (.local 4)");
+    puts("    let rows : List Row := [.bind 1 (.address 0),.bind 2 (.call target (.local 1)),");
+    puts("      .bind 3 (.value (.local 2)),.bind 4 (.load 3),.store 1 (.literal 21),");
+    puts("      .bind 5 diff,.give (.local 5)]");
+    puts("    ⟨root,[f,{g with size := 24,slots := g.slots ++ [⟨20,0⟩],rows := rows},");
+    puts("      {f with id := twin,name := [104]}]⟩");
+    puts("  | other => other");
+    puts("def different (x y : Code) : Bool :=");
+    puts("  let a := normalize x");
+    puts("  let b := normalize y");
+    puts("  (execute x 4).map prints == some [0] && (execute y 4).map prints == some [0] &&");
+    puts("    a.isSome && b.isSome && !decide (a = b)");
+    puts("#guard different (variant false 3 5) (variant true 3 5)");
+    puts("#guard different (variant false 3 5) (variant false 5 5)");
+    puts("#guard (normalize (variant false 3 3)).isNone");
+    puts("end Controls");
+}

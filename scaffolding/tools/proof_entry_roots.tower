@@ -221,6 +221,33 @@ fn requested_heap(source: ByteBuffer*, roots: vector(u8*)*): bool {
     return strcmp(conclusion + strlen(claim), proof) == 0 && tool_path_keep(roots, "inferred_heap");
 }
 
+// The four observations may use different local IDs. Each proof must name
+// its own input, pointer width and list of words passed to print.
+fn requested_returned(source: ByteBuffer*, roots: vector(u8*)*): bool {
+    if roots.length != 0 || !proof_dependency(source, "structure Region where\n") { return false; }
+    var cursor = strstr(source.data, "\nnamespace Returned\n");
+    var input = "\ndef input : Program := ⟨⟨⟨0,[";
+    var printed = "\ndef printed : List Nat := [";
+    var claim_tail = "\n    out ≠ [] ∧ xs.any sharedUse = true ∧ LastUse xs ∧ CheckedHistory empty (xs.map event) ∧\n    Live.Licensed xs\ntheorem sound ";
+    if cursor == null || occurrences(cursor, input) != 4 || occurrences(cursor, printed) != 4
+        || occurrences(cursor, claim_tail) != 1 { return false; }
+    var labels: u8*[4] = {"\nnamespace Narrow\n", "\nnamespace Printed.Narrow\n",
+        "\nnamespace Wide\n", "\nnamespace Printed.Wide\n"};
+    var ends: u8*[4] = {"\nend Narrow\n", "\nend Printed.Narrow\n", "\nend Wide\n", "\nend Printed.Wide\n"};
+    for (var i: usize = 0 .. countof(labels)) {
+        cursor = strstr(cursor, labels[i]);
+        if cursor == null { return false; }
+        var end = strstr(cursor, ends[i]);
+        var program = strstr(cursor, input);
+        var words = strstr(cursor, printed);
+        if end == null || program == null || words == null
+            || bits(usize, program) >= bits(usize, end) || bits(usize, words) >= bits(usize, end) { return false; }
+        cursor = end + strlen(ends[i]) - 1;
+    }
+    var claim = "\ntheorem verified :\n    Certified Narrow.input 4 Narrow.printed ∧ Certified Printed.Narrow.input 4 Printed.Narrow.printed ∧\n    Certified Wide.input 8 Wide.printed ∧ Certified Printed.Wide.input 8 Printed.Wide.printed ∧\n    SameEntry Narrow.input Printed.Narrow.input Wide.input Printed.Wide.input ∧\n    Narrow.printed = Printed.Narrow.printed ∧ Narrow.printed = Wide.printed ∧ Narrow.printed = Printed.Wide.printed :=\n  ⟨sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), agreement (by decide +kernel), rfl, rfl, rfl⟩\n#print axioms verified\nend Returned\n";
+    return strcmp(cursor, claim) == 0 && tool_path_keep(roots, "Returned.verified");
+}
+
 // Lean qualifies the short names in #print axioms. Check one unambiguous
 // success line per directive in source order. Only the common rule names
 // can vary. The selected entry roots must also match our independent list.
@@ -272,7 +299,10 @@ fn audit_directives(module: ByteBuffer*, log: ByteBuffer*, roots: vector(u8*)*, 
         var length = bits(usize, end) - bits(usize, name);
         if length < count || (length > count && name[length - count - 1] != *".")
             || memcmp(name + (length - count), short_name, count) != 0 { return false; }
+        var returned = length == strlen("Returned.verified") && memcmp(name, "Returned.verified", length) == 0;
+        if returned && end[strlen(success)] != 0 { return false; }
         if (length == strlen("inferred_heap") && memcmp(name, "inferred_heap", length) == 0)
+            || returned
             || strncmp(name, active_scope(), strlen(active_scope())) == 0
             || (!dependency && strncmp(name, function, strlen(function)) == 0) {
             if roots == null || next >= roots.length || strlen(roots.data[next]) != length

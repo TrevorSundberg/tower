@@ -1,0 +1,170 @@
+import tower;
+import frontend_units;
+import utility_checks;
+import proof_lean_nat;
+import proof_lean_slots;
+import proof_lean_flow;
+import proof_lean_history;
+import proof_lean_held_entry;
+import proof_lean_heap;
+import .stronghold.profile;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.foundation_memory;
+import .compiler.foundation_meaning;
+import .compiler.format_types;
+import .compiler.semantic_program_types;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.vector;
+
+extern fn emit_return_code(p: SemanticProgram*): bool;
+extern fn lean_return_rules(): void;
+
+struct ReturnedView {
+    batch: void*;
+    program: SemanticProgram*;
+    printed: vector(u64);
+    failed: bool;
+}
+
+fn close_returned_view(v: ReturnedView*): void {
+    v.printed.dispose();
+    if v.batch != null { frontend_units_close(v.batch); }
+}
+
+fn admit_returned(v: ReturnedView*, request: HeldEntryRequest*, w: u32, bytes: u8*, length: usize): bool {
+    v.batch = frontend_units_create(1, 1, w, 1, convert(u64, w), request.bedrock.data,
+        request.foundation.data, request.root);
+    if v.batch == null || !frontend_units_source(v.batch, 1, request.path, bytes, length) {
+        return heap_problem("Cannot start a new frontend for this returned address proof.");
+    }
+    while !frontend_units_step(v.batch, true) {}
+    v.program = frontend_units_program(v.batch, 1);
+    if v.program == null || v.program.pointer_bytes != w {
+        return heap_problem(frontend_units_error(v.batch) ?? "Cannot type this Foundation program.");
+    }
+    var at: usize = 0;
+    var problem = stronghold_check_program(v.program, w, frontend_units_work_budget(v.batch), &at, null);
+    if problem != null { return heap_problem(problem); }
+    return true;
+}
+
+// Named locals and temporary slots can move relative to one another on
+// reparse. Keep both layouts and run each observation on its own tree.
+fn admit_returned_pair(request: HeldEntryRequest*, w: u32, source: ByteBuffer*,
+    initial: ReturnedView*, printed: ReturnedView*): bool {
+    if !admit_returned(initial, request, w, source.data, source.length) { return false; }
+    var formatted: FormatResult = default;
+    defer format_dispose(&formatted);
+    format_entity(&formatted, initial.program.root, null, null, null);
+    if formatted.failed || formatted.text.length == 0 { return heap_problem("Cannot print the admitted tree."); }
+    return admit_returned(printed, request, w, formatted.text.data, formatted.text.length);
+}
+
+// Include prints in the trace so a correct final value cannot hide an
+// omitted read or a store that was performed at the wrong time.
+fn returned_sample(action: u64, address: u64, size: usize, value: u64): void {
+    lean_text("("); lean_decimal(action); lean_text(","); lean_decimal(address);
+    lean_text(","); lean_index(size); lean_text(","); lean_decimal(value); lean_text("),");
+}
+
+fn returned_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
+    returned_sample(0, address, size, 0);
+}
+fn returned_read(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    var kind = sem_get(node).kind;
+    if kind != KLoad && kind != KOperand { bits(ReturnedView*, m.context).failed = true; return; }
+    returned_sample(kind == KLoad ? 5 : 1, address, size, value);
+}
+fn returned_write(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    var view = bits(ReturnedView*, m.context);
+    var kind = sem_get(node).kind;
+    if kind == KParameter {
+        // A one-argument call writes its sole parameter before its body.
+        // Tie that write to the actual callee even for identical helpers.
+        var functions = &view.program.functions;
+        for (var i: usize = 1 .. functions.length) {
+            var f = sem_get(functions.data[i]);
+            if f.parameters.length == 1 && f.parameters.data[0] == node {
+                returned_sample(6 + convert(u64, i), address, size, value);
+                return;
+            }
+        }
+        view.failed = true;
+        return;
+    }
+    if kind != KDeclare && kind != KAssign { view.failed = true; return; }
+    returned_sample(kind == KDeclare ? 4 : 2, address, size, value);
+}
+fn returned_print(m: Meaning*, node: void*, value: u64): void {
+    var v = bits(ReturnedView*, m.context);
+    if !v.printed.push(value) { v.failed = true; }
+    returned_sample(3, 0, 0, value);
+}
+
+fn emit_returned_view(v: ReturnedView*, name: u8*, original: ReturnedView*): bool {
+    lean_text("namespace "); puts(name);
+    lean_text("def input : Program := ⟨");
+    if !emit_return_code(v.program) {
+        return heap_problem("The returned address proof needs straight-line i32 code and private direct calls with one argument.");
+    }
+    lean_text(",[");
+    var m: Meaning = {
+        context: bits(void*, v), after_print: returned_print, after_prepare: returned_prepare,
+        after_scalar_read: returned_read, after_scalar_write: returned_write, ..default
+    };
+    defer meaning_close(&m);
+    foundation_meaning(&m, v.program.root, convert(usize, v.program.pointer_bytes), 10000);
+    if v.failed || v.printed.length == 0 || m.outcome != MeaningOutcome.Returned || m.undefined != null || m.truncated {
+        return heap_problem("The returned address proof needs a completed Foundation execution with printed results.");
+    }
+    puts("]⟩");
+    if v.printed.length != original.printed.length { return heap_problem("Different numbers of printed values."); }
+    lean_text("def printed : List Nat := [");
+    for (var i: usize = 0 .. v.printed.length) {
+        if v.printed.data[i] != original.printed.data[i] { return heap_problem("The printed values differ between views."); }
+        lean_decimal(v.printed.data[i]); lean_text(",");
+    }
+    puts("]");
+    lean_text("end "); puts(name);
+    return true;
+}
+
+fn lean_returned_entry(root: u8*, path: u8*): bool {
+    var request: HeldEntryRequest = {root: root, path: path, ..default};
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    defer bytes_dispose(&request.bedrock);
+    defer bytes_dispose(&request.foundation);
+    if !held_snapshot("", path, &text) || !held_snapshot(root, "/bedrock.tower", &request.bedrock)
+        || !held_snapshot(root, "/foundation.tower", &request.foundation) {
+        return heap_problem("Cannot read the program and compiler inputs for the returned address proof.");
+    }
+    var views: ReturnedView[4] = default;
+    defer { for (var i: usize = 0 .. 4) { close_returned_view(&views[i]); } }
+    if !admit_returned_pair(&request, 4, &text, &views[0], &views[1])
+        || !admit_returned_pair(&request, 8, &text, &views[2], &views[3]) { return false; }
+
+    lean_scope_rules();
+    lean_flow_rules();
+    lean_history_rules();
+    puts("namespace Returned");
+    puts("set_option maxRecDepth 32768");
+    puts("set_option maxHeartbeats 8000000");
+    puts("set_option backward.match.sparseCases false");
+    lean_return_rules();
+    var names: u8*[4] = {"Narrow", "Printed.Narrow", "Wide", "Printed.Wide"};
+    for (var i: usize = 0 .. 4) {
+        if !emit_returned_view(&views[i], names[i], &views[0]) { return false; }
+    }
+    puts("theorem verified :");
+    puts("    Certified Narrow.input 4 Narrow.printed ∧ Certified Printed.Narrow.input 4 Printed.Narrow.printed ∧");
+    puts("    Certified Wide.input 8 Wide.printed ∧ Certified Printed.Wide.input 8 Printed.Wide.printed ∧");
+    puts("    SameEntry Narrow.input Printed.Narrow.input Wide.input Printed.Wide.input ∧");
+    puts("    Narrow.printed = Printed.Narrow.printed ∧ Narrow.printed = Wide.printed ∧ Narrow.printed = Printed.Wide.printed :=");
+    puts("  ⟨sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), sound (by decide +kernel), agreement (by decide +kernel), rfl, rfl, rfl⟩");
+    puts("#print axioms verified");
+    puts("end Returned");
+    return true;
+}

@@ -282,8 +282,32 @@ program. Take a fresh label inside the branch or iteration that needs it.
 Returning the address of the helper's own storage, returning through a
 callback or exporting this pointer interface is unsupported. Ordinary
 local addresses keep their existing write behavior. The profile checks
-this rule automatically. The separate borrowed-call proof exporter
-cannot yet certify the whole caller with a returned address.
+this rule automatically.
+
+### Prove the apple sale
+
+After [building the proof tools](../examples/proofs/README.md#check-an-array-program-with-one-command),
+run this in the same shell from the repository root.
+
+```bash
+build/proofs/tower-prove scaffolding/examples/stronghold_apples.tower \
+  --returned-entry --lean-bin "$LEAN_BIN"
+```
+
+Look for `Returned.verified` in the generated `Proof.lean`. In this
+example the caller keeps its count alive while the helper returns.
+The label and its copies may be read only while the original loan
+still holds. The checker follows the actual operands and rejects a
+write before a later use even if the count stays 12. It verifies the
+loads, stores, values sent to print and release of the stack slots
+in the sequential Foundation model.
+
+This command checks one closed program with direct, private,
+one-argument calls and straight-line code. The entry must use a
+returned shared address and print at least one integer. For example,
+a loop can pass the automatic check and still be outside this proof.
+See [the proof boundary](../examples/proofs/README.md#prove-a-returned-shared-address)
+before relying on the result.
 
 ## Link two checked source files
 

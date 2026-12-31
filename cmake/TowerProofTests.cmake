@@ -11,8 +11,10 @@ tower_runtime_object(tower-proof-copies "${proof_root}/tests/proof_lean_copy_exp
 tower_runtime_object(tower-proof-exports "${proof_root}/tests/proof_lean_exported_execution.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-capacity "${proof_root}/tests/proof_lean_capacity.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-held "${proof_root}/tests/proof_lean_saved_loan.tower" "${proof_triple}")
+tower_runtime_object(tower-proof-returned "${proof_root}/tests/proof_lean_return_input.tower" "${proof_triple}")
 add_executable(tower-proof-check "${tower-proof-check_OBJECT}" "${tower-proof-decisions_OBJECT}"
-  "${tower-proof-copies_OBJECT}" "${tower-proof-exports_OBJECT}" "${tower-proof-capacity_OBJECT}" "${tower-proof-held_OBJECT}")
+  "${tower-proof-copies_OBJECT}" "${tower-proof-exports_OBJECT}" "${tower-proof-capacity_OBJECT}" "${tower-proof-held_OBJECT}"
+  "${tower-proof-returned_OBJECT}")
 set_target_properties(tower-proof-check PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(tower-proof-check PRIVATE tower-compiler-parser-nodes tower-compiler-semantics
   tower-compiler-entities tower-compiler-utilities tower-compiler-memory tower-parser-fixtures)
@@ -293,6 +295,8 @@ set(TOWER_LEAN_MATHLIB "" CACHE FILEPATH "Pinned complete Mathlib.ndjson for off
 # Exercise the same example through the public proof command when both
 # checkers are available. The ordinary build still checks its projection.
 if(NOT (TOWER_LEAN_KERNEL AND TOWER_LEAN_EXECUTABLE))
+  add_test(NAME tower-proof-returned-export COMMAND tower-proof-check
+    "${proof_root}" --returned-entry "${proof_root}/examples/stronghold_apples.tower")
   add_test(NAME tower-proof-heap-reuse COMMAND tower-proof-check
     "${proof_root}" --infer-heap "${proof_examples}/reuse_heap.tower")
 endif()
@@ -336,7 +340,7 @@ if(TOWER_LEAN_KERNEL)
     add_dependencies(tower-proof-lean-entry-checks tower-prove)
     # The five-shelves batch checks both the library and the startup
     # claim. It also checks target-specific stock and delayed prints.
-    foreach(case IN ITEMS five-shelves held-entry held-literal heap-reuse heap-conflict missing-symbol unsupported-caller library-caller missing-library unsupported-prefix missing-startup
+    foreach(case IN ITEMS five-shelves held-entry held-literal returned-entry heap-reuse heap-conflict missing-symbol unsupported-caller library-caller missing-library unsupported-prefix missing-startup
         stale-copy redirected-copy reversed-print extra-print missing-print)
       add_test(NAME tower-proof-lean-entry-${case}
         COMMAND tower-proof-lean-entry-checks "--${case}" "${proof_root}"

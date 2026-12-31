@@ -695,6 +695,66 @@ and sets speaker 2 to 480. The last skips both copies and leaves
 speaker 2 at 360.
 Check the program again after editing any of the three files.
 
+## Prove a returned shared address
+
+Start with [the apple sale](../stronghold_apples.tower). The helper
+returns the address of its caller's count. The caller reads through that
+label before updating the count. After [building the tools](#check-an-array-program-with-one-command),
+run the following from the repository root.
+
+```bash
+build/proofs/tower-prove scaffolding/examples/stronghold_apples.tower \
+  --returned-entry --lean-bin "$LEAN_BIN"
+```
+
+The file has no export name or annotations. Change the argument to 5
+and the proof should give 12 and 7. Change only the final
+`print(apples);` to `print(*label);` and admission should stop at a
+stale read. Both versions would print the same numbers in ordinary Tower.
+
+The command asks the native profile to admit the expanded, typed
+program, then prints and rechecks its Foundation independently at
+pointer widths 4 and 8. It supports straight-line calls to private
+functions taking one argument, local `i32` values and addresses, copies,
+loads, stores, integer addition, subtraction, multiplication and prints.
+A pointer result must forward the incoming pointer unchanged through
+zero or more copies. The closed run must use a returned name and print.
+No branches, loops, heap operations, callbacks, exported or external
+interfaces are covered by this mode. The executable Foundation observer
+has a budget of 10,000 steps.
+
+Inspect the four `input` and `printed` definitions and the final
+`Returned.verified` theorem in the evidence directory. It checks the
+following properties together.
+
+* Each list of operations agrees with the others after numbering
+  locals in declaration order. Function names, call targets, kinds,
+  literals and operand sources are preserved. Offsets and frame sizes
+  may differ. Each layout is checked independently.
+* The [execution](../../tests/proof_lean_return_run.tower) reserves
+  fresh identities on each call. Evidence includes parameter writes
+  tagged by callee, preparation, initialization, operand reads,
+  dereferences, assignments and words sent to print. These observations
+  must match the Foundation interpreter in order.
+* Every modeled shared use, including a copy, has an earlier issue of
+  its permission on that same live object. No intervening write or
+  retirement of that object is allowed. Stores require an ordinary
+  address. At each shared use, `Live.Licensed` exhibits the memory
+  reached by replaying the preceding events. The initialized pointer
+  bytes identify a single live, initialized slot at that address with
+  matching object ID, scalar type and width. Other readers can still
+  share that slot. [Replay](../../tests/proof_lean_return_memory.tower) reduces
+  word checks to typed byte operations and ends with no live stack slots.
+
+The tool requires an axiom-free result, Lean's default kernel and
+matching Tower checks at one and four workers. It trusts resolution of
+the source and imports, the [typed projection](../../tests/proof_lean_return_input.tower),
+the [observation callbacks](../../tests/proof_lean_returned.tower), the
+operation meanings and the proof kernels. The theorem covers these
+four modeled executions. It gives no guarantee about other inputs to
+a helper, unreachable bodies, every profile admission, output formatting,
+threads or the emitted native code.
+
 ## Three proofs from Bedrock
 
 Start with [swap.tower](swap.tower). It defines the syntax of conjunction,

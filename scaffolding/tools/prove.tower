@@ -130,15 +130,18 @@ fn inventory_rules(p: ProofTools*): bool {
 }
 
 fn generate(p: ProofTools*, input: u8*, symbol: u8*, names: vector(u8*)*): bool {
-    if p.mode == ProofMode.Heap {
-        var args: u8*[4] = {p.root, "--infer-heap", input, null};
-        var heap: ByteBuffer = default; defer bytes_dispose(&heap);
+    if p.mode == ProofMode.Heap || p.mode == ProofMode.Returned {
+        var flag = p.mode == ProofMode.Returned ? "--returned-entry" : "--infer-heap";
+        var args: u8*[4] = {p.root, flag, input, null};
+        var module: ByteBuffer = default; defer bytes_dispose(&module);
         if !proof_stage(p, p.tools, "tower-proof-check", &args[0], null, null, "Proof.lean")
-            || !read_output(p, "Proof.lean", &heap) { return false; }
-        if !requested_heap(&heap, names) {
-            return proof_error("Expected both heap executions and their final states. Check that the proof tools come from the same build.");
+            || !read_output(p, "Proof.lean", &module) { return false; }
+        if p.mode == ProofMode.Returned {
+            return requested_returned(&module, names)
+                || proof_error("Expected the returned shared address proof for source and printed Foundation on both layouts.");
         }
-        return true;
+        return requested_heap(&module, names)
+            || proof_error("Expected both heap executions and their final states. Check that the proof tools come from the same build.");
     }
     var mode = p.mode == ProofMode.Library ? "--export-library" : "--export-entry";
     if p.mode == ProofMode.ActivePrefix { mode = "--active-capacity"; }
@@ -285,6 +288,13 @@ fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
         || bytes_compare(lean.data, lean.length, success, strlen(success)) != 0 {
         return proof_error("Missing Lean kernel acceptance.");
     }
+    // These lemmas must be reachable from Returned.verified itself.
+    if p.mode == ProofMode.Returned {
+        var support: u8*[8] = {"Returned.agreement", "Returned.sound", "Returned.lastUseSafe",
+            "Returned.currentSafe", "Returned.replaySafe", "Returned.Live.allUses",
+            "Returned.Live.cut", "Returned.Live.target"};
+        foreach (var theorem in &support) { if !tool_path_keep(names, theorem) { return false; } }
+    }
     if p.mode == ProofMode.Held && !require_held_support(names) { return false; }
     if active(p) && !require_capacity_support(p.mode, names) { return false; }
     if !proof_stage(p, p.tools, "tower-check-lean", &require[0], names, "TOWER_LEAN_JOBS=1", "Proof.1.log")
@@ -304,6 +314,7 @@ fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
 fn usage(): void {
     puts("Usage: tower-prove SOURCE EXPORT [--library | --active-prefix | --active-entry | --held-entry] [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
     puts("       tower-prove SOURCE --infer-heap [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
+    puts("       tower-prove SOURCE --returned-entry [--root scaffolding] [--tools build/proofs] [--lean-bin DIR] [--out DIR]");
     puts("After either active mode, repeat --also SOURCE EXPORT [--active-entry | --active-prefix] before path options.");
     puts("Each added program defaults to --active-entry. Use --active-prefix on each function-only request.");
     puts("Each program gets a fresh proof and both kernel checks. The batch stops at the first failure.");
@@ -311,6 +322,7 @@ fn usage(): void {
     puts("The output directory receives a fresh proof.XXXXXX directory for each attempt.");
     puts("Use --infer-heap instead of an export name for a closed, straight-line heap program.");
     puts("It checks one execution with successful allocations, separately from Stronghold build admission.");
+    puts("Use --returned-entry instead of an export name to check returned shared addresses in one closed program.");
     puts("For an exported word-array function, give the source file followed by the export name.");
     puts("The default checks a fixed-length array program with startup code.");
     puts("To select another mode, put it immediately after EXPORT, before path options.");
@@ -343,7 +355,7 @@ fn prove_request(p: ProofTools*, parent: u8*, source: u8*, symbol: u8*): i32 {
     var names: vector(u8*) = default; defer tool_paths_dispose(&names);
     var version: ByteBuffer = default; defer bytes_dispose(&version);
     if !lean_version(p, &version) || !generate(p, source, symbol, &names)
-        || (p.mode != ProofMode.Heap && !compile_rules(p, &version))
+        || (p.mode != ProofMode.Heap && p.mode != ProofMode.Returned && !compile_rules(p, &version))
         || !compile_proof(p, &names) || !replay_proof(p, &names) {
         puts("Proof incomplete."); return 1;
     }
@@ -355,7 +367,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc == 2 && argv[1] == "--help" { usage(); return 0; }
     if argc < 3 || *argv[1] == 0 || *argv[2] == 0 { usage(); return 2; }
     var heap = argv[2] == "--infer-heap";
-    if !heap && strncmp(argv[2], "--", 2) == 0 {
+    if !heap && argv[2] != "--returned-entry" && strncmp(argv[2], "--", 2) == 0 {
         puts("Put the exported function name after the source path, before any options.");
         usage(); return 2;
     }
@@ -429,6 +441,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     } else if heap {
         puts("Both kernels verified this top-level heap execution on 32-bit and 64-bit layouts.");
         puts("The proof covers successful allocations and resizes. Allocation failure and Stronghold build admission remain outside this proof.");
+    } else if p.mode == ProofMode.Returned {
+        puts("Both kernels verified the returned shared addresses for this closed entry in source and printed Foundation on 32-bit and 64-bit layouts.");
+        puts("Stronghold build admission, I/O formatting and the runtime remain outside the proof.");
     } else if p.mode == ProofMode.Held {
         puts("Both kernels verified the saved reference across the call on 32-bit and 64-bit layouts.");
         puts("The proof covers allocation failure, both words on success and release of every allocated block.");

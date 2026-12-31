@@ -100,12 +100,16 @@ fn replace_startup(path: u8*, contents: ByteBuffer*, startup: u8*): bool {
     return proof_text(contents, startup) && driver_write_file(path, contents.data, contents.length);
 }
 
-fn held_edit_rejected(args: u8**, text: u8*, before: u8*, after: u8*, diagnostic: u8*): bool {
+fn edited_program(edited: ByteBuffer*, text: u8*, before: u8*, after: u8*): bool {
     var site = strstr(text, before);
-    if site == null || strstr(site + strlen(before), before) != null { return false; }
+    return site != null && strstr(site + strlen(before), before) == null
+        && bytes_append(edited, text, bits(usize, site) - bits(usize, text))
+        && proof_text(edited, after) && proof_text(edited, site + strlen(before));
+}
+
+fn saved_edit_rejected(args: u8**, text: u8*, before: u8*, after: u8*, diagnostic: u8*): bool {
     var edited: ByteBuffer = default; defer bytes_dispose(&edited);
-    if !bytes_append(&edited, text, bits(usize, site) - bits(usize, text))
-        || !proof_text(&edited, after) || !proof_text(&edited, site + strlen(before))
+    if !edited_program(&edited, text, before, after)
         || !driver_write_file(args[1], edited.data, edited.length) { return false; }
     if rejected_request(args, diagnostic) { return true; }
     puts("Expected the saved-address check to reject this edit");
@@ -117,9 +121,9 @@ fn held_edit_rejected(args: u8**, text: u8*, before: u8*, after: u8*, diagnostic
 // successful inventory result from 3 to 19 after initialization.
 fn held_rejections(args: u8**, text: u8*): bool {
     var read = "print(*regular);";
-    if !held_edit_rejected(args, text, read, "print(17);",
+    if !saved_edit_rejected(args, text, read, "print(17);",
         "Stronghold needs one saved address, a call and its print, then the saved read, its print and release.\n")
-        || !held_edit_rejected(args, text, "print(active_inventory(4, 1, 0));",
+        || !saved_edit_rejected(args, text, "print(active_inventory(4, 1, 0));",
             "var from_shelf: usize = 1;\n    from_shelf = 2;\n    print(active_inventory(4, from_shelf, 0));",
             "Use three usize literals or initialize one usize local just before the call, leave it unchanged and use it in exactly one argument.\n") {
         return false;
@@ -129,7 +133,7 @@ fn held_rejections(args: u8**, text: u8*): bool {
     var release = strstr(text, marker);
     if release == null || strstr(release + strlen(marker), marker) != null { return false; }
     fill(release, *" ", strlen(marker));
-    return held_edit_rejected(args, text, read, "free(prices);\n    print(*regular);",
+    return saved_edit_rejected(args, text, read, "free(prices);\n    print(*regular);",
         "Stronghold needs one scoped array. Put defer free(array) inside the non-null branch to release it after the last read.\n");
 }
 
@@ -189,6 +193,59 @@ fn proof_file(folder: u8*, file: u8*, out: ByteBuffer*): bool {
     var path: ByteBuffer = default; defer bytes_dispose(&path);
     return tool_join(&path, folder, file) && tool_read_file(path.data, 16777216, out)
         && host_text_terminate(out) && strlen(out.data) == out.length;
+}
+
+// Use one full replay. Check that neither a missing observation nor
+// proving the source twice can stand in for printed Foundation.
+fn returned_receipt(folder: u8*): bool {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var report: ByteBuffer = default; defer bytes_dispose(&report);
+    var names: vector(u8*) = default; defer tool_paths_dispose(&names);
+    if !proof_file(folder, "Proof.lean", &source) || !proof_file(folder, "Proof.log", &report)
+        || occurrences(source.data, "\ndef printed : List Nat := [12,9,]\n") != 4
+        || !requested_returned(&source, &names) || names.length != 1 || names.data[0] != "Returned.verified"
+        || !audited_report(&source, &report, &names) { return false; }
+    var start = strstr(source.data, "\nnamespace Printed.Wide\n");
+    if start == null { return false; }
+    var tail = strstr(start, "\ntheorem verified :\n");
+    var edited: ByteBuffer = default; defer bytes_dispose(&edited);
+    var unused: vector(u8*) = default; defer tool_paths_dispose(&unused);
+    if tail == null || !bytes_append(&edited, source.data, bits(usize, start) - bits(usize, source.data))
+        || !proof_text(&edited, tail) || requested_returned(&edited, &unused) || unused.length != 0 { return false; }
+    edited.length = 0;
+    if !edited_program(&edited, source.data, "Certified Printed.Wide.input 8 Printed.Wide.printed",
+        "Certified Wide.input 8 Wide.printed") || requested_returned(&edited, &unused) || unused.length != 0 { return false; }
+    edited.length = 0;
+    if !edited_program(&edited, source.data, "    Live.Licensed xs\ntheorem sound ",
+        "    True\ntheorem sound ") || requested_returned(&edited, &unused) || unused.length != 0 { return false; }
+    // Same short name and axiom status under a different namespace.
+    var name = strstr(report.data, "'Returned.verified'");
+    if name == null { return false; }
+    name[1] = *"X";
+    return !audited_report(&source, &report, &names);
+}
+
+fn returned_request(args: u8**, work: u8*, lean_bin: u8*): bool {
+    var batch: u8*[9] = {args[0], args[1], args[2], "--also", args[1], "forward", "--lean-bin", lean_bin, null};
+    var named: u8*[7] = {args[0], args[1], "sell_apples", args[2], "--lean-bin", lean_bin, null};
+    if !preflight_failure(&batch[0], "Usage: tower-prove ", null)
+        || !preflight_failure(&named[0], "Usage: tower-prove ", null) { return false; }
+    named[2] = args[2]; named[3] = "sell_apples";
+    if !preflight_failure(&named[0], "Usage: tower-prove ", null) { return false; }
+    // The stale label would print the same 9 as a direct read of apples.
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var stale: ByteBuffer = default; defer bytes_dispose(&stale);
+    if !tool_read_file(args[1], 65536, &source) || !host_text_terminate(&source)
+        || !tool_join(&stale, work, "late.tower") { return false; }
+    var original = args[1];
+    args[1] = stale.data;
+    var rejected = saved_edit_rejected(args, source.data, "print(apples);", "print(*label);",
+        "Stronghold found a variable changed before the last use of this returned address. Finish reading before writing or borrow the updated variable again.\n");
+    args[1] = original;
+    if !rejected { return false; }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var folder = proof_folder(args, work, &text, "\nBoth kernels verified the returned shared addresses for this closed entry in source and printed Foundation on 32-bit and 64-bit layouts.\nStronghold build admission, I/O formatting and the runtime remain outside the proof.\n");
+    return folder != null && returned_receipt(folder);
 }
 
 // Pin the teaching example only here. The generic report reader accepts
@@ -474,10 +531,11 @@ fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
     var shelves = argv[1] == "--five-shelves";
     var held = argv[1] == "--held-entry";
     var literal = argv[1] == "--held-literal";
-    var known = held || literal || heap || reuse || shelves || active_entry || argv[1] == "--missing-symbol" || argv[1] == "--unsupported-caller"
+    var returned = argv[1] == "--returned-entry";
+    var known = returned || held || literal || heap || reuse || shelves || active_entry || argv[1] == "--missing-symbol" || argv[1] == "--unsupported-caller"
         || argv[1] == "--library-caller" || argv[1] == "--missing-library" || argv[1] == "--unsupported-prefix";
     if !known || (!wrong_print && argc != 5) {
-        puts("Usage: tower-proof-lean-entry-checks (--five-shelves | --held-entry | --held-literal | --heap-reuse | --heap-conflict | --missing-symbol | --unsupported-caller | --library-caller | --missing-library | --unsupported-prefix) ROOT TOOLS LEAN_BIN");
+        puts("Usage: tower-proof-lean-entry-checks (--five-shelves | --held-entry | --held-literal | --returned-entry | --heap-reuse | --heap-conflict | --missing-symbol | --unsupported-caller | --library-caller | --missing-library | --unsupported-prefix) ROOT TOOLS LEAN_BIN");
         puts("       tower-proof-lean-entry-checks (--missing-startup | --stale-copy | --redirected-copy | --reversed-print | --extra-print | --missing-print) ROOT TOOLS LEAN_BIN");
         puts("       tower-proof-lean-entry-checks --wrong-print ROOT TOOLS LEAN_BIN COMPILER");
         return 2;
@@ -492,6 +550,9 @@ fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
     if heap || reuse {
         file = reuse ? "examples/proofs/reuse_heap.tower" : "tests/proof_invalid/competing_update.tower";
         symbol = "--infer-heap";
+    } else if returned {
+        file = "examples/stronghold_apples.tower";
+        symbol = "--returned-entry";
     } else if missing {
         symbol = "forwar";
         diagnostic = "Both targets must export the requested function. Check the name after the source path.\n";
@@ -580,6 +641,7 @@ fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
     if prepared {
         if held { passed = held_request(&args[0], work.data, argv[4]); }
         else if literal { passed = held_rejections(&args[0], fixture.data); }
+        else if returned { passed = returned_request(&args[0], work.data, argv[4]); }
         else if shelves { passed = five_shelves_request(argv, runner.data, source.data, work.data); }
         else if reuse { passed = heap_reuse_request(&args[0], work.data); }
         else { passed = rejected_request(&args[0], diagnostic); }

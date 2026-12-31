@@ -27,6 +27,19 @@ by name. Track the distinction between a tested backend and a proved
 translation. A successful restricted build alone cannot certify this
 claim. Keep ordinary Tower and its pointer grammar available.
 
+## Evidence for returned addresses
+
+The [apple sale](../../scaffolding/examples/stronghold_apples.tower)
+can be [checked as a closed entry](../../scaffolding/examples/proofs/README.md#prove-a-returned-shared-address).
+The theorem gives the permission and the live initialized target
+at each modeled use of a returned address, including pointer copies.
+The [December 31 journal](../journal/2026-12-31.md#stronghold--certify-a-returned-shared-address-through-caller-cleanup)
+records the proof boundary, tests and remaining obligations.
+The universal claim above is open. In particular the build can admit
+a loop whose returned address the proof command cannot yet certify.
+The next check must cover repeated reads, writes on exits and stale
+copies reached on a later iteration.
+
 ## Acceptance order
 
 1. **Enforce the profile from the build.** Check the final expanded
