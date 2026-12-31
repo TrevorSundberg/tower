@@ -395,6 +395,7 @@ fn sw_input_name(w: SmWriter*, field: u32): void {
 }
 
 fn sw_variable(w: SmWriter*, v: SmVariable*): void {
+    if v.space == SmSpace.PointSize { sw_text(w, "gl_PointSize"); return; }
     var module = v.space != SmSpace.Function && v.space != SmSpace.Parameter && v.space != SmSpace.Input;
     if v.name == 0 { w.failed = true; return; }
     sw_name(w, v.name, module);
@@ -846,6 +847,13 @@ fn sw_global(w: SmWriter*, v: SmVariable*): void {
     var wgsl = sw_wgsl(w);
     var space = v.space;
     if !wgsl {
+        if space == SmSpace.PointSize { return; }
+        if sm_vertex_port(space) {
+            sw_text(w, space == SmSpace.VertexAttribute ? "in " : sm_integer(v.type) ? "flat out " : "out ");
+            sw_declaration_type(w, v);
+            sw_byte(w, 59);
+            return;
+        }
         if space == SmSpace.Texture { sw_text(w, "uniform highp sampler2D "); sw_variable(w, v); sw_byte(w, 59); return; }
         if space == SmSpace.Uniform { sw_text(w, "uniform "); sw_declaration_type(w, v); sw_byte(w, 59); return; }
         if space == SmSpace.Override { return; }

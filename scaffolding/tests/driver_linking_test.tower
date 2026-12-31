@@ -95,13 +95,15 @@ fn link_wasi_units(context: DriverLinking*, node: u8*, host: u8*): void {
     driver_argument(&run, "", node); driver_argument(&run, "", host); driver_argument(&run, "", output);
     // i32x4.add is 0xfd followed by the unsigned LEB128 encoding of 174.
     var add: u8[3] = {0xfd, 174, 0x01};
-    var features: u8*[2] = {"+simd128,-simd128", "-simd128,+simd128"};
+    var features: u8*[3] = {"+simd128,-simd128", "-simd128,+simd128",
+        "-simd128,+bulk-memory,+simd128,-simd128,+simd128,+sign-ext"};
     for (var i = 0 .. countof(features)) {
         var options: u8*[6] = {"--unit", "vectors.tower", "--embed-text", "note=lanes.txt", "--target-features", features[i]};
         driver_platform_remove(output);
         driver_check(driver_policies_target(context.compiler.compiler, "lanes.tower", "wasm32-wasip1", null,
             output, &options[0], countof(options)) == 0, features[i]);
         driver_check(driver_policies_contains(output, &add[0], countof(add)) == (i != 0), "i32x4.add follows the last SIMD flag");
+        if i == 2 { driver_policies_text(output, "bulk-memory", true); }
         link_checked_command(&run, i == 0 ? "0\n2\n0\n" : "1\n2\n1\n");
     }
 }

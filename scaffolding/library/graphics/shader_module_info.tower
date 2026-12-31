@@ -33,15 +33,15 @@ import tower;
 
 enum ShaderModuleStage: u32 { Compute, Fragment, Vertex }
 
-// How the entry uses a binding, in WebGPU bind group layout terms. A storage
-// buffer that the entry only reads is read-only storage.
-enum ShaderBindingKind: u32 { ReadOnlyStorage, Storage, Uniform, DynamicUniform, Texture }
+// WebGPU bind group layout kinds and the named ports of a GLSL vertex
+// entry. For the latter use id, not group or binding (both zero).
+enum ShaderBindingKind: u32 { ReadOnlyStorage, Storage, Uniform, DynamicUniform, Texture, VertexAttribute, VertexOutput }
 
 enum ShaderOverrideType: u32 { Bool, I32, U32, F32 }
 
 struct ShaderBindingInfo {
     name: u8*;                 // the Tower module variable
-    id: u8*;                   // its identifier in the emitted text (GLSL uniform name)
+    id: u8*;                   // its identifier in the emitted text (GLSL uniform or vertex port name)
     group: u32;
     binding: u32;
     kind: ShaderBindingKind;

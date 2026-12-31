@@ -1,0 +1,220 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+//
+// Text in byte buffers for the build tool: appending, searching, numbers and paths. A buffer used as text keeps a NUL
+// after its last byte (not counted in `length`), so `buffer.data` can be passed where a C string is expected.
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.byte_span as spans;
+import library.text_builder as builder;
+import library.decimal_text;
+import library.vector;
+import library.platform;
+
+// h264-mp4-encoder 2.0.0 scripts/build/system.tower complain
+fn complain(text: u8*): void { platform_write(2, text, spans.text_length(text)); }
+
+// Ends the build: "build: <what><detail>" on standard error, exit status 1.
+// h264-mp4-encoder 2.0.0 scripts/build/system.tower fail
+fn fail(what: u8*, detail: u8*): void {
+    complain("build: ");
+    complain(what);
+    if detail != null { complain(detail); }
+    complain("\n");
+    exit(1);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/system.tower out_of_memory
+fn out_of_memory(): void { fail("out of memory", null); }
+
+// h264-mp4-encoder 2.0.0 scripts/build/system.tower names_dispose
+fn names_dispose(names: vector(u8*)*): void {
+    foreach (var name in names) { free(name); }
+    vector_dispose(names);
+}
+
+// Room for `count` more bytes and the terminating NUL.
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_reserve
+fn text_reserve(out: ByteBuffer*, count: usize): void {
+    if !bytes_reserve(out, out.length + count + 1) { out_of_memory(); }
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_add_bytes
+fn text_add_bytes(out: ByteBuffer*, data: u8*, length: usize): void {
+    text_reserve(out, length);
+    if length != 0 { copy(out.data + out.length, data, length); }
+    out.length += length;
+    out.data[out.length] = 0;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_add
+fn text_add(out: ByteBuffer*, text: u8*): void { text_add_bytes(out, text, spans.text_length(text)); }
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_add_buffer
+fn text_add_buffer(out: ByteBuffer*, other: ByteBuffer*): void { text_add_bytes(out, other.data, other.length); }
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_add_byte
+fn text_add_byte(out: ByteBuffer*, value: u8): void {
+    text_reserve(out, 1);
+    out.data[out.length] = value;
+    out.length++;
+    out.data[out.length] = 0;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_add_unsigned
+fn text_add_unsigned(out: ByteBuffer*, value: u64): void {
+    var digits: u8[24];
+    var length = decimal_unsigned(&digits[0], value);
+    text_add_bytes(out, &digits[0], length);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_add_signed
+fn text_add_signed(out: ByteBuffer*, value: i64): void {
+    var digits: u8[24];
+    var length = decimal_signed(&digits[0], value);
+    text_add_bytes(out, &digits[0], length);
+}
+
+// The value right-aligned in a field of `width` characters.
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_add_padded
+fn text_add_padded(out: ByteBuffer*, value: u64, width: usize): void {
+    var number: ByteBuffer = default;
+    defer bytes_dispose(&number);
+    text_add_unsigned(&number, value);
+    for (var at = number.length; at < width; at++) { text_add_byte(out, b' '); }
+    text_add_buffer(out, &number);
+}
+
+// Pads with spaces up to `column` characters after `start`.
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_pad_to
+fn text_pad_to(out: ByteBuffer*, start: usize, column: usize): void {
+    while out.length < start + column { text_add_byte(out, b' '); }
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_clear
+fn text_clear(out: ByteBuffer*): void {
+    out.length = 0;
+    text_reserve(out, 0);
+    out.data[0] = 0;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_set
+fn text_set(out: ByteBuffer*, text: u8*): void {
+    text_clear(out);
+    text_add(out, text);
+}
+
+// A copy that the caller frees.
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_copy
+fn text_copy(text: u8*): u8* { return text_copy_bytes(text, spans.text_length(text)); }
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_copy_bytes
+fn text_copy_bytes(data: u8*, length: usize): u8* {
+    var result = builder.text_copy({ data: data, length: length });
+    if result == null { out_of_memory(); }
+    return result;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_starts
+fn text_starts(text: u8*, prefix: u8*): bool { return spans.text_starts_with(text, prefix); }
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_ends
+fn text_ends(text: u8*, suffix: u8*): bool {
+    return spans.span_ends_with(spans.text_span(text), spans.text_span(suffix));
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower bytes_equal
+fn bytes_equal(data: u8*, length: usize, text: u8*): bool {
+    return spans.span_equal({ data: data, length: length }, spans.text_span(text));
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower bytes_find
+fn bytes_find(data: u8*, length: usize, from: usize, needle: u8*, needle_length: usize): usize {
+    var at: usize = 0;
+    if spans.span_find({ data: data, length: length }, { data: needle, length: needle_length }, from, &at) { return at; }
+    return length;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_find
+fn text_find(buffer: ByteBuffer*, from: usize, needle: u8*): usize {
+    return bytes_find(buffer.data, buffer.length, from, needle, spans.text_length(needle));
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_contains
+fn text_contains(buffer: ByteBuffer*, needle: u8*): bool {
+    return text_find(buffer, 0, needle) < buffer.length;
+}
+
+// Every occurrence of `before` replaced by `after`; returns how many there were.
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_replace_all
+fn text_replace_all(buffer: ByteBuffer*, before: u8*, after: u8*): usize {
+    var count: usize = 0;
+    if !builder.bytes_replace_all(buffer, spans.text_span(before), spans.text_span(after), &count) { out_of_memory(); }
+    text_reserve(buffer, 0);
+    buffer.data[buffer.length] = 0;
+    return count;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower path_join
+fn path_join(out: ByteBuffer*, left: u8*, right: u8*): void {
+    text_clear(out);
+    text_add(out, left);
+    if out.length != 0 && out.data[out.length - 1] != b'/' { text_add_byte(out, b'/'); }
+    text_add(out, right);
+}
+
+// The part after the last "/".
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower path_name
+fn path_name(path: u8*): u8* {
+    var length = spans.text_length(path);
+    var at = length;
+    while at > 0 && path[at - 1] != b'/' { at--; }
+    return path + at;
+}
+
+// Everything before the last "/" ("." when there is none).
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower path_directory
+fn path_directory(out: ByteBuffer*, path: u8*): void {
+    var length = spans.text_length(path);
+    var at = length;
+    while at > 0 && path[at - 1] != b'/' { at--; }
+    text_clear(out);
+    if at == 0 { text_add(out, "."); return; }
+    // Preserve both "/" and a Windows drive root such as "C:/".
+    var root = at == 1 || (at == 3 && path[1] == b':');
+    text_add_bytes(out, path, root ? at : at - 1);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower is_space
+fn is_space(value: u8): bool { return value == b' ' || value == b'\t' || value == b'\n' || value == b'\r'; }
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower is_digit
+fn is_digit(value: u8): bool { return value >= b'0' && value <= b'9'; }
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower is_letter
+fn is_letter(value: u8): bool { return (value >= b'a' && value <= b'z') || (value >= b'A' && value <= b'Z'); }
+
+// The decimal number that is the whole text, or -1.
+// h264-mp4-encoder 2.0.0 scripts/build/text.tower text_unsigned
+fn text_unsigned(text: u8*): i64 {
+    if text[0] == 0 { return -1; }
+    var value: i64 = 0;
+    for (var at: usize = 0; text[at] != 0; at++) {
+        if !is_digit(text[at]) { return -1; }
+        value = value * 10 + convert(i64, text[at] - b'0');
+        if value > 1000000000000 { return -1; }
+    }
+    return value;
+}
+
+// Whether `name` (data[0..length)) is one of the words of `list`, separated by spaces.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower word_listed
+fn word_listed(list: u8*, data: u8*, length: usize): bool {
+    var at: usize = 0;
+    loop {
+        while list[at] == b' ' { at++; }
+        if list[at] == 0 { return false; }
+        var end = at;
+        while list[end] != 0 && list[end] != b' ' { end++; }
+        if end - at == length && spans.bytes_equal(list + at, data, length) { return true; }
+        at = end;
+    }
+}

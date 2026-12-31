@@ -25,7 +25,7 @@ function protectCompiler(destination) {
   const launcher = new URL(process.platform === 'win32' ? '../tower.cmd' : '../tower', import.meta.url);
   // JS imports are loaded by Node itself, outside the asset reader.
   const scripts = readdirSync(import.meta.dirname).filter(name => name.endsWith('.mjs'));
-  for (const file of [launcher, process.execPath, ...compilerInputs, ...scripts.map(name => join(import.meta.dirname, name))]) {
+  for (const file of [launcher, new URL('../toolchain.json', import.meta.url), process.execPath, ...compilerInputs, ...scripts.map(name => join(import.meta.dirname, name))]) {
     if (overlaps(file, destination)) throw new Error('Refusing to replace the Tower compiler');
   }
 }

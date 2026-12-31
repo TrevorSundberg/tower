@@ -34,3 +34,15 @@ fn writes_uniform(): void { frame.x = words[0]; }
 
 [fragment]
 fn bad_input(position: vec(f32, 4)): vec(f32, 4) { return position; }
+
+[vertex_attribute] var location: vec(f32, 4);
+[vertex_output] var unsupported: bool;
+[point_size] var size_a: f32;
+[point_size] var size_b: f32;
+[point_size] var integer_size: u32;
+
+[fragment] fn fragment_port(): vec(f32, 4) { return location; }
+[vertex] fn writes_attribute(): vec(f32, 4) { location.x = 1.0; return location; }
+[vertex] fn bad_port(): vec(f32, 4) { unsupported = true; return location; }
+[vertex] fn bad_size(): vec(f32, 4) { integer_size = 2; return location; }
+[vertex] fn two_sizes(): vec(f32, 4) { size_a = 2.0; size_b = 3.0; return location; }

@@ -50,7 +50,19 @@ run is useful for development and never qualifies a commit.
 
 The hook runs the independent host checks alongside the recipe. It then
 uses the site and test assets from the matching recipe for the remaining
-host checks. The recipe and host checks have 15 minutes each. With
+host checks. The local Linux recipe, including Docker on Windows, has a
+progress monitor. Five minutes of silence stops the process group. During
+the core build a passing CTest must appear within 595 seconds and at
+least that often until all the core lanes finish. The entire run must
+show a passing CTest or Playwright case, a successful core join or a
+completed release phase at least every 15 minutes. Printing unrelated lines cannot extend these
+progress windows. A busy loop also faces absolute limits of 40 minutes
+for the core and 60 minutes for the whole local recipe. The original
+test timeouts, the 20-minute Jenkins deadline and the separate 15 minutes
+for direct host checks still apply. The local monitor never supplies a
+passing result for a failed command or an incomplete core run.
+
+With
 `git config --local tower.reuseLocalQualification true` the push can
 reuse checks from the same tree, main, computer and hook. Run
 `bash .githooks/pre-commit` to check the staged tree without committing.

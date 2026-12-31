@@ -47,6 +47,16 @@ struct ShaderVertex { reserved: u32; }
 var vertex: ShaderVertex = default;
 struct VertexInput { vertex_index: u32; instance_index: u32; }
 
+// A GLSL vertex entry can also read vertex attributes, write outputs for
+// transform feedback and set gl_PointSize. Use the reflected binding id
+// for getAttribLocation and transformFeedbackVaryings.
+struct ShaderVertexAttribute { reserved: u32; }
+struct ShaderVertexOutput { reserved: u32; }
+struct ShaderPointSize { reserved: u32; }
+var vertex_attribute: ShaderVertexAttribute = default;
+var vertex_output: ShaderVertexOutput = default;
+var point_size: ShaderPointSize = default;
+
 // ----- Resources and module variables
 
 // A storage buffer. Declare the variable as `T*` for a runtime-sized array of T.

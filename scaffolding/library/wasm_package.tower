@@ -1,0 +1,695 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+//
+// Read and rewrite WebAssembly sections to verify imports and exports and wire the worker bridge.
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.vector;
+import library.byte_span as spans;
+import library.build_text;
+
+var WasmImportSection: u8 = 2;
+var WasmExportSection: u8 = 7;
+var WasmHeaderBytes: usize = 8;
+
+struct WasmReader { data: u8*; length: usize; at: usize; ok: bool; }
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_reader
+fn wasm_reader(data: u8*, length: usize, at: usize): WasmReader {
+    return { data: data, length: length, at: at, ok: true };
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower WasmReader_byte
+fn WasmReader_byte(r: WasmReader*): u8 {
+    if r.at >= r.length { r.ok = false; return 0; }
+    var value = r.data[r.at];
+    r.at++;
+    return value;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower WasmReader_unsigned
+fn WasmReader_unsigned(r: WasmReader*): u32 {
+    var result: u32 = 0;
+    var shift: u32 = 0;
+    loop {
+        var value = r.byte();
+        if shift == 28 && value > 15 { r.ok = false; break; }
+        result |= convert(u32, value & 127) << shift;
+        if (value & 128) == 0 || !r.ok { break; }
+        shift += 7;
+    }
+    return result;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower WasmReader_advance
+fn WasmReader_advance(r: WasmReader*, count: usize): void {
+    if count > r.length - r.at { r.ok = false; r.at = r.length; return; }
+    r.at += count;
+}
+
+// A name: its bytes start at *start, the count is the result.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower WasmReader_name
+fn WasmReader_name(r: WasmReader*, start: usize*): usize {
+    var count = convert(usize, r.unsigned());
+    *start = r.at;
+    r.advance(count);
+    return count;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower WasmReader_limits
+fn WasmReader_limits(r: WasmReader*): void {
+    var flags = r.unsigned();
+    r.unsigned();
+    if (flags & 1) != 0 { r.unsigned(); }
+}
+
+// Skips the description of an import of the given kind (function, table, memory, global, tag).
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower WasmReader_import_description
+fn WasmReader_import_description(r: WasmReader*, kind: u8): void {
+    if kind == 0 { r.unsigned(); }
+    else if kind == 1 { r.byte(); r.limits(); }
+    else if kind == 2 { r.limits(); }
+    else if kind == 3 { r.byte(); r.byte(); }
+    else if kind == 4 { r.byte(); r.unsigned(); }
+    else { r.ok = false; }
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_put_unsigned
+fn wasm_put_unsigned(out: ByteBuffer*, value: u32): void {
+    loop {
+        var low = convert(u8, value & 127);
+        value >>= 7;
+        if value != 0 { text_add_byte(out, low | 128); }
+        else { text_add_byte(out, low); break; }
+    }
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_put_name
+fn wasm_put_name(out: ByteBuffer*, data: u8*, length: usize): void {
+    wasm_put_unsigned(out, convert(u32, length));
+    text_add_bytes(out, data, length);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_valid_header
+fn wasm_valid_header(data: u8*, length: usize): bool {
+    return length >= WasmHeaderBytes && data[0] == 0 && data[1] == 97 && data[2] == 115 && data[3] == 109
+        && data[4] == 1 && data[5] == 0 && data[6] == 0 && data[7] == 0;
+}
+
+struct WasmSection { id: u8; start: usize; body: usize; end: usize; }
+
+// The next section at r.at (which must be a section start); false at the end or on damage.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_next_section
+fn wasm_next_section(r: WasmReader*, section: WasmSection*): bool {
+    if r.at >= r.length { return false; }
+    section.start = r.at;
+    section.id = r.byte();
+    var size = convert(usize, r.unsigned());
+    section.body = r.at;
+    r.advance(size);
+    section.end = r.at;
+    return r.ok;
+}
+
+// One line per import, "module.name kind\n", with kind func, table, memory, global or tag.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_list_imports
+fn wasm_list_imports(data: u8*, length: usize, out: ByteBuffer*): bool {
+    text_clear(out);
+    if !wasm_valid_header(data, length) { return false; }
+    var r = wasm_reader(data, length, WasmHeaderBytes);
+    var section: WasmSection = default;
+    while wasm_next_section(&r, &section) {
+        if section.id != WasmImportSection { continue; }
+        var s = wasm_reader(data, section.end, section.body);
+        var count = s.unsigned();
+        for (var i: u32 = 0; i < count && s.ok; i++) {
+            var module_start: usize = 0;
+            var module_length = s.name(&module_start);
+            var name_start: usize = 0;
+            var name_length = s.name(&name_start);
+            var kind = s.byte();
+            s.import_description(kind);
+            if !s.ok { return false; }
+            text_add_bytes(out, data + module_start, module_length);
+            text_add_byte(out, b'.');
+            text_add_bytes(out, data + name_start, name_length);
+            var kinds: u8*[5] = {" func\n", " table\n", " memory\n", " global\n", " tag\n"};
+            text_add(out, kinds[kind]);
+        }
+        if !s.ok { return false; }
+    }
+    return r.ok;
+}
+
+// The export names, one per line.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_list_exports
+fn wasm_list_exports(data: u8*, length: usize, out: ByteBuffer*): bool {
+    text_clear(out);
+    if !wasm_valid_header(data, length) { return false; }
+    var r = wasm_reader(data, length, WasmHeaderBytes);
+    var section: WasmSection = default;
+    while wasm_next_section(&r, &section) {
+        if section.id != WasmExportSection { continue; }
+        var s = wasm_reader(data, section.end, section.body);
+        var count = s.unsigned();
+        for (var i: u32 = 0; i < count && s.ok; i++) {
+            var start: usize = 0;
+            var name_length = s.name(&start);
+            s.byte();
+            s.unsigned();
+            text_add_bytes(out, data + start, name_length);
+            text_add_byte(out, b'\n');
+        }
+        if !s.ok { return false; }
+    }
+    return r.ok;
+}
+
+// Whether `name` starts with one of the words of `list`, separated by spaces.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower word_prefix_listed
+fn word_prefix_listed(list: u8*, data: u8*, length: usize): bool {
+    var at: usize = 0;
+    loop {
+        while list[at] == b' ' { at++; }
+        if list[at] == 0 { return false; }
+        var end = at;
+        while list[end] != 0 && list[end] != b' ' { end++; }
+        if end - at <= length && spans.bytes_equal(list + at, data, end - at) { return true; }
+        at = end;
+    }
+}
+
+// Filters the exports: `spec` names the exports to keep (separated by spaces), or, after a leading "-", the prefixes of
+// the exports to drop. Returns how many were removed, or -1 for a damaged module. Library modules export their
+// `export fn`s too, which a program that uses them does not need to show.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_keep_exports
+fn wasm_keep_exports(module: ByteBuffer*, spec: u8*): i32 {
+    var drop = spec[0] == b'-';
+    var keep = drop ? spec + 1 : spec;
+    var data = module.data;
+    var length = module.length;
+    if !wasm_valid_header(data, length) { return -1; }
+    var result: ByteBuffer = default;
+    text_add_bytes(&result, data, WasmHeaderBytes);
+    var removed: i32 = 0;
+    var r = wasm_reader(data, length, WasmHeaderBytes);
+    var section: WasmSection = default;
+    while wasm_next_section(&r, &section) {
+        if section.id != WasmExportSection {
+            text_add_bytes(&result, data + section.start, section.end - section.start);
+            continue;
+        }
+        var body: ByteBuffer = default;
+        defer bytes_dispose(&body);
+        var entries: ByteBuffer = default;
+        defer bytes_dispose(&entries);
+        var s = wasm_reader(data, section.end, section.body);
+        var count = s.unsigned();
+        var kept: u32 = 0;
+        for (var i: u32 = 0; i < count && s.ok; i++) {
+            var entry = s.at;
+            var name_start: usize = 0;
+            var name_length = s.name(&name_start);
+            s.byte();
+            s.unsigned();
+            if !s.ok { break; }
+            var wanted = drop ? !word_prefix_listed(keep, data + name_start, name_length) : word_listed(keep, data + name_start, name_length);
+            if wanted {
+                text_add_bytes(&entries, data + entry, s.at - entry);
+                kept++;
+            } else {
+                removed++;
+            }
+        }
+        if !s.ok { bytes_dispose(&result); return -1; }
+        wasm_put_unsigned(&body, kept);
+        text_add_buffer(&body, &entries);
+        text_add_byte(&result, WasmExportSection);
+        wasm_put_unsigned(&result, convert(u32, body.length));
+        text_add_buffer(&result, &body);
+    }
+    if !r.ok { bytes_dispose(&result); return -1; }
+    bytes_dispose(module);
+    *module = result;
+    return removed;
+}
+
+var WasmGlobalSection: u8 = 6;
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower WasmReader_skip_leb
+fn WasmReader_skip_leb(r: WasmReader*): void {
+    loop {
+        var value = r.byte();
+        if (value & 128) == 0 || !r.ok { return; }
+    }
+}
+
+// Skips a constant expression through its `end`; false for an opcode that a constant expression cannot have.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_skip_constant
+fn wasm_skip_constant(r: WasmReader*): bool {
+    loop {
+        if !r.ok { return false; }
+        var opcode = r.byte();
+        if opcode == 11 { return true; }                                                    // end
+        if opcode == 65 || opcode == 66 || opcode == 35 || opcode == 210 { r.skip_leb(); }  // i32/i64.const, global.get, ref.func
+        else if opcode == 67 { r.advance(4); }                                              // f32.const
+        else if opcode == 68 { r.advance(8); }                                              // f64.const
+        else if opcode == 208 { r.advance(1); }                                             // ref.null
+        // The arithmetic of extended-const: i32.add, i32.sub, i32.mul, i64.add, i64.sub, i64.mul.
+        else if opcode != 106 && opcode != 107 && opcode != 108 && opcode != 124 && opcode != 125 && opcode != 126 { return false; }
+    }
+}
+
+// Exports the shadow stack pointer as "__stack_pointer": the first mutable i32 global, which wasm-ld makes the stack
+// pointer. library/js/fibers.mjs does the same when it instantiates (exportStackPointer); the asyncify variants of the
+// tests need it before Binaryen, which may reorder globals. 1: added, 0: already there or no such global, -1: damaged.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_export_stack_pointer
+fn wasm_export_stack_pointer(module: ByteBuffer*): i32 {
+    var data = module.data;
+    var length = module.length;
+    if !wasm_valid_header(data, length) { return -1; }
+    var name = "__stack_pointer";
+    var name_length = spans.text_length(name);
+    var imported_globals: u32 = 0;
+    var stack: i64 = -1;
+    var exports: WasmSection = default;
+    var have_exports = false;
+    var r = wasm_reader(data, length, WasmHeaderBytes);
+    var section: WasmSection = default;
+    while wasm_next_section(&r, &section) {
+        var s = wasm_reader(data, section.end, section.body);
+        if section.id == WasmImportSection {
+            var count = s.unsigned();
+            for (var i: u32 = 0; i < count && s.ok; i++) {
+                var start: usize = 0;
+                s.name(&start);
+                s.name(&start);
+                var kind = s.byte();
+                if kind == 3 { imported_globals++; }
+                s.import_description(kind);
+            }
+        } else if section.id == WasmGlobalSection {
+            var count = s.unsigned();
+            for (var i: u32 = 0; i < count && s.ok; i++) {
+                var type = s.byte();
+                var mutable = s.byte();
+                if stack < 0 && type == 127 && mutable == 1 { stack = convert(i64, imported_globals + i); }
+                if !wasm_skip_constant(&s) { return -1; }
+            }
+        } else if section.id == WasmExportSection {
+            exports = section;
+            have_exports = true;
+            var count = s.unsigned();
+            for (var i: u32 = 0; i < count && s.ok; i++) {
+                var start: usize = 0;
+                var length_of_name = s.name(&start);
+                if length_of_name == name_length && spans.bytes_equal(data + start, name, name_length) { return 0; }
+                s.byte();
+                s.unsigned();
+            }
+        }
+        if !s.ok { return -1; }
+    }
+    if !r.ok { return -1; }
+    if stack < 0 || !have_exports { return 0; }
+    // The export section again, with one more entry at its end.
+    var e = wasm_reader(data, exports.end, exports.body);
+    var count = e.unsigned();
+    if !e.ok { return -1; }
+    var body: ByteBuffer = default;
+    defer bytes_dispose(&body);
+    wasm_put_unsigned(&body, count + 1);
+    text_add_bytes(&body, data + e.at, exports.end - e.at);
+    wasm_put_name(&body, name, name_length);
+    text_add_byte(&body, 3);
+    wasm_put_unsigned(&body, convert(u32, stack));
+    var result: ByteBuffer = default;
+    text_add_bytes(&result, data, exports.start);
+    text_add_byte(&result, WasmExportSection);
+    wasm_put_unsigned(&result, convert(u32, body.length));
+    text_add_buffer(&result, &body);
+    text_add_bytes(&result, data + exports.end, length - exports.end);
+    bytes_dispose(module);
+    *module = result;
+    return 1;
+}
+
+var WasmCustomSection: u8 = 0;
+var WasmTypeSection: u8 = 1;
+var WasmFunctionSection: u8 = 3;
+var WasmTableSection: u8 = 4;
+var WasmCodeSection: u8 = 10;
+// The custom section of a connected module that holds its connector (wasm_connect_bridge).
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_put_signed
+fn wasm_put_signed(out: ByteBuffer*, value: i64): void {
+    loop {
+        var low = convert(u8, value & 127);
+        value >>= 7;
+        if (value == 0 && (low & 64) == 0) || (value == -1 && (low & 64) != 0) { text_add_byte(out, low); return; }
+        text_add_byte(out, low | 128);
+    }
+}
+
+// A section: its id, the size of `body`, and `body`.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_put_section
+fn wasm_put_section(out: ByteBuffer*, id: u8, body: ByteBuffer*): void {
+    text_add_byte(out, id);
+    wasm_put_unsigned(out, convert(u32, body.length));
+    text_add_buffer(out, body);
+}
+
+// The value types of a plain function type: numbers, v128, funcref and externref, one byte each.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_plain_value_type
+fn wasm_plain_value_type(type: u8): bool {
+    return type == 127 || type == 126 || type == 125 || type == 124 || type == 123 || type == 112 || type == 111;
+}
+
+// The types of a module, each a plain function type (0x60, parameters, results) from start to end.
+struct WasmTypes { starts: vector(usize); ends: vector(usize); parameters: vector(u32); }
+
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_types_dispose
+fn wasm_types_dispose(types: WasmTypes*): void {
+    vector_dispose(&types.starts);
+    vector_dispose(&types.ends);
+    vector_dispose(&types.parameters);
+}
+
+// False for a damaged section or a type that is not a plain function type (a recursion group, a reference to a type).
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_read_types
+fn wasm_read_types(data: u8*, section: WasmSection*, types: WasmTypes*): bool {
+    var s = wasm_reader(data, section.end, section.body);
+    var count = s.unsigned();
+    for (var i: u32 = 0; i < count && s.ok; i++) {
+        var start = s.at;
+        if s.byte() != 96 { return false; }
+        var parameters = s.unsigned();
+        for (var p: u32 = 0; p < parameters && s.ok; p++) { if !wasm_plain_value_type(s.byte()) { return false; } }
+        var results = s.unsigned();
+        for (var p: u32 = 0; p < results && s.ok; p++) { if !wasm_plain_value_type(s.byte()) { return false; } }
+        if !s.ok { return false; }
+        if !vector_push(&types.starts, start) || !vector_push(&types.ends, s.at) || !vector_push(&types.parameters, parameters) {
+            out_of_memory();
+        }
+    }
+    return s.ok && s.at == section.end;
+}
+
+// A function body that passes its parameters on and ends with `call` (opcode 16, index) or `call_indirect` (17,
+// type, table 0): its size, then no locals, local.get 0 .. parameters - 1, the call.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_put_forwarder
+fn wasm_put_forwarder(out: ByteBuffer*, parameters: u32, call: ByteBuffer*): void {
+    var body: ByteBuffer = default;
+    defer bytes_dispose(&body);
+    text_add_byte(&body, 0);
+    for (var p: u32 = 0; p < parameters; p++) {
+        text_add_byte(&body, 32);
+        wasm_put_unsigned(&body, p);
+    }
+    text_add_buffer(&body, call);
+    text_add_byte(&body, 11);
+    wasm_put_unsigned(out, convert(u32, body.length));
+    text_add_buffer(out, &body);
+}
+
+// One function import to connect: where its module and name are, and its type.
+struct WasmBridgeImport { module_start: usize; module_length: usize; name_start: usize; name_length: usize; type: u32; }
+
+// The module that JavaScript puts between the bridge and a connected module: it imports the k functions (same
+// modules, names and types, in order) and exports function "i", which calls import i. It has no memory and no
+// table; its functions are wasm functions because Table.set takes no other kind.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_bridge_connector
+fn wasm_bridge_connector(data: u8*, types: WasmTypes*, bridge: vector(WasmBridgeImport)*, out: ByteBuffer*): void {
+    text_clear(out);
+    text_add_bytes(out, data, WasmHeaderBytes);
+    // The types that the imports use, in the order of first use.
+    var used: vector(u32) = default;
+    defer vector_dispose(&used);
+    var renumbered: vector(u32) = default;
+    defer vector_dispose(&renumbered);
+    foreach (var &item in bridge) {
+        var index: u32 = convert(u32, used.length);
+        for (var u: usize = 0; u < used.length; u++) { if used.data[u] == item.type { index = convert(u32, u); } }
+        if index == convert(u32, used.length) && !vector_push(&used, item.type) { out_of_memory(); }
+        if !vector_push(&renumbered, index) { out_of_memory(); }
+    }
+    var body: ByteBuffer = default;
+    defer bytes_dispose(&body);
+    wasm_put_unsigned(&body, convert(u32, used.length));
+    foreach (var type in &used) {
+        text_add_bytes(&body, data + types.starts.data[type], types.ends.data[type] - types.starts.data[type]);
+    }
+    wasm_put_section(out, WasmTypeSection, &body);
+    var count = convert(u32, bridge.length);
+    text_clear(&body);
+    wasm_put_unsigned(&body, count);
+    for (var i: usize = 0; i < bridge.length; i++) {
+        var item = &bridge.data[i];
+        wasm_put_name(&body, data + item.module_start, item.module_length);
+        wasm_put_name(&body, data + item.name_start, item.name_length);
+        text_add_byte(&body, 0);
+        wasm_put_unsigned(&body, renumbered.data[i]);
+    }
+    wasm_put_section(out, WasmImportSection, &body);
+    text_clear(&body);
+    wasm_put_unsigned(&body, count);
+    foreach (var index in &renumbered) { wasm_put_unsigned(&body, index); }
+    wasm_put_section(out, WasmFunctionSection, &body);
+    text_clear(&body);
+    wasm_put_unsigned(&body, count);
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    for (var i: u32 = 0; i < count; i++) {
+        text_clear(&name);
+        text_add_unsigned(&name, convert(u64, i));
+        wasm_put_name(&body, name.data, name.length);
+        text_add_byte(&body, 0);
+        wasm_put_unsigned(&body, count + i);
+    }
+    wasm_put_section(out, WasmExportSection, &body);
+    text_clear(&body);
+    wasm_put_unsigned(&body, count);
+    var call: ByteBuffer = default;
+    defer bytes_dispose(&call);
+    for (var i: u32 = 0; i < count; i++) {
+        text_clear(&call);
+        text_add_byte(&call, 16);
+        wasm_put_unsigned(&call, i);
+        wasm_put_forwarder(&body, types.parameters.data[bridge.data[i].type], &call);
+    }
+    wasm_put_section(out, WasmCodeSection, &body);
+}
+
+// Makes a module whose code calls the JavaScript bridge import-free (the core, which carries the worker's program,
+// scripts/build/package_contents.tower): each function import "env"."jsb_*", the first k functions, becomes a defined
+// function in front of the others, so that no function index changes, and its body passes its parameters to slot
+// T + i of the function table through call_indirect with the import's type, where T was the table's size, which grows
+// by k (and so does its maximum). The custom section `section_name` receives the connector (wasm_bridge_connector),
+// whose exports JavaScript puts into those slots (Tower library/js/worker.mjs); a host that never does so, and never
+// calls the worker's program, sees an ordinary import-free module. Returns k (0: nothing to connect, the module stays
+// as it was), or -1 for a damaged module or one this cannot connect: another import, no function table of its own,
+// a type that is not a plain function type.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_connect_bridge
+fn wasm_connect_bridge(module: ByteBuffer*, section_name: u8*): i32 {
+    var data = module.data;
+    var length = module.length;
+    if !wasm_valid_header(data, length) { return -1; }
+    var type_section: WasmSection = default;
+    var import_section: WasmSection = default;
+    var have_types = false;
+    var have_imports = false;
+    var have_functions = false;
+    var have_table = false;
+    var have_code = false;
+    var r = wasm_reader(data, length, WasmHeaderBytes);
+    var section: WasmSection = default;
+    while wasm_next_section(&r, &section) {
+        if section.id == WasmTypeSection { type_section = section; have_types = true; }
+        if section.id == WasmImportSection { import_section = section; have_imports = true; }
+        if section.id == WasmFunctionSection { have_functions = true; }
+        if section.id == WasmTableSection { have_table = true; }
+        if section.id == WasmCodeSection { have_code = true; }
+    }
+    if !r.ok { return -1; }
+    if !have_imports { return 0; }
+    if !have_types || !have_functions || !have_table || !have_code { return -1; }
+    var types: WasmTypes = default;
+    defer wasm_types_dispose(&types);
+    if !wasm_read_types(data, &type_section, &types) { return -1; }
+    // The imports: every one must be a function "env"."jsb_*".
+    var bridge: vector(WasmBridgeImport) = default;
+    defer vector_dispose(&bridge);
+    var s = wasm_reader(data, import_section.end, import_section.body);
+    var count = s.unsigned();
+    for (var i: u32 = 0; i < count && s.ok; i++) {
+        var item: WasmBridgeImport = default;
+        item.module_length = s.name(&item.module_start);
+        item.name_length = s.name(&item.name_start);
+        var kind = s.byte();
+        if kind != 0 { return -1; }
+        item.type = s.unsigned();
+        if !s.ok || convert(usize, item.type) >= types.starts.length { return -1; }
+        if !bytes_equal(data + item.module_start, item.module_length, "env") { return -1; }
+        if item.name_length < 4 || !spans.bytes_equal(data + item.name_start, "jsb_", 4) { return -1; }
+        if !vector_push(&bridge, item) { out_of_memory(); }
+    }
+    if !s.ok || s.at != import_section.end { return -1; }
+    var k = convert(u32, bridge.length);
+    if k == 0 { return 0; }
+    var connector: ByteBuffer = default;
+    defer bytes_dispose(&connector);
+    wasm_bridge_connector(data, &types, &bridge, &connector);
+
+    var result: ByteBuffer = default;
+    text_add_bytes(&result, data, WasmHeaderBytes);
+    var body: ByteBuffer = default;
+    defer bytes_dispose(&body);
+    var call: ByteBuffer = default;
+    defer bytes_dispose(&call);
+    var first_slot: u32 = 0;
+    var tables_seen = false;
+    r = wasm_reader(data, length, WasmHeaderBytes);
+    while wasm_next_section(&r, &section) {
+        var t = wasm_reader(data, section.end, section.body);
+        text_clear(&body);
+        if section.id == WasmImportSection {
+            // Every import was one of the k: the section goes.
+            continue;
+        }
+        if section.id == WasmFunctionSection {
+            var functions = t.unsigned();
+            wasm_put_unsigned(&body, k + functions);
+            foreach (var &item in &bridge) { wasm_put_unsigned(&body, item.type); }
+            text_add_bytes(&body, data + t.at, section.end - t.at);
+        } else if section.id == WasmTableSection {
+            // Table 0 (funcref) grows by k.
+            var tables = t.unsigned();
+            if tables == 0 || t.byte() != 112 { bytes_dispose(&result); return -1; }
+            var flags = t.unsigned();
+            if (flags & ~convert(u32, 1)) != 0 { bytes_dispose(&result); return -1; }
+            first_slot = t.unsigned();
+            wasm_put_unsigned(&body, tables);
+            text_add_byte(&body, 112);
+            wasm_put_unsigned(&body, flags);
+            wasm_put_unsigned(&body, first_slot + k);
+            if (flags & 1) != 0 { wasm_put_unsigned(&body, t.unsigned() + k); }
+            if !t.ok { bytes_dispose(&result); return -1; }
+            text_add_bytes(&body, data + t.at, section.end - t.at);
+            tables_seen = true;
+        } else if section.id == WasmCodeSection {
+            if !tables_seen { bytes_dispose(&result); return -1; }
+            var bodies = t.unsigned();
+            wasm_put_unsigned(&body, k + bodies);
+            for (var i: u32 = 0; i < k; i++) {
+                text_clear(&call);
+                text_add_byte(&call, 65);
+                wasm_put_signed(&call, convert(i64, first_slot + i));
+                text_add_byte(&call, 17);
+                wasm_put_unsigned(&call, bridge.data[i].type);
+                text_add_byte(&call, 0);
+                wasm_put_forwarder(&body, types.parameters.data[bridge.data[i].type], &call);
+            }
+            text_add_bytes(&body, data + t.at, section.end - t.at);
+        } else {
+            text_add_bytes(&result, data + section.start, section.end - section.start);
+            continue;
+        }
+        if !t.ok { bytes_dispose(&result); return -1; }
+        wasm_put_section(&result, section.id, &body);
+    }
+    if !r.ok { bytes_dispose(&result); return -1; }
+    text_clear(&body);
+    wasm_put_name(&body, section_name, spans.text_length(section_name));
+    text_add_buffer(&body, &connector);
+    wasm_put_section(&result, WasmCustomSection, &body);
+    bytes_dispose(module);
+    *module = result;
+    return convert(i32, k);
+}
+
+// The custom section of a module that imports its memory: the memory's initial pages, 4 bytes little-endian
+// (wasm_note_memory_import).
+
+// For a module that imports its memory as "env"."memory" (the glue, which starts in the memory of the decoder that
+// unpacked it, Tower library/js/packed.mjs): appends the custom section `section_name` with the import's initial
+// pages, which JavaScript reads to give it a memory that large. Returns the pages, or -1 for a damaged module or
+// one without such an import, or whose memory has a maximum or is shared (the decoder's memory has neither).
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_binary.tower wasm_note_memory_import
+fn wasm_note_memory_import(module: ByteBuffer*, section_name: u8*): i64 {
+    var data = module.data;
+    var length = module.length;
+    if !wasm_valid_header(data, length) { return -1; }
+    var pages: i64 = -1;
+    var r = wasm_reader(data, length, WasmHeaderBytes);
+    var section: WasmSection = default;
+    while wasm_next_section(&r, &section) {
+        if section.id != WasmImportSection { continue; }
+        var s = wasm_reader(data, section.end, section.body);
+        var count = s.unsigned();
+        for (var i: u32 = 0; i < count && s.ok; i++) {
+            var module_start: usize = 0;
+            var module_length = s.name(&module_start);
+            var name_start: usize = 0;
+            var name_length = s.name(&name_start);
+            var kind = s.byte();
+            if kind != 2 { s.import_description(kind); continue; }
+            var flags = s.unsigned();
+            var initial = s.unsigned();
+            if flags != 0 || !bytes_equal(data + module_start, module_length, "env") || !bytes_equal(data + name_start, name_length, "memory") {
+                return -1;
+            }
+            pages = convert(i64, initial);
+        }
+        if !s.ok { return -1; }
+    }
+    if !r.ok || pages < 0 { return -1; }
+    var body: ByteBuffer = default;
+    defer bytes_dispose(&body);
+    wasm_put_name(&body, section_name, spans.text_length(section_name));
+    var value = convert(u32, pages);
+    for (var shift: u32 = 0; shift < 32; shift += 8) { text_add_byte(&body, convert(u8, (value >> shift) & 255)); }
+    wasm_put_section(module, WasmCustomSection, &body);
+    return pages;
+}
+
+// Get link names from the UTF-8, unquoted identifiers that Tower emits.
+// A null export list keeps all names. A leading minus excludes prefixes.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_build.tower ir_export_arguments
+fn wasm_ir_exports(ir: ByteBuffer*, spec: u8*, names: vector(u8*)*): void {
+    var marker = "\"wasm-export-name\"=\"";
+    var at: usize = 0;
+    loop {
+        var found = text_find(ir, at, marker);
+        if found >= ir.length { return; }
+        var start = found + spans.text_length(marker);
+        var end = start;
+        while end < ir.length && ir.data[end] != b'"' { end++; }
+        at = end;
+        var name = ir.data + start;
+        var length = end - start;
+        var kept = true;
+        if spec != null { kept = spec[0] == b'-' ? !word_prefix_listed(spec + 1, name, length) : word_listed(spec, name, length); }
+        if kept && !vector_push(names, text_copy_bytes(name, length)) { out_of_memory(); }
+    }
+}
+
+// Lines of LLVM IR that declare one of the functions whose names start with `prefix` (such as "@jsb_"),
+// collected as the bare names, one per line, for wasm-ld's --allow-undefined-file.
+// h264-mp4-encoder 2.0.0 scripts/build/wasm_build.tower collect_declarations
+fn wasm_ir_declarations(ir: ByteBuffer*, prefix: u8*, names: ByteBuffer*): void {
+    var at: usize = 0;
+    var prefix_length = spans.text_length(prefix);
+    while at < ir.length {
+        var end = bytes_find(ir.data, ir.length, at, "\n", 1);
+        if end - at > 8 && spans.bytes_equal(ir.data + at, "declare ", 8) {
+            var name = bytes_find(ir.data, end, at, prefix, prefix_length);
+            if name < end {
+                var stop = name + 1;
+                while stop < end && ir.data[stop] != b'(' { stop++; }
+                text_add_bytes(names, ir.data + name + 1, stop - name - 1);
+                text_add_byte(names, b'\n');
+            }
+        }
+        at = end + 1;
+    }
+}

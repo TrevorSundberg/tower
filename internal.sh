@@ -9,6 +9,13 @@ repo="$(cd "$(dirname "$0")" && pwd)"
 cd "$repo"
 # An arm64 host runs this x64 recipe emulated, which is too slow for all of it.
 reduced=false
+# Only the tracked local monitor watches the stream for stalled tests.
+# The normal Jenkins entry and --core keep the original ten-minute ceiling.
+core_budget=595
+if [[ "$*" == '--local-progress' && $# == 1 ]]; then
+  core_budget=$((4 * 600 - 5))
+  shift
+fi
 if [[ "$*" == '--set reduced' ]]; then reduced=true; shift 2; fi
 if [[ "$*" == '--set full' ]]; then shift 2; fi
 if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --core ]]; }; then
@@ -16,7 +23,6 @@ if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --core ]]; }; then
   exit 2
 fi
 started=$SECONDS
-core_budget=595  # Reserve the final five seconds for process-group termination.
 printf 'Starting native, ASan and TSan core checks\n'
 # Verify the normal pin once. An explicit predecessor override still passes through.
 bootstrap="$(timeout --kill-after=5s "${core_budget}s" bash playground/scripts/build-bootstrap.sh)" || {
@@ -83,7 +89,7 @@ if (( lanes > 1 )); then
   printf '%d' "$available" >"$TOWER_CORE_CTEST_JOBS_FILE"
 fi
 # Include the preceding pin verification in the budget and allow five seconds
-# for the whole process group to stop before enforcing the ten-minute ceiling.
+# for the whole process group to stop before enforcing the core ceiling.
 remaining=$((core_budget - (SECONDS - started)))
 if (( remaining < 1 )); then echo 'Core time budget exhausted during bootstrap verification' >&2; exit 124; fi
 core_deadline=$(( $(date +%s) + remaining ))
@@ -250,6 +256,8 @@ check_deployment() {
 # The CLI and device checks read the finished site and use private outputs.
 check_cli() (
   release_phase_boundary 'Tower release CLI'
+  "$native/tower" --test "$repo/scaffolding/library/browser_output_test.tower" --test-suffix _ci_test.tower --jobs 1
+  "$native/tower" --test "$repo/scaffolding/library/javascript_package_test.tower" --test-suffix _ci_test.tower --jobs 1
   "$native/tower" distribution/package.tower --library --emit object -o "$core_state/package.o"
   "$native/tower" --link-executable "$core_state/package.o" "$native/guest-host-library.o" -o "$core_state/tower-package"
   "$core_state/tower-package" "$native/tower" "$sdk/bin/wasm-ld" "$repo/playground/dist" "$core_state/cli" "$(git rev-parse HEAD)"

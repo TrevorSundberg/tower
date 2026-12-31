@@ -104,7 +104,14 @@ fn sm_same_type(a: SmType*, b: SmType*): bool {
 
 // ----- Variables
 
-enum SmSpace: u32 { Function, Parameter, Private, Workgroup, Storage, Uniform, Texture, Override, Constant, Input }
+enum SmSpace: u32 {
+    Function, Parameter, Private, Workgroup, Storage, Uniform, Texture, Override, Constant, Input,
+    VertexAttribute, VertexOutput, PointSize
+}
+
+fn sm_vertex_port(space: SmSpace): bool {
+    return space == SmSpace.VertexAttribute || space == SmSpace.VertexOutput;
+}
 
 // Built-in inputs, in the order of ComputeInvocation, FragmentInput and VertexInput.
 enum SmInput: u32 { None, GlobalId, LocalId, LocalIndex, WorkgroupId, WorkgroupCount, Position, VertexIndex, InstanceIndex }

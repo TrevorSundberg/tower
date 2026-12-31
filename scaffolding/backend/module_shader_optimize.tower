@@ -88,11 +88,7 @@ fn so_reads(e: SmExpr*, v: SmVariable*): bool {
 // anything but function locals and parameters.
 fn so_reads_shared(e: SmExpr*): bool {
     if e == null { return false; }
-    if e.kind == SmExprKind.Variable {
-        var s = e.variable.space;
-        return s == SmSpace.Private || s == SmSpace.Workgroup || s == SmSpace.Storage;
-
-    }
+    if e.kind == SmExprKind.Variable { return so_shared_space(e.variable.space); }
     if e.kind == SmExprKind.Deref { return true; }
     if e.kind == SmExprKind.Call && (e.function == null || !e.function.purity_known || e.function.reads_shared) { return true; }
     if so_reads_shared(e.left) || so_reads_shared(e.right) || so_reads_shared(e.third) { return true; }
@@ -368,7 +364,7 @@ fn so_selectable(e: SmExpr*): bool {
     // Lanes and elements of values in registers, not of memory that others may write
     if e.kind == SmExprKind.Index {
         var root = sm_place_root(e);
-        if root != null && (root.space == SmSpace.Storage || root.space == SmSpace.Workgroup || root.space == SmSpace.Private) { return false; }
+        if root != null && so_shared_space(root.space) { return false; }
         return so_selectable(e.left) && so_selectable(e.right);
     }
     if e.kind == SmExprKind.Builtin && (e.op == SmOp.Abs || e.op == SmOp.Min || e.op == SmOp.Max || e.op == SmOp.Clamp
@@ -975,7 +971,8 @@ fn so_fold(m: SmModule*, e: SmExpr*): SmExpr* {
 // ----- Function purity: whether a call can move past other code
 
 fn so_shared_space(space: SmSpace): bool {
-    return space == SmSpace.Private || space == SmSpace.Workgroup || space == SmSpace.Storage;
+    return space == SmSpace.Private || space == SmSpace.Workgroup || space == SmSpace.Storage
+        || space == SmSpace.VertexOutput || space == SmSpace.PointSize;
 }
 
 fn so_purity_expr(f: SmFunction*, e: SmExpr*): void {

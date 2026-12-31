@@ -93,6 +93,14 @@ tower_group_rejection(group-object o "${invalid_group}" --emit object --entries-
 tower_module_shader_test(tower-module-shader-graphics-wgsl graphics graphics.json --emit wgsl-module)
 tower_module_shader_test(tower-module-shader-graphics-glsl graphics graphics_glsl.json --emit glsl-module)
 tower_module_shader_test(tower-module-shader-graphics-entry graphics scene.glsl --emit glsl-module --entry scene)
+# Share the vertex input and transform feedback case with the portable compiler.
+tower_module_shader_test(tower-module-shader-feedback ../../../distribution/checks/feedback feedback_generated.tower --emit glsl-module)
+set_tests_properties(tower-module-shader-feedback PROPERTIES FIXTURES_SETUP module_shader_feedback)
+configure_file("${module_shader_cases}/feedback_generated_test.tower" "${module_shader_output}/feedback_generated_test.tower" COPYONLY)
+add_test(NAME tower-module-shader-feedback-bindings COMMAND $<TARGET_FILE:tower> --test "${module_shader_output}/feedback_generated_test.tower"
+  --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
+  --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+set_tests_properties(tower-module-shader-feedback-bindings PROPERTIES FIXTURES_REQUIRED module_shader_feedback TIMEOUT 120 LABELS "native;focused")
 add_test(NAME tower-module-shader-cpu COMMAND $<TARGET_FILE:tower> --test "${module_shader_cases}/cpu.tower"
   --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
   --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
@@ -104,12 +112,19 @@ set(module_shader_refusals
   "traps|Shader code cannot trap"
   "recursive|Shader functions cannot be recursive"
   "writes_uniform|Shader code cannot write a uniform, constant, override or input"
-  "bad_input|A fragment entry takes nothing or one FragmentInput")
+  "bad_input|A fragment entry takes nothing or one FragmentInput"
+  "fragment_port|require a GLSL vertex entry|glsl"
+  "writes_attribute|cannot write a uniform, constant, override or input|glsl"
+  "bad_port|A vertex attribute or output needs a scalar or vector|glsl"
+  "bad_size|Point size needs an f32|glsl"
+  "two_sizes|A vertex entry has only one point size|glsl")
 foreach(case IN LISTS module_shader_refusals)
   string(REPLACE "|" ";" parts "${case}")
   list(GET parts 0 entry)
   list(GET parts 1 message)
-  tower_module_shader_test("tower-module-shader-refuses-${entry}" refusals "refused-${entry}.wgsl" --emit wgsl-module --entry "${entry}")
+  list(APPEND parts wgsl)
+  list(GET parts 2 dialect)
+  tower_module_shader_test("tower-module-shader-refuses-${entry}" refusals "refused-${entry}.${dialect}" --emit "${dialect}-module" --entry "${entry}")
   set_tests_properties("tower-module-shader-refuses-${entry}" PROPERTIES PASS_REGULAR_EXPRESSION "${message}")
 endforeach()
 tower_module_shader_test(tower-module-shader-refuses-one-entry compute refused-one.json --emit wgsl-module --one-module --entry blocks)

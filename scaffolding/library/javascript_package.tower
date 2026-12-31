@@ -1,0 +1,1058 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+//
+// Link a closed set of controlled JavaScript templates for a library distribution.
+// This deliberately small grammar does not handle arbitrary third-party JavaScript.
+// Build errors write a diagnostic and terminate the process.
+//
+//   - Tokens: comments, strings, templates with nested `${}`, regular expressions (told from division by the piece
+//     before them), numbers, words and punctuation.
+//   - Linking: a module may `import { a, b as c } from "spec";` and `export { a, b as c };` at its top level, and
+//     nothing else. "tower:js/x.mjs" names a file of Tower's library (library/js); "./x.js" one beside the importer.
+//     Each imported module becomes a function scope that returns its exports.
+//   - Placeholders: the words $build_<name> are replaced by values, after minifying.
+//   - Minifying: only comments, indentation and spaces go. A line break stays wherever a semicolon could be
+//     inserted automatically, words are never renamed and constants never folded. The result is tokenized again and must give the same tokens.
+//   - ES2019: outputs that webpack 4 must read are checked for newer syntax (?. ?? ??= ||= &&= # 1_0 1n import()).
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.vector;
+import library.byte_span as spans;
+import library.build_text;
+import library.base64;
+import library.packed_module;
+import {browser_identifier} from library.browser_output;
+
+enum JsKind: u8 { End, Space, Comment, Word, Number, String, Template, Regex, Punctuator }
+
+struct JsToken { kind: JsKind; start: usize; end: usize; newline: bool; }
+
+struct JsLexer {
+    data: u8*;
+    length: usize;
+    at: usize;
+    depth: u32;                  // nesting of { }
+    templates: vector(u32);      // depths at which a } continues a template literal
+    last: JsKind;                // the last piece that was not space or a comment
+    last_start: usize;
+    last_end: usize;
+    failed: bool;
+    error_at: usize;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_lexer
+fn js_lexer(data: u8*, length: usize): JsLexer {
+    return { data: data, length: length, at: 0, depth: 0, templates: default, last: JsKind.End, last_start: 0,
+        last_end: 0, failed: false, error_at: 0 };
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_lexer_close
+fn js_lexer_close(lexer: JsLexer*): void { vector_dispose(&lexer.templates); }
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_word_byte
+fn js_word_byte(value: u8): bool {
+    return is_letter(value) || is_digit(value) || value == b'$' || value == b'_' || value >= 128;
+}
+
+// Longest punctuators first, so that the first match is the longest.
+var JsPunctuatorCount: usize = 57;
+var JsPunctuators: u8*[57] = {
+    ">>>=", "...", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=",
+    "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+    "^=", "**", "<<", ">>",
+    "{", "}", "(", ")", "[", "]", ";", ",", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "!", "~", "?", ":", ".",
+    "="
+};
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_is_punctuator
+fn js_is_punctuator(data: u8*, length: usize): bool {
+    for (var i: usize = 0; i < JsPunctuatorCount; i++) {
+        if bytes_equal(data, length, JsPunctuators[i]) { return true; }
+    }
+    return false;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_token_is
+fn js_token_is(lexer: JsLexer*, start: usize, end: usize, text: u8*): bool {
+    return bytes_equal(lexer.data + start, end - start, text);
+}
+
+// Whether a "/" here starts a regular expression rather than a division.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_regex_allowed
+fn js_regex_allowed(lexer: JsLexer*): bool {
+    var kind = lexer.last;
+    if kind == JsKind.End { return true; }
+    if kind == JsKind.Number || kind == JsKind.String || kind == JsKind.Regex || kind == JsKind.Template { return false; }
+    var start = lexer.last_start;
+    var end = lexer.last_end;
+    if kind == JsKind.Word {
+        var keywords: u8*[14] = {"return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case",
+            "do", "else", "yield", "await"};
+        for (var i: usize = 0; i < 14; i++) { if js_token_is(lexer, start, end, keywords[i]) { return true; } }
+        return false;
+    }
+    return !(js_token_is(lexer, start, end, ")") || js_token_is(lexer, start, end, "]") || js_token_is(lexer, start, end, "}"));
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_fail
+fn js_fail(lexer: JsLexer*, at: usize): void {
+    if !lexer.failed { lexer.failed = true; lexer.error_at = at; }
+    lexer.at = lexer.length;
+}
+
+// The rest of a template literal after ` or after the } that closes a ${: up to the closing ` or the next ${.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_template_part
+fn js_template_part(lexer: JsLexer*): void {
+    var data = lexer.data;
+    while lexer.at < lexer.length {
+        var value = data[lexer.at];
+        if value == b'\\' { lexer.at += 2; continue; }
+        if value == b'`' { lexer.at++; return; }
+        if value == b'$' && lexer.at + 1 < lexer.length && data[lexer.at + 1] == b'{' {
+            lexer.at += 2;
+            lexer.depth++;
+            if !vector_push(&lexer.templates, lexer.depth) { out_of_memory(); }
+            return;
+        }
+        lexer.at++;
+    }
+    js_fail(lexer, lexer.at);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_next
+fn js_next(lexer: JsLexer*, piece: JsToken*): bool {
+    var data = lexer.data;
+    var length = lexer.length;
+    var start = lexer.at;
+    piece.start = start;
+    piece.newline = false;
+    if start >= length { piece.kind = JsKind.End; piece.end = start; return false; }
+    var value = data[start];
+    if is_space(value) {
+        while lexer.at < length && is_space(data[lexer.at]) {
+            if data[lexer.at] == b'\n' || data[lexer.at] == b'\r' { piece.newline = true; }
+            lexer.at++;
+        }
+        piece.kind = JsKind.Space;
+        piece.end = lexer.at;
+        return true;
+    }
+    if value == b'/' && start + 1 < length && data[start + 1] == b'/' {
+        while lexer.at < length && data[lexer.at] != b'\n' && data[lexer.at] != b'\r' { lexer.at++; }
+        piece.kind = JsKind.Comment;
+        piece.end = lexer.at;
+        return true;
+    }
+    if value == b'/' && start + 1 < length && data[start + 1] == b'*' {
+        var close = bytes_find(data, length, start + 2, "*/", 2);
+        if close == length { js_fail(lexer, start); }
+        else { lexer.at = close + 2; }
+        piece.newline = bytes_find(data, lexer.at, start, "\n", 1) < lexer.at;
+        piece.kind = JsKind.Comment;
+        piece.end = lexer.at;
+        return true;
+    }
+    var kind = JsKind.Punctuator;
+    if value == b'"' || value == b'\'' {
+        kind = JsKind.String;
+        lexer.at++;
+        loop {
+            if lexer.at >= length { js_fail(lexer, start); break; }
+            var c = data[lexer.at];
+            if c == b'\\' { lexer.at += 2; continue; }
+            lexer.at++;
+            if c == value { break; }
+            if c == b'\n' { js_fail(lexer, start); break; }
+        }
+    } else if value == b'`' {
+        kind = JsKind.Template;
+        lexer.at++;
+        js_template_part(lexer);
+    } else if value == b'}' && lexer.templates.length != 0 && lexer.templates.data[lexer.templates.length - 1] == lexer.depth {
+        kind = JsKind.Template;
+        lexer.templates.length--;
+        lexer.depth--;
+        lexer.at++;
+        js_template_part(lexer);
+    } else if is_digit(value) || (value == b'.' && start + 1 < length && is_digit(data[start + 1])) {
+        kind = JsKind.Number;
+        lexer.at++;
+        while lexer.at < length {
+            var c = data[lexer.at];
+            if js_word_byte(c) || c == b'.' { lexer.at++; continue; }
+            // An exponent's sign: 1e-7, 2E+3 (not 0x1e-1, which is a subtraction).
+            var previous = data[lexer.at - 1];
+            if (c == b'+' || c == b'-') && (previous == b'e' || previous == b'E') && !(data[start] == b'0' && start + 1 < length
+                && (data[start + 1] == b'x' || data[start + 1] == b'X')) {
+                lexer.at++;
+                continue;
+            }
+            break;
+        }
+    } else if js_word_byte(value) || value == b'\\' {
+        kind = JsKind.Word;
+        while lexer.at < length && (js_word_byte(data[lexer.at]) || data[lexer.at] == b'\\') { lexer.at++; }
+    } else if value == b'/' && js_regex_allowed(lexer) {
+        kind = JsKind.Regex;
+        lexer.at++;
+        var in_class = false;
+        loop {
+            if lexer.at >= length { js_fail(lexer, start); break; }
+            var c = data[lexer.at];
+            if c == b'\\' { lexer.at += 2; continue; }
+            if c == b'\n' { js_fail(lexer, start); break; }
+            lexer.at++;
+            if c == b'[' { in_class = true; }
+            else if c == b']' { in_class = false; }
+            else if c == b'/' && !in_class { break; }
+        }
+        while lexer.at < length && js_word_byte(data[lexer.at]) { lexer.at++; }
+    } else if value == b'#' {
+        lexer.at++;
+    } else {
+        var matched = false;
+        for (var i: usize = 0; i < JsPunctuatorCount; i++) {
+            var punctuator = JsPunctuators[i];
+            var count = spans.text_length(punctuator);
+            if start + count <= length && spans.bytes_equal(data + start, punctuator, count) {
+                // "?." before a digit is "?" followed by a number (a ? .5 : 1).
+                if count == 2 && punctuator[0] == b'?' && punctuator[1] == b'.' && start + 2 < length && is_digit(data[start + 2]) {
+                    continue;
+                }
+                lexer.at = start + count;
+                matched = true;
+                break;
+            }
+        }
+        if !matched { js_fail(lexer, start); }
+        if matched && value == b'{' { lexer.depth++; }
+        if matched && value == b'}' { lexer.depth--; }
+    }
+    piece.kind = kind;
+    piece.end = lexer.at;
+    lexer.last = kind;
+    lexer.last_start = start;
+    lexer.last_end = lexer.at;
+    return true;
+}
+
+// Ends the build with the line and the text where the lexer gave up (an unfinished string, comment, template or
+// regular expression, or a character JavaScript does not have).
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_report
+fn js_report(path: u8*, lexer: JsLexer*): void {
+    var line: usize = 1;
+    var line_start: usize = 0;
+    for (var at: usize = 0; at < lexer.error_at && at < lexer.length; at++) {
+        if lexer.data[at] == b'\n' { line++; line_start = at + 1; }
+    }
+    var line_end = line_start;
+    while line_end < lexer.length && lexer.data[line_end] != b'\n' && line_end - line_start < 160 { line_end++; }
+    var message: ByteBuffer = default;
+    text_add(&message, path);
+    text_add(&message, ": cannot read the JavaScript in line ");
+    text_add_unsigned(&message, line);
+    text_add(&message, " column ");
+    text_add_unsigned(&message, lexer.error_at - line_start + 1);
+    text_add(&message, ":\n  ");
+    text_add_bytes(&message, lexer.data + line_start, line_end - line_start);
+    fail(message.data, null);
+}
+
+// The significant tokens of a text, as (start, end) pairs, for comparing two texts.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_significant
+fn js_significant(data: u8*, length: usize, path: u8*, out: vector(usize)*): void {
+    var lexer = js_lexer(data, length);
+    defer js_lexer_close(&lexer);
+    var piece: JsToken = default;
+    while js_next(&lexer, &piece) {
+        if piece.kind == JsKind.Space || piece.kind == JsKind.Comment { continue; }
+        if !vector_push(out, piece.start) || !vector_push(out, piece.end) { out_of_memory(); }
+    }
+    if lexer.failed { js_report(path, &lexer); }
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_ends_expression
+fn js_ends_expression(kind: JsKind, data: u8*, start: usize, end: usize): bool {
+    if kind == JsKind.Word || kind == JsKind.Number || kind == JsKind.String || kind == JsKind.Regex || kind == JsKind.Template {
+        return true;
+    }
+    var text = data + start;
+    var count = end - start;
+    return bytes_equal(text, count, ")") || bytes_equal(text, count, "]") || bytes_equal(text, count, "}")
+        || bytes_equal(text, count, "++") || bytes_equal(text, count, "--");
+}
+
+// Tokens before which a line break never makes a statement end: closing and separating punctuation and the
+// operators that only stand between two operands.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_continues_strictly
+fn js_continues_strictly(kind: JsKind, data: u8*, start: usize, end: usize): bool {
+    if kind != JsKind.Punctuator { return false; }
+    var text = data + start;
+    var count = end - start;
+    if count == 2 && text[0] == b'+' && text[1] == b'+' { return false; }
+    if count == 2 && text[0] == b'-' && text[1] == b'-' { return false; }
+    var first = text[0];
+    if count == 1 && (first == b'(' || first == b'[' || first == b'{' || first == b'+' || first == b'-' || first == b'!'
+        || first == b'~') {
+        return false;
+    }
+    if count == 3 && first == b'.' { return false; }   // ...
+    return true;
+}
+
+// Also "(", "[", "+", "-" and templates, before which a line break after an operand inserts no semicolon either.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_continues
+fn js_continues(kind: JsKind, data: u8*, start: usize, end: usize): bool {
+    if kind == JsKind.Template { return true; }
+    if js_continues_strictly(kind, data, start, end) { return true; }
+    if kind != JsKind.Punctuator || end - start != 1 { return false; }
+    var first = data[start];
+    return first == b'(' || first == b'[' || first == b'+' || first == b'-';
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_needs_line_break
+fn js_needs_line_break(previous: JsToken*, current: JsToken*, data: u8*): bool {
+    if !js_ends_expression(previous.kind, data, previous.start, previous.end) { return false; }
+    // After a word (return, break, continue, throw, yield, async, let...) or a postfix ++ --, keep the break
+    // unless what follows can only continue the statement.
+    var strict = previous.kind == JsKind.Word || (previous.kind == JsKind.Punctuator && previous.end - previous.start == 2);
+    if strict { return !js_continues_strictly(current.kind, data, current.start, current.end); }
+    return !js_continues(current.kind, data, current.start, current.end);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_needs_space
+fn js_needs_space(previous: JsToken*, current: JsToken*, data: u8*): bool {
+    var a = previous.kind;
+    var b = current.kind;
+    var first = data[current.start];
+    var last = data[previous.end - 1];
+    var word_a = a == JsKind.Word || a == JsKind.Number;
+    var word_b = b == JsKind.Word || b == JsKind.Number;
+    if word_a && word_b { return true; }
+    if a == JsKind.Regex && word_b { return true; }
+    if a == JsKind.Number && first == b'.' { return true; }
+    if last == b'/' && (first == b'/' || first == b'*') { return true; }
+    if last == b'<' && first == b'!' { return true; }
+    if last == b'-' && first == b'>' { return true; }
+    if a == JsKind.Punctuator && (b == JsKind.Punctuator || b == JsKind.Regex) {
+        // Would the two run together into a longer punctuator?
+        var joined: u8[8];
+        var count_a = previous.end - previous.start;
+        var count_b = current.end - current.start;
+        if count_a + count_b <= 8 {
+            copy(&joined[0], data + previous.start, count_a);
+            copy(&joined[0] + count_a, data + current.start, count_b);
+            for (var extra: usize = 1; extra <= count_b; extra++) {
+                if js_is_punctuator(&joined[0], count_a + extra) { return true; }
+            }
+        }
+    }
+    if a == JsKind.Punctuator && b == JsKind.Number && last == b'.' { return true; }
+    return false;
+}
+
+// Drops comments and the spaces that separate nothing (see the top of this file).
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_minify
+fn js_minify(data: u8*, length: usize, path: u8*, out: ByteBuffer*): void {
+    var lexer = js_lexer(data, length);
+    defer js_lexer_close(&lexer);
+    var piece: JsToken = default;
+    var previous: JsToken = { kind: JsKind.End, start: 0, end: 0, newline: false };
+    var line_break = false;
+    var start = out.length;
+    while js_next(&lexer, &piece) {
+        if piece.kind == JsKind.Space || piece.kind == JsKind.Comment {
+            if piece.newline { line_break = true; }
+            continue;
+        }
+        if previous.kind != JsKind.End {
+            if line_break && js_needs_line_break(&previous, &piece, data) { text_add_byte(out, b'\n'); }
+            else if js_needs_space(&previous, &piece, data) { text_add_byte(out, b' '); }
+        }
+        text_add_bytes(out, data + piece.start, piece.end - piece.start);
+        previous = piece;
+        line_break = false;
+    }
+    if lexer.failed { js_report(path, &lexer); }
+    // The same tokens, in the same order?
+    var before: vector(usize) = default;
+    defer vector_dispose(&before);
+    var after: vector(usize) = default;
+    defer vector_dispose(&after);
+    js_significant(data, length, path, &before);
+    js_significant(out.data + start, out.length - start, path, &after);
+    var same = before.length == after.length;
+    for (var i: usize = 0; same && i < before.length; i += 2) {
+        var count = before.data[i + 1] - before.data[i];
+        same = count == after.data[i + 1] - after.data[i]
+            && spans.bytes_equal(data + before.data[i], out.data + start + after.data[i], count);
+    }
+    if !same { fail("minifying changed the tokens of ", path); }
+}
+
+// The script without the lines that hold nothing but a comment (the readable outputs keep their code as written,
+// without the notes of the bridge and the templates, whose sources keep them). Comments that start with /*! stay, and
+// so does every comment beside code. The significant tokens must stay the same, as for js_minify.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_strip_comment_lines
+fn js_strip_comment_lines(data: u8*, length: usize, path: u8*, out: ByteBuffer*): void {
+    var lexer = js_lexer(data, length);
+    defer js_lexer_close(&lexer);
+    var piece: JsToken = default;
+    var start = out.length;
+    var copied: usize = 0;
+    while js_next(&lexer, &piece) {
+        if piece.kind != JsKind.Comment { continue; }
+        if piece.end - piece.start >= 3 && data[piece.start + 1] == b'*' && data[piece.start + 2] == b'!' { continue; }
+        // The comment's line: only spaces before it and after it.
+        var line = piece.start;
+        while line > 0 && (data[line - 1] == b' ' || data[line - 1] == b'\t') { line--; }
+        if line > 0 && data[line - 1] != b'\n' { continue; }
+        var end = piece.end;
+        while end < length && (data[end] == b' ' || data[end] == b'\t' || data[end] == b'\r') { end++; }
+        if end < length && data[end] != b'\n' { continue; }
+        if end < length { end++; }
+        if line < copied { continue; }
+        text_add_bytes(out, data + copied, line - copied);
+        copied = end;
+    }
+    if lexer.failed { js_report(path, &lexer); }
+    text_add_bytes(out, data + copied, length - copied);
+    var before: vector(usize) = default;
+    defer vector_dispose(&before);
+    var after: vector(usize) = default;
+    defer vector_dispose(&after);
+    js_significant(data, length, path, &before);
+    js_significant(out.data + start, out.length - start, path, &after);
+    var same = before.length == after.length;
+    for (var i: usize = 0; same && i < before.length; i += 2) {
+        var count = before.data[i + 1] - before.data[i];
+        same = count == after.data[i + 1] - after.data[i]
+            && spans.bytes_equal(data + before.data[i], out.data + start + after.data[i], count);
+    }
+    if !same { fail("dropping the comment lines changed the tokens of ", path); }
+}
+
+// Newer syntax than ES2019 in an output that webpack 4 must parse.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_check_es2019
+fn js_check_es2019(data: u8*, length: usize, path: u8*): void {
+    var lexer = js_lexer(data, length);
+    defer js_lexer_close(&lexer);
+    var piece: JsToken = default;
+    var previous: JsToken = default;
+    while js_next(&lexer, &piece) {
+        if piece.kind == JsKind.Space || piece.kind == JsKind.Comment { continue; }
+        var text = data + piece.start;
+        var count = piece.end - piece.start;
+        var bad: u8* = null;
+        if piece.kind == JsKind.Punctuator {
+            if bytes_equal(text, count, "?.") || bytes_equal(text, count, "??") || bytes_equal(text, count, "??=")
+                || bytes_equal(text, count, "||=") || bytes_equal(text, count, "&&=") {
+                bad = "an ES2020 or ES2021 operator";
+            }
+            if bytes_equal(text, count, "#") { bad = "a private name"; }
+            if previous.kind == JsKind.Word && bytes_equal(data + previous.start, previous.end - previous.start, "import")
+                && (bytes_equal(text, count, ".") || bytes_equal(text, count, "(")) {
+                bad = "import.meta or import()";
+            }
+        }
+        if piece.kind == JsKind.Number {
+            if bytes_find(text, count, 0, "_", 1) < count { bad = "a numeric separator"; }
+            if text[count - 1] == b'n' && !(count > 1 && (text[1] == b'x' || text[1] == b'X')) { bad = "a BigInt literal"; }
+        }
+        if bad != null {
+            var message: ByteBuffer = default;
+            text_add(&message, path);
+            text_add(&message, " must be ES2019 (webpack 4 reads it), but has ");
+            text_add(&message, bad);
+            text_add(&message, " at byte ");
+            text_add_unsigned(&message, piece.start);
+            text_add(&message, ": ");
+            text_add_bytes(&message, text, count < 40 ? count : 40);
+            fail(message.data, null);
+        }
+        previous = piece;
+    }
+    if lexer.failed { js_report(path, &lexer); }
+}
+
+// A JavaScript string literal with the text: "...", escaped like JSON.stringify.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_string_literal
+fn js_string_literal(out: ByteBuffer*, data: u8*, length: usize): void {
+    var hex = "0123456789abcdef";
+    text_add_byte(out, b'"');
+    for (var at: usize = 0; at < length; at++) {
+        var value = data[at];
+        if value == b'"' { text_add(out, "\\\""); }
+        else if value == b'\\' { text_add(out, "\\\\"); }
+        else if value == b'\n' { text_add(out, "\\n"); }
+        else if value == b'\r' { text_add(out, "\\r"); }
+        else if value == b'\t' { text_add(out, "\\t"); }
+        else if value < 32 {
+            text_add(out, "\\u00");
+            text_add_byte(out, hex[value >> 4]);
+            text_add_byte(out, hex[value & 15]);
+        } else if value == 226 && at + 2 < length && data[at + 1] == 128 && (data[at + 2] == 168 || data[at + 2] == 169) {
+            // U+2028 and U+2029 end lines in older engines' strings.
+            text_add(out, data[at + 2] == 168 ? "\\u2028" : "\\u2029");
+            at += 2;
+        } else {
+            text_add_byte(out, value);
+        }
+    }
+    text_add_byte(out, b'"');
+}
+
+// ----- Linking
+
+struct JsModule {
+    path: ByteBuffer;           // file it came from
+    variable: ByteBuffer;       // the variable that holds its exports in the output
+    body: ByteBuffer;           // the source without its import and export statements
+    imports: vector(u8*);       // per import statement: the resolved path of the module
+    import_locals: vector(u8*); // local, exported, module path: three entries per imported name
+    exports: vector(u8*);       // local, exported: two entries per exported name
+}
+
+struct JsLinker {
+    read: function(bool, u8*, ByteBuffer*);
+    loading: vector(u8*);       // borrowed names in the active chain
+    library: ByteBuffer;        // directory of Tower's JavaScript library (library/js)
+    modules: vector(JsModule*); // dependencies first, the entry last
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_module_dispose
+fn js_module_dispose(m: JsModule*): void {
+    bytes_dispose(&m.path);
+    bytes_dispose(&m.variable);
+    bytes_dispose(&m.body);
+    names_dispose(&m.imports);
+    names_dispose(&m.import_locals);
+    names_dispose(&m.exports);
+    free(m);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_linker_close
+fn js_linker_close(linker: JsLinker*): void {
+    foreach (var m in &linker.modules) { js_module_dispose(m); }
+    vector_dispose(&linker.modules);
+    vector_dispose(&linker.loading);
+    bytes_dispose(&linker.library);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_find_module
+fn js_find_module(linker: JsLinker*, path: u8*): JsModule* {
+    foreach (var m in &linker.modules) { if text_equal(m.path.data, path) { return m; } }
+    return null;
+}
+
+// The path of the file that `spec` (a string literal's contents) names from `importer`.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_resolve
+fn js_resolve(linker: JsLinker*, importer: u8*, spec: u8*, out: ByteBuffer*): void {
+    if text_starts(spec, "tower:js/") {
+        path_join(out, linker.library.data, spec + 9);
+        return;
+    }
+    if text_starts(spec, "./") {
+        var directory: ByteBuffer = default;
+        defer bytes_dispose(&directory);
+        path_directory(&directory, importer);
+        path_join(out, directory.data, spec + 2);
+        return;
+    }
+    var message: ByteBuffer = default;
+    text_add(&message, importer);
+    text_add(&message, ": imports must be \"tower:js/...\" or \"./...\", not ");
+    fail(message.data, spec);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_variable_name
+fn js_variable_name(out: ByteBuffer*, path: u8*): void {
+    text_set(out, "$module_");
+    var name = path_name(path);
+    for (var at: usize = 0; name[at] != 0 && name[at] != b'.'; at++) {
+        text_add_byte(out, js_word_byte(name[at]) && name[at] < 128 ? name[at] : b'_');
+    }
+}
+
+struct JsCursor { lexer: JsLexer; piece: JsToken; }
+
+// The next significant piece.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_cursor_next
+fn js_cursor_next(c: JsCursor*): bool {
+    while js_next(&c.lexer, &c.piece) {
+        if c.piece.kind != JsKind.Space && c.piece.kind != JsKind.Comment { return true; }
+    }
+    return false;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_cursor_is
+fn js_cursor_is(c: JsCursor*, text: u8*): bool {
+    return bytes_equal(c.lexer.data + c.piece.start, c.piece.end - c.piece.start, text);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_cursor_text
+fn js_cursor_text(c: JsCursor*): u8* {
+    return text_copy_bytes(c.lexer.data + c.piece.start, c.piece.end - c.piece.start);
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_syntax_error
+fn js_syntax_error(path: u8*, what: u8*): void {
+    var message: ByteBuffer = default;
+    text_add(&message, path);
+    text_add(&message, ": ");
+    fail(message.data, what);
+}
+
+// `{ a, b as c }`: the cursor is on "{"; appends (first, second) pairs: (a, a), (b, c).
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_read_names
+fn js_read_names(c: JsCursor*, path: u8*, pairs: vector(u8*)*): void {
+    loop {
+        if !js_cursor_next(c) { js_syntax_error(path, "unfinished { } of an import or export"); }
+        if js_cursor_is(c, "}") { return; }
+        if c.piece.kind != JsKind.Word { js_syntax_error(path, "only names may be listed in an import or export"); }
+        var first = js_cursor_text(c);
+        var second = text_copy(first);
+        if !js_cursor_next(c) { js_syntax_error(path, "unfinished import or export"); }
+        if js_cursor_is(c, "as") {
+            free(second);
+            if !js_cursor_next(c) || c.piece.kind != JsKind.Word { js_syntax_error(path, "a name must follow as"); }
+            second = js_cursor_text(c);
+            if !js_cursor_next(c) { js_syntax_error(path, "unfinished import or export"); }
+        }
+        if !vector_push(pairs, first) || !vector_push(pairs, second) { out_of_memory(); }
+        if js_cursor_is(c, "}") { return; }
+        if !js_cursor_is(c, ",") { js_syntax_error(path, "expected , or } in an import or export"); }
+    }
+}
+
+// Reads a module and the modules it imports (once each), dependencies first.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_load
+fn js_load(linker: JsLinker*, path: u8*): JsModule* {
+    var known = js_find_module(linker, path);
+    if known != null { return known; }
+    foreach (var name in &linker.loading) {
+        if text_equal(name, path) { fail("circular JavaScript import of ", path); }
+    }
+    if linker.loading.length >= 256 { fail("JavaScript import chain too deep at ", path); }
+    if !vector_push(&linker.loading, path) { out_of_memory(); }
+    var m = alloc(JsModule, 1);
+    if m == null { out_of_memory(); }
+    *m = default;
+    text_set(&m.path, path);
+    js_variable_name(&m.variable, path);
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    if linker.read == null || !linker.read(path, &source) { fail("cannot read ", path); }
+    var c: JsCursor = { lexer: js_lexer(source.data, source.length), piece: default };
+    defer js_lexer_close(&c.lexer);
+    var copied: usize = 0;
+    var pending: vector(u8*) = default;     // import specs in order, resolved below
+    defer names_dispose(&pending);
+    var pending_names: vector(u8*) = default;
+    defer names_dispose(&pending_names);
+    // A statement starts at the beginning, or after ; or } at the top level.
+    var statement_start = true;
+    while js_cursor_next(&c) {
+        var starts = statement_start;
+        statement_start = c.lexer.depth == 0 && (js_cursor_is(&c, ";") || js_cursor_is(&c, "}"));
+        var statement = c.piece.start;
+        if !starts || c.lexer.depth != 0 || c.piece.kind != JsKind.Word { continue; }
+        var is_import = js_cursor_is(&c, "import");
+        var is_export = js_cursor_is(&c, "export");
+        if !is_import && !is_export { continue; }
+        if !js_cursor_next(&c) { js_syntax_error(path, "unfinished import or export"); }
+        if is_import && (js_cursor_is(&c, ".") || js_cursor_is(&c, "(")) { continue; }   // import.meta, import()
+        var names: vector(u8*) = default;
+        defer names_dispose(&names);
+        var spec: u8* = null;
+        if js_cursor_is(&c, "{") {
+            js_read_names(&c, path, &names);
+            if !js_cursor_next(&c) { js_syntax_error(path, "unfinished import or export"); }
+        } else if !(is_import && c.piece.kind == JsKind.String) {
+            js_syntax_error(path, "supported forms: import { a, b as c } from \"...\"; export { a, b as c };");
+        }
+        if is_import {
+            if c.piece.kind != JsKind.String {
+                if !js_cursor_is(&c, "from") || !js_cursor_next(&c) || c.piece.kind != JsKind.String {
+                    js_syntax_error(path, "an import needs from \"...\"");
+                }
+            }
+            spec = text_copy_bytes(c.lexer.data + c.piece.start + 1, c.piece.end - c.piece.start - 2);
+            if !js_cursor_next(&c) { js_syntax_error(path, "unfinished import"); }
+        }
+        if !js_cursor_is(&c, ";") { js_syntax_error(path, "an import or export must end with ;"); }
+        statement_start = true;
+        text_add_bytes(&m.body, source.data + copied, statement - copied);
+        copied = c.piece.end;
+        if is_import {
+            if !vector_push(&pending, spec) { out_of_memory(); }
+            // (exported, local) pairs, tagged with the index of their import statement.
+            for (var i: usize = 0; i < names.length; i += 2) {
+                if !vector_push(&pending_names, text_copy(names.data[i + 1])) || !vector_push(&pending_names, text_copy(names.data[i]))
+                    || !vector_push(&pending_names, text_copy(spec)) {
+                    out_of_memory();
+                }
+            }
+        } else {
+            for (var i: usize = 0; i < names.length; i++) {
+                if !vector_push(&m.exports, text_copy(names.data[i])) { out_of_memory(); }
+            }
+        }
+    }
+    if c.lexer.failed { js_report(path, &c.lexer); }
+    text_add_bytes(&m.body, source.data + copied, source.length - copied);
+    // Load what it imports first, so that dependencies come before their importers.
+    var resolved: ByteBuffer = default;
+    defer bytes_dispose(&resolved);
+    foreach (var spec in &pending) {
+        js_resolve(linker, path, spec, &resolved);
+        var dependency = js_load(linker, resolved.data);
+        if !vector_push(&m.imports, text_copy(dependency.path.data)) { out_of_memory(); }
+    }
+    for (var i: usize = 0; i < pending_names.length; i += 3) {
+        js_resolve(linker, path, pending_names.data[i + 2], &resolved);
+        if !vector_push(&m.import_locals, text_copy(pending_names.data[i])) || !vector_push(&m.import_locals, text_copy(pending_names.data[i + 1]))
+            || !vector_push(&m.import_locals, text_copy(resolved.data)) {
+            out_of_memory();
+        }
+    }
+    // Different directories can contain a module with the same basename.
+    var i: usize = 0;
+    while i < linker.modules.length {
+        if text_equal(m.variable.data, linker.modules.data[i].variable.data) {
+            text_add_byte(&m.variable, b'_');
+            i = 0;
+        } else { i++; }
+    }
+    linker.loading.length--;
+    if !vector_push(&linker.modules, m) { out_of_memory(); }
+    return m;
+}
+
+// `var local = $module_x.exported;` for each imported name.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_import_bindings
+fn js_import_bindings(linker: JsLinker*, m: JsModule*, out: ByteBuffer*): void {
+    for (var i: usize = 0; i < m.import_locals.length; i += 3) {
+        var dependency = js_find_module(linker, m.import_locals.data[i + 2]);
+        var exported = m.import_locals.data[i + 1];
+        var found = false;
+        for (var e: usize = 0; e < dependency.exports.length; e += 2) {
+            if text_equal(dependency.exports.data[e + 1], exported) { found = true; }
+        }
+        if !found {
+            var message: ByteBuffer = default;
+            text_add(&message, m.path.data);
+            text_add(&message, " imports ");
+            text_add(&message, exported);
+            text_add(&message, ", which ");
+            text_add(&message, dependency.path.data);
+            fail(message.data, " does not export");
+        }
+        text_add(out, "var ");
+        text_add(out, m.import_locals.data[i]);
+        text_add(out, " = ");
+        text_add(out, dependency.variable.data);
+        text_add(out, ".");
+        text_add(out, exported);
+        text_add(out, ";\n");
+    }
+}
+
+enum JsFormat: u8 { Module, CommonJs, Script }
+
+// The linked program: each dependency in a function scope, then the entry's own code, with its exports in the
+// form of the format. A script with a global name assigns the exports to it; one without has no exports.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_link
+fn js_link(linker: JsLinker*, entry: u8*, format: JsFormat, global_name: u8*, out: ByteBuffer*): void {
+    var main = js_load(linker, entry);
+    var code: ByteBuffer = default;
+    defer bytes_dispose(&code);
+    foreach (var m in &linker.modules) {
+        if m == main { continue; }
+        text_add(&code, "var ");
+        text_add(&code, m.variable.data);
+        text_add(&code, " = (function () {\n");
+        js_import_bindings(linker, m, &code);
+        text_add_buffer(&code, &m.body);
+        text_add(&code, "\nreturn {");
+        for (var e: usize = 0; e < m.exports.length; e += 2) {
+            text_add(&code, e == 0 ? " " : ", ");
+            text_add(&code, m.exports.data[e + 1]);
+            text_add(&code, ": ");
+            text_add(&code, m.exports.data[e]);
+        }
+        text_add(&code, " };\n})();\n");
+    }
+    js_import_bindings(linker, main, &code);
+    text_add_buffer(&code, &main.body);
+    text_add(&code, "\n");
+    var exports = &main.exports;
+    if format == JsFormat.Module {
+        text_add_buffer(out, &code);
+        if exports.length != 0 {
+            text_add(out, "export {");
+            for (var e: usize = 0; e < exports.length; e += 2) {
+                text_add(out, e == 0 ? " " : ", ");
+                text_add(out, exports.data[e]);
+                if !text_equal(exports.data[e], exports.data[e + 1]) {
+                    text_add(out, " as ");
+                    text_add(out, exports.data[e + 1]);
+                }
+            }
+            text_add(out, " };\n");
+        }
+        return;
+    }
+    // CommonJS and scripts: an exports object with "__esModule" first (not enumerable), by which bundlers know a
+    // converted ES module, then the exports in their order.
+    var object: ByteBuffer = default;
+    defer bytes_dispose(&object);
+    if exports.length != 0 {
+        text_add(&object, "var $exports = Object.defineProperty({}, \"__esModule\", { value: true });\n");
+        for (var e: usize = 0; e < exports.length; e += 2) {
+            text_add(&object, "$exports.");
+            text_add(&object, exports.data[e + 1]);
+            text_add(&object, " = ");
+            text_add(&object, exports.data[e]);
+            text_add(&object, ";\n");
+        }
+    }
+    text_add(out, "\"use strict\";\n");
+    if format == JsFormat.CommonJs {
+        text_add_buffer(out, &code);
+        text_add_buffer(out, &object);
+        if exports.length != 0 { text_add(out, "module.exports = $exports;\n"); }
+        return;
+    }
+    if global_name != null {
+        text_add(out, "var ");
+        text_add(out, global_name);
+        text_add(out, " = (function () {\n");
+    } else {
+        if exports.length != 0 { fail(entry, " exports names, but its script has no global name"); }
+        text_add(out, "(function () {\n");
+    }
+    text_add_buffer(out, &code);
+    text_add_buffer(out, &object);
+    if global_name != null && exports.length != 0 { text_add(out, "return $exports;\n"); }
+    text_add(out, "})();\n");
+}
+
+// Replaces each word $build_<name> by its value; `names` and `values` hold pairs as parallel lists.
+// A placeholder without a value ends the build.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower js_substitute
+fn js_substitute(data: u8*, length: usize, path: u8*, names: vector(u8*)*, values: vector(ByteBuffer*)*, out: ByteBuffer*): void {
+    var lexer = js_lexer(data, length);
+    defer js_lexer_close(&lexer);
+    var piece: JsToken = default;
+    var copied: usize = 0;
+    while js_next(&lexer, &piece) {
+        if piece.kind != JsKind.Word || piece.end - piece.start < 8 || !spans.bytes_equal(data + piece.start, "$build_", 7) { continue; }
+        var found = false;
+        for (var i: usize = 0; i < names.length; i++) {
+            if bytes_equal(data + piece.start, piece.end - piece.start, names.data[i]) {
+                text_add_bytes(out, data + copied, piece.start - copied);
+                text_add_buffer(out, values.data[i]);
+                copied = piece.end;
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            var message: ByteBuffer = default;
+            text_add(&message, path);
+            text_add(&message, ": no value for ");
+            text_add_bytes(&message, data + piece.start, piece.end - piece.start);
+            fail(message.data, null);
+        }
+    }
+    if lexer.failed { js_report(path, &lexer); }
+    text_add_bytes(out, data + copied, length - copied);
+}
+
+// How often `needle` occurs.
+// h264-mp4-encoder 2.0.0 scripts/build/javascript.tower text_count
+fn text_count(data: u8*, length: usize, needle: u8*): usize {
+    var count: usize = 0;
+    var needle_length = spans.text_length(needle);
+    if needle_length == 0 { return 0; }
+    var at = bytes_find(data, length, 0, needle, needle_length);
+    while at < length {
+        count++;
+        at = bytes_find(data, length, at + needle_length, needle, needle_length);
+    }
+    return count;
+}
+
+// A template linked into one program text in the given format, minified when asked.
+// h264-mp4-encoder 2.0.0 scripts/build/package_files.tower script_program
+fn js_program(read: function(bool, u8*, ByteBuffer*), library: u8*, template: u8*, format: JsFormat, global_name: u8*, minify: bool, out: ByteBuffer*): void {
+    var linker: JsLinker = default;
+    linker.read = read;
+    defer js_linker_close(&linker);
+    text_set(&linker.library, library);
+    var linked: ByteBuffer = default;
+    defer bytes_dispose(&linked);
+    js_link(&linker, template, format, global_name, &linked);
+    text_clear(out);
+    if minify {
+        js_minify(linked.data, linked.length, template, out);
+        text_add_byte(out, b'\n');
+    } else {
+        js_strip_comment_lines(linked.data, linked.length, template, out);
+    }
+}
+
+struct Placeholders { names: vector(u8*); values: vector(ByteBuffer*); }
+
+// h264-mp4-encoder 2.0.0 scripts/build/package_files.tower placeholders_set
+fn placeholders_set(p: Placeholders*, name: u8*, value: ByteBuffer*): void {
+    var copy = alloc(ByteBuffer, 1);
+    if copy == null { out_of_memory(); }
+    *copy = default;
+    text_add_buffer(copy, value);
+    if !vector_push(&p.names, text_copy(name)) || !vector_push(&p.values, copy) { out_of_memory(); }
+}
+
+// h264-mp4-encoder 2.0.0 scripts/build/package_files.tower placeholders_dispose
+fn placeholders_dispose(p: Placeholders*): void {
+    names_dispose(&p.names);
+    foreach (var value in &p.values) { bytes_dispose(value); free(value); }
+    vector_dispose(&p.values);
+}
+
+// A module as a JavaScript string literal: base91 of its DEFLATE data (embedded_text), or with `compress` false plain
+// base64 (the decoder itself).
+// h264-mp4-encoder 2.0.0 scripts/build/package_files.tower embedded_literal
+fn js_embedded_literal(data: ByteBuffer*, compress: bool, out: ByteBuffer*): void {
+    var encoded: ByteBuffer = default;
+    defer bytes_dispose(&encoded);
+    if compress {
+        embedded_text(data.data, data.length, &encoded);
+    } else {
+        var length = base64_encoded_length(data.length);
+        text_reserve(&encoded, length);
+        encoded.length = base64_encode(encoded.data, data.data, data.length);
+        encoded.data[encoded.length] = 0;
+    }
+    text_clear(out);
+    js_string_literal(out, encoded.data, encoded.length);
+}
+
+// These writers generate source for js_program. Any expression parameters are trusted
+// JavaScript supplied by the build, for example a numeric constant or a placeholder.
+fn js_quote(out: ByteBuffer*, s: u8*): void { js_string_literal(out, s, spans.text_length(s)); }
+
+fn js_worker_adapter(out: ByteBuffer*, connector: u8*, memory: u8*, configure: u8*, argument: u8*): void {
+    text_set(out, "import { configureWorker } from \"tower:js/worker.mjs\";\nconfigureWorker({connectorSection:");
+    js_quote(out, connector);
+    text_add(out, ", memorySection:");
+    js_quote(out, memory);
+    text_add(out, ", passExports:true");
+    if configure != null {
+        text_add(out, ",\n    configure: function(bridge) {\n        if (bridge.exports[");
+        js_quote(out, configure);
+        text_add(out, "]) bridge.call(");
+        js_quote(out, configure);
+        if argument != null { text_add(out, ", "); text_add(out, argument); }
+        text_add(out, ");\n    }");
+    }
+    text_add(out, "});\n");
+}
+
+fn js_register_wasm(out: ByteBuffer*, prefix: u8*, version: u8*, suffix: u8*, name: u8*, wasm: u8*): void {
+    text_set(out, "globalThis[Symbol.for(");
+    js_quote(out, prefix);
+    text_add(out, " + ");
+    text_add(out, version);
+    text_add(out, " + ");
+    js_quote(out, suffix);
+    text_add(out, ")] = { name: ");
+    js_quote(out, name);
+    text_add(out, ", wasm: ");
+    text_add(out, wasm);
+    text_add(out, " };\n");
+}
+
+fn js_commonjs_alias(out: ByteBuffer*, module: u8*): void {
+    text_add(out, "module.exports = require(");
+    js_quote(out, module);
+    text_add(out, ");\n");
+}
+
+// Keep this form visible to bundlers that discover assets by syntax.
+fn js_asset_url(out: ByteBuffer*, relative: u8*): void {
+    text_set(out, "new URL(");
+    js_quote(out, relative);
+    text_add(out, ", import.meta.url)");
+}
+
+// Strict-mode module bindings and the lexical names used in the factory template.
+fn js_factory_name(name: u8*): bool {
+    if !browser_identifier(name) { return false; }
+    var reserved = "arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield";
+    var internal = "Object undefined start early packedLibrary index_default __proto__ __esModule";
+    var length = spans.text_length(name);
+    return !word_listed(reserved, name, length) && !word_listed(internal, name, length);
+}
+
+// A factory observes the listed property getters, once each, before awaiting
+// the payload. forward_options also passes the original object to the callee.
+struct JsPackedFactory {
+    name: u8*;
+    entry: u8*;
+    keys: u8**;
+    count: usize;
+    optional: bool;
+    forward_options: bool;
+}
+
+// h264-mp4-encoder 2.0.0 scripts/entry.js early
+// h264-mp4-encoder 2.0.0 scripts/entry.js createH264MP4Encoder
+// h264-mp4-encoder 2.0.0 scripts/entry.js createH264MP4WorkerEncoder
+fn js_packed_entry(out: ByteBuffer*, name: u8*, entry: u8*, memory: u8*, factories: JsPackedFactory*, count: usize): void {
+    if factories == null || count == 0 { fail("a packed library needs at least one factory", null); }
+    text_set(out, "import { packedLibrary } from \"tower:js/packed.mjs\";\n\nvar start = packedLibrary({\n  name: ");
+    js_quote(out, name);
+    text_add(out, ",\n  entry: ");
+    js_quote(out, entry);
+    text_add(out, ",\n  memorySection: ");
+    js_quote(out, memory);
+    text_add(out, ",\n  version: $build_version,\n  decoderText: $build_decoder,\n  program: $build_glue,\n  wasm: $build_wasm\n});\n");
+    text_add(out, "function early(options, names) {\n  var values = Object.create(null);\n");
+    text_add(out, "  for (var i = 0; i < names.length; i++) values[names[i]] = options[names[i]];\n  return values;\n}\n");
+    var names: ByteBuffer = default;
+    defer bytes_dispose(&names);
+    for (var i: usize = 0; i < count; i++) {
+        var factory = &factories[i];
+        if !js_factory_name(factory.name) { fail("invalid factory identifier ", factory.name); }
+        for (var j: usize = 0; j < i; j++) {
+            if text_equal(factory.name, factories[j].name) { fail("repeated factory name ", factory.name); }
+        }
+        if i != 0 { text_add(&names, ", "); }
+        text_add(&names, factory.name);
+        text_add(out, "var $keys");
+        text_add_unsigned(out, i);
+        text_add(out, " = [");
+        for (var j: usize = 0; j < factory.count; j++) {
+            if j != 0 { text_add(out, ", "); }
+            for (var k: usize = 0; k < j; k++) {
+                if text_equal(factory.keys[k], factory.keys[j]) { fail("repeated factory option ", factory.keys[j]); }
+            }
+            js_quote(out, factory.keys[j]);
+        }
+        text_add(out, "];\nconst ");
+        text_add(out, factory.name);
+        text_add(out, factory.optional ? " = async (options = {}) => {\n" : " = async options => {\n");
+        text_add(out, "  const values = early(options, $keys");
+        text_add_unsigned(out, i);
+        text_add(out, ");\n  return (await start(values.wasm === undefined)).call(");
+        js_quote(out, factory.entry);
+        text_add(out, factory.forward_options ? ", values, options);\n};\n" : ", values);\n};\n");
+    }
+    text_add(out, "var index_default = { ");
+    text_add_buffer(out, &names);
+    text_add(out, " };\nexport { ");
+    text_add_buffer(out, &names);
+    text_add(out, ", index_default as default };\n");
+}

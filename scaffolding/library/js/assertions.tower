@@ -1,0 +1,160 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+
+import tower;
+import library.js;
+import library.js_async;
+import library.js.values;
+import library.js.testing;
+import library.js.node;
+
+// Assertions, with the semantics and the messages of node:assert/strict: each
+// one hands the comparison to Node's assert, so equality (Object.is), deep
+// equality (prototypes, typed arrays, own keys), error matching ({ name,
+// message }, a class, a RegExp) and every failure message are Node's. A failed
+// assertion throws its AssertionError into the test, which ends it. An
+// exception that is pending when an assertion starts (a call that failed
+// unexpectedly) is thrown first, so it is reported instead of what follows
+// from it.
+
+// h264-mp4-encoder 2.0.0 test/support/assert.tower node_assert
+fn node_assert(): JsValue { return js_node_builtin("node:assert/strict"); }
+
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_pending_first
+fn assert_pending_first(): void {
+    if js_pending() { js_rethrow(); }
+}
+
+// assert[name](a, b, message), without the message when it is undefined: Node 26 refuses an
+// explicit undefined message when the assertion fails.
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_call
+fn assert_call(name: u8*, a: JsValue, b: JsValue, message: JsValue): void {
+    assert_pending_first();
+    if message.is_undefined() {
+        node_assert().call2(name, a, b).must();
+    } else {
+        node_assert().call3(name, a, b, message).must();
+    }
+}
+
+// What node:assert says of assert.ok(false) when it cannot show the source.
+var AssertFalsy: u8* = "The expression evaluated to a falsy value";
+
+// assert.ok(condition, message)
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_ok
+fn assert_ok(condition: bool, message: u8*): void {
+    assert_pending_first();
+    if !condition { node_assert().call2("ok", js_bool(false), js_text(message)).must(); }
+}
+// With a message built at run time (or undefined for Node's own message).
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_ok_with
+fn assert_ok_with(condition: bool, message: JsValue): void {
+    assert_pending_first();
+    if !condition { node_assert().call2("ok", js_bool(false), message.is_undefined() ? js_text(AssertFalsy) : message).must(); }
+}
+
+// assert.equal(actual, expected, message): Object.is for primitives, identity for objects.
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_equal
+fn assert_equal(actual: JsValue, wanted: JsValue, message: JsValue): void { assert_call("equal", actual, wanted, message); }
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_equal_int
+fn assert_equal_int(actual: i64, wanted: i64, message: JsValue): void {
+    assert_pending_first();
+    if actual == wanted { return; }
+    // Report exact operands, including adjacent i64 values that round to the same Number.
+    var bigint = js_global("BigInt");
+    assert_equal(bigint.invoke1(fmt("{}").i(actual).js()), bigint.invoke1(fmt("{}").i(wanted).js()), message);
+}
+
+// assert.notEqual
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_not_equal
+fn assert_not_equal(actual: JsValue, wanted: JsValue, message: JsValue): void { assert_call("notEqual", actual, wanted, message); }
+
+// assert.deepEqual(actual, expected, message): deep strict equality.
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_deep_equal
+fn assert_deep_equal(actual: JsValue, wanted: JsValue, message: JsValue): void { assert_call("deepEqual", actual, wanted, message); }
+
+// assert.match(text, new RegExp(pattern, flags), message)
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_match
+fn assert_match(text: JsValue, pattern: u8*, flags: u8*, message: JsValue): void {
+    assert_call("match", text, js_regex(pattern, flags), message);
+}
+
+// new RegExp(pattern, flags)
+// h264-mp4-encoder 2.0.0 test/support/assert.tower js_regex
+fn js_regex(pattern: u8*, flags: u8*): JsValue { return js_new2("RegExp", js_text(pattern), js_text(flags)); }
+
+// What a thrown error must be like, as the second argument of assert.throws:
+// { name, message } (each optional: pass null), a class, a RegExp tested
+// against String(error), or any object whose properties must match.
+// h264-mp4-encoder 2.0.0 test/support/assert.tower error_like
+fn error_like(name: u8*, message: JsValue): JsValue {
+    var matcher = js_object();
+    if name != null { matcher.set("name", js_text(name)); }
+    if !message.is_undefined() { matcher.set("message", message); }
+    return matcher;
+}
+// h264-mp4-encoder 2.0.0 test/support/assert.tower error_named
+fn error_named(name: u8*, message: u8*): JsValue { return error_like(name, js_text(message)); }
+// h264-mp4-encoder 2.0.0 test/support/assert.tower error_message
+fn error_message(message: u8*): JsValue { return error_like(null, js_text(message)); }
+// h264-mp4-encoder 2.0.0 test/support/assert.tower error_class
+fn error_class(name: u8*): JsValue { return js_global(name); }
+
+// The value of a call that must have thrown: its failed result with the
+// exception pending, as Tower code receives it. assert.throws(() => call(), matcher, message).
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_throws
+fn assert_throws(result: JsValue, matcher: JsValue, message: JsValue): void {
+    var thrower = js_undefined();
+    if result.failed() {
+        var error = js_exception();
+        thrower = js_function(assert_throw_value, convert(usize, error.handle));
+    } else {
+        assert_pending_first();
+        thrower = js_function(assert_nothing, 0);
+    }
+    if message.is_undefined() {
+        node_assert().call2("throws", thrower, matcher).must();
+    } else {
+        node_assert().call3("throws", thrower, matcher, message).must();
+    }
+}
+
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_throw_value
+fn assert_throw_value(context: usize, unused: JsValue): JsValue { return js_throw(js_value(convert(u32, context))); }
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_nothing
+fn assert_nothing(context: usize, unused: JsValue): JsValue { return js_undefined(); }
+
+// assert.rejects(promise, matcher, message): `value` is a promise (waited for
+// here) or the failed result of an async step whose exception is pending.
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_rejects
+fn assert_rejects(value: JsValue, matcher: JsValue, message: JsValue): void {
+    var promise = value;
+    if value.failed() {
+        var error = js_exception();
+        promise = js_global("Promise").call1("reject", error);
+    } else {
+        assert_pending_first();
+    }
+    if message.is_undefined() {
+        wait(node_assert().call2("rejects", promise, matcher));
+    } else {
+        wait(node_assert().call3("rejects", promise, matcher, message));
+    }
+}
+// Without a matcher: any rejection.
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_rejects_any
+fn assert_rejects_any(value: JsValue, message: JsValue): void {
+    var promise = value;
+    if value.failed() {
+        var error = js_exception();
+        promise = js_global("Promise").call1("reject", error);
+    } else {
+        assert_pending_first();
+    }
+    if message.is_undefined() { wait(node_assert().call1("rejects", promise)); } else { wait(node_assert().call2("rejects", promise, message)); }
+}
+
+// assert.fail(message)
+// h264-mp4-encoder 2.0.0 test/support/assert.tower assert_fail
+fn assert_fail(message: JsValue): void {
+    node_assert().call1("fail", message).must();
+}

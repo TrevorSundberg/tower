@@ -468,6 +468,8 @@ The driver checks `--target-features` before dispatch and passes the same
 list to LLVM for every unit. On wasm32 the last SIMD setting wins. With
 `--target-features -simd128,+simd128`, `simd128_enabled()` from
 `library.simd128` returns true in the entry and all additional units.
+Tower validates the entire list, then removes superseded SIMD settings
+before creating the LLVM target. Other flags keep their original order.
 
 The frontend and backend batches share one worker budget. `--jobs` also sets
 the world budget for ordinary single-unit invocations. Omitted budgets use host

@@ -1,0 +1,60 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+//
+// The decoder that the entry points embed (as base64) and instantiate before any other module: it turns the text of an
+// embedded module (embedded_text.tower: base91 of its size and its DEFLATE data) into the module's bytes. Built on its
+// own as an import-free module that exports its memory and three functions:
+//   var at = d.unpack_input(text.length);           write the text there, one byte per character
+//   var size = d.unpack(text.length);               -1: damaged text
+//   var bytes = memory bytes [d.unpack_output(), + size)
+// The memory grows as needed; what one call decoded stays until the next unpack_input.
+import tower;
+import library.embedded_text;
+
+extern fn `llvm.wasm.memory.size.i32`(memory: i32): i32;
+extern fn `llvm.wasm.memory.grow.i32`(memory: i32, pages: i32): i32;
+
+var unpack_start: usize = 0;
+var unpack_result: usize = 0;
+var unpack_length: u32 = 0;
+
+// h264-mp4-encoder 2.0.0 src/lib/compression/inflate_module.tower unpack_reserve
+fn unpack_reserve(end: usize): bool {
+    var have = convert(usize, `llvm.wasm.memory.size.i32`(0));
+    var required = end / 65536 + (end % 65536 == 0 ? 0 : 1);
+    if required <= have { return true; }
+    return `llvm.wasm.memory.grow.i32`(0, convert(i32, required - have)) >= 0;
+}
+
+// h264-mp4-encoder 2.0.0 src/lib/compression/inflate_module.tower unpack_input
+export fn unpack_input(length: u32): u32 {
+    unpack_result = 0;
+    unpack_length = 0;
+    if length < 6 || convert(usize, length) > 2 * EmbeddedSizeLimit { return 0; }
+    if unpack_start == 0 {
+        var pages = convert(usize, `llvm.wasm.memory.size.i32`(0));
+        if pages == 0 || pages > 32768 { return 0; }
+        unpack_start = pages * 65536;
+    }
+    if !unpack_reserve(unpack_start + convert(usize, length)) { return 0; }
+    unpack_length = length;
+    return convert(u32, unpack_start);
+}
+
+// h264-mp4-encoder 2.0.0 src/lib/compression/inflate_module.tower unpack
+export fn unpack(length: u32): i32 {
+    if unpack_length == 0 || length != unpack_length { return -1; }
+    unpack_length = 0;
+    var text = bits(u8*, unpack_start);
+    var count: usize = 0;
+    var size = embedded_text_open(text, convert(usize, length), &count);
+    if size < 0 { return -1; }
+    var output = (unpack_start + count + 15) & ~convert(usize, 15);
+    if !unpack_reserve(output + convert(usize, size)) || !embedded_text_inflate(text, count, bits(u8*, output), convert(usize, size)) {
+        return -1;
+    }
+    unpack_result = output;
+    return convert(i32, size);
+}
+
+// h264-mp4-encoder 2.0.0 src/lib/compression/inflate_module.tower unpack_output
+export fn unpack_output(): u32 { return convert(u32, unpack_result); }

@@ -1,0 +1,105 @@
+import tower;
+import library.testing;
+import library.javascript_package;
+import library.wasm_package;
+import library.build_text;
+import library.packed_module;
+import library.embedded_text;
+import library.bytes;
+import library.bytes_types;
+import library.vector;
+
+fn package_read(path: u8*, out: ByteBuffer*): bool {
+    if text_equal(path, "dist/entry.mjs") {
+        text_set(out, "import { first } from \"./same.js\";\nimport { second as other } from \"tower:js/same.js\";\nconst sum = first + other;\nexport { sum as total };");
+    } else if text_equal(path, "dist/same.js") {
+        text_set(out, "const first = 17; // foo\nexport { first };\n");
+    } else if text_equal(path, "lib/same.js") {
+        text_set(out, "const second = 25;\nexport { second };\n");
+    } else { return false; }
+    return true;
+}
+
+test() {
+    var output: ByteBuffer = default;
+    defer bytes_dispose(&output);
+    js_program(package_read, "lib", "dist/entry.mjs", JsFormat.Module, null, false, &output);
+    assert(text_contains(&output, "export { sum as total };"), "module alias");
+    assert(text_contains(&output, "$module_same.first") && text_contains(&output, "$module_same_.second"), "two equal file names");
+    js_program(package_read, "lib", "dist/entry.mjs", JsFormat.CommonJs, null, true, &output);
+    assert(text_contains(&output, "module.exports=$exports;") && text_contains(&output, "$exports.total=sum;"), "CommonJS");
+    assert(!text_contains(&output, "foo"), "comments removed");
+    js_program(package_read, "lib", "dist/entry.mjs", JsFormat.Script, "Example", true, &output);
+    assert(text_contains(&output, "var Example=") && text_contains(&output, "return $exports;"), "global script");
+    js_worker_adapter(&output, "bridge", "pages", "configure", "40+2");
+    assert(text_contains(&output, "connectorSection:\"bridge\"") && text_contains(&output, "bridge.call(\"configure\", 40+2)"), "custom worker");
+    js_asset_url(&output, "./a\"b.wasm");
+    assert(text_equal(output.data, "new URL(\"./a\\\"b.wasm\", import.meta.url)"), "quoted URL");
+}
+
+test() {
+    var packed: ByteBuffer = default;
+    defer bytes_dispose(&packed);
+    embedded_text("example", 7, &packed);
+    var count: usize = 0;
+    assert(embedded_text_open(packed.data, packed.length, &count) == 7, "module length");
+    var result: u8[8] = default;
+    assert(embedded_text_inflate(packed.data, count, &result[0], 7) && text_equal(&result[0], "example"), "packed text round trip");
+    embedded_text("", 0, &packed);
+    assert(embedded_text_open(packed.data, packed.length, &count) == 0, "empty asset");
+    text_set(&packed, "<<");
+    assert(embedded_text_open(packed.data, packed.length, &count) < 0, "damaged base91");
+}
+
+test() {
+    var overflow: u8[5] = {128, 128, 128, 128, 16};
+    var reader = wasm_reader(&overflow[0], countof(overflow), 0);
+    reader.unsigned();
+    assert(!reader.ok, "reject unsigned LEB128 overflow");
+    var data: u8[30] = {0,97,115,109,1,0,0,0, 1,4,1,96,0,0, 2,7,1, 1,109,1,110,0,0, 7,5,1,1,97,0,0};
+    var image: ByteBuffer = default;
+    defer bytes_dispose(&image);
+    text_add_bytes(&image, &data[0], countof(data));
+    var names: ByteBuffer = default;
+    defer bytes_dispose(&names);
+    assert(wasm_keep_exports(&image, "b") == 1, "private export removed");
+    assert(wasm_list_exports(image.data, image.length, &names) && names.length == 0, "exports now empty");
+    assert(wasm_keep_exports(&image, "-other") == 0, "filter empty list");
+    image.length--;
+    assert(wasm_keep_exports(&image, "b") == -1, "truncated section");
+    var memory: u8[25] = {0,97,115,109,1,0,0,0, 2,15,1, 3,101,110,118,6,109,101,109,111,114,121, 2,0,3};
+    text_clear(&image);
+    text_add_bytes(&image, &memory[0], countof(memory));
+    assert(wasm_note_memory_import(&image, "pages") == 3 && text_contains(&image, "pages"), "named memory size section");
+}
+
+test() {
+    var ir: ByteBuffer = default;
+    defer bytes_dispose(&ir);
+    text_set(&ir, "declare void @jsb_call(i32)\ndeclare void @other()\n");
+    text_add(&ir, "attributes #0 = { \"wasm-export-name\"=\"sample\" }\nattributes #1 = { \"wasm-export-name\"=\"aux\" }\n");
+    var names: vector(u8*) = default;
+    defer names_dispose(&names);
+    wasm_ir_exports(&ir, "-au", &names);
+    assert(names.length == 1 && text_equal(names.data[0], "sample"), "filtered LTO exports");
+    var imports: ByteBuffer = default;
+    defer bytes_dispose(&imports);
+    wasm_ir_declarations(&ir, "@jsb_", &imports);
+    assert(text_equal(imports.data, "jsb_call\n"), "filtered LTO imports");
+}
+
+test() {
+    var out: ByteBuffer = default;
+    defer bytes_dispose(&out);
+    assert(text_count("abc", 3, "") == 0 && text_count("xyxyx", 5, "xy") == 2, "non-overlapping matches");
+    path_directory(&out, "/file.js");
+    assert(text_equal(out.data, "/"), "Unix root");
+    path_directory(&out, "D:/file.js");
+    assert(text_equal(out.data, "D:/"), "drive root");
+    assert(!js_factory_name("class") && !js_factory_name("start") && !js_factory_name("__proto__"), "invalid factory names");
+    var keys: u8*[2] = {"mode", "wasm"};
+    var factory: JsPackedFactory = {name: "create", entry: "create_instance", keys: &keys[0], count: countof(keys), forward_options: true, ..default};
+    js_packed_entry(&out, "test", "boot", "pages", &factory, 1);
+    assert(text_contains(&out, "\"mode\", \"wasm\"") && text_contains(&out, "\"create_instance\", values, options"), "factory options");
+    assert(text_find(&out, 0, "early(options, $keys0)") < text_find(&out, 0, "await start("), "snapshot before waiting");
+}

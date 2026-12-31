@@ -1,0 +1,274 @@
+// Copyright (c) 2020-2026 Trevor Sundberg, MIT License (see LICENSE)
+
+import tower;
+import library.js;
+import library.js_async;
+import library.js.timers;
+import library.js.node;
+import library.js.values;
+import library.js.testing;
+import library.bytes;
+import library.bytes_types;
+import {text_length} from library.byte_span;
+import library.vector;
+
+// Run independent test files in Node subprocesses. Each uses the same
+// library.js_launchers Node launcher. A file over its timeout fails, as
+// does exiting without reporting the final event. Print in registration
+// order even if processes finish out of order. Use a fresh runner per run.
+
+struct RunnerFile {
+    name: JsValue;
+    wasm: JsValue;
+    // Event objects, and the bytes of a line that has not ended yet.
+    events: JsValue;
+    partial: ByteBuffer;
+    done: bool;
+    code: i32;
+    // Its time limit in milliseconds, or 0.
+    timeout: f64;
+    timed_out: bool;
+    // While the file runs with a time limit: its process, the function that ends the wait for it, and the timer.
+    child: JsValue;
+    finish: JsValue;
+    timer: JsValue;
+}
+
+struct TestRunner {
+    files: vector(RunnerFile*);
+    next: usize;
+    printed: usize;
+    counts: TestCounts;
+    failures: JsValue;
+    crashed: bool;
+    launcher: JsValue;
+    environment: JsValue;
+}
+
+// Register one test image and a name for diagnostics. Timeouts are in
+// milliseconds, with zero meaning no timeout.
+// h264-mp4-encoder 2.0.0 test/run.tower runner_fiber
+fn TestRunner_add(runner: TestRunner*, name: JsValue, wasm: JsValue, timeout: f64): void {
+    if !(timeout >= 0.0 && timeout <= 2147483647.0) { trap("Invalid test file timeout", 0); }
+    var file = alloc(RunnerFile, 1);
+    *file = default;
+    file.name = name.dup().keep();
+    file.wasm = wasm.dup().keep();
+    file.events = js_array().keep();
+    file.timeout = timeout;
+    vector_push(&runner.files, file);
+}
+
+// Call from a fiber. Keep launcher and environment live until it returns.
+// Every worker settles before the caller can release any shared fixture.
+// h264-mp4-encoder 2.0.0 test/run.tower runner_fiber
+fn TestRunner_run(runner: TestRunner*, launcher: JsValue, environment: JsValue, concurrency: usize): JsValue {
+    if concurrency == 0 || runner.files.length == 0 {
+        return js_throw_error(JsErrorKind.Error, "Expected a test file and at least one worker");
+    }
+    var started = now();
+    runner.launcher = launcher;
+    runner.environment = js_object().spread(environment).with("TOWER_TEST_REPORTER", js_literal("events"));
+    runner.failures = js_array();
+    var workers = js_array();
+    var lanes = runner.files.length < concurrency ? runner.files.length : concurrency;
+    for (var lane: usize = 0; lane < lanes; lane++) {
+        workers.push(js_async(runner_worker, bits(usize, runner)));
+    }
+    var finished = settle(js_global("Promise").call1("allSettled", workers));
+    if finished.failed() { return finished; }
+    for (var i: u32 = 0; i < finished.length(); i++) {
+        var item = finished.at(i);
+        if item.get("status").equals("rejected") { return js_throw(item.get("reason")); }
+    }
+    var summary = test_counts_object(&runner.counts);
+    summary.set_literal("type", "summary");
+    summary.set_number("ms", now() - started);
+    summary.set("failures", runner.failures);
+    js_global("process").get("stdout").call1("write", test_format_event(summary));
+    var failed = runner.crashed || runner.counts.fail + runner.counts.cancelled > 0;
+    return js_int(failed ? 1 : 0);
+}
+
+fn TestRunner_dispose(runner: TestRunner*): void {
+    foreach (var file in &runner.files) {
+        file.name.release();
+        file.wasm.release();
+        file.events.release();
+        bytes_dispose(&file.partial);
+        free(file);
+    }
+    vector_dispose(&runner.files);
+    *runner = default;
+}
+
+// Takes the next file until none is left.
+// h264-mp4-encoder 2.0.0 test/run.tower runner_worker
+fn runner_worker(context: usize, unused: JsValue): JsValue {
+    var runner = bits(TestRunner*, context);
+    while runner.next < runner.files.length {
+        var file = runner.files.data[runner.next];
+        runner.next++;
+        runner_run_file(runner, file);
+        runner_print_finished(runner);
+    }
+    return js_undefined();
+}
+
+// h264-mp4-encoder 2.0.0 test/run.tower runner_run_file
+fn runner_run_file(runner: TestRunner*, file: RunnerFile*): void {
+    var process = js_global("process");
+    var command = js_array2(runner.launcher, file.wasm);
+    var options = js_object().with("env", runner.environment).with("stdio", js_parse('["ignore", "pipe", "inherit"]'));
+    var child = js_spawn(process.get("execPath"), command, options).must();
+    var data = js_function(runner_data, bits(usize, file));
+    child.get("stdout").call2("on", js_literal("data"), data);
+    var resolve = js_undefined();
+    var reject = js_undefined();
+    var closed = js_promise(&resolve, &reject);
+    child.call2("on", js_literal("close"), resolve);
+    child.call2("on", js_literal("error"), reject);
+    if file.timeout > 0.0 {
+        file.child = child.dup().keep();
+        file.finish = resolve.dup().keep();
+        file.timer = js_set_timeout(js_function(runner_time_out, bits(usize, file)), file.timeout).keep();
+    }
+    var code = settle(closed);
+    var error = code.failed() ? js_exception() : js_undefined();
+    child.get("stdout").call2("off", js_literal("data"), data);
+    if file.timeout > 0.0 {
+        js_clear_timeout(file.timer);
+        file.timer.release();
+        file.finish.release();
+        file.child.release();
+    }
+    if code.failed() { js_throw(error).must(); }
+    if file.partial.length > 0 { runner_line(file, file.partial.data, file.partial.length); }
+    // A process that a signal ended has no exit code.
+    file.code = code.is_number() ? code.i32() : -1;
+    file.done = true;
+}
+
+// A file over its time limit: its process is ended (on Windows, where Node ends only the process itself, with the
+// processes it started), its output is no longer read, and the wait for it ends, even if something that it started
+// still holds its output open.
+// h264-mp4-encoder 2.0.0 test/run.tower runner_time_out
+fn runner_time_out(context: usize, unused: JsValue): JsValue {
+    var file = bits(RunnerFile*, context);
+    if file.done || file.timed_out { return js_undefined(); }
+    file.timed_out = true;
+    var pid = file.child.get("pid");
+    if js_process_platform().equals("win32") && pid.is_number() {
+        var arguments = js_array();
+        arguments.push(js_literal("/pid"));
+        arguments.push(js_global("String").invoke1(pid));
+        arguments.push(js_literal("/T"));
+        arguments.push(js_literal("/F"));
+        var options = js_parse('{ stdio: "ignore", windowsHide: true }');
+        js_spawn_sync(js_literal("taskkill"), arguments, options);
+    }
+    file.child.call1("kill", js_literal("SIGKILL"));
+    file.child.get("stdout").call0("destroy");
+    file.finish.invoke1(js_null());
+    return js_undefined();
+}
+
+// Output of a child: event lines and any other output, line by line.
+// h264-mp4-encoder 2.0.0 test/run.tower runner_data
+fn runner_data(context: usize, chunk: JsValue): JsValue {
+    var file = bits(RunnerFile*, context);
+    if file.timed_out { return js_undefined(); }
+    chunk.bytes_into(&file.partial);
+    var start: usize = 0;
+    for (var i: usize = 0; i < file.partial.length; i++) {
+        if file.partial.data[i] == 10 {
+            runner_line(file, file.partial.data + start, i - start);
+            start = i + 1;
+        }
+    }
+    if start > 0 {
+        var rest = file.partial.length - start;
+        copy(file.partial.data, file.partial.data + start, rest);
+        file.partial.length = rest;
+    }
+    return js_undefined();
+}
+
+// h264-mp4-encoder 2.0.0 test/run.tower runner_line
+fn runner_line(file: RunnerFile*, line: u8*, length: usize): void {
+    var marker = TestEventMarker;
+    var marker_length = text_length(marker);
+    var is_event = length >= marker_length;
+    for (var i: usize = 0; is_event && i < marker_length; i++) {
+        if line[i] != marker[i] { is_event = false; }
+    }
+    if is_event {
+        var event = js_global("JSON").call1("parse", js_string(line + marker_length, length - marker_length));
+        if event.ok() {
+            file.events.push(event);
+            return;
+        }
+        js_exception();
+    }
+    file.events.push(js_object().with("type", js_literal("output")).with("text", js_string(line, length)));
+}
+
+// Prints the files that have finished, in order, as far as all before them have.
+// h264-mp4-encoder 2.0.0 test/run.tower runner_print_finished
+fn runner_print_finished(runner: TestRunner*): void {
+    var stdout = js_global("process").get("stdout");
+    while runner.printed < runner.files.length && runner.files.data[runner.printed].done {
+        var file = runner.files.data[runner.printed];
+        runner.printed++;
+        var events = file.events;
+        var count = events.length();
+        var summarized = false;
+        var file_failures: u32 = 0;
+        for (var i: u32 = 0; i < count; i++) {
+            var scope = js_scope_open();
+            var event = events.at(i);
+            var type = event.get("type");
+            if type.equals("output") {
+                stdout.call1("write", fmt("{}\n").v(event.get("text")).js());
+            } else if type.equals("summary") {
+                summarized = true;
+                runner.counts.tests += event.get_u32("tests");
+                runner.counts.suites += event.get_u32("suites");
+                runner.counts.pass += event.get_u32("pass");
+                runner.counts.fail += event.get_u32("fail");
+                runner.counts.cancelled += event.get_u32("cancelled");
+                file_failures = event.get_u32("fail") + event.get_u32("cancelled");
+                runner.counts.skipped += event.get_u32("skipped");
+                runner.counts.todo += event.get_u32("todo");
+                var failures = event.get("failures");
+                var failure_count = failures.length();
+                for (var f: u32 = 0; f < failure_count; f++) {
+                    var failure = failures.at(f);
+                    failure.set("name", fmt("{}: {}").v(file.name).v(failure.get("name")).js());
+                    runner.failures.push(failure);
+                }
+            } else {
+                var lines = test_format_event(event);
+                if !lines.is_undefined() { stdout.call1("write", lines); }
+            }
+            scope.close();
+        }
+        if file.timed_out || !summarized || (file.code != 0 && file_failures == 0) {
+            // A file over its time limit, or one that ended without its summary (or failed without failing a test),
+            // failed as a whole.
+            runner.crashed = true;
+            runner.counts.tests++;
+            runner.counts.fail++;
+            var error = js_undefined();
+            if file.timed_out {
+                error = fmt("the test file {} did not finish within {} s, so its process was ended").v(file.name)
+                    .n(file.timeout / 1000.0).js();
+            } else {
+                error = fmt("the test file {} exited with code {}").v(file.name).i(convert(i64, file.code)).js();
+            }
+            var failure = js_object().with("name", file.name).with("error", error);
+            runner.failures.push(failure);
+            stdout.call1("write", fmt("✖ {}\n  {}\n").v(file.name).v(error).js());
+        }
+    }
+}

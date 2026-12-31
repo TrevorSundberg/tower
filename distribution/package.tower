@@ -47,8 +47,8 @@ fn smoke_outputs(): void {
     reject_compile(&unit[0], "plain.tower", "tower: Refusing to replace a Tower source file\n");
     expect_text("answer.src", answer);
     run[5] = "protected-output";
-    var inputs: u8*[_] = {"tower/lib/host.mjs", "tower/lib/targets/kernel32.lib"};
-    var digest: u8*[_] = {"/usr/bin/sha256sum", inputs[0], inputs[1], null};
+    var inputs: u8*[_] = {"tower/lib/host.mjs", "tower/lib/targets/kernel32.lib", "tower/toolchain.json"};
+    var digest: u8*[_] = {"/usr/bin/sha256sum", inputs[0], inputs[1], inputs[2], null};
     capture(&digest[0], "protected.sha256", 420);
     foreach (var input in &inputs) {
         check(link(input, run[5]) == 0, input);
@@ -130,19 +130,36 @@ fn smoke_unix_archive(): void {
     store_text("tower/lib/driver.wasm", "driver");
     store_text("tower/lib/host.mjs", "host");
     check(chmod("tower/lib/driver.wasm", 448) == 0 && chmod("tower/lib/host.mjs", 384) == 0, "private files");
+    toolchain_manifest("win-x64", true);
+    expect_text("tower/toolchain.json", "{\"schema\":1,\"platform\":\"win-x64\",\"executable\":\"lib/node.exe\",\"driver\":\"lib/host.mjs\",\"sdk\":\"lib/targets/sdk\"}\n");
+    toolchain_manifest("linux-x64", false);
     unix_archive("shared.tar.gz");
     check(mkdir("unpacked", 448) == 0 && chdir("unpacked") == 0, "archive test directory");
     var extract: u8*[_] = {"/bin/tar", "-xpf", "../shared.tar.gz", null};
     command(&extract[0]);
+    expect_text("tower/toolchain.json", "{\"schema\":1,\"platform\":\"linux-x64\",\"executable\":\"lib/node\",\"driver\":\"lib/host.mjs\",\"sdk\":\"lib/targets/sdk\"}\n");
     var modes: u8*[_] = {"/usr/bin/stat", "-c", "%a", "tower", "tower/lib", "tower/tower", "tower/lib/node",
-        "tower/lib/driver.wasm", "tower/lib/host.mjs", null};
+        "tower/lib/driver.wasm", "tower/lib/host.mjs", "tower/toolchain.json", null};
     capture(&modes[0], "permissions", 384);
-    expect_text("permissions", "755\n755\n755\n755\n644\n644\n");
+    expect_text("permissions", "755\n755\n755\n755\n644\n644\n644\n");
     check(chdir("../..") == 0, "return from archive test");
     puts("Tower Unix archives separate shared executables from data files");
 }
 
-fn package(host: u8*, archive: u8*, node: u8*, license: u8*, windows: bool): void {
+// A supported argv and SDK contract for build systems that launch without a shell.
+// Paths in this document are always relative to the extracted tower directory.
+fn toolchain_manifest(platform: u8*, windows: bool): void {
+    var start = concat("{\"schema\":1,\"platform\":\"", platform);
+    defer free(start);
+    var text = concat(start, windows
+        ? "\",\"executable\":\"lib/node.exe\",\"driver\":\"lib/host.mjs\",\"sdk\":\"lib/targets/sdk\"}\n"
+        : "\",\"executable\":\"lib/node\",\"driver\":\"lib/host.mjs\",\"sdk\":\"lib/targets/sdk\"}\n");
+    defer free(text);
+    store_text("tower/toolchain.json", text);
+}
+
+fn package(host: u8*, archive: u8*, node: u8*, license: u8*, platform: u8*, windows: bool): void {
+    toolchain_manifest(platform, windows);
     if windows {
         var unzip: u8*[_] = {"/usr/bin/unzip", "-p", archive, node, null};
         capture(&unzip[0], "tower/lib/node.exe", 493);
@@ -187,7 +204,7 @@ fn release(inputs: u8*, manifest: u8*): void {
             var remove: u8*[_] = {"/bin/rm", "tower/lib/node", "tower/tower", null};
             command(&remove[0]);
         }
-        package(names[i], archive, runtime, license, windows);
+        package(names[i], archive, runtime, license, systems[i], windows);
     }
     var sums: u8*[_] = {"/usr/bin/sha256sum", names[0], names[1], names[2], names[3], names[4], "install.sh", "install.ps1", "release.txt", "releases.txt", null};
     capture(&sums[0], "SHA256SUMS", 420);
@@ -347,6 +364,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     write_text(fd, "Tower "); write_text(fd, &version[0]); write_text(fd, " (");
     write_text(fd, revision); write_text(fd, ")\n");
     check(close(fd) == 0, "version.txt");
+    toolchain_manifest("linux-x64", false);
     if argc == 6 && cli_slots_available() {
         puts("Running three release CLI groups after Node exports");
         check(run_cli_groups(smoke_group), "release CLI groups");

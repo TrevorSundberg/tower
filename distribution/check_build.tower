@@ -49,13 +49,17 @@ fn smoke_build(): void {
     check_build_text("data.ll", "wasm32-unknown-unknown");
     check_build_text("data.ll", ", 40");
     check_build_text("data.ll", "no-builtins");
+    check_build_text("data.ll", "\"wasm-export-name\"=\"sample\"");
     // The explicit emit wins in either order, including a full target triple.
     compile[6] = "--emit"; compile[7] = "llvm-optimized"; compile[8] = "--library";
     compile[13] = "--target"; compile[14] = "wasm32-wasip1";
-    compile[17] = null;
+    compile[17] = "--wasm-linker-exports"; compile[18] = null;
     command(&compile[0]);
     check_build_text("data.ll", "wasm32-wasip1");
     check_build_text("data.ll", ", 39");
+    var linker_ir = read_text("data.ll");
+    defer free(linker_ir);
+    check(strstr(linker_ir, "wasm-export-name") == null, "let the linker select Wasm exports");
 
     compile[6] = "--library"; compile[7] = "--target"; compile[8] = "linux";
     compile[13] = "--emit";
@@ -96,13 +100,22 @@ fn smoke_build(): void {
     check_build_text("vertex.tower", "fn shader_group_code(");
     check_build_text("vertex.tower", "@vertex");
     shader[9] = null;
+    shader[3] = "checks/feedback.tower";
     shader[5] = "glsl-module";
     shader[8] = null;
     command(&shader[0]);
     check_build_text("vertex.tower", "#version 300 es");
+    check_build_text("vertex.tower", "fn shader_triangle()");
+    check_build_text("vertex.tower", "gl_PointSize=");
+    check_build_text("vertex.tower", "ShaderBindingKind.VertexAttribute");
+    check_build_text("vertex.tower", "ShaderBindingKind.VertexOutput");
     // Require a diagnostic, exit code 1 and the same file after each rejection.
     var previous = read_text("vertex.tower");
     defer free(previous);
+    shader[5] = "wgsl-module";
+    reject_shader(&shader[0], "require a GLSL vertex entry", previous);
+    shader[3] = "checks/vertex.tower";
+    shader[5] = "glsl-module";
     shader[8] = "--one-module";
     reject_shader(&shader[0], "--one-module requires wgsl-module", previous);
     shader[5] = "wgsl-module";

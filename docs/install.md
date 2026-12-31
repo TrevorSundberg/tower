@@ -121,6 +121,10 @@ tower shaders.tower --emit glsl-module -o gl.tower
   writes optimized IR. Use a compatible LLVM when processing that output.
   `wasip1` supports object and LLVM output for an external WASI link.
   The full target names `wasm32-unknown-unknown` and `wasm32-wasip1` work too.
+  Use `--wasm-linker-exports` on a single Wasm source with LLVM or object
+  output to leave export selection to the final linker. The definitions
+  keep their external symbols. Pass `--export=NAME` to wasm-ld for each
+  function that must remain callable.
 - For Wasm and browser programs, `--wasm-memory-bytes 4294967296` allows
   linear memory to grow to 4 GiB. Choose a multiple of 65,536 bytes.
   The default maximum is 256 MiB. A library takes its limit from the final link.
@@ -142,6 +146,20 @@ tower shaders.tower --emit glsl-module -o gl.tower
 Run `tower --help` for the remaining code generation controls. For a
 custom link or host, the matching runtime IR and JavaScript resources
 are in `lib/targets/sdk` under the extracted release directory.
+
+## Calling Tower from a build tool
+
+Read `toolchain.json` in the extracted release directory. For schema 1,
+resolve `executable`, `driver` and `sdk` relative to that directory.
+The `platform` field names the bundled runtime, one of `win-x64`,
+`darwin-x64`, `darwin-arm64`, `linux-x64` or `linux-arm64`.
+Start `executable` with the resolved driver as the first argument when
+present, followed by the regular Tower arguments. Use separate arguments
+so project names with spaces work without a shell. The SDK contains the
+Wasm runtime IR files and `library/js`. Reject unknown schemas.
+
+[Packaging JavaScript libraries](javascript-packaging.md) describes the
+library writers for bundlers, scripts, ES modules and CommonJS.
 
 ## PATH and removal
 
