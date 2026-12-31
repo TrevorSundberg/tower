@@ -68,14 +68,17 @@ run, exact output, typed and initialized accesses, a continuous target
 lifetime, every prefix's shared permission and balanced stack cleanup.
 [The entry theorem](../../scaffolding/tests/returned_paths/checked_read.tower)
 also binds the supplied word to observations in four compiler views.
-The rule handles one forwarded address and an immediate load. The
-[saved-word extension](../../scaffolding/tests/returned_paths/read_saved_result.tower)
-also follows the value through a named scalar and the print temporary.
-It checks the actual source of each copy. Printing the equal input
-parameter or adding an explicit return after the saved print passes the
-profile but falls outside that proof. The [first rule](../journal/2026-12-31.md#stronghold--prove-an-immediate-read-for-all-inputs)
-and [extension](../journal/2026-12-31.md#stronghold--prove-the-saved-value-reaches-the-print)
-have separate evidence. General scalar chains, writes across calls and
+The rule handles one forwarded address and an immediate load. A void
+caller can also [copy the number](../../scaffolding/tests/returned_paths/read_saved_result.tower)
+through successive scalar bindings, print the final one and either
+return explicitly or fall through. The [recognizer](../../scaffolding/tests/returned_paths/read_saved.tower)
+checks the source, layout and remaining evaluation budget, allowing
+up to 19,996 copies including compiler temporaries. Reading an earlier
+copy with the same value still passes the profile and falls outside
+this rule. The [immediate](../journal/2026-12-31.md#stronghold--prove-an-immediate-read-for-all-inputs),
+[single-local](../journal/2026-12-31.md#stronghold--prove-the-saved-value-reaches-the-print)
+and [successive-copy checks](../journal/2026-12-31.md#stronghold--prove-successive-copies-of-a-borrowed-word)
+have separate evidence. General data flow, writes across calls and
 the full admission theorem remain open.
 
 ## Acceptance order

@@ -266,7 +266,7 @@ fn compile_read(p: ProofTools*, roots: vector(u8*)*): bool {
         return proof_error("Expected the returned read rules for this entry.");
     }
     if !proof_stage(p, p.lean, "lean", &compile[0], null, null, "Read.log") {
-        return proof_error("Could not prove the read for every input. Use one i32 literal. Return or print the load directly, or save it in a local, print that local and end the void caller without an explicit return. See Read.log.");
+        return proof_error("Could not prove the read for every input. Use one i32 literal. Return the loaded value directly or print it. If you copy the value, read the previous local each time and print the last one. Only a bare return may follow. See Read.log.");
     }
     return (fresh_module(p, "Read.olean") && read_output(p, "Read.log", &log)
         && requested_read(&source, &log, roots))
@@ -297,6 +297,23 @@ fn require_capacity_support(mode: ProofMode, names: vector(u8*)*): bool {
     return true;
 }
 
+// Only checkedRead goes to leanexport. Require its dependencies afterwards
+// so dropping a proof branch cannot be hidden by exporting it separately.
+fn require_read_support(names: vector(u8*)*): bool {
+    if names.length != 1 || strcmp(names.data[0], "Returned.Static.Immediate.checkedRead") != 0 { return false; }
+    var support: u8*[16] = {"Returned.verified", "Returned.Static.Immediate.bindRead",
+        "Returned.Static.Immediate.Fall.bothEndings", "Returned.Static.Immediate.Fall.proves",
+        "Returned.Static.Immediate.proves", "Returned.Static.Immediate.soundBytes",
+        "Returned.Static.checkedSuffix", "Returned.Static.Immediate.Named.withImmediate",
+        "Returned.Static.Immediate.Named.Many.supportsRead", "Returned.Static.Immediate.Named.Many.inOrder",
+        "Returned.Static.Immediate.Named.Many.recognized",
+        "Returned.Static.Immediate.Named.Many.follow", "Returned.Static.Immediate.Named.Many.runFromRows",
+        "Returned.Static.Immediate.Named.Cleanup.retireCaller", "Returned.Static.Immediate.Named.Many.proves",
+        "Returned.Static.Immediate.Named.Many.matched"};
+    foreach (var theorem in &support) { if !tool_path_keep(names, theorem) { return false; } }
+    return true;
+}
+
 fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
     var emit: u8*[3] = {p.mode == ProofMode.ReturnedRead ? "Read" : "Proof", "--", null};
     var replay: u8*[3] = {"--from-export", "Proof.ndjson", null};
@@ -309,18 +326,7 @@ fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
         || bytes_compare(lean.data, lean.length, success, strlen(success)) != 0 {
         return proof_error("Missing Lean kernel acceptance.");
     }
-    // Export only checkedRead. A closed execution alone, or only one of
-    // the supported endings, cannot stand in for the static proof.
-    if p.mode == ProofMode.ReturnedRead {
-        var read: u8*[13] = {"Returned.verified", "Returned.Static.Immediate.bindRead",
-            "Returned.Static.Immediate.Fall.bothEndings", "Returned.Static.Immediate.Fall.proves",
-            "Returned.Static.Immediate.proves", "Returned.Static.Immediate.soundBytes",
-            "Returned.Static.checkedSuffix", "Returned.Static.Immediate.Named.withImmediate",
-            "Returned.Static.Immediate.Named.recognized", "Returned.Static.Immediate.Named.evaluate",
-            "Returned.Static.Immediate.Named.soundBytesNamed", "Returned.Static.Immediate.Named.proves",
-            "Returned.Static.Immediate.Named.Trace.matched"};
-        foreach (var root in &read) { if !tool_path_keep(names, root) { return false; } }
-    }
+    if p.mode == ProofMode.ReturnedRead && !require_read_support(names) { return false; }
     // These lemmas must be reachable from Returned.verified itself.
     if returned(p) {
         var support: u8*[18] = {"Returned.agreement", "Returned.sound", "Returned.lastUseSafe",
@@ -360,7 +366,7 @@ fn usage(): void {
     puts("The output directory receives a fresh proof.XXXXXX directory for each attempt.");
     puts("Use --infer-heap instead of an export name for a closed, straight-line heap program.");
     puts("It checks one execution with successful allocations, separately from Stronghold build admission.");
-    puts("Use --returned-read for every input word. Return or print the forwarded load, or save it in a local, print that local and end the void caller without an explicit return.");
+    puts("Use --returned-read for every input word. Return the load directly or print it. Each copy must read the previous local. Print the last one and optionally end with return.");
     puts("Use --returned-entry instead of an export name to check returned shared addresses in one closed program.");
     puts("For an exported word-array function, give the source file followed by the export name.");
     puts("The default checks a fixed-length array program with startup code.");

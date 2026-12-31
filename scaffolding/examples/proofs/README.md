@@ -848,18 +848,14 @@ fn show_pages(pages: i32): void {
 show_pages(320);
 ```
 
-An explicit `return;` after this direct print also works. To give
-the number a name, replace the entire body of `show_pages` with
+A `void` caller can end after printing or finish with a bare `return;`.
+To give the number a name, replace the body of `show_pages` with
 these two lines and run the same proof command again.
 
 ```tower
     var copy = *borrow_pages(&pages);
     print(copy);
 ```
-
-This version saves one `i32` and ends after the print. Leave out
-`return;` in this version. Printing `copy` uses the saved number
-without reading through the pointer again.
 
 Now change only `print(copy);` to `print(pages);`.
 The [profile](../../stronghold/README.md#return-a-shared-address-to-the-caller)
@@ -875,14 +871,32 @@ build/native/tower "$book" --profile stronghold --interpret
 Run the proof command again. Expect `Proof incomplete.` and look in
 `Read.log` for the failed check. The original parameter has the same
 value, but printing it bypasses the saved read. This falls outside
-`--returned-read`. Restore `print(copy);` to prove the saved read.
+`--returned-read`.
+
+To try a second copy, replace the whole body with these lines and
+run the proof command again.
+
+```tower
+    var copy = *borrow_pages(&pages);
+    var second = copy;
+    print(second);
+    return;
+```
+
+Only the first line reads through the pointer. Each new local must
+copy the number from the previous one. Print the last local once.
+The [rule](../../tests/returned_paths/read_saved.tower) checks the
+stack space for each copy and allows at most 19,996 Foundation copy
+instructions after the load. In this example the [compiler emits
+four copies](../../tests/proof_entry_cli.tower#L433-L443), two for
+the named locals and two for temporary values.
 
 In `Read.lean`, [`Returned.Static.Immediate.checkedRead`](../../tests/returned_paths/checked_read.tower)
-checks `Named.accepts` in all four views. `Fall.bothEndings` covers
-the immediate return and direct prints. `Named.proves` covers the
-saved number. For that case, `Named.Trace.matched` follows the load
-through the local and the compiler's temporary for printing, matching
-the recorded observations for the supplied call.
+checks [`Named.accepts`](../../tests/returned_paths/read_saved_trace.tower)
+in all four views. `Fall.bothEndings` covers returning the number
+directly. For a `void` caller, `Named.Many.proves` follows the load
+through zero or more copies to the print. `Named.Many.matched` connects
+those steps to the recorded observations for the supplied call.
 
 The proof trusts the compiler's projection and observations, the
 Foundation model and the proof kernels. It leaves source spellings,
