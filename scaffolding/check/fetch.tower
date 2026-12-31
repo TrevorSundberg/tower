@@ -28,9 +28,10 @@ import steps;
 // right list is complete, and then this needs no network. Several checks can ask at the same
 // time: one of them works, and the others wait for it.
 
-// So many tries in a row that bring nothing are enough, with pauses of 1, 2, 4, 8, 16, 32 and
-// 32 seconds. A computer that just woke up has no network yet.
-var FetchTries: u32 = 8;
+// So many tries in a row that bring nothing are enough, with pauses of 1, 2, 4, 8, 16, 32, 60 and
+// 60 seconds, three minutes together. A computer that just woke up has no network yet, and in a
+// train it is away for a while.
+var FetchTries: u32 = 9;
 
 struct FetchArchive {
     url: u8*;
@@ -159,7 +160,7 @@ fn fetch_file(fetch: Fetch*, archive: FetchArchive*): bool {
             }
         }
         if tries == FetchTries { fetch.problem.text("Cannot download ").text(archive.url); return false; }
-        if tries != 0 { thread_sleep_until(clock_now() + (convert(u64, 500000000) << (tries < 6 ? tries : 6))); }
+        if tries != 0 { thread_sleep_until(clock_now() + (tries < 7 ? convert(u64, 500000000) << tries : 60000000000)); }
         status = fetch_run(archive.url, archive.part);
         if status < 0 { fetch.problem.text("Cannot start curl, which downloads"); return false; }
         // The server has no such file, or none that can be continued.
