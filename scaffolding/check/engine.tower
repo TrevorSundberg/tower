@@ -762,7 +762,7 @@ fn want_steps(engine: Engine*, names: vector(u8*)*): bool {
     var taken: ByteBuffer = default; defer bytes_dispose(&taken);
     if engine.taken != null && !path_join(&taken, engine.order.build, engine.taken) { no_memory(); }
     for (var i: usize = 0 .. engine.work.length) {
-        if !engine.work.data[i].plan.row.asked || (engine.taken != null && makes_part(engine, i, taken.data)) { want_step(engine, i); }
+        if !runs_when_asked(engine.work.data[i].plan.row.name) || (engine.taken != null && makes_part(engine, i, taken.data)) { want_step(engine, i); }
     }
     for (var i: usize = 0 .. engine.work.length) { if engine.work.data[i].phase == Phase.Unwanted && !vector_push(&engine.left, i) { no_memory(); } }
     return good;
@@ -781,8 +781,19 @@ fn makes_part(engine: Engine*, index: usize, path: u8*): bool {
 fn say_left(engine: Engine*, line: TextBuilder*): void {
     if engine.left.length == 0 { return; }
     line.format(" {} {} only when asked:").value(convert(u64, engine.left.length)).text(engine.left.length == 1 ? "step runs" : "steps run");
-    for (var i: usize = 0 .. engine.left.length) { line.text(i == 0 ? " " : ", ").text(engine.work.data[engine.left.data[i]].plan.row.name); }
-    line.text(".");
+    var named: usize = 0;
+    foreach (var index in &engine.left) {
+        if left_needs(engine, index) { continue; }
+        line.text(named == 0 ? " " : ", ").text(engine.work.data[index].plan.row.name);
+        named++;
+    }
+    line.text(named == engine.left.length ? "." : " and what they need.");
+}
+fn left_needs(engine: Engine*, index: usize): bool {
+    foreach (var other in &engine.left) {
+        foreach (var need in &engine.work.data[other].plan.needs) { if need == index { return true; } }
+    }
+    return false;
 }
 fn want_step(engine: Engine*, index: usize): void {
     var work = &engine.work.data[index];

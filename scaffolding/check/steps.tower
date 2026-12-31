@@ -37,7 +37,7 @@ import library.vector;
 // fails). If it really prints nothing when it passes, say silent: true.
 
 struct Step {
-    name: u8*;      // unique: "area/what"
+    name: u8*;      // unique: "area/what". The area can mean that it runs only when asked, see below
     run: u8*;       // the command
     reads: u8*;     // more files and folders that decide the result, separated by spaces
     makes: u8*;     // files and folders that it writes, below {build} and without that prefix.
@@ -59,9 +59,6 @@ struct Step {
                     // prints or prints_file, that is about its error output
     always: bool;   // runs in every check, because it looks at the computer itself, such as at its
                     // graphics cards. Its users run again when what it makes has changed
-    asked: bool;    // a check leaves it out, unless somebody asks with "check release" or --copy
-                    // needs what it makes. Only for what people get and no old test covers. Its
-                    // name begins with "release/", and the last line of every check names it
     threads: u32;   // threads that it keeps busy. 0 is one
     memory: u32;    // megabytes that it needs at most. 0 is 400. Earlier runs correct it
     limit: u32;     // seconds of processor time after which it hangs for sure, measured on a
@@ -70,6 +67,14 @@ struct Step {
     machine: u8*;   // "linux-x64" or "linux-arm64": a program for that system. Runs in an
                     // emulator elsewhere
 }
+
+// Steps of these areas run only when somebody asks for them, with "check release" or
+// "check compare", or when --copy needs what they make. Their programs and objects belong into
+// the same area. The last line of every check names what it left out. No step of another area may
+// need one of them, and none stands for an old test.
+//     release/   builds and starts what only people get who download Tower
+//     compare/   a second opinion of a tool of others, about something that our own steps test
+fn runs_when_asked(name: u8*): bool { return text_starts_with(name, "release/") || text_starts_with(name, "compare/"); }
 
 struct CheckValue { name: ByteSpan; value: u8*; }
 
@@ -262,7 +267,6 @@ fn step(check: Check*, row: Step): void {
     if planned.words.length == 0 { check_fault(check, name, "it has no command", null); return; }
     var prints = row.prints != null || row.prints_file != null;
     var proves = row.makes != null || row.shows != null || prints || row.status != 0 || row.fails;
-    if row.asked && !text_starts_with(name, "release/") { check_fault(check, name, "it runs only when asked, so its name has to begin with release/", null); return; }
     if row.silent && row.shows != null { check_fault(check, name, "it is silent and shows something", null); return; }
     if !proves && !row.silent {
         check_fault(check, name, "nothing shows that it ran. Use makes, shows, prints, status or fails, or say silent: true", null);
@@ -310,5 +314,5 @@ fn same_step(left: PlannedStep*, right: PlannedStep*): bool {
         && same_text(a.shows, b.shows) && same_text(a.prints, b.prints) && same_text(a.prints_file, b.prints_file)
         && same_text(a.alone, b.alone)
         && same_text(a.machine, b.machine) && a.status == b.status && a.fails == b.fails && a.silent == b.silent
-        && a.always == b.always && a.asked == b.asked && a.limit == b.limit;
+        && a.always == b.always && a.limit == b.limit;
 }

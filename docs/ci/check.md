@@ -17,7 +17,7 @@ bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe --fou
 | --- | --- |
 | `check` | checks the files as they are now, also new ones that Git does not ignore |
 | `check NAME...` | only the steps whose names begin so, and what they need |
-| `check release` | builds and starts what only a release needs, see [Steps that run only when asked](#steps-that-run-only-when-asked) |
+| `check release`, `check compare` | what a release needs, and comparisons with tools of others, see [Steps that run only when asked](#steps-that-run-only-when-asked) |
 | `check --list` | the names of all steps |
 | `check --times [NAME...]` | how long each step took when it last passed, the sums of the areas, and the longest chain of steps that wait for each other |
 | `check --fresh` | the same without results of earlier runs |
@@ -69,9 +69,12 @@ A failure is never kept. If a step writes into the files under test, the whole r
 
 ## Steps that run only when asked
 
-Some things are only for a release, such as the compilers for other systems, and no other step needs them. Their rows have `asked: true` and names that begin with `release/`. A check leaves them out, and its last line names them. `check release` runs all of them, and `check --copy release=FOLDER` copies what they made when they have passed. Jenkins and the program that makes a release use the same word, so nothing is released that was not built and started.
+A check leaves out the steps whose names begin with `release/` or `compare/`, and its last line names them.
 
-The check refuses the mark on a step that another one needs, and on one that stands for an old test in `parity/`.
+- `release/` builds and starts what only people get who download Tower, such as the compilers for other systems. `check release` runs all of them, and `check --copy release=FOLDER` copies what they made when they have passed. Jenkins and the program that makes a release use the same word, so nothing is released that was not built and started.
+- `compare/` asks a tool of others about something that our own steps test in every check. `check compare` runs all of them. They can need something that not every computer allows.
+
+The objects and programs that only such steps use have names that begin so, too. The check refuses the name for a step that an ordinary one needs, and for one that stands for an old test in `parity/`.
 
 ## Results of other clones
 

@@ -159,8 +159,8 @@ test() {
     var order = new_order(&check, &files);
     step(&check, {name: "make", run: "x", makes: "t/live", ..default});
     step(&check, {name: "run", run: "{build}/t x", silent: true, ..default});
-    step(&check, {name: "release/one", run: "x", makes: "release/one", asked: true, ..default});
-    step(&check, {name: "release/two", run: "x {build}/release/one", silent: true, asked: true, ..default});
+    step(&check, {name: "release/one", run: "x", makes: "release/one", ..default});
+    step(&check, {name: "release/two", run: "x {build}/release/one", silent: true, ..default});
     order_steps(&order);
     assert(has_fault(&check, "run: its program is a folder: /w/build/t") && !has_fault(&check, "release/two:"));
     step(&check, {name: "all", run: "x {build}/release/one", silent: true, ..default});

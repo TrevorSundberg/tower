@@ -10,7 +10,7 @@ fn table(): Check {
     set(&check, "build", "/build");
     step(&check, {name: "regex/suite runs", run: "suite", shows: "passed", ..default});
     step(&check, {name: "site/pages", run: "pages", shows: "passed", ..default});
-    step(&check, {name: "release/pages", run: "pages", shows: "passed", asked: true, ..default});
+    step(&check, {name: "release/pages", run: "pages", shows: "passed", ..default});
     assert(check.faults.length == 0);
     return check;
 }

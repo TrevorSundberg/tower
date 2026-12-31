@@ -62,9 +62,9 @@ fn order_steps(order: Order*): void {
     check_made_files(order);
     for (var i: usize = 0 .. check.steps.length) { read_files(order, i); }
     foreach (var &plan in &check.steps) {
-        if plan.row.asked { continue; }
+        if runs_when_asked(plan.row.name) { continue; }
         foreach (var other in &plan.needs) {
-            if check.steps.data[other].row.asked { check_fault(check, plan.row.name, "it belongs to every check, but needs a step that runs only when asked:", step_name(check, other)); }
+            if runs_when_asked(step_name(check, other)) { check_fault(check, plan.row.name, "it belongs to every check, but needs a step that runs only when asked:", step_name(check, other)); }
         }
     }
     if check.faults.length == 0 { check_circles(check); }

@@ -60,7 +60,7 @@ fn Rows_step(rows: Rows*, step: PlannedStep*): void {
     rows.number(&status);
     row.status = bits(i32, status);
     rows.number(&row.threads); rows.number(&row.memory); rows.number(&row.limit);
-    rows.flag(&row.fails); rows.flag(&row.silent); rows.flag(&row.always); rows.flag(&row.asked);
+    rows.flag(&row.fails); rows.flag(&row.silent); rows.flag(&row.always);
     rows.texts(&step.words); rows.texts(&step.reads); rows.texts(&step.makes); rows.texts(&step.environment);
 }
 

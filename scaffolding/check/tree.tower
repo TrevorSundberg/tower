@@ -648,7 +648,7 @@ fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32
     var status = fill(&opened.check, state, tree);
     if status != 0 { return status; }
     if list {
-        foreach (var &item in &opened.check.steps) { say_line(item.row.name, item.row.asked ? "  (only when asked)" : "", ""); }
+        foreach (var &item in &opened.check.steps) { say_line(item.row.name, runs_when_asked(item.row.name) ? "  (only when asked)" : "", ""); }
         return 0;
     }
     if !open_engine(&opened, state, tree) { return 2; }

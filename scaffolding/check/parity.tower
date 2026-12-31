@@ -109,7 +109,7 @@ fn parity_read_area(parity: Parity*, check: Check*, file: ParityFile*): void {
         // A line without a real step takes nothing over.
         if !parity.steps.get(step.data, step.length, &index) {
             parity_problem(parity, file.name, number).format("there is no step \"{}\" for {}\n").text(step).text(old);
-        } else if check.steps.data[index].row.asked {
+        } else if runs_when_asked(check.steps.data[index].row.name) {
             parity_problem(parity, file.name, number).format("{} runs only when asked, so it cannot stand for {}\n").text(step).text(old);
         } else if !parity_take(parity, old) {
             parity_problem(parity, file.name, number).format("the old check has no test \"{}\"\n").text(old);

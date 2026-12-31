@@ -345,9 +345,9 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
     }
     if name == "asked" {
         add(check, {name: "t/tool", run: "{me} child write {build}/tool.txt tool", makes: "tool.txt", ..default});
-        add(check, {name: "release/one", run: "{me} child copy {build}/tool.txt {build}/release/one.txt", makes: "release/one.txt", asked: true, ..default});
-        add(check, {name: "release/both", run: "{me} child copy {build}/release/one.txt {build}/release/both.txt", makes: "release/both.txt", asked: true, ..default});
-        add(check, {name: "release/other", run: "{me} child write {build}/other.txt x", makes: "other.txt", asked: true, ..default});
+        add(check, {name: "release/one", run: "{me} child copy {build}/tool.txt {build}/release/one.txt", makes: "release/one.txt", ..default});
+        add(check, {name: "release/both", run: "{me} child copy {build}/release/one.txt {build}/release/both.txt", makes: "release/both.txt", ..default});
+        add(check, {name: "release/other", run: "{me} child write {build}/other.txt x", makes: "other.txt", ..default});
         return true;
     }
     if name == "always" {
@@ -629,8 +629,8 @@ fn check_results(tester: Tester*, base: u8*): void {
 // Steps that are left out of an ordinary check, and steps that belong to every one.
 fn check_marks(tester: Tester*, base: u8*): void {
     tester.open(base, "/asked");
-    tester.run("asked", null, 0, "Passed: 1 step ran, 0 results were still valid. \n s. 3 steps run only when asked: release/one, release/both, release/other.");
-    tester.run("asked", "--strict", 0, "Passed: 0 steps ran\nStrictly passed: 1 step ran\n s. 3 steps run only when asked: release/one, release/both, release/other.");
+    tester.run("asked", null, 0, "Passed: 1 step ran, 0 results were still valid. \n s. 3 steps run only when asked: release/both, release/other and what they need.");
+    tester.run("asked", "--strict", 0, "Passed: 0 steps ran\nStrictly passed: 1 step ran\n s. 3 steps run only when asked: release/both, release/other and what they need.");
     tester.run("asked", "--take", 0, "Passed: 2 steps ran, 1 result was still valid. \n s. 1 step runs only when asked: release/other.");
     tester.run("asked", "--ask", 0, "Passed: 1 step ran, 3 results were still valid. ");
     assert(!tester.has(".txt", "only when asked"), "nobody takes a part for a whole check");
