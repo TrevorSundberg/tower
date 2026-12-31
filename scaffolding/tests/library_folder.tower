@@ -1,0 +1,18 @@
+import tower;
+import .library.libc;
+
+// Tests read sources of Tower's library from the folder that TOWER_SCAFFOLDING_ROOT names.
+// The check sets it, because each test runs in an empty folder of its own.
+fn library_folder(): u8* { return getenv_or("TOWER_SCAFFOLDING_ROOT", "scaffolding"); }
+
+// The path of a file in it. The caller frees it.
+fn library_file(name: u8*): u8* {
+    var folder = library_folder();
+    var start = strlen(folder); var length = strlen(name);
+    var path = alloc(u8, start + length + 2);
+    if path == null { trap("No memory for the path of a library file", 0); }
+    copy(path, folder, start);
+    path[start] = b'/';
+    copy(path + start + 1, name, length + 1);
+    return path;
+}

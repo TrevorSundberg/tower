@@ -9,6 +9,7 @@ import .library.work_budget;
 import .library.work_budget_types;
 import .compiler.format_types;
 import .compiler.interpreter_context_types;
+import library_folder;
 
 extern fn backend_import_fixture_bytes(root: void*, target: u8*): void*;
 extern fn ix_init(execution: IMExecution*): void;
@@ -102,16 +103,16 @@ fn backend_import_bytes_tests(resource: u8*, oracle: BackendByteOracle): i32 {
 }
 
 test() {
-    assert(backend_import_bytes_trial(".tower", 4, BackendByteOracle.Correct), "wasm32 counted initializer");
-    assert(backend_import_bytes_trial(".tower", 8, BackendByteOracle.Correct), "wasm64 counted initializer");
+    assert(backend_import_bytes_trial(library_folder(), 4, BackendByteOracle.Correct), "wasm32 counted initializer");
+    assert(backend_import_bytes_trial(library_folder(), 8, BackendByteOracle.Correct), "wasm64 counted initializer");
 }
 
 test() {
-    assert(!backend_import_bytes_trial(".tower", 4, BackendByteOracle.WrongByte), "wasm32 rejects the wrong high byte");
-    assert(!backend_import_bytes_trial(".tower", 8, BackendByteOracle.WrongByte), "wasm64 rejects the wrong high byte");
+    assert(!backend_import_bytes_trial(library_folder(), 4, BackendByteOracle.WrongByte), "wasm32 rejects the wrong high byte");
+    assert(!backend_import_bytes_trial(library_folder(), 8, BackendByteOracle.WrongByte), "wasm64 rejects the wrong high byte");
 }
 
 test() {
-    assert(!backend_import_bytes_trial(".tower", 4, BackendByteOracle.WrongGuard), "wasm32 rejects the wrong guard");
-    assert(!backend_import_bytes_trial(".tower", 8, BackendByteOracle.WrongGuard), "wasm64 rejects the wrong guard");
+    assert(!backend_import_bytes_trial(library_folder(), 4, BackendByteOracle.WrongGuard), "wasm32 rejects the wrong guard");
+    assert(!backend_import_bytes_trial(library_folder(), 8, BackendByteOracle.WrongGuard), "wasm64 rejects the wrong guard");
 }

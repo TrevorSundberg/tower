@@ -4,6 +4,7 @@ import .library.bytes_types;
 import .compiler.grammar_types;
 import .compiler.semantic_program_types;
 import .backend.import_bindings;
+import .library.text_builder;
 import .library.work_budget_types;
 
 extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
@@ -14,8 +15,14 @@ extern fn compiler_world_store(world: void*): void*;
 extern fn compiler_world_type_existing(world: void*, kind: u32): void*;
 extern fn compiler_buffer_allocation_size(bytes: usize): usize;
 extern fn fflush(stream: void*): i32;
-extern fn printf(format: u8*, phase: usize, entering: usize, entities: usize,
-    components: usize, bytes: usize, grants: usize, lanes: usize): i32;
+extern fn puts(text: u8*): i32;
+
+// A line of numbers for the reader. Writes it at once, so it stays if the test stops.
+fn reconstruction_print(line: TextBuilder*): void {
+    puts(line.c_text() ?? "No memory for a line of numbers");
+    fflush(null);
+    line.dispose();
+}
 
 struct ReconstructionProbe {
     world: void*; budget: WorkBudget*; source: BackendSource*; output: u8*;
@@ -60,8 +67,10 @@ fn reconstruction_foundation_pages(store: EntityStore*, kind: Entity*): void {
             page = page.owned_next;
         }
         if pages != 0 {
-            printf("foundation_capacity=%zu pages=%zu live=%zu used=%zu physical=%zu never_full=%zu never_full_live=%zu\n",
-                capacity, pages, live, used, bytes, never_full, never_full_live);
+            var line: TextBuilder = default;
+            line.format("foundation_capacity={} pages={} live={} used={} physical={} never_full={} never_full_live={}")
+                .value(capacity).value(pages).value(live).value(used).value(bytes).value(never_full).value(never_full_live);
+            reconstruction_print(&line);
         }
     }
 }
@@ -81,16 +90,19 @@ fn reconstruction_ir(probe: ReconstructionProbe*): void {
         }
         function = LLVMGetNextFunction(function);
     }
-    printf("llvm_functions=%zu declarations=%zu blocks=%zu instructions=%zu reserved=%zu reserved=%zu reserved=%zu\n",
-        functions, declarations, blocks, instructions, 0, 0, 0);
+    var line: TextBuilder = default;
+    line.format("llvm_functions={} declarations={} blocks={} instructions={}")
+        .value(functions).value(declarations).value(blocks).value(instructions);
+    reconstruction_print(&line);
 }
 
 // Read-only debugger entry uses the actual Tower layout, not guessed offsets.
 export fn backend_reconstruction_error(payload: void*): usize {
     var program = bits(SemanticProgram*, payload);
-    printf("frontend_resource=%zu offset=%zu functions=%zu types=%zu diagnostic_bytes=%zu reserved=%zu reserved=%zu\n",
-        convert(usize, program.resource.error), program.resource.offset, program.functions.length,
-        program.types.length, program.error.length, 0, 0);
-    fflush(null);
+    var line: TextBuilder = default;
+    line.format("frontend_resource={} offset={} functions={} types={} diagnostic_bytes={}")
+        .value(convert(usize, program.resource.error)).value(program.resource.offset).value(program.functions.length)
+        .value(program.types.length).value(program.error.length);
+    reconstruction_print(&line);
     return convert(usize, program.resource.error);
 }

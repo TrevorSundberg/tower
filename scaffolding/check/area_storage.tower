@@ -1,0 +1,144 @@
+import tower;
+import library.text_builder;
+import build;
+import steps;
+
+// What the compiler stores: who owns it, when it is given back, and what happens when the
+// system refuses memory at any place. And what the back end makes out of LLVM's modules.
+// Most of these programs count every block that they have, so they run on one thread.
+fn area_storage(check: Check*): void {
+    set(check, "counted", "core/allocate-counted core/work-serial");
+    // The modules with which the driver asks the system for files and programs.
+    set(check, "driver", check.system == CheckSystem.Windows
+        ? "import host.driver_windows; import host.driver_windows_arguments; import host.driver_paths_windows; import host.driver_native_windows;"
+        : "import host.driver_posix; import host.driver_{os}; import host.driver_paths_posix; import host.driver_stat_{os-cpu};");
+    runtime_tests(check);
+    storage_program(check);
+    import_tests(check);
+    session_tests(check);
+}
+
+// Test blocks as native_tests has them. `wanted` is a file with everything that they print, or null.
+fn storage_tests(check: Check*, file: u8*, count: u32, parts: u8*, wanted: u8*, with: u8*): void {
+    set(check, "file", file);
+    var options: TextBuilder = default; defer options.dispose();
+    options.text("--bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+    if wanted != null { options.text(" --test-oracle ").text(wanted); }
+    native_test_rows(check, {name: "storage/tests/{file}", with: with, ..default}, "tests/{file}_test.tower", line_text(&options), count, parts);
+}
+// A module that imports others, as {build}/storage/NAME.o.
+fn storage_unit(check: Check*, name: u8*, imports: u8*): void {
+    set(check, "storage-unit", name); set(check, "imports", imports);
+    step(check, {name: "storage/{storage-unit} source", makes: "storage/{storage-unit}.tower",
+        run: "{check} do write {build}/storage/{storage-unit}.tower '{imports}'", ..default});
+    unit(check, "storage/{storage-unit}", "{build}/storage/{storage-unit}.tower");
+}
+
+// The functions with which every program gets, changes and gives back memory.
+fn runtime_tests(check: Check*): void {
+    unit(check, "storage/allocator", "tests/allocator_glue.tower");
+    program(check, "storage/allocator", "storage/allocator {counted} core/memory");
+    step(check, {name: "storage/allocator", run: "{build}/storage/allocator{exe}", shows: "Tower allocator glue passed", ..default});
+    unit(check, "storage/runtime-abi", "tests/runtime_abi.tower");
+    program(check, "storage/runtime-abi", "storage/runtime-abi core/memory core/utf8 core/bytes");
+    step(check, {name: "storage/runtime of the compiler", run: "{build}/storage/runtime-abi{exe}", shows: "Tower production runtime ABI passed", ..default});
+    step(check, {name: "storage/runtime of programs", run: "{tower} {scaffolding}/tests/guest_runtime_main.tower --run", prints: "0", ..default});
+    step(check, {name: "storage/expected output", run: "{check} do write {build}/storage/zero.expected '0\n'", makes: "storage/zero.expected", ..default});
+    set(check, "abi", "{scaffolding}/tests/allocator_abi");
+    storage_tests(check, "allocator_abi/allocator_glue", 1, "{counted}", "{abi}/allocator_glue.expected", null);
+    storage_tests(check, "allocator_abi/allocator_glue_benchmark", 1, "{counted}", "{abi}/benchmark.expected", null);
+    storage_tests(check, "allocator_abi/runtime_abi", 1, "core/utf8 core/bytes", "{abi}/runtime_abi.expected", null);
+    storage_tests(check, "allocator_abi/runtime_abi_benchmark", 1, "core/utf8 core/bytes", "{abi}/benchmark.expected", null);
+    storage_tests(check, "guest_runtime_main", 1, "", "{build}/storage/zero.expected", null);
+    storage_tests(check, "guest_runtime_abi", 1, "", "{abi}/benchmark.expected", null);
+    storage_tests(check, "temporal_file_sample", 2, "{counted}", null, null);
+    // One file under several names, before the compiler writes over it.
+    storage_unit(check, "driver-host", "{driver}");
+    unit(check, "storage/file-names", "tests/file_names_{os-family}.tower");
+    storage_tests(check, "tool_output_identity", 1, "storage/driver-host storage/file-names core/bytes core/utf8", null, null);
+}
+
+// A word that tests/storage_main.tower knows, and what it prints when all is well.
+struct StorageSuite { name: u8*; word: u8*; shows: u8*; }
+
+fn storage_program(check: Check*): void {
+    storage_unit(check, "compiler", "{driver} import tests.storage_main;");
+    unit(check, "storage/syntax-resources", "tests/syntax_resource_checks.tower");
+    program(check, "storage/compiler", "storage/compiler storage/syntax-resources {counted} core/frontend core/backend-checks core/interpreter core/memory");
+    step(check, {name: "storage/compiler", run: "{build}/storage/compiler{exe} {scaffolding}", folder: "{scaffolding}", memory: 1500,
+        shows: "Tower compiler storage: snapshots, payloads, aliases, deep clones and failure cleanup passed.\nDiagnostic construction preserves first cause, exact source ownership and allocation-free retries.\nModule and inspection registry admission faults passed.\nComponent page allocation and publication failure cleanup passed\nArchetype query, transition and leased-publication failure cleanup passed\nStaged names and provenance ownership allocation failures passed\nRuntime table allocation failures, retry, conflict order and cleanup passed.",
+        ..default});
+    var suites: StorageSuite[10] = {
+        {"scratch memory", "scratch", "Scratch boundary target bytes, chunk bytes, requests, joined chunks, peak charged bytes:\nScratch identity: list count, total probes, maximum probes, live bytes, peak bytes"},
+        {"scan for captured values", "capture-scan", "Capture scan: 8 serial ownership trials; repeated use, Capacity/Memory/prior Busy, terminal retry, fresh success, zero owners."},
+        {"limit of generic code", "generic-quota", "Generic clone causes: success, quota, Capacity and actual Memory; recovery and zero owners passed."},
+        {"calls that need a declaration", "declaration-calls", "Declaration calls: zero retained buffers after failed and fresh compiles."},
+        {"modules from LLVM", "backend-import", "Backend reconstruction admission and terminal cleanup passed.\nOverflow verified LLVM / canonical recheck / Graph+Fast and zero owners passed."},
+        {"bytes from LLVM", "backend-import-bytes", "Counted LLVM bytes: fresh Foundation execution, guards, callback/phi and zero owners passed at32/64 bits."},
+        {"new grammar after a refusal", "syntax-reset-resources", "0"},
+        {"grammar that cannot grow", "syntax-expansion-resources", "0"},
+        {"grammar that grows", "syntax-expansion-success", "0"},
+        {"one parser for many texts", "syntax-session-old", null}};
+    foreach (var &suite in &suites) {
+        set(check, "suite", suite.name);
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("{build}/storage/compiler{exe} {scaffolding} ").text(suite.word);
+        step(check, {name: "storage/compiler: {suite}", run: line_text(&line), shows: suite.shows, silent: suite.shows == null,
+            memory: 1500, ..default});
+    }
+    // The same program with a wrong expectation or a word that it does not know must fail.
+    step(check, {name: "storage/compiler: bytes from LLVM notice a wrong byte", run: "{build}/storage/compiler{exe} {scaffolding} backend-import-bytes-wrong-byte",
+        shows: "Wrong expected byte129 rejected after clean teardown.", fails: true, memory: 1500, ..default});
+    step(check, {name: "storage/compiler: bytes from LLVM notice a wrong guard", run: "{build}/storage/compiler{exe} {scaffolding} backend-import-bytes-wrong-guard",
+        shows: "Wrong expected guard94 rejected after clean teardown.", fails: true, memory: 1500, ..default});
+    step(check, {name: "storage/compiler refuses an unknown word", run: "{build}/storage/compiler{exe} {scaffolding} no-such-test",
+        shows: "Unknown storage test selector", status: 2, ..default});
+}
+
+// Tower code made out of LLVM's modules, and that it does the same.
+fn import_tests(check: Check*): void {
+    storage_tests(check, "generic_clone_fixture", 1, "{counted} core/frontend core/evaluation", null, null);
+    storage_tests(check, "generic_result_storage", 1, "{counted} core/frontend core/evaluation", null, null);
+    storage_tests(check, "backend_import_bytes", 3, "{counted} core/frontend core/backend-checks core/evaluation", null,
+        "TOWER_SCAFFOLDING_ROOT={scaffolding}");
+    storage_unit(check, "overflow",
+        "{driver} import host.driver_execution; import tests.backend_import_overflow_execution_test; import tests.backend_overflow_link;");
+    set(check, "overflow", "storage/overflow {counted} core/frontend core/backend-checks core/interpreter");
+    storage_tests(check, "backend_import_overflow", 2, "{overflow}", null, "TOWER_SCAFFOLDING_ROOT={scaffolding}");
+    // These also run as programs of this computer.
+    unit(check, "storage/processes", "host/process_{os}.tower");
+    var with: TextBuilder = default; defer with.dispose();
+    with.text("TOWER_OVERFLOW_TARGET={triple} TOWER_OVERFLOW_CLANG={clang} TOWER_OVERFLOW_RUNTIME={build}/compiler/share/tower");
+    if check.system == CheckSystem.Windows { with.text(" TOWER_OVERFLOW_LIBRARY={build}/compiler/lib/kernel32.lib"); }
+    storage_tests(check, "backend_overflow_native", 2, "storage/processes {overflow}", null, line_text(&with));
+}
+
+// A client asks the back end for one module after the other. The tests bring its core
+// themselves, so they need only what it takes from the system and from LLVM.
+fn session_tests(check: Check*): void {
+    set(check, "session-imports", "import tower; import backend.file_{os-family}; import tower_backend_native_targets; import backend.target_once_{os};");
+    set(check, "session-imports", "{session-imports} import backend.linker_wasi_wasm;");
+    session_unit(check, "session", "{session-imports} import tests.backend_clock_native;");
+    set(check, "session", "core/backend-once core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf");
+    set(check, "session", "{session} {registry-entry} llvm core/frontend core/evaluation core/clock");
+    unit(check, "storage/responses", "tests/backend_response_native.tower");
+    program(check, "storage/responses", "storage/responses storage/session {counted} {session} core/memory");
+    step(check, {name: "storage/responses", run: "{build}/storage/responses{exe}", shows: "Backend response denial checks passed", ..default});
+    step(check, {name: "storage/responses with enough memory", run: "{build}/storage/responses{exe} healthy", shows: "Backend healthy response profile passed", ..default});
+    storage_tests(check, "backend_response_checks", 2, "storage/session {counted} {session}", null, null);
+
+    if check.system == CheckSystem.Windows { unit(check, "storage/posix", "tests/posix_windows.tower"); }
+    set(check, "posix", check.system == CheckSystem.Windows ? "storage/posix" : "");
+    var sources = "TOWER_SCAFFOLDING_ROOT={scaffolding} TOWER_CONSTANT_ADDRESS_RUNTIME={build}/wasm/guest-runtime.o";
+    storage_tests(check, "backend_source_native", 8, "storage/session {posix} {session} workers/threads", null, sources);
+    session_unit(check, "sources", "{session-imports} import compiler.units.backend_core; import tests.backend_source_run;");
+    storage_tests(check, "backend_constant_address", 6, "storage/sources {posix} {session} workers/threads", null, sources);
+}
+// It lies beside LLVM's list of targets, which it imports.
+fn session_unit(check: Check*, name: u8*, imports: u8*): void {
+    set(check, "storage-unit", name); set(check, "imports", imports);
+    step(check, {name: "storage/{storage-unit} source", makes: "core/registry/{storage-unit}.tower",
+        run: "{check} do write {build}/core/registry/{storage-unit}.tower '{imports}'",
+        reads: "{build}/core/registry/tower_backend_native_targets.tower", ..default});
+    unit(check, "storage/{storage-unit}", "{build}/core/registry/{storage-unit}.tower");
+}

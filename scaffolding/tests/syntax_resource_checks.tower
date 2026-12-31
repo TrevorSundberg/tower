@@ -13,7 +13,6 @@ import syntax_expansion_fixture;
 extern fn tower_test_buffer_fail_next(): void;
 extern fn strlen(text: u8*): usize;
 extern fn strcmp(left: u8*, right: u8*): i32;
-extern fn printf(format: u8*, value: u32): i32;
 extern fn tower_test_buffer_count(): usize;
 extern fn syntax_reset(session: void*, source: u8*, module: void*): void;
 extern fn syntax_destroy(session: void*): void;
@@ -53,8 +52,16 @@ extern fn entity_component_get(node: void*, kind: void*): void*;
 var SyntaxResourceBytes: usize = 1048576;
 enum ExpansionResourceCase: u32 { Descriptor, ChildVector, ChildName, Component, Count }
 
+fn syntax_resource_cause(cause: WorkBudgetError): u8* {
+    match cause {
+        WorkBudgetError.None => { return "None"; }
+        WorkBudgetError.Memory => { return "Memory"; }
+        WorkBudgetError.Capacity => { return "Capacity"; }
+        _ => { return "another cause"; }
+    }
+}
 fn syntax_resource_error(actual: WorkBudgetError, wanted: WorkBudgetError, phase: u8*): void {
-    if actual != wanted { puts(phase); printf("actual %u\n", convert(u32, actual)); printf("wanted %u\n", convert(u32, wanted)); }
+    if actual != wanted { puts(phase); puts(syntax_resource_cause(actual)); puts("instead of"); puts(syntax_resource_cause(wanted)); }
     utility_check(actual == wanted, "Exact syntax resource cause");
 }
 

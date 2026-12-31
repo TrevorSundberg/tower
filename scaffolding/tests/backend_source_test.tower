@@ -3,6 +3,7 @@ import .backend.source_session;
 import .backend.session;
 import .backend.linker;
 import .compiler.syntax_version_types;
+import .library.text_builder;
 
 extern fn compiler_world_create_workers(limit: usize): void*;
 extern fn compiler_world_dispose(world: void*): bool;
@@ -37,9 +38,24 @@ fn backend_world_close(fixture: BackendWorldFixture*): bool {
     return closed;
 }
 
+// Gives both languages to a session, under their names in the library's folder. It reads
+// other modules of the library from there.
+fn backend_world_sources(modules: void*, library: u8*, bedrock: u8*, foundation: u8*): bool {
+    var names: u8*[2] = {"bedrock.tower", "foundation.tower"};
+    var texts: u8*[2] = {bedrock, foundation};
+    for (var index: usize = 0 .. countof(names)) {
+        var path: TextBuilder = default; defer path.dispose();
+        path.text(library).text("/").text(names[index]);
+        var name = path.c_text();
+        if name == null || !frontend_modules_source(modules, name, texts[index], strlen(texts[index])) { return false; }
+    }
+    frontend_modules_configure(modules, "world_input.tower", library);
+    return true;
+}
+
 // Assertions live in Tower; the browser transport supplies the same baseline
 // bytes it uses for ordinary compiler instances. No current-world switch occurs.
-fn backend_source_world_cases(bedrock: u8*, foundation: u8*, runtime: u8*, runtime_size: usize): i32 {
+fn backend_source_world_cases(library: u8*, bedrock: u8*, foundation: u8*, runtime: u8*, runtime_size: usize): i32 {
     var fixtures: BackendWorldFixture[2] = default;
     defer { for(var index: usize = 0; index < 2; index++) { backend_world_close(&fixtures[index]); } }
     var diagnostic: SyntaxVersionDiagnostic = default;
@@ -50,11 +66,7 @@ fn backend_source_world_cases(bedrock: u8*, foundation: u8*, runtime: u8*, runti
         fixture.modules = frontend_modules_create();
         fixture.source = backend_source_create(runtime, runtime_size);
         if fixture.world == null || fixture.modules == null || fixture.source == null { return convert(i32, BackendWorldFailure.Allocation); }
-        if !frontend_modules_source(fixture.modules, ".tower/bedrock.tower", bedrock, strlen(bedrock))
-            || !frontend_modules_source(fixture.modules, ".tower/foundation.tower", foundation, strlen(foundation)) {
-            return convert(i32, BackendWorldFailure.Baseline);
-        }
-        frontend_modules_configure(fixture.modules, "world_input.tower", ".tower");
+        if !backend_world_sources(fixture.modules, library, bedrock, foundation) { return convert(i32, BackendWorldFailure.Baseline); }
         if !syntax_baseline_install(fixture.world, fixture.modules, bedrock, false, &diagnostic)
             || !syntax_baseline_install(fixture.world, fixture.modules, foundation, true, &diagnostic) {
             return convert(i32, BackendWorldFailure.Baseline);

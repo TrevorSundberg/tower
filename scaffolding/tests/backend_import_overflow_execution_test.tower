@@ -5,6 +5,9 @@ import storage_api;
 import utility_checks;
 import .compiler.execution_session;
 import .compiler.syntax_version_types;
+import .host.driver_support;
+import .library.bytes_interface;
+import .library.bytes_types;
 import .library.vector;
 import .library.work_budget;
 
@@ -15,10 +18,20 @@ extern fn frontend_modules_destroy(environment: void*): void;
 extern fn frontend_modules_configure(environment: void*, entry: u8*, library: u8*): void;
 extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
 extern fn syntax_version_diagnostic_dispose(value: SyntaxVersionDiagnostic*): void;
-extern fn printf(format: u8*, width: u32, integer: u32, mode: u8*, engine: usize): i32;
 
 var OverflowCheckBytes: usize = 2147483648;
 var OverflowCheckSteps: usize = 100000;
+
+// Prints which case runs next.
+fn overflow_recheck_name(width: u32, integer: u32, mode: u8*, engine: usize): void {
+    var line: ByteBuffer = default; defer bytes_dispose(&line);
+    utility_check(driver_text(&line, "Overflow target") && host_json_unsigned(&line, convert(u64, width * 8))
+        && driver_text(&line, " i") && host_json_unsigned(&line, convert(u64, integer)) && driver_text(&line, " ")
+        && driver_text(&line, mode) && driver_text(&line, " engine") && host_json_unsigned(&line, convert(u64, engine))
+        && driver_text(&line, " recheck") && host_text_terminate(&line), "Name of an overflow case");
+    puts(line.data);
+    fflush(null);
+}
 
 export fn overflow_fixture_execute_output(resource: u8*, text: FormatResult*, width: u32, integer: u32, mode: u8*, wanted: u8*): bool {
     var budget: WorkBudget = default;
@@ -41,8 +54,7 @@ export fn overflow_fixture_execute_output(resource: u8*, text: FormatResult*, wi
     utility_check(installed, "Overflow recheck explicit languages");
     var ok = true;
     for(var engine: usize = 0; engine < 2; engine++) {
-        printf("Overflow target%u i%u %s engine%zu recheck\n", width * 8, integer, mode, engine);
-        fflush(null);
+        overflow_recheck_name(width, integer, mode, engine);
         var session: ExecutionSession = default;
         var compiled = execution_session_compile(&session, text.text.data, text.text.length, width, environment);
         if !compiled {

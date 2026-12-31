@@ -1,8 +1,9 @@
 import tower;
 import backend_source_test;
 
+// A browser keeps the library in the folder .tower.
 export fn backend_source_world_tests_runtime(bedrock: u8*, foundation: u8*, runtime: u8*, runtime_size: usize): i32 {
-    return backend_source_world_cases(bedrock, foundation, runtime, runtime_size);
+    return backend_source_world_cases(".tower", bedrock, foundation, runtime, runtime_size);
 }
 
 export fn backend_source_tests_runtime(environment: void*, runtime: u8*, runtime_size: usize): i32 {

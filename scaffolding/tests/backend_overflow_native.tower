@@ -2,7 +2,9 @@ import tower;
 
 struct OverflowNativeRun {
     resource: u8*;
+    target: u8*;        // of the programs that the test makes and starts, so of this computer
     clang: u8*;
+    library: u8*;       // what the runtime of a program for Windows needs, or null
     runtime_root: u8*;
     wrong: bool;
     artifact_prefix: u8*;

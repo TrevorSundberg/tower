@@ -6,9 +6,9 @@ import utility_checks;
 extern fn strcmp(left: u8*, right: u8*): i32;
 
 export fn main(argc: i32, argv: u8**): i32 {
-    utility_check(argc == 5 && (strcmp(argv[4], "correct") == 0 || strcmp(argv[4], "wrong") == 0),
-        "Usage: tower-overflow-native-tests RESOURCE_ROOT CLANG RUNTIME_ROOT correct|wrong (fresh artifact cwd)");
-    var run: OverflowNativeRun = {resource: argv[1], clang: argv[2], runtime_root: argv[3],
-        wrong: strcmp(argv[4], "wrong") == 0, artifact_prefix: ""};
+    utility_check(argc == 6 && (strcmp(argv[5], "correct") == 0 || strcmp(argv[5], "wrong") == 0),
+        "Usage: tower-overflow-native-tests RESOURCE_ROOT TARGET CLANG RUNTIME_ROOT correct|wrong (fresh artifact cwd)");
+    var run: OverflowNativeRun = {resource: argv[1], target: argv[2], clang: argv[3], library: null, runtime_root: argv[4],
+        wrong: strcmp(argv[5], "wrong") == 0, artifact_prefix: ""};
     return overflow_native_cases(&run);
 }

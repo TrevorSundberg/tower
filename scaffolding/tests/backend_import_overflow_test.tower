@@ -6,6 +6,7 @@ import utility_checks;
 import .compiler.format_types;
 import .library.work_budget;
 import .library.work_budget_types;
+import library_folder;
 
 extern fn overflow_fixture_execute_output(resource: u8*, text: FormatResult*, width: u32, integer: u32, mode: u8*, wanted: u8*): bool;
 extern fn backend_import_fixture_overflow(root: void*, target: u8*, width: u32, mode: u8*): void*;
@@ -84,9 +85,9 @@ fn backend_import_overflow_tests(resource: u8*, selection: OverflowImportSelecti
 }
 
 test() {
-    assert(backend_import_overflow_tests(".tower", OverflowImportSelection.Rejections) == 0, "Overflow rejection matrix at both pointer widths");
+    assert(backend_import_overflow_tests(library_folder(), OverflowImportSelection.Rejections) == 0, "Overflow rejection matrix at both pointer widths");
 }
 
 test() {
-    assert(backend_import_overflow_tests(".tower", OverflowImportSelection.Successes) == 0, "Overflow extraction matrix in Graph and Fast at both pointer widths");
+    assert(backend_import_overflow_tests(library_folder(), OverflowImportSelection.Successes) == 0, "Overflow extraction matrix in Graph and Fast at both pointer widths");
 }
