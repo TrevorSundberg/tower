@@ -47,7 +47,9 @@ test() {
         assert(span_equal(one.makes.data[0], "/b/a/one.o") && span_equal(one.row.depfile, "/b/a/one.o.d"));
         assert(has_word(planned(&check, "a/two.o"), "/b/made/two.tower"));
         var all = planned(&check, "a/all.a");
-        assert(has_word(all, "/b/a/one.o") && has_word(all, "/b/a/two.o"));
+        // It runs in {build}, and its names for the modules are the same in every clone.
+        assert(has_word(all, "a/one.o") && has_word(all, "a/two.o") && span_equal(all.row.folder, "/b"));
+        assert(all.reads.length == 2 && span_equal(all.reads.data[0], "/b/a/one.o") && span_equal(all.reads.data[1], "/b/a/two.o"));
         var run = planned(&check, "a/run (program)");
         // The program gets the library and what that brings, but not its modules again.
         assert(has_word(run, "/b/a/main.o") && has_word(run, "/b/a/all.a") && !has_word(run, "/b/a/one.o"));

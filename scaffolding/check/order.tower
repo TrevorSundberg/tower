@@ -146,9 +146,13 @@ fn read_files(order: Order*, index: usize): void {
     }
     if planned.row.input != null { paths_in(order, index, planned.row.input); }
     if planned.row.prints_file != null { read_file(order, index, planned.row.prints_file); }
-    if planned.row.folder != null { paths_in(order, index, planned.row.folder); }
+    // Everything is in {build}, so a step that runs there has to name what it reads.
+    if planned.row.folder != null && !is_build(order, planned.row.folder) { paths_in(order, index, planned.row.folder); }
     // The program itself, wherever it lies.
     if absolute_path(planned.words.data[0]) { read_file(order, index, planned.words.data[0]); }
+}
+fn is_build(order: Order*, folder: u8*): bool {
+    return text_starts_with(order.build, folder) && text_length(folder) + 1 == text_length(order.build);
 }
 // The paths below a root in a text: "-I{repo}/a", "{build}/a;{build}/b".
 fn paths_in(order: Order*, index: usize, text: u8*): void {

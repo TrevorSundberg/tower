@@ -44,6 +44,20 @@ test() {
     assert(span_equal(file_path(&files, order.paths.data[1].reads.data[0]), "/w/files/bootstrap"));
 }
 
+// Everything is in {build}, so a step that runs there waits only for what it names. In another
+// folder it waits for all that is made there.
+test() {
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    step(&check, {name: "a", run: "y", makes: "a/one", ..default});
+    step(&check, {name: "b", run: "y", makes: "a/two", ..default});
+    step(&check, {name: "all", run: "z a/one", folder: "{build}", reads: "{build}/a/one", makes: "all", ..default});
+    step(&check, {name: "last", run: "z", folder: "{build}/a", makes: "last", ..default});
+    order_steps(&order);
+    assert(check.faults.length == 0);
+    assert(needs(&check, 2, 0) && check.steps.data[2].needs.length == 1 && check.steps.data[3].needs.length == 2);
+}
+
 // {tower} waits for everything that makes up the compiler's folder.
 test() {
     var check: Check = default; var files: Files = default;

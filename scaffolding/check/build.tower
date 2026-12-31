@@ -1,5 +1,7 @@
 import tower;
 import library.byte_span;
+import library.bytes;
+import library.bytes_types;
 import library.text_builder;
 import library.vector;
 import steps;
@@ -103,14 +105,19 @@ fn binder(check: Check*): void {
 fn archive(check: Check*, name: u8*, parts: u8*): void {
     set(check, "archive", name);
     var step_name = filled(check, name, "{archive}.a");
-    var line: TextBuilder = default; defer line.dispose();
-    line.text(span_contains(value_of(check, "triple"), "windows") ? "{llvm}/bin/lld-link{exe} /lib /nologo /out:{build}/{archive}.a"
-        : "{llvm}/bin/llvm-ar{exe} rcs {build}/{archive}.a");
-    var found = library_units(check, step_name, parts, &line);
+    var line: TextBuilder = default; var units: TextBuilder = default;
+    defer { line.dispose(); units.dispose(); }
+    var found = library_units(check, step_name, parts, &units);
     add_part(check, {name: name, parts: parts, empty: !found, ..default});
-    if found { step(check, {name: step_name, run: line_text(&line), makes: "{archive}.a", ..default}); }
+    if !found { return; }
+    // On Windows a library keeps the names of its files as they are given. The ones below
+    // {build} are the same in every clone, and so all of them can use it.
+    line.text(span_contains(value_of(check, "triple"), "windows") ? "{llvm}/bin/lld-link{exe} /lib /nologo /out:{archive}.a"
+        : "{llvm}/bin/llvm-ar{exe} rcs {archive}.a").text(units.span());
+    if !bytes_replace_all(&line.buffer, " {build}/", " ", null) { no_memory(); }
+    step(check, {name: step_name, run: line_text(&line), folder: "{build}", reads: line_text(&units), makes: "{archive}.a", ..default});
 }
-// Adds the files of the modules in a list to the command. False if there is none.
+// Adds the files of the modules in a list to the text. False if there is none.
 fn library_units(check: Check*, step: u8*, parts: u8*, line: TextBuilder*): bool {
     var found = false;
     var words: vector(u8*) = default; defer vector_dispose(&words);

@@ -37,7 +37,8 @@ struct Step {
     makes: u8*;     // files and folders that it writes, below {build} and without that prefix.
                     // Another place needs its whole path. A test has none
     depfile: u8*;   // a file that the command writes, in Make's format, with what it read
-    folder: u8*;    // where it runs. Null is an empty folder of its own
+    folder: u8*;    // where it runs. Null is an empty folder of its own. A step that runs in
+                    // {build} itself names in reads what it needs from there
     with: u8*;      // environment, "NAME=value NAME='two words'". "NAME" alone removes it.
                     // Nothing comes from yours: PATH has LLVM and the system, and home and
                     // temporary files are in an empty folder
