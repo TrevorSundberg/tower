@@ -1,0 +1,86 @@
+import tower;
+import .library.clock;
+import .library.loopback;
+import .library.program;
+import .library.threads;
+
+// What library/loopback.tower promises, between two threads of one program. Needs only the
+// contract modules and a target host.
+
+fn check(condition: bool, message: u8*): void { if !condition { program_print(message); program_exit(1); } }
+
+var Total: usize = 3000000; // more than any system keeps in between
+fn sample(at: usize): u8 { return convert(u8, at * 31 % 251); }
+
+// The other end: sends everything back, one byte larger, until the stream ends.
+struct Echo { listener: i64; received: usize; ended: bool; }
+fn echo(context: void*): void {
+    var work = bits(Echo*, context);
+    var stream = loopback_accept(work.listener, 10000);
+    check(stream >= 0, "nobody connected");
+    var data: u8[5000];
+    loop {
+        var count = loopback_receive(stream, &data[0], sizeof(decltype(data)));
+        if count == 0 { break; }
+        for (var i: usize = 0 .. count) { check(data[i] == sample(work.received + i), "a byte arrived changed"); data[i] += 1; }
+        work.received += count;
+        check(loopback_send(stream, &data[0], count), "the answer was refused");
+    }
+    loopback_close(stream);
+    work.ended = true;
+}
+// Sends while the main thread reads, so that neither waits for the other.
+fn feed(context: void*): void {
+    var stream = *bits(i64*, context);
+    var data: u8[7001]; var at: usize = 0;
+    while at < Total {
+        var count = Total - at < sizeof(decltype(data)) ? Total - at : sizeof(decltype(data));
+        for (var i: usize = 0 .. count) { data[i] = sample(at + i); }
+        check(loopback_send(stream, &data[0], count), "the data was refused");
+        at += count;
+    }
+}
+
+fn both_ways(): void {
+    var port: u32 = 0;
+    var work: Echo = {listener: loopback_listen(&port), ..default};
+    check(work.listener >= 0 && port > 0 && port < 65536, "no port to listen on");
+    var other = thread_open(echo, bits(void*, &work), ThreadPriority.Normal);
+    var stream = loopback_connect(port);
+    check(other != null && stream >= 0, "cannot connect");
+    var sender = thread_open(feed, bits(void*, &stream), ThreadPriority.Normal);
+    check(sender != null, "no thread");
+    var data: u8[4096]; var at: usize = 0;
+    while at < Total {
+        var count = loopback_receive(stream, &data[0], sizeof(decltype(data)));
+        check(count != 0, "the stream ended too early");
+        for (var i: usize = 0 .. count) { check(data[i] == sample(at + i) + 1, "an answer arrived changed"); }
+        at += count;
+    }
+    thread_join(sender);
+    loopback_close(stream);
+    thread_join(other);
+    check(work.ended && work.received == Total, "the other end did not notice that this one closed");
+    loopback_close(work.listener);
+    check(loopback_connect(port) < 0, "connected to a listener that is closed");
+}
+fn nobody_comes(): void {
+    var port: u32 = 0;
+    var listener = loopback_listen(&port);
+    var start = clock_now();
+    check(listener >= 0 && loopback_accept(listener, 50) < 0, "somebody connected");
+    var waited = clock_now() - start;
+    check(waited > 30000000 && waited < 5000000000, "waited for another time than asked");
+    // One that connects and leaves at once is a stream that has ended.
+    loopback_close(loopback_connect(port));
+    var stream = loopback_accept(listener, 10000);
+    var data: u8[1];
+    check(stream >= 0 && loopback_receive(stream, &data[0], 1) == 0, "a closed stream did not end");
+    loopback_close(stream);
+    loopback_close(listener);
+}
+
+both_ways();
+nobody_comes();
+program_print("PASS streams between programs");
+program_exit(0);

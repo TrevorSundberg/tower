@@ -45,6 +45,8 @@ sound, and there may be no threads.
   a decoder. Use a work pool for parallel jobs.
 - `child_process` starts programs on Linux and Windows, and the portable CLI
   also supplies a macOS provider. A page cannot start a child process.
+- `loopback`: a stream of bytes to another program on this computer. No other computer
+  can reach it. A page has none.
 
 ### Child processes
 
