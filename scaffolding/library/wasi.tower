@@ -278,6 +278,13 @@ export fn file_host_write_at(file: void*, offset: u64, data: u8*, count: usize):
 }
 export fn file_close(file: void*): void { if file != null { abi.fd_close(wasi_descriptor(file)); } }
 export fn file_finish(file: void*): u32 { return wasi_error(abi.fd_close(wasi_descriptor(file))); }
+export fn file_flush(path: u8*): u32 {
+    var fd: u32 = 0;
+    try wasi_open(path, 0, abi.Read | abi.Sync, &fd);
+    var error = wasi_error(abi.fd_sync(fd));
+    abi.fd_close(fd);
+    return error;
+}
 
 export fn file_write_new(path: u8*, data: u8*, length: usize): u32 {
     var fd: u32 = 0;

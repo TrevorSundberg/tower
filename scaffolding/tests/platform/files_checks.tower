@@ -58,6 +58,9 @@ fn link_cases(base: u8*): void {
     assert(file_set_modified(path.data, time) == 0 && file_status(path.data, &status) == 0 && status.size == 3, "changes its time");
     assert(status.modified <= time && time - status.modified < 2000000000, "to about the right one");
     assert(file_set_modified(other.data, time) == convert(u32, FileError.NotFound), "but not of a missing file");
+    // That the disk has it now shows only in a power cut. But it can be told, and changes nothing.
+    assert(file_flush(path.data) == 0 && file_flush(other.data) == convert(u32, FileError.NotFound), "brings a file to the disk");
+    assert(file_status(path.data, &status) == 0 && status.size == 3 && status.modified <= time, "and leaves it as it is");
     assert(file_link(other.data, path.data) != 0 && file_read_all(path.data, 100, &data) == 0 && same_text(&data, "one"), "a missing file gets no second name");
     var linked = file_link(path.data, other.data);
     if linked == convert(u32, FileError.Unavailable) {

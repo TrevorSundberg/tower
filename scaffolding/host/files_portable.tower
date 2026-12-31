@@ -104,6 +104,16 @@ export fn file_write_new(path: u8*, data: u8*, length: usize): u32 {
     unlink(name.data);
     return FileError.Io;
 }
+export fn file_flush(path: u8*): u32 {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    try portable_path(path, &name);
+    var stream = fopen(name.data, "rb");
+    if stream == null { return portable_error(name.data); }
+    var flushed = fsync(fileno(stream)) == 0;
+    fclose(stream);
+    return flushed ? FileError.None : FileError.Io;
+}
 export fn file_replace(from: u8*, to: u8*): u32 {
     var source: ByteBuffer = default; var target: ByteBuffer = default;
     defer { bytes_dispose(&source); bytes_dispose(&target); }

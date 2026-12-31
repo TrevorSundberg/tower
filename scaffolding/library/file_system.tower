@@ -47,6 +47,9 @@ fn file_write_at(file: void*, offset: u64, data: u8*, count: usize): u32 {
     return file_host_write_at(file, offset, data, count);
 }
 extern fn file_finish(file: void*): u32;
+// Returns when the disk itself has the whole file, whoever wrote it. Before that, a loss of power
+// can leave it empty or full of zeros. file_write_atomic does this by itself.
+extern fn file_flush(path: u8*): u32;
 // A missing file is not an error.
 extern fn file_remove(path: u8*): u32;
 // Removes one empty directory. A missing directory is not an error.

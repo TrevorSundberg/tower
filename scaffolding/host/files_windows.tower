@@ -145,6 +145,15 @@ export fn file_finish(file: void*): u32 {
     return FileError.None;
 }
 
+export fn file_flush(path: u8*): u32 {
+    var name: u16[4096];
+    if !windows_path(path, &name[0]) { return FileError.BadPath; }
+    var handle = CreateFileW(&name[0], 1073741824, WindowsShareAll, null, 3, 0, null); // write, and it must exist
+    if bits(usize, handle) == WindowsInvalidHandle { return windows_error(); }
+    var error = FlushFileBuffers(handle) != 0 ? convert(u32, FileError.None) : windows_error();
+    CloseHandle(handle);
+    return error;
+}
 export fn file_write_new(path: u8*, data: u8*, length: usize): u32 {
     var name: u16[4096];
     if !windows_path(path, &name[0]) { return FileError.BadPath; }

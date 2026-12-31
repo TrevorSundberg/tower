@@ -182,6 +182,15 @@ export fn file_finish(file: void*): u32 {
     if close(posix_descriptor(file)) != 0 { return posix_error(); }
     return FileError.None;
 }
+export fn file_flush(path: u8*): u32 {
+    var name: u8[4096];
+    if !posix_path(path, &name[0], true) { return FileError.BadPath; }
+    var fd = posix_open(&name[0], PosixOpen.Read);
+    if fd < 0 { return posix_error(); }
+    var error = fsync(fd) == 0 ? convert(u32, FileError.None) : posix_error();
+    close(fd);
+    return error;
+}
 
 // Flush the file before the rename that follows, and the directory after it, so a
 // power loss leaves one complete version.
