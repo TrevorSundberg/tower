@@ -91,7 +91,10 @@ fn bridge(check: Check*): void {
     bridge_step(check, "a module", "run.mjs {build}/bridge/bridge_checks.wasm", "all bridge checks passed");
     bridge_step(check, "CommonJS", "run.cjs {build}/bridge/bridge_checks.wasm", "all bridge checks passed\n(CommonJS)");
     bridge_step(check, "await", "await_run.mjs {build}/bridge/await_checks.wasm", "await checks passed");
-    // Fibers need JavaScript Promise Integration, which the browser has.
+    // Fibers need an engine that can suspend WebAssembly, such as this Node and the browser. What
+    // library/js has for programs in Node is only tested here.
+    step(check, {name: "bridge/in Node: fibers", run: "{node-26} {bridge}/fiber_run.mjs {build}/bridge/fiber_checks.wasm",
+        reads: "{bridge} {scaffolding}/library/js", shows: "fiber checks passed in Node 26.", ..default});
     on_every_device(check, {name: "bridge/in the browser", run: "{node} {bridge}/browsers.mjs {build}/bridge/bridge_checks.wasm",
         reads: "{bridge} {scaffolding}/library/js {build}/bridge", shows: "fiber checks passed\nmixed fiber and await checks passed",
         threads: 2, memory: 900, ..default});

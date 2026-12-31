@@ -1,8 +1,7 @@
-// Node host for fiber_checks.tower (library/js_async.tower), for work on it by hand: instantiate it
-// with the fiber bridge, run the checks and check for leaks. It takes the module on a Node with
-// JavaScript Promise Integration (--experimental-wasm-jspi in Node 24), or on any Node its
-// asyncify variant, which the Makefile makes with Binaryen's wasm-opt. browsers.mjs runs the
-// module in every check.
+// Node host for fiber_checks.tower (library/js_async.tower): instantiate it with the fiber bridge,
+// run the checks and check for leaks. It takes the module on a Node with JavaScript Promise
+// Integration (Node 25 or newer, or Node 24 with --experimental-wasm-jspi), or on any Node its
+// asyncify variant, which the Makefile makes with Binaryen's wasm-opt.
 import {readFile} from 'node:fs/promises';
 import {instantiate} from '../../library/js/fibers.mjs';
 

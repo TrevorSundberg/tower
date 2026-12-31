@@ -15,6 +15,7 @@ import steps;
 //     {first}             the compiler that everything starts with. {first-folder} is its folder
 //     {llvm} {clang}      LLVM's folder with bin, lib and include, and its compiler
 //     {node} {npm}        Node 22, and npm's script: "{node} {npm} ci"
+//     {node-26}           Node 26, for WebAssembly that waits: tests/js_bridge/fiber_run.mjs
 //     {chromium} {chrome} the folder of the browser, with Vulkan's loader and SwiftShader, and
 //                         the browser itself. On Linux also libraries and a font that it needs
 //     {spirv}             shader tools: bin/spirv-val, spirv-as, spirv-dis and spirv-cross, and
@@ -327,26 +328,48 @@ fn llvm(check: Check*): void {
 
 // Node 22 runs the tests of the editor grammar and of the web pages.
 fn node(check: Check*): void {
-    var files: Archive[6] = {
-        {"win-x64.zip", "4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3", "win-x64"},
-        {"win-arm64.zip", "c1856817f611738c77534efbff8a5a17990593eab24046bc8d2c23a77a160d13", "win-arm64"},
-        {"linux-x64.tar.xz", "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8", "linux-x64"},
-        {"linux-arm64.tar.xz", "2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09", "linux-arm64"},
-        {"darwin-x64.tar.xz", "d68bf234a07781141dfca61ae4461c24560f70bd53223d76a41529eb02e8554e", "darwin-x64"},
-        {"darwin-arm64.tar.xz", "d0c68c321161bb2c6483efea9a343010dea8e5e7f60d73c6a7eba140016d662f", "darwin-arm64"}
+    var digests: u8*[6] = {
+        "4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3",
+        "c1856817f611738c77534efbff8a5a17990593eab24046bc8d2c23a77a160d13",
+        "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8",
+        "2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09",
+        "d68bf234a07781141dfca61ae4461c24560f70bd53223d76a41529eb02e8554e",
+        "d0c68c321161bb2c6483efea9a343010dea8e5e7f60d73c6a7eba140016d662f"
     };
-    var file = files[(check.system == CheckSystem.Windows ? 0 : check.system == CheckSystem.Linux ? 2 : 4) + (check.arm64 ? 1 : 0)];
-    set(check, "node-name", "node-v22.23.5");
-    set(check, "node-file", file.url);
-    set(check, "node-system", file.keep);
-    file.url = "https://nodejs.org/dist/v22.23.5/{node-name}-{node-file}";
-    file.keep = "{node-name}-{node-system}/=";
-    download(check, "node", &file, 1);
+    node_version(check, "node", "v22.23.5", &digests[0], "{node-folder}/=");
     set(check, "node-root", "{node}");
     var windows = check.system == CheckSystem.Windows;
     set(check, "npm", windows ? "{node-root}/node_modules/npm/bin/npm-cli.js" : "{node-root}/lib/node_modules/npm/bin/npm-cli.js");
     set(check, "node", windows ? "{node-root}/node.exe" : "{node-root}/bin/node");
     version(check, "node", "{node} --version", "v22.");
+    newer_node(check);
+}
+// Only an engine that can suspend WebAssembly runs Tower's fibers, and Node 22 can't. This one
+// can take the place of the other some day, which gets no repairs after April 2027.
+fn newer_node(check: Check*): void {
+    var digests: u8*[6] = {
+        "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e",
+        "41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a",
+        "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
+        "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420",
+        "ebe87985d5839d0a8e44eadaab59b7beb8c06e5f76edd492c3f00c4859311fc9",
+        "6c0bb15defe2f5ce840456c1fbb47a9e53a5783ae6a6da0014b73bb81f0d2d20"
+    };
+    node_version(check, "node-26", "v26.15.1", &digests[0],
+        check.system == CheckSystem.Windows ? "{node-folder}/node.exe=node.exe" : "{node-folder}/bin/node=node");
+    set(check, "node-26", "{node-26}/node{exe}");
+    version(check, "node-26", "{node-26} --version", "v26.");
+}
+// `digests` belong to the archives for Windows, Linux and macOS, each for x64 and then arm64.
+fn node_version(check: Check*, name: u8*, number: u8*, digests: u8**, keep: u8*): void {
+    var systems: u8*[3] = {"win", "linux", "darwin"};
+    var system = check.system == CheckSystem.Windows ? 0 : check.system == CheckSystem.Linux ? 1 : 2;
+    set(check, "node-number", number);
+    set(check, "node-system", systems[system]);
+    set(check, "node-folder", check.arm64 ? "node-{node-number}-{node-system}-arm64" : "node-{node-number}-{node-system}-x64");
+    var file: Archive = {url: system == 0 ? "https://nodejs.org/dist/{node-number}/{node-folder}.zip" : "https://nodejs.org/dist/{node-number}/{node-folder}.tar.xz",
+        sha256: digests[system * 2 + (check.arm64 ? 1 : 0)], keep: keep};
+    download(check, name, &file, 1);
 }
 
 // Microsoft's shader compiler for D3D12.
