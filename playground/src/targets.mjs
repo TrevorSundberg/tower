@@ -62,12 +62,12 @@ export async function processInputs(target, fetchBytes, readSystem) {
   const inputs = target.os === 'linux' ? {} : await targetInputs(target, fetchBytes);
   for (const name of names) inputs[name] = await fetchBytes('./targets/' + name);
   if (target.os === 'linux') {
-    // Follow driver_linux_libraries.tower. Use the local target SDK for glibc
-    // and the startup object, without running an external compiler or linker.
+    // Follow driver_linux_libraries.tower. Use the glibc of this computer, without
+    // running an external compiler or linker.
     const arch = target.architecture === 'arm64' ? 'aarch64' : 'x86_64';
     const dirs = [`/usr/lib/${arch}-linux-gnu`, `/lib/${arch}-linux-gnu`, `/usr/${arch}-linux-gnu/lib`,
       '/usr/lib64', '/lib64', '/usr/lib', '/lib'];
-    for (const name of ['Scrt1.o', 'libc.so.6']) inputs[name] = await readSystem(dirs.map(dir => dir + '/' + name));
+    inputs['libc.so.6'] = await readSystem(dirs.map(dir => dir + '/libc.so.6'));
   }
   return inputs;
 }

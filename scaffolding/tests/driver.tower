@@ -544,8 +544,8 @@ fn driver_test_errors(compiler: u8*, source: u8*): void {
     driver_argument(&args, "", source);
     driver_argument(&args, "", "-o");
     driver_argument(&args, "", "driver failed");
-    driver_check(driver_test_capture_status(&args) == 1, "missing Linux startup object exits 1");
-    driver_test_read("driver stderr.txt", "Cannot find Linux target SDK input: Scrt1.o", false);
+    driver_check(driver_test_capture_status(&args) == 1, "missing Linux C library exits 1");
+    driver_test_read("driver stderr.txt", "Cannot find Linux target SDK input: libc.so.6", false);
     driver_arguments_dispose(&args);
     driver_arguments_init(&args);
     driver_argument(&args, "", compiler);

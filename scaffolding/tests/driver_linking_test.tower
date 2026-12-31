@@ -199,7 +199,6 @@ fn link_memory(context: DriverLinking*): void {
     link_checked_command(&args, null);
     driver_test_read("memory.d", "/host-sysroot/", false);
     if projected {
-        driver_test_read("memory.d", "/host-sysroot/lib/Scrt1.o", false);
         driver_test_read("memory.d", "/host-sysroot/lib/libc.so.6", false);
     }
     driver_linking_execute("native-memory", memory);

@@ -33,7 +33,7 @@ fn elf_link_close(link: ElfLink*): bool {
     vector_dispose(&link.objects); vector_dispose(&link.archives); vector_dispose(&link.globals);
     foreach (var & entry in &link.dylibs) { elf_shared_dispose(entry.library); entity_release(entry.node); }
     vector_dispose(&link.dylibs); vector_dispose(&link.imports); vector_dispose(&link.export_names);
-    wasm_names_dispose(&link.names); wasm_names_dispose(&link.groups); bytes_dispose(&link.output);
+    wasm_names_dispose(&link.names); wasm_names_dispose(&link.groups); bytes_dispose(&link.output); bytes_dispose(&link.start);
     if link.object_type != null { entity_release(link.object_type); }
     if link.archive_type != null { entity_release(link.archive_type); }
     if link.dylib_type != null { entity_release(link.dylib_type); }
@@ -62,19 +62,24 @@ fn elf_link_shared(link: ElfLink*, name: WasmBytes, bytes: WasmBytes): bool {
     return true;
 }
 
-fn elf_link_object(link: ElfLink*, name: WasmBytes, bytes: WasmBytes): bool {
-    if link.error.kind != ElfError.None || link.store == null || link.store.views != 0 { return false; }
+// An object without contents, the last one of the link. Null if that fails.
+fn elf_link_node(link: ElfLink*, name: WasmBytes, bytes: WasmBytes): ElfObject* {
+    if link.error.kind != ElfError.None || link.store == null || link.store.views != 0 { return null; }
     var node = entity_create(link.store);
-    if node == null { return elf_fail(&link.error, ElfError.Allocation, name, 0); }
-    var component = entity_component_add(node, link.object_type);
-    if component == null { entity_release(node); return elf_fail(&link.error, ElfError.Allocation, name, 0); }
-    var object = bits(ElfObject*, entity_component_data(component));
-    *object = init(ElfObject) { name: name, bytes: bytes, hosted: link.dynamic, ..default };
-    var entry: ElfObjectEntry = { node: node, object: object };
-    if !vector_push(&link.objects, entry) {
-        entity_release(node); return elf_fail(&link.error, ElfError.Allocation, name, 0);
+    var component = node != null ? entity_component_add(node, link.object_type) : null;
+    if component == null {
+        if node != null { entity_release(node); }
+        elf_fail(&link.error, ElfError.Allocation, name, 0); return null;
     }
-    if !elf_object_read(object, &link.error) { return false; }
+    var object = bits(ElfObject*, entity_component_data(component));
+    *object = init(ElfObject) { name: name, bytes: bytes, machine: link.machine, hosted: link.dynamic, ..default };
+    var entry: ElfObjectEntry = { node: node, object: object };
+    if !vector_push(&link.objects, entry) { entity_release(node); elf_fail(&link.error, ElfError.Allocation, name, 0); return null; }
+    return object;
+}
+fn elf_link_object(link: ElfLink*, name: WasmBytes, bytes: WasmBytes): bool {
+    var object = elf_link_node(link, name, bytes);
+    if object == null || !elf_object_read(object, &link.error) { return false; }
     if object.machine != link.machine { return elf_fail(&link.error, ElfError.Unsupported, name, convert(u64, ElfHeaderAt.Machine)); }
     foreach (var & symbol in &object.symbols) { symbol.object = link.objects.length - 1; }
     return true;

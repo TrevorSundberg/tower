@@ -52,7 +52,7 @@ sound, and there may be no threads.
 
 The portable CLI builds the following example with
 `tower tool.tower --process -o tool`. On Linux it uses the target system's
-`Scrt1.o` and `libc.so.6`. The macOS provider uses `posix_spawnp`.
+`libc.so.6`. The macOS provider uses `posix_spawnp`.
 When using `tower` on Linux x64 or Windows, also import `library.program`
 and build with the host providers described above.
 Give the executable and each argument as separate UTF-8 strings. The last pointer

@@ -65,7 +65,7 @@ fn driver_object_link_start(link: DriverObjectLink*): bool {
         if !host_json_unsigned(&workers, convert(u64, options.jobs)) || !host_text_terminate(&workers) { return false; }
         driver_argument(&link.arguments, link.windows ? "/threads:" : "--threads=", workers.data);
     }
-    return link.windows || (driver_object_link_system(link, "Scrt1.o") && driver_object_link_system(link, "crti.o"));
+    return true;
 }
 
 fn driver_object_link_inputs(link: DriverObjectLink*): bool {
@@ -105,10 +105,9 @@ fn driver_link_objects(options: DriverOptions*): i32 {
     driver_arguments_init(&link.arguments); defer driver_object_link_close(&link);
     if !driver_object_link_start(&link) || !driver_object_link_inputs(&link) { return 1; }
     // What is still missing comes from the system: C's library, and on Windows the system itself.
-    if !driver_object_link_system(&link, link.windows ? "ucrtbase.dll" : "libc.so.6")
-        || !driver_object_link_system(&link, link.windows ? "kernel32.dll" : "crtn.o") { return 1; }
-    // It has the functions that kernel32.dll lacks, like WaitOnAddress.
-    if link.windows && !driver_object_link_system(&link, "kernelbase.dll") { return 1; }
+    var windows: u8*[3] = {"ucrtbase.dll", "kernel32.dll", "kernelbase.dll"}; // the last one has WaitOnAddress
+    if link.windows { foreach (var name in &windows) { if !driver_object_link_system(&link, name) { return 1; } } }
+    else if !driver_object_link_system(&link, "libc.so.6") { return 1; }
     link.backend.arguments = link.arguments.values;
     if !link.arguments.ok || !backend_link_tower_native(&link.backend, options.target) {
         driver_error("", link.backend.error.data ?? "Cannot allocate linker request"); return 1;

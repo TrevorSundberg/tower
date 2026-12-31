@@ -104,8 +104,8 @@ tower shaders.tower --emit glsl-module -o gl.tower
   resolve from the importing file. Explicit file arguments resolve
   from the current working directory.
 - `--process` links the [child process provider](platform-modules.md).
-  Linux programs using it need the target glibc and its startup object
-  (`libc6-dev` on Debian or Ubuntu). Other Linux commands still use the
+  For a Linux program the linker reads the target's `libc.so.6`, which
+  every Linux with glibc has. Other Linux commands still use the
   freestanding runtime. The Windows and macOS import files are bundled.
 - A program that declares C functions with `extern fn` is linked with the C
   library of the system. A Windows computer has it as `ucrtbase.dll`, beside

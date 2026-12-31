@@ -108,8 +108,12 @@ import metadata. Extra object/archive/TBD inputs are read by the driver and supp
 as bytes. Clang still compiles the bundled Tower-generated runtime LLVM text into
 a target object. An explicitly selected external linker remains an opt-in route.
 
-The Linux GNU CLI defaults to `tower-elf-link`, using explicit SDK startup and
-libc inputs found beneath its target sysroot. The driver maps file inputs read-only
+The Linux GNU CLI defaults to `tower-elf-link` and the `libc.so.6` that it finds
+beneath its target sysroot. No development package is needed: unless an input defines
+`_start`, the linker itself [writes the code](../scaffolding/backend/elf_start.tower) that
+gives `main` to the C library. glibc before 2.34 doesn't run constructors for such a program,
+so linking objects that have some with an older library fails and needs `Scrt1.o` and
+`libc_nonshared.a` among the inputs. The driver maps file inputs read-only
 and holds the mappings through worker completion; input files must not be changed
 or truncated during the request. Windows/macOS use their native mapping APIs too.
 No large shared library is copied merely to inspect its exports.
@@ -118,7 +122,7 @@ No large shared library is copied merely to inspect its exports.
 links existing Linux GNU objects directly, without compiling a source or adding a
 Tower runtime. Supply the needed runtime object explicitly. It accepts `--target`,
 `--sysroot`, `--jobs` and additional positional object/library paths. It supplies
-the target's Scrt1/crti/crtn and libc, exports defined globals and accepts the
+the target's libc, exports defined globals and accepts the
 bounded native build flags `-ldl`, `-lm`, `-lpthread`,
 `-Wl,--export-dynamic[-symbol=NAME]` and `-Wl,-rpath,PATH`. Unknown flags fail.
 This command can link the complete Tower compiler against the LLVM DSO.

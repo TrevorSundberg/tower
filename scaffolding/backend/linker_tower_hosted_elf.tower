@@ -21,8 +21,8 @@ fn backend_hosted_elf_input(backend: BackendLink*, link: ElfLink*, name: u8*): b
     return elf_link_input(link, wasm_text_bytes(name), bytes);
 }
 
-// Transport-independent hosted ELF service. The caller supplies startup objects,
-// shared libraries, loader path and optional runpath explicitly as request data.
+// Transport-independent hosted ELF service. The caller supplies shared libraries, loader path
+// and optional runpath explicitly as request data. A startup object is used if there is one.
 export fn backend_link_tower_hosted_elf(backend: BackendLink*, triple: u8*): bool {
     backend.output.length = 0;
     if backend.error.length != 0 { return false; }

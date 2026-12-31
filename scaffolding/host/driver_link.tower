@@ -276,11 +276,8 @@ fn driver_system_inputs(inputs: DriverArguments*, target: u8*, sysroot: u8*, lin
         }
     }
     if strstr(target, "linux") == null || (linker[0] != 0 && !driver_same(linker, "tower-elf-link")) { return inputs.ok; }
-    var names: u8*[2] = {"Scrt1.o", "libc.so.6"};
-    foreach (var name in &names) {
-        if !driver_linux_library(target, sysroot, name, &path) { return false; }
-        driver_argument(inputs, "", path.data);
-    }
+    if !driver_linux_library(target, sysroot, "libc.so.6", &path) { return false; }
+    driver_argument(inputs, "", path.data);
     return inputs.ok;
 }
 

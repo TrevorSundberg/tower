@@ -182,14 +182,10 @@ fn backend_link_plan_with_memory(link: BackendLink*, triple: u8*, functions: voi
                 backend_link_argument(link, "", "-e");
                 backend_link_argument(link, "", "_main");
             } else {
-                // A hosted Linux request supplies the target's startup object
-                // and libc explicitly. Ordinary downloads stay freestanding.
-                var startup = false; var libc = false;
-                foreach (var & input in &link.inputs) {
-                    startup ||= backend_equal(input.name.data, "Scrt1.o");
-                    libc ||= backend_equal(input.name.data, "libc.so.6");
-                }
-                var hosted = startup && libc;
+                // A hosted Linux request supplies the target's libc explicitly.
+                // Ordinary downloads stay freestanding.
+                var hosted = false;
+                foreach (var & input in &link.inputs) { hosted ||= backend_equal(input.name.data, "libc.so.6"); }
                 backend_link_argument(link, "", hosted ? "tower-elf-link" : "tower-elf-ld");
                 backend_link_argument(link, "", "--threads=1");
                 if hosted {

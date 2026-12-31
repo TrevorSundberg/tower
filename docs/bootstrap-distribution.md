@@ -14,7 +14,7 @@ compiler is checked in under `bootstrap/` and selected automatically by the
 Docker build. LLVM and platform libraries remain third-party dependencies.
 Production browser linking for Wasm, Linux ELF, Windows PE and macOS Mach-O
 executes in Tower. The CLI uses the Tower byte linkers by default for these
-outputs. For hosted Linux ELF it reads the target's `Scrt1.o` and `libc.so.6`.
+outputs. For hosted Linux ELF it reads the target's `libc.so.6`.
 The development CLI loads system LLVM for emission and invokes matching Clang
 to compile the target runtime IR. LLD is retained only as a test/build-tool reference, not
 as a library linked into the production browser backend.

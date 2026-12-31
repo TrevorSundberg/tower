@@ -39,6 +39,18 @@ fn elf_hosted_checks(reference: ElfLink*, inputs: vector(ByteBuffer)*): void {
     elf_hosted_check_load(&missing, reference, inputs);
     utility_check(vector_push(&missing.export_names, wasm_text_bytes("hosted_intentionally_missing_export")), "requested export fixture");
     utility_check(!elf_dynamic_link_run(&missing) && missing.error.kind == ElfError.Undefined && missing.output.length == 0, "missing requested export diagnosed");
+    // Without a start object the linker writes the code that calls main. An old C library
+    // leaves the constructors to the start object, so then this program cannot work.
+    var old: ElfLink = default; defer elf_link_close(&old);
+    elf_hosted_check_load(&old, reference, inputs); var aged = false;
+    foreach (var & entry in &old.dylibs) {
+        foreach (var & symbol in &entry.library.symbols) {
+            if wasm_bytes_text(symbol.name, "__libc_start_main") { symbol.version = wasm_text_bytes("GLIBC_2.17"); aged = true; }
+        }
+    }
+    var linked = elf_dynamic_link_run(&old); var own_start = reference.start.length != 0;
+    utility_check(aged && linked != own_start && (linked || (old.error.kind == ElfError.Unsupported && old.output.length == 0)),
+        "constructors need a C library that runs them, or a start object");
     var malformed: ElfLink = default; defer elf_link_close(&malformed);
     elf_hosted_check_load(&malformed, reference, inputs); var changed = false;
     foreach (var & input in &malformed.objects) {
