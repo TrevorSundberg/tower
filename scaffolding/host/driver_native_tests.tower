@@ -4,6 +4,7 @@ import driver_types;
 import driver_support;
 import .library.bytes_interface;
 import .library.bytes_types;
+import .library.decimal_text;
 import driver_platform;
 import driver_link_objects;
 import driver_link;
@@ -13,7 +14,7 @@ import driver_test_oracle;
 extern fn tmpfile(): void*;
 
 fn driver_native_test_run(args: u8**, oracle: DriverTestOracle*): i32 {
-    if oracle == null || oracle.path == null { return driver_platform_run(args); }
+    if oracle == null || oracle.path == null { return driver_platform_run_status(args); }
     var output = tmpfile();
     if output == null { driver_error("Cannot capture native test stdout", ""); return 1; }
     defer fclose(output);
@@ -65,6 +66,9 @@ fn driver_native_tests(request: DriverRequest*, data: u8*, length: usize, oracle
             return 1;
         }
     }
-    driver_error("Native test process exited without a valid completion or trap record", "");
+    // A crash, for example, or a test that called exit.
+    var text: DecimalText;
+    text[decimal_unsigned(&text[0], convert(u64, bits(u32, status)))] = 0;
+    driver_error("Native test process exited without a valid completion or trap record. Its exit status is ", &text[0]);
     return 1;
 }

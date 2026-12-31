@@ -21,7 +21,7 @@ export fn driver_platform_test_stdout(argv: u8**, file: void*): i32 {
     if _dup2(_fileno(file), standard_output) != 0 { driver_error("Cannot open the native test stdout descriptor", ""); return 1; }
     var status = driver_platform_run_status(argv);
     if _dup2(saved, standard_output) != 0 { driver_error("Cannot restore the standard output after a native test", ""); return 1; }
-    return status == 0 ? 0 : 1;
+    return status;
 }
 
 export fn driver_platform_system_library(name: u8*, out: ByteBuffer*): bool {

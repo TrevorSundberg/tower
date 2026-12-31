@@ -11,12 +11,14 @@ extern fn _initialize_narrow_environment(): i32;
 extern fn __p___argc(): i32*;
 extern fn __p___argv(): u8***;
 extern fn exit(status: i32): void;
+extern fn _setmode(file: i32, mode: i32): i32;
 
 // The start of a native test process on Windows. It does by itself what the start code of
 // Visual C++ would do, so the process needs only kernel32.dll and ucrtbase.dll.
 var NativeTestNoWindows: u32 = 32771; // for system errors, crashes and missing files
 var NativeTestConsoleProgram: i32 = 1;
 var NativeTestPlainArguments: i32 = 1; // without expanding * and ?
+var NativeTestExactBytes: i32 = 32768; // without a carriage return before each line end, as everywhere else
 var NativeTestAppend: u32 = 4;
 var NativeTestShare: u32 = 3;
 var NativeTestOpenExisting: u32 = 3;
@@ -33,6 +35,7 @@ export fn guest_native_test_report(data: u8*, length: usize): bool {
 export fn guest_native_test_start(): void {
     SetErrorMode(NativeTestNoWindows);
     _set_app_type(NativeTestConsoleProgram);
+    for (var file: i32 = 1 .. 3) { _setmode(file, NativeTestExactBytes); } // standard output and standard error
     var ready = _configure_narrow_argv(NativeTestPlainArguments) == 0 && _initialize_narrow_environment() == 0 && *__p___argc() == 2;
     exit(ready ? guest_native_test_run() : 2);
 }

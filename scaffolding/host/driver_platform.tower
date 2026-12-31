@@ -10,7 +10,8 @@ extern fn driver_platform_remove(path: u8*): void;
 
 extern fn driver_platform_temporary(out: ByteBuffer*): bool;
 
-extern fn driver_platform_run(argv: u8**): i32;
+extern fn driver_platform_run(argv: u8**): i32; // 0 or 1
+extern fn driver_platform_run_status(argv: u8**): i32; // the exit status of the program itself
 
 // Runs a native test program to its end, with a file of the C library as its standard
 // output. The caller owns the file and reads it afterwards.
