@@ -1,0 +1,81 @@
+import tower;
+import .library.byte_span;
+import .library.threads;
+import .library.vector;
+import .cornerstone.lean.terms;
+import .cornerstone.lean.kernel;
+
+// Export roots are supplied separately from the untrusted file. Only
+// names made of nonempty string components are used by Tower's audits.
+// Compare the parsed components from the leaf up. A single label "A.b"
+// must never stand in for the two labels of A.b.
+fn theorem_name(k: Kernel*, name: u32, text: u8*, length: usize): bool {
+    while name != k.anonymous {
+        var e = at(k,name);
+        var size = convert(usize,e.c);
+        if e.tag != Form.Str || size == 0 || size > length { return false; }
+        var start = length - size;
+        if !bytes_equal(text_at(k,e.b),&text[start],size) { return false; }
+        for (var i = start .. length) {
+            if text[i] == 46 { return false; }
+        }
+        if start == 0 { return e.a == k.anonymous; }
+        if text[start-1] != 46 { return false; }
+        length = start-1;
+        name = e.a;
+    }
+    return false;
+}
+
+// Only call after every worker has completed successfully. A well-typed
+// dependency, axiom, or definition cannot discharge a missing theorem.
+fn replayed_theorem(k: Kernel*, text: u8*): bool {
+    if k.result.status != 0 { return false; }
+    var length = text_length(text);
+    foreach (var &d in &k.defs) {
+        if d.kind == Kind.Theorem && d.state == 2 && theorem_name(k,d.name,text,length) { return true; }
+    }
+    return false;
+}
+
+// The kernel declines a term that is nested too deeply. Each level takes up to this much of the stack.
+var ReplayLevelBytes: usize = 4096;
+var ReplayStackReserve: usize = 1048576;
+var ReplayMaximumLanes: usize = 8;
+
+struct ReplayLane { kernel: Kernel; lane: usize; lanes: usize; thread: Thread*; }
+fn replay_entry(argument: void*): void {
+    var lane = bits(ReplayLane*, argument);
+    replay_lane(&lane.kernel,lane.lane,lane.lanes);
+}
+
+// Each lane has a thread, with a stack for the deepest term. The lanes read the terms of the
+// input together, and nobody changes those. Every lane has its own new terms, caches and
+// states of the declarations. Reasons are static strings in this program.
+fn run_lanes(k: Kernel*, jobs: usize): void {
+    if jobs == 0 || jobs > ReplayMaximumLanes { decline(k,"invalid worker count"); return; }
+    var lanes: ReplayLane[8] = default;
+    defer { for (var i = 0 .. jobs) { dispose_kernel(&lanes[i].kernel); } }
+    for (var i = 0 .. jobs) {
+        lanes[i].lane = i; lanes[i].lanes = jobs;
+        if !open_lane(&lanes[i].kernel,k) { decline(k,"lane storage"); return; }
+    }
+    var stack = convert(usize,k.maxdepth)*ReplayLevelBytes+ReplayStackReserve;
+    var complete = true;
+    for (var i = 0 .. jobs) {
+        lanes[i].thread = thread_open_deep(replay_entry,bits(void*,&lanes[i]),convert(u32,ThreadPriority.Normal),stack);
+        if lanes[i].thread == null { complete = false; break; }
+    }
+    // Wait for every thread, also after a failure, because it reads the input.
+    for (var i = 0 .. jobs) { thread_join(lanes[i].thread); }
+    if !complete { decline(k,"worker launch failed"); return; }
+    k.result = lanes[0].kernel.result;
+    vector_move(&k.defs,&lanes[0].kernel.defs);
+    for (var i = 1 .. jobs) {
+        var r = lanes[i].kernel.result;
+        if r.status != 0 && (k.result.status == 0 || r.line < k.result.line) { k.result = r; }
+        if k.result.status == 0 && (r.line != k.result.line || r.count != k.result.count) {
+            decline(k,"inconsistent replay coverage"); return;
+        }
+    }
+}

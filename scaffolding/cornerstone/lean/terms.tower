@@ -1,6 +1,7 @@
 import tower;
+import ..library.byte_span;
+import ..library.naturals;
 import ..library.vector;
-import ..library.libc;
 
 // The three namespaces in a Lean export have unrelated, possibly sparse indices.
 // Only validated handles enter this pool. Zero is reserved for failure or nil.
@@ -12,7 +13,6 @@ struct Expr { tag: Form; a: u32; b: u32; c: u32; loose: u32; }
 struct LeanResult { status: i32; line: usize; count: usize; reason: u8*; }
 struct Entry { term: u32; a: u32; b: u32; c: u32; result: u32; }
 struct Cache { slots: vector(Entry); }
-struct BigNat { allocated: i32; used: i32; limbs: u64*; }
 enum Kind: u32 { Missing, Axiom, Def, Opaque, Theorem, Inductive, Constructor, Recursor, Quot, Hidden }
 struct Decl {
     kind: Kind; name: u32; params: u32; ty: u32; value: u32; line: usize; state: u32;
@@ -31,17 +31,49 @@ struct Kernel {
     depth: u32; budget: usize; params: u32; locals: u32; checking: u32;
     types: Cache; heads: Cache; reductions: Cache; equal: Cache; changes: Cache;
     maxdepth: u32;
-    trace: bool;
-    big: vector(BigNat);
+    progress: function(void, u8*, usize, usize);
+    big: vector(Natural);
+    // A lane of the replay reads the terms of the input, which no longer change, and stores
+    // only new ones of its own. Term numbers, bytes of text and numbers of large naturals go
+    // on after those of the input. These are the first of its own.
+    input: Kernel*; first_node: u32; first_byte: u32; first_big: u32;
 }
 
 fn dispose_kernel(k: Kernel*): void {
     k.names.dispose(); k.levels.dispose(); k.expressions.dispose();
-    k.nodes.dispose(); k.table.dispose(); k.text.dispose();
-    k.defs.dispose(); k.byName.dispose();
+    drop_nats(k,0);
+    k.nodes.dispose(); k.table.dispose(); k.text.dispose(); k.big.dispose();
+    k.defs.dispose();
+    if k.input == null { k.byName.dispose(); }
     k.types.slots.dispose(); k.heads.slots.dispose(); k.reductions.slots.dispose();
     k.equal.slots.dispose(); k.changes.slots.dispose();
-    k.big.dispose();
+}
+
+// The input must stay as it is until the lane is disposed of.
+fn open_lane(k: Kernel*, input: Kernel*): bool {
+    *k = *input;
+    k.input = input;
+    k.names = default; k.levels = default; k.expressions = default;
+    k.nodes = default; k.table = default; k.text = default; k.big = default; k.defs = default;
+    k.types = default; k.heads = default; k.reductions = default; k.equal = default; k.changes = default;
+    if input.nodes.length > maxof(u32) || input.text.length > maxof(u32) || !k.defs.reserve(input.defs.length) {
+        return decline(k,"lane storage");
+    }
+    k.first_node = convert(u32,input.nodes.length);
+    k.first_byte = convert(u32,input.text.length);
+    k.first_big = convert(u32,input.big.length);
+    copy(k.defs.data,input.defs.data,input.defs.length*sizeof(Decl));
+    k.defs.length = input.defs.length;
+    return rebuild(k,256) && init_caches(k);
+}
+
+// One of the terms, a byte of the text and a large natural, wherever they are.
+fn term_at(k: Kernel*, id: u32): Expr* { return id < k.first_node ? &k.input.nodes.data[id] : &k.nodes.data[id-k.first_node]; }
+fn text_at(k: Kernel*, offset: u32): u8* { return offset < k.first_byte ? &k.input.text.data[offset] : &k.text.data[offset-k.first_byte]; }
+fn big_at(k: Kernel*, id: u32): Natural* { return id < k.first_big ? &k.input.big.data[id] : &k.big.data[id-k.first_big]; }
+
+fn drop_nats(k: Kernel*, keep: usize): void {
+    while k.big.length > keep { natural_dispose(&k.big.data[--k.big.length]); }
 }
 
 // Bounded, direct-mapped memo tables. Collisions simply lose a hit.
@@ -71,18 +103,13 @@ fn flush(t: Cache*): void {
     for (var i = 0 .. t.slots.length) { t.slots.data[i].result = 0; }
 }
 
-// Only input handles survive a top-level declaration. Rehash inserts
-// in handle order, so removing the suffix in reverse never breaks a
-// probe chain. Term numbers may be reused only after flushing all memos.
-fn rewind_terms(k: Kernel*, keep: usize): void {
+// Only the terms of the input survive a top-level declaration of a lane. The numbers of
+// the others may be used again only after flushing all memos.
+fn rewind_terms(k: Kernel*): void {
     flush(&k.types); flush(&k.heads); flush(&k.reductions);
     flush(&k.equal); flush(&k.changes);
-    while k.nodes.length > keep {
-        var e = k.nodes.data[k.nodes.length-1];
-        var pos = slot(k,e.tag,e.a,e.b,e.c);
-        k.table.data[pos] = 0;
-        --k.nodes.length;
-    }
+    for (var i = 0 .. k.table.length) { k.table.data[i] = 0; }
+    k.nodes.length = 0; k.text.length = 0; drop_nats(k,0);
     k.locals = 0;
 }
 
@@ -108,13 +135,13 @@ fn extend(k: Kernel*, v: vector(u32)*, n: usize): bool {
     return true;
 }
 
-fn at(k: Kernel*, id: u32): Expr { return k.nodes.data[id]; }
+fn at(k: Kernel*, id: u32): Expr { return *term_at(k,id); }
 fn has_label(k: Kernel*, id: u32, prefix: u32, label: u8*): bool {
     var e = at(k,id);
-    return e.tag == Form.Str && e.a == prefix && convert(usize,e.c) == strlen(label)
-        && (e.c == 0 || memcmp(&k.text.data[e.b],label,convert(usize,e.c)) == 0);
+    return e.tag == Form.Str && e.a == prefix && convert(usize,e.c) == text_length(label)
+        && (e.c == 0 || bytes_equal(text_at(k,e.b),label,convert(usize,e.c)));
 }
-fn loose(k: Kernel*, id: u32): u32 { return k.nodes.data[id].loose; }
+fn loose(k: Kernel*, id: u32): u32 { return term_at(k,id).loose; }
 fn under(n: u32): u32 { return n == 0 ? 0 : n - 1; }
 fn larger(x: u32, y: u32): u32 { return x > y ? x : y; }
 
@@ -123,22 +150,24 @@ fn node_hash(k: Kernel*, tag: Form, a: u32, b: u32, c: u32): u32 {
     // occupy adjacent handles. Mix them independently before combining.
     var h = convert(u32, tag) * 16777619 + a * 2246822519;
     if tag == Form.Str || tag == Form.String || tag == Form.Nat {
-        for (var i: u32 = 0; i < c; ++i) { h = (h ^ convert(u32, k.text.data[b+i])) * 16777619; }
+        var data = text_at(k,b);
+        for (var i: u32 = 0; i < c; ++i) { h = (h ^ convert(u32, data[i])) * 16777619; }
     } else { h += b * 3266489917; }
     h += c * 668265263;
     h ^= h >> 16; h *= 2246822519; h ^= h >> 13; h *= 3266489917; h ^= h >> 16;
     return h;
 }
 
-fn slot(k: Kernel*, tag: Form, a: u32, b: u32, c: u32): usize {
-    var mask = k.table.length - 1;
-    var pos = convert(usize, node_hash(k, tag, a, b, c)) & mask;
-    while k.table.data[pos] != 0 {
-        var e = at(k, k.table.data[pos]);
+// The place of a term in the table of `owner`, which is k or its input.
+fn slot(k: Kernel*, owner: Kernel*, tag: Form, a: u32, b: u32, c: u32, hash: u32): usize {
+    var mask = owner.table.length - 1;
+    var pos = convert(usize, hash) & mask;
+    while owner.table.data[pos] != 0 {
+        var e = at(k, owner.table.data[pos]);
         if e.tag == tag && e.a == a && e.c == c {
             if e.b == b { break; }
             if (tag == Form.Str || tag == Form.String || tag == Form.Nat)
-                && (c == 0 || memcmp(&k.text.data[e.b], &k.text.data[b], convert(usize,c)) == 0) { break; }
+                && (c == 0 || bytes_equal(text_at(k,e.b), text_at(k,b), convert(usize,c))) { break; }
         }
         pos = (pos + 1) & mask;
     }
@@ -148,29 +177,41 @@ fn slot(k: Kernel*, tag: Form, a: u32, b: u32, c: u32): usize {
 fn rebuild(k: Kernel*, count: usize): bool {
     k.table.length = 0;
     if !extend(k, &k.table, count) { return false; }
-    for (var i = 1 .. k.nodes.length) {
-        var e = k.nodes.data[i];
-        k.table.data[slot(k, e.tag, e.a, e.b, e.c)] = convert(u32,i);
+    for (var i = 0 .. k.nodes.length) {
+        var id = convert(u32,i) + k.first_node;
+        if id == 0 { continue; }
+        var e = at(k,id);
+        k.table.data[slot(k, k, e.tag, e.a, e.b, e.c, node_hash(k, e.tag, e.a, e.b, e.c))] = id;
     }
     return true;
 }
 
+// False if a part of the term is one of the lane's own. Then the input cannot have the term.
+fn from_input(k: Kernel*, tag: Form, a: u32, b: u32, c: u32): bool {
+    var parts = tag == Form.App || tag == Form.Lam || tag == Form.Pi || tag == Form.Let;
+    return !parts || (a < k.first_node && b < k.first_node && c < k.first_node);
+}
+
 fn node(k: Kernel*, tag: Form, a: u32, b: u32, c: u32): u32 {
     if k.result.status != 0 { return 0; }
+    var hash = node_hash(k, tag, a, b, c);
+    if k.input != null && from_input(k, tag, a, b, c) {
+        var known = k.input.table.data[slot(k, k.input, tag, a, b, c, hash)];
+        if known != 0 { return known; }
+    }
     if k.nodes.length * 4 >= k.table.length * 3 && !rebuild(k, k.table.length * 2) { return 0; }
-    var pos = slot(k, tag, a, b, c);
+    var pos = slot(k, k, tag, a, b, c, hash);
     var old = k.table.data[pos];
     if old != 0 { return old; }
-    var id = convert(u32, k.nodes.length);
+    if k.nodes.length >= convert(usize, maxof(u32) - k.first_node) { return capacity_error(k); }
+    var id = convert(u32, k.nodes.length) + k.first_node;
     var n: u32 = 0;
     if tag == Form.Bound { n = a+1; }
     if tag == Form.App { n = larger(loose(k,a), loose(k,b)); }
     if tag == Form.Pi || tag == Form.Lam { n = larger(loose(k,a), under(loose(k,b))); }
     if tag == Form.Let { n = larger(larger(loose(k,a), loose(k,b)), under(loose(k,c))); }
     if tag == Form.Proj { n = loose(k,c); }
-    if !k.nodes.reserve(k.nodes.length+1) { return capacity_error(k); }
-    var e: Expr = { tag: tag, a: a, b: b, c: c, loose: n };
-    k.nodes.data[k.nodes.length++] = e;
+    if !k.nodes.push({ tag: tag, a: a, b: b, c: c, loose: n }) { return capacity_error(k); }
     k.table.data[pos] = id;
     return id;
 }
@@ -189,7 +230,7 @@ fn init_kernel(k: Kernel*): bool {
 
 fn init_caches(k: Kernel*): bool {
     var n: usize = 256;
-    while n < k.nodes.length*4 && n < 524288 { n *= 2; }
+    while n < k.input.nodes.length*4 && n < 524288 { n *= 2; }
     if n > 32768 { n = 524288; }
     return (cache_start(&k.types,n) && cache_start(&k.heads,n) && cache_start(&k.reductions,n)
         && cache_start(&k.changes,n*2) && cache_start(&k.equal,n)) || decline(k,"cache storage");

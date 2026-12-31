@@ -289,7 +289,7 @@ if(NOT TOWER_LEAN_EXECUTABLE)
   add_test(NAME tower-proof-fees-export COMMAND tower-proof-check --mutations
     "${proof_root}" --all-roots "${proof_root}/examples/stronghold_fees.tower" fees)
 endif()
-option(TOWER_LEAN_KERNEL "Build the independent Lean export reader and checker on Linux x64" OFF)
+option(TOWER_LEAN_KERNEL "Build the Lean export checker and the prove command on Linux x64" OFF)
 set(TOWER_LEAN_ARENA "" CACHE FILEPATH "Pinned lean-arena-tests.tar.gz for offline replay")
 set(TOWER_LEAN_MATHLIB "" CACHE FILEPATH "Pinned complete Mathlib.ndjson for offline replay")
 # Exercise the same example through the public proof command when both
@@ -309,9 +309,8 @@ if((TOWER_LEAN_ARENA OR TOWER_LEAN_MATHLIB) AND NOT TOWER_LEAN_KERNEL)
 endif()
 if(TOWER_LEAN_KERNEL)
   if(NOT proof_triple MATCHES "^x86_64-.*linux.*gnu")
-    message(FATAL_ERROR "The Lean checker currently uses the Linux x86-64 GMP 6 ABI")
+    message(FATAL_ERROR "The prove command starts Lean only on Linux x64")
   endif()
-  find_library(TOWER_GMP_LIBRARY NAMES libgmp.so.10 REQUIRED)
   tower_guest_runtime(host-library "${proof_triple}" posix OFF UNINSTRUMENTED)
   get_property(proof_runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
   function(tower_lean_program name source)
@@ -319,22 +318,31 @@ if(TOWER_LEAN_KERNEL)
     add_executable(${name} "${${name}_OBJECT}" "${proof_runtime}")
     set_target_properties(${name} PROPERTIES LINKER_LANGUAGE C)
   endfunction()
-  tower_lean_program(tower-check-lean tools/check_lean)
+  # These also run on other systems, so the compiler links them by itself.
+  function(tower_lean_tool name source)
+    set(program "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+    add_custom_command(OUTPUT "${program}"
+      COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${proof_root}/${source}.tower" --jobs "${TOWER_COMPILER_JOBS}"
+        --foundation "${proof_root}/foundation.tower" --providers "${proof_root}/host/tool_targets.tower"
+        --cc "${TOWER_RUNTIME_HOST_CC}" -o "${program}" --depfile "${program}.d"
+      DEPFILE "${program}.d" DEPENDS "${proof_root}/${source}.tower" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
+    add_custom_target(${name} ALL DEPENDS "${program}")
+    set(${name}_PROGRAM "${program}" PARENT_SCOPE)
+  endfunction()
+  tower_lean_tool(tower-check-lean tools/check_lean)
   tower_lean_program(tower-prove tools/prove)
   add_dependencies(tower-prove tower-proof-check tower-check-lean)
   tower_lean_program(tower-proof-lean-entry-checks tests/proof_entry_main)
   add_test(NAME tower-proof-lean-entry-checks COMMAND tower-proof-lean-entry-checks)
-  target_link_libraries(tower-check-lean PRIVATE "${TOWER_GMP_LIBRARY}")
   tower_lean_program(tower-lean-successor examples/proofs/successor)
-  tower_lean_program(tower-lean-reader tests/lean_reader)
-  target_link_libraries(tower-lean-reader PRIVATE "${TOWER_GMP_LIBRARY}")
-  add_test(NAME tower-proof-lean-reader COMMAND tower-lean-reader)
+  tower_lean_tool(tower-lean-reader tests/lean_reader)
+  add_test(NAME tower-proof-lean-reader COMMAND "${tower-lean-reader_PROGRAM}" "${proof_root}/tests/lean_identity.ndjson")
   foreach(suite IN ITEMS ARENA MATHLIB)
     if(TOWER_LEAN_${suite})
       string(TOLOWER "${suite}" label)
       add_test(NAME tower-proof-lean-${label}
         COMMAND "${CMAKE_COMMAND}" "-D${suite}=${TOWER_LEAN_${suite}}"
-          "-DCHECKER=$<TARGET_FILE:tower-check-lean>"
+          "-DCHECKER=${tower-check-lean_PROGRAM}"
           -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanReplay.cmake")
       set_tests_properties(tower-proof-lean-${label} PROPERTIES RUN_SERIAL TRUE TIMEOUT 4300)
     endif()
@@ -354,12 +362,11 @@ if(TOWER_LEAN_KERNEL)
       COMMAND tower-proof-lean-entry-checks --wrong-print "${proof_root}"
         "$<TARGET_FILE_DIR:tower-prove>" "${lean_bin}" "${TOWER_BOOTSTRAP_COMPILER}")
     tower_lean_program(tower-lean-mutation tests/lean_successor)
-    target_link_libraries(tower-lean-mutation PRIVATE "${TOWER_GMP_LIBRARY}")
     add_test(NAME tower-proof-lean-successor
       COMMAND "${CMAKE_COMMAND}" "-DLEAN=${TOWER_LEAN_EXECUTABLE}"
         "-DEXAMPLE=$<TARGET_FILE:tower-lean-successor>"
         "-DMUTATE=$<TARGET_FILE:tower-lean-mutation>"
-        "-DCHECKER=$<TARGET_FILE:tower-check-lean>"
+        "-DCHECKER=${tower-check-lean_PROGRAM}"
         "-DEXPORTER=${lean_bin}/leanexport" "-DORACLE=${lean_bin}/leanchecker"
         -P "${CMAKE_CURRENT_LIST_DIR}/TowerLeanSuccessor.cmake")
   endif()
@@ -368,7 +375,7 @@ if(TOWER_LEAN_EXECUTABLE)
   set(lean_replay_args)
   set(lean_entry_args)
   if(TOWER_LEAN_KERNEL)
-    set(lean_replay_args "-DREPLAY=$<TARGET_FILE:tower-check-lean>" "-DEXPORTER=${lean_bin}/leanexport")
+    set(lean_replay_args "-DREPLAY=${tower-check-lean_PROGRAM}" "-DEXPORTER=${lean_bin}/leanexport")
     set(lean_entry_args "-DENTRY_CHECKS=$<TARGET_FILE:tower-proof-lean-entry-checks>")
   endif()
   foreach(entry IN ITEMS stronghold_units/numbers stronghold_exports stronghold_callback stronghold_calls stronghold_routes stronghold_receipt stronghold_box_office stronghold_rides stronghold_parcel stronghold_seats stronghold_tickets stronghold_fees stronghold_admission stronghold_arithmetic stronghold_unsigned stronghold_conversion stronghold_range_error stronghold_partial_output stronghold_void stronghold_void_nested stronghold_void_saved_nested stronghold_void_saved_branch_nested proofs/stronghold_generated/generated proofs/stronghold_recursive stronghold_counter stronghold_local_address stronghold_control

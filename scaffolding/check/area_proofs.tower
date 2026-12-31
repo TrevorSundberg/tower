@@ -36,6 +36,25 @@ fn area_proofs(check: Check*): void {
     theorem_example(check);
     native_test_rows(check, {name: "proofs/reports about theorems", ..default}, "tests/proof_entry_checks_test.tower",
         "--bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower", 4, "");
+    lean_checker(check);
+}
+
+// The checker of what Lean exports, and the numbers of any size that it computes with.
+fn lean_checker(check: Check*): void {
+    set(check, "export", "{scaffolding}/tests/lean_identity.ndjson");
+    tool(check, "proofs/lean-reader", "tests/lean_reader.tower");
+    step(check, {name: "proofs/checker of Lean's exports", run: "{build}/proofs/lean-reader{exe} {export}",
+        shows: "The checker of Lean's proofs passed its tests", threads: 4, ..default});
+    tool(check, "proofs/check-lean", "tools/check_lean.tower");
+    step(check, {name: "proofs/an export with a theorem", with: "IN={export} TOWER_LEAN_JOBS=2", threads: 2,
+        run: "{build}/proofs/check-lean{exe} --require-theorems Loan.checked",
+        prints: "Lean logic accepted at line 19 after 5 declarations (checked)", ..default});
+    step(check, {name: "proofs/an export without the theorem", with: "IN={export}", status: 1,
+        run: "{build}/proofs/check-lean{exe} --require-theorems Loan.checked Loan.assumed",
+        shows: "Loan.assumed\nLean logic rejected at line 19 after 5 declarations (missing required theorem)", ..default});
+    step(check, {name: "proofs/numbers of any size",
+        run: "{tower} --test {scaffolding}/library/naturals_test.tower --jobs 1 --test-details --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower",
+        reads: "{scaffolding}/library", shows: "6 tests passed for {scaffolding}/library/naturals_test.tower", ..default});
 }
 
 fn proof_group(check: Check*, group: u8*, cases: u8**, count: usize): void { case_group(check, "check{exe} --cases", group, cases, count); }

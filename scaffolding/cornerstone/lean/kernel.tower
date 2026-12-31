@@ -1,4 +1,5 @@
 import tower;
+import ..library.naturals;
 import ..library.vector;
 import terms;
 import universe;
@@ -177,7 +178,7 @@ fn compare_terms(k: Kernel*, a: u32, b: u32): bool {
     if left.tag == Form.String { return convertible(k,expand_string(k,left),y); }
     if right.tag == Form.String { return convertible(k,x,expand_string(k,right)); }
     if left.tag == Form.Nat && right.tag == Form.Nat { return false; }
-    if left.tag == Form.Wide && right.tag == Form.Wide { return __gmpz_cmp(&k.big.data[left.a],&k.big.data[right.a]) == 0; }
+    if left.tag == Form.Wide && right.tag == Form.Wide { return natural_compare(big_at(k,left.a),big_at(k,right.a)) == 0; }
     if (left.tag == Form.Nat || right.tag == Form.Nat) && (left.tag == Form.Wide || right.tag == Form.Wide) {
         var l: u64 = 0; var r: u64 = 0;
         return read_nat(k,x,&l) && read_nat(k,y,&r) && l == r;
@@ -307,22 +308,10 @@ fn check_decl(k: Kernel*, d: Decl*): bool {
     d.state = 2; ++k.result.count; return true;
 }
 
-extern fn dprintf(fd: i32, format: u8*, index: usize, total: usize, line: usize): i32;
-
-fn finish_lane(k: Kernel*, lane: usize): void {
-    if k.trace && k.result.status != 0 {
-        dprintf(2,"worker %zu stopped before record %zu at line %zu\n",lane,k.result.count,k.result.line);
-    }
-}
-
+// Establishes the declarations that fall to one of several lanes. `k` comes from open_lane.
 fn replay_lane(k: Kernel*, lane: usize, lanes: usize): void {
-    defer finish_lane(k,lane);
-    if !init_caches(k) { return; }
-    var keep = k.nodes.length; var text = k.text.length; var big = k.big.length;
     for (var i = 0 .. k.defs.length) {
-        if k.trace && lane == 0 && i % 5000 == 0 {
-            dprintf(2,"coordinator at record %zu of %zu before input line %zu\n",i,k.defs.length,k.defs.data[i].line);
-        }
+        if k.progress != null && lane == 0 && i % 5000 == 0 { k.progress("the first lane is at",i,k.defs.data[i].line); }
         k.budget = 800000000;
         var d = &k.defs.data[i];
         // All lanes install inductives, recursors and primitives. For
@@ -334,9 +323,8 @@ fn replay_lane(k: Kernel*, lane: usize, lanes: usize): void {
         if d.state == 0 && i % lanes != lane &&
             (d.kind == Kind.Theorem || d.kind == Kind.Def || d.kind == Kind.Opaque || d.kind == Kind.Axiom) {
             d.state = 2; ++k.result.count;
-        } else if !check_decl(k,d) { decline(k,"incomplete replay"); return; }
-        if k.nodes.length - keep >= 2000000 || k.big.length > big+4096 {
-            rewind_terms(k,keep); k.text.length = text; drop_nats(k,big);
-        }
+        } else if !check_decl(k,d) { decline(k,"incomplete replay"); break; }
+        if k.nodes.length >= 2000000 || k.big.length > 4096 { rewind_terms(k); }
     }
+    if k.progress != null && k.result.status != 0 { k.progress("a lane stopped before",k.result.count,k.result.line); }
 }

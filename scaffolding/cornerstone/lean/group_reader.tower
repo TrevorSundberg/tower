@@ -21,7 +21,7 @@ fn rec_position(k: Kernel*, group: u32, name: u32, nested: u32): u32 {
     if pos == 0 || e.tag != Form.Str { return 0; }
     if has_label(k,name,e.a,"rec") { return pos; }
     if pos != 1 || e.c < 5 || e.c > 12 { return 0; }
-    var data = &k.text.data[e.b];
+    var data = text_at(k,e.b);
     if data[0] != 114 || data[1] != 101 || data[2] != 99 || data[3] != 95 || data[4] == 48 { return 0; }
     var num: u32 = 0;
     for (var i: u32 = 4; i < e.c; ++i) {

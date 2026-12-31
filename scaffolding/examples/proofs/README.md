@@ -20,8 +20,8 @@ To check a [library and a program that imports it](#check-a-library-before-writi
 use the same tools.
 
 Use Linux x86-64 with glibc, GNU `/usr/bin/env`, CMake 3.20 or newer,
-Ninja, `clang-19`, `clang++-19`, LLVM 19 (`llvm-config-19` and
-`libLLVM.so.19.1`) and GMP 6 (`libgmp.so.10`). Install Lean 4.37.0
+Ninja, `clang-19`, `clang++-19` and LLVM 19 (`llvm-config-19` and
+`libLLVM.so.19.1`). Install Lean 4.37.0
 for Linux x86-64 with `lean`, `leanexport` and `leanchecker` in the same
 directory. Run from the repository root in Bash with that Lean on your path.
 
@@ -3628,7 +3628,7 @@ change. These rules also support the manual [inventory](#follow-a-borrowed-array
 and [readback](#borrow-one-array-three-times) exercises.
 
 Run from the repository root in Bash on Linux x86-64. Start with the
-[proof build](#run-the-checks) and use GMP 6, Clang 19 and Lean 4.37.0
+[proof build](#run-the-checks) and use Clang 19 and Lean 4.37.0
 with `lean`, `leanexport` and `leanchecker` in the same directory. Keep
 the original examples unchanged. The test checks the five sensor calls
 for all 32 combinations of allocation outcomes and supplies

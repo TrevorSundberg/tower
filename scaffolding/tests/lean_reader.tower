@@ -2,16 +2,24 @@ import tower;
 import .library.libc;
 import .library.bytes;
 import .library.bytes_types;
+import .library.file_system;
+import .library.program;
+import .library.text_builder;
 import .cornerstone.lean;
+import .cornerstone.lean.kernel;
+import .cornerstone.lean.literal;
 import .cornerstone.lean.terms;
-import .cornerstone.lean.bignum;
-import .tools.lean_replay_linux;
+import .tools.lean_replay;
+
+// lean_reader EXPORT
+//
+// The checker of Lean's proofs in scaffolding/cornerstone/lean reads small exports, accepts the
+// right ones and says what is wrong with the others. EXPORT is tests/lean_identity.ndjson.
 
 fn replay_input(input: u8*, jobs: usize): LeanResult {
     var k: Kernel = default;
     defer dispose_kernel(&k);
-    defer drop_nats(&k,0);
-    if lean_read(&k,input,strlen(input),1024,false) { run_lanes(&k,jobs); }
+    if lean_read(&k,input,strlen(input),1024,null) { run_lanes(&k,jobs); }
     return k.result;
 }
 
@@ -83,40 +91,19 @@ fn check_universes(): bool {
     return expect_result(input.data,1,14,"declaration type mismatch");
 }
 
-// All three proofs are the identity on a proposition. Only the first
+// lean_identity.ndjson. All three proofs in it are the identity on a proposition. Only the first
 // has the requested two-component name. The other declarations include
 // an axiom and a safe definition of exactly the same proposition.
+fn theorem_export(input: ByteBuffer*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    return program_argument(0,&path) && file_read_all(path.data,65536,input) == FileError.None;
+}
 fn check_theorem_names(jobs: usize): bool {
-    var lines: u8*[19] = {
-        "{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n",
-        "{\"in\":1,\"str\":{\"pre\":0,\"str\":\"Loan\"}}\n",
-        "{\"in\":2,\"str\":{\"pre\":1,\"str\":\"checked\"}}\n",
-        "{\"in\":3,\"str\":{\"pre\":0,\"str\":\"Other.checked\"}}\n",
-        "{\"in\":4,\"str\":{\"pre\":1,\"str\":\"assumed\"}}\n",
-        "{\"in\":5,\"str\":{\"pre\":1,\"str\":\"defined\"}}\n",
-        "{\"in\":6,\"num\":{\"pre\":1,\"i\":7}}\n",
-        "{\"ie\":0,\"sort\":0}\n",
-        "{\"ie\":1,\"bvar\":0}\n",
-        "{\"ie\":2,\"bvar\":1}\n",
-        "{\"ie\":3,\"forallE\":{\"type\":1,\"name\":0,\"binderInfo\":\"default\",\"body\":2}}\n",
-        "{\"ie\":4,\"forallE\":{\"type\":0,\"name\":0,\"binderInfo\":\"default\",\"body\":3}}\n",
-        "{\"ie\":5,\"lam\":{\"type\":1,\"name\":0,\"binderInfo\":\"default\",\"body\":1}}\n",
-        "{\"ie\":6,\"lam\":{\"type\":0,\"name\":0,\"binderInfo\":\"default\",\"body\":5}}\n",
-        "{\"thm\":{\"all\":[2],\"name\":2,\"levelParams\":[],\"type\":4,\"value\":6}}\n",
-        "{\"thm\":{\"all\":[3],\"name\":3,\"levelParams\":[],\"type\":4,\"value\":6}}\n",
-        "{\"thm\":{\"all\":[6],\"name\":6,\"levelParams\":[],\"type\":4,\"value\":6}}\n",
-        "{\"axiom\":{\"name\":4,\"levelParams\":[],\"type\":4,\"isUnsafe\":false}}\n",
-        "{\"def\":{\"all\":[5],\"name\":5,\"levelParams\":[],\"type\":4,\"value\":6,\"hints\":\"abbrev\",\"safety\":\"safe\"}}\n"
-    };
     var input: ByteBuffer = default;
     defer bytes_dispose(&input);
-    for (var i = 0 .. countof(lines)) {
-        if !bytes_append(&input,lines[i],strlen(lines[i])) { return false; }
-    }
     var k: Kernel = default;
     defer dispose_kernel(&k);
-    defer drop_nats(&k,0);
-    if !lean_read(&k,input.data,input.length,1024,false) || replayed_theorem(&k,"Loan.checked") { return false; }
+    if !theorem_export(&input) || !lean_read(&k,input.data,input.length,1024,null) || replayed_theorem(&k,"Loan.checked") { return false; }
     run_lanes(&k,jobs);
     if k.result.status != 0 || k.result.count != 5 || !replayed_theorem(&k,"Loan.checked") {
         puts(k.result.reason);
@@ -130,9 +117,103 @@ fn check_theorem_names(jobs: usize): bool {
     return true;
 }
 
-export fn main(argc: i32, argv: u8**): i32 {
+// An export comes in blocks, which end anywhere in a line.
+fn check_blocks(): bool {
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !theorem_export(&input) { return false; }
+    for (var cut: usize = 0 .. input.length) {
+        var k: Kernel = default;
+        defer dispose_kernel(&k);
+        if !lean_open(&k,1024,null) { return false; }
+        var used = lean_lines(&k,input.data,cut,false);
+        if used > cut || (used != 0 && input.data[used-1] != b'\n') { puts("a line was cut"); return false; }
+        lean_lines(&k,&input.data[used],input.length-used,true);
+        if !lean_close(&k) || k.result.line != 19 || k.defs.length != 5 { puts(k.result.reason); return false; }
+    }
+    return true;
+}
+
+// Terms that are nested nearly as deeply as the checker allows, or deeper. Every lane has to have
+// a stack for that. `shape` is a function type "forallE" or a function "lam". Its last body is
+// `last`, and `compare` asks whether it is the same as one that ends in Prop.
+fn check_nesting(shape: u8*, last: u8*, compare: bool, levels: u64, status: i32, why: u8*): bool {
+    var input: TextBuilder = default; defer input.dispose();
+    input.text("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"il\":1,\"succ\":0}\n{\"il\":2,\"succ\":1}\n");
+    input.text("{\"in\":1,\"str\":{\"pre\":0,\"str\":\"Deep\"}}\n{\"in\":2,\"str\":{\"pre\":0,\"str\":\"Given\"}}\n");
+    input.text("{\"ie\":0,\"sort\":0}\n{\"ie\":1,\"sort\":1}\n{\"ie\":2,\"const\":{\"name\":2,\"us\":[]}}\n");
+    var ends: u8*[2] = {last, "\"sort\":0"};
+    for (var chain: u64 = 0; chain < (compare ? 2 : 1); chain++) {
+        var first = 3 + chain * (levels + 1);
+        input.text("{\"ie\":").value(first).text(",").text(ends[chain]).text("}\n");
+        for (var i: u64 = 1 .. levels + 1) {
+            input.text("{\"ie\":").value(first + i).text(",\"").text(shape).text("\":{\"type\":0,\"name\":0,\"binderInfo\":\"default\",\"body\":");
+            input.value(first + i - 1).text("}}\n");
+        }
+    }
+    var deep = 3 + levels;
+    if compare { input.text("{\"axiom\":{\"name\":2,\"levelParams\":[],\"type\":").value(deep).text(",\"isUnsafe\":false}}\n"); }
+    input.text("{\"def\":{\"all\":[1],\"name\":1,\"levelParams\":[],\"type\":").value(compare ? deep + levels + 1 : 1);
+    input.text(",\"value\":").value(compare ? 2 : deep).text(",\"hints\":\"abbrev\",\"safety\":\"safe\"}}\n");
+    var k: Kernel = default;
+    defer dispose_kernel(&k);
+    if !input.ok() { return false; }
+    if lean_read(&k,input.buffer.data,input.buffer.length,65536,null) { run_lanes(&k,2); }
+    if k.result.status == status && strcmp(k.result.reason,why) == 0 { return true; }
+    puts(shape); puts(k.result.reason);
+    return false;
+}
+
+// Numbers of more than 64 bits have a table of their own. Here the lane takes them from the
+// input and keeps its answer. The definition of the operation is not in question.
+fn check_wide_number(operation: u8*, left: u8*, right: u8*, answer: u8*): bool {
+    var input: TextBuilder = default; defer input.dispose();
+    input.text("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"il\":1,\"succ\":0}\n{\"ie\":0,\"sort\":1}\n");
+    input.text("{\"in\":1,\"str\":{\"pre\":0,\"str\":\"Nat\"}}\n{\"in\":2,\"str\":{\"pre\":1,\"str\":\"").text(operation).text("\"}}\n");
+    var numbers: u8*[3] = {left, right, answer};
+    for (var i: usize = 0 .. 3) { input.text("{\"ie\":").value(i + 1).text(",\"natVal\":\"").text(numbers[i]).text("\"}\n"); }
+    input.text("{\"axiom\":{\"name\":1,\"levelParams\":[],\"type\":0,\"isUnsafe\":false}}\n");
+    var k: Kernel = default; var lane: Kernel = default;
+    defer { dispose_kernel(&lane); dispose_kernel(&k); }
+    if !input.ok() || !lean_read(&k,input.buffer.data,input.buffer.length,1024,null) || !open_lane(&lane,&k) {
+        puts(k.result.reason); return false;
+    }
+    var first = k.expressions.data[1];
+    var found = wide_nat(&lane,first,k.expressions.data[2],k.names.data[2]);
+    if found != 0 && convertible(&lane,found,k.expressions.data[3])
+        && (strcmp(left,answer) == 0 || !convertible(&lane,found,first)) { return true; }
+    puts(operation); puts(lane.result.reason);
+    return false;
+}
+fn check_wide_numbers(): bool {
+    return check_wide_number("add","18446744073709551615","1","18446744073709551616")
+        && check_wide_number("add","18446744073709551616","18446744073709551616","36893488147419103232")
+        && check_wide_number("sub","18446744073709551616","1","18446744073709551615")
+        && check_wide_number("sub","5","18446744073709551616","0")
+        && check_wide_number("mul","4294967296","4294967296","18446744073709551616")
+        && check_wide_number("div","340282366920938463463374607431768211456","18446744073709551616","18446744073709551616")
+        && check_wide_number("div","18446744073709551616","0","0")
+        && check_wide_number("mod","340282366920938463463374607431768211457","18446744073709551616","1")
+        && check_wide_number("mod","18446744073709551616","0","18446744073709551616")
+        && check_wide_number("gcd","340282366920938463463374607431768211456","55340232221128654848","18446744073709551616")
+        && check_wide_number("land","36893488147419103231","18446744073709551616","18446744073709551616")
+        && check_wide_number("lor","18446744073709551616","1","18446744073709551617")
+        && check_wide_number("xor","18446744073709551617","18446744073709551616","1")
+        && check_wide_number("shiftLeft","1","64","18446744073709551616")
+        && check_wide_number("shiftRight","18446744073709551616","64","1")
+        && check_wide_number("shiftRight","18446744073709551616","18446744073709551616","0")
+        && check_wide_number("pow","2","128","340282366920938463463374607431768211456");
+}
+
+fn lean_reader(): bool {
     if !check_theorem_names(1) || !check_theorem_names(4)
+        || !check_blocks()
         || !check_universes()
+        || !check_nesting("forallE","\"sort\":0",false,60000,0,"checked")
+        || !check_nesting("forallE","\"sort\":0",false,100000,2,"nesting limit")
+        || !check_nesting("lam","\"bvar\":99999",false,100000,2,"nesting limit")
+        || !check_nesting("forallE","\"sort\":1",true,60000,1,"declaration type mismatch")
+        || !check_wide_numbers()
         || !check_dependency(51,48,0,"checked")
         || !check_dependency(51,50,1,"cyclic declaration")
         || !check_dependency(48,49,1,"declaration type mismatch")
@@ -145,7 +226,10 @@ export fn main(argc: i32, argv: u8**): i32 {
         || !expect_result("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"ie\":3,\"sort\":0,\"sort\":0}",1,2,"duplicate field")
         || !expect_result("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"ie\":1,\"const\":{\"name\":0,\"us\":[],\"name\":0}}",1,2,"duplicate field")
         || !expect_result("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"ie\":1,\"const\":{\"name\":0,\"us\":[],\"\\u006eame\":0}}",1,2,"duplicate field") {
-        return 1;
+        return false;
     }
-    return 0;
+    return true;
 }
+var passed = lean_reader();
+if passed { program_print("The checker of Lean's proofs passed its tests"); }
+program_exit(passed ? 0 : 1);

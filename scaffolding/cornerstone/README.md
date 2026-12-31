@@ -2,14 +2,15 @@
 
 The [Lean module](lean.tower) reads an elaborated
 [Lean 4 export in NDJSON format 3.1.0](https://lean-lang.org/doc/reference/latest/External-Kernels/).
-The checker runs in Tower. Lean is needed to **produce** a new export
+The checker is written in Tower and runs on every computer. Lean is
+needed to **produce** a new export
 and to audit the result independently. This module is separate from
 [Cornerstone's HOL proofs](../examples/proofs/README.md). Accepting a
 Lean file does not add any rule or theorem to the HOL checker.
 
 ## Try a proof
 
-Use Linux x86-64 with glibc, GMP 6 (`libgmp.so.10`), Ninja, CMake 3.20
+Use Linux x86-64 with glibc, Ninja, CMake 3.20
 or newer, Clang 19 and LLVM 19 including `llvm-config-19` and
 `libLLVM.so.19.1`. Select Lean 4.37.0 with `lean`, `leanexport` and
 `leanchecker` in the same directory. Run from the repository root
@@ -55,7 +56,7 @@ For an existing file you can omit `TOWER_LEAN_EXECUTABLE` and build just
 takes its input from the path in `IN`. Exit 0 means accepted, 1 means
 rejected, and 2 means declined, including an unsupported feature,
 unreadable input or a resource limit. A crash or a timeout fails the
-test. Keep the mapped input unchanged until the process exits.
+test. Do not change the input before the program ends.
 
 ### Checking a particular theorem
 
@@ -84,7 +85,8 @@ The tests take local paths and check SHA-256 before running. The
 [Arena bundle](https://arena.lean-lang.org/lean-arena-tests.tar.gz)
 used for the proposal has 140 positive and 98 negative cases. Its
 digest and the full Mathlib digest are pinned in
-[TowerLeanReplay.cmake](../../cmake/TowerLeanReplay.cmake).
+[TowerLeanReplay.cmake](../../cmake/TowerLeanReplay.cmake). That address
+serves a new bundle now and then, so keep a copy of the one you use.
 The [Arena source](https://github.com/leanprover/lean-kernel-arena/tree/279d59ddc7170232c45ee3a14d067e11d1fa86e2)
 also lists larger tests and cases that permit either outcome.
 
@@ -107,12 +109,13 @@ ctest --test-dir build/lean -R '^tower-proof-lean-(arena|mathlib)$' \
 ```
 
 The program normally runs serially. The Mathlib test defaults to eight
-processes and a 4,120 second timeout. Use `TOWER_LEAN_JOBS=1` through
-`8` to select the width and `TOWER_LEAN_PROGRESS=1` for progress on
-stderr. The coordinator's progress describes its own position. The
-verdict waits for every worker. Use a host with enough memory for
-the 6.33 GB input, parsed terms, and a private evaluation pool per
-process. The full check was developed on a 60 GiB Linux executor.
+threads and a 4,120 second timeout. Use `TOWER_LEAN_JOBS=1` through
+`8` to select the width and `TOWER_LEAN_PROGRESS=1` for lines about the
+progress before the verdict. They describe the first thread. The
+verdict waits for all of them. Use a host with enough memory for the
+parsed terms, which all threads share, and for new terms and caches of
+each thread. The full check was developed on a 60 GiB Linux executor,
+with a process for each worker.
 
 ## What the result covers
 
@@ -125,13 +128,15 @@ process. The full check was developed on a 60 GiB Linux executor.
   [inductive](lean/inductive.tower) and [mutual](lean/group.tower)
   recursor types and rules, checks quotient operations and handles
   literals, projections and structure eta. Arithmetic uses machine
-  words when the answer fits and GMP for larger naturals.
-* [Parallel replay](../tools/lean_replay_linux.tower) forks after the
-  parse. Each process handles its assigned ordinary declarations and
+  words when the answer fits and
+  [large naturals](../library/naturals.tower) otherwise.
+* [Parallel replay](../tools/lean_replay.tower) starts threads after the
+  parse. Each thread handles its assigned ordinary declarations and
   checks the inductives and primitives. Forward references force
-  recursive checks. A cycle must be seen by the process responsible
-  for its earliest member. Processes have their own mutable caches.
-  Only the result slots are shared, and every process must succeed.
+  recursive checks. A cycle must be seen by the thread responsible
+  for its earliest member. All threads read the terms of the export,
+  which nobody changes any more. Each has its own new terms, caches and
+  result, and every thread must succeed.
 * The input's axioms remain assumptions. A declaration marked unsafe
   or partial is excluded from the trusted environment. A checked
   declaration cannot refer to it. This test measures kernel agreement

@@ -1,4 +1,5 @@
 import tower;
+import ..library.naturals;
 import ..library.vector;
 import terms;
 import kernel;
@@ -27,12 +28,14 @@ fn expand_string(k: Kernel*, e: Expr): u32 {
     var nil = node(k,Form.Const,named_decl(k,list,"nil"),u,0);
     var link = node(k,Form.Const,named_decl(k,list,"cons"),u,0);
     var result = apply_term(k,nil,ty);
-    var end = convert(usize,e.b)+convert(usize,e.c);
-    while end > convert(usize,e.b) && k.result.status == 0 {
+    var end = convert(usize,e.c);
+    while end > 0 && k.result.status == 0 {
+        // Earlier characters have added text, which may have moved this one.
+        var text = text_at(k,e.b);
         var start = end-1;
-        while start > convert(usize,e.b) && (k.text.data[start] & 192) == 128 { --start; }
+        while start > 0 && (text[start] & 192) == 128 { --start; }
         var scalar: u32 = 0;
-        if tower_utf8_decode(&k.text.data[start],end-start,&scalar) != end-start {
+        if tower_utf8_decode(&text[start],end-start,&scalar) != end-start {
             reject(k,"invalid scalar"); return 0;
         }
         var elem = apply_term(k,to_char,natural(k,convert(u64,scalar)));
@@ -66,12 +69,13 @@ fn read_nat(k: Kernel*, id: u32, out: u64*): bool {
     var e = at(k,id); *out = 0;
     if e.tag == Form.Const && e.a == k.nat_zero { return true; }
     if e.tag == Form.Wide {
-        if k.big.data[e.a].used > 1 { return false; }
-        *out = __gmpz_get_ui(&k.big.data[e.a]); return true;
+        if natural_bits(big_at(k,e.a)) > 64 { return false; }
+        *out = natural_low(big_at(k,e.a)); return true;
     }
     if e.tag != Form.Nat { return false; }
+    var digits = text_at(k,e.b);
     for (var i: u32 = 0; i < e.c; ++i) {
-        var digit = convert(u64,k.text.data[e.b+i])-48;
+        var digit = convert(u64,digits[i])-48;
         if *out > (maxof(u64)-digit)/10 { return false; }
         *out = *out*10 + digit;
     }
@@ -80,7 +84,7 @@ fn read_nat(k: Kernel*, id: u32, out: u64*): bool {
 
 fn natural(k: Kernel*, n: u64): u32 {
     var offset = k.text.length;
-    if offset > 2147483600 || !k.text.reserve(offset+20) { return capacity_error(k); }
+    if offset+convert(usize,k.first_byte) > 2147483600 || !k.text.reserve(offset+20) { return capacity_error(k); }
     var i = offset+20;
     loop {
         --i; k.text.data[i] = convert(u8,n%10)+48; n /= 10;
@@ -88,8 +92,9 @@ fn natural(k: Kernel*, n: u64): u32 {
     }
     var count = offset+20-i;
     for (var j = 0 .. count) { k.text.data[offset+j] = k.text.data[i+j]; }
-    var e = node(k,Form.Nat,0,convert(u32,offset),convert(u32,count));
-    if at(k,e).b == convert(u32,offset) { k.text.length += count; }
+    var place = convert(u32,offset)+k.first_byte;
+    var e = node(k,Form.Nat,0,place,convert(u32,count));
+    if at(k,e).b == place { k.text.length += count; }
     return e;
 }
 
@@ -101,12 +106,13 @@ fn boolean_value(k: Kernel*, value: bool): u32 {
     return node(k,Form.Const,target,0,0);
 }
 
-fn limb_source(k: Kernel*, id: u32, temp: BigNat*): BigNat* {
+// The value of a literal, or null. A small one goes into `temp`.
+fn natural_value(k: Kernel*, id: u32, temp: Natural*): Natural* {
     var e = at(k,id);
-    if e.tag == Form.Wide { return &k.big.data[e.a]; }
+    if e.tag == Form.Wide { return big_at(k,e.a); }
     var n: u64 = 0;
     if !read_nat(k,id,&n) { return null; }
-    __gmpz_set_ui(temp,n);
+    if !natural_set(temp,n) { no_storage(k); return null; }
     return temp;
 }
 
@@ -114,49 +120,52 @@ fn wide_nat(k: Kernel*, x: u32, y: u32, name: u32): u32 {
     var old = k.big.length;
     var z = new_nat(k);
     if z == null { return 0; }
-    var aa: BigNat = default; var bb: BigNat = default;
-    __gmpz_init(&aa); __gmpz_init(&bb);
-    defer __gmpz_clear(&aa);
-    defer __gmpz_clear(&bb);
-    var a = limb_source(k,x,&aa); var b = limb_source(k,y,&bb);
+    var aa: Natural = default; var bb: Natural = default;
+    defer natural_dispose(&aa);
+    defer natural_dispose(&bb);
+    var a = natural_value(k,x,&aa); var b = natural_value(k,y,&bb);
     if a == null || b == null { drop_nats(k,old); return 0; }
     var prefix = k.nat;
     var limit: u64 = 16777216;
-    var bits_a = convert(u64,__gmpz_sizeinbase(a,2));
-    var n = b.used > 1 ? maxof(u64) : __gmpz_get_ui(b);
+    var bits_a = convert(u64,natural_bits(a));
+    if bits_a == 0 { bits_a = 1; }
+    var n = natural_bits(b) > 64 ? maxof(u64) : natural_low(b);
+    var zero = natural_bits(b) == 0;
     if has_label(k,name,prefix,"beq") || has_label(k,name,prefix,"ble") {
-        var cmp = __gmpz_cmp(a,b);
+        var cmp = natural_compare(a,b);
         drop_nats(k,old);
         return boolean_value(k,cmp == 0 || (cmp < 0 && has_label(k,name,prefix,"ble")));
     }
-    if has_label(k,name,prefix,"add") { __gmpz_add(z,a,b); }
-    else if has_label(k,name,prefix,"sub") { if __gmpz_cmp(a,b) >= 0 { __gmpz_sub(z,a,b); } }
-    else if has_label(k,name,prefix,"mul") { __gmpz_mul(z,a,b); }
-    else if has_label(k,name,prefix,"div") { if b.used != 0 { __gmpz_tdiv_q(z,a,b); } }
+    var ok = true;
+    if has_label(k,name,prefix,"add") { ok = natural_add(z,a,b); }
+    else if has_label(k,name,prefix,"sub") { ok = natural_subtract(z,a,b); }
+    else if has_label(k,name,prefix,"mul") { ok = natural_multiply(z,a,b); }
+    else if has_label(k,name,prefix,"div") { ok = zero || natural_divide(z,null,a,b); }
     else if has_label(k,name,prefix,"mod") {
-        if b.used == 0 { drop_nats(k,old); return x; }
-        __gmpz_tdiv_r(z,a,b);
+        if zero { drop_nats(k,old); return x; }
+        ok = natural_divide(null,z,a,b);
     }
-    else if has_label(k,name,prefix,"gcd") { __gmpz_gcd(z,a,b); }
-    else if has_label(k,name,prefix,"land") { __gmpz_and(z,a,b); }
-    else if has_label(k,name,prefix,"lor") { __gmpz_ior(z,a,b); }
-    else if has_label(k,name,prefix,"xor") { __gmpz_xor(z,a,b); }
-    else if has_label(k,name,prefix,"shiftRight") { if n < bits_a { __gmpz_tdiv_q_2exp(z,a,n); } }
+    else if has_label(k,name,prefix,"gcd") { ok = natural_gcd(z,a,b); }
+    else if has_label(k,name,prefix,"land") { ok = natural_bitwise(z,a,b,NaturalBitwise.And); }
+    else if has_label(k,name,prefix,"lor") { ok = natural_bitwise(z,a,b,NaturalBitwise.Or); }
+    else if has_label(k,name,prefix,"xor") { ok = natural_bitwise(z,a,b,NaturalBitwise.Xor); }
+    else if has_label(k,name,prefix,"shiftRight") { ok = n >= bits_a || natural_shift_right(z,a,convert(usize,n)); }
     else if has_label(k,name,prefix,"shiftLeft") {
-        if a.used != 0 {
+        if natural_bits(a) != 0 {
             if n > limit-bits_a { decline(k,"shift result limit"); return 0; }
-            __gmpz_mul_2exp(z,a,n);
+            ok = natural_shift_left(z,a,convert(usize,n));
         }
     }
     else if has_label(k,name,prefix,"pow") {
         if n > limit/bits_a { decline(k,"power result limit"); return 0; }
-        __gmpz_pow_ui(z,a,n);
+        ok = natural_power(z,a,n);
     } else { drop_nats(k,old); return 0; }
-    if z.used <= 1 {
-        var small = __gmpz_get_ui(z);
+    if !ok { return no_storage(k); }
+    if natural_bits(z) <= 64 {
+        var small = natural_low(z);
         drop_nats(k,old); return natural(k,small);
     }
-    if __gmpz_sizeinbase(z,2) > convert(usize,limit) { decline(k,"natural bit limit"); return 0; }
+    if natural_bits(z) > convert(usize,limit) { decline(k,"natural bit limit"); return 0; }
     return big_term(k);
 }
 

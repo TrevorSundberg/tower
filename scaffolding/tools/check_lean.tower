@@ -1,71 +1,82 @@
 import tower;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
 import .library.libc;
-import .host.driver_mapped_file;
-import .host.driver_map_posix;
+import .library.program;
+import .library.text_builder;
 import .cornerstone.lean;
 import .cornerstone.lean.terms;
-import .cornerstone.lean.bignum;
-import lean_replay_linux;
+import lean_replay;
 
-extern fn printf(format: u8*, verdict: u8*, line: usize, declarations: usize, message: u8*): i32;
+// check_lean [--require-theorems NAME ...]
+//
+// Checks the Lean export that IN names, without Lean. TOWER_LEAN_JOBS says how many threads
+// replay it, 1 through 8. With TOWER_LEAN_PROGRESS it reports how far they are. The exit
+// status is 0 if the export was accepted, 1 if it was rejected and 2 if the checker declines it.
 
-// Linux LP64. Bound recursion conservatively on hosts with small stacks.
-// Raise only the process soft limit and respect a lower hard limit.
-struct StackLimit { soft: usize; hard: usize; }
-extern fn getrlimit(resource: i32, limits: StackLimit*): i32;
-extern fn setrlimit(resource: i32, limits: StackLimit*): i32;
+var CheckedDepth: u32 = 65536;
+var ExportBlock: usize = 4194304;
 
-fn depth_limit(): u32 {
-    var size: StackLimit = default;
-    if getrlimit(3,&size) != 0 { return 1024; }
-    var wanted: usize = 268435456;
-    if size.hard < wanted { wanted = size.hard; }
-    if size.soft < wanted {
-        var before = size.soft;
-        size.soft = wanted;
-        if setrlimit(3,&size) != 0 { wanted = before; }
-    }
-    return convert(u32,wanted / 4096);
+fn show_progress(text: u8*, record: usize, line: usize): void {
+    var out: TextBuilder = default; defer out.dispose();
+    out.format("{} record {} at line {}").text(text).value(record).value(line);
+    program_print(out.c_text());
 }
 
-export fn main(argc: i32, argv: u8**): i32 {
+// An export can be larger than the memory, so its text goes through one block at a time.
+fn read_export(k: Kernel*, path: u8*): bool {
+    var file: void* = null; var size: u64 = 0;
+    if file_open(path, &file, &size) != FileError.None { return false; }
+    defer file_close(file);
+    if !lean_open(k, CheckedDepth, getenv("TOWER_LEAN_PROGRESS") == null ? null : show_progress) { return true; }
+    var block: ByteBuffer = default; defer bytes_dispose(&block);
+    var at: u64 = 0;
+    while at < size && k.result.status == 0 {
+        var count = size - at < convert(u64, ExportBlock) ? convert(usize, size - at) : ExportBlock;
+        if !bytes_reserve(&block, block.length + count) { decline(k, "input storage"); return true; }
+        if file_read_at(file, at, &block.data[block.length], count) != FileError.None { return false; }
+        block.length += count;
+        at += convert(u64, count);
+        var used = lean_lines(k, block.data, block.length, at == size);
+        block.length -= used;
+        copy(block.data, &block.data[used], block.length);
+    }
+    lean_close(k);
+    return true;
+}
+
+fn check_lean(): i32 {
+    var word: ByteBuffer = default; defer bytes_dispose(&word);
+    var required = program_argument(0, &word);
+    if required && (strcmp(word.data, "--require-theorems") != 0 || !program_argument(1, &word)) {
+        program_print("Usage: tower-check-lean [--require-theorems NAME ...]");
+        return 2;
+    }
+    var setting = getenv_or("TOWER_LEAN_JOBS", "1");
+    if setting[0] < b'1' || setting[0] > b'8' || setting[1] != 0 {
+        program_print("TOWER_LEAN_JOBS must be 1 through 8.");
+        return 2;
+    }
     var path = getenv("IN");
-    var file: DriverMappedFile = default;
-    if argc != 1 && (argc < 3 || strcmp(argv[1],"--require-theorems") != 0) {
-        puts("Usage: tower-check-lean [--require-theorems NAME ...]");
-        return 2;
-    }
-    if path == null || !driver_platform_map(path, &file) {
-        puts("Set IN to a readable Lean export file.");
-        return 2;
-    }
-    defer driver_platform_unmap(&file);
-    var jobs: usize = 1;
-    var setting = getenv("TOWER_LEAN_JOBS");
-    if setting != null {
-        if setting[0] < 49 || setting[0] > 56 || setting[1] != 0 {
-            puts("TOWER_LEAN_JOBS must be 1 through 8."); return 2;
-        }
-        jobs = convert(usize,setting[0]-48);
-    }
     var k: Kernel = default;
     defer dispose_kernel(&k);
-    defer drop_nats(&k,0);
-    if lean_read(&k,file.data,file.length,depth_limit(),getenv("TOWER_LEAN_PROGRESS") != null) {
-        run_lanes(&k,jobs);
-        if k.result.status == 0 && argc > 1 {
-            for (var i: i32 = 2; i < argc; i++) {
-                if !replayed_theorem(&k,argv[i]) {
-                    puts("The export is missing a required theorem. Check the full name and regenerate the export.");
-                    puts(argv[i]);
-                    reject(&k,"missing required theorem");
-                    break;
-                }
-            }
-        }
+    if path == null || !read_export(&k, path) {
+        program_print("Set IN to a readable Lean export file.");
+        return 2;
+    }
+    if k.result.status == 0 { run_lanes(&k, convert(usize, setting[0] - b'0')); }
+    for (var i: usize = 1; required && k.result.status == 0 && program_argument(i, &word); i++) {
+        if replayed_theorem(&k, word.data) { continue; }
+        program_print("The export is missing a required theorem. Check the full name and regenerate the export.");
+        program_print(word.data);
+        reject(&k, "missing required theorem");
     }
     var result = k.result;
     var verdict = result.status == 0 ? "accepted" : result.status == 1 ? "rejected" : "declined";
-    printf("Lean logic %s at line %zu after %zu declarations (%s)\n", verdict, result.line, result.count, result.reason);
+    var line: TextBuilder = default; defer line.dispose();
+    line.format("Lean logic {} at line {} after {} declarations ({})").text(verdict).value(result.line).value(result.count).text(result.reason);
+    program_print(line.c_text());
     return result.status;
 }
+program_exit(check_lean());
