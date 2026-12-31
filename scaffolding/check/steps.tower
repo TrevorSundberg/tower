@@ -58,6 +58,7 @@ struct Step {
     fails: bool;    // must end with a status of 1 to 126, so by itself and not by a crash
     silent: bool;   // prints nothing when it passes. If it does print something, it failed. With
                     // prints or prints_file, that is about its error output
+    together: bool; // prints and prints_file are about both outputs, in the order in which they came
     always: bool;   // runs in every check, because it looks at the computer itself, such as at its
                     // graphics cards. Its users run again when what it makes has changed
     threads: u32;   // threads that it keeps busy. 0 is one
@@ -330,5 +331,5 @@ fn same_step(left: PlannedStep*, right: PlannedStep*): bool {
         && same_text(a.shows, b.shows) && same_text(a.prints, b.prints) && same_text(a.prints_file, b.prints_file)
         && same_text(a.alone, b.alone)
         && same_text(a.machine, b.machine) && a.status == b.status && a.fails == b.fails && a.silent == b.silent
-        && a.always == b.always && a.limit == b.limit;
+        && a.together == b.together && a.always == b.always && a.limit == b.limit;
 }

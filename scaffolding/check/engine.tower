@@ -166,6 +166,8 @@ fn step_place(engine: Engine*, work: Work*, kind: u8*, ending: u8*): u8* {
 fn output_path(engine: Engine*, work: Work*): u8* { return step_place(engine, work, "/output/", ".txt"); }
 fn errors_path(engine: Engine*, work: Work*): u8* { return step_place(engine, work, "/output/", ".errors.txt"); }
 fn compares_output(row: Step*): bool { return row.prints != null || row.prints_file != null; }
+// Otherwise its error output goes where the other one goes.
+fn apart_errors(row: Step*): bool { return compares_output(row) && !row.together; }
 
 // What a step gets from this computer, besides PATH. It has no home folder of a user, because
 // nobody would notice that something there decides a result.
@@ -202,7 +204,7 @@ fn step_key(engine: Engine*, work: Work*): Digest {
     var texts: u8*[7] = {row.folder, row.depfile, row.input, row.shows, row.prints, row.prints_file, row.machine};
     foreach (var text in &texts) { mix_shared(shared, &state, text); }
     mix_number(&state, convert(u64, bits(u32, row.status)));
-    mix_number(&state, (row.fails ? 1 : 0) + (row.silent ? 2 : 0));
+    mix_number(&state, (row.fails ? 1 : 0) + (row.silent ? 2 : 0) + (row.together ? 4 : 0));
     foreach (var number in &work.paths.reads) {
         var digest = file_digest(engine.files, number);
         mix_shared(shared, &state, file_path(engine.files, number));
@@ -413,7 +415,7 @@ fn start_step(engine: Engine*, work: Work*): u8* {
     if error != 0 { return file_problem("cannot write", output, error); }
     var options: ProcessOptions = {folder: row.folder == null ? own : row.folder, output: output, tree: true, ..default};
     if row.folder != null && text_starts_with(row.folder, engine.order.build) { directory_create(row.folder); }
-    if compares_output(row) { options.errors = errors; }
+    if apart_errors(row) { options.errors = errors; }
     var input = step_place(engine, work, "/output/", ".input"); defer free(input);
     var typed: u8* = row.input == null ? "" : row.input;
     error = file_write_atomic(input, typed, text_length(typed));
@@ -555,7 +557,7 @@ fn judge_step(engine: Engine*, work: Work*, result: Result*): u8* {
     var limit: usize = 1 << 30;
     var error = file_read_all(output_file, limit, &output);
     if error != 0 { return file_problem("cannot read", output_file, error); }
-    if compares_output(row) { error = file_read_all(errors_file, limit, &errors); }
+    if apart_errors(row) { error = file_read_all(errors_file, limit, &errors); }
     if error != 0 { return file_problem("cannot read", errors_file, error); }
     if row.silent && errors.length != 0 { return "it wrote error output, but its row says silent: true"; }
     if row.silent && !compares_output(row) && output.length != 0 { return "it printed something, but its row says silent: true"; }
@@ -632,8 +634,9 @@ fn same_output(text: ByteSpan, wanted: ByteSpan, problem: TextBuilder*): bool {
         if text.data[i] == b'\n' { line++; }
         i++; j++;
     }
-    if i < text.length && text.data[i] == b'\n' && i + 1 == text.length && j == wanted.length { return true; }
-    if j < wanted.length && wanted.data[j] == b'\n' && j + 1 == wanted.length && i == text.length { return true; }
+    // The last line end may be missing in one of them. What comes after it is the difference.
+    if j == wanted.length && i < text.length && text.data[i] == b'\n' { i++; line++; }
+    else if i == text.length && j < wanted.length && wanted.data[j] == b'\n' { j++; line++; }
     if i == text.length && j == wanted.length { return true; }
     problem.format("its output differs from what it must be, first in line {}").value(line);
     problem.text("\n    must be: "); rest_of_line(wanted, j, problem);

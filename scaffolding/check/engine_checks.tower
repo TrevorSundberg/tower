@@ -249,9 +249,11 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/loud", run: "{me} child hello", silent: true, ..default});
         add(check, {name: "t/not-shown", run: "{me} child hello", shows: "goodbye", ..default});
         add(check, {name: "t/other-text", run: "{me} child hello", prints: "hello\nthere", ..default});
+        add(check, {name: "t/one-more", run: "{me} child warn", prints: "hello", together: true, ..default});
         add(check, {name: "t/same-text", run: "{me} child hello", prints: "hello", silent: true, ..default});
         add(check, {name: "t/warning", run: "{me} child warn", prints: "hello", silent: true, ..default});
         add(check, {name: "t/may-warn", run: "{me} child warn", prints: "hello", ..default});
+        add(check, {name: "t/both", run: "{me} child warn", prints: "hello\na warning", together: true, ..default});
         add(check, {name: "t/no-file", run: "{me} child hello", makes: "no.txt", ..default});
         add(check, {name: "t/no-program", run: "{state}/no-program", shows: "x", ..default});
         // By chance good.txt is there already, or it is not.
@@ -679,10 +681,10 @@ fn check_failures(tester: Tester*, base: u8*): void {
     tester.put("/more.d", names.text(tester.path("/build/unnamed.d")).text(": ").text(tester.path("/build/good.txt")).text("\n").c_text());
     // Another name is there, so this one is not only a file that a compiler has looked for.
     tester.put("/page.d", names.byte(b' ').byte(235).text(".c\n").c_text());
-    var wanted = "FAILED t/failing: exit status 1\nthe reason\nand more\nFAILED t/crashing: exit status\nFAILED t/crash-is-no-failure: exit status\ninstead of a failure\nFAILED t/other-status: exit status 4 instead of 5\nFAILED t/loud: it printed something\nFAILED t/not-shown: it did not print: goodbye\nFAILED t/other-text: its output differs from what it must be, first in line 2\n    must be: there\n    printed: (nothing more)\nFAILED t/warning: it wrote error output\na warning\nFAILED t/no-file: it did not make\nFAILED t/no-program: exit status 127. The program is missing or cannot run here\nFAILED t/unnamed: it read\ngood.txt, which its row does not mention\nFAILED t/code-page: a name in it is not UTF-8:\nFailed:\n    t/failing\n    t/no-program\nFAILED: 17 steps ran, 0 results were still valid, 12 failed, 1 could not run because of that";
+    var wanted = "FAILED t/failing: exit status 1\nthe reason\nand more\nFAILED t/crashing: exit status\nFAILED t/crash-is-no-failure: exit status\ninstead of a failure\nFAILED t/other-status: exit status 4 instead of 5\nFAILED t/loud: it printed something\nFAILED t/not-shown: it did not print: goodbye\nFAILED t/other-text: its output differs from what it must be, first in line 2\n    must be: there\n    printed: (nothing more)\nFAILED t/one-more: its output differs from what it must be, first in line 2\n    must be: (nothing more)\n    printed: a warning\nFAILED t/warning: it wrote error output\na warning\nFAILED t/no-file: it did not make\nFAILED t/no-program: exit status 127. The program is missing or cannot run here\nFAILED t/unnamed: it read\ngood.txt, which its row does not mention\nFAILED t/code-page: a name in it is not UTF-8:\nFailed:\n    t/failing\n    t/no-program\nFAILED: 19 steps ran, 0 results were still valid, 13 failed, 1 could not run because of that";
     tester.run("wrong", null, 1, wanted);
     // What failed is never kept.
-    tester.run("wrong", null, 1, "FAILED t/failing: exit status 1\nFAILED: 12 steps ran, 5 results were still valid, 12 failed, 1 could not run because of that");
+    tester.run("wrong", null, 1, "FAILED t/failing: exit status 1\nFAILED: 13 steps ran, 6 results were still valid, 13 failed, 1 could not run because of that");
     tester.open(base, "/much");
     tester.run("much", null, 1, "FAILED t/much: exit status 1\nthe end");
     assert(tester.text.length > 50000 * 62, "all that a failed step printed");

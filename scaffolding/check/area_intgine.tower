@@ -180,12 +180,13 @@ fn compiled_cases(check: Check*, program: u8*, where: u8*, row: Step): void {
         row.name = "intgine/boundary{where}: {case}"; row.prints = check_copy(&entry.output[0]);
         step(check, row);
     }
-    // The last byte goes to the error output. So the first row has the order of both outputs.
+    // The last byte goes to the error output. So the first row has the order of both outputs, and
+    // with the second one nothing can be there twice.
     foreach (var &entry in &EffectCases) {
         compiled_case(check, "effects", entry.name, &row);
-        row.name = "intgine/two streams in one{where}: {case}"; row.prints = null; row.shows = check_copy(&entry.output[0]);
+        row.name = "intgine/two streams in one{where}: {case}"; row.prints = check_copy(&entry.output[0]); row.together = true;
         step(check, row);
-        row.name = "intgine/the first of two streams{where}: {case}"; row.shows = null;
+        row.name = "intgine/the first of two streams{where}: {case}"; row.together = false;
         row.prints = check_copy(span_slice(&entry.output[0], 0, text_length(&entry.output[0]) - 1));
         step(check, row);
     }
