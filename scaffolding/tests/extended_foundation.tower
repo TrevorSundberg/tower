@@ -1,0 +1,4 @@
+import .foundation;
+
+// The language of extended_foundation_use.tower, when the compiler gets this file with --foundation.
+parse Statement |= 'bootstrap_check' ';' => replace { print(42); };

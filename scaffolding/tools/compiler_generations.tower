@@ -1,0 +1,214 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.file_system;
+import {file_error_text} from library.file_tree;
+import library.program;
+import library.sha256;
+import library.text_builder;
+import library.text_map;
+import library.vector;
+import bootstrap_symbols;
+
+// Compares what two compilers make of the same module. check/area_generations.tower uses it.
+//
+//     listing LLVM LIST -- COMPILER...    compiles, then writes a line for each function in the
+//                                         LLVM text to LIST and deletes that text
+//     same UNIT TARGET OLD NEW [LIST LIST]        fails if the objects or the lists differ
+//     differs UNIT TARGET OLD NEW [LIST LIST]     fails if they do not
+//     names UNIT TARGET -- NM...          fails if the object needs a function from elsewhere
+//                                         that bootstrap_symbols.tower does not allow
+//
+// The LLVM text of one module has up to 60 MB. Its list has a digest and a name for each
+// function and each line outside of functions, in the same order, but not for comments. That is
+// enough to say which functions differ.
+
+var Table: u8* = "scaffolding/check/area_generations.tower";
+var MostNames: usize = 8;
+
+fn no_memory(): void { trap("There is no memory for the comparison", 0); }
+fn say(text: u8*): i32 { program_print(text); return 1; }
+fn say_about(what: u8*, name: u8*): i32 {
+    var line: TextBuilder = default; defer line.dispose();
+    return say(line.text(what).text(" ").text(name).c_text() ?? what);
+}
+
+fn arguments(words: vector(u8*)*): void {
+    var word: ByteBuffer = default;
+    for (var i: usize = 0; program_argument(i, &word); i++) {
+        var text = text_copy({data: word.data, length: word.length});
+        if text == null || !vector_push(words, text) { no_memory(); }
+    }
+}
+// Runs what stands behind "--". The result is its exit status.
+fn run_command(words: vector(u8*)*, output: u8*): i32 {
+    var first: usize = 0;
+    while first < words.length && words.data[first] != "--" { first++; }
+    if first + 1 >= words.length { return say("There is no command behind --"); }
+    if !vector_push(words, null) { no_memory(); }
+    var process: ChildProcess = default;
+    if !process_start(&process, words.data + first + 1, output) || !process_wait(&process) {
+        return say_about("Cannot run", words.data[first + 1]);
+    }
+    return process.status;
+}
+
+// "define internal i32 @name(i32 %0) {" gives "name", a line that is no function its beginning.
+fn name_of(line: ByteSpan): ByteSpan {
+    var from: usize; var to: usize;
+    var function = span_starts_with(line, "define ") || span_starts_with(line, "declare ");
+    if !function || !span_find(line, "@", 0, &from) || !span_find(line, "(", from, &to) { return span_slice(line, 0, 60); }
+    return span_slice(line, from + 1, to);
+}
+fn list_functions(text: ByteSpan, list: TextBuilder*): void {
+    var state: Sha256 = default; var name: ByteSpan = default;
+    var inside = false;
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        if !inside {
+            if line.length == 0 || line.data[0] == b';' { continue; }
+            sha256_init(&state);
+            inside = span_starts_with(line, "define ");
+            name = name_of(line);
+        }
+        if !sha256_update(&state, line.data, line.length) || !sha256_update(&state, "\n", 1) { trap("The text is too long", 0); }
+        if inside && !span_equal(line, "}") { continue; }
+        inside = false;
+        var digest = sha256_finish(&state); var hex: u8[65];
+        sha256_hex(&digest, &hex[0]);
+        list.text({data: &hex[0], length: 16}).text(" ").text(name).text("\n");
+    }
+}
+fn listing(words: vector(u8*)*): i32 {
+    var status = run_command(words, null);
+    if status != 0 { return status; }
+    var text: ByteBuffer = default; var list: TextBuilder = default;
+    defer { bytes_dispose(&text); list.dispose(); }
+    var error = file_read_all(words.data[1], maxof(usize) - 1, &text);
+    if error != 0 { return say_about(file_error_text(error), words.data[1]); }
+    list_functions({data: text.data, length: text.length}, &list);
+    if !list.ok() { no_memory(); }
+    if list.buffer.length == 0 { return say_about("There is nothing in", words.data[1]); }
+    error = file_write_atomic(words.data[2], list.buffer.data, list.buffer.length);
+    if error != 0 { return say_about(file_error_text(error), words.data[2]); }
+    file_remove(words.data[1]);
+    return 0;
+}
+
+// What differs between two lists.
+struct Differences { changed: usize; gone: usize; added: usize; all: usize; names: TextBuilder; named: usize; }
+fn name_difference(result: Differences*, name: ByteSpan): void {
+    if result.named++ < MostNames { result.names.text(result.named == 1 ? "" : ", ").text(name); }
+}
+fn compare_lists(old: ByteSpan, new: ByteSpan, result: Differences*): void {
+    var places: TextMap = default; var digests: vector(ByteSpan) = default; var seen: vector(bool) = default;
+    defer { places.dispose(); vector_dispose(&digests); vector_dispose(&seen); }
+    var lines = span_lines(old);
+    foreach (var &line in &lines) {
+        if !places.put(line.data + 17, line.length - 17, convert(u32, digests.length))
+            || !vector_push(&digests, span_slice(line, 0, 16)) || !vector_push(&seen, false) { no_memory(); }
+    }
+    lines = span_lines(new);
+    foreach (var &line in &lines) {
+        var place: u32; var name = span_slice(line, 17, line.length);
+        result.all++;
+        if !places.get(name.data, name.length, &place) { result.added++; name_difference(result, name); continue; }
+        seen.data[place] = true;
+        if !span_equal(digests.data[place], span_slice(line, 0, 16)) { result.changed++; name_difference(result, name); }
+    }
+    foreach (var known in &seen) { if !known { result.gone++; } }
+}
+
+struct Pair { old: ByteBuffer; new: ByteBuffer; }
+fn Pair_dispose(pair: Pair*): void { bytes_dispose(&pair.old); bytes_dispose(&pair.new); }
+fn Pair_same(pair: Pair*): bool {
+    return span_equal({data: pair.old.data, length: pair.old.length}, {data: pair.new.data, length: pair.new.length});
+}
+fn read_pair(pair: Pair*, words: vector(u8*)*, first: usize): bool {
+    var limit = maxof(usize) - 1;
+    var error = file_read_all(words.data[first], limit, &pair.old);
+    if error != 0 { say_about(file_error_text(error), words.data[first]); return false; }
+    error = file_read_all(words.data[first + 1], limit, &pair.new);
+    if error != 0 { say_about(file_error_text(error), words.data[first + 1]); return false; }
+    if pair.old.length == 0 || pair.new.length == 0 { say_about("There is nothing in", words.data[first]); return false; }
+    return true;
+}
+
+fn compare(words: vector(u8*)*, wanted: bool): i32 {
+    var objects: Pair = default; var lists: Pair = default; var line: TextBuilder = default;
+    defer { objects.dispose(); lists.dispose(); line.dispose(); }
+    var listed = words.length == 7;
+    if !read_pair(&objects, words, 3) || listed && !read_pair(&lists, words, 5) { return 1; }
+    var unit = words.data[1]; var target = words.data[2];
+    var same = objects.same() && (!listed || lists.same());
+    if same {
+        line.format("{} for {}: both compilers write the same {} bytes").text(unit).text(target).value(convert(u64, objects.new.length));
+        if !wanted { line.format(". Take the line about them out of changed_code in {}").text(Table); }
+        say(line.c_text() ?? "");
+        return wanted ? 0 : 1;
+    }
+    line.format("{} for {}: the two compilers write different code.").text(unit).text(target);
+    if !objects.same() {
+        line.format(" The objects have {} and {} bytes.").value(convert(u64, objects.old.length)).value(convert(u64, objects.new.length));
+    }
+    if listed && !lists.same() {
+        var found: Differences = default; defer found.names.dispose();
+        compare_lists({data: lists.old.data, length: lists.old.length}, {data: lists.new.data, length: lists.new.length}, &found);
+        if found.named == 0 && found.gone == 0 { line.text(" Their LLVM text has the same parts in another order."); }
+        else {
+            line.format(" In their LLVM text, {} of {} parts differ, {} are new and {} are gone: {}").value(convert(u64, found.changed))
+                .value(convert(u64, found.all)).value(convert(u64, found.added)).value(convert(u64, found.gone)).text(found.names.span());
+            line.text(found.named > MostNames ? ", ..." : "");
+        }
+    }
+    if wanted {
+        line.format("\nIf you wanted to change the generated code, say in changed_code in {} for this unit and target why. docs/ci/check.md explains it.").text(Table);
+    }
+    say(line.c_text() ?? "");
+    return wanted ? 1 : 0;
+}
+
+fn names(words: vector(u8*)*): i32 {
+    var output = "names.txt";
+    var status = run_command(words, output);
+    if status != 0 { return status; }
+    var text: ByteBuffer = default; var line: TextBuilder = default;
+    defer { bytes_dispose(&text); line.dispose(); }
+    var error = file_read_all(output, maxof(usize) - 1, &text);
+    if error != 0 { return say_about(file_error_text(error), output); }
+    var unit = bootstrap_unit(words.data[1]);
+    if unit == BootstrapUnit.Unknown { return say_about("Unknown unit", words.data[1]); }
+    var all: u64 = 0; var refused: u64 = 0;
+    var lines = span_lines({data: text.data, length: text.length});
+    foreach (var &name in &lines) {
+        if name.length == 0 { continue; }
+        all++;
+        var rejected: BootstrapSymbol = default;
+        if bootstrap_symbols_check(unit, words.data[2], {data: name.data, length: name.length}, &rejected) { continue; }
+        line.text(refused++ == 0 ? "" : ", ").text({data: rejected.data, length: rejected.length});
+    }
+    var result: TextBuilder = default; defer result.dispose();
+    result.text(words.data[1]).text(" for ").text(words.data[2]);
+    if refused == 0 { result.format(" needs {} functions from elsewhere, all allowed").value(all); }
+    else {
+        result.text(" needs what nobody has allowed: ").text(line.span());
+        result.text("\nIf that is right, add it to scaffolding/tools/bootstrap_symbols.tower.");
+    }
+    say(result.c_text() ?? "");
+    return refused == 0 ? 0 : 1;
+}
+
+fn compiler_generations(): i32 {
+    var words: vector(u8*) = default;
+    arguments(&words);
+    var count = words.length;
+    var name: u8* = count == 0 ? "" : words.data[0];
+    if name == "listing" && count > 4 { return listing(&words); }
+    if (name == "same" || name == "differs") && (count == 5 || count == 7) { return compare(&words, name == "same"); }
+    if name == "names" && count > 4 { return names(&words); }
+    say("Usage: listing LLVM LIST -- COMPILER..., same UNIT TARGET OLD NEW [LIST LIST], differs UNIT TARGET OLD NEW [LIST LIST], or names UNIT TARGET -- NM...");
+    return 2;
+}
+program_exit(compiler_generations());

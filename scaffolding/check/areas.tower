@@ -28,6 +28,7 @@ import area_browser;
 import area_temporal;
 import area_opcodes;
 import area_dynamic;
+import area_generations;
 import area_download;
 import area_linking;
 import steps;
@@ -61,6 +62,7 @@ fn areas(check: Check*): void {
     area_temporal(check);
     area_opcodes(check);
     area_dynamic(check);
+    area_generations(check);
     area_download(check);
     area_storage(check);
     area_memory(check);

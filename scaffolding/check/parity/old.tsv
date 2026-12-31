@@ -348,30 +348,60 @@ verify_release --compare: utf8-wasm32-unknown-unknown, both compilers write the 
 verify_release --compare: utf8-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
 verify_release --compare: utf8-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: utf8-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: utf8-x86_64-pc-linux-gnu, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: utf8-x86_64-pc-linux-gnu, only allowed foreign names	bootstrap comparison
+verify_release --compare: utf8-x86_64-pc-windows-msvc, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: utf8-x86_64-pc-windows-msvc, only allowed foreign names	bootstrap comparison
 verify_release --compare: bytes-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: bytes-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
 verify_release --compare: bytes-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: bytes-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: bytes-x86_64-pc-linux-gnu, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: bytes-x86_64-pc-linux-gnu, only allowed foreign names	bootstrap comparison
+verify_release --compare: bytes-x86_64-pc-windows-msvc, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: bytes-x86_64-pc-windows-msvc, only allowed foreign names	bootstrap comparison
 verify_release --compare: entities-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: entities-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
 verify_release --compare: entities-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: entities-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: entities-x86_64-pc-linux-gnu, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: entities-x86_64-pc-linux-gnu, only allowed foreign names	bootstrap comparison
+verify_release --compare: entities-x86_64-pc-windows-msvc, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: entities-x86_64-pc-windows-msvc, only allowed foreign names	bootstrap comparison
 verify_release --compare: parser-nodes-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: parser-nodes-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
 verify_release --compare: parser-nodes-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: parser-nodes-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: parser-nodes-x86_64-pc-linux-gnu, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: parser-nodes-x86_64-pc-linux-gnu, only allowed foreign names	bootstrap comparison
+verify_release --compare: parser-nodes-x86_64-pc-windows-msvc, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: parser-nodes-x86_64-pc-windows-msvc, only allowed foreign names	bootstrap comparison
 verify_release --compare: host-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: host-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
 verify_release --compare: host-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: host-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: host-x86_64-pc-linux-gnu, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: host-x86_64-pc-linux-gnu, only allowed foreign names	bootstrap comparison
+verify_release --compare: host-x86_64-pc-windows-msvc, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: host-x86_64-pc-windows-msvc, only allowed foreign names	bootstrap comparison
+verify_release --compare: host-x86_64-apple-macos11, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: host-x86_64-apple-macos11, only allowed foreign names	bootstrap comparison
 verify_release --compare: interpreter-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: interpreter-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
 verify_release --compare: interpreter-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: interpreter-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: interpreter-x86_64-pc-linux-gnu, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: interpreter-x86_64-pc-linux-gnu, only allowed foreign names	bootstrap comparison
+verify_release --compare: interpreter-x86_64-pc-windows-msvc, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: interpreter-x86_64-pc-windows-msvc, only allowed foreign names	bootstrap comparison
 verify_release --compare: semantics-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: semantics-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
 verify_release --compare: semantics-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
 verify_release --compare: semantics-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: semantics-x86_64-pc-linux-gnu, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: semantics-x86_64-pc-linux-gnu, only allowed foreign names	bootstrap comparison
+verify_release --compare: semantics-x86_64-pc-windows-msvc, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: semantics-x86_64-pc-windows-msvc, only allowed foreign names	bootstrap comparison
 verify_release --compare: a changed foundation file changes the language	bootstrap comparison
 verify_release --compare: a missing foundation file is an error	bootstrap comparison
 test-precommit-gate.py: test_external_program_cannot_replace_local_browser_gate	commit hook checks

@@ -65,6 +65,23 @@ The path of a clone makes no difference, and a depfile gets the path of the clon
 step(check, {name: "a.lib", run: "{llvm}/bin/lld-link{exe} /lib /out:a.lib a/one.o a/two.o", folder: "{build}", reads: "{build}/a/one.o {build}/a/two.o", makes: "a.lib", ..default});
 ```
 
+## When the compiler writes other code
+
+The rows `generations/...` compile seven modules of the compiler twice, with the checked-in compiler and with the one of this tree, for Linux, Windows, macOS and WebAssembly. Both have to write the same objects and the same LLVM text. If you change the generated code by accident, such a step fails and names the functions that differ.
+
+A change that you want goes into `changed_code` in [area_generations.tower](../../scaffolding/check/area_generations.tower), in the same commit, for each module and target that it reaches:
+
+```tower
+if unit == "semantics" && target == "wasm32" { return "copies of 9 to 16 bytes are two loads and two stores"; }
+```
+
+All others must still be the same. For the ones that you name, the check asks two other things:
+
+- The code really is different.
+- A second compiler writes the same code as the new one. The new compiler has compiled its seven modules, so the new code is good enough to be a compiler.
+
+New checked-in compilers have the change in them. Then the first of the two fails and tells you to take the line out.
+
 ## Downloads
 
 Nothing has to be installed. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already.
