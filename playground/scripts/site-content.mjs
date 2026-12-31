@@ -67,6 +67,6 @@ async function notices() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [folder, packager, demos] = process.argv.slice(2);
   if (process.argv.length !== 5) throw new Error('Usage: node scripts/site-content.mjs FOLDER PACKAGER LANDING_DEMOS');
-  await siteContent(folder, {demos, capabilities:{llvm:true, cross:true, threads:true}});
+  await siteContent(folder, {demos, capabilities:{llvm:true, cross:true, threads:true, compiler:true}});
   execFileSync(packager, [folder, examples], {stdio:'inherit'});
 }

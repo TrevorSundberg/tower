@@ -223,13 +223,15 @@ fn paths_in(order: Order*, index: usize, text: u8*): void {
         if length == 0 { at++; continue; }
         while !path_ends(text[at + length]) { length++; }
         var path = plain_path({data: text + at, length: length});
-        if !is_place(order, index, path) { read_file(order, index, path); }
+        if text[at + length - 1] == b'/' && order.check.steps.data[index].row.depfile != null && text_starts_with(path, order.build) { read_path(order, index, path, false); }
+        else if !is_place(order, index, path) { read_file(order, index, path); }
         free(path);
         at += length;
     }
 }
 // Where a step has a depfile, that names what it read below {repo} and {scaffolding}. In the
-// command these two only tell where that is.
+// command these two only tell where that is. So does "{build}/folder/", but the step waits for
+// whatever fills this folder.
 fn is_place(order: Order*, index: usize, path: u8*): bool {
     if order.check.steps.data[index].row.depfile == null { return false; }
     foreach (var place in &order.places) { if place != null && span_equal(path, place) { return true; } }

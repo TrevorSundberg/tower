@@ -41,14 +41,14 @@ for (const [file, hash] of [['tower.wasm',image.graphHash],['script_runtime.wasm
 if (image.compilerHash && (!llvm || image.compilerHash !== await digest(path.join(dist, 'tower-llvm.wasm'))))
   throw new Error('Packaged script image belongs to a different LLVM compiler. Run prepare-script-image.mjs with the installed reactors.');
 const cross = await copyOptional('browser-wasi-llvm/tower-cross.wasm', 'tower-cross.wasm');
-await siteContent(dist, { demos, capabilities: { llvm, cross, threads } });
-if (cross) await siteTargets(dist, { packs: path.join(made, 'targets'), sdk: fullDeployment ? path.join(made, 'native/share/tower') : undefined });
-if (fullDeployment && (!llvm || !cross))
-  throw new Error('Full deployment requires both LLVM reactors and target support packs.');
 // Produced from the actual native build manifests, including each new Tower port.
 // Keep parser-only development builds usable; a publication requires the recipe.
 const project = path.join(made, 'compiler-project');
 const recipe = llvm && cross ? await optional(async () => JSON.parse(await readFile(path.join(project, 'project.json'), 'utf8'))) : undefined;
+await siteContent(dist, { demos, capabilities: { llvm, cross, threads, compiler: recipe !== undefined } });
+if (cross) await siteTargets(dist, { packs: path.join(made, 'targets'), sdk: fullDeployment ? path.join(made, 'native/share/tower') : undefined });
+if (fullDeployment && (!llvm || !cross))
+  throw new Error('Full deployment requires both LLVM reactors and target support packs.');
 if (fullDeployment && !recipe)
   throw new Error('Full deployment requires the compiler project. Run build-wasm.sh and build-llvm.sh with TOWER_BROWSER_CROSS=ON.');
 if (recipe) {

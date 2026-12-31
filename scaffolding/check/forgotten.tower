@@ -39,8 +39,9 @@ fn tests_without_step(check: Check*, folder: u8*, tests: vector(u8*)*): void {
 }
 fn is_test_file(name: ByteSpan): bool { return span_ends_with(name, ".test.mjs") || span_ends_with(name, ".spec.mjs"); }
 
-// The compilers and Node follow the imports of the files in their command. A step without a depfile
-// has to name every file that is used this way, or its result would stay valid when one changes.
+// The compilers and Node follow the imports of the files in their command. A step has to name every
+// file that is used this way, or its result would stay valid when one changes. A compiler does that
+// in its depfile. A test in Node writes there only what else it has read, such as files of the site.
 // with_used and module_tests find them all. "check --strict" does not see this for a module that
 // the compiler has in its own folder: it takes that one.
 fn unnamed_files(check: Check*): void {
@@ -52,9 +53,10 @@ fn unnamed_files(check: Check*): void {
     copied_modules(check, &copies);
     foreach (var &planned in &check.steps) {
         var program = planned.words.data[0];
-        var follows = false;
-        foreach (var known in &programs) { if known != null && same_text(program, known) { follows = true; } }
-        if planned.row.depfile != null || !follows { continue; }
+        var known: usize = 0;
+        while known < countof(programs) && (programs[known] == null || !same_text(program, programs[known])) { known++; }
+        var compiles = known >= 2;
+        if known == countof(programs) || (compiles && planned.row.depfile != null) { continue; }
         here.length = 0; found.length = 0;
         foreach (var word in &planned.words) { add_named(used, word, &here); add_named(used, word, &found); }
         foreach (var word in &planned.reads) { add_named(used, word, &here); }

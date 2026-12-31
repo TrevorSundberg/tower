@@ -64,6 +64,7 @@ fn on_swiftshader(check: Check*, row: Step): void {
     row.reads = line_of(row.reads, " {pages}/gpu-browser.mjs {chromium} {state}/node_modules", "");
     row.with = line_of("TOWER_BROWSER={browser} TOWER_BROWSER_ADAPTER=software ", row.with ?? "", "");
     row.shows = line_of("uses: google · swiftshader\n", row.shows, "");
+    set(check, "drawn-on", "swiftshader");
     step(check, row);
 }
 // The same check in two steps, "NAME on SwiftShader" and "NAME on every graphics card".
@@ -76,6 +77,7 @@ fn on_every_device(check: Check*, row: Step): void {
     row.with = line_of("TOWER_BROWSER={browser} ", row.with ?? "", "");
     row.run = line_of("{build}/browser/cards{exe} {node} {pages}/gpu-browser.mjs -- ", row.run, "");
     row.shows = "uses: \nPassed on every graphics card that the browser finds: ";
+    set(check, "drawn-on", "cards");
     step(check, row);
 }
 
@@ -197,14 +199,17 @@ struct PageTests {
     threads: u32;   // 0 is 2
     limit: u32;     // as in Step
     draws: bool;    // needs a graphics card, so it runs on each
+    whole: bool;    // opens the site's files itself
 }
 
-// The tests of the website, one step for each file.
+// The tests of the website, one step for each file. The server writes down what the pages asked
+// for, so a step counts until one of these files changes, and not until any file of the site does.
 fn website(check: Check*): void {
-    var plain = span_split("base64-late-reply bedrock c-source checked_graph_editor compiler-threads completion contracts deployment diagnostic-delay dynamic-reload error-bubble execution export foundation foundation-upgrade hover interaction isolation-navigation landing module-input-errors nested-source-trace playground projects recording-coexistence roku script-module-imports source-trace stdout-edits structs target-defaults templates test-project ui_stability whole-program-temporal", " ");
+    var plain = span_split("base64-late-reply bedrock c-source checked_graph_editor compiler-threads completion contracts diagnostic-delay dynamic-reload error-bubble execution export foundation foundation-upgrade hover interaction isolation-navigation landing module-input-errors nested-source-trace playground projects recording-coexistence roku script-module-imports source-trace stdout-edits structs target-defaults templates test-project ui_stability whole-program-temporal", " ");
     foreach (var &name in &plain) { website_tests(check, {name: check_copy(*name), ..default}); }
     website_tests(check, {name: "compiler-first-edit", uses: "playground/src/compiler-runtime.mjs playground/src/llvm-host.mjs playground/src/fetch-bytes.mjs", memory: 5000, threads: 3, ..default});
     website_tests(check, {name: "compiler-project", memory: 3800, ..default});
+    website_tests(check, {name: "deployment", whole: true, ..default});
     website_tests(check, {name: "dynamic-temporal", uses: "scaffolding/tests/whole_program_dynamic_fixture.tower scaffolding/tests/whole_program_dynamic/", ..default});
     website_tests(check, {name: "gpu-timestamps", draws: true, ..default});
     website_tests(check, {name: "graph_opcode_worker", uses: "scaffolding/bedrock.tower scaffolding/foundation.tower scaffolding/tower.tower scaffolding/library/platform.tower scaffolding/tests/whole_program_bulk_expression_fixture.tower", ..default});
@@ -219,8 +224,9 @@ fn website_tests(check: Check*, tests: PageTests): void {
     set(check, "page-tests", tests.name);
     var row = browser_tests("{page-tests}.spec.mjs");
     row.name = "website/{page-tests}";
-    row.with = "TOWER_SITE={build}/site TOWER_REQUIRE_BACKENDS=1 TOWER_REQUIRE_THREADS=1";
-    row.reads = "{build}/site";
+    row.with = "TOWER_SITE={build}/site/ TOWER_DEPFILE={build}/website/{page-tests}-{drawn-on}.d TOWER_REQUIRE_BACKENDS=1 TOWER_REQUIRE_THREADS=1";
+    row.depfile = "{build}/website/{page-tests}-{drawn-on}.d";
+    row.reads = tests.whole ? "{build}/site" : null;
     row = with_files(check, line_of("playground/playwright.config.mjs playground/tests/browser/skip-reporter.mjs playground/tests/browser/{page-tests}.spec.mjs ", tests.uses ?? "", ""), row);
     row.shows = " passed (";
     row.memory = tests.memory == 0 ? 2000 : tests.memory;

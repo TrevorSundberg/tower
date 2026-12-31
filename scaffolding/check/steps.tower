@@ -28,9 +28,10 @@ import library.vector;
 // find out with "check --strict NAME": there the files are missing that a row does not name.
 // The compilers {first} and {tower} count with everything in their folder. With a depfile
 // {tower} counts alone, and its depfile has to name what else it read. The same holds for
-// {repo} and {scaffolding} where they stand alone in the command: with a depfile they only
-// tell where the files are. If the program looks through a folder there, name that folder in
-// reads. Nothing else would notice a new file in it.
+// {repo} and {scaffolding} where they stand alone in the command, and for a folder of {build}
+// that is written with "/" at its end: with a depfile they only tell where the files are. If the
+// program looks through a folder there, name that folder in reads. Nothing else would notice a
+// new file in it.
 //
 // Exit status 0 alone does not show that a test ran. A step that makes no file therefore
 // has to say what it prints (shows, prints or prints_file), or how it fails (status or

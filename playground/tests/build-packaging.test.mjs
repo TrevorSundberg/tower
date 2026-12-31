@@ -109,7 +109,7 @@ test('deployment bundles remove stale backends, require complete packs and check
         assert.equal(createHash('sha256').update(await readFile(path.join(dist, name))).digest('hex'), hash, name);
       t.diagnostic(`Verified ${Object.keys(manifest.assets).length} emitted asset hashes and CNAME`);
     };
-    assert.deepEqual(JSON.parse(await readFile(path.join(dist, 'capabilities.json'))), {llvm:true, cross:true, threads:true});
+    assert.deepEqual(JSON.parse(await readFile(path.join(dist, 'capabilities.json'))), {llvm:true, cross:true, threads:true, compiler:true});
     assert.equal(await readFile(path.join(dist,'tower-threads.wasm'),'utf8'), 'fixture');
     assert.equal(await readFile(path.join(dist,'compiler/support-tower-0.a.gz'),'utf8'), 'fixture');
     await assert.rejects(readFile(path.join(dist,'compiler/obsolete-support.o.gz')), {code:'ENOENT'});
@@ -283,7 +283,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       await put('playground/dist/' + name, 'stale');
     result = build();
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(await readFile(path.join(dist, 'capabilities.json'))), {llvm:false, cross:false, threads:false});
+    assert.deepEqual(JSON.parse(await readFile(path.join(dist, 'capabilities.json'))), {llvm:false, cross:false, threads:false, compiler:false});
     for (const name of [...retired, 'obsolete-worker.js', 'tower-llvm.wasm', 'tower-llvm.wasm.gz', 'tower-cross.wasm.gz', 'tower-threads.wasm', 'targets', 'compiler/project.json'])
       await assert.rejects(readFile(path.join(dist, name)), {code:'ENOENT'});
     await checkManifest();

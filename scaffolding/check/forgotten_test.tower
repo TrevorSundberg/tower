@@ -49,6 +49,7 @@ test() {
     step(&check, {name: "t/one", run: "{first} --test {repo}/a_test.tower --foundation {repo}/scaffolding/foundation.tower", reads: "{repo}/library", silent: true, ..default});
     step(&check, {name: "t/two", run: "{node} {repo}/a_test.tower", reads: "{repo}/scaffolding/foundation.tower", silent: true, ..default});
     step(&check, {name: "t/three", run: "{tower} {repo}/a_test.tower", silent: true, ..default});
+    step(&check, {name: "t/four", run: "{node} {repo}/a_test.tower", depfile: "{build}/b.d", silent: true, ..default});
     unnamed_files(&check);
-    assert(span_equal(faults_of(&check), "t/one: it reads and does not name scaffolding/syntax.tower\nt/two: it reads and does not name library/b.tower\nt/three: it reads and does not name library/b.tower\n"));
+    assert(span_equal(faults_of(&check), "t/one: it reads and does not name scaffolding/syntax.tower\nt/two: it reads and does not name library/b.tower\nt/three: it reads and does not name library/b.tower\nt/four: it reads and does not name library/b.tower\n"));
 }

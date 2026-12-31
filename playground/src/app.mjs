@@ -1623,9 +1623,8 @@ async function compilerCatalog(signal) {
   let selected;
   try { selected = localStorage.getItem('tower-project-selected-v1'); } catch {}
   if (selected === compilerProjectId) return loadCompilerRecipe(signal);
-  const response = await fetch('./compiler/project.json',{method:'HEAD',signal});
-  if (response.status === 405 || response.status === 501) return loadCompilerRecipe(signal);
-  compilerOnDemand = response.ok;
+  const response = await fetch('./capabilities.json',{signal});
+  compilerOnDemand = response.ok && (await response.json()).compiler;
 }
 
 async function start() {

@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { once } from 'node:events';
-import { readFile, stat } from 'node:fs/promises';
+import { appendFile, readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 // TOWER_SITE names another folder with a finished site.
@@ -8,15 +8,16 @@ const root = path.resolve(process.env.TOWER_SITE ?? fileURLToPath(new URL('../di
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json',
   '.tower': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.map': 'application/json' };
+const requested = new Set();
 async function serve(request, response) {
   try {
     const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
     const file = path.resolve(root, '.' + pathname, pathname.endsWith('/') ? 'index.html' : '');
     if (file !== root && !file.startsWith(root + path.sep)) { response.writeHead(403).end(); return; }
     if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405).end(); return; }
+    requested.add(file);
     const entry = await stat(file);
     if (!entry.isFile()) { response.writeHead(404).end(); return; }
-    // The project picker checks availability before opening the compiler.
     // A HEAD request needs only the file metadata, even for large projects.
     const bytes = request.method === 'HEAD' ? undefined : await readFile(file);
     response.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream',
@@ -38,10 +39,20 @@ export default async function startReleaseServer() {
   server.listen(0, '127.0.0.1');
   await ready;
   process.env.TOWER_TEST_URL = `http://127.0.0.1:${server.address().port}`;
-  return () => new Promise((resolve, reject) => {
-    server.close(error => error ? reject(error) : resolve());
-    server.closeAllConnections();
-  });
+  return async () => {
+    await new Promise((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+      server.closeAllConnections();
+    });
+    if (process.env.TOWER_DEPFILE) await addRequested(process.env.TOWER_DEPFILE);
+  };
+}
+// Adds a rule to a file in Make's format: whatever these checks could learn from the site. It
+// also names what they asked for in vain, so a new file counts too. A check on every graphics
+// card starts one server after the other, each with its own rule.
+async function addRequested(depfile) {
+  const escape = file => file.replaceAll('\\', '/').replace(/[ #]/g, '\\$&').replaceAll('$', '$$$$');
+  await appendFile(depfile, `${escape(depfile)}:${[...requested].sort().map(file => ' \\\n  ' + escape(file)).join('')}\n`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
