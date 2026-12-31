@@ -48,7 +48,7 @@ fn pe_object_read(object: PeObject*, error: PeDiagnostic*): bool {
         section.size = elf_uint(bytes, at + convert(u64, PeSectionAt.Size), PeWord);
         var data = elf_uint(bytes, at + convert(u64, PeSectionAt.Data), PeWord);
         var alignment = (section.flags & PeAlignMask) >> PeAlignShift;
-        if alignment > PeMaxAlignCode || (section.flags & PeRelocationOverflow) != 0 { return pe_fail(error, PeError.Unsupported, section.name, at); }
+        if alignment > PeMaxAlignCode { return pe_fail(error, PeError.Unsupported, section.name, at); }
         section.alignment = alignment == 0 ? PeDefaultAlign : convert(u64, 1) << (alignment - 1);
         section.discarded = (section.flags & PeLinkRemove) != 0 || pe_prefix(section.name, ".debug");
         if pe_prefix(section.name, ".tls") || pe_prefix(section.name, ".CRT") || wasm_bytes_text(section.name, ".drectve")
@@ -62,8 +62,14 @@ fn pe_object_read(object: PeObject*, error: PeDiagnostic*): bool {
         }
         var patches = elf_uint(bytes, at + convert(u64, PeSectionAt.Relocations), PeWord);
         var patch_count = elf_uint(bytes, at + convert(u64, PeSectionAt.RelocationCount), PeHalf);
-        if !elf_span(bytes, patches, patch_count * PeRelocationBytes) { return pe_fail(error, PeError.Input, section.name, patches); }
-        for (var r: u64 = 0; r < patch_count; r++) {
+        // If there are too many for that field, the first entry only counts them, itself included.
+        var first: u64 = 0;
+        if (section.flags & PeRelocationOverflow) != 0 && patch_count == PeRelocationCountLimit && elf_span(bytes, patches, PeRelocationBytes) {
+            first = 1;
+            patch_count = elf_uint(bytes, patches, PeWord);
+        }
+        if patch_count < first || !elf_span(bytes, patches, patch_count * PeRelocationBytes) { return pe_fail(error, PeError.Input, section.name, patches); }
+        for (var r = first; r < patch_count; r++) {
             var patch_at = patches + r * PeRelocationBytes;
             var patch: PePatch = {
                 section: convert(usize, index), offset: elf_uint(bytes, patch_at, PeWord),

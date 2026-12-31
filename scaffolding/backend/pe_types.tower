@@ -35,6 +35,7 @@ var PeLinkComdat: u32 = 4096;
 var PeAlignMask: u32 = 15728640;
 var PeAlignShift: u32 = 20;
 var PeRelocationOverflow: u32 = 16777216;
+var PeRelocationCountLimit: u64 = 65535;
 var PeDiscardable: u32 = 33554432;
 var PeExecute: u32 = 536870912;
 var PeRead: u32 = 1073741824;

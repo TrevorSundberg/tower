@@ -1,0 +1,52 @@
+import tower;
+import library.testing;
+import coff_object;
+import pe_types;
+import elf_types;
+import wasm_bytes;
+
+// An object with one section whose first bytes ask for the address of a symbol. The header has
+// room for 65535 of these entries. If there are more, the first entry holds their number.
+var ObjectBytes: usize = 128;
+fn many_relocations(bytes: u8*, count: u64): WasmBytes {
+    var section = PeObjectHeaderBytes; var data: u64 = 60; var patches: u64 = 68; var symbols: u64 = 98;
+    fill(bytes, 0, ObjectBytes);
+    elf_put(bytes, convert(u64, PeObjectAt.Machine), PeHalf, PeMachineX64);
+    elf_put(bytes, convert(u64, PeObjectAt.Sections), PeHalf, 1);
+    elf_put(bytes, convert(u64, PeObjectAt.Symbols), PeWord, symbols);
+    elf_put(bytes, convert(u64, PeObjectAt.SymbolCount), PeWord, 1);
+    bytes[convert(usize, section)] = b'd';
+    elf_put(bytes, section + convert(u64, PeSectionAt.Size), PeWord, PeAddress);
+    elf_put(bytes, section + convert(u64, PeSectionAt.Data), PeWord, data);
+    elf_put(bytes, section + convert(u64, PeSectionAt.Relocations), PeWord, patches);
+    elf_put(bytes, section + convert(u64, PeSectionAt.RelocationCount), PeHalf, PeRelocationCountLimit);
+    elf_put(bytes, section + convert(u64, PeSectionAt.Flags), PeWord, convert(u64, PeRelocationOverflow | PeInitialized | PeRead));
+    elf_put(bytes, patches, PeWord, count);
+    elf_put(bytes, patches + PeRelocationBytes, PeWord, 4);
+    elf_put(bytes, patches + PeRelocationBytes + PeWord * 2, PeHalf, convert(u64, PeRelocation.Address32));
+    elf_put(bytes, patches + PeRelocationBytes * 2 + PeWord * 2, PeHalf, convert(u64, PeRelocation.Rva32));
+    bytes[convert(usize, symbols)] = b's';
+    elf_put(bytes, symbols + convert(u64, PeSymbolAt.Storage), 1, convert(u64, PeStorage.External));
+    elf_put(bytes, symbols + PeSymbolBytes, PeWord, PeWord);
+    return {data: bytes, length: ObjectBytes};
+}
+
+test() {
+    var bytes: u8[128];
+    var object: PeObject = {bytes: many_relocations(&bytes[0], 3), ..default}; defer pe_object_dispose(&object);
+    var error: PeDiagnostic = default;
+    assert(pe_object_read(&object, &error) && object.patches.length == 2);
+    assert(object.patches.data[0].kind == PeRelocation.Address32 && object.patches.data[0].offset == 4);
+    assert(object.patches.data[1].kind == PeRelocation.Rva32 && object.patches.data[1].offset == 0);
+}
+
+// The entry counts itself, and all of them have to be in the file.
+test() {
+    var counts: u64[2] = {0, 1000};
+    foreach (var count in &counts) {
+        var bytes: u8[128];
+        var object: PeObject = {bytes: many_relocations(&bytes[0], count), ..default}; defer pe_object_dispose(&object);
+        var error: PeDiagnostic = default;
+        assert(!pe_object_read(&object, &error) && error.kind == PeError.Input);
+    }
+}

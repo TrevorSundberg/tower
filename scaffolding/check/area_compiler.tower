@@ -161,6 +161,10 @@ fn dynamic_runtime(check: Check*): void {
     bound_unit(check, "core/dynamic-session", "compiler/units/dynamic_{os-cpu}.tower", "--imports temporal-frame-v1");
     unit(check, "core/dynamic-frame", "library/temporal_history.tower");
     if windows { unit(check, "core/link-pe", "backend/linker_tower_pe.tower"); }
+    step(check, {name: "core/objects with many relocations",
+        run: "{first} --test {scaffolding}/backend/coff_object_test.tower --foundation {scaffolding}/foundation.tower",
+        reads: "{scaffolding}/backend {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
+        shows: "2 tests passed", ..default});
     set(check, "own-linker", windows ? "core/link-pe" : check.system == CheckSystem.Linux ? "core/link-hosted-elf" : "core/link-macho");
     set(check, "session", "core/dynamic-session core/dynamic-frame core/host core/work core/backend-native {own-linker} core/backend-once");
     archive(check, "core/dynamic", "{session} core/parser core/legacy-storage {frontend} core/interpreter");
