@@ -6,6 +6,8 @@ import gameplay.world_api;
 import gameplay.world_presentation_api;
 import gameplay.world_types;
 import inputs;
+import immutable_asset_api;
+import immutable_asset_types;
 import match_interval_loans;
 import match_interval_play;
 import match_interval_worker;
@@ -22,9 +24,11 @@ import stock_stream;
 import ...host.memory;
 import ...host.work_linked_thread;
 import ...library.intgine.runtime_bridge_compat;
+import ...library.intgine.rewind;
 import ...library.intgine.simulation_entities;
 import ...library.intgine.simulation_limits;
 import ...library.work_pool;
+import ...library.work_gate;
 
 // One isolated library owns the registration gate, the guest and a single
 // live world. The caller only holds a generation and borrows buffers for
@@ -33,7 +37,7 @@ struct RetainedMatch {
     window: MatchIntervals;
     stream: MatchInputStream;
     job: MatchIntervalWorker;
-    repairs: u32;
+    assets: ImmutableAssetStore*;
 }
 var active: RetainedMatch*;
 var generation: u64;
@@ -47,38 +51,69 @@ fn accepts_retained(handle: u64): bool {
     return active != null && handle == generation && !active.window.failed;
 }
 
-fn observe_retained(context: void*, part: MatchInterval, edits: usize): bool {
-    var owner = bits(RetainedMatch*, context);
-    if part.revision > 1 { ++owner.repairs; }
-    return true;
+fn play_retained_copy(w: MatchIntervals*, packet: PlayerSlots(SimulationInputs)*): bool {
+    bind_match_copies(&w.copies);
+    defer unbind_match_copies();
+    return play_match_interval(w.sim,packet);
 }
 
 fn dispose_retained(owner: RetainedMatch*): void {
     var sim = owner.window.sim;
     var heap = owner.window.heap;
     close_match_interval_worker(&owner.job);
-    close_match_intervals(&owner.window);
-    if sim != null { intgine_world_close(sim); free(sim); }
+    if IntgineCopyRewind {
+        var copies = &owner.window.copies;
+        if sim != null {
+            bind_match_copies(copies);
+            intgine_world_close(sim);
+            free(sim);
+            unbind_match_copies();
+            if copies.history.count != 0 || copies.history.size != 0 { trap("Leaked match allocation",1); }
+        }
+        intgine_rewind_close(&copies.history);
+        if copies.gate != null { work_gate_close(copies.gate); }
+        if owner.assets != null { intgine_immutable_close(owner.assets); }
+    } else {
+        close_match_intervals(&owner.window);
+        if sim != null { intgine_world_close(sim); free(sim); }
+    }
     free(heap.regions);
     intgine_input_close(&owner.stream);
     free(owner);
 }
 
-fn load_retained(w: MatchIntervals*, start: MatchStart*, header: RegisteredHeader, rows: u8*, workers: usize): bool {
+fn load_retained(owner: RetainedMatch*, start: MatchStart*, header: RegisteredHeader, rows: u8*, workers: usize): bool {
+    var w = &owner.window;
     var sim = alloc(Simulation(GameplayWorld), 1);
     if sim == null { return false; }
     *sim = default;
-    if !intgine_world_open(sim, DefaultSimulationEntityCapacity, workers) { free(sim); return false; }
+    if IntgineCopyRewind {
+        if !intgine_world_open_with_assets(sim, DefaultSimulationEntityCapacity, workers, owner.assets) {
+            free(sim);
+            return false;
+        }
+    } else {
+        if !intgine_world_open(sim, DefaultSimulationEntityCapacity, workers) { free(sim); return false; }
+    }
     w.sim = sim;
-    return register_level_bytes(sim, start, header, rows) &&
-        release_interval_workers(sim) && prepare_match_intervals(w);
+    if !register_level_bytes(sim, start, header, rows) || !release_interval_workers(sim) { return false; }
+    if IntgineCopyRewind { return true; }
+    else { return prepare_match_intervals(w); }
 }
 
 // Accept exactly the registration prefix produced by intgine_input_open_registered.
 // The simulation copies the assets during registration.
 export fn intgine_retained_open_v1(data: u8*, size: u32, workers: u32, delay: i32): u64 {
+    if IntgineCopyRewind {
+        return intgine_retained_open_v2(data,size,workers,delay,IntgineRewindCopies);
+    } else { return intgine_retained_open_v2(data,size,workers,delay,RuntimeRetainedInputFrames); }
+}
+
+export fn intgine_retained_open_v2(data: u8*, size: u32, workers: u32, delay: i32, copies: i32): u64 {
     if !enter_retained() { return 0; }
     defer leave_retained();
+    if copies <= 0 || delay >= copies ||
+        (!IntgineCopyRewind && copies != RuntimeRetainedInputFrames) { return 0; }
     if active != null || generation == ~convert(u64, 0) || data == null || workers == 0 ||
         convert(usize, workers) > WorkPoolMaximumCapacity || convert(usize, workers) > work_thread_pool_capacity() { return 0; }
     var input: RegistrationInput = {data:data, remaining:convert(usize, size)};
@@ -94,17 +129,33 @@ export fn intgine_retained_open_v1(data: u8*, size: u32, workers: u32, delay: i3
     if owner == null { return 0; }
     *owner = default;
     defer { if active != owner { dispose_retained(owner); } }
-    if !intgine_input_open_recovery(&owner.stream, &start) || !intgine_input_delay(&owner.stream, delay) { return 0; }
+    if !intgine_input_open_recovery(&owner.stream, &start) { return 0; }
+    owner.stream.retained_frames = copies;
+    if !intgine_input_delay(&owner.stream, delay) { return 0; }
     var w = &owner.window;
     w.input = &owner.stream;
     w.lanes = CrudeMaxPlayers;
-    w.observe = observe_retained;
-    w.context = owner;
-    w.heap.capacity = 16384;
-    w.heap.regions = alloc(MatchRegion, w.heap.capacity);
-    if !begin_match_loans(&w.heap) { return 0; }
-    var loaded = load_retained(w, &start, header, input.data, convert(usize, workers));
-    if !try_finish_match_loans() || !loaded { return 0; }
+    if IntgineCopyRewind {
+        // The store owns a persistent OS mutex. Give the host its own
+        // reference outside the copied world, including during teardown.
+        owner.assets = intgine_immutable_open();
+        w.copies.gate = work_gate_open();
+        w.copies.play = play_retained_copy;
+        var history = &w.copies.history;
+        if owner.assets == null || w.copies.gate == null || !intgine_rewind_open(history,copies) { return 0; }
+        history.allocate = __real_tower_allocate;
+        history.release = __real_tower_deallocate;
+        bind_match_copies(&w.copies);
+        var loaded = load_retained(owner, &start, header, input.data, convert(usize, workers));
+        unbind_match_copies();
+        if !loaded { return 0; }
+    } else {
+        w.heap.capacity = 16384;
+        w.heap.regions = alloc(MatchRegion, w.heap.capacity);
+        if !begin_match_loans(&w.heap) { return 0; }
+        var loaded = load_retained(owner, &start, header, input.data, convert(usize, workers));
+        if !try_finish_match_loans() || !loaded { return 0; }
+    }
     active = owner;
     ++generation;
     return generation;
@@ -186,7 +237,7 @@ export fn intgine_retained_read_v1(handle: u64, kind: i32, index: i32, out: u8*,
     var limit = convert(usize, capacity);
     if kind == 0 {
         var progress: i32[5] = {w.first, sim.frame, active.stream.authority, convert(i32, sim.events.count),
-            convert(i32, active.repairs)};
+            convert(i32, w.repairs)};
         if index != 0 || limit < sizeof(progress) { return -1; }
         copy(out, &progress[0], sizeof(progress));
         return convert(i32, sizeof(progress));

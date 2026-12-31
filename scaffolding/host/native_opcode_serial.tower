@@ -1933,13 +1933,59 @@ fn retain_loan_inputs(t: Trace*, edits: LoanEdits*): void {
     }
 }
 
-fn projected(s: Serial*): bool {
+// A quiet loan line reproduces its incoming edits in lane order. Index
+// single runs by draft line, keeping distinct owners at the same address
+// separate. Split runs use the ordinary projection.
+struct LoanSpan { start: u32; count: u32; }
+
+fn loan_spans(s: Serial*, edits: LoanEdits*): LoanSpan* {
+    var n = s.draft.pages.lines.length;
+    // Ordered validation is over. Only isolated traces need site bindings
+    // during finish. Reuse the coordinator's table until release_work.
+    var table = &s.coordinator.sparse;
+    if s.isolated || s.coordinator.next != null || edits.length < 4*LineSize || edits.length > maxof(u32) ||
+        table.data == null || n > table.capacity*(sizeof(SiteBinding)/sizeof(LoanSpan)) { return null; }
+    var spans = bits(LoanSpan*,table.data);
+    fill(spans,0,n*sizeof(LoanSpan));
+    var start: u32 = 0;
+    foreach (var &run in &edits.runs) {
+        var span = &spans[run.line];
+        if span.count != 0 { span.count = maxof(u32); }
+        else { *span = {start,run.count}; }
+        start += run.count;
+    }
+    return spans;
+}
+
+fn forward_loan(t: Trace*, edits: LoanEdits*, span: LoanSpan*): bool {
+    var n = convert(usize,span.count);
+    // Keep the normal growth and allocation failure path. A later
+    // out-of-order lane leaves only unused slots beyond the vector end.
+    if n == 0 { return true; }
+    if n > LineSize || n > t.deltas.capacity-t.deltas.length { return false; }
+    var dst = t.deltas.data+t.deltas.length;
+    var src = edits.data+convert(usize,span.start);
+    for (var i: usize = 0; i < n; ++i) {
+        if i != 0 && src[i].address <= src[i-1].address { return false; }
+        dst[i] = src[i];
+    }
+    t.deltas.length += n;
+    return true;
+}
+
+fn projected(s: Serial*, edits: LoanEdits*): bool {
     if s.isolated { return true; }
     var t = &s.draft;
     if !same_regions(s) { fail(s,"Changed surviving region"); return false; }
-    foreach (var &line in &t.pages.lines) {
+    var spans = loan_spans(s,edits);
+    for (var index: usize = 0; index < t.pages.lines.length; ++index) {
+        var line = &t.pages.lines.data[index];
         if !survives(t,line.owner,line.generation) { continue; }
         var prior = find_line(&s.old.pages,line.base,line.owner,line.generation);
+        // Even a disappeared writer can change the output. A zero
+        // written mask alone can also mean multiple writers.
+        if spans != null && line.generation == 0 && line.writers == 0 &&
+            (prior == null || prior.writers == 0) && forward_loan(t,edits,&spans[index]) { continue; }
         // A byte untouched by the previous run had no writer there.
         // Its original input was recovered when the draft first used it.
         var known = prior == null ? convert(u64,0) : prior.known;
@@ -5313,7 +5359,7 @@ fn prepare_edit(s: Serial*, base: u32, revision: u32, offset: usize, removed: us
     if !validate_order(s) { measure_draft(s); return false; }
     // Only a loan or an allocation in either revision can survive the
     // interval. A newly allocated or retired region still needs checking.
-    if (s.loans.length != 0 || s.old.births.length != 0 || t.births.length != 0) && !projected(s) { return false; }
+    if (s.loans.length != 0 || s.old.births.length != 0 || t.births.length != 0) && !projected(s,&incoming) { return false; }
     if n != 0 { retain_loan_inputs(t,&incoming); }
     if !finish(s) { return false; }
     s.pending = revision;

@@ -706,9 +706,12 @@ compiler or library change, make it in this repository yourself.
   stable native library ABI through Unity DLL import. Compare every tick of
   generated and privately recorded inputs for state, events, hierarchy and
   physics across thread counts. Report measured time and memory improvements.
-- Treat authoritative corrections and predicted input edits as temporal edits
-  through instrumented opcodes. Disallow state checkpoints and chronological
-  suffix replay. Follow consumed value, control, allocation-version, address
+- In the default Temporal build, treat authoritative corrections and predicted
+  input edits as temporal edits through instrumented opcodes. Disallow state
+  checkpoints and chronological suffix replay in this build. Keep conventional
+  full-copy rewind in the separate, opt-in `IntgineCopyRewind` build. Never
+  switch modes on a correction. In Temporal, follow consumed value, control,
+  allocation-version, address
   and ordered-effect dependencies through convergence. Keep producer identity
   across equal-value stores and independent work across corrections. Test
   no-ops, insert/delete/undo and repeated corrections against fresh execution.

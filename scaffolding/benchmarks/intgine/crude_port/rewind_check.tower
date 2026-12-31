@@ -1,0 +1,47 @@
+import tower;
+import ...library.intgine.rewind;
+import retained_history;
+import runtime_input_types;
+
+struct Root { next: u32*; count: u32; }
+fn check_rewind(copies: i32): void {
+    var h: IntgineRewind = default;
+    if intgine_rewind_open(&h,0) || !intgine_rewind_open(&h,copies) ||
+        intgine_rewind_open(&h,1) { trap("Invalid rewind size",1); }
+    defer intgine_rewind_close(&h);
+    var root = bits(Root*,intgine_rewind_allocate(&h,1,sizeof(Root)));
+    var original = bits(u32*,intgine_rewind_allocate(&h,1,sizeof(u32)));
+    if root == null || original == null { trap("Allocation failed",1); }
+    *original = 42;
+    *root = {original,1};
+    for (var i: i32 = 0; i <= copies*2; ++i) {
+        root.count = convert(u32,i);
+        if !intgine_rewind_save(&h,i) { trap("Cannot rotate snapshots",1); }
+    }
+    if h.first != copies+1 || intgine_rewind_restore(&h,copies) ||
+        intgine_rewind_restore(&h,h.end) || intgine_rewind_save(&h,h.end+1) ||
+        intgine_rewind_resize(&h,original,maxof(usize),2) != null || *original != 42 {
+        trap("Wrong rewind boundary",1);
+    }
+    root.next = bits(u32*,intgine_rewind_resize(&h,original,16,sizeof(u32)));
+    if root.next == null || *root.next != 42 { trap("Lost value during growth",1); }
+    *root.next = 99;
+    intgine_rewind_free(&h,root);
+    if !intgine_rewind_restore(&h,copies+1) || h.count != 2 || root.next != original ||
+        root.count != convert(u32,copies+1) || *root.next != 42 || h.end != copies+1 {
+        trap("Cannot restore retired storage",1);
+    }
+    *original = 71;
+    if !intgine_rewind_save(&h,h.end) { trap("Cannot replace snapshot",1); }
+    *original = 8;
+    if !intgine_rewind_restore(&h,copies+1) || *original != 71 { trap("Reused stale image",1); }
+}
+check_rewind(1);
+check_rewind(3);
+var stream: MatchInputStream = {next_frame:maxof(i32),..default};
+var byte: u8 = 7;
+if read_retained_lanes(&stream,0,0,&byte,maxof(usize)) != -1 || byte != 7 { trap("Oversized input history",1); }
+var h: IntgineRewind = default;
+if !intgine_rewind_open_default(&h) || h.capacity != IntgineRewindCopies ||
+    h.images.length != 0 { trap("Wrong copy default",1); }
+intgine_rewind_close(&h);

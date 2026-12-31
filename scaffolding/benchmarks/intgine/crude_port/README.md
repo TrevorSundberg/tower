@@ -1530,7 +1530,7 @@ requires at least two available CPUs and the Linux worker transport.
 
 ### Calling the retained match from a native client
 
-`retained_match.tower` exposes five C calls on Linux x64. See the
+`retained_match.tower` exposes the retained C API on Linux x64. See the
 declarations and executable example in `retained_client.tower`. Use one
 owner per loaded library and serialize calls. The 64-bit handle is a
 generation scoped to that library's lifetime. The library rejects
@@ -1539,7 +1539,8 @@ borrowed buffer or thread handle passes back to the client.
 
 * `intgine_retained_open_v1` takes the exact IGR3 setup block from
   `intgine_input_open_registered`, its length, a worker count from 1
-  through the available pool capacity and a delay from 0 through 194.
+  through the available pool capacity and a nonnegative delay shorter
+  than the history window (0 through 194 by default).
   Use the current simulation version. Setup ends after the registration
   payload, before any tick. A zero result means open failed. The caller
   can release the input bytes when the call returns.
@@ -1575,7 +1576,7 @@ borrowed buffer or thread handle passes back to the client.
 | 3 | First requested tick | 56 bytes per tick through the last completed tick |
 | 4 | Event index | 76-byte `EventWire` |
 
-The host owns at most 195 editable recordings. It compacts the input
+The Temporal host owns at most 195 editable recordings. It compacts the input
 wire every full rotation after the first. Recording memory depends on
 the executed work. This build budgets 16,384 live regions during setup.
 The open call fails if the region list does not fit. Projected byte edits
@@ -1615,6 +1616,66 @@ clang-19 -fuse-ld=lld-19 "$out/retained-check.o" "$out/game-runtime.o" "$out/lib
   -L"$out" -ltower_intgine_intervals -Wl,-rpath,'$ORIGIN' -lm -lpthread -ldl -o "$out/retained-check"
 "$out/retained-check"
 ```
+
+### Choosing the rewind implementation
+
+The native retained match has two builds. The default build uses Temporal.
+It repairs instrumented operations and ordered effects and never restores
+a world copy. For conventional rollback, compile `retained_match.tower`
+with `--define IntgineCopyRewind=true`. It uses the same gameplay, ECS,
+input submission, scheduling and observation API. Only the conventional
+build owns full, pre-tick copies. A correction restores the oldest affected
+copy, runs the ordinary world tick through the corrected suffix and replaces
+every copy it crosses. Both builds batch authority before the next tick.
+
+Use the current compiler with `--define` support. Reuse the uninstrumented
+`libintgine.a`, `threads.o`, `retained-runtime.o` and export list above.
+The copy build needs neither `tick.o` nor `interval-host.o`. For example,
+build a library with a 64-tick default and run a client against it.
+
+```sh
+"$tc" "$src/retained_match.tower" --define IntgineCopyRewind=true \
+  --define IntgineRewindCopies=64 --target x86_64-pc-linux-gnu --cc clang-19 \
+  --emit object -o "$out/copies.o"
+clang-19 -shared -fuse-ld=lld-19 -Wl,-z,defs,-Bsymbolic,--gc-sections \
+  -Wl,--version-script="$out/exports.map",-soname,libtower_intgine_copies.so \
+  -Wl,--wrap=tower_allocate,--wrap=tower_reallocate,--wrap=tower_deallocate \
+  "$out/copies.o" "$out/threads.o" "$out/retained-runtime.o" \
+  "$out/libintgine.a" -lm -lpthread -ldl -o "$out/libtower_intgine_copies.so"
+"$tc" "$src/retained_client.tower" --define CheckCopies=true --define CheckDepth=64 \
+  --target x86_64-pc-linux-gnu --cc clang-19 --emit object -o "$out/copies-check.o"
+clang-19 -fuse-ld=lld-19 "$out/copies-check.o" "$out/game-runtime.o" "$out/libintgine.a" \
+  -L"$out" -ltower_intgine_copies -Wl,-rpath,'$ORIGIN' -lm -lpthread -ldl -o "$out/copies-check"
+"$out/copies-check"
+```
+
+`intgine_retained_open_v1` uses the compiled default of 195 copies unless
+overridden. `intgine_retained_open_v2` adds a final positive `i32` count
+per match. The input delay must be smaller than that count. The copy
+build sizes the input ring to match and can go above 195. The Temporal
+build accepts only its original 195-frame window. The count is a maximum.
+Both builds retire acknowledged inputs and return -1 on advance if the
+oldest frame still needs authority when full. A registration must fit
+the selected history in memory. Storage grows as slots are used and
+retains their high-water capacities for reuse until close.
+
+For other simulations, import `intgine.rewind` from the library and
+start a zeroed `IntgineRewind` with `intgine_rewind_open_default` or
+`intgine_rewind_open(&history, copies)`. Allocate every mutable block,
+including the root, with `intgine_rewind_allocate`. Resize and retire
+them through the matching `intgine_rewind_resize` and `intgine_rewind_free`.
+Save before each tick from zero. Restore only within `[first,end)` and
+save again before rerunning each tick with the corrected input. The
+generic ring evicts its oldest copy when full. Use `intgine_rewind_retire`
+for early release and `intgine_rewind_close` for final disposal.
+
+These are same-process images. Each image pins its allocations so internal
+pointers, entity generations and parent links remain valid across growth
+and deletion. Only capture a quiescent world. Join workers first and keep
+OS resources, inputs, shared assets and external effect delivery outside
+the copied heap. Use the same allocator for each block's entire lifetime.
+The isolated retained match enforces these boundaries during registration,
+play and teardown. The generic test is [rewind_check.tower](rewind_check.tower).
 
 ### Linking worker symbols
 

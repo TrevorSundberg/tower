@@ -613,6 +613,58 @@ fn linked_inputs(): void {
     check_link_history(&l);
 }
 
+// The first physical line has two owners. The low owner loses a
+// writer and the high owner gains one. Later lines contain a descending
+// run, two interleaved runs and two dense runs in reverse line order.
+fn check_loan_projection(): void {
+    var bytes: u8[7*LineSize];
+    var base = (bits(usize,&bytes[0])+LineSize-1)/LineSize*LineSize;
+    fill(bits(u8*,base),10,6*LineSize);
+    var s: Serial = default;
+    s.lane = &s.coordinator;
+    s.lane.pc = 1;
+    defer dispose(&s.old);
+    defer dispose(&s.draft);
+    claim(&s,base,19,Area.Loan,0);
+    claim(&s,base+19,6*LineSize-19,Area.Loan,0);
+    var value: u8 = 43;
+    transfer(&s,base+18,1,&value,1);
+    s.old = s.draft;
+    s.draft = default;
+    s.accepted = 1;
+    claim(&s,base,19,Area.Loan,0);
+    claim(&s,base+19,6*LineSize-19,Area.Loan,0);
+    var data: Edit[6*LineSize];
+    for (var i: usize = 0; i < countof(data); ++i) {
+        var k = i >= 4*LineSize ? i^LineSize : i;
+        if i == 70 || i == 71 { k = i^1; }
+        // The first 64 entries starting at 128 are still ascending.
+        // Only the split-run check prevents copying lane 192 for 191.
+        if i == 191 || i == 192 { k = 383-i; }
+        data[i] = {base+k,10,convert(u8,20+k%175)};
+    }
+    var edits: LoanEdits = {data:&data[0],length:countof(data),..default};
+    defer release_private(edits.runs.data);
+    require(seed(&s) && seed_edits(&s,&edits),"Seed grouped loan edits");
+    transfer(&s,base+63,1,&value,2);
+    var table: SiteBinding[4];
+    s.coordinator.sparse.data = &table[0];
+    s.coordinator.sparse.capacity = 1;
+    require(loan_spans(&s,&edits) == null,"Overran a small binding table");
+    s.coordinator.sparse.capacity = countof(table);
+    require(loan_spans(&s,&edits) != null && vector_reserve(&s.draft.deltas,countof(data)) &&
+        s.problem == null && projected(&s,&edits) && s.draft.deltas.length == countof(data),
+        "Project grouped loan edits");
+    for (var i: usize = 0; i < countof(data); ++i) {
+        var k = i >= 4*LineSize ? i^LineSize : i;
+        var e = &s.draft.deltas.data[i];
+        require(e.address == base+k && e.before == (k == 18 ? 43 : 10) &&
+            e.after == (k == 63 ? 43 : convert(u8,20+k%175)),"Wrong grouped loan edit");
+    }
+    retain_loan_inputs(&s.draft,&edits);
+    require(find_line(&s.draft.pages,base,base+19,0).before[63] == 83,"Lost overwritten loan input");
+}
+
 // The head has never touched this line. Two later intervals each
 // overwrite part of it and leave its last byte in the live loan.
 fn mixed_history(): void {
@@ -2644,6 +2696,7 @@ fn check_serial_preview(): i32 {
     fragmented_load();
     linked_inputs();
     mixed_history();
+    check_loan_projection();
     for (var far: usize = 0; far <= 1; ++far) {
         chain_in_flight(far,true);
         chain_in_flight(far,false);

@@ -33,7 +33,8 @@ export fn intgine_input_open_scene(stream: MatchInputStream*, start: MatchStart*
 }
 fn initial_inputs(): MatchInputStream {
     return {edited_offset: ~convert(usize, 0), first_changed_frame: 2147483647, authority: -1, local_lane: -1,
-        delay: 1, earliest_authority_edit: 2147483647, local: local_input_init(), ..default};
+        delay: 1, retained_frames: RuntimeRetainedInputFrames, earliest_authority_edit: 2147483647,
+        local: local_input_init(), ..default};
 }
 export fn intgine_input_open_setup(stream: MatchInputStream*): bool {
     if stream == null || stream.wire.data != null { return false; }
@@ -116,7 +117,7 @@ export fn intgine_input_close(stream: MatchInputStream*): void {
     *stream = default;
 }
 export fn intgine_input_delay(stream: MatchInputStream*, frames: i32): bool {
-    if stream == null || stream.wire.data == null || frames < 0 || frames >= RuntimeRetainedInputFrames { return false; }
+    if stream == null || stream.wire.data == null || frames < 0 || frames >= stream.retained_frames { return false; }
     stream.delay = frames;
     return true;
 }
@@ -341,7 +342,7 @@ export fn intgine_input_advance_with_repairs(stream: MatchInputStream*, replay: 
     var block = stream.recovery_wire ? sizeof(RecoveryWireFrame) : sizeof(PlayerSlots(SimulationInputs));
     if stream.commands { block += sizeof(u32); }
     if ~convert(usize, 0) - stream.wire.length < block || !bytes_reserve(&stream.wire, stream.wire.length + block) { return false; }
-    if retain && stream.retained.length < convert(usize, RuntimeRetainedInputFrames) &&
+    if retain && stream.retained.length < convert(usize, stream.retained_frames) &&
         !vector_reserve(&stream.retained, stream.retained.length + 1) { return false; }
     {
         var scope = intgine_profile_begin(&stream.profile, IntgineProfileMarker.RuntimeApplyBufferedInputs);

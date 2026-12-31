@@ -1,0 +1,162 @@
+import tower;
+import .vector;
+
+// Pre-tick copies are private to one world at fixed addresses. The owner
+// keeps inputs, host resources and the rewind history outside this heap.
+var IntgineRewindCopies: i32 = 195;
+
+struct IntgineRewindBlock {
+    prior: IntgineRewindBlock*;
+    next: IntgineRewindBlock*;
+    size: usize;
+    references: usize;
+}
+struct IntgineRewindImage {
+    blocks: vector(IntgineRewindBlock*);
+    bytes: vector(u8);
+}
+struct IntgineRewind {
+    images: vector(IntgineRewindImage);
+    capacity: i32;
+    first: i32;
+    end: i32;
+    head: IntgineRewindBlock*;
+    count: usize;
+    size: usize;
+    // Native allocation wrappers supply their unwrapped entry points.
+    allocate: function(void*,usize,usize);
+    release: function(void,void*);
+}
+
+fn intgine_rewind_open(h: IntgineRewind*, copies: i32): bool {
+    if h == null || h.capacity != 0 || copies <= 0 ||
+        convert(usize,copies) > maxof(usize)/sizeof(IntgineRewindImage) { return false; }
+    *h = {capacity:copies,..default};
+    return true;
+}
+
+fn intgine_rewind_open_default(h: IntgineRewind*): bool {
+    return intgine_rewind_open(h,IntgineRewindCopies);
+}
+
+// Live membership and each saved image hold one reference apiece.
+// Retired addresses cannot be reused while an old pointer can reappear.
+fn rewind_link(h: IntgineRewind*, b: IntgineRewindBlock*): void {
+    if h.head != null { h.head.prior = b; }
+    b.next = h.head;
+    b.prior = null;
+    h.head = b;
+    ++h.count;
+    h.size += b.size;
+    ++b.references;
+}
+
+fn rewind_drop(h: IntgineRewind*, b: IntgineRewindBlock*): void {
+    --b.references;
+    if b.references == 0 {
+        if h.release != null { h.release(b); }
+        else { free(b); }
+    }
+}
+
+fn intgine_rewind_allocate(h: IntgineRewind*, count: usize, width: usize): void* {
+    if h == null || h.capacity == 0 || (width != 0 && count > (maxof(usize)-sizeof(IntgineRewindBlock))/width) { return null; }
+    var size = count*width;
+    var total = sizeof(IntgineRewindBlock)+size;
+    if h.size > maxof(usize)-size { return null; }
+    var raw: void*;
+    if h.allocate != null { raw = h.allocate(total,1); }
+    else { raw = alloc(u8,total); }
+    if raw == null { return null; }
+    var b = bits(IntgineRewindBlock*,raw);
+    *b = {size:size,..default};
+    rewind_link(h,b);
+    return bits(void*,b+1);
+}
+
+fn intgine_rewind_free(h: IntgineRewind*, address: void*): void {
+    if address == null { return; }
+    var b = bits(IntgineRewindBlock*,address)-1;
+    if b.prior == null { h.head = b.next; }
+    else { b.prior.next = b.next; }
+    if b.next != null { b.next.prior = b.prior; }
+    --h.count;
+    h.size -= b.size;
+    rewind_drop(h,b);
+}
+
+fn intgine_rewind_resize(h: IntgineRewind*, address: void*, count: usize, width: usize): void* {
+    if address == null { return intgine_rewind_allocate(h,count,width); }
+    if count == 0 || width == 0 { intgine_rewind_free(h,address); return null; }
+    var data = intgine_rewind_allocate(h,count,width);
+    if data == null { return null; }
+    var old = (bits(IntgineRewindBlock*,address)-1).size;
+    copy(data,address,old < count*width ? old : count*width);
+    intgine_rewind_free(h,address);
+    return data;
+}
+
+fn rewind_release_image(h: IntgineRewind*, image: IntgineRewindImage*): void {
+    for (var i: usize = 0; i < image.blocks.length; ++i) { rewind_drop(h,image.blocks.data[i]); }
+    image.blocks.length = 0;
+    image.bytes.length = 0;
+}
+
+fn intgine_rewind_retire(h: IntgineRewind*): void {
+    if h == null || h.first >= h.end { return; }
+    rewind_release_image(h,&h.images.data[h.first%h.capacity]);
+    ++h.first;
+}
+
+// Caller has joined all writers. Frame numbers start at zero. A full
+// history rolls by one frame, but an invalid request leaves it intact.
+fn intgine_rewind_save(h: IntgineRewind*, frame: i32): bool {
+    if h == null || h.capacity == 0 || frame != h.end || frame == maxof(i32) { return false; }
+    var slot = convert(usize,frame%h.capacity);
+    if slot == h.images.length && vector_extend(&h.images) == null { return false; }
+    var image = &h.images.data[slot];
+    if !vector_reserve(&image.blocks,h.count) || !vector_reserve(&image.bytes,h.size) { return false; }
+    if frame-h.first == h.capacity { ++h.first; }
+    rewind_release_image(h,image);
+    for (var b = h.head; b != null; b = b.next) {
+        ++b.references;
+        image.blocks.data[image.blocks.length++] = b;
+        if b.size != 0 { copy(image.bytes.data+image.bytes.length,bits(u8*,b+1),b.size); }
+        image.bytes.length += b.size;
+    }
+    ++h.end;
+    return true;
+}
+
+// Restore the exact allocation set and contents. Discard the invalidated
+// suffix so a second correction always starts from the re-simulated state.
+fn intgine_rewind_restore(h: IntgineRewind*, frame: i32): bool {
+    if h == null || h.capacity == 0 || frame < h.first || frame >= h.end { return false; }
+    var image = &h.images.data[frame%h.capacity];
+    while h.head != null { intgine_rewind_free(h,bits(void*,h.head+1)); }
+    var offset = image.bytes.length;
+    for (var i = image.blocks.length; i != 0;) {
+        var b = image.blocks.data[--i];
+        offset -= b.size;
+        if b.size != 0 { copy(bits(u8*,b+1),image.bytes.data+offset,b.size); }
+        rewind_link(h,b);
+    }
+    while h.end > frame {
+        --h.end;
+        rewind_release_image(h,&h.images.data[h.end%h.capacity]);
+    }
+    return true;
+}
+
+fn intgine_rewind_close(h: IntgineRewind*): void {
+    if h == null || h.capacity == 0 { return; }
+    while h.head != null { intgine_rewind_free(h,bits(void*,h.head+1)); }
+    for (var i: usize = 0; i < h.images.length; ++i) {
+        var image = &h.images.data[i];
+        rewind_release_image(h,image);
+        vector_dispose(&image.blocks);
+        vector_dispose(&image.bytes);
+    }
+    vector_dispose(&h.images);
+    *h = default;
+}

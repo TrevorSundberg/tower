@@ -1,5 +1,6 @@
 import tower;
 import match_intervals;
+import ...library.intgine.rewind;
 import ...library.work_gate;
 
 // Linux link wrappers for an isolated world loader. Supply all region
@@ -11,6 +12,15 @@ extern fn __real_tower_deallocate(address: void*): void;
 var loading: MatchIntervalHeap*;
 var guard: void*;
 var overflowed: bool;
+
+// Bind only during registration, one joined gameplay tick or destruction.
+// Native calls into this isolated library are serialized by its owner.
+var copy_owner: MatchCopies*;
+fn bind_match_copies(owner: MatchCopies*): void {
+    if owner == null || owner.gate == null || copy_owner != null { trap("Invalid copy scope",1); }
+    copy_owner = owner;
+}
+fn unbind_match_copies(): void { copy_owner = null; }
 
 fn begin_match_loans(heap: MatchIntervalHeap*): bool {
     if guard != null || heap == null || heap.regions == null || heap.capacity == 0 || heap.count != 0 { return false; }
@@ -65,6 +75,12 @@ fn release_loan(address: void*): void {
 }
 
 export fn __wrap_tower_allocate(count: usize, width: usize): void* {
+    if IntgineCopyRewind {
+        if copy_owner == null { return __real_tower_allocate(count, width); }
+        work_gate_enter(copy_owner.gate);
+        defer work_gate_leave(copy_owner.gate);
+        return intgine_rewind_allocate(&copy_owner.history, count, width);
+    }
     if guard == null { return __real_tower_allocate(count, width); }
     work_gate_enter(guard);
     defer work_gate_leave(guard);
@@ -74,6 +90,12 @@ export fn __wrap_tower_allocate(count: usize, width: usize): void* {
 }
 
 export fn __wrap_tower_reallocate(address: void*, count: usize, width: usize): void* {
+    if IntgineCopyRewind {
+        if copy_owner == null { return __real_tower_reallocate(address, count, width); }
+        work_gate_enter(copy_owner.gate);
+        defer work_gate_leave(copy_owner.gate);
+        return intgine_rewind_resize(&copy_owner.history, address, count, width);
+    }
     if guard == null { return __real_tower_reallocate(address, count, width); }
     work_gate_enter(guard);
     defer work_gate_leave(guard);
@@ -88,6 +110,13 @@ export fn __wrap_tower_reallocate(address: void*, count: usize, width: usize): v
 }
 
 export fn __wrap_tower_deallocate(address: void*): void {
+    if IntgineCopyRewind {
+        if copy_owner == null { __real_tower_deallocate(address); return; }
+        work_gate_enter(copy_owner.gate);
+        defer work_gate_leave(copy_owner.gate);
+        intgine_rewind_free(&copy_owner.history, address);
+        return;
+    }
     if guard == null { __real_tower_deallocate(address); return; }
     work_gate_enter(guard);
     defer work_gate_leave(guard);

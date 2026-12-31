@@ -2,6 +2,7 @@ import tower;
 import simulation;
 import gameplay.world_types;
 import gameplay.recovery_native_binding;
+import ...library.intgine.rewind;
 import runtime_input_types;
 import runtime_input_api;
 import metadata;
@@ -24,6 +25,12 @@ import ...library.intgine.simulation_entities;
 struct MatchRegion { address: u8*; size: usize; }
 struct MatchByteEdit { address: u8*; before: u8; after: u8; }
 struct MatchInterval { frame: i32; session: void*; revision: u32; }
+var IntgineCopyRewind: bool = false;
+struct MatchCopies {
+    history: IntgineRewind;
+    gate: void*;
+    play: function(bool,MatchIntervals*,PlayerSlots(SimulationInputs)*);
+}
 struct MatchIntervalHeap {
     regions: MatchRegion*;
     count: usize;
@@ -35,9 +42,11 @@ struct MatchIntervals {
     first_lane: i32;
     lanes: i32;
     heap: MatchIntervalHeap;
+    copies: MatchCopies;
     frames: MatchInterval[RuntimeRetainedInputFrames];
     first: i32;
     count: i32;
+    repairs: u32;
     failed: bool;
     shot_tables: vector(EntityTable*);
     context: void*;
@@ -140,10 +149,38 @@ fn match_interval_project(w: MatchIntervals*, part: MatchInterval, edits: MatchB
     return w.observe == null || w.observe(w.context,part,*changed);
 }
 
+// The conventional build consumes the existing corrected input wire. The
+// wire, asset store and live worker handles are outside the copied world.
+fn play_copied_frame(w: MatchIntervals*, frame: i32): bool {
+    var packet: PlayerSlots(SimulationInputs) = default;
+    var stream = w.input;
+    if w.sim.frame != frame || frame < stream.first_retained_frame || frame >= stream.next_frame ||
+        frame < stream.next_frame-convert(i32,stream.retained.length) { return false; }
+    var offset = input_wire_frame(stream,frame);
+    if offset > stream.wire.length || sizeof(packet) > stream.wire.length-offset ||
+        !intgine_rewind_save(&w.copies.history,frame) { return false; }
+    copy(&packet,stream.wire.data+offset,sizeof(packet));
+    return w.copies.play(w,&packet) && w.sim.frame == frame+1;
+}
+
 fn correct_match_intervals(context: void*, first: i32): bool {
     var w = bits(MatchIntervals*,context);
     var end = w.input.next_frame;
     if first < end-w.count || first >= end || end != w.sim.frame { return false; }
+    if IntgineCopyRewind {
+        if !intgine_rewind_restore(&w.copies.history,first) { return false; }
+        for (var frame = first; frame < end; ++frame) {
+            if !play_copied_frame(w,frame) { return false; }
+            ++w.repairs;
+        }
+    } else {
+        if !project_match_intervals(w,first,end) { return false; }
+    }
+    if w.input.first_changed_frame >= first { w.input.first_changed_frame = 2147483647; }
+    return true;
+}
+
+fn project_match_intervals(w: MatchIntervals*, first: i32, end: i32): bool {
     var packet: u8[sizeof(w.sim)+sizeof(PlayerSlots(SimulationInputs))];
     var n: usize = 0;
     var tail: MatchByteEdit* = null;
@@ -156,6 +193,7 @@ fn correct_match_intervals(context: void*, first: i32): bool {
         ++part.revision;
         // Acceptance can release the previous view. Only use the current one.
         if !match_interval_project(w,*part,&tail,&n) { return false; }
+        ++w.repairs;
     }
     // Earlier heap versions are owned by their recordings. Only the tail
     // describes the bytes that belong to the physical world right now.
@@ -163,16 +201,17 @@ fn correct_match_intervals(context: void*, first: i32): bool {
         if *tail[i].address != tail[i].before { return false; }
     }
     for (var i: usize = 0; i < n; ++i) { *tail[i].address = tail[i].after; }
-    // A confirmation can publish between ticks. Only acknowledge edits
-    // covered by this successful repair, leaving earlier changes pending.
-    if w.input.first_changed_frame >= first { w.input.first_changed_frame = 2147483647; }
     return true;
 }
 
 fn retire_match_interval(w: MatchIntervals*): void {
-    var part = &w.frames[w.first%RuntimeRetainedInputFrames];
-    tw_native_close(part.session);
-    *part = default;
+    if IntgineCopyRewind {
+        intgine_rewind_retire(&w.copies.history);
+    } else {
+        var part = &w.frames[w.first%RuntimeRetainedInputFrames];
+        tw_native_close(part.session);
+        *part = default;
+    }
     --w.count;
     ++w.first;
 }
@@ -183,8 +222,12 @@ fn retire_match_interval(w: MatchIntervals*): void {
 fn advance_match_intervals(w: MatchIntervals*): bool {
     if w == null || w.failed || w.sim == null || !w.sim.started || w.input == null || w.input.commands
         || w.sim.frame != w.input.next_frame || w.sim.frame < 0 || w.first_lane < 0 || w.lanes <= 0
-        || w.lanes > CrudeMaxPlayers || w.first_lane > CrudeMaxPlayers-w.lanes
-        || w.heap.regions == null || w.heap.count == 0 || w.heap.count > w.heap.capacity { return false; }
+        || w.lanes > CrudeMaxPlayers || w.first_lane > CrudeMaxPlayers-w.lanes { return false; }
+    if IntgineCopyRewind {
+        if w.copies.play == null || w.copies.history.capacity == 0 || w.lanes != CrudeMaxPlayers { return false; }
+    } else {
+        if w.heap.regions == null || w.heap.count == 0 || w.heap.count > w.heap.capacity { return false; }
+    }
     var mask = ((1 << w.lanes)-1) << w.first_lane;
     if (w.input.humans & ~mask) != 0 { return false; }
     w.failed = true;
@@ -200,7 +243,20 @@ fn advance_match_intervals(w: MatchIntervals*): bool {
     }
     if !intgine_input_advance_with_repairs(w.input,false,&sink) || w.input.next_frame != frame+1 { return false; }
     while w.count != 0 && frame-w.count <= w.input.authority { retire_match_interval(w); }
-    if w.count >= RuntimeRetainedInputFrames { return false; }
+    if IntgineCopyRewind {
+        if w.count >= w.copies.history.capacity || !play_copied_frame(w,frame) { return false; }
+        if w.count == 0 { w.first = frame; }
+        ++w.count;
+    } else {
+        if w.count >= RuntimeRetainedInputFrames || !record_match_interval(w,frame) { return false; }
+    }
+    w.input.first_changed_frame = 2147483647;
+    w.input.edited_offset = ~convert(usize,0);
+    w.failed = false;
+    return true;
+}
+
+fn record_match_interval(w: MatchIntervals*, frame: i32): bool {
     var packet: u8[sizeof(w.sim)+sizeof(PlayerSlots(SimulationInputs))];
     var length = match_interval_bytes(w,frame,&packet[0]);
     if length == 0 { return false; }
@@ -215,9 +271,6 @@ fn advance_match_intervals(w: MatchIntervals*): bool {
     var edits: MatchByteEdit*;
     if !tw_native_record_next(prior,part.session,&packet[0],length,w.heap.regions,w.heap.count)
         || w.sim.frame != frame+1 || !match_interval_project(w,*part,&edits,&n) || n != 0 { return false; }
-    w.input.first_changed_frame = 2147483647;
-    w.input.edited_offset = ~convert(usize,0);
-    w.failed = false;
     return true;
 }
 

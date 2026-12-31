@@ -20,6 +20,7 @@ struct MatchInputStream {
     profile: IntgineProfileSink;
     recovery_wire: bool;
     commands: bool;
+    retained_frames: i32;
     frames_offset: usize;
     // Earliest changed byte already emitted into wire since the consumer's acknowledgement.
     edited_offset: usize;
@@ -43,7 +44,7 @@ struct MatchInputStream {
 }
 
 fn retained_slot(stream: MatchInputStream*, frame: i32): usize {
-    return convert(usize, (frame - stream.first_retained_frame) % RuntimeRetainedInputFrames);
+    return convert(usize, (frame - stream.first_retained_frame) % stream.retained_frames);
 }
 // Offsets start at the first lane, relative to the end of setup. Extending
 // the header never changes a retained position within the frame stream.

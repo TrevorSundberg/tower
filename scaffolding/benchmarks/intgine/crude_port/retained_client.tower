@@ -1,4 +1,4 @@
-// A pointer-free match, called through the five exported functions only.
+// A pointer-free match called through the retained library ABI.
 import tower;
 import abstractions;
 import event_abi;
@@ -11,13 +11,14 @@ import runtime_input_types;
 import ...library.bytes;
 
 extern fn intgine_retained_open_v1(data: u8*, size: u32, workers: u32, delay: i32): u64;
+extern fn intgine_retained_open_v2(data: u8*, size: u32, workers: u32, delay: i32, copies: i32): u64;
 extern fn intgine_retained_close_v1(handle: u64): i32;
 extern fn intgine_retained_input_v1(handle: u64, kind: i32, frame: i32, mask: i32, data: u8*, size: u32): i32;
 extern fn intgine_retained_tick_v1(handle: u64, scheduled: u32): i32;
 extern fn intgine_retained_read_v1(handle: u64, kind: i32, index: i32, out: u8*, capacity: u32): i32;
 extern fn strlen(text: u8*): usize;
 
-fn check_retained(): void {
+fn check_retained(depth: i32): void {
     var json = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":1}}]}";
     var player = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Player\"},{\"type\":\"Health\"}]}";
     var rows: RegisteredEntity[2];
@@ -31,7 +32,9 @@ fn check_retained(): void {
     var size = convert(u32, setup.wire.length);
     var data = setup.wire.data;
     if intgine_retained_open_v1(null, size, 1, 1) != 0 || intgine_retained_open_v1(data, size-1, 1, 1) != 0 ||
-        intgine_retained_open_v1(data, size, 0, 1) != 0 || intgine_retained_open_v1(data, size, 1, 195) != 0 {
+        intgine_retained_open_v1(data, size, 0, 1) != 0 || intgine_retained_open_v1(data, size, 1, depth) != 0 ||
+        intgine_retained_open_v2(data, size, 1, 0, 0) != 0 || intgine_retained_open_v2(data, size, 1, -1, depth) != 0 ||
+        intgine_retained_open_v2(data, size, 1, depth, depth) != 0 {
         trap("Invalid open accepted", 1);
     }
     // Fail during registration, after world allocation, then reuse the loader.
@@ -98,41 +101,122 @@ fn check_retained(): void {
 
 // Two full rotations with distinct local samples. A repair beginning at
 // the new origin must propagate to both ends of the compacted wire.
-fn check_rotation(): void {
+fn check_rotation(depth: i32, explicit_depth: bool): void {
     var scene: RegisteredScene = default;
     var start: MatchStart = {match_mode:1, game_mode:CrudeGameMode.DeathMatch, round_seconds:30, ..default};
     var setup: MatchInputStream = default;
     if !intgine_input_open_registered(&setup, &start, &scene) { trap("Empty registration", 1); }
     defer intgine_input_close(&setup);
-    var h = intgine_retained_open_v1(setup.wire.data, convert(u32, setup.wire.length), 1, 1);
+    var size = convert(u32,setup.wire.length);
+    var lag: i32 = depth == 1 ? 0 : 1;
+    var h = explicit_depth ? intgine_retained_open_v2(setup.wire.data, size, 1, lag, depth) :
+        intgine_retained_open_v1(setup.wire.data, size, 1, lag);
     if h == 0 { trap("Cannot open empty level", 1); }
     var blank: SimulationInputs = default;
     var p = bits(u8*, &blank);
-    for (var i: i32 = 0; i < 390; ++i) {
-        if i >= 195 {
-            if intgine_retained_input_v1(h, 2, i-195, 2, p, 7) != 0 || intgine_retained_tick_v1(h, 1) != -1 {
+    for (var i: i32 = 0; i < 2*depth; ++i) {
+        if i >= depth {
+            if intgine_retained_input_v1(h, 2, i-depth, 2, p, 7) != 0 || intgine_retained_tick_v1(h, 1) != -1 {
                 trap("Evicted unacknowledged tick", 1);
             }
-            var old: SimulationInputs = {horizontal:convert(u8, (i-195)%127), ..default};
-            if intgine_retained_input_v1(h, 2, i-195, 1, bits(u8*, &old), 7) != 0 { trap("Cannot acknowledge", 1); }
+            var old: SimulationInputs = {horizontal:convert(u8, (i-depth)%127), ..default};
+            if intgine_retained_input_v1(h, 2, i-depth, 1, bits(u8*, &old), 7) != 0 { trap("Cannot acknowledge", 1); }
         }
         var sample: SimulationInputs = {horizontal:convert(u8, i%127), ..default};
         if intgine_retained_input_v1(h, 1, i, 1, bits(u8*, &sample), 7) != 1 ||
             intgine_retained_tick_v1(h, 0) != 1 { trap("Cannot rotate window", 1); }
     }
-    var rows: PlayerSlots(SimulationInputs)[195];
+    var rows = alloc(PlayerSlots(SimulationInputs),convert(usize,depth));
+    if rows == null { trap("Cannot allocate retained rows",1); }
+    defer free(rows);
+    var bytes = convert(u32,depth)*56;
     var data = bits(u8*, &rows[0]);
-    if intgine_retained_read_v1(h, 3, 194, data, 10920) != -1 ||
-        intgine_retained_read_v1(h, 3, 195, data, 10920) != 10920 { trap("Wrong retained boundary", 1); }
-    for (var i: i32 = 0; i < 195; ++i) {
-        if rows[i].values[0].horizontal != convert(u8, (195+i)%127) { trap("Lost local sample", 1); }
+    if intgine_retained_input_v1(h, 2, depth-1, 2, p, 7) != 3 ||
+        intgine_retained_read_v1(h, 3, depth-1, data, bytes) != -1 ||
+        intgine_retained_read_v1(h, 3, depth, data, bytes) != convert(i32,bytes) { trap("Wrong retained boundary", 1); }
+    for (var i: i32 = 0; i < depth; ++i) {
+        if rows[i].values[0].horizontal != convert(u8, (depth+i)%127) { trap("Lost local sample", 1); }
     }
     blank.vertical = 81;
-    if intgine_retained_input_v1(h, 2, 195, 2, p, 7) != 1 || intgine_retained_input_v1(h, 2, 195, 1, data, 7) != 0 ||
-        intgine_retained_tick_v1(h, 1) != 1 || intgine_retained_read_v1(h, 3, 196, data, 10920) != 10920 ||
-        rows[0].values[1].vertical != 81 || rows[194].values[1].vertical != 81 ||
+    var progress: i32[5];
+    if intgine_retained_input_v1(h, 2, depth, 2, p, 7) != 1 || intgine_retained_input_v1(h, 2, depth, 1, data, 7) != 0 ||
+        intgine_retained_tick_v1(h, 1) != 1 || intgine_retained_read_v1(h, 3, depth+1, data, bytes) != convert(i32,bytes) ||
+        intgine_retained_read_v1(h, 0, 0, bits(u8*,&progress[0]),20) != 20 || progress[4] != depth ||
+        rows[0].values[1].vertical != 81 || rows[depth-1].values[1].vertical != 81 ||
         intgine_retained_close_v1(h) != 1 { trap("Lost edit across rotation", 1); }
 }
 
-check_retained();
-check_rotation();
+// A turn at frame 3 must keep the two rightward steps from frames 1 and 2.
+// Deliver both players' turns together after the earlier confirmation.
+fn check_repeated_repair(): void {
+    var json = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":1,\"Parameters\":{\"PreGameTimeInSeconds\":0}}}]}";
+    var player = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Player\"},{\"type\":\"Health\"},{\"type\":\"Owner\"},{\"type\":\"CircleCollider\"}]}";
+    var a = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Owner\",\"value\":{\"TeamIndex\":0}},{\"type\":\"SpawnPoint\",\"value\":{\"RoundIndex\":0,\"PlayerTeamRelativeIndex\":0}}]}";
+    var b = "{\"components\":[{\"type\":\"Transform\",\"value\":{\"Position\":{\"x\":{\"m_rawValue\":12884901888}}}},{\"type\":\"Owner\",\"value\":{\"TeamIndex\":1}},{\"type\":\"SpawnPoint\",\"value\":{\"RoundIndex\":0,\"PlayerTeamRelativeIndex\":0}}]}";
+    var rows: RegisteredEntity[4];
+    rows[0] = {slot:1, parent:-1, root:1, source:1, enabled:true, prefab_name:"Player", json:player, length:strlen(player)};
+    rows[1] = {slot:2, parent:-1, root:2, source:2, enabled:true, json:a, length:strlen(a), ..default};
+    rows[2] = {slot:3, parent:-1, root:3, source:3, enabled:true, json:b, length:strlen(b), ..default};
+    rows[3] = {parent:-1, enabled:true, json:json, length:strlen(json), ..default};
+    var scene: RegisteredScene = {rows:&rows[0], count:4, start_after:3, ..default};
+    var start: MatchStart = {match_mode:1, game_mode:CrudeGameMode.DeathMatch, round_seconds:30, ..default};
+    start.squads.values[1] = 1;
+    var setup: MatchInputStream = default;
+    if !intgine_input_open_registered(&setup, &start, &scene) { trap("Cannot encode movement scene", 1); }
+    defer intgine_input_close(&setup);
+    var step: PlayerSlots(SimulationInputs) = default;
+    step.values[0].horizontal = 127;
+    var turn: PlayerSlots(SimulationInputs) = default;
+    turn.values[0].vertical = 127;
+    turn.values[1].horizontal = 127;
+    var baseline: u8[268];
+    for (var run: i32 = 0; run < 2; ++run) {
+        var h = intgine_retained_open_v1(setup.wire.data, convert(u32, setup.wire.length), 1, 0);
+        if h == 0 { trap("Cannot open movement scene", 1); }
+        for (var frame: i32 = 0; frame < 5; ++frame) {
+            if run == 0 {
+                if frame == 1 && intgine_retained_input_v1(h, 0, 1, 1, bits(u8*, &step), 56) != 1 { trap("On-time step", 1); }
+                if frame == 3 && intgine_retained_input_v1(h, 0, 3, 3, bits(u8*, &turn), 56) != 1 { trap("On-time turn", 1); }
+            }
+            if intgine_retained_tick_v1(h, 0) != 1 { trap("Cannot advance movement", 1); }
+        }
+        var progress: i32[5];
+        if run == 1 {
+            if intgine_retained_input_v1(h, 0, 1, 1, bits(u8*, &step), 56) != 1 ||
+                intgine_retained_input_v1(h, 2, 3, 1, bits(u8*, &turn.values[0]), 7) != 1 ||
+                intgine_retained_input_v1(h, 2, 3, 2, bits(u8*, &turn.values[1]), 7) != 1 { trap("Late movement", 1); }
+            if intgine_retained_read_v1(h, 0, 0, bits(u8*, &progress[0]), 20) != 20 ||
+                progress[1] != 5 || progress[4] != 4 { trap("Authority must wait until the next tick", 1); }
+        }
+        if intgine_retained_tick_v1(h, 1) != 1 ||
+            intgine_retained_read_v1(h, 0, 0, bits(u8*, &progress[0]), 20) != 20 ||
+            progress[1] != 6 || progress[4] != 6 * run { trap("Expected one four-frame and one two-frame repair", 1); }
+        // The four registered slots precede the two players.
+        var actual: u8[268];
+        if intgine_retained_read_v1(h, 2, 4, &actual[0], 134) != 134 ||
+            intgine_retained_read_v1(h, 2, 5, &actual[134], 134) != 134 { trap("Missing player pose", 1); }
+        if run == 0 {
+            // The first player moved on both axes. World X and Z follow 55 entity and 19 pose bytes.
+            var zero: u8[4] = default;
+            if bytes_compare(&actual[74], 4, &zero[0], 4) == 0 ||
+                bytes_compare(&actual[78], 4, &zero[0], 4) == 0 { trap("Control player did not turn", 1); }
+            baseline = actual;
+        } else if bytes_compare(&actual[0], sizeof(actual), &baseline[0], sizeof(baseline)) != 0 {
+            trap("Later correction lost earlier movement", 1);
+        }
+        if intgine_retained_close_v1(h) != 1 { trap("Cannot close movement scene", 1); }
+    }
+}
+
+var CheckCopies: bool = false;
+var CheckDepth: i32 = 195;
+check_rotation(CheckDepth,false);
+if CheckCopies {
+    check_rotation(1,true);
+    check_rotation(3,true);
+    check_rotation(256,true);
+}
+if CheckDepth >= 6 {
+    check_retained(CheckDepth);
+    check_repeated_repair();
+}
