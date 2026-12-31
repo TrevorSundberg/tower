@@ -11,6 +11,7 @@ import ..library.inflate_test;
 import ..library.lzma_decode_test;
 import ..library.lzma_encode_test;
 import ..library.lzx_test;
+import ..library.nsis_read_test;
 import ..library.tar_read_test;
 import ..library.xxhash_test;
 import ..library.xz_decode_test;

@@ -1,0 +1,267 @@
+import tower;
+import archive_entry;
+import byte_span;
+import byte_stream;
+import bytes;
+import bytes_types;
+import format_error;
+import lzma_decode;
+import stable_sort;
+import unaligned;
+import utf8;
+import vector;
+
+// Reads the installers for Windows that NSIS 3 writes with "Unicode true" and
+// "SetCompressor /SOLID lzma", without running them. It tells about the files that go into the
+// folder of the installation, with their paths in it. Files that a page of the installer uses,
+// or that go elsewhere, are left out. Everything else that NSIS can write is Unsupported.
+//
+// Such an installer is a program, and at a multiple of 512 bytes behind it:
+//
+//      0   flags
+//      4   0xDEADBEEF and "NullsoftInst"
+//     20   the size of the script
+//     28   LZMA's properties and the size of its dictionary, then one stream of LZMA with
+//          the size of the script, the script, and the files, each behind its size
+//
+// The script is a list of instructions, of which these matter here: go to a folder, remember
+// the folder, and write the file that starts at a certain place in the data behind the script.
+// The layout is that of NSIS 3.11, Source/exehead/fileform.h, with the numbers of the variables
+// from Source/build.cpp. No code was taken.
+
+var NsisBlock: usize = 512;
+var NsisBlocks: usize = 4096;         // the program in front is never that large
+var NsisHeader: usize = 33;
+var NsisMark: u32 = 3735928559;
+var NsisScriptLimit: u32 = 67108864;
+
+// Where the script says what is in it: pairs of a place and a count.
+var NsisEntries: usize = 20;
+var NsisStrings: usize = 28;
+var NsisLanguages: usize = 36;        // comes behind the strings
+var NsisEntryBytes: usize = 28;       // a number for what to do, and six for how
+var NsisGoToFolder: u32 = 11;
+var NsisWriteFile: u32 = 20;
+var NsisSetVariable: u32 = 25;
+
+// Characters in a string of the script with something in the next one.
+enum NsisCode: u32 { Language = 1, SystemFolder, Variable, Literal }
+var NsisInstallation: u32 = 21;       // $INSTDIR
+var NsisFolder: u32 = 22;             // $OUTDIR, where files go
+var NsisFolderBefore: u32 = 31;       // $_OUTDIR, which "File /r" uses to come back
+
+struct NsisFile { at: u32; path: usize; }                 // both are places, in the data and in `paths`
+fn NsisFile_compare(a: NsisFile, b: NsisFile): i32 { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }
+
+enum NsisPiece: u8 { ScriptSize, Script, Gap, FileSize, Contents }
+struct NsisReader {
+    visitor: ArchiveVisitor;
+    bytes: ByteBuffer;       // the current piece, unless it is a gap or the contents of a file
+    piece: NsisPiece;
+    left: u64;               // of the current piece
+    script_size: u32;
+    at: u64;                 // where the current piece ends in the data behind the script
+    files: vector(NsisFile); // in the order of their places
+    next: usize;
+    paths: ByteBuffer;
+    done: bool;
+}
+fn NsisReader_dispose(reader: NsisReader*): void {
+    bytes_dispose(&reader.bytes); bytes_dispose(&reader.paths); vector_dispose(&reader.files);
+}
+
+// The input is at the start of the installer.
+fn nsis_read(input: ByteInput*, visitor: ArchiveVisitor): FormatError {
+    var reader: NsisReader = {visitor: visitor, left: 4, ..default};
+    defer reader.dispose();
+    for (var block: usize = 0; ; block++) {
+        try input.need(NsisBlock);
+        var left = input.end - input.at;
+        if left < NsisHeader || block == NsisBlocks { return FormatError.BadSignature; }
+        var data = input.data + input.at;
+        if load_u32(data + 4) == NsisMark && span_equal({data: data + 8, length: 12}, "NullsoftInst") { break; }
+        input.at += left < NsisBlock ? left : NsisBlock;
+    }
+    var header = input.data + input.at;
+    var properties = convert(u32, header[28]);
+    // Every other way to pack begins with something else, and LZMA itself with a zero.
+    if properties != 93 { return FormatError.Unsupported; }
+    reader.script_size = load_u32(header + 20);
+    var reach = convert(usize, load_u32(header + 29));
+    input.at += NsisHeader;
+    var error = lzma_decode_stream(input, {lc: properties % 9, lp: properties / 9 % 5, pb: properties / 45}, reach,
+        LzmaUnknownSize, {context: &reader, write: nsis_write});
+    if reader.done { return FormatError.None; }
+    return error == FormatError.None ? FormatError.Truncated : error;
+}
+
+fn nsis_write(context: void*, data: u8*, length: usize): FormatError {
+    var reader = bits(NsisReader*, context);
+    while length != 0 {
+        var part = reader.left < convert(u64, length) ? convert(usize, reader.left) : length;
+        if reader.piece == NsisPiece.Contents {
+            if part != 0 { try reader.visitor.data(reader.visitor.context, data, part); }
+        } else if reader.piece != NsisPiece.Gap && !bytes_append(&reader.bytes, data, part) { return FormatError.OutOfMemory; }
+        reader.left -= convert(u64, part);
+        data += part;
+        length -= part;
+        while reader.left == 0 { try nsis_next(reader); }
+    }
+    return FormatError.None;
+}
+// The current piece is complete. Stopped means that nothing more is wanted.
+fn nsis_next(reader: NsisReader*): FormatError {
+    match reader.piece {
+        NsisPiece.ScriptSize => {
+            var size = load_u32(reader.bytes.data);
+            if size != reader.script_size { return FormatError.Corrupt; }
+            if size > NsisScriptLimit { return FormatError.TooLarge; }
+            reader.bytes.length = 0;
+            nsis_piece(reader, NsisPiece.Script, size);
+            return FormatError.None;
+        }
+        NsisPiece.Script => {
+            try nsis_script(reader);
+            reader.at = 0;
+        }
+        NsisPiece.Gap => {
+            reader.bytes.length = 0;
+            nsis_piece(reader, NsisPiece.FileSize, 4);
+            return FormatError.None;
+        }
+        NsisPiece.FileSize => { return nsis_file(reader); }
+        _ => { try nsis_links(reader); }
+    }
+    if reader.next == reader.files.length { reader.done = true; return FormatError.Stopped; }
+    var start = convert(u64, reader.files.data[reader.next].at);
+    if start < reader.at { return FormatError.Corrupt; }
+    nsis_piece(reader, NsisPiece.Gap, start - reader.at);
+    return FormatError.None;
+}
+fn nsis_piece(reader: NsisReader*, piece: NsisPiece, size: u64): void {
+    reader.piece = piece;
+    reader.left = size;
+    reader.at += size;
+}
+// Tells about the file whose size is here now.
+fn nsis_file(reader: NsisReader*): FormatError {
+    var size = load_u32(reader.bytes.data);
+    var entry: ArchiveEntry = {path: nsis_file_path(reader, reader.next), size: convert(u64, size), ..default};
+    try reader.visitor.entry(reader.visitor.context, &entry);
+    nsis_piece(reader, NsisPiece.Contents, size);
+    return FormatError.None;
+}
+// Equal files are only once in the data. All others become second names of the first one.
+fn nsis_links(reader: NsisReader*): FormatError {
+    var first = reader.next;
+    for (reader.next++; reader.next < reader.files.length && reader.files.data[reader.next].at == reader.files.data[first].at; reader.next++) {
+        var entry: ArchiveEntry = {path: nsis_file_path(reader, reader.next), target: nsis_file_path(reader, first), kind: ArchiveKind.HardLink, ..default};
+        var known = false;
+        for (var i = first; i < reader.next; i++) { known ||= span_equal(entry.path, nsis_file_path(reader, i)); }
+        if !known { try reader.visitor.entry(reader.visitor.context, &entry); }
+    }
+    return FormatError.None;
+}
+fn nsis_file_path(reader: NsisReader*, index: usize): u8* { return reader.paths.data + reader.files.data[index].path; }
+
+// A path in the folder of the installation, unless it leads elsewhere.
+struct NsisPath { text: ByteBuffer; inside: bool; }
+struct NsisScript { strings: ByteSpan; folder: NsisPath; before: NsisPath; }
+
+// Follows the instructions from the first to the last one, because the folder that one of
+// them sets counts for the next ones.
+fn nsis_script(reader: NsisReader*): FormatError {
+    var bytes: ByteSpan = {data: reader.bytes.data, length: reader.bytes.length};
+    if bytes.length < NsisLanguages + 4 { return FormatError.Corrupt; }
+    var entries = convert(usize, load_u32(bytes.data + NsisEntries));
+    var count = convert(usize, load_u32(bytes.data + NsisEntries + 4));
+    var strings = convert(usize, load_u32(bytes.data + NsisStrings));
+    var languages = convert(usize, load_u32(bytes.data + NsisLanguages));
+    if entries > bytes.length || count > (bytes.length - entries) / NsisEntryBytes || strings > languages || languages > bytes.length {
+        return FormatError.Corrupt;
+    }
+    var script: NsisScript = {strings: span_slice(bytes, strings, languages), ..default};
+    var path: NsisPath = default;
+    defer { bytes_dispose(&script.folder.text); bytes_dispose(&script.before.text); bytes_dispose(&path.text); }
+    for (var i: usize = 0 .. count) {
+        var entry = bytes.data + entries + i * NsisEntryBytes;
+        var what = load_u32(entry);
+        var first = load_u32(entry + 4); var second = load_u32(entry + 8);
+        if what == NsisGoToFolder && second != 0 {
+            try nsis_path(&script, first, &path);
+            if !nsis_keep(&script.folder, &path) { return FormatError.OutOfMemory; }
+        } else if what == NsisSetVariable && first == NsisFolderBefore {
+            try nsis_path(&script, second, &path);
+            if !nsis_keep(&script.before, &path) { return FormatError.OutOfMemory; }
+        } else if what == NsisWriteFile {
+            try nsis_path(&script, second, &path);
+            if !path.inside { continue; }
+            var file: NsisFile = {at: load_u32(entry + 12), path: reader.paths.length};
+            if !vector_push(&reader.files, file) || !bytes_append(&reader.paths, path.text.data, path.text.length)
+                || !bytes_push(&reader.paths, 0) { return FormatError.OutOfMemory; }
+        }
+    }
+    var scratch = alloc(NsisFile, reader.files.length + 1); defer free(scratch);
+    if scratch == null { return FormatError.OutOfMemory; }
+    stable_sort(reader.files.data, scratch, reader.files.length);
+    return FormatError.None;
+}
+fn nsis_keep(to: NsisPath*, from: NsisPath*): bool {
+    to.inside = from.inside;
+    to.text.length = 0;
+    return bytes_append(&to.text, from.text.data, from.text.length);
+}
+
+// What the string that starts at this character means as a path.
+fn nsis_path(script: NsisScript*, character: u32, out: NsisPath*): FormatError {
+    var at = convert(usize, character);
+    out.text.length = 0;
+    out.inside = true;
+    var code: u32;
+    try nsis_character(script, at, &code);
+    // Without a variable at its start, it counts from the current folder.
+    if code != convert(u32, NsisCode.Variable) { try nsis_append(out, &script.folder); try nsis_code(out, b'/'); }
+    loop {
+        try nsis_character(script, at++, &code);
+        if code == 0 { break; }
+        if code > convert(u32, NsisCode.Literal) {
+            // Two halves of a character behind the first 65536.
+            if code >> 10 == 54 {
+                var low: u32;
+                try nsis_character(script, at++, &low);
+                if low >> 10 != 55 { return FormatError.Corrupt; }
+                code = 65536 + ((code & 1023) << 10 | (low & 1023));
+            }
+            try nsis_code(out, code == b'\\' ? b'/' : code);
+            continue;
+        }
+        var value: u32;
+        try nsis_character(script, at++, &value);
+        if code == convert(u32, NsisCode.Literal) { try nsis_code(out, value); continue; }
+        // The two bytes of a number have their highest bits set, so that none is zero.
+        var variable = value & 127 | (value >> 1 & 16256);
+        if code != convert(u32, NsisCode.Variable) { out.inside = false; }
+        else if variable == NsisFolder { try nsis_append(out, &script.folder); }
+        else if variable == NsisFolderBefore { try nsis_append(out, &script.before); }
+        else if variable != NsisInstallation { out.inside = false; }
+    }
+    if out.text.length != 0 && out.text.data[out.text.length - 1] == b'/' { out.text.length--; }
+    return FormatError.None;
+}
+fn nsis_character(script: NsisScript*, at: usize, out: u32*): FormatError {
+    if at >= script.strings.length / 2 { return FormatError.Corrupt; }
+    var bytes = script.strings.data + at * 2;
+    *out = convert(u32, bytes[0]) | convert(u32, bytes[1]) << 8;
+    return FormatError.None;
+}
+fn nsis_append(out: NsisPath*, path: NsisPath*): FormatError {
+    out.inside &&= path.inside;
+    return bytes_append(&out.text, path.text.data, path.text.length) ? FormatError.None : FormatError.OutOfMemory;
+}
+// The top folder has an empty path, so nothing starts with a slash.
+fn nsis_code(out: NsisPath*, code: u32): FormatError {
+    // A path cannot hold a zero, or only one half of a character.
+    if code == 0 || code >> 11 == 27 { return FormatError.Corrupt; }
+    if code == b'/' && (out.text.length == 0 || out.text.data[out.text.length - 1] == b'/') { return FormatError.None; }
+    return utf8_append(&out.text, code) ? FormatError.None : FormatError.OutOfMemory;
+}

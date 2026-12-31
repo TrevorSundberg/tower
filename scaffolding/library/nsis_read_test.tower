@@ -1,0 +1,124 @@
+import library.testing;
+import archive_cases;
+import byte_stream;
+import byte_stream_cases;
+import bytes;
+import bytes_types;
+import format_error;
+import lzma_decode;
+import nsis_read;
+import text_builder;
+import unaligned;
+
+// What makensis 3.09 wrote behind the program part for a script with these lines:
+//
+//     SetCompressor /SOLID lzma
+//     SetCompressorDictSize 1
+//     SetOutPath "$INSTDIR"
+//     File readme.txt
+//     File words.txt
+//     File /r tree                   same.txt with the bytes of words.txt, deep\deep.txt and
+//                                    the empty deep\nothing
+//     File "/oname=$PLUGINSDIR\page.txt" page.txt
+//     SetOutPath "$INSTDIR\caf$$ é\more"
+//     File last.txt
+//     File "/oname=$INSTDIR\top.txt" last.txt
+//     SetOutPath "$FONTS"
+//     File page.txt
+var NsisSample: u8* = "00000000efbeadde4e756c6c736f6674496e7374c6110000570300005d000010000063043c17bc0061a40053a977238e2de13fb28c8d987d62032f47dcfccace70c22f7ba07eaa7723df2ec545b3d5b2e5fd4e917753c680d3b7b7d8d018907cd480a098fe7d713c6a340706651128dd4ae4db9808237f308ee98558c6f4dc21d97261f6ae184ec3f0aed1a4ec9031627d25fa034519f39854f5555dc3a21a2f576be23564cc3c8e27f49d56c89365bf554a01eb5699e1dcab518ae9bab6dacc372ce6f593bca6fa771c08db9af94eaf0aa773055635f28b637f933865fc0f8ed364c12774a9fd5f1cccf1687d2a6738225596281b4fc73ccad6d22c6162aef917b5947006d31555428be690172f09793a9019b6d6e35520e0c7c9f12a6a66da94846ea05a56acf1e8e9bd51597ab09a8a6da53c5eb4c002b4e5eb113a62aa82f18abdd6df5751578c8150ee2d407b205a9f140401723b43558571c07c17903415977f473cbecfb555e9d5fd3c660790c5ece20fabca27622bb3b4278ab6d2047958cab7a8bc44aec3cf2cba5bf25c2543788e52184795f66195db32ccea5cfccb496eaf91ca45f6c637a27f6a31bfc5f0d230848427b3f705a02774189bf8758d67e85669d4ff36f8336fe983b97c2294c95ea735b88cdec93e661d87ea249c48acadda387cf163580299330c83dac836ed336cb0c34477c30455628af4fce451ef2fc756544c6a25df903db583db18ca1952c97b2a3cb23aa3ed79688bad123fdbf23a43aa225212d03cc7d3165462b222557144997e35811d96c5c3271a3bb3244562661a4ea871e3e47bc07af035ff857129f57477fdbc7aa798ebe4fea7f7034704364bf07721874b97fc283e8c3097fcd48f41c66d2f420d2c26ef667b893d62e449e5a89c6847ed1034c2ee287fa8f0e37489bcbf14ee5ffb055f1a17211031846778cd14e7ee3a5682056e590202f34c2d1780b25826e4b51d5846f2beb8eea06aaed73d56fbf463716dc43320f61d634157743c379c71ac1551d24eca3726c128f72c8f8376fa5a02c42644951328efee880d1ba238f953731044788948bc8697c8e1239eb5f582960ddcfb9855890fa5b97e11a75c84d9aae0bbd0399c0e5d54860d3e9b788ef11e4763d04dd37203b5c3e25b174db850e60aa359530a25e8444eccde164066569effff74a1d6e81a8cc47c";
+var NsisSampleList: u8* = "file readme.txt 2268432115\nfile words.txt 745945501\nsame tree/same.txt -> words.txt\nfile tree/deep/deep.txt 2475907165\nfile tree/deep/nothing 0\nfile caf$ é/more/last.txt 1255909792\nsame top.txt -> caf$ é/more/last.txt\n";
+var NsisSampleStart: usize = 1024;    // here it stands behind two blocks of zeros
+
+fn sample_installer(out: ByteBuffer*): void {
+    var rest: ByteBuffer = default; defer bytes_dispose(&rest);
+    stream_unhex(NsisSample, &rest);
+    for (var i: usize = 0 .. NsisSampleStart) { assert(bytes_push(out, 0)); }
+    assert(bytes_append(out, rest.data, rest.length));
+}
+fn sample_read(installer: ByteBuffer*, length: usize, log: ArchiveLog*): FormatError {
+    log.text.clear();
+    log.left = 0;
+    var input = byte_input(installer.data, length);
+    return nsis_read(&input, log.visitor());
+}
+test() {
+    var installer: ByteBuffer = default; var log: ArchiveLog = default;
+    defer { bytes_dispose(&installer); log.text.dispose(); }
+    sample_installer(&installer);
+    assert(sample_read(&installer, installer.length, &log) == FormatError.None);
+    archive_log_check(&log, NsisSampleList);
+    // Without any part of it, it is not complete. The last four bytes are a checksum of NSIS.
+    for (var cut: usize = 0; cut < installer.length - 4; cut += cut < NsisSampleStart ? 100 : 23) {
+        assert(sample_read(&installer, cut, &log) == (cut < NsisSampleStart + NsisHeader ? FormatError.BadSignature : FormatError.Truncated), "cut");
+    }
+    installer.data[NsisSampleStart + 28] = 128;
+    assert(sample_read(&installer, installer.length, &log) == FormatError.Unsupported, "packed in another way");
+    installer.data[NsisSampleStart + 28] = 93;
+    installer.data[NsisSampleStart + 20] ^= 1;
+    assert(sample_read(&installer, installer.length, &log) == FormatError.Corrupt, "another size of the script");
+}
+
+// The same from the unpacked data, `piece` bytes at a time.
+fn plain_append(context: void*, data: u8*, length: usize): FormatError {
+    return bytes_append(bits(ByteBuffer*, context), data, length) ? FormatError.None : FormatError.OutOfMemory;
+}
+fn plain_sample(out: ByteBuffer*): void {
+    var installer: ByteBuffer = default; defer bytes_dispose(&installer);
+    sample_installer(&installer);
+    var input = byte_input(installer.data + NsisSampleStart + NsisHeader, installer.length - NsisSampleStart - NsisHeader);
+    assert(lzma_decode_stream(&input, {lc: 3, lp: 0, pb: 2}, 1 << 20, LzmaUnknownSize, {context: out, write: plain_append}) == FormatError.None);
+}
+fn plain_read(plain: ByteBuffer*, piece: usize, log: ArchiveLog*): FormatError {
+    log.text.clear();
+    log.left = 0;
+    var reader: NsisReader = {visitor: log.visitor(), left: 4, script_size: load_u32(plain.data), ..default};
+    defer reader.dispose();
+    for (var at: usize = 0; at < plain.length; at += piece) {
+        var error = nsis_write(&reader, plain.data + at, plain.length - at < piece ? plain.length - at : piece);
+        if error != FormatError.None { return reader.done ? FormatError.None : error; }
+    }
+    return FormatError.Truncated;
+}
+test() {
+    var plain: ByteBuffer = default; var log: ArchiveLog = default;
+    defer { bytes_dispose(&plain); log.text.dispose(); }
+    plain_sample(&plain);
+    var pieces: usize[3] = {1, 7, plain.length};
+    foreach (var piece in &pieces) {
+        assert(plain_read(&plain, piece, &log) == FormatError.None);
+        archive_log_check(&log, NsisSampleList);
+    }
+    // Whatever stands in the instructions, the reader stays in its memory. A place outside of
+    // the script is an error.
+    var script = plain.data + 4;
+    var end = convert(usize, load_u32(script + NsisStrings));
+    for (var at: usize = 0; at < end; at += 4) {
+        var before = load_u32(script + at);
+        store_u32(script + at, 4294967295 - before);
+        var error = plain_read(&plain, plain.length, &log);
+        var place = at == NsisEntries || at == NsisEntries + 4 || at == NsisStrings || at == NsisLanguages;
+        assert(!place || error == FormatError.Corrupt, "a place outside of the script");
+        store_u32(script + at, before);
+    }
+}
+
+// One of the files gets a name with another first character, or another place.
+fn plain_change(file: u32, character: u32, place: u32, wanted: FormatError): void {
+    var plain: ByteBuffer = default; var log: ArchiveLog = default;
+    defer { bytes_dispose(&plain); log.text.dispose(); }
+    plain_sample(&plain);
+    var script = plain.data + 4;
+    var entry = script + convert(usize, load_u32(script + NsisEntries));
+    while load_u32(entry) != NsisWriteFile || file-- != 0 { entry += NsisEntryBytes; }
+    var name = script + convert(usize, load_u32(script + NsisStrings) + 2 * load_u32(entry + 8));
+    if character != 0 { name[0] = convert(u8, character & 255); name[1] = convert(u8, character >> 8); }
+    if place != 0 { store_u32(entry + 12, place); }
+    assert(plain_read(&plain, plain.length, &log) == wanted);
+}
+test() {
+    plain_change(0, b'x', 0, FormatError.None);
+    plain_change(0, 55357, 0, FormatError.Corrupt);   // the first half of a character, then none
+    plain_change(0, 56832, 0, FormatError.Corrupt);   // a second half alone
+    plain_change(1, 0, 1, FormatError.Corrupt);       // a file that starts inside of another one
+    plain_change(1, 0, 2147483647, FormatError.Truncated);
+}
