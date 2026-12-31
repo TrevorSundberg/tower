@@ -16,7 +16,8 @@ import library.vector;
 //     emulator_checks SYSTEM QEMU FIRMWARE KERNEL GUEST PROBE FOLDER
 //     emulator_checks SYSTEM USER_MODE_QEMU PROBE FOLDER
 //
-// FOLDER is an absolute path. Everything in it is replaced.
+// FOLDER is an absolute path. All files go into its folder `files`, which is gone afterwards if
+// everything passed.
 
 struct Trial {
     emulator: Emulator;
@@ -165,13 +166,13 @@ fn trouble(): void {
     run_words(&missing[0]);
     if trial.result.fault == null || !span_starts_with(trial.result.fault, "There is no ") { fail("a program that is not there", "nobody said so"); }
 }
-// The help of the processor is tried first, then QEMU alone.
+// A machine is tried first with the help of the processor, then with QEMU alone.
 fn no_machine(options: EmulatorOptions*): void {
     emulator_close(&trial.emulator);
-    options.kernel = at("missing");
+    if options.user != null { options.user = at("missing"); } else { options.kernel = at("missing"); }
     emulator_open(&trial.emulator, options);
     run("print");
-    if trial.result.fault == null || span_equal(trial.result.fault, "The emulator failed") || trial.emulator.helped {
+    if trial.result.fault == null || span_equal(trial.result.fault, "The emulator failed") || (options.user == null && trial.emulator.helped) {
         fail("a machine without a kernel", "ran, or nobody said why it did not");
     }
 }
@@ -189,8 +190,9 @@ fn emulator_checks(): i32 {
         return 2;
     }
     probe = words[count - 2];
-    trial.folder = words[count - 1];
-    if directory_create(trial.folder) != 0 { program_print("Cannot create the folder"); return 2; }
+    var files: TextBuilder = default; // stays until the program ends
+    trial.folder = files.text(words[count - 1]).text("/files").c_text();
+    if tree_remove(trial.folder) != 0 || directory_create(trial.folder) != 0 { program_print("Cannot empty the folder"); return 2; }
     var options: EmulatorOptions = {system: words[0], folder: trial.folder, ..default};
     if count == 4 { options.user = words[1]; }
     else { options.qemu = words[1]; options.firmware = words[2]; options.kernel = words[3]; options.guest = words[4]; }
@@ -203,6 +205,7 @@ fn emulator_checks(): i32 {
     trouble();
     no_machine(&options);
     emulator_close(&trial.emulator);
+    if tree_remove(trial.folder) != 0 { fail("cannot remove the folder", trial.folder); }
     program_print("PASS programs in the emulator");
     return 0;
 }

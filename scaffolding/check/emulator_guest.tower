@@ -69,14 +69,14 @@ fn fault(what: u8*, detail: u8*, error: i64): void {
 }
 
 // Every program gets a new root, so nothing of the one before is left.
-var Root: u8* = "/job";
+fn root(): u8* { return "/job"; }
 fn mount(source: u8*, target: u8*, kind: u8*, flags: i64, data: u8*): i64 {
     return system_call(SysMount, address(source), address(target), address(kind), flags, address(data), 0);
 }
 fn make_folder(path: u8*): i64 { return call(SysMakeFolderAt, Here, address(path), 493); }
 fn open_root(): void {
-    make_folder(Root);
-    if mount("tmpfs", Root, "tmpfs", 0, "size=100%,mode=755") < 0
+    make_folder(root());
+    if mount("tmpfs", root(), "tmpfs", 0, "size=100%,mode=755") < 0
         || make_folder("/job/dev") < 0 || make_folder("/job/proc") < 0 || make_folder("/job/tmp") < 0
         || mount("devtmpfs", "/job/dev", "devtmpfs", 0, "") < 0
         || mount("proc", "/job/proc", "proc", 0, "") < 0 { give_up("Cannot mount the root of a program\n"); }
@@ -84,14 +84,14 @@ fn open_root(): void {
 fn close_root(): void {
     call(SysUnmount, address("/job/dev"), 2, 0);
     call(SysUnmount, address("/job/proc"), 2, 0);
-    call(SysUnmount, address(Root), 2, 0); // MNT_DETACH
+    call(SysUnmount, address(root()), 2, 0); // MNT_DETACH
 }
 
 // The path below the root. The check sends absolute paths.
 struct GuestPath { text: u8[4096]; }
 fn receive_path(path: GuestPath*, count: usize): void {
     if count > 4000 { give_up("A path is too long\n"); }
-    copy(&path.text[0], Root, 4);
+    copy(&path.text[0], root(), 4);
     receive(&path.text[4], count);
     path.text[count + 4] = 0;
 }
@@ -159,7 +159,7 @@ fn start_program(input: i64, output: i64, error: i64): void {
     call(SysDuplicate, input, 0, 0);
     call(SysDuplicate, output, 1, 0);
     call(SysDuplicate, error, 2, 0);
-    var error = call(SysChangeRoot, address(Root), 0, 0);
+    var error = call(SysChangeRoot, address(root()), 0, 0);
     if error >= 0 { error = call(SysChangeFolder, address(&folder.text[4]), 0, 0); }
     if error >= 0 { error = call(SysExecute, address(arguments[0]), address(&arguments[0]), address(&environment[0])); }
     var message: Message;
@@ -309,7 +309,7 @@ fn serve(): void {
             EmulatorOrder.Argument => { add_string(&arguments[0], &argument_count, receive_string(count, "")); }
             EmulatorOrder.Environment => { add_string(&environment[0], &environment_count, receive_string(count, "")); }
             EmulatorOrder.Enter => { receive_path(&folder, count); make_parents(&folder); make_folder(&folder.text[0]); }
-            EmulatorOrder.Fetch => { add_string(&fetches[0], &fetch_count, receive_string(count, Root)); }
+            EmulatorOrder.Fetch => { add_string(&fetches[0], &fetch_count, receive_string(count, root())); }
             EmulatorOrder.Run => {
                 var run: EmulatorRun;
                 receive(bits(u8*, &run), sizeof(EmulatorRun));
