@@ -61,6 +61,11 @@ fn say_line(first: u8*, second: u8*, third: u8*): void {
     line.text(first).text(second).text(third).text("\n");
     say_bytes(line.buffer.data, line.buffer.length);
 }
+// A program that has crashed says nothing itself.
+fn say_ended(first: u8*, program: u8*, status: i32): void {
+    var line: TextBuilder = default; defer line.dispose();
+    say_line(first, program, line.text(" ended with status ").value(status).c_text());
+}
 
 // Starts Git on the private copy, or in `clone` on the user's files with an index of our own.
 // `name` is a file for its output.
@@ -438,8 +443,9 @@ fn own_table(check: Check*, state: u8*, tree: u8*): i32 {
     var words: u8*[3] = {program, state, null};
     var options: ProcessOptions = default;
     var rows: Rows = {reading: true, ..default};
-    if run_captured(&words[0], &options, output, &rows.bytes) == 0 && rows.table(check) { return 0; }
-    say_line("The program with the rows of this check failed: ", program, "");
+    status = run_captured(&words[0], &options, output, &rows.bytes);
+    if status == 0 && rows.table(check) { return 0; }
+    say_ended("The program with the rows of this check failed: ", program, status);
     say_bytes(rows.bytes.data, rows.bytes.length);
     return 2;
 }
@@ -490,7 +496,8 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
         0 => { return place.copy == null || copy_made(place) ? TreeVerdict.Passed : TreeVerdict.Stopped; }
         3 => { return TreeVerdict.Moved; }
         1 => { return TreeVerdict.Failed; }
-        _ => { return TreeVerdict.Stopped; }
+        2 => { return TreeVerdict.Stopped; }
+        _ => { say_ended("The check program failed: ", program, inner.status); return TreeVerdict.Stopped; }
     }
 }
 

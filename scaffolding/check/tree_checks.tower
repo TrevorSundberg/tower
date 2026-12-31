@@ -303,7 +303,9 @@ fn check_repairs(tester: Tester*): void {
     tester.put("/scaffolding/check/table.tower", "broken");
     tester.run(null, null, 1, "FAILED table program: exit status 1\na mistake");
     tester.put("/scaffolding/check/table.tower", ""); tester.put("/table.txt", "none");
-    tester.run(null, null, 2, "The program with the rows of this check failed\nno table");
+    tester.run(null, null, 2, "The program with the rows of this check failed: \n ended with status 2\nno table");
+    tester.put("/table.txt", "crash");
+    tester.run(null, null, 2, "The check program failed: \n ended with status 77");
     tester.put("/table.txt", "nothing");
     tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
     // An older or newer program has prepared the files, and starts the check program of these.
@@ -356,7 +358,11 @@ fn tree_checks(): i32 {
     for (var i: usize = 0; program_argument(i, &word); i++) { add_text(&words, check_copy({data: word.data, length: word.length})); }
     var group = words.length == 0 ? "" : words.data[0];
     if group == "child" && words.length > 2 { return child(&words); }
-    if group == "--inside" { return check_inside(&words, own_table); }
+    if group == "--inside" {
+        var text: ByteBuffer = default;
+        if words.length > 2 && get_file(plain_text(words.data[1], "/files/table.txt"), &text) && text.data == "crash" { return 77; }
+        return check_inside(&words, own_table);
+    }
     if span_ends_with(group, ".tower") { return compile(&words); }
     if words.length == 1 && group != "files" { return print_small_table(group); }
     if group == "files" {
