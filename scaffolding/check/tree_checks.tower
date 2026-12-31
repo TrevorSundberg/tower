@@ -50,7 +50,7 @@ fn child(words: vector(u8*)*): i32 {
         platform_write(1, text.data, text.length);
         return 0;
     }
-    if word == "write" { print_text("wrote"); return put_file(path, "x") ? 0 : 3; }
+    if word == "write" { print_text("wrote"); return put_file(path, "x") && (words.length < 4 || put_file(words.data[3], "x")) ? 0 : 3; }
     if word == "wait" {
         // Says that it runs, and goes on when it may.
         put_file(plain_text(path, "-runs"), "");
@@ -84,7 +84,10 @@ fn small_table(check: Check*, state: u8*): bool {
     step(check, {name: "t/b", run: "{first} child read {repo}/sub/b.txt", shows: "text", ..default});
     var text: ByteBuffer = default; defer bytes_dispose(&text);
     if !get_file(filled(check, null, "{repo}/table.txt"), &text) { return true; }
-    if text.data == "spoil" { step(check, {name: "t/spoil", run: "{first} child write {repo}/sub/new.txt", shows: "wrote", ..default}); }
+    if text.data == "spoil" {
+        step(check, {name: "t/spoil", run: "{first} child write {repo}/sub/new.txt {build}/x", shows: "wrote", makes: "x", ..default});
+        step(check, {name: "t/later", run: "{first} child read {build}/x", shows: "x", ..default});
+    }
     if text.data == "wait" { step(check, {name: "t/wait", run: "{first} child wait {state}/../go", shows: "waited", ..default}); }
     if text.data == "stop" {
         step(check, {name: "t/2", run: "{first} child read {build}/x", shows: "x", ..default});
@@ -236,13 +239,13 @@ fn check_edits(tester: Tester*): void {
 // What happens when somebody writes into the private copy, or another version has prepared it.
 fn check_repairs(tester: Tester*): void {
     new_repository(tester);
-    // A step that writes into the files under test. Nothing of that run counts.
-    tester.put("/a.txt", "text 3");
+    // A step that writes into the files under test. It and what runs after it doesn't count. What
+    // had passed before that may be offered to the other clones already, if the check took long.
     tester.put("/table.txt", "spoil");
-    tester.run(null, null, 1, "FAILED: a step wrote into {repo}\nsub/new.txt (new), while this ran: \nt/spoil\nFAILED: 2 steps ran, 1 result was still valid");
+    tester.run(null, null, 1, "FAILED: a step wrote into {repo}\nsub/new.txt (new), while this ran: \nt/spoil\nFAILED: 2 steps ran, 2 results were still valid");
     assert(!file_exists(tester.kept("/files/sub/new.txt")), "it is gone again");
-    tester.run(null, null, 1, "FAILED: a step wrote into {repo}\nFAILED: 2 steps ran, 1 result was still valid. ");
-    tester.put("/table.txt", "nothing");
+    tester.run(null, null, 1, "FAILED: a step wrote into {repo}\nFAILED: 2 steps ran, 2 results were still valid. ");
+    tester.put("/a.txt", "text 3"); tester.put("/table.txt", "nothing");
     tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");
     // Somebody else who writes into the private copy.
     assert(put_file(tester.kept("/files/a.txt"), "text 4") && file_remove(tester.kept("/files/sub/b.txt")) == 0, "change the private copy");
