@@ -287,7 +287,7 @@ fn compiler_tests(check: Check*): void {
         {name: "function bodies", words: "bodies", shows: "Resumable bodies: 1/2/4/8-worker canonical/execution and serial/parallel diagnostic order passed.", ..default},
         {name: "queries", words: "query-smoke", shows: "Query smoke: serial/threaded 32/64-bit staging, lazy dependencies and resumable phase readiness passed.", ..default},
         {name: "limit of generic code", words: "generic-quota", shows: "Generic quota: 32/64 workers1/4 exact limit, call trace, retained/fresh execution and zero owners passed.", ..default},
-        {name: "wrong types", words: "type-errors", shows: "Type query errors: body continuation, canonical reparse and focused failures/cycles passed.", ..default},
+        {name: "wrong types in function bodies", words: "body-type-errors", shows: "Type query errors: body continuation, canonical reparse and focused failures/cycles passed.", ..default},
         {name: "imported names", words: "imported-alias", shows: "Imported alias: expected execution and canonical output passed.", ..default},
         {name: "numbers as arguments", words: "integer-arguments all", shows: "Unary numeric arguments: ordinary interpretation, captures, bounds, contextual widths and canonical results pass", ..default},
         {name: "loops in modules", words: "module-loop-queries", shows: "Module loop queries: exact bool/capture/cycle errors and offsets, terminal ownership at 32/64 bits and workers 1/4 passed.", ..default},
@@ -299,14 +299,25 @@ fn compiler_tests(check: Check*): void {
         var line: TextBuilder = default; defer line.dispose();
         line.text("{build}/workers/compiler{exe} {scaffolding} ").text(suite.words);
         step(check, {name: "workers/compiler: {suite}", run: line_text(&line),
-            shows: suite.shows, silent: suite.shows == null, fails: suite.fails, threads: 4, memory: 1200, ..default});
+            shows: suite.shows, silent: suite.shows == null, fails: suite.fails, memory: 1200, ..default});
     }
+    // The wrong programs of tests/nominal_wrapper_checks.tower.
+    var wrong: u64 = 51; var wrong_at_once: u64 = 9;
+    set_number(check, "cases", wrong);
+    for (var first: u64 = 0; first < wrong; first += wrong_at_once) {
+        var end = first + wrong_at_once;
+        set_number(check, "from-case", first); set_number(check, "to-case", (end < wrong ? end : wrong) - 1);
+        step(check, {name: "workers/compiler: wrong types {from-case} to {to-case}", run: "{build}/workers/compiler{exe} {scaffolding} nominal-wrappers {from-case} {to-case}",
+            shows: "Nominal wrapper and conversion diagnostics {from-case} to {to-case} of {cases} passed at both target widths with one and four workers.", memory: 1200, ..default});
+    }
+    step(check, {name: "workers/compiler: wrong types with numbers", run: "{build}/workers/compiler{exe} {scaffolding} numeric-wrappers",
+        shows: "Numeric-only wrappers: 28 exact failure/offset, runtime-demand and joined ownership checks passed.", memory: 1200, ..default});
     // All cases of tests/semantic_lifecycle_checks.tower, a few at a time because each takes seconds.
     var cases: u64 = 42; var at_once: u64 = 3;
     for (var first: u64 = 0; first < cases; first += at_once) {
         set_number(check, "from-case", first); set_number(check, "to-case", first + at_once - 1);
         step(check, {name: "workers/compiler: lifecycle {from-case} to {to-case}", run: "{build}/workers/compiler{exe} {scaffolding} lifecycle {from-case} {to-case}",
-            shows: "Lifecycle case {to-case} complete: 32/64-bit, workers 1/4", threads: 4, memory: 1200, ..default});
+            shows: "Lifecycle case {to-case} complete: 32/64-bit, workers 1/4", memory: 1200, ..default});
     }
     set_number(check, "cases", cases);
     step(check, {name: "workers/compiler: no other lifecycle cases", run: "{build}/workers/compiler{exe} {scaffolding} lifecycle {cases}",

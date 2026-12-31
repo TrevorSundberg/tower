@@ -1,6 +1,7 @@
 import tower;
 import frontend_units;
 import frontend_units_memory;
+import .library.text_builder;
 import .library.vector;
 import .library.work_budget;
 
@@ -9,7 +10,11 @@ extern fn frontend_modules_source_location(environment: void*, offset: usize, lo
 
 struct WrapperFailure { path: u8*; message: u8*; site: u8*; }
 
-fn nominal_wrapper_errors(root: u8*): void {
+fn nominal_wrapper_errors(root: u8*): void { units_check(nominal_wrapper_range(root, 0, maxof(u32)), "Nominal wrapper cases"); }
+
+// The cases from one number to another. Each compiles four times, which takes seconds, so the
+// check runs a few of them at a time. It returns false if there is no case with the first number.
+fn nominal_wrapper_range(root: u8*, first: u32, last: u32): bool {
     var cases: WrapperFailure[51] = {
         {"/tests/semantic_invalid/implicit_ambiguous_box.tower", "Ambiguous implicit conversion from box(i32) to i32", "packet;"},
         {"/tests/semantic_invalid/implicit_missing_size.tower", "Expected i32, got Size", "size);"},
@@ -60,11 +65,19 @@ fn nominal_wrapper_errors(root: u8*): void {
         {"/tests/semantic_invalid/swizzle_store_value.tower", "Expected lanes2(i32), got lanes2(u32)", "u;"},
         {"/tests/semantic_invalid/swizzle_update_repeat.tower", "'yy' repeats one", "yy +="},
         {"/tests/semantic_invalid/swizzle_update_width.tower", "Expected lanes2(i32), got lanes3(i32)", "p.xyx"},
-        {"/tests/semantic_invalid/swizzle_update_operator.tower", "'lanes2_multiply' does not", "*="},
+        {"/tests/semantic_invalid/swizzle_update_operator.tower", "'Pair_multiply' does not", "*="},
         {"/tests/operator_inputs/stride_large.tower", "Stride padding exceeds 1048576 array elements", "strided(u32, 4194312)"}
     };
-    nominal_wrapper_failures(root, &cases[0], countof(cases));
-    puts("Nominal wrapper and conversion diagnostics passed at both target widths with one and four workers.");
+    var count = countof(cases);
+    if first >= count || first > last { return false; }
+    var end = last < count ? convert(usize, last) + 1 : count;
+    nominal_wrapper_failures(root, &cases[first], end - first);
+    var passed: TextBuilder = default; defer passed.dispose();
+    passed.format("Nominal wrapper and conversion diagnostics {} to {} of {} passed at both target widths with one and four workers.");
+    passed.value(first).value(end - 1).value(count);
+    units_check(passed.ok(), "Nominal wrapper receipt");
+    puts(passed.c_text());
+    return true;
 }
 
 fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): void {
@@ -90,9 +103,10 @@ fn nominal_wrapper_failures(root: u8*, cases: WrapperFailure*, count: usize): vo
                 units_check(units_source(batch, 1, root, failure.path, source.data, strlen(source.data)), "Nominal wrapper failure source");
                 while !frontend_units_step(batch, true) {}
                 var error = frontend_units_error(batch);
-                if strstr(error, failure.message) == null { puts(error); }
-                units_check(frontend_units_failed(batch) == 1 && frontend_units_program(batch, 1) == null
-                    && strstr(error, failure.message) != null, "Nominal wrapper rejects without publishing partial execution");
+                var refused = frontend_units_failed(batch) == 1 && frontend_units_program(batch, 1) == null
+                    && strstr(error, failure.message) != null;
+                if !refused { puts(failure.path); puts(error); }
+                units_check(refused, "Nominal wrapper rejects without publishing partial execution");
                 var offset = frontend_units_error_offset(batch);
                 if failure.site != null {
                     var local: usize = 0;

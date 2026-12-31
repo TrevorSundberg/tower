@@ -1,4 +1,7 @@
 import tower;
-import library.float_vectors;
-var p: vec(i32, 2) = {5, 7};
-p.xy *= p;
+struct Pair { x: i32; y: i32; }
+fn Pair_swizzle2(p: Pair, first: usize, second: usize): Pair { return p; }
+fn Pair_swizzle2_store(p: Pair*, value: Pair, first: usize, second: usize): void { }
+fn Pair_multiply(left: i32, right: Pair): Pair { return right; }
+var p: Pair = {5, 7};
+p.yx *= p;
