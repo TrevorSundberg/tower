@@ -11,6 +11,7 @@ import library.computer;
 import library.crc32;
 import library.file_system;
 import library.file_tree;
+import library.gzip;
 import library.libc;
 import library.program;
 import library.sha256;
@@ -127,6 +128,17 @@ fn unpack_checks(): void {
     unpack_case(BoxGzip, "box/run=bin/x box/lib/ box/second=y", "bin/x 3001459388*\nbox/lib/deep/text.txt 1839368043\nbox/lib/same 3001459388*\ny 3001459388*\n");
     unpack_case(BoxGzip, "box/empty", "box/empty 0\n");
 
+    // A kernel stands somewhere in a program that unpacks it.
+    var data: ByteBuffer = default; var packed: ByteBuffer = default; defer { bytes_dispose(&data); bytes_dispose(&packed); }
+    assert(gzip_compress("kernel", 6, &packed));
+    var header: u8[40] = default;
+    copy(&header[0], "MZ", 2); copy(&header[4], "zimg", 4); header[8] = 40; header[12] = convert(u8, packed.length); copy(&header[24], "gzip", 4);
+    assert(bytes_append(&data, &header[0], sizeof(header)) && bytes_append(&data, packed.data, packed.length) && bytes_append(&data, "more", 4));
+    var problem: TextBuilder = default; defer problem.dispose();
+    assert(unpack_words(&data, "kernel=linux", &problem) && files_are("box", "linux 1574083243\n"), "a kernel");
+    data.data[24] = b'x';
+    unpack_fails(&data, "", "Cannot unpack archive: unsupported format variant");
+
     // Nothing leaves the folder, whatever an archive contains.
     tar_fails("../outside", b'0', "x", "", "This name is not safe: ../outside: nothing may leave the folder");
     tar_fails("b/../../outside", b'0', "x", "", "This name is not safe: b/../../outside: nothing may leave the folder");
@@ -141,7 +153,7 @@ fn unpack_checks(): void {
     tar_fails("b", b'2', "a", "b", "A link leads to a file that was not unpacked: b: a");
     tar_fails("b", b'6', "", "", "This is no file or folder: b: take it out of the list");
     tar_fails("b", b'0', "x", "a c/", "There is no c/ in archive");
-    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    data.length = 0;
     unpack_fails(&data, "", "Cannot unpack archive: data ends early");
     var page = "This is a page with an error message, as servers like to send them.\n";
     for (var i = 0 .. 10) { assert(bytes_append(&data, page, strlen(page))); }

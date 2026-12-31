@@ -12,14 +12,15 @@ import library.gzip_decode;
 import library.nsis_read;
 import library.tar_read;
 import library.text_builder;
+import library.unaligned;
 import library.vector;
 import library.xz_decode;
 import library.zip_read;
 import library.zstd_decode;
 
 // Unpacks an archive file into a folder: tar, alone or with gzip, xz or Zstandard, ZIP, the
-// packages of Alpine, conda and Debian, and installers for Windows that NSIS wrote, which never
-// run. The contents pass through memory in pieces.
+// packages of Alpine, conda and Debian, installers for Windows that NSIS wrote, which never run,
+// and Linux kernels that unpack themselves. The contents pass through memory in pieces.
 //
 // Everything stays in the folder: a name that leads elsewhere, or that means something else
 // on another system, is an error. Links become second names of the file that they lead to,
@@ -56,6 +57,7 @@ fn unpack(archive: u8*, folder: u8*, keep: ArchiveKeep*, problem: TextBuilder*):
     }
     var storage: ByteStorage = {context: &opened, size: size, read: unpack_read};
     var error = unpack_any(&storage, {context: &state, entry: unpack_entry, data: unpack_data});
+    if error == FormatError.None && state.file != null { error = FormatError.Truncated; }
     if error == FormatError.Stopped && opened.error != 0 { return unpack_problem(problem, "Cannot read ", archive, file_error_text(opened.error)); }
     if error == FormatError.Stopped { return false; }
     if error != FormatError.None { return unpack_problem(problem, "Cannot unpack ", archive, format_error_text(error)); }
@@ -86,6 +88,7 @@ fn unpack_any(storage: ByteStorage*, visitor: ArchiveVisitor): FormatError {
     try storage.load(0, &start[0], storage.size < sizeof(start) ? convert(usize, storage.size) : sizeof(start));
     if span_equal({data: &start[0], length: 8}, "!<arch>\n") { return unpack_debian(storage, visitor); }
     if start[0] == b'P' && start[1] == b'K' { return unpack_zip(storage, visitor); }
+    if span_equal({data: &start[4], length: 4}, "zimg") { return unpack_kernel(storage, visitor); }
     if start[0] == b'M' && start[1] == b'Z' { return unpack_installer({storage: storage, end: storage.size, ..default}, visitor); }
     return unpack_tar({storage: storage, end: storage.size, ..default}, visitor);
 }
@@ -93,6 +96,22 @@ fn unpack_installer(section: ByteSection, visitor: ArchiveVisitor): FormatError 
     var input: ByteInput = default; defer input.dispose();
     try input.open(section.source());
     return nsis_read(&input, visitor);
+}
+// A Linux kernel for arm64 that unpacks itself when UEFI starts it, see zboot-header.S of Linux.
+// The one inside is the file "kernel" here.
+fn unpack_kernel(storage: ByteStorage*, visitor: ArchiveVisitor): FormatError {
+    var header: u8[28];
+    try storage.load(0, &header[0], sizeof(header));
+    if !span_equal({data: &header[24], length: 4}, "gzip") { return FormatError.Unsupported; }
+    var section: ByteSection = {storage: storage, at: convert(u64, load_u32(&header[8])), ..default};
+    section.end = section.at + convert(u64, load_u32(&header[12]));
+    // The last thing in gzip is how many bytes come out.
+    try storage.load(section.end - 4, &header[0], 4);
+    var entry: ArchiveEntry = {path: "kernel", size: convert(u64, load_u32(&header[0])), kind: ArchiveKind.File, ..default};
+    try visitor.entry(visitor.context, &entry);
+    var input: ByteInput = default; defer input.dispose();
+    try input.open(section.source());
+    return gzip_decode(&input, {context: visitor.context, write: visitor.data});
 }
 fn unpack_tar(section: ByteSection, visitor: ArchiveVisitor): FormatError {
     var input: ByteInput = default; var tar: TarReader = {visitor: visitor, ..default};
