@@ -1929,11 +1929,11 @@ while it computes the value, for example `var Table: Steps = comptime(build());`
 A function can return relocated pointer data instead, for example
 `fn names(): u8** { return comptime(make_names()); }`.
 
-A program and the interpreter still execute each initializer where it is
-declared, so the order of startup effects does not change. The stages run
-only when one source is compiled with `--library`, which replaces those
-statements with the stages' bytes. Inputs given with `--unit` keep the
-previous rule.
+The entry program and the interpreter execute each initializer where it
+is declared, preserving startup order. The compiler stores initial bytes
+when compiling with `--library` and for additional sources passed with
+`--unit` in ordinary builds. Stronghold keeps its existing restrictions
+on staged storage.
 
 The stage expression reports an address that cannot be relocated. That
 includes a local of the finished evaluation, freed storage, an address

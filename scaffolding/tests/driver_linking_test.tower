@@ -2,6 +2,7 @@ import library.testing;
 import driver_linking;
 import driver;
 import driver_differentials;
+import driver_codegen_policies;
 import driver_platform_api;
 import driver_target_cases;
 import .host.driver_support;
@@ -70,6 +71,41 @@ fn link_native_archive(context: DriverLinking*): void {
     driver_linking_execute("native-linking", linked);
 }
 
+fn link_wasi_units(context: DriverLinking*, node: u8*, host: u8*): void {
+    // The pointer crosses the unit boundary so all four results have to be stored.
+    var entry: u8*[6] = {
+        "import tower; import library.simd128; import embedded.note;",
+        "extern fn sample(values: i32*): i32;",
+        "var values: i32[4] = {1, 2, 3, 4};",
+        "var flag = sample(&values[0]);",
+        "if values[0] != 3 || values[1] != 4 || values[2] != 5 || values[3] != 6 { trap(\"Incorrect vector lanes\", 1); }",
+        "print(flag); print(convert(i32, length())); print(simd128_enabled() ? 1 : 0);" };
+    var unit: u8*[5] = {
+        "import tower; import library.simd128; import embedded.note;",
+        "export fn sample(values: i32*): i32 {",
+        "    var delta = i32x4_splat(convert(i32, length()));",
+        "    v128_store(values, i32x4_add(v128_load(values), delta));",
+        "    return simd128_enabled() ? 1 : 0; }" };
+    driver_policies_fixture("lanes.tower", &entry[0], countof(entry));
+    driver_policies_fixture("vectors.tower", &unit[0], countof(unit));
+    driver_check(driver_write_file("lanes.txt", "OK", 2), "shared text input");
+
+    var output = "lanes.wasm";
+    var run: DriverArguments = default; driver_arguments_init(&run); defer driver_arguments_dispose(&run);
+    driver_argument(&run, "", node); driver_argument(&run, "", host); driver_argument(&run, "", output);
+    // i32x4.add is 0xfd followed by the unsigned LEB128 encoding of 174.
+    var add: u8[3] = {0xfd, 174, 0x01};
+    var features: u8*[2] = {"+simd128,-simd128", "-simd128,+simd128"};
+    for (var i = 0 .. countof(features)) {
+        var options: u8*[6] = {"--unit", "vectors.tower", "--embed-text", "note=lanes.txt", "--target-features", features[i]};
+        driver_platform_remove(output);
+        driver_check(driver_policies_target(context.compiler.compiler, "lanes.tower", "wasm32-wasip1", null,
+            output, &options[0], countof(options)) == 0, features[i]);
+        driver_check(driver_policies_contains(output, &add[0], countof(add)) == (i != 0), "i32x4.add follows the last SIMD flag");
+        link_checked_command(&run, i == 0 ? "0\n2\n0\n" : "1\n2\n1\n");
+    }
+}
+
 fn link_wasm_archive(context: DriverLinking*): void {
     // build-wasm already produces this real archive for browser ABI tests.
     // Consume it explicitly instead of building the same fixture a second time.
@@ -108,6 +144,7 @@ fn link_wasm_archive(context: DriverLinking*): void {
     driver_argument(&args, "", host.data);
     driver_argument(&args, "", "memory-wasi.wasm");
     link_checked_command(&args, driver_target_output(DriverTargetCase.Memory));
+    link_wasi_units(&builtin, node.data, host.data);
 }
 
 fn link_separate_object(context: DriverLinking*): void {

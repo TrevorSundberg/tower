@@ -82,6 +82,7 @@ var ModuleCacheEntries: usize = 16;
 struct ModuleAlias {
     name: vector(u8);
     path: vector(u8);
+    dependency: vector(u8);
 }
 
 struct ModuleGrammar {
@@ -102,6 +103,7 @@ struct ModuleEnvironment {
     target_simd128: bool;
     anchor: void*;
     inputs: vector(ModuleInput);
+    shared_inputs: ModuleEnvironment*;
     aliases: vector(ModuleAlias);
     entry: vector(u8);
     library: vector(u8);
@@ -432,6 +434,9 @@ export fn frontend_modules_source(environment: ModuleEnvironment*, name: u8*, te
 
 fn module_registered_input(environment: ModuleEnvironment*, path: u8*): ModuleInput* {
     foreach (var &input in &environment.inputs) { if module_equal(path, input.name.data) { return input; } }
+    if environment.shared_inputs != null {
+        foreach (var &input in &environment.shared_inputs.inputs) { if module_equal(path, input.name.data) { return input; } }
+    }
     return null;
 }
 
@@ -460,6 +465,15 @@ export fn frontend_modules_read_with(environment: ModuleEnvironment*, context: v
     reader: function(u32, void*, u8*, vector(u8)*)): void {
     environment.read_context = context;
     environment.read_input = reader;
+}
+
+// A source-only environment contains immutable aliases and inputs. The caller
+// keeps it alive until every borrowing environment has joined its workers.
+export fn frontend_modules_borrow_inputs(environment: ModuleEnvironment*, inputs: ModuleEnvironment*): void {
+    foreach (var &alias in &inputs.aliases) {
+        frontend_modules_builtin_input(environment, alias.name.data, alias.path.data, alias.dependency.data);
+    }
+    environment.shared_inputs = inputs;
 }
 
 // Install before dispatch and clear after join. Path and counted bytes are
@@ -618,7 +632,7 @@ fn module_complete_result(module: FrontendModule*): bool {
             module_clone_memory(graph);
             return false;
         }
-        var name = module.source.name.data;
+        var name = module_generated_input(graph.environment, module.source.name.data) ?? module.source.name.data;
         var length = syntax_text_length(name);
         var needed = length + 1;
         var dependency = alloc(u8, needed);
@@ -899,9 +913,15 @@ fn module_candidate(base: u8*, name: u8*, literal: bool, result: vector(u8)*): b
 
 // Host-selected builtin paths are explicit inputs, and retain their real provenance.
 export fn frontend_modules_builtin(environment: ModuleEnvironment*, name: u8*, path: u8*): void {
+    frontend_modules_builtin_input(environment, name, path, null);
+}
+
+// Generated modules can have an identity distinct from their on-disk input.
+export fn frontend_modules_builtin_input(environment: ModuleEnvironment*, name: u8*, path: u8*, dependency: u8*): void {
     var alias: ModuleAlias = default;
     module_require(node_text_set(&alias.name, name));
     module_require(module_path(path, &alias.path));
+    if dependency != null { module_require(module_path(dependency, &alias.dependency)); }
     var count = environment.aliases.length + 1;
     module_require(environment.aliases.reserve(count));
     copy(&environment.aliases.data[environment.aliases.length], &alias, sizeof(ModuleAlias));
@@ -922,6 +942,17 @@ fn module_alias(environment: ModuleEnvironment*, name: u8*, path: vector(u8)*): 
             return true;
         }
     }
+}
+
+fn module_generated_input(environment: ModuleEnvironment*, path: u8*): u8* {
+    environment = environment.fixture_parent ?? environment;
+    var i = environment.aliases.length;
+    while i != 0 {
+        i--;
+        var alias = &environment.aliases.data[i];
+        if alias.dependency.data != null && module_equal(path, alias.path.data) { return alias.dependency.data; }
+    }
+    return null;
 }
 
 fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vector(u8)*, text: vector(u8)*): u32 {
@@ -947,7 +978,10 @@ fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vecto
         length = last;
     }
     module_require(bytes_assign_text(&base, parent.source.name.data, length));
-    var ok = module_candidate(base.data, name, literal, path);
+    // Virtual files have no disk siblings. In particular, a resource named
+    // tower must never satisfy the wrapper's own import of the language.
+    var ok = module_generated_input(parent.graph.environment, parent.source.name.data) == null
+        && module_candidate(base.data, name, literal, path);
     var status = ModuleMissing;
     if ok {
         status = module_read(parent.graph.environment, path.data, text);
@@ -1181,7 +1215,7 @@ export fn frontend_fixture_snapshot(parent: ModuleEnvironment*, selection: TestF
         snapshot.large_programs = parent.large_programs;
         for (var i: usize = 0 .. parent.aliases.length) {
             var alias = &parent.aliases.data[i];
-            frontend_modules_builtin(snapshot, alias.name.data, alias.path.data);
+            frontend_modules_builtin_input(snapshot, alias.name.data, alias.path.data, alias.dependency.data);
         }
         foreach (var &range in &parent.ranges) {
             ok = snapshot.ranges.push(*range);
@@ -1704,6 +1738,11 @@ export fn frontend_module_finish(module: FrontendModule*): void {
     }
     for (var i: usize = 0 .. pending.length) {
         var current = pending.data[i];
+        var input = module_generated_input(graph.environment, current.source.name.data);
+        if input != null {
+            module_fail(module, "A dynamic import cannot reload embedded text. Import it in the static caller and pass its data instead. File ", input);
+            return;
+        }
         if !graph.environment.script_files.push(current.source) { module_clone_memory(graph); return; }
         syntax_source_retain(current.source);
         foreach (var child in &current.dependencies) {
@@ -2096,6 +2135,7 @@ export fn frontend_modules_destroy(environment: ModuleEnvironment*): void {
     for(; i != environment.aliases.length; i++) {
         vector_dispose(&environment.aliases.data[i].name);
         vector_dispose(&environment.aliases.data[i].path);
+        vector_dispose(&environment.aliases.data[i].dependency);
     }
     environment.aliases.dispose();
     environment.entry.dispose();

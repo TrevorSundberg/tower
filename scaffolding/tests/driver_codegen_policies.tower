@@ -667,6 +667,11 @@ fn driver_policies_embedded_text(compiler: u8*): void {
     driver_policies_text(path, payload, true);
     driver_test_read("driver text.d", "driver-notice.txt", false);
     driver_test_read("driver text.d", "empty\\ file.txt", false);
+    var live: u8*[2] = { "import tower;", "import dynamic \"driver text.tower\" as live;" };
+    driver_policies_fixture("driver reload.tower", &live[0], countof(live));
+    driver_check(driver_policies_target(compiler, "driver reload.tower", "x86_64-unknown-linux-gnu", null,
+        "driver reload", &args[0], 4) == 1, "a reload dependency needs a runtime source");
+    driver_test_read("driver stderr.txt", "A dynamic import cannot reload embedded text", false);
     driver_check(driver_policies_compile(compiler, source, "llvm", "driver-notice.txt", &args[0], 4) == 1, "protect text input");
     driver_test_read("driver-notice.txt", payload, true);
     args[3] = "notice=empty file.txt";

@@ -92,11 +92,12 @@ extern fn LLVMVectorType(element: void*, count: u32): void*;
 
 // Both targets receive identical IR. The portable target must split the
 // eight-lane add, while a target with AVX2 can use a single YMM instruction.
-fn backend_test_cpu_add(cpu: u8*, wide: bool): bool {
+fn backend_test_cpu_add(cpu: u8*, wide: bool, features: u8*): bool {
     var triple: u8* = "x86_64-unknown-linux-gnu";
     var b = backend_open_codegen_cpu(triple, BackendCodegen.Default, cpu);
     defer backend_close(b);
     if b == null || b.error.length != 0 || b.pointer_bytes != 8 { return false; }
+    if features != null && !backend_set_target_features(b, features) { return false; }
     var lanes = LLVMVectorType(b.i32, 8);
     var args: void*[2] = {lanes, lanes};
     var f = LLVMAddFunction(b.module, "add_lanes", LLVMFunctionType(lanes, &args[0], 2, 0));
@@ -124,7 +125,8 @@ fn backend_test_cpu_profile(): bool {
         && backend_cpu_profile("armv7-unknown-linux-gnueabihf","x86-sse2") == null
         && backend_cpu_profile("thumbv7m-none-eabi","armv7-neon") == null
         && backend_cpu_profile("x86_64-pc-windows-msvc","x86-sse2") == null
-        && backend_test_cpu_add("generic", false) && backend_test_cpu_add("skylake", true);
+        && backend_test_cpu_add("generic", false, null) && backend_test_cpu_add("skylake", true, null)
+        && backend_test_cpu_add("skylake", true, "+popcnt");
 }
 
 fn backend_test_link_argument(link: BackendLink*, wanted: u8*): bool {

@@ -9,6 +9,7 @@ import driver_platform;
 import driver_request;
 import driver_link;
 import driver_depfile;
+import driver_embedded_text;
 import script_package;
 import driver_paths;
 import driver_timing;
@@ -28,6 +29,9 @@ extern fn frontend_units_create_adaptive(count: usize, budget: usize, retained_b
     profile: u64, bedrock: u8*, foundation: u8*, library: u8*): void*;
 extern fn frontend_units_source(batch: void*, ordinal: usize, path: u8*, text: u8*, length: usize): bool;
 extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
+extern fn frontend_units_static_storage(batch: void*, ordinal: usize): bool;
+extern fn frontend_modules_set_target_simd128(environment: void*, value: bool): void;
+extern fn frontend_modules_borrow_inputs(environment: void*, inputs: void*): void;
 extern fn frontend_units_step(batch: void*, wait: bool): bool;
 extern fn frontend_units_program(batch: void*, ordinal: usize): SemanticProgram*;
 extern fn sem_name(node: FoundationNode*): u8*;
@@ -47,6 +51,7 @@ extern fn backend_link_symbol(backend: void*, index: usize, external: bool*, exp
 extern fn backend_units_link_only(batch: void*): bool;
 extern fn backend_units_set_numeric_semantics(batch: void*, mode: NumericSemantics): bool;
 extern fn backend_units_set_cpu(batch: void*, cpu: u8*): bool;
+extern fn backend_units_set_target_features(batch: void*, features: u8*): bool;
 extern fn backend_units_step(batch: void*, wait: bool): bool;
 extern fn backend_units_failed(batch: void*): usize;
 extern fn backend_units_cancelled(batch: void*): bool;
@@ -189,6 +194,13 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     if target == null { driver_error("Unable to allocate target description", ""); return 1; }
     defer backend_close(target);
     if backend_error(target)[0] != 0 { driver_error("", backend_error(target)); return 1; }
+    // Report invalid features before a worker failure can cancel a sibling.
+    if options.target_features[0] != 0 && !backend_set_target_features(target, options.target_features) {
+        driver_error("", backend_error(target)); return 1;
+    }
+    // Read and escape each file once. The shared inputs outlive all unit workers.
+    var embedded: void* = null;
+    defer { if embedded != null { frontend_modules_destroy(embedded); } }
     var batch: DriverUnits = default;
     defer driver_units_close(&batch);
     if !vector_reserve(&batch.inputs, count) || !vector_reserve(&batch.objects, count - 1) {
@@ -214,9 +226,15 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     // A fresh request owns revision one; target width is an explicit profile
     // input. No cross-request cache or host-dependent evaluation is introduced.
     var width = backend_pointer_bytes(target);
+    var simd = backend_simd128_target(target, options.target_features);
     batch.frontend = frontend_units_create_adaptive(count, budget, options.unit_retained_bytes, width, 1, convert(u64, width),
         request.text[DriverBedrockText].data, request.text[DriverFoundationText].data, request.root);
     if batch.frontend == null { driver_error("Unable to create compilation units: check --unit-retained-bytes and allocation capacity", ""); return 1; }
+    if options.embedded_text_count != 0 {
+        embedded = frontend_modules_create();
+        if embedded == null { driver_error("Cannot allocate embedded text inputs", ""); return 1; }
+        if !driver_embed_texts(embedded, options) { return 1; }
+    }
     for (var i: usize = 0; i < count; i++) {
         var input = &batch.inputs.data[i];
         var path = driver_units_path(options, i);
@@ -233,7 +251,13 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
             }
             driver_error("Cannot snapshot unit (check --unit-retained-bytes, allocation capacity and NUL bytes): ", path); return 1;
         }
-        driver_request_configure_modules(request, frontend_units_environment(batch.frontend, i + 1), absolute.data);
+        var environment = frontend_units_environment(batch.frontend, i + 1);
+        driver_request_configure_modules(request, environment, absolute.data);
+        frontend_modules_set_target_simd128(environment, simd);
+        if i != 0 && !options.stronghold && !frontend_units_static_storage(batch.frontend, i + 1) {
+            driver_error("Cannot configure library storage for ", path); return 1;
+        }
+        if embedded != null { frontend_modules_borrow_inputs(environment, embedded); }
     }
     if options.stronghold {
         // No backend can consume or discard a program before the entire
@@ -256,6 +280,7 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
         driver_error("Stronghold cannot isolate unit symbols before dispatch.", ""); return 1;
     }
     if !backend_units_set_cpu(batch.backend, options.cpu)
+        || !backend_units_set_target_features(batch.backend, options.target_features)
         || !backend_units_set_numeric_semantics(batch.backend, options.numeric_semantics) {
         driver_error("Cannot configure backend code-generation options for compilation units", ""); return 1;
     }

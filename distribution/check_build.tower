@@ -72,13 +72,16 @@ fn smoke_build(): void {
     compile[17] = null;
     command(&compile[0]);
     var link: u8*[_] = {"/usr/bin/env", "node", "tower/lib/host.mjs", "checks/library.tower",
-        "--link", "data.o", "-o", "program", null, null, null};
+        "--link", "data.o", "-o", "program", null, null, null, null, null};
     command(&link[0]);
     check_program("42\n");
     link[4] = "--unit";
     link[5] = "checks/data.tower";
     link[8] = "--embed-text";
     link[9] = "note=some text";
+    // A resource named tower must not shadow the wrapper's language import.
+    link[10] = "--embed-text";
+    link[11] = "tower=checks/data.tower";
     command(&link[0]);
     check_program("5\n");
 

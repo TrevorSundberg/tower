@@ -493,9 +493,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         driver_error("--define applies to the compilation, interpretation or test of one source; remove it from this request", "");
         return 1;
     }
-    if options.embedded_text_count != 0 && (options.unit_count != 0 || options.link_executable || options.check_format
+    if options.embedded_text_count != 0 && (options.link_executable || options.check_format
         || driver_same(options.emit, "source") || options.test_mode == DriverTestMode.ListFiles || options.test_state[0] != 0) {
-        driver_error("--embed-text needs one Tower source to compile, interpret or test", "");
+        driver_error("--embed-text needs Tower source to compile, interpret or test", "");
         return 1;
     }
     if options.unit_retained_policy && options.unit_count == 0 {

@@ -5,6 +5,10 @@ import context;
 import foreign_symbol;
 import text;
 import codegen_types;
+import .library.vector;
+
+extern fn LLVMGetTargetMachineCPU(machine: void*): u8*;
+extern fn LLVMGetTargetMachineFeatureString(machine: void*): u8*;
 
 // Target selection is explicit. Never derive program layout from the compiler host.
 export fn backend_open(triple: u8*): Backend* {
@@ -258,7 +262,21 @@ export fn backend_set_target_features(b: Backend*, features: u8*): bool {
         }
         var relocation_pic: u32 = 2;
         var code_model_default: u32 = 0;
-        var machine = LLVMCreateTargetMachine(target, triple, "generic", features, convert(u32, b.codegen), relocation_pic, code_model_default);
+        // Features refine the chosen CPU and its tuning flags in every unit.
+        var cpu = LLVMGetTargetMachineCPU(b.machine);
+        var initial = LLVMGetTargetMachineFeatureString(b.machine);
+        defer LLVMDisposeMessage(cpu);
+        defer LLVMDisposeMessage(initial);
+        var combined: vector(u8) = default;
+        defer combined.dispose();
+        if initial[0] != 0 {
+            if !backend_text(&combined, initial) || !backend_text(&combined, ",") || !backend_text(&combined, features) {
+                backend_fail(b, "Unable to combine CPU and target features");
+                return false;
+            }
+            features = combined.data;
+        }
+        var machine = LLVMCreateTargetMachine(target, triple, cpu, features, convert(u32, b.codegen), relocation_pic, code_model_default);
         if machine == null {
             backend_fail(b, "Unable to create LLVM target with the requested features");
             return false;

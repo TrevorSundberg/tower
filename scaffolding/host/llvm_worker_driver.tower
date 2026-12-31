@@ -15,8 +15,6 @@ import .library.byte_span;
 import .library.bytes_types;
 import .library.bytes_interface;
 
-extern fn frontend_modules_source(environment: void*, path: u8*, text: u8*, length: usize): bool;
-extern fn frontend_modules_builtin(environment: void*, name: u8*, path: u8*): void;
 extern fn frontend_modules_define(environment: void*, values: u8**, count: usize): void;
 extern fn frontend_modules_defined(environment: void*, values: u8***, count: usize*): void;
 extern fn frontend_modules_allow_large(environment: void*): void;
@@ -25,21 +23,10 @@ extern fn llvm_worker_driver_request(text: u8*, length: usize, environment: void
 fn llvm_driver_embed(environment: void*, argument: u8*): bool {
     var split = driver_embedded_name_length(argument);
     var data = argument + split + 1;
-    var name: ByteBuffer = default;
-    var path: ByteBuffer = default;
     var source: ByteBuffer = default;
-    defer {
-        bytes_dispose(&source);
-        bytes_dispose(&path);
-        bytes_dispose(&name);
-    }
-    if !embedded_literal(&name, "embedded/") || !bytes_append(&name, argument, split)
-        || !embedded_literal(&path, ".tower/") || !bytes_append(&path, name.data, name.length)
-        || !embedded_literal(&path, ".tower") || !bytes_push(&name, 0) || !bytes_push(&path, 0)
-        || !driver_embedded_source(&source, data, text_length(data))
-        || !frontend_modules_source(environment, path.data, source.data, source.length) { return false; }
-    frontend_modules_builtin(environment, name.data, path.data);
-    return true;
+    defer bytes_dispose(&source);
+    return driver_embedded_source(&source, data, text_length(data))
+        && driver_embedded_register(environment, argument, split, &source, null);
 }
 
 // The host sends file contents in the --embed-text argument. Keep that

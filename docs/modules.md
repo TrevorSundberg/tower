@@ -253,7 +253,7 @@ its options change.
 ## Embedding a text file
 
 Use `--embed-text NAME=path` to import the contents of a UTF-8 file
-when building, interpreting or testing one source. The path is relative
+when building, interpreting or testing Tower source. The path is relative
 to the compiler's working directory unless it is absolute.
 
 ```tower
@@ -274,12 +274,44 @@ other bytes are preserved. Empty files work. Invalid UTF-8 and NUL
 bytes are errors. The compiler's 8 MiB source limit applies to both
 the input file and the in-memory module after escaping its text.
 
+For an executable, supply the file once. The entry and every [additional
+unit](compiler-services.md#concurrent-compilation-units) can import it.
+For example, `main.tower` can print the text and ask another unit for its
+byte count.
+
+```tower
+import tower;
+import embedded.notice as notice;
+extern fn notice_size(): i32;
+
+print(notice.data());
+print(notice_size());
+```
+
+In `size.tower`, import the same name and export the function.
+
+```tower
+import tower;
+import embedded.notice as notice;
+
+export fn notice_size(): i32 { return convert(i32, notice.length()); }
+```
+
+```sh
+tower main.tower --unit size.tower --embed-text notice=assets/notice.txt --depfile app.d -o app
+```
+
 Repeat the option with a different simple identifier for each file.
-Each imported file keeps its original path for dependency tracking.
-There is no generated source file to maintain. Changing the option
-itself requires rebuilding, as with `--define`. The option cannot be
-used with `--unit`, `--test-affected`, source formatting, test
-inventory or an already compiled package.
+The embedded module has its own identity, so you can also import the
+same file as Tower source. Each unit's depfile rule lists the original
+path of each file it imports. Changing the option itself requires
+rebuilding, as with `--define`. The option is unavailable with
+`--test-affected`, source formatting, test inventory, link-only requests
+or an already compiled package.
+
+A dynamically reloaded module reads its dependencies from disk. If it
+needs embedded text, import the resource in the static caller and pass
+the bytes and length to the reloaded function.
 
 ## Module scopes and aliases
 

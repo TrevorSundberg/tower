@@ -79,6 +79,7 @@ struct BackendUnits {
     own_budget: WorkBudget;
     target: WorkBuffer;
     cpu: u8*;
+    features: u8*;
     count: usize;
     join: usize;
     completed: usize;
@@ -157,6 +158,7 @@ fn backend_unit_execute(payload: void*): void {
         job.resource_error = "Cannot isolate checked unit symbols"; return;
     }
     if !backend_set_float_lowering(job.backend, batch.float_lowering) { return; }
+    if batch.features != null && !backend_set_target_features(job.backend, batch.features) { return; }
     if !backend_retain_ir(job.backend, !batch.discard_ir) {
         job.resource_error = "Cannot configure fresh backend IR retention"; return;
     }
@@ -381,6 +383,13 @@ export fn backend_units_set_numeric_semantics(batch: BackendUnits*, semantics: N
 export fn backend_units_set_float_lowering(batch: BackendUnits*, mode: FloatLowering): bool {
     if batch == null || batch.started || batch.finished { return false; }
     batch.float_lowering = mode;
+    return true;
+}
+
+// Borrow the driver's immutable feature list through batch completion.
+export fn backend_units_set_target_features(batch: BackendUnits*, features: u8*): bool {
+    if batch == null || batch.started || batch.finished || features == null { return false; }
+    batch.features = features;
     return true;
 }
 

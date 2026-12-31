@@ -836,9 +836,7 @@ export fn driver_compile(options: DriverOptions*, resources: u8*, timing: Driver
         driver_error("--embed-text needs Tower source before packaging ", options.source);
         return 1;
     }
-    for (var i = 0 .. options.embedded_text_count) {
-        if !driver_embed_text(request.modules, options, options.embedded_texts[i]) { return 1; }
-    }
+    if !driver_embed_texts(request.modules, options) { return 1; }
     if options.test_mode == DriverTestMode.ListFiles { return driver_test_inventory(request); }
     state.request = request;
     state.timing = timing;

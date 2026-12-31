@@ -357,6 +357,13 @@ whole-batch success. Check `backend_units_failed`, `backend_units_error` and
 Before dispatch, `backend_units_library(batch, ordinal, library)` may override
 the default entry-point policy for a unit. `backend_units_error_offset` supplies
 the selected backend failure's source offset.
+
+For library initializers, call `frontend_units_static_storage(frontend, ordinal)`
+before attaching a backend or starting the frontend. Set each environment's
+compile-time SIMD query with `frontend_modules_set_target_simd128` before
+dispatch. `backend_units_set_target_features(batch, features)` borrows the
+matching LLVM feature string through batch completion.
+
 Streaming backends inherit that same declared-byte cap. Their copied target text
 reserves capacity before allocation; LLVM exposes object length only after its
 foreign allocation returns. The coordinator obtains a retained-output receipt
@@ -432,10 +439,25 @@ The native CLI accepts independent library units alongside its entry source:
 tower main.tower --unit math.tower --unit data.tower --jobs 4 -o app --depfile app.d
 ```
 
-Each `--unit` is a separate compilation boundary, connected by ordinary exported
-and external functions. Imports within each unit retain their normal semantics;
-this is not shared import deduplication across units. The frontend and backend
-batches use the services above with one total worker budget; `--jobs` also sets
+Each `--unit` compiles separately and connects to the entry through exported
+and external functions. The entry runs its initializers at startup. In ordinary
+Tower builds, additional units follow the [library initialization
+rules](tower.md#module-variables-in-a-library). The compiler can evaluate
+eligible array and struct initializers and store the initial bytes in the
+object. An initializer that needs runtime code still fails in a library.
+Stronghold keeps its separate checks and skips this optional evaluation.
+
+The native driver reads and escapes each
+[`--embed-text` input](modules.md#embedding-a-text-file) once before dispatch.
+Each unit resolves its own imports against the same immutable text.
+`--define` still requires a single source.
+
+The driver checks `--target-features` before dispatch and passes the same
+list to LLVM for every unit. On wasm32 the last SIMD setting wins. With
+`--target-features -simd128,+simd128`, `simd128_enabled()` from
+`library.simd128` returns true in the entry and all additional units.
+
+The frontend and backend batches share one worker budget. `--jobs` also sets
 the world budget for ordinary single-unit invocations. Omitted budgets use host
 capacity. All units must compile successfully before linking. Failures select
 the earliest unit in input order, and depfiles include each unit's imports.

@@ -75,6 +75,7 @@ extern fn frontend_modules_reset_compilation(environment: void*): void;
 extern fn frontend_modules_bind_world_result(environment: void*, world: void*): WorkBudgetError;
 
 extern fn frontend_modules_configure(environment: void*, source: u8*, library: u8*): void;
+extern fn frontend_modules_target_simd128(modules: void*): bool;
 
 extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
 
@@ -117,6 +118,7 @@ struct FrontendUnit {
     mode: u32;
     success: bool;
     configured: bool;
+    static_storage: bool;
     execution: WorkReservation;
 }
 
@@ -238,6 +240,8 @@ fn frontend_unit_compile(job: FrontendUnit*): void {
         return;
     }
     semantic_initialize(&job.program, root, batch.width);
+    job.program.static_storage = job.static_storage;
+    job.program.target_simd128 = frontend_modules_target_simd128(job.modules);
     var source: FrontendSource;
     source.data = job.source.storage.data;
     source.length = job.source.length;
@@ -484,6 +488,15 @@ export fn frontend_units_source(batch: FrontendUnits*, ordinal: usize, path: u8*
     if !frontend_units_snapshot(batch, &inputs[0], countof(inputs)) { return false; }
     frontend_modules_configure(job.modules, job.path.storage.data, batch.library.storage.data);
     job.configured = true;
+    return true;
+}
+
+// The driver determines which programs are compiled as libraries.
+export fn frontend_units_static_storage(batch: FrontendUnits*, ordinal: usize): bool {
+    if batch.started || batch.finished || batch.borrowed { return false; }
+    var job = frontend_units_job(batch, ordinal);
+    if job is null { return false; }
+    job.static_storage = true;
     return true;
 }
 

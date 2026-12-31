@@ -4,9 +4,26 @@ import .library.bytes_types;
 import .library.bytes_interface;
 
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+extern fn frontend_modules_source(environment: void*, path: u8*, text: u8*, length: usize): bool;
+extern fn frontend_modules_builtin_input(environment: void*, name: u8*, path: u8*, dependency: u8*): void;
 
 fn embedded_literal(out: ByteBuffer*, text: ByteSpan): bool {
     return bytes_append(out, text.data, text.length);
+}
+
+// The same file may also be imported as Tower source. Give its text wrapper
+// a separate module identity and keep the real path for native depfiles.
+fn driver_embedded_register(environment: void*, argument: u8*, split: usize, source: ByteBuffer*, dependency: u8*): bool {
+    var name: ByteBuffer = default;
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    defer bytes_dispose(&path);
+    if !embedded_literal(&name, "embedded/") || !bytes_append(&name, argument, split)
+        || !embedded_literal(&path, ".tower/") || !bytes_append(&path, name.data, name.length)
+        || !embedded_literal(&path, ".tower") || !bytes_push(&name, 0) || !bytes_push(&path, 0)
+        || !frontend_modules_source(environment, path.data, source.data, source.length) { return false; }
+    frontend_modules_builtin_input(environment, name.data, path.data, dependency ?? path.data);
+    return true;
 }
 
 // The file is an explicit compiler input. No file access is available to
