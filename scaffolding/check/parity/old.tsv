@@ -323,11 +323,115 @@ tower-lr-analysis: LR comparison	native language
 tower-lr-analysis-direct-tree-jobs-4	native language	2.77		3
 tower-lr-analysis-owner-jobs-4	native language	7.56		29
 tower-row-pool	native language	0.01
-not listed yet: address	address
-not listed yet: thread	thread
-not listed yet: bootstrap comparison	bootstrap comparison
-not listed yet: commit hook checks	commit hook checks
-not listed yet: IDE reactor tests	IDE reactor tests
+build-bootstrap.sh: SHA-256 of the checked-in compiler and its files	inputs
+setup-wasi.sh: SHA-256 of the WASI SDK	inputs
+npm ci: the locked packages of the Playground	inputs
+tower-backend-tests: address sanitizer with leak check	address
+tower-work-tests: address sanitizer with leak check	address
+tower-entity-page-reuse-tests: address sanitizer with leak check	address
+tower-lr-work-tests: alias-type-queries, address sanitizer with leak check	address
+tower-work-tests: thread sanitizer	thread
+tower-entity-page-reuse-tests: thread sanitizer	thread
+tower-lr-work-tests: alias-type-queries, thread sanitizer	thread
+verify_release --compare: utf8-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: utf8-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
+verify_release --compare: utf8-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: utf8-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: bytes-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: bytes-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
+verify_release --compare: bytes-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: bytes-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: entities-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: entities-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
+verify_release --compare: entities-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: entities-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: parser-nodes-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: parser-nodes-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
+verify_release --compare: parser-nodes-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: parser-nodes-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: host-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: host-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
+verify_release --compare: host-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: host-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: interpreter-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: interpreter-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
+verify_release --compare: interpreter-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: interpreter-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: semantics-wasm32-unknown-unknown, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: semantics-wasm32-unknown-unknown, only allowed foreign names	bootstrap comparison
+verify_release --compare: semantics-aarch64-apple-darwin, both compilers write the same object and IR	bootstrap comparison
+verify_release --compare: semantics-aarch64-apple-darwin, only allowed foreign names	bootstrap comparison
+verify_release --compare: a changed foundation file changes the language	bootstrap comparison
+verify_release --compare: a missing foundation file is an error	bootstrap comparison
+test-precommit-gate.py: test_external_program_cannot_replace_local_browser_gate	commit hook checks
+test-precommit-gate.py: test_exact_jenkins_receipt	commit hook checks
+test-precommit-gate.py: test_other_computers_use_a_container_and_their_own_checks	commit hook checks
+test-ide.mjs: completion: builtin and type definitions	IDE reactor tests
+test-ide.mjs: completion: recovered scopes and forward globals	IDE reactor tests
+test-ide.mjs: completion: syntax properties	IDE reactor tests
+test-ide.mjs: completion: checked node properties and shadowing	IDE reactor tests
+test-ide.mjs: completion: named syntax captures	IDE reactor tests
+test-ide.mjs: completion: quoted syntax captures	IDE reactor tests
+test-ide.mjs: completion: typed member declarations	IDE reactor tests
+test-ide.mjs: completion: methods after a receiver	IDE reactor tests
+test-ide.mjs: completion: nominal enums	IDE reactor tests
+test-ide.mjs: completion: imported declarations and argument roles	IDE reactor tests
+test-ide.mjs: completion: imported generic registry	IDE reactor tests
+test-ide.mjs: completion: LR lookahead inside calls	IDE reactor tests
+test-ide.mjs: completion: expected types and declaration holes	IDE reactor tests
+test-ide.mjs: completion: inferred and nested field receivers	IDE reactor tests
+test-ide.mjs: completion: Tower control flow and lexical scopes	IDE reactor tests
+test-ide.mjs: completion: for header visibility and expected types	IDE reactor tests
+test-ide.mjs: completion: Foundation control operations	IDE reactor tests
+test-ide.mjs: completion: shadowing, address and pointer load	IDE reactor tests
+test-ide.mjs: completion: builtin argument roles	IDE reactor tests
+test-ide.mjs: completion: incremental grammar and lexer declarations	IDE reactor tests
+test-ide.mjs: completion: suffix recovery and nested unfinished blocks	IDE reactor tests
+test-ide.mjs: completion: unfinished signatures and loop context	IDE reactor tests
+test-ide.mjs: completion: opaque tokens and presentation styles	IDE reactor tests
+test-ide.mjs: completion: grammar references and UTF-8 byte positions	IDE reactor tests
+test-ide.mjs: completion: temporary query lifetimes and invalid UTF-8 boundaries	IDE reactor tests
+test-ide.mjs: hover: lexical shadowing, parameters and inferred locals	IDE reactor tests
+test-ide.mjs: hover: canonical functions and return descriptions	IDE reactor tests
+test-ide.mjs: hover: resolved type arguments before and after errors	IDE reactor tests
+test-ide.mjs: hover: builtin, pointer and imported type-use metadata	IDE reactor tests
+test-ide.mjs: hover: source punctuation shares checked entity ownership	IDE reactor tests
+test-ide.mjs: hover: renamed keyword and delimiter syntax	IDE reactor tests
+test-ide.mjs: hover: control flow has descriptions without invented types	IDE reactor tests
+test-ide.mjs: hover: uninstantiated symbolic signatures and parameters	IDE reactor tests
+test-ide.mjs: hover: specializations preserve symbolic definition identity	IDE reactor tests
+test-ide.mjs: hover: type function source bindings and dependent docs	IDE reactor tests
+test-ide.mjs: hover: dependent annotations, shadowing and explicit widths	IDE reactor tests
+test-ide.mjs: hover: renamed generic declaration captures	IDE reactor tests
+test-ide.mjs: hover: distinct concrete type-function layouts	IDE reactor tests
+test-ide.mjs: hover: template field paths, operators and indexed elements	IDE reactor tests
+test-ide.mjs: hover: forward symbolic constructors and inferred locals	IDE reactor tests
+test-ide.mjs: hover: ambiguous shapes and invalid concrete operations stay unresolved	IDE reactor tests
+test-ide.mjs: hover: imported template fields and target layouts	IDE reactor tests
+test-ide.mjs: hover: pointer stores retain element types and reject array dereference	IDE reactor tests
+test-ide.mjs: hover: checked members, pointers and nominal layouts	IDE reactor tests
+test-ide.mjs: hover: imported bindings keep declaration ownership	IDE reactor tests
+test-ide.mjs: hover: imported field follows edits through two type aliases	IDE reactor tests
+test-ide.mjs: hover: dotted imports retain distinct segment entities	IDE reactor tests
+test-ide.mjs: hover: enum declarations and accesses	IDE reactor tests
+test-ide.mjs: hover: explicit target widths and invalid input	IDE reactor tests
+test-ide.mjs: hover: partial diagnostics and changed types	IDE reactor tests
+test-ide.mjs: hover: method calls	IDE reactor tests
+test-ide.mjs: hover: grammar baselines retain entity metadata	IDE reactor tests
+test-ide.mjs: hover: increment grammar references and replacement roles	IDE reactor tests
+test-ide.mjs: hover: token metadata, exclusions, repetitions and alternatives	IDE reactor tests
+test-ide.mjs: hover: grammar revision snapshots and pending references	IDE reactor tests
+test-ide.mjs: hover: nested replacement roles, captures and lifetime	IDE reactor tests
+test-ide.mjs: hover: complete Bedrock, Foundation wrapper and grammar files	IDE reactor tests
+test-ide.mjs: hover: imports are module descriptions	IDE reactor tests
+test-ide.mjs: hover: syntax-only captures follow actual rules across overrides	IDE reactor tests
+test-ide.mjs: hover: imported grammar terminal captures and selected alternatives	IDE reactor tests
+test-ide.mjs: hover: shared replacement categories and delayed activation	IDE reactor tests
+test-ide.mjs: hover: generated function, declaration and return roles	IDE reactor tests
+test-ide.mjs: hover: repeated inspection releases temporary entities	IDE reactor tests
+test-ide.mjs: hover: attached local and imported documentation	IDE reactor tests
+test-ide.mjs: hover: Templates docs and symbolic metadata survive errors	IDE reactor tests
+test-ide.mjs: hover: failed named layouts remain unavailable	IDE reactor tests
 not listed yet: linker handoffs	linker handoffs
 not listed yet: site packaging	site packaging
 not listed yet: language checks	language checks
@@ -337,10 +441,803 @@ not listed yet: Windows and Apple package handoffs	Windows and Apple package han
 not listed yet: temporal opcode differential tests	temporal opcode differential tests
 not listed yet: native link checks	native link checks
 not listed yet: target link checks	target link checks
-not listed yet: Node tests	Node tests
+backend-worlds.test.mjs: backend source requests retain their explicit ECS world	Node tests
+bedrock.test.mjs: foundation inherits bedrock without redeclaring any of its definitions	Node tests
+bedrock.test.mjs: shared bedrock whitespace, comments and identifiers affect declarations and ordinary code	Node tests
+bedrock.test.mjs: shared grammar rules can be referenced, extended and replaced without a reserved prefix	Node tests
+bedrock.test.mjs: local overrides preserve inherited bindings in other sessions and canonical grammar names round trip	Node tests
+bedrock.test.mjs: quoted capture names use shared Identifier decoding and survive template formatting	Node tests
+bedrock.test.mjs: bedrock extends the immutable native seed and round trips through the common formatter	Node tests
+bedrock.test.mjs: foundation declaration formatting preserves grammar and is stable	Node tests
+bedrock.test.mjs: formatting retains declaration order, replace versus extend, holes and comments	Node tests
+bedrock.test.mjs: bedrock keyword edits affect following declarations, foundation and source without mutating the seed	Node tests
+bedrock.test.mjs: bedrock name tokens affect its following grammar names and downstream source	Node tests
+bedrock.test.mjs: every file installs token, trivia and declaration-reader edits at the same boundary	Node tests
+bedrock.test.mjs: bedrock installation is atomic, validates semantic captures and is idempotent	Node tests
+bedrock.test.mjs: import grammar edits must preserve path segments, prefixes and declaration names	Node tests
+bedrock.test.mjs: parent import grammar cannot drop the parent/segments roles	Node tests
+bytecode.test.mjs: Tower package preparation owns independent verified execution sessions	Node tests
+bytecode.test.mjs: prepared and loaded package handles retain their own diagnostic source map	Node tests
+bytecode.test.mjs: .towerbc v1 round trip, target layout and deterministic cache 4	Node tests
+bytecode.test.mjs: .towerbc v1 round trip, target layout and deterministic cache 8	Node tests
+bytecode.test.mjs: untrusted packages validate bounds, versions, checksums and actual code before executing	Node tests
+bytecode.test.mjs: canonical packages preserve checked handles across custom grammar installation	Node tests
+c-source.test.mjs: C consumes the same entities, preserves comments, strips on request and releases storage	Node tests
+c-source.test.mjs: LLVM optimization carries comments through compilable foundation and C	Node tests
+c-source.test.mjs: increment replacements preserve every example comment in raw and optimized C	Node tests
+c-source.test.mjs: foreign C++ names diagnose instead of producing invalid C	Node tests
+c-source.test.mjs: C ABI signatures retain signed parameters and return types	Node tests
+c-source.test.mjs: bulk comment indexing keeps declaration associations and canonical order	Node tests
+comparison.test.mjs: comparison waits for both terminal results and includes observable traps and truncation	Node tests
+compiler-bytes.test.mjs: compiler byte buffers share target layouts and interpreter/LLVM semantics	Node tests
+compiler-bytes.test.mjs: the browser compiler owns its source using the compiled Tower buffer exports	Node tests
+compiler-bytes.test.mjs: source resets retain grammar provenance and formatting	Node tests
+compiler-semantics.test.mjs: Tower semantic compiler preserves layouts, bindings, templates, and Foundation round trips	Node tests
+compiler-semantics.test.mjs: Tower language_control agrees across graph, fast, LLVM and Foundation text	Node tests
+compiler-semantics.test.mjs: Tower language_collections agrees across graph, fast, LLVM and Foundation text	Node tests
+compiler-semantics.test.mjs: Tower language_enums agrees across graph, fast, LLVM and Foundation text	Node tests
+compiler-semantics.test.mjs: Tower work_schedule_matrix agrees across graph, fast, LLVM and Foundation text	Node tests
+compiler-semantics.test.mjs: Tower compiler_batch agrees across graph, fast, LLVM and Foundation text	Node tests
+compiler-semantics.test.mjs: Tower backend_popcount agrees across graph, fast, LLVM and Foundation text	Node tests
+compiler-semantics.test.mjs: Tower backend_stack agrees across graph, fast, LLVM and Foundation text	Node tests
+compiler-semantics.test.mjs: Tower backend_import_constants agrees across graph, fast, LLVM and Foundation text	Node tests
+compiler-semantics.test.mjs: Tower semantic diagnostics agree between interpreter and LLVM entry points	Node tests
+compiler-semantics.test.mjs: Tower-generated deep layout dependencies compile without recursive traversal	Node tests
+compiler-semantics.test.mjs: Tower control-flow parser rejects incomplete and unbraced bodies	Node tests
+compiler-threads.test.mjs: compiler checks observe shared memory growth without refreshing unchanged views	Node tests
+compiler-threads.test.mjs: the Tower pool overlaps four distinct Wasm threads and reuses their jobs	Node tests
+compiler-threads.test.mjs: a joined pthread returns its physical slot before the next four-lane pool	Node tests
+compiler-threads.test.mjs: a worker trap interrupts a blocked coordinator through shared failure state	Node tests
+compiler-threads.test.mjs: declaration, body checking, lowering and staging are deterministic at 1/2/4/8 workers	Node tests
+compiler-utf8.test.mjs: the browser compiler links the Tower codec, with Unicode and malformed-input agreement	Node tests
+compiler-utf8.test.mjs: the compiler can recompile its own codec into standalone Wasm without runtime imports	Node tests
+compiler-utf8.test.mjs: the same Tower utility executes in the interpreter and LLVM, including canonical round trips	Node tests
+compiler-workers.test.mjs: real compiler workers preserve Tower fixture objects and publication order	Node tests
+compiler-workers.test.mjs: generic inference is isolated per ECS world and deterministic across compiler workers	Node tests
+compiler-workers.test.mjs: compiler cancellation terminates children and cannot publish partial artifacts	Node tests
+compiler-workers.test.mjs: inferred staged dependencies are isolated across compiler worlds	Node tests
+compiler-workers.test.mjs: parallel diagnostics select source order and publish no failed build objects	Node tests
+compiler-workers.test.mjs: an earlier Tower failure cancels a worker whose later receipt never arrives	Node tests
+compiler-workers.test.mjs: the dense Tower batch kernel vectorizes on native targets without changing baseline Wasm	Node tests
+compiler-workers.test.mjs: borrowed iteration remains deterministic across independently owned compiler worlds	Node tests
+compiler_object_budget.test.mjs: first-edit objects use full backing buffers and may exactly fill the transfer budget	Node tests
+compiletime.test.mjs: signature-only generic queries do not clone unused body descendants (portable)	Node tests
+compiletime.test.mjs: signature-only generic queries do not clone unused body descendants (LLVM)	Node tests
+compiletime.test.mjs: demanded generic body copies retain the node budget and reject execution (portable)	Node tests
+compiletime.test.mjs: demanded generic body copies retain the node budget and reject execution (LLVM)	Node tests
+compiletime.test.mjs: decltype preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: decltype preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: decltype_expressions preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: decltype_expressions preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: declaration_continuations preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: declaration_continuations preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: declaration_inference preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: declaration_inference preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: declaration_operands preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: declaration_operands preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: enum_expressions preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: enum_expressions preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: decltype_headers preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: decltype_headers preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: decltype_layout preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: decltype_layout preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: decltype_generic_headers preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: decltype_generic_headers preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: decltype_type_fields preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: decltype_type_fields preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: decltype_aggregate preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: decltype_aggregate preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: decltype_lazy_body preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: decltype_lazy_body preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: body_continuation preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: body_continuation preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: comptime preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: comptime preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: comptime_flow preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: comptime_flow preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: comptime_capture_values preserves types and behavior through Foundation and interpreters (portable)	Node tests
+compiletime.test.mjs: comptime_capture_values preserves types and behavior through Foundation and LLVM (LLVM)	Node tests
+compiletime.test.mjs: decltype_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_header_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_header_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_parameter_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_parameter_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_parameter_field_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_parameter_field_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_field_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_field_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_generic_header_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_generic_header_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_layout_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_layout_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_type_field_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_type_field_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_aggregate_operator reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_aggregate_operator reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: aggregate_inferred_copy reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: aggregate_inferred_copy reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_body_runtime reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_body_runtime reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_body_comptime reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_body_comptime reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: decltype_unknown reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: decltype_unknown reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: comptime_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: comptime_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: comptime_defer_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: comptime_defer_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: comptime_return reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: comptime_return reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: comptime_output reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: comptime_output reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: comptime_uninitialized reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: comptime_uninitialized reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: comptime_dead_pointer reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: comptime_dead_pointer reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: comptime_exposed_address reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: comptime_exposed_address reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: comptime_fuel reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: comptime_fuel reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: comptime_generic_selected reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: comptime_generic_selected reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: inference_alias_invalid reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: inference_alias_invalid reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: declaration_index_cycle reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: declaration_index_cycle reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: declaration_index_type reports its stage dependency or execution error (portable)	Node tests
+compiletime.test.mjs: declaration_index_type reports its stage dependency or execution error (LLVM)	Node tests
+compiletime.test.mjs: forward declaration queries resolve long annotated and inferred chains without recursive inference (portable)	Node tests
+compiletime.test.mjs: inferred generic call arguments retain forward declaration dependencies and cycle diagnostics (portable)	Node tests
+compiletime.test.mjs: parameterized fields await long forward type chains without recursive checking (portable)	Node tests
+compiletime.test.mjs: parameterized fields await long forward type chains without recursive checking (LLVM)	Node tests
+completion-queries.test.mjs: an exact prediction shares a ready or in-flight Tower response without another request	Node tests
+completion-queries.test.mjs: source, cursor, file, grammar and imported source edits all invalidate predictions	Node tests
+completion-queries.test.mjs: predictions are bounded to one query and an intervening edit cancels it	Node tests
+completion-queries.test.mjs: speculation cannot coalesce away a foreground query queued during startup	Node tests
+cross-compilation.test.mjs: browser cross compiler: WebAssembly	Node tests
+cross-compilation.test.mjs: browser cross compiler: Windows x64	Node tests
+cross-compilation.test.mjs: browser cross compiler: Linux x64	Node tests
+cross-compilation.test.mjs: browser cross compiler: Linux ARM64	Node tests
+cross-compilation.test.mjs: browser cross compiler: macOS x64	Node tests
+cross-compilation.test.mjs: browser cross compiler: macOS ARM64	Node tests
+cross-compilation.test.mjs: native linker errors are recoverable and unknown targets are diagnosed	Node tests
+data-driven-scanners.test.mjs: pattern syntax is an overridable contextual token, including within Bedrock itself	Node tests
+data-driven-scanners.test.mjs: recursive templates use ordinary rules and token sets, preserving strings and trivia	Node tests
+data-driven-scanners.test.mjs: generic contextual tokens stay inactive elsewhere and survive formatting	Node tests
+default.test.mjs: default uses exact contextual and explicit scalar types	Node tests
+default.test.mjs: aggregate defaults initialize complete target storage including padding and nested arrays	Node tests
+default.test.mjs: reset evaluates a destination once and preserves surrounding effects and deferred cleanup	Node tests
+default.test.mjs: generic inference and ordinary compile-time execution share default semantics	Node tests
+default.test.mjs: default values support ordinary struct copies and staged scalar results	Node tests
+default.test.mjs: default diagnoses missing types and incompatible conversions	Node tests
+default.test.mjs: formatting preserves default syntax and Foundation keeps its ordinary identifier	Node tests
+defer.test.mjs: defer preserves scope, exit order, return snapshots and captured bindings through Foundation	Node tests
+defer.test.mjs: defer agrees with raw and optimized LLVM/Wasm	Node tests
+defer.test.mjs: defer rejects escaping cleanup control flow and unavailable lexical bindings	Node tests
+defer.test.mjs: traps stop execution without unwinding and deferred traps preserve definite termination	Node tests
+defer.test.mjs: Foundation retains defer as an ordinary identifier	Node tests
+defer.test.mjs: defer completion retains source bindings and cleanup control-flow scope	Node tests
+diagnostic-delay.test.mjs: typing resets the ten-second deadline and releases only the newest revision	Node tests
+diagnostic-delay.test.mjs: cursor departure releases pending errors and future replies for the same revision	Node tests
+diagnostic-delay.test.mjs: successful results clear errors immediately and cancel their deferred replacement	Node tests
+diagnostic-delay.test.mjs: switching documents discards pending errors and idle timers	Node tests
+diagnostics.test.mjs: missing delimiters are inferred from the active grammar and point at the insertion gap	Node tests
+diagnostics.test.mjs: an omitted declaration separator reports both type and initializer alternatives	Node tests
+diagnostics.test.mjs: line breaks suggest a unique construct boundary without claiming other repairs are impossible	Node tests
+diagnostics.test.mjs: user grammar literals, including keywords, participate without compiler annotations	Node tests
+diagnostics.test.mjs: ambiguous or unsuccessful repairs report valid alternatives without claiming a fix	Node tests
+diagnostics.test.mjs: conflicts describe both choices, rule definitions and source locations	Node tests
+diagnostics.test.mjs: cached grammar diagnostics use current source locations after comments move rules	Node tests
+diagnostics.test.mjs: contextual lexer rules use the speculative parser state without altering the source	Node tests
+diagnostics.test.mjs: large expected sets and deep invalid input fall back without a definite repair or parser internals	Node tests
+diagnostics.test.mjs: statement boundaries never cite an unstarted call or other possible next rule	Node tests
+diagnostics.test.mjs: cursor and diagnostic locations share filenames and Unicode scalar columns	Node tests
+diagnostics.test.mjs: a retained browser diagnostic in a grammar appendix addresses the physical UTF-8 file	Node tests
+execution.test.mjs: expanded trees lower to typed operations and execute the actual example	Node tests
+execution.test.mjs: integer semantics are explicit: wrapping, signedness, conversions and traps	Node tests
+execution.test.mjs: type errors anywhere prevent all execution, including unreachable code	Node tests
+execution.test.mjs: typed pointers preserve raw aliasing and indirection	Node tests
+execution.test.mjs: nested structured control flow, scope, and resumable loops	Node tests
+execution.test.mjs: output is bounded, drained once, and machines release their parse trees	Node tests
+execution.test.mjs: replacement diagnostics retain invocation coordinates, including UTF-8	Node tests
+execution.test.mjs: editing the executable example reuses every compiled grammar revision	Node tests
+execution.test.mjs: edited semantic rules fail with diagnostics instead of invalid node access > parse CoreIf = 'broken'; broken	Node tests
+execution.test.mjs: edited semantic rules fail with diagnostics instead of invalid node access > parse CoreAssign = 'broken'; broken	Node tests
+execution.test.mjs: edited semantic rules fail with diagnostics instead of invalid node access > parse CoreCallStatement = 'broken'; broken	Node tests
+execution.test.mjs: edited semantic rules fail with diagnostics instead of invalid node access > parse CoreAddress = 'broken'; var p: i32* = broken;	Node tests
+execution.test.mjs: edited semantic rules fail with diagnostics instead of invalid node access > parse CoreLoad = 'broken'; var a: i32 = broken;	Node tests
+execution.test.mjs: edited semantic rules fail with diagnostics instead of invalid node access > parse CoreCall = 'broken'; var a: i32 = broken;	Node tests
+execution.test.mjs: edited semantic rules fail with diagnostics instead of invalid node access > parse CoreFunction = 'broken'; broken	Node tests
+execution.test.mjs: edited semantic rules fail with diagnostics instead of invalid node access	Node tests
+fast-interpreter.test.mjs: fast and graph: execution	Node tests
+fast-interpreter.test.mjs: fast and graph: functions	Node tests
+fast-interpreter.test.mjs: fast and graph: increment	Node tests
+fast-interpreter.test.mjs: fast and graph: inference	Node tests
+fast-interpreter.test.mjs: fast and graph: templates	Node tests
+fast-interpreter.test.mjs: fast and graph: structs	Node tests
+fast-interpreter.test.mjs: fast and graph: memory	Node tests
+fast-interpreter.test.mjs: all integer operations, widths, signed comparisons, conversions and traps	Node tests
+fast-interpreter.test.mjs: effects, aliasing, negative indices, copies, strings and empty modules	Node tests
+fast-interpreter.test.mjs: wide operands do not impose byte-sized program limits	Node tests
+fast-interpreter.test.mjs: cancellation slices, cache lifetime, invalid programs and output limits	Node tests
+fast-interpreter.test.mjs: foundation CFG labels, forward edges and parallel-copy loops round trip	Node tests
+fast-interpreter.test.mjs: CFG validation and explicit traps use the shared semantic path	Node tests
+fixture_selection.test.mjs: live fixture grants retain their compiled source and registered oracle across uploads	Node tests
+for-loops.test.mjs: counted-loop interpreter, diagnostic, grammar and format cases	Node tests
+for-loops.test.mjs: counted-loop LLVM/Wasm cases	Node tests
+foreach.test.mjs: foreach copies scalar values, borrows aggregates and evaluates its source once	Node tests
+foreach.test.mjs: foreach preserves ring FIFO order and aliases inherit nominal iteration	Node tests
+foreach.test.mjs: nominal protocols in one module clean up exactly once on break return and nesting	Node tests
+foreach.test.mjs: foreach inside for and deferred blocks keeps continue targets and cleanup order	Node tests
+foreach.test.mjs: foreach diagnoses unsupported sources invalid protocols and escaping names	Node tests
+foreach.test.mjs: foreach formatting is stable and Foundation retains ordinary identifiers	Node tests
+foreach.test.mjs: the shared iteration worker fixture retains its runtime behavior	Node tests
+foreach.test.mjs: Tests discovers the borrowed foreach companion from the worker unit	Node tests
+formatter-port.test.mjs: formatter preserves exact UTF-8 source token mappings through comments and blank lines	Node tests
+formatter-port.test.mjs: formatter round trips signed minima, unsigned maxima, pointer/array types and builtins	Node tests
+formatter-port.test.mjs: deterministic spacing trials preserve source and foundation round trips	Node tests
+formatting.test.mjs: source and foundation formatting share declaration spacing and indentation	Node tests
+formatting.test.mjs: comments, strings and replacement invocations retain their original meaning	Node tests
+formatting.test.mjs: formatting refuses a layout that changes custom lexical meaning	Node tests
+formatting.test.mjs: custom prefix and postfix operators attach to their operand, including increment	Node tests
+formatting.test.mjs: affix spacing follows rule shape, keeps infix spacing and separates adjacent operators	Node tests
+forward-references.test.mjs: forward rule and token dependencies resolve before root activation	Node tests
+forward-references.test.mjs: incomplete active grammars fail at activation; unresolved module references fail at EOF	Node tests
+forward-references.test.mjs: forward rules follow declaration grammar changes without prescanning or changing pinned sessions	Node tests
+forward-references.test.mjs: module functions, types and variables resolve forward, preserving initialization order and local scopes	Node tests
+foundation-storage.test.mjs: the old lexer shown in the editor upgrades even when a newer baseline was already saved	Node tests
+foundation-storage.test.mjs: upgrading an old full Foundation removes inherited defaults and preserves custom grammar	Node tests
+foundation-storage.test.mjs: custom lexical edits survive upgrading the legacy lexer-only module	Node tests
+foundation-storage.test.mjs: bundled updates replace untouched defaults and preserve edited or unrecognized modules	Node tests
+generic-inference.test.mjs: generic calls infer collection element types and reuse explicit specializations	Node tests
+generic-inference.test.mjs: typed peers constrain literals in either position without narrowing signed minima or u64	Node tests
+generic-inference.test.mjs: deduction preserves argument effect order and exact pointer/array nominal constraints	Node tests
+generic-inference.test.mjs: nested specializations and straight-return aliases preserve nominal type identity	Node tests
+generic-inference.test.mjs: unresolved or conflicting deductions diagnose and explicit calls remain supported	Node tests
+generic-inference.test.mjs: inferred calls retain deterministic specializations and typed completion	Node tests
+generic-inference.test.mjs: the shared inferred worker fixture preserves its scalar kernel behavior	Node tests
+graph-input-host.test.mjs: byte splices project split UTF-8, binary removals and stderr onto browser text	Node tests
+graph-input-host.test.mjs: prepared Graph opcode pages retain display ownership at guest width 4	Node tests
+graph-input-host.test.mjs: Graph pages order an inserted copy and write at guest width 4	Node tests
+graph-input-host.test.mjs: Graph preserves later loop writes across insertion and undo at guest width 4	Node tests
+graph-input-host.test.mjs: prepared Graph opcode pages retain display ownership at guest width 8	Node tests
+graph-input-host.test.mjs: Graph pages order an inserted copy and write at guest width 8	Node tests
+graph-input-host.test.mjs: Graph preserves later loop writes across insertion and undo at guest width 8	Node tests
+hover.test.mjs: invalid document requests become host exceptions	Node tests
+hover.test.mjs: Unicode ranges use UTF-8 transport and UTF-16 editor offsets; comments stay empty	Node tests
+hover.test.mjs: presentation hides bare syntax tokens and converts declaration offsets after Unicode	Node tests
+hover.test.mjs: the presentation index selects the smallest containing range and respects token edges	Node tests
+hover.test.mjs: document cache shares work and rejects replies from old inputs	Node tests
+hover.test.mjs: a canceled document request can be retried for the same snapshot	Node tests
+increment.test.mjs: increment example uses ordinary places and standalone calls	Node tests
+increment.test.mjs: the same increment rules compose in operands, calls, returns, conditions and indices	Node tests
+increment.test.mjs: nested operands preserve left-to-right values and capture the assignment target first	Node tests
+increment.test.mjs: address operands share checking and lowering for user and builtin calls	Node tests
+increment.test.mjs: increment and nested calls retain static errors before execution	Node tests
+increment.test.mjs: an infinite nested call stays resumable with one-step budgets	Node tests
+inference.test.mjs: initializer inference supports literals, calls, comparisons and raw locations	Node tests
+inference.test.mjs: typed operands constrain literal peers without silently widening typed values	Node tests
+inference.test.mjs: module inference follows forward dependencies without changing effect order or storage order	Node tests
+inference.test.mjs: inference works through replacements and preserves local lexical scope	Node tests
+inference.test.mjs: inferred address and storage widths follow the selected target	Node tests
+inference.test.mjs: unresolved inference, incompatible types and literal range errors prevent every effect	Node tests
+inference.test.mjs: source formatting preserves inference while canonical output spells the checked types	Node tests
+interpreter-invocation.test.mjs: Tower invocation contexts isolate values, strict storage, effects and fuel	Node tests
+interpreter-invocation.test.mjs: shared semantic/interpreter kernels follow independent compiler worlds	Node tests
+interpreter-invocation.test.mjs: worker entity staging preserves pinned indexes and publishes stable canonical nodes	Node tests
+language-service.test.mjs: foreground completion runs before queued document preparation on the same worker	Node tests
+language-service.test.mjs: a long document inspection yields its worker to foreground completion	Node tests
+language-service.test.mjs: an invalidated document stops its synchronous work before the next snapshot	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: type objects	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: computed type arguments	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: function values	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: integer negation	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: floating values	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: narrow integers	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: narrow floating conversions	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: narrow output	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: floating output	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: named field initialization	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: resumable control bodies	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: struct values	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: known bindings	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: absolute i32	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: unsigned saturating add i32	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: unsigned saturating subtract i32	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: signed saturating add i32	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: signed saturating subtract i32	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: absolute i64	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: unsigned saturating add i64	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: unsigned saturating subtract i64	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: signed saturating add i64	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: signed saturating subtract i64	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: more than 256 functions	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: quoted names preserve bindings	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: escaped quoted names	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: string literal loads	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: forward calls and recursion	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: replacements and loops	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: prefix and postfix increment replacements	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: mutual recursion	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: unsigned result and wrapping	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: live caller pointer return	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: capture call destination before effects	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: division zero	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: division overflow	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: remainder overflow	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: checked conversion	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: reinterpretation and signed arithmetic	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: continue and break	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: break skips unentered sibling loops	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: continue skips unentered sibling loops	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: initializers, type names and shadowing	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: bare calls and call as an ordinary name	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: replacement trap source mapping	Node tests
+llvm-execution.test.mjs: LLVM matches interpreter: bounded output	Node tests
+llvm-execution.test.mjs: increment helper calls inline with a runtime pointer argument	Node tests
+llvm-execution.test.mjs: functions are fully checked before effects	Node tests
+llvm-execution.test.mjs: LLVM checks canonical foundation source before running passes	Node tests
+llvm-execution.test.mjs: scalar idioms exercise LLVM intrinsic legalization with runtime inputs	Node tests
+llvm-execution.test.mjs: LLVM bytecode preserves imported effects and original module diagnostics	Node tests
+llvm-execution.test.mjs: LLVM bytecode preserves host signatures, nominal pointer types and public names	Node tests
+module-path-names.test.mjs: every owned Tower source path has an ordinary dotted import spelling	Node tests
+module-path-names.test.mjs: compiler project upgrades retire unchanged old names and preserve edits	Node tests
+module-path-names.test.mjs: indirect imports retain their entry providers across edits	Node tests
+module-resolution.test.mjs: reused host replaces a complete project library without retaining removed capabilities	Node tests
+module-resolution.test.mjs: cold wrapper imports use the project files and restore the active entry after a failed install	Node tests
+module-resolution.test.mjs: Tower, Foundation and Bedrock work under ordinary renamed paths	Node tests
+module-resolution.test.mjs: tower uses ordinary nearest-file lookup and invalidates cached resolutions after edits	Node tests
+module-resolution.test.mjs: tower has no privileged fallback or exemption from import cycles	Node tests
+module-resolution.test.mjs: dotted and quoted paths share module identity, effects and imported bindings	Node tests
+module-resolution.test.mjs: relative strings are anchored to their importer and normalize either separator	Node tests
+module-resolution.test.mjs: import formatting preserves dotted segments and literal dots, with canonical slash paths	Node tests
+module-resolution.test.mjs: dotted imports reject empty segments and report errors from the selected file	Node tests
+module-resolution.test.mjs: saved Bedrock grammars with direct identifier imports remain usable	Node tests
+module-resolution.test.mjs: each leading dot moves up one directory, including aliases and cached grammars	Node tests
+module-resolution.test.mjs: leading-dot imports never fall back to library paths	Node tests
+module-resolution.test.mjs: quoted imports use the exact complete filename and case, including arbitrary user names	Node tests
+module-resolution.test.mjs: parent import terms, comments and aliases survive repeated formatting	Node tests
+module-scopes.test.mjs: canonical module scopes distinguish identical basenames, functions, nominal types and globals	Node tests
+module-scopes.test.mjs: sibling and transitive declarations cannot satisfy an undeclared dependency	Node tests
+module-scopes.test.mjs: open imports diagnose ambiguity at use, while aliases and local declarations disambiguate	Node tests
+module-scopes.test.mjs: selected import visibility and missing-name locations survive Foundation emission	Node tests
+module-scopes.test.mjs: user modules declare implicit conversions that follow open imports	Node tests
+module-scopes.test.mjs: callable visibility is shared by ordinary functions and templates	Node tests
+module-scopes.test.mjs: a lexical value shadows an alias and indexed calls are not name spellings	Node tests
+module-scopes.test.mjs: aliases preserve canonical identity, dependency order and diamond initialization	Node tests
+module-scopes.test.mjs: module cleanup retains dependency bindings and runs once after program statements	Node tests
+module-scopes.test.mjs: qualified templates resolve their own dependencies and keep concrete type identity	Node tests
+module-scopes.test.mjs: qualified enums bind nominal types and members across module scopes	Node tests
+module-scopes.test.mjs: alias collisions and duplicate aliases are diagnosed, including imported-file coordinates	Node tests
+module-scopes.test.mjs: declaration-only cycles permit mutually recursive functions through explicit imports	Node tests
+module-scopes.test.mjs: rejected grammar cycles cannot publish unfinished dependency snapshots into the module cache	Node tests
+module-scopes.test.mjs: explicit foreign declarations coalesce and link to a matching Tower export	Node tests
+module-scopes.test.mjs: formatting preserves aliases, comments and escaped identifiers	Node tests
+module-scopes.test.mjs: editing import grammar cannot silently discard the alias capture	Node tests
+module-scopes.test.mjs: editable braced paths and formatted selections preserve their captures	Node tests
+module-scopes.test.mjs: completion offers only visible declarations and qualified members	Node tests
+module-scopes.test.mjs: selected function values and calls track producer edits in the editor and both execution hosts	Node tests
+module-scopes.test.mjs: colliding names round trip through compilable Foundation and raw/optimized LLVM	Node tests
+module-scopes.test.mjs: hover keeps original names and follows an alias to the correct declaration and documentation	Node tests
+module-scopes.test.mjs: module ownership and cyclic import components are released with programs and queries	Node tests
+native-opcode-guest.test.mjs: compiled removal badges keep stream coordinates across a skipped display write	Node tests
+native-opcode-guest.test.mjs: compiled removal badges coalesce adjacent Base64 writes	Node tests
+operators.test.mjs: operators preserve values, grouping and effects through Foundation	Node tests
+operators.test.mjs: operators agree with LLVM/Wasm	Node tests
+operators.test.mjs: null_operators preserve values, grouping and effects through Foundation	Node tests
+operators.test.mjs: null_operators agree with LLVM/Wasm	Node tests
+operators.test.mjs: byte_literals preserve values, grouping and effects through Foundation	Node tests
+operators.test.mjs: byte_literals agree with LLVM/Wasm	Node tests
+operators.test.mjs: implicit_conversions preserve values, grouping and effects through Foundation	Node tests
+operators.test.mjs: implicit_conversions agree with LLVM/Wasm	Node tests
+operators.test.mjs: statement_forms preserve values, grouping and effects through Foundation	Node tests
+operators.test.mjs: statement_forms agree with LLVM/Wasm	Node tests
+operators.test.mjs: text_equality preserve values, grouping and effects through Foundation	Node tests
+operators.test.mjs: text_equality agree with LLVM/Wasm	Node tests
+operators.test.mjs: method_calls preserve values, grouping and effects through Foundation	Node tests
+operators.test.mjs: method_calls agree with LLVM/Wasm	Node tests
+operators.test.mjs: number_literals preserve values, grouping and effects through Foundation	Node tests
+operators.test.mjs: number_literals agree with LLVM/Wasm	Node tests
+operators.test.mjs: array_copies preserve values, grouping and effects through Foundation	Node tests
+operators.test.mjs: array_copies agree with LLVM/Wasm	Node tests
+operators.test.mjs: every compound operator reuses its binary operation semantics	Node tests
+operators.test.mjs: invalid operator operands are rejected before execution	Node tests
+output-syntax.test.mjs: Tower output cannot fall back to an independent JavaScript keyword list	Node tests
+output-syntax.test.mjs: LLVM raw and optimized syntax includes SSA, metadata, labels and opcodes	Node tests
+output-syntax.test.mjs: x86 disassembly highlights decoded instructions	Node tests
+output-syntax.test.mjs: arm disassembly highlights decoded instructions	Node tests
+output-syntax.test.mjs: wasm disassembly highlights decoded instructions	Node tests
+output-syntax.test.mjs: long and hostile display text remains literal and lexer always advances	Node tests
+output-syntax.test.mjs: C highlights types, preprocessing, comments and statements after semicolons	Node tests
+output-syntax.test.mjs: prefixed x86 instructions are highlighted	Node tests
+platform.test.mjs: platform abort preserves its exact foreign signature and terminates on invocation	Node tests
+platform.test.mjs: platform writes share byte ordering and UTF-8 decoding across interpreter and Wasm	Node tests
+platform.test.mjs: platform reads UTF-8 stdin independently for each execution	Node tests
+platform.test.mjs: pure Wasm exports bind directly as external imports, and tables can supply the function	Node tests
+platform.test.mjs: built-ins and ordinary functions share calls and typed argument validation	Node tests
+precedence.test.mjs: formatted annotations retain their direction and captured trees on reparse	Node tests
+precedence.test.mjs: the linked parser reports conflicting grammars and invalid precedence	Node tests
+precedence.test.mjs: editing metadata on one parser invalidates and reuses cached tables	Node tests
+precedence.test.mjs: annotated replacement output reaches the execution host	Node tests
+projects.test.mjs: project binds across files, preserves effect order and canonical round trips	Node tests
+projects.test.mjs: imported project files have isolated grammars and byte-correct diagnostics	Node tests
+projects.test.mjs: cross-file semantic and specialized template diagnostics retain file coordinates	Node tests
+projects.test.mjs: ZIP round trips large Unicode files, builtins, order and link bytes	Node tests
+projects.test.mjs: ZIP migration preserves the application and custom shader files	Node tests
+projects.test.mjs: project paths and damaged archives cannot corrupt a drive	Node tests
+projects.test.mjs: mounting replaces the WASI drive, directories and open file descriptors	Node tests
+projects.test.mjs: compilation accepts source above the previous 128 KiB limit	Node tests
+projects.test.mjs: an explicit project-root library resolves sibling imports from nested build entries	Node tests
+projects.test.mjs: selected project tests follow owner, companion, edits and imports in a retained reactor	Node tests
+projects.test.mjs: compiler sources support owner and direct companion selection	Node tests
+raw-memory.test.mjs: raw memory: Tower storage library: byte strings, arenas and rehashing maps	Node tests
+raw-memory.test.mjs: raw memory: growable buffer example	Node tests
+raw-memory.test.mjs: raw memory: raw pointer integer round trip	Node tests
+raw-memory.test.mjs: raw memory: null and void pointers	Node tests
+raw-memory.test.mjs: raw memory: bytes alias integer storage	Node tests
+raw-memory.test.mjs: raw memory: pointer offsets and subviews	Node tests
+raw-memory.test.mjs: raw memory: nested fixed arrays	Node tests
+raw-memory.test.mjs: raw memory: arrays of pointers	Node tests
+raw-memory.test.mjs: raw memory: array struct fields	Node tests
+raw-memory.test.mjs: raw memory: allocate grow preserve free	Node tests
+raw-memory.test.mjs: raw memory: reallocation zero and allocation failure	Node tests
+raw-memory.test.mjs: raw memory: allocation size overflow returns null	Node tests
+raw-memory.test.mjs: raw memory: copy permits overlap	Node tests
+raw-memory.test.mjs: raw memory: strings, escapes, terminator and UTF-8	Node tests
+raw-memory.test.mjs: raw memory: wide literals and wrapping	Node tests
+raw-memory.test.mjs: raw memory: wide arithmetic comparison and conversion	Node tests
+raw-memory.test.mjs: raw memory: raw field offsets	Node tests
+raw-memory.test.mjs: raw pointer printing exposes addresses without embedding display metadata	Node tests
+raw-memory.test.mjs: raw-memory semantic errors are diagnosed before execution	Node tests
+raw-memory.test.mjs: external host implementations receive scalar values and actual byte views	Node tests
+raw-memory.test.mjs: browser LLVM statically links a Tower foreign archive, including calls back into exported Tower	Node tests
+raw-memory.test.mjs: native compiler output also executes in the browser Wasm host	Node tests
+raw-memory.test.mjs: separately compiled Tower library objects link without duplicate entry points	Node tests
+raw-memory.test.mjs: browser semantic compilation uses the selected target width, not the browser width	Node tests
+raw-memory.test.mjs: array reflection and 64-bit interpreter foreign arguments retain target types	Node tests
+raw-memory.test.mjs: Wasm allocator reuses and coalesces split blocks	Node tests
+replacements.test.mjs: replacement previews attach to nested and repeated subtrees, grouping chain histories	Node tests
+replacements.test.mjs: real replacement example preserves expression grouping and lowers nested foreach trees	Node tests
+replacements.test.mjs: generated nodes expose template origins and shared expansion traces; captures retain input spans	Node tests
+replacements.test.mjs: changed bodies, grammar and lexical rules invalidate templates without poisoning the last revision	Node tests
+replacements.test.mjs: invalid captures, wrong categories and unclosed bodies fail atomically at their source	Node tests
+replacements.test.mjs: invalid replacement diagnostics identify the required syntax and template without losing the error location	Node tests
+replacements.test.mjs: template scanner respects strings, comments, nested braces, optional and repeated captures	Node tests
+replacements.test.mjs: named helper inference never silently leaves a replacement unexpanded in an incompatible context	Node tests
+replacements.test.mjs: long identity nesting moves normalized captures without copying or recursive expansion calls	Node tests
+replacements.test.mjs: expansion and copying limits fail cleanly and release partially constructed trees	Node tests
+script-compute.test.mjs: live imports follow checked owners and explicit-selector archives pass the guest name	Node tests
+script-compute.test.mjs: a keyed request compiles only the checked producer module and rejects a different owner	Node tests
+script-compute.test.mjs: owned compute readbacks drain a refused batch before the next accepted batch	Node tests
+shader-grid.test.mjs: compute workgroup size participates in the module key with the compiler and sources held fixed	Node tests
+shader-grid.test.mjs: indexed word storage requires its target, shape and both descriptor coordinates	Node tests
+structs.test.mjs: structs round trip and execute: milestone example	Node tests
+structs.test.mjs: structs round trip and execute: nested inline structs	Node tests
+structs.test.mjs: structs round trip and execute: recursive pointer fields	Node tests
+structs.test.mjs: structs round trip and execute: forward types and functions	Node tests
+structs.test.mjs: structs round trip and execute: field destination captured before a call redirects its pointer	Node tests
+structs.test.mjs: structs round trip and execute: pointer stored in a field aliases a scalar	Node tests
+structs.test.mjs: structs round trip and execute: field pointers before initialization	Node tests
+structs.test.mjs: structs round trip and execute: empty structs still have distinct storage	Node tests
+structs.test.mjs: structs round trip and execute: quoted type and field names	Node tests
+structs.test.mjs: type objects expose deterministic layout and fields from one registry	Node tests
+structs.test.mjs: invalid structs and field operations are checked before effects	Node tests
+structs.test.mjs: struct/type nodes are released with successful and rejected programs	Node tests
+targets.test.mjs: browser target: unknown	Node tests
+targets.test.mjs: browser target: Windows fallback	Node tests
+targets.test.mjs: browser target: Windows x64	Node tests
+targets.test.mjs: browser target: Linux x64	Node tests
+targets.test.mjs: browser target: Linux fallback	Node tests
+targets.test.mjs: browser target: Linux ARM64	Node tests
+targets.test.mjs: browser target: Mac ambiguous Intel UA	Node tests
+targets.test.mjs: browser target: Mac x64 hints	Node tests
+targets.test.mjs: browser target: Mac ARM64 hints beat UA	Node tests
+targets.test.mjs: browser target: Mac hints beat touch heuristic	Node tests
+targets.test.mjs: browser target: hints supply OS separately	Node tests
+targets.test.mjs: browser target: Android is not desktop Linux	Node tests
+targets.test.mjs: browser target: iOS	Node tests
+targets.test.mjs: browser target: iPad desktop mode	Node tests
+targets.test.mjs: browser target: Chrome OS	Node tests
+targets.test.mjs: browser target: 32-bit Linux is not x64	Node tests
+targets.test.mjs: browser target: 32-bit ARM is not ARM64	Node tests
+targets.test.mjs: browser target: 32-bit hints	Node tests
+targets.test.mjs: browser target: WoW64 supports x64	Node tests
+targets.test.mjs: browser target: Windows ARM unavailable	Node tests
+targets.test.mjs: denied, absent and stalled client hints fall back promptly	Node tests
+targets.test.mjs: client hints improve independently inferred architecture	Node tests
+targets.test.mjs: saved native selections persist with Wasm enabled while pre-fix selections are ignored	Node tests
+targets.test.mjs: detected marker requires explicit OS and architecture without fallback assumptions	Node tests
+targets.test.mjs: explicit profiles load only their runtime and scope uploaded link inputs	Node tests
+templates.test.mjs: compiler scans preserve token ownership and interleaved specialization identities	Node tests
+templates.test.mjs: the short fixed-size stack example specializes type and integer arguments	Node tests
+templates.test.mjs: integer type arguments preserve identity, forward through constructors and resolve array lengths	Node tests
+templates.test.mjs: invalid integer type argument: zero length	Node tests
+templates.test.mjs: invalid integer type argument: excessive length	Node tests
+templates.test.mjs: invalid integer type argument: negative unsigned argument	Node tests
+templates.test.mjs: invalid integer type argument: type instead of integer	Node tests
+templates.test.mjs: invalid integer type argument: boolean argument type	Node tests
+templates.test.mjs: invalid integer type argument: mutable storage	Node tests
+templates.test.mjs: immutable known storage supplies an integer type argument	Node tests
+templates.test.mjs: nested integer negation supplies a valid array extent	Node tests
+templates.test.mjs: generic calls bind types without replacing value identifiers or duplicating effects	Node tests
+templates.test.mjs: template names bind forward and recursion reuses concrete nodes	Node tests
+templates.test.mjs: nominal identities, type-argument shapes and generated name collisions stay distinct	Node tests
+templates.test.mjs: the typed vector grows scalar and pointer storage with target layouts	Node tests
+templates.test.mjs: invalid templates fail before effects and retain instantiation context	Node tests
+temporal-project.test.mjs: compile, input, and disposal preserve source and stdin revision boundaries	Node tests
+temporal-project.test.mjs: browser lowerer links the editable byte inspector and retains counted UTF-8 input	Node tests
+wasi-host.test.mjs: Tower WASI file offsets, pread, truncation, holes and memory growth	Node tests
+wasi-host.test.mjs: Tower WASI directory ABI, rename, unlink and path confinement	Node tests
+wasi-host.test.mjs: Tower WASI reports faults, supplies clocks/entropy and handles UTF-8 streams	Node tests
+wasi-host.test.mjs: Tower WASI hard links share contents and survive unlinking the original	Node tests
+wasm.test.mjs: all native node, parser and syntax tests also pass in WASM without exceptions	Node tests
+wasm.test.mjs: real example crosses eight grammar revisions and retains named nested captures	Node tests
+wasm.test.mjs: construct lookahead continues shared prefixes, preserves boundaries and reports real conflicts	Node tests
+wasm.test.mjs: keyword classification follows declaration boundaries, including removal and whole words	Node tests
+wasm.test.mjs: names keep identifier styling while actual keywords, grammar names and captures stay distinct	Node tests
+wasm.test.mjs: highlight preview never consumes input or commits future declarations	Node tests
+wasm.test.mjs: invalid grammar returns an error, preserves revision, and does not poison the next session	Node tests
+wasm.test.mjs: UTF-8 spans, emoji, strings and comments survive the JSON and editor boundaries	Node tests
+wasm.test.mjs: new multi-character punctuation and malformed lexical input use the native scanner	Node tests
+wasm.test.mjs: one foundation module bootstraps itself, installs idempotently and pins existing sessions	Node tests
+wasm.test.mjs: ABI rejects unsupported input and handles; repeated analysis releases native nodes	Node tests
+wasm.test.mjs: edits reuse compiled grammars while matching fresh parsing, including changed syntax and recovery	Node tests
+wasm.test.mjs: Tower token declarations redefine all three default terminals and introduce new tokens and comments	Node tests
+wasm.test.mjs: lexical replacements activate at declaration boundaries; failures preserve the previous token rules	Node tests
+wasm.test.mjs: foundation inherits bedrock tokens, adds its own tokens and installs atomically	Node tests
+webgpu-active-pass.test.mjs: caller pass capabilities expire on return, cancellation and across recorders	Node tests
+webgpu-resident-handles.test.mjs: a resident pipeline supplies the bind group layout with 4-byte guest pointers	Node tests
+webgpu-resident-handles.test.mjs: a resident pipeline supplies the bind group layout with 8-byte guest pointers	Node tests
+webgpu-resident-handles.test.mjs: frame-owned storage textures retire after submission or on abandoned frame cleanup	Node tests
+webgpu-resident-handles.test.mjs: cancelling a shared-device session drains its submit and leaves the caller scope and objects live	Node tests
+webgpu-resident-handles.test.mjs: caller recordings expire independently of external buffers and drain the reported submission	Node tests
+webgpu-resident-handles.test.mjs: prepared view registrations retire independently and tolerate release after finish	Node tests
+build-packaging.test.mjs: deployment bundles remove stale backends, require complete packs and checksum all assets	Node tests
+compiler-entities.test.mjs: the shared entity library runs under both interpreter layouts and LLVM	Node tests
+compiler-entities.test.mjs: world views defer reclamation and registries reclaim program-owned types	Node tests
+compiler-entities.test.mjs: the browser compiler exposes its real Tower entity store and component query index	Node tests
+dynamic-program.test.mjs: a dynamic program reloads an edited module in the browser runtime, all tiers	Node tests
+dynamic-program.test.mjs: a dynamic program reloads an edited module in the browser runtime, fast tiers	Node tests
+dynamic-program.test.mjs: TOWER_DYNAMIC=0 keeps the built module	Node tests
+not run yet: Node tests	Node tests
 not listed yet: browser exports	browser exports
 not listed yet: program pages	program pages
-not listed yet: Playwright	Playwright
+base64-late-reply.spec.mjs: desktop > bundled late Graph reply after a Base64 deletion	Playwright
+bedrock.spec.mjs: desktop > Bedrock and Foundation show their own source and distinguish syntax from execution	Playwright
+bedrock.spec.mjs: desktop > editing bedrock updates its next declarations and downstream modules while undo histories remain independent	Playwright
+bedrock.spec.mjs: desktop > one bedrock whitespace and identifier definition drives foundation and both execution workers	Playwright
+bedrock.spec.mjs: desktop > invalid bedrock stays editable, persists and restores without damaging foundation	Playwright
+bedrock.spec.mjs: desktop > Identifier edits immediately affect following declarations in every document	Playwright
+c-source.spec.mjs: desktop > C is optional, ordered, highlighted, downloadable and obeys shared options	Playwright
+c-source.spec.mjs: desktop > increment comments survive C downloads and remain visible when scrolled into view	Playwright
+checked_graph_editor.spec.mjs: desktop > Fast repairs the rolling hash across EOF, a top-level return and bulk digest with a trailing newline	Playwright
+checked_graph_editor.spec.mjs: desktop > blank editor repairs only the affected bulk expression subtree	Playwright
+checked_graph_editor.spec.mjs: desktop > blank editor checked filters in separate projects	Playwright
+checked_graph_editor.spec.mjs: desktop > blank editor checked Base64	Playwright
+compiler-first-edit.spec.mjs: desktop > first compiler operation edit matches a full build without shipped objects	Playwright
+compiler-first-edit.spec.mjs: desktop > compiler generations reproduce themselves and retain their objects until the shader emitter changes	Playwright
+compiler-first-edit.spec.mjs: desktop > shipped producer requires its manifest and consumers verify the advertised generator	Playwright
+compiler-project.spec.mjs: desktop > browse compiler sources and tests, cancel a build and restore a saved edit	Playwright
+compiler-project.spec.mjs: desktop > browser rebuild activates edited compiler behavior and reset recovers the original	Playwright
+compiler-threads.spec.mjs: desktop > the static playground establishes isolation and loads the threaded compiler	Playwright
+compiler-threads.spec.mjs: desktop > blocking isolation retains the portable compiler	Playwright
+completion.spec.mjs: desktop > keyboard completion for typing, call arguments and inferred members	Playwright
+completion.spec.mjs: desktop > locals, types and members complete on unfinished code, including a touch selection	Playwright
+completion.spec.mjs: desktop > dot uses an exact prepared compiler answer, including changed types and a Unicode prefix	Playwright
+completion.spec.mjs: desktop > a slow first worker load does not let speculation discard the visible completion request	Playwright
+contracts.spec.mjs: desktop > Sum contract and Scoped row access run on three backends with editable proof inputs	Playwright
+diagnostic-delay.spec.mjs: desktop > new parse errors wait ten seconds from the last edit while analysis continues	Playwright
+diagnostic-delay.spec.mjs: desktop > moving the caret or clicking away reveals errors without waiting for idle	Playwright
+diagnostic-delay.spec.mjs: desktop > corrected input and document switches discard pending diagnostics	Playwright
+dynamic-reload.spec.mjs: desktop > a running program reloads its dynamic import, all tiers	Playwright
+dynamic-reload.spec.mjs: desktop > a running program reloads its dynamic import, fast tiers	Playwright
+dynamic-reload.spec.mjs: desktop > TOWER_DYNAMIC=0 never reloads	Playwright
+dynamic-temporal.spec.mjs: desktop > whole-program Temporal repairs a program with a dynamic import	Playwright
+dynamic-temporal.spec.mjs: desktop > per-call recording replays a dynamic module after input and source edits	Playwright
+error-bubble.spec.mjs: desktop > error bubble connects to the marked text at both corners, across wide and wrapped tokens	Playwright
+execution.spec.mjs: desktop > initializer inference shows explicit checked types and clear dependency errors	Playwright
+execution.spec.mjs: desktop > grammar and semicolon diagnostics recover into a working increment program	Playwright
+execution.spec.mjs: desktop > infinite execution stays responsive, cancels, and rejects results after edits	Playwright
+execution.spec.mjs: desktop > cancellation also stops compilation and loading	Playwright
+execution.spec.mjs: desktop > automatic execution waits for valid edits, cancels loops and recovers from a runtime trap	Playwright
+execution.spec.mjs: desktop > workspace fits the viewport with output, instructions and errors	Playwright
+execution.spec.mjs: desktop > factorial runs off-thread, supports independent targets and reuses idle workers across edits	Playwright
+execution.spec.mjs: desktop > superseded compilation cannot execute while waiting for its UI permit	Playwright
+execution.spec.mjs: desktop > LLVM warms on a syntax-only document and the first program reuses that worker	Playwright
+export.spec.mjs: desktop > target selection controls compilation and equal columns without stopping the interpreter	Playwright
+export.spec.mjs: desktop > native targets compile automatically, display disassembly and download platform files	Playwright
+export.spec.mjs: desktop > cancel stops pending native builds and edits discard stale downloads	Playwright
+foundation-upgrade.spec.mjs: desktop > migration preserves an unrecognized customized Foundation across reload	Playwright
+foundation.spec.mjs: desktop > editing the shared foundation changes parsing, highlights and both runners, and persists	Playwright
+foundation.spec.mjs: desktop > a backend mismatch is reported automatically and does not survive an edit	Playwright
+gpu-timestamps.spec.mjs: desktop > the indirect example reports ordered GPU timestamps around its passes	Playwright
+graph_opcode_worker.spec.mjs: desktop > Graph worker inspects only displayed opcode results, guest bytes 4	Playwright
+graph_opcode_worker.spec.mjs: desktop > Graph worker inspects only displayed opcode results, guest bytes 8	Playwright
+graphics_refusal.spec.mjs: desktop > graphics projects diagnose a missing WebGPU API	Playwright
+archived-graphics.mjs: desktop > Pong retains its checked script and recompiles its ordinary fragment	Playwright
+graphics-projects.spec.mjs: desktop > edited Tower draws appear on the shared canvas	Playwright
+graphics-projects.spec.mjs: desktop > bound vertex colors executes imported stages on the editor canvas	Playwright
+graphics-projects.spec.mjs: desktop > perspective edit reproduces the reference frames on the editor canvas	Playwright
+graphics-projects.spec.mjs: desktop > reload migrates stock shaders and keeps an edited archive available for export	Playwright
+graphics-projects.spec.mjs: desktop > an ordinary saved graphics program executes in Graph, Fast and Wasm	Playwright
+graphics-projects.spec.mjs: desktop > frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output	Playwright
+graphics-projects.spec.mjs: desktop > a retired compute readback error leaves the current Bound results intact	Playwright
+graphics-projects.spec.mjs: desktop > a retired Bound frame cannot replace the edited draw in the same project	Playwright
+graphics-projects.spec.mjs: desktop > frame readbacks · execution backends	Playwright
+graphics-projects.spec.mjs: desktop > frame readbacks · dedicated graphics	Playwright
+graphics-projects.spec.mjs: desktop > cancelling a two-frame Execute drains its worker and discards the last bitmap	Playwright
+hover.spec.mjs: desktop > Foundation completion and declaration range follow the Bedrock keyword through undo	Playwright
+hover.spec.mjs: desktop > Variable and grammar hovers fit the viewport	Playwright
+hover.spec.mjs: desktop > Cached types, declarations and documentation across editor edits	Playwright
+hover.spec.mjs: desktop > late document replies cannot show a tooltip from the previous source	Playwright
+hover.spec.mjs: desktop > a slow background inspection yields the worker when typing needs completion	Playwright
+hover.spec.mjs: desktop > hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin	Playwright
+hover.spec.mjs: desktop > above and below bubbles keep at least two pixels of grace around the pointer	Playwright
+hover.spec.mjs: desktop > changing symbols restarts dwell and blank space or Escape dismisses the preview	Playwright
+interaction.spec.mjs: desktop > typing resets the quiet period and keeps errors until the replacement result	Playwright
+interaction.spec.mjs: desktop > old semantic errors clear after compilation while a new infinite loop is still running	Playwright
+interaction.spec.mjs: desktop > reload restores the selected document and its text together	Playwright
+interaction.spec.mjs: desktop > timings follow pipeline order and label current-run cached loads; controls share gaps	Playwright
+isolation-navigation.spec.mjs: desktop > the first same-tab navigation survives isolation worker activation	Playwright
+landing.spec.mjs: desktop > registered inputs rerun only the lines an input edit reaches	Playwright
+landing.spec.mjs: desktop > the recorded first run shows before the engine starts and input waits for it	Playwright
+landing.spec.mjs: desktop > code edits recompile, register new inputs and report errors	Playwright
+landing.spec.mjs: desktop > the landing page links to the playground at its own path	Playwright
+landing.spec.mjs: desktop > the headline rotates without moving the page	Playwright
+module-input-errors.spec.mjs: desktop > warm Execute preserves the first module error and retries failed replacements (tower.wasm)	Playwright
+module-input-errors.spec.mjs: desktop > warm Execute preserves the first module error and retries failed replacements (tower-threads.wasm)	Playwright
+output-highlighting.spec.mjs: desktop > source and Tower output use identical classes and colors for foundation tokens	Playwright
+output-highlighting.spec.mjs: desktop > multi-megabyte output virtualizes, stays read-only, and highlights after scrolling	Playwright
+playground.spec.mjs: desktop > slow parsing has no deadline and can be cancelled or superseded	Playwright
+playground.spec.mjs: desktop > whole-document tree selects roots, nested nodes and replacements	Playwright
+playground.spec.mjs: desktop > inline errors mark the source and preserve the saved document	Playwright
+playground.spec.mjs: desktop > inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive	Playwright
+playground.spec.mjs: desktop > the error shortcut reveals errors outside the editor viewport	Playwright
+playground.spec.mjs: desktop > continuous typing updates highlighting and reuses the WASM worker and grammar tables	Playwright
+playground.spec.mjs: desktop > editable token rules update parsing, highlighting and the grammar inspector	Playwright
+program-pages.spec.mjs: desktop > runs window_conformance.html @desktop-only	Playwright
+program-pages.spec.mjs: desktop > runs audio_conformance.html @desktop-only	Playwright
+program-pages.spec.mjs: desktop > runs gpu_device_conformance.html @desktop-only	Playwright
+program-pages.spec.mjs: desktop > runs the GPU program after a probe without an adapter @desktop-only	Playwright
+program-pages.spec.mjs: desktop > reads and stores files, also when requests fail or storage is full @desktop-only	Playwright
+program-pages.spec.mjs: desktop > keeps what a program saves while its page closes @desktop-only	Playwright
+program-pages.spec.mjs: desktop > says why nothing can be drawn @desktop-only	Playwright
+program-pages.spec.mjs: desktop > shows why a program stopped @desktop-only	Playwright
+program-pages.spec.mjs: desktop > reports keys, text, buttons, the wheel and the size @desktop-only	Playwright
+projects.spec.mjs: desktop > Stronghold control flow and exports on every backend	Playwright
+projects.spec.mjs: desktop > Stronghold integer boundaries and recovery on every backend	Playwright
+projects.spec.mjs: desktop > Base64 edits publish the recorded stdout changes · optimization false	Playwright
+projects.spec.mjs: desktop > downloaded Base64 artifacts run on the ordinary host ABI	Playwright
+projects.spec.mjs: desktop > temporal input observes ordinary reads and keeps stderr outside the stdout snapshot	Playwright
+projects.spec.mjs: desktop > projects own folders, built-ins, undo, links and execution state	Playwright
+projects.spec.mjs: desktop > whole project ZIP imports large files and exports every file and link input	Playwright
+projects.spec.mjs: desktop > errors in another project file are named without marking the active source	Playwright
+projects.spec.mjs: desktop > pending link-file reads cannot leak into a different project	Playwright
+projects.spec.mjs: desktop > a first visit saves only the examples that were opened	Playwright
+projects.spec.mjs: desktop > duplicate dotted imports execute once and track dependency edits from an import-only entry	Playwright
+projects.spec.mjs: desktop > module aliases isolate names and dependency edits update both backends	Playwright
+projects.spec.mjs: desktop > the picker retires the stock Tests fixture and keeps a saved edit	Playwright
+recording-coexistence.spec.mjs: desktop > picker and reopened ZIP replace script and stream receipts in each pane	Playwright
+retained-execution.spec.mjs: desktop > byte edits report actual callback entries and fresh runs	Playwright
+retained-execution.spec.mjs: desktop > script input cache tracks the imported closure of an archived project	Playwright
+script-compute.spec.mjs: desktop > ordinary Execute replaces an editable compute import on its live Wasm device	Playwright
+script-module-imports.spec.mjs: desktop > one standard analysis worker follows resolved script edges across project edits	Playwright
+script-module-imports.spec.mjs: desktop > the editor marks dynamic import closures before startup and across selection and edits	Playwright
+source-trace.spec.mjs: desktop > bundled Base64 links separated stdout changes to their executed writes	Playwright
+source-trace.spec.mjs: desktop > standard Graph highlights reached Base64 arms in the ordinary editor	Playwright
+stdout-edits.spec.mjs: desktop > standard automatic stdin edits highlight the changed stdout bytes in all three panes	Playwright
+stdout-edits.spec.mjs: desktop > Graph shows disjoint removals at their previous display coordinates	Playwright
+stdout-edits.spec.mjs: desktop > legacy stream-key requests render their single acknowledged removal	Playwright
+structs.spec.mjs: desktop > struct milestone executes automatically in both workers and round-trips visibly	Playwright
+target-defaults.spec.mjs: desktop > fresh Mac hints select its platform plus Wasm and preserve subsequent native choices	Playwright
+target-defaults.spec.mjs: desktop > a single selected native profile fetches no sibling platform runtimes	Playwright
+templates.spec.mjs: desktop > Templates run in both workers and show concrete shared foundation output	Playwright
+templates.spec.mjs: desktop > Tower match and collection examples execute and expose imported libraries	Playwright
+temporal_receipt.spec.mjs: desktop > whole trip edits run only the Tower callbacks that read changed bytes	Playwright
+test-project.spec.mjs: desktop > project stdin reaches every selected backend with service workers block	Playwright
+test-project.spec.mjs: desktop > project stdin reaches every selected backend with service workers allow	Playwright
+ui_stability.spec.mjs: desktop > a numeric edit keeps the editor and output viewport stable	Playwright
+ui_stability.spec.mjs: desktop > a numeric recompile keeps the editor and output viewport stable	Playwright
+whole-program-temporal.spec.mjs: desktop > regular Graph execution repairs stdin and preserves guest state	Playwright
+whole-program-temporal.spec.mjs: desktop > blank project attributes short and clipped Base64 removals to the previous writes in every pane	Playwright
+base64-late-reply.spec.mjs: mobile > standard late Graph reply after a Base64 deletion	Playwright
+c-source.spec.mjs: mobile > increment comments survive C downloads and remain visible when scrolled into view	Playwright
+checked_graph_editor.spec.mjs: mobile > project ZIP reopens with its own checked Graph entry and stdin history	Playwright
+compiler-project.spec.mjs: mobile > browse compiler sources and tests, cancel a build and restore a saved edit	Playwright
+compiler-threads.spec.mjs: mobile > the static playground establishes isolation and loads the threaded compiler	Playwright
+completion.spec.mjs: mobile > locals, types and members complete on unfinished code, including a touch selection	Playwright
+completion.spec.mjs: mobile > completion rejects superseded replies, comments and stale document results	Playwright
+completion.spec.mjs: mobile > a slow first worker load does not let speculation discard the visible completion request	Playwright
+completion.spec.mjs: mobile > returning to a file reuses the idle language worker with the edited project inputs	Playwright
+contracts.spec.mjs: mobile > Sort contract runs on three backends with editable proof inputs	Playwright
+diagnostic-delay.spec.mjs: mobile > moving the caret or clicking away reveals errors without waiting for idle	Playwright
+diagnostic-delay.spec.mjs: mobile > corrected input and document switches discard pending diagnostics	Playwright
+error-bubble.spec.mjs: mobile > error bubble connects to the marked text at both corners, across wide and wrapped tokens	Playwright
+execution.spec.mjs: mobile > grammar and semicolon diagnostics recover into a working increment program	Playwright
+execution.spec.mjs: mobile > infinite execution stays responsive, cancels, and rejects results after edits	Playwright
+execution.spec.mjs: mobile > compile and runtime errors appear inline and clear after editing	Playwright
+execution.spec.mjs: mobile > automatic execution waits for valid edits, cancels loops and recovers from a runtime trap	Playwright
+execution.spec.mjs: mobile > auto execution can be disabled, persisted and enabled again	Playwright
+execution.spec.mjs: mobile > workspace fits the viewport with output, instructions and errors	Playwright
+execution.spec.mjs: mobile > factorial runs off-thread, supports independent targets and reuses idle workers across edits	Playwright
+execution.spec.mjs: mobile > LLVM loading can be cancelled without obsolete results replacing a new run	Playwright
+execution.spec.mjs: mobile > saved disabled Wasm is reenabled and warmed even for syntax-only source	Playwright
+export.spec.mjs: mobile > target selection controls compilation and equal columns without stopping the interpreter	Playwright
+foundation-upgrade.spec.mjs: mobile > the screenshot-era saved Foundation upgrades in the editor, persists and executes	Playwright
+foundation.spec.mjs: mobile > editing the shared foundation changes parsing, highlights and both runners, and persists	Playwright
+graphics_refusal.spec.mjs: mobile > graphics projects diagnose a refused WebGPU adapter	Playwright
+graphics-projects.spec.mjs: mobile > the stock bound-color draw keeps its selected result panes through refusal and cancel	Playwright
+graphics-projects.spec.mjs: mobile > edited Tower draws appear on the shared canvas	Playwright
+graphics-projects.spec.mjs: mobile > bound vertex colors executes imported stages on the editor canvas	Playwright
+graphics-projects.spec.mjs: mobile > perspective edit reproduces the reference frames on the editor canvas	Playwright
+graphics-projects.spec.mjs: mobile > switching directly between fare and perspective drains the previous project	Playwright
+graphics-projects.spec.mjs: mobile > reload migrates stock shaders and keeps an edited archive available for export	Playwright
+graphics-projects.spec.mjs: mobile > an ordinary saved graphics program executes in Graph, Fast and Wasm	Playwright
+graphics-projects.spec.mjs: mobile > frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output	Playwright
+graphics-projects.spec.mjs: mobile > Guarded word transform executes its checked import and reopens its saved packet	Playwright
+graphics-projects.spec.mjs: mobile > a retired compute readback error leaves the current Bound results intact	Playwright
+graphics-projects.spec.mjs: mobile > a retired Bound frame cannot replace the edited draw in the same project	Playwright
+graphics-projects.spec.mjs: mobile > frame readbacks · execution backends	Playwright
+graphics-projects.spec.mjs: mobile > frame readbacks · dedicated graphics	Playwright
+graphics-projects.spec.mjs: mobile > cancelling a two-frame Execute drains its worker and discards the last bitmap	Playwright
+hover.spec.mjs: mobile > Variable and grammar hovers fit the viewport	Playwright
+hover.spec.mjs: mobile > Cached hovers in the bundled Templates document	Playwright
+hover.spec.mjs: mobile > Cached grammar, operations and captures across editor edits	Playwright
+hover.spec.mjs: mobile > saved foreach copies lose the retired explanation while preserving edits	Playwright
+hover.spec.mjs: mobile > hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin	Playwright
+hover.spec.mjs: mobile > above and below bubbles keep at least two pixels of grace around the pointer	Playwright
+hover.spec.mjs: mobile > another symbol inside the margin dims the border and replaces the pinned tooltip after continuous dwell	Playwright
+hover.spec.mjs: mobile > scrolling or editing closes a pinned panel and discards its dwell timer	Playwright
+interaction.spec.mjs: mobile > typing resets the quiet period and keeps errors until the replacement result	Playwright
+interaction.spec.mjs: mobile > reload restores the selected document and its text together	Playwright
+interaction.spec.mjs: mobile > legacy saved example text recovers its filename without discarding edits	Playwright
+interaction.spec.mjs: mobile > timings follow pipeline order and label current-run cached loads; controls share gaps	Playwright
+isolation-navigation.spec.mjs: mobile > the first same-tab navigation survives isolation worker activation	Playwright
+landing.spec.mjs: mobile > registered inputs rerun only the lines an input edit reaches	Playwright
+landing.spec.mjs: mobile > the recorded first run shows before the engine starts and input waits for it	Playwright
+landing.spec.mjs: mobile > code edits recompile, register new inputs and report errors	Playwright
+landing.spec.mjs: mobile > the landing page links to the playground at its own path	Playwright
+landing.spec.mjs: mobile > the headline rotates without moving the page	Playwright
+nested-source-trace.spec.mjs: mobile > Graph distinguishes entered blocks from reached expressions in each invocation	Playwright
+output-highlighting.spec.mjs: mobile > source and Tower output use identical classes and colors for foundation tokens	Playwright
+output-highlighting.spec.mjs: mobile > multi-megabyte output virtualizes, stays read-only, and highlights after scrolling	Playwright
+playground.spec.mjs: mobile > whole-document tree selects roots, nested nodes and replacements	Playwright
+playground.spec.mjs: mobile > live edit installs new keywords; comments and quoted strings keep their classification	Playwright
+playground.spec.mjs: mobile > inline errors mark the source and preserve the saved document	Playwright
+playground.spec.mjs: mobile > inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive	Playwright
+playground.spec.mjs: mobile > the error shortcut reveals errors outside the editor viewport	Playwright
+playground.spec.mjs: mobile > edits during a slow response coalesce and cannot display an obsolete parse	Playwright
+playground.spec.mjs: mobile > editable token rules update parsing, highlighting and the grammar inspector	Playwright
+projects.spec.mjs: mobile > Stronghold control flow and exports on every backend	Playwright
+projects.spec.mjs: mobile > Stronghold integer boundaries and recovery on every backend	Playwright
+projects.spec.mjs: mobile > Base64 edits publish the recorded stdout changes · optimization true	Playwright
+projects.spec.mjs: mobile > sparse writes retain their order and skip the untaken arm	Playwright
+projects.spec.mjs: mobile > reopen migrates only the original Base64 source pair	Playwright
+projects.spec.mjs: mobile > temporal repair follows a relocated output pointer	Playwright
+projects.spec.mjs: mobile > projects own folders, built-ins, undo, links and execution state	Playwright
+projects.spec.mjs: mobile > switching projects cancels an infinite loop and discards stale output	Playwright
+projects.spec.mjs: mobile > file moves, rename and delete persist, and invalid paths keep the project intact	Playwright
+projects.spec.mjs: mobile > storage errors are visible and project download remains available	Playwright
+recording-coexistence.spec.mjs: mobile > picker and reopened ZIP replace script and stream receipts in each pane	Playwright
+recording-coexistence.spec.mjs: mobile > editing an imported helper replays only rows that called it	Playwright
+retained-execution.spec.mjs: mobile > byte edits report actual callback entries and fresh runs	Playwright
+retained-execution.spec.mjs: mobile > import edits update the retained compiler and restart stdout at guest entry	Playwright
+retained-execution.spec.mjs: mobile > ordinary script calls publish ordered stdout per engine	Playwright
+roku.spec.mjs: mobile > Roku downloads optimized BrightScript, preserves comments and clears stale results	Playwright
+script-compute.spec.mjs: mobile > ordinary Execute replaces an editable compute import on its live Wasm device	Playwright
+script-module-imports.spec.mjs: mobile > one bundled analysis worker follows resolved script edges across project edits	Playwright
+script-module-imports.spec.mjs: mobile > unchanged saved example upgrades and an edited stdin project survives reopening	Playwright
+source-trace.spec.mjs: mobile > bundled Graph highlights reached Base64 arms in the ordinary editor	Playwright
+source-trace.spec.mjs: mobile > standard Base64 links separated stdout changes to their executed writes	Playwright
+stdout-edits.spec.mjs: mobile > bundled automatic stdin edits highlight the changed stdout bytes in all three panes	Playwright
+structs.spec.mjs: mobile > struct milestone executes automatically in both workers and round-trips visibly	Playwright
+structs.spec.mjs: mobile > an untouched saved baseline upgrades while a customized foundation stays in use	Playwright
+target-defaults.spec.mjs: mobile > unknown browser falls back to Windows x64 and unavailable mobile ABI uses WebAssembly	Playwright
+target-defaults.spec.mjs: mobile > pre-update saved selections cannot override Windows plus Wasm defaults	Playwright
+ui_stability.spec.mjs: mobile > a numeric edit keeps the editor and output viewport stable	Playwright
+ui_stability.spec.mjs: mobile > a numeric recompile keeps the editor and output viewport stable	Playwright
+not run yet: Playwright	Playwright
 not listed yet: Tower release CLI	Tower release CLI
 not listed yet: linked WebGPU entries	linked WebGPU entries
 not listed yet: JavaScript bridge	JavaScript bridge
