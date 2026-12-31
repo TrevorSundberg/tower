@@ -1,0 +1,19 @@
+import tower;
+import library.graphics.shader;
+import library_results;
+
+// The library in shader entries. See library_results.tower.
+
+[compute_shader(32, 1, 1).storage(0, 0).storage_mut(0, 1)]
+fn library_numbers(input: ComputeInput, values: f32*, output: f32*): void {
+    var results: Results = default;
+    float_results(values[input.global.x], &results);
+    for (var i: u32 = 0; i < results.count; i++) { output[input.global.x * results.count + i] = results.numbers[i]; }
+}
+[compute_shader(1, 1, 1).storage(0, 0).storage_mut(0, 1)]
+fn library_scene(input: ComputeInput, scene: SceneNumbers*, output: f32*): void {
+    var results: Results = default;
+    scene_results(*scene, &results);
+    list_results(*scene, &results);
+    for (var i: u32 = 0; i < results.count; i++) { output[i] = results.numbers[i]; }
+}

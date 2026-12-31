@@ -1,4 +1,5 @@
 import tower;
+import attribute_text;
 import module_shader_ir;
 import module_shader_intrinsics;
 import module_shader_translate;
@@ -23,6 +24,7 @@ fn sm_module_init(m: SmModule*, program: SemanticProgram*, modules: void*, diale
     m.program = program;
     m.modules = modules;
     m.dialect = dialect;
+    m.intrinsics = attribute_intrinsics(&program.functions);
     m.void_type = sm_new_type(m, SmKind.Void);
     m.bool_type = sm_new_type(m, SmKind.Bool);
     m.i32_type = sm_new_type(m, SmKind.I32);

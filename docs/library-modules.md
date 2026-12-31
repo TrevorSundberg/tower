@@ -153,6 +153,8 @@ error at its own place: `var text: syntax(JsonTree) = {"Power": 60};`.
   rounding, square root and saturating conversion of WebAssembly in `f32` and `f64`
   under the names of its instructions (`f64_nearest`, `u32_trunc_sat_f64`). Compiled,
   each is one LLVM intrinsic; the interpreter runs Tower bodies with the same results.
+  Shaders have those for `f32` that give 32 bits. On a graphics card, `f32_sqrt` can be
+  off by a few units in the last place.
 - `exp2f`, `log2f`, `atan2f` (with `atanf`) and `fmod` are ports of musl's functions
   that return the same bits for every input, for code that must agree with C. Their
   notices are in the files.
@@ -188,12 +190,12 @@ if ray.hits_box(box3_around(center, half), &distance) { light = saturate(normal.
 | Module | What it does | In shaders |
 | --- | --- | --- |
 | `vector_math` | products, lengths and directions as methods of `f32_2`, `f32_3` and `f32_4`, blends and limits | yes |
-| `graphics.matrix4` | matrices for column vectors, inverses, and projections with normal, reversed or infinite depth | yes |
-| `bounds`, `ray` | planes, boxes and spheres, and where a ray meets them | yes |
+| `graphics.matrix4` | matrices for column vectors, inverses, and projections with normal, reversed or infinite depth | all but `matrix4_rotation_z`, `at` and `inverse` |
+| `bounds`, `ray` | planes, boxes and spheres, and where a ray meets them | yes, in module shaders without `box3_of_points` |
 | `graphics.frustum` | what a view can see. It can say yes to something just outside, never no to something visible | yes |
 | `angle` | the angle of a direction, and an angle brought into one turn, in `f64` without a C library | no |
-| `quaternion` | rotations, their products and blends | all but `quaternion_about` and `quaternion_slerp` |
-| `transform` | place, rotation and scale of an object in the space of its parent | yes |
+| `quaternion` | rotations, their products and blends | all but `quaternion_about` and `slerp` |
+| `transform` | place, rotation and scale of an object in the space of its parent | yes, in module shaders without `transform_worlds` |
 | `graphics.camera` | a perspective or orthographic lens, its matrices, and the ray through a place of the picture | yes |
 | `graphics.camera_controls` | flying, walking and orbiting as pure functions of a pose and the input of a frame | no |
 | `graphics.mesh_shapes` | plane, box, sphere, cylinder, cone and torus as triangles in memory of the caller | no |

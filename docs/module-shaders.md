@@ -83,9 +83,10 @@ fn pass(invocation: ComputeInvocation): void { // global_id, local_id, local_ind
 
 Shaders use `i32`, `u32`, `f32`, `bool`, `usize` (as `u32`), `vec(T, 2..4)` of these, fixed arrays and
 structs of them, passed, returned and copied by value. Pointer parameters to locals become
-`ptr<function, T>` (GLSL `inout`). All structured statements are supported: `if`, `for`, `while`,
-`match`, `break`, `continue`, `return` and `defer`. Recursion, function values, traps, prints and
-allocation are not.
+`ptr<function, T>` (GLSL `inout`). Such a pointer names one value: a function that walks through an
+array behind it is refused, but it can take a struct that holds the array. All structured statements
+are supported: `if`, `for`, `while`, `match`, `break`, `continue`, `return` and `defer`. Recursion,
+function values, traps, prints and allocation are not.
 
 The vector library's operators (`+ - * / %`, the bitwise operators and shifts, with vector or scalar
 operands), swizzles (`.xzxz`, and `v.xy = w`), `select_lanes`, `any`, `all`, `convert_lanes`,
@@ -98,6 +99,8 @@ The intrinsics are `workgroup_barrier`, `storage_barrier`, `workgroup_uniform_lo
 `atomic_xor` and `atomic_exchange` on `i32` and `u32` in workgroup or storage memory,
 `texture_load(&image, x, y, level)`, and `abs`, `min`, `max`, `clamp`, `dot`, `first_leading_bit`,
 `count_one_bits`, `floor`, `fract`, `sin`, `cos`, `sqrt`, `smoothstep` and `mix` on scalars and vectors.
+The `f32` functions of `library.float_math`, such as `f32_sqrt` and `f32_nearest`, become the device's own
+functions too, and `length()` of `library.vector_math` with them.
 
 On the GPU nothing traps. Division by zero, out-of-range conversions and `f32`-to-integer conversion
 follow WGSL and GLSL. Float literals are exact `f32` values, and float operations keep their order.

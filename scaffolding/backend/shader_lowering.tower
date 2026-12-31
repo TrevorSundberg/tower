@@ -1,4 +1,5 @@
 import tower;
+import attribute_text;
 import shader_ir;
 import compiler.foundation_tags;
 import compiler.foundation_types;
@@ -57,6 +58,7 @@ struct ShaderLowering {
     globals: vector(ShaderBinding);
     root: void*;
     globals_ready: bool;
+    intrinsics: void*; // The record of [llvm_intrinsic("...")], or null.
     expected_types: void*[3]; // Texture, sampler and image records.
 }
 
@@ -741,7 +743,9 @@ fn shader_conversion(s: ShaderLowering*, n: FoundationNode*, t: ShaderType): u32
 
 // ---- Calls ----
 
-// `llvm.sin.f32` and `sinf` are both the f32 operation `sin`.
+// The operations of a device on f32. `llvm.sin.f32` and `sinf` are both its `sin`.
+struct ShaderIntrinsic { name: u8*; code: ShaderMath; values: u32; }
+
 fn shader_math_name(name: u8*, base: u8*): bool {
     var intrinsic = shader_starts(name, "llvm.");
     var text = intrinsic ? name + 5 : name;
@@ -749,30 +753,53 @@ fn shader_math_name(name: u8*, base: u8*): bool {
     while base[i] != 0 { if text[i] != base[i] { return false; } i++; }
     return sem_equal(text + i, intrinsic ? ".f32" : "f");
 }
-fn shader_intrinsic(name: u8*, count: u32*): ShaderMath {
-    *count = 1;
-    if shader_math_name(name, "sqrt") { return ShaderMath.Sqrt; }
-    if shader_math_name(name, "sin") { return ShaderMath.Sin; }
-    if shader_math_name(name, "cos") { return ShaderMath.Cos; }
-    if shader_math_name(name, "tan") { return ShaderMath.Tan; }
-    if shader_math_name(name, "asin") { return ShaderMath.Asin; }
-    if shader_math_name(name, "acos") { return ShaderMath.Acos; }
-    if shader_math_name(name, "atan") { return ShaderMath.Atan; }
-    if shader_math_name(name, "exp") { return ShaderMath.Exp; }
-    if shader_math_name(name, "exp2") { return ShaderMath.Exp2; }
-    if shader_math_name(name, "log") { return ShaderMath.Log; }
-    if shader_math_name(name, "log2") { return ShaderMath.Log2; }
-    if shader_math_name(name, "floor") { return ShaderMath.Floor; }
-    if shader_math_name(name, "ceil") { return ShaderMath.Ceil; }
-    if shader_math_name(name, "trunc") { return ShaderMath.Trunc; }
-    if shader_math_name(name, "roundeven") || shader_math_name(name, "rint") { return ShaderMath.Round; }
-    if shader_math_name(name, "fabs") { return ShaderMath.Abs; }
-    *count = 2;
-    if shader_math_name(name, "atan2") { return ShaderMath.Atan2; }
-    if shader_math_name(name, "pow") { return ShaderMath.Pow; }
-    if shader_math_name(name, "minnum") || shader_math_name(name, "fmin") { return ShaderMath.Min; }
-    if shader_math_name(name, "maxnum") || shader_math_name(name, "fmax") { return ShaderMath.Max; }
-    return ShaderMath.Count;
+// Without an operation for this name, `values` is 0.
+fn shader_intrinsic(name: u8*): ShaderIntrinsic {
+    var table: ShaderIntrinsic[23] = {
+        {"sqrt", ShaderMath.Sqrt, 1}, {"fabs", ShaderMath.Abs, 1}, {"floor", ShaderMath.Floor, 1}, {"ceil", ShaderMath.Ceil, 1},
+        {"trunc", ShaderMath.Trunc, 1}, {"roundeven", ShaderMath.Round, 1}, {"rint", ShaderMath.Round, 1},
+        {"sin", ShaderMath.Sin, 1}, {"cos", ShaderMath.Cos, 1}, {"tan", ShaderMath.Tan, 1},
+        {"asin", ShaderMath.Asin, 1}, {"acos", ShaderMath.Acos, 1}, {"atan", ShaderMath.Atan, 1}, {"atan2", ShaderMath.Atan2, 2},
+        {"exp", ShaderMath.Exp, 1}, {"exp2", ShaderMath.Exp2, 1}, {"log", ShaderMath.Log, 1}, {"log2", ShaderMath.Log2, 1},
+        {"pow", ShaderMath.Pow, 2}, {"minnum", ShaderMath.Min, 2}, {"fmin", ShaderMath.Min, 2},
+        {"maxnum", ShaderMath.Max, 2}, {"fmax", ShaderMath.Max, 2}
+    };
+    foreach (var &row in &table) { if shader_math_name(name, row.name) { return *row; } }
+    return default;
+}
+
+// Whether a function takes this many f32 and returns one value of 32 bits of this type.
+fn shader_takes_floats(callee: FoundationNode*, values: u32, result: ShaderScalar): bool {
+    var type = shader_scalar_type(&callee.type);
+    if type.type != result || type.width != 4 || callee.parameters.length != values { return false; }
+    foreach (var parameter in &callee.parameters) {
+        if shader_scalar_type(&sem_get(parameter).type).type != ShaderScalar.F32 { return false; }
+    }
+    return true;
+}
+// The nearest number of the type, and 0 for a NaN.
+fn shader_saturating(s: ShaderLowering*, value: u32, type: ShaderScalar): u32 {
+    var magnitude = shader_binary_op(s, ShaderCode.And, shader_cast(s, value, ShaderScalar.U32), shader_u32(s, 0x7fffffff));
+    var number = shader_binary_op(s, ShaderCode.Le, magnitude, shader_u32(s, 0x7f800000));
+    return shader_select(s, number, shader_unary(s, ShaderCode.Convert, type, value), shader_constant(s, type, 0));
+}
+// Calls what the device has for this name: that of an external function, or the intrinsic that a
+// function with a Tower body is marked with. 0 without an error if it has nothing.
+fn shader_device_call(s: ShaderLowering*, n: FoundationNode*, callee: FoundationNode*, name: u8*): u32 {
+    var row = shader_intrinsic(name);
+    if row.values != 0 {
+        if !shader_takes_floats(callee, row.values, ShaderScalar.F32) { return 0; }
+        var args: u32[2] = default;
+        for (var k: u32 = 0; k < row.values; k++) {
+            args[k] = shader_value(s, n.items.data[k]);
+            if args[k] == 0 { return 0; }
+        }
+        return shader_math(s, row.code, &args[0], row.values);
+    }
+    var type = sem_equal(name, "llvm.fptosi.sat.i32.f32") ? ShaderScalar.I32
+        : sem_equal(name, "llvm.fptoui.sat.i32.f32") ? ShaderScalar.U32 : ShaderScalar.None;
+    if type == ShaderScalar.None || !shader_takes_floats(callee, 1, type) { return 0; }
+    return shader_saturating(s, shader_value(s, n.items.data[0]), type);
 }
 
 fn shader_handle(s: ShaderLowering*, n: FoundationNode*, argument: usize, resource: u32*): bool {
@@ -887,23 +914,9 @@ fn shader_protocol(s: ShaderLowering*, n: FoundationNode*, name: u8*): u32 {
 fn shader_external(s: ShaderLowering*, n: FoundationNode*, callee: FoundationNode*): u32 {
     var name = sem_name(callee);
     if shader_starts(name, "tower_shader_") { return shader_protocol(s, n, name); }
-    var count: u32 = 0;
-    var math = shader_intrinsic(name, &count);
-    if math != ShaderMath.Count && n.items.length == count {
-        var args: u32[2] = default;
-        for (var k: u32 = 0; k < count; k++) {
-            args[k] = shader_value(s, n.items.data[k]);
-            if args[k] == 0 { return 0; }
-        }
-        return shader_math(s, math, &args[0], count);
-    }
-    // These conversions saturate on the CPU as every conversion does here.
-    var unsigned = sem_equal(name, "llvm.fptoui.sat.i32.f32");
-    if unsigned || sem_equal(name, "llvm.fptosi.sat.i32.f32") {
-        return shader_unary(s, ShaderCode.Convert, unsigned ? ShaderScalar.U32 : ShaderScalar.I32, shader_value(s, n.items.data[0]));
-    }
-    shader_fail(s, n, "This external function is unavailable in a shader");
-    return 0;
+    var value = shader_device_call(s, n, callee, name);
+    if value == 0 { shader_fail(s, n, "This external function is unavailable in a shader"); }
+    return value;
 }
 
 // Record the locals that need storage. Every other one is a single value.
@@ -937,6 +950,14 @@ fn shader_call(s: ShaderLowering*, n: FoundationNode*): u32 {
     if callee.body == null || callee.parameters.length != n.items.length { shader_fail(s, n, "Expected a defined function"); return 0; }
     for (var f = s.frame; f != null; f = f.caller) {
         if f.function == callee { shader_fail(s, n, "A shader function cannot call itself, directly or through another function"); return 0; }
+    }
+    var name: vector(u8) = default;
+    defer name.dispose();
+    var error = attribute_intrinsic(callee, s.intrinsics, &name);
+    if error != null { shader_fail(s, callee, error); return 0; }
+    if name.length != 0 {
+        var value = shader_device_call(s, n, callee, name.data);
+        if value != 0 || s.error != null { return value; }
     }
     var frame: ShaderFrame = {function: callee, caller: s.frame, ..default};
     defer shader_frame_dispose(&frame);

@@ -110,6 +110,8 @@ fn graphics(check: Check*): void {
     device_shader(check, "tests/gpu_draw_shaders.tower", "check_fragment");
     device_shader(check, "tests/gpu_draw_shaders.tower", "check_words");
     device_shader(check, "tests/gpu_draw_shaders.tower", "check_image");
+    checked_shader(check, "library_numbers");
+    checked_shader(check, "library_scene");
     device_shader(check, "library/graphics/sprite_shader.tower", "sprite_vertex");
     device_shader(check, "library/graphics/sprite_shader.tower", "sprite_pixel");
     linked_program(check, "graphics-cards", "tests/platform/graphics_cards.tower", "tests/platform/card_targets.tower", windows ? "{windows}/System32/cfgmgr32.dll" : "");
@@ -175,6 +177,12 @@ fn stage_shader(check: Check*, name: u8*, source: u8*, entry: u8*, stage: u8*): 
     step(check, {name: "devices/{compiled} (shader)", run: line_text(&line), makes: "{shader}", depfile: "{shader}.d", reads: "{spirv}/bin",
         with: check.system == CheckSystem.Windows ? "PATH={spirv}/bin;{llvm}/bin" : "PATH={spirv}/bin:{llvm}/bin", ..default});
     step(check, {name: "devices/{compiled} is valid", run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {shader}", silent: true, ..default});
+}
+// The same for one that area_shaders.tower compiles and shows to spirv-val.
+fn checked_shader(check: Check*, entry: u8*): void {
+    set(check, "entry", entry);
+    step(check, {name: "devices/{entry} (shader)", run: "{check} do copy {build}/shaders/{entry}.spv {build}/devices/shaders/{entry}.spv",
+        makes: "devices/shaders/{entry}.spv", ..default});
 }
 // A path for the loader of Vulkan. On Windows it understands only backslashes in some places.
 fn loader_path(check: Check*, text: u8*): u8* {

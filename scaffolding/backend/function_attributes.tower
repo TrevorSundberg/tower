@@ -3,11 +3,11 @@ import bindings;
 import context;
 import text;
 import codegen_types;
+import attribute_text;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .library.vector;
 
-extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
 extern fn LLVMLookupIntrinsicID(name: u8*, length: usize): u32;
 extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
 extern fn LLVMCountParams(function: void*): u32;
@@ -35,61 +35,24 @@ var BitCountLeadingZeros: u64 = 1;
 var BitCountTrailingZeros: u64 = 2;
 var BitCountPopulation: u64 = 3;
 
-fn backend_field(record: void*, index: usize, name: u8*, scalar: u32): FoundationNode* {
-    var fields = &sem_get(record).items;
-    if index >= fields.length { return null; }
-    var field = sem_get(fields.data[index]);
-    return backend_equal(backend_name(field), name) && field.type.scalar == scalar && field.type.pointers == 0 ? field : null;
-}
-
-// A protocol witness is `extern fn name(value: T*): void`. Its parameter binds T.
-fn backend_witness_record(f: FoundationNode*, name: u8*): void* {
-    if !f.external || !backend_equal(backend_name(f), name) { return null; }
-    if f.type.scalar != SVoid || f.type.pointers != 0 || f.parameters.length != 1 { return null; }
-    var type = &sem_get(f.parameters.data[0]).type;
-    if type.scalar != SStruct || type.pointers != 1 || type.record == null { return null; }
-    return type.record;
-}
-
-// A record of a byte count and a byte array named text, as link_name's.
-fn backend_text_record(record: void*): bool {
-    if sem_get(record).items.length != 2 || backend_field(record, 0, "length", SU32) == null { return false; }
-    var text = sem_get(sem_get(record).items.data[1]);
-    var element = text.type.record == null ? null : sem_get(text.type.record);
-    return backend_equal(backend_name(text), "text") && text.type.scalar == SArray && text.type.pointers == 0
-        && element != null && element.element.scalar == SU8 && element.element.pointers == 0;
-}
-
 fn backend_function_attribute_records(functions: void**, count: usize): FunctionAttributeRecords {
     var records: FunctionAttributeRecords = default;
     for (var i = 0 .. count) {
         var f = sem_get(functions[i]);
         if f == null || !f.external { continue; }
-        var optimization = backend_witness_record(f, "tower_optimization_v1");
-        if optimization != null && sem_get(optimization).items.length == 1 && backend_field(optimization, 0, "hints", SU32) != null {
+        var optimization = attribute_record(f, "tower_optimization_v1");
+        if optimization != null && sem_get(optimization).items.length == 1 && attribute_field(optimization, 0, "hints", SU32) != null {
             records.optimization = optimization;
         }
-        var count = backend_witness_record(f, "tower_bit_count_v1");
-        if count != null && sem_get(count).items.length == 1 && backend_field(count, 0, "kind", SU32) != null {
+        var count = attribute_record(f, "tower_bit_count_v1");
+        if count != null && sem_get(count).items.length == 1 && attribute_field(count, 0, "kind", SU32) != null {
             records.bit_count = count;
         }
-        var link = backend_witness_record(f, "tower_link_name_v1");
-        if link != null && backend_text_record(link) { records.link_name = link; }
-        var intrinsic = backend_witness_record(f, "tower_llvm_intrinsic_v1");
-        if intrinsic != null && backend_text_record(intrinsic) { records.intrinsic = intrinsic; }
-        var module_record = backend_witness_record(f, "tower_link_module_v1");
-        if module_record != null && backend_text_record(module_record) { records.link_module = module_record; }
+        records.link_name = attribute_text_record(f, "tower_link_name_v1") ?? records.link_name;
+        records.intrinsic = attribute_text_record(f, "tower_llvm_intrinsic_v1") ?? records.intrinsic;
+        records.link_module = attribute_text_record(f, "tower_link_module_v1") ?? records.link_module;
     }
     return records;
-}
-
-// The constant stored for a metadata field, or false when it is not one.
-fn backend_metadata_constant(entry: void*, value: u64*): bool {
-    var assignment = sem_get(entry);
-    var item = assignment == null ? null : sem_get(assignment.value);
-    if item == null || !item.constant { return false; }
-    *value = item.bits;
-    return true;
 }
 
 fn backend_hint_failure(b: Backend*, n: FoundationNode*, message: u8*): bool {
@@ -105,7 +68,7 @@ fn backend_function_hints(b: Backend*, function: void*, n: FoundationNode*, reco
     var value = records.optimization == null || entry ? null : foundation_attribute_get(n, records.optimization);
     if value != null {
         var bits_value: u64 = 0;
-        if value.items.length != 1 || !backend_metadata_constant(value.items.data[0], &bits_value) {
+        if value.items.length != 1 || !attribute_constant(value.items.data[0], &bits_value) {
             return backend_hint_failure(b, n, "Invalid optimization attribute; use optimize(...) from library.optimization");
         }
         hints = convert(u32, bits_value & 0xffffffff);
@@ -157,7 +120,7 @@ fn backend_bit_count_body(b: Backend*, n: FoundationNode*, function: void*, reco
     var value = foundation_attribute_get(n, records.bit_count);
     if value == null { return false; }
     var kind: u64 = 0;
-    if value.items.length != 1 || !backend_metadata_constant(value.items.data[0], &kind)
+    if value.items.length != 1 || !attribute_constant(value.items.data[0], &kind)
         || kind != BitCountLeadingZeros && kind != BitCountTrailingZeros && kind != BitCountPopulation { return false; }
     if n.parameters.length != 1 || n.type.pointers != 0 || n.type.scalar != SU32 || LLVMCountParams(function) != 1 { return false; }
     var parameter = &sem_get(n.parameters.data[0]).type;
@@ -186,17 +149,9 @@ fn backend_link_module(b: Backend*, n: FoundationNode*, records: FunctionAttribu
     if !n.external {
         return backend_hint_failure(b, n, "A link module applies only to an extern function; it names the wasm module of its import");
     }
-    var length: u64 = 0;
-    var text = value.items.length == 2 ? sem_get(sem_get(value.items.data[1]).value) : null;
-    var valid = text != null && backend_metadata_constant(value.items.data[0], &length) && length != 0 && length <= convert(u64, text.items.length);
-    for (var i: usize = 0; valid && i < convert(usize, length); i++) {
-        var byte: u64 = 0;
-        valid = backend_metadata_constant(text.items.data[i], &byte) && byte != 0 && byte <= 255 && out.push(convert(u8, byte));
-    }
-    if !valid || !out.push(0) {
+    if !attribute_text(value, out) {
         return backend_hint_failure(b, n, "Invalid link module attribute; use link_module(\"module\") from library.link_name");
     }
-    out.length--;
     return true;
 }
 
@@ -221,36 +176,26 @@ fn backend_portable_rounding(name: u8*, function: void*, signature: void*): bool
 // parameters, and the function is always inlined. Returns false to lower the
 // Tower body instead; a malformed or unknown name fails the backend.
 fn backend_intrinsic_body(b: Backend*, n: FoundationNode*, function: void*, records: FunctionAttributeRecords*): bool {
-    if records.intrinsic == null || n.attributes.length == 0 || n.external || b.execution_profile != BackendExecutionProfile.Ordinary { return false; }
-    var value = foundation_attribute_get(n, records.intrinsic);
-    if value == null { return false; }
-    var length: u64 = 0;
-    var text = value.items.length == 2 ? sem_get(sem_get(value.items.data[1]).value) : null;
-    var bytes: vector(u8) = default;
-    defer bytes.dispose();
-    var valid = text != null && backend_metadata_constant(value.items.data[0], &length) && length != 0 && length <= convert(u64, text.items.length);
-    for (var i: usize = 0; valid && i < convert(usize, length); i++) {
-        var byte: u64 = 0;
-        valid = backend_metadata_constant(text.items.data[i], &byte) && byte != 0 && byte <= 255 && bytes.push(convert(u8, byte));
-    }
-    if !valid || !bytes.push(0) {
-        backend_hint_failure(b, n, "Invalid llvm_intrinsic attribute; use llvm_intrinsic(\"llvm.name.types\") from library.link_name");
-        return false;
-    }
-    if LLVMLookupIntrinsicID(bytes.data, convert(usize, length)) == 0 {
+    if b.execution_profile != BackendExecutionProfile.Ordinary { return false; }
+    var name: vector(u8) = default;
+    defer name.dispose();
+    var error = attribute_intrinsic(n, records.intrinsic, &name);
+    if error != null { backend_hint_failure(b, n, error); return false; }
+    if name.length == 0 { return false; }
+    if LLVMLookupIntrinsicID(name.data, name.length) == 0 {
         backend_hint_failure(b, n, "Unknown LLVM intrinsic: ");
-        backend_text(&b.error, bytes.data);
+        backend_text(&b.error, name.data);
         return false;
     }
     var type = LLVMGlobalGetValueType(function);
-    var callee = LLVMGetNamedFunction(b.module, bytes.data);
-    if callee == null { callee = LLVMAddFunction(b.module, bytes.data, type); }
+    var callee = LLVMGetNamedFunction(b.module, name.data);
+    if callee == null { callee = LLVMAddFunction(b.module, name.data, type); }
     if LLVMGlobalGetValueType(callee) != type {
         backend_hint_failure(b, n, "Every function marked with one LLVM intrinsic needs the same parameter and result types: ");
-        backend_text(&b.error, bytes.data);
+        backend_text(&b.error, name.data);
         return false;
     }
-    if !b.rounds && backend_portable_rounding(bytes.data, function, type) {
+    if !b.rounds && backend_portable_rounding(name.data, function, type) {
         backend_enum_attribute(b, function, "alwaysinline");
         return false;
     }
@@ -284,19 +229,10 @@ fn backend_link_name(b: Backend*, n: FoundationNode*, records: FunctionAttribute
     if b.execution_profile != BackendExecutionProfile.Ordinary {
         return backend_hint_failure(b, n, "Temporal execution profiles name their symbols themselves and do not accept a link name");
     }
-    var length: u64 = 0;
-    var text = value.items.length == 2 ? sem_get(sem_get(value.items.data[1]).value) : null;
-    if text == null || !backend_metadata_constant(value.items.data[0], &length) || length == 0 || length > convert(u64, text.items.length) {
-        return backend_hint_failure(b, n, "Invalid link name attribute; use link_name(\"symbol\") from library.link_name");
-    }
-    // Entries follow the record's element order, one constant byte each.
     var bytes: vector(u8) = default;
     defer bytes.dispose();
-    for (var i: usize = 0; i < convert(usize, length); i++) {
-        var byte: u64 = 0;
-        if !backend_metadata_constant(text.items.data[i], &byte) || byte == 0 || byte > 255 || !bytes.push(convert(u8, byte)) {
-            return backend_hint_failure(b, n, "Invalid link name attribute; use link_name(\"symbol\") from library.link_name");
-        }
+    if !attribute_text(value, &bytes) {
+        return backend_hint_failure(b, n, "Invalid link name attribute; use link_name(\"symbol\") from library.link_name");
     }
     backend_require(b, backend_text_append(name, bytes.data, bytes.length));
     return !backend_failed(b);

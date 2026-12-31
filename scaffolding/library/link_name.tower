@@ -55,10 +55,12 @@ extern fn tower_link_module_v1(value: LinkModule*): void;
 // The LLVM backend replaces the body with a call of the named intrinsic,
 // declared with the function's own parameter and result types, and always
 // inlines it where supported. Scalar floor, ceil, trunc and roundeven keep the
-// body where the processor has no such instruction, as x64 without SSE4.1. The
-// interpreters, compile-time evaluation and the other emitters run the Tower
-// body, which must compute the same results. The name is the full mangled intrinsic name
-// of 1 to 64 bytes; every parameter of the function is one intrinsic operand.
+// body where the processor has no such instruction, as x64 without SSE4.1.
+// Shaders have functions of their own for some of the names, such as
+// llvm.sqrt.f32. The interpreters, compile-time evaluation and everything else
+// run the Tower body, which must compute the same results. The name is the full
+// mangled intrinsic name of 1 to 64 bytes; every parameter of the function is
+// one intrinsic operand.
 struct LlvmIntrinsic { length: u32; text: u8[64]; }
 
 fn llvm_intrinsic(name: u8*): LlvmIntrinsic {

@@ -14,7 +14,7 @@ enum SmIntrinsic: u32 {
     VecScalarMultiply, VecNegate, VecBitNot, VecEqual, Swizzle, SwizzleStore,
     SelectLanes, AnyLanes, AllLanes, ConvertLanes, BitsLanes, AppendLane, PrependLane, JoinLanes, Lane, SetLane,
     EqualLanes, NotEqualLanes, LessLanes, LessEqualLanes, GreaterLanes, GreaterEqualLanes, AndLanes, OrLanes, NotLanes,
-    Abs, Min, Max, Clamp, Dot, FirstLeadingBit, CountOneBits, Floor, Fract, Sin, Cos, Smoothstep, Mix, Sqrt,
+    Abs, Min, Max, Clamp, Dot, FirstLeadingBit, CountOneBits, Floor, Ceil, Trunc, Round, Fract, Sin, Cos, Smoothstep, Mix, Sqrt,
     WorkgroupBarrier, StorageBarrier, WorkgroupUniformLoad,
     AtomicLoad, AtomicStore, AtomicAdd, AtomicSub, AtomicMax, AtomicMin, AtomicAnd, AtomicOr, AtomicXor, AtomicExchange,
     TextureLoad, Splat, Construct, ImplicitConversion
@@ -109,5 +109,17 @@ fn sm_intrinsic_named(name: u8*): SmIntrinsic {
     for (var i: usize = 0; i < countof(names); i++) {
         if sm_base_equal(name, 0, names[i].name) { return names[i].intrinsic; }
     }
+    return SmIntrinsic.None;
+}
+
+// The same for a function that is marked with one of LLVM's intrinsics, by its name.
+fn sm_intrinsic_marked(name: u8*): SmIntrinsic {
+    var names: SmIntrinsicName[10] = {
+        {"llvm.sqrt.f32", SmIntrinsic.Sqrt}, {"llvm.fabs.f32", SmIntrinsic.Abs}, {"llvm.floor.f32", SmIntrinsic.Floor},
+        {"llvm.ceil.f32", SmIntrinsic.Ceil}, {"llvm.trunc.f32", SmIntrinsic.Trunc}, {"llvm.roundeven.f32", SmIntrinsic.Round},
+        {"llvm.sin.f32", SmIntrinsic.Sin}, {"llvm.cos.f32", SmIntrinsic.Cos},
+        {"llvm.minnum.f32", SmIntrinsic.Min}, {"llvm.maxnum.f32", SmIntrinsic.Max}
+    };
+    foreach (var &row in &names) { if sm_base_equal(name, 0, row.name) { return row.intrinsic; } }
     return SmIntrinsic.None;
 }

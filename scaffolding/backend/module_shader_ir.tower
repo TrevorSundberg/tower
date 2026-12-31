@@ -236,6 +236,7 @@ struct SmModule {
     entries: vector(SmFunction*);
     error: u8*;
     error_node: void*;
+    intrinsics: void*; // The record of library.link_name's [llvm_intrinsic("...")], or null.
     // Common types.
     void_type: SmType*; bool_type: SmType*; i32_type: SmType*; u32_type: SmType*; f32_type: SmType*;
 }

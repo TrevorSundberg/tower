@@ -1,0 +1,78 @@
+import tower;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
+
+// What an attribute of a function says, for every output. The library declares a witness for
+// each kind, `extern fn tower_link_name_v1(value: LinkName*): void`. Its parameter binds the type.
+
+// The type T of a witness `extern fn name(value: T*): void`, or null.
+fn attribute_record(f: FoundationNode*, name: u8*): void* {
+    if f == null || !f.external || !sem_equal(sem_name(f), name) { return null; }
+    if f.type.scalar != SVoid || f.type.pointers != 0 || f.parameters.length != 1 { return null; }
+    var type = &sem_get(f.parameters.data[0]).type;
+    return type.scalar == SStruct && type.pointers == 1 ? type.record : null;
+}
+
+// A field of a record if it has this name and this plain type, or null.
+fn attribute_field(record: void*, index: usize, name: u8*, scalar: u32): FoundationNode* {
+    var fields = &sem_get(record).items;
+    if index >= fields.length { return null; }
+    var field = sem_get(fields.data[index]);
+    return sem_equal(sem_name(field), name) && field.type.scalar == scalar && field.type.pointers == 0 ? field : null;
+}
+
+// The same as attribute_record for an attribute that is a text: `length: u32` and `text: u8[N]`.
+fn attribute_text_record(f: FoundationNode*, name: u8*): void* {
+    var record = attribute_record(f, name);
+    if record == null || sem_get(record).items.length != 2 || attribute_field(record, 0, "length", SU32) == null { return null; }
+    var text = attribute_field(record, 1, "text", SArray);
+    var element = text == null || text.type.record == null ? null : sem_get(text.type.record);
+    return element != null && element.element.scalar == SU8 && element.element.pointers == 0 ? record : null;
+}
+
+// The constant in a field of an attribute, or false when it is not one.
+fn attribute_constant(entry: void*, value: u64*): bool {
+    var assignment = sem_get(entry);
+    var item = assignment == null ? null : sem_get(assignment.value);
+    if item == null || !item.constant { return false; }
+    *value = item.bits;
+    return true;
+}
+
+// Adds the text of an attribute to `out`, with a zero behind it. False if it is none.
+fn attribute_text(value: FoundationNode*, out: vector(u8)*): bool {
+    var length: u64 = 0;
+    var text = value.items.length == 2 ? sem_get(sem_get(value.items.data[1]).value) : null;
+    if text == null || !attribute_constant(value.items.data[0], &length) || length == 0 || length > convert(u64, text.items.length) { return false; }
+    // Entries follow the record's element order, one constant byte each.
+    for (var i: usize = 0 .. convert(usize, length)) {
+        var byte: u64 = 0;
+        if !attribute_constant(text.items.data[i], &byte) || byte == 0 || byte > 255 || !out.push(convert(u8, byte)) { return false; }
+    }
+    if !out.push(0) { return false; }
+    out.length--;
+    return true;
+}
+
+// The record of [llvm_intrinsic("...")] in a program with these functions, or null.
+fn attribute_intrinsics(functions: vector(void*)*): void* {
+    foreach (var entity in functions) {
+        var record = attribute_text_record(sem_get(entity), "tower_llvm_intrinsic_v1");
+        if record != null { return record; }
+    }
+    return null;
+}
+
+// Adds the intrinsic that a function with a Tower body is marked with to an empty text. Without
+// a mark, that stays empty. Returns what is wrong with the mark, or null.
+fn attribute_intrinsic(f: FoundationNode*, record: void*, name: vector(u8)*): u8* {
+    var mark = record == null || f.external || f.attributes.length == 0 ? null : foundation_attribute_get(f, record);
+    if mark == null || attribute_text(mark, name) { return null; }
+    return "Invalid llvm_intrinsic attribute; use llvm_intrinsic(\"llvm.name.types\") from library.link_name";
+}

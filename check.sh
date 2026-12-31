@@ -129,12 +129,13 @@ windows_drawing() (
   mkdir -p "$out" || return
   # The complete recipe generated and validated these modules for this
   # exact tree. A direct invocation can also assemble them with SPIRV-Tools.
-  for entry in check_vertex check_fragment check_words check_image sprite_vertex sprite_pixel; do
+  for entry in check_vertex check_fragment check_words check_image library_numbers library_scene sprite_vertex sprite_pixel; do
     if [[ -n ${TOWER_RECIPE_OUTPUT:-} ]]; then
       cp "build/jenkins-checks/shaders/$entry.spv" "$out/" || return
     else
       case $entry in
         check_*) source=tests/gpu_draw_shaders ;;
+        library_*) source=tests/shader_entries/library_modules ;;
         sprite_*) source=library/graphics/sprite_shader ;;
       esac
       compile_windows_fixture "$source" --target vulkan1.1 --entry "$entry" -o "$out/$entry.spv" || return

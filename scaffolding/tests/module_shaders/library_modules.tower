@@ -1,0 +1,32 @@
+import tower;
+import library.float_vectors;
+import library.graphics.shader_modules;
+import .shader_entries.library_results;
+
+// The library in module shaders. See library_results.tower.
+
+[storage(0, 0)] var values: f32*;
+[storage(0, 1)] var output: f32*;
+[uniform(0, 2)] var scene: SceneNumbers;
+
+[compute(32, 1, 1)]
+fn library_numbers(invocation: ComputeInvocation): void {
+    var results: Results = default;
+    float_results(values[invocation.global_id.x], &results);
+    for (var i: u32 = 0; i < results.count; i++) { output[invocation.global_id.x * results.count + i] = results.numbers[i]; }
+}
+[compute(1, 1, 1)]
+fn library_scene(): void {
+    var results: Results = default;
+    scene_results(scene, &results);
+    for (var i: u32 = 0; i < results.count; i++) { output[i] = results.numbers[i]; }
+}
+// WebGL has no compute shaders.
+[fragment]
+fn library_colors(input: FragmentInput): f32_4 {
+    var results: Results = default;
+    float_results(input.position.x, &results);
+    scene_results(scene, &results);
+    var place = convert(u32, input.position.x) * 4;
+    return {results.numbers[place], results.numbers[place + 1], results.numbers[place + 2], results.numbers[place + 3]};
+}

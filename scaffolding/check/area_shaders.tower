@@ -49,6 +49,9 @@ fn shader_entries(check: Check*): void {
     shader_case(check, "edges", "gather");
     shader_case(check, "math", "math");
     shader_case(check, "alias", "alias");
+    // What docs/library-modules.md promises for shaders. devices/gpu-draw compares the numbers.
+    shader_case(check, "library_modules", "library_numbers");
+    shader_case(check, "library_modules", "library_scene");
     // The shaders that the library itself draws with.
     library_shader(check, "sprite_shader", "sprite_vertex");
     library_shader(check, "sprite_shader", "sprite_pixel");
@@ -129,6 +132,8 @@ fn module_shaders(check: Check*): void {
     module_shader(check, "feedback", "feedback", "feedback_generated.tower", "--emit glsl-module");
     set(check, "cases", "{scaffolding}/tests/module_shaders");
     generated_module(check, "feedback", "feedback_generated", "feedback_generated", "{build}/module-shaders/feedback_generated.tower");
+    module_shader(check, "library-wgsl", "library_modules", "library.json", "--emit wgsl-module");
+    module_shader(check, "library-glsl", "library_modules", "library.glsl", "--emit glsl-module --entry library_colors");
     generated_module(check, "compute-one", "compute_one", "compute_one", "{build}/module-shaders/compute_one.tower");
     // One entry or two in a module must give the same tables as all in one.
     generated_module(check, "group", "compute_groups", "compute_group_2",

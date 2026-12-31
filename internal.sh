@@ -274,13 +274,14 @@ check_devices() (
   bash "$atlas/build.sh" "$core_state/atlas-shader" vulkan
   bash "$atlas/device.sh" "$core_state/atlas-shader" "$core_state/atlas-device" native
   release_phase_boundary 'offscreen drawing and sprites on SwiftShader'
-  # Use the same six validated modules on Linux and Windows. Build in this
+  # Use the same validated modules on Linux and Windows. Build in this
   # run's private directory so a missing output cannot reuse an earlier one.
   local work="$core_state/offscreen" source entry program
   mkdir -p "$work/shaders"
-  for entry in check_vertex check_fragment check_words check_image sprite_vertex sprite_pixel; do
+  for entry in check_vertex check_fragment check_words check_image library_numbers library_scene sprite_vertex sprite_pixel; do
     case $entry in
       check_*) source=tests/gpu_draw_shaders ;;
+      library_*) source=tests/shader_entries/library_modules ;;
       sprite_*) source=library/graphics/sprite_shader ;;
     esac
     "$native/tower" "$repo/scaffolding/$source.tower" --foundation "$repo/scaffolding/foundation.tower" \

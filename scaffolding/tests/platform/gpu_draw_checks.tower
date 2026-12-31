@@ -1,6 +1,7 @@
 import tower;
 import library.testing;
 import library.program;
+import library.float_math;
 import library.float_vectors;
 import library.libc;
 import library.bytes;
@@ -11,10 +12,14 @@ import library.file_requests;
 import library.graphics.gpu;
 import library.graphics.gpu_device;
 import library.graphics.gpu_device as persistent;
+import library.text_builder;
+import .shader_entries.library_results;
 import graphics_adapter;
 
 // Draws and computes with the shaders in tests/gpu_draw_shaders.tower on the target's
 // library/graphics/gpu_device.tower, and compares every pixel. It needs no window.
+// The two shaders of tests/shader_entries/library_modules.tower call the library, and must
+// get the same numbers as this program, which calls the same functions.
 // The files are requested, and pixels and pipelines are asked for in later frames,
 // as a program in a browser must do it. graphics_adapter.tower chooses the device.
 
@@ -22,16 +27,17 @@ var Color: type = vec(u8, 4);
 struct Look { read: GpuReadback*; name: u8*; width: u32; height: u32; near: i32; color: function(Color, u32, u32); }
 struct CheckDraw { place: f32_4; tint: f32_4; } // as in the shaders
 
-enum Entry: u32 { Vertex, Fragment, Words, Image }
-var names: u8*[4] = {"check_vertex", "check_fragment", "check_words", "check_image"};
-var files: FileTicket[4] = default;
-var shaders: GpuShader*[4] = default;
+enum Entry: u32 { Vertex, Fragment, Words, Image, Numbers, Scene }
+var names: u8*[6] = {"check_vertex", "check_fragment", "check_words", "check_image", "library_numbers", "library_scene"};
+var files: FileTicket[6] = default;
+var shaders: GpuShader*[6] = default;
 
 var requests: FileRequests = default;
 var device: GpuDevice* = null;
 var draws: GpuLayout* = null; var words: GpuLayout* = null; var images: GpuLayout* = null;
 var copying: GpuRenderPipeline* = null; var blending: GpuRenderPipeline* = null;
 var swap_words: GpuComputePipeline* = null; var swap_image: GpuComputePipeline* = null;
+var library_numbers: GpuComputePipeline* = null; var library_scene: GpuComputePipeline* = null;
 var looks: Look[8] = default;
 var look_count: usize = 0;
 var stage: u32 = 0;
@@ -176,10 +182,83 @@ fn compute_all(): void {
     gpu_device_release_texture(device, texture); gpu_device_release_texture(device, small); gpu_device_release_texture(device, image);
 }
 
+// ---- The library in shaders --------------------------------------------------
+
+struct SomeNumbers { values: f32[32]; }
+var numbers_read: GpuReadback* = null; var scene_read: GpuReadback* = null;
+
+// Halves, both ends of the integers, and what is no finite number.
+fn some_numbers(): SomeNumbers {
+    var infinity = bits(f32, convert(u32, 0x7f800000)); var nan = bits(f32, convert(u32, 0x7fc00000));
+    return {values: {0.0, 0.5, -0.5, 1.5, -1.5, 2.5, -2.5, 3.0, -3.0, 0.25, 0.001, 1234.5678, -1234.5678, 4194303.5, -4194303.5,
+        4194304.5, 8388607.5, -8388607.5, 8388609.0, 16777216.0, 2147483520.0, 2147483648.0, -2147483648.0, -2147483904.0,
+        4294967040.0, 4294967296.0, 100000000000000000000.0, -100000000000000000000.0, infinity, -infinity, nan, -nan}};
+}
+fn scene_numbers(): SceneNumbers { return {a: {1.0, 2.0, -3.0}, b: {-4.0, 0.5, 2.0}, c: {0.25, -1.5, 5.0}, share: 0.375}; }
+
+// The four bytes of a number come back as one pixel.
+fn run_library(frame: GpuFrame*, pipeline: GpuComputePipeline*, input: void*, size: u64): GpuReadback* {
+    var source = gpu_device_buffer(device, GpuStorage, size);
+    var output = gpu_device_buffer(device, GpuStorage | GpuCopySource, 64 * 6 * 4);
+    var texture = gpu_device_texture_2d(device, 64, 6, 0);
+    gpu_device_write_buffer(device, source, 0, input, size);
+    var buffers: GpuSlotValue[2] = {{binding: 0, buffer: source, size: size, ..default}, {binding: 1, buffer: output, size: 64 * 6 * 4, ..default}};
+    var bindings = gpu_device_bindings(device, words, &buffers[0], 2);
+    var pass = gpu_frame_compute(frame);
+    gpu_set_compute_pipeline(pass, pipeline);
+    gpu_compute_bindings(pass, words, bindings, 0);
+    gpu_dispatch(pass, 1, 1, 1);
+    gpu_end_compute(pass);
+    gpu_frame_buffer_to_texture(frame, output, 0, texture, 0, 0, 64, 6);
+    var read = gpu_frame_read(frame, texture, 0, 0, 64, 6);
+    assert(read != null, "the library's numbers come back");
+    gpu_device_release_bindings(device, bindings);
+    gpu_device_release_buffer(device, source); gpu_device_release_buffer(device, output);
+    gpu_device_release_texture(device, texture);
+    return read;
+}
+fn library_all(): void {
+    var numbers = some_numbers(); var scene = scene_numbers();
+    var frame = gpu_device_begin(device);
+    assert(frame != null, "a frame begins");
+    numbers_read = run_library(frame, library_numbers, bits(void*, &numbers), sizeof(SomeNumbers));
+    scene_read = run_library(frame, library_scene, bits(void*, &scene), sizeof(SceneNumbers));
+    assert(gpu_frame_end(frame, null) == GpuStatus.Ready, "a frame ends");
+}
+// `share` is how far apart both may be, compared with the number itself or with 1.
+fn same_number(shader: u8*, at: usize, got: f32, want: f32, share: f32): void {
+    if got == want || f32_abs(got - want) <= share * (f32_abs(want) > 1.0 ? f32_abs(want) : 1.0) { return; }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(shader).text(" writes ").value(got).text(" as number ").value(at).text(", but the processor gets ").value(want);
+    program_print(line.c_text());
+    assert(false, "the library gives the same numbers in a shader");
+}
+fn library_good(): bool {
+    var numbers = bits(f32*, gpu_readback_bytes(device, numbers_read, false));
+    var scene = bits(f32*, gpu_readback_bytes(device, scene_read, false));
+    if numbers == null || scene == null { return false; }
+    var some = some_numbers(); var at: usize = 0;
+    foreach (var value in &some.values) {
+        var want: Results = default;
+        float_results(value, &want);
+        for (var k: u32 = 0; k < want.count; ++k) {
+            // A graphics card need not keep infinity and what is no number. But all of its integers count.
+            var kept = f32_abs(value) < 300000000000000000000.0 || k >= 6 && k <= 8;
+            if kept { same_number("library_numbers", at, numbers[at], want.numbers[k], k == 1 ? 0.0000005 : 0.0); }
+            ++at;
+        }
+    }
+    var want: Results = default;
+    scene_results(scene_numbers(), &want); list_results(scene_numbers(), &want);
+    for (var i: usize = 0 .. convert(usize, want.count)) { same_number("library_scene", i, scene[i], want.numbers[i], 0.00001); }
+    gpu_readback_release(device, numbers_read); gpu_readback_release(device, scene_read);
+    return true;
+}
+
 // ---- Steps -------------------------------------------------------------------
 
 fn request_shaders(): void {
-    for (var i: usize = 0 .. 4) {
+    for (var i: usize = 0 .. countof(names)) {
         var name: ByteBuffer = default;
         bytes_assign_text(&name, names[i], strlen(names[i]));
         bytes_append(&name, gpu_shader_suffix(), strlen(gpu_shader_suffix()) + 1);
@@ -204,7 +283,9 @@ fn make_pipelines(): void {
     blending = pipeline(GpuFactor.SourceAlpha, GpuFactor.OneMinusSourceAlpha);
     swap_words = gpu_device_compute_pipeline(device, words, shaders[2]);
     swap_image = gpu_device_compute_pipeline(device, images, shaders[3]);
-    for (var i: usize = 0 .. 4) { gpu_device_release_shader(device, shaders[i]); }
+    library_numbers = gpu_device_compute_pipeline(device, words, shaders[4]);
+    library_scene = gpu_device_compute_pipeline(device, words, shaders[5]);
+    for (var i: usize = 0 .. countof(shaders)) { gpu_device_release_shader(device, shaders[i]); }
 }
 fn checking(state: GpuPipelineState): bool {
     if state == GpuPipelineState.Refused { program_print(gpu_device_detail(device)); }
@@ -244,8 +325,8 @@ fn draw_frame(context: void*, frame: ProgramFrame*): bool {
     if device_opening(device) { return true; }
     match stage {
         0 => {
-            for (var i: usize = 0 .. 4) { if !file_request_done(&requests, files[i]) { return true; } }
-            for (var i: usize = 0 .. 4) {
+            for (var i: usize = 0 .. countof(files)) { if !file_request_done(&requests, files[i]) { return true; } }
+            for (var i: usize = 0 .. countof(files)) {
                 var code: ByteBuffer = default;
                 assert(file_request_take(&requests, files[i], &code) == 0, "reads the compiled shaders in \"shaders\"");
                 shaders[i] = gpu_device_shader(device, code.data, code.length);
@@ -256,11 +337,13 @@ fn draw_frame(context: void*, frame: ProgramFrame*): bool {
         }
         1 => {
             if checking(gpu_draw_pipeline_state(device, copying)) || checking(gpu_draw_pipeline_state(device, blending))
-                || checking(gpu_compute_pipeline_state(device, swap_words)) || checking(gpu_compute_pipeline_state(device, swap_image)) { return true; }
+                || checking(gpu_compute_pipeline_state(device, swap_words)) || checking(gpu_compute_pipeline_state(device, swap_image))
+                || checking(gpu_compute_pipeline_state(device, library_numbers)) || checking(gpu_compute_pipeline_state(device, library_scene)) { return true; }
             draw_all();
             compute_all();
+            library_all();
         }
-        2 => { if !looks_good() { return true; } }
+        2 => { if !library_good() || !looks_good() { return true; } }
         _ => { device_finished(device); return false; }
     }
     stage++;

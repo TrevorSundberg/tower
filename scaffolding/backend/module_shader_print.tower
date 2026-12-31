@@ -167,6 +167,12 @@ fn sw_float(w: SmWriter*, word: u32): void {
         return;
     }
     if ((word >> 23) & 255) == 255 { w.failed = true; return; }
+    if (word & 0x7fffffff) == 0x7f7fffff {
+        // The shortest text for the largest number, 3.4028235e38, is above it. WGSL refuses that.
+        sw_text(w, word == 0x7f7fffff ? "3.40282346e38" : "-3.40282346e38");
+        if sw_wgsl(w) && !w.bare { sw_byte(w, 102); }
+        return;
+    }
     var full: float_text_buffer();
     var length = float_text(convert(u64, word), 32, &full[0]);
     // float_text spells [-]d.ddd[e[-]x] with up to nine digits.
@@ -350,6 +356,9 @@ fn sw_builtin_name(w: SmWriter*, op: SmOp): u8* {
     if op == SmOp.FirstLeadingBit { return wgsl ? "firstLeadingBit" : null; }
     if op == SmOp.CountOneBits { return wgsl ? "countOneBits" : null; }
     if op == SmOp.Floor { return "floor"; }
+    if op == SmOp.Ceil { return "ceil"; }
+    if op == SmOp.Trunc { return "trunc"; }
+    if op == SmOp.Round { return wgsl ? "round" : "roundEven"; }
     if op == SmOp.Fract { return "fract"; }
     if op == SmOp.Sin { return "sin"; }
     if op == SmOp.Cos { return "cos"; }
@@ -688,8 +697,8 @@ fn sw_expr_inner(w: SmWriter*, e: SmExpr*): void {
         return;
     }
     if kind == SmExprKind.Address {
-        if !wgsl { w.failed = true; return; }
-        sw_byte(w, 38);
+        // GLSL's parameter is inout, so the call names the variable itself.
+        if wgsl { sw_byte(w, 38); }
         sw_place(w, e.left);
         return;
     }

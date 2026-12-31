@@ -1,4 +1,5 @@
 import tower;
+import attribute_text;
 import module_shader_ir;
 import module_shader_intrinsics;
 import .compiler.foundation_tags;
@@ -1050,6 +1051,13 @@ fn sm_intrinsic_of(m: SmModule*, f: SmFunction*): SmIntrinsic {
         var file = frontend_modules_location(m.modules, sem_get(f.declaration).start, &line, &column);
         if file != null && !sm_intrinsic_module_ok(intrinsic, file) { intrinsic = SmIntrinsic.None; }
     }
+    if intrinsic == SmIntrinsic.None {
+        var name: vector(u8) = default;
+        defer name.dispose();
+        var error = attribute_intrinsic(sem_get(f.declaration), m.intrinsics, &name);
+        if error != null { sm_fail(m, f.declaration, error); }
+        if name.length != 0 { intrinsic = sm_intrinsic_marked(name.data); }
+    }
     f.intrinsic = convert(u32, intrinsic);
     return intrinsic;
 }
@@ -1125,6 +1133,9 @@ fn sm_builtin_op(intrinsic: SmIntrinsic): SmOp {
     if intrinsic == SmIntrinsic.FirstLeadingBit { return SmOp.FirstLeadingBit; }
     if intrinsic == SmIntrinsic.CountOneBits { return SmOp.CountOneBits; }
     if intrinsic == SmIntrinsic.Floor { return SmOp.Floor; }
+    if intrinsic == SmIntrinsic.Ceil { return SmOp.Ceil; }
+    if intrinsic == SmIntrinsic.Trunc { return SmOp.Trunc; }
+    if intrinsic == SmIntrinsic.Round { return SmOp.Round; }
     if intrinsic == SmIntrinsic.Fract { return SmOp.Fract; }
     if intrinsic == SmIntrinsic.Sin { return SmOp.Sin; }
     if intrinsic == SmIntrinsic.Cos { return SmOp.Cos; }

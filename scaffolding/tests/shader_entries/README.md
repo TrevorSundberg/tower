@@ -18,9 +18,13 @@ files, so a device runner can bind the inputs and compare its output.
 | `edges` | `edges`, `gather` | division by zero, wide shifts, saturation, clamped indices, workgroup memory |
 | `math` | `math` | `f32` functions |
 | `alias` | `alias` | a literal that reads the record it replaces, which behaves as on the CPU |
+| `library_modules` | `library_numbers`, `library_scene` | the functions that [the library](../../../docs/library-modules.md) promises for shaders |
 | `refusals` | all | each entry must fail with its own message |
 
 `edges` has no CPU program for its first entry, because the CPU traps where the
 device result is defined. Expected values follow the rules in `shader_lowering`.
+
+`library_results.tower` has the functions behind `library_modules`. The module shaders use them too, and
+`tests/platform/gpu_draw_checks.tower` compares the numbers of a graphics card with its own.
 
 The tests also compile the entries of `sprite_shader` and `line_shader` in `library/graphics`.

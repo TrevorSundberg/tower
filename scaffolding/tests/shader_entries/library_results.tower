@@ -1,0 +1,143 @@
+import tower;
+import library.bounds;
+import library.float_math;
+import library.float_vectors;
+import library.graphics.camera;
+import library.graphics.frustum;
+import library.graphics.matrix4;
+import library.quaternion;
+import library.ray;
+import library.transform;
+import library.vector_math;
+
+// What docs/library-modules.md promises for shaders: the functions of float_math for f32, and
+// those of the modules for 3D scenes. Both kinds of shaders compile them, and a device has to
+// get the same numbers as the processor. The document names the functions that are missing here.
+
+struct Results { count: u32; numbers: f32[320]; }
+fn result(out: Results*, value: f32): void { out.numbers[out.count] = value; out.count += 1; }
+fn result_bool(out: Results*, value: bool): void { result(out, value ? 1.0 : 0.0); }
+fn result3(out: Results*, value: f32_3): void { result(out, value.x); result(out, value.y); result(out, value.z); }
+fn result4(out: Results*, value: f32_4): void { result(out, value.r); result(out, value.g); result(out, value.b); result(out, value.a); }
+fn result_matrix(out: Results*, m: Matrix4*): void {
+    result4(out, m.columns[0]); result4(out, m.columns[1]); result4(out, m.columns[2]); result4(out, m.columns[3]);
+}
+
+fn float_results(value: f32, out: Results*): void {
+    result(out, f32_abs(value));
+    result(out, f32_sqrt(f32_abs(value)));
+    result(out, f32_floor(value));
+    result(out, f32_ceil(value));
+    result(out, f32_trunc(value));
+    result(out, f32_nearest(value));
+    result(out, convert(f32, f32_to_i32(value)));
+    result(out, convert(f32, i32_trunc_sat_f32(value)));
+    result(out, convert(f32, u32_trunc_sat_f32(value)));
+    // These two take only small numbers.
+    var small = f32_abs(value) < 4194304.0 ? value : 0.0;
+    result(out, convert(f32, round_even(small)));
+    result(out, convert(f32, f32_to_i32_small(small)));
+}
+
+// ---- Scenes ----
+
+struct SceneNumbers { a: f32_3; b: f32_3; c: f32_3; share: f32; }
+
+// The methods that f32_2, f32_3 and f32_4 share. A product with a third vector differs as soon
+// as a lane does.
+fn lane_results(V: type, out: Results*, a: V, b: V, share: f32): void {
+    result(out, a.dot(b)); result(out, a.length()); result(out, a.distance(b));
+    result(out, a.normalize().dot(b));
+    result(out, (a - a).normalize_or(b).dot(a)); result(out, a.normalize_or(b).dot(b));
+    result(out, a.min(b).dot(a)); result(out, a.max(b).dot(a));
+    result(out, lerp(a, b, share).dot(a));
+}
+fn vector_results(a: f32_3, b: f32_3, share: f32, out: Results*): void {
+    var a2: f32_2 = {a.x, a.y}; var b2: f32_2 = {b.x, b.y};
+    var a4: f32_4 = {a.x, a.y, a.z, share}; var b4: f32_4 = {b.x, b.y, b.z, 1.0};
+    lane_results(out, a2, b2, share); lane_results(out, a, b, share); lane_results(out, a4, b4, share);
+    result3(out, a.cross(b));
+    result(out, saturate(a.x)); result(out, saturate(share)); result(out, smoothstep(a.x, a.z, a.y));
+}
+fn bounds_results(a: f32_3, b: f32_3, c: f32_3, out: Results*): void {
+    var plane = plane_of_points(a, b, c);
+    result3(out, plane.normal); result(out, plane.offset); result(out, plane_through(a, b).side(c));
+    var half: f32_3 = {0.5, 0.25, 1.0};
+    var box = box3_empty().with_point(a).join(box3_around(b, half));
+    result3(out, box.center()); result3(out, box.half());
+    result_bool(out, box.contains(c)); result_bool(out, box.contains(a)); result_bool(out, box.overlaps(box3_around(c, half)));
+    var ball: Sphere = {center: c, radius: 1.0};
+    result_bool(out, box.overlaps_sphere(ball)); result_bool(out, ball.contains(a)); result_bool(out, ball.overlaps({center: a, radius: 4.0}));
+}
+fn ray_results(a: f32_3, b: f32_3, c: f32_3, out: Results*): void {
+    var ray: Ray = {origin: a, direction: c - a};
+    var distance: f32 = -1.0;
+    result_bool(out, ray.hits_plane(plane_through({0.0, 1.0, 0.0}, c), &distance)); result(out, distance);
+    result_bool(out, ray.hits_box(box3_around(c, {0.5, 0.25, 1.0}), &distance)); result(out, distance);
+    result_bool(out, ray.hits_sphere({center: c, radius: 0.75}, &distance)); result(out, distance);
+    result_bool(out, ray.hits_sphere({center: b, radius: 0.5}, &distance)); result3(out, ray.at(distance));
+}
+fn matrix_results(a: f32_3, b: f32_3, c: f32_3, out: Results*): void {
+    var m = matrix4_translation(a) * matrix4_scale(b);
+    result_matrix(out, &m);
+    result4(out, m.transform({c.x, c.y, c.z, 1.0}));
+    m = matrix4_perspective(0.5, 1.5, 0.1, 100.0);
+    result3(out, m.project(c));
+    m = matrix4_orthographic(4.0, 3.0, 0.1, 100.0) * matrix4_identity();
+    result_matrix(out, &m);
+}
+fn rotation_results(a: f32_3, b: f32_3, c: f32_3, out: Results*): void {
+    var up: f32_3 = {0.0, 1.0, 0.0};
+    var look = quaternion_look(c - a, up);
+    result4(out, look.lanes());
+    var between = quaternion_between(a.normalize(), b.normalize());
+    result4(out, (look * between.inverse()).lanes());
+    result3(out, between.turn(c));
+    var m = (between * quaternion_identity()).matrix();
+    result_matrix(out, &m);
+    result4(out, quaternion_of_lanes({a.x, a.y, a.z, 1.0}).normalize().lanes());
+
+    var place: Transform = {position: a, rotation: look, scale: {2.0, 0.5, 1.5}};
+    result3(out, place.point(b)); result3(out, place.point_back(b));
+    m = place.matrix();
+    result_matrix(out, &m);
+    var both = transform_identity() * place;
+    result3(out, both.point(c));
+}
+fn camera_results(a: f32_3, b: f32_3, c: f32_3, out: Results*): void {
+    var camera: Camera = {position: a, rotation: quaternion_identity(),
+        lens: {half_height: 0.5, depth_zero: 0.1, depth_one: 100.0, orthographic: false}};
+    camera.look_at(c, {0.0, 1.0, 0.0});
+    result3(out, camera.right()); result3(out, camera.up()); result3(out, camera.forward());
+    var clip = camera.clip(1.5);
+    result_matrix(out, &clip);
+    var view = frustum_of(&clip);
+    result_bool(out, view.sees_point(c)); result_bool(out, view.sees_point(a - c));
+    result_bool(out, view.sees_sphere({center: b, radius: 0.5})); result_bool(out, view.sees_box(box3_around(c, {0.5, 0.25, 1.0})));
+    var place: f32_2 = {0.25, -0.5};
+    result3(out, camera.ray(1.5, place).direction);
+    camera.lens.orthographic = true;
+    clip = camera.lens.projection(1.5);
+    result_matrix(out, &clip);
+    result3(out, camera.ray(1.5, place).origin);
+}
+fn scene_results(scene: SceneNumbers, out: Results*): void {
+    vector_results(scene.a, scene.b, scene.share, out);
+    bounds_results(scene.a, scene.b, scene.c, out);
+    ray_results(scene.a, scene.b, scene.c, out);
+    matrix_results(scene.a, scene.b, scene.c, out);
+    rotation_results(scene.a, scene.b, scene.c, out);
+    camera_results(scene.a, scene.b, scene.c, out);
+}
+// These two walk through an array of the caller. A function of a module shader cannot do that.
+fn list_results(scene: SceneNumbers, out: Results*): void {
+    var points: f32_3[3] = {scene.a, scene.b, scene.c};
+    var all = box3_of_points(&points[0], 3);
+    result3(out, all.low); result3(out, all.high);
+    var turn = quaternion_between(scene.a.normalize(), scene.b.normalize());
+    var locals: Transform[2] = {{position: scene.a, rotation: turn, scale: {2.0, 0.5, 1.5}}, {position: scene.b, rotation: turn, scale: {1.0, 1.0, 1.0}}};
+    var parents: i32[2] = {-1, 0};
+    var worlds: Matrix4[2] = default;
+    result_bool(out, transform_worlds(&locals[0], &parents[0], &worlds[0], 2));
+    result_matrix(out, &worlds[1]);
+}

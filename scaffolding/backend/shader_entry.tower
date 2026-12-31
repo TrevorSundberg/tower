@@ -1,4 +1,5 @@
 import tower;
+import attribute_text;
 import shader_ir;
 import shader_lowering;
 import compiler.foundation_tags;
@@ -6,13 +7,12 @@ import compiler.foundation_types;
 import compiler.semantic_program_types;
 import library.vector;
 
-extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
-
 // Reads the declarations of library.graphics.shader and binds one entry.
 // They are found by name and matched by nominal type.
 struct ShaderProtocol {
     entry: void*; varyings: void*; vertex: void*; compute: void*;
     texture: void*; state: void*; image: void*;
+    intrinsics: void*; // Of library.link_name, or null.
 }
 
 var ShaderSlotMaximum: u32 = 16;
@@ -41,7 +41,8 @@ fn shader_protocol_read(program: SemanticProgram*, protocol: ShaderProtocol*): b
     *protocol = {
         entry: shader_witness_record(entry, 0), varyings: shader_witness_record(entry, 1),
         vertex: shader_witness_record(inputs, 0), compute: shader_witness_record(inputs, 1),
-        texture: shader_witness_record(resources, 0), state: shader_witness_record(resources, 1), image: shader_witness_record(resources, 2)};
+        texture: shader_witness_record(resources, 0), state: shader_witness_record(resources, 1), image: shader_witness_record(resources, 2),
+        intrinsics: attribute_intrinsics(&program.functions)};
     return protocol.entry != null && protocol.varyings != null && protocol.vertex != null && protocol.compute != null
         && protocol.texture != null && protocol.state != null && protocol.image != null;
 }
@@ -304,7 +305,7 @@ fn shader_lower_entry(s: ShaderLowering*, protocol: ShaderProtocol*, selected: F
 
 // Returns an error and its source offset, or null.
 fn shader_lower(protocol: ShaderProtocol*, selected: FoundationNode*, p: ShaderProgram*, at: usize*): u8* {
-    var s: ShaderLowering = {program: p, ..default};
+    var s: ShaderLowering = {program: p, intrinsics: protocol.intrinsics, ..default};
     defer {
         vector_dispose(&s.changes); vector_dispose(&s.pure); vector_dispose(&s.escaped);
         vector_dispose(&s.constants); vector_dispose(&s.globals);
