@@ -80,9 +80,15 @@ fn linux_program(check: Check*, name: u8*, source: u8*): void {
 fn linux_machine(check: Check*): void {
     linux_program(check, "check/emulator-linux-{processor}", "check/emulator_guest.tower");
     linux_program(check, "check/emulator-probe-{processor}", "check/emulator_probe.tower");
-    step(check, {name: "check/programs for Linux {processor}", run: check.system == CheckSystem.Linux
-        ? "{build}/check/emulator-checks{exe} linux-{processor} {qemu}/qemu-{cpu} {build}/check/emulator-probe-{processor} {build}/check/emulator-files-{processor}"
-        : "{build}/check/emulator-checks{exe} linux-{processor} {qemu}/qemu-system-{cpu}{exe} {qemu}/share {linux-kernels}/vmlinuz-virt-{cpu} {build}/check/emulator-linux-{processor} {build}/check/emulator-probe-{processor} {build}/check/emulator-files-{processor}",
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/check/emulator-checks{exe}");
+    if check.system == CheckSystem.Linux { line.text(" linux-{processor} {qemu}/qemu-{cpu}"); }
+    else {
+        if span_equal(value_of(check, "processor"), "arm64") != check.arm64 { line.text(" --plain"); }
+        line.text(" linux-{processor} {qemu}/qemu-system-{cpu}{exe} {qemu}/share {linux-kernels}/vmlinuz-virt-{cpu} {build}/check/emulator-linux-{processor}");
+    }
+    line.text(" {build}/check/emulator-probe-{processor} {build}/check/emulator-files-{processor}");
+    step(check, {name: "check/programs for Linux {processor}", run: line_text(&line),
         folder: "{build}/check/emulator-files-{processor}", reads: check.system == CheckSystem.Linux ? null : "{qemu}", shows: "PASS programs in the emulator", memory: 800, alone: "emulator", ..default});
 }
 

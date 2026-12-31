@@ -47,7 +47,8 @@ struct Machines {
 fn machine_options(check: Check*, system: u8*, options: EmulatorOptions*): bool {
     var arm = span_equal(system, "linux-arm64");
     if !arm && !span_equal(system, "linux-x64") { return false; }
-    *options = {system: arm ? "linux-arm64" : "linux-x64", ..default};
+    // The processor can only help with programs for itself.
+    *options = {system: arm ? "linux-arm64" : "linux-x64", plain: arm != check.arm64, ..default};
     // The user mode of QEMU translates the program alone and needs no other kernel.
     if check.system == CheckSystem.Linux { options.user = filled(check, system, arm ? "{qemu}/qemu-aarch64" : "{qemu}/qemu-x86_64"); return true; }
     options.qemu = filled(check, system, arm ? "{qemu}/qemu-system-aarch64{exe}" : "{qemu}/qemu-system-x86_64{exe}");

@@ -13,11 +13,11 @@ import library.vector;
 
 // Runs emulator_probe.tower in the emulator and compares everything that comes back:
 //
-//     emulator_checks SYSTEM QEMU FIRMWARE KERNEL GUEST PROBE FOLDER
+//     emulator_checks [--plain] SYSTEM QEMU FIRMWARE KERNEL GUEST PROBE FOLDER
 //     emulator_checks SYSTEM USER_MODE_QEMU PROBE FOLDER
 //
-// FOLDER is an absolute path. All files go into its folder `files`, which is gone afterwards if
-// everything passed.
+// --plain is for a system whose processor this computer does not have. FOLDER is an absolute
+// path. All files go into its folder `files`, which is gone afterwards if everything passed.
 
 struct Trial {
     emulator: Emulator;
@@ -179,13 +179,15 @@ fn no_machine(options: EmulatorOptions*): void {
 
 fn emulator_checks(): i32 {
     var words: u8*[7]; var count: usize = 0;
-    for (; count < 7; count++) {
+    var options: EmulatorOptions = default;
+    for (var i: usize = 0; count < 7; i++) {
         var word: ByteBuffer = default; // stays until the program ends
-        if !program_argument(count, &word) { break; }
-        words[count] = word.data;
+        if !program_argument(i, &word) { break; }
+        if i == 0 && span_equal(word.data, "--plain") { options.plain = true; continue; }
+        words[count++] = word.data;
     }
     if count != 7 && count != 4 {
-        program_print("usage: emulator_checks SYSTEM QEMU FIRMWARE KERNEL GUEST PROBE FOLDER");
+        program_print("usage: emulator_checks [--plain] SYSTEM QEMU FIRMWARE KERNEL GUEST PROBE FOLDER");
         program_print("       emulator_checks SYSTEM USER_MODE_QEMU PROBE FOLDER");
         return 2;
     }
@@ -193,7 +195,7 @@ fn emulator_checks(): i32 {
     var files: TextBuilder = default; // stays until the program ends
     trial.folder = files.text(words[count - 1]).text("/files").c_text();
     if tree_remove(trial.folder) != 0 || directory_create(trial.folder) != 0 { program_print("Cannot empty the folder"); return 2; }
-    var options: EmulatorOptions = {system: words[0], folder: trial.folder, ..default};
+    options.system = words[0]; options.folder = trial.folder;
     if count == 4 { options.user = words[1]; }
     else { options.qemu = words[1]; options.firmware = words[2]; options.kernel = words[3]; options.guest = words[4]; }
     if !emulator_open(&trial.emulator, &options) { program_print("There is no such system"); return 2; }

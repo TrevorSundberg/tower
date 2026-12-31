@@ -628,8 +628,9 @@ fn llvm_wasm(check: Check*): void {
 
 // The emulator for programs that the check builds for Linux. machines.tower starts it. Outside
 // of Linux it is a whole machine and needs a kernel, which Alpine builds small. QEMU's own page
-// for Windows leads to these installers. It names none for macOS, so there a folder has to be
-// given.
+// for Windows leads to these installers. Its page for macOS only names package managers, whose
+// programs need forty other packages. Google builds QEMU for macOS too, for Fuchsia, and its
+// version 7.0.0 needs nothing but macOS. Later ones look for a zlib that they don't bring along.
 fn qemu(check: Check*): void {
     if check.system == CheckSystem.Linux {
         set(check, "qemu-package", "https://snapshot.debian.org/archive/debian/20260715T000000Z/pool/main/q/qemu/qemu-user-static_7.2+dfsg-7+deb12u18+b3");
@@ -645,12 +646,21 @@ fn qemu(check: Check*): void {
             "43314f79211c787b33cbee2647fd7dadeb95d805643c34613279663177a1e64a",
             "qemu-system-x86_64.exe qemu-system-aarch64.exe *.dll share/bios-256k.bin share/kvmvapic.bin share/linuxboot_dma.bin"};
         download(check, "qemu", &windows, 1);
-    } else { set(check, "qemu", value_of(check, "given-qemu") ?? "{tools}/qemu"); }
+    } else {
+        // The last part of an address is the SHA-256 again, in Base64.
+        set(check, "qemu-package", "https://chrome-infra-packages.appspot.com/dl/fuchsia/third_party/qemu");
+        var files = joined("bin/qemu-system-x86_64=qemu-system-x86_64 bin/qemu-system-aarch64=qemu-system-aarch64 ",
+            renamed("bios-256k.bin kvmvapic.bin linuxboot_dma.bin", "share/qemu/", "", "share/", ""));
+        var x64: Archive = {"{qemu-package}/mac-amd64/+/pvL5gAcUzRfClmrZJN0DrSIjzj6zs_ISRTy6YszYJXIC", "a6f2f9800714cd17c2966ad924dd03ad2223ce3eb3b3f212453cba62ccd82572", files};
+        var arm64: Archive = {"{qemu-package}/mac-arm64/+/sCdQ2iAbibq6F6UriOtlTtLT7AJPOvBrmOblimr42oMC", "b02750da201b89baba17a52b88eb654ed2d3ec024f3af06b98e6e58a6af8da83", files};
+        download(check, "qemu", check.arm64 ? &arm64 : &x64, 1);
+    }
     version(check, "qemu", "{qemu}/qemu-system-x86_64{exe} --version", "QEMU emulator version");
+    // The one for arm64 is packed in a way that QEMU can't open before its version 8.
     set(check, "alpine", "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases");
     var kernels: Archive[2] = {
         {"{alpine}/x86_64/netboot-3.25.1/vmlinuz-virt", "e0d2b6564c86a6979191387635e362b980ae948046dc0e4c85112064245adea2", "=vmlinuz-virt-x86_64"},
-        {"{alpine}/aarch64/netboot-3.25.1/vmlinuz-virt", "76c75d9e2f489ff3616ab70108891d4a5966e5dd96065a4bd17f0738c213e85a", "=vmlinuz-virt-aarch64"}
+        {"{alpine}/aarch64/netboot-3.25.1/vmlinuz-virt", "76c75d9e2f489ff3616ab70108891d4a5966e5dd96065a4bd17f0738c213e85a", "kernel=vmlinuz-virt-aarch64"}
     };
     download(check, "linux-kernels", &kernels[0], countof(kernels));
 }

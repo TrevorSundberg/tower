@@ -39,7 +39,15 @@ fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
     }
     assert(archives > 5, "archives");
     var names: u8*[13] = {"llvm", "clang", "node", "npm", "chromium", "spirv", "vulkan-layers", "wasi-sysroot", "wasi-builtins", "llvm-wasm", "qemu", "linux-libc", "gcc"};
-    foreach (var name in &names) { assert(text_starts_with(value_of(&check, name), Tools), name); }
+    foreach (var name in &names) { assert(downloaded(&check, name), name); }
+    assert(system == CheckSystem.Linux || downloaded(&check, "linux-kernels"));
+}
+// Whether a step downloads the folder that this value names, or a file in it.
+fn downloaded(check: Check*, name: u8*): bool {
+    foreach (var &step in &check.steps) {
+        if step.words.length > 3 && span_equal(step.words.data[2], "download") && text_starts_with(value_of(check, name), step.words.data[3]) { return true; }
+    }
+    return false;
 }
 // A folder that is there already is used as it is.
 fn given_folder(): void {
