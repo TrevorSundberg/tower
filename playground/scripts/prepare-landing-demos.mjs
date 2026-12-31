@@ -3,7 +3,8 @@
 // and classifies its source for display. The page later compiles that
 // Foundation with the same reactor, so it skips the Tower surface grammar.
 import {readFile, writeFile} from 'node:fs/promises';
-import {join, resolve} from 'node:path';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {sha256} from '../src/fetch-bytes.mjs';
 import {loadTower, runToEnd} from '../src/tower-host.mjs';
 import {splitStreams} from '../src/landing-streams.mjs';
@@ -18,9 +19,10 @@ const landingDemos = [
 // configure the reactor, not the libraries the original programs imported.
 const landingBuiltins = ['bedrock', 'foundation_syntax', 'foundation', 'types', 'tower'];
 
-const [build, resources] = process.argv.slice(2);
-if (!build || !resources) throw new Error('Expected BUILD RESOURCES');
-const engine = await readFile(resolve(build, 'tower.wasm'));
+const resources = fileURLToPath(new URL('../../scaffolding/', import.meta.url));
+const [output, towerWasm] = process.argv.slice(2);
+if (!towerWasm) throw new Error('Expected OUTPUT TOWER_WASM');
+const engine = await readFile(towerWasm);
 const names = (await readFile(join(resources, 'builtin_modules.txt'), 'utf8')).trimEnd().split(/\r?\n/);
 const builtins = Object.fromEntries(await Promise.all(names.map(async name =>
   [name.slice(0, -'.tower'.length), await readFile(join(resources, name), 'utf8')])));
@@ -88,6 +90,6 @@ try {
   }
 } finally { tower.close(); }
 
-await writeFile(join(build, 'landing_demos.json'),
+await writeFile(output,
   JSON.stringify({version:1, engineHash:await sha256(engine), builtins:subset, demos}));
 console.log(`Prepared landing demos ${demos.map(demo => demo.id).join(", ")} for tower.wasm`);

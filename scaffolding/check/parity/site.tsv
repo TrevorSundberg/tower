@@ -1,2 +1,10 @@
 # The old tests of the website and of its scripts in Node. See parity.tower.
+build-packaging.test.mjs: *	site/packaging
 npm ci: the locked packages of the Playground	site/packages
+build.mjs: the worker module carries the stamp of the compiler host	site/bundles
+build.mjs: the demos of the first page belong to this tower.wasm	site/landing demos	the step makes them with it
+build.mjs: the threaded compiler is there, because TOWER_REQUIRE_THREADS=1 asks for it	site/site	the step names the file
+build.mjs: both compilers with LLVM and the target packs are there, because TOWER_REQUIRE_BACKENDS=1 asks for them	site/targets	site/site names the compilers
+build.mjs: the script image belongs to these compilers and has their runtime files	site/script image	the step makes it with them
+build.mjs: the compiler project is there	site/editable compiler
+browser.tower: the module that writes browser programs without a network	site/browser host

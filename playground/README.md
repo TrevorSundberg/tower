@@ -1269,14 +1269,17 @@ asset packager and esbuild with synthetic compiler inputs, checks the two
 project worker bundles and editable sources in the catalog, and verifies that the distribution
 contains no prebuilt download catalog. Browser execution uses the built reactors.
 
-The Linux/Docker build uses Tower's `package_playground_assets` tool for gzip
-compression and the SHA-256 asset manifest. `build.mjs` bootstraps it through
-`build-bootstrap.sh --tools`; esbuild and browser asset transport remain in Node.
+The build uses Tower's `package_playground_assets` tool for the example catalog,
+gzip compression and the SHA-256 asset manifest. The checked-in compiler for this
+computer builds the tool. Esbuild and browser asset transport remain in Node.
 The compressor uses the in-house deterministic DEFLATE/gzip implementation, with
 no zlib dependency. `TOWER_PLAYGROUND_ASSET_PACKAGER` can name an already built
-tool for isolated packaging checks; ordinary builds use the public bootstrap.
-On Windows, Node invokes that Linux tool through WSL while keeping its native
-esbuild binding. The optional packager override is then a path inside WSL.
+tool for isolated packaging checks.
+
+The complete check makes the same site from the same scripts, each part in a step
+of its own, on every computer and without a shell. [area_site.tower](../scaffolding/check/area_site.tower)
+lists the parts. `check site/site` leaves the result in the check's folder, as
+`build/site`, and `TOWER_SITE=FOLDER npm run serve` shows it.
 
 Build the shared-memory frontend with `bash playground/scripts/build-threads.sh`
 from the repository root. `TOWER_REQUIRE_THREADS=1 npm run build` checks that its

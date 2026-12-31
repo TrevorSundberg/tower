@@ -1,8 +1,11 @@
 import {loadTower} from '../src/tower-host.mjs';
 import {stageArtifactProfile, stageFoundation} from '../src/stage-artifacts.mjs';
 // Run the distributed reactor over the catalog produced by the Tower packager.
-import {readFile, writeFile} from 'node:fs/promises';
+//     node scripts/package-shaders.mjs CONTENT TOWER_WASM TOWER_LLVM_WASM_GZ FOLDER
+// CONTENT has the library and the catalog. FOLDER gets the catalog with its shaders and the archives.
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {gunzipSync} from 'node:zlib';
 import {webcrypto} from 'node:crypto';
 import {compileShaderAssets, projectShaderCompiler, resolveComputeDeclaration, requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
@@ -11,15 +14,15 @@ import {liveComputeProject} from '../src/projects.mjs';
 import {exportProject, importProject} from '../src/project-archive.mjs';
 import {sha256} from '../src/fetch-bytes.mjs';
 
-export async function packageShaders(dist, names) {
+export async function packageShaders(content, towerWasm, llvmWasm, folder) {
   globalThis.crypto ??= webcrypto;
+  await mkdir(folder, {recursive:true});
+  const names = JSON.parse(await readFile(join(content, 'builtins.json')));
   const builtins = Object.fromEntries(await Promise.all(names.map(async name =>
-    [name, await readFile(join(dist, name + '.tower'), 'utf8')])));
-  const catalogPath = join(dist, 'examples.json');
-  const catalog = JSON.parse(await readFile(catalogPath));
-  const archivePath = join(dist, 'archived-examples.json');
-  const archived = JSON.parse(await readFile(archivePath));
-  const compressed = await readFile(join(dist, 'tower-llvm.wasm.gz'));
+    [name, await readFile(join(content, name + '.tower'), 'utf8')])));
+  const catalog = JSON.parse(await readFile(join(content, 'examples.json')));
+  const archived = JSON.parse(await readFile(join(content, 'archived-examples.json')));
+  const compressed = await readFile(llvmWasm);
   const llvm = gunzipSync(compressed);
   const compilerSha256 = await sha256(llvm);
   const registry = {target:shaderTarget, compilerSha256, compilerAssetSha256:await sha256(compressed), modules:{}};
@@ -32,7 +35,7 @@ export async function packageShaders(dist, names) {
   for (const example of [...catalog.filter(example => example.runtime === 'graphics'), ...archived, indexed]) {
     requireTowerShaderSources(example.files);
     if (example.shaderPackage?.profile === stageArtifactProfile) {
-      const tower = await loadTower(await readFile(join(dist,'tower.wasm')), undefined, builtins.foundation,
+      const tower = await loadTower(await readFile(towerWasm), undefined, builtins.foundation,
         undefined, builtins.bedrock, {tower:builtins.tower,builtins});
       try {
         const formatted = stageFoundation(tower,example.files,example.files[0].path);
@@ -42,7 +45,7 @@ export async function packageShaders(dist, names) {
     }
     if (liveComputeProject(example.shaderPackage)) {
       const editable = {...example, version:1, builtins, links:{}, active:'controls.tower'};
-      await writeFile(join(dist,'editable-compute.zip'), new Uint8Array(await exportProject(editable).arrayBuffer()));
+      await writeFile(join(folder,'editable-compute.zip'), new Uint8Array(await exportProject(editable).arrayBuffer()));
       continue;
     }
     const requests = shaderRequests(example.files, example.shaderPackage);
@@ -61,9 +64,9 @@ export async function packageShaders(dist, names) {
     example.shaderPackage = {...example.shaderPackage, target:shaderTarget, compilerSha256, sourceSha256, modules};
   }
   const archive = await exportProject(indexed).arrayBuffer();
-  await writeFile(join(dist, 'indexed-words.zip'), new Uint8Array(archive));
-  await writeFile(catalogPath, JSON.stringify(catalog) + '\n');
-  await writeFile(archivePath, JSON.stringify(archived) + '\n');
+  await writeFile(join(folder, 'indexed-words.zip'), new Uint8Array(archive));
+  await writeFile(join(folder, 'examples.json'), JSON.stringify(catalog) + '\n');
+  await writeFile(join(folder, 'archived-examples.json'), JSON.stringify(archived) + '\n');
   // Issue the saved fixture's receipt with this distribution's compiler and library.
   const fixture = new URL('../tests/fixtures/checked_compute.zip', import.meta.url);
   const saved = await importProject(new Blob([await readFile(fixture)]));
@@ -73,6 +76,11 @@ export async function packageShaders(dist, names) {
   const payload = await resolveComputeDeclaration(declaration, backend);
   saved.shaderPackage.payload = payload;
   registry.modules[payload.key] = payload.sha256;
-  await writeFile(join(dist, 'checked-compute.zip'), new Uint8Array(await exportProject(saved).arrayBuffer()));
-  await writeFile(join(dist, shaderReceiptsPath), JSON.stringify(registry, null, 2) + '\n');
+  await writeFile(join(folder, 'checked-compute.zip'), new Uint8Array(await exportProject(saved).arrayBuffer()));
+  await writeFile(join(folder, shaderReceiptsPath), JSON.stringify(registry, null, 2) + '\n');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.length !== 6) throw new Error('Usage: node scripts/package-shaders.mjs CONTENT TOWER_WASM TOWER_LLVM_WASM_GZ FOLDER');
+  await packageShaders(...process.argv.slice(2));
 }

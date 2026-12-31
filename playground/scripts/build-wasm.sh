@@ -37,6 +37,8 @@ if [[ $mode == llvm ]]; then
   fi
   exit 0
 fi
-node "$repo/playground/scripts/prepare-script-image.mjs" "$repo/build/browser-wasi" "$repo/scaffolding" \
+wasm="$repo/build/browser-wasi"
+node "$repo/playground/scripts/prepare-script-image.mjs" "$wasm/script_program.json" "$wasm/tower.wasm" \
+  "$wasm/script_runtime.wasm" "$wasm/script_recorder.wasm" "$repo/build/browser-wasi-llvm/tower-llvm.wasm" \
   "$repo/scaffolding/examples/editable_program" main.tower scripts/score.tower scripts/points.tower
-node "$repo/playground/scripts/prepare-landing-demos.mjs" "$repo/build/browser-wasi" "$repo/scaffolding"
+node "$repo/playground/scripts/prepare-landing-demos.mjs" "$wasm/landing_demos.json" "$wasm/tower.wasm"

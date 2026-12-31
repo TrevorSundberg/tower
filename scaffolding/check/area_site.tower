@@ -1,11 +1,53 @@
 import tower;
+import library.byte_span;
+import library.file_tree;
+import library.text_builder;
+import library.vector;
+import tools.compiler_project_test_sources;
 import build;
+import order;
 import steps;
+import used_files;
 
-// The website.
+// The website. {build}/site is the folder that gets published, with index.html and
+// deployment-manifest.json. What it consists of lies in {build}/site-parts, {build}/wasm and
+// {build}/targets. Each part has a step of its own, so a change makes only those again that it
+// affects. "npm run build" in playground/ makes the same site from the same scripts.
+
+// A step that runs a script of playground/scripts.
+struct SiteScript {
+    name: u8*;      // of the step
+    script: u8*;    // without ".mjs"
+    arguments: u8*;
+    uses: u8*;      // what it reads below the repository by names that it puts together. A folder
+                    // ends with "/". used_files.tower finds what the script itself names
+    reads: u8*;     // more that it reads, by whole paths
+    makes: u8*;
+    with: u8*;
+    shows: u8*;
+    threads: u32;
+    memory: u32;
+    limit: u32;
+}
+struct Site { check: Check*; used: UsedFiles; }
 
 fn area_site(check: Check*): void {
+    var site: Site = {check: check, ..default};
+    site.used.root = filled(check, "site", "{repo}/");
     site_packages(check);
+    tool(check, "site-parts/packager", "tools/package_playground_assets.tower");
+    site_pages(&site);
+    editable_compiler(&site);
+    // All of the scripts together, as "npm run build" starts them, with small texts instead of
+    // the compilers: what they refuse, what they remove, and what the site has at the end.
+    step(check, {name: "site/packaging", run: "{node} --test-reporter=tap {repo}/playground/tests/build-packaging.test.mjs",
+        reads: "{repo}/playground/scripts {repo}/playground/src {repo}/playground/licenses {repo}/playground/index.html {repo}/playground/landing.html {repo}/playground/landing.css {repo}/playground/style.css {repo}/playground/CNAME {repo}/playground/package.json {repo}/distribution/install.sh {repo}/distribution/install.ps1 {scaffolding}/examples {scaffolding}/library {scaffolding}/stronghold {scaffolding}/backend/foreign_grammar.tower {scaffolding}/builtin_modules.txt {scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower {state}/node_modules",
+        with: "TOWER_PLAYGROUND_ASSET_PACKAGER={build}/site-parts/packager{exe}", shows: "# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0", ..default});
+    // How a program becomes a web page, as WebAssembly. The installed compiler can use it.
+    step(check, {name: "site/browser host", run: "{tower} {repo}/distribution/browser.tower -o {build}/targets/browser.wasm --target wasm32-unknown-unknown --jobs 1 --no-tower-imports --foundation {scaffolding}/foundation.tower --embed-text bridge={scaffolding}/library/js/bridge.mjs --embed-text awaits={scaffolding}/library/js/await.mjs --depfile {build}/site-parts/browser.d",
+        makes: "targets/browser.wasm", depfile: "{build}/site-parts/browser.d", ..default});
+    step(check, {name: "site/site", makes: "site",
+        run: "{build}/site-parts/packager{exe} --site {build}/site {build}/site-parts/content {build}/site-parts/targets {build}/site-parts/bundles {build}/site-parts/project {build}/site-parts/first-edit {build}/site-parts/shaders {build}/site-parts/script_program.json {build}/site-parts/tower-llvm.wasm.gz {build}/site-parts/tower-cross.wasm.gz {build}/wasm/tower.wasm {build}/wasm/tower-threads.wasm {build}/wasm/script_runtime.wasm {build}/wasm/script_recorder.wasm {build}/wasm/stream_history.wasm {build}/wasm/native_opcode_host.o {build}/wasm/frame-math.o {build}/wasm/dynamic-wasm32.a", ..default});
 }
 
 // The npm packages that playground/package-lock.json names, once for every step that needs
@@ -17,4 +59,113 @@ fn site_packages(check: Check*): void {
         makes: "{state}/package.json {state}/package-lock.json", ..default});
     step(check, {name: "site/packages", run: "{node} {npm} ci --prefix {state} --cache {cache}/npm --ignore-scripts --no-audit --no-fund --no-update-notifier",
         reads: "{state}/package.json {state}/package-lock.json", makes: "{state}/node_modules", ..default});
+}
+
+fn site_pages(site: Site*): void {
+    var check = site.check;
+    site_script(site, {name: "site/bundles", script: "site-bundles", arguments: "{build}/site-parts/bundles", makes: "site-parts/bundles",
+        uses: "playground/src/ playground/package.json", reads: "{state}/node_modules", ..default});
+    // Two programs that are ready before the compiler has started: a script of the editor, and the start page.
+    site_script(site, {name: "site/script image", script: "prepare-script-image", makes: "site-parts/script_program.json",
+        arguments: "{build}/site-parts/script_program.json {build}/wasm/tower.wasm {build}/wasm/script_runtime.wasm {build}/wasm/script_recorder.wasm {build}/wasm/tower-llvm.wasm {scaffolding}/examples/editable_program main.tower scripts/score.tower scripts/points.tower",
+        uses: "scaffolding/builtin_modules.txt", memory: 700, ..default});
+    site_script(site, {name: "site/landing demos", script: "prepare-landing-demos", makes: "site-parts/landing-demos.json",
+        arguments: "{build}/site-parts/landing-demos.json {build}/wasm/tower.wasm",
+        uses: "scaffolding/builtin_modules.txt scaffolding/examples/fruit_stand/", ..default});
+    site_script(site, {name: "site/content", script: "site-content", makes: "site-parts/content",
+        arguments: "{build}/site-parts/content {build}/site-parts/packager{exe} {build}/site-parts/landing-demos.json",
+        uses: "playground/landing.html playground/landing.css playground/index.html playground/style.css playground/CNAME playground/licenses/ distribution/install.sh distribution/install.ps1 scaffolding/builtin_modules.txt scaffolding/stronghold/",
+        reads: "{scaffolding}/examples {state}/node_modules", ..default});
+    // What programs for other systems need, for the page and for the installed compiler.
+    site_script(site, {name: "site/targets", script: "site-targets", makes: "site-parts/targets",
+        arguments: "{build}/site-parts/targets {build}/targets {build}/compiler/share/tower", uses: "scaffolding/library/js/", ..default});
+    var compilers = span_split("tower-llvm tower-cross", " ");
+    foreach (var &compiler in &compilers) {
+        set(check, "compiler", check_copy(*compiler));
+        step(check, {name: "site/{compiler}.wasm.gz", run: "{build}/site-parts/packager{exe} --gzip {build}/wasm/{compiler}.wasm {build}/site-parts/{compiler}.wasm.gz",
+            makes: "site-parts/{compiler}.wasm.gz", ..default});
+    }
+    // The examples for a graphics card, with the shaders that the compiler makes from them.
+    site_script(site, {name: "site/shaders", script: "package-shaders", makes: "site-parts/shaders",
+        arguments: "{build}/site-parts/content {build}/wasm/tower.wasm {build}/site-parts/tower-llvm.wasm.gz {build}/site-parts/shaders", memory: 900, ..default});
+}
+
+// Somebody can change the compiler in the page and build it there again.
+fn editable_compiler(site: Site*): void {
+    var check = site.check;
+    tool(check, "site-parts/project-packager", "tools/package_editable_compiler.tower");
+    var reads: TextBuilder = default; defer reads.dispose();
+    reads.text("{scaffolding}/compiler {scaffolding}/host {scaffolding}/backend {scaffolding}/library {scaffolding}/stronghold");
+    reads.text(" {scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower");
+    var tests = compiler_project_test_sources();
+    foreach (var name in &tests.formatter.paths) { reads.text(" {scaffolding}/").text(name); }
+    foreach (var name in &tests.companions) { reads.text(" {scaffolding}/").text(name); }
+    var sources = check_copy(reads.span());
+    var compilers = span_split("tower tower-llvm tower-cross-editable", " ");
+    foreach (var &compiler in &compilers) { linked_by(check, *compiler, &reads); }
+    step(check, {name: "site/editable compiler", makes: "site-parts/project",
+        run: "{build}/site-parts/project-packager{exe} {scaffolding}/builtin_modules.txt {build}/site-parts/project/compiler {build}/wasm/tower.link {build}/wasm/tower-llvm.link {build}/wasm/tower-cross-editable.link",
+        reads: check_copy(reads.span()), ..default});
+    tool(check, "site-parts/project-checks", "tests/editable_compiler_checks.tower");
+    step(check, {name: "site/editable compiler: sources", run: "{build}/site-parts/project-checks{exe} {scaffolding}/builtin_modules.txt",
+        reads: sources, shows: "PASS sources and units of the editable compiler", ..default});
+    // The compiler builds itself from changed sources, and the new one does the same again.
+    site_script(site, {name: "site/editable compiler: two generations", script: "test-compiler-project",
+        with: "TOWER_TEST_COMPILER_PROJECT={build}/site-parts/project/compiler TOWER_TEST_LLVM_WASM={build}/wasm/tower-llvm.wasm TOWER_TEST_COMPILER_WORKBENCH=generations",
+        shows: "Two successive browser compiler generations passed, including edited semantic behavior.", threads: 4, memory: 3000, limit: 3000, ..default});
+
+    // After a small change, the page need not compile what another browser compiled before. This
+    // is the smallest site in which it can do that.
+    step(check, {name: "site/generator", makes: "site-parts/generator",
+        run: "{build}/site-parts/packager{exe} --site {build}/site-parts/generator {build}/site-parts/project {build}/site-parts/bundles/compiler-build-worker.js {build}/site-parts/tower-llvm.wasm.gz {build}/site-parts/content/builtin-sources.json", ..default});
+    site_script(site, {name: "site/first edit", script: "package-first-edit", makes: "site-parts/first-edit",
+        arguments: "{build}/site-parts/generator {build}/site-parts/first-edit 2", with: "CHROME={chromium}/chrome-headless-shell{exe}",
+        reads: "{chromium} {state}/node_modules", threads: 2, memory: 4000, ..default});
+}
+
+// Adds the files that area_wasm.tower links as wasm/COMPILER.wasm, and beside each object the list
+// of the sources that it was made from.
+fn linked_by(check: Check*, compiler: ByteSpan, out: TextBuilder*): void {
+    set(check, "compiler", check_copy(compiler));
+    var name = filled(check, null, "wasm/{compiler}.wasm");
+    foreach (var &link in &check.steps) {
+        if !span_equal(link.row.name, name) { continue; }
+        foreach (var path in &link.makes) { quoted(out, path); }
+        for (var i: usize = 1; i < link.words.length; i++) {
+            var path = link.words.data[i];
+            if !absolute_path(path) || span_ends_with(path, ".wasm") { continue; }
+            quoted(out, path);
+            foreach (var &other in &check.steps) {
+                if other.makes.length == 1 && span_equal(other.makes.data[0], path) && other.row.depfile != null { quoted(out, other.row.depfile); }
+            }
+        }
+        return;
+    }
+    check_fault(check, "site/editable compiler", "area_wasm has to come first, with a step", name);
+}
+fn quoted(out: TextBuilder*, path: u8*): void { out.text(" '").text(path).text("'"); }
+
+fn site_script(site: Site*, script: SiteScript): void {
+    var check = site.check; var used = &site.used;
+    var run: TextBuilder = default; var reads: TextBuilder = default;
+    var words: vector(u8*) = default; var found: vector(u32) = default;
+    defer { run.dispose(); reads.dispose(); vector_dispose(&words); vector_dispose(&found); }
+    run.text("{node} {repo}/playground/scripts/").text(script.script).text(".mjs ").text(script.arguments);
+    set(check, "script", script.script);
+    list_words(check, script.name, "playground/scripts/{script}.mjs", &words);
+    list_words(check, script.name, script.uses, &words);
+    foreach (var word in &words) {
+        var number = used_file(used, word);
+        if number != NoFile { add_number(&found, number); }
+        // Without a copy of the repository, only the names of the steps are wanted.
+        else if directory_exists(used.root) { check_fault(check, script.name, "there is no", word); }
+    }
+    add_used(used, &found);
+    foreach (var number in &found) {
+        var path = used.files.data[number].path;
+        if !in_found_folder(used, &found, path) { reads.text("{repo}/").text(path).byte(b' '); }
+    }
+    reads.text(script.reads == null ? "" : script.reads);
+    step(check, {name: script.name, run: line_text(&run), reads: line_text(&reads), makes: script.makes, with: script.with, shows: script.shows,
+        threads: script.threads, memory: script.memory, limit: script.limit, ..default});
 }

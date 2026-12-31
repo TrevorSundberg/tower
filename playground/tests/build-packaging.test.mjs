@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
 import {gunzipSync} from 'node:zlib';
 import {assetPackager} from '../scripts/asset-packager.mjs';
 import {targets, processAssets} from '../src/targets.mjs';
@@ -17,7 +18,7 @@ const packager = assetPackager(repository);
 test('deployment bundles remove stale backends, require complete packs and checksum all assets', async t => {
   const fixture = await mkdtemp(path.join(tmpdir(), 'tower-package-'));
   try {
-    for (const name of ['playground/scripts/build.mjs', 'playground/scripts/landing-page.mjs', 'playground/scripts/asset-packager.mjs', 'playground/scripts/package-first-edit.mjs', 'playground/scripts/package-shaders.mjs',
+    for (const name of ['playground/scripts/build.mjs', 'playground/scripts/landing-page.mjs', 'playground/scripts/site-bundles.mjs', 'playground/scripts/site-content.mjs', 'playground/scripts/site-targets.mjs', 'playground/scripts/asset-packager.mjs', 'playground/scripts/package-first-edit.mjs', 'playground/scripts/package-shaders.mjs',
       'playground/scripts/serve.mjs', 'playground/src', 'playground/index.html', 'playground/landing.html', 'playground/landing.css',
       'distribution/install.sh', 'distribution/install.ps1',
       'playground/style.css', 'playground/CNAME', 'playground/licenses', 'scaffolding/examples', 'scaffolding/bedrock.tower',
@@ -26,15 +27,15 @@ test('deployment bundles remove stale backends, require complete packs and check
       await mkdir(path.dirname(path.join(fixture, name)), {recursive:true});
       await cp(path.join(repository, name), path.join(fixture, name), {recursive:true});
     }
-    await symlink(path.join(repository, 'playground/node_modules'), path.join(fixture, 'playground/node_modules'), 'junction');
+    // The packages may lie in this folder or in one above it.
+    const packages = path.join(createRequire(import.meta.url).resolve('esbuild/package.json'), '../..');
+    await symlink(packages, path.join(fixture, 'playground/node_modules'), 'junction');
     const put = async (name, bytes = 'fixture') => {
       await mkdir(path.dirname(path.join(fixture, name)), {recursive:true});
       await writeFile(path.join(fixture, name), bytes);
     };
     // Only exercise filesystem/packaging contracts: none of these synthetic
     // compiler, archive or notice bytes are runtime/deployment acceptance inputs.
-    for (const name of ['llvm', 'libcxx'])
-      await put(`third_party/llvm-project/${name}/LICENSE.TXT`, `synthetic ${name} notice\n`);
     await put('build/browser-wasi/tower.wasm');
     await put('build/browser-wasi/frame-math.o');
     await put('build/browser-wasi/native_opcode_host.o');
