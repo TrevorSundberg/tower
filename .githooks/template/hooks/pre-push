@@ -1,0 +1,10 @@
+#!/bin/sh
+# Once per clone, "git init --template=.githooks/template" copies this into the Git folder. Git finds
+# it there from every folder and with every commit checked out. It starts the hook of the same name.
+hook=.githooks/${0##*/}
+[ ! -f "$hook" ] || exec "$hook" "$@"
+# The commit that is checked out is older than the hooks, or Git runs in another folder. What gets
+# into main has to pass here, so the other hooks may let it go.
+[ "${0##*/}" = pre-push ] || exit 0
+echo "Push blocked. There is no $hook here, so nothing was checked. Push from the top folder of a checkout of main." >&2
+exit 1

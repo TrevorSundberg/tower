@@ -127,6 +127,7 @@ test() {
     var main: Files = default; var full: Files = default; var over: Files = default;
     for (var i: u64 = 0 .. 180) {
         var name: TextBuilder = default; name.text("data/").padded(i, 3, b'0');
+        if i < 170 { main.add(name.c_text(), "same", Mebibyte); }
         full.add(name.c_text(), "same", Mebibyte);
         over.add(name.c_text(), "same", Mebibyte);
     }

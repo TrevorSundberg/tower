@@ -43,7 +43,9 @@ import steps;
 // TOWER_CHROMIUM_ROOT, TOWER_SPIRV_ROOT, TOWER_VULKAN_LAYERS_ROOT, TOWER_WASI_SYSROOT,
 // TOWER_WASI_BUILTINS, TOWER_LLVM_WASM, TOWER_QEMU_ROOT, TOWER_LINUX_KERNELS_ROOT and
 // TOWER_LINUX_LIBC_ROOT can name its folder instead. values.tower reads them. A step that uses
-// something there runs again when it changes.
+// something there runs again when it changes, and the steps "tools/... version" look at the
+// version. .githooks/check takes away those that have no such step before it checks what gets
+// into main.
 //
 // For another version, change the address and the SHA-256 that the publisher states. A new
 // list gets a new folder, so another clone can go on with the old one.

@@ -19,8 +19,8 @@ import library.vector;
 
 // The way of a commit into main. .githooks/check starts it at the top of a checkout with one of
 //
-//     --commit [HEAD...]   Git is about to commit. Checks the files of that commit together with
-//                          what is new on main. A merge names the other heads
+//     --commit             Git is about to commit. Checks the files of that commit together with
+//                          what is new on main
 //     --push REMOTE URL    Git is about to push, and writes what to the standard input. Checks
 //                          every commit that main does not have there yet
 //     --land               puts the commits of this checkout on top of main, checks them and
@@ -32,6 +32,10 @@ import library.vector;
 //
 // Git merges in memory here. Files, index and branch of the checkout stay as they are until the
 // commits are on main, so all of this may be stopped at any time.
+//
+// Git needs little time for what it does here, but each of its processes needs some to start,
+// on a busy Windows half a second. So one command answers as much as possible, and nobody asks
+// for what is already known.
 
 var AskEvery: u64 = 60 * 1000000000;     // nanoseconds until the remote is asked for main again
 var FollowLimit: u32 = 3;                // times that a commit follows main. The push checks the rest
@@ -45,23 +49,27 @@ struct Landing {
     check: function(TreeVerdict, TreeRequest*);
     repository: u8*;             // the Git folder of this checkout
     head: u8*;                   // the commit that it is at
+    branch: u8*;                 // the full name of its branch. "HEAD" if it is on none
     remote: u8*;                 // the one whose main counts
     owner: bool;                 // the only one who may change todo.txt
     main: u8*;                   // the last commit of main that we know, or null
-    asked: u64;                  // when we last asked for it
+    here: u8*;                   // the one that Git has here as the remote's, or null
+    there: u8*;                  // what the remote said last, or null
+    asked: u64;                  // when it said that
     base: u8*;                   // the commit whose files are in base_files
-    base_files: ByteBuffer;
+    base_files: ByteBuffer;      // as "git ls-tree -r -l -z" lists them
+    files: ByteBuffer;           // those of the tree that is checked now
     conflicts: TextBuilder;      // the files that Git could not merge, a line for each
     committer: u8*;              // for commits that get another parent
-    moved: vector(Moved);        // those commits
-    staged: u8*;                 // --commit: a commit of what Git is about to commit, on no branch
-    tree: u8*;                   // --commit: what is being checked
-    next: u8*;                   // --commit: what to check instead, because main has moved
+    tree: u8*;                   // --commit: the files that Git is about to commit
+    parents: vector(u8*);        // --commit: and the commits that they come after
+    staged: u8*;                 // --commit: both as a commit on no branch, or null
+    next: u8*;                   // --commit: what to check, together with main
+    checked: u8*;                // --commit: what is being checked
 }
-// A commit that is not on main yet.
-struct Outgoing { commit: u8*; tree: u8*; parents: u8*; title: u8*; }
-// One of the user's commits, and the same on top of the new main.
-struct Moved { before: u8*; commit: u8*; }
+// A commit that is not on main yet. `before` is what its author has, if this is a new one on
+// top of the new main. `after_main` says that main is among its ancestors.
+struct Outgoing { commit: u8*; tree: u8*; parents: u8*; title: u8*; before: u8*; after_main: bool; }
 
 fn is_landing(word: u8*): bool { return word == "--commit" || word == "--push" || word == "--land" || word == "--current"; }
 // words are the arguments of the program. check is check_tree, or a stand-in for the tests.
@@ -70,30 +78,28 @@ fn landing(words: vector(u8*)*, check: function(TreeVerdict, TreeRequest*)): i32
     var l: Landing = {check: check, ..default};
     if !landing_open(&l) { return 1; }
     defer git_close(&l.git);
-    if words.data[0] == "--commit" { return commit(&l, words); }
-    if words.data[0] == "--push" && words.length == 3 { return push(&l, words.data[2]); }
+    if words.data[0] == "--commit" { return commit(&l); }
+    if words.data[0] == "--push" && words.length == 3 { return push(&l, words.data[1], words.data[2]); }
     if words.data[0] == "--land" && words.length == 1 {
         if land(&l) { return 0; }
         say("Not landed. Your commits are as before.");
         return 1;
     }
-    say("Use --commit [HEAD...], --push REMOTE URL or --land");
+    say("Use --commit, --push REMOTE URL or --land");
     return 1;
 }
 fn landing_open(l: Landing*): bool {
     var own: ByteBuffer = default; defer bytes_dispose(&own);
-    if executable_directory(&own) { directory_scan(own.data, own.data, remove_left); }
+    if executable_directory(&own) && is_ours(own.data) { directory_scan(own.data, own.data, remove_left); }
     if !git_open(&l.git, getenv_or("TEMP", getenv_or("TMPDIR", "/tmp"))) { say("Can't write into the folder for temporary files"); return false; }
     // Perhaps nobody is there to type a password. So whatever would ask for one fails instead of
     // waiting: Git itself, its credential manager, and the windows that Git Bash has for Git and
     // ssh. A login that somebody has set up stays.
     if !l.environment.inherit() { trap("No memory left", 0); }
+    set_for_git(l, "GIT_NO_REPLACE_OBJECTS=1");      // A push sends the commits themselves
     set_for_git(l, "GIT_TERMINAL_PROMPT=0"); set_for_git(l, "GCM_INTERACTIVE=never"); set_for_git(l, "SSH_ASKPASS_REQUIRE=never");
-    if !l.git.words("rev-parse --absolute-git-dir HEAD").run() { return git_failed(l, "This is no Git checkout with a commit"); }
-    var lines = span_lines(l.git.text());
-    foreach (var &line in &lines) { if l.repository == null { l.repository = kept(line); } else { l.head = kept(line); } }
     l.git.words("config --get-regexp ^(remote\\.(kinmen|origin)\\.url|tower\\.owner|core\\.(sshcommand|askpass))$").run();
-    lines = span_lines(l.git.text());
+    var lines = span_lines(l.git.text());
     var own_ssh = getenv("GIT_SSH_COMMAND") != null || getenv("GIT_SSH") != null; var own_login = getenv("GIT_ASKPASS") != null;
     foreach (var &line in &lines) {
         if span_starts_with(line, "remote.kinmen.") { l.remote = "kinmen"; }
@@ -104,6 +110,17 @@ fn landing_open(l: Landing*): bool {
     }
     if !own_ssh { set_for_git(l, "GIT_SSH_COMMAND=ssh -oBatchMode=yes"); }
     if !own_login { set_for_git(l, "GIT_ASKPASS="); }
+    // The pattern matches only this name, and is no error if there is none.
+    var words: TextBuilder = default; defer words.dispose();
+    words.format("rev-parse --absolute-git-dir HEAD --glob=refs/remotes/{}/mai[n] --symbolic-full-name HEAD").text(l.remote == null ? "origin" : l.remote);
+    if !l.git.words(words.c_text()).run() { return git_failed(l, "This is no Git checkout with a commit"); }
+    lines = span_lines(l.git.text());
+    foreach (var &line in &lines) {
+        if l.repository == null { l.repository = kept(line); }
+        else if l.head == null { l.head = kept(line); }
+        else { l.here = l.branch; l.branch = kept(line); }
+    }
+    l.main = l.here;
     if l.remote == null { say("There is no remote named origin here, so nobody knows where main is"); return false; }
     return true;
 }
@@ -129,8 +146,15 @@ fn look_at_source(context: void*, path: ByteSpan): void {
     if file_status(kept(path), &status) != 0 || status.modified > sources.compiled { sources.changed = true; }
 }
 
-// .githooks/check compiles to new.NUMBER and renames a program that still runs to old.NUMBER.
-// If somebody killed it, what it was compiling goes after a week.
+// The folder that .githooks/check makes for this program: GIT-FOLDER/tower-check/SYSTEM. Whoever
+// compiles it into another folder has files of his own there.
+fn is_ours(folder: u8*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !path_join(&path, folder, "../../HEAD") || !file_exists(path.data) { return false; }
+    return bytes_assign_text(&path, folder, text_length(folder)) && path_parent(&path) && path_ends_with(path.data, "tower-check");
+}
+// It compiles to new.NUMBER and renames a program that still runs to old.NUMBER. If somebody
+// killed it, what it was compiling goes after a week.
 fn remove_left(folder: void*, name: u8*, status: FileStatus*): void {
     var path: ByteBuffer = default; defer bytes_dispose(&path);
     var week: i64 = 604800;
@@ -155,7 +179,8 @@ fn say_line(line: TextBuilder*): void {
 // Says the reason and what Git wrote. Always false.
 fn git_failed(l: Landing*, reason: u8*): bool {
     var line: TextBuilder = default;
-    line.text(reason).text(l.git.status == 127 ? ". Git can't be started" : ":").text(git_words(l));
+    var words = git_words(l);
+    line.text(reason).text(l.git.status == 127 ? ". Git can't be started" : (*words == 0 ? "." : ":")).text(words);
     say_line(&line);
     return false;
 }
@@ -199,15 +224,25 @@ fn remote_main(l: Landing*, place: u8*): u8* {
 }
 // Brings the newest main here. If that fails, main is the one that was here last.
 fn fetch_main(l: Landing*): bool {
-    var name: TextBuilder = default; defer name.dispose();
-    var what: TextBuilder = default; defer what.dispose();
-    name.format("refs/remotes/{}/main").text(l.remote);
-    what.text("+refs/heads/main:").text(name.span());
-    l.asked = clock_now();
-    var done = fetch(l, l.remote, what.span());
-    if !done { git_failed(l, "Can't fetch main"); }
-    l.main = resolve(l, name.c_text(), "^{commit}");
-    return done && l.main != null;
+    l.there = remote_main(l, l.remote);
+    return take_main(l);
+}
+// The same after somebody has asked.
+fn take_main(l: Landing*): bool {
+    var known = l.there != null && l.here != null && span_equal(l.there, l.here);
+    if l.there != null && !known {
+        var what: TextBuilder = default; defer what.dispose();
+        what.format("+refs/heads/main:refs/remotes/{}/main").text(l.remote);
+        known = fetch(l, l.remote, what.span());
+    }
+    if !known { git_failed(l, l.there == null && l.git.status == 2 ? "Can't fetch main. The remote has none" : "Can't fetch main"); }
+    else if l.here == null || !span_equal(l.there, l.here) {
+        var name: TextBuilder = default; defer name.dispose();
+        name.format("refs/remotes/{}/main").text(l.remote);
+        l.here = resolve(l, name.c_text(), "^{commit}");
+    }
+    l.main = l.here;
+    return known && l.main != null;
 }
 fn fetch_main_patiently(l: Landing*): bool {
     for (var i: u32 = 0 .. Tries) {
@@ -231,8 +266,8 @@ fn say_new_main(l: Landing*): void {
 fn main_moved(context: void*): bool {
     var l = bits(Landing*, context);
     if clock_now() - l.asked < AskEvery { return false; }
-    var now = remote_main(l, l.remote);
-    return now != null && !span_equal(now, l.main);
+    l.there = remote_main(l, l.remote);
+    return l.there != null && !span_equal(l.there, l.main);
 }
 
 // ---- merging and moving commits in memory
@@ -261,7 +296,14 @@ fn merged_tree(l: Landing*, ours: u8*, theirs: u8*): u8* {
         if part.length == 0 { continue; }
         if tree == null { tree = kept(part); } else { l.conflicts.text("    ").text(part).text("\n"); }
     }
-    return clean ? tree : null;
+    if clean { return tree; }
+    if !conflicting(l) {
+        // It names no file, for example when main has split a folder that we add a file to.
+        l.git.words("merge-tree --write-tree --messages").word(ours).word(theirs).run();
+        var lines = span_lines(l.git.text());
+        foreach (var &line in &lines) { if line.length != 0 && !span_equal(line, tree) { l.conflicts.text("    ").text(line).text("\n"); } }
+    }
+    return null;
 }
 fn conflicting(l: Landing*): bool { return l.conflicts.buffer.length != 0; }
 
@@ -297,21 +339,30 @@ fn moved_commit(l: Landing*, commit: u8*, tree: u8*, parent: u8*): u8* {
     return null;
 }
 
-// The commits that main does not have, the newest first.
-fn outgoing(l: Landing*, tips: vector(u8*)*, out: vector(Outgoing)*): bool {
+// The commits that main does not have, each before its parents.
+fn list_outgoing(l: Landing*, tips: vector(u8*)*, out: vector(Outgoing)*): bool {
     out.length = 0;
     l.git.words("rev-list --topo-order --no-commit-header --format=%H%x09%T%x09%P%x09%s");
     foreach (var tip in tips) { l.git.word(tip); }
     if l.main != null { l.git.words("--not").word(l.main); }
-    if !l.git.words("--").run() { return git_failed(l, "Git can't list the commits"); }
+    if !l.git.words("--").run() { return false; }
     var lines = span_lines(l.git.text());
     foreach (var &line in &lines) {
         var fields = span_split(line, "\t"); var field: u8*[4] = default; var count = 0;
         foreach (var &text in &fields) { if count < 4 { field[count++] = kept(text); } }
-        if !vector_push(out, {commit: field[0], tree: field[1], parents: field[2], title: field[3]}) { trap("No memory left", 0); }
+        if !vector_push(out, {commit: field[0], tree: field[1], parents: field[2], title: field[3], ..default}) { trap("No memory left", 0); }
+    }
+    for (var i = out.length; i > 0 && l.main != null; i--) {
+        var item = &out.data[i - 1];
+        var parents = span_split(item.parents, " ");
+        foreach (var &parent in &parents) {
+            item.after_main = item.after_main || span_equal(parent, l.main);
+            for (var k = i; k < out.length; k++) { item.after_main = item.after_main || (out.data[k].after_main && span_equal(parent, out.data[k].commit)); }
+        }
     }
     return true;
 }
+fn outgoing(l: Landing*, tips: vector(u8*)*, out: vector(Outgoing)*): bool { return list_outgoing(l, tips, out) || git_failed(l, "Git can't list the commits"); }
 
 // ---- checking
 
@@ -321,18 +372,31 @@ fn list_files(l: Landing*, tree: u8*, out: ByteBuffer*): bool {
     if !bytes_append(out, l.git.said.data, l.git.said.length) { trap("No memory left", 0); }
     return true;
 }
-// The complete check of a tree that comes after the commit `base`. The rules for names and
-// sizes take only a moment, so they come first.
-fn check(l: Landing*, tree: u8*, base: u8*, moved: function(bool, void*)): TreeVerdict {
-    var files: ByteBuffer = default; defer bytes_dispose(&files);
+// The same todo.txt as in one of these commits, so that commit has changed it and not this one.
+fn todo_from(l: Landing*, tree: u8*, parents: ByteSpan): bool {
+    var own = resolve(l, tree, ":todo.txt");
+    var list = span_split(parents, " ");
+    foreach (var &parent in &list) {
+        if parent.length == 0 { continue; }
+        var before = resolve(l, kept(parent), ":todo.txt");
+        if own == null ? before == null : before != null && span_equal(own, before) { return true; }
+    }
+    return false;
+}
+// The complete check of a tree that comes after the commit `base`. `parents` are those of the
+// commit, with a space between them. The rules for names and sizes take only a moment, so they
+// come first.
+fn check(l: Landing*, tree: u8*, base: u8*, parents: ByteSpan, moved: function(bool, void*)): TreeVerdict {
     if base != null && (l.base == null || !span_equal(l.base, base)) {
         if !list_files(l, base, &l.base_files) { return TreeVerdict.Stopped; }
         l.base = base;
     }
-    if !list_files(l, tree, &files) { return TreeVerdict.Stopped; }
+    if !list_files(l, tree, &l.files) { return TreeVerdict.Stopped; }
     var faults: TextBuilder = default; defer faults.dispose();
     var before: ByteSpan = {data: l.base_files.data, length: base == null ? 0 : l.base_files.length};
-    tree_faults(before, {data: files.data, length: files.length}, l.owner, &faults);
+    var after: ByteSpan = {data: l.files.data, length: l.files.length};
+    tree_faults(before, after, l.owner, &faults);
+    if faults.buffer.length != 0 && todo_from(l, tree, parents) { faults.clear(); tree_faults(before, after, true, &faults); }
     if faults.buffer.length != 0 {
         var line: TextBuilder = default;
         line.text("These files can't get into main:\n").text(span_slice(faults.span(), 0, faults.buffer.length - 1));
@@ -344,16 +408,11 @@ fn check(l: Landing*, tree: u8*, base: u8*, moved: function(bool, void*)): TreeV
 }
 fn verdict_text(verdict: TreeVerdict): u8* { return verdict == TreeVerdict.Stopped ? "The check did not finish" : "The check failed"; }
 
-// The commit that the user has for one that comes on top of the new main.
-fn before_move(l: Landing*, commit: u8*): u8* {
-    foreach (var &item in &l.moved) { if span_equal(item.commit, commit) { return item.before; } }
-    return commit;
-}
 // Commits with the same files are checked once.
 fn check_all(l: Landing*, commits: vector(Outgoing)*, moved: function(bool, void*)): TreeVerdict {
     for (var i: usize = 0 .. commits.length) {
         var item = &commits.data[i];
-        var own = before_move(l, item.commit);
+        var own = item.before != null ? item.before : item.commit;
         var line: TextBuilder = default;
         var again = false;
         for (var k: usize = 0 .. i) { again = again || span_equal(commits.data[k].tree, item.tree); }
@@ -362,7 +421,7 @@ fn check_all(l: Landing*, commits: vector(Outgoing)*, moved: function(bool, void
             line.format("Commit {} of {}: {} {}").value(commits.length - i).value(commits.length).text(short(own)).text(item.title);
             say_line(&line);
         }
-        var verdict = check(l, item.tree, common_commit(l, item.commit), moved);
+        var verdict = check(l, item.tree, item.after_main ? l.main : common_commit(l, item.commit), item.parents, moved);
         if verdict == TreeVerdict.Passed { continue; }
         if verdict != TreeVerdict.Moved {
             line.format("{} for {} {}").text(verdict_text(verdict)).text(short(own)).text(item.title);
@@ -391,58 +450,91 @@ fn say_conflict(l: Landing*): void {
         .format("so this commit is checked without the new main. Before it lands, run \"git pull --rebase {} main\" and resolve that.").text(l.remote);
     say_line(&line);
 }
+// The files of this commit together with those of main. Null if they conflict, or if Git failed.
+fn with_main(l: Landing*): u8* {
+    l.conflicts.clear();
+    foreach (var parent in &l.parents) { if span_equal(parent, l.main) { return l.tree; } }
+    if is_ancestor(l, l.main, l.head) { return l.tree; }
+    if l.staged == null { l.staged = loose_commit(l, l.tree, &l.parents) ?? return null; }
+    return merged_tree(l, l.main, l.staged);
+}
 // A commit follows main as long as Git can merge it.
 fn commit_moved(context: void*): bool {
     var l = bits(Landing*, context);
-    if !main_moved(context) || !fetch_main(l) { return false; }
-    l.next = merged_tree(l, l.main, l.staged);
+    if !main_moved(context) || !take_main(l) { return false; }
+    l.next = with_main(l);
     if conflicting(l) { say_conflict(l); }
-    return l.next != null && !span_equal(l.next, l.tree);
+    return l.next != null && !span_equal(l.next, l.checked);
 }
-// After conflicts Git has noted which heads it merges. A merge without conflicts has not, so
-// its hook names them.
-fn merge_heads(l: Landing*, parents: vector(u8*)*): void {
+// Git notes which heads it merges only after conflicts. For a merge without conflicts, the names
+// of variables like GITHEAD_1234abcd say it, on Windows in capitals.
+fn merge_heads(l: Landing*): void {
+    foreach (var text in &l.environment.texts) {
+        if !text_starts_with(text, "GITHEAD_") { continue; }
+        var commit = kept(environment_name(text)) + text_length("GITHEAD_");
+        for (var i = 0; commit[i] != 0; i++) { commit[i] = lower(commit[i]); }
+        vector_push(&l.parents, commit);
+    }
     var path: ByteBuffer = default; var text: ByteBuffer = default;
     defer { bytes_dispose(&path); bytes_dispose(&text); }
     if !path_join(&path, l.repository, "MERGE_HEAD") || file_read_all(path.data, 65536, &text) != 0 { return; }
     var lines = span_lines({data: text.data, length: text.length});
-    foreach (var &line in &lines) { vector_push(parents, kept(line)); }
+    foreach (var &line in &lines) { vector_push(&l.parents, kept(line)); }
 }
-fn commit(l: Landing*, words: vector(u8*)*): i32 {
-    var tree = written_tree(l) ?? return 1;
-    var parents: vector(u8*) = default; defer vector_dispose(&parents);
-    vector_push(&parents, l.head);
-    for (var i: usize = 1 .. words.length) { vector_push(&parents, words.data[i]); }
-    merge_heads(l, &parents);
+// The file that says what is staged, byte by byte.
+fn read_index(l: Landing*, out: ByteBuffer*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var own = getenv("GIT_INDEX_FILE");
+    return file_read_all(own != null ? own : path_join(&path, l.repository, "index") ? path.data : "", 1 << 30, out) == 0;
+}
+// A rebase that merges puts a commit that a hook has refused back on its list, unless it had
+// stopped at a conflict before.
+fn on_list_again(l: Landing*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    return path_join(&path, l.repository, "rebase-merge") && directory_exists(path.data) && path_append(&path, "/stopped-sha") && !file_exists(path.data);
+}
+fn commit(l: Landing*): i32 {
+    l.tree = written_tree(l) ?? return 1;
+    var index: ByteBuffer = default; var now: ByteBuffer = default; defer { bytes_dispose(&index); bytes_dispose(&now); }
+    var have = read_index(l, &index);
+    vector_push(&l.parents, l.head);
+    merge_heads(l);
+    var before: TextBuilder = default; defer before.dispose();
+    foreach (var parent in &l.parents) { before.text(before.buffer.length == 0 ? "" : " ").text(parent); }
     if !fetch_main(l) {
         if !knows_main(l) { return 1; }
         var line: TextBuilder = default;
         line.format("Going on with the main that was here last, {}. The push checks again.").text(short(l.main));
         say_line(&line);
     }
-    l.staged = loose_commit(l, tree, &parents) ?? return 1;
     var base = l.main;
-    l.next = merged_tree(l, l.main, l.staged);
+    l.next = with_main(l);
     if conflicting(l) {
         say_conflict(l);
-        l.next = tree;
+        l.next = l.tree;
         base = common_commit(l, l.staged);
     }
     if l.next == null { return 1; }
     var verdict = TreeVerdict.Moved;
     for (var followed: u32 = 0; verdict == TreeVerdict.Moved; followed++) {
-        l.tree = l.next;
+        l.checked = l.next;
         if followed != 0 { base = l.main; say_new_main(l); }
-        verdict = check(l, l.tree, base, followed < FollowLimit ? commit_moved : null);
+        verdict = check(l, l.checked, base, before.span(), followed < FollowLimit ? commit_moved : null);
     }
     if verdict != TreeVerdict.Passed {
         var line: TextBuilder = default;
         line.format("Commit blocked. {}. Your files are as before.").text(verdict_text(verdict));
+        if on_list_again(l) {
+            line.text("\nThe rebase has this commit on its list again. To go on, repair the files and run \"git commit\". Then delete the");
+            line.text("\nfirst line of the list with \"git rebase --edit-todo\", and run \"git rebase --continue\".");
+        }
         say_line(&line);
         return 1;
     }
+    // Git writes other bytes for whatever somebody stages meanwhile, but also without a change.
+    if have && read_index(l, &now) && index.length == now.length && bytes_equal(index.data, now.data, index.length) { return 0; }
     var after = written_tree(l) ?? return 1;
-    if span_equal(after, tree) { return 0; }
+    if span_equal(after, l.tree) { return 0; }
     say("Commit blocked. What is staged has changed during the check, so commit again.");
     return 1;
 }
@@ -463,12 +555,40 @@ fn say_moved(l: Landing*, tip: u8*, start: u8*): void {
 // Git gives no line for what has nothing new, and none for a branch that it knows to be behind.
 // It refuses that one by itself, but says "git pull".
 fn nothing_to_push(l: Landing*): void {
-    var name: TextBuilder = default; defer name.dispose();
-    name.format("refs/remotes/{}/main").text(l.remote);
-    l.main = resolve(l, name.c_text(), "^{commit}");
-    if l.main != null && on_branch_main(l) && !is_ancestor(l, l.main, l.head) && !is_ancestor(l, l.head, l.main) { say_moved(l, l.head, ""); }
+    if l.main == null || !on_main_branch(l) || span_equal(l.main, l.head) { return; }
+    if !is_ancestor(l, l.main, l.head) && !is_ancestor(l, l.head, l.main) { say_moved(l, l.head, ""); }
 }
-fn push(l: Landing*, place: u8*): i32 {
+// "NAME-HERE COMMIT NAME-THERE COMMIT-THERE". Only the first can have spaces, because it is what
+// somebody has typed.
+fn push_words(line: ByteSpan, part: ByteSpan*): void {
+    for (var i = 3; i > 0; i--) {
+        var at = line.length;
+        while at > 0 && line.data[at - 1] != b' ' { at--; }
+        part[i] = span_slice(line, at, line.length);
+        line = span_slice(line, 0, at == 0 ? 0 : at - 1);
+    }
+    part[0] = line;
+}
+// Over http, Git looks up the names once more after this hook. So a branch that somebody has
+// moved during the check would arrive without one.
+fn names_changed(l: Landing*, written: u8*): bool {
+    var lines = span_lines(written);
+    foreach (var &line in &lines) {
+        var part: ByteSpan[4] = default;
+        push_words(line, &part[0]);
+        // A landing pushes the commit itself.
+        if only_zeros(part[1]) || span_equal(part[0], part[1]) { continue; }
+        var now = resolve(l, kept(part[0]), "");
+        if now != null && span_equal(now, part[1]) { continue; }
+        var text: TextBuilder = default;
+        text.format("Push blocked. {} has changed during the check, so push again.").text(part[0]);
+        say_line(&text);
+        return true;
+    }
+    return false;
+}
+// `name` is that of the remote, or once more its address when somebody has typed that.
+fn push(l: Landing*, name: u8*, place: u8*): i32 {
     var tips: vector(u8*) = default; defer vector_dispose(&tips);
     // Git reads our standard input for us. This command prints what it reads.
     if !l.git.words("stripspace").run() { git_failed(l, "Push blocked. Git can't say what it pushes"); return 1; }
@@ -477,41 +597,56 @@ fn push(l: Landing*, place: u8*): i32 {
     if *written == 0 { nothing_to_push(l); return 0; }
     var lines = span_lines(written);
     foreach (var &line in &lines) {
-        // NAME-HERE COMMIT NAME-THERE COMMIT-THERE
-        var words = span_split(line, " "); var part: ByteSpan[4] = default; var count = 0;
-        foreach (var &word in &words) { if count < 4 { part[count++] = *word; } }
+        var part: ByteSpan[4] = default;
+        push_words(line, &part[0]);
         var is_main = span_equal(part[2], "refs/heads/main");
         if only_zeros(part[1]) {
             if is_main { say("Push blocked. Nobody deletes main."); return 1; }
             continue;
         }
-        var tip = resolve(l, kept(part[1]), "^{commit}");
-        if tip == null { say("Push blocked. Only commits can be checked."); return 1; }
-        vector_push(&tips, tip);
+        var tip: TextBuilder = default;
+        tip.text(part[1]).text("^{commit}");
+        vector_push(&tips, tip.c_text());
         if is_main {
-            new_main = tip;
+            new_main = kept(part[1]);
             if !only_zeros(part[3]) { old_main = kept(part[3]); }
         }
     }
     if tips.length == 0 { return 0; }
     if old_main == null { old_main = remote_main(l, place); }
-    if old_main == null {
-        // There is no main at that place yet, so ours counts.
-        if !fetch_main(l) && !knows_main(l) { return 1; }
-    } else {
-        if resolve(l, old_main, "^{commit}") == null && !fetch(l, place, "refs/heads/main") { git_failed(l, "Push blocked. Can't fetch main"); return 1; }
-        l.main = old_main;
-        if new_main != null && !is_ancestor(l, old_main, new_main) { say_moved(l, new_main, "Push blocked. "); return 1; }
-    }
+    if old_main != null { l.main = old_main; }
+    // There is no main at that place yet, so ours counts.
+    else if !fetch_main(l) && !knows_main(l) { return 1; }
     var commits: vector(Outgoing) = default; defer vector_dispose(&commits);
-    if outgoing(l, &tips, &commits) && check_all(l, &commits, null) == TreeVerdict.Passed { return 0; }
+    if !list_outgoing(l, &tips, &commits) {
+        foreach (var tip in &tips) { if resolve(l, tip, "") == null { say("Push blocked. Only commits can be checked."); return 1; } }
+        // Somebody else has pushed.
+        if old_main == null || !fetch(l, place, "refs/heads/main") { git_failed(l, "Push blocked. Can't fetch main"); return 1; }
+        if !outgoing(l, &tips, &commits) { return 1; }
+    }
+    if new_main != null && old_main != null && !span_equal(new_main, old_main) {
+        var after_main = false;
+        foreach (var &item in &commits) { after_main = after_main || (item.after_main && span_equal(item.commit, new_main)); }
+        if !after_main { say_moved(l, new_main, "Push blocked. "); return 1; }
+    }
+    // To a fork that is older than the project. What the project's main has now is checked, but
+    // not what it had once, and not what origin has, because that can be the fork.
+    if old_main != null && l.remote == "kinmen" && name != "kinmen" {
+        if fetch_main(l) && is_ancestor(l, old_main, l.main) { if !outgoing(l, &tips, &commits) { return 1; } }
+        else { l.main = old_main; }
+    }
+    if check_all(l, &commits, null) == TreeVerdict.Passed {
+        // A landing names the commit that it lands. See still_wanted.
+        var landing = getenv("TOWER_LANDING");
+        return names_changed(l, written) || (landing != null && !still_wanted(l, landing)) ? 1 : 0;
+    }
     say("Push blocked. Nothing was sent.");
     return 1;
 }
 
 // ---- --land
 
-fn on_branch_main(l: Landing*): bool { return l.git.words("symbolic-ref --quiet HEAD").run() && span_equal(l.git.line(), "refs/heads/main"); }
+fn on_main_branch(l: Landing*): bool { return span_equal(l.branch, "refs/heads/main"); }
 fn say_land_conflict(l: Landing*, what: u8*): void {
     var line: TextBuilder = default;
     line.text("main has changed the same lines as ").text(what).text(" in\n").text(l.conflicts.span())
@@ -522,18 +657,22 @@ fn is_empty(l: Landing*, item: Outgoing*): bool {
     var before = resolve(l, item.parents, "^{tree}");
     return before != null && span_equal(before, item.tree);
 }
-// The commits of this checkout on top of main. Null if that is impossible, which is said here.
-fn on_main(l: Landing*): u8* {
-    l.moved.length = 0;
-    if is_ancestor(l, l.main, l.head) { return l.head; }
+// The commits of this checkout on top of main, and in `out` those that main does not have. Null
+// if that is impossible, which is said here.
+fn on_main(l: Landing*, out: vector(Outgoing)*): u8* {
     var tips: vector(u8*) = default; defer vector_dispose(&tips);
     var parents: vector(u8*) = default; defer vector_dispose(&parents);
-    var commits: vector(Outgoing) = default; defer vector_dispose(&commits);
     vector_push(&tips, l.head);
-    if !outgoing(l, &tips, &commits) { return null; }
-    foreach (var &item in &commits) {
-        if span_contains(item.parents, " ") { return merge_with_main(l); }
+    if !outgoing(l, &tips, out) { return null; }
+    if out.length == 0 { return l.main; }
+    if out.data[0].after_main { return l.head; }
+    foreach (var &item in out) {
+        if !span_contains(item.parents, " ") { continue; }
+        tips.data[0] = merge_with_main(l) ?? return null;
+        return outgoing(l, &tips, out) ? tips.data[0] : null;
     }
+    var commits: vector(Outgoing) = default; defer vector_dispose(&commits);
+    vector_move(&commits, out);
     var tip = l.main;
     var files = resolve(l, tip, "^{tree}");
     for (var i = commits.length; i > 0; i--) {
@@ -550,8 +689,13 @@ fn on_main(l: Landing*): u8* {
         }
         if tree == null { return null; }
         if span_equal(tree, files) && !is_empty(l, item) { continue; }      // main has it already
-        tip = moved_commit(l, item.commit, tree, tip) ?? return null;
-        vector_push(&l.moved, {before: item.commit, commit: tip});
+        var moved: Outgoing = {tree: tree, parents: tip, title: item.title, before: item.commit, after_main: true, ..default};
+        moved.commit = moved_commit(l, item.commit, tree, tip) ?? return null;
+        // The newest comes first.
+        if !vector_push(out, moved) { trap("No memory left", 0); }
+        for (var k = out.length - 1; k > 0; k--) { out.data[k] = out.data[k - 1]; }
+        out.data[0] = moved;
+        tip = moved.commit;
         files = tree;
     }
     return tip;
@@ -565,70 +709,73 @@ fn merge_with_main(l: Landing*): u8* {
     git_failed(l, "Git can't write a commit");
     return null;
 }
-// Brings the checkout to main as well. What is not committed stays, so Git may refuse.
+// Brings the checkout to main as well. What somebody has begun here stays: Git refuses to
+// change an edited or untracked file, and to leave a merge.
 fn follow_main(l: Landing*): void {
     if span_equal(l.head, l.main) { return; }
-    var now = resolve(l, "HEAD", "^{commit}");
-    if now != null && span_equal(now, l.head) && on_branch_main(l) {
-        if l.git.words("checkout -q -B main").word(l.main).run() { return; }
-        git_failed(l, "This checkout stays where it was");
+    var before: TextBuilder = default; defer before.dispose();
+    before.text(l.head).text("\n").text(l.branch);
+    if !l.git.words("rev-parse HEAD --symbolic-full-name HEAD").run() || !span_equal(l.git.line(), before.span()) { say("This checkout stays where it was, because it has changed meanwhile."); }
+    // Perhaps he writes the message of his commit now, which would fail if main moved here.
+    else if !l.git.words("diff --cached --quiet").run() { say("This checkout stays where it was, because something is staged."); }
+    else if l.git.words("switch -q --no-overwrite-ignore -C main").word(l.main).run() {
+        // On Windows, Git can't replace a file that a program has open. It says so, but goes on.
+        if l.git.errors.length != 0 {
+            git_failed(l, "This checkout is on main now, but look at what Git says. A file that it could not write still has its old text, so your next commit would undo main's change there. Close the program that uses it, then run \"git restore FILE\"");
+        }
+        return;
     }
+    else { git_failed(l, "This checkout stays where it was"); }
     var line: TextBuilder = default;
-    line.format("Run \"git pull --rebase {} main\" to bring this checkout to main.").text(l.remote);
+    line.format("The next landing brings it along, or \"git pull --rebase {} main\".").text(l.remote);
     say_line(&line);
 }
 // Somebody can go on with this checkout during a landing. A commit that he adds lands the next
 // time, but one that he takes back or changes must not land any more.
-fn still_wanted(l: Landing*): bool {
+fn still_wanted(l: Landing*, landing: u8*): bool {
     var now = resolve(l, "refs/heads/main", "^{commit}");
-    if now != null && is_ancestor(l, l.head, now) { return true; }
+    if now != null && (span_equal(now, landing) || is_ancestor(l, landing, now)) { return true; }
     say("Your commits have changed meanwhile, so what was checked does not land. Land again.");
     return false;
 }
 fn land(l: Landing*): bool {
-    if !on_branch_main(l) { say("This checkout is not on the branch main. Perhaps a rebase is not finished."); return false; }
+    if !on_main_branch(l) { say("This checkout is not on the branch main. Perhaps a rebase is not finished."); return false; }
     if !fetch_main_patiently(l) { return false; }
     if l.git.words("status --porcelain").run() && l.git.said.length != 0 { say("What is not committed stays here and does not land."); }
     var commits: vector(Outgoing) = default; defer vector_dispose(&commits);
-    var tips: vector(u8*) = default; defer vector_dispose(&tips);
     var failures: u32 = 0;       // pushes that failed although main stood still
     for (var round: u32 = 0 .. RoundLimit) {
         var base = l.main;
-        var tip = on_main(l) ?? return false;
+        var tip = on_main(l, &commits) ?? return false;
         if span_equal(tip, base) {
             say("Nothing to land. main has every commit of this checkout.");
             follow_main(l);
             return true;
         }
-        tips.length = 0;
-        vector_push(&tips, tip);
-        if !outgoing(l, &tips, &commits) { return false; }
         var verdict = check_all(l, &commits, main_moved);
         if verdict != TreeVerdict.Passed && verdict != TreeVerdict.Moved { return false; }
-        var refusal: u8* = null; var pushed = false;
+        var refusal: u8* = null;
         if verdict == TreeVerdict.Passed {
-            if !still_wanted(l) { return false; }
+            if !still_wanted(l, l.head) { return false; }
             // The hook of this push checks once more. With every result kept, that takes seconds.
+            // It gets our commit, because somebody can change that until the end.
             var what: TextBuilder = default; defer what.dispose();
+            set_for_git(l, what.text("TOWER_LANDING=").text(l.head).c_text());
+            what.clear();
             what.text(tip).text(":refs/heads/main");
-            pushed = remote_git(l, "push --quiet --no-follow-tags --no-recurse-submodules", l.remote).word(what.span()).run();
-            if !pushed { refusal = git_words(l); }
+            if remote_git(l, "push --quiet --no-follow-tags --no-recurse-submodules", l.remote).word(what.span()).run() {
+                l.main = tip;
+                return landed(l, tip, commits.data[0].title);
+            }
+            refusal = git_words(l);
+            if !still_wanted(l, l.head) { return false; }
         }
-        if !fetch_main_patiently(l) {
-            if !pushed { return false; }
-            l.main = tip;        // The connection broke after the push
-        }
-        var line: TextBuilder = default;
-        if is_ancestor(l, tip, l.main) {
-            follow_main(l);
-            var computer: Computer = default;
-            computer_look(&computer);
-            line.format("Landed {} {} (checked on {} only)").text(short(tip)).text(commits.data[0].title).text(computer_name(&computer));
-            say_line(&line);
-            return true;
-        }
+        if !(verdict == TreeVerdict.Moved && take_main(l)) && !fetch_main_patiently(l) { return false; }
+        // Perhaps the connection broke after main had it.
+        if refusal != null && is_ancestor(l, tip, l.main) { return landed(l, tip, commits.data[0].title); }
         if !span_equal(base, l.main) { say_new_main(l); continue; }
         if refusal != null {
+            var line: TextBuilder = default;
             line.text("Git can't push:").text(refusal);
             say_line(&line);
             failures++;
@@ -638,4 +785,12 @@ fn land(l: Landing*): bool {
     }
     say("main never stood still. Results are kept, so try again later.");
     return false;
+}
+fn landed(l: Landing*, tip: u8*, title: u8*): bool {
+    follow_main(l);
+    var computer: Computer = default; var line: TextBuilder = default;
+    computer_look(&computer);
+    line.format("Landed {} {} (checked on {} only)").text(short(tip)).text(title).text(computer_name(&computer));
+    say_line(&line);
+    return true;
 }

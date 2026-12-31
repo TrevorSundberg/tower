@@ -8,9 +8,15 @@ something that its test reads changes, so after a change on `main` only the test
 program is compiled with the checked-in compiler when it is missing or older than its sources. It runs on Windows x64
 and Linux x64.
 
-It merges in memory. Files, index and branch stay as they are until the commits are on `main`, so it may be
+It merges in memory. Files, index and branch stay as they are until the commits are on `main`, so until then it may be
 stopped at any time, and you can go on with the next commit. When you change one that it is checking, it stops. When
-`main` has changed the same lines, it names them and stops. What is not committed stays.
+`main` has changed the same lines, it names them and stops.
+
+At the end it brings the checkout to `main`, too. What is not committed stays. When something is staged, a merge is not
+finished, or an edited or ignored file is in the way, the whole checkout stays as it is, and the next landing brings it
+along. On Windows, Git can't replace a file that a program has open. The landing names it then, because its old text
+counts as your change until `git restore FILE` gets the new one.
+
 PowerShell has no `sh`, but Git does:
 
 ```sh
@@ -27,8 +33,12 @@ git -c credential.helper= -c credential.helper='!gh auth git-credential' land
 
 [Some rules](../../scaffolding/check/landing_rules.tower) keep clones small. A new or changed file may have 1 MiB, a
 Markdown file that was larger already 24 MiB, and all files together 180 MiB. Archives, packages and compiled files
-belong into a release. Links are refused, because Git makes text files of them on Windows. `todo.txt` only changes in
-the owner's clone, which has `git config tower.owner true`.
+belong into a release. Every system has to be able to check `main` out. So links are refused, because Git makes text
+files of them on Windows, and so are names that Windows can't have and names that differ only in upper and lower case.
+A hook has to be executable. `todo.txt` only changes in the owner's clone, which has `git config tower.owner true`.
+
+In a fork, give the project's remote the name `kinmen`. Its `main` counts then, and what it has already is not checked
+again when you push to your fork.
 
 The last line names the system that it was checked on. The check program does not have every test of the recipe
 below yet, and Jenkins runs that recipe after the push. The tracked hooks stay as they are until it has them all. Where
@@ -42,6 +52,18 @@ they are on, `--land` also has to pass them.
 | Windows x64 | in Docker | Build the native compiler from `bootstrap/windows-x64`, run the platform programs and Vulkan tests, check the JavaScript bridge and program pages, and run the full browser set |
 | macOS x64 and arm64 | on a Linux x64 Docker executor | Editor grammar, the full browser set and the Mach-O images linked on Linux |
 | Linux arm64 | on a Linux x64 Docker executor | Editor grammar, the full browser set and the arm64 ELF images linked on x64 |
+
+Switch the hooks on once per clone, in its top folder. The first part removes the setting that older clones have, and
+does nothing in others:
+
+```sh
+git config --unset core.hooksPath; git init --template=.githooks/template
+```
+
+This puts small files into the clone's Git folder that start the hooks in `.githooks`. Git finds them there from every
+folder and with every commit checked out. With the old setting it finds none inside of `.git`, with `--git-dir` from
+another folder, and while a commit from before the hooks is checked out, and then pushes without a word. A hook of your
+own stays, so start `.githooks/NAME` from it.
 
 The tracked pre-commit and pre-push hooks require the complete recipe on
 the exact tree and base. A valid signed Jenkins presubmit for that tree

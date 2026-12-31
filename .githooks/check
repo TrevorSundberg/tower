@@ -2,7 +2,11 @@
 # Starts the complete check (scaffolding/check/check.tower) for Git's hooks, and for
 # "sh .githooks/check --land". Compiles it first when it is missing or its sources are newer.
 { # The shell reads up to the last line before it starts, so nobody can change this file under it.
-cd "${0%/*}/.." || exit
+CDPATH= cd "${0%/*}/.." || exit
+# Nobody looks at the version of these, so what gets into main is checked with the downloads.
+case ${1-} in --commit | --push | --land)
+  unset TOWER_FIRST_ROOT TOWER_VULKAN_LAYERS_ROOT TOWER_WASI_SYSROOT TOWER_WASI_BUILTINS TOWER_LLVM_WASM TOWER_LINUX_KERNELS_ROOT TOWER_LINUX_LIBC_ROOT ;;
+esac
 # Windows sets OS. Its uname is slow, and names the shell.
 [ "${OS-}" = Windows_NT ] && system='Windows x86_64' || system=$(uname -sm)
 folder=.git

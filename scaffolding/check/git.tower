@@ -18,6 +18,7 @@ import library.vector;
 //     var id = git.line();
 
 struct Git {
+    program: u8*;            // null is "git", as PATH finds it
     folder: u8*;             // where Git runs. Null is this program's folder
     environment: u8**;       // as in ProcessOptions. Null is this program's
     next: vector(u8*);       // the next command
@@ -75,7 +76,7 @@ fn git_push(git: Git*, word: ByteSpan): void {
 }
 // Adds one word to the next command, whatever it contains.
 fn Git_word(git: Git*, word: ByteSpan): Git* {
-    if git.next.length == 0 { git_push(git, "git"); }
+    if git.next.length == 0 { git_push(git, git.program == null ? "git" : git.program); }
     git_push(git, word);
     return git;
 }

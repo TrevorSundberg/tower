@@ -1,6 +1,7 @@
 import tower;
 import git;
 import landing as way;
+import landing_rules;
 import tree_types;
 import library.byte_span;
 import library.bytes;
@@ -9,56 +10,70 @@ import library.clock;
 import library.computer;
 import library.file_system;
 import library.file_tree;
+import library.libc;
 import library.process_environment;
 import library.program;
 import library.text_builder;
 import library.threads;
 import library.vector;
 
-// Tests the way into main with the real hooks and the real Git, in repositories of its own and
-// without a network. This program plays three parts:
+// Tests the way into main with the real Git, in repositories of its own and without a network.
+// This program plays several parts:
 //
 //     landing_test GROUP PROGRAM HOOKS [CASE]    runs a group of cases, or one of them, in the
 //                                         current folder. PROGRAM is this program, HOOKS the
 //                                         folder .githooks
-//     check.exe --commit ...              The hooks start it in place of the check. It is
-//                                         landing.tower then, with a stand-in for the steps
+//     pre-commit, pre-push REMOTE URL     Git starts it in place of a hook. It is landing.tower
+//                                         then, with a stand-in for the steps of the check
+//     check.exe --commit ...              The real hooks start it in place of the check
 //     tower ... -o OUTPUT ...             and in place of the compiler, which copies PROGRAM
+//
+// On a busy Windows, every process needs up to half a second to start. So only the group "hooks"
+// uses the real hooks, whose shell would start most of them. Whatever can be prepared is there
+// before the first case, and a case reads and writes the files of Git itself where that is enough.
 
 // ---- in place of the check
 
-// A tree passes unless it has a file named "broken", "stopped" or "killed". Every tree is noted
-// in the file `checked` beside this program. Each check also takes a line from the file
-// `meanwhile` there: a Git command that runs during the check, or nothing. After "late" the
-// check is over before anybody can see that main has moved.
+// A tree passes unless it has a file named "broken". Every tree is noted in the file `checked` of
+// the Git folder. Each check also takes a line from the file `meanwhile` there, which says what
+// happens during it:
+//
+//     main NAME    somebody else pushes the prepared commit NAME
+//     here NAME    somebody here moves the branch to another one
+//     git WORDS    he runs a Git command
+//     stop, die    the check can't finish, or its program crashes
+//
+// After "late" the check is over before anybody can see that main has moved. Nothing passes with
+// a compiler that somebody names in his environment.
 fn stand_in(request: TreeRequest*): TreeVerdict {
-    var own: ByteBuffer = default; defer bytes_dispose(&own);
-    var git: Git = default;
-    if !executable_directory(&own) || !git_open(&git, own.data) { return TreeVerdict.Stopped; }
-    defer git_close(&git);
+    if getenv("TOWER_FIRST_ROOT") != null { program_print("The check gets another first compiler"); return TreeVerdict.Failed; }
+    var place = request.repository;
     var line: TextBuilder = default; defer line.dispose();
-    line.text(read_text(own.data, "checked")).text(request.tree).text("\n");
-    write_text(own.data, "checked", line.span());
-
-    var todo: ByteSpan = read_text(own.data, "meanwhile");
+    line.text(read_text(place, "checked")).text(request.tree).text("\n");
+    write_text(place, "checked", line.span());
+    var todo: ByteSpan = read_text(place, "meanwhile");
     if todo.length != 0 {
         var end = todo.length;
         span_find(todo, "\n", 0, &end);
-        write_text(own.data, "meanwhile", span_slice(todo, end + 1, todo.length));
+        write_text(place, "meanwhile", span_slice(todo, end + 1, todo.length));
         var command = way.kept(span_slice(todo, 0, end));
         var late = text_starts_with(command, "late ");
-        if *command != 0 && !git.words(late ? command + 5 : command).run() { return TreeVerdict.Stopped; }
+        if late { command = command + 5; }
+        if text_starts_with(command, "main ") { move_main_in("..", command + 5); }
+        if text_starts_with(command, "here ") { move_branch(place, command + 5); }
+        if text_starts_with(command, "git ") {
+            var git: Git = default;
+            if !git_open(&git, place) || !git.words(command + 4).run() { return TreeVerdict.Stopped; }
+            git_close(&git);
+        }
+        if command == "stop" { return TreeVerdict.Stopped; }
+        if command == "die" { program_exit(3); }
         if *command != 0 && !late && request.moved != null && request.moved(request.context) { return TreeVerdict.Moved; }
     }
-    git.words("ls-tree --name-only").word(request.tree).run();
-    var names = span_lines(git.text());
-    var verdict = TreeVerdict.Passed;
-    foreach (var &name in &names) {
-        if span_equal(name, "broken") { verdict = TreeVerdict.Failed; }
-        if span_equal(name, "stopped") { verdict = TreeVerdict.Stopped; }
-        if span_equal(name, "killed") { program_exit(3); }
-    }
-    return verdict;
+    var l = bits(way.Landing*, request.context);
+    var at: usize = 0; var file: TreeFile = default;
+    while next_file({data: l.files.data, length: l.files.length}, &at, &file) { if span_equal(file.path, "broken") { return TreeVerdict.Failed; } }
+    return TreeVerdict.Passed;
 }
 
 // ---- in place of the compiler
@@ -79,15 +94,25 @@ fn compile(words: vector(u8*)*, output: u8*): i32 {
         file_remove(join(own.data, "edit"));
         // The time of a file may have only 64 steps in a second.
         thread_sleep_until(clock_now() + 20000000);
-        var git: Git = default;
-        if !git_open(&git, own.data) || !git.words("edit").run() { return 1; }
-        git_close(&git);
+        write_text(".", "scaffolding/library/x", "edited");
+        // An editor writes into the same file. The shell that started the compiler still reads from it.
+        line.clear();
+        line.text("# edited\n").text(read_text(".", ".githooks/check"));
+        write_text(".", ".git/edited", line.span());
+        if !shell("-c", "cat .git/edited > .githooks/check") { return 1; }
     }
     var list: TextBuilder = default; defer list.dispose();
     list.text(output).text(".d");
     write_text(".", list.c_text(), "check.exe: scaffolding/check/x \\\n scaffolding/library/x\n");
     copy_program(join(own.data, "program"), output);
     return 0;
+}
+// Runs the shell of the tests from inside of this program.
+fn shell(words: u8*, last: u8*): bool {
+    var git: Git = {program: getenv_or("TEST_SHELL", "sh"), ..default};
+    if !git_open(&git, ".git") { return false; }
+    defer git_close(&git);
+    return git.words(words).word(last).run();
 }
 
 // ---- files
@@ -111,25 +136,71 @@ fn copy_program(from: u8*, to: u8*): void {
         || file_set_executable(to) != 0 { fail("a program can't be copied"); }
 }
 
+// What a full name like refs/heads/main stands for in a repository. Empty if there is none.
+fn ref_in(repository: u8*, name: u8*): u8* {
+    var own: ByteSpan = read_text(repository, name);
+    if own.length != 0 { return way.kept(span_slice(own, 0, own.length - 1)); }
+    var lines = span_lines(read_text(repository, "packed-refs"));
+    foreach (var &line in &lines) {
+        var at: usize = 0;
+        if span_find(line, " ", 0, &at) && span_equal(span_slice(line, at + 1, line.length), name) { return way.kept(span_slice(line, 0, at)); }
+    }
+    return "";
+}
+fn write_ref(repository: u8*, name: u8*, commit: u8*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(commit).text("\n");
+    directory_create(folder_above(join(repository, name), 1));
+    write_text(repository, name, line.span());
+}
+// The branch of the checkout goes to a prepared commit. Its files stay.
+fn move_branch(repository: u8*, name: u8*): void { write_ref(repository, "refs/heads/main", ref_in(repository, join("refs/ours", name))); }
+
+// Most cases fetch from a bundle, because Git reads one itself. For a repository it starts a
+// shell, and that one the program that sends. `folder` is that of the case.
+fn write_bundle(folder: u8*, commit: u8*): void {
+    var text: TextBuilder = default; defer text.dispose();
+    var pack: ByteBuffer = default; defer bytes_dispose(&pack);
+    if file_read_all(join(folder, "../template/pack"), 1 << 30, &pack) != 0 { fail("no pack"); }
+    text.format("# v2 git bundle\n{} refs/heads/main\n\n").text(commit).text({data: pack.data, length: pack.length});
+    write_text(folder, "main.bundle", text.span());
+}
+// Somebody else has pushed.
+fn move_main_in(folder: u8*, name: u8*): void {
+    var remote = join(folder, "remote.git");
+    var commit = ref_in(remote, join("refs/next", name));
+    write_ref(remote, "refs/heads/main", commit);
+    write_bundle(folder, commit);
+}
+
 // ---- the tests
 
 struct Test {
     program: u8*;
     hooks: u8*;
-    only: u8*;          // the name of the only case that runs, or null
-    root: u8*;          // the folder of all cases, an absolute path with a space in it
-    name: u8*;          // of the case that runs
-    clone: u8*;         // its checkout
-    git: Git;           // runs there
-    command: u8*;       // the last one
-    count: usize;       // of cases
+    only: u8*;                  // the name of the only case that runs, or null
+    windows: bool;
+    root: u8*;                  // the folder of all cases, an absolute path with a space in it
+    name: u8*;                  // of the case that runs
+    folder: u8*;                // its own one
+    clone: u8*;                 // the checkout there
+    remote: u8*;                // and the project's repository
+    part: u8*;                  // this program as a hook
+    exec: u8*;                  // the program of Git
+    shell: u8*;                 // and the shell that comes with it
+    git: Git;                   // runs in the checkout
+    environment: Environment;   // for it
+    config: u8*;                // what "git init" wrote
+    prepared: u8*;              // "refs/ours/NAME COMMIT TREE", a line for each prepared commit
+    command: u8*;               // the last one
+    count: usize;               // of cases
 }
 var test: Test = default;
 
 fn fail(what: u8*): void {
     var line: TextBuilder = default;
     line.text("FAILED ").text(test.name).text(": ").text(what);
-    if test.command != null { line.text("\ngit ").text(test.command).format("\nstatus {}\n").value(test.git.status).text(output()); }
+    if test.command != null { line.text("\n").text(test.command).format("\nstatus {}\n").value(test.git.status).text(output()); }
     program_print(line.c_text());
     program_exit(1);
 }
@@ -147,9 +218,19 @@ fn output(): u8* {
     text.text(test.git.text()).text({data: test.git.errors.data, length: test.git.errors.length});
     return text.c_text();
 }
+// "NAME=value" for Git and for whatever it starts, or "NAME" to take it away.
+fn surround(setting: ByteSpan): void {
+    fact(test.environment.change(setting), "no memory");
+    test.git.environment = test.environment.list();
+}
 fn run(command: u8*): bool {
     test.command = command;
     return test.git.words(command).run();
+}
+// The last word may have spaces.
+fn run_with(command: u8*, word: u8*): bool {
+    test.command = command;
+    return test.git.words(command).word(word).run();
 }
 // Runs a Git command that has to work. Returns what it printed.
 fn must(command: u8*): u8* {
@@ -167,8 +248,28 @@ fn says(words: u8*): void {
     line.text("nothing says \"").text(words).text("\"");
     fail(line.c_text());
 }
+// This program as the check itself, and a landing with it.
+fn run_program(command: u8*): bool {
+    test.git.program = test.part;
+    var good = run(command);
+    test.git.program = test.exec;
+    return good;
+}
+fn land(): void { fact(run_program("--land"), "this should land"); }
+fn land_refused(words: u8*): void {
+    fact(!run_program("--land"), "this should not land");
+    says(words);
+}
+// .githooks/check with the shell. "--started" says only that the check program runs.
+fn launch(word: u8*): bool {
+    test.command = word;
+    test.git.program = test.shell;
+    var good = test.git.words(".githooks/check").word(word).run();
+    test.git.program = test.exec;
+    return good;
+}
 
-fn write(name: u8*, text: u8*): void { write_text(test.clone, name, text); }
+fn write(name: u8*, text: ByteSpan): void { write_text(test.clone, name, text); }
 // Eight lines. The tests change the first or the last one.
 fn code_text(first: u8*, last: u8*): u8* {
     var text: TextBuilder = default;
@@ -176,138 +277,237 @@ fn code_text(first: u8*, last: u8*): u8* {
     return text.c_text();
 }
 fn code(first: u8*, last: u8*): void { write("code", code_text(first, last)); }
-// Commits everything, or with Git's way around the hooks.
-fn save(title: u8*): void {
-    must("add -A");
-    var line: TextBuilder = default;
-    line.text("commit -q -m ").text(title);
-    must(line.c_text());
+fn git_folder(): u8* { return join(test.clone, ".git"); }
+fn meanwhile(lines: u8*): void { write(".git/meanwhile", lines); }
+
+// The checkout.
+fn head(): u8* { return ref_in(git_folder(), "refs/heads/main"); }
+fn here(name: u8*): void { move_branch(git_folder(), name); }
+fn detach(commit: u8*): void { write_ref(git_folder(), "HEAD", commit); }
+fn attach(): void { write(".git/HEAD", "ref: refs/heads/main\n"); }
+// main at the project, and as it was here last.
+fn remote_main(): u8* { return ref_in(test.remote, "refs/heads/main"); }
+fn known_main(): u8* { return ref_in(git_folder(), "refs/remotes/origin/main"); }
+fn next(name: u8*): u8* { return ref_in(test.remote, join("refs/next", name)); }
+fn move_main(name: u8*): void { move_main_in(test.folder, name); }
+// The same, and Git has fetched it here.
+fn fetched_main(name: u8*): void {
+    move_main(name);
+    write_ref(git_folder(), "refs/remotes/origin/main", next(name));
 }
-fn sneak(title: u8*): void {
-    must("add -A");
-    var line: TextBuilder = default;
-    line.text("commit -q --no-verify -m ").text(title);
-    must(line.c_text());
+
+// A prepared commit, or its tree.
+fn prepared(name: u8*, column: usize): u8* {
+    var lines = span_lines(test.prepared);
+    foreach (var &line in &lines) {
+        var words = span_split(line, " "); var word: ByteSpan[3] = default; var count: usize = 0;
+        foreach (var &text in &words) { if count < countof(word) { word[count++] = *text; } }
+        if span_equal(word[0], join("refs/ours", name)) { return way.kept(word[column]); }
+    }
+    fail("there is no such prepared commit");
+    return null;
 }
-fn head(): u8* { return must("rev-parse HEAD"); }
-fn tree_of(commit: u8*): u8* {
-    var line: TextBuilder = default;
-    line.text("rev-parse ").text(commit).text("^{tree}");
-    return must(line.c_text());
-}
-// The files of two commits together.
-fn both(left: u8*, right: u8*): u8* {
-    var line: TextBuilder = default;
-    line.text("merge-tree --write-tree ").text(left).text(" ").text(right);
-    return must(line.c_text());
-}
-fn next(name: u8*): u8* {
-    var line: TextBuilder = default;
-    line.text("--git-dir=../remote.git rev-parse refs/next/").text(name);
-    return must(line.c_text());
-}
-fn remote_main(): u8* { return must("--git-dir=../remote.git rev-parse main"); }
-fn remote_refs(): u8* { return must("--git-dir=../remote.git for-each-ref"); }
-// Somebody else has pushed.
-fn move_main(to: u8*): void {
-    var line: TextBuilder = default;
-    line.text(MoveMain).text(to);
-    must(line.c_text());
-}
-var MoveMain: u8* = "--git-dir=../remote.git update-ref refs/heads/main refs/next/";
-// The folder of the check program. Windows and Linux can use the same clone, so each has its own.
-fn beside(): u8* {
-    var computer: Computer = default;
-    computer_look(&computer);
-    var name = computer.system == ComputerSystem.Windows ? "Windows-x86_64"
-        : computer.system == ComputerSystem.Linux ? (computer.arm64 ? "Linux-aarch64" : "Linux-x86_64")
-        : (computer.arm64 ? "Darwin-arm64" : "Darwin-x86_64");
-    return join(join(test.clone, ".git/tower-check"), name);
-}
-fn meanwhile(commands: u8*): void { write_text(beside(), "meanwhile", commands); }
+fn commit_of(name: u8*): u8* { return prepared(name, 1); }
+fn tree_of(name: u8*): u8* { return prepared(name, 2); }
 
 // As many trees were checked since the last time, and the last one was this.
 fn checked(count: usize, tree: u8*): void {
-    var text: ByteSpan = read_text(beside(), "checked");
+    var text: ByteSpan = read_text(git_folder(), "checked");
     var lines = span_lines(text); var found: usize = 0; var last: ByteSpan = default;
     foreach (var &line in &lines) { found++; last = *line; }
     var have: TextBuilder = default; var want: TextBuilder = default;
     have.value(found).text(" ").text(tree == null ? default : last);
     want.value(count).text(" ").text(tree);
     same(have.span(), want.span(), "The checked trees and the last of them");
-    file_remove(join(beside(), "checked"));
+    file_remove(join(git_folder(), "checked"));
 }
 
-// A new clone for each case. `shared` takes the objects from the remote's folder.
-fn run_case(name: u8*, shared: bool, body: function(void)): void {
+// Where the checkout fetches from and pushes to, and other lines for its settings.
+fn configure(from: u8*, to: u8*, more: u8*): void {
+    var text: TextBuilder = default; defer text.dispose();
+    text.text(test.config).format("[core]\n\tautocrlf = true\n\thooksPath = \"{}/hooks\"\n").text(test.root);
+    text.format("[remote \"origin\"]\n\turl = {}\n\tpushurl = {}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n").text(from).text(to);
+    text.text("[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n").text(more);
+    write(".git/config", text.span());
+}
+
+// Each case gets copies of both repositories.
+fn run_case(name: u8*, body: function(void)): void {
     if test.only != null && !span_equal(test.only, name) { return; }
     test.count++;
     test.name = name;
     var number: TextBuilder = default; defer number.dispose();
     number.text("case ").value(test.count);
-    var folder = join(test.root, number.c_text());
-    test.clone = join(folder, "clone");
-    if directory_copy(join(test.root, "template.git"), join(folder, "remote.git"), false) != 0 { fail("the remote can't be copied"); }
-    test.git.folder = folder;
-    must(shared ? "clone -q --template= --config core.hooksPath=.githooks --config core.autocrlf=true --shared remote.git clone"
-        : "clone -q --template= --config core.hooksPath=.githooks --config core.autocrlf=true --no-local remote.git clone");
+    test.folder = join(test.root, number.c_text());
+    test.clone = join(test.folder, "clone");
+    test.remote = join(test.folder, "remote.git");
+    if directory_copy(join(test.root, "template/clone"), test.clone, false) != 0
+        || directory_copy(join(test.root, "template/remote.git"), test.remote, false) != 0 { fail("the repositories can't be copied"); }
+    configure("../main.bundle", "../remote.git", "");
+    write_bundle(test.folder, remote_main());
     test.git.folder = test.clone;
-    if directory_create(beside()) != 0 { fail("no folder for the check program"); }
-    copy_program(test.program, join(beside(), "check.exe"));
-    write_text(beside(), "check.d", "check.exe:\n");
+    var others: u8*[3] = {"TOWER_*", "CDPATH", "SSH_ASKPASS"};
+    foreach (var other in &others) { surround(other); }
     body();
     // Only a case that fails leaves something to look at.
-    fact(tree_remove(folder) == 0, "its folder stays");
+    fact(tree_remove(test.folder) == 0, "its folder stays");
+}
+// All commits are in the project's folder, as after "git clone --shared". So this clone has those
+// of the others as well.
+fn share_objects(): void {
+    fact(tree_remove(join(git_folder(), "objects")) == 0 && directory_create(join(git_folder(), "objects/info")) == 0, "the objects stay");
+    write(".git/objects/info/alternates", "../../../remote.git/objects\n");
 }
 
-// The project of the tests, and what others will push to it: refs/next/1 to 6 one after the
-// other, `clash` with a change of the same line as ours, and `todo` by the owner. One command
-// makes all of it, because a busy computer takes long to start thirty.
+// The project of the tests with the commits that the cases need: refs/ours in the checkout, and
+// what others will push in refs/next of the remote.
 fn make_template(): void {
+    test.folder = join(test.root, "template");
+    test.clone = join(test.folder, "clone");
+    test.remote = join(test.folder, "remote.git");
+    test.config = read_text(git_folder(), "config");
+    configure("../main.bundle", "../remote.git", "");
+    test.git.folder = test.clone;
     var data: TextBuilder = default; defer data.dispose();
-    template_commit(&data, "refs/heads/main", "base", null);
+    our_commits(&data);
+    import_commits(&data);
+    test.prepared = must("for-each-ref --format=%(refname)%20%(objectname)%20%(tree) refs/ours");
+    // One file for all of them is faster to copy. The branch gets its own again.
+    var lines = span_lines(test.prepared); var list: TextBuilder = default; defer list.dispose();
+    list.text("# pack-refs with: peeled fully-peeled sorted \n");
+    foreach (var &line in &lines) {
+        var words = span_split(line, " "); var word: ByteSpan[3] = default; var count: usize = 0;
+        foreach (var &text in &words) { if count < countof(word) { word[count++] = *text; } }
+        list.text(word[1]).text(" ").text(word[0]).text("\n");
+    }
+    write(".git/packed-refs", list.span());
+    fact(tree_remove(join(git_folder(), "refs/ours")) == 0, "the refs stay");
+    must("reset -q --hard");
+
+    // The remote has the same objects, but nobody refers to ours there.
+    fact(directory_copy(join(git_folder(), "objects"), join(test.remote, "objects"), false) == 0, "no remote");
+    write_text(test.remote, "HEAD", "ref: refs/heads/main\n");
+    list.clear();
+    list.text(test.config).text("[core]\n\tbare = true\n");
+    write_text(test.remote, "config", list.span());
+    write_ref(test.remote, "refs/heads/main", head());
+    var before = pack_in(test.remote, "");
+    data.clear();
+    commits_of_others(&data);
+    test.git.folder = test.remote;
+    import_commits(&data);
+    test.git.folder = test.clone;
+    copy_program(join(join(test.remote, "objects/pack"), pack_in(test.remote, before)), join(test.folder, "pack"));
+    write_ref(git_folder(), "refs/remotes/origin/main", head());
+}
+// Another pack than this one.
+fn pack_in(repository: u8*, other: u8*): u8* {
+    var list: FileList = default;
+    fact(directory_list(join(repository, "objects/pack"), false, &list) == 0, "no packs");
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        if path_ends_with(name, ".pack") && !span_equal(name, other) { return name; }
+    }
+    fail("no other pack");
+    return null;
+}
+fn import_commits(data: TextBuilder*): void {
+    test.command = "fast-import";
+    fact(test.git.words("-c fastimport.unpackLimit=1 fast-import --quiet").with_input(data.span()).run(), "no commits");
+}
+
+fn our_commits(data: TextBuilder*): void {
+    commit_as(data, "refs/heads/main", "base", null);
     // The hooks wait in a folder of their own until the complete check can take over from the old ones.
     var hooks: u8*[6] = {"check", "next/pre-commit", "next/pre-merge-commit", "next/pre-applypatch", "next/pre-push", "next/prepare-commit-msg"};
-    foreach (var hook in &hooks) {
-        var text = read_text(test.hooks, hook);
-        fact(*text != 0, "a hook is missing");
-        template_file(&data, join(".githooks", text_starts_with(hook, "next/") ? hook + 5 : hook), "100755", text);
-    }
-    template_file(&data, "scaffolding/check/x", "100644", "x");
-    template_file(&data, "scaffolding/library/x", "100644", "x");
-    template_file(&data, ".gitattributes", "100644", "* text=auto eol=lf\njournal.md merge=union\n");
-    template_file(&data, "journal.md", "100644", megabytes(2));
-    template_file(&data, "other", "100644", "other\n");
-    template_file(&data, "todo.txt", "100644", "nothing\n");
-    template_file(&data, "code", "100644", code_text("1", "8"));
-    template_commit(&data, "refs/next/clash", "clash", "refs/heads/main");
-    template_file(&data, "code", "100644", code_text("clash", "8"));
-    template_commit(&data, "refs/next/todo", "todo", "refs/heads/main");
-    template_file(&data, "todo.txt", "100644", "something\n");
-    var names: u8*[6] = {"1", "2", "3", "4", "5", "6"};
-    var parent: u8* = "refs/heads/main";
+    foreach (var hook in &hooks) { hook_file(data, hook, text_starts_with(hook, "next/") ? hook + 5 : hook); }
+    var small: u8*[5] = {"pre-commit", "pre-merge-commit", "pre-applypatch", "pre-push", "prepare-commit-msg"};
+    foreach (var hook in &small) { hook_file(data, join("template/hooks", hook), join("template/hooks", hook)); }
+    has(data, "scaffolding/check/x", "x");
+    has(data, "scaffolding/library/x", "x");
+    has(data, ".gitattributes", "* text=auto eol=lf\n");
+    has(data, "other", "other\n");
+    has(data, "todo.txt", "nothing\n");
+    has(data, "code", code_text("1", "8"));
+    var parts: u8*[4] = {"parts/1", "parts/2", "parts/3", "parts/4"};
+    foreach (var part in &parts) { has(data, part, part); }
+    data.text("reset refs/ours/base\nfrom refs/heads/main\n\n");
+
+    // "one" with its own author, and "two" after it.
+    data.text("commit refs/ours/one\nauthor Somebody <else@example.invalid> 1580601722 +0200\n");
+    data.text("committer Tester <tester@example.invalid> 1600000000 +0000\ndata 3\none\nfrom refs/heads/main\n");
+    has(data, "code", code_text("mine", "8"));
+    ours(data, "two", "two", "one"); has(data, "new", "x");
+    ours(data, "one-other", "x", "one"); has(data, "other", "mine");
+    ours(data, "one-parts", "x", "one"); has(data, "parts/5", "new");
+    ours(data, "amended", "amended", "base"); has(data, "code", code_text("amended", "8"));
+    ours(data, "owner", "x", "base"); has(data, "todo.txt", "changed");
+    // After main has moved as well.
+    ours(data, "one-on-1", "x", "base"); has(data, "code", code_text("mine", "theirs")); has(data, "other", "1");
+    ours(data, "one-on-2", "x", "base"); has(data, "code", code_text("mine", "theirs")); has(data, "other", "2"); has(data, "notes", "theirs");
+    ours(data, "alone-on-2", "x", "one-on-2"); has(data, "code", code_text("mine alone", "theirs"));
+    ours(data, "again-on-1", "x", "one-on-1"); has(data, "code", code_text("mine again", "theirs")); has(data, "parts/5", "new");
+    ours(data, "one-on-todo", "x", "one"); has(data, "todo.txt", "something\n");
+    // What has to be refused.
+    ours(data, "bad", "bad", "base"); has(data, "broken", "x");
+    ours(data, "repaired", "two", "bad"); data.text("D broken\n"); has(data, "new", "x");
+    ours(data, "second", "bad", "one"); has(data, "broken", "x"); has(data, "kept", "x");
+    ours(data, "second-on-1", "x", "one-on-1"); has(data, "broken", "x"); has(data, "kept", "x");
+    ours(data, "archive", "archive", "one"); has(data, "small.zip", "x");
+    ours(data, "three", "three", "archive"); data.text("D small.zip\n"); has(data, "new", "x");
+    ours(data, "menu", "the main menu", "base"); has(data, "broken", "x");
+    ours(data, "good-menu", "the main menu", "base"); has(data, "new", "x");
+    data.text("tag heavy\nfrom refs/ours/three\ntagger Tester <tester@example.invalid> 1600000000 +0000\ndata 1\nx\n");
+    // 181 files that break the limit of 180 MiB together, and one that is too large itself.
+    data.format("blob\nmark :1\ndata {}\n").value(1048576).text(empty_lines(1 << 20)).text("\n");
+    ours(data, "rules", "x", "base");
+    for (var i: u64 = 0 .. 181) { data.format("M 100644 :1 data/{}\n").value(i); }
+    has(data, "large", empty_lines((1 << 20) + 1)); has(data, "small.zip", "x"); has(data, "todo.txt", "changed");
+    // A merge, a commit that main will have already, and one without a change.
+    ours(data, "merge", "merge", "one"); data.text("merge refs/heads/main\n");
+    ours(data, "same", "same", "base"); has(data, "code", code_text("1", "theirs")); has(data, "other", "1");
+    ours(data, "note", "note", "same");
+    // Both lines of a conflict, and what a rebase makes of "second" after it.
+    ours(data, "both", "x", "base"); has(data, "code", code_text("both", "8"));
+    ours(data, "both-kept", "x", "both"); has(data, "kept", "x");
+}
+// refs/next/1 to 3 come one after the other, with a new file `notes` from 2 on. "clash" changes the
+// same line as we do, "split" moves one half of a folder here and the other there, and "todo" is
+// a change by the owner.
+fn commits_of_others(data: TextBuilder*): void {
+    var names: u8*[3] = {"1", "2", "3"};
+    var parent: u8* = "refs/heads/main^0";
     foreach (var name in &names) {
         var place = join("refs/next", name);
-        template_commit(&data, place, name, parent);
-        template_file(&data, "code", "100644", code_text("1", "theirs"));
-        template_file(&data, "other", "100644", name);
+        commit_as(data, place, name, parent);
+        has(data, "code", code_text("1", "theirs")); has(data, "other", name);
+        if name != "1" { has(data, "notes", "theirs"); }
         parent = place;
     }
-    test.command = "fast-import";
-    fact(test.git.words("--git-dir=template.git fast-import --quiet").with_input(data.span()).run(), "no template");
+    commit_as(data, "refs/next/clash", "clash", "refs/heads/main^0"); has(data, "code", code_text("clash", "8"));
+    commit_as(data, "refs/next/split", "split", "refs/heads/main^0");
+    data.text("R parts/1 left/1\nR parts/2 left/2\nR parts/3 right/3\nR parts/4 right/4\n");
+    commit_as(data, "refs/next/todo", "todo", "refs/heads/main^0"); has(data, "todo.txt", "something\n");
 }
-fn template_commit(data: TextBuilder*, place: u8*, title: u8*, parent: u8*): void {
+fn commit_as(data: TextBuilder*, place: u8*, title: u8*, parent: u8*): void {
     data.format("commit {}\ncommitter Tester <tester@example.invalid> 1600000000 +0000\ndata {}\n{}\n")
         .text(place).value(text_length(title)).text(title);
     if parent != null { data.format("from {}\n").text(parent); }
 }
-fn template_file(data: TextBuilder*, name: u8*, mode: u8*, text: ByteSpan): void {
+fn ours(data: TextBuilder*, name: u8*, title: u8*, parent: u8*): void {
+    commit_as(data, join("refs/ours", name), title, parent == "base" ? "refs/heads/main" : join("refs/ours", parent));
+}
+fn has(data: TextBuilder*, name: u8*, text: ByteSpan): void { mode_file(data, "100644", name, text); }
+fn mode_file(data: TextBuilder*, mode: u8*, name: u8*, text: ByteSpan): void {
     data.format("M {} inline {}\ndata {}\n").text(mode).text(name).value(text.length).text(text).text("\n");
 }
-// So many MiB of empty lines, and one byte more.
-fn megabytes(count: usize): ByteSpan {
+fn hook_file(data: TextBuilder*, name: u8*, here: u8*): void {
+    var text = read_text(test.hooks, name);
+    fact(*text != 0, "a hook is missing");
+    mode_file(data, "100755", join(".githooks", here), text);
+}
+fn empty_lines(size: usize): ByteSpan {
     var data: ByteBuffer = default;
-    var size = (count << 20) + 1;
     if !bytes_reserve(&data, size) { fail("no memory"); }
     fill(data.data, b'\n', size);
     return {data: data.data, length: size};
@@ -316,524 +516,552 @@ fn megabytes(count: usize): ByteSpan {
 // ---- a commit
 
 fn commits(): void {
-    run_case("exactly what is committed", true, commit_exactly);
-    run_case("refused", true, commit_refused);
-    run_case("rules", true, commit_rules);
-    run_case("main has moved", true, commit_follows_main);
-    run_case("main has the same lines", true, commit_conflicts);
+    run_case("exactly what is committed", commit_exactly);
+    run_case("refused", commit_refused);
+    run_case("rules", commit_rules);
+    run_case("main has moved", commit_follows_main);
+    run_case("main has the same lines", commit_conflicts);
 }
 fn commit_exactly(): void {
+    share_objects();
     // The index counts and not the folder, also when only some of it is committed.
     write("broken", "x");
     code("mine", "8");
-    must("add code");
-    must("commit -q -m one");
-    checked(1, tree_of("HEAD"));
-    file_remove(join(test.clone, "broken"));
-    code("mine again", "8");
     write("other", "mine");
-    must("add other");
-    must("commit -q -m two code");
-    checked(1, tree_of("HEAD"));
-    same(must("diff --cached --name-only"), "other", "What is still staged");
-    same(must("diff --name-only HEAD^ HEAD"), "code", "What was committed");
+    must("add code other");
+    must("commit -q -m one code");
+    checked(1, tree_of("one"));
+    must("commit -q -m two");
+    checked(1, tree_of("one-other"));
 }
 fn commit_refused(): void {
     var before = head();
-    var files: u8*[3] = {"broken", "stopped", "killed"};
-    var reasons: u8*[3] = {"Commit blocked. The check failed.", "Commit blocked. The check did not finish.", ""};
-    for (var i = 0 .. countof(files)) {
-        write(files[i], "x");
-        must("add -A");
-        file_remove(join(test.clone, files[i]));
-        refused("commit -q -m bad", reasons[i]);
-        same(head(), before, "HEAD");
-        same(must("diff --cached --name-only"), files[i], "What is still staged");
-        must("reset -q");
-        checked(1, null);
-    }
     write("later", "x");
     code("mine", "8");
     must("add code");
-    meanwhile("late add later");
+    meanwhile("late git add later\nstop\ndie\n");
     refused("commit -q -m bad", "What is staged has changed during the check");
+    refused("commit -q -m bad", "Commit blocked. The check did not finish.");
+    refused("commit -q -m bad", "");
+    write("broken", "x");
+    must("add broken");
+    refused("commit -q -m bad", "Commit blocked. The check failed.");
+    checked(4, null);
+    same(head(), before, "HEAD");
+    same(must("diff --cached --name-only"), "broken\ncode\nlater", "What is still staged");
 }
+// landing_rules_test.tower has every rule by itself.
 fn commit_rules(): void {
-    write("small.zip", "0123456789012345678901234567890123456789012345678901234567890123");
-    breaks_rule("small.zip: archives and compiled files");
-    write_text(test.clone, "large", megabytes(1));
-    breaks_rule("large has 1.0 MiB");
-    write_text(test.clone, "journal.md", megabytes(24));
-    breaks_rule("journal.md has 24.0 MiB");
-    write("todo.txt", "changed");
-    breaks_rule("todo.txt: only the owner");
-    var blob: TextBuilder = default; var index: TextBuilder = default;
-    if !test.git.words("hash-object -w --stdin").with_input(span_slice(megabytes(1), 0, 1 << 20)).run() { fail("no blob"); }
-    blob.text(test.git.line());
-    for (var i: u64 = 0 .. 181) { index.text("100644 ").text(blob.span()).text("\tdata/").value(i).text("\n"); }
-    if !test.git.words("update-index --add --index-info").with_input(index.span()).run() { fail("no index"); }
-    refused("commit -q -m bad", "The limit is 180 MiB");
-    must("reset -q");
+    must("read-tree refs/ours/rules");
+    refused("commit -q -m bad", "small.zip: archives and compiled files");
+    says("large has 1.0 MiB");
+    says("todo.txt: only the owner");
+    says("The limit is 180 MiB");
     checked(0, null);
-    // What follows the rules: a journal that grows, and the owner's own list.
-    must("config tower.owner true");
-    write("todo.txt", "changed");
-    write_text(test.clone, "journal.md", megabytes(3));
-    save("good");
-    checked(1, tree_of("HEAD"));
+    configure("../main.bundle", "../remote.git", "[tower]\n\towner = true\n");
+    must("read-tree refs/ours/owner");
+    must("commit -q -m good");
+    checked(1, tree_of("owner"));
 }
 fn commit_follows_main(): void {
+    // Before the check, and during it. The second time nobody follows, because the push checks the rest.
     move_main("1");
+    meanwhile("main 2\nmain 3\n");
     code("mine", "8");
-    save("one");
-    checked(1, both(next("1"), "HEAD"));
-    // It moves once during the check, then all the time.
-    meanwhile_moves("2", null, null, null);
-    code("mine again", "8");
-    save("two");
+    must("commit -q -a -m one");
     says("main has moved to");
-    checked(2, both(next("2"), "HEAD"));
-    meanwhile_moves("3", "4", "5", "6");
-    code("mine at last", "8");
-    save("three");
-    checked(4, both(next("5"), "HEAD"));
+    checked(2, tree_of("one-on-2"));
     // Without a connection, the main that is here counts.
-    must("config remote.origin.url ../nowhere.git");
+    configure("../nowhere.git", "../nowhere.git", "");
     code("mine alone", "8");
-    save("four");
+    must("commit -q -a -m two");
     says("Going on with the main that was here last");
-    checked(1, both("origin/main", "HEAD"));
-    must("update-ref -d refs/remotes/origin/main");
-    refused("commit -q --allow-empty -m five", "main was never fetched here");
+    checked(1, tree_of("alone-on-2"));
+    file_remove(join(git_folder(), "refs/remotes/origin/main"));
+    refused("commit -q --allow-empty -m three", "main was never fetched here");
+    checked(0, null);
 }
 fn commit_conflicts(): void {
-    move_main("clash");
+    // Git can't say where a new file belongs whose folder main has split, and names no file then.
+    move_main("split");
     code("mine", "8");
-    save("one");
+    write("parts/5", "new");
+    must("add parts/5");
+    must("commit -q -a -m one");
+    says("Unclear where to rename parts to");
     says("git pull --rebase origin main");
-    checked(1, tree_of("HEAD"));
+    checked(1, tree_of("one-parts"));
     move_main("1");
-    meanwhile_moves("clash", null, null, null);
+    meanwhile("main clash\n");
     code("mine again", "8");
-    save("two");
+    must("commit -q -a -m two");
     says("main has changed the same lines in\n    code");
-    checked(1, both(next("1"), "HEAD"));
-}
-fn breaks_rule(words: u8*): void {
-    must("add -A");
-    refused("commit -q -m bad", words);
-    must("reset -q --hard");
-}
-// Each of the next checks sees main move.
-fn meanwhile_moves(a: u8*, b: u8*, c: u8*, d: u8*): void {
-    var names: u8*[4] = {a, b, c, d};
-    var lines: TextBuilder = default; defer lines.dispose();
-    foreach (var name in &names) { if name != null { lines.text(MoveMain).text(name).text("\n"); } }
-    meanwhile(lines.c_text());
+    checked(1, tree_of("again-on-1"));
 }
 
-// ---- merges, rebases and mail
+// ---- merges and rebases
 
 fn replays(): void {
-    run_case("merge", true, merges);
-    run_case("rebase by merging", true, rebase_merging);
-    run_case("rebase by patches", true, rebase_applying);
-    run_case("mail", true, mail);
+    run_case("merge", merges);
+    run_case("rebase by merging", rebase_merging);
+    run_case("rebase by patches", rebase_applying);
 }
 fn merges(): void {
-    code("mine", "8");
-    sneak("one");
-    must("fetch -q origin refs/next/1:side");
-    must("merge -q --no-edit side");
-    checked(1, tree_of("HEAD"));
-    // A merge that takes nothing. Its hook has to say which head it merges, or main's change
-    // would come in again.
-    move_main("2");
-    must("fetch -q");
-    must("merge -q --no-edit -s ours origin/main");
-    checked(1, tree_of("HEAD"));
-    // After conflicts it is an ordinary commit with a second parent. This one takes neither
-    // change, so again main's would come in if nobody knew that it is merged.
-    move_main("clash");
-    must("fetch -q");
-    var before = head();
+    share_objects();
+    // A merge that takes nothing. If nobody knew what it merges, main's change would come in again.
+    fetched_main("2");
+    must("merge -q --no-ff --no-edit -s ours origin/main");
+    checked(1, tree_of("base"));
+    // After conflicts it is an ordinary commit with a second parent. This one takes neither change.
+    must("reset -q --hard refs/ours/one");
+    fetched_main("clash");
     refused("merge -q --no-edit origin/main", "Automatic merge failed");
     code("1", "8");
+    must("commit -q -a --no-edit");
+    checked(1, tree_of("base"));
+    // A merge without conflicts can fail as well.
+    var before = head();
+    refused("merge -q --no-edit refs/ours/bad", "Commit blocked. The check failed.");
+    same(head(), before, "HEAD");
+    checked(1, null);
+}
+// It starts only one of the hooks, and a program there can't know whether it is a rebase that
+// commits. So this uses the real ones.
+fn rebase_merging(): void {
+    share_objects();
+    use_real_hooks();
+    must("reset -q --hard refs/ours/second");
+    fetched_main("clash");
+    refused("rebase -q --merge origin/main", "could not apply");
+    code("both", "8");
     write("broken", "x");
     must("add -A");
-    refused("commit -q --no-edit", "Commit blocked. The check failed.");
-    same(head(), before, "HEAD");
+    refused("rebase --continue", "Commit blocked. The check failed.");
+    fact(!span_contains(output(), "--edit-todo"), "after a conflict, the commit is not on the list again");
     must("rm -q -f broken");
     checked(1, null);
-    must("commit -q --no-edit");
-    checked(1, tree_of("HEAD"));
-    must("rev-parse --verify --quiet HEAD^2");
-    // A merge without conflicts can fail as well.
-    must("checkout -q -b broken origin/main");
-    write("broken", "x");
-    sneak("bad");
-    must("checkout -q main");
-    before = head();
-    refused("merge -q --no-edit broken", "Commit blocked. The check failed.");
-    same(head(), before, "HEAD");
-    must("merge --abort");
-}
-fn rebase_merging(): void { rebase("rebase -q --merge origin/main"); }
-fn rebase_applying(): void { rebase("rebase -q --apply origin/main"); }
-fn rebase(command: u8*): void {
-    code("mine", "8");
-    sneak("one");
-    write("new", "x");
-    sneak("two");
-    move_main("1");
-    must("fetch -q");
-    must(command);
-    checked(2, tree_of("HEAD"));
-    same(must("log --format=%s -3"), "two\none\n1", "The history");
-    // The first commit that fails stops it.
-    write("broken", "x");
-    sneak("bad");
-    must("rm -q broken");
-    sneak("three");
-    var before = head();
-    move_main("2");
-    must("fetch -q");
-    refused(command, "Commit blocked. The check failed.");
-    checked(3, null);
-    same(must("log --format=%s -1"), "two", "The last good commit");
-    must("rebase --abort");
-    same(head(), before, "HEAD");
-    same(must("status --porcelain"), "", "What is not committed");
-}
-fn mail(): void {
-    code("mine", "8");
-    sneak("one");
-    write("broken", "x");
-    sneak("bad");
-    must("format-patch -q -o ../mail -2");
-    must("reset -q --hard HEAD~2");
-    refused("am -q ../mail/0001-one.patch ../mail/0002-bad.patch", "Commit blocked. The check failed.");
+    // Git puts the next commit, which is refused, back on its list. What the message says helps.
+    refused("rebase --continue", "git rebase --edit-todo");
     checked(2, null);
-    same(must("log --format=%s -1"), "one", "The last good commit");
-    must("am --abort");
+    must("rm -q -f broken");
+    must("commit -q --no-edit");
+    must("rebase --edit-todo");
+    must("rebase --continue");
+    checked(2, tree_of("both-kept"));
+    same(must("log --format=%s -4"), "bad\none\nclash\nbase", "The history");
+}
+fn rebase_applying(): void {
+    share_objects();
+    must("reset -q --hard refs/ours/second");
+    fetched_main("1");
+    // The first commit that fails stops it.
+    refused("rebase -q --apply origin/main", "Commit blocked. The check failed.");
+    checked(2, tree_of("second-on-1"));
+    same(must("log --format=%s -2"), "one\n1", "The last good commit");
+    must("rebase --abort");
+    same(head(), commit_of("second"), "HEAD");
+    same(must("status --porcelain"), "", "What is not committed");
 }
 
 // ---- a push
 
 fn pushes(): void {
-    run_case("push without the commit hook", false, push_unchecked);
-    run_case("one bad commit in the middle", false, push_chain);
-    run_case("main has moved on", false, push_behind);
+    run_case("push without the commit hook", push_unchecked);
+    run_case("one bad commit in the middle", push_chain);
+    run_case("main has moved on", push_behind);
+    run_case("another name or place", push_names);
+    run_case("a fork", push_fork);
 }
 fn push_unchecked(): void {
-    var refs = remote_refs();
-    write("broken", "x");
-    sneak("bad");
+    here("bad");
     refused("push -q origin main", "Push blocked. Nothing was sent.");
-    checked(1, tree_of("HEAD"));
-    same(remote_refs(), refs, "What the remote has");
-    must("reset -q --soft HEAD^");
-    must("rm -q -f broken");
-    code("mine", "8");
-    save("good");
+    checked(1, tree_of("bad"));
+    same(remote_main(), commit_of("base"), "main at the remote");
+    here("one");
     must("push -q origin main");
-    same(remote_main(), head(), "main at the remote");
-    checked(2, tree_of("HEAD"));
+    checked(1, tree_of("one"));
+    same(remote_main(), commit_of("one"), "main at the remote");
 }
 fn push_chain(): void {
-    var refs = remote_refs();
-    code("one", "8");
-    sneak("one");
-    write("broken", "x");
-    sneak("bad");
-    var bad = head();
-    must("rm -q broken");
-    write("repaired", "x");
-    sneak("three");
-    must("tag light");
-    must("tag -a -m x heavy");
-    var commands: u8*[5] = {"push -q origin main", "push -q origin main:side", "push -q origin light",
-        "push -q origin heavy", "push -q --atomic origin main light heavy"};
-    foreach (var command in &commands) {
-        refused(command, "Each commit has to pass by itself");
-        says(way.kept(span_slice(bad, 0, 10)));
-        checked(2, tree_of(bad));
-        same(remote_refs(), refs, "What the remote has");
-    }
-    // The advice is for the branch that is checked out.
-    must("checkout -q --detach HEAD~3");
-    refused(commands[0], "Each commit has to pass by itself");
+    var bad = commit_of("archive");
+    here("three");
+    write_ref(git_folder(), "refs/tags/light", commit_of("three"));
+    refused("push -q --atomic origin main light heavy", "small.zip: archives and compiled files");
+    says("Each commit has to pass by itself");
+    var advice: TextBuilder = default;
+    advice.text("git reset --soft ").text(span_slice(bad, 0, 10)).text("^");
+    says(advice.c_text());
+    checked(1, tree_of("three"));
+    // The advice is only for the branch that is checked out.
+    detach(commit_of("base"));
+    refused("push -q origin heavy:refs/heads/side", "Each commit has to pass by itself");
     fact(!span_contains(output(), "git reset"), "this would drop what is on another branch");
-    checked(2, tree_of(bad));
-    must("checkout -q main");
-    // What it says helps.
-    var line: TextBuilder = default;
-    line.text("reset -q --soft ").text(bad).text("^");
-    must(line.c_text());
-    save("two");
-    checked(1, tree_of("HEAD"));
-    write("new", "x");
-    sneak("three");
-    must("tag -f light");
-    must("tag -f -a -m x heavy");
-    must("push -q --atomic origin main light heavy main:side");
-    checked(3, tree_of("HEAD~2"));
-    same(remote_main(), head(), "main at the remote");
-    // Deleting a branch publishes nothing.
+    checked(1, tree_of("three"));
+    same(remote_main(), commit_of("base"), "main at the remote");
+    fact(!file_exists(join(test.remote, "refs/tags/light")) && !file_exists(join(test.remote, "refs/heads/side")), "something was sent");
+    // Good ones pass together. Deleting a branch publishes nothing.
+    attach();
+    here("two");
+    write_ref(git_folder(), "refs/tags/light", commit_of("one"));
+    must("push -q --atomic origin main light main:side");
+    checked(2, tree_of("one"));
+    same(remote_main(), commit_of("two"), "main at the remote");
     must("push -q origin :side");
     checked(0, null);
 }
 fn push_behind(): void {
-    must("switch -q -c old");
-    code("mine", "8");
-    sneak("one");
+    // A place without main. Ours counts, if there is one, so nothing before it is checked.
+    var empty = join(test.folder, "empty.git");
+    directory_create(join(empty, "refs")); directory_create(join(empty, "objects"));
+    write_text(empty, "HEAD", "ref: refs/heads/main\n");
+    write_text(empty, "config", read_text(test.remote, "config"));
+    here("bad");
+    refused("push -q ../empty.git main", "Push blocked. Nothing was sent.");
+    checked(1, tree_of("bad"));
+    // Git has never seen what is on main now. Then it has.
+    here("one");
     move_main("todo");
-    var refs = remote_refs();
-    refused("push -q origin HEAD:main", "sh .githooks/check --land");
+    refused("push -q --force origin main", "Push blocked. main has commits that you don't have");
     says(" todo\n");
-    refused("push -q --force origin HEAD:main", "Push blocked. main has commits that you don't have");
+    says("sh .githooks/check --land");
+    refused("push -q --force origin main", "Push blocked. main has commits that you don't have");
     refused("push -q origin :main", "Push blocked. Nobody deletes main.");
-    must("fetch -q");
-    refused("push -q --force origin HEAD:main", "Push blocked. main has commits that you don't have");
-    same(remote_refs(), refs, "What the remote has");
+    same(remote_main(), next("todo"), "main at the remote");
     checked(0, null);
     // Another branch may be older than main. The owner's change there is not a change of ours.
-    must("push -q origin old");
-    checked(1, tree_of("HEAD"));
-    write("small.zip", "x");
-    sneak("archive");
-    refused("push -q origin old", "small.zip: archives and compiled files");
+    must("push -q origin main:old");
+    checked(1, tree_of("one"));
+    configure("../empty.git", "../empty.git", "");
+    file_remove(join(git_folder(), "refs/remotes/origin/main"));
+    refused("push -q origin main", "main was never fetched here");
     checked(0, null);
-    // A place without main. Ours counts, if there is one.
-    must("init -q --template= --bare -b main ../empty.git");
-    must("push -q ../empty.git HEAD^:refs/heads/main");
-    checked(1, tree_of("HEAD^"));
-    must("init -q --template= --bare -b main ../other.git");
-    must("config remote.origin.url ../other.git");
-    must("update-ref -d refs/remotes/origin/main");
-    refused("push -q origin HEAD^:refs/heads/main", "main was never fetched here");
-    checked(0, null);
+}
+// Whatever a commit is called.
+fn push_names(): void {
+    // A name can have spaces, and each word of it can be a name as well. Git also shows a good
+    // commit in place of this one, but pushes this one.
+    detach(commit_of("menu"));
+    write_ref(git_folder(), join("refs/replace", commit_of("menu")), commit_of("good-menu"));
+    fact(!run_with("push -q origin", "HEAD^{/the main menu}:main"), "a bad commit gets through");
+    says("Push blocked. Nothing was sent.");
+    checked(1, tree_of("menu"));
+    // Over http, Git asks after the check what the name stands for.
+    attach();
+    here("one");
+    meanwhile("late here two\n");
+    refused("push -q origin main", "main has changed during the check");
+    same(remote_main(), commit_of("base"), "main at the remote");
+}
+// origin is a fork that is older than the project. That the owner has changed todo.txt there is
+// no change of ours. Nor is what the project has already checked again, if its remote is named so.
+fn push_fork(): void {
+    share_objects();
+    var fork = join(test.folder, "fork.git");
+    fact(directory_copy(test.remote, fork, false) == 0, "no fork");
+    configure("../fork.git", "../fork.git", "");
+    move_main("todo");
+    write_ref(git_folder(), "refs/heads/main", next("todo"));
+    must("reset -q --hard");
+    code("mine", "8");
+    must("commit -q -a -m one");
+    checked(1, tree_of("one-on-todo"));
+    var project = "[remote \"kinmen\"]\n\turl = ../remote.git\n\tfetch = +refs/heads/*:refs/remotes/kinmen/*\n";
+    configure("../fork.git", "../fork.git", project);
+    must("push -q origin main");
+    checked(1, tree_of("one-on-todo"));
+    // What nobody has checked can be in the fork, and it was in main before somebody took it back.
+    write("broken", "x");
+    must("add broken");
+    must("commit -q --no-verify -m bad");
+    must("push -q --no-verify origin main");
+    write_ref(git_folder(), "refs/remotes/kinmen/main", head());
+    refused("push -q kinmen main", "Push blocked. Nothing was sent.");
+    refused("push -q ../remote.git main", "Push blocked. Nothing was sent.");
+    configure("../fork.git", "../fork.git", "");
+    refused("push -q ../remote.git main", "Push blocked. Nothing was sent.");
+    checked(3, null);
+    same(remote_main(), next("todo"), "main at the remote");
 }
 
 // ---- --land
 
-var Land: u8* = "land";
-
 fn landings(): void {
-    run_case("land", false, land_here);
-    run_case("land on a newer main", false, land_moved);
-    run_case("land what main changed too", false, land_conflict);
-    run_case("land a bad commit", false, land_bad);
-    run_case("land a merge", false, land_merge);
+    run_case("land", land_here);
+    run_case("land on a newer main", land_moved);
+    run_case("land what main changed too", land_conflict);
+    run_case("land a bad commit", land_bad);
+    run_case("land what main has already", land_known);
 }
 fn surprises(): void {
-    run_case("land what main has already", false, land_known);
-    run_case("land beside an edited file", false, land_beside_edit);
-    run_case("land while somebody commits here", false, land_during_commit);
-    run_case("land at a remote that refuses", false, land_refused);
+    run_case("land beside other work", land_beside_work);
+    run_case("land while somebody commits here", land_during_commit);
+    run_case("land at a remote that refuses", land_refusal);
+    run_case("land without a password", land_without_password);
 }
 fn land_here(): void {
-    code("mine", "8");
-    save("one");
-    var before = head();
-    must(Land);
+    must("reset -q --hard refs/ours/one");
+    meanwhile("stop\n");
+    land_refused("The check did not finish");
+    says("Not landed. Your commits are as before.");
+    same(remote_main(), commit_of("base"), "main at the remote");
+    land();
     var computer: Computer = default; var last: TextBuilder = default;
     computer_look(&computer);
-    last.text("Landed ").text(span_slice(before, 0, 10)).text(" one (checked on ").text(computer_name(&computer)).text(" only)\n");
+    last.text("Landed ").text(span_slice(commit_of("one"), 0, 10)).text(" one (checked on ").text(computer_name(&computer)).text(" only)\n");
     says(last.c_text());
-    same(remote_main(), before, "main at the remote");
-    same(head(), before, "HEAD");
-    checked(3, tree_of("HEAD"));
-    must(Land);
-    says("Nothing to land");
+    same(remote_main(), commit_of("one"), "main at the remote");
+    same(head(), commit_of("one"), "HEAD");
+    checked(3, tree_of("one"));
+    write_bundle(test.folder, remote_main());
+    land();
+    says("Nothing to land. main has every commit");
 }
+// Here Git also fetches from a repository.
 fn land_moved(): void {
-    code("mine", "8");
-    must("commit -q --no-verify -a -m one --author=Somebody<else@example.invalid> --date=2020-02-02T02:02:02+0200");
-    write("new", "x");
-    sneak("two");
-    // What is not committed stays, whether it is staged or not.
-    write("todo.txt", "staged");
-    must("add todo.txt");
+    configure("../remote.git", "../remote.git", "");
+    must("reset -q --hard refs/ours/two");
+    // What is not committed stays.
     write("todo.txt", "edited");
     write("untracked", "x");
     // Others push during the first check, and between the second one and our push.
     move_main("1");
-    var moves: TextBuilder = default;
-    moves.text(MoveMain).text("2\n\nlate ").text(MoveMain).text("3\n");
-    meanwhile(moves.c_text());
-    must(Land);
+    meanwhile("main 2\n\nlate main 3\n");
+    land();
     says("What is not committed stays here");
     says("Landed ");
     // One until main moves, twice both of them, and both again in the push.
     checked(7, null);
-    same(must("log --format=%s -5"), "two\none\n3\n2\n1", "The history");
+    same(must("log --date=raw --format=%an,%ad,%s -5"), "Tester,1600000000 +0000,two\nSomebody,1580601722 +0200,one\nTester,1600000000 +0000,3\nTester,1600000000 +0000,2\nTester,1600000000 +0000,1", "The history");
     same(remote_main(), head(), "main at the remote");
-    same(must("log -1 --format=%an,%ae,%aI,%s HEAD^"), "Somebody,else@example.invalid,2020-02-02T02:02:02+02:00,one", "The author");
-    same(must("status --porcelain"), "MM todo.txt\n?? untracked", "What is not committed");
-    same(must("show :todo.txt"), "staged", "What is staged");
+    same(must("status --porcelain"), " M todo.txt\n?? untracked", "What is not committed");
     same(read_text(test.clone, "todo.txt"), "edited", "The edited file");
     same(read_text(test.clone, "other"), "3", "The new main in the folder");
-    same(must("branch --format=%(refname)"), "refs/heads/main", "The branches");
-    same(must("stash list"), "", "The stashes");
+    var list: FileList = default;
+    fact(directory_list(join(git_folder(), "refs"), true, &list) == 0, "no refs");
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        fact(list.entries[i].directory || name == "heads/main" || name == "remotes/origin/main" || name == "tags/heavy", "another branch, or a stash");
+    }
 }
 fn land_conflict(): void {
-    code("mine", "8");
-    sneak("one");
-    var before = head();
+    here("one");
     move_main("clash");
-    refused(Land, "main has changed the same lines as");
+    land_refused("main has changed the same lines as");
     says("    code\n");
     says("git pull --rebase origin main");
     // Git knows now that this is behind and refuses it. The hook adds what to do.
     refused("push -q origin main", "sh .githooks/check --land");
-    same(head(), before, "HEAD");
-    same(must("status --porcelain --branch"), "## main...origin/main [ahead 1, behind 1]", "The state of the checkout");
+    same(head(), commit_of("one"), "HEAD");
+    same(remote_main(), next("clash"), "main at the remote");
     checked(0, null);
-    refused("pull -q --rebase origin main", "could not apply");
-    refused(Land, "This checkout is not on the branch main");
-    code("both", "8");
-    must("add code");
-    must("rebase --continue");
-    must(Land);
-    same(must("log --format=%s -2"), "one\nclash", "The history");
-    same(remote_main(), head(), "main at the remote");
+    detach(head());
+    land_refused("This checkout is not on the branch main");
 }
 fn land_bad(): void {
-    write("broken", "x");
-    sneak("bad");
+    here("repaired");
+    move_main("1");
+    land_refused("Not landed. Your commits are as before.");
+    says("Each commit has to pass by itself");
     // What the message says has to help, so it names our commit and not the one on the new main.
     var advice: TextBuilder = default;
-    advice.text("reset --soft ").text(span_slice(head(), 0, 10)).text("^");
-    must("rm -q broken");
-    write("new", "x");
-    sneak("two");
-    var before = head();
-    move_main("1");
-    refused(Land, "Not landed. Your commits are as before.");
-    says("Each commit has to pass by itself");
+    advice.text("git reset --soft ").text(span_slice(commit_of("bad"), 0, 10)).text("^");
     says(advice.c_text());
-    same(head(), before, "HEAD");
-    checked(2, null);
-    must(advice.c_text());
-    save("good");
-    write("stopped", "x");
-    sneak("bad");
-    refused(Land, "The check did not finish");
+    same(head(), commit_of("repaired"), "HEAD");
     same(remote_main(), next("1"), "main at the remote");
-    must("reset -q --hard HEAD^");
-    must(Land);
-    same(must("log --format=%s -2"), "good\n1", "The history");
-    same(read_text(test.clone, "other"), "1", "What others changed");
-}
-fn land_merge(): void {
-    must("fetch -q origin refs/next/todo:side");
-    code("mine", "8");
-    sneak("one");
-    var before = head();
-    must("merge -q --no-edit --no-verify side");
-    move_main("1");
-    refused(Land, "todo.txt: only the owner");
-    must("config tower.owner true");
-    must(Land);
-    same(remote_main(), head(), "main at the remote");
-    var line: TextBuilder = default;
-    line.text("merge-base --is-ancestor ").text(before).text(" HEAD");
-    must(line.c_text());
+    checked(2, null);
 }
 fn land_known(): void {
-    code("1", "theirs");
-    write("other", "1");
-    sneak("same");
+    // Nobody makes a commit without a change by mistake, so that one stays.
+    must("reset -q --hard refs/ours/note");
     move_main("1");
-    must(Land);
-    says("Nothing to land. main has every commit");
-    same(head(), remote_main(), "HEAD");
-    // Nobody makes a commit without a change by mistake.
-    must("commit -q --no-verify --allow-empty -m note");
-    move_main("2");
-    must(Land);
-    same(must("log --format=%s -2"), "note\n2", "The history");
+    land();
+    same(must("log --format=%s -3"), "note\n1\nbase", "The history");
+    same(remote_main(), head(), "main at the remote");
 }
-fn land_beside_edit(): void {
-    code("mine", "8");
-    sneak("one");
+// What somebody has begun here stays as it is. A later landing brings the checkout along.
+fn land_beside_work(): void {
     var before = head();
+    move_main("2");
     write("other", "edited");
-    move_main("1");
-    must(Land);
-    says("This checkout stays where it was");
-    same(head(), before, "HEAD");
+    land();
+    says("Nothing to land");
+    says("This checkout stays where it was:\n");
     same(read_text(test.clone, "other"), "edited", "The edited file");
-    same(must("log --format=%s -2 origin/main"), "one\n1", "main");
-    // Git knows afterwards that main has this commit already.
-    must("checkout -q other");
-    must("pull -q --rebase origin main");
-    same(head(), remote_main(), "HEAD");
+    write("other", "other\n");
+    // Git ignores this file, so by itself it would take main's.
+    directory_create(join(git_folder(), "info"));
+    write(".git/info/exclude", "notes\n");
+    write("notes", "mine");
+    land();
+    says("This checkout stays where it was:\n");
+    says("notes\n");
+    same(read_text(test.clone, "notes"), "mine", "A file that Git ignores");
+    file_remove(join(test.clone, "notes"));
+    // Something is staged, perhaps for a commit whose message he writes now.
+    write("new", "x");
+    must("add new");
+    land();
+    says("because something is staged");
+    must("reset -q");
+    // A merge that takes nothing, so nothing is staged.
+    must("merge -q --no-ff -s ours --no-commit refs/ours/one");
+    land();
+    says("This checkout stays where it was:\n");
+    fact(file_exists(join(git_folder(), "MERGE_HEAD")), "the merge is gone");
+    file_remove(join(git_folder(), "MERGE_HEAD"));
+    same(head(), before, "HEAD");
+    // Git has trouble with a file, but goes on. On Windows, it can't replace one that is open.
+    write(".git/info/attributes", "code filter=broken\n");
+    configure("../main.bundle", "../remote.git", "[filter \"broken\"]\n\tsmudge = false\n");
+    land();
+    says("Nothing to land");
+    says("A file that it could not write still has its old text");
+    says("external filter");
+    same(head(), next("2"), "HEAD");
 }
 fn land_during_commit(): void {
-    code("mine", "8");
-    sneak("one");
-    move_main("1");
-    meanwhile("late commit -q --no-verify --allow-empty -m two");
-    must(Land);
-    says("git pull --rebase origin main");
-    same(must("log --format=%s -3"), "two\none\nbase", "The history");
-    same(must("log --format=%s -2 origin/main"), "one\n1", "main");
     // What somebody changes during the check does not land as it was.
-    meanwhile("late commit -q --amend --no-verify --allow-empty -m three");
-    refused(Land, "Your commits have changed meanwhile");
-    same(remote_main(), must("rev-parse origin/main"), "main at the remote");
-    must(Land);
-    same(must("log --format=%s -3"), "three\none\n1", "The history");
+    here("one");
+    meanwhile("late here amended\n");
+    land_refused("Your commits have changed meanwhile");
+    // Also while the hook of the push checks once more.
+    here("one");
+    meanwhile("\nlate here amended\n");
+    land_refused("Your commits have changed meanwhile");
+    same(remote_main(), commit_of("base"), "main at the remote");
+    checked(3, tree_of("one"));
+    // What he adds lands the next time. A merge stays as it is, and another one with main comes on top.
+    here("merge");
+    move_main("1");
+    write_ref(git_folder(), "refs/ours/later", must("commit-tree -p refs/ours/merge -m later refs/ours/two^{tree}"));
+    meanwhile("late here later\n");
+    land();
+    says("because it has changed meanwhile");
+    says("git pull --rebase origin main");
+    same(head(), ref_in(git_folder(), "refs/ours/later"), "HEAD");
+    var parents: TextBuilder = default;
+    parents.text(commit_of("merge")).text(" ").text(next("1"));
+    same(must("log --format=%P -1 origin/main"), parents.span(), "What is merged");
+    same(remote_main(), known_main(), "main at the remote");
 }
-// A computer that slept has no network for a moment, so a landing tries again.
-fn land_refused(): void {
-    code("mine", "8");
-    sneak("one");
-    must("config remote.origin.url ../nowhere.git");
-    refused(Land, "Can't fetch main");
+fn land_refusal(): void {
+    must("reset -q --hard refs/ours/one");
+    // A computer that slept has no network for a moment, so a landing tries again.
+    configure("../nowhere.git", "../nowhere.git", "");
+    land_refused("Can't fetch main");
     checked(0, null);
-    must("config remote.origin.url ../remote.git");
-    must("--git-dir=../remote.git config receive.hideRefs refs/heads/main");
-    refused(Land, "Git can't push:");
-    checked(4, tree_of("HEAD"));
-    must("--git-dir=../remote.git config --unset receive.hideRefs");
-    // This remote fails once. It also refuses a push that could ask somebody for a password.
-    remote_hook("[ -f slept ] || { touch slept; exit 1; }\nprintf '#!/bin/sh\\ntouch asked\\n' > ask; chmod +x ask\necho url=https://example.invalid | SSH_ASKPASS=$PWD/ask git -c credential.helper= credential fill\n[ ! -f asked ] && [ \"$GIT_TERMINAL_PROMPT $GCM_INTERACTIVE $GIT_SSH_COMMAND\" = '0 never ssh -oBatchMode=yes' ]\n");
-    must(Land);
-    says("Git can't push:");
-    says("Landed ");
-    same(remote_main(), head(), "main at the remote");
-    // The next push arrives, and then the connection breaks. A login that somebody has set up stays.
-    must("config core.sshcommand mine");
-    must("config core.askpass mine");
-    remote_hook("[ -z \"${GIT_ASKPASS+x}$GIT_SSH_COMMAND\" ] && git config uploadpack.hideRefs refs/heads/main\n");
-    code("mine again", "8");
-    sneak("two");
-    must(Land);
-    says("Can't fetch main");
-    says("Landed ");
-    same(remote_main(), head(), "main at the remote");
-}
-// The remote runs this for every push. If it fails, the push is refused.
-fn remote_hook(commands: u8*): void {
-    var folder = join(test.clone, "../remote.git/hooks");
-    var text: TextBuilder = default; defer text.dispose();
-    text.text("#!/bin/sh\n").text(commands);
+    configure("../main.bundle", "../nowhere.git", "");
+    land_refused("Git can't push:");
+    checked(2, tree_of("one"));
+    // The remote takes this push, but Git says that it does not, as when the connection breaks.
+    configure("../remote.git", "../remote.git", "");
+    var folder = join(test.remote, "hooks");
     directory_create(folder);
-    write_text(folder, "update", text.span());
+    write_text(folder, "update", "#!/bin/sh\necho $3 > refs/heads/main\nexit 1\n");
     file_set_executable(join(folder, "update"));
+    land();
+    says("Landed ");
+    checked(2, tree_of("one"));
+    same(remote_main(), commit_of("one"), "main at the remote");
+}
+// Perhaps nobody is there, so Git fails in place of asking. A login that somebody has set up stays.
+fn land_without_password(): void {
+    var asks: TextBuilder = default;
+    surround(asks.text("SSH_ASKPASS=").text(test.part).span());
+    fact(run_program("--login"), "the settings can't be read");
+    says("GIT_TERMINAL_PROMPT=0\nGCM_INTERACTIVE=never\nSSH_ASKPASS_REQUIRE=never\nGIT_SSH_COMMAND=ssh -oBatchMode=yes\nGIT_ASKPASS=\n");
+    says("terminal prompts disabled");
+    fact(!file_exists(join(test.clone, "asked")), "somebody was asked for a password");
+    configure("../main.bundle", "../remote.git", "[core]\n\tsshCommand = mine\n\taskPass = mine\n");
+    fact(run_program("--login"), "the settings can't be read");
+    fact(!span_contains(output(), "GIT_SSH_COMMAND") && !span_contains(output(), "GIT_ASKPASS"), "his own login does not count");
+}
+// What a landing sets for Git, and what Git does then when it needs a password.
+fn login(): i32 {
+    var l: way.Landing = default; var line: TextBuilder = default;
+    if !way.landing_open(&l) { return 1; }
+    defer git_close(&l.git);
+    foreach (var text in &l.environment.texts) {
+        var name = environment_name(text);
+        if span_starts_with(name, "GIT_TERMINAL") || span_starts_with(name, "GCM_") || span_equal(name, "SSH_ASKPASS_REQUIRE") || span_starts_with(name, "GIT_SSH") || span_equal(name, "GIT_ASKPASS") {
+            line.text(text).text("\n");
+        }
+    }
+    if l.git.words("-c credential.helper= credential fill").with_input("url=https://example.invalid\n\n").run() { line.text("Git has got a password"); }
+    line.text({data: l.git.errors.data, length: l.git.errors.length});
+    program_print(line.c_text());
+    return 0;
 }
 
-// ---- the start of the check program
+// ---- the real hooks, and the start of the check program
+
+// As somebody has them who still uses core.hooksPath.
+fn use_real_hooks(): void {
+    configure("../main.bundle", "../remote.git", "[core]\n\thooksPath = .githooks\n");
+    prepare_program();
+}
+// The folder of the check program. Windows and Linux can use the same clone, so each has its own.
+fn beside(): u8* {
+    var computer: Computer = default;
+    computer_look(&computer);
+    var name = computer.system == ComputerSystem.Windows ? "Windows-x86_64"
+        : computer.system == ComputerSystem.Linux ? (computer.arm64 ? "Linux-aarch64" : "Linux-x86_64")
+        : (computer.arm64 ? "Darwin-arm64" : "Darwin-x86_64");
+    return join(join(git_folder(), "tower-check"), name);
+}
+// Compiled already, with nothing that could change. The folders that somebody names in his
+// environment must not reach it.
+fn prepare_program(): void {
+    if directory_create(beside()) != 0 { fail("no folder for the check program"); }
+    copy_program(test.program, join(beside(), "check.exe"));
+    write_text(beside(), "check.d", "check.exe:\n");
+    surround("TOWER_FIRST_ROOT=.");
+    surround("TOWER_LLVM_ROOT=.");
+}
 
 fn starts(): void {
-    run_case("start", false, start);
+    run_case("hooks", real_hooks);
+    run_case("start", start);
+    run_case("start elsewhere", start_elsewhere);
+}
+// Git finds them in its own folder, wherever it runs.
+fn real_hooks(): void {
+    var text: TextBuilder = default;
+    text.text(test.config).format("[remote \"origin\"]\n\turl = \"{}\"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n").text(test.remote);
+    write(".git/config", text.span());
+    prepare_program();
+    must("init -q --template=.githooks/template");
+    code("mine", "8");
+    must("commit -q -a -m one");
+    checked(1, tree_of("one"));
+    var before = head();
+    refused("merge -q --no-edit refs/ours/bad", "Commit blocked. The check failed.");
+    same(head(), before, "HEAD");
+    must("reset -q --hard");
+    text.clear();
+    text.text("From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001\nFrom: Tester <tester@example.invalid>\nDate: Thu, 1 Jan 2026 00:00:00 +0000\n");
+    text.text("Subject: [PATCH] bad\n\n---\ndiff --git a/broken b/broken\nnew file mode 100644\n--- /dev/null\n+++ b/broken\n@@ -0,0 +1 @@\n+x\n");
+    write_text(test.folder, "mail", text.span());
+    refused("am -q ../mail", "Commit blocked. The check failed.");
+    same(head(), before, "HEAD");
+    checked(2, null);
+    here("bad");
+    refused("push -q origin main", "Push blocked. Nothing was sent.");
+    checked(1, tree_of("bad"));
+    // Inside of the Git folder, in another folder, and with files from before the hooks.
+    var reason = "There is no .githooks/pre-push here";
+    test.git.folder = git_folder();
+    refused("push -q origin main", reason);
+    test.git.folder = test.folder;
+    refused("--git-dir=clone/.git push -q origin main", reason);
+    test.git.folder = test.clone;
+    file_remove(join(test.clone, ".githooks/pre-push"));
+    refused("push -q origin main", reason);
+    same(remote_main(), commit_of("base"), "main at the remote");
 }
 fn start(): void {
-    var program = join(beside(), "check.exe");
-    file_remove(program);
+    use_real_hooks();
+    file_remove(join(beside(), "check.exe"));
     var places: u8*[2] = {"bootstrap/linux-x64", "bootstrap/windows-x64"};
     var names: u8*[2] = {"tower", "tower.exe"};
     for (var i = 0 .. countof(places)) {
@@ -841,39 +1069,28 @@ fn start(): void {
         copy_program(test.program, join(join(test.clone, places[i]), names[i]));
         copy_program(test.program, join(join(test.clone, places[i]), "program"));
     }
-    must(Land);
+    started(1);
     says("Compiling the check program");
-    compiled(1);
-    must(Land);
-    compiled(1);
-    write("scaffolding/library/x", "y");
-    must(Land);
-    compiled(2);
+    started(1);
     // A change during the compilation counts for the start after it.
     for (var i = 0 .. countof(places)) { write_text(join(test.clone, places[i]), "edit", "x"); }
-    write("scaffolding/library/x", "z");
-    must(Land);
-    compiled(3);
-    must(Land);
-    compiled(4);
-    must(Land);
-    compiled(4);
+    write("scaffolding/library/x", "y");
+    started(2);
+    started(3);
     // A compiler that fails blocks everything, and the next start tries again.
     for (var i = 0 .. countof(places)) { write_text(join(test.clone, places[i]), "error", "x"); }
-    write("scaffolding/library/x", "w");
-    refused(Land, "can't be compiled, so nothing was checked");
-    refused("commit -q --allow-empty -m bad", "can't be compiled, so nothing was checked");
-    compiled(6);
+    write("scaffolding/library/x", "z");
+    fact(!launch("--started"), "it should not start");
+    says("can't be compiled, so nothing was checked");
+    compiled(4);
     for (var i = 0 .. countof(places)) { file_remove(join(join(test.clone, places[i]), "error")); }
-    // Another hook compiles a new program while this one runs. The start after that deletes it.
-    code("mine", "8");
-    must("add code");
-    meanwhile("late again");
-    must("commit -q -m one");
-    compiled(8);
-    checked(2, null);
-    must(Land);
-    compiled(8);
+    // Another hook compiles a new program while this one runs. The landing after that deletes it.
+    started(5);
+    fact(launch("--again"), "both should start");
+    compiled(6);
+    fact(launch("--land"), "this should land");
+    says("Nothing to land");
+    compiled(6);
     var list: FileList = default;
     fact(directory_list(beside(), false, &list) == 0, "no folder");
     for (var i: usize = 0 .. list.count) { fact(!text_starts_with(file_list_name(&list, i), "old."), "an old program is still there"); }
@@ -883,6 +1100,32 @@ fn start(): void {
     killed("tower-git-left", git_remove_old);
     killed("new.left", way.remove_left);
 }
+// Somebody can compile the program into a folder with files of his own.
+fn start_elsewhere(): void {
+    copy_program(test.program, join(test.clone, "check.exe"));
+    write("old.md", "mine");
+    write("new.md", "mine");
+    file_set_modified(join(test.clone, "new.md"), (clock_unix_seconds() - 1000000) * 1000000000);
+    var part = test.part;
+    test.part = join(test.clone, "check.exe");
+    land();
+    test.part = part;
+    says("Nothing to land");
+    same(read_text(test.clone, "old.md"), "mine", "A file of his own");
+    same(read_text(test.clone, "new.md"), "mine", "A file of his own");
+    // A shell with CDPATH goes to another folder first.
+    prepare_program();
+    fact(directory_create(join(test.folder, "elsewhere/.githooks")) == 0, "no other folder");
+    surround("CDPATH=../elsewhere");
+    fact(launch("--started"), "it should start");
+    says("started");
+}
+fn started(count: usize): void {
+    fact(launch("--started"), "it should start");
+    says("started");
+    compiled(count);
+}
+fn compiled(count: usize): void { fact(text_length(read_text(beside(), "compiled")) == count, "the compiler ran another number of times"); }
 fn killed(name: u8*, remove: function(void, void*, u8*, FileStatus*)): void {
     var path = join(beside(), name); var status: FileStatus = default; var now: FileStatus = default;
     fact(file_status(path, &status) == 0, "nothing is left");
@@ -892,9 +1135,6 @@ fn killed(name: u8*, remove: function(void, void*, u8*, FileStatus*)): void {
     remove(beside(), name, &status);
     fact(file_status(path, &now) != 0, "what is old is still there");
 }
-fn compiled(count: usize): void {
-    fact(text_length(read_text(beside(), "compiled")) == count, "the compiler ran another number of times");
-}
 
 // ---- main
 
@@ -903,30 +1143,48 @@ fn cases(group: u8*, program: u8*, hooks: u8*, only: u8*): i32 {
     test.only = only;
     test.program = program;
     test.hooks = hooks;
-    var environment: Environment = default;
-    var changes: u8*[6] = {"GIT_*", "TOWER_*", "GIT_CONFIG_NOSYSTEM=1", "GIT_EDITOR=:", "LC_ALL=C", "TOWER_LLVM_ROOT=."};
-    fact(environment.inherit(), "no environment");
-    foreach (var change in &changes) { fact(environment.change(change), "no memory"); }
-    test.git.environment = environment.list();
-    test.git.folder = "all cases";
-    fact(tree_remove("all cases") == 0 && directory_create("all cases") == 0 && git_open(&test.git, "."), "no folder to work in");
-    // Git knows the absolute path of this folder.
-    must("init -q --template= --bare -b main template.git");
-    var root: ByteBuffer = default;
-    var inside = must("--git-dir=template.git rev-parse --absolute-git-dir");
-    fact(bytes_assign_text(&root, inside, text_length(inside)) && path_parent(&root), "no memory");
-    test.root = root.data;
+    var computer: Computer = default;
+    computer_look(&computer);
+    test.windows = computer.system == ComputerSystem.Windows;
+    var changes: u8*[5] = {"GIT_*", "GIT_CONFIG_NOSYSTEM=1", "GIT_DEFAULT_REF_FORMAT=files", "GIT_EDITOR=:", "LC_ALL=C"};
+    fact(test.environment.inherit(), "no environment");
+    foreach (var change in &changes) { surround(change); }
+    fact(tree_remove("all cases") == 0 && directory_create("all cases/template") == 0 && directory_create("all cases/hooks") == 0 && git_open(&test.git, "."), "no folder to work in");
+    // PATH can lead to a program that only starts the real one, which would double their number.
+    test.exec = join(must("--exec-path"), test.windows ? "git.exe" : "git");
+    test.git.program = file_exists(test.exec) ? test.exec : "git";
+    test.exec = test.git.program;
+    var path: TextBuilder = default; defer path.dispose();
+    path.text("PATH=").text(folder_above(test.exec, 1)).text(test.windows ? ";" : ":");
+    test.shell = "sh";
+    if test.windows {
+        var tools = join(folder_above(test.exec, 4), "usr/bin");
+        test.shell = join(tools, "sh.exe");
+        path.text(tools).text(";");
+    }
+    surround(path.text(getenv_or("PATH", "")).span());
+    path.clear();
+    surround(path.text("TEST_SHELL=").text(test.shell).span());
+
+    // Git knows the absolute path of this folder: "Initialized empty Git repository in PATH/template/clone/.git/".
+    test.git.folder = "all cases/template";
+    var place: ByteSpan = must("init --template= -b main clone"); var at: usize = 0;
+    fact(span_find(place, " in ", 0, &at), "no folder");
+    test.root = folder_above(way.kept(span_slice(place, at + 4, place.length - 1)), 3);
     var config: TextBuilder = default; defer config.dispose();
-    config.text("[user]\nname = Tester\nemail = tester@example.invalid\n[gc]\nauto = 0\n[maintenance]\nauto = false\n[alias]\n");
-    config.text("land = !sh .githooks/check --land\nagain = !echo new > scaffolding/library/x && git hook run pre-commit\n");
-    // An editor writes into the same file. The shell that started the compiler still reads from it.
-    config.text("edit = \"!echo edited > scaffolding/library/x && (echo '# edited'; cat .githooks/check) > .git/edited && cat .git/edited > .githooks/check\"\n");
+    config.text("[user]\n\tname = Tester\n\temail = tester@example.invalid\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n[sequence]\n\teditor = sed -i.old 1d\n[advice]\n\tdetachedHead = false\n");
     write_text(test.root, "gitconfig", config.span());
     config.clear();
-    config.text("GIT_CONFIG_GLOBAL=").text(test.root).text("/gitconfig");
-    fact(environment.change(config.span()), "no memory");
-    test.git.environment = environment.list();
+    surround(config.text("GIT_CONFIG_GLOBAL=").text(test.root).text("/gitconfig").span());
+    // Windows checks each new program when it starts for the first time, so this is one file.
+    var parts: u8*[4] = {"hooks/pre-commit", "hooks/pre-merge-commit", "hooks/pre-applypatch", "hooks/pre-push"};
+    foreach (var part in &parts) {
+        var name: TextBuilder = default;
+        test.part = join(test.root, name.text(part).text(test.windows ? ".exe" : "").c_text());
+        if file_link(program, test.part) != 0 { copy_program(program, test.part); }
+    }
     make_template();
+
     if group == "commits" { commits(); }
     else if group == "replays" { replays(); }
     else if group == "pushes" { pushes(); }
@@ -942,6 +1200,12 @@ fn cases(group: u8*, program: u8*, hooks: u8*, only: u8*): i32 {
     program_print(line.c_text());
     return 0;
 }
+fn folder_above(path: u8*, levels: usize): u8* {
+    var out: ByteBuffer = default;
+    fact(bytes_assign_text(&out, path, text_length(path)), "no memory");
+    for (var i: usize = 0 .. levels) { fact(path_parent(&out), "there is no folder above"); }
+    return out.data;
+}
 fn test_main(): i32 {
     var words: vector(u8*) = default;
     loop {
@@ -952,14 +1216,29 @@ fn test_main(): i32 {
     for (var i: usize = 1; i < words.length; i++) {
         if words.data[i - 1] == "-o" { return compile(&words, words.data[i]); }
     }
-    if words.length != 0 && way.is_landing(words.data[0]) {
-        way.AskEvery = 0;
-        way.Pause = 0;
-        way.Tries = 2;
+    var group = words.length == 3 || words.length == 4 ? !way.is_landing(words.data[0]) : false;
+    if group { return cases(words.data[0], words.data[1], words.data[2], words.length == 4 ? words.data[3] : null); }
+    way.AskEvery = 0;
+    way.FollowLimit = 1;
+    way.Pause = 0;
+    way.Tries = 2;
+    if words.length == 0 { vector_push(&words, "--commit"); }
+    if way.is_landing(words.data[0]) { return way.landing(&words, stand_in); }
+    if words.length == 2 {
+        // Git starts pre-push so.
+        vector_push(&words, words.data[1]);
+        words.data[1] = words.data[0];
+        words.data[0] = "--push";
         return way.landing(&words, stand_in);
     }
-    if words.length == 3 { return cases(words.data[0], words.data[1], words.data[2], null); }
-    if words.length == 4 { return cases(words.data[0], words.data[1], words.data[2], words.data[3]); }
+    if words.data[0] == "--login" { return login(); }
+    if words.data[0] == "--started" { program_print("started"); return 0; }
+    if words.data[0] == "--again" {
+        write_text(".", "scaffolding/library/x", "again");
+        return shell(".githooks/check", "--started") ? 0 : 1;
+    }
+    // Git asks for a password so.
+    write_text(".", "asked", words.data[0]);
     program_print("Usage: landing_test GROUP PROGRAM HOOKS [CASE]");
     return 2;
 }
