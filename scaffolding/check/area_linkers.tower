@@ -26,6 +26,7 @@ fn area_linkers(check: Check*): void {
     for_each_processor(check, linux_static);
     for_each_processor(check, linux_hosted);
     for_each_processor(check, mac_images);
+    for_each_processor(check, mac_lookups);
     windows_images(check);
     for_each_mode(check, compiler_images);
     small_programs(check);
@@ -179,6 +180,22 @@ fn mac_image(check: Check*): void {
         shows: "FileType: Executable\n(undefined) external _malloc (from libSystem)\nBoth programs mean the same", ..default});
     step(check, {name: "linkers/macOS {processor}, {mode}, is what the compiler links", silent: true,
         run: "{check} do same {build}/linkers/images/{macho}/tower-{mode} {build}/linkers/images/cli-executables/cli-{processor}-{mode}", ..default});
+}
+
+// The compiler links objects for macOS without an SDK or a list of names. A name that no object
+// has is looked up when the program starts, as LLD writes it with -undefined dynamic_lookup.
+fn mac_lookups(check: Check*): void {
+    set(check, "triple", "{apple-cpu}-apple-macos11");
+    set(check, "macho", "macho-{processor}-optimized");
+    step(check, {name: "linkers/macOS {processor}, names looked up", makes: "linkers/lookup-{processor}",
+        run: "{tower} --link-executable {build}/linkers/{macho}-program.o --link {build}/linkers/{macho}-library.o --link {build}/targets/{triple}-runtime.o --target {triple} -o {build}/linkers/lookup-{processor}", ..default});
+    step(check, {name: "linkers/macOS {processor}, names looked up, by LLD", makes: "linkers/lookup-{processor}-lld",
+        run: "{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -undefined dynamic_lookup -e _main {build}/linkers/{macho}-program.o {build}/linkers/{macho}-library.o {build}/targets/{triple}-runtime.o {scaffolding}/targets/libSystem.tbd -o {build}/linkers/lookup-{processor}-lld", ..default});
+    step(check, {name: "linkers/macOS {processor}, names looked up, means what LLD's means",
+        run: "{build}/check/macho-facts{exe} {llvm}/bin/llvm-nm{exe} {llvm}/bin/llvm-objdump{exe} {llvm}/bin/llvm-readobj{exe} {build}/linkers/lookup-{processor} {build}/linkers/lookup-{processor}-lld",
+        shows: "(undefined) external __Unwind_Backtrace (dynamically looked up)\nBoth programs mean the same", ..default});
+    // What starts compiled test blocks on a Mac. Only a Mac can run it.
+    target_unit(check, "compiler/units/runtime_macos_tests", "linkers/{triple}-tests", true);
 }
 
 // The compiler itself links two units for a target other than this computer.
